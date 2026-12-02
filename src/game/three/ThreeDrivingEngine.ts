@@ -41,6 +41,8 @@ export interface SceneUpdateParams {
   isNightTrip?: boolean;
   roadDistanceTraveled: number;
   fuelPercent: number;
+  vehicleHealth?: number;
+  hasBootCargo?: boolean;
   throttle: number;
   // Passenger Door & Conductor
   doorState: DoorState;
@@ -257,6 +259,11 @@ export class ThreeDrivingEngine {
   } | null = null;
   private exhaustParticles: THREE.Points;
   private exhaustPositions: Float32Array;
+  private engineSmokeGroup: THREE.Group | null = null;
+  private engineSmokeMeshes: THREE.Mesh[] = [];
+  private engineSmokeSeeds: Array<{ age: number; life: number; vx: number; vy: number; vz: number }> = [];
+  private engineSmokeGeo: THREE.SphereGeometry | null = null;
+  private engineSmokeMat: THREE.MeshBasicMaterial | null = null;
   private rainParticles: THREE.Points | null = null;
   // 🛍️ Oshodi Central Market Shortcut Vendors & Slow-Moving Market Traffic
   private oshodiMarketVendors: Array<{
@@ -506,11 +513,12 @@ export class ThreeDrivingEngine {
     this.setupTrafficAndHazards();
     this.setupAmbientPedestrians();
 
-    // 10. Particle Exhaust System
+    // 10. Particle Exhaust System & Hood Damage Smoke Pool
     const { points, posArray } = this.createExhaustSystem();
     this.exhaustParticles = points;
     this.exhaustPositions = posArray;
     this.scene.add(this.exhaustParticles);
+    this.createEngineSmokePool();
 
     // 11. Rain Particles
     this.setupRain();
@@ -7142,6 +7150,33 @@ export class ThreeDrivingEngine {
     return { points, posArray };
   }
 
+  private createEngineSmokePool() {
+    this.engineSmokeGroup = new THREE.Group();
+    this.engineSmokeGeo = new THREE.SphereGeometry(0.24, 8, 8);
+    this.engineSmokeMat = new THREE.MeshBasicMaterial({
+      color: 0x52525b,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+    this.engineSmokeMeshes = [];
+    this.engineSmokeSeeds = [];
+    for (let i = 0; i < 18; i++) {
+      const puff = new THREE.Mesh(this.engineSmokeGeo, this.engineSmokeMat);
+      puff.visible = false;
+      this.engineSmokeGroup.add(puff);
+      this.engineSmokeMeshes.push(puff);
+      this.engineSmokeSeeds.push({
+        age: (i / 18) * 1.4,
+        life: 1.1 + (i % 5) * 0.14,
+        vx: ((i % 3) - 1) * 0.35,
+        vy: 1.45 + (i % 4) * 0.25,
+        vz: -0.35 - (i % 3) * 0.18,
+      });
+    }
+    this.scene.add(this.engineSmokeGroup);
+  }
+
   private setupRain() {
     const rainCount = 450;
     const rainGeo = new THREE.BufferGeometry();
@@ -7169,12 +7204,14 @@ export class ThreeDrivingEngine {
   /**
    * Main 60 FPS Render Tick
    */
-  public update(params: SceneUpdateParams, dt: number) {
+  public update(params: SceneUpdateParams, rawDt: number) {
     if (this.isDisposed || this.isContextLost) return;
+    const dt = Math.min(0.1, Math.max(0.001, Number.isFinite(rawDt) ? rawDt : 0.016));
+    const speedKmH = Number.isFinite(params.speedKmH) ? params.speedKmH : 0;
+    const steeringWheelAngleDeg = Number.isFinite(params.steeringWheelAngleDeg) ? params.steeringWheelAngleDeg : 0;
+    const laneOffsetMeters = Number.isFinite(params.laneOffsetMeters) ? params.laneOffsetMeters : 0;
+    const roadDistanceTraveled = Number.isFinite(params.roadDistanceTraveled) ? params.roadDistanceTraveled : 0;
     const {
-      speedKmH,
-      steeringWheelAngleDeg,
-      laneOffsetMeters,
       gear,
       isBraking,
       turnSignal,
@@ -7182,7 +7219,6 @@ export class ThreeDrivingEngine {
       wipersActive,
       isEngineRunning,
       upgrades,
-      roadDistanceTraveled,
       doorState,
       hasConductor,
       isSteppedDown,
@@ -7242,9 +7278,10 @@ export class ThreeDrivingEngine {
       }
     }
 
+    const groundOffsetY = targetZ < 40 && targetX < -13.5 ? 0.06 : 0.04;
     this.busRoot.position.x = targetX;
     this.busRoot.position.z = targetZ;
-    this.busRoot.position.y = 0.85;
+    this.busRoot.position.y = 0.85 + groundOffsetY;
 
     this.smoothedSteerNorm = THREE.MathUtils.lerp(
       this.smoothedSteerNorm,
@@ -7419,7 +7456,7 @@ export class ThreeDrivingEngine {
     const targetBootAngle = params.bootState === 'OPEN' ? Math.PI * 0.58 : 0.0;
     this.bootDoorAngle = THREE.MathUtils.lerp(this.bootDoorAngle, targetBootAngle, dt * 6.5);
     this.bootDoorGroup.rotation.x = this.bootDoorAngle;
-    const hasCargoLoad = Boolean(params.activeDelivery) || currentPaxCount > 0;
+    const hasCargoLoad = Boolean(params.activeDelivery) || Boolean(params.hasBootCargo) || currentPaxCount > 0;
     if (this.bootLuggageGroup) {
       this.bootLuggageGroup.visible = this.bootDoorAngle > 0.12 && hasCargoLoad;
     }
@@ -7427,7 +7464,7 @@ export class ThreeDrivingEngine {
       this.bootInteriorLight.intensity = Math.max(0, this.bootDoorAngle) * 2.4;
     }
 
-    // 7. Conductor Character Positioning (In Walk Mode he stands on the street beside the bus, NEVER stuck to the door!)
+    // 7. Conductor Character Positioning (Stands cleanly outside open sliding door step-well, never inside bus body)
     if (hasConductor) {
       if (isSteppedDown) {
         this.conductorMesh.visible = true;
@@ -7440,8 +7477,8 @@ export class ThreeDrivingEngine {
         }
       } else if (this.doorSlidePos > 0.25) {
         this.conductorMesh.visible = true;
-        this.conductorMesh.position.set(1.22, 0.85, 0.42);
-        this.conductorMesh.rotation.y = 0;
+        this.conductorMesh.position.set(1.46, 0.84, 0.42);
+        this.conductorMesh.rotation.y = Math.PI * 0.15;
         this.conductorClapTimer += dt * 6;
         const slapSwing = Math.sin(this.conductorClapTimer) * 0.3;
         if (this.conductorMesh.children.length >= 5) {
@@ -8079,6 +8116,7 @@ export class ThreeDrivingEngine {
             desiredSpeed = Math.min(desiredSpeed, Math.max(0, distToLeader * 0.45));
           }
         } else {
+          u.isWaitingAtRedLight = false;
           if (u.laneChangeCooldown <= 0 && closestLeaderDz > minSafeGap + 2.0 && !(u.isRivalBus && (u.waitTimer || 0) > 0)) {
             const currLaneIdx = lanes.reduce((best, l, idx) => (Math.abs(l - u.targetLaneX) < Math.abs(lanes[best] - u.targetLaneX) ? idx : best), 0);
             const candidateIndices = [currLaneIdx - 1, currLaneIdx + 1].filter((idx) => idx >= 0 && idx < lanes.length);
@@ -8264,6 +8302,8 @@ export class ThreeDrivingEngine {
           this.lastCollisionAlertTime = now;
           this.bumpImpulse = 0.75;
           this.bumpTimer = 0;
+          this.isVehicleCollidingWithObstacle = true;
+          this.lastCollisionWasHard = speedMps > 7.5;
           soundEngine.playPotholeThud();
           this.pendingCollisionMessage = '💥 GBOSA! Bumper contact with traffic! Keep your lane clear!';
         }
@@ -8287,6 +8327,34 @@ export class ThreeDrivingEngine {
       this.exhaustParticles.geometry.attributes.position.needsUpdate = true;
     } else {
       this.exhaustParticles.visible = false;
+    }
+
+    // 16a. Pooled Hood Smoke when Vehicle Health <= 30%
+    if (this.engineSmokeGroup) {
+      const vehHealth = params.vehicleHealth ?? 100;
+      const shouldSmoke = vehHealth <= 30;
+      this.engineSmokeGroup.visible = shouldSmoke;
+      if (shouldSmoke) {
+        this._tmpVecA.set(0, 0.55, 2.55).applyQuaternion(this.busRoot.quaternion).add(this.busRoot.position);
+        const severityScale = vehHealth <= 10 ? 1.35 : 1.0;
+        for (let i = 0; i < this.engineSmokeMeshes.length; i++) {
+          const puff = this.engineSmokeMeshes[i];
+          const seed = this.engineSmokeSeeds[i];
+          seed.age += dt * (isEngineRunning ? 1.25 : 0.85);
+          if (seed.age >= seed.life) {
+            seed.age = 0;
+          }
+          const tNorm = seed.age / seed.life;
+          puff.visible = true;
+          puff.position.set(
+            this._tmpVecA.x + seed.vx * seed.age,
+            this._tmpVecA.y + seed.vy * seed.age,
+            this._tmpVecA.z + (seed.vz - speedMps * 0.35) * seed.age
+          );
+          const s = (0.45 + tNorm * 1.45) * severityScale;
+          puff.scale.setScalar(s);
+        }
+      }
     }
 
     // 16b. Update Glowing Blue Road Navigation Chevrons Ahead of Bus
@@ -8357,15 +8425,15 @@ export class ThreeDrivingEngine {
       const srcY = Math.max(0, Math.round(fullH * dpr) - srcH);
 
       if (this.leftMirrorCanvas && this.mirrorRenderTick === 0) {
-        const leftPos = new THREE.Vector3(1.28, 2.15, 2.05)
+        this._tmpVecA.set(1.28, 2.15, 2.05)
           .applyQuaternion(this.busRoot.quaternion)
           .add(this.busRoot.position);
-        const leftTarget = new THREE.Vector3(1.65, 1.85, -35.0)
+        this._tmpVecB.set(1.65, 1.85, -35.0)
           .applyQuaternion(this.busRoot.quaternion)
           .add(this.busRoot.position);
-        this.leftMirrorCamera.position.copy(leftPos);
+        this.leftMirrorCamera.position.copy(this._tmpVecA);
         this.leftMirrorCamera.up.set(0, 1, 0);
-        this.leftMirrorCamera.lookAt(leftTarget);
+        this.leftMirrorCamera.lookAt(this._tmpVecB);
 
         this.renderer.setScissorTest(true);
         this.renderer.setViewport(0, 0, mW, mH);
@@ -8395,15 +8463,15 @@ export class ThreeDrivingEngine {
       }
 
       if (this.rightMirrorCanvas && this.mirrorRenderTick === 8) {
-        const rightPos = new THREE.Vector3(-1.28, 2.15, 2.05)
+        this._tmpVecA.set(-1.28, 2.15, 2.05)
           .applyQuaternion(this.busRoot.quaternion)
           .add(this.busRoot.position);
-        const rightTarget = new THREE.Vector3(-1.65, 1.85, -35.0)
+        this._tmpVecB.set(-1.65, 1.85, -35.0)
           .applyQuaternion(this.busRoot.quaternion)
           .add(this.busRoot.position);
-        this.rightMirrorCamera.position.copy(rightPos);
+        this.rightMirrorCamera.position.copy(this._tmpVecA);
         this.rightMirrorCamera.up.set(0, 1, 0);
-        this.rightMirrorCamera.lookAt(rightTarget);
+        this.rightMirrorCamera.lookAt(this._tmpVecB);
 
         this.renderer.setScissorTest(true);
         this.renderer.setViewport(0, 0, mW, mH);
@@ -8829,7 +8897,7 @@ export class ThreeDrivingEngine {
     const bayX = this.policeLastmaCompoundZone.impoundBayX;
     const bayZ = this.policeLastmaCompoundZone.impoundBayZ - 6.0;
 
-    this.busRoot.position.set(bayX, 0.1, bayZ);
+    this.busRoot.position.set(bayX, 0.89, bayZ);
     this.busRoot.rotation.set(0, -Math.PI / 2, 0);
 
     if (this.rapierPhysics && this.rapierPhysics.isReady()) {
@@ -8895,7 +8963,8 @@ export class ThreeDrivingEngine {
 
   public teleportDanfo(targetX: number, targetZ: number) {
     if (!this.busRoot) return;
-    this.busRoot.position.set(targetX, 0.1, targetZ);
+    const groundY = targetZ < 40 && targetX < -13.5 ? 0.91 : 0.89;
+    this.busRoot.position.set(targetX, groundY, targetZ);
     this.busRoot.rotation.set(0, 0, 0);
     if (this.rapierPhysics && this.rapierPhysics.isReady()) {
       this.rapierPhysics.teleport(targetX, 0.85, targetZ, 0);

@@ -23,6 +23,8 @@ interface PlayerHome2DProps {
   onOpenPhone: () => void;
   onBackToMenu: () => void;
   onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL') => void;
+  onAdvanceTime?: (deltaOrTargetMinutes: number, isAbsoluteTarget?: boolean, advanceDay?: boolean) => void;
+  ctaLabel?: string;
 }
 
 const HOME_UPGRADE_TIERS = [
@@ -191,6 +193,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onGoToDrive,
   onOpenPhone,
   onOpenPosOrBank,
+  onAdvanceTime,
+  ctaLabel,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -1220,6 +1224,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   {Math.round(energy)}/{maxEnergy}
                 </span>
               </div>
+              <span className="text-stone-700">·</span>
+              <div
+                className={`flex items-center gap-1 text-[11px] sm:text-xs font-mono font-bold tabular-nums px-2 py-0.5 rounded-lg border ${
+                  gameState.isNightTrip
+                    ? 'bg-indigo-950/90 border-indigo-400/50 text-indigo-200'
+                    : 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                }`}
+                title="Current Lagos Time (Driving starts in Day or Night based on this clock)"
+              >
+                <span>{gameState.isNightTrip ? '🌙' : '☀️'}</span>
+                <span>{gameState.shiftClockDisplay || '08:00 AM'}</span>
+              </div>
             </div>
           ) : (
             <div />
@@ -1248,7 +1264,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   onClick={onGoToDrive}
                   className="px-3 sm:px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[11px] sm:text-xs shadow-xl active:scale-95"
                 >
-                  🚌 BACK TO BUS
+                  {ctaLabel || '🚌 GO TO WORK / DRIVE'}
                 </button>
               </>
             )}
@@ -1380,12 +1396,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   onClick={() => {
                     jumpToRoom(unlockedTierIndex >= 2 ? 'bedroom_major_studio' : 'bedroom_minor');
                     onUpdateWalletAndCred(0, 5, 100);
-                    setStatusToast('😴 Slept soundly! Driver Energy restored to 100%.');
+                    onAdvanceTime?.(420, true, true);
+                    setStatusToast('😴 Slept till 07:00 AM! Energy restored to 100%.');
                   }}
                   className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
                 >
                   <Bed className="w-3.5 h-3.5" />
-                  <span>SLEEP (100% ⚡)</span>
+                  <span>SLEEP (07:00 AM)</span>
                 </button>
 
                 <button
@@ -1396,7 +1413,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     }
                     jumpToRoom('kitchen_dining_area');
                     onUpdateWalletAndCred(-1500, 3, Math.min(100, energy + 35));
-                    setStatusToast('🍛 Ate hot Jollof at the circular dining table (+35 Energy).');
+                    onAdvanceTime?.(30, false, false);
+                    setStatusToast('🍛 Ate hot Jollof (+35 Energy, +30m).');
                   }}
                   className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
                 >
@@ -1408,7 +1426,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   onClick={() => {
                     jumpToRoom('main_living_recreation_room');
                     onUpdateWalletAndCred(0, 4, Math.min(100, energy + 15));
-                    setStatusToast('🎱 Racked a frame on the green-felt pool table (+15 Energy)!');
+                    onAdvanceTime?.(45, false, false);
+                    setStatusToast('🎱 Played pool & watched TV (+15 Energy, +45m)!');
                   }}
                   className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
                 >

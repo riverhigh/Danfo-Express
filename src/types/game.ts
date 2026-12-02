@@ -66,6 +66,9 @@ export interface Passenger {
   changeNeeded: number;
   seatedAt: number; // Seat index 0..capacity-1
   satisfaction: 'HAPPY' | 'NEUTRAL' | 'ANGRY' | 'ALIGHTED';
+  hasBootCargo?: boolean;
+  luggageItem?: string;
+  cargoFee?: number;
 }
 
 export interface BusUpgrades {
@@ -298,6 +301,7 @@ export interface GameState {
   activeShift: ShiftConfig;
   shiftTimeRemaining: number; // in seconds
   shiftClockDisplay: string;  // e.g. "07:45 AM"
+  worldMinutes?: number;      // 0..1439 clock minutes since midnight
   bus: Bus;
   conductor: ConductorState;
   

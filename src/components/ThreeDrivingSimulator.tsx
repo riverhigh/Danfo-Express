@@ -50,8 +50,13 @@ import {
   EyeOff,
   Megaphone,
   Zap,
-  X
+  X,
+  Moon,
+  KeyRound,
+  Activity
 } from 'lucide-react';
+import { NeedsPanel } from './NeedsPanel';
+import { formatWorldClock, isNightWorldMinutes } from '../hooks/useGameSave';
 
 export interface ShiftLedgerSummary {
   faresCollected: number;
@@ -135,9 +140,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const lookRef = useRef({ yaw: 0, pitch: 0, isDragging: false, startX: 0, startY: 0, startYaw: 0, startPitch: 0 });
   const wheelDragRef = useRef({ startPointerAngle: 0, startSteeringAngle: 0 });
 
-  // UI Interactive States
-  const [gear, setGear] = useState<GearPosition>('D');
-  const [isEngineRunning, setIsEngineRunning] = useState<boolean>(true);
+  // UI Interactive States (Vehicle spawns with engine OFF at Bus Park!)
+  const [gear, setGear] = useState<GearPosition>('P');
+  const [isEngineRunning, setIsEngineRunning] = useState<boolean>(false);
   const [doorState, setDoorState] = useState<DoorState>(gameState.bus.doorState || 'CLOSED');
   const [bootState, setBootState] = useState<'OPEN' | 'CLOSED'>('CLOSED');
   const [isSteppedDown, setIsSteppedDown] = useState<boolean>(false);
@@ -159,6 +164,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   // Portrait HUD Interactive Drawers & Audio States
   const [showAlertsDrawer, setShowAlertsDrawer] = useState<boolean>(false);
   const [showPassengersDrawer, setShowPassengersDrawer] = useState<boolean>(false);
+  const [showNeedsDrawer, setShowNeedsDrawer] = useState<boolean>(false);
+  const [bootCargoPrompt, setBootCargoPrompt] = useState<{
+    stopUid: string;
+    stopName: string;
+    passengerName: string;
+    itemName: string;
+    cargoFee: number;
+  } | null>(null);
+  const pendingBootCargoRef = useRef<{
+    stopUid: string;
+    passengerName: string;
+    archetype: PassengerArchetype;
+    archLabel: string;
+    itemName: string;
+    cargoFee: number;
+  } | null>(null);
+  const waybillOfferedStopsRef = useRef<Set<string>>(new Set());
+  const terminalNotifiedRef = useRef<boolean>(false);
+  const collisionDamageCooldownRef = useRef<number>(0);
+  const smokeWarnedRef = useRef<boolean>(false);
+  const worldMinutesRef = useRef<number>(gameState.worldMinutes ?? 480);
+  const lastSyncedMinuteRef = useRef<number>(Math.floor(gameState.worldMinutes ?? 480));
+  const lastSavedClockMinuteRef = useRef<number>(Math.floor(gameState.worldMinutes ?? 480));
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(() => soundEngine.getIsMuted());
   const steerPadRef = useRef<{ isDragging: boolean; startX: number; startAngle: number }>({ isDragging: false, startX: 0, startAngle: 0 });
   const steerKnobRef = useRef<HTMLDivElement | null>(null);
@@ -377,13 +405,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // HUD Telemetry
   const [hudSpeed, setHudSpeed] = useState<number>(0);
-  const [hudRPM, setHudRPM] = useState<number>(800);
+  const [hudRPM, setHudRPM] = useState<number>(0);
   const [hudHeat, setHudHeat] = useState<number>(gameState.bus.heat);
   const [hudFuel, setHudFuel] = useState<number>(gameState.bus.fuelPercent);
+  const [hudHealth, setHudHealth] = useState<number>(Math.round(gameState.bus.durability ?? 100));
   const [hudComfort, setHudComfort] = useState<number>(gameState.bus.comfortMeter);
   const [currentDist, setCurrentDist] = useState<number>(0);
   const [activeJuncIndex, setActiveJuncIndex] = useState<number>(gameState.activeJunctionIndex || 0);
   const [streetTelemetry, setStreetTelemetry] = useState<StreetNavigationTelemetry | null>(null);
+  const lastHudRef = useRef({
+    speed: -1,
+    rpm: -1,
+    heat: -1,
+    fuel: -1,
+    health: -1,
+    comfort: -1,
+    dist: -1,
+    juncIdx: -1,
+    boarding: false,
+  });
 
   // Start parked inside the Oshodi Danfo Bus Park (-19.5m Bay 02 center) when beginning a shift
   const initialLaneOffset = (gameState.distanceTraveledMeters || 0) < 10 ? -19.5 : 0;
@@ -393,6 +433,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     speed: 0,
     heat: gameState.bus.heat,
     fuel: gameState.bus.fuelPercent,
+    health: gameState.bus.durability ?? 100,
     comfort: gameState.bus.comfortMeter,
     laneOffset: initialLaneOffset,
     headingYaw: 0,
@@ -412,8 +453,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     brake: false,
     steerLeft: false,
     steerRight: false,
-    gear: 'D' as GearPosition,
-    isEngineRunning: true,
+    gear: 'P' as GearPosition,
+    isEngineRunning: false,
     turnSignal: 'OFF' as 'OFF' | 'LEFT' | 'RIGHT',
     hazardLights: false,
     wipersActive: false,
@@ -430,17 +471,39 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     simRef.current.distanceTraveled = gameState.distanceTraveledMeters || 0;
     if ((gameState.distanceTraveledMeters || 0) < 10) {
       simRef.current.laneOffset = -19.5;
+      simRef.current.health = gameState.bus.durability ?? 100;
+      setHudHealth(Math.round(simRef.current.health));
+      inputsRef.current.isEngineRunning = false;
+      inputsRef.current.gear = 'P';
+      setIsEngineRunning(false);
+      setGear('P');
       faresCollectedRef.current = 0;
       waybillEarningsRef.current = 0;
       passengersDeliveredRef.current = 0;
       fuelAndRepairsCostRef.current = 0;
       bribesSettledRef.current = 0;
       triggeredCheckpointsRef.current.clear();
+      waybillOfferedStopsRef.current.clear();
+      pendingBootCargoRef.current = null;
+      setBootCargoPrompt(null);
+      terminalNotifiedRef.current = false;
+      smokeWarnedRef.current = (simRef.current.health ?? 100) <= 30;
       activeCheckpointBribeRef.current = false;
       setActiveCheckpointBribe(null);
     }
     simRef.current.finished = false;
   }, [gameState.bus.upgrades, gameState.targetDistanceMeters]);
+
+  useEffect(() => {
+    if (
+      typeof gameState.worldMinutes === 'number' &&
+      Math.abs(gameState.worldMinutes - lastSyncedMinuteRef.current) > 2
+    ) {
+      worldMinutesRef.current = gameState.worldMinutes;
+      lastSyncedMinuteRef.current = Math.floor(gameState.worldMinutes);
+      lastSavedClockMinuteRef.current = Math.floor(gameState.worldMinutes);
+    }
+  }, [gameState.worldMinutes]);
 
   useEffect(() => {
     inputsRef.current.gear = gear;
@@ -514,6 +577,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       addFeedMessage('⛽ OUT OF FUEL! Tank is empty (0%). Walk to a Fuel Station to refuel before starting!');
       return;
     }
+    if (nextState && simRef.current.health <= 0) {
+      inputsRef.current.isEngineRunning = false;
+      setIsEngineRunning(false);
+      soundEngine.playEngineIgnition(false);
+      addFeedMessage('🔧 ENGINE DAMAGED (0% HEALTH)! Tow or walk to a Mechanic Yard to overhaul engine before starting!');
+      return;
+    }
     setIsEngineRunning(nextState);
     inputsRef.current.isEngineRunning = nextState;
     soundEngine.playEngineIgnition(nextState);
@@ -523,12 +593,39 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setGear('D');
         inputsRef.current.gear = 'D';
       }
-      addFeedMessage('🔑 ENGINE ON: Diesel engine rumbles to life! Ready to drive.');
+      addFeedMessage('🔑 ENGINE STARTED: Diesel engine cranked and idling smoothly!');
     } else {
       simRef.current.speed = 0;
-      addFeedMessage('🛑 ENGINE OFF: Ignition cut. Vehicle locked from moving until engine is restarted.');
+      addFeedMessage('🛑 ENGINE OFF: Ignition cut. Vehicle locked until you crank the starter again.');
     }
   }, [gear, addFeedMessage]);
+
+  const handleUseInventorySnack = useCallback(
+    (itemId: string) => {
+      const item = gameStateRef.current.inventory.find((i) => i.id === itemId && i.quantity > 0);
+      if (!item) return;
+      soundEngine.playCoin();
+      setGameState((prev) => {
+        const updatedInv = prev.inventory
+          .map((i) => (i.id === itemId ? { ...i, quantity: Math.max(0, i.quantity - 1) } : i))
+          .filter((i) => i.quantity > 0);
+        const n = prev.needs;
+        const isDrink = item.name.toLowerCase().includes('water') || item.name.toLowerCase().includes('drink');
+        const nextNeeds = {
+          ...n,
+          hunger: Math.min(100, n.hunger + (isDrink ? 12 : 35)),
+          energy: Math.min(100, n.energy + (isDrink ? 24 : 18)),
+          fun: Math.min(100, n.fun + 10),
+          hygiene: Math.min(100, n.hygiene + (isDrink ? 12 : 4)),
+        };
+        onUpdateSave?.({ needs: nextNeeds });
+        return { ...prev, inventory: updatedInv, needs: nextNeeds };
+      });
+      triggerCashToast(0, `${item.icon} Enjoyed ${item.name}!`);
+      addFeedMessage(`${item.icon} CONSUMED ${item.name}: Refreshed Hunger & Energy mid-shift!`);
+    },
+    [onUpdateSave, setGameState, triggerCashToast, addFeedMessage]
+  );
 
   // AI Conductor Shouting Destinations Out the Door ("Maryland, next stop Idiroko & Anthony, enter!")
   const triggerConductorShout = useCallback(() => {
@@ -597,11 +694,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       addFeedMessage('⛽ Fuel too low for Overtake Boost!');
       return;
     }
-
+    if (simRef.current.health <= 0) {
+      addFeedMessage('🔧 Engine broken (0% Health)! Visit a Mechanic Yard!');
+      return;
+    }
     if (!inputsRef.current.isEngineRunning) {
-      setIsEngineRunning(true);
-      inputsRef.current.isEngineRunning = true;
-      soundEngine.playEngineIgnition(true);
+      addFeedMessage('🔑 Engine is OFF! Tap START ENGINE (or press K) before firing Boost!');
+      return;
     }
 
     const curState = gameStateRef.current;
@@ -778,7 +877,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         addFeedMessage('🚶 ON FOOT: Stepped out into compound! Use WASD or joystick to walk up to NPCs or back to your bus.');
       }
     } else {
-      // RE-ENTERING DRIVER SEAT: automatically ready to start & drive!
+      // RE-ENTERING DRIVER SEAT: driver turns on ignition to roll out!
       setActiveNpc(null);
       walkJoyRef.current.x = 0;
       walkJoyRef.current.y = 0;
@@ -787,18 +886,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       simRef.current.doorState = 'CLOSED';
       soundEngine.playDoorSlide(false);
       const hasFuel = simRef.current.fuel > 0;
-      setIsEngineRunning(hasFuel);
-      inputsRef.current.isEngineRunning = hasFuel;
-      setGear(hasFuel ? 'D' : 'P');
-      inputsRef.current.gear = hasFuel ? 'D' : 'P';
+      const isHealthy = simRef.current.health > 0;
       inputsRef.current.gas = false;
       inputsRef.current.brake = false;
       lookRef.current.yaw = 0;
       lookRef.current.pitch = 0;
       addFeedMessage(
-        hasFuel
-          ? '🚌 BACK IN DRIVER SEAT: Engine running, in D gear, ready to accelerate!'
-          : '⛽ OUT OF FUEL: Back in driver seat, but tank is empty (0%)! Refuel before driving.'
+        !hasFuel
+          ? '⛽ OUT OF FUEL: Back in driver seat, but tank is empty (0%)! Refuel before driving.'
+          : !isHealthy
+          ? '🔧 ENGINE DEAD (0% Health): Back in seat, repair engine at Mechanic before starting.'
+          : inputsRef.current.isEngineRunning
+          ? '🚌 BACK IN DRIVER SEAT: Engine idling, ready to roll!'
+          : '🚌 BACK IN DRIVER SEAT: Tap 🔑 START ENGINE (or press K) to crank the engine!'
       );
     }
   }, [gameState.junctions, gameState.gasStations, gameState.roadsideShops, addFeedMessage]);
@@ -1264,10 +1364,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           addFeedMessage('⛽ OUT OF FUEL! Vehicle stalled at 0% — refuel at a Gas Station!');
           return;
         }
+        if (simRef.current.health <= 0) {
+          inputsRef.current.gas = false;
+          setIsGasPressed(false);
+          addFeedMessage('🔧 ENGINE DEAD (0% Health)! Visit a Mechanic Yard to repair!');
+          return;
+        }
         if (!inputsRef.current.isEngineRunning) {
-          setIsEngineRunning(true);
-          inputsRef.current.isEngineRunning = true;
-          soundEngine.playEngineIgnition(true);
+          inputsRef.current.gas = false;
+          setIsGasPressed(false);
+          soundEngine.playEngineIgnition(false);
+          addFeedMessage('🔑 ENGINE IS OFF! Tap START ENGINE (or press K) first before pressing Gas!');
+          return;
         }
         redReverseModeRef.current = false;
         if (inputsRef.current.gear === 'R' || inputsRef.current.gear === 'N' || inputsRef.current.gear === 'P') {
@@ -1416,7 +1524,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     let lastTime = performance.now();
     let telemetryAcc = 0;
     let boardingTimer = 0;
-    let waybillTimer = 0;
     let reverseBeepTimer = 0;
 
     const loop = (currTime: number) => {
@@ -1425,13 +1532,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         animId = requestAnimationFrame(loop);
         return;
       }
-      const dt = Math.min((currTime - lastTime) / 1000, 0.1);
+      const rawDt = (currTime - lastTime) / 1000;
+      const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.1) : 0.016;
       lastTime = currTime;
       telemetryAcc += dt;
+      if (collisionDamageCooldownRef.current > 0) {
+        collisionDamageCooldownRef.current = Math.max(0, collisionDamageCooldownRef.current - dt);
+      }
+
+      // Advance live Lagos world clock (~1.5 in-game mins per real second so driver can drive morning till night!)
+      worldMinutesRef.current += dt * 1.5;
+      if (worldMinutesRef.current >= 1440) {
+        worldMinutesRef.current -= 1440;
+      }
 
       const sim = simRef.current;
       const inp = inputsRef.current;
       const currentGameState = gameStateRef.current;
+
+      // NaN safety guards to prevent physics blowups or crashes over long sessions
+      if (!Number.isFinite(sim.speed)) sim.speed = 0;
+      if (!Number.isFinite(sim.distanceTraveled)) sim.distanceTraveled = 0;
+      if (!Number.isFinite(sim.laneOffset)) sim.laneOffset = 0;
+      if (!Number.isFinite(sim.headingYaw)) sim.headingYaw = 0;
+      if (!Number.isFinite(sim.fuel)) sim.fuel = 0;
+      if (!Number.isFinite(sim.health)) sim.health = 100;
 
       // 1. Smooth Damped Steering Wheel Input & Natural Self-Centering Spring
       const steerSpeed = sim.speed > 55 ? 115 : (sim.speed < 18 ? 165 : 135);
@@ -1453,22 +1578,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
       const steerFactor = sim.steeringAngle / 100;
 
-      // 2. Acceleration, Overtake Boost & Strict Engine-Off Lockout Physics (Gas & Brake isolated so they never fight!)
+      // 2. Acceleration, Overtake Boost & Strict Engine-Off / Fuel / Health Lockout Physics
       if (boostTimerRef.current > 0) {
         boostTimerRef.current = Math.max(0, boostTimerRef.current - dt);
         if (boostTimerRef.current === 0) {
           setIsBoosting(false);
         }
       }
-      const boostAddSpeed = boostTimerRef.current > 0 ? 38 : 0;
-      const boostAccelMult = boostTimerRef.current > 0 ? 2.6 : 1.0;
+      const needsFatigued =
+        (currentGameState.needs?.energy ?? 100) <= 10 ||
+        (currentGameState.needs?.hunger ?? 100) <= 10;
+      const fatigueMult = needsFatigued ? 0.72 : 1.0;
+      const boostAddSpeed = boostTimerRef.current > 0 && !needsFatigued ? 38 : 0;
+      const boostAccelMult = boostTimerRef.current > 0 && !needsFatigued ? 2.6 : 1.0;
       const inOshodiMarket = engineRef.current ? engineRef.current.isInOshodiMarket() : false;
-      const busTopSpeed = Math.max(70, currentGameState.bus.maxSpeed || 85);
+      const busTopSpeed = Math.max(70, currentGameState.bus.maxSpeed || 85) * fatigueMult;
       const busBaseAccel = Math.max(20, (currentGameState.bus.acceleration || 18) * 1.45);
       const effectiveMaxForwardSpeed = inOshodiMarket ? 26 : (busTopSpeed + boostAddSpeed);
 
-      if (!inp.isEngineRunning || sim.fuel <= 0 || sim.isSteppedDown || activeCheckpointBribeRef.current) {
-        // STRICT ENGINE-OFF / ZERO-FUEL / CHECKPOINT / STEPPED-DOWN LOCKOUT
+      if (!inp.isEngineRunning || sim.fuel <= 0 || sim.health <= 0 || sim.isSteppedDown || activeCheckpointBribeRef.current) {
+        // STRICT ENGINE-OFF / ZERO-FUEL / DEAD-ENGINE / CHECKPOINT / STEPPED-DOWN LOCKOUT
         if (sim.fuel <= 0 && inp.isEngineRunning) {
           sim.fuel = 0;
           inp.isEngineRunning = false;
@@ -1482,9 +1611,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           triggerCashToast(0, '⛽ OUT OF FUEL! Vehicle Stalled!');
           addFeedMessage('⛽ OUT OF FUEL! Your fuel finished and the vehicle has stopped!');
         }
+        if (sim.health <= 0 && inp.isEngineRunning) {
+          sim.health = 0;
+          inp.isEngineRunning = false;
+          inp.gas = false;
+          boostTimerRef.current = 0;
+          setIsEngineRunning(false);
+          setIsGasPressed(false);
+          setIsBoosting(false);
+          setHudHealth(0);
+          soundEngine.playEngineIgnition(false);
+          triggerCashToast(0, '🔧 ENGINE DEAD (0% HEALTH)!');
+          addFeedMessage('🔧 VEHICLE HEALTH 0%! Engine died from heavy damage — repair at a Mechanic!');
+        }
         sim.speed = Math.max(0, sim.speed - 85 * dt);
         if (sim.speed < 0.3) sim.speed = 0;
       } else {
+        // Idle fuel consumption whenever diesel engine is running
+        sim.fuel = Math.max(0, sim.fuel - 0.035 * dt);
+
         // Smart Portrait Red Pedal / Down Key: brake smoothly while rolling forward, auto-engage Reverse once nearly stopped
         if (redReverseModeRef.current && sim.speed <= 3.0 && inp.gear !== 'R') {
           inp.brake = false;
@@ -1510,7 +1655,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               sim.speed + busBaseAccel * lowEndTorque * boostAccelMult * dt
             );
             sim.heat = Math.min(100, sim.heat + (boostTimerRef.current > 0 ? 5.2 : 2.3) * dt);
-            sim.fuel = Math.max(0, sim.fuel - (boostTimerRef.current > 0 ? 0.06 : 0.025) * dt);
+            sim.fuel = Math.max(0, sim.fuel - (boostTimerRef.current > 0 ? 0.62 : 0.32) * dt);
           } else {
             sim.speed = Math.max(0, sim.speed - 8.5 * dt);
           }
@@ -1518,7 +1663,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (inp.gas) {
             const reverseLowEndTorque = sim.speed < 12 ? 1.45 : 1.0;
             sim.speed = Math.min(36, sim.speed + 42 * reverseLowEndTorque * dt);
-            sim.fuel = Math.max(0, sim.fuel - 0.02 * dt);
+            sim.fuel = Math.max(0, sim.fuel - 0.25 * dt);
           } else {
             sim.speed = Math.max(0, sim.speed - 28 * dt);
           }
@@ -1526,7 +1671,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (inp.gas) {
             sim.speed = Math.min(48, sim.speed + 38 * dt);
             sim.heat = Math.min(100, sim.heat + 4.5 * dt);
-            sim.fuel = Math.max(0, sim.fuel - 0.03 * dt);
+            sim.fuel = Math.max(0, sim.fuel - 0.38 * dt);
           } else {
             sim.speed = Math.max(0, sim.speed - 18 * dt);
           }
@@ -1812,28 +1957,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         soundEngine.playHorn(false);
       }
 
-      // Periodic NPC Waybill Delivery Offer
-      waybillTimer += dt;
-      if (waybillTimer >= 32 && !currentGameState.activeDelivery && !currentGameState.availableDelivery && sim.distanceTraveled > 100) {
-        waybillTimer = 0;
-        const downstreamJobs = SAMPLE_DELIVERY_JOBS.filter(
-          (j) => j.destinationMarkerMeters > sim.distanceTraveled + 250
-        );
-        if (downstreamJobs.length > 0) {
-          const randomJob = downstreamJobs[Math.floor(Math.random() * downstreamJobs.length)];
-          setGameState((prev) => {
-            if (prev.activeDelivery || prev.availableDelivery) return prev;
-            return {
-              ...prev,
-              availableDelivery: { ...randomJob, accepted: false, completed: false },
-            };
-          });
-          soundEngine.playHorn(false);
-          addFeedMessage(`📦 WAYBILL CALL: ${randomJob.senderName} (${randomJob.senderRole}) needs parcel delivered to ${randomJob.destinationName}! (₦${randomJob.rewardNaira.toLocaleString()})`);
-        }
-      }
-
-      // 5. Junction Bus Stop Detection, AI Conductor Shouting & 5 Passenger Archetypes Boarding/Alighting
+      // 5. Junction Bus Stop Detection, Bus-Stop-Only Waybills, Boot Cargo Gate & Boarding
       const juncs = currentGameState.junctions || [];
       const nearJunc = juncs.find((j) => Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= 55);
 
@@ -1845,6 +1969,33 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (nearJunc) {
         const distToJunc = nearJunc.distanceMarkerMeters - sim.distanceTraveled;
         const isAtStop = Math.abs(distToJunc) <= 28 && sim.speed < 16;
+
+        // Bus-Stop-Only Waybill Offers (strictly offered at stops, never mid-highway!)
+        if (
+          isAtStop &&
+          !currentGameState.activeDelivery &&
+          !currentGameState.availableDelivery &&
+          !waybillOfferedStopsRef.current.has(nearJunc.uid)
+        ) {
+          waybillOfferedStopsRef.current.add(nearJunc.uid);
+          const downstreamJobs = SAMPLE_DELIVERY_JOBS.filter(
+            (j) => j.destinationMarkerMeters > sim.distanceTraveled + 250
+          );
+          if (downstreamJobs.length > 0 && Math.random() < 0.65) {
+            const randomJob = downstreamJobs[Math.floor(Math.random() * downstreamJobs.length)];
+            setGameState((prev) => {
+              if (prev.activeDelivery || prev.availableDelivery) return prev;
+              return {
+                ...prev,
+                availableDelivery: { ...randomJob, accepted: false, completed: false },
+              };
+            });
+            soundEngine.playHorn(false);
+            addFeedMessage(
+              `📦 BUS STOP WAYBILL (${nearJunc.name}): ${randomJob.senderName} wants parcel sent to ${randomJob.destinationName} (+₦${randomJob.rewardNaira.toLocaleString()})!`
+            );
+          }
+        }
 
         // Check if this stop has an active Waybill Delivery destination!
         if (isAtStop && (sim.doorState === 'OPEN' || bootStateRef.current === 'OPEN') && currentGameState.activeDelivery) {
@@ -1870,6 +2021,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               };
             });
           }
+        }
+
+        if (!isAtStop && pendingBootCargoRef.current) {
+          pendingBootCargoRef.current = null;
+          setBootCargoPrompt(null);
         }
 
         // Faster boarding when AI Conductor is hired!
@@ -1924,46 +2080,112 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 soundEngine.playDoorSlide(true);
               }
 
-              // 2. NPC BOARDING: Absolute Integer Fare + Cash Denomination & Exact Change Queue
+              // 2. NPC BOARDING: Luggage Boot Gate + Absolute Integer Fare + Cash Denomination
               const busCapacity = prev.bus.capacity || 14;
               const seatsUsed = remainingPassengers.length;
               let remainingWaiting = activeJ.waitingPassengersCount;
 
               if (seatsUsed < busCapacity && remainingWaiting > 0) {
+                const pendingCargo =
+                  pendingBootCargoRef.current && pendingBootCargoRef.current.stopUid === activeJ.uid
+                    ? pendingBootCargoRef.current
+                    : null;
+
+                let chosenArch: PassengerArchetype;
+                let archLabel = 'Commuter';
+                let randomName: string;
+                let hasBootCargo = false;
+                let luggageItem = '';
+                let cargoFee = 0;
+
+                if (pendingCargo) {
+                  chosenArch = pendingCargo.archetype;
+                  archLabel = pendingCargo.archLabel;
+                  randomName = pendingCargo.passengerName;
+                  hasBootCargo = true;
+                  luggageItem = pendingCargo.itemName;
+                  cargoFee = pendingCargo.cargoFee;
+                } else {
+                  const archetypes: PassengerArchetype[] = ['CORPORATE', 'MARKET_WOMAN', 'STUDENT', 'AGBERO_TOUT', 'PREACHER'];
+                  chosenArch = archetypes[Math.floor(Math.random() * archetypes.length)];
+                  randomName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
+                  if (chosenArch === 'CORPORATE') archLabel = '💼 Office Worker';
+                  else if (chosenArch === 'MARKET_WOMAN') archLabel = '🧺 Market Woman';
+                  else if (chosenArch === 'STUDENT') archLabel = '🎒 Student';
+                  else if (chosenArch === 'AGBERO_TOUT') archLabel = '🗣️ Hustler';
+                  else if (chosenArch === 'PREACHER') archLabel = '🤰 VIP Mama';
+
+                  const luggageChance = chosenArch === 'MARKET_WOMAN' ? 0.7 : 0.3;
+                  if (Math.random() < luggageChance) {
+                    const luggageItems = ['Ghana-Must-Go Bag', 'Sack of Garri', 'Market Yam Basket', 'Carton of Goods', 'Travel Suitcase'];
+                    const feeChoices = [250, 300, 350, 400, 500];
+                    hasBootCargo = true;
+                    luggageItem = luggageItems[Math.floor(Math.random() * luggageItems.length)];
+                    cargoFee = feeChoices[Math.floor(Math.random() * feeChoices.length)];
+                  }
+                }
+
+                // Require driver to OPEN BOOT before heavy-luggage passenger boards!
+                if (hasBootCargo && bootStateRef.current !== 'OPEN') {
+                  if (!pendingBootCargoRef.current) {
+                    pendingBootCargoRef.current = {
+                      stopUid: activeJ.uid,
+                      passengerName: randomName,
+                      archetype: chosenArch,
+                      archLabel,
+                      itemName: luggageItem,
+                      cargoFee,
+                    };
+                    setBootCargoPrompt({
+                      stopUid: activeJ.uid,
+                      stopName: activeJ.name,
+                      passengerName: randomName,
+                      itemName: luggageItem,
+                      cargoFee,
+                    });
+                    soundEngine.playDoorSlap();
+                    addFeedMessage(
+                      `🧳 BOOT REQUIRED: ${randomName} has ${luggageItem}! Open the boot to load cargo (+₦${cargoFee} extra load fee).`
+                    );
+                  }
+                  if (alightedCount > 0 || cashCollected > 0) {
+                    const nextWallet = prev.walletNaira + cashCollected;
+                    const nextCred = prev.streetCred + alightedCount * 4;
+                    onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
+                    return {
+                      ...prev,
+                      walletNaira: nextWallet,
+                      streetCred: nextCred,
+                      bus: { ...prev.bus, passengers: remainingPassengers },
+                      junctions: updatedJuncs,
+                    };
+                  }
+                  return prev;
+                }
+
+                if (pendingBootCargoRef.current) {
+                  pendingBootCargoRef.current = null;
+                  setBootCargoPrompt(null);
+                }
+
                 const currIndexInList = updatedJuncs.findIndex((j) => j.uid === activeJ.uid);
                 const downstreamStops = updatedJuncs.slice(currIndexInList + 1);
                 const targetStop = downstreamStops.length > 0
                   ? downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))]
                   : updatedJuncs[updatedJuncs.length - 1];
 
-                const archetypes: PassengerArchetype[] = ['CORPORATE', 'MARKET_WOMAN', 'STUDENT', 'AGBERO_TOUT', 'PREACHER'];
-                const chosenArch = archetypes[Math.floor(Math.random() * archetypes.length)];
-                const randomName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
-
                 const stopBaseFare = Math.max(300, activeJ.averageFare || 300);
                 const tripFareMult = prev.activeShift.fareMultiplier || 1.0;
                 const bargainMult = fareBargainModeRef.current === 'SURGE_BARGAIN' ? 1.2 : 1.0;
 
                 let archMult = 1.0;
-                let archLabel = 'Commuter';
-                if (chosenArch === 'CORPORATE') {
-                  archLabel = '💼 Office Worker';
-                  archMult = 1.15;
-                } else if (chosenArch === 'MARKET_WOMAN') {
-                  archLabel = '🧺 Market Woman';
-                  archMult = 1.25;
-                } else if (chosenArch === 'STUDENT') {
-                  archLabel = '🎒 Student';
-                  archMult = 0.85;
-                } else if (chosenArch === 'AGBERO_TOUT') {
-                  archLabel = '🗣️ Hustler';
-                  archMult = 1.0;
-                } else if (chosenArch === 'PREACHER') {
-                  archLabel = '🤰 VIP Mama';
-                  archMult = 1.15;
-                }
+                if (chosenArch === 'CORPORATE') archMult = 1.15;
+                else if (chosenArch === 'MARKET_WOMAN') archMult = 1.25;
+                else if (chosenArch === 'STUDENT') archMult = 0.85;
+                else if (chosenArch === 'PREACHER') archMult = 1.15;
 
-                const fareToCharge = Math.max(300, Math.round((stopBaseFare * tripFareMult * bargainMult * archMult) / 50) * 50);
+                const seatFare = Math.max(300, Math.round((stopBaseFare * tripFareMult * bargainMult * archMult) / 50) * 50);
+                const fareToCharge = seatFare + cargoFee;
 
                 // Realistic Nigerian currency rule: ₦1,000 is the highest single banknote
                 // Fares <= ₦1,000 cap at ₦500 or ₦1,000; fares > ₦1,000 allow ₦2,000 (2×₦1,000, e.g. ₦400 change on ₦1,600)
@@ -2002,6 +2224,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   patience: chosenArch === 'CORPORATE' ? 80 : 100,
                   maxPatience: 100,
                   hasBigBill: needsChange,
+                  hasBootCargo,
+                  luggageItem: hasBootCargo ? luggageItem : undefined,
+                  cargoFee: hasBootCargo ? cargoFee : 0,
                   seatedAt: remainingPassengers.length,
                   satisfaction: 'HAPPY',
                 };
@@ -2012,11 +2237,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 if (!needsChange) {
                   cashCollected += fareToCharge;
                   addFeedMessage(
-                    `🎟️ [${remainingPassengers.length}/${busCapacity}] ${archLabel} ${newPassenger.name} boarded → ${targetStop.name} (Exact ₦${fareToCharge})`
+                    hasBootCargo
+                      ? `🧳 [${remainingPassengers.length}/${busCapacity}] ${newPassenger.name} loaded ${luggageItem} in boot → ${targetStop.name} (₦${seatFare} + ₦${cargoFee} load = ₦${fareToCharge})`
+                      : `🎟️ [${remainingPassengers.length}/${busCapacity}] ${archLabel} ${newPassenger.name} boarded → ${targetStop.name} (Exact ₦${fareToCharge})`
                   );
                 } else {
                   addFeedMessage(
-                    `💵 [${remainingPassengers.length}/${busCapacity}] ${newPassenger.name} gave ₦${amountTendered.toLocaleString()} for ₦${fareToCharge} fare (Change due: ₦${changeNeeded.toLocaleString()})!`
+                    hasBootCargo
+                      ? `🧳💵 [${remainingPassengers.length}/${busCapacity}] ${newPassenger.name} loaded ${luggageItem} & gave ₦${amountTendered.toLocaleString()} for ₦${fareToCharge} (Change: ₦${changeNeeded.toLocaleString()})`
+                      : `💵 [${remainingPassengers.length}/${busCapacity}] ${newPassenger.name} gave ₦${amountTendered.toLocaleString()} for ₦${fareToCharge} fare (Change due: ₦${changeNeeded.toLocaleString()})!`
                   );
                 }
                 soundEngine.playPassengerBoarding();
@@ -2037,7 +2266,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               if (cashCollected > 0 || alightedCount > 0) {
                 onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
                 if (cashCollected > 0) {
-                  triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Exact Fare Settled`);
+                  triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Fare Settled`);
                 }
               }
 
@@ -2061,6 +2290,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           sim.isBoarding = false;
         }
       } else {
+        if (pendingBootCargoRef.current) {
+          pendingBootCargoRef.current = null;
+          setBootCargoPrompt(null);
+        }
         sim.isBoarding = false;
       }
 
@@ -2144,10 +2377,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // Terminal reached
+      // Terminal check: finish only on dedicated Mission shifts; career route lets you drive Morning-to-Night!
       if (sim.targetDistance && sim.targetDistance > 100 && sim.distanceTraveled >= sim.targetDistance && !sim.finished) {
-        sim.finished = true;
-        onFinishShift(true, getShiftSummary());
+        if (currentGameState.activeShift.id.startsWith('mission')) {
+          sim.finished = true;
+          onFinishShift(true, getShiftSummary());
+        } else if (!terminalNotifiedRef.current) {
+          terminalNotifiedRef.current = true;
+          triggerCashToast(0, '🏁 CMS Terminal Reached! Keep hustling or End Day in Feed.');
+          addFeedMessage('🏁 CMS MARINA TERMINAL REACHED! Keep driving morning-to-night, turn around for return fares, or open Feed ➔ End Day!');
+        }
       }
 
       // 5. Update 3D Three.js Engine (Only decay look yaw in 3rd-person driving, NEVER in Walk Mode!)
@@ -2156,6 +2395,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         lookRef.current.yaw *= decay;
         lookRef.current.pitch *= decay;
       }
+
+      const hasPassengerBootCargo =
+        (currentGameState.bus.passengers || []).some((p) => Boolean(p.hasBootCargo)) ||
+        Boolean(currentGameState.activeDelivery);
 
       if (engineRef.current) {
         try {
@@ -2179,6 +2422,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               isNightTrip: currentGameState.isNightTrip,
               roadDistanceTraveled: sim.distanceTraveled,
               fuelPercent: Math.round(sim.fuel),
+              vehicleHealth: Math.round(sim.health),
+              hasBootCargo: hasPassengerBootCargo,
               throttle: inp.gas ? 1.0 : 0.0,
               doorState: sim.doorState,
               bootState: bootStateRef.current,
@@ -2197,7 +2442,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           );
 
           const phys = engineRef.current.getPhysicsChassis();
-          if (phys && !isNaN(phys.position.x) && !isNaN(phys.position.z)) {
+          if (phys && Number.isFinite(phys.position.x) && Number.isFinite(phys.position.z)) {
             sim.laneOffset = phys.position.x;
             sim.distanceTraveled = Math.max(0, phys.position.z);
           }
@@ -2211,6 +2456,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             } else {
               // Gentle curb/wall deflection instead of frustrating full stop
               sim.speed = Math.max(0, sim.speed * 0.9);
+            }
+            if (collisionDamageCooldownRef.current <= 0) {
+              collisionDamageCooldownRef.current = 0.9;
+              const bullBarMult = sim.busUpgrades.heavyBullBar ? 0.45 : 1.0;
+              const healthDmg = (isHardCollision ? 10 : 3) * bullBarMult;
+              sim.health = Math.max(0, sim.health - healthDmg);
+              const nextRoundedHealth = Math.round(sim.health);
+              setHudHealth(nextRoundedHealth);
+              onUpdateSave?.({ busDurability: nextRoundedHealth });
+              setGameState((prev) => ({
+                ...prev,
+                bus: { ...prev.bus, durability: nextRoundedHealth },
+              }));
+              if (nextRoundedHealth <= 30 && !smokeWarnedRef.current) {
+                smokeWarnedRef.current = true;
+                triggerCashToast(0, `💨 Engine Smoking (${nextRoundedHealth}% Health)!`);
+                addFeedMessage(
+                  `💨 BONNET SMOKING (${nextRoundedHealth}% Health)! Too many collisions — visit a Mechanic Yard before engine fails!`
+                );
+              }
             }
             if (collisionMsg) {
               sim.comfort = Math.max(10, sim.comfort - (isHardCollision ? 8 : 2));
@@ -2243,26 +2508,96 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // 6. Decoupled UI Telemetry at 4.5 Hz & Zustand Store Sync (Zero React Churn / Freezing)
+      // 6. Decoupled UI Telemetry at 4.5 Hz & Clock Sync (Only update React states that changed!)
       if (telemetryAcc >= 0.22) {
         telemetryAcc = 0;
-        setHudSpeed(Math.round(sim.speed));
+        const rSpeed = Math.round(sim.speed);
         const calcRPM = inp.isEngineRunning ? Math.round(800 + (sim.speed / 85) * 3500) : 0;
-        setHudRPM(calcRPM);
-        setHudHeat(Math.round(sim.heat));
-        setHudFuel(Math.round(sim.fuel));
-        setHudComfort(Math.round(sim.comfort));
-        setCurrentDist(sim.distanceTraveled);
-        setActiveJuncIndex(sim.activeJunctionIndex);
-        setIsBoarding(sim.isBoarding);
+        const rHeat = Math.round(sim.heat);
+        const rFuel = Math.round(sim.fuel);
+        const rHealth = Math.round(sim.health);
+        const rComfort = Math.round(sim.comfort);
+        const rDist = Math.round(sim.distanceTraveled);
+
+        if (lastHudRef.current.speed !== rSpeed) {
+          lastHudRef.current.speed = rSpeed;
+          setHudSpeed(rSpeed);
+        }
+        if (lastHudRef.current.rpm !== calcRPM) {
+          lastHudRef.current.rpm = calcRPM;
+          setHudRPM(calcRPM);
+        }
+        if (lastHudRef.current.heat !== rHeat) {
+          lastHudRef.current.heat = rHeat;
+          setHudHeat(rHeat);
+        }
+        if (lastHudRef.current.fuel !== rFuel) {
+          lastHudRef.current.fuel = rFuel;
+          setHudFuel(rFuel);
+        }
+        if (lastHudRef.current.health !== rHealth) {
+          lastHudRef.current.health = rHealth;
+          setHudHealth(rHealth);
+        }
+        if (lastHudRef.current.comfort !== rComfort) {
+          lastHudRef.current.comfort = rComfort;
+          setHudComfort(rComfort);
+        }
+        if (lastHudRef.current.dist !== rDist) {
+          lastHudRef.current.dist = rDist;
+          setCurrentDist(sim.distanceTraveled);
+        }
+        if (lastHudRef.current.juncIdx !== sim.activeJunctionIndex) {
+          lastHudRef.current.juncIdx = sim.activeJunctionIndex;
+          setActiveJuncIndex(sim.activeJunctionIndex);
+        }
+        if (lastHudRef.current.boarding !== sim.isBoarding) {
+          lastHudRef.current.boarding = sim.isBoarding;
+          setIsBoarding(sim.isBoarding);
+        }
+
+        // Sync live world clock (ticks continuously morning to night + auto-toggles day/night lighting)
+        const wrappedMin = ((Math.floor(worldMinutesRef.current) % 1440) + 1440) % 1440;
+        if (wrappedMin !== lastSyncedMinuteRef.current) {
+          const prevMin = lastSyncedMinuteRef.current;
+          const rolledDay = wrappedMin < prevMin;
+          lastSyncedMinuteRef.current = wrappedMin;
+          const nextClock = formatWorldClock(wrappedMin);
+          const nextIsNight = isNightWorldMinutes(wrappedMin);
+          const prevIsNight = currentGameState.isNightTrip;
+
+          setGameState((prev) => ({
+            ...prev,
+            worldMinutes: wrappedMin,
+            shiftClockDisplay: nextClock,
+            isNightTrip: nextIsNight,
+            dayNumber: prev.dayNumber + (rolledDay ? 1 : 0),
+          }));
+
+          if (Math.abs(wrappedMin - lastSavedClockMinuteRef.current) >= 5 || rolledDay || nextIsNight !== prevIsNight) {
+            lastSavedClockMinuteRef.current = wrappedMin;
+            onUpdateSave?.({
+              worldMinutes: wrappedMin,
+              ...(rolledDay ? { dayNumber: currentGameState.dayNumber + 1 } : {}),
+            });
+          }
+
+          if (nextIsNight !== prevIsNight) {
+            addFeedMessage(
+              nextIsNight
+                ? `🌙 DUSK IN LAGOS (${nextClock}): Nightfall! Headlights active & +60% Night Shift fares enabled!`
+                : `☀️ DAWN OVER LAGOS (${nextClock}): Morning light is out — watch out for rush hour commuters!`
+            );
+          }
+        }
 
         // Sync high-performance telemetry to Zustand store (Zero React re-render overhead!)
         useDanfoStore.getState().updateTelemetry({
-          speedKmH: Math.round(sim.speed),
-          fuelPercent: Math.round(sim.fuel),
-          engineHeat: Math.round(sim.heat),
-          comfortMeter: Math.round(sim.comfort),
-          distanceTraveledMeters: Math.round(sim.distanceTraveled),
+          speedKmH: rSpeed,
+          fuelPercent: rFuel,
+          engineHeat: rHeat,
+          comfortMeter: rComfort,
+          distanceTraveledMeters: rDist,
           passengersCount: passengersCountRef.current,
         });
 
@@ -2284,7 +2619,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 walletNaira: nextWallet,
                 bus: {
                   ...prev.bus,
-                  fuelPercent: Math.round(sim.fuel),
+                  fuelPercent: rFuel,
                 },
               };
             });
@@ -2412,14 +2747,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           <div className="max-w-[520px] mx-auto w-full flex flex-col gap-2">
             {/* Row 1: Shift Clock Pill · Center Alerts Dropdown · Wallet Cash Pill */}
             <div className="flex items-center justify-between gap-2 pointer-events-auto">
-              {/* Top-Left: Shift Time Pill */}
+              {/* Top-Left: Live Lagos Time Pill */}
               <button
                 onClick={() => setShowAlertsDrawer((v) => !v)}
                 className="h-9 px-3 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center gap-1.5 text-xs font-semibold text-white active:scale-95 transition-transform"
-                title="Shift Clock & Street Feed"
+                title="Live Clock & Street Feed"
               >
-                <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="tabular-nums whitespace-nowrap">{gameState.shiftClockDisplay || '07:30 AM'}</span>
+                {gameState.isNightTrip ? (
+                  <Moon className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                ) : (
+                  <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                )}
+                <span className="tabular-nums whitespace-nowrap">{gameState.shiftClockDisplay || '08:00 AM'}</span>
               </button>
 
               {/* Top-Center: Collapsible Notification / Feed Pill */}
@@ -2455,7 +2794,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {showAlertsDrawer && (
               <div className="pointer-events-auto bg-stone-950/95 border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2 animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="flex items-center justify-between text-[11px] font-bold text-stone-300">
-                  <span>Lagos Street Feed · {Math.round(currentDist)}m / {gameState.targetDistanceMeters}m</span>
+                  <span>Day {gameState.dayNumber} · {Math.round(currentDist)}m driven</span>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={onOpenInventory}
@@ -2488,8 +2827,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             )}
 
-            {/* Row 2: Home Icon Button + Active Destination Pill */}
-            <div className="flex items-center gap-2 pointer-events-auto">
+            {/* Row 2: Home Icon Button + Active Destination Pill + Needs Check Pill */}
+            <div className="flex items-center gap-1.5 pointer-events-auto">
               {onGoHome && (
                 <button
                   onClick={onGoHome}
@@ -2501,7 +2840,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               )}
               <button
                 onClick={onOpenMap}
-                className="h-9 px-3.5 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center gap-2 text-xs font-semibold text-white hover:bg-stone-900 active:scale-95 transition-transform max-w-[230px]"
+                className="h-9 px-3 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center gap-1.5 text-xs font-semibold text-white hover:bg-stone-900 active:scale-95 transition-transform max-w-[180px]"
                 title="Open Lagos Corridor Map"
               >
                 <Navigation className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -2509,7 +2848,72 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   {currentJunction ? currentJunction.name : 'CMS Marina Terminal'}
                 </span>
               </button>
+              {(() => {
+                const n = gameState.needs;
+                const minNeed = Math.min(n.hunger, n.energy, n.hygiene, n.bladder, n.fun, n.social);
+                const low = minNeed <= 30;
+                return (
+                  <button
+                    onClick={() => setShowNeedsDrawer((v) => !v)}
+                    className={`h-9 px-2.5 rounded-full border shadow-lg flex items-center gap-1 text-[11px] font-bold active:scale-95 transition-transform shrink-0 ${
+                      low
+                        ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
+                        : showNeedsDrawer
+                        ? 'bg-amber-400 text-stone-950 border-amber-200'
+                        : 'bg-stone-950/90 border-white/15 text-stone-200 hover:bg-stone-900'
+                    }`}
+                    title="Check Driver Needs (Energy, Hunger, Hygiene)"
+                  >
+                    <Activity className="w-3.5 h-3.5 shrink-0" />
+                    <span>Needs</span>
+                    {low && <span className="text-[10px] font-black">!</span>}
+                  </button>
+                );
+              })()}
             </div>
+
+            {/* Expandable Driver Needs & Mid-Shift Snacks Drawer */}
+            {showNeedsDrawer && (
+              <div className="pointer-events-auto bg-stone-950/95 border border-amber-400/50 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-xs animate-in fade-in slide-in-from-top-2 duration-150">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-mono font-black text-amber-300 uppercase">
+                    Driver Needs & Snacks
+                  </span>
+                  <button
+                    onClick={() => setShowNeedsDrawer(false)}
+                    className="p-1 rounded-lg bg-stone-800 text-stone-300 hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <NeedsPanel needs={gameState.needs} />
+                {(() => {
+                  const snacks = gameState.inventory.filter(
+                    (i) => (i.category === 'MEAL' || i.category === 'GROCERY') && i.quantity > 0
+                  );
+                  if (snacks.length === 0) {
+                    return (
+                      <div className="text-[10px] font-mono text-stone-400">
+                        No snacks in bag — buy Gala/water at roadside shops or rest at Home!
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">
+                      {snacks.slice(0, 4).map((s) => (
+                        <button
+                          key={s.id}
+                          onClick={() => handleUseInventorySnack(s.id)}
+                          className="px-2 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold hover:bg-emerald-500/30 active:scale-95"
+                        >
+                          {s.icon} Use {s.name} ({s.quantity})
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
 
             {/* Row 3: Split Navigation Banner (Left) + Rounded-Square Live Mini-Map (Right) */}
             <div className="flex items-start justify-between gap-3">
@@ -2967,6 +3371,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             simRef.current.comfort = newComfort;
             setHudComfort(newComfort);
           }
+          if (newCondition !== undefined) {
+            simRef.current.health = newCondition;
+            setHudHealth(Math.round(newCondition));
+            smokeWarnedRef.current = newCondition <= 30;
+          }
           if (newUpgrades) {
             simRef.current.busUpgrades = {
               ...simRef.current.busUpgrades,
@@ -2977,9 +3386,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setGameState((prev) => {
             const nextWallet = Math.max(0, prev.walletNaira - costNaira);
             const nextUpgrades = newUpgrades ? { ...prev.bus.upgrades, ...newUpgrades } : prev.bus.upgrades;
+            const nextDurability = newCondition !== undefined ? Math.round(newCondition) : prev.bus.durability;
             onUpdateSave?.({
               walletNaira: nextWallet,
               busUpgrades: nextUpgrades,
+              busDurability: nextDurability,
             });
             return {
               ...prev,
@@ -2988,7 +3399,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 ...prev.bus,
                 heat: newHeat !== undefined ? newHeat : prev.bus.heat,
                 comfortMeter: newComfort !== undefined ? newComfort : prev.bus.comfortMeter,
-                durability: newCondition !== undefined ? newCondition : prev.bus.durability,
+                durability: nextDurability,
                 upgrades: nextUpgrades,
               },
             };
@@ -3089,6 +3500,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           <span className="text-[9px] font-mono font-black text-emerald-300 whitespace-nowrap">
             SHORTCUT BYPASS · 1.35x SPEED
           </span>
+        </div>
+      )}
+
+      {/* 🧳 HEAVY LUGGAGE BOOT GATE PROMPT (Passenger waits until Boot is OPEN & pays extra load fee!) */}
+      {!hideDrivingHud && bootCargoPrompt && bootState === 'CLOSED' && !isSteppedDown && (
+        <div className="absolute top-[244px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-3.5 py-2.5 shadow-2xl flex items-center gap-3 max-w-sm w-[92vw]">
+          <span className="text-xl shrink-0">🧳</span>
+          <div className="flex-1 min-w-0">
+            <div className="text-[9px] font-mono font-black text-amber-400 uppercase truncate">
+              {bootCargoPrompt.passengerName} · {bootCargoPrompt.itemName}
+            </div>
+            <div className="text-[11px] text-white font-bold leading-snug">
+              Open rear boot to load cargo (+₦{bootCargoPrompt.cargoFee.toLocaleString()} extra)
+            </div>
+          </div>
+          <button
+            onClick={toggleBoot}
+            className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 transition-transform cursor-pointer"
+          >
+            OPEN BOOT
+          </button>
         </div>
       )}
 
@@ -3298,6 +3730,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               onPointerDown={(e) => e.stopPropagation()}
               className="pointer-events-auto w-11 rounded-full bg-stone-950/90 border border-white/15 shadow-2xl py-1.5 flex flex-col items-center gap-1 max-h-[44dvh] overflow-y-auto"
             >
+              {/* 0. Engine Ignition Toggle */}
+              <button
+                type="button"
+                onClick={toggleEngine}
+                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex flex-col items-center justify-center transition-all active:scale-90 ${
+                  isEngineRunning
+                    ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/50'
+                    : 'bg-amber-400 text-stone-950 animate-pulse shadow-md'
+                }`}
+                title={isEngineRunning ? 'Turn Off Engine (K)' : 'Start Engine (K)'}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span className="text-[7px] font-black leading-none mt-0.5">{isEngineRunning ? 'ON' : 'START'}</span>
+              </button>
+
               {/* 1. Passenger Door Toggle */}
               <button
                 type="button"
@@ -3348,7 +3795,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 type="button"
                 onClick={onOpenPhone}
                 className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-violet-300 hover:bg-violet-200 text-stone-950 shadow-[0_0_16px_rgba(196,181,253,0.55)] flex items-center justify-center transition-all active:scale-90 my-0.5"
-                title="Open Lagos Smartphone & Dispatch (P)"
+                title="Open Lagos Smartphone & Bank App (P)"
               >
                 <Smartphone className="w-4 h-4 stroke-[2.25]" />
                 {unreadMessagesCount > 0 && (
@@ -3602,11 +4049,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* ── BOTTOM-RIGHT: Get Out / Telemetry / REVERSE + GAS Pedals ── */}
+          {/* ── BOTTOM-RIGHT: Start Engine / Get Out / Telemetry / REVERSE + GAS Pedals ── */}
           {!isSteppedDown ? (
             <div className="flex flex-col items-end gap-1.5 pointer-events-auto">
               {!isDashHidden && (
                 <>
+                  {/* Prominent Engine Start Pill when Engine is OFF */}
+                  {!isEngineRunning && hudFuel > 0 && hudHealth > 0 && (
+                    <button
+                      type="button"
+                      onClick={toggleEngine}
+                      className="h-9 px-3.5 mr-12 rounded-full bg-amber-400 hover:bg-amber-300 border-2 border-amber-200 text-stone-950 text-xs font-black font-['Bungee'] shadow-xl flex items-center gap-1.5 active:scale-95 transition-transform animate-pulse cursor-pointer"
+                      title="Crank Ignition & Start Engine (K)"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>START ENGINE</span>
+                    </button>
+                  )}
+
                   {/* Get Out Pill */}
                   <button
                     type="button"
@@ -3618,7 +4078,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <span>Get out</span>
                   </button>
 
-                  {/* Digital Speedometer + Road Name + Fuel/Gear Strip */}
+                  {/* Digital Speedometer + Road Name + Fuel/Health/Gear Strip */}
                   <div className="flex flex-col items-end pr-12 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
                     <div className="flex items-baseline gap-1">
                       <span className="text-2xl sm:text-3xl font-black text-white tabular-nums leading-none">
@@ -3630,7 +4090,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       {roadLabel}
                     </div>
                     <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold mt-0.5">
-                      <span className={hudFuel < 20 ? 'text-rose-400' : 'text-emerald-300'}>⛽ {hudFuel}%</span>
+                      <span className={hudFuel < 20 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'}>⛽ {hudFuel}%</span>
+                      <span className="text-stone-400">·</span>
+                      <span
+                        className={
+                          hudHealth <= 30
+                            ? 'text-rose-400 animate-pulse'
+                            : hudHealth <= 65
+                            ? 'text-amber-300'
+                            : 'text-emerald-300'
+                        }
+                        title="Vehicle Health (Smokes at <=30%)"
+                      >
+                        🛠️ {hudHealth}%
+                      </span>
                       <span className="text-stone-400">·</span>
                       <span className={gear === 'R' ? 'text-rose-300' : 'text-amber-300'}>{gear}</span>
                     </div>
@@ -3648,10 +4121,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         setIsGasPressed(false);
                         redReverseModeRef.current = true;
                         if (simRef.current.speed <= 2.5 || inputsRef.current.gear === 'R') {
-                          if (!inputsRef.current.isEngineRunning && simRef.current.fuel > 0) {
-                            setIsEngineRunning(true);
-                            inputsRef.current.isEngineRunning = true;
-                            soundEngine.playEngineIgnition(true);
+                          if (!inputsRef.current.isEngineRunning) {
+                            addFeedMessage('🔑 ENGINE IS OFF! Tap START ENGINE (or press K) first!');
+                            soundEngine.playEngineIgnition(false);
+                            return;
+                          }
+                          if (simRef.current.fuel <= 0 || simRef.current.health <= 0) {
+                            return;
                           }
                           if (inputsRef.current.gear !== 'R') {
                             setGear('R');
@@ -3704,13 +4180,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         e.stopPropagation();
                         try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
                         if (simRef.current.fuel <= 0) {
-                          addFeedMessage('⛽ OUT OF FUEL! Tank is empty (0%). Push/walk to a Fuel Station to refuel!');
+                          addFeedMessage('⛽ OUT OF FUEL! Tank is empty (0%). Walk to a Fuel Station to refuel!');
+                          return;
+                        }
+                        if (simRef.current.health <= 0) {
+                          addFeedMessage('🔧 ENGINE DEAD (0% Health)! Visit a Mechanic Yard to repair!');
                           return;
                         }
                         if (!inputsRef.current.isEngineRunning) {
-                          setIsEngineRunning(true);
-                          inputsRef.current.isEngineRunning = true;
-                          soundEngine.playEngineIgnition(true);
+                          soundEngine.playEngineIgnition(false);
+                          addFeedMessage('🔑 ENGINE IS OFF! Tap START ENGINE (or press K) first!');
+                          return;
                         }
                         redReverseModeRef.current = false;
                         if (inputsRef.current.gear === 'R' || inputsRef.current.gear === 'N' || inputsRef.current.gear === 'P') {
@@ -3750,6 +4230,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           ) : (
             /* ── ON-FOOT WALK MODE BUTTONS (BOTTOM-RIGHT) ── */
             <div className="flex flex-col gap-2 items-end mb-1 pointer-events-auto">
+              <button
+                type="button"
+                onClick={onOpenPhone}
+                className="relative px-4 py-2.5 bg-violet-300 hover:bg-violet-200 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-2xl border-2 border-violet-100 active:scale-95 flex items-center gap-2 cursor-pointer"
+                title="Open Smartphone & Bank App"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>PHONE</span>
+                {unreadMessagesCount > 0 && (
+                  <span className="w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                    {unreadMessagesCount}
+                  </span>
+                )}
+              </button>
               {onGoHome && (
                 <button
                   onClick={onGoHome}
@@ -3809,6 +4303,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             }`}
           >
             🧳 BOOT: {bootState}
+          </button>
+          <button
+            onClick={onOpenPhone}
+            className="px-2.5 py-1 bg-violet-400/25 hover:bg-violet-400/35 text-violet-200 border border-violet-400/60 rounded-full text-[10px] font-mono font-bold active:scale-95 cursor-pointer flex items-center gap-1"
+          >
+            <Smartphone className="w-3 h-3" />
+            <span>PHONE</span>
           </button>
           <button
             onClick={() => {

@@ -109,7 +109,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
         </div>
 
         {/* Vehicle Condition Diagnostics */}
-        <div className="grid grid-cols-3 gap-2 p-2.5 bg-stone-900/80 border border-stone-800 rounded-xl text-center font-mono">
+        <div className="grid grid-cols-4 gap-1.5 p-2.5 bg-stone-900/80 border border-stone-800 rounded-xl text-center font-mono">
           <div className="p-1">
             <span className="text-[9px] text-stone-400 block flex items-center justify-center gap-1">
               <Thermometer className="w-3 h-3 text-sky-400" />
@@ -124,6 +124,23 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
             </span>
             <span className="text-[8px] text-stone-500 block">
               {engineHeat > 80 ? 'DANGER' : 'COOL'}
+            </span>
+          </div>
+
+          <div className="p-1 border-l border-stone-800">
+            <span className="text-[9px] text-stone-400 block flex items-center justify-center gap-1">
+              <Wrench className="w-3 h-3 text-emerald-400" />
+              HEALTH
+            </span>
+            <span
+              className={`text-sm font-black tabular-nums ${
+                busCondition <= 30 ? 'text-rose-400 animate-pulse' : busCondition < 65 ? 'text-amber-400' : 'text-emerald-400'
+              }`}
+            >
+              {Math.round(busCondition)}%
+            </span>
+            <span className="text-[8px] text-stone-500 block">
+              {busCondition <= 30 ? 'SMOKING!' : 'BODY OK'}
             </span>
           </div>
 
@@ -155,7 +172,38 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
         {/* Available Mechanic Services */}
         <div className="mt-3 flex flex-col gap-2">
           <div className="text-[10px] font-mono text-stone-400 font-bold uppercase tracking-wider">
-            Available Services & Upgrades:
+            Available Services &amp; Upgrades:
+          </div>
+
+          {/* 0. Full Engine & Bodywork Repair (Restores 100% Vehicle Health & stops hood smoke) */}
+          <div className="p-3 bg-stone-900/90 border border-rose-500/40 rounded-xl flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-400/40 flex items-center justify-center text-lg shrink-0">
+                🔧
+              </div>
+              <div>
+                <div className="text-xs font-bold text-white">Engine &amp; Bodywork Repair (100% Health)</div>
+                <div className="text-[10px] text-stone-400">
+                  Fixes accident dents, clears engine smoke, restores 100% health
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={walletNaira < Math.max(400, Math.round((100 - busCondition) * 10)) || busCondition >= 99 || isServicing}
+              onClick={() => {
+                const cost = Math.max(400, Math.round((100 - busCondition) * 10));
+                handleApplyService('Engine & Bodywork Repair', cost, () => ({
+                  newCondition: 100,
+                  newHeat: Math.min(engineHeat, 30),
+                }));
+              }}
+              className="py-1.5 px-3 bg-rose-500 hover:bg-rose-400 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition"
+            >
+              {busCondition >= 99
+                ? '100% HEALTHY'
+                : `₦${Math.max(400, Math.round((100 - busCondition) * 10)).toLocaleString()} • REPAIR`}
+            </button>
           </div>
 
           {/* 1. Radiator & Coolant Flush */}

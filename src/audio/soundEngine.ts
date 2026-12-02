@@ -723,52 +723,77 @@ class DanfoSoundEngine {
     if (turnOn) {
       this.isEngineRunningState = true;
 
-      // 0. Ignition switch mechanical click
+      // 0. Heavy key-turn ignition relay click & mechanical dash thunk
       const clickOsc = this.ctx.createOscillator();
       const clickGain = this.ctx.createGain();
       clickOsc.type = 'triangle';
-      clickOsc.frequency.setValueAtTime(800, t);
-      clickOsc.frequency.exponentialRampToValueAtTime(120, t + 0.04);
-      clickGain.gain.setValueAtTime(0.35, t);
-      clickGain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      clickOsc.frequency.setValueAtTime(980, t);
+      clickOsc.frequency.exponentialRampToValueAtTime(140, t + 0.04);
+      clickGain.gain.setValueAtTime(0.38, t);
+      clickGain.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
       clickOsc.connect(clickGain);
       clickGain.connect(this.ctx.destination);
       clickOsc.start(t);
-      clickOsc.stop(t + 0.05);
+      clickOsc.stop(t + 0.055);
 
-      // 1. High-pitched starter motor electrical whine & alternator hum
+      // 0b. Bandpass-filtered noise buffer for realistic starter gear whine + belt chirp + air intake
+      const noiseBufLen = Math.floor(this.ctx.sampleRate * 0.95);
+      const noiseBuf = this.ctx.createBuffer(1, noiseBufLen, this.ctx.sampleRate);
+      const noiseData = noiseBuf.getChannelData(0);
+      for (let i = 0; i < noiseBufLen; i++) {
+        noiseData[i] = (Math.random() * 2 - 1);
+      }
+
+      const starterNoise = this.ctx.createBufferSource();
+      starterNoise.buffer = noiseBuf;
+      const starterBand = this.ctx.createBiquadFilter();
+      starterBand.type = 'bandpass';
+      starterBand.frequency.setValueAtTime(1150, t + 0.04);
+      starterBand.frequency.linearRampToValueAtTime(1750, t + 0.56);
+      starterBand.Q.value = 3.2;
+      const starterNoiseGain = this.ctx.createGain();
+      starterNoiseGain.gain.setValueAtTime(0.14, t + 0.04);
+      starterNoiseGain.gain.linearRampToValueAtTime(0.22, t + 0.45);
+      starterNoiseGain.gain.exponentialRampToValueAtTime(0.002, t + 0.68);
+      starterNoise.connect(starterBand);
+      starterBand.connect(starterNoiseGain);
+      starterNoiseGain.connect(this.ctx.destination);
+      starterNoise.start(t + 0.04);
+      starterNoise.stop(t + 0.72);
+
+      // 1. Starter motor electrical armature whine
       const starterOsc = this.ctx.createOscillator();
       const starterGain = this.ctx.createGain();
       starterOsc.type = 'sawtooth';
-      starterOsc.frequency.setValueAtTime(240, t + 0.04);
-      starterOsc.frequency.linearRampToValueAtTime(360, t + 0.48);
-      starterGain.gain.setValueAtTime(0.12, t + 0.04);
-      starterGain.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
+      starterOsc.frequency.setValueAtTime(215, t + 0.04);
+      starterOsc.frequency.linearRampToValueAtTime(340, t + 0.54);
+      starterGain.gain.setValueAtTime(0.09, t + 0.04);
+      starterGain.gain.exponentialRampToValueAtTime(0.001, t + 0.58);
       starterOsc.connect(starterGain);
       starterGain.connect(this.ctx.destination);
       starterOsc.start(t + 0.04);
-      starterOsc.stop(t + 0.54);
+      starterOsc.stop(t + 0.6);
 
-      // 2. 5 heavy diesel compression crank pulses ("chug-chug-chug-chug-VROOM!")
+      // 2. 5 heavy diesel compression crank pulses ("krr-krr-krr-krr-BROOM!")
       for (let i = 0; i < 5; i++) {
-        const ct = t + 0.05 + i * 0.095;
+        const ct = t + 0.055 + i * 0.105;
         const osc = this.ctx.createOscillator();
         const sub = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         const filter = this.ctx.createBiquadFilter();
 
-        osc.type = 'square';
+        osc.type = 'sawtooth';
         sub.type = 'triangle';
-        osc.frequency.setValueAtTime(160, ct);
-        osc.frequency.exponentialRampToValueAtTime(50, ct + 0.075);
-        sub.frequency.setValueAtTime(90, ct);
-        sub.frequency.exponentialRampToValueAtTime(35, ct + 0.075);
+        osc.frequency.setValueAtTime(145 - i * 4, ct);
+        osc.frequency.exponentialRampToValueAtTime(42, ct + 0.085);
+        sub.frequency.setValueAtTime(84, ct);
+        sub.frequency.exponentialRampToValueAtTime(30, ct + 0.085);
 
         filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(650, ct);
+        filter.frequency.setValueAtTime(580, ct);
 
-        gain.gain.setValueAtTime(0.3, ct);
-        gain.gain.exponentialRampToValueAtTime(0.005, ct + 0.085);
+        gain.gain.setValueAtTime(0.32, ct);
+        gain.gain.exponentialRampToValueAtTime(0.006, ct + 0.095);
 
         osc.connect(filter);
         sub.connect(filter);
@@ -777,12 +802,27 @@ class DanfoSoundEngine {
 
         osc.start(ct);
         sub.start(ct);
-        osc.stop(ct + 0.09);
-        sub.stop(ct + 0.09);
+        osc.stop(ct + 0.1);
+        sub.stop(ct + 0.1);
       }
 
-      // 3. Deep diesel combustion roar & rev flare ("VROOOOM!")
-      const catchTime = t + 0.52;
+      // 3. Deep diesel combustion catch, intake whoosh & rev flare ("BROOOOM-purr")
+      const catchTime = t + 0.58;
+      const exhaustNoise = this.ctx.createBufferSource();
+      exhaustNoise.buffer = noiseBuf;
+      const exhaustLow = this.ctx.createBiquadFilter();
+      exhaustLow.type = 'lowpass';
+      exhaustLow.frequency.setValueAtTime(420, catchTime);
+      exhaustLow.frequency.exponentialRampToValueAtTime(160, catchTime + 0.65);
+      const exhaustGain = this.ctx.createGain();
+      exhaustGain.gain.setValueAtTime(0.26, catchTime);
+      exhaustGain.gain.exponentialRampToValueAtTime(0.01, catchTime + 0.72);
+      exhaustNoise.connect(exhaustLow);
+      exhaustLow.connect(exhaustGain);
+      exhaustGain.connect(this.ctx.destination);
+      exhaustNoise.start(catchTime);
+      exhaustNoise.stop(catchTime + 0.75);
+
       const roar = this.ctx.createOscillator();
       const roarSub = this.ctx.createOscillator();
       const roarFilter = this.ctx.createBiquadFilter();
@@ -791,21 +831,21 @@ class DanfoSoundEngine {
       roar.type = 'sawtooth';
       roarSub.type = 'triangle';
 
-      // Rev pitch flare up to 220Hz then settles into 65Hz idling
-      roar.frequency.setValueAtTime(60, catchTime);
-      roar.frequency.exponentialRampToValueAtTime(220, catchTime + 0.25);
-      roar.frequency.exponentialRampToValueAtTime(65, catchTime + 0.75);
+      // Rev pitch flare up then settles into rugged diesel idle
+      roar.frequency.setValueAtTime(54, catchTime);
+      roar.frequency.exponentialRampToValueAtTime(185, catchTime + 0.24);
+      roar.frequency.exponentialRampToValueAtTime(58, catchTime + 0.78);
 
-      roarSub.frequency.setValueAtTime(45, catchTime);
-      roarSub.frequency.exponentialRampToValueAtTime(110, catchTime + 0.25);
-      roarSub.frequency.exponentialRampToValueAtTime(38, catchTime + 0.75);
+      roarSub.frequency.setValueAtTime(38, catchTime);
+      roarSub.frequency.exponentialRampToValueAtTime(95, catchTime + 0.24);
+      roarSub.frequency.exponentialRampToValueAtTime(34, catchTime + 0.78);
 
       roarFilter.type = 'lowpass';
-      roarFilter.frequency.setValueAtTime(1400, catchTime);
-      roarFilter.frequency.linearRampToValueAtTime(480, catchTime + 0.75);
+      roarFilter.frequency.setValueAtTime(1250, catchTime);
+      roarFilter.frequency.linearRampToValueAtTime(420, catchTime + 0.78);
 
-      roarGain.gain.setValueAtTime(0.48, catchTime);
-      roarGain.gain.exponentialRampToValueAtTime(0.07, catchTime + 0.8);
+      roarGain.gain.setValueAtTime(0.46, catchTime);
+      roarGain.gain.exponentialRampToValueAtTime(0.075, catchTime + 0.84);
 
       roar.connect(roarFilter);
       roarSub.connect(roarFilter);
@@ -814,15 +854,15 @@ class DanfoSoundEngine {
 
       roar.start(catchTime);
       roarSub.start(catchTime);
-      roar.stop(catchTime + 0.85);
-      roarSub.stop(catchTime + 0.85);
+      roar.stop(catchTime + 0.88);
+      roarSub.stop(catchTime + 0.88);
 
       // Start continuous idling engine sound right after
       setTimeout(() => {
         if (!this.isMuted && this.isEngineRunningState) {
           this.updateEngine(0);
         }
-      }, 780);
+      }, 820);
     } else {
       this.isEngineRunningState = false;
       this.stopEngine();

@@ -73,8 +73,10 @@ export class RoadManager {
   private raycaster: THREE.Raycaster = new THREE.Raycaster();
   private downVector: THREE.Vector3 = new THREE.Vector3(0, -1, 0);
   private rayOrigin: THREE.Vector3 = new THREE.Vector3();
+  private tmpPlayerPoint: THREE.Vector3 = new THREE.Vector3();
 
   // Shared materials & textures for fast tile instantiation (disposed only when manager disposes)
+  private textureCache: Map<string, THREE.CanvasTexture> = new Map();
   private sharedAsphaltMat: THREE.MeshStandardMaterial;
   private sharedSideStreetMat: THREE.MeshStandardMaterial;
   private sharedGutterWallMat: THREE.MeshStandardMaterial;
@@ -162,6 +164,14 @@ export class RoadManager {
 
     // Initial pre-warm of tiles around starting point (including -150m mirror buffer behind z=0)
     this.update(0, 0);
+  }
+
+  private getCachedTexture(key: string, factory: () => THREE.CanvasTexture): THREE.CanvasTexture {
+    const existing = this.textureCache.get(key);
+    if (existing) return existing;
+    const tex = factory();
+    this.textureCache.set(key, tex);
+    return tex;
   }
 
   /**
@@ -350,9 +360,9 @@ export class RoadManager {
       raycastHit = hits.length > 0;
 
       // Check bounding-box turnoff triggers on current tile
-      const playerPoint = new THREE.Vector3(playerX, 0.5, playerZ);
+      this.tmpPlayerPoint.set(playerX, 0.5, playerZ);
       for (const trigger of activeTile.turnoffBoxes) {
-        if (trigger.box.containsPoint(playerPoint)) {
+        if (trigger.box.containsPoint(this.tmpPlayerPoint)) {
           this.currentCorridor = trigger.targetCorridor;
           break;
         }
@@ -623,9 +633,8 @@ export class RoadManager {
         // Wide circular asphalt ring, yellow/black hazard curbs, central monument
         // & clocktower, rotating 3-sided high-rise billboard pylons, street vendors
         // with colorful tarps, hawkers carrying Gala/Lacasera trays, parked yellow
-        // Keke Marwas, and signalized approach entry slip lanes!
+        // Keke Marwas — free-flowing roundabout (no phantom traffic light stop!)
         // ==========================================================
-        this.trafficLights.registerJunction(key, streetName, worldZ, 14, 3, 14);
 
         // 1. Roundabout Asphalt Apron Slab proportioned cleanly inside 28m road
         const ringApron = new THREE.Mesh(
@@ -646,7 +655,7 @@ export class RoadManager {
         group.add(grassIsland);
 
         // 3. Lagos Hazard Curb Ring (Yellow and Black Checkers)
-        const curbTex = createCurbTexture();
+        const curbTex = this.getCachedTexture('curb-tex', () => createCurbTexture());
         const curbMat = new THREE.MeshStandardMaterial({
           map: curbTex,
           roughness: 0.7,
@@ -704,7 +713,9 @@ export class RoadManager {
         group.add(flagRibbon);
 
         // 5. Compact Overhead Advertising Billboard Pylon
-        const billboardTex = createSignboardTexture('PEAK MILK', 'STRONGER EVERY DAY', '#1e3a8a');
+        const billboardTex = this.getCachedTexture('billboard-peak-milk', () =>
+          createSignboardTexture('PEAK MILK', 'STRONGER EVERY DAY', '#1e3a8a')
+        );
         const billboardPanel = new THREE.Mesh(
           new THREE.BoxGeometry(0.12, 1.5, 3.0),
           new THREE.MeshBasicMaterial({ map: billboardTex })
@@ -714,7 +725,9 @@ export class RoadManager {
         group.add(billboardPanel);
 
         // 6. Roundabout Blue Directional Signposts
-        const rSignTex = createRoundaboutSignTexture(streetName);
+        const rSignTex = this.getCachedTexture(`roundabout-sign:${streetName}`, () =>
+          createRoundaboutSignTexture(streetName)
+        );
         const rSignMesh = new THREE.Mesh(
           new THREE.BoxGeometry(0.1, 1.8, 3.2),
           new THREE.MeshBasicMaterial({ map: rSignTex })
@@ -828,7 +841,10 @@ export class RoadManager {
 
           const pierCurb = new THREE.Mesh(
             new THREE.BoxGeometry(1.8, 1.2, 3.6),
-            new THREE.MeshStandardMaterial({ map: createCurbTexture(), roughness: 0.6 })
+            new THREE.MeshStandardMaterial({
+              map: this.getCachedTexture('curb-tex', () => createCurbTexture()),
+              roughness: 0.6,
+            })
           );
           pierCurb.position.set(px, 0.6, 0);
           group.add(pierCurb);
@@ -928,10 +944,12 @@ export class RoadManager {
         crossbar.position.set(0, 6.3, 0);
         gantryGroup.add(crossbar);
 
-        const gantrySignTex = createHighwayGantrySignTexture(
-          'THIRD MAINLAND BRIDGE • CMS • VI',
-          'IKORODU / GBAGADA',
-          'AIRPORT ROAD / IKEJA'
+        const gantrySignTex = this.getCachedTexture('highway-gantry-tmb', () =>
+          createHighwayGantrySignTexture(
+            'THIRD MAINLAND BRIDGE • CMS • VI',
+            'IKORODU / GBAGADA',
+            'AIRPORT ROAD / IKEJA'
+          )
         );
         const gantrySignBoard = new THREE.Mesh(
           new THREE.BoxGeometry(24.0, 2.5, 0.14),
@@ -971,7 +989,9 @@ export class RoadManager {
         const stopTitle = bestDist <= 140 ? nearestJ.name : streetName;
         const nextTitle = bestDist <= 140 ? (nearestJ.nextStopName || nearestJ.destinationTag) : 'CMS MARINA';
         const stopUid = bestDist <= 140 ? nearestJ.uid : `BAY-${gridZ}`;
-        const stopBannerTex = createBusStopSignTexture(stopTitle, nextTitle, stopUid, false);
+        const stopBannerTex = this.getCachedTexture(`bus-stop-sign:${stopUid}:${stopTitle}`, () =>
+          createBusStopSignTexture(stopTitle, nextTitle, stopUid, false)
+        );
 
         // 1. Indented Bus Bay Asphalt Slab
         const baySlab = new THREE.Mesh(
@@ -1233,7 +1253,9 @@ export class RoadManager {
         group.add(zincRoof);
 
         // Shopfront Signboard
-        const signTex = createSignboardTexture(labelPair[0], labelPair[1], '#b45309');
+        const signTex = this.getCachedTexture(`abeg-sign:${labelPair[0]}`, () =>
+          createSignboardTexture(labelPair[0], labelPair[1], '#b45309')
+        );
         const signBoard = new THREE.Mesh(
           new THREE.BoxGeometry(0.1, 0.65, 3.4),
           new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.5 })
@@ -1296,6 +1318,9 @@ export class RoadManager {
    */
   private disposeTileSafely(tile: RoadTileRecord) {
     this.scene.remove(tile.group);
+    if (tile.gridX === 0) {
+      this.trafficLights.removeJunction(tile.key);
+    }
 
     const sharedMats = new Set<THREE.Material>([
       this.sharedAsphaltMat,
@@ -1309,6 +1334,7 @@ export class RoadManager {
       ...this.sharedTarpMats,
       ...this.sharedAbegShopMats,
     ]);
+    const cachedTextures = new Set<THREE.Texture>(this.textureCache.values());
 
     tile.group.traverse((obj: any) => {
       if (obj.isMesh) {
@@ -1319,7 +1345,7 @@ export class RoadManager {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (const m of mats) {
             if (!sharedMats.has(m)) {
-              if (m.map && typeof m.map.dispose === 'function') {
+              if (m.map && !cachedTextures.has(m.map) && typeof m.map.dispose === 'function') {
                 m.map.dispose();
               }
               m.dispose();
@@ -1333,5 +1359,19 @@ export class RoadManager {
   public dispose() {
     this.tiles.forEach((tile) => this.disposeTileSafely(tile));
     this.tiles.clear();
+    this.trafficLights.dispose();
+    this.textureCache.forEach((tex) => tex.dispose());
+    this.textureCache.clear();
+    this.sharedAsphaltMat.map?.dispose();
+    this.sharedAsphaltMat.dispose();
+    this.sharedSideStreetMat.dispose();
+    this.sharedGutterWallMat.dispose();
+    this.sharedGutterWaterMat.dispose();
+    this.sharedRustedZincMat.dispose();
+    this.sharedWeatheredWallMat.dispose();
+    this.sharedWoodTableMat.dispose();
+    this.sharedConcreteDividerMat.dispose();
+    this.sharedTarpMats.forEach((m) => m.dispose());
+    this.sharedAbegShopMats.forEach((m) => m.dispose());
   }
 }

@@ -43,6 +43,7 @@ interface PhoneModalProps {
   addFeedMessage: (msg: string) => void;
   onStartShift?: () => void;
   onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL') => void;
+  onUpdateBalances?: (newWallet: number, newBank: number, logMessage: string) => void;
 }
 
 type PhoneApp = 
@@ -67,6 +68,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   addFeedMessage,
   onStartShift,
   onOpenPosOrBank,
+  onUpdateBalances,
 }) => {
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
@@ -79,6 +81,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     'post-4': 42100,
     'post-5': 55240,
   });
+  const [bankTab, setBankTab] = useState<'OVERVIEW' | 'TRANSFER' | 'SHOP'>('OVERVIEW');
+  const [transferRecipient, setTransferRecipient] = useState<string>('Conductor Rasaki');
+  const [transferAmount, setTransferAmount] = useState<number>(2000);
+  const [bankLogs, setBankLogs] = useState<Array<{ id: string; title: string; amount: number; kind: 'CREDIT' | 'DEBIT'; time: string }>>([
+    { id: 'init-1', title: 'Eko Trust Account Active', amount: 0, kind: 'CREDIT', time: '08:00 AM' },
+  ]);
 
   if (!isOpen) return null;
 
@@ -92,7 +100,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       return;
     }
 
+    const payWithBank = (gameState.bankBalanceNaira || 0) >= cost;
+    const nextWallet = payWithBank ? gameState.walletNaira : gameState.walletNaira - cost;
+    const nextBank = payWithBank ? (gameState.bankBalanceNaira || 0) - cost : gameState.bankBalanceNaira || 0;
+    const liveClock = gameState.shiftClockDisplay || '08:00 AM';
+
     soundEngine.playCoin();
+    onUpdateBalances?.(nextWallet, nextBank, `✅ BANK DEBIT: ₦${cost.toLocaleString()} paid for ${type}!`);
+    setBankLogs((prev) => [
+      { id: `tx-${Date.now()}`, title: `Bill Payment: ${type}`, amount: cost, kind: 'DEBIT', time: liveClock },
+      ...prev.slice(0, 9),
+    ]);
     setGameState((prev) => {
       let updatedHouse = { ...prev.house };
       let updatedRent = prev.rentDue;
@@ -116,12 +134,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         return m;
       });
 
-      const payWithBank = (prev.bankBalanceNaira || 0) >= cost;
-
       return {
         ...prev,
-        bankBalanceNaira: payWithBank ? (prev.bankBalanceNaira || 0) - cost : prev.bankBalanceNaira,
-        walletNaira: payWithBank ? prev.walletNaira : prev.walletNaira - cost,
+        bankBalanceNaira: nextBank,
+        walletNaira: nextWallet,
         house: updatedHouse,
         rentDue: updatedRent,
         nepaBillDue: updatedNepa,
@@ -129,7 +145,133 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       };
     });
 
-    addFeedMessage(`✅ BANK DEBIT: ₦${cost.toLocaleString()} paid for ${type}! Transaction approved.`);
+    if (!onUpdateBalances) {
+      addFeedMessage(`✅ BANK DEBIT: ₦${cost.toLocaleString()} paid for ${type}! Transaction approved.`);
+    }
+  };
+
+  const handleWalletBankMove = (direction: 'TO_BANK' | 'TO_WALLET', amount: number) => {
+    const cleanAmt = Math.max(0, Math.round(amount));
+    if (cleanAmt <= 0) return;
+    const currentWallet = gameState.walletNaira;
+    const currentBank = gameState.bankBalanceNaira || 0;
+    const liveClock = gameState.shiftClockDisplay || '08:00 AM';
+
+    if (direction === 'TO_BANK') {
+      if (currentWallet < cleanAmt) {
+        addFeedMessage(`⚠️ Not enough cash in wallet (₦${currentWallet.toLocaleString()}) to deposit ₦${cleanAmt.toLocaleString()}.`);
+        return;
+      }
+      const nextWallet = currentWallet - cleanAmt;
+      const nextBank = currentBank + cleanAmt;
+      soundEngine.playBankTellerStamp();
+      onUpdateBalances?.(nextWallet, nextBank, `🏦 MOBILE DEPOSIT: Moved ₦${cleanAmt.toLocaleString()} from Wallet to Bank.`);
+      setGameState((prev) => ({ ...prev, walletNaira: nextWallet, bankBalanceNaira: nextBank }));
+      setBankLogs((prev) => [
+        { id: `tx-${Date.now()}`, title: 'Wallet → Bank Transfer', amount: cleanAmt, kind: 'CREDIT', time: liveClock },
+        ...prev.slice(0, 9),
+      ]);
+    } else {
+      if (currentBank < cleanAmt) {
+        addFeedMessage(`⚠️ Insufficient bank balance (₦${currentBank.toLocaleString()}) for ₦${cleanAmt.toLocaleString()} withdrawal.`);
+        return;
+      }
+      const nextWallet = currentWallet + cleanAmt;
+      const nextBank = currentBank - cleanAmt;
+      soundEngine.playCoin();
+      onUpdateBalances?.(nextWallet, nextBank, `💵 E-WALLET CASHOUT: Moved ₦${cleanAmt.toLocaleString()} from Bank to Pocket.`);
+      setGameState((prev) => ({ ...prev, walletNaira: nextWallet, bankBalanceNaira: nextBank }));
+      setBankLogs((prev) => [
+        { id: `tx-${Date.now()}`, title: 'Bank → Wallet Cashout', amount: cleanAmt, kind: 'DEBIT', time: liveClock },
+        ...prev.slice(0, 9),
+      ]);
+    }
+  };
+
+  const handleRecipientTransfer = () => {
+    const cleanAmt = Math.max(100, Math.round(transferAmount || 0));
+    const currentBank = gameState.bankBalanceNaira || 0;
+    const liveClock = gameState.shiftClockDisplay || '08:00 AM';
+    if (currentBank < cleanAmt) {
+      addFeedMessage(`⚠️ Bank balance too low! Deposit cash or earn fares before transferring ₦${cleanAmt.toLocaleString()}.`);
+      return;
+    }
+    const nextBank = currentBank - cleanAmt;
+    soundEngine.playCoin();
+    const credGain = transferRecipient.includes('Chairman') || transferRecipient.includes('Conductor') ? 2 : 1;
+    onUpdateBalances?.(
+      gameState.walletNaira,
+      nextBank,
+      `💸 BANK TRANSFER: Sent ₦${cleanAmt.toLocaleString()} to ${transferRecipient}! (+${credGain} Cred)`
+    );
+    setGameState((prev) => ({
+      ...prev,
+      bankBalanceNaira: nextBank,
+      streetCred: prev.streetCred + credGain,
+    }));
+    setBankLogs((prev) => [
+      { id: `tx-${Date.now()}`, title: `Transfer to ${transferRecipient}`, amount: cleanAmt, kind: 'DEBIT', time: liveClock },
+      ...prev.slice(0, 9),
+    ]);
+  };
+
+  const handleBankOnlinePurchase = (
+    item: { id: string; name: string; price: number; kind: 'FUEL' | 'BOOST' | 'SNACK' | 'COOLANT' }
+  ) => {
+    const currentBank = gameState.bankBalanceNaira || 0;
+    const liveClock = gameState.shiftClockDisplay || '08:00 AM';
+    if (currentBank < item.price) {
+      addFeedMessage(`⚠️ Insufficient bank funds for ${item.name} (₦${item.price.toLocaleString()})!`);
+      return;
+    }
+    const nextBank = currentBank - item.price;
+    soundEngine.playCoin();
+    onUpdateBalances?.(
+      gameState.walletNaira,
+      nextBank,
+      `🛒 ONLINE PURCHASE: Bought ${item.name} for ₦${item.price.toLocaleString()} via Eko Bank!`
+    );
+    setGameState((prev) => {
+      if (item.kind === 'FUEL') {
+        return {
+          ...prev,
+          bankBalanceNaira: nextBank,
+          bus: { ...prev.bus, fuelPercent: Math.min(100, prev.bus.fuelPercent + 25) },
+        };
+      }
+      if (item.kind === 'BOOST') {
+        return {
+          ...prev,
+          bankBalanceNaira: nextBank,
+          boostCanisters: (prev.boostCanisters || 0) + 2,
+        };
+      }
+      if (item.kind === 'COOLANT') {
+        return {
+          ...prev,
+          bankBalanceNaira: nextBank,
+          bus: {
+            ...prev.bus,
+            heat: 20,
+            durability: Math.min(100, (prev.bus.durability ?? 100) + 15),
+          },
+        };
+      }
+      return {
+        ...prev,
+        bankBalanceNaira: nextBank,
+        needs: {
+          ...prev.needs,
+          hunger: Math.min(100, prev.needs.hunger + 35),
+          energy: Math.min(100, prev.needs.energy + 18),
+        },
+        hustleMeter: Math.min(100, prev.hustleMeter + 20),
+      };
+    });
+    setBankLogs((prev) => [
+      { id: `tx-${Date.now()}`, title: `Shop: ${item.name}`, amount: item.price, kind: 'DEBIT', time: liveClock },
+      ...prev.slice(0, 9),
+    ]);
   };
 
   // Order Chowdeck Takeout
@@ -239,13 +381,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
         {/* Top Status Bar */}
         <div className="h-10 pt-2 px-7 flex items-center justify-between text-xs text-white z-40 shrink-0 font-medium select-none">
-          <span className="font-semibold text-[13px] tracking-tight">11:57</span>
+          <span className="font-semibold text-[12px] tracking-tight font-mono">
+            {gameState.shiftClockDisplay || '08:00 AM'}
+          </span>
           <div className="flex items-center gap-1.5 opacity-90 text-[11px]">
             <span className="font-mono text-[10px]">4G</span>
             <Wifi className="w-3.5 h-3.5" />
             <div className="flex items-center gap-0.5">
-              <span className="text-[10px]">19%</span>
-              <Battery className="w-4 h-4 text-amber-400" />
+              <span className="text-[10px]">84%</span>
+              <Battery className="w-4 h-4 text-emerald-400" />
             </div>
           </div>
         </div>
@@ -271,11 +415,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             <div className="flex-1 flex flex-col justify-between p-6 pt-4 overflow-y-auto">
               {/* Header Big Clock & Date */}
               <div className="pt-2 text-white">
-                <h1 className="text-5xl font-extralight tracking-tight font-sans">
-                  11:57
+                <h1 className="text-4xl font-extralight tracking-tight font-sans tabular-nums">
+                  {gameState.shiftClockDisplay || '08:00 AM'}
                 </h1>
                 <p className="text-xs text-stone-300 font-medium mt-1">
-                  Tuesday, 6 October · Lagos
+                  Day {gameState.dayNumber || 1} · {gameState.isNightTrip ? '🌙 Night Shift' : '☀️ Day Shift'} · Lagos
                 </p>
               </div>
 
@@ -513,107 +657,278 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <h2 className="font-bold text-sm text-purple-400 font-mono">Eko Trust Mobile Bank</h2>
               </div>
 
-              <div className="flex-1 p-4 overflow-y-auto space-y-4">
-                {/* Bank Balance vs Wallet Cash Cards */}
-                <div className="p-4 bg-gradient-to-br from-indigo-900 via-purple-900 to-stone-900 rounded-2xl border border-purple-500/30 text-white shadow-xl space-y-3">
+              <div className="flex-1 p-4 overflow-y-auto space-y-3.5">
+                {/* Bank Balance vs Wallet Cash Card */}
+                <div className="p-4 bg-gradient-to-br from-indigo-900 via-purple-900 to-stone-900 rounded-2xl border border-purple-500/30 text-white shadow-xl space-y-2.5">
                   <div>
                     <div className="text-[10px] uppercase font-mono text-purple-300 tracking-wider">
-                      Eko Zenith Bank Account Balance
+                      Bank Account Balance
                     </div>
                     <div className="text-2xl font-black font-mono text-sky-300 tabular-nums">
                       ₦{(gameState.bankBalanceNaira || 0).toLocaleString()}
                     </div>
                   </div>
                   <div className="pt-2 border-t border-white/10 flex items-center justify-between text-xs font-mono">
-                    <span className="text-stone-300">Physical Cash in Wallet:</span>
+                    <span className="text-stone-300">Physical Pocket Cash:</span>
                     <span className="text-emerald-400 font-black tabular-nums">
                       ₦{gameState.walletNaira.toLocaleString()}
                     </span>
                   </div>
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    <button
+                      onClick={() => handleWalletBankMove('TO_BANK', Math.min(gameState.walletNaira, 5000))}
+                      disabled={gameState.walletNaira <= 0}
+                      className="py-1.5 px-2 bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-mono font-black text-[10px] rounded-xl cursor-pointer"
+                    >
+                      ⬇ Deposit ₦{Math.min(gameState.walletNaira, 5000).toLocaleString()}
+                    </button>
+                    <button
+                      onClick={() => handleWalletBankMove('TO_WALLET', Math.min(gameState.bankBalanceNaira || 0, 5000))}
+                      disabled={(gameState.bankBalanceNaira || 0) <= 0}
+                      className="py-1.5 px-2 bg-sky-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-mono font-black text-[10px] rounded-xl cursor-pointer"
+                    >
+                      ⬆ Withdraw ₦{Math.min(gameState.bankBalanceNaira || 0, 5000).toLocaleString()}
+                    </button>
+                  </div>
                   {onOpenPosOrBank && (
-                    <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         onClick={() => {
                           onClose();
                           onOpenPosOrBank('POS_KIOSK');
                         }}
-                        className="py-2 px-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-mono font-black text-[10px] rounded-xl shadow cursor-pointer"
+                        className="py-1.5 px-2 bg-amber-400/90 hover:bg-amber-300 text-stone-950 font-mono font-black text-[10px] rounded-xl cursor-pointer"
                       >
-                        💳 POS Kiosk (≤₦100k)
+                        💳 POS Kiosk
                       </button>
                       <button
                         onClick={() => {
                           onClose();
                           onOpenPosOrBank('BANK_HALL');
                         }}
-                        className="py-2 px-2 bg-rose-500 hover:bg-rose-400 text-white font-mono font-black text-[10px] rounded-xl shadow cursor-pointer"
+                        className="py-1.5 px-2 bg-rose-500/90 hover:bg-rose-400 text-white font-mono font-black text-[10px] rounded-xl cursor-pointer"
                       >
-                        🏦 Bank Hall (&gt;₦100k)
+                        🏦 Bank Hall
                       </button>
                     </div>
                   )}
                 </div>
 
-                {/* Settle Bills Quick Actions */}
-                <div className="space-y-2">
-                  <div className="text-xs font-bold text-stone-400 uppercase tracking-wider">
-                    Bills &amp; Taxes
-                  </div>
+                {/* Bank App Navigation Tabs */}
+                <div className="grid grid-cols-3 gap-1 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                  <button
+                    onClick={() => setBankTab('OVERVIEW')}
+                    className={`py-1.5 rounded-lg cursor-pointer ${
+                      bankTab === 'OVERVIEW' ? 'bg-purple-600 text-white' : 'text-stone-400'
+                    }`}
+                  >
+                    Bills &amp; Feed
+                  </button>
+                  <button
+                    onClick={() => setBankTab('TRANSFER')}
+                    className={`py-1.5 rounded-lg cursor-pointer ${
+                      bankTab === 'TRANSFER' ? 'bg-purple-600 text-white' : 'text-stone-400'
+                    }`}
+                  >
+                    Transfer
+                  </button>
+                  <button
+                    onClick={() => setBankTab('SHOP')}
+                    className={`py-1.5 rounded-lg cursor-pointer ${
+                      bankTab === 'SHOP' ? 'bg-purple-600 text-white' : 'text-stone-400'
+                    }`}
+                  >
+                    Online Buy
+                  </button>
+                </div>
 
-                  {/* 1. NEPA Electricity Bill */}
-                  <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-xs text-white flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5 text-amber-400" />
-                        EKEDC / NEPA Power
-                      </div>
-                      <div className="text-[10px] text-stone-400">
-                        {gameState.house.nepaActive ? 'Power active • Current bill: ₦4,500' : 'DISCONNECTED! Wire cut!'}
+                {bankTab === 'TRANSFER' && (
+                  <div className="space-y-3 bg-stone-900 border border-stone-800 rounded-2xl p-3">
+                    <div className="text-[11px] font-bold text-white flex items-center gap-1.5">
+                      <Send className="w-3.5 h-3.5 text-purple-400" />
+                      <span>Instant Naira Bank Transfer</span>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-mono text-stone-400">Select Beneficiary</label>
+                      <div className="flex flex-wrap gap-1">
+                        {[
+                          'Conductor Rasaki',
+                          'Mechanic Baba Kazeem',
+                          'Park Chairman',
+                          'Landlord Chief',
+                          'OPay External',
+                        ].map((person) => (
+                          <button
+                            key={person}
+                            onClick={() => setTransferRecipient(person)}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-mono cursor-pointer border ${
+                              transferRecipient === person
+                                ? 'bg-purple-600 border-purple-400 text-white font-bold'
+                                : 'bg-stone-950 border-stone-800 text-stone-400'
+                            }`}
+                          >
+                            {person}
+                          </button>
+                        ))}
                       </div>
                     </div>
-                    <button
-                      onClick={() => handlePayBill('NEPA', 4500)}
-                      className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-lg font-mono"
-                    >
-                      PAY ₦4,500
-                    </button>
-                  </div>
 
-                  {/* 2. Landlord House Rent */}
-                  <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-xs text-white flex items-center gap-1.5">
-                        <Home className="w-3.5 h-3.5 text-emerald-400" />
-                        {gameState.house.title} Rent
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-mono text-stone-400">Amount (₦)</label>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[500, 1000, 2000, 5000].map((amt) => (
+                          <button
+                            key={amt}
+                            onClick={() => setTransferAmount(amt)}
+                            className={`py-1.5 rounded-lg text-[10px] font-mono font-bold cursor-pointer border ${
+                              transferAmount === amt
+                                ? 'bg-emerald-500 border-emerald-400 text-stone-950'
+                                : 'bg-stone-950 border-stone-800 text-stone-300'
+                            }`}
+                          >
+                            ₦{amt.toLocaleString()}
+                          </button>
+                        ))}
                       </div>
-                      <div className="text-[10px] text-stone-400">
-                        Weekly rent due: ₦{gameState.house.rentCost.toLocaleString()}
-                      </div>
+                      <input
+                        type="number"
+                        min={100}
+                        max={500000}
+                        step={100}
+                        value={transferAmount}
+                        onChange={(e) => setTransferAmount(Math.max(0, Number(e.target.value) || 0))}
+                        className="w-full mt-1.5 px-3 py-2 rounded-xl bg-stone-950 border border-stone-700 text-white font-mono text-xs"
+                      />
                     </div>
-                    <button
-                      onClick={() => handlePayBill('RENT', gameState.house.rentCost)}
-                      className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs rounded-lg font-mono"
-                    >
-                      PAY ₦{gameState.house.rentCost.toLocaleString()}
-                    </button>
-                  </div>
 
-                  {/* 3. Park Chairman Union Tax */}
-                  <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-xs text-white flex items-center gap-1.5">
-                        <Briefcase className="w-3.5 h-3.5 text-sky-400" />
-                        Park Chairman Union Levy
-                      </div>
-                      <div className="text-[10px] text-stone-400">Daily Third Mainland pass: ₦3,500</div>
-                    </div>
                     <button
-                      onClick={() => handlePayBill('LEVY', 3500)}
-                      className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-stone-950 font-black text-xs rounded-lg font-mono"
+                      onClick={handleRecipientTransfer}
+                      disabled={(gameState.bankBalanceNaira || 0) < transferAmount || transferAmount < 100}
+                      className="w-full py-2.5 bg-purple-600 hover:bg-purple-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-xs rounded-xl font-mono cursor-pointer"
                     >
-                      PAY ₦3,500
+                      SEND ₦{(transferAmount || 0).toLocaleString()} FROM BANK
                     </button>
                   </div>
+                )}
+
+                {bankTab === 'SHOP' && (
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-mono text-stone-400 uppercase tracking-wider">
+                      Online Store (Debits Bank Balance Directly)
+                    </div>
+                    {[
+                      { id: 'online-fuel', name: 'Fuel Voucher (+25% Tank)', price: 1800, icon: '⛽', desc: 'Delivered to your Danfo immediately', kind: 'FUEL' as const },
+                      { id: 'online-boost', name: 'Nitro Boost Pack (+2 Canisters)', price: 1200, icon: '🚀', desc: 'Restocks highway boost canisters', kind: 'BOOST' as const },
+                      { id: 'online-snack', name: 'Gala & Lacasera Combo', price: 900, icon: '🥐', desc: '+35 Hunger & +18 Energy', kind: 'SNACK' as const },
+                      { id: 'online-coolant', name: 'Coolant & Patch Kit', price: 1100, icon: '🧊', desc: 'Cools engine & +15% Bus Health', kind: 'COOLANT' as const },
+                    ].map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-2.5 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xl shrink-0">{item.icon}</span>
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs text-white truncate">{item.name}</div>
+                            <div className="text-[10px] text-stone-400 truncate">{item.desc}</div>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => handleBankOnlinePurchase(item)}
+                          disabled={(gameState.bankBalanceNaira || 0) < item.price}
+                          className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] rounded-lg font-mono shrink-0 cursor-pointer"
+                        >
+                          ₦{item.price.toLocaleString()}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {bankTab === 'OVERVIEW' && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-stone-400 uppercase tracking-wider">
+                      Bills &amp; Taxes
+                    </div>
+
+                    {/* 1. NEPA Electricity Bill */}
+                    <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between">
+                      <div>
+                        <div className="font-bold text-xs text-white flex items-center gap-1.5">
+                          <Zap className="w-3.5 h-3.5 text-amber-400" />
+                          EKEDC / NEPA Power
+                        </div>
+                        <div className="text-[10px] text-stone-400">
+                          {gameState.house.nepaActive ? 'Power active • Current bill: ₦4,500' : 'DISCONNECTED! Wire cut!'}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handlePayBill('NEPA', 4500)}
+                        className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-lg font-mono cursor-pointer"
+                      >
+                        PAY ₦4,500
+                      </button>
+                    </div>
+
+                    {/* 2. Landlord House Rent */}
+                    <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between">
+                      <div>
+                        <div className="font-bold text-xs text-white flex items-center gap-1.5">
+                          <Home className="w-3.5 h-3.5 text-emerald-400" />
+                          {gameState.house.title} Rent
+                        </div>
+                        <div className="text-[10px] text-stone-400">
+                          Weekly rent due: ₦{gameState.house.rentCost.toLocaleString()}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handlePayBill('RENT', gameState.house.rentCost)}
+                        className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs rounded-lg font-mono cursor-pointer"
+                      >
+                        PAY ₦{gameState.house.rentCost.toLocaleString()}
+                      </button>
+                    </div>
+
+                    {/* 3. Park Chairman Union Tax */}
+                    <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between">
+                      <div>
+                        <div className="font-bold text-xs text-white flex items-center gap-1.5">
+                          <Briefcase className="w-3.5 h-3.5 text-sky-400" />
+                          Park Chairman Union Levy
+                        </div>
+                        <div className="text-[10px] text-stone-400">Daily Third Mainland pass: ₦3,500</div>
+                      </div>
+                      <button
+                        onClick={() => handlePayBill('LEVY', 3500)}
+                        className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-stone-950 font-black text-xs rounded-lg font-mono cursor-pointer"
+                      >
+                        PAY ₦3,500
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Live Bank Statement History */}
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[10px] font-mono text-stone-400 uppercase tracking-wider">
+                    Recent Bank Activity
+                  </div>
+                  {bankLogs.slice(0, 5).map((log) => (
+                    <div
+                      key={log.id}
+                      className="px-2.5 py-2 bg-stone-900/70 border border-stone-800/80 rounded-xl flex items-center justify-between text-[11px] font-mono"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-stone-200 truncate">{log.title}</div>
+                        <div className="text-[9px] text-stone-500">{log.time}</div>
+                      </div>
+                      {log.amount > 0 && (
+                        <span className={log.kind === 'CREDIT' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                          {log.kind === 'CREDIT' ? '+' : '-'}₦{log.amount.toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

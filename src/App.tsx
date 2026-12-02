@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useGameSave, SaveData, NewGameSlotPayload } from './hooks/useGameSave';
+import {
+  useGameSave,
+  SaveData,
+  NewGameSlotPayload,
+  formatWorldClock,
+  isNightWorldMinutes,
+} from './hooks/useGameSave';
 import {
   GameState,
   TripTimeMode,
@@ -143,9 +149,12 @@ export default function App() {
   const createInitialPassengers = (): Passenger[] => [];
 
   const [gameState, setGameState] = useState<GameState>(() => {
-    const shift = TRIP_CONFIGS.DAY;
+    const startMinutes = saveData.worldMinutes ?? 480;
+    const isNight = isNightWorldMinutes(startMinutes);
+    const shift = TRIP_CONFIGS[isNight ? 'NIGHT' : 'DAY'];
     const bus = JSON.parse(JSON.stringify(BUS_PRESETS[saveData.selectedBusId] || BUS_PRESETS.RUSTIC_VAN));
     bus.id = saveData.selectedBusId || 'RUSTIC_VAN';
+    bus.durability = saveData.busDurability ?? 100;
     bus.passengers = createInitialPassengers();
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
 
@@ -153,10 +162,11 @@ export default function App() {
       screen: 'MENU',
       activeShift: shift,
       dayNumber: saveData.dayNumber || 1,
-      isNightTrip: false,
+      isNightTrip: isNight,
       needsEndOfDayDeposit: Boolean(saveData.needsEndOfDayDeposit),
       shiftTimeRemaining: shift.durationSeconds,
-      shiftClockDisplay: shift.startTime,
+      shiftClockDisplay: formatWorldClock(startMinutes),
+      worldMinutes: startMinutes,
       bus: bus,
       conductor: {
         hasConductor: true,
@@ -211,13 +221,20 @@ export default function App() {
     const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
     bus.id = loaded.selectedBusId || 'RUSTIC_VAN';
     bus.upgrades = { ...bus.upgrades, ...(loaded.busUpgrades || {}) };
+    bus.durability = loaded.busDurability ?? 100;
     bus.passengers = createInitialPassengers();
+    const loadedMinutes = loaded.worldMinutes ?? 480;
+    const loadedIsNight = isNightWorldMinutes(loadedMinutes);
+    setSelectedTripMode(loadedIsNight ? 'NIGHT' : 'DAY');
     setDriverNameInput(loaded.playerName || 'Captain');
     setGameState((prev) => ({
       ...prev,
       screen: 'MENU',
       bus,
       dayNumber: loaded.dayNumber || 1,
+      worldMinutes: loadedMinutes,
+      shiftClockDisplay: formatWorldClock(loadedMinutes),
+      isNightTrip: loadedIsNight,
       needsEndOfDayDeposit: Boolean(loaded.needsEndOfDayDeposit),
       walletNaira: loaded.walletNaira,
       bankBalanceNaira: loaded.bankBalanceNaira ?? 0,
@@ -226,7 +243,32 @@ export default function App() {
       needs: loaded.needs || prev.needs,
       totalShiftsCompleted: loaded.totalShiftsCompleted || 0,
     }));
+    // Always spawn inside the player's house when starting or loading a save slot
+    setIsHome2DOpen(true);
   }, []);
+
+  const handleAdvanceWorldTime = useCallback(
+    (deltaOrTargetMinutes: number, isAbsoluteTarget: boolean = false, advanceDay: boolean = false) => {
+      const currentMins = gameState.worldMinutes ?? saveData.worldMinutes ?? 480;
+      let nextMins = isAbsoluteTarget ? deltaOrTargetMinutes : currentMins + deltaOrTargetMinutes;
+      const wrappedDay = !isAbsoluteTarget && nextMins >= 1440;
+      nextMins = ((Math.floor(nextMins) % 1440) + 1440) % 1440;
+      const nextDayNumber = (saveData.dayNumber || gameState.dayNumber || 1) + (advanceDay || wrappedDay ? 1 : 0);
+      const nextIsNight = isNightWorldMinutes(nextMins);
+      const nextClock = formatWorldClock(nextMins);
+
+      setSelectedTripMode(nextIsNight ? 'NIGHT' : 'DAY');
+      updateSave({ worldMinutes: nextMins, dayNumber: nextDayNumber });
+      setGameState((prev) => ({
+        ...prev,
+        worldMinutes: nextMins,
+        shiftClockDisplay: nextClock,
+        isNightTrip: nextIsNight,
+        dayNumber: nextDayNumber,
+      }));
+    },
+    [gameState.worldMinutes, gameState.dayNumber, saveData.worldMinutes, saveData.dayNumber, updateSave]
+  );
 
   // Keep gameState wallet & bank in sync with saveData
   useEffect(() => {
@@ -351,7 +393,7 @@ export default function App() {
     soundEngine.playHorn(bus.upgrades.musicalHorn);
   };
 
-  // Start Day or Night Career Trip or Multiplayer Convoy Run
+  // Start Career Trip from current in-game time (Day or Night chosen automatically by current clock)
   const handleStartShift = (isMultiplayerConvoy: boolean = false) => {
     if (saveData.needsEndOfDayDeposit && walletNaira > 5000) {
       addFeedMessage('🏛️ END-OF-DAY RULE: Deposit your excess day cash at the bank before starting tomorrow!');
@@ -359,10 +401,14 @@ export default function App() {
       return;
     }
 
-    const shift = TRIP_CONFIGS[selectedTripMode];
+    const currentMinutes = gameState.worldMinutes ?? saveData.worldMinutes ?? 480;
+    const currentIsNight = isNightWorldMinutes(currentMinutes);
+    const currentClock = formatWorldClock(currentMinutes);
+    const shift = TRIP_CONFIGS[currentIsNight ? 'NIGHT' : 'DAY'];
     const baseBus = BUS_PRESETS[selectedBusId] || BUS_PRESETS['RUSTIC_VAN'];
     const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
     bus.upgrades = { ...bus.upgrades, ...(saveData.busUpgrades || {}), ...gameState.bus.upgrades };
+    bus.durability = saveData.busDurability ?? gameState.bus.durability ?? 100;
     bus.passengers = createInitialPassengers();
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
 
@@ -376,10 +422,11 @@ export default function App() {
             baseTrafficDensity: 0.85,
           }
         : shift,
-      isNightTrip: shift.isNight,
+      isNightTrip: currentIsNight,
       needsEndOfDayDeposit: false,
       shiftTimeRemaining: shift.durationSeconds,
-      shiftClockDisplay: shift.startTime,
+      shiftClockDisplay: currentClock,
+      worldMinutes: currentMinutes,
       bus: bus,
       conductor: {
         ...prev.conductor,
@@ -398,9 +445,9 @@ export default function App() {
     addFeedMessage(
       isMultiplayerConvoy
         ? `🌐 MULTIPLAYER CONVOY LIVE (Room ${mpRoomCode}): Race rival Danfos from Ikeja Along ➔ Maryland ➔ Oshodi ➔ CMS!`
-        : shift.isNight
-        ? `🌙 DAY ${saveData.dayNumber || 1} NIGHT TRIP: +60% higher fares active! Watch for 50-50 police checkpoints ahead.`
-        : `☀️ DAY ${saveData.dayNumber || 1} DAY TRIP: Morning sun out! Drive out the park to Mangoro / Cement (150m) to load commuters.`
+        : currentIsNight
+        ? `🌙 NIGHT SHIFT (${currentClock}): Headlights & +60% fares active! Start engine to move.`
+        : `☀️ DAY SHIFT (${currentClock}): Parked at Oshodi Motor Park! Start your engine and pull out onto the road.`
     );
     soundEngine.playHorn(bus.upgrades.musicalHorn);
   };
@@ -659,6 +706,8 @@ export default function App() {
             setIsHome2DOpen(false);
             handleStartShift(false);
           }}
+          onAdvanceTime={handleAdvanceWorldTime}
+          ctaLabel="🚗 GO TO WORK / DRIVE"
           onOpenPhone={() => setIsPhoneOpen(true)}
           onOpenPosOrBank={openPosOrBank}
           onBackToMenu={() => {
@@ -673,6 +722,7 @@ export default function App() {
           setGameState={setGameState}
           addFeedMessage={addFeedMessage}
           onOpenPosOrBank={openPosOrBank}
+          onUpdateBalances={handleUpdateWalletAndBank}
           onStartShift={() => {
             setIsPhoneOpen(false);
             setIsHome2DOpen(false);
@@ -1331,6 +1381,8 @@ export default function App() {
             onGoToDrive={() => {
               setIsHome2DOpen(false);
             }}
+            onAdvanceTime={handleAdvanceWorldTime}
+            ctaLabel="🚌 BACK TO BUS"
             onOpenPhone={() => setIsPhoneOpen(true)}
             onOpenPosOrBank={openPosOrBank}
             onBackToMenu={() => {
@@ -1505,6 +1557,7 @@ export default function App() {
         setGameState={setGameState}
         addFeedMessage={addFeedMessage}
         onOpenPosOrBank={openPosOrBank}
+        onUpdateBalances={handleUpdateWalletAndBank}
         onStartShift={() => {
           setIsPhoneOpen(false);
           handleStartShift(false);

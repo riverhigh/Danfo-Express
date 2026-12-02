@@ -30,6 +30,8 @@ export interface SaveData {
   lastPlayedAt: string;
   unlockedHouses: HouseTierId[];
   activeHouseId: HouseTierId;
+  worldMinutes?: number;
+  busDurability?: number;
   needs: {
     hunger: number;
     energy: number;
@@ -38,6 +40,21 @@ export interface SaveData {
     hygiene: number;
     bladder: number;
   };
+}
+
+export function formatWorldClock(totalMinutes: number): string {
+  const safeMin = Math.floor(((totalMinutes % 1440) + 1440) % 1440);
+  const hour24 = Math.floor(safeMin / 60);
+  const min = safeMin % 60;
+  const period = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${String(hour12).padStart(2, '0')}:${String(min).padStart(2, '0')} ${period}`;
+}
+
+export function isNightWorldMinutes(totalMinutes: number): boolean {
+  const safeMin = Math.floor(((totalMinutes % 1440) + 1440) % 1440);
+  const hour24 = Math.floor(safeMin / 60);
+  return hour24 >= 19 || hour24 < 6;
 }
 
 export const DEFAULT_UPGRADES: BusUpgrades = {
@@ -72,6 +89,8 @@ export const DEFAULT_SAVE: SaveData = {
   lastPlayedAt: new Date().toISOString(),
   unlockedHouses: ['FACE_ME_I_SLAP_YOU'],
   activeHouseId: 'FACE_ME_I_SLAP_YOU',
+  worldMinutes: 480,
+  busDurability: 100,
   needs: { hunger: 100, energy: 100, fun: 100, social: 100, hygiene: 100, bladder: 100 },
 };
 
@@ -135,6 +154,14 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.dayNumber === 'number' && parsed.dayNumber >= 1 ? Math.round(parsed.dayNumber) : 1,
     needsEndOfDayDeposit: Boolean(parsed.needsEndOfDayDeposit),
     lastPlayedAt: parsed.lastPlayedAt || new Date().toISOString(),
+    worldMinutes:
+      typeof parsed.worldMinutes === 'number' && !isNaN(parsed.worldMinutes)
+        ? Math.floor(((parsed.worldMinutes % 1440) + 1440) % 1440)
+        : DEFAULT_SAVE.worldMinutes,
+    busDurability:
+      typeof parsed.busDurability === 'number' && !isNaN(parsed.busDurability)
+        ? Math.max(0, Math.min(100, Math.round(parsed.busDurability)))
+        : 100,
     needs: { ...DEFAULT_SAVE.needs, ...(parsed.needs || {}) },
   };
 }
@@ -251,6 +278,8 @@ export function useGameSave() {
         busUpgrades: upgrades,
         drivingControlMode: payload.drivingControlMode || 'STEERING_WHEEL',
         totalShiftsCompleted: 0,
+        worldMinutes: 480,
+        busDurability: 100,
         lastPlayedAt: new Date().toISOString(),
       });
 

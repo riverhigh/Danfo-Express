@@ -49,6 +49,7 @@ export class TrafficLightSystem {
   private greenOffMat: THREE.MeshBasicMaterial;
   private gantryMetalMat: THREE.MeshStandardMaterial;
   private hoodMat: THREE.MeshStandardMaterial;
+  private stopLineMat: THREE.MeshBasicMaterial;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -72,6 +73,8 @@ export class TrafficLightSystem {
       color: 0x18181b,
       roughness: 0.8,
     });
+
+    this.stopLineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
   }
 
   /**
@@ -154,7 +157,7 @@ export class TrafficLightSystem {
     // 4. White Solid Stop Line across the widened 28m expressway tarmac
     const stopLine = new THREE.Mesh(
       new THREE.PlaneGeometry(27.0, 0.8),
-      new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+      this.stopLineMat
     );
     stopLine.rotation.x = -Math.PI / 2;
     stopLine.position.set(0, 0.045, -1.5);
@@ -296,7 +299,7 @@ export class TrafficLightSystem {
           }
         }
       } else {
-        const oppStopLineZ = junction.worldZ + 13.5;
+        const oppStopLineZ = junction.worldZ - 10.5;
         const distToStopLine = vehicleZ - oppStopLineZ;
         if (distToStopLine >= -1.8 && distToStopLine <= 50) {
           if (junction.state === 'RED' || junction.state === 'YELLOW') {
@@ -360,15 +363,27 @@ export class TrafficLightSystem {
     if (j) {
       if (j.gantryGroup) {
         this.scene.remove(j.gantryGroup);
+        j.gantryGroup.traverse((obj: any) => {
+          if (obj.isMesh && obj.geometry) {
+            obj.geometry.dispose();
+          }
+        });
       }
       this.junctions.delete(id);
     }
   }
 
   public dispose() {
-    this.junctions.forEach((j) => {
-      if (j.gantryGroup) this.scene.remove(j.gantryGroup);
-    });
+    Array.from(this.junctions.keys()).forEach((id) => this.removeJunction(id));
     this.junctions.clear();
+    this.redOnMat.dispose();
+    this.redOffMat.dispose();
+    this.yellowOnMat.dispose();
+    this.yellowOffMat.dispose();
+    this.greenOnMat.dispose();
+    this.greenOffMat.dispose();
+    this.gantryMetalMat.dispose();
+    this.hoodMat.dispose();
+    this.stopLineMat.dispose();
   }
 }
