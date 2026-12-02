@@ -4,8 +4,10 @@ import {
   createSignboardTexture,
   createHighwayGantrySignTexture,
   createRoundaboutSignTexture,
+  createBusStopSignTexture,
   createCurbTexture,
 } from './textures';
+import { DEFAULT_JUNCTIONS } from '../config';
 import { TrafficLightSystem, TrafficLightTelemetry } from './TrafficLightSystem';
 import { WaypointGraph } from './WaypointGraph';
 
@@ -296,7 +298,7 @@ export class RoadManager {
       const mainSpec = this.getTileSpec(0, gz);
       const centerZ = gz * RoadManager.TILE_SIZE;
       const onRightCorridor =
-        playerX < -7.5 ||
+        playerX < -11.5 ||
         this.currentCorridor === 'RIGHT_MARKET_STREET' ||
         mainSpec.type === 'T_JUNCTION_RIGHT' ||
         mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
@@ -306,7 +308,7 @@ export class RoadManager {
         (centerZ >= 1250 && centerZ <= 2200);
 
       const onLeftCorridor =
-        playerX > 7.5 ||
+        playerX > 11.5 ||
         this.currentCorridor === 'LEFT_MARKET_STREET' ||
         mainSpec.type === 'T_JUNCTION_LEFT' ||
         mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
@@ -325,10 +327,10 @@ export class RoadManager {
 
     // 2. Active Driving Zone: Raycasting + Bounding-Box Turnoff Detection
     let activeGridX = 0;
-    if (playerX < -10.2) {
+    if (playerX < -14.6) {
       activeGridX = -1;
       this.currentCorridor = 'RIGHT_MARKET_STREET';
-    } else if (playerX > 10.2) {
+    } else if (playerX > 14.6) {
       activeGridX = 1;
       this.currentCorridor = 'LEFT_MARKET_STREET';
     } else {
@@ -479,7 +481,7 @@ export class RoadManager {
     if (this.tiles.has(key)) return;
 
     const spec = this.getTileSpec(gridX, gridZ);
-    const worldX = gridX * 18.5;
+    const worldX = gridX * 23.0;
     const worldZ = gridZ * RoadManager.TILE_SIZE;
 
     const tileRecord = this.buildTilePrefab(key, gridX, gridZ, worldX, worldZ, spec.type, spec.streetName);
@@ -512,8 +514,8 @@ export class RoadManager {
     const tileLen = RoadManager.TILE_SIZE;
     const seed = Math.abs(gridZ * 37 + gridX * 13);
 
-    // Base raycastable road surface mesh
-    const roadWidth = gridX === 0 ? 19.6 : 10.5;
+    // Base raycastable road surface mesh (28m wide two-way expressway)
+    const roadWidth = gridX === 0 ? 28.0 : 10.5;
     const roadSurfaceMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(roadWidth, tileLen),
       gridX === 0 ? this.sharedAsphaltMat : this.sharedSideStreetMat
@@ -527,35 +529,25 @@ export class RoadManager {
       // MAIN CORRIDOR TILES (EXPRESSWAY, T-JUNCTIONS, 4-WAY, ROUNDABOUT)
       // ==========================================================
       if (type === 'STRAIGHT_EXPRESSWAY') {
-        // Center Concrete Jersey Divider Blocks along expressway median (leaving gaps at Oshodi park z=0)
-        if (worldZ > 60) {
-          for (let dz = -20; dz <= 20; dz += 10) {
-            const divider = new THREE.Mesh(
-              new THREE.BoxGeometry(0.42, 0.65, 8.2),
-              this.sharedConcreteDividerMat
-            );
-            divider.position.set(0, 0.32, dz);
-            group.add(divider);
-          }
-        }
+        // Open median: double-yellow lines in road segments allow U-turns and crossing to opposite lane
       } else if (type === 'T_JUNCTION_RIGHT' || type === 'T_JUNCTION_LEFT') {
         const dirSign = type === 'T_JUNCTION_RIGHT' ? -1 : 1;
         // Intersecting Side-Street Apron Slab
         const connector = new THREE.Mesh(
-          new THREE.PlaneGeometry(16, 22),
+          new THREE.PlaneGeometry(20, 22),
           this.sharedSideStreetMat
         );
         connector.rotation.x = -Math.PI / 2;
-        connector.position.set(dirSign * 14.5, 0.035, 0);
+        connector.position.set(dirSign * 16.5, 0.035, 0);
         group.add(connector);
 
         // Satellite Mini-Map Layer-1 Turnoff Strip
         const mmConnector = new THREE.Mesh(
-          new THREE.PlaneGeometry(15, 6),
+          new THREE.PlaneGeometry(18, 6),
           new THREE.MeshBasicMaterial({ color: 0x22c55e })
         );
         mmConnector.rotation.x = -Math.PI / 2;
-        mmConnector.position.set(dirSign * 14.5, 0.28, 0);
+        mmConnector.position.set(dirSign * 16.5, 0.28, 0);
         mmConnector.layers.set(1);
         group.add(mmConnector);
 
@@ -566,7 +558,7 @@ export class RoadManager {
         );
         arrowMesh.rotation.x = Math.PI / 2;
         arrowMesh.rotation.z = -dirSign * (Math.PI / 3);
-        arrowMesh.position.set(dirSign * 10.8, 0.08, 0);
+        arrowMesh.position.set(dirSign * 12.8, 0.08, 0);
         group.add(arrowMesh);
 
         // Bounding Box Trigger for Turnoff
@@ -575,8 +567,8 @@ export class RoadManager {
           direction: dirSign < 0 ? 'RIGHT' : 'LEFT',
           label: streetName,
           box: new THREE.Box3(
-            new THREE.Vector3(dirSign < 0 ? -24 : 8, -1, worldZ - 18),
-            new THREE.Vector3(dirSign < 0 ? -8 : 24, 6, worldZ + 18)
+            new THREE.Vector3(dirSign < 0 ? -29 : 12, -1, worldZ - 18),
+            new THREE.Vector3(dirSign < 0 ? -12 : 29, 6, worldZ + 18)
           ),
         });
         // Register with active 3D Traffic Light System
@@ -588,19 +580,19 @@ export class RoadManager {
         // 4-Way Crossroad Aprons on BOTH Left (+X) and Right (-X)
         [-1, 1].forEach((dirSign) => {
           const crossArm = new THREE.Mesh(
-            new THREE.PlaneGeometry(18, 24),
+            new THREE.PlaneGeometry(20, 24),
             this.sharedSideStreetMat
           );
           crossArm.rotation.x = -Math.PI / 2;
-          crossArm.position.set(dirSign * 15.0, 0.035, 0);
+          crossArm.position.set(dirSign * 17.5, 0.035, 0);
           group.add(crossArm);
 
           const mmCross = new THREE.Mesh(
-            new THREE.PlaneGeometry(16, 6.5),
+            new THREE.PlaneGeometry(18, 6.5),
             new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
           );
           mmCross.rotation.x = -Math.PI / 2;
-          mmCross.position.set(dirSign * 15.0, 0.28, 0);
+          mmCross.position.set(dirSign * 17.5, 0.28, 0);
           mmCross.layers.set(1);
           group.add(mmCross);
 
@@ -609,16 +601,16 @@ export class RoadManager {
             direction: dirSign < 0 ? 'RIGHT' : 'LEFT',
             label: streetName,
             box: new THREE.Box3(
-              new THREE.Vector3(dirSign < 0 ? -25 : 8, -1, worldZ - 20),
-              new THREE.Vector3(dirSign < 0 ? -8 : 25, 6, worldZ + 20)
+              new THREE.Vector3(dirSign < 0 ? -29 : 12, -1, worldZ - 20),
+              new THREE.Vector3(dirSign < 0 ? -12 : 29, 6, worldZ + 20)
             ),
           });
         });
 
-        // White Zebra Crossing Stripes across intersection
-        for (let zx = -8; zx <= 8; zx += 1.6) {
+        // White Zebra Crossing Stripes across 28m intersection
+        for (let zx = -12; zx <= 12; zx += 1.8) {
           const stripe = new THREE.Mesh(
-            new THREE.PlaneGeometry(0.75, 3.2),
+            new THREE.PlaneGeometry(0.85, 3.2),
             new THREE.MeshBasicMaterial({ color: 0xf8fafc })
           );
           stripe.rotation.x = -Math.PI / 2;
@@ -635,22 +627,22 @@ export class RoadManager {
         // ==========================================================
         this.trafficLights.registerJunction(key, streetName, worldZ, 14, 3, 14);
 
-        // 1. Broad Circular Roundabout Asphalt Apron Slab
+        // 1. Roundabout Asphalt Apron Slab proportioned cleanly inside 28m road
         const ringApron = new THREE.Mesh(
-          new THREE.PlaneGeometry(38.0, 48.0),
+          new THREE.PlaneGeometry(32.0, 36.0),
           this.sharedAsphaltMat
         );
         ringApron.rotation.x = -Math.PI / 2;
         ringApron.position.y = 0.012;
         group.add(ringApron);
 
-        // 2. Center Green Grass Island
-        const islandRadius = 7.2;
+        // 2. Proportional Center Green Grass Island (3.1m radius leaves ~11m drivable circulation lane on each side)
+        const islandRadius = 3.1;
         const grassIsland = new THREE.Mesh(
-          new THREE.CylinderGeometry(islandRadius, islandRadius + 0.3, 0.42, 28),
+          new THREE.CylinderGeometry(islandRadius, islandRadius + 0.2, 0.34, 24),
           new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 })
         );
-        grassIsland.position.set(0, 0.21, 0);
+        grassIsland.position.set(0, 0.17, 0);
         group.add(grassIsland);
 
         // 3. Lagos Hazard Curb Ring (Yellow and Black Checkers)
@@ -660,64 +652,64 @@ export class RoadManager {
           roughness: 0.7,
         });
         const curbCylinder = new THREE.Mesh(
-          new THREE.CylinderGeometry(islandRadius + 0.12, islandRadius + 0.35, 0.45, 28, 1, true),
+          new THREE.CylinderGeometry(islandRadius + 0.08, islandRadius + 0.22, 0.36, 24, 1, true),
           curbMat
         );
-        curbCylinder.position.set(0, 0.23, 0);
+        curbCylinder.position.set(0, 0.18, 0);
         group.add(curbCylinder);
 
-        // 4. Central Lagos Landmark: 3-Tiered Monument & Clocktower
+        // 4. Compact Proportional Central Landmark Monument & Clocktower
         const monumentBase = new THREE.Mesh(
-          new THREE.BoxGeometry(4.2, 0.8, 4.2),
+          new THREE.BoxGeometry(2.0, 0.6, 2.0),
           this.sharedWeatheredWallMat
         );
-        monumentBase.position.set(0, 0.6, 0);
+        monumentBase.position.set(0, 0.52, 0);
         group.add(monumentBase);
 
         const clockTower = new THREE.Mesh(
-          new THREE.BoxGeometry(2.4, 4.6, 2.4),
+          new THREE.BoxGeometry(1.3, 2.8, 1.3),
           new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 })
         );
-        clockTower.position.set(0, 3.2, 0);
+        clockTower.position.set(0, 2.2, 0);
         group.add(clockTower);
 
         // Clock Faces on 4 sides
         const clockMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-        [-1.22, 1.22].forEach((cx) => {
-          const face = new THREE.Mesh(new THREE.CircleGeometry(0.65, 16), clockMat);
-          face.position.set(cx, 4.4, 0);
+        [-0.67, 0.67].forEach((cx) => {
+          const face = new THREE.Mesh(new THREE.CircleGeometry(0.36, 14), clockMat);
+          face.position.set(cx, 2.9, 0);
           face.rotation.y = cx > 0 ? Math.PI / 2 : -Math.PI / 2;
           group.add(face);
         });
-        [-1.22, 1.22].forEach((cz) => {
-          const face = new THREE.Mesh(new THREE.CircleGeometry(0.65, 16), clockMat);
-          face.position.set(0, 4.4, cz);
+        [-0.67, 0.67].forEach((cz) => {
+          const face = new THREE.Mesh(new THREE.CircleGeometry(0.36, 14), clockMat);
+          face.position.set(0, 2.9, cz);
           face.rotation.y = cz > 0 ? 0 : Math.PI;
           group.add(face);
         });
 
         // Golden Obelisk Spire & Green-White-Green Nigerian Flag Ribbon
         const spire = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.2, 0.9, 4.8, 4),
+          new THREE.CylinderGeometry(0.12, 0.5, 2.5, 4),
           new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.6 })
         );
-        spire.position.set(0, 7.8, 0);
+        spire.position.set(0, 5.05, 0);
         group.add(spire);
 
         const flagRibbon = new THREE.Mesh(
-          new THREE.BoxGeometry(2.5, 0.35, 2.5),
+          new THREE.BoxGeometry(1.4, 0.25, 1.4),
           new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.5 })
         );
-        flagRibbon.position.set(0, 5.7, 0);
+        flagRibbon.position.set(0, 3.7, 0);
         group.add(flagRibbon);
 
-        // 5. Overhead High-Rise 3-Sided Advertising Billboard Pylon
+        // 5. Compact Overhead Advertising Billboard Pylon
         const billboardTex = createSignboardTexture('PEAK MILK', 'STRONGER EVERY DAY', '#1e3a8a');
         const billboardPanel = new THREE.Mesh(
-          new THREE.BoxGeometry(0.15, 2.2, 4.5),
+          new THREE.BoxGeometry(0.12, 1.5, 3.0),
           new THREE.MeshBasicMaterial({ map: billboardTex })
         );
-        billboardPanel.position.set(0, 10.6, 0);
+        billboardPanel.position.set(0, 7.1, 0);
         billboardPanel.rotation.y = Math.PI / 4;
         group.add(billboardPanel);
 
@@ -727,17 +719,17 @@ export class RoadManager {
           new THREE.BoxGeometry(0.1, 1.8, 3.2),
           new THREE.MeshBasicMaterial({ map: rSignTex })
         );
-        rSignMesh.position.set(10.5, 2.2, -18.0);
+        rSignMesh.position.set(15.2, 2.2, -18.0);
         group.add(rSignMesh);
 
-        // 7. Market Hustle & Chaotic Stalls along Perimeter
+        // 7. Market Hustle & Chaotic Stalls along Perimeter (Outside 28m road edges)
         const stallOffsets = [
-          { x: -14.5, z: -12.0, colorIdx: 0 },
-          { x: -15.2, z: 8.0, colorIdx: 1 },
-          { x: 14.8, z: -10.0, colorIdx: 2 },
-          { x: 15.5, z: 12.0, colorIdx: 3 },
-          { x: -13.8, z: 18.0, colorIdx: 4 },
-          { x: 14.0, z: 19.0, colorIdx: 5 },
+          { x: -16.5, z: -12.0, colorIdx: 0 },
+          { x: -17.2, z: 8.0, colorIdx: 1 },
+          { x: 16.5, z: -10.0, colorIdx: 2 },
+          { x: 17.2, z: 12.0, colorIdx: 3 },
+          { x: -16.2, z: 18.0, colorIdx: 4 },
+          { x: 16.4, z: 19.0, colorIdx: 5 },
         ];
 
         stallOffsets.forEach((st) => {
@@ -768,7 +760,7 @@ export class RoadManager {
 
         // 8. Parked Yellow Bajaj Keke Marwa Waiting Staging Bay
         const kekeGroup = new THREE.Group();
-        kekeGroup.position.set(-11.5, 0, -2.5);
+        kekeGroup.position.set(-15.5, 0, -2.5);
         kekeGroup.rotation.y = -Math.PI / 6;
         const kekeBody = new THREE.Mesh(
           new THREE.BoxGeometry(1.4, 1.3, 2.4),
@@ -784,9 +776,9 @@ export class RoadManager {
         group.add(kekeGroup);
 
         // 9. Street Hawkers near pedestrian crossings
-        [-8.5, 8.5].forEach((hx, idx) => {
+        [-14.8, 14.8].forEach((hx, idx) => {
           const hawker = new THREE.Group();
-          hawker.position.set(hx, 0, idx === 0 ? -14 : 14);
+          hawker.position.set(hx, 0, idx === 0 ? -15 : 15);
           const body = new THREE.Mesh(
             new THREE.CylinderGeometry(0.25, 0.3, 1.4, 8),
             new THREE.MeshStandardMaterial({ color: idx === 0 ? 0xd97706 : 0x2563eb })
@@ -814,23 +806,19 @@ export class RoadManager {
             direction: dirSign < 0 ? 'RIGHT' : 'LEFT',
             label: streetName,
             box: new THREE.Box3(
-              new THREE.Vector3(dirSign < 0 ? -25 : 8, -1, worldZ - 20),
-              new THREE.Vector3(dirSign < 0 ? -8 : 25, 6, worldZ + 20)
+              new THREE.Vector3(dirSign < 0 ? -29 : 12, -1, worldZ - 20),
+              new THREE.Vector3(dirSign < 0 ? -12 : 29, 6, worldZ + 20)
             ),
           });
         });
       } else if (type === 'EXPRESSWAY_INTERCHANGE') {
         // ==========================================================
         // 🌉 MAJOR EXPRESSWAY FLYOVER INTERCHANGE PREFAB
-        // Heavy reinforced concrete bridge overpass (height 7.5m), support piers
-        // with hazard chevrons, curving on/off ramps, giant green highway
-        // directional gantry ("THIRD MAINLAND BRIDGE • CMS • AIRPORT"),
-        // overhead traffic lights for each lane, and strict stop lines!
         // ==========================================================
         this.trafficLights.registerJunction(key, streetName, worldZ, 16, 3, 14);
 
-        // 1. Reinforced Concrete Support Piers on Sidewalks (x = -10.5m & +10.5m)
-        [-10.4, 10.4].forEach((px) => {
+        // 1. Reinforced Concrete Support Piers on Sidewalks (x = -14.8m & +14.8m)
+        [-14.8, 14.8].forEach((px) => {
           const pier = new THREE.Mesh(
             new THREE.BoxGeometry(1.6, 7.6, 3.4),
             this.sharedWeatheredWallMat
@@ -838,7 +826,6 @@ export class RoadManager {
           pier.position.set(px, 3.8, 0);
           group.add(pier);
 
-          // Yellow/Black Hazard Warning Stripe at pier base
           const pierCurb = new THREE.Mesh(
             new THREE.BoxGeometry(1.8, 1.2, 3.6),
             new THREE.MeshStandardMaterial({ map: createCurbTexture(), roughness: 0.6 })
@@ -847,9 +834,9 @@ export class RoadManager {
           group.add(pierCurb);
         });
 
-        // 2. Heavy Flyover Bridge Deck crossing perpendicular across the expressway
+        // 2. Heavy Flyover Bridge Deck crossing perpendicular across the 28m expressway
         const bridgeWidth = 11.5;
-        const bridgeLength = 44.0;
+        const bridgeLength = 52.0;
         const bridgeHeight = 7.4;
 
         const bridgeSlab = new THREE.Mesh(
@@ -859,7 +846,6 @@ export class RoadManager {
         bridgeSlab.position.set(0, bridgeHeight, 0);
         group.add(bridgeSlab);
 
-        // Flyover Deck Tarmac Surface
         const flyoverTarmac = new THREE.Mesh(
           new THREE.PlaneGeometry(bridgeLength, bridgeWidth - 0.8),
           this.sharedAsphaltMat
@@ -868,7 +854,6 @@ export class RoadManager {
         flyoverTarmac.position.set(0, bridgeHeight + 0.56, 0);
         group.add(flyoverTarmac);
 
-        // Flyover Concrete Jersey Parapet Barriers
         [-bridgeWidth / 2 + 0.2, bridgeWidth / 2 - 0.2].forEach((pz) => {
           const parapet = new THREE.Mesh(
             new THREE.BoxGeometry(bridgeLength, 0.95, 0.35),
@@ -879,7 +864,6 @@ export class RoadManager {
         });
 
         // 3. Overhead Static Vehicles on Flyover Bridge
-        // Commercial Trailer Truck on top deck
         const truckGroup = new THREE.Group();
         truckGroup.position.set(-6.0, bridgeHeight + 0.56, -2.5);
         const truckCab = new THREE.Mesh(
@@ -895,7 +879,6 @@ export class RoadManager {
         truckGroup.add(truckCab, truckTrailer);
         group.add(truckGroup);
 
-        // Commuter Express Car on top deck
         const carMesh = new THREE.Mesh(
           new THREE.BoxGeometry(3.6, 1.2, 1.6),
           new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 })
@@ -906,11 +889,11 @@ export class RoadManager {
         // 4. Ground-Level Curving On-Ramps and Off-Ramps (Connecting to service lanes)
         [-1, 1].forEach((dirSign) => {
           const rampApron = new THREE.Mesh(
-            new THREE.PlaneGeometry(16.5, 26.0),
+            new THREE.PlaneGeometry(18.5, 26.0),
             this.sharedSideStreetMat
           );
           rampApron.rotation.x = -Math.PI / 2;
-          rampApron.position.set(dirSign * 15.2, 0.035, 0);
+          rampApron.position.set(dirSign * 17.5, 0.035, 0);
           group.add(rampApron);
 
           turnoffBoxes.push({
@@ -918,18 +901,17 @@ export class RoadManager {
             direction: dirSign < 0 ? 'RIGHT' : 'LEFT',
             label: dirSign < 0 ? 'Exit to Service Lane / Alausa' : 'Merge to Flyover On-Ramp',
             box: new THREE.Box3(
-              new THREE.Vector3(dirSign < 0 ? -25 : 8, -1, worldZ - 20),
-              new THREE.Vector3(dirSign < 0 ? -8 : 25, 6, worldZ + 20)
+              new THREE.Vector3(dirSign < 0 ? -29 : 12, -1, worldZ - 20),
+              new THREE.Vector3(dirSign < 0 ? -12 : 29, 6, worldZ + 20)
             ),
           });
         });
 
-        // 5. Massive Green Lagos State Highway Overhead Gantry (spanning 4 lanes)
+        // 5. Massive Green Lagos State Highway Overhead Gantry (spanning 28m)
         const gantryGroup = new THREE.Group();
         gantryGroup.position.set(0, 0, -14.5);
 
-        // Gantry Steel Pylons
-        [-10.2, 10.2].forEach((gx) => {
+        [-14.5, 14.5].forEach((gx) => {
           const pole = new THREE.Mesh(
             new THREE.CylinderGeometry(0.18, 0.22, 6.6, 10),
             this.sharedConcreteDividerMat
@@ -938,23 +920,21 @@ export class RoadManager {
           gantryGroup.add(pole);
         });
 
-        // Gantry Crossbar
         const crossbar = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.14, 0.14, 21.0, 10),
+          new THREE.CylinderGeometry(0.14, 0.14, 30.0, 10),
           this.sharedConcreteDividerMat
         );
         crossbar.rotation.z = Math.PI / 2;
         crossbar.position.set(0, 6.3, 0);
         gantryGroup.add(crossbar);
 
-        // Green Highway Directional Signboard
         const gantrySignTex = createHighwayGantrySignTexture(
           'THIRD MAINLAND BRIDGE • CMS • VI',
           'IKORODU / GBAGADA',
           'AIRPORT ROAD / IKEJA'
         );
         const gantrySignBoard = new THREE.Mesh(
-          new THREE.BoxGeometry(18.0, 2.5, 0.14),
+          new THREE.BoxGeometry(24.0, 2.5, 0.14),
           new THREE.MeshBasicMaterial({ map: gantrySignTex })
         );
         gantrySignBoard.position.set(0, 4.8, 0);
@@ -962,22 +942,36 @@ export class RoadManager {
 
         group.add(gantryGroup);
 
-        // 6. White Stop Line across the 4 lanes on tarmac
+        // 6. White Stop Line across the 28m tarmac
         const stopLine = new THREE.Mesh(
-          new THREE.PlaneGeometry(18.8, 0.8),
+          new THREE.PlaneGeometry(27.0, 0.8),
           new THREE.MeshBasicMaterial({ color: 0xf8fafc })
         );
         stopLine.rotation.x = -Math.PI / 2;
         stopLine.position.set(0, 0.045, -13.5);
         group.add(stopLine);
+      } else if (type === 'BUS_STOP_BAY') {
         // ==========================================================
-        // DEDICATED BUS-STOP PULL-OFF BAY PREFAB
-        // Indented side-lane tarmac, deceleration taper, shelter terminal,
-        // hazard curbs, route map, and waiting commuter benches
+        // DEDICATED BUS-STOP PULL-OFF BAY PREFAB (WITH ACCURATE STOP UID BANNER)
         // ==========================================================
         const bayWidth = 5.2;
         const bayLength = 34.0;
-        const bayCenterX = 12.4;
+        const bayCenterX = 16.4;
+
+        // Match nearest junction stop UID and name for accurate shelter banners
+        let nearestJ = DEFAULT_JUNCTIONS[0];
+        let bestDist = Infinity;
+        for (const j of DEFAULT_JUNCTIONS) {
+          const d = Math.abs(j.distanceMarkerMeters - worldZ);
+          if (d < bestDist) {
+            bestDist = d;
+            nearestJ = j;
+          }
+        }
+        const stopTitle = bestDist <= 140 ? nearestJ.name : streetName;
+        const nextTitle = bestDist <= 140 ? (nearestJ.nextStopName || nearestJ.destinationTag) : 'CMS MARINA';
+        const stopUid = bestDist <= 140 ? nearestJ.uid : `BAY-${gridZ}`;
+        const stopBannerTex = createBusStopSignTexture(stopTitle, nextTitle, stopUid, false);
 
         // 1. Indented Bus Bay Asphalt Slab
         const baySlab = new THREE.Mesh(
@@ -988,14 +982,14 @@ export class RoadManager {
         baySlab.position.set(bayCenterX, 0.015, 0);
         group.add(baySlab);
 
-        // 2. Deceleration Entry Taper (tapering from 9.8m to 15.0m)
+        // 2. Deceleration Entry Taper (tapering from 14m to bay)
         const entryTaper = new THREE.Mesh(
           new THREE.PlaneGeometry(bayWidth, 10.0),
           this.sharedAsphaltMat
         );
         entryTaper.rotation.x = -Math.PI / 2;
         entryTaper.rotation.z = -0.32;
-        entryTaper.position.set(11.2, 0.014, -20.0);
+        entryTaper.position.set(15.2, 0.014, -20.0);
         group.add(entryTaper);
 
         // 3. Acceleration Merge Exit Taper
@@ -1005,7 +999,7 @@ export class RoadManager {
         );
         exitTaper.rotation.x = -Math.PI / 2;
         exitTaper.rotation.z = 0.32;
-        exitTaper.position.set(11.2, 0.014, 20.0);
+        exitTaper.position.set(15.2, 0.014, 20.0);
         group.add(exitTaper);
 
         // 4. Yellow Diagonal Hazard Hatch Markings on Bay Tarmac
@@ -1022,7 +1016,7 @@ export class RoadManager {
 
         // 5. Modern LAMATA / BRT Sheltered Commuter Terminal
         const shelterGroup = new THREE.Group();
-        shelterGroup.position.set(15.8, 0, 0);
+        shelterGroup.position.set(19.8, 0, 0);
 
         const platform = new THREE.Mesh(
           new THREE.BoxGeometry(3.6, 0.3, 21.0),
@@ -1031,7 +1025,6 @@ export class RoadManager {
         platform.position.set(0.2, 0.15, 0);
         shelterGroup.add(platform);
 
-        // Tactile yellow curb strip & protective steel bollards along front platform edge
         const tactileStrip = new THREE.Mesh(
           new THREE.PlaneGeometry(0.28, 21.0),
           new THREE.MeshBasicMaterial({ color: 0xfacc15 })
@@ -1050,7 +1043,6 @@ export class RoadManager {
           shelterGroup.add(bollard, band);
         });
 
-        // Cantilevered dark slate & tinted glass canopy roof with yellow fascia + soffit LED strip
         const canopyFrame = new THREE.Mesh(
           new THREE.BoxGeometry(3.4, 0.16, 18.0),
           new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.65, roughness: 0.3 })
@@ -1087,7 +1079,6 @@ export class RoadManager {
         ledSoffit.position.set(-0.85, 3.24, 0);
         shelterGroup.add(ledSoffit);
 
-        // Rear steel columns & tinted glass windscreen + illuminated route map panel
         [-7.5, -2.5, 2.5, 7.5].forEach((pz) => {
           const pillar = new THREE.Mesh(
             new THREE.BoxGeometry(0.16, 3.2, 0.2),
@@ -1111,13 +1102,18 @@ export class RoadManager {
         shelterGroup.add(backWindscreen);
 
         const routeBoard = new THREE.Mesh(
-          new THREE.BoxGeometry(0.12, 1.45, 2.8),
-          new THREE.MeshStandardMaterial({ color: 0x15803d, emissive: 0x14532d, emissiveIntensity: 0.4 })
+          new THREE.BoxGeometry(0.12, 1.45, 3.2),
+          new THREE.MeshStandardMaterial({
+            map: stopBannerTex,
+            emissive: 0xffffff,
+            emissiveMap: stopBannerTex,
+            emissiveIntensity: 0.22,
+            roughness: 0.35,
+          })
         );
         routeBoard.position.set(1.42, 1.65, 0);
         shelterGroup.add(routeBoard);
 
-        // Two slatted waiting benches
         [-4.2, 4.2].forEach((bz) => {
           const bench = new THREE.Mesh(
             new THREE.BoxGeometry(0.6, 0.45, 4.2),
@@ -1127,15 +1123,20 @@ export class RoadManager {
           shelterGroup.add(bench);
         });
 
-        // Lagos Bus Stop Totem Pole Sign
         const busStopPole = new THREE.Mesh(
           new THREE.CylinderGeometry(0.075, 0.085, 3.8, 10),
           steelMat
         );
         busStopPole.position.set(-1.25, 1.9, -9.2);
         const busSign = new THREE.Mesh(
-          new THREE.BoxGeometry(0.1, 1.25, 0.9),
-          new THREE.MeshStandardMaterial({ color: 0x15803d, emissive: 0x166534, emissiveIntensity: 0.35, roughness: 0.4 })
+          new THREE.BoxGeometry(0.1, 1.45, 2.4),
+          new THREE.MeshStandardMaterial({
+            map: stopBannerTex,
+            emissive: 0xffffff,
+            emissiveMap: stopBannerTex,
+            emissiveIntensity: 0.22,
+            roughness: 0.35,
+          })
         );
         busSign.position.set(-1.25, 3.25, -9.2);
         shelterGroup.add(busStopPole, busSign);

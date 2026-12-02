@@ -118,28 +118,27 @@ export class TrafficLightSystem {
     const group = new THREE.Group();
     group.position.set(0, 0, junction.worldZ - 12);
 
-    // 1. Vertical Steel Pole on right sidewalk (x = 10.5m)
+    // 1. Vertical Steel Pole on right sidewalk (x = 14.4m)
     const poleHeight = 6.4;
     const mastPole = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.22, poleHeight, 12),
       this.gantryMetalMat
     );
-    mastPole.position.set(10.2, poleHeight / 2, 0);
+    mastPole.position.set(14.4, poleHeight / 2, 0);
     group.add(mastPole);
 
-    // 2. Horizontal Cantilever Mast-Arm extending over lanes (from X = 10.2 to X = -4.5)
-    const armLength = 14.8;
+    // 2. Horizontal Cantilever Mast-Arm extending over 28m two-way lanes (from X = 14.4 to X = -10.6)
+    const armLength = 25.0;
     const mastArm = new THREE.Mesh(
       new THREE.CylinderGeometry(0.12, 0.16, armLength, 10),
       this.gantryMetalMat
     );
     mastArm.rotation.z = Math.PI / 2;
-    mastArm.position.set(10.2 - armLength / 2, poleHeight - 0.2, 0);
+    mastArm.position.set(14.4 - armLength / 2, poleHeight - 0.2, 0);
     group.add(mastArm);
 
-    // 3. Traffic Light Signal Heads suspended over lanes:
-    // One over Outer Commuter Lane (+5.8m), one over Fast Lane (+2.0m), one over Left lanes (-2.0m)
-    const headXPositions = [5.8, 2.0, -2.0];
+    // 3. Traffic Light Signal Heads suspended over both oncoming & outbound lanes
+    const headXPositions = [10.2, 5.2, -3.8, -9.8];
     let primaryHead: THREE.Group | null = null;
 
     headXPositions.forEach((hx, idx) => {
@@ -152,9 +151,9 @@ export class TrafficLightSystem {
       }
     });
 
-    // 4. White Solid Stop Line across the 4 lanes on tarmac
+    // 4. White Solid Stop Line across the widened 28m expressway tarmac
     const stopLine = new THREE.Mesh(
-      new THREE.PlaneGeometry(18.5, 0.8),
+      new THREE.PlaneGeometry(27.0, 0.8),
       new THREE.MeshBasicMaterial({ color: 0xf8fafc })
     );
     stopLine.rotation.x = -Math.PI / 2;
@@ -171,49 +170,62 @@ export class TrafficLightSystem {
   }
 
   /**
-   * Builds an individual 3-lens signal head (Red, Yellow, Green)
+   * Builds an individual 3-lens signal head (Red, Yellow, Green) visible from both directions
    */
   private buildSignalHead(): THREE.Group {
     const head = new THREE.Group();
 
     // Black Signal Housing Box
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.85, 0.45), this.hoodMat);
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.85, 0.48), this.hoodMat);
     head.add(housing);
 
-    // Backplate border
-    const backplate = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.15, 0.05), this.hoodMat);
-    backplate.position.set(0, 0, 0.22);
-    head.add(backplate);
-
-    // 3 Circular Lenses with sun hoods
+    // 3 Circular Lenses with sun hoods on BOTH -Z (outbound) and +Z (oncoming) faces
     const lensRadius = 0.22;
     const lensYOffsets = [0.55, 0.0, -0.55]; // Red (top), Yellow (mid), Green (bot)
 
-    const lenses: THREE.Mesh[] = [];
+    const lensesFront: THREE.Mesh[] = [];
+    const lensesBack: THREE.Mesh[] = [];
 
     lensYOffsets.forEach((ly, i) => {
-      // Visor hood
-      const visor = new THREE.Mesh(
+      // Front (-Z) visor hood
+      const visorFront = new THREE.Mesh(
         new THREE.CylinderGeometry(0.24, 0.24, 0.22, 10, 1, true, 0, Math.PI),
         this.hoodMat
       );
-      visor.rotation.x = Math.PI / 2;
-      visor.rotation.z = Math.PI;
-      visor.position.set(0, ly + 0.08, -0.25);
-      head.add(visor);
+      visorFront.rotation.x = Math.PI / 2;
+      visorFront.rotation.z = Math.PI;
+      visorFront.position.set(0, ly + 0.08, -0.26);
+      head.add(visorFront);
 
-      // Lens Mesh (facing -Z towards oncoming traffic)
       const mat = i === 0 ? this.redOffMat : i === 1 ? this.yellowOffMat : this.greenOnMat;
-      const lens = new THREE.Mesh(new THREE.CircleGeometry(lensRadius, 16), mat);
-      lens.position.set(0, ly, -0.23);
-      head.add(lens);
-      lenses.push(lens);
+      const lensFront = new THREE.Mesh(new THREE.CircleGeometry(lensRadius, 16), mat);
+      lensFront.position.set(0, ly, -0.245);
+      head.add(lensFront);
+      lensesFront.push(lensFront);
+
+      // Rear (+Z) visor hood & lens for oncoming lane traffic
+      const visorBack = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.24, 0.22, 10, 1, true, 0, Math.PI),
+        this.hoodMat
+      );
+      visorBack.rotation.x = Math.PI / 2;
+      visorBack.position.set(0, ly + 0.08, 0.26);
+      head.add(visorBack);
+
+      const lensBack = new THREE.Mesh(new THREE.CircleGeometry(lensRadius, 16), mat);
+      lensBack.rotation.y = Math.PI;
+      lensBack.position.set(0, ly, 0.245);
+      head.add(lensBack);
+      lensesBack.push(lensBack);
     });
 
     head.userData = {
-      redLens: lenses[0],
-      yellowLens: lenses[1],
-      greenLens: lenses[2],
+      redLens: lensesFront[0],
+      yellowLens: lensesFront[1],
+      greenLens: lensesFront[2],
+      redLensBack: lensesBack[0],
+      yellowLensBack: lensesBack[1],
+      greenLensBack: lensesBack[2],
     };
 
     return head;
@@ -249,20 +261,16 @@ export class TrafficLightSystem {
 
     junction.gantryGroup.traverse((child: any) => {
       if (child.userData?.redLens && child.userData?.yellowLens && child.userData?.greenLens) {
-        const { redLens, yellowLens, greenLens } = child.userData;
-        if (junction.state === 'RED') {
-          redLens.material = this.redOnMat;
-          yellowLens.material = this.yellowOffMat;
-          greenLens.material = this.greenOffMat;
-        } else if (junction.state === 'YELLOW') {
-          redLens.material = this.redOffMat;
-          yellowLens.material = this.yellowOnMat;
-          greenLens.material = this.greenOffMat;
-        } else {
-          redLens.material = this.redOffMat;
-          yellowLens.material = this.yellowOffMat;
-          greenLens.material = this.greenOnMat;
-        }
+        const { redLens, yellowLens, greenLens, redLensBack, yellowLensBack, greenLensBack } = child.userData;
+        const rMat = junction.state === 'RED' ? this.redOnMat : this.redOffMat;
+        const yMat = junction.state === 'YELLOW' ? this.yellowOnMat : this.yellowOffMat;
+        const gMat = junction.state === 'GREEN' ? this.greenOnMat : this.greenOffMat;
+        redLens.material = rMat;
+        yellowLens.material = yMat;
+        greenLens.material = gMat;
+        if (redLensBack) redLensBack.material = rMat;
+        if (yellowLensBack) yellowLensBack.material = yMat;
+        if (greenLensBack) greenLensBack.material = gMat;
       }
     });
   }
@@ -275,20 +283,29 @@ export class TrafficLightSystem {
     vehicleZ: number,
     headingFwd = true
   ): { mustStop: boolean; targetStopZ: number; junction: TrafficLightJunction | null } {
-    if (!headingFwd) return { mustStop: false, targetStopZ: 0, junction: null };
-
     for (const junction of this.junctions.values()) {
-      const distToStopLine = junction.stopLineZ - vehicleZ;
-
-      // Strict enforcement window: from 50m approach distance all the way until vehicle is 1.8m past the stop line.
-      // Vehicles stopped right at the stop line (-1.8m <= distToStopLine <= 2.5m) MUST stay stopped!
-      if (distToStopLine >= -1.8 && distToStopLine <= 50) {
-        if (junction.state === 'RED' || junction.state === 'YELLOW') {
-          return {
-            mustStop: true,
-            targetStopZ: junction.stopLineZ - 2.0, // Stop cleanly 2m before the white stop line
-            junction,
-          };
+      if (headingFwd) {
+        const distToStopLine = junction.stopLineZ - vehicleZ;
+        if (distToStopLine >= -1.8 && distToStopLine <= 50) {
+          if (junction.state === 'RED' || junction.state === 'YELLOW') {
+            return {
+              mustStop: true,
+              targetStopZ: junction.stopLineZ - 2.0,
+              junction,
+            };
+          }
+        }
+      } else {
+        const oppStopLineZ = junction.worldZ + 13.5;
+        const distToStopLine = vehicleZ - oppStopLineZ;
+        if (distToStopLine >= -1.8 && distToStopLine <= 50) {
+          if (junction.state === 'RED' || junction.state === 'YELLOW') {
+            return {
+              mustStop: true,
+              targetStopZ: oppStopLineZ + 2.0,
+              junction,
+            };
+          }
         }
       }
     }

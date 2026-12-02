@@ -13,10 +13,8 @@ import { GasStationServiceModal } from './GasStationServiceModal';
 import { MechanicServiceModal } from './MechanicServiceModal';
 import { PoliceLastmaModal } from './PoliceLastmaModal';
 import { PASSENGER_NAMES, SAMPLE_DELIVERY_JOBS } from '../game/config';
-import { afrobeatRadio } from '../audio/afrobeatRadio';
 import { 
   Fuel, 
-  Power, 
   DoorOpen, 
   DoorClosed, 
   Smartphone, 
@@ -33,7 +31,6 @@ import {
   Gauge,
   Luggage,
   LogOut,
-  Radio,
   Sparkles,
   Wrench,
   Home,
@@ -49,7 +46,6 @@ import {
   Camera,
   Volume2,
   VolumeX,
-  Crosshair,
   Eye,
   EyeOff,
   Megaphone,
@@ -160,11 +156,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [isDashHidden, setIsDashHidden] = useState<boolean>(false);
   const isDashHiddenRef = useRef<boolean>(false);
 
-  // Portrait HUD Interactive Drawers & Audio/Radio States
+  // Portrait HUD Interactive Drawers & Audio States
   const [showAlertsDrawer, setShowAlertsDrawer] = useState<boolean>(false);
   const [showPassengersDrawer, setShowPassengersDrawer] = useState<boolean>(false);
-  const [radioPlaying, setRadioPlaying] = useState<boolean>(() => afrobeatRadio.isRadioPlaying());
-  const [radioStation, setRadioStation] = useState<'WAZOBIA_95' | 'EKO_FUJI' | 'HIGHLIFE'>(() => afrobeatRadio.getStation());
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(() => soundEngine.getIsMuted());
   const steerPadRef = useRef<{ isDragging: boolean; startX: number; startAngle: number }>({ isDragging: false, startX: 0, startAngle: 0 });
   const steerKnobRef = useRef<HTMLDivElement | null>(null);
@@ -391,8 +385,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [activeJuncIndex, setActiveJuncIndex] = useState<number>(gameState.activeJunctionIndex || 0);
   const [streetTelemetry, setStreetTelemetry] = useState<StreetNavigationTelemetry | null>(null);
 
-  // Start parked inside the Oshodi Danfo Bus Park (-15.5m lateral offset) when beginning a shift
-  const initialLaneOffset = (gameState.distanceTraveledMeters || 0) < 10 ? -15.5 : 0;
+  // Start parked inside the Oshodi Danfo Bus Park (-19.5m Bay 02 center) when beginning a shift
+  const initialLaneOffset = (gameState.distanceTraveledMeters || 0) < 10 ? -19.5 : 0;
 
   // Mutable Simulation & Physics References
   const simRef = useRef({
@@ -435,7 +429,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     simRef.current.targetDistance = gameState.targetDistanceMeters || 15000;
     simRef.current.distanceTraveled = gameState.distanceTraveledMeters || 0;
     if ((gameState.distanceTraveledMeters || 0) < 10) {
-      simRef.current.laneOffset = -15.5;
+      simRef.current.laneOffset = -19.5;
       faresCollectedRef.current = 0;
       waybillEarningsRef.current = 0;
       passengersDeliveredRef.current = 0;
@@ -596,27 +590,42 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // Overtake / Nitro Boost Move (Consumes 1 Canister per activation)
   const triggerOvertakeBoost = useCallback(() => {
-    if (!inputsRef.current.isEngineRunning) {
-      addFeedMessage('🔑 Turn ON Engine (E / K) before using Overtake Boost!');
+    if (boostTimerRef.current > 0.2) {
       return;
     }
-    if (simRef.current.fuel < 5) {
+    if (simRef.current.fuel < 3) {
       addFeedMessage('⛽ Fuel too low for Overtake Boost!');
       return;
     }
 
-    const availableBoosts = gameState.boostCanisters ?? 0;
+    if (!inputsRef.current.isEngineRunning) {
+      setIsEngineRunning(true);
+      inputsRef.current.isEngineRunning = true;
+      soundEngine.playEngineIgnition(true);
+    }
+
+    const curState = gameStateRef.current;
+    const availableBoosts = curState.boostCanisters ?? 0;
+    let remainingAfterFire = Math.max(0, availableBoosts - 1);
+
     if (availableBoosts <= 0) {
-      if (gameState.walletNaira >= 500) {
+      if (curState.walletNaira >= 500) {
         addFeedMessage('⚡ 0 BOOSTS REMAINING: Auto-purchasing 1 Boost Canister for ₦500...');
         const bought = handleBuyBoost(1);
         if (!bought) return;
+        // Consume the newly purchased canister immediately
+        setGameState((prev) => {
+          const next = Math.max(0, (prev.boostCanisters ?? 1) - 1);
+          onUpdateSave?.({ boostCanisters: next });
+          return { ...prev, boostCanisters: next };
+        });
+        useDanfoStore.getState().useBoostCanister();
+        remainingAfterFire = 0;
       } else {
         addFeedMessage('⚠️ NO NITRO BOOST CANISTERS LEFT! Buy more for ₦500 at shops or tap +₦500 on HUD.');
         return;
       }
     } else {
-      const nextBoosts = Math.max(0, availableBoosts - 1);
       setGameState((prev) => {
         const next = Math.max(0, (prev.boostCanisters ?? 1) - 1);
         onUpdateSave?.({ boostCanisters: next });
@@ -625,19 +634,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       useDanfoStore.getState().useBoostCanister();
     }
 
+    if (inputsRef.current.gear === 'P' || inputsRef.current.gear === 'N' || inputsRef.current.gear === 'R') {
+      setGear('D');
+      inputsRef.current.gear = 'D';
+    }
+    inputsRef.current.brake = false;
+    setIsBrakePressed(false);
+
+    // Immediate Nitro surge launch so boost feels responsive from any speed
+    simRef.current.speed = Math.max(simRef.current.speed + 24, 58);
+
     boostTimerRef.current = 4.0;
     setIsBoosting(true);
     howlerAudio.playBoostIgnite();
     soundEngine.playHorn(true);
 
-    const remainingCount = Math.max(0, (gameState.boostCanisters ?? 1) - 1);
     const pidginBoostQuotes = [
-      `⚡ AGBAARA NITRO FIRED (${remainingCount} left): "Comot for road! Danfo wan fly!" 🚌💨`,
-      `⚡ AGBAARA NITRO FIRED (${remainingCount} left): "No Condition Is Permanent! Hold your seat o!" 🔥`,
-      `⚡ AGBAARA NITRO FIRED (${remainingCount} left): "Clear road for Lagos King! Waka fast!" 🚀`,
+      `⚡ AGBAARA NITRO FIRED (${remainingAfterFire} left): "Comot for road! Danfo wan fly!" 🚌💨`,
+      `⚡ AGBAARA NITRO FIRED (${remainingAfterFire} left): "No Condition Is Permanent! Hold your seat o!" 🔥`,
+      `⚡ AGBAARA NITRO FIRED (${remainingAfterFire} left): "Clear road for Lagos King! Waka fast!" 🚀`,
     ];
     addFeedMessage(pidginBoostQuotes[Math.floor(Math.random() * pidginBoostQuotes.length)]);
-  }, [gameState.boostCanisters, gameState.walletNaira, onUpdateSave, addFeedMessage, handleBuyBoost]);
+  }, [onUpdateSave, addFeedMessage, handleBuyBoost]);
 
   const toggleDoor = () => {
     const nextDoor: DoorState = doorState === 'CLOSED' ? 'OPEN' : 'CLOSED';
@@ -1135,10 +1153,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       let deltaAngle = ptrAngle - wheelDragRef.current.startPointerAngle;
       while (deltaAngle > 180) deltaAngle -= 360;
       while (deltaAngle < -180) deltaAngle += 360;
-      clamped = Math.max(-135, Math.min(135, wheelDragRef.current.startSteeringAngle + deltaAngle));
+      clamped = Math.max(-135, Math.min(135, wheelDragRef.current.startSteeringAngle + deltaAngle * 0.78));
     } else {
       const horizDelta = e.clientX - steerPadRef.current.startX;
-      clamped = Math.max(-135, Math.min(135, steerPadRef.current.startAngle + horizDelta * 1.9));
+      clamped = Math.max(-135, Math.min(135, steerPadRef.current.startAngle + horizDelta * 1.1));
     }
 
     simRef.current.steeringAngle = clamped;
@@ -1247,10 +1265,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           return;
         }
         if (!inputsRef.current.isEngineRunning) {
-          inputsRef.current.gas = false;
-          setIsGasPressed(false);
-          addFeedMessage('🔑 ENGINE IS OFF! Turn on the engine (K / E) before driving!');
-          return;
+          setIsEngineRunning(true);
+          inputsRef.current.isEngineRunning = true;
+          soundEngine.playEngineIgnition(true);
         }
         redReverseModeRef.current = false;
         if (inputsRef.current.gear === 'R' || inputsRef.current.gear === 'N' || inputsRef.current.gear === 'P') {
@@ -1391,7 +1408,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [handleHorn, onConductorAction, onOpenPhone, onOpenInventory, cycleCameraMode, toggleEngine, toggleDoor, toggleBoot, toggleStepDown, handleCollectFares]);
+  }, [handleHorn, onConductorAction, onOpenPhone, onOpenInventory, cycleCameraMode, toggleEngine, toggleDoor, toggleBoot, toggleStepDown, handleCollectFares, triggerOvertakeBoost]);
 
   // Main 60 FPS RequestAnimationFrame Physics Loop
   useEffect(() => {
@@ -1416,14 +1433,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const inp = inputsRef.current;
       const currentGameState = gameStateRef.current;
 
-      // 1. Progressive Damped Steering Wheel Input & Natural Self-Centering Spring
-      const steerSpeed = sim.speed > 55 ? 245 : (sim.speed < 18 ? 340 : 285);
+      // 1. Smooth Damped Steering Wheel Input & Natural Self-Centering Spring
+      const steerSpeed = sim.speed > 55 ? 115 : (sim.speed < 18 ? 165 : 135);
       if (inp.steerLeft) {
         sim.steeringAngle = Math.max(-135, sim.steeringAngle - steerSpeed * dt);
       } else if (inp.steerRight) {
         sim.steeringAngle = Math.min(135, sim.steeringAngle + steerSpeed * dt);
       } else if (!inp.isDraggingWheel && !inp.gyroEnabled) {
-        sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, 8.5, dt);
+        sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, 6.5, dt);
         if (Math.abs(sim.steeringAngle) < 0.25) sim.steeringAngle = 0;
       }
       // Update Steering Wheel & Portrait Steering Knob DOM directly at 60 FPS
@@ -1443,8 +1460,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setIsBoosting(false);
         }
       }
-      const boostAddSpeed = boostTimerRef.current > 0 ? 28 : 0;
-      const boostAccelMult = boostTimerRef.current > 0 ? 1.7 : 1.0;
+      const boostAddSpeed = boostTimerRef.current > 0 ? 38 : 0;
+      const boostAccelMult = boostTimerRef.current > 0 ? 2.6 : 1.0;
       const inOshodiMarket = engineRef.current ? engineRef.current.isInOshodiMarket() : false;
       const busTopSpeed = Math.max(70, currentGameState.bus.maxSpeed || 85);
       const busBaseAccel = Math.max(20, (currentGameState.bus.acceleration || 18) * 1.45);
@@ -1552,53 +1569,67 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const handlingMult = 0.85 + (currentGameState.bus.handling || 0.65) * 0.45;
 
         if (isReversing) {
-          const steerAngleRad = steerFactor * 0.56;
+          const steerAngleRad = steerFactor * 0.44;
           if (speedMps > 0.05) {
-            const yawRate = (speedMps / wheelbase) * Math.sin(steerAngleRad) * 2.35 * handlingMult;
+            const yawRate = (speedMps / wheelbase) * Math.sin(steerAngleRad) * 1.45 * handlingMult;
             sim.headingYaw += yawRate * dt;
           }
           if (Math.abs(steerFactor) < 0.04) {
-            sim.headingYaw = THREE.MathUtils.damp(sim.headingYaw, 0, 1.4, dt);
-            if (Math.abs(sim.headingYaw) < 0.001) sim.headingYaw = 0;
+            if (Math.abs(sim.headingYaw) < 0.14) {
+              sim.headingYaw = THREE.MathUtils.damp(sim.headingYaw, 0, 1.2, dt);
+              if (Math.abs(sim.headingYaw) < 0.002) sim.headingYaw = 0;
+            }
           }
-          sim.headingYaw = Math.max(-0.82, Math.min(0.82, sim.headingYaw));
+          while (sim.headingYaw > Math.PI) sim.headingYaw -= Math.PI * 2;
+          while (sim.headingYaw < -Math.PI) sim.headingYaw += Math.PI * 2;
 
           sim.laneOffset -= Math.sin(sim.headingYaw) * speedMps * dt;
           sim.distanceTraveled = Math.max(0, sim.distanceTraveled - Math.cos(sim.headingYaw) * speedMps * dt);
         } else {
-          // Agile in parks/bus-stops, composed and planted at highway speed
-          const speedRatio = Math.min(1.0, sim.speed / 70);
-          const maxSteerAngle = THREE.MathUtils.lerp(0.64, 0.26, speedRatio);
+          // Composed turning that supports both subtle lane changes & full 180-degree U-turns onto oncoming lanes
+          const speedRatio = Math.min(1.0, sim.speed / 75);
+          const maxSteerAngle = THREE.MathUtils.lerp(0.46, 0.16, speedRatio);
           const steerAngleRad = steerFactor * maxSteerAngle;
 
           if (speedMps > 0.04) {
-            const yawRate = -(speedMps / wheelbase) * Math.sin(steerAngleRad) * 2.55 * handlingMult;
+            const yawRate = -(speedMps / wheelbase) * Math.sin(steerAngleRad) * 1.45 * handlingMult;
             sim.headingYaw += yawRate * dt;
           }
 
-          // Gentle self-alignment only on the open highway (> 20 km/h) so low-speed park exit turns never fight you
-          if (Math.abs(steerFactor) < 0.04 && sim.speed > 20) {
-            sim.headingYaw = THREE.MathUtils.damp(sim.headingYaw, 0, 1.65, dt);
-            if (Math.abs(sim.headingYaw) < 0.001) sim.headingYaw = 0;
+          // Gentle self-alignment only when aligned forward (~0) or aligned backward (~PI) at cruise speed
+          if (Math.abs(steerFactor) < 0.04 && sim.speed > 22) {
+            if (Math.abs(sim.headingYaw) < 0.16) {
+              sim.headingYaw = THREE.MathUtils.damp(sim.headingYaw, 0, 1.5, dt);
+              if (Math.abs(sim.headingYaw) < 0.002) sim.headingYaw = 0;
+            } else if (Math.abs(Math.PI - Math.abs(sim.headingYaw)) < 0.16) {
+              const targetBack = sim.headingYaw >= 0 ? Math.PI : -Math.PI;
+              sim.headingYaw = THREE.MathUtils.damp(sim.headingYaw, targetBack, 1.5, dt);
+              if (Math.abs(targetBack - sim.headingYaw) < 0.002) sim.headingYaw = targetBack;
+            }
           }
-          sim.headingYaw = Math.max(-0.88, Math.min(0.88, sim.headingYaw));
+          while (sim.headingYaw > Math.PI) sim.headingYaw -= Math.PI * 2;
+          while (sim.headingYaw < -Math.PI) sim.headingYaw += Math.PI * 2;
 
           sim.laneOffset += Math.sin(sim.headingYaw) * speedMps * dt;
           const currentlyOnShortcut = engineRef.current ? engineRef.current.isOnShortcutBranch() : false;
           const shortcutMult = currentlyOnShortcut ? 1.35 : 1.0;
-          sim.distanceTraveled += Math.cos(sim.headingYaw) * speedMps * shortcutMult * dt;
+          sim.distanceTraveled = Math.max(0, sim.distanceTraveled + Math.cos(sim.headingYaw) * speedMps * shortcutMult * dt);
         }
 
         const allowedBounds = engineRef.current
           ? engineRef.current.getAllowedRoadBounds(sim.distanceTraveled)
-          : { minX: sim.distanceTraveled < 40 ? -22.5 : -8.8, maxX: 8.8 };
+          : { minX: sim.distanceTraveled < 40 ? -26.5 : -12.8, maxX: 12.8 };
 
         if (sim.laneOffset <= allowedBounds.minX) {
           sim.laneOffset = allowedBounds.minX;
-          if (sim.headingYaw < 0) sim.headingYaw *= 0.4;
+          if (Math.sin(sim.headingYaw) < 0) {
+            sim.headingYaw = Math.cos(sim.headingYaw) >= 0 ? 0 : Math.PI;
+          }
         } else if (sim.laneOffset >= allowedBounds.maxX) {
           sim.laneOffset = allowedBounds.maxX;
-          if (sim.headingYaw > 0) sim.headingYaw *= 0.4;
+          if (Math.sin(sim.headingYaw) > 0) {
+            sim.headingYaw = Math.cos(sim.headingYaw) >= 0 ? 0 : Math.PI;
+          }
         }
 
         // Check if driving on a 90-degree Branching Shortcut Bypass Lane (+35% route progress!)
@@ -1934,15 +1965,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                 const fareToCharge = Math.max(300, Math.round((stopBaseFare * tripFareMult * bargainMult * archMult) / 50) * 50);
 
-                // Realistic Lagos note tendered by passenger
+                // Realistic Nigerian currency rule: ₦1,000 is the highest single banknote
+                // Fares <= ₦1,000 cap at ₦500 or ₦1,000; fares > ₦1,000 allow ₦2,000 (2×₦1,000, e.g. ₦400 change on ₦1,600)
                 const noteRoll = Math.random();
                 let amountTendered = fareToCharge;
-                if (noteRoll >= 0.45 && noteRoll < 0.75) {
-                  amountTendered = Math.max(fareToCharge, 500);
-                } else if (noteRoll >= 0.75 && noteRoll < 0.93) {
-                  amountTendered = Math.max(fareToCharge, 1000);
-                } else if (noteRoll >= 0.93) {
-                  amountTendered = Math.max(fareToCharge, 2000);
+                if (fareToCharge <= 500) {
+                  if (noteRoll >= 0.5 && noteRoll < 0.82) {
+                    amountTendered = 500;
+                  } else if (noteRoll >= 0.82) {
+                    amountTendered = 1000;
+                  }
+                } else if (fareToCharge <= 1000) {
+                  if (noteRoll >= 0.65) {
+                    amountTendered = 1000;
+                  }
+                } else if (noteRoll >= 0.65 && fareToCharge <= 2000) {
+                  amountTendered = 2000;
                 }
 
                 const changeNeeded = Math.max(0, amountTendered - fareToCharge);
@@ -2179,6 +2217,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               addFeedMessage(collisionMsg);
             }
           }
+          const rivalEvents = engineRef.current.consumeRivalBoardingEvents();
+          if (rivalEvents.length > 0) {
+            rivalEvents.forEach((ev) => {
+              addFeedMessage(`🚌 RIVAL DANFO "${ev.driverName}" picked up ${ev.count} passenger(s) at ${ev.stopName}!`);
+            });
+            setGameState((prev) => ({
+              ...prev,
+              junctions: prev.junctions.map((j) => {
+                const takenTotal = rivalEvents
+                  .filter((ev) => ev.stopUid === j.uid)
+                  .reduce((acc, ev) => acc + ev.count, 0);
+                if (takenTotal <= 0) return j;
+                const nextWaiting = Math.max(0, j.waitingPassengersCount - takenTotal);
+                return {
+                  ...j,
+                  waitingPassengersCount: nextWaiting,
+                  cleared: nextWaiting === 0 ? true : j.cleared,
+                };
+              }),
+            }));
+          }
         } catch (err) {
           console.error('3D Engine update error:', err);
         }
@@ -2262,36 +2321,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       ? `Ikorodu / ${currentJunction.name}`
       : 'Lagos Expressway';
 
-  const cycleAfrobeatRadio = useCallback(() => {
-    if (!afrobeatRadio.isRadioPlaying()) {
-      afrobeatRadio.setStation('WAZOBIA_95');
-      afrobeatRadio.start();
-      setRadioStation('WAZOBIA_95');
-      setRadioPlaying(true);
-      addFeedMessage('📻 WAZOBIA 95.1 FM: Lagos Afrobeat Radio live!');
-    } else if (radioStation === 'WAZOBIA_95') {
-      afrobeatRadio.setStation('EKO_FUJI');
-      setRadioStation('EKO_FUJI');
-      addFeedMessage('📻 EKO FUJI WAVE: Switched station!');
-    } else if (radioStation === 'EKO_FUJI') {
-      afrobeatRadio.setStation('HIGHLIFE');
-      setRadioStation('HIGHLIFE');
-      addFeedMessage('📻 HIGHLIFE GROOVE: Switched station!');
-    } else {
-      afrobeatRadio.stop();
-      setRadioPlaying(false);
-      addFeedMessage('📻 Radio tuned off.');
-    }
-  }, [radioStation, addFeedMessage]);
-
-  const radioStationLabel = !radioPlaying
-    ? 'Tuning in...'
-    : radioStation === 'WAZOBIA_95'
-    ? 'Wazobia 95.1'
-    : radioStation === 'EKO_FUJI'
-    ? 'Eko Fuji'
-    : 'Highlife';
-
   const formatNairaCompact = (amount: number) => {
     if (amount >= 1_000_000) return `₦${(amount / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
     if (amount >= 10_000) return `₦${(amount / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
@@ -2303,23 +2332,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsAudioMuted(nextMuted);
     soundEngine.setMuted(nextMuted);
     howlerAudio.setMuted(nextMuted);
-    if (nextMuted && afrobeatRadio.isRadioPlaying()) {
-      afrobeatRadio.stop();
-      setRadioPlaying(false);
-    }
     addFeedMessage(nextMuted ? '🔇 Audio muted' : '🔊 Audio enabled');
   }, [isAudioMuted, addFeedMessage]);
-
-  const recenterCameraAndWheel = useCallback(() => {
-    lookRef.current.yaw = 0;
-    lookRef.current.pitch = 0;
-    simRef.current.steeringAngle = 0;
-    setWheelVisualAngle(0);
-    if (steerKnobRef.current) {
-      steerKnobRef.current.style.transform = 'translateX(0px)';
-    }
-    addFeedMessage('🎯 View centered ahead');
-  }, [addFeedMessage]);
 
   const cycleGear = useCallback(() => {
     const order: GearPosition[] = ['D', 'R', 'N', 'P'];
@@ -2499,21 +2513,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
             {/* Row 3: Split Navigation Banner (Left) + Rounded-Square Live Mini-Map (Right) */}
             <div className="flex items-start justify-between gap-3">
-              {/* Left Column: Green Navigation Card + Stacked Quick Action Pills */}
-              <div className="flex flex-col items-start gap-2 min-w-0 flex-1 pointer-events-auto">
+              {/* Left Column: Compact Green Navigation Card + Stacked Quick Action Pills */}
+              <div className="flex flex-col items-start gap-1.5 min-w-0 flex-1 pointer-events-auto">
                 {/* Green Navigation Banner Card */}
                 <button
                   onClick={onOpenMap}
-                  className="w-full max-w-[260px] rounded-2xl bg-emerald-950/90 border border-emerald-400/30 shadow-xl px-3 py-2 flex items-center gap-2.5 text-left active:scale-[0.98] transition-transform"
+                  className="w-full max-w-[215px] rounded-xl bg-emerald-950/90 border border-emerald-400/30 shadow-xl px-2.5 py-1.5 flex items-center gap-2 text-left active:scale-[0.98] transition-transform"
                 >
-                  <div className="w-9 h-9 rounded-full bg-emerald-900/90 border border-emerald-400/40 flex items-center justify-center shrink-0">
-                    <Flag className="w-4 h-4 text-white" />
+                  <div className="w-7 h-7 rounded-full bg-emerald-900/90 border border-emerald-400/40 flex items-center justify-center shrink-0">
+                    <Flag className="w-3.5 h-3.5 text-white" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs sm:text-sm font-bold text-white leading-tight truncate">
+                    <div className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate">
                       {currentJunction ? `${currentJunction.name} in ${distDisplay}` : 'Terminal Reached'}
                     </div>
-                    <div className="text-[11px] text-emerald-200/85 truncate tabular-nums mt-0.5">
+                    <div className="text-[10px] text-emerald-200/85 truncate tabular-nums mt-0.5">
                       {distDisplay} to go · about {etaMinutes} min
                     </div>
                   </div>
@@ -2522,9 +2536,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 {/* Stacked Pill 1: Passengers / Conductor ("Who's riding?") */}
                 <button
                   onClick={() => setShowPassengersDrawer((v) => !v)}
-                  className="h-8 px-3 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center gap-2 text-xs font-semibold text-white hover:bg-stone-900 active:scale-95 transition-transform"
+                  className="h-6 px-2.5 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center gap-1.5 text-[10px] font-semibold text-white hover:bg-stone-900 active:scale-95 transition-transform"
                 >
-                  <Car className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <Car className="w-3 h-3 text-emerald-400 shrink-0" />
                   <span>Passengers ({passengersList.length}/{busCapacity})</span>
                 </button>
 
@@ -2533,20 +2547,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={triggerOvertakeBoost}
-                      className={`h-8 px-3 rounded-full bg-stone-950/90 border shadow-lg flex items-center gap-1.5 text-xs font-semibold active:scale-95 transition-transform ${
+                      className={`h-6 px-2.5 rounded-full bg-stone-950/90 border shadow-lg flex items-center gap-1 text-[10px] font-semibold active:scale-95 transition-transform ${
                         isBoosting
                           ? 'bg-emerald-500 text-stone-950 border-emerald-300 animate-pulse'
                           : 'bg-stone-950/75 border-white/15 text-white hover:bg-stone-900'
                       }`}
                       title="Fire Nitro Boost (Shift)"
                     >
-                      <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
                       <span>Boost ({gameState.boostCanisters ?? 0})</span>
                     </button>
                     {(gameState.boostCanisters ?? 0) === 0 && (
                       <button
                         onClick={() => handleBuyBoost(1)}
-                        className="h-8 px-2.5 rounded-full bg-amber-400 text-stone-950 text-[11px] font-black shadow active:scale-95"
+                        className="h-6 px-2 rounded-full bg-amber-400 text-stone-950 text-[10px] font-black shadow active:scale-95"
                       >
                         +₦500
                       </button>
@@ -2555,11 +2569,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 )}
               </div>
 
-              {/* Right Column: Rounded-Square Live 3D Satellite Mini-Map */}
+              {/* Right Column: Rounded-Square Live Mini-Map */}
               <div
                 onClick={onOpenMap}
-                className="relative w-[92px] h-[92px] sm:w-[104px] sm:h-[104px] rounded-2xl overflow-hidden bg-stone-900 border-2 border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.8)] cursor-pointer pointer-events-auto shrink-0 active:scale-95 transition-transform"
-                title="Live 3D Satellite Mini-Map (Tap for Full Map)"
+                className="relative w-[104px] h-[104px] sm:w-[116px] sm:h-[116px] rounded-2xl overflow-hidden bg-stone-900 border-2 border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.8)] cursor-pointer pointer-events-auto shrink-0 active:scale-95 transition-transform"
+                title="Live Lagos Mini-Map (Tap for Full Map)"
               >
                 <canvas
                   ref={miniMapCanvasRef}
@@ -2567,12 +2581,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   height={180}
                   className="w-full h-full object-cover block"
                 />
-                {/* Crisp Center Navigation Arrow */}
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <div className="w-5 h-5 rounded-full bg-stone-950/70 flex items-center justify-center border border-white/40">
-                    <Navigation className="w-3 h-3 text-white fill-white" />
-                  </div>
-                </div>
                 <div className="absolute bottom-0 inset-x-0 bg-stone-950/80 px-1.5 py-0.5 flex items-center justify-between text-[8px] font-mono text-stone-200">
                   <span className="text-emerald-300 font-bold">
                     {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
@@ -3284,7 +3292,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* ═══════ PORTRAIT RIGHT VERTICAL ACTION RAIL ═══════ */}
       {!hideDrivingHud && !isSteppedDown && !isDashHidden && (
-        <div className="absolute inset-x-0 bottom-[134px] z-50 pointer-events-none px-2.5">
+        <div className="absolute inset-x-0 bottom-[228px] z-50 pointer-events-none px-2.5">
           <div className="max-w-[520px] mx-auto flex justify-end">
             <div
               onPointerDown={(e) => e.stopPropagation()}
@@ -3305,32 +3313,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 <span className="text-[7px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
               </button>
 
-              {/* 2. Engine Start / Stop */}
-              <button
-                type="button"
-                onClick={toggleEngine}
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex flex-col items-center justify-center transition-all active:scale-90 ${
-                  isEngineRunning
-                    ? 'text-emerald-300 hover:bg-white/10'
-                    : 'bg-rose-500/30 text-rose-300 ring-1 ring-rose-400/60'
-                }`}
-                title="Engine Ignition (E / K)"
-              >
-                <Power className="w-4 h-4" />
-                <span className="text-[7px] font-bold leading-none mt-0.5">{isEngineRunning ? 'Run' : 'Off'}</span>
-              </button>
-
-              {/* 3. Recenter Camera */}
-              <button
-                type="button"
-                onClick={recenterCameraAndWheel}
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full text-stone-200 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90"
-                title="Recenter View Ahead"
-              >
-                <Crosshair className="w-4 h-4" />
-              </button>
-
-              {/* 4. Gear Cycle (D / R / N / P) */}
+              {/* 2. Gear Cycle (D / R / N / P) */}
               <button
                 type="button"
                 onClick={cycleGear}
@@ -3347,7 +3330,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 <span className="text-[8px] font-black leading-none mt-0.5">{gear}</span>
               </button>
 
-              {/* 5. Shout / Horn */}
+              {/* 3. Shout / Horn */}
               <button
                 type="button"
                 onClick={() => {
@@ -3360,14 +3343,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 <Megaphone className="w-4 h-4" />
               </button>
 
-              {/* 6. Highlighted Lavender Dispatch / Phone Button */}
+              {/* 4. Highlighted Lavender Dispatch / Phone Button */}
               <button
                 type="button"
                 onClick={onOpenPhone}
                 className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-violet-300 hover:bg-violet-200 text-stone-950 shadow-[0_0_16px_rgba(196,181,253,0.55)] flex items-center justify-center transition-all active:scale-90 my-0.5"
                 title="Open Lagos Smartphone & Dispatch (P)"
               >
-                <Radio className="w-4 h-4 stroke-[2.25]" />
+                <Smartphone className="w-4 h-4 stroke-[2.25]" />
                 {unreadMessagesCount > 0 && (
                   <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
                     {unreadMessagesCount}
@@ -3375,7 +3358,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 )}
               </button>
 
-              {/* 7. Camera Mode Switcher */}
+              {/* 5. Camera Mode Switcher */}
               <button
                 type="button"
                 onClick={cycleCameraMode}
@@ -3385,7 +3368,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 <Camera className="w-4 h-4" />
               </button>
 
-              {/* 8. Audio Mute Toggle */}
+              {/* 6. Audio Mute Toggle */}
               <button
                 type="button"
                 onClick={toggleAudioMute}
@@ -3409,7 +3392,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         className="absolute inset-x-0 bottom-0 z-50 pointer-events-none px-2.5 pb-[max(10px,env(safe-area-inset-bottom,10px))]"
       >
         <div className="max-w-[520px] mx-auto w-full flex items-end justify-between gap-2">
-          {/* ── BOTTOM-LEFT: Eye HUD Toggle, Radio + Control Mode Switch + Wipers Pills, Steering Wheel OR Buttons ── */}
+          {/* ── BOTTOM-LEFT: Eye HUD Toggle, Control Mode Switch + Wipers Pills, Steering Wheel OR Buttons ── */}
           {!isSteppedDown ? (
             <div className="flex flex-col items-start gap-2 pointer-events-auto">
               {/* HUD Hide/Show Eye Button */}
@@ -3424,21 +3407,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
               {!isDashHidden && (
                 <>
-                  {/* Compact Radio, Steering Mode Switcher & Wipers Pills */}
+                  {/* Compact Steering Mode Switcher & Wipers Pills */}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={cycleAfrobeatRadio}
-                      className={`h-8 px-2.5 rounded-full bg-stone-950/90 border shadow-lg flex items-center gap-1 text-[11px] font-semibold active:scale-95 transition-all max-w-[116px] ${
-                        radioPlaying
-                          ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
-                          : 'bg-stone-950/70 border-white/15 text-stone-200'
-                      }`}
-                      title="Toggle Afrobeat Radio Station"
-                    >
-                      <span className="shrink-0">📻</span>
-                      <span className="truncate">{radioStationLabel}</span>
-                    </button>
 
                     <button
                       type="button"
@@ -3678,6 +3648,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         setIsGasPressed(false);
                         redReverseModeRef.current = true;
                         if (simRef.current.speed <= 2.5 || inputsRef.current.gear === 'R') {
+                          if (!inputsRef.current.isEngineRunning && simRef.current.fuel > 0) {
+                            setIsEngineRunning(true);
+                            inputsRef.current.isEngineRunning = true;
+                            soundEngine.playEngineIgnition(true);
+                          }
                           if (inputsRef.current.gear !== 'R') {
                             setGear('R');
                             inputsRef.current.gear = 'R';
@@ -3733,8 +3708,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           return;
                         }
                         if (!inputsRef.current.isEngineRunning) {
-                          addFeedMessage('🔑 Engine is OFF! Tap Run/Off on the right rail to start.');
-                          return;
+                          setIsEngineRunning(true);
+                          inputsRef.current.isEngineRunning = true;
+                          soundEngine.playEngineIgnition(true);
                         }
                         redReverseModeRef.current = false;
                         if (inputsRef.current.gear === 'R' || inputsRef.current.gear === 'N' || inputsRef.current.gear === 'P') {

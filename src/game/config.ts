@@ -687,7 +687,7 @@ export const TRIP_CONFIGS: Record<TripTimeMode, ShiftConfig> = {
     durationSeconds: 180,
     isNight: true,
     fareMultiplier: 1.6,
-    baseTrafficDensity: 0.5,
+    baseTrafficDensity: 0.18,
     potholeFrequency: 0.55,
     floodRisk: false,
     policePresence: 1.0,
@@ -695,6 +695,29 @@ export const TRIP_CONFIGS: Record<TripTimeMode, ShiftConfig> = {
     unionLevy: 500,
   },
 };
+
+export interface RivalBusDriverConfig {
+  id: string;
+  name: string;
+  slogan: string;
+  lane: number;
+  startZ: number;
+  speed: number;
+  color: number;
+}
+
+export const RIVAL_BUS_DRIVERS: RivalBusDriverConfig[] = [
+  { id: 'rival-1', name: 'Omo Mushin Express', slogan: 'NO TIME TO CHECK TIME', lane: -10.5, startZ: 95, speed: 12.6, color: 0xfacc15 },
+  { id: 'rival-2', name: 'Alhaji Ajegunle Flyer', slogan: 'GOD WIN', lane: -7.0, startZ: 245, speed: 13.4, color: 0xf59e0b },
+  { id: 'rival-3', name: 'Iyana Ipaja Rocket', slogan: 'OLUWA IS INVOLVED', lane: -10.5, startZ: 480, speed: 12.2, color: 0xfacc15 },
+  { id: 'rival-4', name: 'Baba Yaba Shuttle', slogan: 'HUSTLE MUST PAY', lane: -7.0, startZ: 740, speed: 13.1, color: 0xeab308 },
+  { id: 'rival-5', name: 'Seyi Ikeja Turbo', slogan: 'NO SHAKING', lane: -10.5, startZ: 1060, speed: 12.8, color: 0xfacc15 },
+  { id: 'rival-6', name: 'Ketu Mile-12 King', slogan: 'EKO ONI BAJE', lane: -7.0, startZ: 1420, speed: 13.6, color: 0xf59e0b },
+  { id: 'rival-7', name: 'Femi Anthony Flash', slogan: 'CLEAR ROAD', lane: -10.5, startZ: 1790, speed: 12.4, color: 0xfacc15 },
+  { id: 'rival-8', name: 'Tunde Ojuelegba Boss', slogan: 'MY TIME DON REACH', lane: -7.0, startZ: 2180, speed: 13.3, color: 0xeab308 },
+  { id: 'rival-9', name: 'Chidi Costain Runner', slogan: 'GRACE OF GOD', lane: -10.5, startZ: 2560, speed: 12.9, color: 0xfacc15 },
+  { id: 'rival-10', name: 'Wale CMS Bullet', slogan: 'NO KING AS GOD', lane: -7.0, startZ: 3020, speed: 13.8, color: 0xf59e0b },
+];
 
 export const DESTINATIONS: LagosDestination[] = [
   'Mangoro / Cement',
