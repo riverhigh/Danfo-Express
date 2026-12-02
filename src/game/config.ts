@@ -1,10 +1,9 @@
-import { Bus, ShiftConfig, ShiftTimeOfDay, PassengerArchetype, LagosDestination, DeliveryJob, JunctionStop } from '../types/game';
+import { Bus, ShiftConfig, TripTimeMode, PassengerArchetype, LagosDestination, DeliveryJob, JunctionStop } from '../types/game';
 
 export const BUS_PRESETS: Record<string, Bus> = {
   RUSTIC_VAN: {
     id: 'RUSTIC_VAN',
     name: 'Rustic Danfo Van',
-    slogan: 'No King as God',
     speed: 0,
     maxSpeed: 85,
     acceleration: 18,
@@ -37,7 +36,6 @@ export const BUS_PRESETS: Record<string, Bus> = {
   TURBO_SPRINTER: {
     id: 'TURBO_SPRINTER',
     name: 'Turbo Sprinter Express',
-    slogan: 'Work and Pray',
     speed: 0,
     maxSpeed: 110,
     acceleration: 26,
@@ -70,7 +68,6 @@ export const BUS_PRESETS: Record<string, Bus> = {
   HIGH_RISER_COASTER: {
     id: 'HIGH_RISER_COASTER',
     name: 'High-Riser Coaster Heavy',
-    slogan: 'Face Your Front',
     speed: 0,
     maxSpeed: 75,
     acceleration: 14,
@@ -104,7 +101,6 @@ export const BUS_PRESETS: Record<string, Bus> = {
   KEKE_NAPEP: {
     id: 'KEKE_NAPEP',
     name: 'Keke Maruwa',
-    slogan: 'God Dey',
     speed: 0,
     maxSpeed: 70,
     acceleration: 20,
@@ -137,7 +133,6 @@ export const BUS_PRESETS: Record<string, Bus> = {
   HONDA_CIVIC: {
     id: 'HONDA_CIVIC',
     name: 'Honda Civic EG6',
-    slogan: 'VTEC Kicked In',
     speed: 0,
     maxSpeed: 140,
     acceleration: 30,
@@ -170,7 +165,6 @@ export const BUS_PRESETS: Record<string, Bus> = {
   POLICE_CAR: {
     id: 'POLICE_CAR',
     name: 'NPF Patrol Vehicle',
-    slogan: 'To Serve And Protect',
     speed: 0,
     maxSpeed: 160,
     acceleration: 35,
@@ -203,7 +197,6 @@ export const BUS_PRESETS: Record<string, Bus> = {
   ARMY_JEEP: {
     id: 'ARMY_JEEP',
     name: 'KIA KM420 Jeep',
-    slogan: 'Clear Road',
     speed: 0,
     maxSpeed: 130,
     acceleration: 25,
@@ -236,7 +229,6 @@ export const BUS_PRESETS: Record<string, Bus> = {
   TOYOTA_TOWNACE: {
     id: 'TOYOTA_TOWNACE',
     name: 'Toyota Townace',
-    slogan: 'Hustle Hard',
     speed: 0,
     maxSpeed: 95,
     acceleration: 18,
@@ -276,7 +268,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     landmark: 'Terminal Boarding Platform & NURTW Ticket Office (Starting Bus Stop)',
     distanceMarkerMeters: 0,
     waitingPassengersCount: 8,
-    averageFare: 150,
+    averageFare: 300,
     destinationTag: 'Ikeja Motor Park',
     nextStopUid: 'bustop-01-mangoro-cement',
     nextStopName: 'Mangoro / Cement Bus Stop',
@@ -293,7 +285,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     landmark: 'Agege Motor Road & Mangoro Rail Crossing',
     distanceMarkerMeters: 300,
     waitingPassengersCount: 6,
-    averageFare: 150,
+    averageFare: 300,
     destinationTag: 'Mangoro / Cement',
     nextStopUid: 'bustop-02-ikeja-along',
     nextStopName: 'Ikeja Along Bus Stop',
@@ -310,7 +302,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     landmark: 'Pedestrian Bridge, Red Line Rail & Aunty Folake POS (Umbrella Lady)',
     distanceMarkerMeters: 720,
     waitingPassengersCount: 7,
-    averageFare: 150,
+    averageFare: 300,
     destinationTag: 'Ikeja Along',
     nextStopUid: 'bustop-03-ikeja-underbridge',
     nextStopName: 'Ikeja Underbridge (Computer Village)',
@@ -327,7 +319,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     landmark: 'Obafemi Awolowo Way Flyover & Otigba Tech Market Gate',
     distanceMarkerMeters: 1150,
     waitingPassengersCount: 8,
-    averageFare: 200,
+    averageFare: 350,
     destinationTag: 'Ikeja Underbridge',
     nextStopUid: 'bustop-04-allen-roundabout',
     nextStopName: 'Allen Avenue Roundabout',
@@ -344,7 +336,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     landmark: 'Allen Junction, Toyin Street & Eko Zenith Bank Commercial Branch',
     distanceMarkerMeters: 1580,
     waitingPassengersCount: 7,
-    averageFare: 200,
+    averageFare: 350,
     destinationTag: 'Allen Roundabout',
     nextStopUid: 'bustop-06-maryland',
     nextStopName: 'Maryland Bus Stop (Independence Tunnel)',
@@ -361,7 +353,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     landmark: 'Maryland Mall, Cane Village & Mama Chidinma POS (Umbrella Lady)',
     distanceMarkerMeters: 2020,
     waitingPassengersCount: 8,
-    averageFare: 250,
+    averageFare: 400,
     destinationTag: 'Maryland Mall',
     nextStopUid: 'bustop-08-anthony',
     nextStopName: 'Anthony Oke Interchange',
@@ -378,7 +370,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     landmark: 'Anthony Flyover Ramp to Oshodi-Apapa Expressway',
     distanceMarkerMeters: 2460,
     waitingPassengersCount: 7,
-    averageFare: 250,
+    averageFare: 400,
     destinationTag: 'Anthony Village',
     nextStopUid: 'bustop-10-oshodi',
     nextStopName: 'Oshodi Underbridge Terminal',
@@ -395,7 +387,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     landmark: 'Oshodi Transport Interchange, BRT Hub & Aunty Blessing POS',
     distanceMarkerMeters: 2900,
     waitingPassengersCount: 9,
-    averageFare: 300,
+    averageFare: 450,
     destinationTag: 'Oshodi Interchange',
     nextStopUid: 'bustop-18-ojuelegba',
     nextStopName: 'Ojuelegba Underbridge (Western Ave)',
@@ -412,7 +404,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     landmark: 'Funsho Williams Ave Flyover, Tejuosho & Iya Moria POS (Umbrella Lady)',
     distanceMarkerMeters: 3360,
     waitingPassengersCount: 8,
-    averageFare: 300,
+    averageFare: 450,
     destinationTag: 'Ojuelegba Underbridge',
     nextStopUid: 'bustop-20-costain-cms',
     nextStopName: 'Costain / CMS Marina Terminal',
@@ -429,7 +421,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     landmark: 'Costain Roundabout, Eko Bridge Lagoon & CMS Marina Jetty',
     distanceMarkerMeters: 3800,
     waitingPassengersCount: 9,
-    averageFare: 350,
+    averageFare: 500,
     destinationTag: 'CMS Marina Terminal',
     nextStopUid: 'bustop-20-costain-cms',
     nextStopName: 'CMS Marina Waterfront (Terminal)',
@@ -669,48 +661,38 @@ export const UPGRADE_CATALOG: UpgradeCatalogItem[] = [
   },
 ];
 
-export const SHIFT_CONFIGS: Record<ShiftTimeOfDay, ShiftConfig> = {
-  MORNING_RUSH: {
-    id: 'MORNING_RUSH',
-    title: 'Morning Rush Hour',
-    subtitle: 'Third Mainland Bottleneck & High Passenger Demand',
-    startTime: '06:00 AM',
-    endTime: '10:00 AM',
-    durationSeconds: 90, // Fast-paced 90 seconds shift
-    baseTrafficDensity: 0.7,
+export const TRIP_CONFIGS: Record<TripTimeMode, ShiftConfig> = {
+  DAY: {
+    id: 'DAY',
+    title: 'Day Trip',
+    subtitle: 'Clear Lagos daylight, steady commuters, standard fares & lower checkpoint risk',
+    startTime: '08:00 AM',
+    endTime: '04:00 PM',
+    durationSeconds: 180,
+    isNight: false,
+    fareMultiplier: 1.0,
+    baseTrafficDensity: 0.65,
     potholeFrequency: 0.4,
     floodRisk: false,
-    policePresence: 0.3,
-    passengerMultiplier: 1.5,
-    unionLevy: 3500, // Chairman demands ₦3,500
-  },
-  MIDDAY_HUSTLE: {
-    id: 'MIDDAY_HUSTLE',
-    title: 'Midday Heat & LASTMA Patrols',
-    subtitle: 'Blistering Sun, High Overheating Risk & Checkpoints',
-    startTime: '10:00 AM',
-    endTime: '04:00 PM',
-    durationSeconds: 90,
-    baseTrafficDensity: 0.5,
-    potholeFrequency: 0.5,
-    floodRisk: false,
-    policePresence: 0.75, // Heavy checkpoints
+    policePresence: 0.25,
     passengerMultiplier: 1.0,
-    unionLevy: 4000,
+    unionLevy: 500,
   },
-  EVENING_RUSH: {
-    id: 'EVENING_RUSH',
-    title: 'Evening Rush & Flash Floods',
-    subtitle: 'Torrential Rain, High Fares & Reckless Rival Danfos',
-    startTime: '04:00 PM',
-    endTime: '10:00 PM',
-    durationSeconds: 105,
-    baseTrafficDensity: 0.85,
-    potholeFrequency: 0.7,
-    floodRisk: true,
-    policePresence: 0.4,
-    passengerMultiplier: 2.2, // Huge fares
-    unionLevy: 5000,
+  NIGHT: {
+    id: 'NIGHT',
+    title: 'Night Trip',
+    subtitle: '+60% higher fares under streetlamps · Police checkpoints (50-50 bribe risk)',
+    startTime: '09:30 PM',
+    endTime: '04:30 AM',
+    durationSeconds: 180,
+    isNight: true,
+    fareMultiplier: 1.6,
+    baseTrafficDensity: 0.5,
+    potholeFrequency: 0.55,
+    floodRisk: false,
+    policePresence: 1.0,
+    passengerMultiplier: 1.6,
+    unionLevy: 500,
   },
 };
 
@@ -742,16 +724,6 @@ export const PASSENGER_NAMES = [
   'Babatunde', 'Chidi', 'Nkechi', 'Funke', 'Emeka', 
   'Adeola', 'Yemi', 'Ifeanyi', 'Kemi', 'Oluwaseun',
   'Blessing', 'Tari', 'Folake', 'Kunle', 'Seyi'
-];
-
-export const SLOGANS = [
-  'No King as God',
-  'Face Your Front',
-  'Work and Pray',
-  'No Condition Is Permanent',
-  'Back to Sender',
-  'Destiny Cannot Be Changed',
-  'Eko Oni Baje'
 ];
 
 export const DEFAULT_HOUSE = {

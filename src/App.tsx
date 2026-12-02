@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useGameSave, SaveData, NewGameSlotPayload } from './hooks/useGameSave';
 import {
   GameState,
-  ShiftTimeOfDay,
+  TripTimeMode,
   Passenger,
   ShiftResultData,
   MissionGoal,
@@ -12,8 +12,7 @@ import {
 } from './types/game';
 import {
   BUS_PRESETS,
-  SHIFT_CONFIGS,
-  SLOGANS,
+  TRIP_CONFIGS,
   UPGRADE_CATALOG,
   MISSIONS_CATALOG,
   DEFAULT_JUNCTIONS,
@@ -25,7 +24,7 @@ import {
   DEFAULT_ROADSIDE_SHOPS,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
-import { ThreeDrivingSimulator } from './components/ThreeDrivingSimulator';
+import { ThreeDrivingSimulator, ShiftLedgerSummary } from './components/ThreeDrivingSimulator';
 import { MissionSelector } from './components/MissionSelector';
 import { PhoneModal } from './components/PhoneModal';
 import { InventoryModal } from './components/InventoryModal';
@@ -36,7 +35,7 @@ import { AjoApp, KoloSystem } from './components/SavingsSystems';
 import { SplashLoadingScreen } from './components/SplashLoadingScreen';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { PlayerHome2D } from './components/PlayerHome2D';
-import { NigerianBankAndPosModal, BankingModalMode } from './components/NigerianBankAndPosModal';
+import { BankBuilding2D, BankingHallMode } from './components/BankBuilding2D';
 import {
   Trophy,
   Volume2,
@@ -81,10 +80,9 @@ export default function App() {
   } = useGameSave();
   const [pendingNewSlotId, setPendingNewSlotId] = useState<SaveSlotId | null>(null);
   const walletNaira = saveData.walletNaira;
-  const bankBalanceNaira = saveData.bankBalanceNaira ?? 250000;
+  const bankBalanceNaira = saveData.bankBalanceNaira ?? 0;
   const streetCred = saveData.streetCred;
   const selectedBusId = saveData.selectedBusId;
-  const selectedSlogan = saveData.selectedSlogan;
 
   const setWalletNaira = (val: number | ((prev: number) => number)) =>
     updateSave({ walletNaira: typeof val === 'function' ? val(walletNaira) : val });
@@ -92,11 +90,10 @@ export default function App() {
     updateSave({ bankBalanceNaira: typeof val === 'function' ? val(bankBalanceNaira) : val });
   const setStreetCred = (val: number | ((prev: number) => number)) =>
     updateSave({ streetCred: typeof val === 'function' ? val(streetCred) : val });
-  const setSelectedSlogan = (val: string) => updateSave({ selectedSlogan: val });
 
   const [showSplash, setShowSplash] = useState<boolean>(true);
   const [showPwaModal, setShowPwaModal] = useState<boolean>(false);
-  const [selectedShiftId, setSelectedShiftId] = useState<ShiftTimeOfDay>('MORNING_RUSH');
+  const [selectedTripMode, setSelectedTripMode] = useState<TripTimeMode>('DAY');
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
   // Clean 3-tab menu: SINGLE PLAYER | MULTIPLAYER | SETTINGS
@@ -122,9 +119,9 @@ export default function App() {
   const [isAjoOpen, setIsAjoOpen] = useState<boolean>(false);
   const [isHome2DOpen, setIsHome2DOpen] = useState<boolean>(false);
 
-  // POS Kiosk (max ₦100k) & Nigerian Bank Hall (>₦100k Queue) Modal
+  // 2D Banking Hall & POS Stand
   const [isBankModalOpen, setIsBankModalOpen] = useState<boolean>(false);
-  const [bankModalMode, setBankModalMode] = useState<BankingModalMode>('POS_KIOSK');
+  const [bankModalMode, setBankModalMode] = useState<BankingHallMode>('POS_KIOSK');
 
   const [driverNameInput, setDriverNameInput] = useState<string>(saveData.playerName || 'Captain');
 
@@ -137,121 +134,17 @@ export default function App() {
     setActionFeed((prev) => [msg, ...prev.slice(0, 4)]);
   }, []);
 
-  const openPosOrBank = useCallback((mode: BankingModalMode) => {
+  const openPosOrBank = useCallback((mode: BankingHallMode) => {
     setBankModalMode(mode);
     setIsBankModalOpen(true);
   }, []);
 
-  // Commuters boarding directly from the Ikeja Central Motor Park Departure Terminal (Bay 02)
-  const createInitialPassengers = (): Passenger[] => [
-    {
-      id: 'p-motorpark-1',
-      name: 'Brother Emeka',
-      archetype: 'CORPORATE',
-      archetypeLabel: '💼 Office Worker',
-      destination: 'CMS Marina Terminal',
-      destinationUid: 'junc-cms',
-      fare: 250,
-      seatsTaken: 1,
-      paid: true,
-      patience: 90,
-      maxPatience: 100,
-      hasBigBill: false,
-      changeNeeded: 0,
-      seatedAt: 0,
-      satisfaction: 'HAPPY',
-    },
-    {
-      id: 'p-motorpark-2',
-      name: 'Mama Nkechi',
-      archetype: 'MARKET_WOMAN',
-      archetypeLabel: '🧺 Market Woman',
-      destination: 'Oshodi Interchange',
-      destinationUid: 'junc-oshodi',
-      fare: 300,
-      seatsTaken: 1,
-      paid: true,
-      patience: 95,
-      maxPatience: 100,
-      hasBigBill: false,
-      changeNeeded: 0,
-      seatedAt: 1,
-      satisfaction: 'HAPPY',
-    },
-    {
-      id: 'p-motorpark-3',
-      name: 'Tunde Campus',
-      archetype: 'STUDENT',
-      archetypeLabel: '🎒 Student',
-      destination: 'Yaba Tech / Sabo',
-      destinationUid: 'junc-yaba',
-      fare: 150,
-      seatsTaken: 1,
-      paid: true,
-      patience: 90,
-      maxPatience: 100,
-      hasBigBill: false,
-      changeNeeded: 0,
-      seatedAt: 2,
-      satisfaction: 'HAPPY',
-    },
-    {
-      id: 'p-motorpark-4',
-      name: 'Sister Blessing',
-      archetype: 'PREACHER',
-      archetypeLabel: '🤰 VIP Mama',
-      destination: 'Maryland Mall',
-      destinationUid: 'junc-maryland',
-      fare: 250,
-      seatsTaken: 1,
-      paid: true,
-      patience: 88,
-      maxPatience: 100,
-      hasBigBill: false,
-      changeNeeded: 0,
-      seatedAt: 3,
-      satisfaction: 'HAPPY',
-    },
-    {
-      id: 'p-motorpark-5',
-      name: 'Alhaji Rasheed',
-      archetype: 'CORPORATE',
-      archetypeLabel: '💼 Corporate Banker',
-      destination: 'CMS Marina Terminal',
-      destinationUid: 'junc-cms',
-      fare: 350,
-      seatsTaken: 1,
-      paid: true,
-      patience: 85,
-      maxPatience: 100,
-      hasBigBill: false,
-      changeNeeded: 0,
-      seatedAt: 4,
-      satisfaction: 'HAPPY',
-    },
-    {
-      id: 'p-motorpark-6',
-      name: 'Chinedu Alaba',
-      archetype: 'STUDENT',
-      archetypeLabel: '🎒 Computer Village Boy',
-      destination: 'Ikeja Along',
-      destinationUid: 'junc-ikeja',
-      fare: 200,
-      seatsTaken: 1,
-      paid: true,
-      patience: 95,
-      maxPatience: 100,
-      hasBigBill: false,
-      changeNeeded: 0,
-      seatedAt: 5,
-      satisfaction: 'HAPPY',
-    },
-  ];
+  // Bus starts empty (0/14 seats) at Motor Park Bay — every passenger boards on the route
+  const createInitialPassengers = (): Passenger[] => [];
 
   const [gameState, setGameState] = useState<GameState>(() => {
-    const shift = SHIFT_CONFIGS.MORNING_RUSH;
+    const shift = TRIP_CONFIGS.DAY;
     const bus = JSON.parse(JSON.stringify(BUS_PRESETS[saveData.selectedBusId] || BUS_PRESETS.RUSTIC_VAN));
-    bus.slogan = saveData.selectedSlogan || 'No King as God';
     bus.id = saveData.selectedBusId || 'RUSTIC_VAN';
     bus.passengers = createInitialPassengers();
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
@@ -259,6 +152,9 @@ export default function App() {
     return {
       screen: 'MENU',
       activeShift: shift,
+      dayNumber: saveData.dayNumber || 1,
+      isNightTrip: false,
+      needsEndOfDayDeposit: Boolean(saveData.needsEndOfDayDeposit),
       shiftTimeRemaining: shift.durationSeconds,
       shiftClockDisplay: shift.startTime,
       bus: bus,
@@ -274,9 +170,9 @@ export default function App() {
         collectedCash: 0,
       },
       walletNaira: saveData.walletNaira,
-      bankBalanceNaira: saveData.bankBalanceNaira ?? 250000,
+      bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
       streetCred: saveData.streetCred,
-      boostCanisters: saveData.boostCanisters ?? 3,
+      boostCanisters: saveData.boostCanisters ?? 2,
       needs: saveData.needs || {
         hunger: 100,
         energy: 100,
@@ -305,7 +201,7 @@ export default function App() {
       activeShopId: null,
       activeCabinEvent: null,
       lastShiftResult: null,
-      totalShiftsCompleted: 0,
+      totalShiftsCompleted: saveData.totalShiftsCompleted || 0,
       isPaused: false,
     };
   });
@@ -313,7 +209,6 @@ export default function App() {
   const syncGameStateFromSave = useCallback((loaded: SaveData) => {
     const baseBus = BUS_PRESETS[loaded.selectedBusId] || BUS_PRESETS.RUSTIC_VAN;
     const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
-    bus.slogan = loaded.selectedSlogan || 'No King as God';
     bus.id = loaded.selectedBusId || 'RUSTIC_VAN';
     bus.upgrades = { ...bus.upgrades, ...(loaded.busUpgrades || {}) };
     bus.passengers = createInitialPassengers();
@@ -322,10 +217,12 @@ export default function App() {
       ...prev,
       screen: 'MENU',
       bus,
+      dayNumber: loaded.dayNumber || 1,
+      needsEndOfDayDeposit: Boolean(loaded.needsEndOfDayDeposit),
       walletNaira: loaded.walletNaira,
-      bankBalanceNaira: loaded.bankBalanceNaira ?? 250000,
+      bankBalanceNaira: loaded.bankBalanceNaira ?? 0,
       streetCred: loaded.streetCred,
-      boostCanisters: loaded.boostCanisters ?? 3,
+      boostCanisters: loaded.boostCanisters ?? 2,
       needs: loaded.needs || prev.needs,
       totalShiftsCompleted: loaded.totalShiftsCompleted || 0,
     }));
@@ -336,9 +233,11 @@ export default function App() {
     setGameState((prev) => ({
       ...prev,
       walletNaira: saveData.walletNaira,
-      bankBalanceNaira: saveData.bankBalanceNaira ?? 250000,
+      bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
+      dayNumber: saveData.dayNumber || prev.dayNumber,
+      needsEndOfDayDeposit: Boolean(saveData.needsEndOfDayDeposit),
     }));
-  }, [saveData.walletNaira, saveData.bankBalanceNaira]);
+  }, [saveData.walletNaira, saveData.bankBalanceNaira, saveData.dayNumber, saveData.needsEndOfDayDeposit]);
 
   // Audio toggle
   const toggleAudio = () => {
@@ -349,26 +248,72 @@ export default function App() {
   // Update both Wallet and Bank balances from POS or Bank Hall Teller
   const handleUpdateWalletAndBank = useCallback(
     (newWallet: number, newBank: number, logMessage: string) => {
+      const cleanWallet = Math.max(0, Math.round(newWallet));
+      const cleanBank = Math.max(0, Math.round(newBank));
+      const madeDeposit = cleanBank > (saveData.bankBalanceNaira ?? 0);
+      const depositedDayCash = madeDeposit || cleanWallet <= 5000;
+      const nextNeedsDeposit = depositedDayCash ? false : Boolean(saveData.needsEndOfDayDeposit);
+      const nextHasDeposited = Boolean(saveData.hasDepositedToBank) || madeDeposit;
       updateSave({
-        walletNaira: newWallet,
-        bankBalanceNaira: newBank,
-        bankInitialized: true,
+        walletNaira: cleanWallet,
+        bankBalanceNaira: cleanBank,
+        needsEndOfDayDeposit: nextNeedsDeposit,
+        hasDepositedToBank: nextHasDeposited,
       });
       setGameState((prev) => ({
         ...prev,
-        walletNaira: newWallet,
-        bankBalanceNaira: newBank,
+        walletNaira: cleanWallet,
+        bankBalanceNaira: cleanBank,
+        needsEndOfDayDeposit: nextNeedsDeposit,
       }));
       addFeedMessage(logMessage);
     },
-    [updateSave, addFeedMessage]
+    [updateSave, addFeedMessage, saveData.bankBalanceNaira, saveData.needsEndOfDayDeposit, saveData.hasDepositedToBank]
   );
+
+  // One-tap End-of-Day Bank Deposit (keeps ₦5,000 working pocket float, banks excess cash)
+  const handleEndOfDayDeposit = useCallback(() => {
+    const floatTarget = 5000;
+    const depositAmount = Math.max(0, walletNaira - floatTarget);
+    const nextWallet = depositAmount > 0 ? floatTarget : walletNaira;
+    const nextBank = bankBalanceNaira + depositAmount;
+    const nextDay = (saveData.dayNumber || gameState.dayNumber || 1) + 1;
+
+    soundEngine.playBankTellerStamp();
+    soundEngine.playCoin();
+
+    updateSave({
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      needsEndOfDayDeposit: false,
+      hasDepositedToBank: Boolean(saveData.hasDepositedToBank) || depositAmount > 0,
+      dayNumber: nextDay,
+    });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      needsEndOfDayDeposit: false,
+      dayNumber: nextDay,
+    }));
+    addFeedMessage(
+      depositAmount > 0
+        ? `🏛️ END-OF-DAY DEPOSIT: Banked ₦${depositAmount.toLocaleString()} (kept ₦5,000 change float)! Ready for Day ${nextDay}.`
+        : `✅ END-OF-DAY CLEARANCE: Pocket float balanced. Ready for Day ${nextDay}.`
+    );
+  }, [walletNaira, bankBalanceNaira, saveData.dayNumber, gameState.dayNumber, updateSave, addFeedMessage]);
 
   // Start 3D Mission
   const handleStartMission = (mission: MissionGoal) => {
+    if (saveData.needsEndOfDayDeposit && walletNaira > 5000) {
+      addFeedMessage('🏛️ END-OF-DAY RULE: Deposit your excess day cash into the bank before starting a new trip!');
+      openPosOrBank('BANK_HALL');
+      return;
+    }
+
+    const tripCfg = TRIP_CONFIGS[selectedTripMode];
     const baseBus = BUS_PRESETS[selectedBusId] || BUS_PRESETS['RUSTIC_VAN'];
     const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
-    bus.slogan = selectedSlogan;
     bus.upgrades = { ...bus.upgrades, ...(saveData.busUpgrades || {}), ...gameState.bus.upgrades };
     bus.passengers = createInitialPassengers();
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
@@ -377,21 +322,14 @@ export default function App() {
       ...prev,
       screen: 'SHIFT_ACTIVE',
       activeShift: {
-        id: 'MORNING_RUSH',
+        ...tripCfg,
         title: mission.title,
         subtitle: mission.location,
-        startTime: '07:30 AM',
-        endTime: '08:30 AM',
         durationSeconds: mission.timeLimitSec,
-        baseTrafficDensity: 0.7,
-        potholeFrequency: 0.5,
-        floodRisk: false,
-        policePresence: 0.4,
-        passengerMultiplier: 1.0,
-        unionLevy: 300,
       },
+      isNightTrip: tripCfg.isNight,
       shiftTimeRemaining: mission.timeLimitSec,
-      shiftClockDisplay: '07:30 AM',
+      shiftClockDisplay: tripCfg.startTime,
       bus: bus,
       conductor: {
         ...prev.conductor,
@@ -408,17 +346,22 @@ export default function App() {
     }));
 
     addFeedMessage(
-      `🎯 MISSION STARTED: ${mission.title}! Boarded ${bus.passengers.length} commuters at Ikeja Central Motor Park — take off for ${mission.location}!`
+      `🎯 MISSION STARTED: ${mission.title} (${tripCfg.title})! Take off for ${mission.location}!`
     );
     soundEngine.playHorn(bus.upgrades.musicalHorn);
   };
 
-  // Start General Career Shift or Multiplayer Convoy Run
+  // Start Day or Night Career Trip or Multiplayer Convoy Run
   const handleStartShift = (isMultiplayerConvoy: boolean = false) => {
-    const shift = SHIFT_CONFIGS[selectedShiftId];
+    if (saveData.needsEndOfDayDeposit && walletNaira > 5000) {
+      addFeedMessage('🏛️ END-OF-DAY RULE: Deposit your excess day cash at the bank before starting tomorrow!');
+      openPosOrBank('BANK_HALL');
+      return;
+    }
+
+    const shift = TRIP_CONFIGS[selectedTripMode];
     const baseBus = BUS_PRESETS[selectedBusId] || BUS_PRESETS['RUSTIC_VAN'];
     const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
-    bus.slogan = selectedSlogan;
     bus.upgrades = { ...bus.upgrades, ...(saveData.busUpgrades || {}), ...gameState.bus.upgrades };
     bus.passengers = createInitialPassengers();
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
@@ -433,6 +376,8 @@ export default function App() {
             baseTrafficDensity: 0.85,
           }
         : shift,
+      isNightTrip: shift.isNight,
+      needsEndOfDayDeposit: false,
       shiftTimeRemaining: shift.durationSeconds,
       shiftClockDisplay: shift.startTime,
       bus: bus,
@@ -453,55 +398,67 @@ export default function App() {
     addFeedMessage(
       isMultiplayerConvoy
         ? `🌐 MULTIPLAYER CONVOY LIVE (Room ${mpRoomCode}): Race rival Danfos from Ikeja Along ➔ Maryland ➔ Oshodi ➔ CMS!`
-        : `🚌 SHIFT STARTED: ${shift.title}! Bus is empty (0/${bus.capacity}) — drive to Mangoro / Cement (150m) ➔ Ikeja Along (280m) ➔ Maryland ➔ Oshodi ➔ CMS!`
+        : shift.isNight
+        ? `🌙 DAY ${saveData.dayNumber || 1} NIGHT TRIP: +60% higher fares active! Watch for 50-50 police checkpoints ahead.`
+        : `☀️ DAY ${saveData.dayNumber || 1} DAY TRIP: Morning sun out! Drive out the park to Mangoro / Cement (150m) to load commuters.`
     );
     soundEngine.playHorn(bus.upgrades.musicalHorn);
   };
 
-  // Finish Shift / Mission (Fares go to Wallet Cash; can deposit to Bank at POS or Bank Hall)
+  // Finish Day / Route — 100% Exact Ledger (Wallet already updated in real time; requires Bank Deposit at End of Day!)
   const handleFinishShift = useCallback(
-    (terminalReached: boolean = true) => {
+    (terminalReached: boolean = true, summary?: ShiftLedgerSummary) => {
       soundEngine.stopEngine();
 
       setGameState((prev) => {
-        const completionBonus = terminalReached ? 1200 : 0;
-        const unionLevy = terminalReached ? 400 : 200;
-        const repairCost = Math.floor((100 - prev.bus.durability) * 15);
-        const netBonus = Math.max(0, completionBonus - unionLevy - repairCost);
-        const totalFares = prev.conductor.collectedCash + completionBonus;
-        const earnedCred = Math.floor(totalFares / 150) + (terminalReached ? 35 : 10);
-        const stopsCleared = prev.junctions.filter((j) => j.stopReached).length;
+        const faresCollected = Math.round(summary ? summary.faresCollected : prev.conductor.collectedCash);
+        const waybillEarnings = Math.round(summary ? summary.waybillEarnings : 0);
+        const passengersDelivered = summary ? summary.passengersDelivered : 0;
+        const fuelAndRepairsCost = Math.round(summary ? summary.fuelAndRepairsCost : 0);
+        const bribesSettled = Math.round(summary ? summary.bribesSettled : 0);
+        const netProfit = faresCollected + waybillEarnings - fuelAndRepairsCost - bribesSettled;
+        const earnedCred = Math.max(0, Math.floor((faresCollected + waybillEarnings) / 200)) + (terminalReached ? 25 : 5);
+        const currentDay = prev.dayNumber || 1;
+        const requiresDeposit = prev.walletNaira > 5000;
 
         const result: ShiftResultData = {
           shiftId: prev.activeShift.id,
           shiftTitle: prev.activeShift.title,
-          totalFaresCollected: totalFares,
-          passengersDelivered: stopsCleared * 4,
+          dayNumber: currentDay,
+          isNightTrip: prev.isNightTrip,
+          totalFaresCollected: faresCollected,
+          waybillEarnings,
+          passengersDelivered,
           passengersLost: 0,
-          unionLevyPaid: unionLevy,
-          fuelAndRepairsCost: repairCost,
-          bribesSettled: 0,
-          netProfit: prev.conductor.collectedCash + netBonus,
-          maxCombo: Math.max(prev.comboMultiplier, 2),
-          hustleScore: Math.floor(prev.hustleMeter * 15 + prev.distanceTraveledMeters / 10),
+          unionLevyPaid: 0,
+          fuelAndRepairsCost,
+          bribesSettled,
+          netProfit,
+          maxCombo: Math.max(prev.comboMultiplier, 1),
+          hustleScore: Math.floor(passengersDelivered * 25 + prev.distanceTraveledMeters / 10),
           streetCredEarned: earnedCred,
           terminalReached: terminalReached,
         };
 
-        const finalWallet = prev.walletNaira + netBonus;
+        const finalWallet = prev.walletNaira;
         const finalCred = prev.streetCred + earnedCred;
+        const nextTotalShifts = (prev.totalShiftsCompleted || 0) + 1;
+
         updateSave({
           walletNaira: finalWallet,
           streetCred: finalCred,
+          totalShiftsCompleted: nextTotalShifts,
+          needsEndOfDayDeposit: requiresDeposit,
         });
 
         return {
           ...prev,
           walletNaira: finalWallet,
           streetCred: finalCred,
+          needsEndOfDayDeposit: requiresDeposit,
           screen: 'SHIFT_RESULTS',
           lastShiftResult: result,
-          totalShiftsCompleted: prev.totalShiftsCompleted + 1,
+          totalShiftsCompleted: nextTotalShifts,
         };
       });
     },
@@ -662,14 +619,24 @@ export default function App() {
     );
   }
 
-  if (isHome2DOpen) {
+  const isAnyBuildingOverlayOpen =
+    isBankModalOpen ||
+    isHome2DOpen ||
+    isInventoryOpen ||
+    isMapOpen ||
+    isPhoneOpen ||
+    isConductorModalOpen ||
+    isKoloOpen ||
+    isAjoOpen;
+
+  if (isHome2DOpen && gameState.screen !== 'SHIFT_ACTIVE') {
     return (
       <>
         <PlayerHome2D
           gameState={{
             ...gameState,
             walletNaira: saveData.walletNaira,
-            bankBalanceNaira: saveData.bankBalanceNaira ?? 250000,
+            bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
             streetCred: saveData.streetCred,
           }}
           onUpdateWalletAndCred={(walletDelta, credDelta = 0, staminaSet) => {
@@ -689,9 +656,7 @@ export default function App() {
           }}
           onGoToDrive={() => {
             setIsHome2DOpen(false);
-            if (gameState.screen !== 'SHIFT_ACTIVE') {
-              handleStartShift(false);
-            }
+            handleStartShift(false);
           }}
           onOpenPhone={() => setIsPhoneOpen(true)}
           onOpenPosOrBank={openPosOrBank}
@@ -713,7 +678,7 @@ export default function App() {
             handleStartShift(false);
           }}
         />
-        <NigerianBankAndPosModal
+        <BankBuilding2D
           isOpen={isBankModalOpen}
           initialMode={bankModalMode}
           onClose={() => setIsBankModalOpen(false)}
@@ -841,13 +806,13 @@ export default function App() {
                     </div>
                     <div className="min-w-0">
                       <div className="text-[10px] sm:text-xs font-mono font-bold text-amber-400 uppercase tracking-widest">
-                        Single Player · Lagos Expressway
+                        Day {saveData.dayNumber || 1} · Lagos Expressway
                       </div>
                       <h2 className="text-xl sm:text-3xl font-black font-['Bungee'] text-white leading-tight">
                         {activeBusPreset.name}
                       </h2>
                       <div className="text-xs text-stone-400 font-mono mt-0.5">
-                        {activeBusPreset.capacity} Seats · {activeBusPreset.maxSpeed} km/h Max Speed · Slogan: <span className="text-amber-400 font-bold">"{selectedSlogan}"</span>
+                        {activeBusPreset.capacity} Seats · {activeBusPreset.maxSpeed} km/h Max Speed · Cash Float: <span className="text-emerald-400 font-bold">₦{walletNaira.toLocaleString()}</span> · Bank: <span className="text-sky-400 font-bold">₦{bankBalanceNaira.toLocaleString()}</span>
                       </div>
                     </div>
                   </div>
@@ -858,32 +823,39 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Shift Schedule Selection */}
+                {/* Day Trip vs Night Trip Selection */}
                 <div className="space-y-3">
                   <div className="text-xs font-mono text-stone-300 font-bold uppercase tracking-wider">
-                    Select Shift Schedule:
+                    Choose Trip Time:
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {(Object.keys(SHIFT_CONFIGS) as ShiftTimeOfDay[]).map((sKey) => {
-                      const cfg = SHIFT_CONFIGS[sKey];
-                      const isSelected = selectedShiftId === sKey;
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {(Object.keys(TRIP_CONFIGS) as TripTimeMode[]).map((tKey) => {
+                      const cfg = TRIP_CONFIGS[tKey];
+                      const isSelected = selectedTripMode === tKey;
                       return (
                         <button
-                          key={sKey}
-                          onClick={() => setSelectedShiftId(sKey)}
+                          key={tKey}
+                          onClick={() => setSelectedTripMode(tKey)}
                           className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between ${
                             isSelected
-                              ? 'bg-amber-400/20 border-amber-400 text-white shadow-lg'
+                              ? cfg.isNight
+                                ? 'bg-indigo-500/20 border-indigo-400 text-white shadow-lg'
+                                : 'bg-amber-400/20 border-amber-400 text-white shadow-lg'
                               : 'bg-stone-950/80 border-stone-800 text-stone-400 hover:border-stone-700'
                           }`}
                         >
                           <div>
-                            <div className="flex items-center justify-between text-xs font-mono font-bold text-amber-400">
-                              <span>{cfg.startTime}</span>
-                              {cfg.floodRisk && <span className="text-sky-400">Rain</span>}
+                            <div className="flex items-center justify-between text-xs font-mono font-bold">
+                              <span className={cfg.isNight ? 'text-indigo-300' : 'text-amber-400'}>
+                                {cfg.isNight ? '🌙 ' : '☀️ '}
+                                {cfg.startTime}
+                              </span>
+                              <span className={cfg.isNight ? 'text-emerald-400' : 'text-stone-300'}>
+                                {cfg.isNight ? '+60% Fares · Police 50/50' : 'Standard Fares'}
+                              </span>
                             </div>
-                            <div className="font-black text-sm text-white mt-1.5">{cfg.title}</div>
-                            <p className="text-xs text-stone-400 mt-1 line-clamp-2">{cfg.subtitle}</p>
+                            <div className="font-black text-base text-white mt-1.5">{cfg.title}</div>
+                            <p className="text-xs text-stone-300 mt-1">{cfg.subtitle}</p>
                           </div>
                         </button>
                       );
@@ -891,27 +863,25 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Slogan Picker */}
-                <div className="space-y-2">
-                  <div className="text-xs font-mono text-stone-400">
-                    Rear Windshield Slogan:
+                {/* Mandatory End-of-Day Bank Deposit Reminder if Day Cash exceeds ₦5,000 float */}
+                {saveData.needsEndOfDayDeposit && walletNaira > 5000 && (
+                  <div className="bg-amber-950/60 border border-amber-400/70 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-mono font-black text-amber-300 uppercase">
+                        End-of-Day Bank Deposit Required
+                      </div>
+                      <p className="text-xs text-stone-200 mt-0.5">
+                        Deposit your ₦{(walletNaira - 5000).toLocaleString()} earnings to Eko Zenith Bank (keeping your ₦5,000 change float) before starting Day {(saveData.dayNumber || 1) + 1}.
+                      </p>
+                    </div>
+                    <button
+                      onClick={handleEndOfDayDeposit}
+                      className="px-4 py-2.5 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black font-mono text-xs rounded-xl shrink-0 cursor-pointer"
+                    >
+                      DEPOSIT TO BANK
+                    </button>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {SLOGANS.map((slogan) => (
-                      <button
-                        key={slogan}
-                        onClick={() => setSelectedSlogan(slogan)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold border transition-all cursor-pointer ${
-                          selectedSlogan === slogan
-                            ? 'bg-amber-400 text-stone-950 border-amber-200 font-black shadow'
-                            : 'bg-stone-950 text-stone-400 border-stone-800 hover:text-white'
-                        }`}
-                      >
-                        "{slogan}"
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                )}
 
                 {/* Primary PLAY Button */}
                 <button
@@ -1308,7 +1278,7 @@ export default function App() {
           </div>
         )}
 
-        {/* 3D DRIVING SIMULATOR ACTIVE VIEW (FULL PORTRAIT COCKPIT) */}
+        {/* 3D DRIVING SIMULATOR ACTIVE VIEW (Stays mounted & pauses cleanly behind 2D Bank/Home/Modals!) */}
         {gameState.screen === 'SHIFT_ACTIVE' && (
           <ThreeDrivingSimulator
             gameState={gameState}
@@ -1318,6 +1288,7 @@ export default function App() {
             onHireConductor={() => setIsConductorModalOpen(true)}
             onOpenPhone={() => setIsPhoneOpen(true)}
             isPhoneOpen={isPhoneOpen}
+            isOverlayOpen={isAnyBuildingOverlayOpen}
             busColorHex={saveData.busColorHex}
             busStripeColorHex={saveData.busStripeColorHex}
             drivingControlMode={saveData.drivingControlMode}
@@ -1332,101 +1303,190 @@ export default function App() {
           />
         )}
 
-        {/* SHIFT RESULTS VIEW */}
-        {gameState.screen === 'SHIFT_RESULTS' && gameState.lastShiftResult && (
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 sm:py-8 flex flex-col items-center justify-start sm:justify-center max-w-2xl mx-auto w-full">
-            <div className="w-full bg-stone-900 border-2 border-amber-400/70 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-5 sm:space-y-6">
-              <div className="text-center space-y-1">
-                <div className="text-amber-400 text-xs font-mono font-bold uppercase">
-                  Oshodi — CMS Route Audit
-                </div>
-                <h2 className="text-2xl md:text-3xl font-black font-['Bungee'] text-white">
-                  {gameState.lastShiftResult.terminalReached ? 'ROUTE COMPLETED!' : 'SHIFT ENDED'}
-                </h2>
-                <p className="text-xs text-stone-400">{gameState.lastShiftResult.shiftTitle} summary:</p>
-              </div>
+        {/* 2D HOME OVERLAY WHEN ENTERED FROM ACTIVE SHIFT (Preserves Bus State & WebGL Context!) */}
+        {isHome2DOpen && gameState.screen === 'SHIFT_ACTIVE' && (
+          <PlayerHome2D
+            gameState={{
+              ...gameState,
+              walletNaira: saveData.walletNaira,
+              bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
+              streetCred: saveData.streetCred,
+            }}
+            onUpdateWalletAndCred={(walletDelta, credDelta = 0, staminaSet) => {
+              const currentWallet = saveData.walletNaira;
+              const currentCred = saveData.streetCred;
+              const nextWallet = Math.max(0, currentWallet + walletDelta);
+              const nextCred = Math.max(0, currentCred + credDelta);
+              updateSave({ walletNaira: nextWallet, streetCred: nextCred });
+              setGameState((prev) => ({
+                ...prev,
+                walletNaira: nextWallet,
+                streetCred: nextCred,
+                needs: staminaSet
+                  ? { ...prev.needs, energy: staminaSet, hunger: Math.max(prev.needs.hunger, 85) }
+                  : prev.needs,
+              }));
+            }}
+            onGoToDrive={() => {
+              setIsHome2DOpen(false);
+            }}
+            onOpenPhone={() => setIsPhoneOpen(true)}
+            onOpenPosOrBank={openPosOrBank}
+            onBackToMenu={() => {
+              setIsHome2DOpen(false);
+              setGameState((prev) => ({ ...prev, screen: 'MENU' }));
+            }}
+          />
+        )}
 
-              <div className="space-y-3 bg-stone-950 p-3.5 sm:p-4 rounded-2xl border border-stone-800 text-xs sm:text-sm">
-                <div className="flex justify-between items-center gap-2">
-                  <span className="text-stone-400">Passenger Fares &amp; Terminal Bonus</span>
-                  <span className="font-mono font-bold text-emerald-400 tabular-nums shrink-0">
-                    +₦{gameState.lastShiftResult.totalFaresCollected.toLocaleString()}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center gap-2 text-rose-400">
-                  <span className="text-stone-400">Park Union Ticket</span>
-                  <span className="font-mono font-bold tabular-nums shrink-0">
-                    -₦{gameState.lastShiftResult.unionLevyPaid.toLocaleString()}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center gap-2 text-rose-400">
-                  <span className="text-stone-400">Wear &amp; Tear</span>
-                  <span className="font-mono font-bold tabular-nums shrink-0">
-                    -₦{gameState.lastShiftResult.fuelAndRepairsCost.toLocaleString()}
-                  </span>
+        {/* END OF DAY RESULTS & MANDATORY BANK DEPOSIT */}
+        {gameState.screen === 'SHIFT_RESULTS' && gameState.lastShiftResult && (() => {
+          const res = gameState.lastShiftResult;
+          const mustDeposit = gameState.needsEndOfDayDeposit && walletNaira > 5000;
+          const excessToBank = Math.max(0, walletNaira - 5000);
+          return (
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 sm:py-8 flex flex-col items-center justify-start sm:justify-center max-w-2xl mx-auto w-full">
+              <div className="w-full bg-stone-900 border-2 border-amber-400/70 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-5">
+                <div className="text-center space-y-1">
+                  <div className="text-amber-400 text-xs font-mono font-bold uppercase">
+                    Day {res.dayNumber} · {res.isNightTrip ? '🌙 Night Trip' : '☀️ Day Trip'} Close-Out
+                  </div>
+                  <h2 className="text-2xl md:text-3xl font-black font-['Bungee'] text-white">
+                    {res.terminalReached ? 'ROUTE COMPLETED!' : 'END OF DAY LEDGER'}
+                  </h2>
+                  <p className="text-xs text-stone-400">
+                    {res.passengersDelivered} passenger(s) dropped off safely · Exact Naira audit
+                  </p>
                 </div>
 
-                <div className="h-px bg-stone-800 my-2" />
+                <div className="space-y-2.5 bg-stone-950 p-3.5 sm:p-4 rounded-2xl border border-stone-800 text-xs sm:text-sm">
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="text-stone-400">Passenger Fares Settled</span>
+                    <span className="font-mono font-bold text-emerald-400 tabular-nums shrink-0">
+                      +₦{res.totalFaresCollected.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="text-stone-400">Waybill Parcel Earnings</span>
+                    <span className="font-mono font-bold text-emerald-400 tabular-nums shrink-0">
+                      +₦{res.waybillEarnings.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center gap-2 text-rose-400">
+                    <span className="text-stone-400">Fuel &amp; Repairs</span>
+                    <span className="font-mono font-bold tabular-nums shrink-0">
+                      -₦{res.fuelAndRepairsCost.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center gap-2 text-rose-400">
+                    <span className="text-stone-400">Police Checkpoints &amp; Fines</span>
+                    <span className="font-mono font-bold tabular-nums shrink-0">
+                      -₦{res.bribesSettled.toLocaleString()}
+                    </span>
+                  </div>
 
-                <div className="flex justify-between items-center gap-2 text-sm sm:text-base font-bold">
-                  <span className="text-white">Net Cash Added to Wallet</span>
-                  <span className="font-mono text-emerald-400 tabular-nums text-base sm:text-lg shrink-0">
-                    ₦{gameState.lastShiftResult.netProfit.toLocaleString()}
-                  </span>
-                </div>
-              </div>
+                  <div className="h-px bg-stone-800 my-2" />
 
-              <div className="grid grid-cols-3 gap-2 sm:gap-3 text-center">
-                <div className="p-2.5 sm:p-3 bg-stone-950 rounded-xl border border-stone-800 min-w-0">
-                  <div className="text-[10px] text-stone-400 uppercase truncate">Wallet Cash</div>
-                  <div className="text-xs sm:text-base font-mono font-bold text-emerald-400 tabular-nums truncate">
-                    ₦{walletNaira.toLocaleString()}
+                  <div className="flex justify-between items-center gap-2 text-sm sm:text-base font-bold">
+                    <span className="text-white">Net Day Profit</span>
+                    <span className={`font-mono tabular-nums text-base sm:text-lg shrink-0 ${res.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {res.netProfit >= 0 ? '+' : '-'}₦{Math.abs(res.netProfit).toLocaleString()}
+                    </span>
                   </div>
                 </div>
-                <div className="p-2.5 sm:p-3 bg-stone-950 rounded-xl border border-stone-800 min-w-0">
-                  <div className="text-[10px] text-stone-400 uppercase truncate">Bank Balance</div>
-                  <div className="text-xs sm:text-base font-mono font-bold text-sky-400 tabular-nums truncate">
-                    ₦{bankBalanceNaira.toLocaleString()}
-                  </div>
-                </div>
-                <div className="p-2.5 sm:p-3 bg-stone-950 rounded-xl border border-stone-800 min-w-0">
-                  <div className="text-[10px] text-stone-400 uppercase truncate">Street Cred</div>
-                  <div className="text-xs sm:text-base font-mono font-bold text-amber-400 tabular-nums truncate">
-                    +{gameState.lastShiftResult.streetCredEarned}
-                  </div>
-                </div>
-              </div>
 
-              <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
-                <button
-                  onClick={() => openPosOrBank('POS_KIOSK')}
-                  className="flex-1 py-3 bg-sky-500 hover:bg-sky-400 text-stone-950 font-black font-mono rounded-xl text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>POS / BANK DEPOSIT</span>
-                </button>
-                <button
-                  onClick={() => setGameState((prev) => ({ ...prev, screen: 'MENU' }))}
-                  className="flex-1 py-3 bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold rounded-xl text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Main Menu</span>
-                </button>
-                <button
-                  onClick={() => handleStartShift(false)}
-                  className="flex-1 py-3 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] rounded-xl text-sm tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>NEXT SHIFT</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                <div className="grid grid-cols-3 gap-2 sm:gap-3 text-center">
+                  <div className="p-2.5 sm:p-3 bg-stone-950 rounded-xl border border-stone-800 min-w-0">
+                    <div className="text-[10px] text-stone-400 uppercase truncate">Pocket Cash</div>
+                    <div className="text-xs sm:text-base font-mono font-bold text-emerald-400 tabular-nums truncate">
+                      ₦{walletNaira.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="p-2.5 sm:p-3 bg-stone-950 rounded-xl border border-stone-800 min-w-0">
+                    <div className="text-[10px] text-stone-400 uppercase truncate">Bank Balance</div>
+                    <div className="text-xs sm:text-base font-mono font-bold text-sky-400 tabular-nums truncate">
+                      ₦{bankBalanceNaira.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="p-2.5 sm:p-3 bg-stone-950 rounded-xl border border-stone-800 min-w-0">
+                    <div className="text-[10px] text-stone-400 uppercase truncate">Street Cred</div>
+                    <div className="text-xs sm:text-base font-mono font-bold text-amber-400 tabular-nums truncate">
+                      +{res.streetCredEarned}
+                    </div>
+                  </div>
+                </div>
+
+                {mustDeposit ? (
+                  <div className="bg-amber-950/60 border border-amber-400/70 rounded-2xl p-3.5 space-y-2.5">
+                    <div className="text-xs font-mono font-black text-amber-300 uppercase">
+                      End-of-Day Bank Deposit Required
+                    </div>
+                    <p className="text-xs text-stone-200 leading-relaxed">
+                      Bank today&apos;s excess cash (<strong className="text-emerald-300">₦{excessToBank.toLocaleString()}</strong>) so you keep a clean <strong className="text-amber-300">₦5,000</strong> change float for the next day.
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <button
+                        onClick={handleEndOfDayDeposit}
+                        className="flex-1 py-3 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black font-['Bungee'] rounded-xl text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Building2 className="w-4 h-4" />
+                        <span>DEPOSIT ₦{excessToBank.toLocaleString()} TO BANK</span>
+                      </button>
+                      <button
+                        onClick={() => openPosOrBank('BANK_HALL')}
+                        className="py-3 px-4 bg-sky-500 hover:bg-sky-400 text-stone-950 font-black font-mono rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <CreditCard className="w-4 h-4" />
+                        <span>BANK / POS</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-2xl px-3.5 py-2.5 text-xs font-mono text-emerald-300 flex items-center justify-between gap-2">
+                    <span>✅ Day {res.dayNumber} cash reconciled in bank! Ready for Day {(saveData.dayNumber || res.dayNumber)}.</span>
+                    <button
+                      onClick={() => openPosOrBank('POS_KIOSK')}
+                      className="px-2.5 py-1 rounded-lg bg-stone-900 border border-stone-700 text-sky-300 text-[11px] font-bold shrink-0 cursor-pointer"
+                    >
+                      POS / Bank
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
+                  <button
+                    onClick={() => setGameState((prev) => ({ ...prev, screen: 'MENU' }))}
+                    className="flex-1 py-3 bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold rounded-xl text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Main Menu</span>
+                  </button>
+                  <button
+                    disabled={mustDeposit}
+                    onClick={() => {
+                      if (!mustDeposit && saveData.dayNumber === res.dayNumber) {
+                        updateSave({ dayNumber: res.dayNumber + 1 });
+                      }
+                      handleStartShift(false);
+                    }}
+                    className={`flex-1 py-3 font-black font-['Bungee'] rounded-xl text-sm tracking-wider transition-colors flex items-center justify-center gap-2 ${
+                      mustDeposit
+                        ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                        : 'bg-amber-400 hover:bg-amber-300 text-stone-950 cursor-pointer'
+                    }`}
+                  >
+                    <span>{mustDeposit ? 'DEPOSIT CASH FIRST' : 'DRIVE NEXT TRIP'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </main>
 
-      {/* NIGERIAN BANK HALL (QUEUE + TELLER >₦100K) & ROADSIDE POS (MAX ₦100K) MODAL */}
-      <NigerianBankAndPosModal
+      {/* 2D NIGERIAN BANKING HALL & OUTDOOR POS STAND */}
+      <BankBuilding2D
         isOpen={isBankModalOpen}
         initialMode={bankModalMode}
         onClose={() => setIsBankModalOpen(false)}

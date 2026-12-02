@@ -11,10 +11,9 @@ export type DrivingControlMode = 'BUTTONS' | 'STEERING_WHEEL';
 export interface BusCustomization {
   colorHex: string;
   stripeHex: string;
-  slogan: string;
 }
 
-export type ShiftTimeOfDay = 'MORNING_RUSH' | 'MIDDAY_HUSTLE' | 'EVENING_RUSH';
+export type TripTimeMode = 'DAY' | 'NIGHT';
 
 export type PassengerArchetype = 
   | 'CORPORATE'       // Low noise tolerance, high fare, strict time
@@ -57,11 +56,13 @@ export interface Passenger {
   destination: LagosDestination;
   destinationUid?: string;
   fare: number;
+  amountTendered: number;
+  changeGiven: number;
   seatsTaken?: number;
   paid: boolean;
   patience: number; // 0 to 100
   maxPatience: number;
-  hasBigBill: boolean; // e.g. hands ₦10,000 note
+  hasBigBill: boolean; // e.g. hands ₦500 / ₦1,000 / ₦2,000 note
   changeNeeded: number;
   seatedAt: number; // Seat index 0..capacity-1
   satisfaction: 'HAPPY' | 'NEUTRAL' | 'ANGRY' | 'ALIGHTED';
@@ -155,7 +156,6 @@ export type DoorState = 'CLOSED' | 'OPEN';
 export interface Bus {
   id: BusModelId;
   name: string;
-  slogan: string; // e.g. "No King as God", "Face Your Front"
   speed: number;  // Current speed in km/h
   maxSpeed: number; // Max speed km/h
   acceleration: number;
@@ -180,18 +180,20 @@ export interface Bus {
 }
 
 export interface ShiftConfig {
-  id: ShiftTimeOfDay;
+  id: TripTimeMode;
   title: string;
   subtitle: string;
-  startTime: string; // "06:00"
-  endTime: string;   // "10:00"
-  durationSeconds: number; // Real-world seconds for the shift
+  startTime: string; // "08:00 AM" or "09:30 PM"
+  endTime: string;
+  durationSeconds: number;
+  isNight: boolean;
+  fareMultiplier: number;
   baseTrafficDensity: number; // 0 to 1
   potholeFrequency: number;
   floodRisk: boolean;
   policePresence: number; // 0 to 1
   passengerMultiplier: number;
-  unionLevy: number; // Chairman cut in Naira
+  unionLevy: number; // Park ticket in Naira
 }
 
 export interface ConductorState {
@@ -207,9 +209,12 @@ export interface ConductorState {
 }
 
 export interface ShiftResultData {
-  shiftId: ShiftTimeOfDay;
+  shiftId: TripTimeMode;
   shiftTitle: string;
+  dayNumber: number;
+  isNightTrip: boolean;
   totalFaresCollected: number;
+  waybillEarnings: number;
   passengersDelivered: number;
   passengersLost: number;
   unionLevyPaid: number;
@@ -346,6 +351,9 @@ export interface GameState {
   
   // Game session stats
   totalShiftsCompleted: number;
+  dayNumber: number;
+  isNightTrip: boolean;
+  needsEndOfDayDeposit: boolean;
   isPaused: boolean;
 }
 

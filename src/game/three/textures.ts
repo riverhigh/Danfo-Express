@@ -538,8 +538,8 @@ export function createPosUmbrellaSignTexture(
 }
 
 export function createCustomCarShopTexture(
-  shopName: string = 'ALABA CUSTOM DANFO & SIGNWRITER',
-  subText: string = 'REAR WINDOW SLOGANS • BODY KITS • ARTWORK • HORNS'
+  shopName: string = 'ALABA CUSTOM DANFO & SPRAY',
+  subText: string = 'PAINT • BODY KITS • ARTWORK • HORNS'
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -570,7 +570,7 @@ export function createCustomCarShopTexture(
 
   ctx.fillStyle = '#fde047';
   ctx.font = 'bold 18px sans-serif';
-  ctx.fillText('NO CONDITION IS PERMANENT • NO KING AS GOD', 256, 108);
+  ctx.fillText('CUSTOM SPRAY PAINT • BODY TRIM', 256, 108);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 14px sans-serif';

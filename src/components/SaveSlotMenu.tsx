@@ -126,7 +126,7 @@ export const SaveSlotMenu: React.FC<SaveSlotMenuProps> = ({
                               {slot.playerName}
                             </div>
                             <div className="text-xs text-stone-300 font-medium truncate">
-                              {busPreset?.name || 'Rustic Danfo Van'} · <span className="text-amber-300">"{slot.selectedSlogan}"</span>
+                              {busPreset?.name || 'Rustic Danfo Van'} · <span className="text-amber-300">Day {slot.dayNumber || 1}</span>
                             </div>
                           </div>
                         </div>
@@ -235,7 +235,7 @@ export const SaveSlotMenu: React.FC<SaveSlotMenuProps> = ({
                       <div>
                         <div className="text-sm font-bold text-stone-300">Empty Career Slot</div>
                         <div className="text-xs text-stone-500 mt-0.5">
-                          Choose your bus, custom paint, slogan &amp; controls
+                          Choose your bus, custom paint &amp; controls · Start with ₦5,000
                         </div>
                       </div>
                       <button

@@ -1087,7 +1087,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     categoryColor: 'bg-rose-500/20 text-rose-400 border-rose-500/40',
                     time: '12m ago • Victoria Island / Eko Hotel',
                     title: 'Danfo driver hits pedestrian crossing Eko Hotel roundabout - LASTMA on scene!',
-                    content: 'WAAAHALA PRO MAX! A Danfo driver with slogan "NO KING AS GOD" allegedly lost brake while speeding and brushed a pedestrian crossing the Eko Hotel roundabout! LASTMA heavy-duty tow truck has arrived with sirens blaring, and the bus is currently being towed straight to the Joint Police & LASTMA Enforcement Command compound on the expressway! Driver is arguing that pedestrian was pressing phone while crossing.',
+                    content: 'WAAAHALA PRO MAX! A yellow Danfo driver allegedly lost brake while speeding and brushed a pedestrian crossing the Eko Hotel roundabout! LASTMA heavy-duty tow truck has arrived with sirens blaring, and the bus is currently being towed straight to the Joint Police & LASTMA Enforcement Command compound on the expressway! Driver is arguing that pedestrian was pressing phone while crossing.',
                     badge: 'BREAKING',
                     comments: [
                       { user: '@eko_sharp_guy', text: 'Pedestrian sef go dey press TikTok for road! But Danfo drivers no dey get brake at all!' },

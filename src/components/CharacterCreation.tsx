@@ -11,7 +11,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { BusModelId, BusUpgrades, DrivingControlMode, SaveSlotId } from '../types/game';
-import { BUS_PRESETS, SLOGANS } from '../game/config';
+import { BUS_PRESETS } from '../game/config';
 import { NewGameSlotPayload } from '../hooks/useGameSave';
 
 interface CharacterCreationProps {
@@ -62,7 +62,6 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
   const [selectedBusId, setSelectedBusId] = useState<BusModelId>('RUSTIC_VAN');
   const [busColorHex, setBusColorHex] = useState('#facc15');
   const [busStripeColorHex, setBusStripeColorHex] = useState('#111317');
-  const [selectedSlogan, setSelectedSlogan] = useState(SLOGANS[0] || 'No King as God');
   const [starterUpgrade, setStarterUpgrade] = useState<keyof BusUpgrades>('musicalHorn');
   const [drivingControlMode, setDrivingControlMode] = useState<DrivingControlMode>('STEERING_WHEEL');
 
@@ -75,7 +74,6 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
       playerName: cleanName,
       playerGender: gender,
       selectedBusId,
-      selectedSlogan: selectedSlogan.trim() || 'No King as God',
       busColorHex,
       busStripeColorHex,
       drivingControlMode,
@@ -213,7 +211,6 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
                     type="button"
                     onClick={() => {
                       setSelectedBusId(bId);
-                      setSelectedSlogan(bus.slogan);
                     }}
                     className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                       isSelected
@@ -299,8 +296,8 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
                 <div className="text-sm font-black text-white truncate">
                   {name.trim() || 'Driver'}'s Ride
                 </div>
-                <div className="text-[11px] font-mono text-stone-400 truncate mt-0.5">
-                  Slogan: "{selectedSlogan}"
+                <div className="text-[11px] font-mono text-emerald-400 truncate mt-0.5">
+                  Starting Cash: ₦5,000 Float
                 </div>
               </div>
             </div>
@@ -354,29 +351,6 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
                     </button>
                   ))}
                 </div>
-              </div>
-            </div>
-
-            {/* Slogan Picker */}
-            <div>
-              <div className="text-[11px] font-mono font-bold text-stone-300 uppercase mb-1.5">
-                Rear Windshield Slogan
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {SLOGANS.slice(0, 6).map((sl) => (
-                  <button
-                    key={sl}
-                    type="button"
-                    onClick={() => setSelectedSlogan(sl)}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-bold border transition-all cursor-pointer ${
-                      selectedSlogan === sl
-                        ? 'bg-amber-400 text-stone-950 border-amber-300'
-                        : 'bg-stone-950 text-stone-300 border-stone-800 hover:border-stone-700'
-                    }`}
-                  >
-                    {sl}
-                  </button>
-                ))}
               </div>
             </div>
 

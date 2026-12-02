@@ -101,14 +101,21 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
     time: string;
   } | null>(null);
 
-  // Sync mode when modal opens
+  // Sync mode and smartly pre-fill End-of-Day excess cash deposit when opened
   useEffect(() => {
     if (isOpen) {
       setMode(initialMode);
       setPosError(null);
       setTellerError(null);
+      if (walletNaira > 5000) {
+        const excess = Math.max(0, Math.round(walletNaira - 5000));
+        setPosAction('DEPOSIT');
+        setPosAmountInput(String(Math.min(100000, excess)));
+        setTellerAction('DEPOSIT_BULK');
+        setTellerAmountInput(String(excess));
+      }
     }
-  }, [isOpen, initialMode]);
+  }, [isOpen, initialMode, walletNaira]);
 
   // Automatic Queue Progression Timer inside Nigerian Banking Hall
   useEffect(() => {
@@ -133,11 +140,9 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
 
   if (!isOpen) return null;
 
-  // Calculate Nigerian Roadside POS Agent Fee (₦100 per ₦10k, max ₦1,000)
+  // Calculate Nigerian Roadside POS Agent Fee (Minimum ₦300)
   const getPosFee = (amount: number): number => {
     if (amount <= 0) return 0;
-    if (amount <= 5000) return 100;
-    if (amount <= 10000) return 200;
     if (amount <= 20000) return 300;
     if (amount <= 50000) return 500;
     return 1000;
@@ -869,7 +874,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                         <span className="text-emerald-400 font-bold">₦0 Teller Fee</span>
                       </div>
                       <div className="grid grid-cols-3 gap-2">
-                        {[120000, 150000, 200000, 250000, 500000].map((amt) => (
+                        {[5000, 10000, 25000, 50000, 100000].map((amt) => (
                           <button
                             key={amt}
                             onClick={() => {

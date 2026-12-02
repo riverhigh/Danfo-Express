@@ -193,7 +193,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onOpenPosOrBank,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
-  const bankBalanceNaira = gameState.bankBalanceNaira ?? 250000;
+  const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
   const energy = gameState.needs?.energy ?? 85;
   const maxEnergy = 100;
 
@@ -271,14 +271,40 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     };
     updateCameraTransform();
 
-    // 3. RENDERER
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // 3. RENDERER (With software-WebGL protection & context loss guard)
+    let isSoftwareGl = false;
+    let isContextLost = false;
+    try {
+      const probeCanvas = document.createElement('canvas');
+      const probeGl = (probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl')) as WebGLRenderingContext | null;
+      if (probeGl) {
+        const dbg = probeGl.getExtension('WEBGL_debug_renderer_info');
+        const rendererStr = String(
+          (dbg ? probeGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') || probeGl.getParameter(probeGl.RENDERER) || ''
+        );
+        isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
+      }
+    } catch {}
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      powerPreference: isSoftwareGl ? 'default' : 'high-performance',
+    });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    if (!isSoftwareGl) {
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
+    renderer.domElement.addEventListener('webglcontextlost', (ev) => {
+      ev.preventDefault();
+      isContextLost = true;
+    });
+    renderer.domElement.addEventListener('webglcontextrestored', () => {
+      isContextLost = false;
+    });
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -291,8 +317,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
     const dirLight = new THREE.DirectionalLight('#64748b', 0.45);
     dirLight.position.set(16, 28, 18);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(1024, 1024);
+    dirLight.castShadow = !isSoftwareGl;
+    if (!isSoftwareGl) {
+      dirLight.shadow.mapSize.set(512, 512);
+    }
     dirLight.shadow.camera.left = -20;
     dirLight.shadow.camera.right = 20;
     dirLight.shadow.camera.top = 20;
@@ -1116,7 +1144,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         avatarGroup.position.set(pos.x, 0, pos.z);
       }
 
-      renderer.render(scene, camera);
+      if (!isContextLost) {
+        try {
+          renderer.render(scene, camera);
+        } catch {}
+      }
     };
     reqId = requestAnimationFrame(animate);
 

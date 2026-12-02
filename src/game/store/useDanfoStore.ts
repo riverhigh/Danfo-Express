@@ -50,10 +50,10 @@ export interface DanfoStoreState {
 export const useDanfoStore = create<DanfoStoreState>()(
   persist(
     (set, get) => ({
-      walletNaira: 25000,
-      bankBalanceNaira: 250000,
-      streetCred: 240,
-      boostCanisters: 3,
+      walletNaira: 5000,
+      bankBalanceNaira: 0,
+      streetCred: 100,
+      boostCanisters: 2,
 
       speedKmH: 0,
       gear: 'D',
@@ -61,7 +61,7 @@ export const useDanfoStore = create<DanfoStoreState>()(
       engineHeat: 20,
       comfortMeter: 100,
       distanceTraveledMeters: 0,
-      passengersCount: 6,
+      passengersCount: 0,
       capacity: 14,
       isEngineRunning: true,
       doorState: 'CLOSED',

@@ -10,7 +10,6 @@ import {
 export interface SaveData {
   walletNaira: number;
   bankBalanceNaira: number;
-  bankInitialized?: boolean;
   koloBalanceNaira: number;
   hasKolo: boolean;
   ajoContributionsNaira: number;
@@ -20,12 +19,14 @@ export interface SaveData {
   playerGender: 'MALE' | 'FEMALE';
   ownedVehicles: BusModelId[];
   selectedBusId: BusModelId;
-  selectedSlogan: string;
   busColorHex: string;
   busStripeColorHex: string;
   busUpgrades: BusUpgrades;
   drivingControlMode: DrivingControlMode;
   totalShiftsCompleted: number;
+  dayNumber: number;
+  needsEndOfDayDeposit: boolean;
+  hasDepositedToBank?: boolean;
   lastPlayedAt: string;
   unlockedHouses: HouseTierId[];
   activeHouseId: HouseTierId;
@@ -49,24 +50,25 @@ export const DEFAULT_UPGRADES: BusUpgrades = {
 };
 
 export const DEFAULT_SAVE: SaveData = {
-  walletNaira: 25000,
-  bankBalanceNaira: 250000,
-  bankInitialized: true,
+  walletNaira: 5000,
+  bankBalanceNaira: 0,
   koloBalanceNaira: 0,
   hasKolo: false,
   ajoContributionsNaira: 0,
-  streetCred: 240,
-  boostCanisters: 3,
+  streetCred: 100,
+  boostCanisters: 2,
   playerName: 'Driver',
   playerGender: 'MALE',
   ownedVehicles: ['RUSTIC_VAN'],
   selectedBusId: 'RUSTIC_VAN',
-  selectedSlogan: 'No King as God',
   busColorHex: '#facc15',
   busStripeColorHex: '#111317',
   busUpgrades: { ...DEFAULT_UPGRADES },
   drivingControlMode: 'STEERING_WHEEL',
   totalShiftsCompleted: 0,
+  dayNumber: 1,
+  needsEndOfDayDeposit: false,
+  hasDepositedToBank: false,
   lastPlayedAt: new Date().toISOString(),
   unlockedHouses: ['FACE_ME_I_SLAP_YOU'],
   activeHouseId: 'FACE_ME_I_SLAP_YOU',
@@ -80,31 +82,37 @@ export type SaveSlotsMap = Record<SaveSlotId, SaveData | null>;
 
 function normalizeSave(raw: any): SaveData {
   const parsed = raw || {};
-  const bankBalance =
+  const hasDeposited = Boolean(parsed.hasDepositedToBank);
+  let bankBalance =
     typeof parsed.bankBalanceNaira === 'number' && !isNaN(parsed.bankBalanceNaira)
-      ? parsed.bankBalanceNaira
-      : DEFAULT_SAVE.bankBalanceNaira;
+      ? Math.max(0, Math.round(parsed.bankBalanceNaira))
+      : 0;
+
+  // Clear stale ₦250,000 test bank balance from earlier builds until the player deposits real cash
+  if (bankBalance === 250000 && !hasDeposited) {
+    bankBalance = 0;
+  }
 
   return {
     ...DEFAULT_SAVE,
     ...parsed,
     walletNaira:
       typeof parsed.walletNaira === 'number' && !isNaN(parsed.walletNaira)
-        ? parsed.walletNaira
+        ? Math.max(0, Math.round(parsed.walletNaira))
         : DEFAULT_SAVE.walletNaira,
-    bankBalanceNaira: !parsed.bankInitialized && bankBalance === 0 ? 250000 : bankBalance,
-    bankInitialized: true,
+    bankBalanceNaira: bankBalance,
+    hasDepositedToBank: hasDeposited,
     koloBalanceNaira:
       typeof parsed.koloBalanceNaira === 'number' && !isNaN(parsed.koloBalanceNaira)
-        ? parsed.koloBalanceNaira
+        ? Math.max(0, Math.round(parsed.koloBalanceNaira))
         : DEFAULT_SAVE.koloBalanceNaira,
     streetCred:
       typeof parsed.streetCred === 'number' && !isNaN(parsed.streetCred)
-        ? parsed.streetCred
+        ? Math.max(0, Math.round(parsed.streetCred))
         : DEFAULT_SAVE.streetCred,
     boostCanisters:
       typeof parsed.boostCanisters === 'number' && !isNaN(parsed.boostCanisters)
-        ? parsed.boostCanisters
+        ? Math.max(0, Math.round(parsed.boostCanisters))
         : DEFAULT_SAVE.boostCanisters,
     ownedVehicles:
       Array.isArray(parsed.ownedVehicles) && parsed.ownedVehicles.length > 0
@@ -123,6 +131,9 @@ function normalizeSave(raw: any): SaveData {
         : 'STEERING_WHEEL',
     totalShiftsCompleted:
       typeof parsed.totalShiftsCompleted === 'number' ? parsed.totalShiftsCompleted : 0,
+    dayNumber:
+      typeof parsed.dayNumber === 'number' && parsed.dayNumber >= 1 ? Math.round(parsed.dayNumber) : 1,
+    needsEndOfDayDeposit: Boolean(parsed.needsEndOfDayDeposit),
     lastPlayedAt: parsed.lastPlayedAt || new Date().toISOString(),
     needs: { ...DEFAULT_SAVE.needs, ...(parsed.needs || {}) },
   };
@@ -164,7 +175,6 @@ export interface NewGameSlotPayload {
   playerName: string;
   playerGender: 'MALE' | 'FEMALE';
   selectedBusId: BusModelId;
-  selectedSlogan: string;
   busColorHex: string;
   busStripeColorHex: string;
   drivingControlMode: DrivingControlMode;
@@ -227,11 +237,14 @@ export function useGameSave() {
 
       const freshSave: SaveData = normalizeSave({
         ...DEFAULT_SAVE,
+        walletNaira: 5000,
+        bankBalanceNaira: 0,
+        dayNumber: 1,
+        needsEndOfDayDeposit: false,
         playerName: payload.playerName.trim() || 'Driver',
         playerGender: payload.playerGender,
         ownedVehicles: [payload.selectedBusId],
         selectedBusId: payload.selectedBusId,
-        selectedSlogan: payload.selectedSlogan || 'No King as God',
         busColorHex: payload.busColorHex || '#facc15',
         busStripeColorHex: payload.busStripeColorHex || '#111317',
         busUpgrades: upgrades,
