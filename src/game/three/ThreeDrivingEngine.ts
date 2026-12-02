@@ -154,6 +154,7 @@ export class ThreeDrivingEngine {
   private slidingDoorGroup: THREE.Group;
   private bootDoorGroup: THREE.Group;
   private bootLuggageGroup: THREE.Group;
+  private bootInteriorLight!: THREE.PointLight;
   private conductorMesh: THREE.Group;
   private cabinPassengerMeshes: THREE.Group[] = [];
   private doorStepLight!: THREE.PointLight;
@@ -585,16 +586,16 @@ export class ThreeDrivingEngine {
       minX = Math.min(minX, -22.5);
     }
     // 2. Gas Station #1 Pull-Off Side Lane (Conoil Express at z = 210 on Right -X side)
-    if (z >= 185 && z <= 235) {
-      minX = Math.min(minX, -18.0);
+    if (z >= 180 && z <= 240) {
+      minX = Math.min(minX, -22.5);
     }
     // 3. Branching Intersection #1: Allen Ave Right-Turn Shortcut Block (z = 330..850 on Right -X side)
     if (z >= 330 && z <= 850) {
       minX = Math.min(minX, -21.0);
     }
     // 4. Gas Station #2 Pull-Off Side Lane (Total Energies at z = 520 on Left +X side)
-    if (z >= 495 && z <= 545) {
-      maxX = Math.max(maxX, 18.0);
+    if (z >= 490 && z <= 550) {
+      maxX = Math.max(maxX, 22.5);
     }
     // 5. Branching Intersection #2: Toyin St / Alausa Left-Turn Link (z = 650..1110 on Left +X side)
     if (z >= 650 && z <= 1110) {
@@ -608,9 +609,9 @@ export class ThreeDrivingEngine {
     if (z >= 1710 && z <= 2150) {
       minX = Math.min(minX, -23.5);
     }
-    // 7. Gas Station #3 Pull-Off Side Lane (Oando Mega Petrol at z = 1725..1775 on Left +X side)
-    if (z >= 1725 && z <= 1775) {
-      maxX = Math.max(maxX, 18.0);
+    // 7. Gas Station #3 Pull-Off Side Lane (Oando Mega Petrol at z = 1720..1780 on Left +X side)
+    if (z >= 1720 && z <= 1780) {
+      maxX = Math.max(maxX, 22.5);
     }
     // 8. Branching Intersection #4: Surulere / Bode Thomas Left-Turn Link (z = 2310..2890 on Left +X side)
     if (z >= 2310 && z <= 2890) {
@@ -1256,6 +1257,7 @@ export class ThreeDrivingEngine {
       const leftSideProps = new THREE.Group();
       group.add(leftSideProps);
       group.userData.leftSideProps = leftSideProps;
+      group.userData.roadPropsToCull = [] as Array<{ obj: THREE.Object3D; localZ: number; side: 'R' | 'L' }>;
 
       [-10.5, 10.5].forEach((curbX, idx) => {
         const curb = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, roadLength), new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.7 }));
@@ -1414,6 +1416,7 @@ export class ThreeDrivingEngine {
 
         // Street lamp post with glow bulb & roadside trees
         [-11, 11].forEach((lx) => {
+          const lampGroup = new THREE.Group();
           const pole = new THREE.Mesh(
             new THREE.CylinderGeometry(0.09, 0.12, 8),
             new THREE.MeshStandardMaterial({ color: 0x52525b, metalness: 0.7 })
@@ -1424,11 +1427,14 @@ export class ThreeDrivingEngine {
             new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfef08a, emissiveIntensity: 1.4 })
           );
           bulb.position.set(lx, 8.2, s);
+          lampGroup.add(pole, bulb);
 
           if (lx < 0) {
-            rightSideProps.add(pole, bulb);
+            rightSideProps.add(lampGroup);
+            group.userData.roadPropsToCull.push({ obj: lampGroup, localZ: s, side: 'R' });
           } else {
-            leftSideProps.add(pole, bulb);
+            leftSideProps.add(lampGroup);
+            group.userData.roadPropsToCull.push({ obj: lampGroup, localZ: s, side: 'L' });
           }
         });
 
@@ -1441,8 +1447,13 @@ export class ThreeDrivingEngine {
             leaves.position.y = 3.8;
             tree.add(trunk, leaves);
             tree.position.set(tx, 0, s + 6);
-            if (tx < 0) rightSideProps.add(tree);
-            else leftSideProps.add(tree);
+            if (tx < 0) {
+              rightSideProps.add(tree);
+              group.userData.roadPropsToCull.push({ obj: tree, localZ: s + 6, side: 'R' });
+            } else {
+              leftSideProps.add(tree);
+              group.userData.roadPropsToCull.push({ obj: tree, localZ: s + 6, side: 'L' });
+            }
           });
         }
       }
@@ -2487,25 +2498,34 @@ export class ThreeDrivingEngine {
       const group = new THREE.Group();
       group.position.set(st.x, 0, st.z);
 
-      // 1. Paved Pull-Off Side Lane Apron connecting highway to fuel pumps
+      // 1. Elevated Curb-Cut Pull-Off Side Apron connecting expressway smoothly above roadside curb/sidewalk
       const bayAsphalt = new THREE.Mesh(
-        new THREE.PlaneGeometry(14, 46),
+        new THREE.BoxGeometry(14.5, 0.08, 48),
         new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.85 })
       );
-      bayAsphalt.rotation.x = -Math.PI / 2;
-      bayAsphalt.position.set(0, 0.02, 0);
+      bayAsphalt.position.set(0, 0.28, 0);
       group.add(bayAsphalt);
 
-      // Glowing Yellow/Green Zuuks Refueling Zone Box painted on the ground
+      // Sloped entry apron connecting main road (y=0.01) seamlessly into forecourt bay
+      const roadRamp = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.2, 48),
+        new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.88 })
+      );
+      roadRamp.rotation.x = -Math.PI / 2;
+      roadRamp.rotation.y = st.x < 0 ? 0.09 : -0.09;
+      roadRamp.position.set(st.x < 0 ? 5.6 : -5.6, 0.16, 0);
+      group.add(roadRamp);
+
+      // Glowing Green/Amber Drive-In Refueling Lane Marker painted on forecourt
       const zoneBorder = new THREE.Mesh(
-        new THREE.PlaneGeometry(8.5, 22),
-        new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.28 })
+        new THREE.PlaneGeometry(7.2, 24),
+        new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.32 })
       );
       zoneBorder.rotation.x = -Math.PI / 2;
-      zoneBorder.position.set(st.x < 0 ? 1.5 : -1.5, 0.05, 0);
+      zoneBorder.position.set(st.x < 0 ? 1.4 : -1.4, 0.33, 0);
       group.add(zoneBorder);
 
-      // Layer-1 Mini-Map Fuel Station Beacon so it's unmistakable on the satellite Mini-Map!
+      // Layer-1 Mini-Map Fuel Station Beacon
       const miniMapFuelPad = new THREE.Mesh(
         new THREE.PlaneGeometry(10, 22),
         new THREE.MeshBasicMaterial({ color: 0xf97316 })
@@ -2520,13 +2540,13 @@ export class ThreeDrivingEngine {
         new THREE.BoxGeometry(14, 0.5, 24),
         new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.4 })
       );
-      canopy.position.set(0, 5.2, 0);
+      canopy.position.set(0, 5.4, 0);
       group.add(canopy);
 
       // 3. Station Brand Signboard (Front & Back)
       const signTex = createSignboardTexture(
         `${st.brand} FUEL STATION`,
-        'PULL IN • STOP • CUT ENGINE (K) • ₦500/L',
+        'DRIVE IN • STOP AT PUMP • ANY AMOUNT / FULL TANK',
         '#facc15'
       );
       [-11.9, 11.9].forEach((sz) => {
@@ -2534,33 +2554,34 @@ export class ThreeDrivingEngine {
           new THREE.BoxGeometry(13.8, 1.3, 0.25),
           new THREE.MeshStandardMaterial({ map: signTex })
         );
-        sign.position.set(0, 5.2, sz);
+        sign.position.set(0, 5.4, sz);
         group.add(sign);
       });
 
-      // Canopy Pillars
-      [-5.2, 5.2].forEach((px) => {
-        [-9, 9].forEach((pz) => {
+      // Canopy Pillars (Set wide for unobstructed drive-through access)
+      [-5.8, 5.8].forEach((px) => {
+        [-10.5, 10.5].forEach((pz) => {
           const col = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.25, 0.25, 5.2),
+            new THREE.CylinderGeometry(0.24, 0.24, 5.2),
             new THREE.MeshStandardMaterial({ color: 0xffffff })
           );
-          col.position.set(px, 2.6, pz);
+          col.position.set(px, 2.8, pz);
           group.add(col);
         });
       });
 
-      // Fuel Pump Dispensers
-      [-3.2, 3.2].forEach((px) => {
+      // Fuel Pump Island placed neatly on outer side so inner drive-through lane stays completely clear
+      const pumpSideX = st.x < 0 ? -4.2 : 4.2;
+      [-3.0, 3.0].forEach((pz) => {
         const pump = new THREE.Mesh(
-          new THREE.BoxGeometry(1.1, 2.2, 2.4),
+          new THREE.BoxGeometry(1.1, 2.2, 1.8),
           new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.5 })
         );
-        pump.position.set(px, 1.1, 0);
+        pump.position.set(pumpSideX, 1.4, pz);
         group.add(pump);
       });
 
-      // Pump Attendant in Orange Overall
+      // Pump Attendant in Bright Orange Overall standing beside the pump island
       const attendant = new THREE.Group();
       const aHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshStandardMaterial({ color: 0x78350f }));
       aHead.position.y = 1.6;
@@ -2568,19 +2589,18 @@ export class ThreeDrivingEngine {
       const aBody = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.8, 0.25), new THREE.MeshStandardMaterial({ color: 0xea580c }));
       aBody.position.y = 1.1;
       attendant.add(aBody);
-      attendant.position.set(0, 0, 1.8);
+      attendant.position.set(st.x < 0 ? -2.4 : 2.4, 0.32, 0.8);
       group.add(attendant);
 
       this.scene.add(group);
       this.gasStationMeshes.push(group);
 
-      // 4. Static 3D Bounding Box (THREE.Box3) representing the Gas Station Refueling Bay!
-      // Covers the pull-off side lane and apron next to the pumps (outside the highway) so pulling into the station triggers it cleanly.
-      const minX = st.x < 0 ? -22.5 : 10.2;
-      const maxX = st.x < 0 ? -10.2 : 22.5;
+      // 4. Static 3D Bounding Box representing the drivable Gas Station Forecourt Bay
+      const minX = st.x < 0 ? -22.5 : 9.4;
+      const maxX = st.x < 0 ? -9.4 : 22.5;
       const zoneBox = new THREE.Box3(
-        new THREE.Vector3(minX, -1.0, st.z - 13),
-        new THREE.Vector3(maxX, 6.0, st.z + 13)
+        new THREE.Vector3(minX, -1.0, st.z - 16),
+        new THREE.Vector3(maxX, 6.0, st.z + 16)
       );
       this.gasStationZones.push({
         id: st.id,
@@ -4417,14 +4437,16 @@ export class ThreeDrivingEngine {
     aisleRunner.position.set(0, 0.77, 0.1);
     danfoGroup.add(cabinFloor, aisleRunner);
 
-    // Beltline molding on exterior perimeter
+    // Beltline molding on exterior perimeter (split around +X passenger doorway)
     const beltL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 5.32), warmAmberMat);
     beltL.position.set(-1.16, 1.56, 0.18);
-    const beltR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 5.32), warmAmberMat);
-    beltR.position.set(1.16, 1.56, 0.18);
+    const beltRFront = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 1.83), warmAmberMat);
+    beltRFront.position.set(1.16, 1.56, 1.925);
+    const beltRRear = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 2.19), warmAmberMat);
+    beltRRear.position.set(1.16, 1.56, -1.385);
     const beltF = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.07, 0.06), warmAmberMat);
     beltF.position.set(0, 1.56, 2.82);
-    danfoGroup.add(beltL, beltR, beltF);
+    danfoGroup.add(beltL, beltRFront, beltRRear, beltF);
 
     // 3. Flared Black Wheel Arch Fenders over all 4 Wheels
     const archGeo = new THREE.CylinderGeometry(0.47, 0.47, 0.14, 20, 1, false, 0, Math.PI);
@@ -4440,14 +4462,22 @@ export class ThreeDrivingEngine {
       danfoGroup.add(arch);
     });
 
-    // 4. Dual Iconic Matte-Black Lagos Danfo Waistline Stripes (Wrapping Sides, Front & Rear)
-    const stripe1 = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.13, 5.3), blackStripeMat);
-    stripe1.position.set(0, 1.02, 0.18);
-    danfoGroup.add(stripe1);
-
-    const stripe2 = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.13, 5.3), blackStripeMat);
-    stripe2.position.set(0, 1.32, 0.18);
-    danfoGroup.add(stripe2);
+    // 4. Dual Iconic Matte-Black Lagos Danfo Waistline Stripes (Exterior perimeter strips so cabin, doorway & rear boot stay genuinely hollow!)
+    [1.02, 1.32].forEach((sy) => {
+      const sLeft = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.13, 5.30), blackStripeMat);
+      sLeft.position.set(-1.175, sy, 0.18);
+      const sRightFront = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.13, 1.80), blackStripeMat);
+      sRightFront.position.set(1.175, sy, 1.91);
+      const sRightRear = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.13, 2.16), blackStripeMat);
+      sRightRear.position.set(1.175, sy, -1.37);
+      const sFront = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.13, 0.04), blackStripeMat);
+      sFront.position.set(0, sy, 3.21);
+      const sRearL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.13, 0.04), blackStripeMat);
+      sRearL.position.set(-0.96, sy, -2.47);
+      const sRearR = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.13, 0.04), blackStripeMat);
+      sRearR.position.set(0.96, sy, -2.47);
+      danfoGroup.add(sLeft, sRightFront, sRightRear, sFront, sRearL, sRearR);
+    });
 
     // Lagos State Commercial Green-White-Green Hack Stripes on Front Quarter Panels
     [-1.18, 1.18].forEach((qx) => {
@@ -4698,21 +4728,19 @@ export class ThreeDrivingEngine {
     });
     danfoGroup.add(wipersGroup);
 
-    // 14. Panoramic Side Windows, Red/Gold Interior Curtain Valance & Rear Window
-    const sideGlassL = new THREE.Mesh(new THREE.PlaneGeometry(4.75, 0.84), glassMat);
-    sideGlassL.position.set(1.15, 1.96, 0.08);
-    sideGlassL.rotation.y = Math.PI / 2;
-    danfoGroup.add(sideGlassL);
+    // 14. Panoramic Side Windows (split cleanly around +X sliding doorway opening)
+    const sideGlassPassengerFront = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 0.84), glassMat);
+    sideGlassPassengerFront.position.set(1.15, 1.96, 1.735);
+    sideGlassPassengerFront.rotation.y = Math.PI / 2;
+    const sideGlassPassengerRear = new THREE.Mesh(new THREE.PlaneGeometry(2.01, 0.84), glassMat);
+    sideGlassPassengerRear.position.set(1.15, 1.96, -1.295);
+    sideGlassPassengerRear.rotation.y = Math.PI / 2;
+    danfoGroup.add(sideGlassPassengerFront, sideGlassPassengerRear);
 
     const sideGlassR = new THREE.Mesh(new THREE.PlaneGeometry(4.75, 0.84), glassMat);
     sideGlassR.position.set(-1.15, 1.96, 0.08);
     sideGlassR.rotation.y = -Math.PI / 2;
     danfoGroup.add(sideGlassR);
-
-    const rearGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.76), glassMat);
-    rearGlass.position.set(0, 1.96, -2.48);
-    rearGlass.rotation.y = Math.PI;
-    danfoGroup.add(rearGlass);
 
     // 15. Sculpted Rear Tailgate, Multi-Lens Taillights, Exhaust Tip & Bumper
     const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.24, 0.28), darkMat);
@@ -4777,13 +4805,23 @@ export class ThreeDrivingEngine {
       danfoGroup.add(flap, flapStripe);
     });
 
-    // 15b. Recessed Rear Trunk Cavity & Outward-Opening Rear Boot Tailgate
-    const bootCavity = new THREE.Mesh(
-      new THREE.BoxGeometry(1.94, 1.28, 0.42),
-      new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.9 })
-    );
-    bootCavity.position.set(0, 1.54, -2.28);
-    danfoGroup.add(bootCavity);
+    // 15b. Well-Lit Hollow Rear Trunk Interior & Outward-Opening Rear Boot Tailgate
+    const trunkBayMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.25 });
+    const trunkDeckMat = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.75 });
+    const trunkFloor = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.06, 0.85), trunkDeckMat);
+    trunkFloor.position.set(0, 0.82, -2.04);
+    const trunkWallL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.42, 0.85), trunkBayMat);
+    trunkWallL.position.set(-0.82, 1.54, -2.04);
+    const trunkWallR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.42, 0.85), trunkBayMat);
+    trunkWallR.position.set(0.82, 1.54, -2.04);
+    const trunkInnerDivider = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.42, 0.05), trunkBayMat);
+    trunkInnerDivider.position.set(0, 1.03, -1.64);
+    danfoGroup.add(trunkFloor, trunkWallL, trunkWallR, trunkInnerDivider);
+
+    // Interior Trunk Light illuminates empty bay OR loaded parcels when boot is opened
+    this.bootInteriorLight = new THREE.PointLight(0xfef08a, 0, 4.2);
+    this.bootInteriorLight.position.set(0, 2.16, -2.02);
+    danfoGroup.add(this.bootInteriorLight);
 
     // Rear boot door (Hinged at top y = 2.32, swings OUTWARDS & UPWARDS when opened!)
     const bootDoor = new THREE.Group();
@@ -4799,54 +4837,47 @@ export class ThreeDrivingEngine {
     bootDoor.add(bootDoorPanel, bootDoorWindow, bootDoorStripe, bootHandle);
     danfoGroup.add(bootDoor);
 
-    // Visible Cargo Bags inside Rear Trunk Cavity when Boot is Opened
+    // Cargo Load inside Rear Trunk Bay (Rendered ONLY when bus actually carries Waybill cargo or passenger luggage!)
     const bootLuggage = new THREE.Group();
-    bootLuggage.position.set(0, 1.05, -2.22);
+    bootLuggage.position.set(0, 0.86, -2.05);
     const trunkBag1 = new THREE.Mesh(
-      new THREE.BoxGeometry(0.65, 0.48, 0.45),
+      new THREE.BoxGeometry(0.58, 0.42, 0.46),
       new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.7 })
     );
-    trunkBag1.position.set(-0.45, 0.24, 0);
+    trunkBag1.position.set(-0.42, 0.21, 0);
     const trunkBag2 = new THREE.Mesh(
-      new THREE.BoxGeometry(0.68, 0.52, 0.45),
+      new THREE.BoxGeometry(0.56, 0.46, 0.46),
       new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.7 })
     );
-    trunkBag2.position.set(0.38, 0.26, 0);
-    bootLuggage.add(trunkBag1, trunkBag2);
+    trunkBag2.position.set(0.36, 0.23, 0.02);
+    const waybillCarton = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.32, 0.36),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.65 })
+    );
+    waybillCarton.position.set(-0.02, 0.16, -0.18);
+    bootLuggage.add(trunkBag1, trunkBag2, waybillCarton);
+    bootLuggage.visible = false;
     danfoGroup.add(bootLuggage);
 
-    // 16. Deep Open Passenger Doorway Entrance Cavity, Step-Well, Grab Rail & Sliding Door
-    // Dark recessed cabin doorway opening on both sides so when the sliding door moves back, you clearly see the open entrance!
-    [-1.13, 1.13].forEach((dx) => {
-      const doorwayVoid = new THREE.Mesh(
-        new THREE.BoxGeometry(0.16, 1.62, 1.3),
-        new THREE.MeshStandardMaterial({ color: 0x050507, roughness: 0.95 })
-      );
-      doorwayVoid.position.set(dx, 1.48, 0.42);
-      danfoGroup.add(doorwayVoid);
+    // 16. Genuine Hollow Open Passenger Doorway, Step-Well, Grab Rail & Sliding Door (+X side)
+    const stepPlate = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 1.24), chromeMat);
+    stepPlate.position.set(1.11, 0.73, 0.38);
+    danfoGroup.add(stepPlate);
 
-      // Silver diamond-plate entry steps at bottom of doorway
-      const stepPlate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 1.24), chromeMat);
-      stepPlate.position.set(dx, 0.68, 0.42);
-      danfoGroup.add(stepPlate);
+    const grabPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.55, 10), yellowMat);
+    grabPole.position.set(1.09, 1.48, 0.98);
+    danfoGroup.add(grabPole);
 
-      // Yellow vertical passenger grab pole inside doorway
-      const grabPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.55, 10), yellowMat);
-      grabPole.position.set(dx * 0.98, 1.48, 1.0);
-      danfoGroup.add(grabPole);
+    const slideTrack = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 2.65), darkMat);
+    slideTrack.position.set(1.16, 1.56, -0.22);
+    danfoGroup.add(slideTrack);
 
-      // Exterior black metal sliding door track rail along side body
-      const slideTrack = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 2.65), darkMat);
-      slideTrack.position.set(dx * 1.03, 1.56, -0.22);
-      danfoGroup.add(slideTrack);
-    });
-
-    // Warm interior step-well light that illuminates when the sliding door opens
-    this.doorStepLight = new THREE.PointLight(0xfacc15, 0, 4.5);
-    this.doorStepLight.position.set(1.25, 1.85, 0.42);
+    // Warm interior step-well light that illuminates the open cabin benches & step plate when sliding door opens
+    this.doorStepLight = new THREE.PointLight(0xfacc15, 0, 5.2);
+    this.doorStepLight.position.set(0.85, 1.95, 0.42);
     danfoGroup.add(this.doorStepLight);
 
-    // Passenger Sliding Door (Pops out on track and slides rearward to expose the open doorway cavity!)
+    // Passenger Sliding Door (Pops out on track and slides rearward to expose the well-lit open cabin doorway!)
     const slidingDoor = new THREE.Group();
     slidingDoor.position.set(1.18, 0, 0);
     const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.64, 1.32), yellowMat);
@@ -7195,12 +7226,16 @@ export class ThreeDrivingEngine {
       pMesh.visible = idx < currentPaxCount;
     });
 
-    // 6b. Rear Boot (Trunk) Door Animation (Swings OUTWARDS & UPWARDS away from the bus when opened!)
+    // 6b. Rear Boot (Trunk) Door Animation & Load Check
     const targetBootAngle = params.bootState === 'OPEN' ? Math.PI * 0.58 : 0.0;
     this.bootDoorAngle = THREE.MathUtils.lerp(this.bootDoorAngle, targetBootAngle, dt * 6.5);
-    this.bootDoorGroup.rotation.x = this.bootDoorAngle; // Positive X rotation lifts downward-hanging tailgate OUTWARDS (-Z)!
+    this.bootDoorGroup.rotation.x = this.bootDoorAngle;
+    const hasCargoLoad = Boolean(params.activeDelivery) || currentPaxCount > 0;
     if (this.bootLuggageGroup) {
-      this.bootLuggageGroup.visible = this.bootDoorAngle > 0.15;
+      this.bootLuggageGroup.visible = this.bootDoorAngle > 0.12 && hasCargoLoad;
+    }
+    if (this.bootInteriorLight) {
+      this.bootInteriorLight.intensity = Math.max(0, this.bootDoorAngle) * 2.4;
     }
 
     // 7. Conductor Character Positioning (In Walk Mode he stands on the street beside the bus, NEVER stuck to the door!)
@@ -7496,6 +7531,15 @@ export class ThreeDrivingEngine {
       }
       if (seg.userData && seg.userData.leftSideProps) {
         seg.userData.leftSideProps.visible = true;
+      }
+      if (seg.userData && Array.isArray(seg.userData.roadPropsToCull)) {
+        for (const item of seg.userData.roadPropsToCull) {
+          const wz = sz + item.localZ;
+          const blockedByStation =
+            (item.side === 'R' && wz >= 184 && wz <= 236) ||
+            (item.side === 'L' && ((wz >= 494 && wz <= 546) || (wz >= 1724 && wz <= 1776)));
+          item.obj.visible = !blockedByStation;
+        }
       }
     });
 
@@ -8448,10 +8492,11 @@ export class ThreeDrivingEngine {
     };
   }
 
-  public setVehicleAppearance(bodyColorHex?: string, stripeColorHex?: string) {
-    if (bodyColorHex && this.playerBodyMat) {
+  public setVehicleAppearance(_bodyColorHex?: string, stripeColorHex?: string) {
+    // Danfo commercial bus body paint is strictly Lagos Yellow (#facc15)
+    if (this.playerBodyMat) {
       try {
-        this.playerBodyMat.color.set(bodyColorHex);
+        this.playerBodyMat.color.set('#facc15');
       } catch {}
     }
     if (stripeColorHex && this.playerStripeMat) {

@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
-import { Fuel, X, Droplets, CheckCircle2, AlertCircle, Coins, ChevronRight } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Fuel, X, Droplets, CheckCircle2, AlertCircle, ChevronRight } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+
+const LITERS_PER_GALLON = 3.78541;
 
 interface GasStationServiceModalProps {
   station: {
@@ -10,6 +12,8 @@ interface GasStationServiceModalProps {
     pricePerLiter?: number;
   };
   currentFuel: number; // 0 - 100%
+  tankCapacityLiters?: number;
+  vehicleName?: string;
   walletNaira: number;
   isOpen: boolean;
   onClose: () => void;
@@ -19,27 +23,89 @@ interface GasStationServiceModalProps {
 export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
   station,
   currentFuel,
+  tankCapacityLiters = 50,
+  vehicleName = 'Danfo Bus',
   walletNaira,
   isOpen,
   onClose,
   onRefuelSuccess,
 }) => {
   const pricePerLiter = station.pricePerLiter || 500;
-  const maxTankCapacityLiters = 50;
-  const currentLitersInTank = (currentFuel / 100) * maxTankCapacityLiters;
-  const maxLitersCanAdd = Math.max(0, maxTankCapacityLiters - currentLitersInTank);
+  const maxTankCapacityLiters = Math.max(10, tankCapacityLiters);
+  const currentLitersInTank = (Math.max(0, Math.min(100, currentFuel)) / 100) * maxTankCapacityLiters;
+  const maxLitersCanAdd = Math.max(0, Number((maxTankCapacityLiters - currentLitersInTank).toFixed(2)));
+  const maxGallonsCapacity = maxTankCapacityLiters / LITERS_PER_GALLON;
+  const currentGallonsInTank = currentLitersInTank / LITERS_PER_GALLON;
+  const maxGallonsCanAdd = maxLitersCanAdd / LITERS_PER_GALLON;
 
-  const defaultFillLiters = Math.min(20, Math.ceil(maxLitersCanAdd));
-  const [selectedLiters, setSelectedLiters] = useState<number>(defaultFillLiters);
+  const [selectedLiters, setSelectedLiters] = useState<number>(Math.min(10, maxLitersCanAdd));
+  const [nairaInput, setNairaInput] = useState<string>(String(Math.round(Math.min(10, maxLitersCanAdd) * pricePerLiter)));
+  const [litersInput, setLitersInput] = useState<string>(String(Number(Math.min(10, maxLitersCanAdd).toFixed(1))));
+  const [isAutoFullMarked, setIsAutoFullMarked] = useState<boolean>(false);
   const [isDispensing, setIsDispensing] = useState<boolean>(false);
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
   const [completedStats, setCompletedStats] = useState<{ liters: number; cost: number } | null>(null);
 
+  useEffect(() => {
+    if (isOpen) {
+      const initialLiters = Math.min(maxLitersCanAdd, Math.max(1, Math.min(10, maxLitersCanAdd)));
+      const cleanLiters = Number(initialLiters.toFixed(2));
+      setSelectedLiters(cleanLiters);
+      setLitersInput(String(Number(cleanLiters.toFixed(1))));
+      setNairaInput(String(Math.round(cleanLiters * pricePerLiter)));
+      setIsAutoFullMarked(cleanLiters >= maxLitersCanAdd - 0.05 && maxLitersCanAdd > 0);
+      setIsDispensing(false);
+      setIsCompleted(false);
+      setCompletedStats(null);
+    }
+  }, [isOpen, maxLitersCanAdd, pricePerLiter]);
+
   if (!isOpen) return null;
 
   const totalCost = Math.round(selectedLiters * pricePerLiter);
+  const selectedGallons = selectedLiters / LITERS_PER_GALLON;
   const canAfford = walletNaira >= totalCost;
-  const isTankAlreadyFull = currentFuel >= 99.5;
+  const isTankAlreadyFull = currentFuel >= 99.5 || maxLitersCanAdd <= 0.05;
+
+  const syncAmountByLiters = (rawLiters: number, autoFull: boolean = false) => {
+    const clamped = Math.max(0, Math.min(maxLitersCanAdd, rawLiters));
+    const rounded = Number(clamped.toFixed(2));
+    setSelectedLiters(rounded);
+    setLitersInput(rounded > 0 ? String(Number(rounded.toFixed(2))) : '0');
+    setNairaInput(String(Math.round(rounded * pricePerLiter)));
+    setIsAutoFullMarked(autoFull || (maxLitersCanAdd > 0 && Math.abs(rounded - maxLitersCanAdd) < 0.05));
+  };
+
+  const handleLitersInputChange = (val: string) => {
+    setLitersInput(val);
+    const parsed = parseFloat(val);
+    if (!isNaN(parsed)) {
+      const clamped = Math.max(0, Math.min(maxLitersCanAdd, parsed));
+      const rounded = Number(clamped.toFixed(2));
+      setSelectedLiters(rounded);
+      setNairaInput(String(Math.round(rounded * pricePerLiter)));
+      setIsAutoFullMarked(maxLitersCanAdd > 0 && Math.abs(rounded - maxLitersCanAdd) < 0.05);
+    }
+  };
+
+  const handleNairaInputChange = (val: string) => {
+    setNairaInput(val);
+    const parsed = parseFloat(val);
+    if (!isNaN(parsed)) {
+      const rawLiters = Math.max(0, parsed) / pricePerLiter;
+      const clamped = Math.min(maxLitersCanAdd, rawLiters);
+      const rounded = Number(clamped.toFixed(2));
+      setSelectedLiters(rounded);
+      setLitersInput(String(Number(rounded.toFixed(2))));
+      setIsAutoFullMarked(maxLitersCanAdd > 0 && Math.abs(rounded - maxLitersCanAdd) < 0.05);
+    }
+  };
+
+  const handleAutoMarkFullTank = () => {
+    if (maxLitersCanAdd <= 0.05) return;
+    syncAmountByLiters(maxLitersCanAdd, true);
+    soundEngine.playHorn(false);
+  };
 
   const handleDispense = () => {
     if (selectedLiters <= 0 || !canAfford || isTankAlreadyFull || isDispensing) return;
@@ -47,17 +113,16 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
     setIsDispensing(true);
     soundEngine.playCoin();
 
+    const finalLiters = Number(selectedLiters.toFixed(2));
+    const finalCost = Math.round(finalLiters * pricePerLiter);
+
     setTimeout(() => {
       soundEngine.playCoin();
       setIsDispensing(false);
       setIsCompleted(true);
-      setCompletedStats({ liters: selectedLiters, cost: totalCost });
-      onRefuelSuccess(selectedLiters, totalCost);
-    }, 1200);
-  };
-
-  const handlePreset = (liters: number) => {
-    setSelectedLiters(Math.min(Math.round(maxLitersCanAdd), liters));
+      setCompletedStats({ liters: finalLiters, cost: finalCost });
+      onRefuelSuccess(finalLiters, finalCost);
+    }, 900);
   };
 
   const brandColor =
@@ -69,7 +134,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md pointer-events-auto">
-      <div className="relative w-full max-w-md bg-stone-950 border-2 border-amber-500/80 rounded-2xl p-5 shadow-[0_20px_50px_rgba(0,0,0,0.95)] flex flex-col text-stone-100 font-sans animate-in fade-in zoom-in-95 duration-150">
+      <div className="relative w-full max-w-md bg-stone-950 border-2 border-amber-500/80 rounded-2xl p-4 sm:p-5 shadow-[0_20px_50px_rgba(0,0,0,0.95)] flex flex-col text-stone-100 font-sans max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-stone-800">
           <div className="flex items-center gap-3">
@@ -77,24 +142,22 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
               ⛽
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm sm:text-base font-black font-['Bungee'] text-amber-400 truncate max-w-[220px]">
-                  {station.name}
-                </h3>
-              </div>
-              <div className="flex items-center gap-1.5 mt-0.5">
+              <h3 className="text-sm sm:text-base font-black font-['Bungee'] text-amber-400 truncate max-w-[230px]">
+                {station.name}
+              </h3>
+              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                 <span className={`text-[9px] font-mono px-2 py-0.5 rounded border ${brandColor} font-black`}>
-                  {station.brand} OFFICIAL BAY
+                  {station.brand} ATTENDANT
                 </span>
                 <span className="text-[10px] font-mono text-emerald-400 font-bold">
-                  ₦{pricePerLiter}/Liter
+                  ₦{pricePerLiter}/L · ₦{Math.round(pricePerLiter * LITERS_PER_GALLON).toLocaleString()}/gal
                 </span>
               </div>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-stone-800/80 hover:bg-stone-700 active:scale-95 text-stone-300 flex items-center justify-center border border-stone-700 transition"
+            className="w-8 h-8 rounded-full bg-stone-800/80 hover:bg-stone-700 active:scale-95 text-stone-300 flex items-center justify-center border border-stone-700 transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -107,108 +170,133 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
             <span className="font-bold text-amber-300 font-mono">Aminu (Pump Attendant):</span>
             <p className="text-stone-300 text-[11px] mt-0.5 leading-snug">
               {isCompleted
-                ? '“Oga, fuel don flow well into your tank! Receipt dey with you. Safe trip on expressway!”'
+                ? '“Oga, tank don full well! Receipt dey inside your hand. Safe journey on Lagos expressway!”'
                 : isTankAlreadyFull
-                ? '“Ah oga driver! Your tank dey brim full already (100%)! No need to waste Naira!”'
-                : '“Welcome oga driver! Good thing you park enter pump apron. How many liters make I pump for you today?”'}
+                ? '“Oga driver! Your gallon tank dey 100% full already — no space to pump more!”'
+                : `“Welcome oga! Your ${vehicleName} tank holds ${maxGallonsCapacity.toFixed(1)} gal (${maxTankCapacityLiters}L). Tell me any Naira or liter amount, or tap Auto-Mark Full Tank!”`}
             </p>
           </div>
         </div>
 
-        {/* Live Diesel Tank Gauge */}
+        {/* Live Fuel Tank Gauge (Gallons & Liters) */}
         <div className="p-3 bg-stone-900/60 border border-stone-800/80 rounded-xl flex flex-col gap-2">
-          <div className="flex items-center justify-between text-xs font-mono font-bold">
+          <div className="flex items-center justify-between text-xs font-mono font-bold gap-2">
             <span className="text-stone-400 flex items-center gap-1.5">
               <Droplets className="w-3.5 h-3.5 text-amber-400" />
-              CURRENT DIESEL LEVEL
+              TANK ({maxGallonsCapacity.toFixed(1)} GAL / {maxTankCapacityLiters}L)
             </span>
-            <span className={currentFuel < 25 ? 'text-rose-400 font-black' : 'text-emerald-400 font-black'}>
-              {currentFuel.toFixed(0)}% ({currentLitersInTank.toFixed(1)} / {maxTankCapacityLiters}L)
+            <span className={currentFuel < 20 ? 'text-rose-400 font-black tabular-nums' : 'text-emerald-400 font-black tabular-nums'}>
+              {currentFuel.toFixed(0)}% · {currentGallonsInTank.toFixed(1)}/{maxGallonsCapacity.toFixed(1)} gal
             </span>
           </div>
           <div className="w-full h-3.5 bg-stone-950 rounded-full overflow-hidden border border-stone-800 p-0.5">
             <div
               className={`h-full rounded-full transition-all duration-300 ${
-                currentFuel < 25
+                currentFuel < 20
                   ? 'bg-rose-500'
                   : currentFuel < 60
                   ? 'bg-amber-400'
                   : 'bg-gradient-to-r from-amber-400 to-emerald-400'
               }`}
-              style={{ width: `${Math.min(100, Math.max(4, currentFuel))}%` }}
+              style={{ width: `${Math.min(100, Math.max(currentFuel > 0 ? 4 : 0, currentFuel))}%` }}
             />
           </div>
         </div>
 
         {!isCompleted ? (
           <>
-            {/* Quick Liters Selector */}
-            <div className="mt-3 flex flex-col gap-1.5">
-              <div className="text-[10px] font-mono text-stone-400 font-bold uppercase tracking-wider">
-                Select Refueling Amount:
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  disabled={maxLitersCanAdd < 5}
-                  onClick={() => handlePreset(10)}
-                  className={`py-2 px-1 rounded-xl border text-center font-mono font-black transition text-xs ${
-                    selectedLiters === 10
-                      ? 'bg-amber-500 text-stone-950 border-amber-400 shadow-md'
-                      : 'bg-stone-900 border-stone-700 text-stone-300 hover:border-amber-400/50'
-                  }`}
-                >
-                  <div>10 Liters</div>
-                  <div className="text-[9px] opacity-80 font-normal">₦5,000</div>
-                </button>
+            {/* Auto-Mark Full Tank Banner Button */}
+            <div className="mt-3">
+              <button
+                type="button"
+                disabled={isTankAlreadyFull}
+                onClick={handleAutoMarkFullTank}
+                className={`w-full py-2.5 px-3 rounded-xl border-2 text-xs font-mono font-black flex items-center justify-between transition cursor-pointer ${
+                  isTankAlreadyFull
+                    ? 'bg-stone-900 border-stone-800 text-stone-500 cursor-not-allowed'
+                    : isAutoFullMarked
+                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 shadow'
+                    : 'bg-amber-400/15 hover:bg-amber-400/25 border-amber-400 text-amber-300'
+                }`}
+              >
+                <span>🎯 AUTO-MARK FULL TANK ({maxGallonsCanAdd.toFixed(2)} gal / {maxLitersCanAdd.toFixed(1)}L needed)</span>
+                <span className="text-amber-200 shrink-0">₦{Math.round(maxLitersCanAdd * pricePerLiter).toLocaleString()}</span>
+              </button>
+            </div>
 
-                <button
-                  type="button"
-                  disabled={maxLitersCanAdd < 15}
-                  onClick={() => handlePreset(20)}
-                  className={`py-2 px-1 rounded-xl border text-center font-mono font-black transition text-xs ${
-                    selectedLiters === 20
-                      ? 'bg-amber-500 text-stone-950 border-amber-400 shadow-md'
-                      : 'bg-stone-900 border-stone-700 text-stone-300 hover:border-amber-400/50'
-                  }`}
-                >
-                  <div>20 Liters</div>
-                  <div className="text-[9px] opacity-80 font-normal">₦10,000</div>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={maxLitersCanAdd <= 0.5}
-                  onClick={() => handlePreset(Math.ceil(maxLitersCanAdd))}
-                  className={`py-2 px-1 rounded-xl border text-center font-mono font-black transition text-xs ${
-                    selectedLiters === Math.ceil(maxLitersCanAdd) && selectedLiters > 0
-                      ? 'bg-amber-500 text-stone-950 border-amber-400 shadow-md'
-                      : 'bg-stone-900 border-stone-700 text-stone-300 hover:border-amber-400/50'
-                  }`}
-                >
-                  <div>Full Tank</div>
-                  <div className="text-[9px] opacity-80 font-normal">
-                    {Math.ceil(maxLitersCanAdd)}L (₦{(Math.ceil(maxLitersCanAdd) * pricePerLiter).toLocaleString()})
-                  </div>
-                </button>
-              </div>
-
-              {/* Slider for custom liters */}
-              <div className="mt-2 flex items-center gap-3 bg-stone-900/80 p-2.5 rounded-xl border border-stone-800">
-                <span className="text-[10px] font-mono text-stone-400 shrink-0">Custom:</span>
+            {/* Custom Naira OR Liters Amount Inputs */}
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              <div className="bg-stone-900/90 border border-stone-800 rounded-xl p-2.5">
+                <label className="text-[10px] font-mono text-stone-400 font-bold uppercase block mb-1">
+                  Tell Attendant (Naira ₦)
+                </label>
                 <input
-                  type="range"
-                  min="1"
-                  max={Math.max(1, Math.ceil(maxLitersCanAdd))}
-                  value={selectedLiters}
-                  onChange={(e) => setSelectedLiters(Number(e.target.value))}
-                  disabled={maxLitersCanAdd <= 0.5}
-                  className="w-full accent-amber-400 h-1.5 bg-stone-800 rounded-lg cursor-pointer"
+                  type="number"
+                  min={0}
+                  max={Math.round(maxLitersCanAdd * pricePerLiter)}
+                  step={100}
+                  disabled={isTankAlreadyFull}
+                  value={nairaInput}
+                  onChange={(e) => handleNairaInputChange(e.target.value)}
+                  className="w-full bg-stone-950 border border-stone-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-sm font-mono font-black text-amber-300 focus:outline-none tabular-nums"
+                  placeholder="Any amount ₦"
                 />
-                <span className="text-xs font-mono font-black text-amber-300 shrink-0 tabular-nums">
-                  {selectedLiters} L
-                </span>
               </div>
+
+              <div className="bg-stone-900/90 border border-stone-800 rounded-xl p-2.5">
+                <label className="text-[10px] font-mono text-stone-400 font-bold uppercase block mb-1">
+                  Or Enter Liters (Max {maxLitersCanAdd.toFixed(1)}L)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={maxLitersCanAdd}
+                  step={0.5}
+                  disabled={isTankAlreadyFull}
+                  value={litersInput}
+                  onChange={(e) => handleLitersInputChange(e.target.value)}
+                  className="w-full bg-stone-950 border border-stone-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-sm font-mono font-black text-emerald-300 focus:outline-none tabular-nums"
+                  placeholder="Liters"
+                />
+              </div>
+            </div>
+
+            {/* Quick Presets */}
+            <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+              {[
+                { label: '₦1,000', liters: 1000 / pricePerLiter },
+                { label: '₦2,500', liters: 2500 / pricePerLiter },
+                { label: '₦5,000', liters: 5000 / pricePerLiter },
+                { label: '1/2 Tank', liters: maxTankCapacityLiters * 0.5 },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  disabled={isTankAlreadyFull}
+                  onClick={() => syncAmountByLiters(preset.liters)}
+                  className="py-1.5 px-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[10px] font-mono font-bold text-stone-200 cursor-pointer disabled:opacity-40"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Fine Slider */}
+            <div className="mt-2.5 flex items-center gap-3 bg-stone-900/80 p-2.5 rounded-xl border border-stone-800">
+              <span className="text-[10px] font-mono text-stone-400 shrink-0">Meter:</span>
+              <input
+                type="range"
+                min="0"
+                max={Math.max(0.5, maxLitersCanAdd)}
+                step="0.5"
+                value={selectedLiters}
+                onChange={(e) => syncAmountByLiters(Number(e.target.value))}
+                disabled={isTankAlreadyFull}
+                className="w-full accent-amber-400 h-1.5 bg-stone-800 rounded-lg cursor-pointer"
+              />
+              <span className="text-[11px] font-mono font-black text-amber-300 shrink-0 tabular-nums">
+                {selectedGallons.toFixed(2)} gal ({selectedLiters.toFixed(1)}L)
+              </span>
             </div>
 
             {/* Cost & Wallet Breakdown */}
@@ -221,11 +309,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
               </div>
               <div className="text-right">
                 <span className="text-[10px] text-stone-400 block">YOUR WALLET CASH</span>
-                <span
-                  className={`text-sm font-black tabular-nums ${
-                    canAfford ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
-                >
+                <span className={`text-sm font-black tabular-nums ${canAfford ? 'text-emerald-400' : 'text-rose-400'}`}>
                   ₦{walletNaira.toLocaleString()}
                 </span>
               </div>
@@ -238,32 +322,31 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
               </div>
             )}
 
-            {/* Action Buttons */}
-            <div className="mt-4 flex gap-2">
+            {/* Dispense Action Button */}
+            <div className="mt-3 flex gap-2">
               <button
                 type="button"
                 onClick={handleDispense}
                 disabled={!canAfford || selectedLiters <= 0 || isTankAlreadyFull || isDispensing}
-                className="flex-1 py-3 px-4 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed text-stone-950 font-black text-xs font-['Bungee'] rounded-xl shadow-lg flex items-center justify-center gap-2 transition"
+                className="flex-1 py-3 px-4 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed text-stone-950 font-black text-xs font-['Bungee'] rounded-xl shadow-lg flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 {isDispensing ? (
                   <>
                     <Fuel className="w-4 h-4 animate-spin text-stone-950" />
-                    <span>PUMPING DIESEL...</span>
+                    <span>PUMPING FUEL...</span>
                   </>
                 ) : isTankAlreadyFull ? (
                   <span>TANK ALREADY FULL</span>
                 ) : (
                   <>
                     <Fuel className="w-4 h-4" />
-                    <span>PAY ₦{totalCost.toLocaleString()} & PUMP FUEL</span>
+                    <span>PAY ₦{totalCost.toLocaleString()} &amp; PUMP {selectedGallons.toFixed(2)} GAL</span>
                   </>
                 )}
               </button>
             </div>
           </>
         ) : (
-          /* Completed View */
           <div className="mt-4 flex flex-col gap-3">
             <div className="p-3 bg-emerald-950/40 border border-emerald-500/60 rounded-xl flex items-center gap-3">
               <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
@@ -272,7 +355,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                   REFUELING COMPLETE!
                 </div>
                 <div className="text-[11px] font-mono text-stone-300 mt-0.5">
-                  Added +{completedStats?.liters}L of diesel for ₦{completedStats?.cost.toLocaleString()}.
+                  Added +{( (completedStats?.liters || 0) / LITERS_PER_GALLON ).toFixed(2)} gal ({completedStats?.liters}L) for ₦{completedStats?.cost.toLocaleString()}.
                 </div>
               </div>
             </div>
@@ -280,9 +363,9 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-full py-3 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-xl shadow-lg flex items-center justify-center gap-2 transition"
+              className="w-full py-3 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-xl shadow-lg flex items-center justify-center gap-2 transition cursor-pointer"
             >
-              <span>WALK BACK TO DANFO BUS</span>
+              <span>RETURN TO VEHICLE</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>

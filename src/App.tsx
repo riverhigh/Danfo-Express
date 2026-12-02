@@ -414,6 +414,7 @@ export default function App() {
         const faresCollected = Math.round(summary ? summary.faresCollected : prev.conductor.collectedCash);
         const waybillEarnings = Math.round(summary ? summary.waybillEarnings : 0);
         const passengersDelivered = summary ? summary.passengersDelivered : 0;
+        const passengersLost = summary?.passengersLost || 0;
         const fuelAndRepairsCost = Math.round(summary ? summary.fuelAndRepairsCost : 0);
         const bribesSettled = Math.round(summary ? summary.bribesSettled : 0);
         const netProfit = faresCollected + waybillEarnings - fuelAndRepairsCost - bribesSettled;
@@ -429,7 +430,7 @@ export default function App() {
           totalFaresCollected: faresCollected,
           waybillEarnings,
           passengersDelivered,
-          passengersLost: 0,
+          passengersLost,
           unionLevyPaid: 0,
           fuelAndRepairsCost,
           bribesSettled,

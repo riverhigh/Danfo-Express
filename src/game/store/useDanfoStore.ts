@@ -52,7 +52,7 @@ export const useDanfoStore = create<DanfoStoreState>()(
     (set, get) => ({
       walletNaira: 5000,
       bankBalanceNaira: 0,
-      streetCred: 100,
+      streetCred: 0,
       boostCanisters: 2,
 
       speedKmH: 0,

@@ -81,6 +81,7 @@ const VEHICLES: Vehicle[] = [
     description: 'Electric Keke Napep. Zero fuel cost, zero emissions. Perfect for inner city runs. Charge at home.',
     color: 'from-emerald-800 to-teal-900',
     isElectric: true,
+    unlockCred: 120,
   },
   {
     id: 'BOLT_RIDE',
@@ -96,6 +97,7 @@ const VEHICLES: Vehicle[] = [
     description: 'Fast electric delivery scooter. Navigate traffic, do Bolt Food deliveries between shifts.',
     color: 'from-sky-800 to-blue-900',
     isElectric: true,
+    unlockCred: 80,
   },
 
   // --- PRIVATE CARS (Personal vehicles - off duty life) ---
@@ -142,6 +144,7 @@ const VEHICLES: Vehicle[] = [
     fuelEfficiency: 5,
     description: 'Weave through Lagos traffic like water. Low capacity, insane agility.',
     color: 'from-yellow-600 to-amber-700',
+    unlockCred: 150,
   },
   {
     id: 'HONDA_CIVIC',
@@ -156,6 +159,7 @@ const VEHICLES: Vehicle[] = [
     fuelEfficiency: 3,
     description: 'Fast, sleek, perfect for dropping VIP commuters across the island.',
     color: 'from-blue-800 to-indigo-900',
+    unlockCred: 350,
   },
   {
     id: 'TOYOTA_TOWNACE',
@@ -170,6 +174,7 @@ const VEHICLES: Vehicle[] = [
     fuelEfficiency: 3,
     description: 'Mid-sized transport. 10-seater. Reliable Lagos money-maker.',
     color: 'from-white to-stone-200',
+    unlockCred: 250,
   },
   {
     id: 'POLICE_CAR',

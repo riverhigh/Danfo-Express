@@ -5,6 +5,7 @@ import {
   Check,
   CircleDot,
   Gamepad2,
+  Lock,
   Palette,
   Sparkles,
   User,
@@ -24,16 +25,18 @@ const STARTER_BUS_IDS: BusModelId[] = [
   'RUSTIC_VAN',
   'TOYOTA_TOWNACE',
   'TURBO_SPRINTER',
+  'HIGH_RISER_COASTER',
   'KEKE_NAPEP',
+  'HONDA_CIVIC',
 ];
 
 const BODY_PAINTS = [
-  { name: 'Lagos Classic', hex: '#facc15' },
-  { name: 'Molue Amber', hex: '#f59e0b' },
-  { name: 'Green Hack', hex: '#16a34a' },
-  { name: 'BRT Sky', hex: '#0284c7' },
-  { name: 'Fire Red', hex: '#dc2626' },
-  { name: 'Charcoal Black', hex: '#27272a' },
+  { name: 'Lagos Danfo Yellow (Official)', hex: '#facc15', locked: false },
+  { name: 'Molue Amber', hex: '#f59e0b', locked: true },
+  { name: 'Green Hack', hex: '#16a34a', locked: true },
+  { name: 'BRT Sky', hex: '#0284c7', locked: true },
+  { name: 'Fire Red', hex: '#dc2626', locked: true },
+  { name: 'Charcoal Black', hex: '#27272a', locked: true },
 ];
 
 const STRIPE_COLORS = [
@@ -73,8 +76,8 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
     onComplete({
       playerName: cleanName,
       playerGender: gender,
-      selectedBusId,
-      busColorHex,
+      selectedBusId: 'RUSTIC_VAN',
+      busColorHex: '#facc15',
       busStripeColorHex,
       drivingControlMode,
       starterUpgrade,
@@ -197,45 +200,56 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
         {step === 2 && (
           <div className="space-y-4">
             <p className="text-xs sm:text-sm text-stone-400 text-center">
-              Pick the starter commercial rig you want parked at Ikeja Central Motor Park:
+              Every driver starts from scratch (0 Cred) in the classic <strong className="text-amber-300">Rustic Danfo Van</strong>. Earn Street Cred &amp; Naira to unlock other vehicles!
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {STARTER_BUS_IDS.map((bId) => {
                 const bus = BUS_PRESETS[bId];
                 if (!bus) return null;
-                const isSelected = selectedBusId === bId;
+                const isLocked = bId !== 'RUSTIC_VAN';
+                const isSelected = !isLocked && selectedBusId === bId;
                 return (
                   <button
                     key={bId}
                     type="button"
+                    disabled={isLocked}
                     onClick={() => {
-                      setSelectedBusId(bId);
+                      if (!isLocked) setSelectedBusId(bId);
                     }}
-                    className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                      isSelected
-                        ? 'bg-amber-400/15 border-amber-400 shadow-lg'
-                        : 'bg-stone-950 border-stone-800 hover:border-stone-700'
+                    className={`p-3.5 rounded-2xl border-2 text-left transition-all flex flex-col justify-between gap-2 ${
+                      isLocked
+                        ? 'bg-stone-950/60 border-stone-800/80 opacity-55 cursor-not-allowed'
+                        : isSelected
+                        ? 'bg-amber-400/15 border-amber-400 shadow-lg cursor-pointer'
+                        : 'bg-stone-950 border-stone-800 hover:border-stone-700 cursor-pointer'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="font-black text-sm text-white">{bus.name}</div>
+                        <div className="font-black text-sm text-white flex items-center gap-1.5">
+                          <span>{bus.name}</span>
+                        </div>
                         <div className="text-[11px] font-mono text-amber-400 mt-0.5">
                           {bus.capacity} Seats · {bus.maxSpeed} km/h
                         </div>
                       </div>
-                      {isSelected && (
+                      {isLocked ? (
+                        <span className="px-2 py-0.5 rounded-full bg-stone-800 border border-stone-700 text-stone-400 text-[9px] font-mono font-bold flex items-center gap-1 shrink-0">
+                          <Lock className="w-3 h-3" />
+                          <span>LOCKED</span>
+                        </span>
+                      ) : isSelected ? (
                         <span className="w-6 h-6 rounded-full bg-amber-400 text-stone-950 flex items-center justify-center shrink-0">
                           <Check className="w-3.5 h-3.5 stroke-[3]" />
                         </span>
-                      )}
+                      ) : null}
                     </div>
 
                     <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono text-stone-400 pt-1 border-t border-stone-800/80 tabular-nums">
                       <div>ACC {bus.acceleration}</div>
                       <div>HND {Math.round(bus.handling * 100)}%</div>
-                      <div>DUR {bus.maxDurability}</div>
+                      <div>{isLocked ? 'EARN CRED' : `DUR ${bus.maxDurability}`}</div>
                     </div>
                   </button>
                 );
@@ -307,23 +321,35 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
               <div>
                 <div className="text-[11px] font-mono font-bold text-stone-300 uppercase mb-2 flex items-center gap-1.5">
                   <Palette className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Body Paint</span>
+                  <span>Body Paint (Yellow Only)</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {BODY_PAINTS.map((p) => (
                     <button
                       key={p.hex}
                       type="button"
-                      onClick={() => setBusColorHex(p.hex)}
-                      title={p.name}
-                      className={`w-9 h-9 rounded-xl border-2 cursor-pointer transition-transform active:scale-90 flex items-center justify-center ${
-                        busColorHex === p.hex ? 'border-white scale-110 shadow-lg' : 'border-stone-700'
+                      disabled={p.locked}
+                      onClick={() => {
+                        if (!p.locked) setBusColorHex('#facc15');
+                      }}
+                      title={p.locked ? `${p.name} — Locked (Lagos Danfos are Yellow Only)` : p.name}
+                      className={`w-9 h-9 rounded-xl border-2 transition-transform flex items-center justify-center ${
+                        p.locked
+                          ? 'border-stone-800 opacity-35 cursor-not-allowed'
+                          : 'border-white scale-110 shadow-lg cursor-pointer'
                       }`}
                       style={{ backgroundColor: p.hex }}
                     >
-                      {busColorHex === p.hex && <Check className="w-4 h-4 text-white drop-shadow" />}
+                      {p.locked ? (
+                        <Lock className="w-3.5 h-3.5 text-white drop-shadow" />
+                      ) : (
+                        <Check className="w-4 h-4 text-stone-950 drop-shadow" />
+                      )}
                     </button>
                   ))}
+                </div>
+                <div className="text-[10px] font-mono text-amber-400/90 mt-1.5">
+                  Lagos regulation: Commercial Danfo body is strictly Yellow (#facc15).
                 </div>
               </div>
 

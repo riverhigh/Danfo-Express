@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Check, Paintbrush, Volume2 } from 'lucide-react';
+import { X, Check, Paintbrush, Volume2, Lock } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 
 interface CustomCarShopModalProps {
@@ -13,10 +13,10 @@ interface CustomCarShopModalProps {
 }
 
 const BODY_THEMES = [
-  { id: 'LAGOS_YELLOW', name: 'Original Yellow & Black', colorHex: '#facc15', cost: 0 },
-  { id: 'EKO_AMBER', name: 'Warm Amber Commercial', colorHex: '#f59e0b', cost: 1500 },
-  { id: 'METRO_GOLD', name: 'Oshodi Gold Metallic', colorHex: '#eab308', cost: 2500 },
-  { id: 'NIGHT_VIP', name: 'Island VIP Crimson', colorHex: '#dc2626', cost: 3500 },
+  { id: 'LAGOS_YELLOW', name: 'Original Lagos Yellow (Required)', colorHex: '#facc15', cost: 0, locked: false },
+  { id: 'EKO_AMBER', name: 'Warm Amber (Banned by LASTMA)', colorHex: '#f59e0b', cost: 1500, locked: true },
+  { id: 'METRO_GOLD', name: 'Gold Metallic (Banned by LASTMA)', colorHex: '#eab308', cost: 2500, locked: true },
+  { id: 'NIGHT_VIP', name: 'Island Crimson (Banned by LASTMA)', colorHex: '#dc2626', cost: 3500, locked: true },
 ];
 
 const CUSTOM_HORN_TUNES = [
@@ -40,7 +40,12 @@ export const CustomCarShopModal: React.FC<CustomCarShopModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleApplyPaint = (name: string, colorHex: string, cost: number) => {
+  const handleApplyPaint = (name: string, _colorHex: string, cost: number, locked?: boolean) => {
+    if (locked) {
+      setStatusFeedback(`LASTMA Order: Danfo bus must stay Lagos Yellow (#facc15) only!`);
+      return;
+    }
+    const enforcedYellow = '#facc15';
     if (cost > 0 && walletNaira < cost) {
       setStatusFeedback(`Oga! Insufficient cash in wallet for ${name} (₦${cost.toLocaleString()}).`);
       return;
@@ -48,8 +53,8 @@ export const CustomCarShopModal: React.FC<CustomCarShopModalProps> = ({
     if (cost > 0 && onDeductCash) {
       onDeductCash(cost);
     }
-    setSelectedTheme(colorHex);
-    onSelectColor?.(colorHex);
+    setSelectedTheme(enforcedYellow);
+    onSelectColor?.(enforcedYellow);
     soundEngine.playCoin();
     setStatusFeedback(`Painted Danfo with ${name}!`);
     addFeedMessage?.(`🎨 CUSTOM PAINT: Applied ${name}!`);
@@ -111,16 +116,19 @@ export const CustomCarShopModal: React.FC<CustomCarShopModalProps> = ({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {BODY_THEMES.map((theme) => {
-              const isCurrent = selectedTheme === theme.colorHex;
+              const isCurrent = !theme.locked && (selectedTheme === theme.colorHex || theme.colorHex === '#facc15');
               return (
                 <button
                   key={theme.id}
                   type="button"
-                  onClick={() => handleApplyPaint(theme.name, theme.colorHex, theme.cost)}
-                  className={`p-2.5 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer ${
-                    isCurrent
-                      ? 'bg-amber-400/20 border-amber-400 text-white shadow'
-                      : 'bg-stone-900/70 border-stone-800 text-stone-300 hover:border-stone-700'
+                  disabled={theme.locked}
+                  onClick={() => handleApplyPaint(theme.name, theme.colorHex, theme.cost, theme.locked)}
+                  className={`p-2.5 rounded-xl border text-left transition-all flex items-center justify-between ${
+                    theme.locked
+                      ? 'bg-stone-900/40 border-stone-800/60 text-stone-500 opacity-55 cursor-not-allowed'
+                      : isCurrent
+                      ? 'bg-amber-400/20 border-amber-400 text-white shadow cursor-pointer'
+                      : 'bg-stone-900/70 border-stone-800 text-stone-300 hover:border-stone-700 cursor-pointer'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
@@ -128,11 +136,15 @@ export const CustomCarShopModal: React.FC<CustomCarShopModalProps> = ({
                     <div className="min-w-0">
                       <div className="font-bold text-xs truncate">{theme.name}</div>
                       <div className="text-[9px] font-mono text-stone-400">
-                        {theme.cost === 0 ? 'Free' : `₦${theme.cost.toLocaleString()}`}
+                        {theme.locked ? 'Yellow Only Rule' : theme.cost === 0 ? 'Free' : `₦${theme.cost.toLocaleString()}`}
                       </div>
                     </div>
                   </div>
-                  {isCurrent && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+                  {theme.locked ? (
+                    <Lock className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+                  ) : (
+                    isCurrent && <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                  )}
                 </button>
               );
             })}

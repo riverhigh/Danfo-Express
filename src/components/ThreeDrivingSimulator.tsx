@@ -61,9 +61,33 @@ export interface ShiftLedgerSummary {
   faresCollected: number;
   waybillEarnings: number;
   passengersDelivered: number;
+  passengersLost?: number;
   fuelAndRepairsCost: number;
   bribesSettled: number;
 }
+
+const getVehicleTankCapacityLiters = (busId?: string): number => {
+  switch (busId) {
+    case 'RUSTIC_VAN':
+      return 50;
+    case 'TOYOTA_TOWNACE':
+      return 55;
+    case 'TURBO_SPRINTER':
+      return 65;
+    case 'HIGH_RISER_COASTER':
+      return 80;
+    case 'KEKE_NAPEP':
+      return 15;
+    case 'HONDA_CIVIC':
+      return 45;
+    case 'POLICE_CAR':
+      return 60;
+    case 'ARMY_JEEP':
+      return 75;
+    default:
+      return 50;
+  }
+};
 
 interface ThreeDrivingSimulatorProps {
   gameState: GameState;
@@ -166,9 +190,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   } | null>(null);
   const activeCheckpointBribeRef = useRef<boolean>(false);
   const triggeredCheckpointsRef = useRef<Set<string>>(new Set());
+  const overrunProcessedRef = useRef<Set<string>>(new Set());
   const faresCollectedRef = useRef<number>(0);
   const waybillEarningsRef = useRef<number>(0);
   const passengersDeliveredRef = useRef<number>(0);
+  const passengersLostRef = useRef<number>(0);
   const fuelAndRepairsCostRef = useRef<number>(0);
   const bribesSettledRef = useRef<number>(0);
   const getShiftSummary = useCallback(
@@ -176,6 +202,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       faresCollected: Math.round(faresCollectedRef.current),
       waybillEarnings: Math.round(waybillEarningsRef.current),
       passengersDelivered: passengersDeliveredRef.current,
+      passengersLost: passengersLostRef.current,
       fuelAndRepairsCost: Math.round(fuelAndRepairsCostRef.current),
       bribesSettled: Math.round(bribesSettledRef.current),
     }),
@@ -486,6 +513,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   const toggleEngine = useCallback(() => {
     const nextState = !inputsRef.current.isEngineRunning;
+    if (nextState && simRef.current.fuel <= 0) {
+      inputsRef.current.isEngineRunning = false;
+      setIsEngineRunning(false);
+      soundEngine.playEngineIgnition(false);
+      addFeedMessage('⛽ OUT OF FUEL! Tank is empty (0%). Walk to a Fuel Station to refuel before starting!');
+      return;
+    }
     setIsEngineRunning(nextState);
     inputsRef.current.isEngineRunning = nextState;
     soundEngine.playEngineIgnition(nextState);
@@ -734,15 +768,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       setDoorState('CLOSED');
       simRef.current.doorState = 'CLOSED';
       soundEngine.playDoorSlide(false);
-      setIsEngineRunning(true);
-      inputsRef.current.isEngineRunning = true;
-      setGear('D');
-      inputsRef.current.gear = 'D';
+      const hasFuel = simRef.current.fuel > 0;
+      setIsEngineRunning(hasFuel);
+      inputsRef.current.isEngineRunning = hasFuel;
+      setGear(hasFuel ? 'D' : 'P');
+      inputsRef.current.gear = hasFuel ? 'D' : 'P';
       inputsRef.current.gas = false;
       inputsRef.current.brake = false;
       lookRef.current.yaw = 0;
       lookRef.current.pitch = 0;
-      addFeedMessage('🚌 BACK IN DRIVER SEAT: Engine running, in D gear, ready to accelerate!');
+      addFeedMessage(
+        hasFuel
+          ? '🚌 BACK IN DRIVER SEAT: Engine running, in D gear, ready to accelerate!'
+          : '⛽ OUT OF FUEL: Back in driver seat, but tank is empty (0%)! Refuel before driving.'
+      );
     }
   }, [gameState.junctions, gameState.gasStations, gameState.roadsideShops, addFeedMessage]);
 
@@ -1201,6 +1240,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       // NATURAL DRIVING ACCELERATOR, BRAKE & RESPONSIVE REVERSE INPUTS
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+        if (simRef.current.fuel <= 0) {
+          inputsRef.current.gas = false;
+          setIsGasPressed(false);
+          addFeedMessage('⛽ OUT OF FUEL! Vehicle stalled at 0% — refuel at a Gas Station!');
+          return;
+        }
         if (!inputsRef.current.isEngineRunning) {
           inputsRef.current.gas = false;
           setIsGasPressed(false);
@@ -1218,10 +1263,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setIsBrakePressed(false);
       }
       if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
-        if (!inputsRef.current.isEngineRunning) {
+        if (!inputsRef.current.isEngineRunning || simRef.current.fuel <= 0) {
           inputsRef.current.brake = true;
           setIsBrakePressed(true);
-          addFeedMessage('🔑 ENGINE IS OFF! Turn on the engine (K / E) before driving.');
+          addFeedMessage(
+            simRef.current.fuel <= 0
+              ? '⛽ OUT OF FUEL! Tank is empty (0%)!'
+              : '🔑 ENGINE IS OFF! Turn on the engine (K / E) before driving.'
+          );
           return;
         }
         if (inputsRef.current.gear === 'R') {
@@ -1401,8 +1450,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const busBaseAccel = Math.max(20, (currentGameState.bus.acceleration || 18) * 1.45);
       const effectiveMaxForwardSpeed = inOshodiMarket ? 26 : (busTopSpeed + boostAddSpeed);
 
-      if (!inp.isEngineRunning || sim.isSteppedDown || activeCheckpointBribeRef.current) {
-        // STRICT ENGINE-OFF / CHECKPOINT / STEPPED-DOWN LOCKOUT
+      if (!inp.isEngineRunning || sim.fuel <= 0 || sim.isSteppedDown || activeCheckpointBribeRef.current) {
+        // STRICT ENGINE-OFF / ZERO-FUEL / CHECKPOINT / STEPPED-DOWN LOCKOUT
+        if (sim.fuel <= 0 && inp.isEngineRunning) {
+          sim.fuel = 0;
+          inp.isEngineRunning = false;
+          inp.gas = false;
+          boostTimerRef.current = 0;
+          setIsEngineRunning(false);
+          setIsGasPressed(false);
+          setIsBoosting(false);
+          setHudFuel(0);
+          soundEngine.playEngineIgnition(false);
+          triggerCashToast(0, '⛽ OUT OF FUEL! Vehicle Stalled!');
+          addFeedMessage('⛽ OUT OF FUEL! Your fuel finished and the vehicle has stopped!');
+        }
         sim.speed = Math.max(0, sim.speed - 85 * dt);
         if (sim.speed < 0.3) sim.speed = 0;
       } else {
@@ -1447,6 +1509,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (inp.gas) {
             sim.speed = Math.min(48, sim.speed + 38 * dt);
             sim.heat = Math.min(100, sim.heat + 4.5 * dt);
+            sim.fuel = Math.max(0, sim.fuel - 0.03 * dt);
           } else {
             sim.speed = Math.max(0, sim.speed - 18 * dt);
           }
@@ -1454,6 +1517,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           sim.speed = Math.max(0, sim.speed - 10 * dt);
         } else if (inp.gear === 'P') {
           sim.speed = 0;
+        }
+
+        if (sim.fuel <= 0) {
+          sim.fuel = 0;
+          inp.isEngineRunning = false;
+          inp.gas = false;
+          boostTimerRef.current = 0;
+          setIsEngineRunning(false);
+          setIsGasPressed(false);
+          setIsBoosting(false);
+          setHudFuel(0);
+          soundEngine.playEngineIgnition(false);
+          triggerCashToast(0, '⛽ OUT OF FUEL! Vehicle Stalled!');
+          addFeedMessage('⛽ OUT OF FUEL! Your fuel finished and the vehicle has stopped!');
         }
       }
 
@@ -1540,10 +1617,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // 3. PHYSICAL DRIVE-IN PARKING BAY DETECTION (Strict 3D Bounding Box + Stopped & Parked)
+      // 3. PHYSICAL DRIVE-IN PARKING BAY DETECTION (Drive into forecourt/compound and slow down)
       const boxGasZone = engineRef.current ? engineRef.current.getIntersectingGasStationZone() : null;
       const boxMechZone = engineRef.current ? engineRef.current.getIntersectingMechanicCompoundZone() : null;
-      const isCompletelyParked = sim.speed < 0.8 && (inp.gear === 'P' || inp.brake || !inp.isEngineRunning);
+      const isCompletelyParked = sim.speed < 2.2;
 
       if (boxGasZone && isCompletelyParked && !sim.isSteppedDown) {
         if (!parkedBayRef.current || parkedBayRef.current.id !== boxGasZone.id) {
@@ -1555,7 +1632,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           };
           parkedBayRef.current = newBay;
           setParkedBay(newBay);
-          addFeedMessage(`⛽ PARKED AT ${boxGasZone.name.toUpperCase()}: Step out in Walk Mode (F / E) to see the fuel attendant!`);
+          addFeedMessage(`⛽ PARKED AT ${boxGasZone.name.toUpperCase()}: Ask the pump attendant to pump fuel or auto-mark full tank!`);
         }
       } else if (boxMechZone && isCompletelyParked && !sim.isSteppedDown) {
         if (!parkedBayRef.current || parkedBayRef.current.id !== boxMechZone.id) {
@@ -1783,13 +1860,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               let cashCollected = 0;
               let alightedCount = 0;
 
-              // 1. NPC ALIGHTING: Commuters drop off at their destination stop (real fare already settled; optional smooth tip)
+              // 1. STRICT NPC ALIGHTING: Commuters drop off ONLY at their exact assigned destination bus stop
               const remainingPassengers: Passenger[] = [];
               for (const p of currentPassengers) {
-                const isDropOffHere =
-                  (p.destinationUid && p.destinationUid === activeJ.uid) ||
-                  (p.destination && p.destination === activeJ.destinationTag) ||
-                  (p.destination && activeJ.name.toLowerCase().includes(p.destination.toLowerCase()));
+                const isDropOffHere = p.destinationUid
+                  ? p.destinationUid === activeJ.uid
+                  : p.destination === activeJ.destinationTag;
 
                 if (isDropOffHere) {
                   alightedCount++;
@@ -1948,6 +2024,54 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       } else {
         sim.isBoarding = false;
+      }
+
+      // 5A-2. STRICT BUS STOP OVERRUN PENALTY: Carrying a passenger past their assigned stop insults driver & deducts -1 Cred!
+      if (!sim.finished && !sim.isSteppedDown && (currentGameState.bus.passengers || []).length > 0 && telemetryAcc >= 0.2) {
+        const missedTargets = (currentGameState.bus.passengers || []).filter((p) => {
+          if (overrunProcessedRef.current.has(p.id)) return false;
+          const destJ = juncs.find((j) =>
+            p.destinationUid ? j.uid === p.destinationUid : j.destinationTag === p.destination
+          );
+          return destJ && sim.distanceTraveled > destJ.distanceMarkerMeters + 38;
+        });
+
+        if (missedTargets.length > 0) {
+          missedTargets.forEach((p) => overrunProcessedRef.current.add(p.id));
+          const lostCount = missedTargets.length;
+          passengersLostRef.current += lostCount;
+          soundEngine.playHorn(false);
+          sim.comfort = Math.max(10, sim.comfort - 8 * lostCount);
+
+          const samplePax = missedTargets[0];
+          const missedStopObj = juncs.find((j) =>
+            samplePax.destinationUid ? j.uid === samplePax.destinationUid : j.destinationTag === samplePax.destination
+          );
+          const missedStopName = missedStopObj ? missedStopObj.name : samplePax.destination;
+          const insults = [
+            `🤬 ${samplePax.name} (Missed ${missedStopName}): "Werey driver! You carry me pass ${missedStopName}! (-1 Cred)"`,
+            `😡 ${samplePax.name} (Passed ${missedStopName}): "Oloshi! Which kind mumu driving be dis? You pass my bus stop! (-1 Cred)"`,
+            `😤 ${samplePax.name} (Overrun ${missedStopName}): "Driver na craze dey worry you?! Drop me right now! (-1 Cred)"`,
+          ];
+          addFeedMessage(insults[Math.floor(Math.random() * insults.length)]);
+          triggerCashToast(-lostCount, `😡 Passed Bus Stop! -${lostCount} Street Cred`);
+
+          setGameState((prev) => {
+            const keptPassengers = (prev.bus.passengers || []).filter(
+              (p) => !missedTargets.some((m) => m.id === p.id)
+            );
+            const nextCred = Math.max(0, prev.streetCred - lostCount);
+            onUpdateSave?.({ streetCred: nextCred });
+            return {
+              ...prev,
+              streetCred: nextCred,
+              bus: {
+                ...prev.bus,
+                passengers: keptPassengers,
+              },
+            };
+          });
+        }
       }
 
       // 5B. Police Checkpoint 50-50 Bribe Check (Higher frequency at Night, exact 50-50 bribe demand!)
@@ -2622,32 +2746,42 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* 🅿️ SLEEK PARKED IN SERVICE BAY PROMPT */}
       {!hideDrivingHud && parkedBay && !isSteppedDown && (
-        <div className="absolute top-[244px] left-1/2 -translate-x-1/2 z-40 pointer-events-auto max-w-sm w-[90vw] bg-stone-950/95 border-2 border-amber-400 rounded-2xl p-3 shadow-2xl bg-stone-950/90 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-3">
-          <div className="flex items-center gap-2.5">
+        <div className="absolute top-[244px] left-1/2 -translate-x-1/2 z-40 pointer-events-auto max-w-md w-[92vw] bg-stone-950/95 border-2 border-amber-400 rounded-2xl p-3 shadow-2xl flex items-center justify-between gap-2.5 animate-in fade-in slide-in-from-top-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-xl shrink-0">
               {parkedBay.type === 'GAS' ? '⛽' : '🔧'}
             </div>
-            <div>
-              <div className="text-[10px] font-mono font-black text-amber-400 uppercase tracking-wide truncate max-w-[180px]">
+            <div className="min-w-0">
+              <div className="text-[10px] font-mono font-black text-amber-400 uppercase tracking-wide truncate">
                 🅿️ PARKED • {parkedBay.name}
               </div>
-              <div className="text-xs text-white font-bold">
-                {parkedBay.type === 'GAS' ? 'Step out to see the Fuel Attendant' : 'Step out to see the Mechanic'}
+              <div className="text-xs text-white font-bold truncate">
+                {parkedBay.type === 'GAS' ? 'Ask Fuel Attendant or Step Out' : 'Step out to see the Mechanic'}
               </div>
             </div>
           </div>
-          <button
-            onClick={toggleStepDown}
-            className="px-3.5 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg shrink-0 flex items-center gap-1 transition"
-          >
-            <span>🚶 STEP OUT</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {parkedBay.type === 'GAS' && (
+              <button
+                onClick={() => setIsGasModalOpen(true)}
+                className="px-3 py-2 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+              >
+                <span>⛽ REFUEL</span>
+              </button>
+            )}
+            <button
+              onClick={toggleStepDown}
+              className="px-3 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+            >
+              <span>🚶 STEP OUT</span>
+            </button>
+          </div>
         </div>
       )}
 
       {/* 💬 ON-FOOT SERVICE INTERACTION PROMPT */}
       {!hideDrivingHud && isSteppedDown && walkInteractTarget && (
-        <div className="absolute bottom-36 left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-2 w-[90vw] max-w-sm">
+        <div className="absolute bottom-[206px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-2 w-[90vw] max-w-sm">
           {walkInteractTarget.type === 'BANK' && (
             <button
               onClick={() => onOpenPosOrBank?.('BANK_HALL')}
@@ -2761,38 +2895,46 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* ⛽ GAS STATION FUEL SERVICE MODAL */}
-      <GasStationServiceModal
-        station={{
-          id: parkedBay?.id || 'gas-station',
-          name: parkedBay?.name || 'Total Energies Express Plaza',
-          brand: parkedBay?.brand || 'TOTAL',
-          pricePerLiter: 500,
-        }}
-        currentFuel={hudFuel}
-        walletNaira={gameState.walletNaira}
-        isOpen={isGasModalOpen}
-        onClose={() => setIsGasModalOpen(false)}
-        onRefuelSuccess={(liters, cost) => {
-          const nextFuel = Math.min(100, simRef.current.fuel + liters * 2.0);
-          fuelAndRepairsCostRef.current += cost;
-          simRef.current.fuel = nextFuel;
-          setHudFuel(nextFuel);
-          setGameState((prev) => {
-            const nextWallet = Math.max(0, prev.walletNaira - cost);
-            onUpdateSave?.({ walletNaira: nextWallet });
-            return {
-              ...prev,
-              walletNaira: nextWallet,
-              bus: {
-                ...prev.bus,
-                fuelPercent: nextFuel,
-              },
-            };
-          });
-          triggerCashToast(-cost, `-₦${cost.toLocaleString()} Refueled ${liters}L`);
-          addFeedMessage(`⛽ REFUEL COMPLETE: Added +${liters}L of diesel for ₦${cost.toLocaleString()}!`);
-        }}
-      />
+      {(() => {
+        const tankCapacityLiters = getVehicleTankCapacityLiters(gameState.bus.id);
+        return (
+          <GasStationServiceModal
+            station={{
+              id: parkedBay?.id || 'gas-station',
+              name: parkedBay?.name || 'Conoil Express Service Bay',
+              brand: parkedBay?.brand || 'CONOIL',
+              pricePerLiter: 500,
+            }}
+            currentFuel={hudFuel}
+            tankCapacityLiters={tankCapacityLiters}
+            vehicleName={gameState.bus.name}
+            walletNaira={gameState.walletNaira}
+            isOpen={isGasModalOpen}
+            onClose={() => setIsGasModalOpen(false)}
+            onRefuelSuccess={(liters, cost) => {
+              const pctAdded = (liters / tankCapacityLiters) * 100;
+              const nextFuel = Math.min(100, simRef.current.fuel + pctAdded);
+              fuelAndRepairsCostRef.current += cost;
+              simRef.current.fuel = nextFuel;
+              setHudFuel(Math.round(nextFuel));
+              setGameState((prev) => {
+                const nextWallet = Math.max(0, prev.walletNaira - cost);
+                onUpdateSave?.({ walletNaira: nextWallet });
+                return {
+                  ...prev,
+                  walletNaira: nextWallet,
+                  bus: {
+                    ...prev.bus,
+                    fuelPercent: Math.round(nextFuel),
+                  },
+                };
+              });
+              triggerCashToast(-cost, `-₦${cost.toLocaleString()} Refueled ${liters.toFixed(1)}L`);
+              addFeedMessage(`⛽ REFUEL COMPLETE: Added +${liters.toFixed(1)}L of fuel for ₦${cost.toLocaleString()}!`);
+            }}
+          />
+        );
+      })()}
 
       {/* 🔧 MECHANIC REPAIR & UPGRADE MODAL */}
       <MechanicServiceModal
@@ -2882,6 +3024,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   archetype: 'CORPORATE',
                   archetypeLabel: '💼 BRT Commuter',
                   destination: 'CMS Marina Terminal',
+                  destinationUid: 'bustop-20-costain-cms',
                   fare: brtFare,
                   amountTendered: brtFare,
                   seatsTaken: 1,
@@ -3018,11 +3161,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const nearJ = gameState.junctions.find((j) => Math.abs(j.distanceMarkerMeters - currentDist) <= 28);
         if (!nearJ || activeGasStation || activeShop || isSteppedDown) return null;
 
-        const dropOffsCount = (gameState.bus.passengers || []).filter(
-          (p) =>
-            (p.destinationUid && p.destinationUid === nearJ.uid) ||
-            (p.destination && p.destination === nearJ.destinationTag) ||
-            (p.destination && nearJ.name.toLowerCase().includes(p.destination.toLowerCase()))
+        const dropOffsCount = (gameState.bus.passengers || []).filter((p) =>
+          p.destinationUid ? p.destinationUid === nearJ.uid : p.destination === nearJ.destinationTag
         ).length;
 
         const isDeliveryDropOff =
@@ -3092,13 +3232,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         );
       })()}
 
-      {/* On-Foot Interaction Prompt (Only at Bus Stops or Filling Stations) */}
-      {!hideDrivingHud && isSteppedDown && !activeNpc && (() => {
+      {/* On-Foot Interaction Prompt (Positioned cleanly above Walk Action Bar, never overlapping Top HUD/Waybill) */}
+      {!hideDrivingHud && isSteppedDown && !activeNpc && !walkInteractTarget && (() => {
         const nearJ = gameState.junctions.find((j) => Math.abs(j.distanceMarkerMeters - currentDist) <= 18);
         const nearG = (gameState.gasStations || []).find((g) => Math.abs(g.distanceMarkerMeters - currentDist) <= 22);
         if (nearJ) {
           return (
-            <div className="absolute top-[282px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">
+            <div className="absolute bottom-[206px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">
               <span className="text-xl">🗣️</span>
               <div className="min-w-0">
                 <div className="text-[10px] font-mono font-black text-amber-400 truncate">BUS STOP: {nearJ.name}</div>
@@ -3109,7 +3249,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const relevantNpc = LAGOS_NPCS.find(n => n.category === 'COMMUTER' || n.category === 'MARKET_WOMAN' || n.category === 'AREA_BOY') || LAGOS_NPCS[0];
                   setActiveNpc(relevantNpc);
                 }}
-                className="px-3 py-1.5 bg-amber-400 text-stone-950 font-black text-xs font-['Bungee'] rounded-xl active:scale-95 shadow-md shrink-0"
+                className="px-3 py-1.5 bg-amber-400 text-stone-950 font-black text-xs font-['Bungee'] rounded-xl active:scale-95 shadow-md shrink-0 cursor-pointer"
               >
                 TALK
               </button>
@@ -3118,20 +3258,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
         if (nearG) {
           return (
-            <div className="absolute top-[282px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-emerald-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">
+            <div className="absolute bottom-[206px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-emerald-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">
               <span className="text-xl">⛽</span>
               <div className="min-w-0">
                 <div className="text-[10px] font-mono font-black text-emerald-400 truncate">FILLING STATION: {nearG.name}</div>
-                <div className="text-[11px] text-white font-semibold">Attendant at fuel pump</div>
+                <div className="text-[11px] text-white font-semibold">Ask attendant to pump fuel</div>
               </div>
               <button
-                onClick={() => {
-                  const gasNpc = LAGOS_NPCS.find(n => n.category === 'MECHANIC') || LAGOS_NPCS[2];
-                  setActiveNpc(gasNpc);
-                }}
-                className="px-3 py-1.5 bg-emerald-400 text-stone-950 font-black text-xs font-['Bungee'] rounded-xl active:scale-95 shadow-md shrink-0"
+                onClick={() => setIsGasModalOpen(true)}
+                className="px-3 py-1.5 bg-emerald-400 text-stone-950 font-black text-xs font-['Bungee'] rounded-xl active:scale-95 shadow-md shrink-0 cursor-pointer"
               >
-                TALK
+                REFUEL
               </button>
             </div>
           );
@@ -3591,6 +3728,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+                        if (simRef.current.fuel <= 0) {
+                          addFeedMessage('⛽ OUT OF FUEL! Tank is empty (0%). Push/walk to a Fuel Station to refuel!');
+                          return;
+                        }
                         if (!inputsRef.current.isEngineRunning) {
                           addFeedMessage('🔑 Engine is OFF! Tap Run/Off on the right rail to start.');
                           return;
@@ -3655,9 +3796,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       </div>
       )}
 
-      {/* ═══════ ON-FOOT WALK MODE TOP BAR (Cleared below Portrait Top HUD) ═══════ */}
+      {/* ═══════ ON-FOOT WALK MODE ACTION BAR (Cleanly positioned above bottom controls, never overlapping Waybill or Top HUD) ═══════ */}
       {!hideDrivingHud && isSteppedDown && (
-        <div className="absolute top-[236px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 bg-stone-950/92 border border-amber-400/70 rounded-2xl px-2.5 py-1.5 shadow-2xl bg-stone-950/90 w-[92vw] max-w-md">
+        <div className="absolute bottom-[152px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 bg-stone-950/92 border border-amber-400/70 rounded-2xl px-2.5 py-1.5 shadow-2xl w-[94vw] max-w-md">
           <button
             onClick={() => {
               if (engineRef.current) {
@@ -3669,36 +3810,36 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               }
               addFeedMessage('🎯 Facing your parked yellow Danfo bus!');
             }}
-            className="px-2.5 py-1 bg-stone-800 hover:bg-stone-700 text-amber-300 border border-amber-400/50 rounded-full text-[10px] font-mono font-bold active:scale-95"
+            className="px-2.5 py-1 bg-stone-800 hover:bg-stone-700 text-amber-300 border border-amber-400/50 rounded-full text-[10px] font-mono font-bold active:scale-95 cursor-pointer"
           >
             🎯 FACE BUS
           </button>
           <button
             onClick={toggleDoor}
-            className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border active:scale-95 ${
+            className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border active:scale-95 cursor-pointer ${
               doorState === 'OPEN'
                 ? 'bg-amber-400 text-stone-950 border-amber-200'
                 : 'bg-stone-800 text-stone-200 border-stone-600'
             }`}
           >
-            🚪 {doorState}
+            🚪 DOOR: {doorState}
           </button>
           <button
             onClick={toggleBoot}
-            className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border active:scale-95 ${
+            className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border active:scale-95 cursor-pointer ${
               bootState === 'OPEN'
                 ? 'bg-emerald-400 text-stone-950 border-emerald-200'
                 : 'bg-stone-800 text-stone-200 border-stone-600'
             }`}
           >
-            🧳 {bootState}
+            🧳 BOOT: {bootState}
           </button>
           <button
             onClick={() => {
               const randomNpc = LAGOS_NPCS[Math.floor(Math.random() * LAGOS_NPCS.length)];
               setActiveNpc(randomNpc);
             }}
-            className="px-2.5 py-1 bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-400/50 rounded-full text-[10px] font-mono font-bold active:scale-95"
+            className="px-2.5 py-1 bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-400/50 rounded-full text-[10px] font-mono font-bold active:scale-95 cursor-pointer"
           >
             🗣️ TALK NPC
           </button>
