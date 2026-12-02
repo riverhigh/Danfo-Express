@@ -1,7 +1,13 @@
-import { useState, useEffect } from 'react';
-import { GameState, HouseTierId, ShiftTimeOfDay, BusModelId } from '../types/game';
+import { useState, useEffect, useCallback } from 'react';
+import {
+  HouseTierId,
+  BusModelId,
+  BusUpgrades,
+  SaveSlotId,
+  DrivingControlMode,
+} from '../types/game';
 
-interface SaveData {
+export interface SaveData {
   walletNaira: number;
   bankBalanceNaira: number;
   bankInitialized?: boolean;
@@ -15,6 +21,12 @@ interface SaveData {
   ownedVehicles: BusModelId[];
   selectedBusId: BusModelId;
   selectedSlogan: string;
+  busColorHex: string;
+  busStripeColorHex: string;
+  busUpgrades: BusUpgrades;
+  drivingControlMode: DrivingControlMode;
+  totalShiftsCompleted: number;
+  lastPlayedAt: string;
   unlockedHouses: HouseTierId[];
   activeHouseId: HouseTierId;
   needs: {
@@ -27,7 +39,16 @@ interface SaveData {
   };
 }
 
-const DEFAULT_SAVE: SaveData = {
+export const DEFAULT_UPGRADES: BusUpgrades = {
+  dualRadiatorFan: false,
+  heavyBullBar: false,
+  roofMegaSpeakers: false,
+  musicalHorn: false,
+  offroadSuspension: false,
+  customUnderglow: false,
+};
+
+export const DEFAULT_SAVE: SaveData = {
   walletNaira: 25000,
   bankBalanceNaira: 250000,
   bankInitialized: true,
@@ -41,58 +62,229 @@ const DEFAULT_SAVE: SaveData = {
   ownedVehicles: ['RUSTIC_VAN'],
   selectedBusId: 'RUSTIC_VAN',
   selectedSlogan: 'No King as God',
+  busColorHex: '#facc15',
+  busStripeColorHex: '#111317',
+  busUpgrades: { ...DEFAULT_UPGRADES },
+  drivingControlMode: 'STEERING_WHEEL',
+  totalShiftsCompleted: 0,
+  lastPlayedAt: new Date().toISOString(),
   unlockedHouses: ['FACE_ME_I_SLAP_YOU'],
   activeHouseId: 'FACE_ME_I_SLAP_YOU',
-  needs: { hunger: 100, energy: 100, fun: 100, social: 100, hygiene: 100, bladder: 100 }
+  needs: { hunger: 100, energy: 100, fun: 100, social: 100, hygiene: 100, bladder: 100 },
 };
 
-const SAVE_KEY = 'danfo_express_save_v1';
+const SLOTS_KEY = 'danfo_express_slots_v2';
+const LEGACY_SAVE_KEY = 'danfo_express_save_v1';
+
+export type SaveSlotsMap = Record<SaveSlotId, SaveData | null>;
+
+function normalizeSave(raw: any): SaveData {
+  const parsed = raw || {};
+  const bankBalance =
+    typeof parsed.bankBalanceNaira === 'number' && !isNaN(parsed.bankBalanceNaira)
+      ? parsed.bankBalanceNaira
+      : DEFAULT_SAVE.bankBalanceNaira;
+
+  return {
+    ...DEFAULT_SAVE,
+    ...parsed,
+    walletNaira:
+      typeof parsed.walletNaira === 'number' && !isNaN(parsed.walletNaira)
+        ? parsed.walletNaira
+        : DEFAULT_SAVE.walletNaira,
+    bankBalanceNaira: !parsed.bankInitialized && bankBalance === 0 ? 250000 : bankBalance,
+    bankInitialized: true,
+    koloBalanceNaira:
+      typeof parsed.koloBalanceNaira === 'number' && !isNaN(parsed.koloBalanceNaira)
+        ? parsed.koloBalanceNaira
+        : DEFAULT_SAVE.koloBalanceNaira,
+    streetCred:
+      typeof parsed.streetCred === 'number' && !isNaN(parsed.streetCred)
+        ? parsed.streetCred
+        : DEFAULT_SAVE.streetCred,
+    boostCanisters:
+      typeof parsed.boostCanisters === 'number' && !isNaN(parsed.boostCanisters)
+        ? parsed.boostCanisters
+        : DEFAULT_SAVE.boostCanisters,
+    ownedVehicles:
+      Array.isArray(parsed.ownedVehicles) && parsed.ownedVehicles.length > 0
+        ? parsed.ownedVehicles
+        : DEFAULT_SAVE.ownedVehicles,
+    unlockedHouses:
+      Array.isArray(parsed.unlockedHouses) && parsed.unlockedHouses.length > 0
+        ? parsed.unlockedHouses
+        : DEFAULT_SAVE.unlockedHouses,
+    busColorHex: parsed.busColorHex || DEFAULT_SAVE.busColorHex,
+    busStripeColorHex: parsed.busStripeColorHex || DEFAULT_SAVE.busStripeColorHex,
+    busUpgrades: { ...DEFAULT_UPGRADES, ...(parsed.busUpgrades || {}) },
+    drivingControlMode:
+      parsed.drivingControlMode === 'BUTTONS' || parsed.drivingControlMode === 'STEERING_WHEEL'
+        ? parsed.drivingControlMode
+        : 'STEERING_WHEEL',
+    totalShiftsCompleted:
+      typeof parsed.totalShiftsCompleted === 'number' ? parsed.totalShiftsCompleted : 0,
+    lastPlayedAt: parsed.lastPlayedAt || new Date().toISOString(),
+    needs: { ...DEFAULT_SAVE.needs, ...(parsed.needs || {}) },
+  };
+}
+
+function readInitialSlots(): SaveSlotsMap {
+  try {
+    const rawSlots = localStorage.getItem(SLOTS_KEY);
+    if (rawSlots) {
+      const parsed = JSON.parse(rawSlots) || {};
+      return {
+        1: parsed[1] || parsed['1'] ? normalizeSave(parsed[1] || parsed['1']) : null,
+        2: parsed[2] || parsed['2'] ? normalizeSave(parsed[2] || parsed['2']) : null,
+        3: parsed[3] || parsed['3'] ? normalizeSave(parsed[3] || parsed['3']) : null,
+      };
+    }
+
+    // Migrate legacy single-slot save if the player had an existing profile
+    const legacyRaw = localStorage.getItem(LEGACY_SAVE_KEY);
+    if (legacyRaw) {
+      const legacyParsed = JSON.parse(legacyRaw);
+      if (legacyParsed && legacyParsed.playerName && legacyParsed.playerName !== 'Driver') {
+        const migrated: SaveSlotsMap = {
+          1: normalizeSave(legacyParsed),
+          2: null,
+          3: null,
+        };
+        localStorage.setItem(SLOTS_KEY, JSON.stringify(migrated));
+        return migrated;
+      }
+    }
+  } catch (e) {
+    console.error('Failed to read save slots', e);
+  }
+  return { 1: null, 2: null, 3: null };
+}
+
+export interface NewGameSlotPayload {
+  playerName: string;
+  playerGender: 'MALE' | 'FEMALE';
+  selectedBusId: BusModelId;
+  selectedSlogan: string;
+  busColorHex: string;
+  busStripeColorHex: string;
+  drivingControlMode: DrivingControlMode;
+  starterUpgrade?: keyof BusUpgrades | null;
+}
 
 export function useGameSave() {
-  const [saveData, setSaveData] = useState<SaveData>(() => {
-    try {
-      const stored = localStorage.getItem(SAVE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored) || {};
-        if (!parsed.bankInitialized && (!parsed.bankBalanceNaira || parsed.bankBalanceNaira === 0)) {
-          parsed.bankBalanceNaira = 250000;
-          parsed.bankInitialized = true;
-        }
-        return {
-          ...DEFAULT_SAVE,
-          ...parsed,
-          walletNaira: typeof parsed.walletNaira === 'number' && !isNaN(parsed.walletNaira) ? parsed.walletNaira : DEFAULT_SAVE.walletNaira,
-          bankBalanceNaira: typeof parsed.bankBalanceNaira === 'number' && !isNaN(parsed.bankBalanceNaira) ? parsed.bankBalanceNaira : DEFAULT_SAVE.bankBalanceNaira,
-          koloBalanceNaira: typeof parsed.koloBalanceNaira === 'number' && !isNaN(parsed.koloBalanceNaira) ? parsed.koloBalanceNaira : DEFAULT_SAVE.koloBalanceNaira,
-          streetCred: typeof parsed.streetCred === 'number' && !isNaN(parsed.streetCred) ? parsed.streetCred : DEFAULT_SAVE.streetCred,
-          boostCanisters: typeof parsed.boostCanisters === 'number' && !isNaN(parsed.boostCanisters) ? parsed.boostCanisters : DEFAULT_SAVE.boostCanisters,
-          ownedVehicles: Array.isArray(parsed.ownedVehicles) && parsed.ownedVehicles.length > 0 ? parsed.ownedVehicles : DEFAULT_SAVE.ownedVehicles,
-          unlockedHouses: Array.isArray(parsed.unlockedHouses) && parsed.unlockedHouses.length > 0 ? parsed.unlockedHouses : DEFAULT_SAVE.unlockedHouses,
-          needs: { ...DEFAULT_SAVE.needs, ...(parsed.needs || {}) },
-        };
-      }
-    } catch (e) {
-      console.error('Failed to load save data', e);
-    }
-    return DEFAULT_SAVE;
-  });
+  const [slots, setSlots] = useState<SaveSlotsMap>(() => readInitialSlots());
+  const [activeSlotId, setActiveSlotId] = useState<SaveSlotId | null>(null);
 
   useEffect(() => {
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+      localStorage.setItem(SLOTS_KEY, JSON.stringify(slots));
     } catch (e) {
-      console.error('Failed to save data', e);
+      console.error('Failed to persist save slots', e);
     }
-  }, [saveData]);
+  }, [slots]);
 
-  const updateSave = (updates: Partial<SaveData>) => {
-    setSaveData(prev => ({ ...prev, ...updates }));
+  const saveData: SaveData = (activeSlotId && slots[activeSlotId]) || DEFAULT_SAVE;
+
+  const updateSave = useCallback(
+    (updates: Partial<SaveData>) => {
+      if (!activeSlotId) return;
+      setSlots((prev) => {
+        const current = prev[activeSlotId] || DEFAULT_SAVE;
+        return {
+          ...prev,
+          [activeSlotId]: normalizeSave({
+            ...current,
+            ...updates,
+            lastPlayedAt: new Date().toISOString(),
+          }),
+        };
+      });
+    },
+    [activeSlotId]
+  );
+
+  const loadSlot = useCallback(
+    (slotId: SaveSlotId): SaveData | null => {
+      const target = slots[slotId];
+      if (!target) return null;
+      const normalized = normalizeSave(target);
+      setActiveSlotId(slotId);
+      setSlots((prev) => ({
+        ...prev,
+        [slotId]: { ...normalized, lastPlayedAt: new Date().toISOString() },
+      }));
+      return normalized;
+    },
+    [slots]
+  );
+
+  const startNewSlot = useCallback(
+    (slotId: SaveSlotId, payload: NewGameSlotPayload): SaveData => {
+      const upgrades: BusUpgrades = { ...DEFAULT_UPGRADES };
+      if (payload.starterUpgrade) {
+        upgrades[payload.starterUpgrade] = true;
+      }
+
+      const freshSave: SaveData = normalizeSave({
+        ...DEFAULT_SAVE,
+        playerName: payload.playerName.trim() || 'Driver',
+        playerGender: payload.playerGender,
+        ownedVehicles: [payload.selectedBusId],
+        selectedBusId: payload.selectedBusId,
+        selectedSlogan: payload.selectedSlogan || 'No King as God',
+        busColorHex: payload.busColorHex || '#facc15',
+        busStripeColorHex: payload.busStripeColorHex || '#111317',
+        busUpgrades: upgrades,
+        drivingControlMode: payload.drivingControlMode || 'STEERING_WHEEL',
+        totalShiftsCompleted: 0,
+        lastPlayedAt: new Date().toISOString(),
+      });
+
+      setSlots((prev) => ({
+        ...prev,
+        [slotId]: freshSave,
+      }));
+      setActiveSlotId(slotId);
+      return freshSave;
+    },
+    []
+  );
+
+  const deleteSlot = useCallback(
+    (slotId: SaveSlotId) => {
+      setSlots((prev) => ({
+        ...prev,
+        [slotId]: null,
+      }));
+      if (activeSlotId === slotId) {
+        setActiveSlotId(null);
+      }
+    },
+    [activeSlotId]
+  );
+
+  const exitToSlotMenu = useCallback(() => {
+    setActiveSlotId(null);
+  }, []);
+
+  const wipeSave = useCallback(() => {
+    if (!activeSlotId) return;
+    setSlots((prev) => ({
+      ...prev,
+      [activeSlotId]: null,
+    }));
+    setActiveSlotId(null);
+  }, [activeSlotId]);
+
+  return {
+    slots,
+    activeSlotId,
+    saveData,
+    updateSave,
+    loadSlot,
+    startNewSlot,
+    deleteSlot,
+    exitToSlotMenu,
+    wipeSave,
   };
-
-  const wipeSave = () => {
-    localStorage.removeItem(SAVE_KEY);
-    setSaveData(DEFAULT_SAVE);
-  };
-
-  return { saveData, updateSave, wipeSave };
 }

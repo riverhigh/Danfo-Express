@@ -1025,48 +1025,119 @@ export class RoadManager {
         shelterGroup.position.set(15.8, 0, 0);
 
         const platform = new THREE.Mesh(
-          new THREE.BoxGeometry(3.2, 0.35, 20.0),
+          new THREE.BoxGeometry(3.6, 0.3, 21.0),
           this.sharedWeatheredWallMat
         );
-        platform.position.set(0, 0.175, 0);
+        platform.position.set(0.2, 0.15, 0);
         shelterGroup.add(platform);
 
-        const canopyRoof = new THREE.Mesh(
-          new THREE.CylinderGeometry(2.4, 2.4, 16.0, 16, 1, false, 0, Math.PI),
-          new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4, side: THREE.DoubleSide })
+        // Tactile yellow curb strip & protective steel bollards along front platform edge
+        const tactileStrip = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.28, 21.0),
+          new THREE.MeshBasicMaterial({ color: 0xfacc15 })
         );
-        canopyRoof.rotation.z = Math.PI / 2;
-        canopyRoof.rotation.y = Math.PI / 2;
-        canopyRoof.position.set(0, 2.6, 0);
-        shelterGroup.add(canopyRoof);
+        tactileStrip.rotation.x = -Math.PI / 2;
+        tactileStrip.position.set(-1.42, 0.305, 0);
+        shelterGroup.add(tactileStrip);
 
-        [-6.0, 0, 6.0].forEach((pz) => {
+        const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
+        const bollardBandMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+        [-8.5, -5.1, -1.7, 1.7, 5.1, 8.5].forEach((bz) => {
+          const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.85, 8), steelMat);
+          bollard.position.set(-1.3, 0.72, bz);
+          const band = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.14, 8), bollardBandMat);
+          band.position.set(-1.3, 1.0, bz);
+          shelterGroup.add(bollard, band);
+        });
+
+        // Cantilevered dark slate & tinted glass canopy roof with yellow fascia + soffit LED strip
+        const canopyFrame = new THREE.Mesh(
+          new THREE.BoxGeometry(3.4, 0.16, 18.0),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.65, roughness: 0.3 })
+        );
+        canopyFrame.position.set(0.1, 3.35, 0);
+        canopyFrame.rotation.z = -0.04;
+        shelterGroup.add(canopyFrame);
+
+        const canopyGlass = new THREE.Mesh(
+          new THREE.BoxGeometry(2.8, 0.07, 16.5),
+          new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            metalness: 0.25,
+            roughness: 0.1,
+            transparent: true,
+            opacity: 0.45,
+          })
+        );
+        canopyGlass.position.set(-0.05, 3.4, 0);
+        canopyGlass.rotation.z = -0.04;
+        shelterGroup.add(canopyGlass);
+
+        const fascia = new THREE.Mesh(
+          new THREE.BoxGeometry(0.15, 0.18, 18.0),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 })
+        );
+        fascia.position.set(-1.55, 3.3, 0);
+        shelterGroup.add(fascia);
+
+        const ledSoffit = new THREE.Mesh(
+          new THREE.BoxGeometry(0.14, 0.05, 16.5),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        ledSoffit.position.set(-0.85, 3.24, 0);
+        shelterGroup.add(ledSoffit);
+
+        // Rear steel columns & tinted glass windscreen + illuminated route map panel
+        [-7.5, -2.5, 2.5, 7.5].forEach((pz) => {
           const pillar = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.08, 0.08, 2.6, 8),
-            this.sharedConcreteDividerMat
+            new THREE.BoxGeometry(0.16, 3.2, 0.2),
+            steelMat
           );
-          pillar.position.set(0.9, 1.3, pz);
+          pillar.position.set(1.5, 1.7, pz);
           shelterGroup.add(pillar);
         });
 
-        const bench = new THREE.Mesh(
-          new THREE.BoxGeometry(0.7, 0.45, 8.5),
-          this.sharedWoodTableMat
+        const backWindscreen = new THREE.Mesh(
+          new THREE.BoxGeometry(0.08, 2.1, 15.0),
+          new THREE.MeshStandardMaterial({
+            color: 0x7dd3fc,
+            roughness: 0.08,
+            metalness: 0.2,
+            transparent: true,
+            opacity: 0.28,
+          })
         );
-        bench.position.set(0.3, 0.5, 0);
-        shelterGroup.add(bench);
+        backWindscreen.position.set(1.5, 1.45, 0);
+        shelterGroup.add(backWindscreen);
 
-        // Lagos Bus Stop Pole Sign
+        const routeBoard = new THREE.Mesh(
+          new THREE.BoxGeometry(0.12, 1.45, 2.8),
+          new THREE.MeshStandardMaterial({ color: 0x15803d, emissive: 0x14532d, emissiveIntensity: 0.4 })
+        );
+        routeBoard.position.set(1.42, 1.65, 0);
+        shelterGroup.add(routeBoard);
+
+        // Two slatted waiting benches
+        [-4.2, 4.2].forEach((bz) => {
+          const bench = new THREE.Mesh(
+            new THREE.BoxGeometry(0.6, 0.45, 4.2),
+            this.sharedWoodTableMat
+          );
+          bench.position.set(0.55, 0.52, bz);
+          shelterGroup.add(bench);
+        });
+
+        // Lagos Bus Stop Totem Pole Sign
         const busStopPole = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.06, 0.06, 3.2, 8),
-          this.sharedConcreteDividerMat
+          new THREE.CylinderGeometry(0.075, 0.085, 3.8, 10),
+          steelMat
         );
-        busStopPole.position.set(-1.2, 1.6, -8.5);
+        busStopPole.position.set(-1.25, 1.9, -9.2);
         const busSign = new THREE.Mesh(
-          new THREE.BoxGeometry(0.08, 1.1, 0.8),
-          new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.5 })
+          new THREE.BoxGeometry(0.1, 1.25, 0.9),
+          new THREE.MeshStandardMaterial({ color: 0x15803d, emissive: 0x166534, emissiveIntensity: 0.35, roughness: 0.4 })
         );
-        busSign.position.set(-1.2, 2.8, -8.5);
+        busSign.position.set(-1.25, 3.25, -9.2);
         shelterGroup.add(busStopPole, busSign);
 
         group.add(shelterGroup);

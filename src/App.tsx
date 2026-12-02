@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useGameSave } from './hooks/useGameSave';
+import { useGameSave, SaveData, NewGameSlotPayload } from './hooks/useGameSave';
 import {
   GameState,
   ShiftTimeOfDay,
@@ -7,6 +7,8 @@ import {
   ShiftResultData,
   MissionGoal,
   BusUpgrades,
+  SaveSlotId,
+  DrivingControlMode,
 } from './types/game';
 import {
   BUS_PRESETS,
@@ -29,6 +31,7 @@ import { PhoneModal } from './components/PhoneModal';
 import { InventoryModal } from './components/InventoryModal';
 import { MainMap } from './components/MainMap';
 import { CharacterCreation } from './components/CharacterCreation';
+import { SaveSlotMenu } from './components/SaveSlotMenu';
 import { AjoApp, KoloSystem } from './components/SavingsSystems';
 import { SplashLoadingScreen } from './components/SplashLoadingScreen';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
@@ -65,7 +68,18 @@ type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
 type SinglePlayerSubView = 'SHIFT_DISPATCH' | 'MISSIONS' | 'GARAGE';
 
 export default function App() {
-  const { saveData, updateSave, wipeSave } = useGameSave();
+  const {
+    slots,
+    activeSlotId,
+    saveData,
+    updateSave,
+    loadSlot,
+    startNewSlot,
+    deleteSlot,
+    exitToSlotMenu,
+    wipeSave,
+  } = useGameSave();
+  const [pendingNewSlotId, setPendingNewSlotId] = useState<SaveSlotId | null>(null);
   const walletNaira = saveData.walletNaira;
   const bankBalanceNaira = saveData.bankBalanceNaira ?? 250000;
   const streetCred = saveData.streetCred;
@@ -112,9 +126,6 @@ export default function App() {
   const [isBankModalOpen, setIsBankModalOpen] = useState<boolean>(false);
   const [bankModalMode, setBankModalMode] = useState<BankingModalMode>('POS_KIOSK');
 
-  const [showCharacterCreation, setShowCharacterCreation] = useState<boolean>(
-    !saveData.playerName || saveData.playerName === 'Driver'
-  );
   const [driverNameInput, setDriverNameInput] = useState<string>(saveData.playerName || 'Captain');
 
   // Active driving feed
@@ -299,6 +310,27 @@ export default function App() {
     };
   });
 
+  const syncGameStateFromSave = useCallback((loaded: SaveData) => {
+    const baseBus = BUS_PRESETS[loaded.selectedBusId] || BUS_PRESETS.RUSTIC_VAN;
+    const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
+    bus.slogan = loaded.selectedSlogan || 'No King as God';
+    bus.id = loaded.selectedBusId || 'RUSTIC_VAN';
+    bus.upgrades = { ...bus.upgrades, ...(loaded.busUpgrades || {}) };
+    bus.passengers = createInitialPassengers();
+    setDriverNameInput(loaded.playerName || 'Captain');
+    setGameState((prev) => ({
+      ...prev,
+      screen: 'MENU',
+      bus,
+      walletNaira: loaded.walletNaira,
+      bankBalanceNaira: loaded.bankBalanceNaira ?? 250000,
+      streetCred: loaded.streetCred,
+      boostCanisters: loaded.boostCanisters ?? 3,
+      needs: loaded.needs || prev.needs,
+      totalShiftsCompleted: loaded.totalShiftsCompleted || 0,
+    }));
+  }, []);
+
   // Keep gameState wallet & bank in sync with saveData
   useEffect(() => {
     setGameState((prev) => ({
@@ -337,7 +369,7 @@ export default function App() {
     const baseBus = BUS_PRESETS[selectedBusId] || BUS_PRESETS['RUSTIC_VAN'];
     const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
     bus.slogan = selectedSlogan;
-    bus.upgrades = { ...gameState.bus.upgrades };
+    bus.upgrades = { ...bus.upgrades, ...(saveData.busUpgrades || {}), ...gameState.bus.upgrades };
     bus.passengers = createInitialPassengers();
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
 
@@ -387,7 +419,7 @@ export default function App() {
     const baseBus = BUS_PRESETS[selectedBusId] || BUS_PRESETS['RUSTIC_VAN'];
     const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
     bus.slogan = selectedSlogan;
-    bus.upgrades = { ...gameState.bus.upgrades };
+    bus.upgrades = { ...bus.upgrades, ...(saveData.busUpgrades || {}), ...gameState.bus.upgrades };
     bus.passengers = createInitialPassengers();
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
 
@@ -590,6 +622,46 @@ export default function App() {
     return <SplashLoadingScreen onFinishLoading={() => setShowSplash(false)} />;
   }
 
+  if (pendingNewSlotId !== null) {
+    return (
+      <CharacterCreation
+        slotId={pendingNewSlotId}
+        onCancel={() => setPendingNewSlotId(null)}
+        onComplete={(payload: NewGameSlotPayload) => {
+          const created = startNewSlot(pendingNewSlotId, payload);
+          syncGameStateFromSave(created);
+          setPendingNewSlotId(null);
+          addFeedMessage(
+            `🎉 Slot 0${pendingNewSlotId} ready! Welcome to Lagos, ${created.playerName}! Your customized ${
+              (BUS_PRESETS[created.selectedBusId] || BUS_PRESETS.RUSTIC_VAN).name
+            } is parked at Oshodi.`
+          );
+        }}
+      />
+    );
+  }
+
+  if (activeSlotId === null) {
+    return (
+      <SaveSlotMenu
+        slots={slots}
+        onLoadSlot={(slotId) => {
+          const loaded = loadSlot(slotId);
+          if (loaded) {
+            syncGameStateFromSave(loaded);
+            addFeedMessage(`✅ Resumed Slot 0${slotId}: Welcome back, ${loaded.playerName}!`);
+          }
+        }}
+        onStartNewSlot={(slotId) => {
+          setPendingNewSlotId(slotId);
+        }}
+        onDeleteSlot={(slotId) => {
+          deleteSlot(slotId);
+        }}
+      />
+    );
+  }
+
   if (isHome2DOpen) {
     return (
       <>
@@ -723,8 +795,18 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Zone 3: Audio Toggle */}
+        {/* Zone 3: Save Slot Switcher & Audio Toggle */}
         <div className="flex items-center gap-2 shrink-0 order-2 sm:order-3">
+          <button
+            onClick={() => {
+              setGameState((prev) => ({ ...prev, screen: 'MENU' }));
+              exitToSlotMenu();
+            }}
+            className="px-2.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-amber-300 font-mono font-bold text-[11px] transition-colors cursor-pointer"
+            title="Switch Save Slot"
+          >
+            Slot 0{activeSlotId}
+          </button>
           <button
             onClick={toggleAudio}
             className="p-2 sm:p-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 transition-colors cursor-pointer"
@@ -1139,6 +1221,51 @@ export default function App() {
                       </div>
                     </div>
 
+                    {/* Driving Control Style (Buttons vs Steering Wheel) */}
+                    <div className="pt-2 border-t border-stone-800 space-y-2">
+                      <div className="text-xs font-bold text-white">Driving Steering Style</div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => updateSave({ drivingControlMode: 'STEERING_WHEEL' })}
+                          className={`px-3 py-2.5 rounded-xl border text-xs font-mono font-bold cursor-pointer transition-all ${
+                            saveData.drivingControlMode === 'STEERING_WHEEL'
+                              ? 'bg-amber-400 text-stone-950 border-amber-300 font-black'
+                              : 'bg-stone-950 text-stone-300 border-stone-800 hover:border-stone-700'
+                          }`}
+                        >
+                          Steering Wheel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSave({ drivingControlMode: 'BUTTONS' })}
+                          className={`px-3 py-2.5 rounded-xl border text-xs font-mono font-bold cursor-pointer transition-all ${
+                            saveData.drivingControlMode === 'BUTTONS'
+                              ? 'bg-sky-400 text-stone-950 border-sky-300 font-black'
+                              : 'bg-stone-950 text-stone-300 border-stone-800 hover:border-stone-700'
+                          }`}
+                        >
+                          Left / Right Buttons
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Switch Save Slot */}
+                    <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-bold text-white">Career Save Slots (3 Slots)</div>
+                        <div className="text-[11px] text-stone-400">
+                          Currently playing Slot 0{activeSlotId} ({saveData.playerName})
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => exitToSlotMenu()}
+                        className="px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-amber-300 font-mono font-bold text-xs cursor-pointer shrink-0"
+                      >
+                        Switch Slot
+                      </button>
+                    </div>
+
                     {/* Install App (Android / iOS) */}
                     <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                       <div>
@@ -1156,23 +1283,22 @@ export default function App() {
                       </button>
                     </div>
 
-                    {/* Reset Save Data */}
+                    {/* Delete Active Save Slot */}
                     <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                       <div>
-                        <div className="text-xs font-bold text-rose-400">Reset Career Save Data</div>
+                        <div className="text-xs font-bold text-rose-400">Clear Current Save Slot</div>
                         <div className="text-[11px] text-stone-400">
-                          Resets Wallet to ₦25,000 and Bank Account to ₦250,000
+                          Deletes Slot 0{activeSlotId} and returns to the 3-slot menu
                         </div>
                       </div>
                       <button
                         onClick={() => {
                           wipeSave();
-                          window.location.reload();
                         }}
                         className="px-3.5 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 border border-rose-500/50 text-rose-300 font-mono font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Reset Save</span>
+                        <span>Delete Slot</span>
                       </button>
                     </div>
                   </div>
@@ -1191,6 +1317,11 @@ export default function App() {
             onConductorAction={handleConductorAction}
             onHireConductor={() => setIsConductorModalOpen(true)}
             onOpenPhone={() => setIsPhoneOpen(true)}
+            isPhoneOpen={isPhoneOpen}
+            busColorHex={saveData.busColorHex}
+            busStripeColorHex={saveData.busStripeColorHex}
+            drivingControlMode={saveData.drivingControlMode}
+            onChangeDrivingControlMode={(mode: DrivingControlMode) => updateSave({ drivingControlMode: mode })}
             onOpenInventory={() => setIsInventoryOpen(true)}
             onOpenMap={() => setIsMapOpen(true)}
             onGoHome={() => setIsHome2DOpen(true)}
@@ -1398,17 +1529,7 @@ export default function App() {
         </div>
       )}
 
-      {/* CHARACTER CREATION - shows on first launch */}
-      {showCharacterCreation && (
-        <CharacterCreation
-          onComplete={(name, gender) => {
-            updateSave({ playerName: name, playerGender: gender });
-            setDriverNameInput(name);
-            setShowCharacterCreation(false);
-            addFeedMessage(`🎉 Welcome to Lagos, ${name}! Your Danfo is parked at Oshodi.`);
-          }}
-        />
-      )}
+
 
       {/* CITY MAP */}
       <MainMap

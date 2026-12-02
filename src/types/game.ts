@@ -4,6 +4,16 @@
 
 export type ScreenState = 'MENU' | 'SHIFT_ACTIVE' | 'SHIFT_RESULTS';
 
+export type SaveSlotId = 1 | 2 | 3;
+
+export type DrivingControlMode = 'BUTTONS' | 'STEERING_WHEEL';
+
+export interface BusCustomization {
+  colorHex: string;
+  stripeHex: string;
+  slogan: string;
+}
+
 export type ShiftTimeOfDay = 'MORNING_RUSH' | 'MIDDAY_HUSTLE' | 'EVENING_RUSH';
 
 export type PassengerArchetype = 

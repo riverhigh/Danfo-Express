@@ -174,6 +174,25 @@ export class ThreeDrivingEngine {
   private underglowLight: THREE.PointLight;
   private headLights: THREE.SpotLight[] = [];
   private isVehicleCollidingWithObstacle: boolean = false;
+  private lastCollisionWasHard: boolean = false;
+  private playerBodyMat: THREE.MeshStandardMaterial | null = null;
+  private playerStripeMat: THREE.MeshStandardMaterial | null = null;
+  private hornPanicTimer: number = 0;
+  private ambientPedestrians: Array<{
+    group: THREE.Group;
+    legL: THREE.Mesh;
+    legR: THREE.Mesh;
+    armL: THREE.Mesh;
+    armR: THREE.Mesh;
+    sideSign: number;
+    sidewalkX: number;
+    baseSpeed: number;
+    walkDirZ: number;
+    phase: number;
+    isCrossing: boolean;
+    crossTargetX: number;
+    panicTimer: number;
+  }> = [];
 
   // Road & Environment
   private trafficModels: THREE.Group[] = [];
@@ -363,8 +382,9 @@ export class ThreeDrivingEngine {
     // 8. Overhead Highway Billboards (Flutterwave, OPay, Chowdeck, Custom Ads)
     this.setupBillboards();
 
-    // 9. Traffic & Hazards
+    // 9. Traffic, Hazards & Fearful Sidewalk Pedestrians
     this.setupTrafficAndHazards();
+    this.setupAmbientPedestrians();
 
     // 10. Particle Exhaust System
     const { points, posArray } = this.createExhaustSystem();
@@ -529,19 +549,29 @@ export class ThreeDrivingEngine {
     return this.isVehicleCollidingWithObstacle;
   }
 
+  public isHardCollision(): boolean {
+    return this.lastCollisionWasHard;
+  }
+
+  public triggerHornPanic(): void {
+    this.hornPanicTimer = 2.0;
+  }
+
   /**
    * Solid obstacle & building collision resolution:
    * Prevents Danfo bus from driving through walls, buildings, curbs, and roadblock barricades!
+   * Distinguishes head-on hard wall impacts from gentle lateral curb scrapes so steering feels fluid.
    */
   public resolveVehicleObstacleCollisions(
     targetX: number,
     targetZ: number,
-    _speedMps: number,
+    speedMps: number,
     _dt: number
   ): { x: number; z: number; collided: boolean; message: string | null } {
     let newX = targetX;
     let newZ = targetZ;
     let collided = false;
+    let isHardHit = false;
     let collisionMsg: string | null = null;
 
     // 1. Starting Motor Park Terminal Grounds (targetZ <= 40)
@@ -550,24 +580,27 @@ export class ThreeDrivingEngine {
       if (newZ < -16.5) {
         newZ = -16.5;
         collided = true;
+        isHardHit = true;
         collisionMsg = '🚧 Motor Park back wall! Shift to D to drive forward!';
       }
-      // Yellow perimeter curb wall separating park tarmac from main expressway (x = -11.2, from z = -24 to z = 13.5)
-      if (newZ < 13.5 && newX > -12.4) {
-        newX = -12.4;
+      // Yellow perimeter curb wall separating park tarmac from main expressway (stops cleanly at z = 11.5 so exit gate z >= 12 is wide open)
+      if (newZ < 11.5 && newX > -13.6) {
+        newX = -13.6;
         collided = true;
-        collisionMsg = '🚧 Motor Park perimeter wall! Follow yellow arrows forward to the exit gate!';
+        collisionMsg = '🚧 Motor Park Departure Platform curb! Drive forward to the Exit Gate!';
       }
       // Front boundary perimeter fence (z > 36.5) when not merged onto highway (x < -10.5)
       if (newZ > 36.5 && newX < -10.5) {
         newZ = 36.5;
         collided = true;
+        isHardHit = true;
         collisionMsg = '🚧 Motor Park boundary fence! Merge left through the gate onto the highway!';
       }
       // Right side terminal buildings & parked Danfo buses at x < -18.2 (z = -20..26)
       if (newX < -18.2 && newZ < 26.0) {
         newX = -18.2;
         collided = true;
+        isHardHit = speedMps > 5.5;
         collisionMsg = '💥 Watch out! You bumped a parked Danfo bus in the terminal!';
       }
       // Far right tarmac wall at x < -21.8
@@ -581,11 +614,13 @@ export class ThreeDrivingEngine {
       if (targetZ >= 586 && targetZ <= 614 && newX <= -8.8) {
         newX = -8.6;
         collided = true;
+        isHardHit = true;
         collisionMsg = '⛔ 3RD MAINLAND BRIDGE ROADBLOCK! Route closed by LASTMA!';
       }
       if (targetZ >= 2006 && targetZ <= 2034 && newX >= 8.8) {
         newX = 8.6;
         collided = true;
+        isHardHit = true;
         collisionMsg = '⛔ 3RD MAINLAND BRIDGE ROADBLOCK! Construction barricade!';
       }
 
@@ -593,7 +628,6 @@ export class ThreeDrivingEngine {
       const bounds = this.getAllowedRoadBounds(targetZ);
 
       // Check Branching Shortcut Island Separators:
-      // When between the entry and exit intersections, solid island buildings separate the highway and shortcut street
       const isShortcutZone1 = targetZ >= 358 && targetZ <= 822; // Allen Ave (Right, lane -18.5)
       const isShortcutZone2 = targetZ >= 678 && targetZ <= 1082; // Toyin St (Left, lane +18.5)
       const isShortcutZone3 = targetZ >= 1298 && targetZ <= 1702; // Mushin (Right, lane -18.5)
@@ -602,14 +636,12 @@ export class ThreeDrivingEngine {
 
       if (isShortcutZone1) {
         if (targetX > -11.0) {
-          // Player is on main highway - cannot cross through island buildings into side street
           if (newX < -8.6) {
             newX = -8.6;
             collided = true;
-            collisionMsg = '💥 GBAM! You hit the island divider wall! Enter shortcut at the marked intersection!';
+            collisionMsg = '💥 Island divider curb! Enter shortcut at the marked intersection!';
           }
         } else {
-          // Player is inside the side street shortcut
           if (newX > -14.2) {
             newX = -14.2;
             collided = true;
@@ -617,7 +649,7 @@ export class ThreeDrivingEngine {
           } else if (newX < -21.2) {
             newX = -21.2;
             collided = true;
-            collisionMsg = '💥 GBAM! Roadside shopfront facade impact!';
+            collisionMsg = '💥 Roadside shopfront scrape!';
           }
         }
       } else if (isShortcutZone2) {
@@ -625,7 +657,7 @@ export class ThreeDrivingEngine {
           if (newX > 8.6) {
             newX = 8.6;
             collided = true;
-            collisionMsg = '💥 Island divider wall! Enter shortcut at the marked intersection!';
+            collisionMsg = '💥 Island divider curb! Enter shortcut at the marked intersection!';
           }
         } else {
           if (newX < 14.2) {
@@ -635,7 +667,7 @@ export class ThreeDrivingEngine {
           } else if (newX > 21.2) {
             newX = 21.2;
             collided = true;
-            collisionMsg = '💥 GBAM! Roadside commercial building wall!';
+            collisionMsg = '💥 Roadside commercial wall scrape!';
           }
         }
       } else if (isShortcutZone3) {
@@ -643,7 +675,7 @@ export class ThreeDrivingEngine {
           if (newX < -8.6) {
             newX = -8.6;
             collided = true;
-            collisionMsg = '💥 Island divider wall!';
+            collisionMsg = '💥 Island divider curb!';
           }
         } else {
           if (newX > -14.2) {
@@ -653,7 +685,7 @@ export class ThreeDrivingEngine {
           } else if (newX < -21.2) {
             newX = -21.2;
             collided = true;
-            collisionMsg = '💥 GBAM! Ladipo market building wall!';
+            collisionMsg = '💥 Ladipo market building scrape!';
           }
         }
       } else if (isShortcutZoneOshodi) {
@@ -664,15 +696,14 @@ export class ThreeDrivingEngine {
             collisionMsg = '💥 Island divider wall! Turn right into the marked Oshodi Market shortcut entry!';
           }
         } else {
-          // Middle road inside Oshodi Market: stalls on left (-23.5) and right (-13.5), middle street is -18.5
           if (newX > -14.2) {
             newX = -14.2;
             collided = true;
-            collisionMsg = '💥 Watch out! You bumped a right-side market stall!';
+            collisionMsg = '💥 Watch out! You brushed a right-side market stall!';
           } else if (newX < -22.8) {
             newX = -22.8;
             collided = true;
-            collisionMsg = '💥 Watch out! You bumped a left-side market stall!';
+            collisionMsg = '💥 Watch out! You brushed a left-side market stall!';
           }
         }
       } else if (isShortcutZone4) {
@@ -680,7 +711,7 @@ export class ThreeDrivingEngine {
           if (newX > 8.6) {
             newX = 8.6;
             collided = true;
-            collisionMsg = '💥 Island divider wall!';
+            collisionMsg = '💥 Island divider curb!';
           }
         } else {
           if (newX < 14.2) {
@@ -690,32 +721,33 @@ export class ThreeDrivingEngine {
           } else if (newX > 21.2) {
             newX = 21.2;
             collided = true;
-            collisionMsg = '💥 GBAM! Roadside building wall!';
+            collisionMsg = '💥 Roadside building scrape!';
           }
         }
       } else {
-        // Standard Roadside Curbs & Building Facades
+        // Standard Roadside Curbs & Building Facades (soft lateral scrape unless severe high-speed impact)
         if (newX < bounds.minX) {
           newX = bounds.minX;
           collided = true;
           if (!collisionMsg) {
             collisionMsg = bounds.minX < -10.0
-              ? '💥 GBAM! You hit the roadside shopfront wall!'
-              : '💥 GBAM! You hit the street curb!';
+              ? '💥 Careful! You scraped the roadside shopfront curb!'
+              : '💥 Careful! Stay off the street curb!';
           }
         } else if (newX > bounds.maxX) {
           newX = bounds.maxX;
           collided = true;
           if (!collisionMsg) {
             collisionMsg = bounds.maxX > 10.0
-              ? '💥 GBAM! You hit the roadside building facade!'
-              : '💥 GBAM! You hit the expressway median curb!';
+              ? '💥 Careful! You scraped the roadside curb!'
+              : '💥 Careful! Stay off the expressway median curb!';
           }
         }
       }
     }
 
     this.isVehicleCollidingWithObstacle = collided;
+    this.lastCollisionWasHard = collided && isHardHit;
     return { x: newX, z: newZ, collided, message: collisionMsg };
   }
 
@@ -1659,55 +1691,80 @@ export class ThreeDrivingEngine {
     unionSign.position.set(-24.2, 4.4, 2);
     park.add(unionSign);
 
-    // 6. 🚏 Starting Bus Stop & Passenger Boarding Platform (Bay 02 - Right outside player's bus door!)
-    const platformMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+    // 6. 🚏 Starting Bus Stop & Passenger Boarding Platform (Bay 02 - Strictly inside curb bounds z = -12..+10 so Exit Gate z >= 12 is 100% clear!)
+    const platformMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 });
     const safetyYellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    const platform = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.22, 36), platformMat);
-    platform.position.set(-13.4, 0.11, 0);
+    const platform = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 22), platformMat);
+    platform.position.set(-12.3, 0.11, -1);
     park.add(platform);
 
-    const platformSafetyEdge = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 36), safetyYellowMat);
+    const platformSafetyEdge = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 22), safetyYellowMat);
     platformSafetyEdge.rotation.x = -Math.PI / 2;
-    platformSafetyEdge.position.set(-15.1, 0.23, 0);
+    platformSafetyEdge.position.set(-13.28, 0.228, -1);
     park.add(platformSafetyEdge);
+
+    // Protective Steel Curb Bollards keeping boarding passengers safely behind the platform edge
+    const bollardGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.9, 10);
+    const bollardMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
+    const bollardBandMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    [-10.5, -6.5, -2.5, 1.5, 5.5, 9.2].forEach((bz) => {
+      const bollard = new THREE.Mesh(bollardGeo, bollardMat);
+      bollard.position.set(-13.2, 0.67, bz);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.16, 10), bollardBandMat);
+      band.position.set(-13.2, 0.96, bz);
+      park.add(bollard, band);
+    });
+
+    // Sleek Modern Departure Canopy over Bay 02
+    const bayCanopy = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 0.16, 17),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.3 })
+    );
+    bayCanopy.position.set(-12.1, 3.65, -1);
+    park.add(bayCanopy);
+    const bayLedStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.06, 16.4),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    bayLedStrip.position.set(-12.4, 3.55, -1);
+    park.add(bayLedStrip);
+    [-8.5, -1, 6.5].forEach((pz) => {
+      const col = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 3.55, 0.16),
+        new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 })
+      );
+      col.position.set(-11.4, 1.85, pz);
+      park.add(col);
+    });
 
     // Waiting Benches & Departure Sign
     const benchMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
-    for (let bz = -8; bz <= 8; bz += 8) {
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.45, 2.8), benchMat);
-      bench.position.set(-12.5, 0.35, bz);
+    [-6, 0, 6].forEach((bz) => {
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.45, 2.6), benchMat);
+      bench.position.set(-11.8, 0.45, bz);
       park.add(bench);
-    }
+    });
 
     const platformSignTex = createSignboardTexture('🚏 DEPARTURE BAY 02', 'CMS MARINA • OSHODI • MARYLAND (ENTER WITH CHANGE)', '#15803d');
     const platformSign = new THREE.Mesh(
-      new THREE.BoxGeometry(0.2, 1.4, 12),
+      new THREE.BoxGeometry(0.2, 1.35, 11),
       new THREE.MeshStandardMaterial({ map: platformSignTex })
     );
-    platformSign.position.set(-12.0, 3.8, 0);
+    platformSign.position.set(-11.4, 3.85, -1);
     park.add(platformSign);
 
-    // 7. Lively 3D Nigerian Commuters Waiting at the Starting Bay & Bus Stop!
+    // 7. Lively 3D Nigerian Commuters Waiting Strictly on the Raised Bay 02 Platform (Exit Corridor z = 11..42 100% CLEAR!)
     const startingCommuters = [
-      // Right outside passenger sliding door and front windshield on platform (x: -13.2 to -13.8, z: 0.6 to 18)
-      { role: 'Market Woman (Mama Nkechi)', isWoman: true, outfitColor: 0x16a34a, capColor: 0xfacc15, hasBasket: true, waving: true, x: -13.5, z: 0.8, rotY: 0.0 },
-      { role: 'Conductor Tout (Segun)', isWoman: false, outfitColor: 0xfacc15, capColor: 0x09090b, waving: true, x: -13.8, z: 2.2, rotY: 0.05 },
-      { role: 'Corporate Worker (Emeka)', isWoman: false, outfitColor: 0xf8fafc, pantsColor: 0x1e3a8a, hasBriefcase: true, waving: true, x: -13.4, z: 3.8, rotY: -0.1 },
-      { role: 'VIP Mama (Sister Blessing)', isWoman: true, outfitColor: 0x9333ea, capColor: 0xec4899, hasBag: true, waving: true, x: -13.2, z: 5.6, rotY: 0.1 },
-      { role: 'Student (Tunde Campus)', isWoman: false, outfitColor: 0xdc2626, capColor: 0x18181b, waving: true, x: -13.6, z: 8.5, rotY: -0.2 },
-      { role: 'Market Trader (Iya Moria)', isWoman: true, outfitColor: 0xea580c, capColor: 0x15803d, hasBasket: true, x: -13.1, z: 12.0, rotY: 0.15 },
-      { role: 'Traveler (Alhaji Musa)', isWoman: false, outfitColor: 0xffffff, capColor: 0xfacc15, hasGhanaMustGo: true, x: -13.5, z: 16.5, rotY: -0.3 },
-      { role: 'Pure Water Hawker (Iya Basira)', isWoman: true, outfitColor: 0x0284c7, capColor: 0x38bdf8, hasBasket: true, waving: true, x: -12.8, z: 22.0, rotY: -0.1 },
-      { role: 'Gala Seller Boy (Kunle)', isWoman: false, outfitColor: 0xf97316, capColor: 0x18181b, waving: true, x: -11.8, z: 27.5, rotY: -0.4 },
-      // Waiting benches & terminal shed
-      { role: 'Tech Buyer (Chinedu)', isWoman: false, outfitColor: 0x0284c7, hasBriefcase: true, x: -13.5, z: -3.5, rotY: 0.2 },
-      { role: 'Market Matron (Iya Risi)', isWoman: true, outfitColor: 0xca8a04, capColor: 0x16a34a, hasBag: true, x: -13.2, z: -7.0, rotY: 0.2 },
-      { role: 'Elderly Commuter (Pa Johnson)', isWoman: false, outfitColor: 0x334155, pantsColor: 0x0f172a, x: -12.4, z: -0.5, rotY: 0.3 },
-      { role: 'Youth Corp Member (Corper Bisi)', isWoman: true, outfitColor: 0x15803d, capColor: 0x15803d, hasBag: true, waving: true, x: -12.2, z: 4.5, rotY: -0.1 },
-      { role: 'Shoe Cobbler (Bro Sunday)', isWoman: false, outfitColor: 0x78350f, x: -12.5, z: 11.5, rotY: 0.2 },
-      // Roadside Exit Merge Commuters (waving to hailing bus right at the exit gate!)
-      { role: 'Airport Commuter (Dr. Kalu)', isWoman: false, outfitColor: 0x0f172a, pantsColor: 0x3b82f6, hasBriefcase: true, waving: true, x: -10.2, z: 35.5, rotY: -0.8 },
-      { role: 'Nurse Commuter (Sister Ronke)', isWoman: true, outfitColor: 0xf0fdf4, capColor: 0x22c55e, hasBag: true, waving: true, x: -9.8, z: 38.0, rotY: -0.7 },
+      { role: 'Market Woman (Mama Nkechi)', isWoman: true, outfitColor: 0x16a34a, capColor: 0xfacc15, hasBasket: true, waving: true, x: -12.6, z: -0.6, rotY: 0.0 },
+      { role: 'Conductor Tout (Segun)', isWoman: false, outfitColor: 0xfacc15, capColor: 0x09090b, waving: true, x: -12.75, z: 1.2, rotY: 0.05 },
+      { role: 'Corporate Worker (Emeka)', isWoman: false, outfitColor: 0xf8fafc, pantsColor: 0x1e3a8a, hasBriefcase: true, waving: true, x: -12.55, z: 2.9, rotY: -0.1 },
+      { role: 'VIP Mama (Sister Blessing)', isWoman: true, outfitColor: 0x9333ea, capColor: 0xec4899, hasBag: true, waving: true, x: -12.6, z: 4.7, rotY: 0.1 },
+      { role: 'Student (Tunde Campus)', isWoman: false, outfitColor: 0xdc2626, capColor: 0x18181b, waving: true, x: -12.7, z: 6.8, rotY: -0.15 },
+      { role: 'Market Trader (Iya Moria)', isWoman: true, outfitColor: 0xea580c, capColor: 0x15803d, hasBasket: true, waving: true, x: -12.45, z: 8.6, rotY: 0.12 },
+      { role: 'Tech Buyer (Chinedu)', isWoman: false, outfitColor: 0x0284c7, hasBriefcase: true, x: -12.55, z: -3.4, rotY: 0.2 },
+      { role: 'Market Matron (Iya Risi)', isWoman: true, outfitColor: 0xca8a04, capColor: 0x16a34a, hasBag: true, x: -12.45, z: -6.2, rotY: 0.2 },
+      { role: 'Elderly Commuter (Pa Johnson)', isWoman: false, outfitColor: 0x334155, pantsColor: 0x0f172a, x: -11.9, z: -8.6, rotY: 0.25 },
+      { role: 'Youth Corp Member (Corper Bisi)', isWoman: true, outfitColor: 0x15803d, capColor: 0x15803d, hasBag: true, waving: true, x: -12.0, z: 3.9, rotY: -0.1 },
     ];
 
     startingCommuters.forEach((c) => {
@@ -1717,15 +1774,15 @@ export class ThreeDrivingEngine {
       park.add(commuter);
     });
 
-    // Piles of passenger luggage & yam baskets on platform
+    // Piles of passenger luggage & yam baskets safely behind platform bench line
     const crateMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
-    [-5, 2, 7].forEach((lz) => {
-      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.85), crateMat);
-      crate.position.set(-12.4, 0.45, lz);
+    [-4.5, 2, 7.6].forEach((lz) => {
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.5, 0.75), crateMat);
+      crate.position.set(-11.75, 0.47, lz);
       park.add(crate);
     });
 
-    // Perimeter low concrete wall at back & far end of park (leaving z=14..38 exit wide open)
+    // Perimeter low concrete wall at back & far end of park (leaving z=11..42 exit wide open)
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(20, 1.1, 0.6), wallMat);
     backWall.position.set(-20.5, 0.55, -24);
@@ -1735,8 +1792,8 @@ export class ThreeDrivingEngine {
     frontWall.position.set(-20.5, 0.55, 46);
     park.add(frontWall);
 
-    const curbWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 36), wallMat);
-    curbWall.position.set(-11.2, 0.45, -5);
+    const curbWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 34), wallMat);
+    curbWall.position.set(-11.1, 0.45, -6.5);
     park.add(curbWall);
 
     this.scene.add(park);
@@ -4042,6 +4099,8 @@ export class ThreeDrivingEngine {
       roughness: 0.35,
       metalness: 0.15,
     });
+    this.playerBodyMat = yellowMat;
+    this.playerStripeMat = blackStripeMat;
     const greenBadgeMat = new THREE.MeshStandardMaterial({
       color: 0x15803d,
       roughness: 0.3,
@@ -4957,26 +5016,58 @@ export class ThreeDrivingEngine {
   }
 
   /**
-   * Builds roadside Junction Bus Stops with shelters, signboards, and 3D waiting passengers on BOTH left and right sides!
+   * Builds modern architectural Lagos BRT / Danfo Junction Bus Stops with raised platforms,
+   * tactile safety curbs, steel bollards, glass windscreens, backlit route maps, and curb-only waiting passengers!
    */
   public syncJunctionShelters(junctions: JunctionStop[]) {
     if (this.junctionMeshes.length > 0) return;
 
-    // Shared geometries & materials for Extended Bus Stops (40 extended shelters, waiting & road-blocking commuters, parked kekes)
-    const roofGeo = new THREE.BoxGeometry(7, 0.25, 22);
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
-    const pillarGeo = new THREE.CylinderGeometry(0.12, 0.12, 3.8, 8);
-    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x57534e });
-    const benchGeo = new THREE.BoxGeometry(0.8, 0.5, 14);
-    const benchMat = new THREE.MeshStandardMaterial({ color: 0x78350f });
-    const signBoardGeo = new THREE.BoxGeometry(0.1, 2.2, 4.4);
+    // Shared architectural materials & geometries for upgraded Bus Stops
+    const platformGeo = new THREE.BoxGeometry(4.4, 0.22, 24);
+    const platformMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const safetyStripGeo = new THREE.PlaneGeometry(0.32, 24);
+    const safetyStripMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const bollardGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.88, 10);
+    const bollardBandGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.16, 10);
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.32 });
+    const canopyFrameGeo = new THREE.BoxGeometry(4.2, 0.18, 22);
+    const canopyFrameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.65, roughness: 0.3 });
+    const canopyGlassGeo = new THREE.BoxGeometry(3.5, 0.08, 20.5);
+    const canopyGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      metalness: 0.25,
+      roughness: 0.1,
+      transparent: true,
+      opacity: 0.45,
+    });
+    const fasciaStripGeo = new THREE.BoxGeometry(0.18, 0.2, 22);
+    const fasciaYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 });
+    const soffitLedGeo = new THREE.BoxGeometry(0.16, 0.06, 20.5);
+    const soffitLedMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const columnGeo = new THREE.BoxGeometry(0.18, 3.65, 0.22);
+    const backGlassGeo = new THREE.BoxGeometry(0.08, 2.35, 18.5);
+    const backGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      roughness: 0.08,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.28,
+    });
+    const benchSeatGeo = new THREE.BoxGeometry(0.58, 0.1, 3.8);
+    const benchLegGeo = new THREE.BoxGeometry(0.45, 0.42, 0.12);
+    const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.65 });
+    const trashBinGeo = new THREE.CylinderGeometry(0.24, 0.22, 0.85, 12);
+    const trashBinMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.45 });
+    const totemPoleGeo = new THREE.CylinderGeometry(0.08, 0.09, 4.2, 10);
+    const signBoardGeo = new THREE.BoxGeometry(0.14, 2.1, 4.2);
     const stopBoxGeo = new THREE.PlaneGeometry(4.2, 24);
-    const stopBoxMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.35 });
+    const stopBoxMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.3 });
 
     // Shared commuter character geometries & materials
     const headGeo = new THREE.SphereGeometry(0.14, 10, 10);
     const torsoGeo = new THREE.BoxGeometry(0.38, 0.56, 0.24);
     const legGeo = new THREE.BoxGeometry(0.14, 0.72, 0.16);
+    const armGeo = new THREE.BoxGeometry(0.11, 0.44, 0.11);
     const bagGeo = new THREE.BoxGeometry(0.32, 0.26, 0.22);
     const skinMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.7 });
     const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
@@ -4993,7 +5084,6 @@ export class ThreeDrivingEngine {
       const group = new THREE.Group();
       group.position.set(0, 0, junc.distanceMarkerMeters);
 
-      // Support bus stops on BOTH sides: Left side, Right side, or Dual (Both)
       const effectiveSide = junc.side || (jIdx % 2 === 0 ? 'RIGHT' : 'LEFT');
       const sidesToBuild: Array<'LEFT' | 'RIGHT'> =
         effectiveSide === 'BOTH' ? ['LEFT', 'RIGHT'] : [effectiveSide];
@@ -5003,59 +5093,133 @@ export class ThreeDrivingEngine {
       sidesToBuild.forEach((side) => {
         const isLeft = side === 'LEFT';
         const sideMult = isLeft ? -1 : 1;
-        const shoulderX = 10.5 * sideMult;
-        const benchX = 12 * sideMult;
-        const signX = 8.2 * sideMult;
+        const platformCenterX = 12.2 * sideMult;
+        const curbLipX = 10.15 * sideMult;
+        const bollardX = 10.35 * sideMult;
+        const benchX = 12.75 * sideMult;
+        const backWallX = 13.95 * sideMult;
+        const signX = 9.95 * sideMult;
         const stopBoxX = 5.8 * sideMult;
 
-        // Extended Bus Stop Shelter Roof (22m length)
-        const shelterRoof = new THREE.Mesh(roofGeo, roofMat);
-        shelterRoof.position.set(shoulderX, 3.8, 0);
-        shelterRoof.rotation.z = isLeft ? 0.05 : -0.05;
-        group.add(shelterRoof);
+        // 1. Raised Architectural Concrete Curb Platform + Yellow Tactile Edge
+        const platform = new THREE.Mesh(platformGeo, platformMat);
+        platform.position.set(platformCenterX, 0.11, 0);
+        group.add(platform);
 
-        // 4 Support Pillars along the extended length
-        [-8, -2.6, 2.6, 8].forEach((sz) => {
-          const pillar = new THREE.Mesh(pillarGeo, pillarMat);
-          pillar.position.set(shoulderX, 1.9, sz);
-          group.add(pillar);
+        const safetyStrip = new THREE.Mesh(safetyStripGeo, safetyStripMat);
+        safetyStrip.rotation.x = -Math.PI / 2;
+        safetyStrip.position.set(curbLipX, 0.228, 0);
+        group.add(safetyStrip);
+
+        // 2. Steel Curb Bollards (keep standing commuters safely off the asphalt road)
+        for (let bz = -10.5; bz <= 10.5; bz += 3.5) {
+          const bollard = new THREE.Mesh(bollardGeo, steelMat);
+          bollard.position.set(bollardX, 0.66, bz);
+          const band = new THREE.Mesh(bollardBandGeo, safetyStripMat);
+          band.position.set(bollardX, 0.96, bz);
+          group.add(bollard, band);
+        }
+
+        // 3. Cantilevered Metallic + Tinted-Glass Shelter Roof with Warm LED Soffit Strip
+        const canopyFrame = new THREE.Mesh(canopyFrameGeo, canopyFrameMat);
+        canopyFrame.position.set(platformCenterX, 3.72, 0);
+        canopyFrame.rotation.z = isLeft ? 0.04 : -0.04;
+        group.add(canopyFrame);
+
+        const canopyGlass = new THREE.Mesh(canopyGlassGeo, canopyGlassMat);
+        canopyGlass.position.set(platformCenterX - sideMult * 0.15, 3.78, 0);
+        canopyGlass.rotation.z = isLeft ? 0.04 : -0.04;
+        group.add(canopyGlass);
+
+        const fascia = new THREE.Mesh(fasciaStripGeo, fasciaYellowMat);
+        fascia.position.set(curbLipX + sideMult * 0.05, 3.65, 0);
+        group.add(fascia);
+
+        const ledStrip = new THREE.Mesh(soffitLedGeo, soffitLedMat);
+        ledStrip.position.set(platformCenterX - sideMult * 1.1, 3.6, 0);
+        group.add(ledStrip);
+
+        // 6 Brushed-Steel Columns along rear & center mullions
+        [-9.2, -4.6, 0, 4.6, 9.2].forEach((sz) => {
+          const column = new THREE.Mesh(columnGeo, steelMat);
+          column.position.set(backWallX, 1.92, sz);
+          group.add(column);
         });
 
-        // Extended Commuter Bench (14m)
-        const bench = new THREE.Mesh(benchGeo, benchMat);
-        bench.position.set(benchX, 0.45, 0);
-        group.add(bench);
+        // 4. Tinted Glass Back Windscreen + Illuminated Backlit Route-Map Display
+        const backGlass = new THREE.Mesh(backGlassGeo, backGlassMat);
+        backGlass.position.set(backWallX, 1.48, 0);
+        group.add(backGlass);
 
-        // Bus Stop Signboard facing incoming traffic
         const directionalNextStop = isLeft
           ? junc.oppositeNextStopName || junc.destinationTag
           : junc.nextStopName || junc.destinationTag;
         const signTex = createBusStopSignTexture(junc.name, directionalNextStop, junc.uid, isLeft);
+
+        const routeMapPanel = new THREE.Mesh(
+          new THREE.BoxGeometry(0.12, 1.65, 3.4),
+          new THREE.MeshStandardMaterial({
+            map: signTex,
+            emissive: 0xffffff,
+            emissiveMap: signTex,
+            emissiveIntensity: 0.35,
+            roughness: 0.25,
+          })
+        );
+        routeMapPanel.position.set(backWallX - sideMult * 0.08, 1.65, 0);
+        if (isLeft) routeMapPanel.rotation.y = Math.PI;
+        group.add(routeMapPanel);
+
+        // 5. Three Slatted Timber Waiting Benches + Green Waste Bin
+        [-6.4, 0, 6.4].forEach((bz) => {
+          const seat = new THREE.Mesh(benchSeatGeo, benchWoodMat);
+          seat.position.set(benchX, 0.62, bz);
+          const leg1 = new THREE.Mesh(benchLegGeo, steelMat);
+          leg1.position.set(benchX, 0.41, bz - 1.5);
+          const leg2 = new THREE.Mesh(benchLegGeo, steelMat);
+          leg2.position.set(benchX, 0.41, bz + 1.5);
+          group.add(seat, leg1, leg2);
+        });
+
+        const trashBin = new THREE.Mesh(trashBinGeo, trashBinMat);
+        trashBin.position.set(11.35 * sideMult, 0.64, -9.6);
+        group.add(trashBin);
+
+        // 6. Lagos Transit Totem Pole Sign facing incoming traffic
+        const totemPole = new THREE.Mesh(totemPoleGeo, steelMat);
+        totemPole.position.set(signX, 2.1, 10.8);
+        group.add(totemPole);
+
         const signMesh = new THREE.Mesh(
           signBoardGeo,
-          new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4 })
+          new THREE.MeshStandardMaterial({
+            map: signTex,
+            emissive: 0xffffff,
+            emissiveMap: signTex,
+            emissiveIntensity: 0.25,
+            roughness: 0.35,
+          })
         );
-        signMesh.position.set(signX, 3.2, 5.2);
-        if (isLeft) {
-          signMesh.rotation.y = Math.PI;
-        }
+        signMesh.position.set(signX, 3.15, 9.2);
+        if (isLeft) signMesh.rotation.y = Math.PI;
         group.add(signMesh);
 
-        // Extended Yellow Striped Road Curb Stop-Box (24m)
+        // 7. Painted Yellow/Amber Bus Pull-In Bay Zone on Road Asphalt (Clear of Standing Humans!)
         const stopBox = new THREE.Mesh(stopBoxGeo, stopBoxMat);
         stopBox.rotation.x = -Math.PI / 2;
         stopBox.position.set(stopBoxX, 0.02, 0);
         group.add(stopBox);
 
-        // 🚏 Fast Shared-Geometry 3D Waiting Commuters on Sidewalk
-        const commuterCount = Math.min(3, Math.max(1, Math.round(junc.waitingPassengersCount / sidesToBuild.length)));
-        for (let p = 0; p < commuterCount; p++) {
+        // 8. 🚏 Curb-Only Waiting Commuters (ALL stand strictly on raised platform |x| in [10.6, 12.4], NEVER on asphalt road!)
+        const totalCommuters = Math.min(6, Math.max(3, Math.round(junc.waitingPassengersCount / sidesToBuild.length)));
+        for (let p = 0; p < totalCommuters; p++) {
           const pGroup = new THREE.Group();
           (pGroup as any)._isNpc = true;
 
-          const pX = shoulderX + sideMult * ((p % 2) * 1.5);
-          const pZ = -5.0 + p * 4.2;
-          pGroup.position.set(pX, 0.12, pZ);
+          // Front row behind yellow bollards (10.75 * sideMult), back row near benches (12.1 * sideMult)
+          const pX = (p % 2 === 0 ? 10.78 : 11.95) * sideMult;
+          const pZ = -7.5 + p * 3.0;
+          pGroup.position.set(pX, 0.22, pZ);
           pGroup.rotation.y = isLeft ? Math.PI / 2 : -Math.PI / 2;
           pGroup.userData = { origX: pX, origZ: pZ, isLeft, boarded: false };
 
@@ -5068,11 +5232,22 @@ export class ThreeDrivingEngine {
           legL.position.set(-0.1, 0.44, 0);
           const legR = new THREE.Mesh(legGeo, pantsMat);
           legR.position.set(0.1, 0.44, 0);
-          pGroup.add(head, torso, legL, legR);
+          const armL = new THREE.Mesh(armGeo, shirtMat);
+          armL.position.set(-0.24, 1.12, 0);
+          const armR = new THREE.Mesh(armGeo, shirtMat);
+          if (p % 2 === 0) {
+            // Front-row curb commuters gently hail buses from behind the bollards
+            armR.position.set(0.24, 1.38, 0.08);
+            armR.rotation.x = -0.85;
+            armR.rotation.z = -0.25;
+          } else {
+            armR.position.set(0.24, 1.12, 0);
+          }
+          pGroup.add(head, torso, legL, legR, armL, armR);
 
           if ((jIdx + p) % 2 === 0) {
             const bag = new THREE.Mesh(bagGeo, bagMat);
-            bag.position.set(0.26, 0.72, 0);
+            bag.position.set(-0.26, 0.72, 0);
             pGroup.add(bag);
           }
 
@@ -5080,45 +5255,11 @@ export class ThreeDrivingEngine {
           passengers.push(pGroup);
         }
 
-        // 🚶 SOME COMMUTERS BLOCKING THE ROAD AT THE BUS STOP! (Spilling onto the asphalt curb)
-        const roadBlockerCount = 3;
-        for (let b = 0; b < roadBlockerCount; b++) {
-          const bGroup = new THREE.Group();
-          (bGroup as any)._isNpc = true;
-
-          // Road blocker stands right on the curb / outer lane edge (stopBoxX)
-          const bX = (stopBoxX + 0.6 * sideMult) + sideMult * ((b % 2) * 0.4);
-          const bZ = -6 + b * 5.5;
-          bGroup.position.set(bX, 0.12, bZ);
-          bGroup.rotation.y = isLeft ? Math.PI / 2 : -Math.PI / 2;
-          bGroup.userData = { origX: bX, origZ: bZ, isLeft, isBlockingRoad: true, boarded: false };
-
-          const shirtMat = shirtMats[(jIdx * 4 + b + 3) % shirtMats.length];
-          const head = new THREE.Mesh(headGeo, skinMat);
-          head.position.y = 1.54;
-          const torso = new THREE.Mesh(torsoGeo, shirtMat);
-          torso.position.y = 1.12;
-          const legL = new THREE.Mesh(legGeo, pantsMat);
-          legL.position.set(-0.1, 0.44, 0);
-          const legR = new THREE.Mesh(legGeo, pantsMat);
-          legR.position.set(0.1, 0.44, 0);
-          bGroup.add(head, torso, legL, legR);
-
-          // Waving arm hailing the incoming Danfo bus
-          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.48, 0.12), shirtMat);
-          arm.position.set(-sideMult * 0.24, 1.25, 0.12);
-          arm.rotation.x = -0.7;
-          bGroup.add(arm);
-
-          group.add(bGroup);
-          passengers.push(bGroup);
-        }
-
-        // 🛺 3 MORE KEKE TRICYCLES PARKED & QUEUEING AT THE EXTENDED BUS STOP
-        const kekeSlogans = ['ALAFIA', 'NO SHAKING', 'LAGOS WARRIOR'];
-        [-7.5, 0, 7.5].forEach((kz, kIdx) => {
+        // 9. 🛺 Keke Tricycles parked neatly OFF the expressway lane beyond shelter ends
+        const kekeSlogans = ['ALAFIA', 'NO SHAKING'];
+        [-14.2, 14.2].forEach((kz, kIdx) => {
           const keke = this.createProceduralKeke(kekeSlogans[kIdx % kekeSlogans.length]);
-          keke.position.set(shoulderX + sideMult * 3.5, 0.08, kz);
+          keke.position.set(14.5 * sideMult, 0.08, kz);
           keke.rotation.y = isLeft ? Math.PI : 0;
           group.add(keke);
         });
@@ -5126,7 +5267,7 @@ export class ThreeDrivingEngine {
 
       // 3D Delivery Waybill Floating Beacon above stop
       const waybillBeacon = new THREE.Group();
-      waybillBeacon.position.set(sidesToBuild[0] === 'LEFT' ? -10.5 : 10.5, 5.8, 0);
+      waybillBeacon.position.set(sidesToBuild[0] === 'LEFT' ? -11.5 : 11.5, 5.8, 0);
       waybillBeacon.visible = false;
 
       const crateMesh = new THREE.Mesh(crateGeo, crateMat);
@@ -6346,6 +6487,201 @@ export class ThreeDrivingEngine {
     });
   }
 
+  /**
+   * Spawns lively sidewalk pedestrians along Lagos corridors who fear vehicles,
+   * stay off active lanes, abort crossings immediately when traffic approaches,
+   * and sprint back behind the curb in panic when horns sound or cars approach fast.
+   */
+  private setupAmbientPedestrians() {
+    this.ambientPedestrians = [];
+    const headGeo = new THREE.SphereGeometry(0.14, 10, 10);
+    const torsoGeo = new THREE.BoxGeometry(0.36, 0.54, 0.22);
+    const legGeo = new THREE.BoxGeometry(0.13, 0.72, 0.14);
+    const armGeo = new THREE.BoxGeometry(0.1, 0.42, 0.1);
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.75 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+    const shirtPalette = [0xef4444, 0x3b82f6, 0x22c55e, 0xfacc15, 0xa855f7, 0xf97316, 0x06b6d4, 0xf43f5e];
+    const shirtMats = shirtPalette.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 }));
+
+    const totalPeds = 34;
+    for (let i = 0; i < totalPeds; i++) {
+      const sideSign = i % 2 === 0 ? -1 : 1; // -1 right sidewalk, +1 left sidewalk
+      const sidewalkX = sideSign * (11.3 + (i % 4) * 0.55);
+      const startZ = 65 + i * 28;
+      const walkDirZ = i % 3 === 0 ? -1 : 1;
+
+      const group = new THREE.Group();
+      const sMat = shirtMats[i % shirtMats.length];
+
+      const torso = new THREE.Mesh(torsoGeo, sMat);
+      torso.position.y = 1.12;
+      const head = new THREE.Mesh(headGeo, skinMat);
+      head.position.y = 1.54;
+
+      const legL = new THREE.Mesh(legGeo, pantsMat);
+      legL.position.set(-0.09, 0.44, 0);
+      const legR = new THREE.Mesh(legGeo, pantsMat);
+      legR.position.set(0.09, 0.44, 0);
+
+      const armL = new THREE.Mesh(armGeo, sMat);
+      armL.position.set(-0.24, 1.16, 0);
+      const armR = new THREE.Mesh(armGeo, sMat);
+      armR.position.set(0.24, 1.16, 0);
+
+      group.add(torso, head, legL, legR, armL, armR);
+      group.position.set(sidewalkX, 0.22, startZ);
+      group.rotation.y = walkDirZ > 0 ? 0 : Math.PI;
+      this.scene.add(group);
+
+      this.ambientPedestrians.push({
+        group,
+        legL,
+        legR,
+        armL,
+        armR,
+        sideSign,
+        sidewalkX,
+        baseSpeed: 1.3 + (i % 4) * 0.25,
+        walkDirZ,
+        phase: i * 1.17,
+        isCrossing: false,
+        crossTargetX: sidewalkX,
+        panicTimer: 0,
+      });
+    }
+  }
+
+  private updatePedestrianAvoidance(busZ: number, speedMps: number, dt: number) {
+    if (this.hornPanicTimer > 0) {
+      this.hornPanicTimer = Math.max(0, this.hornPanicTimer - dt);
+    }
+
+    const busX = this.busRoot.position.x;
+
+    for (let i = 0; i < this.ambientPedestrians.length; i++) {
+      const ped = this.ambientPedestrians[i];
+      const pos = ped.group.position;
+
+      // Recycle pedestrian ahead/behind player so sidewalks stay populated along the entire Lagos route
+      if (pos.z < busZ - 55) {
+        pos.z = Math.max(60, busZ + 185 + (i % 7) * 18);
+        pos.x = ped.sidewalkX;
+        ped.isCrossing = false;
+        ped.panicTimer = 0;
+      } else if (pos.z > busZ + 260) {
+        pos.z = Math.max(60, busZ + 50 + (i % 6) * 20);
+        pos.x = ped.sidewalkX;
+        ped.isCrossing = false;
+        ped.panicTimer = 0;
+      }
+
+      // Evaluate nearest traffic danger (player bus + all NPC vehicles)
+      let closestThreatDist = Infinity;
+      let threatX = 0;
+      let threatSpeed = 0;
+
+      const dzPlayer = pos.z - busZ;
+      const dxPlayer = pos.x - busX;
+      const distPlayer = Math.hypot(dxPlayer, dzPlayer);
+      if (distPlayer < closestThreatDist) {
+        closestThreatDist = distPlayer;
+        threatX = busX;
+        threatSpeed = speedMps;
+      }
+
+      // Also check approaching vehicles upstream (-Z toward +Z)
+      const isVehicleApproachingFast =
+        dzPlayer > -6 && dzPlayer < Math.max(24, speedMps * 2.4) && Math.abs(dxPlayer) < 6.5 && speedMps > 2.5;
+
+      for (let t = 0; t < this.trafficMeshes.length; t++) {
+        const veh = this.trafficMeshes[t];
+        const vDz = pos.z - veh.position.z;
+        const vDx = pos.x - veh.position.x;
+        const d = Math.hypot(vDx, vDz);
+        if (d < closestThreatDist) {
+          closestThreatDist = d;
+          threatX = veh.position.x;
+          threatSpeed = veh.userData?.currentSpeed || 10;
+        }
+      }
+
+      // Horn blasts within 34m scare pedestrians back immediately
+      const hornScare = this.hornPanicTimer > 0 && distPlayer < 34;
+      const onRoadAsphalt = Math.abs(pos.x) < 10.2;
+      const nearCurbEdge = Math.abs(pos.x) < 11.4;
+      const dangerRadius = onRoadAsphalt ? 36 : 16;
+
+      if (hornScare || isVehicleApproachingFast || (closestThreatDist < dangerRadius && (onRoadAsphalt || nearCurbEdge || threatSpeed > 4))) {
+        ped.panicTimer = Math.max(ped.panicTimer, 1.4);
+        ped.isCrossing = false;
+      }
+
+      if (ped.panicTimer > 0) {
+        ped.panicTimer = Math.max(0, ped.panicTimer - dt);
+        // Safe destination strictly behind sidewalk bollards away from danger
+        const escapeSign = pos.x !== 0 ? Math.sign(pos.x) : ped.sideSign;
+        const safeSidewalkX = escapeSign * 12.6;
+        const dxToSafe = safeSidewalkX - pos.x;
+        const escapeStep = Math.sign(dxToSafe) * Math.min(Math.abs(dxToSafe), 6.2 * dt);
+        pos.x += escapeStep;
+        pos.y = Math.abs(pos.x) >= 10.2 ? 0.22 : 0.04;
+
+        // Instant emergency leap onto curb if vehicle is dangerously close (< 3.8m)
+        if (closestThreatDist < 3.8 && Math.abs(pos.x - threatX) < 3.4) {
+          pos.x = escapeSign * 11.8;
+          pos.y = 0.22;
+        }
+
+        // Face away from the road toward safety and flail arms in panic
+        ped.group.rotation.y = escapeSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+        ped.phase += dt * 16;
+        const sprintSwing = Math.sin(ped.phase) * 0.72;
+        ped.legL.rotation.x = sprintSwing;
+        ped.legR.rotation.x = -sprintSwing;
+        ped.armL.rotation.x = -2.35 + Math.sin(ped.phase * 1.4) * 0.25;
+        ped.armR.rotation.x = -2.35 - Math.sin(ped.phase * 1.4) * 0.25;
+        ped.armL.rotation.z = 0.35;
+        ped.armR.rotation.z = -0.35;
+      } else {
+        // Rare cautious crosswalk attempt ONLY when corridor is completely clear (> 45m clear of all cars)
+        if (!ped.isCrossing && i % 7 === 0 && closestThreatDist > 48 && Math.abs(pos.z - busZ) > 35 && Math.abs(pos.z % 180) < 6) {
+          ped.isCrossing = true;
+          ped.sideSign = -ped.sideSign;
+          ped.sidewalkX = ped.sideSign * (11.5 + (i % 3) * 0.45);
+          ped.crossTargetX = ped.sidewalkX;
+        }
+
+        if (ped.isCrossing) {
+          const dxCross = ped.crossTargetX - pos.x;
+          if (Math.abs(dxCross) < 0.25) {
+            pos.x = ped.crossTargetX;
+            ped.isCrossing = false;
+            pos.y = 0.22;
+          } else {
+            pos.x += Math.sign(dxCross) * 3.4 * dt;
+            pos.y = Math.abs(pos.x) >= 10.2 ? 0.22 : 0.04;
+            ped.group.rotation.y = dxCross > 0 ? Math.PI / 2 : -Math.PI / 2;
+          }
+        } else {
+          // Normal sidewalk stroll strictly behind curb (never drift onto road)
+          pos.x = THREE.MathUtils.lerp(pos.x, ped.sidewalkX, Math.min(1, dt * 4));
+          pos.y = 0.22;
+          pos.z += ped.walkDirZ * ped.baseSpeed * dt;
+          ped.group.rotation.y = ped.walkDirZ > 0 ? 0 : Math.PI;
+        }
+
+        ped.phase += dt * ped.baseSpeed * 4.5;
+        const walkSwing = Math.sin(ped.phase) * 0.42;
+        ped.legL.rotation.x = walkSwing;
+        ped.legR.rotation.x = -walkSwing;
+        ped.armL.rotation.x = -walkSwing * 0.7;
+        ped.armR.rotation.x = walkSwing * 0.7;
+        ped.armL.rotation.z = 0;
+        ped.armR.rotation.z = 0;
+      }
+    }
+  }
+
   private createExhaustSystem() {
     const pCount = 35;
     const geometry = new THREE.BufferGeometry();
@@ -6445,9 +6781,15 @@ export class ThreeDrivingEngine {
       const now = performance.now();
       if (now - this.lastCollisionAlertTime > 1200) {
         this.lastCollisionAlertTime = now;
-        this.bumpImpulse = 0.85;
-        this.bumpTimer = 0;
-        soundEngine.playCrash();
+        if (this.lastCollisionWasHard || speedMps > 8.5) {
+          this.bumpImpulse = 0.75;
+          this.bumpTimer = 0;
+          soundEngine.playCrash();
+        } else {
+          this.bumpImpulse = 0.25;
+          this.bumpTimer = 0;
+          soundEngine.playPotholeThud();
+        }
         this.pendingCollisionMessage = collisionCheck.message;
       }
     }
@@ -7018,7 +7360,7 @@ export class ThreeDrivingEngine {
       });
     }
 
-    // 13. Junction Bus Stops Positioning & Commuter Boarding Animation (Both Sides & Waybill Beacon)
+    // 13. Junction Bus Stops Positioning & Fearful / Boarding Commuter Animation (Curb-Only + Waybill Beacon)
     this.junctionMeshes.forEach((jMesh) => {
       jMesh.group.position.z = jMesh.junction.distanceMarkerMeters;
       const relZ = jMesh.junction.distanceMarkerMeters - busZ;
@@ -7043,21 +7385,21 @@ export class ThreeDrivingEngine {
         jMesh.passengers.forEach((p) => {
           p.visible = false;
         });
-      } else if (isAtThisStop && isBoardingPassengers && doorState === 'OPEN') {
+      } else if (isAtThisStop && isBoardingPassengers && doorState === 'OPEN' && speedKmH < 8) {
         jMesh.passengers.forEach((p, idx) => {
           const isLeft = p.userData && p.userData.isLeft;
           if (isLeft) {
             if (p.position.x < -2.2) {
-              p.position.x += dt * (2.4 + idx * 0.4);
-              p.position.z = THREE.MathUtils.lerp(p.position.z, busZ, dt * 2.5);
+              p.position.x += dt * (2.6 + idx * 0.35);
+              p.position.z = THREE.MathUtils.lerp(p.position.z, 0, dt * 2.5);
             } else {
               p.visible = false;
               if (p.userData) p.userData.boarded = true;
             }
           } else {
             if (p.position.x > 2.2) {
-              p.position.x -= dt * (2.4 + idx * 0.4);
-              p.position.z = THREE.MathUtils.lerp(p.position.z, busZ, dt * 2.5);
+              p.position.x -= dt * (2.6 + idx * 0.35);
+              p.position.z = THREE.MathUtils.lerp(p.position.z, 0, dt * 2.5);
             } else {
               p.visible = false;
               if (p.userData) p.userData.boarded = true;
@@ -7065,15 +7407,23 @@ export class ThreeDrivingEngine {
           }
         });
       } else {
+        // Commuters recoil deeper onto the shelter platform if bus passes fast or blasts horn nearby
+        const recoil = (Math.abs(relZ) < 26 && (speedKmH > 28 || this.hornPanicTimer > 0)) ? 0.75 : 0;
         jMesh.passengers.forEach((p) => {
           if (p.userData && !p.userData.boarded) {
-            p.position.x = p.userData.origX || 10.5;
+            const baseX = p.userData.origX || 11.0;
+            const sideSign = p.userData.isLeft ? -1 : 1;
+            const safeTargetX = baseX + sideSign * recoil;
+            p.position.x = THREE.MathUtils.lerp(p.position.x, safeTargetX, Math.min(1, dt * 6.5));
             p.position.z = p.userData.origZ || 0;
             p.visible = true;
           }
         });
       }
     });
+
+    // 13b. Fearful Sidewalk Pedestrian Avoidance & Traffic Fear Updates
+    this.updatePedestrianAvoidance(busZ, speedMps, dt);
 
     // 14. Gas Station Positioning along Road
     const gasDistances = [210, 520, 1750];
@@ -7843,6 +8193,22 @@ export class ThreeDrivingEngine {
       message: `🚨 VEHICLE IMPOUNDED: Your Danfo was towed to the Joint Police & LASTMA Compound for ${reason}! Fine: ₦${fineNaira.toLocaleString()}`,
       fineNaira,
     };
+  }
+
+  public setVehicleAppearance(bodyColorHex?: string, stripeColorHex?: string, slogan?: string) {
+    if (bodyColorHex && this.playerBodyMat) {
+      try {
+        this.playerBodyMat.color.set(bodyColorHex);
+      } catch {}
+    }
+    if (stripeColorHex && this.playerStripeMat) {
+      try {
+        this.playerStripeMat.color.set(stripeColorHex);
+      } catch {}
+    }
+    if (slogan !== undefined) {
+      this.setVehicleSlogan(slogan);
+    }
   }
 
   public setVehicleSlogan(slogan: string) {
