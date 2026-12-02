@@ -56,29 +56,29 @@ export const SplashLoadingScreen: React.FC<SplashLoadingScreenProps> = ({ onFini
       </div>
 
       {/* Center Content */}
-      <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 py-6 max-w-2xl mx-auto w-full text-center space-y-5">
+      <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 py-4 sm:py-6 max-w-2xl mx-auto w-full text-center space-y-4 sm:space-y-5">
         {/* Badge */}
-        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/50 text-amber-300 text-[11px] font-mono font-bold tracking-wider uppercase shadow-lg">
-          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+        <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/50 text-amber-300 text-[10px] sm:text-[11px] font-mono font-bold tracking-wider uppercase shadow-lg">
+          <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <span>LAGOS 3D COMMERCIAL BUS SIMULATOR</span>
         </div>
 
         {/* Game Title */}
-        <div className="space-y-1">
-          <h1 className="text-4xl sm:text-6xl font-black font-['Bungee'] tracking-wider text-amber-400 drop-shadow-[0_4px_20px_rgba(250,204,21,0.35)]">
+        <div className="space-y-1.5">
+          <h1 className="text-3xl sm:text-6xl font-black font-['Bungee'] tracking-wider text-amber-400 drop-shadow-[0_4px_20px_rgba(250,204,21,0.35)]">
             DANFO EXPRESS
           </h1>
-          <div className="inline-block bg-stone-900 border-2 border-stone-700 px-4 py-1 rounded-lg">
-            <span className="text-xs sm:text-sm font-mono font-black tracking-widest text-emerald-400 uppercase">
+          <div className="inline-block bg-stone-900 border-2 border-stone-700 px-3 sm:px-4 py-1 rounded-lg max-w-full">
+            <span className="text-[10px] sm:text-sm font-mono font-black tracking-wider sm:tracking-widest text-emerald-400 uppercase">
               OSHODI • IKEJA • YABA • CMS • 3RD MAINLAND CORRIDOR
             </span>
           </div>
         </div>
 
         {/* Illustrated 3D-Style Lagos Yellow Danfo Bus Showcase */}
-        <div className="relative w-full max-w-md bg-stone-900/90 border-2 border-amber-400/70 rounded-3xl p-5 shadow-[0_16px_50px_rgba(0,0,0,0.85)] overflow-hidden">
+        <div className="relative w-full max-w-md bg-stone-900/90 border-2 border-amber-400/70 rounded-3xl p-4 sm:p-5 shadow-[0_16px_50px_rgba(0,0,0,0.85)] overflow-hidden">
           {/* City Skyline Silhouette Behind Bus */}
-          <div className="flex items-end justify-center gap-1.5 h-20 opacity-35 mb-1 px-2">
+          <div className="flex items-end justify-center gap-1.5 h-16 sm:h-20 opacity-35 mb-1 px-2">
             {[42, 68, 54, 80, 62, 48, 76, 58, 70, 50, 65, 44].map((h, idx) => (
               <div
                 key={idx}
@@ -92,7 +92,7 @@ export const SplashLoadingScreen: React.FC<SplashLoadingScreenProps> = ({ onFini
           </div>
 
           {/* Animated VW T3 Danfo Bus Graphic */}
-          <div className="relative mx-auto w-64 sm:w-72 h-28 bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 rounded-2xl border-2 border-stone-950 shadow-2xl flex flex-col justify-between p-2">
+          <div className="relative mx-auto w-56 sm:w-72 h-26 sm:h-28 bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 rounded-2xl border-2 border-stone-950 shadow-2xl flex flex-col justify-between p-2">
             {/* Roof Carrier Rack */}
             <div className="absolute -top-3.5 left-6 right-6 h-3 bg-stone-800 border border-stone-600 rounded-t-md flex items-center justify-around px-2">
               <div className="w-6 h-2 bg-rose-600 rounded-xs" />

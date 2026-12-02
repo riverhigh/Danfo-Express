@@ -62,7 +62,10 @@ export class ThreeDrivingEngine {
   private static modelCache: Map<string, THREE.Group> = new Map();
   private currentBusId: string = 'RUSTIC_VAN';
   private busHeadingYaw: number = 0;
-  private lastCameraModeKey: string = 'FIRST_PERSON';
+  private lastCameraModeKey: string = 'THIRD_PERSON';
+  private resizeObserver: ResizeObserver | null = null;
+  private navChevronsGroup!: THREE.Group;
+  private navChevrons: THREE.Mesh[] = [];
   private driverWalkPos: THREE.Vector3 = new THREE.Vector3(2.5, 0, 0.5);
   private driverFacingYaw: number = 0;
   private driverWalkAnimTimer: number = 0;
@@ -372,13 +375,52 @@ export class ThreeDrivingEngine {
     // 11. Rain Particles
     this.setupRain();
 
+    // 12. Glowing Blue Lane Navigation Chevrons (Portrait GPS Road Path)
+    this.setupNavigationChevrons();
+
     window.addEventListener('resize', this.onResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.onResize());
+      this.resizeObserver.observe(this.container);
+    }
+  }
+
+  private setupNavigationChevrons() {
+    this.navChevronsGroup = new THREE.Group();
+    // Create crisp glowing blue chevron shape pointing along +Z
+    const chevShape = new THREE.Shape();
+    chevShape.moveTo(0, 0.85);
+    chevShape.lineTo(0.95, -0.35);
+    chevShape.lineTo(0.62, -0.58);
+    chevShape.lineTo(0, 0.25);
+    chevShape.lineTo(-0.62, -0.58);
+    chevShape.lineTo(-0.95, -0.35);
+    chevShape.closePath();
+
+    const chevGeo = new THREE.ShapeGeometry(chevShape);
+    for (let i = 0; i < 14; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x60a5fa,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(chevGeo, mat);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.set(0, 0.08, 4.5 + i * 3.1);
+      mesh.layers.disable(1);
+      this.navChevrons.push(mesh);
+      this.navChevronsGroup.add(mesh);
+    }
+    this.scene.add(this.navChevronsGroup);
   }
 
   private onResize = () => {
     if (!this.container || !this.renderer || !this.camera) return;
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
+    if (width <= 0 || height <= 0) return;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
@@ -6752,13 +6794,15 @@ export class ThreeDrivingEngine {
       }
 
       // STRICT 1ST-PERSON ON-FOOT EYE VIEW
+      const aspect = this.camera.aspect || 1;
+      const portraitFovBoost = aspect < 1 ? Math.min(18, (1 - aspect) * 28) : 0;
       const headBob = joyMag > 0.06 ? Math.sin(this.driverWalkAnimTimer * 1.4) * 0.035 : 0;
       this.camera.position.set(this.driverWalkPos.x, 1.70 + headBob, this.driverWalkPos.z);
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = yaw;
       this.camera.rotation.x = pitch;
       this.camera.rotation.z = 0;
-      this.camera.fov = 70;
+      this.camera.fov = 70 + portraitFovBoost;
       this.camera.updateProjectionMatrix();
     } else {
       this.wasSteppedDown = false;
@@ -6766,10 +6810,14 @@ export class ThreeDrivingEngine {
         this.driverCharacterGroup.visible = false;
       }
 
+      const aspect = this.camera.aspect || 1;
+      const isPortrait = aspect < 1;
+      const portraitFovBoost = isPortrait ? Math.min(18, (1 - aspect) * 30) : 0;
+
       if (params.cameraMode === 'TOP_DOWN' || (params.cameraMode as any) === 'BIRD') {
         const targetX = this.busRoot.position.x;
         const targetZ = this.busRoot.position.z;
-        const camPos = new THREE.Vector3(targetX, this.busRoot.position.y + 23, targetZ - 1.8);
+        const camPos = new THREE.Vector3(targetX, this.busRoot.position.y + (isPortrait ? 27 : 23), targetZ - 1.8);
         if (modeJustChanged) {
           this.camera.position.copy(camPos);
         } else {
@@ -6778,22 +6826,24 @@ export class ThreeDrivingEngine {
         const lookTarget = new THREE.Vector3(targetX, this.busRoot.position.y + 0.8, targetZ + 2.0);
         this.camera.up.set(0, 0, 1);
         this.camera.lookAt(lookTarget);
-        this.camera.fov = 52;
+        this.camera.fov = 52 + portraitFovBoost * 0.6;
         this.camera.updateProjectionMatrix();
       } else if (params.cameraMode === 'THIRD_PERSON') {
         this.camera.up.set(0, 1, 0);
         const isReversing = gear === 'R';
         const speedRatio = Math.min(1.0, speedKmH / 95);
 
-        const targetFov = THREE.MathUtils.lerp(64, 73, speedRatio);
+        const targetFov = THREE.MathUtils.lerp(62, 71, speedRatio) + portraitFovBoost;
         this.dynamicFov = THREE.MathUtils.lerp(this.dynamicFov, targetFov, Math.min(1.0, dt * 6.0));
         this.camera.fov = this.dynamicFov;
 
         const accelOffsetZ = throttle > 0.1 ? throttle * 0.55 : 0;
         const brakeOffsetZ = isBraking ? 0.55 : 0;
-        // In reverse: maintain elevated rear chase perspective so driver clearly sees reversing trajectory, obstacles, and curbs!
-        const desiredFollowDist = isReversing ? 7.6 : (8.8 + accelOffsetZ - brakeOffsetZ);
-        const baseHeightY = isReversing ? 4.25 : (3.45 - accelOffsetZ * 0.12 + (isBraking ? 0.18 : 0));
+        // Portrait chase cam sits slightly higher and pulled back so Danfo rests above bottom controls & road stretches ahead!
+        const portraitDistPull = isPortrait ? 0.9 : 0;
+        const portraitHeightBoost = isPortrait ? 0.95 : 0;
+        const desiredFollowDist = (isReversing ? 7.6 : (8.6 + accelOffsetZ - brakeOffsetZ)) + portraitDistPull;
+        const baseHeightY = (isReversing ? 4.25 : (3.55 - accelOffsetZ * 0.12 + (isBraking ? 0.18 : 0))) + portraitHeightBoost;
 
         const userYaw = params.cameraLookYaw || 0;
         const userPitch = params.cameraLookPitch || 0;
@@ -6816,18 +6866,16 @@ export class ThreeDrivingEngine {
           this.busRoot.position.z - Math.cos(this.smoothedCamYaw) * this.smoothedFollowDist
         );
 
-        const lookAheadDist = isReversing ? 2.0 : (5.5 + speedRatio * 4.0);
+        const lookAheadDist = isReversing ? 2.0 : ((isPortrait ? 7.2 : 5.5) + speedRatio * 4.0);
+        const lookAheadY = isPortrait ? 0.95 : (isReversing ? 1.15 : 1.45);
         this.camera.lookAt(
           this.smoothedCamX + Math.sin(this.busHeadingYaw) * lookAheadDist,
-          this.busRoot.position.y + (isReversing ? 1.15 : 1.45) - (isBraking ? 0.1 : 0),
+          this.busRoot.position.y + lookAheadY - (isBraking ? 0.1 : 0),
           this.busRoot.position.z + Math.cos(this.busHeadingYaw) * lookAheadDist
         );
         this.camera.updateProjectionMatrix();
       } else if (params.cameraMode === 'CABIN_VIEW' || (params.cameraMode as any) === 'CABIN_1ST') {
         this.camera.up.set(0, 1, 0);
-        // CABIN INTERIOR PASSENGER VIEW:
-        // Positioned at the front of the cabin behind windshield (x = 0, y = 1.80, z = 2.15)
-        // looking straight down the central aisle (-Z) at all 4 rows of seated commuters!
         const headBob = speedKmH > 10 ? Math.sin(Date.now() * 0.02) * 0.005 : 0;
         const localCamPos = new THREE.Vector3(0.0, 1.80 + headBob, 2.15);
         localCamPos.applyQuaternion(this.busRoot.quaternion);
@@ -6838,16 +6886,15 @@ export class ThreeDrivingEngine {
         const userPitch = Math.max(-0.45, Math.min(0.45, params.cameraLookPitch || 0));
 
         this.camera.rotation.order = 'YXZ';
-        // Base yaw 0 looks towards -Z (rear of bus down the aisle). User yaw allows 360-degree cabin pan!
         this.camera.rotation.y = this.busHeadingYaw + userYaw;
         this.camera.rotation.x = userPitch;
         this.camera.rotation.z = 0;
-        this.camera.fov = 78; // Wide angle interior passenger cabin view
+        this.camera.fov = 78 + portraitFovBoost * 0.5;
         this.camera.updateProjectionMatrix();
       } else if (params.cameraMode === 'ORBIT') {
         this.camera.up.set(0, 1, 0);
-        const orbitDist = 8.6;
-        const orbitHeight = 3.2;
+        const orbitDist = isPortrait ? 10.2 : 8.6;
+        const orbitHeight = isPortrait ? 3.8 : 3.2;
         const yaw = -(params.cameraLookYaw || 0) + Math.PI + this.busHeadingYaw;
         const pitch = Math.max(-0.55, Math.min(0.55, params.cameraLookPitch || 0));
         const cx = this.busRoot.position.x + Math.sin(yaw) * orbitDist;
@@ -6855,7 +6902,7 @@ export class ThreeDrivingEngine {
         const cz = this.busRoot.position.z - Math.cos(yaw) * orbitDist;
         this.camera.position.set(cx, Math.max(1.1, cy), cz);
         this.camera.lookAt(new THREE.Vector3(this.busRoot.position.x, this.busRoot.position.y + 1.35, this.busRoot.position.z));
-        this.camera.fov = 62;
+        this.camera.fov = 62 + portraitFovBoost * 0.7;
         this.camera.updateProjectionMatrix();
       } else {
         this.camera.up.set(0, 1, 0);
@@ -6863,9 +6910,9 @@ export class ThreeDrivingEngine {
         const headBob = speedKmH > 10 ? Math.sin(Date.now() * 0.02) * 0.005 : 0;
 
         const cx = 0.0;
-        const targetCz = params.isDashHidden ? 2.75 : 2.35; // Glides smoothly past dashboard console onto front windshield glass
+        const targetCz = params.isDashHidden ? 2.75 : 2.35;
         const targetCy = params.isDashHidden ? 2.08 : 2.02;
-        const targetFov = params.isDashHidden ? 74 : 68;    // Expands FOV for panoramic road perspective
+        const targetFov = (params.isDashHidden ? 74 : 68) + portraitFovBoost * 0.75;
 
         this.smoothedFirstPersonZ = THREE.MathUtils.lerp(this.smoothedFirstPersonZ, targetCz, Math.min(1.0, dt * 7.0));
         this.smoothedFirstPersonY = THREE.MathUtils.lerp(this.smoothedFirstPersonY, targetCy, Math.min(1.0, dt * 7.0));
@@ -6876,11 +6923,9 @@ export class ThreeDrivingEngine {
         localCamPos.add(this.busRoot.position);
         this.camera.position.copy(localCamPos);
 
-        // Maintain forward-facing driver cockpit view looking through windshield glass
         const baseYaw = Math.PI;
         const pitchG = isBraking ? 0.018 : (speedKmH > 20 ? -0.006 : 0);
 
-        // Allow full 180-degree head rotation so driver can glance around and look back directly at all passengers in the cabin!
         const clampedLookYaw = Math.max(-Math.PI, Math.min(Math.PI, params.cameraLookYaw || 0));
         const clampedLookPitch = Math.max(-0.45, Math.min(0.35, params.cameraLookPitch || 0));
 
@@ -7352,6 +7397,43 @@ export class ThreeDrivingEngine {
       this.exhaustParticles.geometry.attributes.position.needsUpdate = true;
     } else {
       this.exhaustParticles.visible = false;
+    }
+
+    // 16b. Update Glowing Blue Road Navigation Chevrons Ahead of Bus
+    if (this.navChevronsGroup) {
+      const showNavPath = !isSteppedDown && params.cameraMode !== 'CABIN_VIEW' && (params.cameraMode as any) !== 'CABIN_1ST';
+      this.navChevronsGroup.visible = showNavPath;
+      if (showNavPath) {
+        const nowSec = performance.now() * 0.005;
+        const activeJ = params.junctions?.[params.activeJunctionIndex];
+        const distToStop = activeJ ? activeJ.distanceMarkerMeters - this.busRoot.position.z : 999;
+        // Guide gently onto expressway from Oshodi Motor Park (z < 38) or toward bus stop curb when close
+        let targetLaneX = -4.2;
+        if (this.busRoot.position.z < 36) {
+          targetLaneX = -8.2;
+        } else if (distToStop > 0 && distToStop < 75) {
+          targetLaneX = -6.2;
+        } else {
+          targetLaneX = THREE.MathUtils.clamp(this.busRoot.position.x, -6.5, 5.5);
+        }
+
+        const startX = this.busRoot.position.x;
+        const startZ = this.busRoot.position.z;
+        for (let i = 0; i < this.navChevrons.length; i++) {
+          const chev = this.navChevrons[i];
+          const t = (i + 1) / this.navChevrons.length;
+          const worldZ = startZ + 4.8 + i * 2.9;
+          const curvedX = THREE.MathUtils.lerp(startX, targetLaneX, Math.min(1, t * 1.15));
+          chev.position.set(curvedX, 0.09, worldZ);
+
+          // Animate forward wave glow across chevrons
+          const wave = Math.sin(nowSec * 2.2 - i * 0.65) * 0.5 + 0.5;
+          const distFade = 1.0 - t * 0.55;
+          const mat = chev.material as THREE.MeshBasicMaterial;
+          mat.opacity = (0.35 + wave * 0.55) * distFade;
+          mat.color.setHex(wave > 0.72 ? 0x93c5fd : 0x38bdf8);
+        }
+      }
     }
 
     // ========================================================
@@ -7836,6 +7918,10 @@ export class ThreeDrivingEngine {
 
   public dispose() {
     window.removeEventListener('resize', this.onResize);
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
     if (this.roadManager) {
       this.roadManager.dispose();
     }

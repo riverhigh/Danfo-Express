@@ -712,7 +712,7 @@ export class RoadManager {
         group.add(flagRibbon);
 
         // 5. Overhead High-Rise 3-Sided Advertising Billboard Pylon
-        const billboardTex = createSignboardTexture('PEAK MILK • STRONGER EVERY DAY', '#1e3a8a');
+        const billboardTex = createSignboardTexture('PEAK MILK', 'STRONGER EVERY DAY', '#1e3a8a');
         const billboardPanel = new THREE.Mesh(
           new THREE.BoxGeometry(0.15, 2.2, 4.5),
           new THREE.MeshBasicMaterial({ map: billboardTex })

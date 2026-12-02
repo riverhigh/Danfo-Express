@@ -66,7 +66,7 @@ export const useDanfoStore = create<DanfoStoreState>()(
       isEngineRunning: true,
       doorState: 'CLOSED',
       isBoosting: false,
-      activeCameraMode: 'FIRST_PERSON',
+      activeCameraMode: 'THIRD_PERSON',
       toastMessage: null,
 
       buyBoostCanisters: (count = 1, pricePerCanister = 500) => {

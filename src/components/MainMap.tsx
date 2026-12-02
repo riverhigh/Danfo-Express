@@ -54,16 +54,16 @@ export const MainMap: React.FC<MainMapProps> = ({ isOpen, onClose, onNavigateTo,
       {/* Container holding the map UI */}
       <div className="relative w-full max-w-6xl h-[85vh] bg-sky-300 rounded-3xl overflow-hidden shadow-2xl border border-stone-800 flex flex-col">
         {/* Header */}
-        <div className="h-16 bg-stone-900 flex items-center justify-between px-6 shrink-0 border-b border-stone-800 z-20">
-          <div>
-            <h2 className="text-xl font-black font-['Bungee'] text-white">Lagos Life Map</h2>
-            <div className="text-xs font-mono text-stone-400">Select destination to navigate</div>
+        <div className="min-h-14 py-2 sm:py-0 sm:h-16 bg-stone-900 flex items-center justify-between px-3 sm:px-6 gap-2 shrink-0 border-b border-stone-800 z-20">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-xl font-black font-['Bungee'] text-white truncate">Lagos Life Map</h2>
+            <div className="text-[11px] sm:text-xs font-mono text-stone-400 truncate">Select destination to navigate</div>
           </div>
-          <div className="flex items-center gap-4">
-            <div className="px-4 py-1.5 bg-stone-800 rounded-full font-black text-emerald-400 font-mono shadow-inner border border-stone-700">
+          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+            <div className="px-3 sm:px-4 py-1.5 bg-stone-800 rounded-full font-black text-emerald-400 text-xs sm:text-sm font-mono shadow-inner border border-stone-700 tabular-nums">
               ₦{walletNaira.toLocaleString()}
             </div>
-            <button onClick={onClose} className="w-10 h-10 bg-rose-500 hover:bg-rose-600 rounded-full flex items-center justify-center text-white transition-colors">
+            <button onClick={onClose} className="w-9 h-9 sm:w-10 sm:h-10 bg-rose-500 hover:bg-rose-600 rounded-full flex items-center justify-center text-white transition-colors">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -73,10 +73,10 @@ export const MainMap: React.FC<MainMapProps> = ({ isOpen, onClose, onNavigateTo,
         <div className="flex-1 relative overflow-hidden bg-[#73c2fb] cursor-grab active:cursor-grabbing flex items-center justify-center">
           
           {/* Isometric Wrapper */}
-          <div 
-            className="w-[1200px] h-[800px] relative transition-transform duration-700 ease-out"
-            style={{ 
-              transform: 'scale(0.8) perspective(1200px) rotateX(55deg) rotateZ(-35deg)',
+          <div
+            className="w-[1200px] h-[800px] shrink-0 relative transition-transform duration-700 ease-out scale-[0.34] sm:scale-[0.55] md:scale-[0.8]"
+            style={{
+              transform: 'perspective(1200px) rotateX(55deg) rotateZ(-35deg)',
               transformStyle: 'preserve-3d',
               boxShadow: '0 40px 100px rgba(0,0,0,0.5)'
             }}
@@ -145,27 +145,27 @@ export const MainMap: React.FC<MainMapProps> = ({ isOpen, onClose, onNavigateTo,
 
           {/* Selected Location Details Panel */}
           {selectedLoc && (
-            <div className="absolute bottom-6 left-6 right-6 bg-stone-900/95 backdrop-blur-md rounded-2xl border border-stone-700 p-5 shadow-2xl z-30 flex items-center justify-between animate-in slide-in-from-bottom-8">
-              <div className="flex items-center gap-4">
-                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-3xl shadow-inner border border-stone-800 ${selectedLoc.color}`}>
+            <div className="absolute bottom-3 sm:bottom-6 inset-x-3 sm:inset-x-6 bg-stone-900/95 backdrop-blur-md rounded-2xl border border-stone-700 p-3.5 sm:p-5 shadow-2xl z-30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in slide-in-from-bottom-8">
+              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                <div className={`w-11 h-11 sm:w-14 sm:h-14 shrink-0 rounded-2xl flex items-center justify-center text-2xl sm:text-3xl shadow-inner border border-stone-800 ${selectedLoc.color}`}>
                   {selectedLoc.icon}
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-xl font-black text-white">{selectedLoc.name}</h3>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h3 className="text-base sm:text-xl font-black text-white truncate">{selectedLoc.name}</h3>
                     <span className="px-2 py-0.5 bg-stone-800 rounded-md text-[10px] font-mono font-bold text-stone-400">
                       {selectedLoc.label}
                     </span>
                   </div>
-                  <p className="text-stone-400 text-sm mt-1">{selectedLoc.description}</p>
+                  <p className="text-stone-400 text-xs sm:text-sm mt-0.5 line-clamp-2">{selectedLoc.description}</p>
                 </div>
               </div>
               
               <button
-                onClick={() => onNavigateTo(selectedLoc)}
-                className="px-6 py-3 bg-amber-400 hover:bg-amber-500 text-stone-950 font-black font-['Bungee'] rounded-xl shadow-lg transition-transform active:scale-95 flex items-center gap-2"
+                onClick={handleRoute}
+                className="w-full sm:w-auto px-5 sm:px-6 py-2.5 sm:py-3 bg-amber-400 hover:bg-amber-500 text-stone-950 font-black font-['Bungee'] text-xs sm:text-sm rounded-xl shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-2 shrink-0"
               >
-                <Navigation className="w-5 h-5" />
+                <Navigation className="w-4 h-4 sm:w-5 sm:h-5" />
                 DRIVE HERE
               </button>
             </div>

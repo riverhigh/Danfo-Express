@@ -668,32 +668,32 @@ export default function App() {
 
       {/* CLEAN 3-ZONE HEADER BAR (NO DEALERSHIP CLUTTER) */}
       <header
-        className={`h-16 border-b px-4 sm:px-6 flex items-center justify-between gap-4 z-50 shrink-0 transition-colors ${
+        className={`min-h-14 py-2 sm:py-0 sm:h-16 border-b px-3 sm:px-6 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4 z-50 shrink-0 transition-colors ${
           gameState.screen === 'SHIFT_ACTIVE'
             ? 'hidden'
             : 'bg-stone-900/95 border-stone-800 backdrop-blur-md shadow-xl'
         }`}
       >
         {/* Zone 1: Brand Wordmark */}
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="w-10 h-10 bg-amber-400 rounded-xl border-2 border-stone-950 flex items-center justify-center font-black font-['Bungee'] text-stone-950 text-lg shadow-md">
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 order-1">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 bg-amber-400 rounded-xl border-2 border-stone-950 flex items-center justify-center font-black font-['Bungee'] text-stone-950 text-base sm:text-lg shadow-md">
             🚌
           </div>
           <div>
-            <h1 className="font-black text-base sm:text-lg tracking-wide text-amber-400 font-['Bungee'] leading-none whitespace-nowrap">
+            <h1 className="font-black text-sm sm:text-lg tracking-wide text-amber-400 font-['Bungee'] leading-none whitespace-nowrap">
               DANFO EXPRESS
             </h1>
-            <div className="text-[11px] font-mono text-stone-400 mt-0.5">
+            <div className="text-[10px] sm:text-[11px] font-mono text-stone-400 mt-0.5 tabular-nums">
               {saveData.playerName || 'Captain'} · {streetCred} Cred
             </div>
           </div>
         </div>
 
         {/* Zone 2: Clean 3-Mode Navigation (SINGLE PLAYER | MULTIPLAYER | SETTINGS) */}
-        <nav className="flex items-center gap-1.5 bg-stone-950 p-1.5 rounded-2xl border border-stone-800">
+        <nav className="order-3 sm:order-2 w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 sm:gap-1.5 bg-stone-950 p-1 sm:p-1.5 rounded-2xl border border-stone-800">
           <button
             onClick={() => setMainMenuTab('SINGLE_PLAYER')}
-            className={`px-4 py-2 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-mono font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 text-center ${
               mainMenuTab === 'SINGLE_PLAYER'
                 ? 'bg-amber-400 text-stone-950 font-black shadow'
                 : 'text-stone-400 hover:text-white'
@@ -703,7 +703,7 @@ export default function App() {
           </button>
           <button
             onClick={() => setMainMenuTab('MULTIPLAYER')}
-            className={`px-4 py-2 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-mono font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 text-center ${
               mainMenuTab === 'MULTIPLAYER'
                 ? 'bg-amber-400 text-stone-950 font-black shadow'
                 : 'text-stone-400 hover:text-white'
@@ -713,7 +713,7 @@ export default function App() {
           </button>
           <button
             onClick={() => setMainMenuTab('SETTINGS')}
-            className={`px-4 py-2 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-mono font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 text-center ${
               mainMenuTab === 'SETTINGS'
                 ? 'bg-amber-400 text-stone-950 font-black shadow'
                 : 'text-stone-400 hover:text-white'
@@ -724,10 +724,10 @@ export default function App() {
         </nav>
 
         {/* Zone 3: Audio Toggle */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 order-2 sm:order-3">
           <button
             onClick={toggleAudio}
-            className="p-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 transition-colors cursor-pointer"
+            className="p-2 sm:p-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 transition-colors cursor-pointer"
             title="Toggle Audio"
           >
             {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-amber-400" />}
@@ -745,23 +745,23 @@ export default function App() {
         {/* CLEAN MAIN MENU (SINGLE PLAYER | MULTIPLAYER | SETTINGS)        */}
         {/* ════════════════════════════════════════════════════════════════ */}
         {gameState.screen === 'MENU' && (
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 max-w-4xl mx-auto w-full flex flex-col justify-center">
+          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 max-w-4xl mx-auto w-full flex flex-col justify-start sm:justify-center">
             {/* ──────────────────────────────────────────────────────────── */}
             {/* 1. SINGLE PLAYER VIEW                                        */}
             {/* ──────────────────────────────────────────────────────────── */}
             {mainMenuTab === 'SINGLE_PLAYER' && (
-              <div className="bg-stone-900/95 border-2 border-stone-800 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl backdrop-blur-md">
+              <div className="bg-stone-900/95 border-2 border-stone-800 rounded-3xl p-4 sm:p-8 space-y-5 sm:space-y-6 shadow-2xl backdrop-blur-md">
                 {/* Hero Header */}
-                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-800/80 pb-5">
-                  <div className="flex items-center gap-4">
-                    <div className="w-16 h-16 rounded-2xl bg-amber-400 border-2 border-amber-200 flex items-center justify-center text-3xl shadow-lg">
+                <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b border-stone-800/80 pb-4 sm:pb-5">
+                  <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                    <div className="w-12 h-12 sm:w-16 sm:h-16 shrink-0 rounded-2xl bg-amber-400 border-2 border-amber-200 flex items-center justify-center text-2xl sm:text-3xl shadow-lg">
                       🚌
                     </div>
-                    <div>
-                      <div className="text-xs font-mono font-bold text-amber-400 uppercase tracking-widest">
+                    <div className="min-w-0">
+                      <div className="text-[10px] sm:text-xs font-mono font-bold text-amber-400 uppercase tracking-widest">
                         Single Player · Lagos Expressway
                       </div>
-                      <h2 className="text-2xl sm:text-3xl font-black font-['Bungee'] text-white">
+                      <h2 className="text-xl sm:text-3xl font-black font-['Bungee'] text-white leading-tight">
                         {activeBusPreset.name}
                       </h2>
                       <div className="text-xs text-stone-400 font-mono mt-0.5">
@@ -967,7 +967,7 @@ export default function App() {
                 <div className="lg:col-span-5 space-y-4">
                   <div className="bg-stone-900 border border-stone-800 rounded-3xl p-5 flex flex-col justify-between space-y-4 h-full">
                     <div className="space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-sm font-black font-['Bungee'] text-amber-400 flex items-center gap-2">
                           <Radio className="w-4 h-4 text-emerald-400" />
                           <span>PARK CB RADIO CHAT</span>
@@ -990,7 +990,7 @@ export default function App() {
 
                     <div className="space-y-2">
                       <div className="text-[11px] font-mono text-stone-400">Send Quick Pidgin Radio Callout:</div>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {[
                           'No dulling! Clear road o!',
                           'Oshodi straight, follow my back!',
@@ -1029,10 +1029,10 @@ export default function App() {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 {/* Left 6 Cols: Audio & Nigerian Bank Soundboard */}
                 <div className="lg:col-span-6 space-y-4">
-                  <div className="bg-stone-900 border border-stone-800 rounded-3xl p-5 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h2 className="text-lg font-black font-['Bungee'] text-amber-400">
+                  <div className="bg-stone-900 border border-stone-800 rounded-3xl p-4 sm:p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h2 className="text-base sm:text-lg font-black font-['Bungee'] text-amber-400">
                           AUDIO &amp; NIGERIAN BANK SOUNDS
                         </h2>
                         <p className="text-xs text-stone-400">
@@ -1041,7 +1041,7 @@ export default function App() {
                       </div>
                       <button
                         onClick={toggleAudio}
-                        className={`px-4 py-2 rounded-xl font-mono text-xs font-black cursor-pointer ${
+                        className={`px-4 py-2 rounded-xl font-mono text-xs font-black cursor-pointer shrink-0 ${
                           isMuted
                             ? 'bg-rose-500 text-white'
                             : 'bg-emerald-500 text-stone-950'
@@ -1118,12 +1118,12 @@ export default function App() {
                     {/* Driver Name */}
                     <div className="space-y-1.5">
                       <label className="text-xs font-mono text-stone-400 block">Driver Callsign / Name:</label>
-                      <div className="flex gap-2">
+                      <div className="flex flex-col sm:flex-row gap-2">
                         <input
                           type="text"
                           value={driverNameInput}
                           onChange={(e) => setDriverNameInput(e.target.value)}
-                          className="flex-1 px-3.5 py-2.5 rounded-xl bg-stone-950 border border-stone-800 text-sm font-mono text-white focus:outline-none focus:border-amber-400"
+                          className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-stone-950 border border-stone-800 text-sm font-mono text-white focus:outline-none focus:border-amber-400"
                         />
                         <button
                           onClick={() => {
@@ -1132,7 +1132,7 @@ export default function App() {
                               soundEngine.playCoin();
                             }
                           }}
-                          className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-mono font-black text-xs cursor-pointer"
+                          className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-mono font-black text-xs cursor-pointer shrink-0"
                         >
                           Save Name
                         </button>
@@ -1140,7 +1140,7 @@ export default function App() {
                     </div>
 
                     {/* Install App (Android / iOS) */}
-                    <div className="pt-2 border-t border-stone-800 flex items-center justify-between gap-3">
+                    <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                       <div>
                         <div className="text-xs font-bold text-white">Install Danfo Express Web App</div>
                         <div className="text-[11px] text-stone-400">
@@ -1157,7 +1157,7 @@ export default function App() {
                     </div>
 
                     {/* Reset Save Data */}
-                    <div className="pt-2 border-t border-stone-800 flex items-center justify-between gap-3">
+                    <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                       <div>
                         <div className="text-xs font-bold text-rose-400">Reset Career Save Data</div>
                         <div className="text-[11px] text-stone-400">
@@ -1182,7 +1182,7 @@ export default function App() {
           </div>
         )}
 
-        {/* 3D DRIVING SIMULATOR ACTIVE VIEW (FULL LANDSCAPE COCKPIT) */}
+        {/* 3D DRIVING SIMULATOR ACTIVE VIEW (FULL PORTRAIT COCKPIT) */}
         {gameState.screen === 'SHIFT_ACTIVE' && (
           <ThreeDrivingSimulator
             gameState={gameState}
@@ -1203,8 +1203,8 @@ export default function App() {
 
         {/* SHIFT RESULTS VIEW */}
         {gameState.screen === 'SHIFT_RESULTS' && gameState.lastShiftResult && (
-          <div className="flex-1 overflow-y-auto px-6 py-8 flex flex-col items-center justify-center max-w-2xl mx-auto w-full">
-            <div className="w-full bg-stone-900 border-2 border-amber-400/70 rounded-3xl p-6 shadow-2xl space-y-6">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 sm:py-8 flex flex-col items-center justify-start sm:justify-center max-w-2xl mx-auto w-full">
+            <div className="w-full bg-stone-900 border-2 border-amber-400/70 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-5 sm:space-y-6">
               <div className="text-center space-y-1">
                 <div className="text-amber-400 text-xs font-mono font-bold uppercase">
                   Oshodi — CMS Route Audit
@@ -1215,58 +1215,58 @@ export default function App() {
                 <p className="text-xs text-stone-400">{gameState.lastShiftResult.shiftTitle} summary:</p>
               </div>
 
-              <div className="space-y-3 bg-stone-950 p-4 rounded-2xl border border-stone-800 text-sm">
-                <div className="flex justify-between items-center">
+              <div className="space-y-3 bg-stone-950 p-3.5 sm:p-4 rounded-2xl border border-stone-800 text-xs sm:text-sm">
+                <div className="flex justify-between items-center gap-2">
                   <span className="text-stone-400">Passenger Fares &amp; Terminal Bonus</span>
-                  <span className="font-mono font-bold text-emerald-400 tabular-nums">
+                  <span className="font-mono font-bold text-emerald-400 tabular-nums shrink-0">
                     +₦{gameState.lastShiftResult.totalFaresCollected.toLocaleString()}
                   </span>
                 </div>
-                <div className="flex justify-between items-center text-rose-400">
+                <div className="flex justify-between items-center gap-2 text-rose-400">
                   <span className="text-stone-400">Park Union Ticket</span>
-                  <span className="font-mono font-bold tabular-nums">
+                  <span className="font-mono font-bold tabular-nums shrink-0">
                     -₦{gameState.lastShiftResult.unionLevyPaid.toLocaleString()}
                   </span>
                 </div>
-                <div className="flex justify-between items-center text-rose-400">
+                <div className="flex justify-between items-center gap-2 text-rose-400">
                   <span className="text-stone-400">Wear &amp; Tear</span>
-                  <span className="font-mono font-bold tabular-nums">
+                  <span className="font-mono font-bold tabular-nums shrink-0">
                     -₦{gameState.lastShiftResult.fuelAndRepairsCost.toLocaleString()}
                   </span>
                 </div>
 
                 <div className="h-px bg-stone-800 my-2" />
 
-                <div className="flex justify-between items-center text-base font-bold">
+                <div className="flex justify-between items-center gap-2 text-sm sm:text-base font-bold">
                   <span className="text-white">Net Cash Added to Wallet</span>
-                  <span className="font-mono text-emerald-400 tabular-nums text-lg">
+                  <span className="font-mono text-emerald-400 tabular-nums text-base sm:text-lg shrink-0">
                     ₦{gameState.lastShiftResult.netProfit.toLocaleString()}
                   </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 text-center">
-                <div className="p-3 bg-stone-950 rounded-xl border border-stone-800">
-                  <div className="text-[10px] text-stone-400 uppercase">Wallet Cash</div>
-                  <div className="text-base font-mono font-bold text-emerald-400 tabular-nums">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 text-center">
+                <div className="p-2.5 sm:p-3 bg-stone-950 rounded-xl border border-stone-800 min-w-0">
+                  <div className="text-[10px] text-stone-400 uppercase truncate">Wallet Cash</div>
+                  <div className="text-xs sm:text-base font-mono font-bold text-emerald-400 tabular-nums truncate">
                     ₦{walletNaira.toLocaleString()}
                   </div>
                 </div>
-                <div className="p-3 bg-stone-950 rounded-xl border border-stone-800">
-                  <div className="text-[10px] text-stone-400 uppercase">Bank Balance</div>
-                  <div className="text-base font-mono font-bold text-sky-400 tabular-nums">
+                <div className="p-2.5 sm:p-3 bg-stone-950 rounded-xl border border-stone-800 min-w-0">
+                  <div className="text-[10px] text-stone-400 uppercase truncate">Bank Balance</div>
+                  <div className="text-xs sm:text-base font-mono font-bold text-sky-400 tabular-nums truncate">
                     ₦{bankBalanceNaira.toLocaleString()}
                   </div>
                 </div>
-                <div className="p-3 bg-stone-950 rounded-xl border border-stone-800">
-                  <div className="text-[10px] text-stone-400 uppercase">Street Cred</div>
-                  <div className="text-base font-mono font-bold text-amber-400 tabular-nums">
+                <div className="p-2.5 sm:p-3 bg-stone-950 rounded-xl border border-stone-800 min-w-0">
+                  <div className="text-[10px] text-stone-400 uppercase truncate">Street Cred</div>
+                  <div className="text-xs sm:text-base font-mono font-bold text-amber-400 tabular-nums truncate">
                     +{gameState.lastShiftResult.streetCredEarned}
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-3">
+              <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
                 <button
                   onClick={() => openPosOrBank('POS_KIOSK')}
                   className="flex-1 py-3 bg-sky-500 hover:bg-sky-400 text-stone-950 font-black font-mono rounded-xl text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"

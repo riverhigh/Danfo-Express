@@ -245,13 +245,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     scene.background = new THREE.Color('#090b10'); // Clean, dark, non-descript void background
 
     // 2. HIGH-ANGLE DIMETRIC / ISOMETRIC ORTHOGRAPHIC CAMERA (3/4 Top-Down)
-    const aspect = width / height;
+    const aspect = Math.max(0.4, width / Math.max(1, height));
     const frustumSize = 27;
+    const effectiveFrustum = aspect < 1 ? frustumSize / Math.max(0.48, aspect) : frustumSize;
     const camera = new THREE.OrthographicCamera(
-      (-frustumSize * aspect) / 2,
-      (frustumSize * aspect) / 2,
-      frustumSize / 2,
-      -frustumSize / 2,
+      (-effectiveFrustum * aspect) / 2,
+      (effectiveFrustum * aspect) / 2,
+      effectiveFrustum / 2,
+      -effectiveFrustum / 2,
       -100,
       200
     );
@@ -1074,17 +1075,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
     const onResize = () => {
       if (!container) return;
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
+      const w = Math.max(1, container.clientWidth || window.innerWidth);
+      const h = Math.max(1, container.clientHeight || window.innerHeight);
       const asp = w / h;
-      camera.left = (-frustumSize * asp) / 2;
-      camera.right = (frustumSize * asp) / 2;
-      camera.top = frustumSize / 2;
-      camera.bottom = -frustumSize / 2;
+      const effFrustum = asp < 1 ? frustumSize / Math.max(0.48, asp) : frustumSize;
+      camera.left = (-effFrustum * asp) / 2;
+      camera.right = (effFrustum * asp) / 2;
+      camera.top = effFrustum / 2;
+      camera.bottom = -effFrustum / 2;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
+    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    if (resizeObserver) resizeObserver.observe(container);
 
     // 19. ANIMATION LOOP
     let reqId = 0;
@@ -1123,6 +1127,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       window.removeEventListener('pointerup', onPointerUp);
       domElem.removeEventListener('wheel', onWheel);
       window.removeEventListener('resize', onResize);
+      if (resizeObserver) resizeObserver.disconnect();
 
       texturesToDispose.forEach((t) => t.dispose());
       scene.traverse((obj) => {
@@ -1152,49 +1157,19 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       {/* 3D LOW-POLY ISOMETRIC APARTMENT VIEWPORT */}
       <div ref={mountRef} className="relative flex-1 w-full h-full cursor-grab active:cursor-grabbing" />
 
-      {/* FLOATING TOGGLE FOR PURE 3D ASSET VIEW (WITHOUT GAME UI OVERLAYS) */}
-      <div className="absolute top-3 right-3 z-50 flex items-center gap-2">
-        <button
-          onClick={() => setCleanModelOnly((v) => !v)}
-          className="px-3 py-1.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-amber-400/60 text-amber-300 text-xs font-mono font-bold flex items-center gap-1.5 shadow-xl backdrop-blur"
-          title="Toggle pure 3D isometric model without game UI overlays"
-        >
-          {cleanModelOnly ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-          <span>{cleanModelOnly ? 'SHOW GAME UI' : 'PURE 3D MODEL (NO UI)'}</span>
-        </button>
-
-        {!cleanModelOnly && (
-          <>
-            <button
-              onClick={onOpenPhone}
-              className="px-3 py-1.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-700 text-stone-200 text-xs font-mono font-bold flex items-center gap-1 shadow-xl"
-            >
-              <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-              <span>PHONE</span>
-            </button>
-            <button
-              onClick={onGoToDrive}
-              className="px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-xs shadow-xl active:scale-95"
-            >
-              🚌 BACK TO BUS
-            </button>
-          </>
-        )}
-      </div>
-
-      {/* GAME UI OVERLAYS (HIDDEN WHEN IN PURE 3D MODEL MODE) */}
-      {!cleanModelOnly && (
-        <>
-          {/* TOP-LEFT COMPACT HEADER & CAMERA / ROOM MODE CONTROLS */}
-          <div className="absolute top-3 left-3 z-40 flex flex-wrap items-center gap-2 pointer-events-auto">
-            <div className="bg-stone-950/90 border border-stone-700/80 rounded-xl px-3 py-1.5 flex items-center gap-3 shadow-xl backdrop-blur">
+      {/* RESPONSIVE TOP HUD BAR (NO OVERLAP IN PORTRAIT OR LANDSCAPE) */}
+      <div className="absolute top-2.5 pt-safe inset-x-2.5 sm:inset-x-3 z-40 flex flex-col gap-2 pointer-events-none">
+        {/* Top Row: Compact Status + Pure 3D / Phone / Back to Bus */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {!cleanModelOnly ? (
+            <div className="pointer-events-auto bg-stone-950/90 border border-stone-700/80 rounded-xl px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center gap-2 sm:gap-3 shadow-xl backdrop-blur">
               <div className="flex items-center gap-1.5">
                 <Home className="w-4 h-4 text-amber-400" />
-                <span className="text-xs font-['Bungee'] text-white">3D HOME</span>
+                <span className="text-[11px] sm:text-xs font-['Bungee'] text-white">3D HOME</span>
               </div>
               <button
                 onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
-                className="flex items-center gap-1 text-xs font-mono font-black text-emerald-400 hover:text-emerald-300 cursor-pointer tabular-nums"
+                className="flex items-center gap-1 text-[11px] sm:text-xs font-mono font-black text-emerald-400 hover:text-emerald-300 cursor-pointer tabular-nums"
                 title="Wallet Cash (Click for POS Kiosk)"
               >
                 <span>₦{walletNaira.toLocaleString()}</span>
@@ -1202,36 +1177,72 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <span className="text-stone-700">·</span>
               <button
                 onClick={() => onOpenPosOrBank?.('BANK_HALL')}
-                className="flex items-center gap-1 text-xs font-mono font-black text-sky-400 hover:text-sky-300 cursor-pointer tabular-nums"
+                className="flex items-center gap-1 text-[11px] sm:text-xs font-mono font-black text-sky-400 hover:text-sky-300 cursor-pointer tabular-nums"
                 title="Bank Account (Click for Bank Hall)"
               >
                 <span>🏦 ₦{bankBalanceNaira.toLocaleString()}</span>
               </button>
-              <div className="flex items-center gap-1 text-xs font-mono text-sky-300">
+              <div className="flex items-center gap-1 text-[11px] sm:text-xs font-mono text-sky-300 tabular-nums">
                 <Zap className="w-3.5 h-3.5 text-amber-400" />
                 <span>
                   {Math.round(energy)}/{maxEnergy}
                 </span>
               </div>
             </div>
+          ) : (
+            <div />
+          )}
 
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
+            <button
+              onClick={() => setCleanModelOnly((v) => !v)}
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-amber-400/60 text-amber-300 text-[11px] sm:text-xs font-mono font-bold flex items-center gap-1.5 shadow-xl backdrop-blur"
+              title="Toggle pure 3D isometric model without game UI overlays"
+            >
+              {cleanModelOnly ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span>{cleanModelOnly ? 'SHOW UI' : '3D ONLY'}</span>
+            </button>
+
+            {!cleanModelOnly && (
+              <>
+                <button
+                  onClick={onOpenPhone}
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-700 text-stone-200 text-[11px] sm:text-xs font-mono font-bold flex items-center gap-1 shadow-xl"
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>PHONE</span>
+                </button>
+                <button
+                  onClick={onGoToDrive}
+                  className="px-3 sm:px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[11px] sm:text-xs shadow-xl active:scale-95"
+                >
+                  🚌 BACK TO BUS
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Second Row: Room Lock / ISO View / Expand Rooms */}
+        {!cleanModelOnly && (
+          <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
             <button
               onClick={() => setShowAllRoomsUnveiled((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg ${
+              className={`px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg ${
                 showAllRoomsUnveiled
                   ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-300'
                   : 'bg-stone-900/90 border-stone-700 text-stone-300'
               }`}
             >
               {showAllRoomsUnveiled ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-              <span>{showAllRoomsUnveiled ? 'ALL 7 ROOMS UNROOFED' : 'STARTER ROOM LOCK MODE'}</span>
+              <span>{showAllRoomsUnveiled ? 'ALL 7 ROOMS' : 'STARTER LOCK'}</span>
             </button>
 
             <button
               onClick={() => {
                 orbitRef.current = { azimuth: Math.PI / 4, polar: 0.88, zoom: 1.05 };
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-700 text-stone-300 text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg"
+              className="px-2.5 py-1.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-700 text-stone-300 text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>ISO VIEW</span>
@@ -1239,16 +1250,21 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
             <button
               onClick={() => setShowUpgradeDrawer((v) => !v)}
-              className="px-2.5 py-1.5 rounded-xl bg-purple-950/90 hover:bg-purple-900 border border-purple-400/60 text-purple-200 text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg"
+              className="px-2.5 py-1.5 rounded-xl bg-purple-950/90 hover:bg-purple-900 border border-purple-400/60 text-purple-200 text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>EXPAND ROOMS ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})</span>
+              <span>EXPAND ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})</span>
             </button>
           </div>
+        )}
+      </div>
 
+      {/* GAME UI OVERLAYS (HIDDEN WHEN IN PURE 3D MODEL MODE) */}
+      {!cleanModelOnly && (
+        <>
           {/* REAL ESTATE UPGRADE DRAWER */}
           {showUpgradeDrawer && (
-            <div className="absolute top-16 left-3 z-50 w-80 max-w-[92vw] bg-stone-950/95 border border-stone-700 rounded-2xl p-3 shadow-2xl backdrop-blur">
+            <div className="absolute top-28 sm:top-24 left-3 z-50 w-80 max-w-[92vw] bg-stone-950/95 border border-stone-700 rounded-2xl p-3 shadow-2xl backdrop-blur">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-['Bungee'] text-amber-400">EXPAND APARTMENT ROOMS</span>
                 <button
@@ -1302,72 +1318,73 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </div>
           )}
 
-          {/* BOTTOM COMPACT ROOM TELEPORT & HOME ACTIONS BAR */}
-          <div className="absolute bottom-3 left-3 right-3 z-40 flex flex-col sm:flex-row items-center justify-between gap-2 pointer-events-auto">
-            {/* Room Selector Pills */}
-            <div className="flex flex-wrap items-center gap-1 bg-stone-950/90 border border-stone-700/80 rounded-2xl p-1.5 shadow-xl backdrop-blur">
-              {APARTMENT_ROOMS.map((r) => (
+          {/* BOTTOM STATUS CAPTION + ROOM TELEPORT & HOME ACTIONS BAR */}
+          <div className="absolute bottom-2.5 pb-safe inset-x-2.5 sm:inset-x-3 z-40 flex flex-col items-center gap-2 pointer-events-none">
+            <div className="pointer-events-none max-w-full truncate bg-stone-950/85 border border-stone-800 px-3 py-1 rounded-full text-[10px] sm:text-[11px] font-mono text-stone-300 shadow">
+              {statusToast} • <span className="text-amber-300">{currentRoomDef.name}</span>
+            </div>
+
+            <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-2 pointer-events-auto">
+              {/* Room Selector Pills */}
+              <div className="w-full sm:w-auto flex flex-wrap justify-center sm:justify-start items-center gap-1 bg-stone-950/90 border border-stone-700/80 rounded-2xl p-1.5 shadow-xl backdrop-blur">
+                {APARTMENT_ROOMS.map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => jumpToRoom(r.id)}
+                    className={`px-2 sm:px-2.5 py-1 rounded-xl text-[10px] font-mono font-bold transition-all ${
+                      activeRoom === r.id
+                        ? 'bg-amber-400 text-stone-950 shadow'
+                        : 'text-stone-300 hover:bg-stone-800'
+                    }`}
+                  >
+                    {r.name.split(' (')[0]}
+                  </button>
+                ))}
+              </div>
+
+              {/* Quick Home Actions (Sleep, Cook, Pool Table) */}
+              <div className="flex flex-wrap justify-center items-center gap-1.5 bg-stone-950/90 border border-stone-700/80 rounded-2xl p-1.5 shadow-xl backdrop-blur">
                 <button
-                  key={r.id}
-                  onClick={() => jumpToRoom(r.id)}
-                  className={`px-2.5 py-1 rounded-xl text-[10px] font-mono font-bold transition-all ${
-                    activeRoom === r.id
-                      ? 'bg-amber-400 text-stone-950 shadow'
-                      : 'text-stone-300 hover:bg-stone-800'
-                  }`}
+                  onClick={() => {
+                    jumpToRoom(unlockedTierIndex >= 2 ? 'bedroom_major_studio' : 'bedroom_minor');
+                    onUpdateWalletAndCred(0, 5, 100);
+                    setStatusToast('😴 Slept soundly! Driver Energy restored to 100%.');
+                  }}
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
                 >
-                  {r.name.split(' (')[0]}
+                  <Bed className="w-3.5 h-3.5" />
+                  <span>SLEEP (100% ⚡)</span>
                 </button>
-              ))}
+
+                <button
+                  onClick={() => {
+                    if (walletNaira < 1500) {
+                      setStatusToast('⚠️ Need ₦1,500 to cook Jollof Rice & Plantain!');
+                      return;
+                    }
+                    jumpToRoom('kitchen_dining_area');
+                    onUpdateWalletAndCred(-1500, 3, Math.min(100, energy + 35));
+                    setStatusToast('🍛 Ate hot Jollof at the circular dining table (+35 Energy).');
+                  }}
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
+                >
+                  <Utensils className="w-3.5 h-3.5" />
+                  <span>EAT (₦1.5k)</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    jumpToRoom('main_living_recreation_room');
+                    onUpdateWalletAndCred(0, 4, Math.min(100, energy + 15));
+                    setStatusToast('🎱 Racked a frame on the green-felt pool table (+15 Energy)!');
+                  }}
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
+                >
+                  <Tv className="w-3.5 h-3.5" />
+                  <span>POOL &amp; TV</span>
+                </button>
+              </div>
             </div>
-
-            {/* Quick Home Actions (Sleep, Cook, Pool Table) */}
-            <div className="flex items-center gap-1.5 bg-stone-950/90 border border-stone-700/80 rounded-2xl p-1.5 shadow-xl backdrop-blur">
-              <button
-                onClick={() => {
-                  jumpToRoom(unlockedTierIndex >= 2 ? 'bedroom_major_studio' : 'bedroom_minor');
-                  onUpdateWalletAndCred(0, 5, 100);
-                  setStatusToast('😴 Slept soundly! Driver Energy restored to 100%.');
-                }}
-                className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
-              >
-                <Bed className="w-3.5 h-3.5" />
-                <span>SLEEP (100% ⚡)</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  if (walletNaira < 1500) {
-                    setStatusToast('⚠️ Need ₦1,500 to cook Jollof Rice & Plantain!');
-                    return;
-                  }
-                  jumpToRoom('kitchen_dining_area');
-                  onUpdateWalletAndCred(-1500, 3, Math.min(100, energy + 35));
-                  setStatusToast('🍛 Ate hot Jollof at the circular dining table (+35 Energy).');
-                }}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
-              >
-                <Utensils className="w-3.5 h-3.5" />
-                <span>EAT (₦1.5k)</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  jumpToRoom('main_living_recreation_room');
-                  onUpdateWalletAndCred(0, 4, Math.min(100, energy + 15));
-                  setStatusToast('🎱 Racked a frame on the green-felt pool table (+15 Energy)!');
-                }}
-                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
-              >
-                <Tv className="w-3.5 h-3.5" />
-                <span>POOL & TV</span>
-              </button>
-            </div>
-          </div>
-
-          {/* SUBTLE STATUS CAPTION */}
-          <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none bg-stone-950/80 border border-stone-800 px-3 py-1 rounded-full text-[11px] font-mono text-stone-300 shadow">
-            {statusToast} • <span className="text-amber-300">{currentRoomDef.name}</span>
           </div>
         </>
       )}

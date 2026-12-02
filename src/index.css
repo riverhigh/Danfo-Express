@@ -32,21 +32,10 @@
   animation: neon-pulse 1.8s infinite ease-in-out;
 }
 
-@media screen and (orientation: portrait) {
-  #root {
-    display: none;
-  }
-  body::before {
-    content: 'Danfo Express is Landscape Only. Please rotate your device.';
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 100vh;
-    background: #0c0a09;
-    color: #fbbf24;
-    font-size: 1.5rem;
-    font-weight: bold;
-    text-align: center;
-    padding: 2rem;
-  }
+.pb-safe {
+  padding-bottom: max(10px, env(safe-area-inset-bottom, 10px));
+}
+
+.pt-safe {
+  padding-top: max(10px, env(safe-area-inset-top, 10px));
 }

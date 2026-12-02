@@ -97,8 +97,8 @@ export const PwaInstallBanner: React.FC<PwaInstallBannerProps> = ({ forceShow = 
               </span>
             </div>
             <p className="text-xs text-stone-300 leading-snug">
-              Installing unlocks <strong className="text-white">Full-Screen Landscape Cockpit View</strong> (removes browser address bars),{' '}
-              <strong className="text-emerald-400">60 FPS Zero-Lag Steering</strong>, and <strong className="text-amber-300">Offline Lagos 3D Models</strong>!
+              Installing unlocks <strong className="text-white">Full-Screen Portrait Driving View</strong> (removes browser address bars),{' '}
+              <strong className="text-emerald-400">60 FPS Zero-Lag Thumb Steering</strong>, and <strong className="text-amber-300">Offline Lagos 3D Models</strong>!
             </p>
           </div>
         </div>
@@ -156,7 +156,7 @@ export const PwaInstallBanner: React.FC<PwaInstallBannerProps> = ({ forceShow = 
                   ANDROID PHONES & TABLETS (CHROME)
                 </div>
                 <div className="text-[11px] text-stone-300">
-                  Essential for full-screen landscape steering without browser bars.
+                  Essential for full-screen portrait driving without browser bars.
                 </div>
               </div>
             </div>
