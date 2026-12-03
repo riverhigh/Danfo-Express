@@ -741,6 +741,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   }, [onUpdateSave, addFeedMessage, handleBuyBoost]);
 
   const toggleDoor = () => {
+    if (gameStateRef.current.bus.id === 'KEKE_NAPEP') return;
     const nextDoor: DoorState = doorState === 'CLOSED' ? 'OPEN' : 'CLOSED';
     setDoorState(nextDoor); simRef.current.doorState = nextDoor;
     soundEngine.playDoorSlide(nextDoor === 'OPEN');
@@ -808,16 +809,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   }, [addFeedMessage]);
 
   const toggleStepDown = useCallback(() => {
+    const isKeke = gameStateRef.current.bus.id === 'KEKE_NAPEP';
     if (!simRef.current.isSteppedDown && simRef.current.speed > 14) {
-      addFeedMessage('⚠️ Slow down before stepping out of the Danfo bus!');
+      addFeedMessage(
+        isKeke
+          ? '⚠️ Slow down before stepping out of the Keke!'
+          : '⚠️ Slow down before stepping out of the Danfo bus!'
+      );
       return;
     }
     const nextStep = !simRef.current.isSteppedDown;
     simRef.current.isSteppedDown = nextStep;
     setIsSteppedDown(nextStep);
-    soundEngine.playDoorOpenClose();
+    if (!isKeke) {
+      soundEngine.playDoorOpenClose();
+    }
     if (nextStep) {
-      // Bring bus to a complete parked stop so it stays right beside the player
+      // Bring vehicle to a complete parked stop so it stays right beside the player
       simRef.current.speed = 0;
       setHudSpeed(0);
       inputsRef.current.gas = false;
@@ -832,7 +840,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       walkThirdPersonRef.current = false;
       setWalkThirdPerson(false);
 
-      if (simRef.current.doorState === 'CLOSED') {
+      if (!isKeke && simRef.current.doorState === 'CLOSED') {
         setDoorState('OPEN');
         simRef.current.doorState = 'OPEN';
         soundEngine.playDoorSlide(true);
@@ -848,9 +856,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const nearGas = (gameState.gasStations || []).find(
         (g) => Math.abs(g.distanceMarkerMeters - currentDist) <= 22
       );
-      const nearShop = (gameState.roadsideShops || []).find(
-        (s) => Math.abs(s.distanceMarkerMeters - currentDist) <= 22
-      );
 
       setActiveNpc(null);
       if (nearGas) {
@@ -858,7 +863,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (nearJunction) {
         addFeedMessage(`🚶 ON FOOT AT ${nearJunction.name.toUpperCase()}: Walk over to the shelter to talk to commuters!`);
       } else {
-        addFeedMessage('🚶 ON FOOT: Stepped out into compound! Use WASD or joystick to walk up to NPCs or back to your bus.');
+        addFeedMessage(
+          isKeke
+            ? '🚶 ON FOOT: Stepped off your Keke! Walk around or hop back on when ready.'
+            : '🚶 ON FOOT: Stepped out into compound! Use WASD or joystick to walk up to NPCs or back to your bus.'
+        );
       }
     } else {
       // RE-ENTERING DRIVER SEAT: driver turns on ignition to roll out!
@@ -866,26 +875,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       walkJoyRef.current.x = 0;
       walkJoyRef.current.y = 0;
       setWalkJoyVisual({ x: 0, y: 0 });
-      setDoorState('CLOSED');
-      simRef.current.doorState = 'CLOSED';
-      soundEngine.playDoorSlide(false);
+      if (!isKeke) {
+        setDoorState('CLOSED');
+        simRef.current.doorState = 'CLOSED';
+        soundEngine.playDoorSlide(false);
+      }
       const hasFuel = simRef.current.fuel > 0;
       const isHealthy = simRef.current.health > 0;
       inputsRef.current.gas = false;
       inputsRef.current.brake = false;
       lookRef.current.yaw = 0;
       lookRef.current.pitch = 0;
+      const rideLabel = isKeke ? 'KEKE SADDLE' : 'DRIVER SEAT';
       addFeedMessage(
         !hasFuel
-          ? '⛽ OUT OF FUEL: Back in driver seat, but tank is empty (0%)! Refuel before driving.'
+          ? `⛽ OUT OF FUEL: Back in ${rideLabel.toLowerCase()}, but tank is empty (0%)! Refuel before driving.`
           : !isHealthy
           ? '🔧 ENGINE DEAD (0% Health): Back in seat, repair engine at Mechanic before starting.'
           : inputsRef.current.isEngineRunning
-          ? '🚌 BACK IN DRIVER SEAT: Engine idling, ready to roll!'
-          : '🚌 BACK IN DRIVER SEAT: Tap 🔑 START ENGINE (or press K) to crank the engine!'
+          ? `${isKeke ? '🛺' : '🚌'} BACK IN ${rideLabel}: Engine idling, ready to roll!`
+          : `${isKeke ? '🛺' : '🚌'} BACK IN ${rideLabel}: Tap 🔑 START ENGINE (or press K) to crank the engine!`
       );
     }
-  }, [gameState.junctions, gameState.gasStations, gameState.roadsideShops, addFeedMessage]);
+  }, [gameState.junctions, gameState.gasStations, addFeedMessage]);
 
   // Walk Mode Virtual Analog Joystick Handlers (Uses pad center so tapping arrows OR dragging works!)
   const updateWalkJoystickFromClient = (clientX: number, clientY: number, centerX: number, centerY: number) => {
@@ -939,6 +951,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // Rear Boot (Luggage Trunk) Door Toggle — Opens outwards!
   const toggleBoot = () => {
+    if (gameStateRef.current.bus.id === 'KEKE_NAPEP') return;
     const nextBoot = bootState === 'CLOSED' ? 'OPEN' : 'CLOSED';
     setBootState(nextBoot);
     soundEngine.playBootDoorSound(nextBoot === 'OPEN');
@@ -1029,7 +1042,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const isKeke = gameStateRef.current.bus.id === 'KEKE_NAPEP';
       addFeedMessage(
         isKeke
-          ? `🛺 KEKE IS EMPTY (0/${cap}): Drive to a bus stop and open entry bar (O) to load passengers first!`
+          ? `🛺 KEKE IS EMPTY (0/${cap}): Pull up to a bus stop to load passengers!`
           : `🚌 VEHICLE IS EMPTY (0/${cap}): Drive to a bus stop and open the door (O) to load passengers first!`
       );
       return;
@@ -1936,7 +1949,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       // 5A-0. DIRECT DESTINATION BUS-STOP ALIGHTING CHECK
       // Runs independently of nearJunc/boardingTimer/cleared state so passengers ALWAYS drop off cleanly at their stop!
-      if (!sim.finished && !sim.isSteppedDown && (currentGameState.bus.passengers || []).length > 0) {
+      const isKekeVehicle = currentGameState.bus.id === 'KEKE_NAPEP';
+      if (!sim.finished && (currentGameState.bus.passengers || []).length > 0) {
         const matchedDrops: Array<{ p: Passenger; stop: JunctionStop }> = [];
         for (const p of currentGameState.bus.passengers || []) {
           if (alightedProcessedIdsRef.current.has(p.id) || overrunProcessedRef.current.has(p.id)) continue;
@@ -1948,17 +1962,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           );
           if (!destJ) continue;
           const distToStop = Math.abs(destJ.distanceMarkerMeters - sim.distanceTraveled);
-          if (distToStop <= 48 && (sim.speed <= 32 || sim.doorState === 'OPEN')) {
+          if (distToStop <= 55 && (sim.speed <= 48 || sim.doorState === 'OPEN' || sim.isSteppedDown)) {
             matchedDrops.push({ p, stop: destJ });
           }
         }
 
         if (matchedDrops.length > 0) {
-          if (sim.doorState === 'CLOSED') {
-            sim.doorState = 'OPEN';
-            setDoorState('OPEN');
+          if (!isKekeVehicle) {
+            if (sim.doorState === 'CLOSED') {
+              sim.doorState = 'OPEN';
+              setDoorState('OPEN');
+            }
+            soundEngine.playDoorSlide(true);
           }
-          soundEngine.playDoorSlide(true);
 
           const droppedIds = new Set(matchedDrops.map((m) => m.p.id));
           matchedDrops.forEach((m) => alightedProcessedIdsRef.current.add(m.p.id));
@@ -2024,7 +2040,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       if (nearJunc) {
         const distToJunc = nearJunc.distanceMarkerMeters - sim.distanceTraveled;
-        const isAtStop = Math.abs(distToJunc) <= 40 && sim.speed <= 22;
+        const isAtStop = Math.abs(distToJunc) <= 45 && sim.speed <= 24;
+        const doorReady = isKekeVehicle || sim.doorState === 'OPEN';
 
         // Bus-Stop-Only Waybill Offers (strictly offered at stops, never mid-highway!)
         if (
@@ -2054,7 +2071,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
 
         // Check if this stop has an active Waybill Delivery destination!
-        if (isAtStop && (sim.doorState === 'OPEN' || bootStateRef.current === 'OPEN') && currentGameState.activeDelivery) {
+        if (isAtStop && (isKekeVehicle || sim.doorState === 'OPEN' || bootStateRef.current === 'OPEN') && currentGameState.activeDelivery) {
           const delJob = currentGameState.activeDelivery;
           const isDeliveryMatch =
             delJob.destinationJunctionUid === nearJunc.uid ||
@@ -2085,7 +2102,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         // Faster boarding when AI Conductor is hired!
         const boardingInterval = currentGameState.conductor.hasConductor ? 0.38 : 0.58;
 
-        if (isAtStop && sim.doorState === 'OPEN' && !nearJunc.cleared) {
+        if (isAtStop && doorReady && !nearJunc.cleared) {
           boardingTimer += dt;
           sim.isBoarding = true;
 
@@ -2093,6 +2110,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             boardingTimer = 0;
 
             setGameState((prev) => {
+              const isKekeNow = prev.bus.id === 'KEKE_NAPEP';
               const updatedJuncs = [...prev.junctions];
               const activeJ = updatedJuncs.find((j) => j.uid === nearJunc!.uid);
               if (!activeJ || activeJ.cleared) return prev;
@@ -2135,7 +2153,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
               let credEarnedNow = 0;
               if (alightedCount > 0) {
-                soundEngine.playDoorSlide(true);
+                if (!isKekeNow) soundEngine.playDoorSlide(true);
                 credDropBufferRef.current += alightedCount;
                 credEarnedNow = Math.floor(credDropBufferRef.current / 5);
                 credDropBufferRef.current %= 5;
@@ -2145,10 +2163,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               const busCapacity = prev.bus.capacity || 14;
               const seatsUsed = remainingPassengers.length;
               let remainingWaiting = activeJ.waitingPassengersCount;
+              const currIndexInList = updatedJuncs.findIndex((j) => j.uid === activeJ.uid);
+              const downstreamStops = updatedJuncs.slice(currIndexInList + 1);
 
-              if (seatsUsed < busCapacity && remainingWaiting > 0) {
+              if (seatsUsed < busCapacity && remainingWaiting > 0 && downstreamStops.length > 0) {
                 const pendingCargo =
-                  pendingBootCargoRef.current && pendingBootCargoRef.current.stopUid === activeJ.uid
+                  !isKekeNow && pendingBootCargoRef.current && pendingBootCargoRef.current.stopUid === activeJ.uid
                     ? pendingBootCargoRef.current
                     : null;
 
@@ -2176,7 +2196,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   else if (chosenArch === 'AGBERO_TOUT') archLabel = '🗣️ Hustler';
                   else if (chosenArch === 'PREACHER') archLabel = '🤰 VIP Mama';
 
-                  const luggageChance = chosenArch === 'MARKET_WOMAN' ? 0.7 : 0.3;
+                  const luggageChance = isKekeNow ? 0 : chosenArch === 'MARKET_WOMAN' ? 0.7 : 0.3;
                   if (Math.random() < luggageChance) {
                     const luggageItems = ['Ghana-Must-Go Bag', 'Sack of Garri', 'Market Yam Basket', 'Carton of Goods', 'Travel Suitcase'];
                     const feeChoices = [250, 300, 350, 400, 500];
@@ -2186,8 +2206,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   }
                 }
 
-                // Require driver to OPEN BOOT before heavy-luggage passenger boards!
-                if (hasBootCargo && bootStateRef.current !== 'OPEN') {
+                // Require driver to OPEN BOOT before heavy-luggage passenger boards (buses/cars only)
+                if (!isKekeNow && hasBootCargo && bootStateRef.current !== 'OPEN') {
                   if (!pendingBootCargoRef.current) {
                     pendingBootCargoRef.current = {
                       stopUid: activeJ.uid,
@@ -2229,11 +2249,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   setBootCargoPrompt(null);
                 }
 
-                const currIndexInList = updatedJuncs.findIndex((j) => j.uid === activeJ.uid);
-                const downstreamStops = updatedJuncs.slice(currIndexInList + 1);
-                const targetStop = downstreamStops.length > 0
-                  ? downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))]
-                  : updatedJuncs[updatedJuncs.length - 1];
+                const targetStop = downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))];
 
                 const stopBaseFare = Math.max(300, activeJ.averageFare || 300);
                 const tripFareMult = prev.activeShift.fareMultiplier || 1.0;
@@ -2313,10 +2329,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 soundEngine.playCoin();
               }
 
-              const newSeatsUsed = remainingPassengers.length;
               activeJ.waitingPassengersCount = remainingWaiting;
-              const isCleared = remainingWaiting === 0 || newSeatsUsed >= busCapacity;
-              activeJ.cleared = isCleared;
+              activeJ.cleared = remainingWaiting === 0;
               activeJ.stopReached = true;
 
               if (cashCollected > 0) {
@@ -2369,10 +2383,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 (p.destination && j.name.toLowerCase().includes(p.destination.toLowerCase()))
           );
           if (!destJ) return false;
-          if ((sim.doorState === 'OPEN' || sim.speed <= 32) && Math.abs(sim.distanceTraveled - destJ.distanceMarkerMeters) <= 62) {
+          if ((sim.doorState === 'OPEN' || sim.speed <= 48 || sim.isSteppedDown) && Math.abs(sim.distanceTraveled - destJ.distanceMarkerMeters) <= 70) {
             return false;
           }
-          return sim.distanceTraveled > destJ.distanceMarkerMeters + 62;
+          return sim.distanceTraveled > destJ.distanceMarkerMeters + 70;
         });
 
         if (missedTargets.length > 0) {
@@ -2726,6 +2740,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // ── Retractable panel & Portrait HUD Helpers ──────────────────────────────────────
   const [showTopHUD, setShowTopHUD] = React.useState(true);
+  const isKekeRide = gameState.bus.id === 'KEKE_NAPEP';
   const passengersList = gameState.bus.passengers || [];
   const busCapacity = gameState.bus.capacity || 14;
   const distDisplay =
@@ -3128,7 +3143,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className={`grid ${isKekeRide ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5`}>
                   <button
                     onClick={() => {
                       handleCollectFares();
@@ -3146,17 +3161,44 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   >
                     Shout Stop
                   </button>
-                  <button
-                    onClick={toggleBoot}
-                    className={`py-2 px-2 rounded-xl border text-[11px] font-bold active:scale-95 ${
-                      bootState === 'OPEN'
-                        ? 'bg-amber-400 text-stone-950 border-amber-200'
-                        : 'bg-stone-900 border-stone-700 text-stone-200'
-                    }`}
-                  >
-                    Boot: {bootState}
-                  </button>
+                  {!isKekeRide && (
+                    <button
+                      onClick={toggleBoot}
+                      className={`py-2 px-2 rounded-xl border text-[11px] font-bold active:scale-95 ${
+                        bootState === 'OPEN'
+                          ? 'bg-amber-400 text-stone-950 border-amber-200'
+                          : 'bg-stone-900 border-stone-700 text-stone-200'
+                      }`}
+                    >
+                      Boot: {bootState}
+                    </button>
+                  )}
                 </div>
+
+                {passengersList.length > 0 ? (
+                  <div className="max-h-28 overflow-y-auto space-y-1 pr-0.5">
+                    {passengersList.map((pax) => {
+                      const destStop = gameState.junctions.find((j) =>
+                        pax.destinationUid ? j.uid === pax.destinationUid : j.destinationTag === pax.destination
+                      );
+                      return (
+                        <div
+                          key={pax.id}
+                          className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-stone-900/90 border border-white/10 text-[10px]"
+                        >
+                          <span className="text-white font-semibold truncate">{pax.name}</span>
+                          <span className="text-amber-300 font-mono truncate">
+                            → {destStop?.name || pax.destination}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-[10px] font-mono text-stone-400 text-center py-1">
+                    No passengers onboard — pull up to a bus stop to load!
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
                   <button
@@ -3418,7 +3460,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           )}
 
           {/* Heavy Luggage Boot Gate Prompt */}
-          {bootCargoPrompt && bootState === 'CLOSED' && !isSteppedDown && (
+          {!isKekeRide && bootCargoPrompt && bootState === 'CLOSED' && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-3.5 py-2 shadow-2xl flex items-center gap-3">
               <span className="text-xl shrink-0">🧳</span>
               <div className="flex-1 min-w-0">
@@ -3517,16 +3559,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <span>💳 POS</span>
                   </button>
                 )}
-                <button
-                  onClick={toggleDoor}
-                  className={`px-2 py-1 font-black text-[8px] font-['Bungee'] rounded-lg transition-transform active:scale-95 shadow shrink-0 ${
-                    doorState === 'CLOSED'
-                      ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
-                      : 'bg-rose-500 text-white'
-                  }`}
-                >
-                  {doorState === 'CLOSED' ? 'DOOR' : 'CLOSE'}
-                </button>
+                {!isKekeRide && (
+                  <button
+                    onClick={toggleDoor}
+                    className={`px-2 py-1 font-black text-[8px] font-['Bungee'] rounded-lg transition-transform active:scale-95 shadow shrink-0 ${
+                      doorState === 'CLOSED'
+                        ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                        : 'bg-rose-500 text-white'
+                    }`}
+                  >
+                    {doorState === 'CLOSED' ? 'DOOR' : 'CLOSE'}
+                  </button>
+                )}
               </div>
             );
           })()}
@@ -3637,7 +3681,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               onClick={toggleStepDown}
               className="px-5 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(245,158,11,0.5)] border-2 border-amber-300 flex items-center gap-2 animate-bounce"
             >
-              <span>🚌 GET IN DANFO BUS</span>
+              <span>{isKekeRide ? '🛺 GET ON KEKE' : '🚌 GET IN DANFO BUS'}</span>
               <span className="px-1.5 py-0.5 rounded bg-black/30 text-[9px] font-mono text-stone-900">[E / F]</span>
             </button>
           )}
@@ -3820,20 +3864,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 <span className="text-[7px] font-black leading-none mt-0.5">{isEngineRunning ? 'ON' : 'START'}</span>
               </button>
 
-              {/* 1. Passenger Door Toggle */}
-              <button
-                type="button"
-                onClick={toggleDoor}
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex flex-col items-center justify-center transition-all active:scale-90 ${
-                  doorState === 'OPEN'
-                    ? 'bg-amber-400 text-stone-950 shadow-md'
-                    : 'text-stone-200 hover:bg-white/10'
-                }`}
-                title="Toggle Passenger Door (O)"
-              >
-                {doorState === 'OPEN' ? <DoorOpen className="w-4 h-4" /> : <DoorClosed className="w-4 h-4" />}
-                <span className="text-[7px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
-              </button>
+              {/* 1. Passenger Door Toggle (Hidden on open-sided Keke) */}
+              {!isKekeRide && (
+                <button
+                  type="button"
+                  onClick={toggleDoor}
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex flex-col items-center justify-center transition-all active:scale-90 ${
+                    doorState === 'OPEN'
+                      ? 'bg-amber-400 text-stone-950 shadow-md'
+                      : 'text-stone-200 hover:bg-white/10'
+                  }`}
+                  title="Toggle Passenger Door (O)"
+                >
+                  {doorState === 'OPEN' ? <DoorOpen className="w-4 h-4" /> : <DoorClosed className="w-4 h-4" />}
+                  <span className="text-[7px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
+                </button>
+              )}
 
               {/* 2. Step Out / Walk Mode */}
               <button
@@ -4228,8 +4274,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 onClick={toggleStepDown}
                 className="px-4 py-3 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-2xl border-2 border-amber-200 active:scale-95 flex items-center gap-2"
               >
-                <span>🚌</span>
-                <span>GET IN BUS</span>
+                <span>{isKekeRide ? '🛺' : '🚌'}</span>
+                <span>{isKekeRide ? 'GET ON KEKE' : 'GET IN BUS'}</span>
               </button>
             </div>
           )}
@@ -4249,32 +4295,38 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 lookRef.current.yaw = 0;
                 lookRef.current.pitch = -0.04;
               }
-              addFeedMessage('🎯 Facing your parked yellow Danfo bus!');
+              addFeedMessage(
+                isKekeRide ? '🎯 Facing your parked yellow Keke!' : '🎯 Facing your parked yellow Danfo bus!'
+              );
             }}
             className="px-2.5 py-1 bg-stone-800 hover:bg-stone-700 text-amber-300 border border-amber-400/50 rounded-full text-[10px] font-mono font-bold active:scale-95 cursor-pointer"
           >
-            🎯 FACE BUS
+            {isKekeRide ? '🎯 FACE KEKE' : '🎯 FACE BUS'}
           </button>
-          <button
-            onClick={toggleDoor}
-            className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border active:scale-95 cursor-pointer ${
-              doorState === 'OPEN'
-                ? 'bg-amber-400 text-stone-950 border-amber-200'
-                : 'bg-stone-800 text-stone-200 border-stone-600'
-            }`}
-          >
-            🚪 DOOR: {doorState}
-          </button>
-          <button
-            onClick={toggleBoot}
-            className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border active:scale-95 cursor-pointer ${
-              bootState === 'OPEN'
-                ? 'bg-emerald-400 text-stone-950 border-emerald-200'
-                : 'bg-stone-800 text-stone-200 border-stone-600'
-            }`}
-          >
-            🧳 BOOT: {bootState}
-          </button>
+          {!isKekeRide && (
+            <>
+              <button
+                onClick={toggleDoor}
+                className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border active:scale-95 cursor-pointer ${
+                  doorState === 'OPEN'
+                    ? 'bg-amber-400 text-stone-950 border-amber-200'
+                    : 'bg-stone-800 text-stone-200 border-stone-600'
+                }`}
+              >
+                🚪 DOOR: {doorState}
+              </button>
+              <button
+                onClick={toggleBoot}
+                className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border active:scale-95 cursor-pointer ${
+                  bootState === 'OPEN'
+                    ? 'bg-emerald-400 text-stone-950 border-emerald-200'
+                    : 'bg-stone-800 text-stone-200 border-stone-600'
+                }`}
+              >
+                🧳 BOOT: {bootState}
+              </button>
+            </>
+          )}
           <button
             onClick={onOpenPhone}
             className="px-2.5 py-1 bg-violet-400/25 hover:bg-violet-400/35 text-violet-200 border border-violet-400/60 rounded-full text-[10px] font-mono font-bold active:scale-95 cursor-pointer flex items-center gap-1"

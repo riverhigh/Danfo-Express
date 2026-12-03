@@ -169,6 +169,7 @@ export class ThreeDrivingEngine {
   private bootLuggageGroup: THREE.Group;
   private bootInteriorLight!: THREE.PointLight;
   private conductorMesh: THREE.Group;
+  private playerDriverMesh: THREE.Group | null = null;
   private cabinPassengerMeshes: THREE.Group[] = [];
   private doorStepLight!: THREE.PointLight;
   private leftFrontWheel: THREE.Group;
@@ -406,6 +407,7 @@ export class ThreeDrivingEngine {
     this.bullBarMesh = busComponents.bullBar as any;
     this.roofSpeakersMesh = busComponents.speakers as any;
     this.underglowLight = busComponents.underglow;
+    this.playerDriverMesh = busComponents.driverMesh || null;
 
     // 6a. Distinct Bright Green/Red Sphere & Arrow Beacon on top of the Player's Bus (Layer 1 ONLY for Mini-Map!)
     this.miniMapPlayerBeacon = new THREE.Group();
@@ -5634,6 +5636,7 @@ export class ThreeDrivingEngine {
       bullBar,
       speakers: roofSpeakers,
       underglow,
+      driverMesh: driverGroup,
     } as any;
   }
 
@@ -5813,15 +5816,8 @@ export class ThreeDrivingEngine {
     rStripe2.position.set(0.646, 0.62, -0.82);
     keke.add(rightRearWall, rStripe1, rStripe2);
 
-    // SlidingDoor slot serves as the swinging/sliding right entry safety bar on the Keke!
+    // Open-sided Keke passenger bay (no doors)
     const slidingDoor = new THREE.Group();
-    slidingDoor.position.set(0.62, 0, 0);
-    const entryRail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.62, 10), chromeMat);
-    entryRail.rotation.x = Math.PI / 2;
-    entryRail.position.set(0, 0.82, -0.2);
-    const entryPanel = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, 0.58), yellowMat);
-    entryPanel.position.set(0, 0.62, -0.2);
-    slidingDoor.add(entryRail, entryPanel);
     keke.add(slidingDoor);
 
     // Sloping Front Nosecone / Apron + Stripes
@@ -6154,6 +6150,7 @@ export class ThreeDrivingEngine {
       bullBar,
       speakers,
       underglow,
+      driverMesh: riderGroup,
     } as any;
   }
 
@@ -6424,6 +6421,7 @@ export class ThreeDrivingEngine {
       bullBar,
       speakers,
       underglow,
+      driverMesh: null,
     } as any;
   }
 
@@ -8570,22 +8568,26 @@ export class ThreeDrivingEngine {
       rRevMat.emissiveIntensity = 0;
     }
 
-    // 6. Sliding Passenger Door / Keke Entry Rail Animation
-    const targetDoorPos = doorState === 'OPEN' ? 1.0 : 0.0;
-    this.doorSlidePos = THREE.MathUtils.lerp(this.doorSlidePos, targetDoorPos, dt * 8.5);
+    // 6. Sliding Passenger Door Animation (Keke is open-sided with no doors)
     if (isKekeVehicle) {
-      this.slidingDoorGroup.position.x = 0.62 + this.doorSlidePos * 0.08;
-      this.slidingDoorGroup.position.z = -this.doorSlidePos * 0.48;
-    } else if (isCompactVehicle) {
-      const baseDoorX = this.currentBusId === 'ARMY_JEEP' ? 1.06 : 0.98;
-      this.slidingDoorGroup.position.x = baseDoorX + this.doorSlidePos * 0.18;
-      this.slidingDoorGroup.position.z = -this.doorSlidePos * 0.72;
+      this.doorSlidePos = 1.0;
+      if (this.doorStepLight) {
+        this.doorStepLight.intensity = 0;
+      }
     } else {
-      this.slidingDoorGroup.position.z = -this.doorSlidePos * 1.35;
-      this.slidingDoorGroup.position.x = 1.18 + Math.sin(this.doorSlidePos * Math.PI * 0.5) * 0.14;
-    }
-    if (this.doorStepLight) {
-      this.doorStepLight.intensity = this.doorSlidePos * 2.8;
+      const targetDoorPos = doorState === 'OPEN' ? 1.0 : 0.0;
+      this.doorSlidePos = THREE.MathUtils.lerp(this.doorSlidePos, targetDoorPos, dt * 8.5);
+      if (isCompactVehicle) {
+        const baseDoorX = this.currentBusId === 'ARMY_JEEP' ? 1.06 : 0.98;
+        this.slidingDoorGroup.position.x = baseDoorX + this.doorSlidePos * 0.18;
+        this.slidingDoorGroup.position.z = -this.doorSlidePos * 0.72;
+      } else {
+        this.slidingDoorGroup.position.z = -this.doorSlidePos * 1.35;
+        this.slidingDoorGroup.position.x = 1.18 + Math.sin(this.doorSlidePos * Math.PI * 0.5) * 0.14;
+      }
+      if (this.doorStepLight) {
+        this.doorStepLight.intensity = this.doorSlidePos * 2.8;
+      }
     }
 
     // 6a. Dynamically show/hide 3D Seated Passengers inside the Danfo cabin matching exact passengerCount!
@@ -8594,16 +8596,23 @@ export class ThreeDrivingEngine {
       pMesh.visible = idx < currentPaxCount;
     });
 
-    // 6b. Rear Boot (Trunk) Door Animation & Load Check
-    const targetBootAngle = params.bootState === 'OPEN' ? Math.PI * 0.58 : 0.0;
-    this.bootDoorAngle = THREE.MathUtils.lerp(this.bootDoorAngle, targetBootAngle, dt * 6.5);
-    this.bootDoorGroup.rotation.x = this.bootDoorAngle;
-    const hasCargoLoad = Boolean(params.activeDelivery) || Boolean(params.hasBootCargo) || currentPaxCount > 0;
-    if (this.bootLuggageGroup) {
-      this.bootLuggageGroup.visible = this.bootDoorAngle > 0.12 && hasCargoLoad;
-    }
-    if (this.bootInteriorLight) {
-      this.bootInteriorLight.intensity = Math.max(0, this.bootDoorAngle) * 2.4;
+    // 6b. Rear Boot (Trunk) Door Animation & Load Check (Disabled on open Keke)
+    if (isKekeVehicle) {
+      this.bootDoorAngle = 0;
+      this.bootDoorGroup.rotation.x = 0;
+      if (this.bootLuggageGroup) this.bootLuggageGroup.visible = false;
+      if (this.bootInteriorLight) this.bootInteriorLight.intensity = 0;
+    } else {
+      const targetBootAngle = params.bootState === 'OPEN' ? Math.PI * 0.58 : 0.0;
+      this.bootDoorAngle = THREE.MathUtils.lerp(this.bootDoorAngle, targetBootAngle, dt * 6.5);
+      this.bootDoorGroup.rotation.x = this.bootDoorAngle;
+      const hasCargoLoad = Boolean(params.activeDelivery) || Boolean(params.hasBootCargo) || currentPaxCount > 0;
+      if (this.bootLuggageGroup) {
+        this.bootLuggageGroup.visible = this.bootDoorAngle > 0.12 && hasCargoLoad;
+      }
+      if (this.bootInteriorLight) {
+        this.bootInteriorLight.intensity = Math.max(0, this.bootDoorAngle) * 2.4;
+      }
     }
 
     // 7. Conductor Character Positioning (Stands cleanly outside open sliding door step-well, never inside bus body)
@@ -8663,6 +8672,10 @@ export class ThreeDrivingEngine {
     const modeKey = isSteppedDown ? (activeWalk3P ? 'WALK_3P' : 'WALK_1P') : params.cameraMode;
     const modeJustChanged = modeKey !== this.lastCameraModeKey;
     this.lastCameraModeKey = modeKey;
+
+    if (this.playerDriverMesh) {
+      this.playerDriverMesh.visible = !isSteppedDown && params.cameraMode !== 'FIRST_PERSON';
+    }
 
     if (isSteppedDown) {
       this.camera.up.set(0, 1, 0);
@@ -8980,10 +8993,14 @@ export class ThreeDrivingEngine {
 
     // 13. Junction Bus Stops Positioning & Fearful / Boarding Commuter Animation (Curb-Only + Waybill Beacon)
     this.junctionMeshes.forEach((jMesh) => {
+      const liveJunc = junctions?.find((j) => j.uid === jMesh.junction.uid);
+      if (liveJunc) {
+        jMesh.junction = liveJunc;
+      }
       jMesh.group.position.z = jMesh.junction.distanceMarkerMeters;
       const relZ = jMesh.junction.distanceMarkerMeters - busZ;
 
-      const isAtThisStop = Math.abs(relZ) < 18;
+      const isAtThisStop = Math.abs(relZ) <= 45;
       const isCleared = jMesh.junction.cleared;
 
       const isDeliveryTarget = params.activeDelivery && (
@@ -9003,7 +9020,7 @@ export class ThreeDrivingEngine {
         jMesh.passengers.forEach((p) => {
           p.visible = false;
         });
-      } else if (isAtThisStop && isBoardingPassengers && doorState === 'OPEN' && speedKmH < 8) {
+      } else if (isAtThisStop && isBoardingPassengers && (isKekeVehicle || doorState === 'OPEN') && speedKmH <= 24) {
         const doorWorldX =
           this.busRoot.position.x +
           1.25 * Math.cos(this.busHeadingYaw) +
