@@ -1025,7 +1025,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const handleCollectFares = useCallback(() => {
     const currentPassengers = gameStateRef.current.bus.passengers || [];
     if (currentPassengers.length === 0) {
-      addFeedMessage('🚌 BUS IS EMPTY (0/14): Drive to a bus stop and open the sliding door (O) to load passengers first!');
+      const cap = gameStateRef.current.bus.capacity || 3;
+      const isKeke = gameStateRef.current.bus.id === 'KEKE_NAPEP';
+      addFeedMessage(
+        isKeke
+          ? `🛺 KEKE IS EMPTY (0/${cap}): Drive to a bus stop and open entry bar (O) to load passengers first!`
+          : `🚌 VEHICLE IS EMPTY (0/${cap}): Drive to a bus stop and open the door (O) to load passengers first!`
+      );
       return;
     }
     const unpaidPassengers = currentPassengers.filter((p) => !p.paid);
@@ -3356,7 +3362,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     const cap = gameState.bus.capacity || 14;
                     const curr = passengersCountRef.current;
                     if (curr >= cap) {
-                      addFeedMessage('🚌 FULL LOAD (14/14)! Drive to the next stop to drop passengers!');
+                      addFeedMessage(`🚌 FULL LOAD (${cap}/${cap})! Drive to the next stop to drop passengers!`);
                       return;
                     }
                     const seatsLeft = cap - curr;

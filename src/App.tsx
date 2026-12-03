@@ -13,6 +13,7 @@ import {
   ShiftResultData,
   MissionGoal,
   BusUpgrades,
+  BusModelId,
   SaveSlotId,
   DrivingControlMode,
 } from './types/game';
@@ -128,13 +129,37 @@ export default function App() {
   // 2D Banking Hall & POS Stand
   const [isBankModalOpen, setIsBankModalOpen] = useState<boolean>(false);
   const [bankModalMode, setBankModalMode] = useState<BankingHallMode>('POS_KIOSK');
+  const [showDanfoOfferModal, setShowDanfoOfferModal] = useState<boolean>(false);
+
+  const totalSavingsNaira = walletNaira + bankBalanceNaira;
+  const isDanfoOverdue = Boolean(
+    saveData.danfoDealAccepted &&
+      !saveData.danfoPaidOff &&
+      (saveData.danfoLoanBalanceNaira ?? 0) > 0 &&
+      (saveData.dayNumber || 1) > (saveData.danfoNextPaymentDay || 0) + 1
+  );
+
+  const danfoLoanState = {
+    unlocked: Boolean(saveData.danfoOfferUnlocked),
+    accepted: Boolean(saveData.danfoDealAccepted),
+    balanceNaira: saveData.danfoLoanBalanceNaira ?? 0,
+    installmentNaira: saveData.danfoWeeklyInstallmentNaira ?? 50000,
+    nextPayDay: saveData.danfoNextPaymentDay ?? 0,
+    weeksPaid: saveData.danfoWeeksPaid ?? 0,
+    paidOff: Boolean(saveData.danfoPaidOff),
+    currentDay: saveData.dayNumber || 1,
+  };
 
   const [driverNameInput, setDriverNameInput] = useState<string>(saveData.playerName || 'Captain');
 
   // Active driving feed
-  const [actionFeed, setActionFeed] = useState<string[]>([
-    '🚌 Parked at Oshodi Motor Park (0/14 seats). Drive out the gate to Mangoro / Cement (150m) to load your first passengers!',
-  ]);
+  const [actionFeed, setActionFeed] = useState<string[]>(() => {
+    const startPreset = BUS_PRESETS[saveData.selectedBusId] || BUS_PRESETS.KEKE_NAPEP;
+    const icon = startPreset.id === 'KEKE_NAPEP' ? '🛺' : '🚌';
+    return [
+      `${icon} Parked at Oshodi Motor Park (0/${startPreset.capacity} seats). Drive out the gate to Mangoro / Cement (150m) to load your first passengers!`,
+    ];
+  });
 
   const addFeedMessage = useCallback((msg: string) => {
     setActionFeed((prev) => [msg, ...prev.slice(0, 4)]);
@@ -145,17 +170,18 @@ export default function App() {
     setIsBankModalOpen(true);
   }, []);
 
-  // Bus starts empty (0/14 seats) at Motor Park Bay — every passenger boards on the route
+  // Starter ride begins empty at Motor Park Bay — every passenger boards on the route
   const createInitialPassengers = (): Passenger[] => [];
 
   const [gameState, setGameState] = useState<GameState>(() => {
     const startMinutes = saveData.worldMinutes ?? 480;
     const isNight = isNightWorldMinutes(startMinutes);
     const shift = TRIP_CONFIGS[isNight ? 'NIGHT' : 'DAY'];
-    const bus = JSON.parse(JSON.stringify(BUS_PRESETS[saveData.selectedBusId] || BUS_PRESETS.RUSTIC_VAN));
-    bus.id = saveData.selectedBusId || 'RUSTIC_VAN';
+    const bus = JSON.parse(JSON.stringify(BUS_PRESETS[saveData.selectedBusId] || BUS_PRESETS.KEKE_NAPEP));
+    bus.id = saveData.selectedBusId || 'KEKE_NAPEP';
     bus.durability = saveData.busDurability ?? 100;
     bus.passengers = createInitialPassengers();
+    const isKekeStarter = bus.id === 'KEKE_NAPEP';
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
 
     return {
@@ -169,10 +195,10 @@ export default function App() {
       worldMinutes: startMinutes,
       bus: bus,
       conductor: {
-        hasConductor: true,
+        hasConductor: !isKekeStarter,
         id: 'rasaki',
-        name: 'Rasaki Catch-It',
-        nickname: 'Agbero Pro',
+        name: isKekeStarter ? 'Solo Rider' : 'Rasaki Catch-It',
+        nickname: isKekeStarter ? 'Owner-Rider' : 'Agbero Pro',
         energy: 100,
         callingLocation: false,
         hangingOutDoor: false,
@@ -217,12 +243,13 @@ export default function App() {
   });
 
   const syncGameStateFromSave = useCallback((loaded: SaveData) => {
-    const baseBus = BUS_PRESETS[loaded.selectedBusId] || BUS_PRESETS.RUSTIC_VAN;
+    const baseBus = BUS_PRESETS[loaded.selectedBusId] || BUS_PRESETS.KEKE_NAPEP;
     const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
-    bus.id = loaded.selectedBusId || 'RUSTIC_VAN';
+    bus.id = loaded.selectedBusId || 'KEKE_NAPEP';
     bus.upgrades = { ...bus.upgrades, ...(loaded.busUpgrades || {}) };
     bus.durability = loaded.busDurability ?? 100;
     bus.passengers = createInitialPassengers();
+    const isKekeStarter = bus.id === 'KEKE_NAPEP';
     const loadedMinutes = loaded.worldMinutes ?? 480;
     const loadedIsNight = isNightWorldMinutes(loadedMinutes);
     setSelectedTripMode(loadedIsNight ? 'NIGHT' : 'DAY');
@@ -231,6 +258,12 @@ export default function App() {
       ...prev,
       screen: 'MENU',
       bus,
+      conductor: {
+        ...prev.conductor,
+        hasConductor: !isKekeStarter,
+        name: isKekeStarter ? 'Solo Rider' : 'Rasaki Catch-It',
+        nickname: isKekeStarter ? 'Owner-Rider' : 'Agbero Pro',
+      },
       dayNumber: loaded.dayNumber || 1,
       worldMinutes: loadedMinutes,
       shiftClockDisplay: formatWorldClock(loadedMinutes),
@@ -345,8 +378,280 @@ export default function App() {
     );
   }, [walletNaira, bankBalanceNaira, saveData.dayNumber, gameState.dayNumber, updateSave, addFeedMessage]);
 
+  // Trigger Brother Chinedu's Rustic Danfo offer once total cash reaches ₦200,000
+  useEffect(() => {
+    if (
+      activeSlotId !== null &&
+      totalSavingsNaira >= 200000 &&
+      !saveData.danfoOfferUnlocked &&
+      !saveData.danfoDealAccepted
+    ) {
+      updateSave({ danfoOfferUnlocked: true });
+      setGameState((prev) => {
+        const alreadyHasOffer = prev.messages?.some((m) => m.id === 'msg-chinedu-danfo-offer');
+        if (alreadyHasOffer) return prev;
+        return {
+          ...prev,
+          messages: [
+            {
+              id: 'msg-chinedu-danfo-offer',
+              sender: 'Brother Chinedu (Park Chairman)',
+              avatar: '🚌',
+              preview: 'Your Rustic Danfo Ready — ₦200k Down!',
+              fullText:
+                'My guy, you don hustle well since you comot! I don hold one solid yellow Rustic Danfo (14-seater) for you. Drop ₦200,000 down payment now, take the keys immediately, and balance the remaining ₦350,000 at ₦50,000 per week (7 days).',
+              timestamp: 'Just now',
+              unread: true,
+              actionRequired: 'DANFO_OFFER',
+              costNaira: 200000,
+            },
+            ...(prev.messages || []),
+          ],
+        };
+      });
+      soundEngine.playUpgradeChime();
+      addFeedMessage('📞 BROTHER CHINEDU: You hit ₦200k! Accept his Rustic Danfo Work & Pay deal (₦200k down + ₦50k/week).');
+      setShowDanfoOfferModal(true);
+    }
+  }, [
+    activeSlotId,
+    totalSavingsNaira,
+    saveData.danfoOfferUnlocked,
+    saveData.danfoDealAccepted,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  // Inject weekly installment reminder message when payment day arrives
+  useEffect(() => {
+    if (
+      activeSlotId !== null &&
+      saveData.danfoDealAccepted &&
+      !saveData.danfoPaidOff &&
+      (saveData.danfoLoanBalanceNaira ?? 0) > 0 &&
+      (saveData.dayNumber || 1) >= (saveData.danfoNextPaymentDay || 999)
+    ) {
+      const dueDay = saveData.danfoNextPaymentDay || 1;
+      const dueAmt = Math.min(
+        saveData.danfoWeeklyInstallmentNaira || 50000,
+        saveData.danfoLoanBalanceNaira || 0
+      );
+      const msgId = `msg-chinedu-weekly-due-${dueDay}`;
+      setGameState((prev) => {
+        if (prev.messages?.some((m) => m.id === msgId)) return prev;
+        return {
+          ...prev,
+          messages: [
+            {
+              id: msgId,
+              sender: 'Brother Chinedu (Park Chairman)',
+              avatar: '🚌',
+              preview: `Weekly Danfo Payment Due (₦${dueAmt.toLocaleString()})`,
+              fullText: `Day ${saveData.dayNumber || 1} update: Your weekly Work & Pay installment of ₦${dueAmt.toLocaleString()} for the Rustic Danfo is due. Balance left: ₦${(saveData.danfoLoanBalanceNaira || 0).toLocaleString()}. Pay promptly so park boys no lock your Danfo keys!`,
+              timestamp: `Day ${saveData.dayNumber || 1}`,
+              unread: true,
+              actionRequired: 'DANFO_WEEKLY_PAY',
+              costNaira: dueAmt,
+            },
+            ...(prev.messages || []),
+          ],
+        };
+      });
+    }
+  }, [
+    activeSlotId,
+    saveData.danfoDealAccepted,
+    saveData.danfoPaidOff,
+    saveData.danfoLoanBalanceNaira,
+    saveData.danfoWeeklyInstallmentNaira,
+    saveData.danfoNextPaymentDay,
+    saveData.dayNumber,
+  ]);
+
+  // Accept Brother Chinedu's ₦200,000 down-payment Rustic Danfo deal
+  const handleAcceptFriendDanfoOffer = useCallback((): boolean => {
+    if (saveData.danfoDealAccepted) return false;
+    const downPayment = 200000;
+    if (totalSavingsNaira < downPayment) {
+      addFeedMessage(
+        `⚠️ Need ₦200,000 total cash (Wallet + Bank) for the Rustic Danfo down payment. Current total: ₦${totalSavingsNaira.toLocaleString()}.`
+      );
+      return false;
+    }
+    const fromBank = Math.min(bankBalanceNaira, downPayment);
+    const fromWallet = downPayment - fromBank;
+    const nextBank = bankBalanceNaira - fromBank;
+    const nextWallet = Math.max(0, walletNaira - fromWallet);
+    const nextOwned = Array.from(
+      new Set([...(saveData.ownedVehicles || ['KEKE_NAPEP']), 'RUSTIC_VAN'])
+    ) as BusModelId[];
+    const nextPayDay = (saveData.dayNumber || 1) + 7;
+
+    updateSave({
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      ownedVehicles: nextOwned,
+      selectedBusId: 'RUSTIC_VAN',
+      danfoOfferUnlocked: true,
+      danfoDealAccepted: true,
+      danfoLoanBalanceNaira: 350000,
+      danfoWeeklyInstallmentNaira: 50000,
+      danfoNextPaymentDay: nextPayDay,
+      danfoWeeksPaid: 0,
+      danfoPaidOff: false,
+    });
+
+    const rusticBus = JSON.parse(JSON.stringify(BUS_PRESETS.RUSTIC_VAN));
+    rusticBus.id = 'RUSTIC_VAN';
+    rusticBus.upgrades = { ...rusticBus.upgrades, ...(saveData.busUpgrades || {}) };
+    rusticBus.durability = saveData.busDurability ?? 100;
+    rusticBus.passengers = [];
+
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      bus: rusticBus,
+      conductor: {
+        ...prev.conductor,
+        hasConductor: true,
+        id: 'rasaki',
+        name: 'Rasaki Catch-It',
+        nickname: 'Agbero Pro',
+      },
+      messages: (prev.messages || []).map((m) =>
+        m.id === 'msg-chinedu-danfo-offer' ? { ...m, unread: false, actionRequired: undefined } : m
+      ),
+    }));
+
+    soundEngine.playUpgradeChime();
+    setShowDanfoOfferModal(false);
+    addFeedMessage(
+      `🚌 RUSTIC DANFO UNLOCKED! Paid ₦200,000 down. Balance: ₦350,000 (₦50,000/week, 1st payment due Day ${nextPayDay}).`
+    );
+    return true;
+  }, [
+    saveData.danfoDealAccepted,
+    saveData.ownedVehicles,
+    saveData.dayNumber,
+    saveData.busUpgrades,
+    saveData.busDurability,
+    totalSavingsNaira,
+    bankBalanceNaira,
+    walletNaira,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  // Pay weekly ₦50,000 installment on Brother Chinedu's Rustic Danfo
+  const handlePayDanfoWeeklyInstallment = useCallback((): boolean => {
+    const remaining = saveData.danfoLoanBalanceNaira ?? 0;
+    if (!saveData.danfoDealAccepted || saveData.danfoPaidOff || remaining <= 0) {
+      return false;
+    }
+    const due = Math.min(saveData.danfoWeeklyInstallmentNaira || 50000, remaining);
+    if (totalSavingsNaira < due) {
+      addFeedMessage(
+        `⚠️ Need ₦${due.toLocaleString()} (Wallet + Bank) to pay this week's Danfo installment! Drive your Keke to raise cash.`
+      );
+      return false;
+    }
+    const fromBank = Math.min(bankBalanceNaira, due);
+    const fromWallet = due - fromBank;
+    const nextBank = bankBalanceNaira - fromBank;
+    const nextWallet = Math.max(0, walletNaira - fromWallet);
+    const nextBal = Math.max(0, remaining - due);
+    const nextWeeks = (saveData.danfoWeeksPaid || 0) + 1;
+    const isPaidOff = nextBal === 0;
+    const nextPayDay = isPaidOff
+      ? 0
+      : Math.max((saveData.danfoNextPaymentDay || saveData.dayNumber || 1) + 7, (saveData.dayNumber || 1) + 7);
+
+    updateSave({
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      danfoLoanBalanceNaira: nextBal,
+      danfoWeeksPaid: nextWeeks,
+      danfoNextPaymentDay: nextPayDay,
+      danfoPaidOff: isPaidOff,
+    });
+
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      messages: (prev.messages || []).map((m) =>
+        m.actionRequired === 'DANFO_WEEKLY_PAY'
+          ? { ...m, unread: false, actionRequired: undefined }
+          : m
+      ),
+    }));
+
+    soundEngine.playBankTellerStamp();
+    soundEngine.playCoin();
+    addFeedMessage(
+      isPaidOff
+        ? `🎉 DANFO PAID IN FULL! You cleared all 7 weekly installments — the Rustic Danfo is 100% yours!`
+        : `✅ WEEK ${nextWeeks} PAID (₦${due.toLocaleString()})! Remaining Danfo balance: ₦${nextBal.toLocaleString()} (Next due Day ${nextPayDay}).`
+    );
+    return true;
+  }, [
+    saveData.danfoLoanBalanceNaira,
+    saveData.danfoDealAccepted,
+    saveData.danfoPaidOff,
+    saveData.danfoWeeklyInstallmentNaira,
+    saveData.danfoWeeksPaid,
+    saveData.danfoNextPaymentDay,
+    saveData.dayNumber,
+    totalSavingsNaira,
+    bankBalanceNaira,
+    walletNaira,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  // Switch between owned vehicles in Garage (e.g. Keke Maruwa <-> Rustic Danfo)
+  const handleSelectVehicle = useCallback(
+    (vId: BusModelId) => {
+      if (vId === 'RUSTIC_VAN' && isDanfoOverdue) {
+        addFeedMessage(
+          '🔒 OVERDUE WEEKLY PAYMENT: Pay your ₦50,000 weekly installment to unlock the Rustic Danfo keys, or drive your Keke Maruwa!'
+        );
+        return;
+      }
+      const baseBus = BUS_PRESETS[vId] || BUS_PRESETS.KEKE_NAPEP;
+      const nextBus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
+      nextBus.id = vId;
+      nextBus.upgrades = { ...nextBus.upgrades, ...(saveData.busUpgrades || {}) };
+      nextBus.durability = saveData.busDurability ?? 100;
+      nextBus.passengers = [];
+      const isKeke = vId === 'KEKE_NAPEP';
+
+      updateSave({ selectedBusId: vId });
+      setGameState((prev) => ({
+        ...prev,
+        bus: nextBus,
+        conductor: {
+          ...prev.conductor,
+          hasConductor: !isKeke,
+          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
+          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
+        },
+      }));
+      soundEngine.playHorn(false);
+      addFeedMessage(`🚘 GARAGE: Switched active ride to ${nextBus.name} (${nextBus.capacity} seats).`);
+    },
+    [isDanfoOverdue, saveData.busUpgrades, saveData.busDurability, updateSave, addFeedMessage]
+  );
+
   // Start 3D Mission
   const handleStartMission = (mission: MissionGoal) => {
+    if (selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
+      addFeedMessage(
+        '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!'
+      );
+      return;
+    }
     if (saveData.needsEndOfDayDeposit && walletNaira > 5000) {
       addFeedMessage('🏛️ END-OF-DAY RULE: Deposit your excess day cash into the bank before starting a new trip!');
       openPosOrBank('BANK_HALL');
@@ -354,10 +659,12 @@ export default function App() {
     }
 
     const tripCfg = TRIP_CONFIGS[selectedTripMode];
-    const baseBus = BUS_PRESETS[selectedBusId] || BUS_PRESETS['RUSTIC_VAN'];
+    const baseBus = BUS_PRESETS[selectedBusId] || BUS_PRESETS['KEKE_NAPEP'];
     const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
+    bus.id = selectedBusId || 'KEKE_NAPEP';
     bus.upgrades = { ...bus.upgrades, ...(saveData.busUpgrades || {}), ...gameState.bus.upgrades };
     bus.passengers = createInitialPassengers();
+    const isKeke = bus.id === 'KEKE_NAPEP';
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
 
     setGameState((prev) => ({
@@ -375,6 +682,9 @@ export default function App() {
       bus: bus,
       conductor: {
         ...prev.conductor,
+        hasConductor: !isKeke,
+        name: isKeke ? 'Solo Rider' : prev.conductor.name,
+        nickname: isKeke ? 'Owner-Rider' : prev.conductor.nickname,
         collectedCash: 0,
       },
       distanceTraveledMeters: 0,
@@ -395,6 +705,12 @@ export default function App() {
 
   // Start Career Trip from current in-game time (Day or Night chosen automatically by current clock)
   const handleStartShift = (isMultiplayerConvoy: boolean = false) => {
+    if (selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
+      addFeedMessage(
+        '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!'
+      );
+      return;
+    }
     if (saveData.needsEndOfDayDeposit && walletNaira > 5000) {
       addFeedMessage('🏛️ END-OF-DAY RULE: Deposit your excess day cash at the bank before starting tomorrow!');
       openPosOrBank('BANK_HALL');
@@ -405,11 +721,13 @@ export default function App() {
     const currentIsNight = isNightWorldMinutes(currentMinutes);
     const currentClock = formatWorldClock(currentMinutes);
     const shift = TRIP_CONFIGS[currentIsNight ? 'NIGHT' : 'DAY'];
-    const baseBus = BUS_PRESETS[selectedBusId] || BUS_PRESETS['RUSTIC_VAN'];
+    const baseBus = BUS_PRESETS[selectedBusId] || BUS_PRESETS['KEKE_NAPEP'];
     const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
+    bus.id = selectedBusId || 'KEKE_NAPEP';
     bus.upgrades = { ...bus.upgrades, ...(saveData.busUpgrades || {}), ...gameState.bus.upgrades };
     bus.durability = saveData.busDurability ?? gameState.bus.durability ?? 100;
     bus.passengers = createInitialPassengers();
+    const isKeke = bus.id === 'KEKE_NAPEP';
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
 
     setGameState((prev) => ({
@@ -430,6 +748,9 @@ export default function App() {
       bus: bus,
       conductor: {
         ...prev.conductor,
+        hasConductor: !isKeke,
+        name: isKeke ? 'Solo Rider' : prev.conductor.name,
+        nickname: isKeke ? 'Owner-Rider' : prev.conductor.nickname,
         collectedCash: 0,
       },
       distanceTraveledMeters: 0,
@@ -444,7 +765,7 @@ export default function App() {
 
     addFeedMessage(
       isMultiplayerConvoy
-        ? `🌐 MULTIPLAYER CONVOY LIVE (Room ${mpRoomCode}): Race rival Danfos from Ikeja Along ➔ Maryland ➔ Oshodi ➔ CMS!`
+        ? `🌐 MULTIPLAYER CONVOY LIVE (Room ${mpRoomCode}): Race rival riders from Ikeja Along ➔ Maryland ➔ Oshodi ➔ CMS!`
         : currentIsNight
         ? `🌙 NIGHT SHIFT (${currentClock}): Headlights & +60% fares active! Start engine to move.`
         : `☀️ DAY SHIFT (${currentClock}): Parked at Oshodi Motor Park! Start your engine and pull out onto the road.`
@@ -599,7 +920,7 @@ export default function App() {
   );
 
   const unreadCount = gameState.messages?.filter((m) => m.unread).length || 0;
-  const activeBusPreset = BUS_PRESETS[selectedBusId] || BUS_PRESETS['RUSTIC_VAN'];
+  const activeBusPreset = BUS_PRESETS[selectedBusId] || BUS_PRESETS['KEKE_NAPEP'];
 
   // Drain Needs globally every 5 seconds while driving
   useEffect(() => {
@@ -637,8 +958,8 @@ export default function App() {
           syncGameStateFromSave(created);
           setPendingNewSlotId(null);
           addFeedMessage(
-            `🎉 Slot 0${pendingNewSlotId} ready! Welcome to Lagos, ${created.playerName}! Your customized ${
-              (BUS_PRESETS[created.selectedBusId] || BUS_PRESETS.RUSTIC_VAN).name
+            `🎉 Slot 0${pendingNewSlotId} ready! Out after 8 years inside — welcome back to Lagos, ${created.playerName}! Your free ${
+              (BUS_PRESETS[created.selectedBusId] || BUS_PRESETS.KEKE_NAPEP).name
             } is parked at Oshodi.`
           );
         }}
@@ -726,6 +1047,9 @@ export default function App() {
           addFeedMessage={addFeedMessage}
           onOpenPosOrBank={openPosOrBank}
           onUpdateBalances={handleUpdateWalletAndBank}
+          danfoLoanState={danfoLoanState}
+          onAcceptDanfoOffer={handleAcceptFriendDanfoOffer}
+          onPayDanfoWeekly={handlePayDanfoWeeklyInstallment}
           onStartShift={() => {
             setIsPhoneOpen(false);
             setIsHome2DOpen(false);
@@ -856,7 +1180,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b border-stone-800/80 pb-4 sm:pb-5">
                   <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                     <div className="w-12 h-12 sm:w-16 sm:h-16 shrink-0 rounded-2xl bg-amber-400 border-2 border-amber-200 flex items-center justify-center text-2xl sm:text-3xl shadow-lg">
-                      🚌
+                      {selectedBusId === 'KEKE_NAPEP' ? '🛺' : '🚌'}
                     </div>
                     <div className="min-w-0">
                       <div className="text-[10px] sm:text-xs font-mono font-bold text-amber-400 uppercase tracking-widest">
@@ -876,6 +1200,142 @@ export default function App() {
                     <div className="text-sm font-black text-amber-400">{streetCred} Cred</div>
                   </div>
                 </div>
+
+                {/* 8-Year Comeback Goal / Garage Switcher & Brother Chinedu Work & Pay Loan */}
+                {!saveData.danfoDealAccepted ? (
+                  <div className="bg-stone-950/90 border border-amber-500/40 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-mono font-black text-amber-400 uppercase tracking-wider">
+                          CHAPTER 1 • OUT AFTER 8 YEARS INSIDE
+                        </div>
+                        <div className="text-sm font-bold text-white mt-0.5">
+                          Hustle Keke Maruwa to ₦200,000 for Brother Chinedu&apos;s Rustic Danfo
+                        </div>
+                      </div>
+                      <div className="text-right font-mono">
+                        <div className="text-[10px] text-stone-400 uppercase">Total Savings</div>
+                        <div className="text-sm font-black text-emerald-400">
+                          ₦{totalSavingsNaira.toLocaleString()} / ₦200,000
+                        </div>
+                      </div>
+                    </div>
+                    <div className="w-full h-2.5 bg-stone-900 rounded-full overflow-hidden border border-stone-800">
+                      <div
+                        className="h-full bg-amber-400 transition-all duration-300"
+                        style={{ width: `${Math.min(100, Math.round((totalSavingsNaira / 200000) * 100))}%` }}
+                      />
+                    </div>
+                    {totalSavingsNaira >= 200000 ? (
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-1">
+                        <p className="text-xs text-emerald-300 font-mono">
+                          Brother Chinedu&apos;s 14-seat Rustic Danfo is ready! Drop ₦200,000 down and pay ₦50,000/week for 7 weeks.
+                        </p>
+                        <button
+                          onClick={handleAcceptFriendDanfoOffer}
+                          className="px-4 py-2.5 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black font-mono text-xs rounded-xl shrink-0 cursor-pointer"
+                        >
+                          ACCEPT CHINEDU&apos;S DANFO (₦200K DOWN)
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-stone-400 font-mono">
+                        Free Keke Maruwa (3 seats) unlocked. Save ₦{(200000 - totalSavingsNaira).toLocaleString()} more across Wallet + Bank to unlock your friend&apos;s Rustic Danfo deal.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="bg-stone-950/90 border border-stone-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-mono font-black text-amber-400 uppercase tracking-wider">
+                          GARAGE &amp; WORK &amp; PAY PLAN
+                        </div>
+                        <div className="text-xs text-stone-300 mt-0.5">
+                          Switch your active vehicle or settle Brother Chinedu&apos;s weekly Danfo installment
+                        </div>
+                      </div>
+                      <div className="text-right font-mono">
+                        {saveData.danfoPaidOff || (saveData.danfoLoanBalanceNaira ?? 0) === 0 ? (
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-[11px] font-black">
+                            PAID IN FULL
+                          </span>
+                        ) : isDanfoOverdue ? (
+                          <span className="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/60 text-rose-300 text-[11px] font-black">
+                            OVERDUE (DUE DAY {saveData.danfoNextPaymentDay})
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-bold">
+                            DUE DAY {saveData.danfoNextPaymentDay}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Owned Vehicles Garage Switcher */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {(saveData.ownedVehicles || ['KEKE_NAPEP']).map((vId) => {
+                        const preset = BUS_PRESETS[vId];
+                        if (!preset) return null;
+                        const isEquipped = selectedBusId === vId;
+                        const lockedByOverdue = vId === 'RUSTIC_VAN' && isDanfoOverdue;
+                        return (
+                          <button
+                            key={vId}
+                            onClick={() => handleSelectVehicle(vId)}
+                            className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                              lockedByOverdue
+                                ? 'bg-rose-950/30 border-rose-500/50 text-rose-200'
+                                : isEquipped
+                                ? 'bg-amber-400/15 border-amber-400 text-white'
+                                : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-700'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-xs flex items-center gap-1.5 truncate">
+                                <span>{vId === 'KEKE_NAPEP' ? '🛺' : '🚌'}</span>
+                                <span className="truncate">{preset.name}</span>
+                              </div>
+                              <div className="text-[11px] font-mono text-stone-400 mt-0.5">
+                                {preset.capacity} Seats · {preset.maxSpeed} km/h
+                              </div>
+                            </div>
+                            <span
+                              className={`px-2 py-1 rounded-lg text-[10px] font-mono font-black shrink-0 ${
+                                lockedByOverdue
+                                  ? 'bg-rose-500 text-white'
+                                  : isEquipped
+                                  ? 'bg-amber-400 text-stone-950'
+                                  : 'bg-stone-800 text-stone-300'
+                              }`}
+                            >
+                              {lockedByOverdue ? 'LOCKED' : isEquipped ? 'ACTIVE' : 'SELECT'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Weekly Loan Status & Pay Button */}
+                    {!saveData.danfoPaidOff && (saveData.danfoLoanBalanceNaira ?? 0) > 0 && (
+                      <div className="pt-2 border-t border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="text-xs font-mono text-stone-300">
+                          Remaining Balance:{' '}
+                          <span className="text-amber-300 font-black">
+                            ₦{(saveData.danfoLoanBalanceNaira ?? 0).toLocaleString()}
+                          </span>{' '}
+                          · Weeks Paid: <span className="text-white font-bold">{saveData.danfoWeeksPaid ?? 0}/7</span>
+                        </div>
+                        <button
+                          onClick={handlePayDanfoWeeklyInstallment}
+                          className="px-4 py-2 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black font-mono text-xs rounded-xl shrink-0 cursor-pointer"
+                        >
+                          PAY WEEKLY ₦{Math.min(saveData.danfoWeeklyInstallmentNaira || 50000, saveData.danfoLoanBalanceNaira || 0).toLocaleString()}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Day Trip vs Night Trip Selection */}
                 <div className="space-y-3">
@@ -1535,11 +1995,74 @@ export default function App() {
         addFeedMessage={addFeedMessage}
         onOpenPosOrBank={openPosOrBank}
         onUpdateBalances={handleUpdateWalletAndBank}
+        danfoLoanState={danfoLoanState}
+        onAcceptDanfoOffer={handleAcceptFriendDanfoOffer}
+        onPayDanfoWeekly={handlePayDanfoWeeklyInstallment}
         onStartShift={() => {
           setIsPhoneOpen(false);
           handleStartShift(false);
         }}
       />
+
+      {/* BROTHER CHINEDU FRIEND DANFO OFFER MODAL */}
+      {showDanfoOfferModal && !isHome2DOpen && !saveData.danfoDealAccepted && (
+        <div className="fixed inset-0 z-50 bg-stone-950/85 flex items-center justify-center p-4">
+          <div className="bg-stone-900 border-2 border-amber-400 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-mono font-black text-emerald-400 uppercase tracking-wider">
+                  ₦200,000 TARGET REACHED
+                </div>
+                <h3 className="text-xl font-black font-['Bungee'] text-amber-400 mt-1">
+                  BROTHER CHINEDU&apos;S DANFO DEAL
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowDanfoOfferModal(false)}
+                className="p-1.5 rounded-lg bg-stone-800 text-stone-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-stone-200 leading-relaxed">
+              &ldquo;Welcome back to Lagos streets! Since you just cleared 8 years inside and hustled your Keke up to{' '}
+              <strong className="text-emerald-400">₦{totalSavingsNaira.toLocaleString()}</strong>, I saved a 14-seat{' '}
+              <strong className="text-amber-300">Rustic Danfo</strong> for you.&rdquo;
+            </p>
+
+            <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 space-y-1.5 font-mono text-xs">
+              <div className="flex justify-between">
+                <span className="text-stone-400">Down Payment Today</span>
+                <span className="text-emerald-400 font-black">₦200,000</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-stone-400">Remaining Work &amp; Pay Balance</span>
+                <span className="text-amber-300 font-bold">₦350,000</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-stone-400">Weekly Installment (Every 7 Days)</span>
+                <span className="text-white font-bold">₦50,000 / week</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button
+                onClick={() => setShowDanfoOfferModal(false)}
+                className="flex-1 py-3 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-mono font-bold text-xs cursor-pointer"
+              >
+                DECIDE LATER
+              </button>
+              <button
+                onClick={handleAcceptFriendDanfoOffer}
+                className="flex-1 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-xs cursor-pointer"
+              >
+                PAY ₦200K &amp; TAKE KEYS
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* DRIVER INVENTORY MODAL */}
       <InventoryModal

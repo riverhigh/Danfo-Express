@@ -42,6 +42,13 @@ export interface SaveData {
     hygiene: number;
     bladder: number;
   };
+  danfoOfferUnlocked?: boolean;
+  danfoDealAccepted?: boolean;
+  danfoLoanBalanceNaira?: number;
+  danfoWeeklyInstallmentNaira?: number;
+  danfoNextPaymentDay?: number;
+  danfoWeeksPaid?: number;
+  danfoPaidOff?: boolean;
 }
 
 export function formatWorldClock(totalMinutes: number): string {
@@ -78,8 +85,8 @@ export const DEFAULT_SAVE: SaveData = {
   boostCanisters: 2,
   playerName: 'Driver',
   playerGender: 'MALE',
-  ownedVehicles: ['RUSTIC_VAN'],
-  selectedBusId: 'RUSTIC_VAN',
+  ownedVehicles: ['KEKE_NAPEP'],
+  selectedBusId: 'KEKE_NAPEP',
   busColorHex: '#facc15',
   busStripeColorHex: '#111317',
   busUpgrades: { ...DEFAULT_UPGRADES },
@@ -96,6 +103,13 @@ export const DEFAULT_SAVE: SaveData = {
   worldMinutes: 480,
   busDurability: 100,
   needs: { hunger: 100, energy: 100, fun: 100, social: 100, hygiene: 100, bladder: 100 },
+  danfoOfferUnlocked: false,
+  danfoDealAccepted: false,
+  danfoLoanBalanceNaira: 0,
+  danfoWeeklyInstallmentNaira: 50000,
+  danfoNextPaymentDay: 0,
+  danfoWeeksPaid: 0,
+  danfoPaidOff: false,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -171,6 +185,25 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.min(100, Math.round(parsed.busDurability)))
         : 100,
     needs: { ...DEFAULT_SAVE.needs, ...(parsed.needs || {}) },
+    danfoOfferUnlocked: Boolean(parsed.danfoOfferUnlocked),
+    danfoDealAccepted: Boolean(parsed.danfoDealAccepted),
+    danfoLoanBalanceNaira:
+      typeof parsed.danfoLoanBalanceNaira === 'number' && !isNaN(parsed.danfoLoanBalanceNaira)
+        ? Math.max(0, Math.round(parsed.danfoLoanBalanceNaira))
+        : 0,
+    danfoWeeklyInstallmentNaira:
+      typeof parsed.danfoWeeklyInstallmentNaira === 'number' && parsed.danfoWeeklyInstallmentNaira > 0
+        ? Math.round(parsed.danfoWeeklyInstallmentNaira)
+        : 50000,
+    danfoNextPaymentDay:
+      typeof parsed.danfoNextPaymentDay === 'number' && !isNaN(parsed.danfoNextPaymentDay)
+        ? Math.max(0, Math.round(parsed.danfoNextPaymentDay))
+        : 0,
+    danfoWeeksPaid:
+      typeof parsed.danfoWeeksPaid === 'number' && !isNaN(parsed.danfoWeeksPaid)
+        ? Math.max(0, Math.round(parsed.danfoWeeksPaid))
+        : 0,
+    danfoPaidOff: Boolean(parsed.danfoPaidOff),
   };
 }
 
@@ -270,10 +303,7 @@ export function useGameSave() {
         upgrades[payload.starterUpgrade] = true;
       }
 
-      const allowedStarter: BusModelId =
-        payload.selectedBusId === 'TOYOTA_TOWNACE' || payload.selectedBusId === 'KEKE_NAPEP'
-          ? payload.selectedBusId
-          : 'RUSTIC_VAN';
+      const allowedStarter: BusModelId = 'KEKE_NAPEP';
 
       const freshSave: SaveData = normalizeSave({
         ...DEFAULT_SAVE,
@@ -295,6 +325,13 @@ export function useGameSave() {
         ownedFurniture: [],
         worldMinutes: 480,
         busDurability: 100,
+        danfoOfferUnlocked: false,
+        danfoDealAccepted: false,
+        danfoLoanBalanceNaira: 0,
+        danfoWeeklyInstallmentNaira: 50000,
+        danfoNextPaymentDay: 0,
+        danfoWeeksPaid: 0,
+        danfoPaidOff: false,
         lastPlayedAt: new Date().toISOString(),
       });
 

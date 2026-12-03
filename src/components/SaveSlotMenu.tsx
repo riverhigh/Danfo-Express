@@ -61,7 +61,7 @@ export const SaveSlotMenu: React.FC<SaveSlotMenuProps> = ({
           <div className="space-y-3.5">
             {SLOT_IDS.map((slotId) => {
               const slot: SaveData | null = slots[slotId];
-              const busPreset = slot ? BUS_PRESETS[slot.selectedBusId] || BUS_PRESETS.RUSTIC_VAN : null;
+              const busPreset = slot ? BUS_PRESETS[slot.selectedBusId] || BUS_PRESETS.KEKE_NAPEP : null;
               const isConfirmingOverwrite = confirmOverwriteSlot === slotId;
               const isConfirmingDelete = confirmDeleteSlot === slotId;
 
@@ -112,7 +112,7 @@ export const SaveSlotMenu: React.FC<SaveSlotMenuProps> = ({
                               {slot.playerName}
                             </div>
                             <div className="text-xs text-stone-300 font-medium truncate">
-                              {busPreset?.name || 'Rustic Danfo Van'} · <span className="text-amber-300">Day {slot.dayNumber || 1}</span>
+                              {busPreset?.name || 'Keke Maruwa'} · <span className="text-amber-300">Day {slot.dayNumber || 1}</span>
                             </div>
                           </div>
                         </div>
@@ -221,7 +221,7 @@ export const SaveSlotMenu: React.FC<SaveSlotMenuProps> = ({
                       <div>
                         <div className="text-sm font-bold text-stone-300">Empty Career Slot</div>
                         <div className="text-xs text-stone-500 mt-0.5">
-                          Choose your bus, custom paint &amp; controls · Start with ₦5,000
+                          Out after 8 years · Start free Keke Maruwa hustle with ₦5,000
                         </div>
                       </div>
                       <button

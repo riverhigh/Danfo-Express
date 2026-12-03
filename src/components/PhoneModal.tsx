@@ -35,6 +35,17 @@ import {
   MessageCircle
 } from 'lucide-react';
 
+interface DanfoLoanPhoneState {
+  unlocked?: boolean;
+  accepted?: boolean;
+  balanceNaira: number;
+  installmentNaira: number;
+  nextPayDay: number;
+  weeksPaid: number;
+  paidOff?: boolean;
+  currentDay: number;
+}
+
 interface PhoneModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -44,6 +55,9 @@ interface PhoneModalProps {
   onStartShift?: () => void;
   onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL') => void;
   onUpdateBalances?: (newWallet: number, newBank: number, logMessage: string) => void;
+  danfoLoanState?: DanfoLoanPhoneState;
+  onAcceptDanfoOffer?: () => boolean;
+  onPayDanfoWeekly?: () => boolean;
 }
 
 type PhoneApp = 
@@ -69,6 +83,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onStartShift,
   onOpenPosOrBank,
   onUpdateBalances,
+  danfoLoanState,
+  onAcceptDanfoOffer,
+  onPayDanfoWeekly,
 }) => {
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
@@ -605,17 +622,38 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <div className="p-3 bg-amber-400/10 border border-amber-400/40 rounded-xl space-y-2">
                       <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
                         <AlertTriangle className="w-4 h-4 text-amber-400" />
-                        Urgent Payment Required: ₦{selectedMessage.costNaira.toLocaleString()}
+                        {selectedMessage.actionRequired === 'DANFO_OFFER'
+                          ? `Rustic Danfo Down Payment: ₦${selectedMessage.costNaira.toLocaleString()}`
+                          : selectedMessage.actionRequired === 'DANFO_WEEKLY_PAY'
+                            ? `Weekly Danfo Installment: ₦${selectedMessage.costNaira.toLocaleString()}`
+                            : `Urgent Payment Required: ₦${selectedMessage.costNaira.toLocaleString()}`}
                       </div>
                       <button
                         onClick={() => {
-                          const action = selectedMessage.actionRequired === 'PAY_RENT' ? 'RENT' : selectedMessage.actionRequired === 'PAY_NEPA' ? 'NEPA' : 'LEVY';
+                          if (selectedMessage.actionRequired === 'DANFO_OFFER') {
+                            if (onAcceptDanfoOffer?.()) setSelectedMessage(null);
+                            return;
+                          }
+                          if (selectedMessage.actionRequired === 'DANFO_WEEKLY_PAY') {
+                            if (onPayDanfoWeekly?.()) setSelectedMessage(null);
+                            return;
+                          }
+                          const action =
+                            selectedMessage.actionRequired === 'PAY_RENT'
+                              ? 'RENT'
+                              : selectedMessage.actionRequired === 'PAY_NEPA'
+                                ? 'NEPA'
+                                : 'LEVY';
                           handlePayBill(action, selectedMessage.costNaira!);
                           setSelectedMessage(null);
                         }}
-                        className="w-full py-2 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs rounded-lg shadow font-mono"
+                        className="w-full py-2 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs rounded-lg shadow font-mono cursor-pointer"
                       >
-                        SETTLE BILL NOW (₦{selectedMessage.costNaira.toLocaleString()})
+                        {selectedMessage.actionRequired === 'DANFO_OFFER'
+                          ? `ACCEPT DANFO DEAL (₦${selectedMessage.costNaira.toLocaleString()})`
+                          : selectedMessage.actionRequired === 'DANFO_WEEKLY_PAY'
+                            ? `PAY WEEKLY ₦${selectedMessage.costNaira.toLocaleString()}`
+                            : `SETTLE BILL NOW (₦${selectedMessage.costNaira.toLocaleString()})`}
                       </button>
                     </div>
                   )}
@@ -848,6 +886,43 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                 {bankTab === 'OVERVIEW' && (
                   <div className="space-y-2">
+                    {danfoLoanState && (danfoLoanState.unlocked || danfoLoanState.accepted) && (
+                      <div className="p-3 bg-amber-500/10 border border-amber-400/40 rounded-xl space-y-2 mb-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-bold text-xs text-amber-300">
+                            🚌 Brother Chinedu&apos;s Danfo Deal
+                          </div>
+                          <span className="text-[10px] font-mono text-amber-200">
+                            {danfoLoanState.paidOff
+                              ? 'PAID IN FULL'
+                              : danfoLoanState.accepted
+                                ? `Bal: ₦${danfoLoanState.balanceNaira.toLocaleString()}`
+                                : '₦200K Down'}
+                          </span>
+                        </div>
+                        {!danfoLoanState.accepted ? (
+                          <button
+                            onClick={() => onAcceptDanfoOffer?.()}
+                            className="w-full py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] rounded-lg font-mono cursor-pointer"
+                          >
+                            ACCEPT DANFO BUS (₦200,000 DOWN)
+                          </button>
+                        ) : !danfoLoanState.paidOff && danfoLoanState.balanceNaira > 0 ? (
+                          <div className="space-y-1.5">
+                            <div className="text-[10px] text-stone-300 font-mono">
+                              Next due: Day {danfoLoanState.nextPayDay} (Current: Day {danfoLoanState.currentDay})
+                            </div>
+                            <button
+                              onClick={() => onPayDanfoWeekly?.()}
+                              className="w-full py-2 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-[11px] rounded-lg font-mono cursor-pointer"
+                            >
+                              PAY WEEKLY INSTALLMENT (₦{Math.min(danfoLoanState.installmentNaira, danfoLoanState.balanceNaira).toLocaleString()})
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
+
                     <div className="text-xs font-bold text-stone-400 uppercase tracking-wider">
                       Bills &amp; Taxes
                     </div>

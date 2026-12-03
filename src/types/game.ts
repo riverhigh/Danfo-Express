@@ -265,7 +265,7 @@ export interface PhoneMessage {
   fullText: string;
   timestamp: string;
   unread: boolean;
-  actionRequired?: 'PAY_RENT' | 'PAY_NEPA' | 'PAY_LEVY';
+  actionRequired?: 'PAY_RENT' | 'PAY_NEPA' | 'PAY_LEVY' | 'DANFO_OFFER' | 'DANFO_WEEKLY_PAY';
   costNaira?: number;
 }
 

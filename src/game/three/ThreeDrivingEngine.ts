@@ -449,9 +449,18 @@ export class ThreeDrivingEngine {
     beamGeo.rotateX(Math.PI / 2);
     beamGeo.translate(0, 0, 12);
 
-    [-0.74, 0.74].forEach((hx) => {
+    const isKekeInit = this.currentBusId === 'KEKE_NAPEP';
+    const isCompactInit =
+      this.currentBusId === 'HONDA_CIVIC' ||
+      this.currentBusId === 'POLICE_CAR' ||
+      this.currentBusId === 'ARMY_JEEP';
+    const hlXs = isKekeInit ? [-0.18, 0.18] : isCompactInit ? [-0.66, 0.66] : [-0.74, 0.74];
+    const hlY = isKekeInit ? 0.08 : isCompactInit ? 0.12 : 1.18;
+    const hlZ = isKekeInit ? 1.02 : isCompactInit ? 2.28 : 3.05;
+
+    hlXs.forEach((hx) => {
       const spot = new THREE.SpotLight(0xfef9c3, 0, 150, 0.62, 0.45, 0.85);
-      spot.position.set(hx, 1.18, 3.05);
+      spot.position.set(hx, hlY, hlZ);
       const target = new THREE.Object3D();
       target.position.set(hx * 0.65, -0.35, 36);
       this.busRoot.add(target);
@@ -460,7 +469,7 @@ export class ThreeDrivingEngine {
       this.headLights.push(spot);
 
       const beamMesh = new THREE.Mesh(beamGeo, beamMat);
-      beamMesh.position.set(hx, 0.96, 3.15);
+      beamMesh.position.set(hx, hlY - 0.16, hlZ + 0.1);
       beamMesh.rotation.x = 0.055;
       this.busRoot.add(beamMesh);
       this.headLightBeams.push(beamMesh);
@@ -468,10 +477,10 @@ export class ThreeDrivingEngine {
 
     // Forward road illumination fill light carried ahead of the bumper so night asphalt & lanes glow clearly
     this.headLightRoadFill = new THREE.PointLight(0xfef08a, 0, 56, 0.85);
-    this.headLightRoadFill.position.set(0, 1.45, 13.5);
+    this.headLightRoadFill.position.set(0, isKekeInit ? 0.75 : 1.45, isKekeInit ? 10.5 : 13.5);
     this.busRoot.add(this.headLightRoadFill);
 
-    // Subtle ground light pool ahead of the bus at night
+    // Subtle ground light pool ahead of the vehicle at night
     const poolCanvas = document.createElement('canvas');
     poolCanvas.width = 128;
     poolCanvas.height = 128;
@@ -485,7 +494,7 @@ export class ThreeDrivingEngine {
       pCtx.fillRect(0, 0, 128, 128);
     }
     const poolTex = new THREE.CanvasTexture(poolCanvas);
-    const poolGeo = new THREE.PlaneGeometry(7.6, 26);
+    const poolGeo = new THREE.PlaneGeometry(isKekeInit ? 4.8 : 7.6, isKekeInit ? 20 : 26);
     poolGeo.rotateX(-Math.PI / 2);
     const poolMat = new THREE.MeshBasicMaterial({
       map: poolTex,
@@ -495,7 +504,7 @@ export class ThreeDrivingEngine {
       blending: THREE.AdditiveBlending,
     });
     this.headLightPoolMesh = new THREE.Mesh(poolGeo, poolMat);
-    this.headLightPoolMesh.position.set(0, -0.76, 15.5);
+    this.headLightPoolMesh.position.set(0, -0.76, isKekeInit ? 11.5 : 15.5);
     this.headLightPoolMesh.visible = false;
     this.busRoot.add(this.headLightPoolMesh);
 
@@ -4657,12 +4666,27 @@ export class ThreeDrivingEngine {
   }
 
   /**
-   * Builds the showcase-grade 3D Lagos Danfo Bus (VW Transporter T3 / Korope Edition)
-   * with high-gloss clearcoat paint, twin black waistline stripes, recessed chrome-trimmed radiator grille,
-   * flared wheel arches, deep-dish chrome rims, panoramic framed windows, interior commuters,
-   * tubular steel roof rack with Ghana-Must-Go cargo & rear ladder, and animated sliding door & boot!
+   * Dispatches player 3D vehicle construction based on selected BusModelId:
+   * - KEKE_NAPEP: 3-wheel Bajaj RE Keke Maruwa with 3 rear passenger seats
+   * - HONDA_CIVIC / POLICE_CAR / ARMY_JEEP: Distinct passenger/tactical 4x4 vehicles
+   * - TOYOTA_TOWNACE / RUSTIC_VAN / TURBO_SPRINTER / HIGH_RISER_COASTER: Commercial Lagos vans & buses
    */
   private createDanfoBus(busId: string = 'RUSTIC_VAN') {
+    if (busId === 'KEKE_NAPEP') {
+      return this.createPlayerKekeRig();
+    }
+    if (busId === 'HONDA_CIVIC' || busId === 'POLICE_CAR' || busId === 'ARMY_JEEP') {
+      return this.createPlayerCarRig(busId);
+    }
+
+    const isTownace = busId === 'TOYOTA_TOWNACE';
+    const isSprinter = busId === 'TURBO_SPRINTER';
+    const isCoaster = busId === 'HIGH_RISER_COASTER';
+    const seatCap = isCoaster ? 24 : isSprinter ? 18 : isTownace ? 12 : 14;
+    const bodyColorHex = isTownace ? 0xfacc15 : isSprinter ? 0xfef08a : isCoaster ? 0xfbbf24 : 0xfacc15;
+    const lengthScale = isCoaster ? 1.32 : isSprinter ? 1.14 : isTownace ? 0.92 : 1.0;
+    const heightScale = isCoaster ? 1.12 : isSprinter ? 1.08 : isTownace ? 0.96 : 1.0;
+
     const busRoot = new THREE.Group();
     const busBody = new THREE.Group();
     // Offset visual bus group so the wheels seat cleanly on physical road at Y = 0
@@ -4670,11 +4694,12 @@ export class ThreeDrivingEngine {
     busRoot.add(busBody);
 
     const danfoGroup = new THREE.Group();
+    danfoGroup.scale.set(1, heightScale, lengthScale);
     busBody.add(danfoGroup);
 
-    // --- Showcase-Grade Lagos Danfo Automotive Materials ---
+    // --- Showcase-Grade Lagos Commercial Vehicle Materials ---
     const yellowMat = new THREE.MeshStandardMaterial({
-      color: 0xfacc15,
+      color: bodyColorHex,
       roughness: 0.2,
       metalness: 0.22,
     });
@@ -5003,7 +5028,19 @@ export class ThreeDrivingEngine {
     roofSpareRim.position.set(0, 2.82, 1.12);
     roofRack.add(roofSpareTire, roofSpareRim);
 
-    danfoGroup.add(roofRack);
+    if (!isTownace) {
+      danfoGroup.add(roofRack);
+    }
+
+    // Extra Sprinter / Coaster Rooftop AC Pod so each commercial bus looks visually unmistakable
+    if (isSprinter || isCoaster) {
+      const acPod = new THREE.Mesh(
+        new THREE.BoxGeometry(1.38, 0.22, isCoaster ? 2.4 : 1.55),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28 })
+      );
+      acPod.position.set(0, 2.74, 0.2);
+      danfoGroup.add(acPod);
+    }
 
     // Roof Mega-Speakers upgrade
     const roofSpeakers = new THREE.Group();
@@ -5017,7 +5054,17 @@ export class ThreeDrivingEngine {
     danfoGroup.add(roofSpeakers);
 
     // 12. Illuminated Front Route Signboard Lightbox (Above front windscreen)
-    const signBoxTex = createSignboardTexture('OSHODI ➔ CMS EXPRESS', 'NO KING AS GOD • ENTER WITH CHANGE', '#ca8a04');
+    const boardLabel = isCoaster
+      ? 'COASTER HEAVY • LAGOS EXPRESS'
+      : isSprinter
+        ? 'SPRINTER EXPRESS • OSHODI ➔ VI'
+        : isTownace
+          ? 'KOROPE TOWNACE • FAST DROP'
+          : 'OSHODI ➔ CMS EXPRESS';
+    const boardSub = isTownace
+      ? 'MINI BUS • QUICK HUSTLE'
+      : 'NO KING AS GOD • ENTER WITH CHANGE';
+    const signBoxTex = createSignboardTexture(boardLabel, boardSub, '#ca8a04');
     const signBox = new THREE.Mesh(
       new THREE.BoxGeometry(1.92, 0.3, 0.18),
       new THREE.MeshStandardMaterial({ map: signBoxTex, roughness: 0.25, emissive: 0x451a03, emissiveIntensity: 0.18 })
@@ -5423,20 +5470,25 @@ export class ThreeDrivingEngine {
 
     this.cabinPassengerMeshes = [];
     let paxGlobalIdx = 0;
+    const benchZs = isCoaster
+      ? [1.82, 1.02, 0.22, -0.58, -1.32, -1.96]
+      : isSprinter
+        ? [1.76, 0.88, 0.0, -0.88, -1.72]
+        : [1.65, 0.5, -0.65, -1.75];
 
-    [1.65, 0.5, -0.65, -1.75].forEach((pz, rIdx) => {
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.07, 0.46), woodBenchMat);
+    benchZs.forEach((pz, rIdx) => {
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.07, 0.44), woodBenchMat);
       bench.position.set(0, 1.05, pz);
       danfoGroup.add(bench);
 
       const benchBack = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.45, 0.06), woodBenchMat);
-      benchBack.position.set(0, 1.35, pz - 0.22);
+      benchBack.position.set(0, 1.35, pz - 0.2);
       danfoGroup.add(benchBack);
 
-      // Create dynamic 3D seated passenger figures
+      // Create dynamic 3D seated passenger figures up to seatCap
       [-0.64, -0.18, 0.28, 0.68].forEach((px, cIdx) => {
         if (rIdx === 0 && cIdx < 2) return; // Leave front driver seat & steering area open
-        if (paxGlobalIdx >= 14) return;
+        if (paxGlobalIdx >= seatCap) return;
 
         const preset = paxStylePresets[paxGlobalIdx % paxStylePresets.length];
         paxGlobalIdx++;
@@ -5581,6 +5633,796 @@ export class ThreeDrivingEngine {
       rosary,
       bullBar,
       speakers: roofSpeakers,
+      underglow,
+    } as any;
+  }
+
+  /**
+   * Builds the full player-drivable 3D Keke Maruwa (Bajaj RE Tricycle) with:
+   * - Single steerable front wheel & telescopic fork + animated handlebar
+   * - Dual spinning rear wheels
+   * - Yellow tub with twin customizable black livery stripes & open rear bench
+   * - 3D rider on front saddle + exact 3 seated rear commuter meshes
+   * - Working dashboard gauges, headlights/taillights/reverse, side entry bar & rear engine hatch
+   */
+  private createPlayerKekeRig() {
+    const busRoot = new THREE.Group();
+    const busBody = new THREE.Group();
+    busBody.position.set(0, -0.85, -0.21);
+    busRoot.add(busBody);
+
+    const keke = new THREE.Group();
+    busBody.add(keke);
+
+    const yellowMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      roughness: 0.28,
+      metalness: 0.22,
+    });
+    const yellowNoseMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      roughness: 0.25,
+      metalness: 0.2,
+    });
+    const blackStripeMat = new THREE.MeshStandardMaterial({
+      color: 0x141416,
+      roughness: 0.35,
+      metalness: 0.15,
+    });
+    this.playerBodyMat = yellowMat;
+    this.playerStripeMat = blackStripeMat;
+
+    const blackCanvasMat = new THREE.MeshStandardMaterial({
+      color: 0x1c1917,
+      roughness: 0.88,
+      metalness: 0.05,
+    });
+    const darkCanvasRibMat = new THREE.MeshStandardMaterial({
+      color: 0x27272a,
+      roughness: 0.85,
+      metalness: 0.08,
+    });
+    const tubularFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x18181b,
+      roughness: 0.35,
+      metalness: 0.65,
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({
+      color: 0xe4e4e7,
+      roughness: 0.12,
+      metalness: 0.9,
+    });
+    const rubberTireMat = new THREE.MeshStandardMaterial({
+      color: 0x222224,
+      roughness: 0.85,
+      metalness: 0.06,
+    });
+    const steelRimMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.25,
+      metalness: 0.75,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x93c5fd,
+      roughness: 0.08,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.9 });
+    const vinylSeatMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.75 });
+    const headlightMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfffbeb,
+      emissiveIntensity: 0.95,
+      roughness: 0.12,
+    });
+
+    const buildRigKekeWheel = (radius: number = 0.24, width: number = 0.14) => {
+      const wSpinHub = new THREE.Group();
+      wSpinHub.rotation.order = 'XYZ';
+
+      const tireGeo = new THREE.CylinderGeometry(radius, radius, width, 20);
+      tireGeo.rotateZ(Math.PI / 2);
+      wSpinHub.add(new THREE.Mesh(tireGeo, rubberTireMat));
+
+      const rimGeo = new THREE.CylinderGeometry(radius * 0.68, radius * 0.68, width + 0.008, 18);
+      rimGeo.rotateZ(Math.PI / 2);
+      wSpinHub.add(new THREE.Mesh(rimGeo, steelRimMat));
+
+      const hubGeo = new THREE.CylinderGeometry(radius * 0.28, radius * 0.28, width + 0.015, 12);
+      hubGeo.rotateZ(Math.PI / 2);
+      wSpinHub.add(new THREE.Mesh(hubGeo, chromeMat));
+
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2;
+        const nutGeo = new THREE.CylinderGeometry(0.016, 0.016, width + 0.018, 6);
+        nutGeo.rotateZ(Math.PI / 2);
+        const nut = new THREE.Mesh(nutGeo, chromeMat);
+        nut.position.set(0, Math.sin(ang) * (radius * 0.44), Math.cos(ang) * (radius * 0.44));
+        wSpinHub.add(nut);
+      }
+      return wSpinHub;
+    };
+
+    // Single Steerable Front Wheel + Fork Knuckle
+    const lfWheel = new THREE.Group();
+    lfWheel.rotation.order = 'YXZ';
+    lfWheel.position.set(0, 0.24, 1.05);
+    const frontSpinHub = buildRigKekeWheel(0.24, 0.13);
+    lfWheel.add(frontSpinHub);
+    lfWheel.userData.spinHub = frontSpinHub;
+
+    [-0.09, 0.09].forEach((fx) => {
+      const forkLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.52, 10), chromeMat);
+      forkLeg.position.set(fx, 0.22, -0.01);
+      forkLeg.rotation.x = -0.12;
+      lfWheel.add(forkLeg);
+    });
+    const mudguard = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.48), yellowMat);
+    mudguard.position.set(0, 0.20, -0.01);
+    mudguard.rotation.x = -0.12;
+    lfWheel.add(mudguard);
+    keke.add(lfWheel);
+
+    // Dummy rightFrontWheel so engine steering assignment stays safe
+    const rfWheel = new THREE.Group();
+    keke.add(rfWheel);
+
+    // Dual Rear Wheels
+    const rearWheels: THREE.Group[] = [];
+    [-0.58, 0.58].forEach((rx) => {
+      const rwKnuckle = new THREE.Group();
+      rwKnuckle.position.set(rx, 0.24, -0.68);
+      const rwSpin = buildRigKekeWheel(0.24, 0.14);
+      rwKnuckle.add(rwSpin);
+      rwKnuckle.userData.spinHub = rwSpin;
+      keke.add(rwKnuckle);
+      rearWheels.push(rwKnuckle);
+    });
+
+    // Chassis & Rear Yellow Tub
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.08, 2.3), darkMat);
+    chassis.position.set(0, 0.22, 0);
+    keke.add(chassis);
+
+    const rearTub = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.42, 1.25), yellowMat);
+    rearTub.position.set(0, 0.44, -0.52);
+    keke.add(rearTub);
+
+    // Left full side wall & right side wall with open passenger step bay
+    const leftSideWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.38, 1.25), yellowMat);
+    leftSideWall.position.set(-0.62, 0.68, -0.52);
+    keke.add(leftSideWall);
+    const lStripe1 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 1.25), blackStripeMat);
+    lStripe1.position.set(-0.646, 0.74, -0.52);
+    const lStripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 1.25), blackStripeMat);
+    lStripe2.position.set(-0.646, 0.62, -0.52);
+    const leftRail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.24, 8), chromeMat);
+    leftRail.rotation.x = Math.PI / 2;
+    leftRail.position.set(-0.62, 0.88, -0.52);
+    keke.add(lStripe1, lStripe2, leftRail);
+
+    // Right rear quarter panel behind entry bay
+    const rightRearWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.38, 0.65), yellowMat);
+    rightRearWall.position.set(0.62, 0.68, -0.82);
+    const rStripe1 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 0.65), blackStripeMat);
+    rStripe1.position.set(0.646, 0.74, -0.82);
+    const rStripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 0.65), blackStripeMat);
+    rStripe2.position.set(0.646, 0.62, -0.82);
+    keke.add(rightRearWall, rStripe1, rStripe2);
+
+    // SlidingDoor slot serves as the swinging/sliding right entry safety bar on the Keke!
+    const slidingDoor = new THREE.Group();
+    slidingDoor.position.set(0.62, 0, 0);
+    const entryRail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.62, 10), chromeMat);
+    entryRail.rotation.x = Math.PI / 2;
+    entryRail.position.set(0, 0.82, -0.2);
+    const entryPanel = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, 0.58), yellowMat);
+    entryPanel.position.set(0, 0.62, -0.2);
+    slidingDoor.add(entryRail, entryPanel);
+    keke.add(slidingDoor);
+
+    // Sloping Front Nosecone / Apron + Stripes
+    const frontNose = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.46, 0.78), yellowNoseMat);
+    frontNose.position.set(0, 0.46, 0.6);
+    keke.add(frontNose);
+
+    const frontApron = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.34), yellowMat);
+    frontApron.position.set(0, 0.54, 0.98);
+    frontApron.rotation.x = -0.16;
+    keke.add(frontApron);
+
+    const frontStripe = new THREE.Mesh(new THREE.BoxGeometry(0.71, 0.065, 0.02), blackStripeMat);
+    frontStripe.position.set(0, 0.56, 1.15);
+    frontStripe.rotation.x = -0.16;
+    keke.add(frontStripe);
+
+    const frontBumper = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.78, 10), chromeMat);
+    frontBumper.rotation.z = Math.PI / 2;
+    frontBumper.position.set(0, 0.3, 1.18);
+    keke.add(frontBumper);
+
+    // Driver Saddle Seat & 3D Rider
+    const driverSeat = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.34), vinylSeatMat);
+    driverSeat.position.set(0, 0.56, 0.18);
+    keke.add(driverSeat);
+
+    const riderGroup = new THREE.Group();
+    riderGroup.position.set(0, 0.62, 0.2);
+    const riderTorso = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.4, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.65 })
+    );
+    riderTorso.position.set(0, 0.22, 0);
+    const riderHead = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 12, 12),
+      new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.7 })
+    );
+    riderHead.position.set(0, 0.5, 0.02);
+    const riderCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.115, 0.115, 0.045, 12),
+      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.5 })
+    );
+    riderCap.position.set(0, 0.58, 0.03);
+    const riderArmL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.28, 0.07), new THREE.MeshStandardMaterial({ color: 0x3e2723 }));
+    riderArmL.position.set(-0.2, 0.22, 0.24);
+    riderArmL.rotation.x = Math.PI * 0.38;
+    const riderArmR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.28, 0.07), new THREE.MeshStandardMaterial({ color: 0x3e2723 }));
+    riderArmR.position.set(0.2, 0.22, 0.24);
+    riderArmR.rotation.x = Math.PI * 0.38;
+    riderGroup.add(riderTorso, riderHead, riderCap, riderArmL, riderArmR);
+    keke.add(riderGroup);
+
+    // Steering Handlebar Assembly (Pivots cleanly on Y in update() when KEKE_NAPEP!)
+    const steeringWheel = new THREE.Group();
+    steeringWheel.position.set(0, 0.86, 0.74);
+    const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.56, 10), chromeMat);
+    handlebar.rotation.z = Math.PI / 2;
+    steeringWheel.add(handlebar);
+    [-0.26, 0.26].forEach((gx) => {
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.1, 8), darkMat);
+      grip.rotation.z = Math.PI / 2;
+      grip.position.set(gx, 0, 0);
+      steeringWheel.add(grip);
+    });
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 8), chromeMat);
+    stem.position.set(0, -0.09, 0.02);
+    steeringWheel.add(stem);
+    keke.add(steeringWheel);
+
+    // Dashboard Pod + Working Needles & Blinkers
+    const dashPod = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.1), darkMat);
+    dashPod.position.set(0, 0.87, 0.82);
+    keke.add(dashPod);
+
+    const makeKekeNeedle = (nx: number, ny: number) => {
+      const g = new THREE.Group();
+      g.position.set(nx, ny, 0.77);
+      const n = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.04, 0.008), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      n.position.y = 0.018;
+      g.add(n);
+      keke.add(g);
+      return g as any;
+    };
+    const speedNeedle = makeKekeNeedle(-0.07, 0.88);
+    const tachNeedle = makeKekeNeedle(0.0, 0.88);
+    const fuelNeedle = makeKekeNeedle(0.07, 0.88);
+    const accelNeedle = makeKekeNeedle(0.12, 0.88);
+    const dashLeftBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.014, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
+    dashLeftBlinker.position.set(-0.12, 0.89, 0.768);
+    dashLeftBlinker.rotation.y = Math.PI;
+    const dashRightBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.014, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
+    dashRightBlinker.position.set(0.12, 0.89, 0.768);
+    dashRightBlinker.rotation.y = Math.PI;
+    keke.add(dashLeftBlinker, dashRightBlinker);
+
+    // Rear Bench & Exact 3 Seated Passengers
+    const passengerBench = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.15, 0.42), vinylSeatMat);
+    passengerBench.position.set(0, 0.48, -0.74);
+    const passengerBackrest = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.38, 0.09), vinylSeatMat);
+    passengerBackrest.position.set(0, 0.82, -0.98);
+    keke.add(passengerBench, passengerBackrest);
+
+    const paxColors = [
+      { shirt: 0xdc2626, skin: 0x3e2723, head: 0xfacc15 },
+      { shirt: 0x1e3a8a, skin: 0x4a2c18, head: 0x9333ea },
+      { shirt: 0x16a34a, skin: 0x381e0d, head: 0x111827 },
+    ];
+    this.cabinPassengerMeshes = [];
+    [-0.36, 0.0, 0.36].forEach((px, idx) => {
+      const style = paxColors[idx];
+      const pax = new THREE.Group();
+      const torso = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.38, 0.2),
+        new THREE.MeshStandardMaterial({ color: style.shirt, roughness: 0.6 })
+      );
+      torso.position.set(px, 0.75, -0.76);
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.105, 10, 10),
+        new THREE.MeshStandardMaterial({ color: style.skin, roughness: 0.7 })
+      );
+      head.position.set(px, 1.03, -0.76);
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.11, 0.04, 10),
+        new THREE.MeshStandardMaterial({ color: style.head, roughness: 0.5 })
+      );
+      cap.position.set(px, 1.11, -0.75);
+      const legs = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.28), darkMat);
+      legs.position.set(px, 0.58, -0.62);
+      pax.add(torso, head, cap, legs);
+      pax.visible = false;
+      keke.add(pax);
+      this.cabinPassengerMeshes.push(pax);
+    });
+
+    // Windshield & Single Wiper
+    const wsFrame = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.64, 0.025), darkMat);
+    wsFrame.position.set(0, 1.25, 0.93);
+    wsFrame.rotation.x = -0.16;
+    const wsGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.58), glassMat);
+    wsGlass.position.set(0, 1.25, 0.945);
+    wsGlass.rotation.x = -0.16;
+    keke.add(wsFrame, wsGlass);
+
+    const wipers = new THREE.Group();
+    const wiperArm = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.32, 0.015), darkMat);
+    wiperArm.position.set(0.04, 1.15, 0.95);
+    wiperArm.rotation.x = -0.16;
+    wiperArm.rotation.z = -0.22;
+    wipers.add(wiperArm);
+    keke.add(wipers);
+
+    // Canvas Canopy & Roll Cage Pillars
+    const canopyBase = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.06, 2.32), blackCanvasMat);
+    canopyBase.position.set(0, 1.62, -0.06);
+    const canopyCrown = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.06, 2.26), darkCanvasRibMat);
+    canopyCrown.position.set(0, 1.66, -0.06);
+    keke.add(canopyBase, canopyCrown);
+
+    [-0.41, 0.41].forEach((px) => {
+      const aPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.88, 8), tubularFrameMat);
+      aPillar.position.set(px, 1.25, 0.93);
+      aPillar.rotation.x = -0.16;
+      keke.add(aPillar);
+    });
+    [-0.62, 0.62].forEach((px) => {
+      const bPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.84, 8), tubularFrameMat);
+      bPillar.position.set(px, 1.24, 0.04);
+      const cPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.84, 8), tubularFrameMat);
+      cPillar.position.set(px, 1.24, -1.14);
+      const roofRail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 2.15, 8), tubularFrameMat);
+      roofRail.rotation.x = Math.PI / 2;
+      roofRail.position.set(px, 1.6, -0.1);
+      keke.add(bPillar, cPillar, roofRail);
+    });
+
+    // Rear Canvas Flap + Hinged Boot/Engine Hatch
+    const bootDoor = new THREE.Group();
+    bootDoor.position.set(0, 1.56, -1.16);
+    const rearFlap = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.62, 0.03), blackCanvasMat);
+    rearFlap.position.set(0, -0.3, 0);
+    const rearWin = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3), glassMat);
+    rearWin.position.set(0, -0.25, -0.016);
+    rearWin.rotation.y = Math.PI;
+    bootDoor.add(rearFlap, rearWin);
+    keke.add(bootDoor);
+
+    const bootLuggage = new THREE.Group();
+    const smallParcel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.24, 0.25),
+      new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.7 })
+    );
+    smallParcel.position.set(0, 0.52, -1.04);
+    bootLuggage.add(smallParcel);
+    bootLuggage.visible = false;
+    keke.add(bootLuggage);
+
+    // Headlamp, Indicators, Brake & Reverse Lamps
+    const headlamp = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 14), headlampMatForKeke(headlightMat));
+    headlamp.rotateX(Math.PI / 2);
+    headlamp.position.set(0, 0.72, 1.16);
+    const headlampRim = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 14), chromeMat);
+    headlampRim.rotateX(Math.PI / 2);
+    headlampRim.position.set(0, 0.72, 1.14);
+    keke.add(headlamp, headlampRim);
+
+    const lBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.065, 0.04), new THREE.MeshBasicMaterial({ color: 0x291804 }));
+    lBlinker.position.set(-0.32, 0.72, 1.12);
+    const rBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.065, 0.04), new THREE.MeshBasicMaterial({ color: 0x291804 }));
+    rBlinker.position.set(0.32, 0.72, 1.12);
+    keke.add(lBlinker, rBlinker);
+
+    const lBrake = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.04), new THREE.MeshBasicMaterial({ color: 0x500707 }));
+    lBrake.position.set(-0.5, 0.64, -1.16);
+    const rBrake = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.04), new THREE.MeshBasicMaterial({ color: 0x500707 }));
+    rBrake.position.set(0.5, 0.64, -1.16);
+    const lReverse = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.04), new THREE.MeshStandardMaterial({ color: 0x27272a }));
+    lReverse.position.set(-0.5, 0.53, -1.16);
+    const rReverse = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.04), new THREE.MeshStandardMaterial({ color: 0x27272a }));
+    rReverse.position.set(0.5, 0.53, -1.16);
+    keke.add(lBrake, rBrake, lReverse, rReverse);
+
+    // Rear Bumper & Story Slogan Plate
+    const rearBumper = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.24, 10), chromeMat);
+    rearBumper.rotation.z = Math.PI / 2;
+    rearBumper.position.set(0, 0.28, -1.18);
+    keke.add(rearBumper);
+
+    const sloganCanvas = document.createElement('canvas');
+    sloganCanvas.width = 256;
+    sloganCanvas.height = 64;
+    const sCtx = sloganCanvas.getContext('2d');
+    if (sCtx) {
+      sCtx.fillStyle = '#09090b';
+      sCtx.fillRect(0, 0, 256, 64);
+      sCtx.strokeStyle = '#facc15';
+      sCtx.lineWidth = 4;
+      sCtx.strokeRect(4, 4, 248, 56);
+      sCtx.fillStyle = '#fef08a';
+      sCtx.font = 'bold 20px "Bungee", monospace, sans-serif';
+      sCtx.textAlign = 'center';
+      sCtx.textBaseline = 'middle';
+      sCtx.fillText('8 YRS OUT • GOD DEY', 128, 32);
+    }
+    const sloganPlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.72, 0.18, 0.02),
+      new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(sloganCanvas), roughness: 0.7 })
+    );
+    sloganPlate.position.set(0, 0.44, -1.16);
+    keke.add(sloganPlate);
+
+    // Required rig lights, upgrades & rosary/conductor placeholders
+    this.doorStepLight = new THREE.PointLight(0xfacc15, 0.4, 3.5);
+    this.doorStepLight.position.set(0.55, 0.95, -0.2);
+    keke.add(this.doorStepLight);
+
+    this.bootInteriorLight = new THREE.PointLight(0xfef08a, 0.2, 3.0);
+    this.bootInteriorLight.position.set(0, 1.1, -0.95);
+    keke.add(this.bootInteriorLight);
+
+    const cabinDomeLight = new THREE.PointLight(0xfef08a, 1.1, 4.5);
+    cabinDomeLight.position.set(0, 1.52, -0.2);
+    keke.add(cabinDomeLight);
+
+    const rosary = new THREE.Group();
+    rosary.position.set(0, 1.55, 0.85);
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.14, 6), darkMat);
+    cord.position.y = -0.07;
+    const charm = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.01), chromeMat);
+    charm.position.y = -0.15;
+    rosary.add(cord, charm);
+    keke.add(rosary);
+
+    const bullBar = new THREE.Group();
+    const bb = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.84, 10), chromeMat);
+    bb.rotation.z = Math.PI / 2;
+    bb.position.set(0, 0.42, 1.24);
+    bullBar.add(bb);
+    bullBar.visible = false;
+    keke.add(bullBar);
+
+    const speakers = new THREE.Group();
+    [-0.45, 0.45].forEach((sx) => {
+      const spk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.05, 0.14, 10), chromeMat);
+      spk.rotation.x = Math.PI / 2;
+      spk.position.set(sx, 1.55, -0.95);
+      speakers.add(spk);
+    });
+    speakers.visible = false;
+    keke.add(speakers);
+
+    const underglow = new THREE.PointLight(0xf59e0b, 0, 5.5);
+    underglow.position.set(0, 0.18, 0);
+    keke.add(underglow);
+
+    const conductor = new THREE.Group();
+    conductor.visible = false;
+    keke.add(conductor);
+
+    function headlampMatForKeke(mat: THREE.MeshStandardMaterial) {
+      return mat;
+    }
+
+    return {
+      busRoot,
+      busBody,
+      steeringWheel,
+      speedNeedle,
+      tachNeedle,
+      fuelNeedle,
+      accelNeedle,
+      dashLeftBlinker,
+      dashRightBlinker,
+      slidingDoor,
+      bootDoor,
+      bootLuggage,
+      conductor,
+      lfWheel,
+      rfWheel,
+      rearWheels,
+      lBlinker,
+      rBlinker,
+      lBrake,
+      rBrake,
+      lReverse,
+      rReverse,
+      cabinDomeLight,
+      wipers,
+      rosary,
+      bullBar,
+      speakers,
+      underglow,
+    } as any;
+  }
+
+  /**
+   * Builds compact 4-wheel player rigs for HONDA_CIVIC, POLICE_CAR, and ARMY_JEEP
+   * with authentic distinct geometry, seating counts, steerable wheels, lights, and doors.
+   */
+  private createPlayerCarRig(busId: 'HONDA_CIVIC' | 'POLICE_CAR' | 'ARMY_JEEP') {
+    const busRoot = new THREE.Group();
+    const busBody = new THREE.Group();
+    busBody.position.set(0, -0.85, -0.21);
+    busRoot.add(busBody);
+
+    const car = new THREE.Group();
+    busBody.add(car);
+
+    const isPolice = busId === 'POLICE_CAR';
+    const isJeep = busId === 'ARMY_JEEP';
+    const paintHex = isPolice ? 0xf8fafc : isJeep ? 0x3f4f2f : 0xdc2626;
+    const stripeHex = isPolice ? 0x1d4ed8 : isJeep ? 0x1c1917 : 0x111827;
+    const paintMat = new THREE.MeshStandardMaterial({ color: paintHex, roughness: isJeep ? 0.6 : 0.15, metalness: isJeep ? 0.18 : 0.72 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: stripeHex, roughness: 0.3 });
+    this.playerBodyMat = paintMat;
+    this.playerStripeMat = stripeMat;
+
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x93c5fd,
+      roughness: 0.06,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.12, metalness: 0.92 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.85 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.7 });
+
+    const carW = isJeep ? 2.08 : 1.92;
+    const carL = isJeep ? 4.45 : 4.35;
+    const tireR = isJeep ? 0.42 : 0.33;
+    const seatCap = isJeep ? 6 : 4;
+
+    const bodyH = isJeep ? 0.68 : 0.52;
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(carW, bodyH, carL), paintMat);
+    lower.position.set(0, tireR + bodyH / 2 + 0.08, 0);
+    car.add(lower);
+
+    if (isPolice) {
+      [-carW / 2 - 0.01, carW / 2 + 0.01].forEach((sx) => {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, carL * 0.92), stripeMat);
+        stripe.position.set(sx, tireR + 0.34, 0);
+        car.add(stripe);
+      });
+    }
+
+    const cabinH = isJeep ? 0.72 : 0.56;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.84, cabinH, carL * 0.54), isJeep ? new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.85 }) : paintMat);
+    cabin.position.set(0, tireR + bodyH + cabinH / 2, -0.15);
+    car.add(cabin);
+
+    const ws = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.78, cabinH * 0.9, 0.04), glassMat);
+    ws.position.set(0, tireR + bodyH + cabinH * 0.45, carL * 0.25);
+    ws.rotation.x = isJeep ? -0.1 : -0.36;
+    car.add(ws);
+
+    if (isPolice) {
+      const barBase = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.22), chromeMat);
+      barBase.position.set(0, tireR + bodyH + cabinH + 0.05, -0.15);
+      const blueLed = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.18), new THREE.MeshBasicMaterial({ color: 0x0284c7 }));
+      blueLed.position.set(-0.24, tireR + bodyH + cabinH + 0.11, -0.15);
+      const redLed = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.18), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      redLed.position.set(0.24, tireR + bodyH + cabinH + 0.11, -0.15);
+      car.add(barBase, blueLed, redLed);
+    } else if (busId === 'HONDA_CIVIC') {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.88, 0.05, 0.22), stripeMat);
+      wing.position.set(0, tireR + bodyH + 0.32, -carL / 2 + 0.18);
+      car.add(wing);
+    }
+
+    // 4 Steerable/Spinning Wheels
+    const makeCarWheel = (wx: number, wz: number) => {
+      const knuckle = new THREE.Group();
+      knuckle.rotation.order = 'YXZ';
+      knuckle.position.set(wx, tireR, wz);
+      const spin = new THREE.Group();
+      spin.rotation.order = 'XYZ';
+      const tGeo = new THREE.CylinderGeometry(tireR, tireR, 0.24, 24);
+      tGeo.rotateZ(Math.PI / 2);
+      const rGeo = new THREE.CylinderGeometry(tireR * 0.62, tireR * 0.62, 0.25, 18);
+      rGeo.rotateZ(Math.PI / 2);
+      spin.add(new THREE.Mesh(tGeo, tireMat), new THREE.Mesh(rGeo, chromeMat));
+      knuckle.add(spin);
+      knuckle.userData.spinHub = spin;
+      car.add(knuckle);
+      return knuckle;
+    };
+
+    const lfWheel = makeCarWheel(carW / 2 + 0.02, 1.35);
+    const rfWheel = makeCarWheel(-carW / 2 - 0.02, 1.35);
+    const rearWheels = [makeCarWheel(carW / 2 + 0.02, -1.35), makeCarWheel(-carW / 2 - 0.02, -1.35)];
+
+    // Steering wheel & needles
+    const steeringWheel = new THREE.Group();
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.024, 12, 24), darkMat);
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.03, 0.02), chromeMat);
+    steeringWheel.add(rim, spoke);
+    steeringWheel.position.set(-0.42, tireR + bodyH + 0.18, 0.72);
+    steeringWheel.rotation.x = -0.35;
+    car.add(steeringWheel);
+
+    const makeNeedle = (nx: number, ny: number) => {
+      const g = new THREE.Group();
+      g.position.set(nx, ny, 0.88);
+      const n = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.06, 0.01), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      n.position.y = 0.028;
+      g.add(n);
+      car.add(g);
+      return g as any;
+    };
+    const speedNeedle = makeNeedle(-0.48, tireR + bodyH + 0.2);
+    const tachNeedle = makeNeedle(-0.34, tireR + bodyH + 0.2);
+    const fuelNeedle = makeNeedle(-0.22, tireR + bodyH + 0.2);
+    const accelNeedle = makeNeedle(-0.6, tireR + bodyH + 0.2);
+    const dashLeftBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.016, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
+    dashLeftBlinker.position.set(-0.54, tireR + bodyH + 0.24, 0.87);
+    const dashRightBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.016, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
+    dashRightBlinker.position.set(-0.28, tireR + bodyH + 0.24, 0.87);
+    car.add(dashLeftBlinker, dashRightBlinker);
+
+    // Doors, boot & passengers
+    const slidingDoor = new THREE.Group();
+    slidingDoor.position.set(carW / 2 + 0.02, 0, 0);
+    const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.06, bodyH * 0.9, 1.15), paintMat);
+    doorMesh.position.set(0, tireR + bodyH / 2 + 0.08, 0.1);
+    slidingDoor.add(doorMesh);
+    car.add(slidingDoor);
+
+    const bootDoor = new THREE.Group();
+    bootDoor.position.set(0, tireR + bodyH + 0.1, -carL / 2);
+    const bootLid = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.86, 0.44, 0.07), paintMat);
+    bootLid.position.set(0, -0.22, 0);
+    bootDoor.add(bootLid);
+    car.add(bootDoor);
+
+    const bootLuggage = new THREE.Group();
+    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.3, 0.4), new THREE.MeshStandardMaterial({ color: 0x2563eb }));
+    bag.position.set(0, tireR + 0.35, -carL / 2 + 0.45);
+    bootLuggage.add(bag);
+    bootLuggage.visible = false;
+    car.add(bootLuggage);
+
+    // Seated passengers up to seatCap
+    this.cabinPassengerMeshes = [];
+    const carSeatCoords: Array<[number, number]> = isJeep
+      ? [
+          [0.42, 0.45],
+          [-0.45, -0.28],
+          [0.0, -0.28],
+          [0.45, -0.28],
+          [-0.4, -1.05],
+          [0.4, -1.05],
+        ]
+      : [
+          [0.42, 0.42],
+          [-0.45, -0.35],
+          [0.0, -0.35],
+          [0.45, -0.35],
+        ];
+    for (let i = 0; i < Math.min(seatCap, carSeatCoords.length); i++) {
+      const [px, pz] = carSeatCoords[i];
+      const pax = new THREE.Group();
+      const t = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.2), new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0xf59e0b : 0x2563eb }));
+      t.position.set(px, tireR + bodyH + 0.08, pz);
+      const h = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), new THREE.MeshStandardMaterial({ color: 0x3e2723 }));
+      h.position.set(px, tireR + bodyH + 0.35, pz);
+      pax.add(t, h);
+      pax.visible = false;
+      car.add(pax);
+      this.cabinPassengerMeshes.push(pax);
+    }
+
+    // Headlights, blinkers, brakes, reverse
+    [-0.68, 0.68].forEach((lx) => {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.11, 0.05), new THREE.MeshBasicMaterial({ color: 0xfffbeb }));
+      hl.position.set(lx, tireR + bodyH * 0.68, carL / 2 + 0.02);
+      car.add(hl);
+    });
+    const lBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.06), new THREE.MeshBasicMaterial({ color: 0x291804 }));
+    lBlinker.position.set(-0.88, tireR + bodyH * 0.68, carL / 2 + 0.01);
+    const rBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.06), new THREE.MeshBasicMaterial({ color: 0x291804 }));
+    rBlinker.position.set(0.88, tireR + bodyH * 0.68, carL / 2 + 0.01);
+    const lBrake = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.06), new THREE.MeshBasicMaterial({ color: 0x500707 }));
+    lBrake.position.set(-0.72, tireR + bodyH * 0.68, -carL / 2 - 0.02);
+    const rBrake = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.06), new THREE.MeshBasicMaterial({ color: 0x500707 }));
+    rBrake.position.set(0.72, tireR + bodyH * 0.68, -carL / 2 - 0.02);
+    const lReverse = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.06), new THREE.MeshStandardMaterial({ color: 0x27272a }));
+    lReverse.position.set(-0.72, tireR + bodyH * 0.45, -carL / 2 - 0.02);
+    const rReverse = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.06), new THREE.MeshStandardMaterial({ color: 0x27272a }));
+    rReverse.position.set(0.72, tireR + bodyH * 0.45, -carL / 2 - 0.02);
+    car.add(lBlinker, rBlinker, lBrake, rBrake, lReverse, rReverse);
+
+    const wipers = new THREE.Group();
+    const wArm = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.38, 0.02), darkMat);
+    wArm.position.set(0, tireR + bodyH + 0.12, carL * 0.27);
+    wipers.add(wArm);
+    car.add(wipers);
+
+    this.doorStepLight = new THREE.PointLight(0xfacc15, 0.4, 4.0);
+    this.doorStepLight.position.set(0.95, tireR + 0.8, 0.1);
+    car.add(this.doorStepLight);
+    this.bootInteriorLight = new THREE.PointLight(0xfef08a, 0.2, 4.0);
+    this.bootInteriorLight.position.set(0, tireR + 0.8, -carL / 2 + 0.3);
+    car.add(this.bootInteriorLight);
+
+    const cabinDomeLight = new THREE.PointLight(0xfef08a, 1.2, 5.0);
+    cabinDomeLight.position.set(0, tireR + bodyH + cabinH - 0.08, 0);
+    car.add(cabinDomeLight);
+
+    const rosary = new THREE.Group();
+    rosary.position.set(0, tireR + bodyH + cabinH - 0.1, 0.6);
+    car.add(rosary);
+
+    const bullBar = new THREE.Group();
+    const bBar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, carW * 0.88, 10), chromeMat);
+    bBar.rotation.z = Math.PI / 2;
+    bBar.position.set(0, tireR + 0.35, carL / 2 + 0.14);
+    bullBar.add(bBar);
+    bullBar.visible = false;
+    car.add(bullBar);
+
+    const speakers = new THREE.Group();
+    speakers.visible = false;
+    car.add(speakers);
+
+    const underglow = new THREE.PointLight(0xf59e0b, 0, 6.5);
+    underglow.position.set(0, 0.2, 0);
+    car.add(underglow);
+
+    const conductor = new THREE.Group();
+    conductor.visible = false;
+    car.add(conductor);
+
+    return {
+      busRoot,
+      busBody,
+      steeringWheel,
+      speedNeedle,
+      tachNeedle,
+      fuelNeedle,
+      accelNeedle,
+      dashLeftBlinker,
+      dashRightBlinker,
+      slidingDoor,
+      bootDoor,
+      bootLuggage,
+      conductor,
+      lfWheel,
+      rfWheel,
+      rearWheels,
+      lBlinker,
+      rBlinker,
+      lBrake,
+      rBrake,
+      lReverse,
+      rReverse,
+      cabinDomeLight,
+      wipers,
+      rosary,
+      bullBar,
+      speakers,
       underglow,
     } as any;
   }
@@ -7613,14 +8455,25 @@ export class ThreeDrivingEngine {
       }
     });
 
-    // 3. Cockpit 3D Steering Wheel: Clockwise rotation when steering right (-Z) & hidden in FIRST_PERSON (unless stepped down)
+    const isKekeVehicle = this.currentBusId === 'KEKE_NAPEP';
+    const isCompactVehicle =
+      this.currentBusId === 'HONDA_CIVIC' ||
+      this.currentBusId === 'POLICE_CAR' ||
+      this.currentBusId === 'ARMY_JEEP';
+
+    // 3. Cockpit 3D Steering Wheel / Keke Handlebar
     const show3DCockpitWheel = params.cameraMode !== 'FIRST_PERSON' || isSteppedDown;
     this.steeringWheelMesh.visible = show3DCockpitWheel;
     this.speedNeedle.visible = show3DCockpitWheel;
     this.tachNeedle.visible = show3DCockpitWheel;
     this.fuelNeedle.visible = show3DCockpitWheel;
     this.accelNeedle.visible = show3DCockpitWheel;
-    this.steeringWheelMesh.rotation.z = -THREE.MathUtils.degToRad(steeringWheelAngleDeg);
+    if (isKekeVehicle) {
+      this.steeringWheelMesh.rotation.y = -this.smoothedSteerNorm * 0.42;
+      this.steeringWheelMesh.rotation.z = 0;
+    } else {
+      this.steeringWheelMesh.rotation.z = -THREE.MathUtils.degToRad(steeringWheelAngleDeg);
+    }
 
     // 4. Working Dashboard Needles (All 4 Working Gauges)
     const dashSpeedRatio = Math.min(1.0, speedKmH / 140);
@@ -7717,11 +8570,20 @@ export class ThreeDrivingEngine {
       rRevMat.emissiveIntensity = 0;
     }
 
-    // 6. Sliding Passenger Door Animation (Pops outward on rail and slides 1.35m back to reveal open step-well!)
+    // 6. Sliding Passenger Door / Keke Entry Rail Animation
     const targetDoorPos = doorState === 'OPEN' ? 1.0 : 0.0;
     this.doorSlidePos = THREE.MathUtils.lerp(this.doorSlidePos, targetDoorPos, dt * 8.5);
-    this.slidingDoorGroup.position.z = -this.doorSlidePos * 1.35;
-    this.slidingDoorGroup.position.x = 1.18 + Math.sin(this.doorSlidePos * Math.PI * 0.5) * 0.14;
+    if (isKekeVehicle) {
+      this.slidingDoorGroup.position.x = 0.62 + this.doorSlidePos * 0.08;
+      this.slidingDoorGroup.position.z = -this.doorSlidePos * 0.48;
+    } else if (isCompactVehicle) {
+      const baseDoorX = this.currentBusId === 'ARMY_JEEP' ? 1.06 : 0.98;
+      this.slidingDoorGroup.position.x = baseDoorX + this.doorSlidePos * 0.18;
+      this.slidingDoorGroup.position.z = -this.doorSlidePos * 0.72;
+    } else {
+      this.slidingDoorGroup.position.z = -this.doorSlidePos * 1.35;
+      this.slidingDoorGroup.position.x = 1.18 + Math.sin(this.doorSlidePos * Math.PI * 0.5) * 0.14;
+    }
     if (this.doorStepLight) {
       this.doorStepLight.intensity = this.doorSlidePos * 2.8;
     }
@@ -7842,11 +8704,11 @@ export class ThreeDrivingEngine {
         // Rotate 3D Driver Character to face walking direction
         this.driverFacingYaw = Math.atan2(moveX, moveZ);
 
-        // Solid collision with the parked Danfo bus so the player walks around the bus instead of inside it
+        // Solid collision with the parked vehicle so the player walks around it instead of inside it
         const dxBus = this.driverWalkPos.x - busX;
         const dzBus = this.driverWalkPos.z - busZ;
-        const minBusX = 1.68;
-        const minBusZ = 3.25;
+        const minBusX = isKekeVehicle ? 0.98 : isCompactVehicle ? 1.35 : 1.68;
+        const minBusZ = isKekeVehicle ? 1.55 : isCompactVehicle ? 2.65 : 3.25;
         if (Math.abs(dxBus) < minBusX && Math.abs(dzBus) < minBusZ) {
           const overlapX = minBusX - Math.abs(dxBus);
           const overlapZ = minBusZ - Math.abs(dzBus);
@@ -7920,8 +8782,10 @@ export class ThreeDrivingEngine {
         const brakeOffsetZ = isBraking ? 0.55 : 0;
         const portraitDistPull = isPortrait ? 0.9 : 0;
         const portraitHeightBoost = isPortrait ? 0.95 : 0;
-        const desiredFollowDist = (isReversing ? 9.8 : (8.6 + accelOffsetZ - brakeOffsetZ)) + portraitDistPull;
-        const baseHeightY = (isReversing ? 4.95 : (3.55 - accelOffsetZ * 0.12 + (isBraking ? 0.18 : 0))) + portraitHeightBoost;
+        const baseFollow3P = isKekeVehicle ? 5.6 : isCompactVehicle ? 7.4 : 8.6;
+        const baseHeight3P = isKekeVehicle ? 2.3 : isCompactVehicle ? 2.85 : 3.55;
+        const desiredFollowDist = (isReversing ? baseFollow3P + 1.1 : (baseFollow3P + accelOffsetZ - brakeOffsetZ)) + portraitDistPull;
+        const baseHeightY = (isReversing ? baseHeight3P + 1.1 : (baseHeight3P - accelOffsetZ * 0.12 + (isBraking ? 0.18 : 0))) + portraitHeightBoost;
 
         const userYaw = params.cameraLookYaw || 0;
         const userPitch = params.cameraLookPitch || 0;
@@ -7942,12 +8806,12 @@ export class ThreeDrivingEngine {
 
         this.camera.position.set(
           this.smoothedCamX - Math.sin(this.smoothedCamYaw) * this.smoothedFollowDist,
-          Math.max(1.4, this.busRoot.position.y + baseHeightY + userPitch * 3.0),
+          Math.max(1.2, this.busRoot.position.y + baseHeightY + userPitch * 3.0),
           this.busRoot.position.z - Math.cos(this.smoothedCamYaw) * this.smoothedFollowDist
         );
 
         const lookAheadDist = isReversing ? -1.4 : ((isPortrait ? 7.2 : 5.5) + speedRatio * 4.0);
-        const lookAheadY = isReversing ? 1.05 : (isPortrait ? 0.95 : 1.45);
+        const lookAheadY = isKekeVehicle ? 0.65 : isReversing ? 1.05 : (isPortrait ? 0.95 : 1.45);
         this.camera.lookAt(
           this.smoothedCamX + Math.sin(this.busHeadingYaw) * lookAheadDist,
           this.busRoot.position.y + lookAheadY - (isBraking ? 0.1 : 0),
@@ -7957,7 +8821,9 @@ export class ThreeDrivingEngine {
       } else if (params.cameraMode === 'CABIN_VIEW' || (params.cameraMode as any) === 'CABIN_1ST') {
         this.camera.up.set(0, 1, 0);
         const headBob = speedKmH > 10 ? Math.sin(Date.now() * 0.02) * 0.005 : 0;
-        this._tmpVecA.set(0.0, 1.80 + headBob, 2.15).applyQuaternion(this.busRoot.quaternion).add(this.busRoot.position);
+        const cabY = isKekeVehicle ? 0.56 : isCompactVehicle ? 0.65 : 1.8;
+        const cabZ = isKekeVehicle ? -0.02 : isCompactVehicle ? 0.1 : 2.15;
+        this._tmpVecA.set(0.0, cabY + headBob, cabZ).applyQuaternion(this.busRoot.quaternion).add(this.busRoot.position);
         this.camera.position.copy(this._tmpVecA);
 
         const userYaw = params.cameraLookYaw || 0;
@@ -7971,15 +8837,15 @@ export class ThreeDrivingEngine {
         this.camera.updateProjectionMatrix();
       } else if (params.cameraMode === 'ORBIT') {
         this.camera.up.set(0, 1, 0);
-        const orbitDist = isPortrait ? 10.2 : 8.6;
-        const orbitHeight = isPortrait ? 3.8 : 3.2;
+        const orbitDist = (isKekeVehicle ? 5.2 : isCompactVehicle ? 7.2 : 8.6) + (isPortrait ? 1.4 : 0);
+        const orbitHeight = (isKekeVehicle ? 2.0 : isCompactVehicle ? 2.6 : 3.2) + (isPortrait ? 0.5 : 0);
         const yaw = -(params.cameraLookYaw || 0) + Math.PI + this.busHeadingYaw;
         const pitch = Math.max(-0.55, Math.min(0.55, params.cameraLookPitch || 0));
         const cx = this.busRoot.position.x + Math.sin(yaw) * orbitDist;
         const cy = this.busRoot.position.y + orbitHeight + Math.sin(pitch) * 3.8;
         const cz = this.busRoot.position.z - Math.cos(yaw) * orbitDist;
         this.camera.position.set(cx, Math.max(1.1, cy), cz);
-        this._tmpVecB.set(this.busRoot.position.x, this.busRoot.position.y + 1.35, this.busRoot.position.z);
+        this._tmpVecB.set(this.busRoot.position.x, this.busRoot.position.y + (isKekeVehicle ? 0.55 : 1.35), this.busRoot.position.z);
         this.camera.lookAt(this._tmpVecB);
         this.camera.fov = 62 + portraitFovBoost * 0.7;
         this.camera.updateProjectionMatrix();
@@ -7988,8 +8854,8 @@ export class ThreeDrivingEngine {
         const headBob = speedKmH > 10 ? Math.sin(Date.now() * 0.02) * 0.005 : 0;
 
         const cx = 0.0;
-        const targetCz = params.isDashHidden ? 2.75 : 2.35;
-        const targetCy = params.isDashHidden ? 2.08 : 2.02;
+        const targetCz = isKekeVehicle ? (params.isDashHidden ? 0.58 : 0.35) : isCompactVehicle ? (params.isDashHidden ? 1.15 : 0.8) : (params.isDashHidden ? 2.75 : 2.35);
+        const targetCy = isKekeVehicle ? 0.62 : isCompactVehicle ? 0.78 : (params.isDashHidden ? 2.08 : 2.02);
         const targetFov = (params.isDashHidden ? 74 : 68) + portraitFovBoost * 0.75;
 
         this.smoothedFirstPersonZ = THREE.MathUtils.lerp(this.smoothedFirstPersonZ, targetCz, Math.min(1.0, dt * 7.0));
@@ -8225,8 +9091,8 @@ export class ThreeDrivingEngine {
     // ========================================================
     const outboundLanes = [-10.5, -7.0, -3.5];
     const oncomingLanes = [3.5, 7.0, 10.5];
-    const playerHalfW = 1.25;
-    const playerHalfL = 2.95;
+    const playerHalfW = isKekeVehicle ? 0.72 : isCompactVehicle ? 1.05 : 1.25;
+    const playerHalfL = isKekeVehicle ? 1.32 : isCompactVehicle ? 2.35 : 2.95;
 
     const isLaneSpotClear = (laneX: number, targetZ: number, selfIdx: number, clearanceZ: number = 15): boolean => {
       if (Math.abs(laneX - this.busRoot.position.x) < 2.3 && Math.abs(targetZ - busZ) < clearanceZ) {
@@ -8614,9 +9480,16 @@ export class ThreeDrivingEngine {
         this.exhaustPositions[i] += (Math.random() - 0.5) * 0.04;
         this.exhaustPositions[i + 1] += dt * 0.22;
         if (this.exhaustPositions[i + 2] < busZ - 15 || this.exhaustPositions[i + 2] > busZ + 15) {
-          this.exhaustPositions[i] = this.busRoot.position.x - 0.95 + (Math.random() - 0.5) * 0.22;
-          this.exhaustPositions[i + 1] = this.busRoot.position.y + 0.38 + Math.random() * 0.18;
-          this.exhaustPositions[i + 2] = this.busRoot.position.z - 2.6;
+          this.exhaustPositions[i] =
+            this.busRoot.position.x +
+            (isKekeVehicle ? -0.32 : -0.95) +
+            (Math.random() - 0.5) * 0.22;
+          this.exhaustPositions[i + 1] =
+            this.busRoot.position.y +
+            (isKekeVehicle ? -0.45 : 0.38) +
+            Math.random() * 0.18;
+          this.exhaustPositions[i + 2] =
+            this.busRoot.position.z - (isKekeVehicle ? 1.25 : 2.6);
         }
       }
       this.exhaustParticles.geometry.attributes.position.needsUpdate = true;
@@ -8719,11 +9592,17 @@ export class ThreeDrivingEngine {
       const srcH = Math.round(mH * dpr);
       const srcY = Math.max(0, Math.round(fullH * dpr) - srcH);
 
+      const mirrorCamX = isKekeVehicle ? 0.68 : isCompactVehicle ? 1.08 : 1.28;
+      const mirrorCamY = isKekeVehicle ? 0.42 : isCompactVehicle ? 0.85 : 2.15;
+      const mirrorCamZ = isKekeVehicle ? 0.65 : isCompactVehicle ? 0.75 : 2.05;
+      const mirrorLookX = isKekeVehicle ? 0.95 : 1.65;
+      const mirrorLookY = isKekeVehicle ? 0.35 : isCompactVehicle ? 0.75 : 1.85;
+
       if (this.leftMirrorCanvas && this.mirrorRenderTick === 0) {
-        this._tmpVecA.set(1.28, 2.15, 2.05)
+        this._tmpVecA.set(mirrorCamX, mirrorCamY, mirrorCamZ)
           .applyQuaternion(this.busRoot.quaternion)
           .add(this.busRoot.position);
-        this._tmpVecB.set(1.65, 1.85, -35.0)
+        this._tmpVecB.set(mirrorLookX, mirrorLookY, -35.0)
           .applyQuaternion(this.busRoot.quaternion)
           .add(this.busRoot.position);
         this.leftMirrorCamera.position.copy(this._tmpVecA);
@@ -8758,10 +9637,10 @@ export class ThreeDrivingEngine {
       }
 
       if (this.rightMirrorCanvas && this.mirrorRenderTick === 8) {
-        this._tmpVecA.set(-1.28, 2.15, 2.05)
+        this._tmpVecA.set(-mirrorCamX, mirrorCamY, mirrorCamZ)
           .applyQuaternion(this.busRoot.quaternion)
           .add(this.busRoot.position);
-        this._tmpVecB.set(-1.65, 1.85, -35.0)
+        this._tmpVecB.set(-mirrorLookX, mirrorLookY, -35.0)
           .applyQuaternion(this.busRoot.quaternion)
           .add(this.busRoot.position);
         this.rightMirrorCamera.position.copy(this._tmpVecA);
@@ -9310,10 +10189,17 @@ export class ThreeDrivingEngine {
   }
 
   public setVehicleAppearance(_bodyColorHex?: string, stripeColorHex?: string) {
-    // Danfo commercial bus body paint is strictly Lagos Yellow (#facc15)
-    if (this.playerBodyMat) {
+    const keepLagosYellow =
+      this.currentBusId !== 'HONDA_CIVIC' &&
+      this.currentBusId !== 'POLICE_CAR' &&
+      this.currentBusId !== 'ARMY_JEEP';
+    if (keepLagosYellow && this.playerBodyMat) {
       try {
         this.playerBodyMat.color.set('#facc15');
+      } catch {}
+    } else if (_bodyColorHex && this.playerBodyMat && this.currentBusId === 'HONDA_CIVIC') {
+      try {
+        this.playerBodyMat.color.set(_bodyColorHex);
       } catch {}
     }
     if (stripeColorHex && this.playerStripeMat) {

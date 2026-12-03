@@ -20,11 +20,11 @@ interface CharacterCreationProps {
 }
 
 const STARTER_BUS_IDS: BusModelId[] = [
+  'KEKE_NAPEP',
   'RUSTIC_VAN',
   'TOYOTA_TOWNACE',
   'TURBO_SPRINTER',
   'HIGH_RISER_COASTER',
-  'KEKE_NAPEP',
   'HONDA_CIVIC',
 ];
 
@@ -60,13 +60,13 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [name, setName] = useState('Bamidele');
   const [gender, setGender] = useState<'MALE' | 'FEMALE'>('MALE');
-  const [selectedBusId, setSelectedBusId] = useState<BusModelId>('RUSTIC_VAN');
+  const [selectedBusId, setSelectedBusId] = useState<BusModelId>('KEKE_NAPEP');
   const [busColorHex, setBusColorHex] = useState('#facc15');
   const [busStripeColorHex, setBusStripeColorHex] = useState('#111317');
   const [starterUpgrade, setStarterUpgrade] = useState<keyof BusUpgrades>('musicalHorn');
   const [drivingControlMode] = useState<DrivingControlMode>('BUTTONS');
 
-  const chosenPreset = BUS_PRESETS[selectedBusId] || BUS_PRESETS.RUSTIC_VAN;
+  const chosenPreset = BUS_PRESETS[selectedBusId] || BUS_PRESETS.KEKE_NAPEP;
 
   const handleSubmit = () => {
     const cleanName = name.trim();
@@ -106,8 +106,8 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
             </div>
             <h1 className="text-lg sm:text-xl font-black font-['Bungee'] text-white">
               {step === 1 && 'DRIVER PROFILE'}
-              {step === 2 && 'CHOOSE YOUR FIRST BUS'}
-              {step === 3 && 'CUSTOMIZE YOUR BUS'}
+              {step === 2 && 'STARTER RIDE: KEKE MARUWA'}
+              {step === 3 && 'CUSTOMIZE YOUR KEKE'}
             </h1>
           </div>
 
@@ -131,9 +131,10 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
         {/* STEP 1: DRIVER NAME & GENDER */}
         {step === 1 && (
           <div className="space-y-4">
-            <p className="text-xs sm:text-sm text-stone-400 text-center">
-              Every Lagos transport legend starts in Oshodi. Enter your driver profile:
-            </p>
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-stone-300 leading-relaxed">
+              <span className="font-black text-amber-400">FRESH OUT AFTER 8 YEARS INSIDE:</span>{' '}
+              Lagos moved on while you were away. Your only shot back into the game is a free <span className="text-white font-bold">Keke Maruwa</span> from Oshodi Park. Save <span className="text-emerald-400 font-bold">₦200,000</span> and your old friend Chinedu will put you on a <span className="text-amber-300 font-bold">Rustic Danfo (Work &amp; Pay)</span>.
+            </div>
 
             <div>
               <label className="block text-xs font-bold text-stone-300 uppercase tracking-wider mb-2">
@@ -194,18 +195,18 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
           </div>
         )}
 
-        {/* STEP 2: CHOOSE STARTING BUS */}
+        {/* STEP 2: STARTER KEKE MARUWA */}
         {step === 2 && (
           <div className="space-y-4">
             <p className="text-xs sm:text-sm text-stone-400 text-center">
-              Pick your starter ride (tune-up ready!). Earn Street Cred &amp; Naira to unlock heavy Sprinters, Coasters, and street racers.
+              Out of prison with ₦5,000, the <span className="text-amber-400 font-bold">Keke Maruwa (3 seats)</span> is your only free vehicle. Save <span className="text-emerald-400 font-bold">₦200,000</span> to unlock Brother Chinedu&apos;s Rustic Danfo deal!
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {STARTER_BUS_IDS.map((bId) => {
                 const bus = BUS_PRESETS[bId];
                 if (!bus) return null;
-                const isStarterUnlocked = bId === 'RUSTIC_VAN' || bId === 'TOYOTA_TOWNACE' || bId === 'KEKE_NAPEP';
+                const isStarterUnlocked = bId === 'KEKE_NAPEP';
                 const isLocked = !isStarterUnlocked;
                 const isSelected = !isLocked && selectedBusId === bId;
                 return (
@@ -236,19 +237,20 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
                       {isLocked ? (
                         <span className="px-2 py-0.5 rounded-full bg-stone-800 border border-stone-700 text-stone-400 text-[9px] font-mono font-bold flex items-center gap-1 shrink-0">
                           <Lock className="w-3 h-3" />
-                          <span>LOCKED</span>
+                          <span>{bId === 'RUSTIC_VAN' ? '₦200K DEAL' : 'LOCKED'}</span>
                         </span>
-                      ) : isSelected ? (
-                        <span className="w-6 h-6 rounded-full bg-amber-400 text-stone-950 flex items-center justify-center shrink-0">
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-stone-950 text-[9px] font-mono font-black flex items-center gap-1 shrink-0">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                          <span>FREE STARTER</span>
                         </span>
-                      ) : null}
+                      )}
                     </div>
 
                     <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono text-stone-400 pt-1 border-t border-stone-800/80 tabular-nums">
                       <div>ACC {bus.acceleration}</div>
                       <div>HND {Math.round(bus.handling * 100)}%</div>
-                      <div>{isLocked ? 'EARN CRED' : `DUR ${bus.maxDurability}`}</div>
+                      <div>{bId === 'RUSTIC_VAN' ? 'FRIEND LOAN' : isLocked ? 'DEALERSHIP' : `DUR ${bus.maxDurability}`}</div>
                     </div>
                   </button>
                 );
@@ -282,25 +284,49 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
             {/* Live SVG Side-Profile Preview */}
             <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 flex items-center justify-between gap-3">
               <div className="w-28 h-16 shrink-0 flex items-center justify-center">
-                <svg viewBox="0 0 140 76" className="w-full h-full drop-shadow-lg">
-                  {/* Bus Body */}
-                  <rect x="10" y="16" width="118" height="44" rx="8" fill={busColorHex} stroke="#09090b" strokeWidth="2" />
-                  {/* Roof Rack */}
-                  <rect x="22" y="10" width="84" height="5" rx="2" fill="#64748b" />
-                  {/* Windows */}
-                  <rect x="18" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
-                  <rect x="46" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
-                  <rect x="74" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
-                  <rect x="102" y="21" width="20" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
-                  {/* Twin Stripes */}
-                  <rect x="10" y="39" width="118" height="4" fill={busStripeColorHex} />
-                  <rect x="10" y="46" width="118" height="4" fill={busStripeColorHex} />
-                  {/* Wheels */}
-                  <circle cx="34" cy="61" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
-                  <circle cx="34" cy="61" r="4" fill="#e2e8f0" />
-                  <circle cx="102" cy="61" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
-                  <circle cx="102" cy="61" r="4" fill="#e2e8f0" />
-                </svg>
+                {selectedBusId === 'KEKE_NAPEP' ? (
+                  <svg viewBox="0 0 140 76" className="w-full h-full drop-shadow-lg">
+                    {/* Keke Black Canvas Canopy */}
+                    <path d="M22 24 C28 12, 102 12, 114 26 L112 30 L22 30 Z" fill="#1c1917" stroke="#09090b" strokeWidth="2" />
+                    {/* Roll cage pillars */}
+                    <line x1="26" y1="28" x2="26" y2="52" stroke="#18181b" strokeWidth="3" />
+                    <line x1="74" y1="26" x2="74" y2="52" stroke="#18181b" strokeWidth="2.5" />
+                    <line x1="110" y1="26" x2="104" y2="50" stroke="#18181b" strokeWidth="3" />
+                    {/* Yellow Keke Tub & Front Apron */}
+                    <rect x="20" y="38" width="56" height="22" rx="4" fill={busColorHex} stroke="#09090b" strokeWidth="2" />
+                    <path d="M74 44 L112 40 L118 58 L74 60 Z" fill={busColorHex} stroke="#09090b" strokeWidth="2" />
+                    {/* Stripes */}
+                    <rect x="21" y="45" width="54" height="3.5" fill={busStripeColorHex} />
+                    <rect x="21" y="51" width="54" height="3.5" fill={busStripeColorHex} />
+                    {/* Windshield */}
+                    <line x1="103" y1="28" x2="112" y2="41" stroke="#93c5fd" strokeWidth="3" />
+                    {/* Rear & Single Front Wheels */}
+                    <circle cx="38" cy="61" r="9" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                    <circle cx="38" cy="61" r="3.5" fill="#e2e8f0" />
+                    <circle cx="108" cy="61" r="9" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                    <circle cx="108" cy="61" r="3.5" fill="#e2e8f0" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 140 76" className="w-full h-full drop-shadow-lg">
+                    {/* Bus Body */}
+                    <rect x="10" y="16" width="118" height="44" rx="8" fill={busColorHex} stroke="#09090b" strokeWidth="2" />
+                    {/* Roof Rack */}
+                    <rect x="22" y="10" width="84" height="5" rx="2" fill="#64748b" />
+                    {/* Windows */}
+                    <rect x="18" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
+                    <rect x="46" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
+                    <rect x="74" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
+                    <rect x="102" y="21" width="20" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
+                    {/* Twin Stripes */}
+                    <rect x="10" y="39" width="118" height="4" fill={busStripeColorHex} />
+                    <rect x="10" y="46" width="118" height="4" fill={busStripeColorHex} />
+                    {/* Wheels */}
+                    <circle cx="34" cy="61" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                    <circle cx="34" cy="61" r="4" fill="#e2e8f0" />
+                    <circle cx="102" cy="61" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                    <circle cx="102" cy="61" r="4" fill="#e2e8f0" />
+                  </svg>
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-[10px] font-mono uppercase text-amber-400 font-bold">

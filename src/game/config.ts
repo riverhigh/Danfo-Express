@@ -111,7 +111,7 @@ export const BUS_PRESETS: Record<string, Bus> = {
     brakeHealth: 100,
     durability: 75,
     maxDurability: 75,
-    capacity: 4,
+    capacity: 3,
     passengers: [],
     upgrades: {
       dualRadiatorFan: false,
@@ -861,11 +861,20 @@ export const DEFAULT_INVENTORY = [
 
 export const DEFAULT_MESSAGES = [
   {
+    id: 'msg-chinedu-welcome',
+    sender: 'Brother Chinedu (Park Plug)',
+    avatar: '🤝',
+    preview: 'Welcome back outside after 8 years! Take my spare Keke — save ₦200k for your Danfo.',
+    fullText: 'My guy, thank God you are finally out after 8 long years inside! Lagos don change small, so start fresh with this free Keke Maruwa (3 rear seats). Grind your routes, bank your Naira, and once you save up ₦200,000 for down payment, hit me up — I will release my Rustic Danfo Bus to you on a weekly Work & Pay plan (₦50,000/week till e clear)!',
+    timestamp: '07:15 AM',
+    unread: true,
+  },
+  {
     id: 'msg-landlord',
     sender: 'Landlord Baba Alagbo',
     avatar: '👴🏾',
-    preview: 'Mr. Rasaki, your Mushin room rent ₦8,000 is due today!',
-    fullText: 'Mr. Rasaki, your weekly room rent of ₦8,000 is overdue! If you do not pay by 6:00 PM today, I will padlock the room door and give it to another tenant! Use your phone Bank app to transfer the money immediately!',
+    preview: 'Your Mushin single room rent ₦8,000 is due this week!',
+    fullText: 'Welcome back from inside, young man. Your weekly single room rent of ₦8,000 is due! Use your phone Bank app to settle on time so I do not padlock the room door!',
     timestamp: '11:42 AM',
     unread: true,
     actionRequired: 'PAY_RENT' as const,
@@ -883,20 +892,11 @@ export const DEFAULT_MESSAGES = [
     costNaira: 4500,
   },
   {
-    id: 'msg-wife',
-    sender: 'Iya Junior (Wife)',
-    avatar: '👩🏾',
-    preview: 'Remember to bring cooking oil and Indomie home o!',
-    fullText: 'Bamidele, as you are returning from park this evening, stop at the roadside market and buy cooking oil and bread. Junior is also crying for gala. Drive safely o!',
-    timestamp: '09:30 AM',
-    unread: false,
-  },
-  {
     id: 'msg-chairman',
     sender: 'Alhaji Park Chairman',
     avatar: '🧔🏾',
     preview: 'Park Union tickets are ₦3,500 today.',
-    fullText: 'All Danfo drivers operating on Third Mainland corridor must remit their daily ₦3,500 union levy before 5:00 PM. No rough play with agbero boys at checkpoints!',
+    fullText: 'All commercial riders & Danfo drivers operating on Third Mainland corridor must remit their daily ₦3,500 union levy before 5:00 PM. No rough play with agbero boys at checkpoints!',
     timestamp: '07:00 AM',
     unread: false,
     actionRequired: 'PAY_LEVY' as const,
