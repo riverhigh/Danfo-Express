@@ -67,6 +67,9 @@ export interface SceneUpdateParams {
   walkMoveZ?: number;
   passengerCount?: number;
   isDashHidden?: boolean;
+  activePassengerDestUids?: string[];
+  tutorialSafehouseZ?: number | null;
+  isPouringJerrycan?: boolean;
 }
 
 export class ThreeDrivingEngine {
@@ -119,6 +122,30 @@ export class ThreeDrivingEngine {
     stationZ: number;
     pricePerLiter: number;
   }> = [];
+  private fuelPumpPositions: Array<{
+    stationId: string;
+    stationName: string;
+    brand: string;
+    x: number;
+    z: number;
+    pricePerLiter: number;
+  }> = [];
+  private gasAttendants: Array<{
+    group: THREE.Group;
+    armR?: THREE.Object3D;
+    phase: number;
+  }> = [];
+  private blackMarketFuelSpots: Array<{
+    id: string;
+    name: string;
+    locationName: string;
+    x: number;
+    z: number;
+    group: THREE.Group;
+  }> = [];
+  private tutorialSafehouseGroup: THREE.Group | null = null;
+  private tutorialSafehouseRing: THREE.Mesh | null = null;
+  private jerrycanPourMesh: THREE.Mesh | null = null;
   private mechanicCompoundZones: Array<{
     id: string;
     name: string;
@@ -521,6 +548,7 @@ export class ThreeDrivingEngine {
     this.roadManager = new RoadManager(this.scene);
     this.setupGasStations();
     this.setupMechanicCompounds();
+    this.setupBlackMarketAndSafehouseProps();
     this.setupOshodiBRTStations();
     this.setupCommercialBankBranch();
     this.setupPosUmbrellaLadies();
@@ -2804,15 +2832,37 @@ export class ThreeDrivingEngine {
    */
   private setupGasStations() {
     this.gasStationZones = [];
+    this.fuelPumpPositions = [];
+    this.gasAttendants = [];
     const stationSpecs = [
       { id: 'gas-0', name: 'Conoil Express Service Bay', brand: 'CONOIL', z: 210, x: -18.5, color: 0x16a34a },
       { id: 'gas-1', name: 'Total Energies Express Plaza', brand: 'TOTAL', z: 520, x: 18.5, color: 0xdc2626 },
       { id: 'gas-2', name: 'Oando Mega Petrol Station', brand: 'OANDO', z: 1750, x: 18.5, color: 0x0284c7 },
     ];
 
-    stationSpecs.forEach((st) => {
+    const bollardGeo = new THREE.CylinderGeometry(0.11, 0.12, 0.85, 10);
+    const bollardMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+    const bollardStripeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+    const oilStainGeo = new THREE.CircleGeometry(1.15, 14);
+    const oilStainMat = new THREE.MeshBasicMaterial({
+      color: 0x09090b,
+      transparent: true,
+      opacity: 0.52,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const ledPanelMat = new THREE.MeshStandardMaterial({
+      color: 0xfef9c3,
+      emissive: 0xfef08a,
+      emissiveIntensity: 1.15,
+      roughness: 0.2,
+    });
+
+    stationSpecs.forEach((st, stIdx) => {
       const group = new THREE.Group();
       group.position.set(st.x, 0, st.z);
+      const isRightSide = st.x < 0;
+      const roadFacingSign = isRightSide ? 1 : -1;
 
       // 1. Elevated Curb-Cut Pull-Off Side Apron connecting expressway smoothly above roadside curb/sidewalk
       const bayAsphalt = new THREE.Mesh(
@@ -2828,18 +2878,33 @@ export class ThreeDrivingEngine {
         new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.88 })
       );
       roadRamp.rotation.x = -Math.PI / 2;
-      roadRamp.rotation.y = st.x < 0 ? 0.09 : -0.09;
-      roadRamp.position.set(st.x < 0 ? 5.6 : -5.6, 0.16, 0);
+      roadRamp.rotation.y = isRightSide ? 0.09 : -0.09;
+      roadRamp.position.set(isRightSide ? 5.6 : -5.6, 0.16, 0);
       group.add(roadRamp);
 
       // Glowing Green/Amber Drive-In Refueling Lane Marker painted on forecourt
       const zoneBorder = new THREE.Mesh(
         new THREE.PlaneGeometry(7.2, 24),
-        new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.32 })
+        new THREE.MeshBasicMaterial({
+          color: 0x22c55e,
+          transparent: true,
+          opacity: 0.28,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+        })
       );
       zoneBorder.rotation.x = -Math.PI / 2;
-      zoneBorder.position.set(st.x < 0 ? 1.4 : -1.4, 0.33, 0);
+      zoneBorder.position.set(isRightSide ? 1.4 : -1.4, 0.33, 0);
       group.add(zoneBorder);
+
+      // Oil Stain Decals on forecourt concrete
+      [-5.2, -0.8, 4.6].forEach((oz, oIdx) => {
+        const stain = new THREE.Mesh(oilStainGeo, oilStainMat);
+        stain.rotation.x = -Math.PI / 2;
+        stain.scale.set(1.0 + (oIdx % 2) * 0.45, 0.85 + oIdx * 0.2, 1);
+        stain.position.set((isRightSide ? 1.1 : -1.1) + (oIdx - 1) * 0.6, 0.332, oz);
+        group.add(stain);
+      });
 
       // Layer-1 Mini-Map Fuel Station Beacon
       const miniMapFuelPad = new THREE.Mesh(
@@ -2851,7 +2916,7 @@ export class ThreeDrivingEngine {
       miniMapFuelPad.layers.set(1);
       group.add(miniMapFuelPad);
 
-      // 2. Station Canopy Roof
+      // 2. Station Canopy Roof + Glowing Underside Recessed LED Light Panels
       const canopy = new THREE.Mesh(
         new THREE.BoxGeometry(14, 0.5, 24),
         new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.4 })
@@ -2859,20 +2924,87 @@ export class ThreeDrivingEngine {
       canopy.position.set(0, 5.4, 0);
       group.add(canopy);
 
+      [-2.8, 2.8].forEach((lx) => {
+        [-6.5, 0, 6.5].forEach((lz) => {
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.06, 2.8), ledPanelMat);
+          panel.position.set(lx, 5.12, lz);
+          group.add(panel);
+        });
+      });
+
+      const canopyGlow = new THREE.PointLight(0xfef3c7, 1.4, 24, 1.5);
+      canopyGlow.position.set(0, 4.8, 0);
+      group.add(canopyGlow);
+
       // 3. Station Brand Signboard (Front & Back)
       const signTex = createSignboardTexture(
-        `${st.brand} FUEL STATION`,
-        'DRIVE IN • STOP AT PUMP • ANY AMOUNT / FULL TANK',
+        `${st.brand} · 2007 PMS ₦70/L`,
+        'DRIVE IN • PUMP & JERRYCAN REFILL • FUEL MART',
         '#facc15'
       );
       [-11.9, 11.9].forEach((sz) => {
         const sign = new THREE.Mesh(
           new THREE.BoxGeometry(13.8, 1.3, 0.25),
-          new THREE.MeshStandardMaterial({ map: signTex })
+          new THREE.MeshStandardMaterial({
+            map: signTex,
+            emissive: 0xffffff,
+            emissiveMap: signTex,
+            emissiveIntensity: 0.2,
+          })
         );
         sign.position.set(0, 5.4, sz);
         group.add(sign);
       });
+
+      // 3b. Digital LED Price Board Pylon (2007 Naira Pricing: ₦70/L)
+      const pylonCanvas = document.createElement('canvas');
+      pylonCanvas.width = 256;
+      pylonCanvas.height = 384;
+      const pCtx = pylonCanvas.getContext('2d');
+      if (pCtx) {
+        pCtx.fillStyle = '#09090b';
+        pCtx.fillRect(0, 0, 256, 384);
+        pCtx.fillStyle = stIdx === 0 ? '#16a34a' : stIdx === 1 ? '#dc2626' : '#0284c7';
+        pCtx.fillRect(10, 10, 236, 72);
+        pCtx.fillStyle = '#ffffff';
+        pCtx.font = 'bold 34px sans-serif';
+        pCtx.textAlign = 'center';
+        pCtx.fillText(st.brand, 128, 56);
+        pCtx.fillStyle = '#18181b';
+        pCtx.fillRect(16, 100, 224, 82);
+        pCtx.fillRect(16, 196, 224, 82);
+        pCtx.fillRect(16, 292, 224, 72);
+        pCtx.fillStyle = '#facc15';
+        pCtx.font = 'bold 20px monospace';
+        pCtx.fillText('PMS PETROL', 128, 128);
+        pCtx.fillStyle = '#4ade80';
+        pCtx.font = 'bold 34px monospace';
+        pCtx.fillText('₦70.00 / L', 128, 168);
+        pCtx.fillStyle = '#fb923c';
+        pCtx.font = 'bold 20px monospace';
+        pCtx.fillText('AGO DIESEL', 128, 224);
+        pCtx.fillStyle = '#fde047';
+        pCtx.font = 'bold 32px monospace';
+        pCtx.fillText('₦85.00 / L', 128, 264);
+        pCtx.fillStyle = '#38bdf8';
+        pCtx.font = 'bold 18px sans-serif';
+        pCtx.fillText('JERRYCAN REFILL OK', 128, 336);
+      }
+      const pylonTex = new THREE.CanvasTexture(pylonCanvas);
+      pylonTex.colorSpace = THREE.SRGBColorSpace;
+      const pylonMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6, 3.8, 0.36),
+        new THREE.MeshStandardMaterial({
+          map: pylonTex,
+          emissive: 0xffffff,
+          emissiveMap: pylonTex,
+          emissiveIntensity: 0.35,
+          roughness: 0.3,
+        })
+      );
+      pylonMesh.position.set(roadFacingSign * 5.8, 2.3, -15.5);
+      pylonMesh.rotation.y = isRightSide ? Math.PI * 0.2 : -Math.PI * 0.2;
+      group.add(pylonMesh);
 
       // Canopy Pillars (Set wide for unobstructed drive-through access)
       [-5.8, 5.8].forEach((px) => {
@@ -2886,34 +3018,113 @@ export class ThreeDrivingEngine {
         });
       });
 
-      // Fuel Pump Island placed neatly on outer side so inner drive-through lane stays completely clear
-      const pumpSideX = st.x < 0 ? -4.2 : 4.2;
+      // Fuel Pump Island + Safety Bollards
+      const pumpSideX = isRightSide ? -4.2 : 4.2;
+      const islandPad = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 0.22, 10.5),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 })
+      );
+      islandPad.position.set(pumpSideX, 0.42, 0);
+      group.add(islandPad);
+
       [-3.0, 3.0].forEach((pz) => {
         const pump = new THREE.Mesh(
           new THREE.BoxGeometry(1.1, 2.2, 1.8),
-          new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.5 })
+          new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.5, roughness: 0.3 })
         );
-        pump.position.set(pumpSideX, 1.4, pz);
+        pump.position.set(pumpSideX, 1.5, pz);
         group.add(pump);
+
+        const pumpScreen = new THREE.Mesh(
+          new THREE.BoxGeometry(0.12, 0.5, 0.78),
+          new THREE.MeshBasicMaterial({ color: 0x22c55e })
+        );
+        pumpScreen.position.set(pumpSideX + roadFacingSign * 0.52, 1.85, pz);
+        group.add(pumpScreen);
+
+        this.fuelPumpPositions.push({
+          stationId: st.id,
+          stationName: st.name,
+          brand: st.brand,
+          x: st.x + pumpSideX,
+          z: st.z + pz,
+          pricePerLiter: 70,
+        });
       });
+
+      // Safety Bollards guarding pump island ends
+      [-5.6, 5.6].forEach((bz) => {
+        [-0.75, 0.75].forEach((bx) => {
+          const b = new THREE.Mesh(bollardGeo, bollardMat);
+          b.position.set(pumpSideX + bx, 0.75, bz);
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.18, 10), bollardStripeMat);
+          cap.position.set(pumpSideX + bx, 1.05, bz);
+          group.add(b, cap);
+        });
+      });
+
+      // Air / Water Tire Gauge Station at front apron
+      const airStation = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 1.5, 0.8),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 })
+      );
+      airStation.position.set(pumpSideX, 1.05, -9.2);
+      const airFace = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.55, 0.55),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      airFace.position.set(pumpSideX + roadFacingSign * 0.45, 1.35, -9.2);
+      group.add(airStation, airFace);
+
+      // Convenience Shop Kiosk ("FUEL MART") behind pump island
+      const shopX = isRightSide ? -7.8 : 7.8;
+      const martTex = createSignboardTexture('FUEL MART', 'JERRYCANS • DRINKS • OIL', '#0f172a');
+      const kiosk = new THREE.Mesh(
+        new THREE.BoxGeometry(3.4, 3.2, 8.2),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.6 })
+      );
+      kiosk.position.set(shopX, 1.9, 13.5);
+      const kioskSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.9, 7.6),
+        new THREE.MeshStandardMaterial({ map: martTex })
+      );
+      kioskSign.position.set(shopX + roadFacingSign * 1.72, 3.1, 13.5);
+      group.add(kiosk, kioskSign);
 
       // Pump Attendant in Bright Orange Overall standing beside the pump island
       const attendant = new THREE.Group();
-      const aHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshStandardMaterial({ color: 0x78350f }));
-      aHead.position.y = 1.6;
+      const aHead = new THREE.Mesh(
+        new THREE.SphereGeometry(0.14, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0x78350f })
+      );
+      aHead.position.y = 1.62;
       attendant.add(aHead);
-      const aBody = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.8, 0.25), new THREE.MeshStandardMaterial({ color: 0xea580c }));
-      aBody.position.y = 1.1;
+      const aBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, 0.78, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0xea580c })
+      );
+      aBody.position.y = 1.12;
       attendant.add(aBody);
-      attendant.position.set(st.x < 0 ? -2.4 : 2.4, 0.32, 0.8);
+      const aArmPivot = new THREE.Group();
+      aArmPivot.position.set(0.24, 1.42, 0);
+      const aArm = new THREE.Mesh(
+        new THREE.BoxGeometry(0.11, 0.48, 0.11),
+        new THREE.MeshStandardMaterial({ color: 0xea580c })
+      );
+      aArm.position.y = -0.22;
+      aArmPivot.add(aArm);
+      attendant.add(aArmPivot);
+      attendant.position.set(isRightSide ? -2.4 : 2.4, 0.32, 0.8);
+      attendant.rotation.y = isRightSide ? Math.PI / 2 : -Math.PI / 2;
       group.add(attendant);
+      this.gasAttendants.push({ group: attendant, armR: aArmPivot, phase: stIdx * 1.4 });
 
       this.scene.add(group);
       this.gasStationMeshes.push(group);
 
       // 4. Static 3D Bounding Box representing the drivable Gas Station Forecourt Bay
-      const minX = st.x < 0 ? -26.5 : 13.4;
-      const maxX = st.x < 0 ? -13.4 : 26.5;
+      const minX = isRightSide ? -26.5 : 13.4;
+      const maxX = isRightSide ? -13.4 : 26.5;
       const zoneBox = new THREE.Box3(
         new THREE.Vector3(minX, -1.0, st.z - 16),
         new THREE.Vector3(maxX, 6.0, st.z + 16)
@@ -2924,9 +3135,130 @@ export class ThreeDrivingEngine {
         brand: st.brand,
         box: zoneBox,
         stationZ: st.z,
-        pricePerLiter: 500,
+        pricePerLiter: 70,
       });
     });
+  }
+
+  private setupBlackMarketAndSafehouseProps() {
+    this.blackMarketFuelSpots = [];
+    const bmSpecs = [
+      { id: 'bm-1', name: 'Oshodi Express Fuel Hawker', locationName: 'Mile 2 / Mushin Verge', z: 360, x: -16.5 },
+      { id: 'bm-2', name: 'Anthony Black-Market Kegs', locationName: 'Anthony Roadside Layby', z: 980, x: 16.5 },
+      { id: 'bm-3', name: 'Yaba Underbridge Keg Plug', locationName: 'Jibowu / Yaba Verge', z: 1550, x: -16.5 },
+    ];
+
+    const kegGeo = new THREE.BoxGeometry(0.38, 0.52, 0.28);
+    const kegMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 });
+
+    bmSpecs.forEach((bm) => {
+      const grp = new THREE.Group();
+      grp.position.set(bm.x, 0.22, bm.z);
+
+      // Crate table + 3 yellow fuel jerrycans
+      const table = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 0.45, 1.0),
+        new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 })
+      );
+      table.position.set(0, 0.22, 0);
+      grp.add(table);
+
+      [-0.42, 0, 0.42].forEach((kx) => {
+        const keg = new THREE.Mesh(kegGeo, kegMat);
+        keg.position.set(kx, 0.7, 0);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 8), capMat);
+        cap.position.set(kx + 0.08, 0.98, 0);
+        grp.add(keg, cap);
+      });
+
+      // Roadside sign + Hawker figure
+      const bmTex = createSignboardTexture('BLACK MARKET FUEL', '10L KEGS • EMERGENCY PMS', '#b45309');
+      const bmSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.75, 1.8),
+        new THREE.MeshStandardMaterial({ map: bmTex })
+      );
+      bmSign.position.set(bm.x < 0 ? 0.9 : -0.9, 1.65, 0);
+      grp.add(bmSign);
+
+      const hBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, 0.76, 0.24),
+        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 })
+      );
+      hBody.position.set(0, 0.85, -0.75);
+      const hHead = new THREE.Mesh(
+        new THREE.SphereGeometry(0.14, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0x4a2c18 })
+      );
+      hHead.position.set(0, 1.38, -0.75);
+      grp.add(hBody, hHead);
+
+      this.scene.add(grp);
+      this.blackMarketFuelSpots.push({
+        id: bm.id,
+        name: bm.name,
+        locationName: bm.locationName,
+        x: bm.x,
+        z: bm.z,
+        group: grp,
+      });
+    });
+
+    // Tutorial Safehouse Compound Gate + Glowing Ground GPS Ring (at z = 380m)
+    const shGroup = new THREE.Group();
+    shGroup.position.set(-12.5, 0.04, 380);
+    shGroup.visible = false;
+
+    const ringGeo = new THREE.RingGeometry(2.4, 3.2, 28);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.rotation.x = -Math.PI / 2;
+    shGroup.add(ringMesh);
+
+    const innerDisk = new THREE.Mesh(
+      new THREE.CircleGeometry(2.3, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x4ade80,
+        transparent: true,
+        opacity: 0.2,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      })
+    );
+    innerDisk.rotation.x = -Math.PI / 2;
+    shGroup.add(innerDisk);
+
+    const shTex = createSignboardTexture('YOUR NEW PLACE', 'MUSHIN SINGLE ROOM · STOP HERE', '#15803d');
+    const shBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 1.4, 4.2),
+      new THREE.MeshStandardMaterial({
+        map: shTex,
+        emissive: 0xffffff,
+        emissiveMap: shTex,
+        emissiveIntensity: 0.3,
+      })
+    );
+    shBoard.position.set(-3.2, 2.8, 0);
+    shGroup.add(shBoard);
+
+    this.scene.add(shGroup);
+    this.tutorialSafehouseGroup = shGroup;
+    this.tutorialSafehouseRing = ringMesh;
+
+    // Jerrycan pouring stream mesh (shown near vehicle fuel cap during road refuel)
+    const pourGeo = new THREE.CylinderGeometry(0.035, 0.02, 0.65, 8);
+    const pourMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.85 });
+    const pourMesh = new THREE.Mesh(pourGeo, pourMat);
+    pourMesh.visible = false;
+    this.scene.add(pourMesh);
+    this.jerrycanPourMesh = pourMesh;
   }
 
   /**
@@ -6471,7 +6803,28 @@ export class ThreeDrivingEngine {
     const totemPoleGeo = new THREE.CylinderGeometry(0.08, 0.09, 4.2, 10);
     const signBoardGeo = new THREE.BoxGeometry(0.14, 2.1, 4.2);
     const stopBoxGeo = new THREE.PlaneGeometry(4.2, 24);
-    const stopBoxMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.3 });
+    const stopBoxMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.28,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const stopRingGeo = new THREE.RingGeometry(1.55, 1.95, 24);
+    const stopRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const stopFrameGeo = new THREE.PlaneGeometry(0.24, 24);
+    const stopFrameMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
 
     // Shared commuter character geometries & materials
     const headGeo = new THREE.SphereGeometry(0.14, 10, 10);
@@ -6614,11 +6967,26 @@ export class ThreeDrivingEngine {
         if (isLeft) signMesh.rotation.y = Math.PI;
         group.add(signMesh);
 
-        // 7. Painted Yellow/Amber Bus Pull-In Bay Zone on Road Asphalt (Clear of Standing Humans!)
+        // 7. Painted Yellow/Amber Bus Pull-In Bay Zone + Ground Stopping Rings on Road Asphalt
         const stopBox = new THREE.Mesh(stopBoxGeo, stopBoxMat);
         stopBox.rotation.x = -Math.PI / 2;
-        stopBox.position.set(stopBoxX, 0.02, 0);
+        stopBox.position.set(stopBoxX, 0.025, 0);
         group.add(stopBox);
+
+        const stopBorderL = new THREE.Mesh(stopFrameGeo, stopFrameMat);
+        stopBorderL.rotation.x = -Math.PI / 2;
+        stopBorderL.position.set(stopBoxX - 2.0, 0.03, 0);
+        const stopBorderR = new THREE.Mesh(stopFrameGeo, stopFrameMat);
+        stopBorderR.rotation.x = -Math.PI / 2;
+        stopBorderR.position.set(stopBoxX + 2.0, 0.03, 0);
+        group.add(stopBorderL, stopBorderR);
+
+        [-5.5, 0, 5.5].forEach((rz) => {
+          const stopRing = new THREE.Mesh(stopRingGeo, stopRingMat);
+          stopRing.rotation.x = -Math.PI / 2;
+          stopRing.position.set(stopBoxX, 0.032, rz);
+          group.add(stopRing);
+        });
 
         // 8. 🚏 Curb-Only Waiting Commuters (ALL stand strictly on raised platform |x| in [14.6, 16.4], NEVER on asphalt road!)
         const totalCommuters = Math.min(6, Math.max(3, Math.round(junc.waitingPassengersCount / sidesToBuild.length)));
@@ -9021,15 +9389,17 @@ export class ThreeDrivingEngine {
           p.visible = false;
         });
       } else if (isAtThisStop && isBoardingPassengers && (isKekeVehicle || doorState === 'OPEN') && speedKmH <= 24) {
+        const doorLocalX = isKekeVehicle ? 0.85 : 1.25;
+        const doorLocalZOffset = isKekeVehicle ? -0.45 : 0.42;
         const doorWorldX =
           this.busRoot.position.x +
-          1.25 * Math.cos(this.busHeadingYaw) +
-          0.42 * Math.sin(this.busHeadingYaw);
+          doorLocalX * Math.cos(this.busHeadingYaw) +
+          doorLocalZOffset * Math.sin(this.busHeadingYaw);
         const doorLocalZ =
           this.busRoot.position.z -
           jMesh.junction.distanceMarkerMeters -
-          1.25 * Math.sin(this.busHeadingYaw) +
-          0.42 * Math.cos(this.busHeadingYaw);
+          doorLocalX * Math.sin(this.busHeadingYaw) +
+          doorLocalZOffset * Math.cos(this.busHeadingYaw);
 
         jMesh.passengers.forEach((p, idx) => {
           if (p.userData && p.userData.boarded) {
@@ -9041,26 +9411,32 @@ export class ThreeDrivingEngine {
           const dz = doorLocalZ - p.position.z;
           const dist = Math.hypot(dx, dz);
 
-          if (dist < 1.25) {
+          if (dist < 0.95) {
             p.visible = false;
             if (p.userData) p.userData.boarded = true;
           } else {
-            const walkSpeed = 3.2 + (idx % 3) * 0.35;
+            const walkSpeed = 3.4 + (idx % 3) * 0.3;
             const step = Math.min(dist, walkSpeed * dt);
             p.position.x += (dx / dist) * step;
             p.position.z += (dz / dist) * step;
-            // Step cleanly down from raised concrete curb onto asphalt road
-            p.position.y = Math.abs(p.position.x) < 14.1 ? 0.04 : 0.22;
-            p.rotation.y = Math.atan2(dx, dz);
+            // Smooth curb step-down and final step-up onto vehicle floor without clipping
+            const baseGroundY = Math.abs(p.position.x) < 14.1 ? 0.04 : 0.22;
+            const stepUp = dist < 1.85 ? THREE.MathUtils.clamp((1.85 - dist) / 0.9, 0, 1) * 0.34 : 0;
+            p.position.y = baseGroundY + stepUp;
+            const targetRot = Math.atan2(dx, dz);
+            let rotDiff = targetRot - p.rotation.y;
+            while (rotDiff > Math.PI) rotDiff -= Math.PI * 2;
+            while (rotDiff < -Math.PI) rotDiff += Math.PI * 2;
+            p.rotation.y += rotDiff * Math.min(1, dt * 10);
 
             if (p.userData) {
-              p.userData.walkPhase = (p.userData.walkPhase || 0) + dt * 15;
-              const swing = Math.sin(p.userData.walkPhase) * 0.58;
+              p.userData.walkPhase = (p.userData.walkPhase || 0) + dt * 14;
+              const swing = Math.sin(p.userData.walkPhase) * 0.56;
               if (p.userData.legL) p.userData.legL.rotation.x = swing;
               if (p.userData.legR) p.userData.legR.rotation.x = -swing;
-              if (p.userData.armL) p.userData.armL.rotation.x = -swing * 0.7;
+              if (p.userData.armL) p.userData.armL.rotation.x = -swing * 0.65;
               if (p.userData.armR) {
-                p.userData.armR.rotation.x = swing * 0.7;
+                p.userData.armR.rotation.x = swing * 0.65;
                 p.userData.armR.rotation.z = 0;
               }
             }
@@ -9090,13 +9466,47 @@ export class ThreeDrivingEngine {
     // 13b. Fearful Sidewalk Pedestrian Avoidance & Traffic Fear Updates
     this.updatePedestrianAvoidance(busZ, speedMps, dt);
 
-    // 14. Gas Station Positioning along Road
+    // 14. Gas Station Positioning, Attendant Animation, Tutorial Safehouse Beacon & Jerrycan Pouring FX
     const gasDistances = [210, 520, 1750];
     this.gasStationMeshes.forEach((gMesh, idx) => {
       if (gasDistances[idx] !== undefined) {
         gMesh.position.z = gasDistances[idx];
       }
     });
+    const attNow = Date.now() * 0.0025;
+    this.gasAttendants.forEach((att) => {
+      if (att.armR) {
+        att.armR.rotation.x = -0.35 + Math.sin(attNow + att.phase) * 0.28;
+      }
+    });
+
+    if (this.tutorialSafehouseGroup) {
+      const hasSafehouseTarget = typeof params.tutorialSafehouseZ === 'number' && params.tutorialSafehouseZ > 0;
+      this.tutorialSafehouseGroup.visible = hasSafehouseTarget;
+      if (hasSafehouseTarget) {
+        this.tutorialSafehouseGroup.position.z = params.tutorialSafehouseZ as number;
+        if (this.tutorialSafehouseRing) {
+          const s = 1 + Math.sin(Date.now() * 0.005) * 0.08;
+          this.tutorialSafehouseRing.scale.set(s, s, 1);
+        }
+      }
+    }
+
+    if (this.jerrycanPourMesh && this.busRoot) {
+      if (params.isPouringJerrycan && isSteppedDown) {
+        const localCapX = isKekeVehicle ? -0.62 : -1.12;
+        const localCapZ = isKekeVehicle ? -0.68 : -1.25;
+        const cosY = Math.cos(this.busHeadingYaw);
+        const sinY = Math.sin(this.busHeadingYaw);
+        const worldCapX = this.busRoot.position.x + localCapX * cosY + localCapZ * sinY;
+        const worldCapZ = this.busRoot.position.z - localCapX * sinY + localCapZ * cosY;
+        this.jerrycanPourMesh.visible = true;
+        this.jerrycanPourMesh.position.set(worldCapX, 0.92 + Math.sin(Date.now() * 0.025) * 0.04, worldCapZ);
+        this.jerrycanPourMesh.rotation.z = 0.25;
+      } else {
+        this.jerrycanPourMesh.visible = false;
+      }
+    }
 
     // 14b. Overhead Highway Billboards Positioning
     this.billboardMeshes.forEach((bMesh) => {
@@ -9694,7 +10104,13 @@ export class ThreeDrivingEngine {
 
     // 17b. Ultra-fast 2D Vector Mini-Map Pass (ZERO WebGL GPU-to-CPU readback stalls!)
     if (this.miniMapCanvas && this.mirrorRenderTick % 4 === 0) {
-      this.drawVectorMiniMap(junctions || [], params.isNightTrip);
+      this.drawVectorMiniMap(
+        junctions || [],
+        params.isNightTrip,
+        params.activePassengerDestUids,
+        params.tutorialSafehouseZ,
+        params.activeDelivery
+      );
     }
 
     // 17c. Render main camera scene across full window cleanly
@@ -9708,7 +10124,13 @@ export class ThreeDrivingEngine {
     }
   }
 
-  private drawVectorMiniMap(junctions: JunctionStop[], isNight?: boolean) {
+  private drawVectorMiniMap(
+    junctions: JunctionStop[],
+    isNight?: boolean,
+    activePassengerDestUids?: string[],
+    tutorialSafehouseZ?: number | null,
+    activeDelivery?: DeliveryJob | null
+  ) {
     if (!this.miniMapCanvas || !this.busRoot) return;
     const ctx = this.miniMapCanvas.getContext('2d');
     if (!ctx) return;
@@ -9869,26 +10291,84 @@ export class ThreeDrivingEngine {
     ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
     ctx.fillRect(routeScreenX - 2, 0, 4, h);
 
-    // Bus Stop Markers with Numbered Badges
+    // Bus Stop Markers with Numbered Badges + Onboard Passenger Destination Beacons
     const stopCurbX = cx - (-14.8 - busX) * pxPerMeter;
+    const destSet = new Set(activePassengerDestUids || []);
     junctions.forEach((j, idx) => {
       const dz = j.distanceMarkerMeters - busZ;
-      if (dz < -45 || dz > 125) return;
+      const isPaxDropDest = destSet.has(j.uid);
+      const isDelivDest =
+        activeDelivery &&
+        (activeDelivery.destinationJunctionUid === j.uid ||
+          activeDelivery.destinationName.toLowerCase().includes(j.name.toLowerCase()));
+
+      if (dz < -45 || dz > 125) {
+        if ((isPaxDropDest || isDelivDest) && dz > 125) {
+          // Edge pointer showing passenger/delivery destination ahead
+          const pinX = Math.min(w - 14, Math.max(14, stopCurbX));
+          ctx.fillStyle = isPaxDropDest ? '#10b981' : '#a855f7';
+          ctx.beginPath();
+          ctx.moveTo(pinX, 4);
+          ctx.lineTo(pinX - 5, 13);
+          ctx.lineTo(pinX + 5, 13);
+          ctx.closePath();
+          ctx.fill();
+        }
+        return;
+      }
+
       const sy = cy - dz * pxPerMeter;
-      ctx.fillStyle = j.cleared ? '#22c55e' : '#facc15';
+      const pinX = Math.min(w - 8, Math.max(8, stopCurbX));
+      if (isPaxDropDest) {
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(pinX, sy, 8.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = isPaxDropDest ? '#10b981' : isDelivDest ? '#a855f7' : j.cleared ? '#22c55e' : '#facc15';
       ctx.strokeStyle = '#09090b';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(Math.min(w - 8, Math.max(8, stopCurbX)), sy, 5.5, 0, Math.PI * 2);
+      ctx.arc(pinX, sy, 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#09090b';
+      ctx.fillStyle = isPaxDropDest || isDelivDest ? '#ffffff' : '#09090b';
       ctx.font = 'bold 7px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(j.cleared ? '✓' : String(idx + 1), Math.min(w - 8, Math.max(8, stopCurbX)), sy + 0.5);
+      ctx.fillText(isPaxDropDest ? '★' : j.cleared ? '✓' : String(idx + 1), pinX, sy + 0.5);
     });
+
+    // Tutorial Safehouse GPS Marker ("HOME")
+    if (typeof tutorialSafehouseZ === 'number' && tutorialSafehouseZ > 0) {
+      const dz = tutorialSafehouseZ - busZ;
+      const homeX = Math.min(w - 14, Math.max(14, cx - (-12.5 - busX) * pxPerMeter));
+      if (dz > 125) {
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath();
+        ctx.moveTo(homeX, 4);
+        ctx.lineTo(homeX - 6, 15);
+        ctx.lineTo(homeX + 6, 15);
+        ctx.closePath();
+        ctx.fill();
+      } else if (dz >= -45) {
+        const sy = cy - dz * pxPerMeter;
+        ctx.fillStyle = '#22c55e';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(homeX, sy, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#052e16';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('H', homeX, sy + 0.5);
+      }
+    }
 
     // Police Checkpoints (Night Only)
     if (isNight) {
@@ -9991,6 +10471,9 @@ export class ThreeDrivingEngine {
 
   public getNearbyServiceEntities(): {
     nearbyGasAttendant: { id: string; name: string; brand: string; x: number; z: number; dist: number } | null;
+    nearbyFuelPump: { stationId: string; stationName: string; brand: string; pricePerLiter: number; dist: number } | null;
+    nearbyBlackMarketFuel: { id: string; name: string; locationName: string; dist: number } | null;
+    nearbyVehicleFuelCap: { dist: number; capX: number; capZ: number } | null;
     nearbyMechanic: { id: string; name: string; specialty: string; x: number; z: number; dist: number } | null;
     nearbyBank: { id: string; name: string; branch: string; x: number; z: number; dist: number; insideHall: boolean } | null;
     nearbyPosLady: { id: string; name: string; junctionName: string; x: number; z: number; dist: number } | null;
@@ -10002,6 +10485,48 @@ export class ThreeDrivingEngine {
     const p = this.driverWalkPos;
     const busPos = this.busRoot ? this.busRoot.position : new THREE.Vector3();
     const busDist = Math.hypot(p.x - busPos.x, p.z - busPos.z);
+
+    // Check fuel pump nozzle proximity on foot (for filling jerrycans at pump)
+    let nearbyFuelPump: { stationId: string; stationName: string; brand: string; pricePerLiter: number; dist: number } | null = null;
+    for (const fp of this.fuelPumpPositions) {
+      const dist = Math.hypot(p.x - fp.x, p.z - fp.z);
+      if (dist < 4.5) {
+        nearbyFuelPump = {
+          stationId: fp.stationId,
+          stationName: fp.stationName,
+          brand: fp.brand,
+          pricePerLiter: fp.pricePerLiter,
+          dist,
+        };
+        break;
+      }
+    }
+
+    // Check roadside Black-Market Fuel Hawkers
+    let nearbyBlackMarketFuel: { id: string; name: string; locationName: string; dist: number } | null = null;
+    for (const bm of this.blackMarketFuelSpots) {
+      const dist = Math.hypot(p.x - bm.x, p.z - bm.z);
+      if (dist < 5.5) {
+        nearbyBlackMarketFuel = {
+          id: bm.id,
+          name: bm.name,
+          locationName: bm.locationName,
+          dist,
+        };
+        break;
+      }
+    }
+
+    // Check vehicle's fuel tank cap world proximity on foot (for pouring filled jerrycan into vehicle)
+    const isKeke = this.currentBusId === 'KEKE_NAPEP';
+    const localCapX = isKeke ? -0.62 : -1.12;
+    const localCapZ = isKeke ? -0.68 : -1.25;
+    const cosY = Math.cos(this.busHeadingYaw);
+    const sinY = Math.sin(this.busHeadingYaw);
+    const capWorldX = busPos.x + localCapX * cosY + localCapZ * sinY;
+    const capWorldZ = busPos.z - localCapX * sinY + localCapZ * cosY;
+    const capDist = Math.hypot(p.x - capWorldX, p.z - capWorldZ);
+    const nearbyVehicleFuelCap = capDist < 2.9 ? { dist: capDist, capX: capWorldX, capZ: capWorldZ } : null;
 
     let nearbyGas: { id: string; name: string; brand: string; x: number; z: number; dist: number } | null = null;
     const gasStations = [
@@ -10121,6 +10646,9 @@ export class ThreeDrivingEngine {
 
     return {
       nearbyGasAttendant: nearbyGas,
+      nearbyFuelPump,
+      nearbyBlackMarketFuel,
+      nearbyVehicleFuelCap,
       nearbyMechanic: nearbyMech,
       nearbyBank: nearbyBank,
       nearbyPosLady: nearbyPos,
@@ -10261,6 +10789,7 @@ export class ThreeDrivingEngine {
     const groundY = targetZ < 40 && targetX < -13.5 ? 0.91 : 0.89;
     this.busRoot.position.set(targetX, groundY, targetZ);
     this.busRoot.rotation.set(0, 0, 0);
+    this.busHeadingYaw = 0;
     this.lastBusPosX = targetX;
     this.lastBusPosZ = targetZ;
     if (this.rapierPhysics && this.rapierPhysics.isReady()) {
@@ -10273,6 +10802,47 @@ export class ThreeDrivingEngine {
     if (this.roadManager) {
       this.roadManager.update(targetX, targetZ, 0.016);
     }
+  }
+
+  public towPlayerVehicleToDestination(destType: 'GAS' | 'MECHANIC'): {
+    success: boolean;
+    name: string;
+    x: number;
+    z: number;
+    distanceMeters: number;
+  } {
+    const curZ = this.busRoot ? this.busRoot.position.z : 0;
+    const gasTargets = [
+      { name: 'Conoil Express Service Bay', x: -17.2, z: 210 },
+      { name: 'Total Energies Express Plaza', x: 17.2, z: 520 },
+      { name: 'Oando Mega Petrol Station', x: 17.2, z: 1750 },
+    ];
+    const mechTargets = [
+      { name: 'Baba Suwe Mechanic Compound', x: 18.8, z: 95 },
+      { name: 'Ladipo Auto Mechanic Village', x: -18.8, z: 1160 },
+      { name: 'Surulere / Costain Mechanic Yard', x: 18.8, z: 2120 },
+    ];
+
+    const list = destType === 'GAS' ? gasTargets : mechTargets;
+    let best = list[0];
+    let bestDist = Math.abs(list[0].z - curZ);
+    for (let i = 1; i < list.length; i++) {
+      const d = Math.abs(list[i].z - curZ);
+      if (d < bestDist) {
+        bestDist = d;
+        best = list[i];
+      }
+    }
+
+    this.teleportDanfo(best.x, best.z);
+    soundEngine.playHorn();
+    return {
+      success: true,
+      name: best.name,
+      x: best.x,
+      z: best.z,
+      distanceMeters: Math.round(bestDist),
+    };
   }
 
   public dispose() {

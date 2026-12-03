@@ -69,6 +69,46 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         </div>
 
         <div className="max-h-[60vh] overflow-y-auto space-y-2.5">
+          {/* Vehicle Trunk / Backseat Jerrycans */}
+          <div className="p-3 bg-stone-950 border border-amber-400/35 rounded-2xl space-y-2">
+            <div className="flex items-center justify-between text-xs font-black text-amber-300">
+              <span>🛢️ TRUNK JERRYCANS ({(gameState.jerrycans || []).length}/2)</span>
+              <span className="text-[10px] font-mono text-stone-400">Stand by fuel cap to pour</span>
+            </div>
+            {(gameState.jerrycans || []).length === 0 ? (
+              <div className="text-[11px] text-stone-400">
+                No jerrycans carried. Buy one inside any Petrol Station Fuel Mart or from a roadside black-market fuel hawker.
+              </div>
+            ) : (
+              (gameState.jerrycans || []).map((jc) => (
+                <div
+                  key={jc.id}
+                  className="flex items-center justify-between gap-2 bg-stone-900 px-3 py-2 rounded-xl border border-stone-800 text-xs"
+                >
+                  <div>
+                    <div className="font-bold text-white">{jc.label}</div>
+                    <div className="text-[10px] font-mono text-emerald-400">
+                      {jc.filledLiters.toFixed(1)}L / {jc.capacityLiters}L PMS
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setGameState((prev) => ({ ...prev, selectedJerrycanId: jc.id }));
+                      addFeedMessage(`🛢️ Selected ${jc.label} (${jc.filledLiters.toFixed(1)}L). Walk to your vehicle's fuel cap to pour.`);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg font-mono text-[10px] font-black cursor-pointer ${
+                      gameState.selectedJerrycanId === jc.id
+                        ? 'bg-emerald-500 text-stone-950'
+                        : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
+                    }`}
+                  >
+                    {gameState.selectedJerrycanId === jc.id ? 'EQUIPPED' : 'SELECT'}
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
           {gameState.inventory.length === 0 ? (
             <div className="p-8 text-center text-stone-500 font-mono text-xs">
               Inventory is empty. Buy groceries, food, or spare parts from roadside shops or phone boutique!

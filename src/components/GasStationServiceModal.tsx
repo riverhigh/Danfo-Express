@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Fuel, X, Droplets, CheckCircle2, AlertCircle, ChevronRight } from 'lucide-react';
+import { Fuel, X, Droplets, CheckCircle2, AlertCircle, ChevronRight, ShoppingBag } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import { JerrycanSlot } from '../types/game';
+import {
+  FUEL_PRICE_2007_PER_LITER,
+  JERRYCAN_CAPACITY_LITERS,
+  JERRYCAN_EMPTY_STATION_PRICE,
+} from '../game/config';
 
 const LITERS_PER_GALLON = 3.78541;
 
@@ -15,9 +21,12 @@ interface GasStationServiceModalProps {
   tankCapacityLiters?: number;
   vehicleName?: string;
   walletNaira: number;
+  jerrycans?: JerrycanSlot[];
   isOpen: boolean;
   onClose: () => void;
   onRefuelSuccess: (litersAdded: number, costNaira: number) => void;
+  onBuyEmptyJerrycan?: () => void;
+  onFillJerrycan?: (jerrycanId: string, litersToAdd: number, costNaira: number) => void;
 }
 
 export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
@@ -26,11 +35,14 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
   tankCapacityLiters = 50,
   vehicleName = 'Danfo Bus',
   walletNaira,
+  jerrycans = [],
   isOpen,
   onClose,
   onRefuelSuccess,
+  onBuyEmptyJerrycan,
+  onFillJerrycan,
 }) => {
-  const pricePerLiter = station.pricePerLiter || 500;
+  const pricePerLiter = station.pricePerLiter || FUEL_PRICE_2007_PER_LITER;
   const maxTankCapacityLiters = Math.max(10, tankCapacityLiters);
   const currentLitersInTank = (Math.max(0, Math.min(100, currentFuel)) / 100) * maxTankCapacityLiters;
   const maxLitersCanAdd = Math.max(0, Number((maxTankCapacityLiters - currentLitersInTank).toFixed(2)));
@@ -43,6 +55,8 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
   const [litersInput, setLitersInput] = useState<string>(String(Number(Math.min(10, maxLitersCanAdd).toFixed(1))));
   const [isAutoFullMarked, setIsAutoFullMarked] = useState<boolean>(false);
   const [isDispensing, setIsDispensing] = useState<boolean>(false);
+  const [liveMeterLiters, setLiveMeterLiters] = useState<number>(0);
+  const [liveMeterNaira, setLiveMeterNaira] = useState<number>(0);
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
   const [completedStats, setCompletedStats] = useState<{ liters: number; cost: number } | null>(null);
 
@@ -55,6 +69,8 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
       setNairaInput(String(Math.round(cleanLiters * pricePerLiter)));
       setIsAutoFullMarked(cleanLiters >= maxLitersCanAdd - 0.05 && maxLitersCanAdd > 0);
       setIsDispensing(false);
+      setLiveMeterLiters(0);
+      setLiveMeterNaira(0);
       setIsCompleted(false);
       setCompletedStats(null);
     }
@@ -111,18 +127,29 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
     if (selectedLiters <= 0 || !canAfford || isTankAlreadyFull || isDispensing) return;
 
     setIsDispensing(true);
+    setLiveMeterLiters(0);
+    setLiveMeterNaira(0);
     soundEngine.playCoin();
 
     const finalLiters = Number(selectedLiters.toFixed(2));
     const finalCost = Math.round(finalLiters * pricePerLiter);
+    const totalSteps = 12;
+    let step = 0;
 
-    setTimeout(() => {
-      soundEngine.playCoin();
-      setIsDispensing(false);
-      setIsCompleted(true);
-      setCompletedStats({ liters: finalLiters, cost: finalCost });
-      onRefuelSuccess(finalLiters, finalCost);
-    }, 900);
+    const timer = window.setInterval(() => {
+      step += 1;
+      const ratio = Math.min(1, step / totalSteps);
+      setLiveMeterLiters(Number((finalLiters * ratio).toFixed(2)));
+      setLiveMeterNaira(Math.round(finalCost * ratio));
+      if (step >= totalSteps) {
+        window.clearInterval(timer);
+        soundEngine.playCoin();
+        setIsDispensing(false);
+        setIsCompleted(true);
+        setCompletedStats({ liters: finalLiters, cost: finalCost });
+        onRefuelSuccess(finalLiters, finalCost);
+      }
+    }, 95);
   };
 
   const brandColor =
@@ -261,18 +288,36 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
               </div>
             </div>
 
-            {/* Quick Presets */}
+            {/* Live Ticking Pump Meter Counter */}
+            {isDispensing && (
+              <div className="mt-3 p-3 rounded-xl bg-black border-2 border-emerald-500/70 grid grid-cols-2 gap-3 font-mono">
+                <div>
+                  <div className="text-[10px] text-emerald-400 uppercase">Sale (Naira)</div>
+                  <div className="text-xl font-black text-emerald-300 tabular-nums">
+                    ₦{liveMeterNaira.toLocaleString()}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] text-amber-400 uppercase">Litres Pumped</div>
+                  <div className="text-xl font-black text-amber-300 tabular-nums">
+                    {liveMeterLiters.toFixed(2)} L
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Quick Presets (2007 Naira Presets) */}
             <div className="mt-2.5 grid grid-cols-4 gap-1.5">
               {[
-                { label: '₦1,000', liters: 1000 / pricePerLiter },
-                { label: '₦2,500', liters: 2500 / pricePerLiter },
-                { label: '₦5,000', liters: 5000 / pricePerLiter },
+                { label: '₦350', liters: 350 / pricePerLiter },
+                { label: '₦700', liters: 700 / pricePerLiter },
+                { label: '₦1,400', liters: 1400 / pricePerLiter },
                 { label: '1/2 Tank', liters: maxTankCapacityLiters * 0.5 },
               ].map((preset) => (
                 <button
                   key={preset.label}
                   type="button"
-                  disabled={isTankAlreadyFull}
+                  disabled={isTankAlreadyFull || isDispensing}
                   onClick={() => syncAmountByLiters(preset.liters)}
                   className="py-1.5 px-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[10px] font-mono font-bold text-stone-200 cursor-pointer disabled:opacity-40"
                 >
@@ -291,7 +336,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                 step="0.5"
                 value={selectedLiters}
                 onChange={(e) => syncAmountByLiters(Number(e.target.value))}
-                disabled={isTankAlreadyFull}
+                disabled={isTankAlreadyFull || isDispensing}
                 className="w-full accent-amber-400 h-1.5 bg-stone-800 rounded-lg cursor-pointer"
               />
               <span className="text-[11px] font-mono font-black text-amber-300 shrink-0 tabular-nums">
@@ -333,14 +378,14 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                 {isDispensing ? (
                   <>
                     <Fuel className="w-4 h-4 animate-spin text-stone-950" />
-                    <span>PUMPING FUEL...</span>
+                    <span>PUMPING FUEL ({liveMeterLiters.toFixed(1)}L)...</span>
                   </>
                 ) : isTankAlreadyFull ? (
                   <span>TANK ALREADY FULL</span>
                 ) : (
                   <>
                     <Fuel className="w-4 h-4" />
-                    <span>PAY ₦{totalCost.toLocaleString()} &amp; PUMP {selectedGallons.toFixed(2)} GAL</span>
+                    <span>PAY ₦{totalCost.toLocaleString()} &amp; PUMP {selectedLiters.toFixed(1)}L</span>
                   </>
                 )}
               </button>
@@ -368,6 +413,61 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
               <span>RETURN TO VEHICLE</span>
               <ChevronRight className="w-4 h-4" />
             </button>
+          </div>
+        )}
+
+        {/* Fuel Mart Convenience Shop: Spare Jerrycan Purchase & Pump Refill */}
+        {(onBuyEmptyJerrycan || onFillJerrycan) && (
+          <div className="mt-4 pt-3.5 border-t border-stone-800 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center gap-1.5 font-black text-amber-300">
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>FUEL MART · TRUNK JERRYCANS ({jerrycans.length}/2)</span>
+              </div>
+              <span className="text-[10px] font-mono text-stone-400">Emergency reserve</span>
+            </div>
+
+            {jerrycans.map((jc) => {
+              const neededL = Math.max(0, Number((jc.capacityLiters - jc.filledLiters).toFixed(1)));
+              const fillCost = Math.round(neededL * pricePerLiter);
+              return (
+                <div
+                  key={jc.id}
+                  className="p-2.5 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <div className="font-bold text-white">{jc.label}</div>
+                    <div className="text-[10px] font-mono text-stone-400">
+                      {jc.filledLiters.toFixed(1)} / {jc.capacityLiters}L filled
+                    </div>
+                  </div>
+                  {neededL > 0.1 && onFillJerrycan ? (
+                    <button
+                      type="button"
+                      disabled={walletNaira < fillCost}
+                      onClick={() => onFillJerrycan(jc.id, neededL, fillCost)}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer shrink-0"
+                    >
+                      Fill +{neededL}L (₦{fillCost.toLocaleString()})
+                    </button>
+                  ) : (
+                    <span className="text-[10px] font-mono font-bold text-emerald-400">FULL</span>
+                  )}
+                </div>
+              );
+            })}
+
+            {jerrycans.length < 2 && onBuyEmptyJerrycan && (
+              <button
+                type="button"
+                disabled={walletNaira < JERRYCAN_EMPTY_STATION_PRICE}
+                onClick={onBuyEmptyJerrycan}
+                className="w-full py-2 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-40 border border-amber-400/50 text-amber-300 font-bold text-xs flex items-center justify-between cursor-pointer"
+              >
+                <span>🛢️ Buy Empty {JERRYCAN_CAPACITY_LITERS}L Jerrycan</span>
+                <span className="font-mono font-black">₦{JERRYCAN_EMPTY_STATION_PRICE.toLocaleString()}</span>
+              </button>
+            )}
           </div>
         )}
       </div>

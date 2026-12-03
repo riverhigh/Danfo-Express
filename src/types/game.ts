@@ -257,6 +257,14 @@ export interface InventoryItem {
   effect?: string;
 }
 
+export interface JerrycanSlot {
+  id: string;
+  label: string;
+  capacityLiters: number;
+  filledLiters: number;
+  source?: 'STATION' | 'BLACK_MARKET';
+}
+
 export interface PhoneMessage {
   id: string;
   sender: string;
@@ -265,6 +273,7 @@ export interface PhoneMessage {
   fullText: string;
   timestamp: string;
   unread: boolean;
+  isRead?: boolean;
   actionRequired?: 'PAY_RENT' | 'PAY_NEPA' | 'PAY_LEVY' | 'DANFO_OFFER' | 'DANFO_WEEKLY_PAY';
   costNaira?: number;
 }
@@ -324,6 +333,8 @@ export interface GameState {
   // Life Simulation & Bills
   house: HouseInfo;
   inventory: InventoryItem[];
+  jerrycans?: JerrycanSlot[];
+  selectedJerrycanId?: string | null;
   messages: PhoneMessage[];
   nepaBillDue: number;
   rentDue: number;
@@ -331,6 +342,11 @@ export interface GameState {
   roadsideShops: RoadsideShop[];
   isGasStationBayActive: boolean;
   activeShopId: string | null;
+  tutorialSafehouse?: {
+    active: boolean;
+    targetMeters: number;
+    completed: boolean;
+  };
 
   // Driving Dynamics & Hustle
   hustleMeter: number; // 0 to 100

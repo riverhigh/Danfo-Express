@@ -11,7 +11,15 @@ import { NpcInteractionModal } from './NpcInteractionModal';
 import { GasStationServiceModal } from './GasStationServiceModal';
 import { MechanicServiceModal } from './MechanicServiceModal';
 import { PoliceLastmaModal } from './PoliceLastmaModal';
-import { PASSENGER_NAMES, SAMPLE_DELIVERY_JOBS } from '../game/config';
+import {
+  PASSENGER_NAMES,
+  SAMPLE_DELIVERY_JOBS,
+  FUEL_PRICE_2007_PER_LITER,
+  JERRYCAN_CAPACITY_LITERS,
+  JERRYCAN_EMPTY_STATION_PRICE,
+  JERRYCAN_BLACKMARKET_FILLED_PRICE,
+  JERRYCAN_BLACKMARKET_REFILL_PER_LITER,
+} from '../game/config';
 import { 
   Fuel, 
   DoorOpen, 
@@ -109,6 +117,9 @@ interface ThreeDrivingSimulatorProps {
   onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL') => void;
   actionFeed: string[];
   addFeedMessage: (msg: string) => void;
+  onCompleteTutorialDrive?: () => void;
+  towRequest?: { id: number; destType: 'GAS' | 'MECHANIC'; destName: string; feeNaira: number } | null;
+  onTowComplete?: () => void;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -129,6 +140,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onOpenPosOrBank,
   actionFeed,
   addFeedMessage,
+  onCompleteTutorialDrive,
+  towRequest,
+  onTowComplete,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -293,12 +307,34 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   } | null>(null);
 
   const [walkInteractTarget, setWalkInteractTarget] = useState<{
-    type: 'GAS' | 'MECHANIC' | 'BUS' | 'BANK' | 'POS_LADY' | 'CUSTOM_CAR' | 'MARKET_VENDOR' | 'POLICE_LASTMA';
+    type:
+      | 'GAS'
+      | 'MECHANIC'
+      | 'BUS'
+      | 'BANK'
+      | 'POS_LADY'
+      | 'CUSTOM_CAR'
+      | 'MARKET_VENDOR'
+      | 'POLICE_LASTMA'
+      | 'FUEL_PUMP'
+      | 'BLACK_MARKET_FUEL'
+      | 'FUEL_CAP';
     name: string;
     data?: any;
   } | null>(null);
   const walkInteractTargetRef = useRef<{
-    type: 'GAS' | 'MECHANIC' | 'BUS' | 'BANK' | 'POS_LADY' | 'CUSTOM_CAR' | 'MARKET_VENDOR' | 'POLICE_LASTMA';
+    type:
+      | 'GAS'
+      | 'MECHANIC'
+      | 'BUS'
+      | 'BANK'
+      | 'POS_LADY'
+      | 'CUSTOM_CAR'
+      | 'MARKET_VENDOR'
+      | 'POLICE_LASTMA'
+      | 'FUEL_PUMP'
+      | 'BLACK_MARKET_FUEL'
+      | 'FUEL_CAP';
     name: string;
     data?: any;
   } | null>(null);
@@ -319,6 +355,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     name: string;
     specialty: string;
   } | null>(null);
+  const [activeBlackMarketVendor, setActiveBlackMarketVendor] = useState<{
+    id: string;
+    name: string;
+    locationName: string;
+  } | null>(null);
+  const [jerrycanPourProgress, setJerrycanPourProgress] = useState<number | null>(null);
+  const isPouringJerrycanRef = useRef<boolean>(false);
+  const [towOverlayText, setTowOverlayText] = useState<string | null>(null);
+  const tutorialSafehouseDoneRef = useRef<boolean>(false);
+  const onCompleteTutorialDriveRef = useRef(onCompleteTutorialDrive);
+  useEffect(() => {
+    onCompleteTutorialDriveRef.current = onCompleteTutorialDrive;
+  }, [onCompleteTutorialDrive]);
 
   const hideDrivingHud = Boolean(
     isPhoneOpen ||
@@ -328,7 +377,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isPoliceModalOpen ||
       activeNpc ||
       activeCheckpointBribe ||
-      activeMarketVendor
+      activeMarketVendor ||
+      activeBlackMarketVendor ||
+      towOverlayText
   );
   const hideDrivingHudRef = useRef<boolean>(false);
 
@@ -1106,14 +1157,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     );
   }, [onUpdateSave, addFeedMessage, triggerCashToast, setGameState]);
 
-  // Gas Station Drive-In Fill Up
+  // Gas Station Drive-In Fill Up (2007 ₦70/L Pricing)
   const handleFillGas = (full: boolean = true) => {
     const litersNeeded = full ? Math.round((100 - simRef.current.fuel) * 0.7) : 15;
-    const pricePerLiter = activeGasStation?.fuelPricePerLiter || 950;
+    const pricePerLiter = activeGasStation?.fuelPricePerLiter || FUEL_PRICE_2007_PER_LITER;
     const totalCost = litersNeeded * pricePerLiter;
 
     if (gameState.walletNaira < totalCost) {
-      addFeedMessage(`⚠️ Need ₦${totalCost.toLocaleString()} to fill ${litersNeeded}L diesel!`);
+      addFeedMessage(`⚠️ Need ₦${totalCost.toLocaleString()} to fill ${litersNeeded}L petrol!`);
       return;
     }
 
@@ -1136,9 +1187,225 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       };
     });
 
-    addFeedMessage(`⛽ PUMP DISPENSED: +${litersNeeded}L diesel filled! Paid ₦${totalCost.toLocaleString()}. Tank is full!`);
+    addFeedMessage(`⛽ PUMP DISPENSED: +${litersNeeded}L petrol filled! Paid ₦${totalCost.toLocaleString()}.`);
     setActiveGasStation(null);
   };
+
+  // Jerrycan Trunk Management (Buy Empty, Fill at Pump/Black Market, Pour Into Vehicle Cap)
+  const handleBuyEmptyJerrycan = useCallback(() => {
+    const existing = gameStateRef.current.jerrycans || [];
+    if (existing.length >= 2) {
+      addFeedMessage('🛢️ Trunk full! You can carry up to 2 Jerrycans.');
+      return;
+    }
+    if (gameStateRef.current.walletNaira < JERRYCAN_EMPTY_STATION_PRICE) {
+      addFeedMessage(`⚠️ Need ₦${JERRYCAN_EMPTY_STATION_PRICE.toLocaleString()} to buy an empty 10L Jerrycan.`);
+      return;
+    }
+    soundEngine.playCoin();
+    const newCan = {
+      id: `jc-${Date.now()}`,
+      label: `10L Jerrycan #${existing.length + 1}`,
+      capacityLiters: JERRYCAN_CAPACITY_LITERS,
+      filledLiters: 0,
+      source: 'STATION' as const,
+    };
+    const nextJcs = [...existing, newCan];
+    setGameState((prev) => {
+      const nextWallet = prev.walletNaira - JERRYCAN_EMPTY_STATION_PRICE;
+      onUpdateSave?.({ walletNaira: nextWallet, jerrycans: nextJcs });
+      return {
+        ...prev,
+        walletNaira: nextWallet,
+        jerrycans: nextJcs,
+        selectedJerrycanId: newCan.id,
+      };
+    });
+    addFeedMessage(`🛢️ Bought Empty 10L Jerrycan (₦${JERRYCAN_EMPTY_STATION_PRICE.toLocaleString()}). Fill it at any fuel pump!`);
+  }, [addFeedMessage, onUpdateSave, setGameState]);
+
+  const handleFillJerrycan = useCallback(
+    (jerrycanId: string, litersToAdd: number, costNaira: number) => {
+      if (gameStateRef.current.walletNaira < costNaira) {
+        addFeedMessage(`⚠️ Need ₦${costNaira.toLocaleString()} cash to fill Jerrycan!`);
+        return;
+      }
+      soundEngine.playSplash();
+      soundEngine.playCoin();
+      fuelAndRepairsCostRef.current += costNaira;
+      setGameState((prev) => {
+        const nextWallet = prev.walletNaira - costNaira;
+        const nextJcs = (prev.jerrycans || []).map((jc) =>
+          jc.id === jerrycanId
+            ? {
+                ...jc,
+                filledLiters: Math.min(jc.capacityLiters, Number((jc.filledLiters + litersToAdd).toFixed(1))),
+              }
+            : jc
+        );
+        onUpdateSave?.({ walletNaira: nextWallet, jerrycans: nextJcs });
+        return {
+          ...prev,
+          walletNaira: nextWallet,
+          jerrycans: nextJcs,
+          selectedJerrycanId: jerrycanId,
+        };
+      });
+      triggerCashToast(-costNaira, `-₦${costNaira.toLocaleString()} Jerrycan Filled`);
+      addFeedMessage(`⛽ JERRYCAN FILLED: +${litersToAdd.toFixed(1)}L PMS stored in your trunk!`);
+    },
+    [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]
+  );
+
+  const handleBuyBlackMarketJerrycan = useCallback(
+    (mode: 'BUY_FILLED' | 'REFILL_CAN', existingCanId?: string) => {
+      const cost =
+        mode === 'BUY_FILLED'
+          ? JERRYCAN_BLACKMARKET_FILLED_PRICE
+          : Math.round(JERRYCAN_CAPACITY_LITERS * JERRYCAN_BLACKMARKET_REFILL_PER_LITER);
+      if (gameStateRef.current.walletNaira < cost) {
+        addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} cash for black-market fuel!`);
+        return;
+      }
+      if (mode === 'BUY_FILLED') {
+        const existing = gameStateRef.current.jerrycans || [];
+        if (existing.length >= 2) {
+          addFeedMessage('🛢️ Trunk already has 2 Jerrycans! Refill an empty one instead.');
+          return;
+        }
+        soundEngine.playCoin();
+        const newCan = {
+          id: `jc-bm-${Date.now()}`,
+          label: `10L Keg #${existing.length + 1} (Black Mkt)`,
+          capacityLiters: JERRYCAN_CAPACITY_LITERS,
+          filledLiters: JERRYCAN_CAPACITY_LITERS,
+          source: 'BLACK_MARKET' as const,
+        };
+        const nextJcs = [...existing, newCan];
+        setGameState((prev) => {
+          const nextWallet = prev.walletNaira - cost;
+          onUpdateSave?.({ walletNaira: nextWallet, jerrycans: nextJcs });
+          return {
+            ...prev,
+            walletNaira: nextWallet,
+            jerrycans: nextJcs,
+            selectedJerrycanId: newCan.id,
+          };
+        });
+        triggerCashToast(-cost, `-₦${cost.toLocaleString()} Black-Market 10L Keg`);
+        addFeedMessage(`🛢️ BLACK MARKET: Bought filled 10L petrol jerrycan for ₦${cost.toLocaleString()}!`);
+        setActiveBlackMarketVendor(null);
+      } else if (existingCanId) {
+        const target = (gameStateRef.current.jerrycans || []).find((j) => j.id === existingCanId);
+        if (!target) return;
+        const needed = Math.max(0, Number((target.capacityLiters - target.filledLiters).toFixed(1)));
+        const refillCost = Math.round(needed * JERRYCAN_BLACKMARKET_REFILL_PER_LITER);
+        if (needed <= 0.1) return;
+        handleFillJerrycan(existingCanId, needed, refillCost);
+        setActiveBlackMarketVendor(null);
+      }
+    },
+    [addFeedMessage, handleFillJerrycan, onUpdateSave, setGameState, triggerCashToast]
+  );
+
+  const handleStartPourJerrycan = useCallback(
+    (jerrycanId?: string) => {
+      if (isPouringJerrycanRef.current) return;
+      const jcs = gameStateRef.current.jerrycans || [];
+      const chosen =
+        (jerrycanId ? jcs.find((j) => j.id === jerrycanId && j.filledLiters > 0.1) : null) ||
+        jcs.find((j) => j.id === gameStateRef.current.selectedJerrycanId && j.filledLiters > 0.1) ||
+        jcs.find((j) => j.filledLiters > 0.1);
+      if (!chosen) {
+        addFeedMessage('⚠️ No filled Jerrycan in your trunk! Fill one at a petrol pump or black-market hawker.');
+        return;
+      }
+      const tankCap = getVehicleTankCapacityLiters(gameStateRef.current.bus.id);
+      const currentTankLiters = (Math.max(0, Math.min(100, simRef.current.fuel)) / 100) * tankCap;
+      const spaceLiters = Math.max(0, tankCap - currentTankLiters);
+      if (spaceLiters <= 0.2) {
+        addFeedMessage('⛽ Fuel tank is already full!');
+        return;
+      }
+      const pourLiters = Math.min(chosen.filledLiters, spaceLiters);
+      isPouringJerrycanRef.current = true;
+      setJerrycanPourProgress(5);
+      soundEngine.playSplash();
+
+      let progress = 5;
+      const iv = window.setInterval(() => {
+        progress += 15;
+        setJerrycanPourProgress(Math.min(100, progress));
+        if (progress >= 100) {
+          window.clearInterval(iv);
+          isPouringJerrycanRef.current = false;
+          setJerrycanPourProgress(null);
+
+          const pctAdded = (pourLiters / tankCap) * 100;
+          const nextFuel = Math.min(100, simRef.current.fuel + pctAdded);
+          simRef.current.fuel = nextFuel;
+          setHudFuel(Math.round(nextFuel));
+
+          setGameState((prev) => {
+            const nextJcs = (prev.jerrycans || []).map((jc) =>
+              jc.id === chosen.id
+                ? { ...jc, filledLiters: Math.max(0, Number((jc.filledLiters - pourLiters).toFixed(1))) }
+                : jc
+            );
+            onUpdateSave?.({ jerrycans: nextJcs });
+            return {
+              ...prev,
+              jerrycans: nextJcs,
+              bus: { ...prev.bus, fuelPercent: Math.round(nextFuel) },
+            };
+          });
+          soundEngine.playCoin();
+          triggerCashToast(0, `⛽ Poured +${pourLiters.toFixed(1)}L into tank!`);
+          addFeedMessage(`⛽ POURED FROM JERRYCAN: Transferred +${pourLiters.toFixed(1)}L into ${gameStateRef.current.bus.name}!`);
+        }
+      }, 220);
+    },
+    [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]
+  );
+
+  // Roadside Tow Service Execution
+  useEffect(() => {
+    if (!towRequest) return;
+    setTowOverlayText(`🚛 Dispatching Flatbed Tow Truck to ${towRequest.destName}...`);
+    const timer = window.setTimeout(() => {
+      if (engineRef.current) {
+        const res = engineRef.current.towPlayerVehicleToDestination(towRequest.destType);
+        simRef.current.distanceTraveled = res.z;
+        simRef.current.laneOffset = res.x;
+        simRef.current.speed = 0;
+        simRef.current.headingYaw = 0;
+        simRef.current.isSteppedDown = false;
+        setIsSteppedDown(false);
+        setCurrentDist(res.z);
+      }
+
+      setGameState((prev) => {
+        const payFromWallet = prev.walletNaira >= towRequest.feeNaira;
+        const nextWallet = payFromWallet ? prev.walletNaira - towRequest.feeNaira : prev.walletNaira;
+        const nextBank = payFromWallet
+          ? prev.bankBalanceNaira
+          : Math.max(0, (prev.bankBalanceNaira || 0) - towRequest.feeNaira);
+        onUpdateSave?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
+        return {
+          ...prev,
+          walletNaira: nextWallet,
+          bankBalanceNaira: nextBank,
+        };
+      });
+
+      triggerCashToast(-towRequest.feeNaira, `🚛 Towed to ${towRequest.destName}`);
+      addFeedMessage(`🚛 TOW COMPLETE: Safely dropped at ${towRequest.destName} (Fee: ₦${towRequest.feeNaira.toLocaleString()}).`);
+      setTowOverlayText(null);
+      onTowComplete?.();
+    }, 1150);
+
+    return () => window.clearTimeout(timer);
+  }, [towRequest, addFeedMessage, onTowComplete, onUpdateSave, setGameState, triggerCashToast]);
 
   // Roadside Shop Purchase
   const handleBuyShopItem = (item: { id: string; name: string; price: number; icon: string; description: string; category: any }) => {
@@ -1223,6 +1490,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             return;
           } else if (target?.type === 'MARKET_VENDOR') {
             setActiveMarketVendor(target.data);
+            return;
+          } else if (target?.type === 'FUEL_CAP') {
+            handleStartPourJerrycan();
+            return;
+          } else if (target?.type === 'FUEL_PUMP') {
+            const emptyCan = (gameStateRef.current.jerrycans || []).find((j) => j.filledLiters < j.capacityLiters - 0.1);
+            if (emptyCan) {
+              const needed = Number((emptyCan.capacityLiters - emptyCan.filledLiters).toFixed(1));
+              handleFillJerrycan(emptyCan.id, needed, Math.round(needed * FUEL_PRICE_2007_PER_LITER));
+            } else {
+              setIsGasModalOpen(true);
+            }
+            return;
+          } else if (target?.type === 'BLACK_MARKET_FUEL') {
+            setActiveBlackMarketVendor(target.data);
             return;
           } else if (target?.type === 'POLICE_LASTMA') {
             setIsPoliceModalOpen(true);
@@ -1800,10 +2082,37 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setParkedBay(null);
       }
 
-      // Proximity check in Walk Mode for Bank, POS Umbrella Lady, Gas, Mechanic and parked Danfo bus
+      // Proximity check in Walk Mode for Fuel Cap, Pump, Black Market, Bank, POS, Gas, Mechanic and parked vehicle
       if (sim.isSteppedDown && engineRef.current) {
         const entities = engineRef.current.getNearbyServiceEntities();
-        if (entities.nearbyBank && (entities.nearbyBank.dist < 8.5 || entities.nearbyBank.insideHall)) {
+        const hasFilledCan = (currentGameState.jerrycans || []).some((j) => j.filledLiters > 0.1);
+        const hasRefillableCan = (currentGameState.jerrycans || []).some((j) => j.filledLiters < j.capacityLiters - 0.1);
+
+        if (entities.nearbyVehicleFuelCap && hasFilledCan && sim.fuel < 99.5) {
+          const newTarget = {
+            type: 'FUEL_CAP' as const,
+            name: 'Vehicle Fuel Cap',
+            data: entities.nearbyVehicleFuelCap,
+          };
+          walkInteractTargetRef.current = newTarget;
+          setWalkInteractTarget(newTarget);
+        } else if (entities.nearbyFuelPump && hasRefillableCan) {
+          const newTarget = {
+            type: 'FUEL_PUMP' as const,
+            name: entities.nearbyFuelPump.brand,
+            data: entities.nearbyFuelPump,
+          };
+          walkInteractTargetRef.current = newTarget;
+          setWalkInteractTarget(newTarget);
+        } else if (entities.nearbyBlackMarketFuel) {
+          const newTarget = {
+            type: 'BLACK_MARKET_FUEL' as const,
+            name: entities.nearbyBlackMarketFuel.name,
+            data: entities.nearbyBlackMarketFuel,
+          };
+          walkInteractTargetRef.current = newTarget;
+          setWalkInteractTarget(newTarget);
+        } else if (entities.nearbyBank && (entities.nearbyBank.dist < 8.5 || entities.nearbyBank.insideHall)) {
           const newTarget = {
             type: 'BANK' as const,
             name: entities.nearbyBank.name,
@@ -1986,12 +2295,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           for (const { p, stop } of matchedDrops) {
             passengersDeliveredRef.current += 1;
             let tipBonus = 0;
-            if (p.archetype === 'CORPORATE' && p.patience >= 55 && p.paid) {
-              tipBonus = 50;
-              alightedLogs.push(`💼 FAST DROP TIP: Office Worker ${p.name} tipped +₦50 for arriving on time!`);
-            } else if (p.archetype === 'PREACHER' && sim.comfort >= 70 && p.paid) {
-              tipBonus = 100;
-              alightedLogs.push(`🤰 SMOOTH RIDE BONUS: VIP Mama ${p.name} tipped +₦100 for a smooth ride!`);
+            if (p.patience >= 75 && p.paid) {
+              tipBonus = p.archetype === 'PREACHER' ? 100 : 50;
+              alightedLogs.push(`😊 SATISFACTION TIP: ${p.name} tipped +₦${tipBonus} for a smooth, safe trip!`);
+            } else if (p.patience < 30 && p.paid) {
+              tipBonus = -Math.min(50, Math.round(p.fare * 0.25));
+              alightedLogs.push(`😤 ROUGH RIDE DEDUCTION: ${p.name} complained about reckless driving (-₦${Math.abs(tipBonus)}).`);
             }
             cashCollected += tipBonus;
             alightedLogs.push(
@@ -2531,9 +2840,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               walkMoveZ: walkJoyRef.current.y,
               passengerCount: passengersCountRef.current,
               isDashHidden: isDashHiddenRef.current,
+              activePassengerDestUids: (currentGameState.bus.passengers || [])
+                .map((p) => p.destinationUid)
+                .filter((u): u is string => Boolean(u)),
+              tutorialSafehouseZ: currentGameState.tutorialSafehouse?.active
+                ? currentGameState.tutorialSafehouse.targetMeters
+                : null,
+              isPouringJerrycan: isPouringJerrycanRef.current,
             },
             dt
           );
+
+          // Tutorial Drive GPS Arrival Detection ("Drive to your new place")
+          if (
+            currentGameState.tutorialSafehouse?.active &&
+            !tutorialSafehouseDoneRef.current &&
+            Math.abs(sim.distanceTraveled - currentGameState.tutorialSafehouse.targetMeters) <= 18 &&
+            sim.speed <= 26
+          ) {
+            tutorialSafehouseDoneRef.current = true;
+            sim.speed = 0;
+            inputsRef.current.gas = false;
+            inputsRef.current.brake = false;
+            setIsGasPressed(false);
+            setIsBrakePressed(false);
+            onCompleteTutorialDriveRef.current?.();
+          }
 
           const phys = engineRef.current.getPhysicsChassis();
           if (phys && Number.isFinite(phys.position.x) && Number.isFinite(phys.position.z)) {
@@ -2555,13 +2887,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               collisionDamageCooldownRef.current = 0.9;
               const bullBarMult = sim.busUpgrades.heavyBullBar ? 0.45 : 1.0;
               const healthDmg = (isHardCollision ? 10 : 3) * bullBarMult;
+              const patienceDrop = isHardCollision ? 12 : 5;
               sim.health = Math.max(0, sim.health - healthDmg);
               const nextRoundedHealth = Math.round(sim.health);
               setHudHealth(nextRoundedHealth);
               onUpdateSave?.({ busDurability: nextRoundedHealth });
               setGameState((prev) => ({
                 ...prev,
-                bus: { ...prev.bus, durability: nextRoundedHealth },
+                bus: {
+                  ...prev.bus,
+                  durability: nextRoundedHealth,
+                  passengers: (prev.bus.passengers || []).map((p) => {
+                    const nextPat = Math.max(0, p.patience - patienceDrop);
+                    return {
+                      ...p,
+                      patience: nextPat,
+                      satisfaction: nextPat >= 70 ? 'HAPPY' : nextPat >= 35 ? 'NEUTRAL' : 'ANGRY',
+                    };
+                  }),
+                },
               }));
               if (nextRoundedHealth <= 30 && !smokeWarnedRef.current) {
                 smokeWarnedRef.current = true;
@@ -2735,7 +3079,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const currentJunction = gameState.junctions[activeJuncIndex];
   const distToJunc = currentJunction ? Math.round(currentJunction.distanceMarkerMeters - currentDist) : 0;
   const isAtCurrentJunction = Math.abs(distToJunc) <= 14;
-  const unreadMessagesCount = gameState.messages?.filter((m) => m.unread).length || 0;
+  const unreadMessagesCount =
+    gameState.messages?.filter((m) => (m.isRead !== undefined ? !m.isRead : m.unread)).length || 0;
 
 
   // ── Retractable panel & Portrait HUD Helpers ──────────────────────────────────────
@@ -3176,23 +3521,79 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </div>
 
                 {passengersList.length > 0 ? (
-                  <div className="max-h-28 overflow-y-auto space-y-1 pr-0.5">
-                    {passengersList.map((pax) => {
-                      const destStop = gameState.junctions.find((j) =>
-                        pax.destinationUid ? j.uid === pax.destinationUid : j.destinationTag === pax.destination
+                  <div className="space-y-1.5">
+                    {(() => {
+                      const avgPatience = Math.round(
+                        passengersList.reduce((acc, p) => acc + p.patience, 0) / passengersList.length
                       );
                       return (
-                        <div
-                          key={pax.id}
-                          className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-stone-900/90 border border-white/10 text-[10px]"
-                        >
-                          <span className="text-white font-semibold truncate">{pax.name}</span>
-                          <span className="text-amber-300 font-mono truncate">
-                            → {destStop?.name || pax.destination}
-                          </span>
+                        <div className="px-2 py-1.5 rounded-lg bg-stone-900 border border-white/10 space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-mono">
+                            <span className="text-stone-400">Cabin Satisfaction / Patience</span>
+                            <span
+                              className={`font-black ${
+                                avgPatience >= 70
+                                  ? 'text-emerald-400'
+                                  : avgPatience >= 35
+                                  ? 'text-amber-400'
+                                  : 'text-rose-400'
+                              }`}
+                            >
+                              {avgPatience}%
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 bg-stone-950 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full transition-all ${
+                                avgPatience >= 70
+                                  ? 'bg-emerald-400'
+                                  : avgPatience >= 35
+                                  ? 'bg-amber-400'
+                                  : 'bg-rose-500'
+                              }`}
+                              style={{ width: `${Math.max(4, avgPatience)}%` }}
+                            />
+                          </div>
                         </div>
                       );
-                    })}
+                    })()}
+                    <div className="max-h-28 overflow-y-auto space-y-1 pr-0.5">
+                      {passengersList.map((pax) => {
+                        const destStop = gameState.junctions.find((j) =>
+                          pax.destinationUid ? j.uid === pax.destinationUid : j.destinationTag === pax.destination
+                        );
+                        return (
+                          <div
+                            key={pax.id}
+                            className="flex flex-col gap-1 px-2 py-1.5 rounded-lg bg-stone-900/90 border border-white/10 text-[10px]"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-white font-semibold truncate">{pax.name}</span>
+                              <span className="text-amber-300 font-mono truncate">
+                                → {destStop?.name || pax.destination}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-1 bg-stone-950 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full ${
+                                    pax.patience >= 70
+                                      ? 'bg-emerald-400'
+                                      : pax.patience >= 35
+                                      ? 'bg-amber-400'
+                                      : 'bg-rose-500'
+                                  }`}
+                                  style={{ width: `${Math.max(4, pax.patience)}%` }}
+                                />
+                              </div>
+                              <span className="text-[9px] font-mono text-stone-400 tabular-nums">
+                                {Math.round(pax.patience)}%
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 ) : (
                   <div className="text-[10px] font-mono text-stone-400 text-center py-1">
@@ -3226,6 +3627,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           className="absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col items-center gap-1.5 w-[92vw] max-w-sm"
           style={{ top: showTopHUD && !isDashHidden ? 242 : 12 }}
         >
+          {/* Tutorial Safehouse GPS Objective Banner */}
+          {gameState.tutorialSafehouse?.active && (
+            <div className="w-full rounded-2xl px-3.5 py-2 shadow-xl flex items-center justify-between gap-2 bg-emerald-950/95 border-2 border-emerald-400 text-white">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-base shrink-0">🏠</span>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                    Objective: Drive to your new place
+                  </div>
+                  <div className="text-xs font-bold truncate">
+                    Follow GPS [H] marker to Mushin Compound
+                  </div>
+                </div>
+              </div>
+              <span className="text-xs font-mono font-black text-emerald-300 shrink-0 tabular-nums">
+                {Math.max(0, Math.round(gameState.tutorialSafehouse.targetMeters - currentDist))}m
+              </span>
+            </div>
+          )}
+
           {cashToast && (
             <div
               key={cashToast.id}
@@ -3676,6 +4097,41 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/40 text-[10px] font-mono text-amber-300">[E]</span>
             </button>
           )}
+          {walkInteractTarget.type === 'FUEL_CAP' && (
+            <button
+              onClick={() => handleStartPourJerrycan()}
+              className="px-6 py-3 bg-gradient-to-r from-amber-400 via-yellow-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.7)] border-2 border-white flex items-center gap-2.5 tracking-wide cursor-pointer"
+            >
+              <span>🛢️ POUR JERRYCAN FUEL INTO TANK</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'FUEL_PUMP' && (
+            <button
+              onClick={() => {
+                const emptyCan = (gameState.jerrycans || []).find((j) => j.filledLiters < j.capacityLiters - 0.1);
+                if (emptyCan) {
+                  const needed = Number((emptyCan.capacityLiters - emptyCan.filledLiters).toFixed(1));
+                  handleFillJerrycan(emptyCan.id, needed, Math.round(needed * FUEL_PRICE_2007_PER_LITER));
+                } else {
+                  setIsGasModalOpen(true);
+                }
+              }}
+              className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.6)] border-2 border-emerald-200 flex items-center gap-2.5 cursor-pointer"
+            >
+              <span>⛽ FILL JERRYCAN AT PUMP (₦70/L)</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'BLACK_MARKET_FUEL' && (
+            <button
+              onClick={() => setActiveBlackMarketVendor(walkInteractTarget.data)}
+              className="px-6 py-3 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-400 hover:to-amber-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(249,115,22,0.6)] border-2 border-amber-200 flex items-center gap-2.5 cursor-pointer"
+            >
+              <span>🛢️ BUY BLACK-MARKET PETROL KEG</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
           {walkInteractTarget.type === 'BUS' && (
             <button
               onClick={toggleStepDown}
@@ -3688,6 +4144,86 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
+      {/* 🛢️ JERRYCAN POURING PROGRESS BAR */}
+      {jerrycanPourProgress !== null && (
+        <div className="fixed inset-x-0 bottom-36 z-[95] flex justify-center pointer-events-none px-4">
+          <div className="w-full max-w-xs bg-stone-950/95 border-2 border-amber-400 rounded-2xl p-3.5 shadow-2xl space-y-2">
+            <div className="flex items-center justify-between text-xs font-black text-amber-300 font-mono">
+              <span>⛽ POURING PETROL...</span>
+              <span>{jerrycanPourProgress}%</span>
+            </div>
+            <div className="w-full h-2.5 bg-stone-900 rounded-full overflow-hidden border border-stone-700">
+              <div
+                className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-150"
+                style={{ width: `${jerrycanPourProgress}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🛢️ BLACK MARKET FUEL HAWKER MODAL */}
+      {activeBlackMarketVendor && (
+        <div className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
+          <div className="w-full max-w-sm bg-stone-950 border-2 border-orange-500 rounded-2xl p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+              <div>
+                <div className="text-[10px] font-mono font-black uppercase text-orange-400">
+                  Roadside Black Market · {activeBlackMarketVendor.locationName}
+                </div>
+                <h3 className="text-base font-black text-white">{activeBlackMarketVendor.name}</h3>
+              </div>
+              <button
+                onClick={() => setActiveBlackMarketVendor(null)}
+                className="p-1.5 rounded-lg bg-stone-800 text-stone-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-stone-300 leading-relaxed">
+              &ldquo;Oga, filling station far from here o! I get clean 10-litre PMS inside yellow keg, emergency price na{' '}
+              <span className="text-amber-300 font-bold">₦{JERRYCAN_BLACKMARKET_FILLED_PRICE.toLocaleString()}</span>.&rdquo;
+            </p>
+            <div className="space-y-2">
+              <button
+                disabled={(gameState.jerrycans || []).length >= 2 || gameState.walletNaira < JERRYCAN_BLACKMARKET_FILLED_PRICE}
+                onClick={() => handleBuyBlackMarketJerrycan('BUY_FILLED')}
+                className="w-full py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs flex items-center justify-between cursor-pointer"
+              >
+                <span>🛢️ Buy Filled 10L Jerrycan</span>
+                <span className="font-mono">₦{JERRYCAN_BLACKMARKET_FILLED_PRICE.toLocaleString()}</span>
+              </button>
+
+              {(gameState.jerrycans || []).map((jc) => {
+                const needed = Math.max(0, Number((jc.capacityLiters - jc.filledLiters).toFixed(1)));
+                if (needed <= 0.1) return null;
+                const cost = Math.round(needed * JERRYCAN_BLACKMARKET_REFILL_PER_LITER);
+                return (
+                  <button
+                    key={jc.id}
+                    disabled={gameState.walletNaira < cost}
+                    onClick={() => handleBuyBlackMarketJerrycan('REFILL_CAN', jc.id)}
+                    className="w-full py-2 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-40 border border-orange-500/50 text-orange-300 font-bold text-xs flex items-center justify-between cursor-pointer"
+                  >
+                    <span>Refill {jc.label} (+{needed}L)</span>
+                    <span className="font-mono">₦{cost.toLocaleString()}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🚛 TOW TRUCK TRANSITION FADE OVERLAY */}
+      {towOverlayText && (
+        <div className="fixed inset-0 z-[140] bg-black/95 flex flex-col items-center justify-center gap-3 p-6 text-center pointer-events-auto">
+          <div className="text-4xl">🚛</div>
+          <div className="text-lg font-black text-amber-400 tracking-wide">{towOverlayText}</div>
+          <div className="text-xs text-stone-400 font-mono">Securing vehicle on flatbed carrier...</div>
+        </div>
+      )}
+
       {/* ⛽ GAS STATION FUEL SERVICE MODAL */}
       {(() => {
         const tankCapacityLiters = getVehicleTankCapacityLiters(gameState.bus.id);
@@ -3697,14 +4233,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               id: parkedBay?.id || 'gas-station',
               name: parkedBay?.name || 'Conoil Express Service Bay',
               brand: parkedBay?.brand || 'CONOIL',
-              pricePerLiter: 500,
+              pricePerLiter: FUEL_PRICE_2007_PER_LITER,
             }}
             currentFuel={hudFuel}
             tankCapacityLiters={tankCapacityLiters}
             vehicleName={gameState.bus.name}
             walletNaira={gameState.walletNaira}
+            jerrycans={gameState.jerrycans || []}
             isOpen={isGasModalOpen}
             onClose={() => setIsGasModalOpen(false)}
+            onBuyEmptyJerrycan={handleBuyEmptyJerrycan}
+            onFillJerrycan={handleFillJerrycan}
             onRefuelSuccess={(liters, cost) => {
               const pctAdded = (liters / tankCapacityLiters) * 100;
               const nextFuel = Math.min(100, simRef.current.fuel + pctAdded);

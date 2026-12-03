@@ -5,6 +5,7 @@ import {
   BusUpgrades,
   SaveSlotId,
   DrivingControlMode,
+  JerrycanSlot,
 } from '../types/game';
 
 export interface SaveData {
@@ -49,6 +50,9 @@ export interface SaveData {
   danfoNextPaymentDay?: number;
   danfoWeeksPaid?: number;
   danfoPaidOff?: boolean;
+  storyIntroCompleted?: boolean;
+  tutorialDriveCompleted?: boolean;
+  jerrycans?: JerrycanSlot[];
 }
 
 export function formatWorldClock(totalMinutes: number): string {
@@ -110,6 +114,9 @@ export const DEFAULT_SAVE: SaveData = {
   danfoNextPaymentDay: 0,
   danfoWeeksPaid: 0,
   danfoPaidOff: false,
+  storyIntroCompleted: false,
+  tutorialDriveCompleted: false,
+  jerrycans: [],
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -204,6 +211,36 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.round(parsed.danfoWeeksPaid))
         : 0,
     danfoPaidOff: Boolean(parsed.danfoPaidOff),
+    storyIntroCompleted:
+      typeof parsed.storyIntroCompleted === 'boolean'
+        ? parsed.storyIntroCompleted
+        : Boolean(
+            (typeof parsed.totalShiftsCompleted === 'number' && parsed.totalShiftsCompleted > 0) ||
+              (typeof parsed.streetCred === 'number' && parsed.streetCred > 0) ||
+              (typeof parsed.bankBalanceNaira === 'number' && parsed.bankBalanceNaira > 0) ||
+              (typeof parsed.dayNumber === 'number' && parsed.dayNumber > 1)
+          ),
+    tutorialDriveCompleted:
+      typeof parsed.tutorialDriveCompleted === 'boolean'
+        ? parsed.tutorialDriveCompleted
+        : Boolean(
+            (typeof parsed.totalShiftsCompleted === 'number' && parsed.totalShiftsCompleted > 0) ||
+              (typeof parsed.streetCred === 'number' && parsed.streetCred > 0) ||
+              (typeof parsed.bankBalanceNaira === 'number' && parsed.bankBalanceNaira > 0) ||
+              (typeof parsed.dayNumber === 'number' && parsed.dayNumber > 1)
+          ),
+    jerrycans: Array.isArray(parsed.jerrycans)
+      ? parsed.jerrycans.slice(0, 2).map((j: any, idx: number) => ({
+          id: typeof j?.id === 'string' ? j.id : `jerrycan-${idx + 1}`,
+          label: typeof j?.label === 'string' ? j.label : `10L Jerrycan #${idx + 1}`,
+          capacityLiters: typeof j?.capacityLiters === 'number' && j.capacityLiters > 0 ? j.capacityLiters : 10,
+          filledLiters:
+            typeof j?.filledLiters === 'number' && !isNaN(j.filledLiters)
+              ? Math.max(0, Math.min(j?.capacityLiters || 10, Number(j.filledLiters.toFixed(1))))
+              : 0,
+          source: j?.source === 'BLACK_MARKET' ? 'BLACK_MARKET' : 'STATION',
+        }))
+      : [],
   };
 }
 
@@ -332,6 +369,9 @@ export function useGameSave() {
         danfoNextPaymentDay: 0,
         danfoWeeksPaid: 0,
         danfoPaidOff: false,
+        storyIntroCompleted: false,
+        tutorialDriveCompleted: false,
+        jerrycans: [],
         lastPlayedAt: new Date().toISOString(),
       });
 

@@ -32,7 +32,10 @@ import {
   Megaphone,
   Heart,
   Share2,
-  MessageCircle
+  MessageCircle,
+  Truck,
+  Fuel,
+  Wrench
 } from 'lucide-react';
 
 interface DanfoLoanPhoneState {
@@ -58,6 +61,8 @@ interface PhoneModalProps {
   danfoLoanState?: DanfoLoanPhoneState;
   onAcceptDanfoOffer?: () => boolean;
   onPayDanfoWeekly?: () => boolean;
+  currentDistanceMeters?: number;
+  onRequestTow?: (destType: 'GAS' | 'MECHANIC', destName: string, feeNaira: number) => void;
 }
 
 type PhoneApp = 
@@ -70,6 +75,7 @@ type PhoneApp =
   | 'BOUTIQUE' 
   | 'RIDE' 
   | 'GUIDE'
+  | 'TOW'
   | 'AGS'
   | 'SOLAR_FIRST'
   | 'TUNDAHEADLOT';
@@ -86,9 +92,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   danfoLoanState,
   onAcceptDanfoOffer,
   onPayDanfoWeekly,
+  currentDistanceMeters,
+  onRequestTow,
 }) => {
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
+  const [selectedTowDest, setSelectedTowDest] = useState<'GAS' | 'MECHANIC'>('GAS');
   const [solarGridOnline, setSolarGridOnline] = useState<boolean>(false);
   const [solarPlanTerm, setSolarPlanTerm] = useState<'OUTRIGHT' | '3M' | '12M' | '24M'>('OUTRIGHT');
   const [installedSolarPkg, setInstalledSolarPkg] = useState<string | null>(null);
@@ -149,7 +158,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           (type === 'NEPA' && m.actionRequired === 'PAY_NEPA') ||
           (type === 'LEVY' && m.actionRequired === 'PAY_LEVY')
         ) {
-          return { ...m, unread: false, actionRequired: undefined };
+          return { ...m, unread: false, isRead: true, actionRequired: undefined };
         }
         return m;
       });
@@ -383,7 +392,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     addFeedMessage(`🎉 NEW HOME UNLOCKED: Moved into ${tier.title} (${tier.location})!`);
   };
 
-  const unreadCount = gameState.messages.filter((m) => m.unread).length;
+  const isMsgUnread = (m: PhoneMessage) => (m.isRead !== undefined ? !m.isRead : m.unread);
+  const unreadCount = gameState.messages.filter(isMsgUnread).length;
+
+  const handleOpenMessage = (m: PhoneMessage) => {
+    const readMsg: PhoneMessage = { ...m, unread: false, isRead: true };
+    setSelectedMessage(readMsg);
+    if (isMsgUnread(m)) {
+      setGameState((prev) => ({
+        ...prev,
+        messages: prev.messages.map((msg) =>
+          msg.id === m.id ? { ...msg, unread: false, isRead: true } : msg
+        ),
+      }));
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-stone-950/80 backdrop-blur-md flex items-center justify-center p-3 animate-in fade-in duration-150">
@@ -392,7 +415,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         
         {/* Dynamic Island Pill */}
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 w-28 h-7 bg-black rounded-full flex items-center justify-between px-2.5 shadow-md">
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/80 animate-pulse" />
+          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
           <span className="text-[10px] font-mono font-bold text-stone-400">DanfoOS</span>
           <div className="w-3 h-3 rounded-full bg-stone-900 border border-stone-800" />
         </div>
@@ -536,10 +559,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-600 via-orange-500 to-amber-500 border border-rose-400/60 group-hover:border-amber-300 flex items-center justify-center shadow-lg shadow-rose-950/60 relative overflow-hidden ring-1 ring-amber-400/40">
                     <div className="absolute inset-0 bg-gradient-to-t from-black/25 to-transparent pointer-events-none" />
                     <Megaphone className="w-7 h-7 text-white drop-shadow-md" />
-                    <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-rose-500 border border-stone-900 animate-ping" />
-                    <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-rose-500 border border-stone-900" />
                   </div>
                   <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Tundaheadlot</span>
+                </button>
+
+                {/* 8. Tow Service (Roadside Assist) */}
+                <button
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setActiveApp('TOW');
+                  }}
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group"
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-500 via-amber-600 to-red-700 border border-orange-300/50 group-hover:border-yellow-300 flex items-center justify-center shadow-lg shadow-orange-950/60">
+                    <Truck className="w-7 h-7 text-white drop-shadow-md" />
+                  </div>
+                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Tow Service</span>
                 </button>
               </div>
 
@@ -660,29 +695,187 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
               ) : (
                 <div className="flex-1 overflow-y-auto divide-y divide-stone-900">
-                  {gameState.messages.map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => setSelectedMessage(m)}
-                      className="w-full p-3.5 text-left flex items-start gap-3 hover:bg-stone-900/60 transition-colors"
-                    >
-                      <span className="text-2xl shrink-0">{m.avatar}</span>
-                      <div className="flex-1 overflow-hidden">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-xs text-white truncate">{m.sender}</span>
-                          <span className="text-[10px] font-mono text-stone-500 shrink-0">{m.timestamp}</span>
+                  {gameState.messages.map((m) => {
+                    const unread = isMsgUnread(m);
+                    return (
+                      <button
+                        key={m.id}
+                        onClick={() => handleOpenMessage(m)}
+                        className="w-full p-3.5 text-left flex items-start gap-3 hover:bg-stone-900/60 transition-colors cursor-pointer"
+                      >
+                        <span className="text-2xl shrink-0">{m.avatar}</span>
+                        <div className="flex-1 overflow-hidden">
+                          <div className="flex items-center justify-between">
+                            <span className={`text-xs truncate ${unread ? 'font-black text-white' : 'font-semibold text-stone-300'}`}>
+                              {m.sender}
+                            </span>
+                            <span className="text-[10px] font-mono text-stone-500 shrink-0">{m.timestamp}</span>
+                          </div>
+                          <p className={`text-xs truncate mt-0.5 ${unread ? 'text-stone-200 font-medium' : 'text-stone-500'}`}>
+                            {m.preview}
+                          </p>
                         </div>
-                        <p className="text-xs text-stone-400 truncate mt-0.5">{m.preview}</p>
-                      </div>
-                      {m.unread && (
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0 self-center" />
-                      )}
-                    </button>
-                  ))}
+                        {unread && (
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 self-center" />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
           )}
+
+          {/* ======================================================== */}
+          {/* APP: TOW SERVICE (ROADSIDE ASSIST TO NEAREST GAS / MECHANIC) */}
+          {/* ======================================================== */}
+          {activeApp === 'TOW' && (() => {
+            const curZ = currentDistanceMeters ?? gameState.distanceTraveledMeters ?? 0;
+            const gasTargets = [
+              { name: 'Conoil Express Service Bay', z: 210 },
+              { name: 'Total Energies Express Plaza', z: 520 },
+              { name: 'Oando Mega Petrol Station', z: 1750 },
+            ];
+            const mechTargets = [
+              { name: 'Baba Suwe Mechanic Compound', z: 95 },
+              { name: 'Ladipo Auto Mechanic Village', z: 1160 },
+              { name: 'Surulere / Costain Mechanic Yard', z: 2120 },
+            ];
+            const nearestGas = gasTargets.reduce((best, item) =>
+              Math.abs(item.z - curZ) < Math.abs(best.z - curZ) ? item : best
+            );
+            const nearestMech = mechTargets.reduce((best, item) =>
+              Math.abs(item.z - curZ) < Math.abs(best.z - curZ) ? item : best
+            );
+            const gasDist = Math.round(Math.abs(nearestGas.z - curZ));
+            const mechDist = Math.round(Math.abs(nearestMech.z - curZ));
+            const chosenTarget = selectedTowDest === 'GAS' ? nearestGas : nearestMech;
+            const chosenDist = selectedTowDest === 'GAS' ? gasDist : mechDist;
+            const towFee = Math.min(5500, 1500 + Math.round(chosenDist * 3));
+            const totalFunds = gameState.walletNaira + (gameState.bankBalanceNaira || 0);
+            const canAfford = totalFunds >= towFee;
+
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-4 flex items-center gap-3 shrink-0">
+                  <button onClick={() => setActiveApp('HOME')}>
+                    <ArrowLeft className="w-5 h-5 text-stone-300" />
+                  </button>
+                  <h2 className="font-bold text-sm text-orange-400 font-mono">Lagos Roadside Tow Service</h2>
+                </div>
+
+                <div className="flex-1 p-4 overflow-y-auto space-y-4">
+                  {/* Vehicle Status */}
+                  <div className="p-3.5 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-bold text-stone-300">
+                      <span>{gameState.bus.name}</span>
+                      <span className="font-mono text-stone-400">{Math.round(curZ)}m Marker</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="bg-stone-950 rounded-xl p-2.5 border border-stone-800">
+                        <div className="text-[10px] text-stone-400">Fuel Level</div>
+                        <div className={`font-black font-mono text-sm ${gameState.bus.fuelPercent <= 15 ? 'text-red-400' : 'text-emerald-400'}`}>
+                          {Math.round(gameState.bus.fuelPercent)}%
+                        </div>
+                      </div>
+                      <div className="bg-stone-950 rounded-xl p-2.5 border border-stone-800">
+                        <div className="text-[10px] text-stone-400">Engine Health</div>
+                        <div className={`font-black font-mono text-sm ${gameState.bus.durability <= 30 ? 'text-red-400' : 'text-sky-400'}`}>
+                          {Math.round(gameState.bus.durability)}%
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Destination Selector */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-black uppercase tracking-wider text-stone-400">
+                      Choose Tow Destination
+                    </div>
+
+                    <button
+                      onClick={() => setSelectedTowDest('GAS')}
+                      className={`w-full p-3.5 rounded-2xl border text-left transition cursor-pointer flex items-center justify-between ${
+                        selectedTowDest === 'GAS'
+                          ? 'bg-emerald-950/60 border-emerald-400 text-white'
+                          : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-700'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-500/20 flex items-center justify-center text-emerald-400">
+                          <Fuel className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-black">Nearest Petrol Station</div>
+                          <div className="text-[11px] text-stone-400">{nearestGas.name}</div>
+                        </div>
+                      </div>
+                      <div className="text-right font-mono">
+                        <div className="text-xs font-black text-emerald-400">{gasDist}m</div>
+                        <div className="text-[10px] text-stone-400">₦{Math.min(5500, 1500 + gasDist * 3).toLocaleString()}</div>
+                      </div>
+                    </button>
+
+                    <button
+                      onClick={() => setSelectedTowDest('MECHANIC')}
+                      className={`w-full p-3.5 rounded-2xl border text-left transition cursor-pointer flex items-center justify-between ${
+                        selectedTowDest === 'MECHANIC'
+                          ? 'bg-amber-950/60 border-amber-400 text-white'
+                          : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-700'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center text-amber-400">
+                          <Wrench className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-black">Nearest Mechanic Yard</div>
+                          <div className="text-[11px] text-stone-400">{nearestMech.name}</div>
+                        </div>
+                      </div>
+                      <div className="text-right font-mono">
+                        <div className="text-xs font-black text-amber-400">{mechDist}m</div>
+                        <div className="text-[10px] text-stone-400">₦{Math.min(5500, 1500 + mechDist * 3).toLocaleString()}</div>
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Fee & Confirm */}
+                  <div className="p-4 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-stone-400">Distance to {chosenTarget.name}:</span>
+                      <span className="font-mono font-bold text-white">{chosenDist}m</span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm border-t border-stone-800 pt-2">
+                      <span className="font-bold text-stone-300">Flatbed Tow Fee:</span>
+                      <span className="font-mono font-black text-orange-400">₦{towFee.toLocaleString()}</span>
+                    </div>
+
+                    {!onRequestTow && (
+                      <p className="text-[11px] text-amber-300">
+                        Start driving on the road first to call a flatbed tow truck to your vehicle.
+                      </p>
+                    )}
+
+                    <button
+                      disabled={!onRequestTow || !canAfford}
+                      onClick={() => {
+                        if (!onRequestTow || !canAfford) return;
+                        soundEngine.playPosBeep(true);
+                        onClose();
+                        onRequestTow(selectedTowDest, chosenTarget.name, towFee);
+                      }}
+                      className="w-full py-3 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black uppercase text-xs tracking-wider cursor-pointer transition"
+                    >
+                      {!canAfford
+                        ? `Insufficient Funds (Need ₦${towFee.toLocaleString()})`
+                        : `Dispatch Tow Truck · ₦${towFee.toLocaleString()}`}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* ======================================================== */}
           {/* APP 2: BANK (KUDA/OPAY STYLE ACCOUNT & BILLS) */}

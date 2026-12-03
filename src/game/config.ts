@@ -859,6 +859,19 @@ export const DEFAULT_INVENTORY = [
   },
 ];
 
+export const FUEL_PRICE_2007_PER_LITER = 70;
+export const JERRYCAN_CAPACITY_LITERS = 10;
+export const JERRYCAN_EMPTY_STATION_PRICE = 1000;
+export const JERRYCAN_BLACKMARKET_FILLED_PRICE = 2200;
+export const JERRYCAN_BLACKMARKET_REFILL_PER_LITER = 150;
+export const SAFEHOUSE_TUTORIAL_METERS = 380;
+
+export const BLACK_MARKET_FUEL_SPOTS = [
+  { id: 'bm-1', name: 'Oshodi Express Fuel Hawker', locationName: 'Mile 2 / Mushin Verge', distanceMarkerMeters: 360, x: -16.5 },
+  { id: 'bm-2', name: 'Anthony Black-Market Kegs', locationName: 'Anthony Roadside Layby', distanceMarkerMeters: 980, x: 16.5 },
+  { id: 'bm-3', name: 'Yaba Underbridge Keg Plug', locationName: 'Jibowu / Yaba Verge', distanceMarkerMeters: 1550, x: -16.5 },
+] as const;
+
 export const DEFAULT_MESSAGES = [
   {
     id: 'msg-chinedu-welcome',
@@ -868,6 +881,7 @@ export const DEFAULT_MESSAGES = [
     fullText: 'My guy, thank God you are finally out after 8 long years inside! Lagos don change small, so start fresh with this free Keke Maruwa (3 rear seats). Grind your routes, bank your Naira, and once you save up ₦200,000 for down payment, hit me up — I will release my Rustic Danfo Bus to you on a weekly Work & Pay plan (₦50,000/week till e clear)!',
     timestamp: '07:15 AM',
     unread: true,
+    isRead: false,
   },
   {
     id: 'msg-landlord',
@@ -877,6 +891,7 @@ export const DEFAULT_MESSAGES = [
     fullText: 'Welcome back from inside, young man. Your weekly single room rent of ₦8,000 is due! Use your phone Bank app to settle on time so I do not padlock the room door!',
     timestamp: '11:42 AM',
     unread: true,
+    isRead: false,
     actionRequired: 'PAY_RENT' as const,
     costNaira: 8000,
   },
@@ -888,6 +903,7 @@ export const DEFAULT_MESSAGES = [
     fullText: 'Dear Customer, your compound has an outstanding power bill of ₦4,500. NEPA technicians are already on your street with ladders. Pay immediately via mobile banking to avoid wire cutting!',
     timestamp: '10:15 AM',
     unread: true,
+    isRead: false,
     actionRequired: 'PAY_NEPA' as const,
     costNaira: 4500,
   },
@@ -899,6 +915,7 @@ export const DEFAULT_MESSAGES = [
     fullText: 'All commercial riders & Danfo drivers operating on Third Mainland corridor must remit their daily ₦3,500 union levy before 5:00 PM. No rough play with agbero boys at checkpoints!',
     timestamp: '07:00 AM',
     unread: false,
+    isRead: true,
     actionRequired: 'PAY_LEVY' as const,
     costNaira: 3500,
   },
@@ -949,7 +966,7 @@ export const DEFAULT_GAS_STATIONS = [
     name: 'Conoil Express Service Bay',
     brand: 'CONOIL',
     distanceMarkerMeters: 210,
-    fuelPricePerLiter: 500,
+    fuelPricePerLiter: FUEL_PRICE_2007_PER_LITER,
     isInBay: false,
   },
   {
@@ -957,7 +974,7 @@ export const DEFAULT_GAS_STATIONS = [
     name: 'Total Energies Express Plaza',
     brand: 'TOTAL',
     distanceMarkerMeters: 520,
-    fuelPricePerLiter: 500,
+    fuelPricePerLiter: FUEL_PRICE_2007_PER_LITER,
     isInBay: false,
   },
   {
@@ -965,7 +982,7 @@ export const DEFAULT_GAS_STATIONS = [
     name: 'Oando Mega Petrol Station',
     brand: 'OANDO',
     distanceMarkerMeters: 1750,
-    fuelPricePerLiter: 500,
+    fuelPricePerLiter: FUEL_PRICE_2007_PER_LITER,
     isInBay: false,
   },
 ];

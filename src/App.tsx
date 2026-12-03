@@ -29,8 +29,10 @@ import {
   DEFAULT_MESSAGES,
   DEFAULT_GAS_STATIONS,
   DEFAULT_ROADSIDE_SHOPS,
+  SAFEHOUSE_TUTORIAL_METERS,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
+import { useDanfoStore } from './game/store/useDanfoStore';
 import { ThreeDrivingSimulator, ShiftLedgerSummary } from './components/ThreeDrivingSimulator';
 import { MissionSelector } from './components/MissionSelector';
 import { PhoneModal } from './components/PhoneModal';
@@ -43,6 +45,8 @@ import { SplashLoadingScreen } from './components/SplashLoadingScreen';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { PlayerHome2D } from './components/PlayerHome2D';
 import { BankBuilding2D, BankingHallMode } from './components/BankBuilding2D';
+import { StoryIntroCutscene, StoryCutsceneMode } from './components/StoryIntroCutscene';
+import { IncomingCallModal } from './components/IncomingCallModal';
 import {
   Trophy,
   Volume2,
@@ -130,6 +134,15 @@ export default function App() {
   const [isBankModalOpen, setIsBankModalOpen] = useState<boolean>(false);
   const [bankModalMode, setBankModalMode] = useState<BankingHallMode>('POS_KIOSK');
   const [showDanfoOfferModal, setShowDanfoOfferModal] = useState<boolean>(false);
+  const [storyCutsceneMode, setStoryCutsceneMode] = useState<StoryCutsceneMode | null>(null);
+  const [showIncoming200kCall, setShowIncoming200kCall] = useState<boolean>(false);
+  const [dismissed200kCallThisSession, setDismissed200kCallThisSession] = useState<boolean>(false);
+  const [towRequest, setTowRequest] = useState<{
+    id: number;
+    destType: 'GAS' | 'MECHANIC';
+    destName: string;
+    feeNaira: number;
+  } | null>(null);
 
   const totalSavingsNaira = walletNaira + bankBalanceNaira;
   const isDanfoOverdue = Boolean(
@@ -228,6 +241,13 @@ export default function App() {
       availableDelivery: null,
       house: DEFAULT_HOUSE,
       inventory: DEFAULT_INVENTORY,
+      jerrycans: saveData.jerrycans || [],
+      selectedJerrycanId: null,
+      tutorialSafehouse: {
+        active: Boolean(saveData.storyIntroCompleted && !saveData.tutorialDriveCompleted),
+        targetMeters: SAFEHOUSE_TUTORIAL_METERS,
+        completed: Boolean(saveData.tutorialDriveCompleted),
+      },
       messages: DEFAULT_MESSAGES,
       nepaBillDue: 4500,
       rentDue: 8000,
@@ -242,43 +262,123 @@ export default function App() {
     };
   });
 
-  const syncGameStateFromSave = useCallback((loaded: SaveData) => {
-    const baseBus = BUS_PRESETS[loaded.selectedBusId] || BUS_PRESETS.KEKE_NAPEP;
-    const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
-    bus.id = loaded.selectedBusId || 'KEKE_NAPEP';
-    bus.upgrades = { ...bus.upgrades, ...(loaded.busUpgrades || {}) };
-    bus.durability = loaded.busDurability ?? 100;
-    bus.passengers = createInitialPassengers();
-    const isKekeStarter = bus.id === 'KEKE_NAPEP';
-    const loadedMinutes = loaded.worldMinutes ?? 480;
-    const loadedIsNight = isNightWorldMinutes(loadedMinutes);
-    setSelectedTripMode(loadedIsNight ? 'NIGHT' : 'DAY');
-    setDriverNameInput(loaded.playerName || 'Captain');
-    setGameState((prev) => ({
-      ...prev,
-      screen: 'MENU',
-      bus,
-      conductor: {
-        ...prev.conductor,
-        hasConductor: !isKekeStarter,
-        name: isKekeStarter ? 'Solo Rider' : 'Rasaki Catch-It',
-        nickname: isKekeStarter ? 'Owner-Rider' : 'Agbero Pro',
-      },
-      dayNumber: loaded.dayNumber || 1,
-      worldMinutes: loadedMinutes,
-      shiftClockDisplay: formatWorldClock(loadedMinutes),
-      isNightTrip: loadedIsNight,
-      needsEndOfDayDeposit: Boolean(loaded.needsEndOfDayDeposit),
-      walletNaira: loaded.walletNaira,
-      bankBalanceNaira: loaded.bankBalanceNaira ?? 0,
-      streetCred: loaded.streetCred,
-      boostCanisters: loaded.boostCanisters ?? 2,
-      needs: loaded.needs || prev.needs,
-      totalShiftsCompleted: loaded.totalShiftsCompleted || 0,
-    }));
-    // Always spawn inside the player's house when starting or loading a save slot
-    setIsHome2DOpen(true);
-  }, []);
+  const launchTutorialDrive = useCallback(
+    (sourceSave?: SaveData) => {
+      const targetSave = sourceSave || saveData;
+      const busId = targetSave.selectedBusId || 'KEKE_NAPEP';
+      const baseBus = BUS_PRESETS[busId] || BUS_PRESETS.KEKE_NAPEP;
+      const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
+      bus.id = busId;
+      bus.upgrades = { ...bus.upgrades, ...(targetSave.busUpgrades || {}) };
+      bus.durability = targetSave.busDurability ?? 100;
+      bus.passengers = [];
+      const isKeke = bus.id === 'KEKE_NAPEP';
+      const currentMinutes = targetSave.worldMinutes ?? 480;
+      const currentIsNight = isNightWorldMinutes(currentMinutes);
+      const shift = TRIP_CONFIGS[currentIsNight ? 'NIGHT' : 'DAY'];
+      const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
+
+      setIsHome2DOpen(false);
+      setStoryCutsceneMode(null);
+      setGameState((prev) => ({
+        ...prev,
+        screen: 'SHIFT_ACTIVE',
+        activeShift: {
+          ...shift,
+          title: 'Tutorial: Drive to New Room',
+          subtitle: 'Mushin Face-Me-I-Face-You Compound',
+        },
+        isNightTrip: currentIsNight,
+        shiftTimeRemaining: shift.durationSeconds,
+        shiftClockDisplay: formatWorldClock(currentMinutes),
+        worldMinutes: currentMinutes,
+        bus,
+        conductor: {
+          ...prev.conductor,
+          hasConductor: !isKeke,
+          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
+          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
+          collectedCash: 0,
+        },
+        jerrycans: targetSave.jerrycans || prev.jerrycans || [],
+        selectedJerrycanId: null,
+        tutorialSafehouse: {
+          active: true,
+          targetMeters: SAFEHOUSE_TUTORIAL_METERS,
+          completed: false,
+        },
+        distanceTraveledMeters: 0,
+        targetDistanceMeters: 3800,
+        junctions,
+        activeJunctionIndex: 0,
+        activeDelivery: null,
+        availableDelivery: null,
+        activeCabinEvent: null,
+        lastShiftResult: null,
+      }));
+      addFeedMessage('🔑 CHINEDU: "Keys are in! Follow the green [H] marker (380m) to your new room."');
+    },
+    [saveData, addFeedMessage]
+  );
+
+  const syncGameStateFromSave = useCallback(
+    (loaded: SaveData) => {
+      const baseBus = BUS_PRESETS[loaded.selectedBusId] || BUS_PRESETS.KEKE_NAPEP;
+      const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
+      bus.id = loaded.selectedBusId || 'KEKE_NAPEP';
+      bus.upgrades = { ...bus.upgrades, ...(loaded.busUpgrades || {}) };
+      bus.durability = loaded.busDurability ?? 100;
+      bus.passengers = createInitialPassengers();
+      const isKekeStarter = bus.id === 'KEKE_NAPEP';
+      const loadedMinutes = loaded.worldMinutes ?? 480;
+      const loadedIsNight = isNightWorldMinutes(loadedMinutes);
+      setSelectedTripMode(loadedIsNight ? 'NIGHT' : 'DAY');
+      setDriverNameInput(loaded.playerName || 'Captain');
+      setShowIncoming200kCall(false);
+      setDismissed200kCallThisSession(false);
+
+      setGameState((prev) => ({
+        ...prev,
+        screen: 'MENU',
+        bus,
+        conductor: {
+          ...prev.conductor,
+          hasConductor: !isKekeStarter,
+          name: isKekeStarter ? 'Solo Rider' : 'Rasaki Catch-It',
+          nickname: isKekeStarter ? 'Owner-Rider' : 'Agbero Pro',
+        },
+        dayNumber: loaded.dayNumber || 1,
+        worldMinutes: loadedMinutes,
+        shiftClockDisplay: formatWorldClock(loadedMinutes),
+        isNightTrip: loadedIsNight,
+        needsEndOfDayDeposit: Boolean(loaded.needsEndOfDayDeposit),
+        walletNaira: loaded.walletNaira,
+        bankBalanceNaira: loaded.bankBalanceNaira ?? 0,
+        streetCred: loaded.streetCred,
+        boostCanisters: loaded.boostCanisters ?? 2,
+        needs: loaded.needs || prev.needs,
+        jerrycans: loaded.jerrycans || [],
+        selectedJerrycanId: null,
+        tutorialSafehouse: {
+          active: Boolean(loaded.storyIntroCompleted && !loaded.tutorialDriveCompleted),
+          targetMeters: SAFEHOUSE_TUTORIAL_METERS,
+          completed: Boolean(loaded.tutorialDriveCompleted),
+        },
+        totalShiftsCompleted: loaded.totalShiftsCompleted || 0,
+      }));
+
+      if (!loaded.storyIntroCompleted) {
+        setIsHome2DOpen(false);
+        setStoryCutsceneMode('INTRO');
+      } else if (!loaded.tutorialDriveCompleted) {
+        launchTutorialDrive(loaded);
+      } else {
+        setStoryCutsceneMode(null);
+        setIsHome2DOpen(true);
+      }
+    },
+    [launchTutorialDrive]
+  );
 
   const handleAdvanceWorldTime = useCallback(
     (deltaOrTargetMinutes: number, isAbsoluteTarget: boolean = false, advanceDay: boolean = false) => {
@@ -378,14 +478,46 @@ export default function App() {
     );
   }, [walletNaira, bankBalanceNaira, saveData.dayNumber, gameState.dayNumber, updateSave, addFeedMessage]);
 
-  // Trigger Brother Chinedu's Rustic Danfo offer once total cash reaches ₦200,000
+  const isOverlayBlockingCall =
+    isBankModalOpen ||
+    isHome2DOpen ||
+    isInventoryOpen ||
+    isMapOpen ||
+    isPhoneOpen ||
+    isConductorModalOpen ||
+    isKoloOpen ||
+    isAjoOpen ||
+    showDanfoOfferModal ||
+    pendingNewSlotId !== null ||
+    storyCutsceneMode !== null;
+
+  // Trigger Brother Chinedu's incoming call once total cash reaches ₦200,000 (strictly outside cutscenes/overlays)
   useEffect(() => {
     if (
       activeSlotId !== null &&
+      saveData.tutorialDriveCompleted &&
       totalSavingsNaira >= 200000 &&
       !saveData.danfoOfferUnlocked &&
-      !saveData.danfoDealAccepted
+      !saveData.danfoDealAccepted &&
+      !isOverlayBlockingCall &&
+      !showIncoming200kCall &&
+      !dismissed200kCallThisSession
     ) {
+      setShowIncoming200kCall(true);
+    }
+  }, [
+    activeSlotId,
+    saveData.tutorialDriveCompleted,
+    totalSavingsNaira,
+    saveData.danfoOfferUnlocked,
+    saveData.danfoDealAccepted,
+    isOverlayBlockingCall,
+    showIncoming200kCall,
+    dismissed200kCallThisSession,
+  ]);
+
+  const unlockDanfoOfferAndMessage = useCallback(
+    (openModalNow: boolean) => {
       updateSave({ danfoOfferUnlocked: true });
       setGameState((prev) => {
         const alreadyHasOffer = prev.messages?.some((m) => m.id === 'msg-chinedu-danfo-offer');
@@ -399,9 +531,10 @@ export default function App() {
               avatar: '🚌',
               preview: 'Your Rustic Danfo Ready — ₦200k Down!',
               fullText:
-                'My guy, you don hustle well since you comot! I don hold one solid yellow Rustic Danfo (14-seater) for you. Drop ₦200,000 down payment now, take the keys immediately, and balance the remaining ₦350,000 at ₦50,000 per week (7 days).',
+                'Guy, I get better update for you. Opportunity don show to upgrade enter Bus (Danfo)! Drop ₦200,000 down payment now, take the keys immediately, and balance the remaining ₦350,000 at ₦50,000 per week (7 days).',
               timestamp: 'Just now',
               unread: true,
+              isRead: false,
               actionRequired: 'DANFO_OFFER',
               costNaira: 200000,
             },
@@ -409,18 +542,14 @@ export default function App() {
           ],
         };
       });
-      soundEngine.playUpgradeChime();
-      addFeedMessage('📞 BROTHER CHINEDU: You hit ₦200k! Accept his Rustic Danfo Work & Pay deal (₦200k down + ₦50k/week).');
-      setShowDanfoOfferModal(true);
-    }
-  }, [
-    activeSlotId,
-    totalSavingsNaira,
-    saveData.danfoOfferUnlocked,
-    saveData.danfoDealAccepted,
-    updateSave,
-    addFeedMessage,
-  ]);
+      if (openModalNow) {
+        soundEngine.playUpgradeChime();
+        addFeedMessage('📞 BROTHER CHINEDU: You hit ₦200k! Accept his Rustic Danfo Work & Pay deal (₦200k down + ₦50k/week).');
+        setShowDanfoOfferModal(true);
+      }
+    },
+    [updateSave, addFeedMessage]
+  );
 
   // Inject weekly installment reminder message when payment day arrives
   useEffect(() => {
@@ -450,6 +579,7 @@ export default function App() {
               fullText: `Day ${saveData.dayNumber || 1} update: Your weekly Work & Pay installment of ₦${dueAmt.toLocaleString()} for the Rustic Danfo is due. Balance left: ₦${(saveData.danfoLoanBalanceNaira || 0).toLocaleString()}. Pay promptly so park boys no lock your Danfo keys!`,
               timestamp: `Day ${saveData.dayNumber || 1}`,
               unread: true,
+              isRead: false,
               actionRequired: 'DANFO_WEEKLY_PAY',
               costNaira: dueAmt,
             },
@@ -520,7 +650,9 @@ export default function App() {
         nickname: 'Agbero Pro',
       },
       messages: (prev.messages || []).map((m) =>
-        m.id === 'msg-chinedu-danfo-offer' ? { ...m, unread: false, actionRequired: undefined } : m
+        m.id === 'msg-chinedu-danfo-offer'
+          ? { ...m, unread: false, isRead: true, actionRequired: undefined }
+          : m
       ),
     }));
 
@@ -582,7 +714,7 @@ export default function App() {
       bankBalanceNaira: nextBank,
       messages: (prev.messages || []).map((m) =>
         m.actionRequired === 'DANFO_WEEKLY_PAY'
-          ? { ...m, unread: false, actionRequired: undefined }
+          ? { ...m, unread: false, isRead: true, actionRequired: undefined }
           : m
       ),
     }));
@@ -919,7 +1051,8 @@ export default function App() {
     [addFeedMessage]
   );
 
-  const unreadCount = gameState.messages?.filter((m) => m.unread).length || 0;
+  const unreadCount =
+    gameState.messages?.filter((m) => (m.isRead !== undefined ? !m.isRead : m.unread)).length || 0;
   const activeBusPreset = BUS_PRESETS[selectedBusId] || BUS_PRESETS['KEKE_NAPEP'];
 
   // Drain Needs globally every 5 seconds while driving
@@ -988,6 +1121,66 @@ export default function App() {
     );
   }
 
+  const handleCompleteStoryIntro = () => {
+    updateSave({ storyIntroCompleted: true });
+    launchTutorialDrive({ ...saveData, storyIntroCompleted: true });
+  };
+
+  const handleCompleteTutorialDrive = () => {
+    setGameState((prev) => ({
+      ...prev,
+      screen: 'MENU',
+      tutorialSafehouse: {
+        active: false,
+        targetMeters: SAFEHOUSE_TUTORIAL_METERS,
+        completed: true,
+      },
+    }));
+    setStoryCutsceneMode('SAFEHOUSE_ARRIVAL');
+  };
+
+  const handleCompleteSafehouseArrival = () => {
+    updateSave({ tutorialDriveCompleted: true });
+    setStoryCutsceneMode(null);
+    setGameState((prev) => ({
+      ...prev,
+      tutorialSafehouse: {
+        active: false,
+        targetMeters: SAFEHOUSE_TUTORIAL_METERS,
+        completed: true,
+      },
+    }));
+    setIsHome2DOpen(true);
+    addFeedMessage(
+      '🏠 SAFEHOUSE UNLOCKED: Welcome to your Mushin face-me-I-face-you room! Sleep to save, hustle your Keke, and reach ₦200,000.'
+    );
+  };
+
+  if (storyCutsceneMode !== null) {
+    return (
+      <StoryIntroCutscene
+        mode={storyCutsceneMode}
+        playerName={saveData.playerName || 'Captain'}
+        onCompleteIntro={handleCompleteStoryIntro}
+        onCompleteSafehouse={handleCompleteSafehouseArrival}
+      />
+    );
+  }
+
+  const handleRequestTow = (destType: 'GAS' | 'MECHANIC', destName: string, feeNaira: number) => {
+    setIsPhoneOpen(false);
+    setIsHome2DOpen(false);
+    if (gameState.screen !== 'SHIFT_ACTIVE') {
+      handleStartShift(false);
+    }
+    setTowRequest({
+      id: Date.now(),
+      destType,
+      destName,
+      feeNaira,
+    });
+  };
+
   const isAnyBuildingOverlayOpen =
     isBankModalOpen ||
     isHome2DOpen ||
@@ -996,7 +1189,9 @@ export default function App() {
     isPhoneOpen ||
     isConductorModalOpen ||
     isKoloOpen ||
-    isAjoOpen;
+    isAjoOpen ||
+    showIncoming200kCall ||
+    showDanfoOfferModal;
 
   if (isHome2DOpen && gameState.screen !== 'SHIFT_ACTIVE') {
     return (
@@ -1050,6 +1245,8 @@ export default function App() {
           danfoLoanState={danfoLoanState}
           onAcceptDanfoOffer={handleAcceptFriendDanfoOffer}
           onPayDanfoWeekly={handlePayDanfoWeeklyInstallment}
+          currentDistanceMeters={useDanfoStore.getState().distanceTraveledMeters || gameState.distanceTraveledMeters}
+          onRequestTow={handleRequestTow}
           onStartShift={() => {
             setIsPhoneOpen(false);
             setIsHome2DOpen(false);
@@ -1785,6 +1982,9 @@ export default function App() {
             onOpenPosOrBank={openPosOrBank}
             actionFeed={actionFeed}
             addFeedMessage={addFeedMessage}
+            onCompleteTutorialDrive={handleCompleteTutorialDrive}
+            towRequest={towRequest}
+            onTowComplete={() => setTowRequest(null)}
           />
         )}
 
@@ -1998,9 +2198,27 @@ export default function App() {
         danfoLoanState={danfoLoanState}
         onAcceptDanfoOffer={handleAcceptFriendDanfoOffer}
         onPayDanfoWeekly={handlePayDanfoWeeklyInstallment}
+        currentDistanceMeters={useDanfoStore.getState().distanceTraveledMeters || gameState.distanceTraveledMeters}
+        onRequestTow={handleRequestTow}
         onStartShift={() => {
           setIsPhoneOpen(false);
           handleStartShift(false);
+        }}
+      />
+
+      {/* ₦200,000 MILESTONE INCOMING GSM CALL */}
+      <IncomingCallModal
+        isOpen={showIncoming200kCall}
+        playerName={saveData.playerName || 'Captain'}
+        totalCashNaira={totalSavingsNaira}
+        onAnswerCall={() => {
+          setShowIncoming200kCall(false);
+          unlockDanfoOfferAndMessage(true);
+        }}
+        onDismissLater={() => {
+          setShowIncoming200kCall(false);
+          setDismissed200kCallThisSession(true);
+          unlockDanfoOfferAndMessage(false);
         }}
       />
 
