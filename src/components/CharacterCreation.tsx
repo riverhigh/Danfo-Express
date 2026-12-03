@@ -3,8 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  CircleDot,
-  Gamepad2,
   Lock,
   Palette,
   Sparkles,
@@ -66,7 +64,7 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
   const [busColorHex, setBusColorHex] = useState('#facc15');
   const [busStripeColorHex, setBusStripeColorHex] = useState('#111317');
   const [starterUpgrade, setStarterUpgrade] = useState<keyof BusUpgrades>('musicalHorn');
-  const [drivingControlMode, setDrivingControlMode] = useState<DrivingControlMode>('STEERING_WHEEL');
+  const [drivingControlMode] = useState<DrivingControlMode>('BUTTONS');
 
   const chosenPreset = BUS_PRESETS[selectedBusId] || BUS_PRESETS.RUSTIC_VAN;
 
@@ -403,45 +401,6 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
                     <div className="text-[10px] text-stone-400 mt-0.5">{fit.desc}</div>
                   </button>
                 ))}
-              </div>
-            </div>
-
-            {/* Steering Control Preference */}
-            <div>
-              <div className="text-[11px] font-mono font-bold text-stone-300 uppercase mb-1.5">
-                Preferred Driving Controls (Changeable Anytime)
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setDrivingControlMode('STEERING_WHEEL')}
-                  className={`min-h-[52px] p-2.5 rounded-xl border-2 flex items-center gap-2.5 text-left cursor-pointer transition-all ${
-                    drivingControlMode === 'STEERING_WHEEL'
-                      ? 'bg-amber-400/15 border-amber-400 text-white'
-                      : 'bg-stone-950 border-stone-800 text-stone-400 hover:border-stone-700'
-                  }`}
-                >
-                  <CircleDot className="w-5 h-5 text-amber-400 shrink-0" />
-                  <div>
-                    <div className="text-xs font-black">Steering Wheel</div>
-                    <div className="text-[10px] text-stone-400">Spin wheel smoothly</div>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDrivingControlMode('BUTTONS')}
-                  className={`min-h-[52px] p-2.5 rounded-xl border-2 flex items-center gap-2.5 text-left cursor-pointer transition-all ${
-                    drivingControlMode === 'BUTTONS'
-                      ? 'bg-sky-400/15 border-sky-400 text-white'
-                      : 'bg-stone-950 border-stone-800 text-stone-400 hover:border-stone-700'
-                  }`}
-                >
-                  <Gamepad2 className="w-5 h-5 text-sky-400 shrink-0" />
-                  <div>
-                    <div className="text-xs font-black">Left / Right Buttons</div>
-                    <div className="text-[10px] text-stone-400">Tap crisp arrow pads</div>
-                  </div>
-                </button>
               </div>
             </div>
 

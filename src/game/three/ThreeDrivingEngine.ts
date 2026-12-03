@@ -21,6 +21,14 @@ import {
 import { getCustomBillboards, createBillboardTexture, BillboardAd } from '../billboards';
 import { RoadManager, StreetNavigationTelemetry } from './RoadManager';
 import { RIVAL_BUS_DRIVERS } from '../config';
+import {
+  SMALL_STREET_DISTRICTS,
+  getDistrictPropsOcclusion,
+  findSmallStreetDistrictAt,
+  isPointInsideRect,
+  getSmallStreetStatus,
+  resolveDistrict2DContainment,
+} from './smallStreets';
 
 export interface SceneUpdateParams {
   speedKmH: number;
@@ -90,6 +98,8 @@ export class ThreeDrivingEngine {
   private smoothedFirstPersonZ: number = 2.35;
   private smoothedFirstPersonY: number = 2.02;
   private smoothedFirstPersonFov: number = 68;
+  private lastBusPosX: number = -19.5;
+  private lastBusPosZ: number = 0;
   private mirrorRenderTick: number = 0;
   private container: HTMLElement;
   private scene: THREE.Scene;
@@ -607,21 +617,19 @@ export class ThreeDrivingEngine {
     if (z >= 180 && z <= 240) {
       minX = Math.min(minX, -26.5);
     }
-    // 3. Branching Intersection #1: Allen Ave Right-Turn Shortcut Block (z = 330..850 on Right -X side)
-    if (z >= 330 && z <= 850) {
-      minX = Math.min(minX, -25.5);
+    // 3. Branching 2D Small-Street Neighborhood Districts
+    for (const d of SMALL_STREET_DISTRICTS) {
+      if (z >= d.minZ && z <= d.maxZ) {
+        if (d.side === 'RIGHT') {
+          minX = Math.min(minX, -d.outerAbsX);
+        } else {
+          maxX = Math.max(maxX, d.outerAbsX);
+        }
+      }
     }
     // 4. Gas Station #2 Pull-Off Side Lane (Total Energies at z = 520 on Left +X side)
     if (z >= 490 && z <= 550) {
       maxX = Math.max(maxX, 26.5);
-    }
-    // 5. Branching Intersection #2: Toyin St / Alausa Left-Turn Link (z = 650..1110 on Left +X side)
-    if (z >= 650 && z <= 1110) {
-      maxX = Math.max(maxX, 25.5);
-    }
-    // 6. Branching Intersection #3: Mushin / Ladipo Right-Turn Shortcut Block (z = 1270..1810 on Right -X side)
-    if (z >= 1270 && z <= 1810) {
-      minX = Math.min(minX, -25.5);
     }
     // 6b. Oshodi Central Market Shortcut Corridor (z = 1710..2150 on Right -X side, laneCenterX = -22.5)
     if (z >= 1710 && z <= 2150) {
@@ -630,10 +638,6 @@ export class ThreeDrivingEngine {
     // 7. Gas Station #3 Pull-Off Side Lane (Oando Mega Petrol at z = 1720..1780 on Left +X side)
     if (z >= 1720 && z <= 1780) {
       maxX = Math.max(maxX, 26.5);
-    }
-    // 8. Branching Intersection #4: Surulere / Bode Thomas Left-Turn Link (z = 2310..2890 on Left +X side)
-    if (z >= 2310 && z <= 2890) {
-      maxX = Math.max(maxX, 25.5);
     }
     // 8b. Branching Intersection #5: Yaba / Tejuosho Market Backstreet (z = 2950..3470 on Right -X side)
     if (z >= 2950 && z <= 3470) {
@@ -757,148 +761,97 @@ export class ThreeDrivingEngine {
         collisionMsg = '⛔ 3RD MAINLAND BRIDGE ROADBLOCK! Construction barricade!';
       }
 
-      // 3. Dynamic Corridor Bounds (handles 28m Expressway, Gas Stations, Mechanics & Shortcut Branches)
-      const bounds = this.getAllowedRoadBounds(targetZ);
+      // 2.5 Branching 2D Small-Street Neighborhood Containment & Smooth Wall Sliding
+      const activeDistrict =
+        findSmallStreetDistrictAt(targetX, targetZ) ||
+        findSmallStreetDistrictAt(this.lastBusPosX, this.lastBusPosZ);
 
-      // Check Branching Shortcut Island Separators (shortcuts centered at ±22.5), leaving mid-street 4-way crossroads open!
-      const isAtCrossroad = [550, 900, 1500, 1900, 2500, 3300].some((cz) => Math.abs(targetZ - cz) <= 22);
-      const isShortcutZone1 = !isAtCrossroad && targetZ >= 358 && targetZ <= 822; // Allen Ave (Right, lane -22.5)
-      const isShortcutZone2 = !isAtCrossroad && targetZ >= 678 && targetZ <= 1082; // Toyin St (Left, lane +22.5)
-      const isShortcutZone3 = !isAtCrossroad && targetZ >= 1298 && targetZ <= 1702; // Mushin (Right, lane -22.5)
-      const isShortcutZoneOshodi = !isAtCrossroad && targetZ >= 1738 && targetZ <= 2122; // Oshodi Central Market (Right, lane -22.5)
-      const isShortcutZone4 = !isAtCrossroad && targetZ >= 2338 && targetZ <= 2862; // Surulere (Left, lane +22.5)
-      const isShortcutZone5 = !isAtCrossroad && targetZ >= 2978 && targetZ <= 3442; // Yaba / Tejuosho (Right, lane -22.5)
-
-      if (isShortcutZone1) {
-        if (targetX > -14.8) {
-          if (newX < -12.8) {
-            newX = -12.8;
-            collided = true;
-            collisionMsg = '💥 Island divider curb! Enter shortcut at the marked intersection!';
-          }
-        } else {
-          if (newX > -17.8) {
-            newX = -17.8;
-            collided = true;
-            collisionMsg = '💥 Island divider barrier! Merge back only at the marked exit or crossroad!';
-          } else if (newX < -26.0) {
-            newX = -26.0;
-            collided = true;
-            collisionMsg = '💥 Roadside shopfront scrape!';
-          }
-        }
-      } else if (isShortcutZone2) {
-        if (targetX < 14.8) {
-          if (newX > 12.8) {
-            newX = 12.8;
-            collided = true;
-            collisionMsg = '💥 Island divider curb! Enter shortcut at the marked intersection!';
-          }
-        } else {
-          if (newX < 17.8) {
-            newX = 17.8;
-            collided = true;
-            collisionMsg = '💥 Island divider barrier!';
-          } else if (newX > 26.0) {
-            newX = 26.0;
-            collided = true;
-            collisionMsg = '💥 Roadside commercial wall scrape!';
-          }
-        }
-      } else if (isShortcutZone3) {
-        if (targetX > -14.8) {
-          if (newX < -12.8) {
-            newX = -12.8;
-            collided = true;
-            collisionMsg = '💥 Island divider curb!';
-          }
-        } else {
-          if (newX > -17.8) {
-            newX = -17.8;
-            collided = true;
-            collisionMsg = '💥 Island divider barrier!';
-          } else if (newX < -26.0) {
-            newX = -26.0;
-            collided = true;
-            collisionMsg = '💥 Ladipo market building scrape!';
-          }
-        }
-      } else if (isShortcutZoneOshodi) {
-        if (targetX > -14.8) {
-          if (newX < -12.8) {
-            newX = -12.8;
-            collided = true;
-            collisionMsg = '💥 Island divider wall! Turn right into the marked Oshodi Market shortcut entry!';
-          }
-        } else {
-          if (newX > -17.8) {
-            newX = -17.8;
-            collided = true;
-            collisionMsg = '💥 Watch out! You brushed a right-side market stall!';
-          } else if (newX < -27.2) {
-            newX = -27.2;
-            collided = true;
-            collisionMsg = '💥 Watch out! You brushed a left-side market stall!';
-          }
-        }
-      } else if (isShortcutZone4) {
-        if (targetX < 14.8) {
-          if (newX > 12.8) {
-            newX = 12.8;
-            collided = true;
-            collisionMsg = '💥 Island divider curb!';
-          }
-        } else {
-          if (newX < 17.8) {
-            newX = 17.8;
-            collided = true;
-            collisionMsg = '💥 Island divider barrier!';
-          } else if (newX > 26.0) {
-            newX = 26.0;
-            collided = true;
-            collisionMsg = '💥 Roadside building scrape!';
-          }
-        }
-      } else if (isShortcutZone5) {
-        if (targetX > -14.8) {
-          if (newX < -12.8) {
-            newX = -12.8;
-            collided = true;
-            collisionMsg = '💥 Island divider curb! Enter Yaba / Tejuosho shortcut at the turnoff!';
-          }
-        } else {
-          if (newX > -17.8) {
-            newX = -17.8;
-            collided = true;
-            collisionMsg = '💥 Island divider barrier!';
-          } else if (newX < -26.0) {
-            newX = -26.0;
-            collided = true;
-            collisionMsg = '💥 Tejuosho market stall scrape!';
-          }
+      if (activeDistrict) {
+        const res2d = resolveDistrict2DContainment(
+          activeDistrict,
+          this.lastBusPosX,
+          this.lastBusPosZ,
+          newX,
+          newZ,
+          1.25
+        );
+        newX = res2d.x;
+        newZ = res2d.z;
+        if (res2d.collided) {
+          collided = true;
+          isHardHit = res2d.hitAxis === 'CORNER' && speedMps > 7.0;
+          collisionMsg = res2d.msg;
         }
       } else {
-        // Standard Roadside Curbs & Building Facades (soft lateral scrape unless severe high-speed impact)
-        if (newX < bounds.minX) {
-          newX = bounds.minX;
-          collided = true;
-          if (!collisionMsg) {
-            collisionMsg = bounds.minX < -14.0
-              ? '💥 Careful! You scraped the roadside shopfront curb!'
-              : '💥 Careful! Stay off the street curb!';
+        // 3. Dynamic Corridor Bounds (handles 28m Expressway, Gas Stations, Mechanics & Oshodi Market)
+        const bounds = this.getAllowedRoadBounds(targetZ);
+
+        // Check Branching Shortcut Island Separators for Oshodi Market & Yaba Backstreet
+        const isAtCrossroad = [1900, 3300].some((cz) => Math.abs(targetZ - cz) <= 22);
+        const isShortcutZoneOshodi = !isAtCrossroad && targetZ >= 1738 && targetZ <= 2122; // Oshodi Central Market (Right, lane -22.5)
+        const isShortcutZone5 = !isAtCrossroad && targetZ >= 2978 && targetZ <= 3442; // Yaba / Tejuosho (Right, lane -22.5)
+
+        if (isShortcutZoneOshodi) {
+          if (targetX > -14.8) {
+            if (newX < -12.8) {
+              newX = -12.8;
+              collided = true;
+              collisionMsg = '💥 Island divider wall! Turn right into the marked Oshodi Market shortcut entry!';
+            }
+          } else {
+            if (newX > -17.8) {
+              newX = -17.8;
+              collided = true;
+              collisionMsg = '💥 Watch out! You brushed a right-side market stall!';
+            } else if (newX < -27.2) {
+              newX = -27.2;
+              collided = true;
+              collisionMsg = '💥 Watch out! You brushed a left-side market stall!';
+            }
           }
-        } else if (newX > bounds.maxX) {
-          newX = bounds.maxX;
-          collided = true;
-          if (!collisionMsg) {
-            collisionMsg = bounds.maxX > 14.0
-              ? '💥 Careful! You scraped the roadside curb!'
-              : '💥 Careful! Stay off the expressway outer curb!';
+        } else if (isShortcutZone5) {
+          if (targetX > -14.8) {
+            if (newX < -12.8) {
+              newX = -12.8;
+              collided = true;
+              collisionMsg = '💥 Island divider curb! Enter Yaba / Tejuosho shortcut at the turnoff!';
+            }
+          } else {
+            if (newX > -17.8) {
+              newX = -17.8;
+              collided = true;
+              collisionMsg = '💥 Island divider barrier!';
+            } else if (newX < -26.0) {
+              newX = -26.0;
+              collided = true;
+              collisionMsg = '💥 Tejuosho market stall scrape!';
+            }
+          }
+        } else {
+          // Standard Roadside Curbs & Building Facades (soft lateral scrape unless severe high-speed impact)
+          if (newX < bounds.minX) {
+            newX = bounds.minX;
+            collided = true;
+            if (!collisionMsg) {
+              collisionMsg = bounds.minX < -14.0
+                ? '💥 Careful! You scraped the roadside shopfront curb!'
+                : '💥 Careful! Stay off the street curb!';
+            }
+          } else if (newX > bounds.maxX) {
+            newX = bounds.maxX;
+            collided = true;
+            if (!collisionMsg) {
+              collisionMsg = bounds.maxX > 14.0
+                ? '💥 Careful! You scraped the roadside curb!'
+                : '💥 Careful! Stay off the expressway outer curb!';
+            }
           }
         }
       }
     }
 
+    this.lastBusPosX = newX;
+    this.lastBusPosZ = newZ;
     this.isVehicleCollidingWithObstacle = collided;
     this.lastCollisionWasHard = collided && isHardHit;
     return { x: newX, z: newZ, collided, message: collisionMsg };
@@ -993,86 +946,43 @@ export class ThreeDrivingEngine {
     return null;
   }
 
-  private static readonly SHORTCUT_CORRIDORS = [
-    {
-      id: 'sc-allen',
-      name: 'Allen Ave / Computer Village Bypass',
-      subtitle: 'EXPRESS BYPASS · EVADES MANGORO PATROL & BRIDGE BLOCK',
-      corridorType: 'EXPRESS_BYPASS' as const,
-      startZ: 340,
-      endZ: 840,
-      crossroadZ: 550,
-      side: 'RIGHT' as const,
-      laneCenterX: -22.5,
-      speedMultiplier: 1.38,
-      bonusNaira: 350,
-      bypassesCheckpoint: true,
-    },
-    {
-      id: 'sc-toyin',
-      name: 'Toyin St / Alausa Secretariat Link',
-      subtitle: 'COMMERCIAL LINK · SMOOTH BACKROAD TO IKEJA',
-      corridorType: 'COMMERCIAL_LINK' as const,
-      startZ: 660,
-      endZ: 1100,
-      crossroadZ: 900,
-      side: 'LEFT' as const,
-      laneCenterX: 22.5,
-      speedMultiplier: 1.35,
-      bonusNaira: 350,
-      bypassesCheckpoint: true,
-    },
-    {
-      id: 'sc-ladipo',
-      name: 'Mushin / Ladipo Auto Parts Alley',
-      subtitle: 'MARKET ALLEY · HAIL COMMUTERS & DODGE TUNNEL PATROL',
-      corridorType: 'MARKET_ALLEY' as const,
-      startZ: 1280,
-      endZ: 1720,
-      crossroadZ: 1500,
-      side: 'RIGHT' as const,
-      laneCenterX: -22.5,
-      speedMultiplier: 1.32,
-      bonusNaira: 400,
-      bypassesCheckpoint: true,
-    },
+  private static readonly SHORTCUT_CORRIDORS: Array<{
+    id: string;
+    name: string;
+    subtitle: string;
+    corridorType: 'EXPRESS_BYPASS' | 'MARKET_ALLEY' | 'COMMERCIAL_LINK';
+    startZ: number;
+    endZ: number;
+    crossroadZ: number;
+    side: 'LEFT' | 'RIGHT';
+    laneCenterX: number;
+    speedMultiplier: number;
+    bonusNaira: number;
+    bypassesCheckpoint: boolean;
+  }> = [
     {
       id: 'sc-oshodi',
       name: 'Oshodi Central Market Passage',
       subtitle: 'MARKET ALLEY · STREET HAILERS ON BOTH SIDES',
-      corridorType: 'MARKET_ALLEY' as const,
+      corridorType: 'MARKET_ALLEY',
       startZ: 1720,
       endZ: 2140,
       crossroadZ: 1900,
-      side: 'RIGHT' as const,
+      side: 'RIGHT',
       laneCenterX: -22.5,
       speedMultiplier: 1.35,
       bonusNaira: 450,
       bypassesCheckpoint: false,
     },
     {
-      id: 'sc-surulere',
-      name: 'Surulere / Bode Thomas Express Link',
-      subtitle: 'EXPRESS BYPASS · STADIUM BACKROAD (+42% SPEED)',
-      corridorType: 'EXPRESS_BYPASS' as const,
-      startZ: 2320,
-      endZ: 2880,
-      crossroadZ: 2500,
-      side: 'LEFT' as const,
-      laneCenterX: 22.5,
-      speedMultiplier: 1.42,
-      bonusNaira: 450,
-      bypassesCheckpoint: true,
-    },
-    {
       id: 'sc-yaba',
       name: 'Yaba / Tejuosho Market Backstreet',
       subtitle: 'MARKET ALLEY · CUTS THROUGH OJUELEGBA CROSSROAD',
-      corridorType: 'MARKET_ALLEY' as const,
+      corridorType: 'MARKET_ALLEY',
       startZ: 2960,
       endZ: 3460,
       crossroadZ: 3300,
-      side: 'RIGHT' as const,
+      side: 'RIGHT',
       laneCenterX: -22.5,
       speedMultiplier: 1.38,
       bonusNaira: 500,
@@ -1084,6 +994,8 @@ export class ThreeDrivingEngine {
     active: boolean;
     id: string;
     name: string;
+    streetName?: string;
+    isDeadEnd?: boolean;
     corridorType: 'EXPRESS_BYPASS' | 'MARKET_ALLEY' | 'COMMERCIAL_LINK';
     speedMultiplier: number;
     bonusNaira: number;
@@ -1094,12 +1006,30 @@ export class ThreeDrivingEngine {
     if (!this.busRoot) return null;
     const x = this.busRoot.position.x;
     const z = this.busRoot.position.z;
-    if (Math.abs(x) <= 14.4) return null;
+    if (Math.abs(x) <= 14.2) return null;
+
+    const smallStatus = getSmallStreetStatus(x, z);
+    if (smallStatus) {
+      return {
+        active: true,
+        id: smallStatus.district.id,
+        name: smallStatus.district.name,
+        streetName: smallStatus.streetName,
+        isDeadEnd: smallStatus.isDeadEnd,
+        corridorType: smallStatus.district.corridorType,
+        speedMultiplier: smallStatus.district.speedMultiplier,
+        bonusNaira: smallStatus.district.bonusNaira,
+        bypassesCheckpoint: smallStatus.district.bypassesCheckpoint,
+        remainingMeters: smallStatus.distToExitM,
+        side: smallStatus.district.side,
+      };
+    }
+
     const matched = ThreeDrivingEngine.SHORTCUT_CORRIDORS.find(
       (sc) =>
         z >= sc.startZ - 15 &&
         z <= sc.endZ + 15 &&
-        ((sc.side === 'RIGHT' && x < -14.4) || (sc.side === 'LEFT' && x > 14.4))
+        ((sc.side === 'RIGHT' && x < -14.2) || (sc.side === 'LEFT' && x > 14.2))
     );
     if (!matched) {
       return {
@@ -1133,7 +1063,7 @@ export class ThreeDrivingEngine {
   public isOnShortcutBranch(): boolean {
     if (!this.busRoot) return false;
     const x = this.busRoot.position.x;
-    return Math.abs(x) > 14.4;
+    return Math.abs(x) > 14.2;
   }
 
   /**
@@ -1173,23 +1103,18 @@ export class ThreeDrivingEngine {
   private setupPhysics() {
     RapierPhysicsEngine.getInstance().then((engine) => {
       this.rapierPhysics = engine;
-      // Add shortcut ground colliders & gas stations into Rapier WASM world
       const shortcutGroundCoords: Array<[number, number, number, number]> = [
-        [-18.5, 590, 16, 540],  // Shortcut #1: Allen Ave (z = 340..840, x < 0)
-        [18.5, 880, 16, 480],   // Shortcut #2: Toyin St / Alausa (z = 660..1100, x > 0)
-        [-18.5, 1540, 16, 560], // Shortcut #3: Mushin / Ladipo (z = 1280..1800, x < 0)
-        [18.5, 2600, 16, 600],  // Shortcut #4: Surulere / Bode Thomas (z = 2320..2880, x > 0)
-        [-18.5, 3210, 16, 540], // Shortcut #5: Yaba / Tejuosho Backstreet (z = 2960..3460, x < 0)
-        [-14.5, 210, 14, 60],   // Gas Station #1 Pull-Off Bay (z = 210)
-        [14.5, 520, 14, 60],    // Gas Station #2 Pull-Off Bay (z = 520)
-        [14.5, 1750, 14, 60],   // Gas Station #3 Pull-Off Bay (z = 1750)
+        [-18.5, 3210, 16, 540],
+        [-14.5, 210, 14, 60],
+        [14.5, 520, 14, 60],
+        [14.5, 1750, 14, 60],
       ];
       shortcutGroundCoords.forEach(([gx, gz, widthX, lengthZ]) => {
         this.rapierPhysics.addStaticBoxCollider(gx, -0.25, gz, widthX / 2, 0.25, lengthZ / 2);
       });
-      // Safety highway barriers
-      this.rapierPhysics.addStaticBoxCollider(-30.5, 2.0, 0, 1.2, 2.5, 25000);
-      this.rapierPhysics.addStaticBoxCollider(30.5, 2.0, 0, 1.2, 2.5, 25000);
+      // Outer safety barriers pushed wide so 2D small-street districts remain unobstructed
+      this.rapierPhysics.addStaticBoxCollider(-145, 2.0, 0, 1.2, 2.5, 25000);
+      this.rapierPhysics.addStaticBoxCollider(145, 2.0, 0, 1.2, 2.5, 25000);
     }).catch((err) => {
       console.warn('Rapier physics setup warning:', err);
     });
@@ -1471,21 +1396,35 @@ export class ThreeDrivingEngine {
       const leftSideProps = new THREE.Group();
       group.add(leftSideProps);
       group.userData.leftSideProps = leftSideProps;
-      group.userData.roadPropsToCull = [] as Array<{ obj: THREE.Object3D; localZ: number; side: 'R' | 'L' }>;
+      group.userData.roadPropsToCull = [] as Array<{
+        obj: THREE.Object3D;
+        localZ: number;
+        side: 'R' | 'L';
+        kind: 'CURB' | 'BUILDING';
+      }>;
 
-      [-14.7, 14.7].forEach((curbX, idx) => {
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, roadLength), new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.7 }));
-        curb.position.set(curbX, 0.15, 0);
-        curb.receiveShadow = true;
-        if (idx === 0) rightSideProps.add(curb);
-        else leftSideProps.add(curb);
-
-        // Wide Urban Sidewalk
-        const walk = new THREE.Mesh(new THREE.BoxGeometry(9, 0.25, roadLength), new THREE.MeshStandardMaterial({ color: 0x3a3732, roughness: 0.95 }));
-        walk.position.set(idx === 0 ? -19.9 : 19.9, 0.12, 0);
-        if (idx === 0) rightSideProps.add(walk);
-        else leftSideProps.add(walk);
-      });
+      const chunkCurbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.7 });
+      const chunkWalkMat = new THREE.MeshStandardMaterial({ color: 0x3a3732, roughness: 0.95 });
+      const chunkLen = 15;
+      for (let cz = -roadLength / 2 + chunkLen / 2; cz < roadLength / 2; cz += chunkLen) {
+        [-14.7, 14.7].forEach((curbX, idx) => {
+          const sideChar: 'R' | 'L' = idx === 0 ? 'R' : 'L';
+          const curb = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, chunkLen), chunkCurbMat);
+          curb.position.set(curbX, 0.15, cz);
+          curb.receiveShadow = true;
+          const walk = new THREE.Mesh(new THREE.BoxGeometry(9, 0.25, chunkLen), chunkWalkMat);
+          walk.position.set(idx === 0 ? -19.9 : 19.9, 0.12, cz);
+          if (idx === 0) {
+            rightSideProps.add(curb, walk);
+          } else {
+            leftSideProps.add(curb, walk);
+          }
+          group.userData.roadPropsToCull.push(
+            { obj: curb, localZ: cz, side: sideChar, kind: 'CURB' },
+            { obj: walk, localZ: cz, side: sideChar, kind: 'CURB' }
+          );
+        });
+      }
 
       // 2.5 Overhead Pedestrian Bridges
       if (i % 2 === 1) {
@@ -1573,6 +1512,7 @@ export class ThreeDrivingEngine {
 
         bGroupL.position.set(-33.5, 0, s);
         rightSideProps.add(bGroupL);
+        group.userData.roadPropsToCull.push({ obj: bGroupL, localZ: s, side: 'R', kind: 'BUILDING' });
 
         // --- LEFT SIDE (+X) FRONT-ROW BUILDING ---
         const bTexR = createBuildingFacadeTexture(shopR[0], shopR[1]);
@@ -1604,6 +1544,7 @@ export class ThreeDrivingEngine {
 
         bGroupR.position.set(33.5, 0, s);
         leftSideProps.add(bGroupR);
+        group.userData.roadPropsToCull.push({ obj: bGroupR, localZ: s, side: 'L', kind: 'BUILDING' });
 
         // --- SECOND-ROW TALL SKYLINE HIGH-RISE TOWERS (x = -47 and x = +47) ---
         if (seed % 2 === 0) {
@@ -1616,6 +1557,7 @@ export class ThreeDrivingEngine {
           );
           towerL.position.set(-47, towerHL / 2, s);
           rightSideProps.add(towerL);
+          group.userData.roadPropsToCull.push({ obj: towerL, localZ: s, side: 'R', kind: 'BUILDING' });
 
           const towerInfoR = shopVariants[(seed + 7) % shopVariants.length];
           const towerTexR = createBuildingFacadeTexture(towerInfoR[0], towerInfoR[1]);
@@ -1626,6 +1568,7 @@ export class ThreeDrivingEngine {
           );
           towerR.position.set(47, towerHR / 2, s);
           leftSideProps.add(towerR);
+          group.userData.roadPropsToCull.push({ obj: towerR, localZ: s, side: 'L', kind: 'BUILDING' });
         }
 
         // Street lamp post with soft glow bulb & roadside trees
@@ -1645,10 +1588,10 @@ export class ThreeDrivingEngine {
 
           if (lx < 0) {
             rightSideProps.add(lampGroup);
-            group.userData.roadPropsToCull.push({ obj: lampGroup, localZ: s, side: 'R' });
+            group.userData.roadPropsToCull.push({ obj: lampGroup, localZ: s, side: 'R', kind: 'CURB' });
           } else {
             leftSideProps.add(lampGroup);
-            group.userData.roadPropsToCull.push({ obj: lampGroup, localZ: s, side: 'L' });
+            group.userData.roadPropsToCull.push({ obj: lampGroup, localZ: s, side: 'L', kind: 'CURB' });
           }
         });
 
@@ -1663,10 +1606,10 @@ export class ThreeDrivingEngine {
             tree.position.set(tx, 0, s + 6);
             if (tx < 0) {
               rightSideProps.add(tree);
-              group.userData.roadPropsToCull.push({ obj: tree, localZ: s + 6, side: 'R' });
+              group.userData.roadPropsToCull.push({ obj: tree, localZ: s + 6, side: 'R', kind: 'CURB' });
             } else {
               leftSideProps.add(tree);
-              group.userData.roadPropsToCull.push({ obj: tree, localZ: s + 6, side: 'L' });
+              group.userData.roadPropsToCull.push({ obj: tree, localZ: s + 6, side: 'L', kind: 'CURB' });
             }
           });
         }
@@ -1709,6 +1652,7 @@ export class ThreeDrivingEngine {
     // STARTING MOTOR PARK, MULTIPLE INTERSECTIONS, 3RD MAINLAND BRIDGE ROADBLOCK & LANDMARKS
     // ================================================
     this.buildBusPark();
+    this.buildSmallStreetDistricts();
     this.buildBranchingShortcuts();
     this.buildThirdMainlandRoadblocks();
     this.buildIkejaArea();
@@ -1718,8 +1662,174 @@ export class ThreeDrivingEngine {
   }
 
   /**
-   * Builds Multiple 90-Degree Road Intersections on BOTH sides (-X and +X) leading to different districts
-   * (Allen Ave, Toyin St / Alausa, Mushin / Ladipo, Oshodi Central Market, Surulere / Bode Thomas) lined with urban buildings!
+   * Builds the 4 real branching 2D Small-Street Neighborhood Districts off the expressway
+   * with perpendicular cutouts, inner blocks, dead ends, street signs, and clear exit roads.
+   */
+  private buildSmallStreetDistricts() {
+    const asphaltTex = createAsphaltTexture();
+    const streetMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.86, metalness: 0.05 });
+    const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const greenGlowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+    const deadEndMat = new THREE.MeshStandardMaterial({ color: 0x2c2420, roughness: 0.92 });
+    const barrierRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55 });
+    const barrierWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.9 });
+    const kioskRoofMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.65, metalness: 0.4 });
+    const buildingPalette = [
+      ['MAMA PUT BUKKA', '#b45309'],
+      ['ABEG PHONES & POS', '#0284c7'],
+      ['ALABA SPARES PLAZA', '#4338ca'],
+      ['CHINEDUM SUPERMART', '#15803d'],
+      ['EKO BAKERY & CHILLS', '#be123c'],
+      ['IKEJA BARBING SALON', '#0f766e'],
+    ];
+    const facadeMaterials = buildingPalette.map(
+      ([title, color]) =>
+        new THREE.MeshStandardMaterial({
+          map: createBuildingFacadeTexture(title, color),
+          roughness: 0.85,
+        })
+    );
+
+    SMALL_STREET_DISTRICTS.forEach((d) => {
+      const group = new THREE.Group();
+      const sideSign = d.side === 'RIGHT' ? -1 : 1;
+
+      // 1. Ground Asphalt Rectangles & Center Lane Dashes
+      d.rects.forEach((r) => {
+        const w = r.maxX - r.minX;
+        const len = r.maxZ - r.minZ;
+        const cx = (r.minX + r.maxX) / 2;
+        const cz = (r.minZ + r.maxZ) / 2;
+
+        const slab = new THREE.Mesh(
+          new THREE.PlaneGeometry(w, len),
+          r.kind === 'DEAD_END' ? deadEndMat : streetMat
+        );
+        slab.rotation.x = -Math.PI / 2;
+        slab.position.set(cx, r.kind === 'ENTRY' || r.kind === 'EXIT' ? 0.026 : 0.028, cz);
+        slab.receiveShadow = true;
+        group.add(slab);
+
+        if (r.kind !== 'DEAD_END') {
+          if (w > len) {
+            for (let x = r.minX + 5; x < r.maxX - 4; x += 9) {
+              const dash = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 0.22), yellowLineMat);
+              dash.rotation.x = -Math.PI / 2;
+              dash.position.set(x, 0.036, cz);
+              group.add(dash);
+            }
+          } else {
+            for (let z = r.minZ + 5; z < r.maxZ - 4; z += 9) {
+              const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 4.5), yellowLineMat);
+              dash.rotation.x = -Math.PI / 2;
+              dash.position.set(cx, 0.036, z);
+              group.add(dash);
+            }
+          }
+        }
+      });
+
+      // 2. Entry & Exit Directional Glowing Chevrons
+      [13.5, 19.5, 25.5].forEach((absX, idx) => {
+        const inChev = new THREE.Mesh(
+          new THREE.ConeGeometry(0.85, 2.0, 3),
+          idx % 2 === 0 ? greenGlowMat : yellowLineMat
+        );
+        inChev.rotation.x = Math.PI / 2;
+        inChev.rotation.z = -sideSign * (Math.PI / 2);
+        inChev.position.set(sideSign * absX, 0.07, d.entryZ);
+        group.add(inChev);
+
+        const outChev = new THREE.Mesh(
+          new THREE.ConeGeometry(0.85, 2.0, 3),
+          idx % 2 === 0 ? greenGlowMat : yellowLineMat
+        );
+        outChev.rotation.x = Math.PI / 2;
+        outChev.rotation.z = sideSign * (Math.PI / 2);
+        outChev.position.set(sideSign * absX, 0.07, d.exitZ);
+        group.add(outChev);
+      });
+
+      // 3. Directional Street Signboards
+      d.signs.forEach((s) => {
+        const tex = createSignboardTexture(s.title, s.subtitle, s.color);
+        const board = new THREE.Mesh(
+          new THREE.BoxGeometry(8.2, 1.8, 0.28),
+          new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 })
+        );
+        board.position.set(s.x, 5.2, s.z);
+        board.rotation.y = s.rotY;
+        group.add(board);
+
+        const post = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.14, 0.16, 5.0, 8),
+          wallMat
+        );
+        post.position.set(s.x, 2.5, s.z);
+        group.add(post);
+      });
+
+      // 4. Dead-End Barricades & Warning Signs
+      d.deadEnds.forEach((de) => {
+        const deSignTex = createSignboardTexture(de.label, 'REVERSE OR TURN AROUND', '#b91c1c');
+        const deBoard = new THREE.Mesh(
+          new THREE.BoxGeometry(7.5, 1.6, 0.28),
+          new THREE.MeshStandardMaterial({ map: deSignTex, roughness: 0.35 })
+        );
+        deBoard.position.set(de.x, 2.8, de.z);
+        deBoard.rotation.y = de.axis === 'X' ? Math.PI / 2 : 0;
+        group.add(deBoard);
+
+        for (let k = -4.5; k <= 4.5; k += 2.25) {
+          const block = new THREE.Mesh(
+            new THREE.BoxGeometry(de.axis === 'X' ? 0.9 : 1.9, 1.1, de.axis === 'X' ? 1.9 : 0.9),
+            Math.abs(Math.round(k)) % 2 === 0 ? barrierRedMat : barrierWhiteMat
+          );
+          block.position.set(
+            de.axis === 'X' ? de.x : de.x + k,
+            0.55,
+            de.axis === 'Z' ? de.z : de.z + k
+          );
+          group.add(block);
+        }
+      });
+
+      // 5. Inner Neighborhood Buildings & Kiosks placed strictly outside street rects
+      const minBlockX = d.side === 'RIGHT' ? -(d.outerAbsX + 12) : 22;
+      const maxBlockX = d.side === 'RIGHT' ? -22 : d.outerAbsX + 12;
+      for (let bx = minBlockX; bx <= maxBlockX; bx += 18) {
+        if (Math.abs(bx) < 20) continue;
+        for (let bz = d.minZ + 6; bz <= d.maxZ - 6; bz += 18) {
+          const overlapsStreet = d.rects.some((r) => isPointInsideRect(bx, bz, r, -6.5));
+          if (overlapsStreet) continue;
+
+          const seed = Math.abs(Math.round(bx * 17 + bz * 31));
+          const mat = facadeMaterials[seed % facadeMaterials.length];
+          const bh = 8 + (seed % 11);
+          const bldg = new THREE.Mesh(new THREE.BoxGeometry(10.5, bh, 11.5), mat);
+          bldg.position.set(bx, bh / 2, bz);
+          group.add(bldg);
+
+          // Low compound fence wall around block
+          const fence = new THREE.Mesh(new THREE.BoxGeometry(11.6, 1.6, 12.6), wallMat);
+          fence.position.set(bx, 0.8, bz);
+          group.add(fence);
+
+          if (seed % 2 === 0) {
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.25, 12.2), kioskRoofMat);
+            roof.position.set(bx, bh + 0.12, bz);
+            group.add(roof);
+          }
+        }
+      }
+
+      this.scene.add(group);
+    });
+  }
+
+  /**
+   * Builds remaining parallel market shortcuts (Oshodi Market & Yaba Backstreet)
    */
   private buildBranchingShortcuts() {
     const asphaltTex = createAsphaltTexture();
@@ -7463,7 +7573,7 @@ export class ThreeDrivingEngine {
       let yawDiff = params.headingYaw - this.busHeadingYaw;
       while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-      this.busHeadingYaw += yawDiff * Math.min(1.0, dt * 20.0);
+      this.busHeadingYaw += yawDiff * Math.min(1.0, dt * 28.0);
       while (this.busHeadingYaw > Math.PI) this.busHeadingYaw -= Math.PI * 2;
       while (this.busHeadingYaw < -Math.PI) this.busHeadingYaw += Math.PI * 2;
     }
@@ -7810,8 +7920,8 @@ export class ThreeDrivingEngine {
         const brakeOffsetZ = isBraking ? 0.55 : 0;
         const portraitDistPull = isPortrait ? 0.9 : 0;
         const portraitHeightBoost = isPortrait ? 0.95 : 0;
-        const desiredFollowDist = (isReversing ? 7.6 : (8.6 + accelOffsetZ - brakeOffsetZ)) + portraitDistPull;
-        const baseHeightY = (isReversing ? 4.25 : (3.55 - accelOffsetZ * 0.12 + (isBraking ? 0.18 : 0))) + portraitHeightBoost;
+        const desiredFollowDist = (isReversing ? 9.8 : (8.6 + accelOffsetZ - brakeOffsetZ)) + portraitDistPull;
+        const baseHeightY = (isReversing ? 4.95 : (3.55 - accelOffsetZ * 0.12 + (isBraking ? 0.18 : 0))) + portraitHeightBoost;
 
         const userYaw = params.cameraLookYaw || 0;
         const userPitch = params.cameraLookPitch || 0;
@@ -7836,8 +7946,8 @@ export class ThreeDrivingEngine {
           this.busRoot.position.z - Math.cos(this.smoothedCamYaw) * this.smoothedFollowDist
         );
 
-        const lookAheadDist = isReversing ? 2.0 : ((isPortrait ? 7.2 : 5.5) + speedRatio * 4.0);
-        const lookAheadY = isPortrait ? 0.95 : (isReversing ? 1.15 : 1.45);
+        const lookAheadDist = isReversing ? -1.4 : ((isPortrait ? 7.2 : 5.5) + speedRatio * 4.0);
+        const lookAheadY = isReversing ? 1.05 : (isPortrait ? 0.95 : 1.45);
         this.camera.lookAt(
           this.smoothedCamX + Math.sin(this.busHeadingYaw) * lookAheadDist,
           this.busRoot.position.y + lookAheadY - (isBraking ? 0.1 : 0),
@@ -7934,10 +8044,19 @@ export class ThreeDrivingEngine {
       if (seg.userData && Array.isArray(seg.userData.roadPropsToCull)) {
         for (const item of seg.userData.roadPropsToCull) {
           const wz = sz + item.localZ;
+          const occ = getDistrictPropsOcclusion(wz, item.side);
           const blockedByStation =
             (item.side === 'R' && wz >= 184 && wz <= 236) ||
             (item.side === 'L' && ((wz >= 494 && wz <= 546) || (wz >= 1724 && wz <= 1776)));
-          item.obj.visible = !blockedByStation;
+          const blockedByMarket = item.side === 'R' && wz >= 1712 && wz <= 2148;
+          const blockedByPark = item.side === 'R' && wz >= -35 && wz <= 55;
+          const hidden =
+            blockedByStation ||
+            blockedByPark ||
+            (item.kind === 'BUILDING'
+              ? occ.hideBackBuildings || blockedByMarket
+              : occ.hideMouth || blockedByMarket);
+          item.obj.visible = !hidden;
         }
       }
     });
@@ -8444,7 +8563,11 @@ export class ThreeDrivingEngine {
           const pushSign = dx >= 0 ? 1 : -1;
           const playerPushX = pushSign * (overlapX * 0.7 + 0.08);
           const npcPushX = -pushSign * (overlapX * 0.3 + 0.05);
-          this.busRoot.position.x = Math.max(-12.8, Math.min(12.8, this.busRoot.position.x + playerPushX));
+          const playerBounds = this.getAllowedRoadBounds(this.busRoot.position.z);
+          this.busRoot.position.x = Math.max(
+            playerBounds.minX,
+            Math.min(playerBounds.maxX, this.busRoot.position.x + playerPushX)
+          );
           if (this.rapierPhysics && this.rapierPhysics.isReady()) {
             this.rapierPhysics.setVehicleTransform(this.busRoot.position.x, 0.85, this.busRoot.position.z, this.busHeadingYaw);
           }
@@ -8698,9 +8821,9 @@ export class ThreeDrivingEngine {
     const h = this.miniMapCanvas.height;
     const cx = w / 2;
     const cy = h * 0.66;
-    const pxPerMeter = 1.25;
     const busX = this.busRoot.position.x;
     const busZ = this.busRoot.position.z;
+    const pxPerMeter = Math.abs(busX) > 14 ? 0.85 : 1.18;
 
     // Map Background
     ctx.fillStyle = isNight ? '#070b18' : '#e5e0d4';
@@ -8708,7 +8831,7 @@ export class ThreeDrivingEngine {
 
     // Adjacent Side City Blocks & Cross-Streets
     ctx.fillStyle = isNight ? '#0f172a' : '#d2ccbc';
-    for (let zGrid = Math.floor((busZ - 48) / 36) * 36; zGrid < busZ + 130; zGrid += 36) {
+    for (let zGrid = Math.floor((busZ - 70) / 36) * 36; zGrid < busZ + 150; zGrid += 36) {
       const sy = cy - (zGrid - busZ) * pxPerMeter;
       const leftEdge = cx - (14.5 - busX) * pxPerMeter;
       const rightStart = cx - (-14.5 - busX) * pxPerMeter;
@@ -8723,7 +8846,7 @@ export class ThreeDrivingEngine {
     // 28m Bidirectional Expressway Asphalt Strip (world X in [-14..14]; +X is LEFT on screen, -X is RIGHT)
     const roadLeftX = cx - (14 - busX) * pxPerMeter;
     const roadRightX = cx - (-14 - busX) * pxPerMeter;
-    const roadW = Math.max(24, roadRightX - roadLeftX);
+    const roadW = Math.max(20, roadRightX - roadLeftX);
     ctx.fillStyle = isNight ? '#1e293b' : '#475569';
     ctx.fillRect(roadLeftX, 0, roadW, h);
 
@@ -8732,7 +8855,67 @@ export class ThreeDrivingEngine {
     ctx.fillRect(roadLeftX - 2, 0, 2, h);
     ctx.fillRect(roadRightX, 0, 2, h);
 
-    // Branching Shortcut Streets & 4-Way Crossroad Connectors
+    // 2D Branching Small-Street Neighborhood Districts
+    SMALL_STREET_DISTRICTS.forEach((d) => {
+      if (d.maxZ < busZ - 90 || d.minZ > busZ + 160) return;
+
+      d.rects.forEach((r) => {
+        const sx1 = cx - (r.maxX - busX) * pxPerMeter;
+        const sx2 = cx - (r.minX - busX) * pxPerMeter;
+        const sy1 = cy - (r.maxZ - busZ) * pxPerMeter;
+        const sy2 = cy - (r.minZ - busZ) * pxPerMeter;
+        const rw = Math.max(3, sx2 - sx1);
+        const rh = Math.max(3, sy2 - sy1);
+
+        ctx.fillStyle =
+          r.kind === 'DEAD_END'
+            ? 'rgba(239, 68, 68, 0.35)'
+            : r.kind === 'EXIT'
+            ? 'rgba(34, 197, 94, 0.5)'
+            : isNight
+            ? '#334155'
+            : '#64748b';
+        ctx.fillRect(sx1, sy1, rw, rh);
+
+        ctx.strokeStyle =
+          r.kind === 'DEAD_END' ? '#f87171' : r.kind === 'EXIT' ? '#4ade80' : '#38bdf8';
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(sx1, sy1, rw, rh);
+      });
+
+      // Red Dead-End Barricade Bars
+      d.deadEnds.forEach((de) => {
+        const dx = cx - (de.x - busX) * pxPerMeter;
+        const dy = cy - (de.z - busZ) * pxPerMeter;
+        ctx.fillStyle = '#ef4444';
+        if (de.axis === 'X') {
+          ctx.fillRect(dx - 1.5, dy - 5, 3, 10);
+        } else {
+          ctx.fillRect(dx - 5, dy - 1.5, 10, 3);
+        }
+      });
+
+      // Entry (Cyan) and Exit Back to Expressway (Bright Green) Beacons
+      const edgeX = d.side === 'RIGHT' ? -14 : 14;
+      const inX = cx - (edgeX - busX) * pxPerMeter;
+      const inY = cy - (d.entryZ - busZ) * pxPerMeter;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(inX, inY, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      const exX = cx - (edgeX - busX) * pxPerMeter;
+      const exY = cy - (d.exitZ - busZ) * pxPerMeter;
+      ctx.fillStyle = '#22c55e';
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(exX, exY, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Oshodi & Yaba Parallel Market Corridors
     ThreeDrivingEngine.SHORTCUT_CORRIDORS.forEach((sc) => {
       if (sc.endZ < busZ - 55 || sc.startZ > busZ + 135) return;
       const laneW = 10.5 * pxPerMeter;
@@ -8741,7 +8924,6 @@ export class ThreeDrivingEngine {
       const yBot = cy - (sc.startZ - busZ) * pxPerMeter;
       const segH = Math.max(4, yBot - yTop);
 
-      // Side street asphalt & emerald/amber accent strip
       ctx.fillStyle = sc.corridorType === 'MARKET_ALLEY' ? 'rgba(245, 158, 11, 0.38)' : 'rgba(16, 185, 129, 0.42)';
       ctx.fillRect(scScreenX - laneW / 2, yTop, laneW, segH);
 
@@ -8752,7 +8934,6 @@ export class ThreeDrivingEngine {
       ctx.lineTo(scScreenX, yBot);
       ctx.stroke();
 
-      // Draw Entry, Mid Crossroad & Exit connector bars linking expressway to side street
       const expressEdgeX = cx - ((sc.side === 'RIGHT' ? -13.5 : 13.5) - busX) * pxPerMeter;
       [sc.startZ, sc.crossroadZ, sc.endZ].forEach((cz, idx) => {
         const dz = cz - busZ;
@@ -9118,6 +9299,8 @@ export class ThreeDrivingEngine {
       this.driverCharacterGroup.position.set(bayX - 2.0, 0, bayZ);
     }
 
+    this.lastBusPosX = bayX;
+    this.lastBusPosZ = bayZ;
     soundEngine.playSiren();
     return {
       success: true,
@@ -9175,6 +9358,8 @@ export class ThreeDrivingEngine {
     const groundY = targetZ < 40 && targetX < -13.5 ? 0.91 : 0.89;
     this.busRoot.position.set(targetX, groundY, targetZ);
     this.busRoot.rotation.set(0, 0, 0);
+    this.lastBusPosX = targetX;
+    this.lastBusPosZ = targetZ;
     if (this.rapierPhysics && this.rapierPhysics.isReady()) {
       this.rapierPhysics.teleport(targetX, 0.85, targetZ, 0);
     }

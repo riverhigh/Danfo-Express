@@ -10,6 +10,11 @@ import {
 import { DEFAULT_JUNCTIONS } from '../config';
 import { TrafficLightSystem, TrafficLightTelemetry } from './TrafficLightSystem';
 import { WaypointGraph } from './WaypointGraph';
+import {
+  SMALL_STREET_DISTRICTS,
+  findSmallStreetDistrictAt,
+  getSmallStreetStatus,
+} from './smallStreets';
 
 export type RoadTileType =
   | 'STRAIGHT_EXPRESSWAY'
@@ -317,26 +322,32 @@ export class RoadManager {
       // where intersections/shortcuts exist or when player is driving on or near side streets!
       const mainSpec = this.getTileSpec(0, gz);
       const centerZ = gz * RoadManager.TILE_SIZE;
+      const inRightDistrict = SMALL_STREET_DISTRICTS.some(
+        (d) => d.side === 'RIGHT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
+      );
+      const inLeftDistrict = SMALL_STREET_DISTRICTS.some(
+        (d) => d.side === 'LEFT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
+      );
+
       const onRightCorridor =
-        playerX < -11.5 ||
-        this.currentCorridor === 'RIGHT_MARKET_STREET' ||
-        mainSpec.type === 'T_JUNCTION_RIGHT' ||
-        mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
-        mainSpec.type === 'ROUNDABOUT' ||
-        mainSpec.type === 'EXPRESSWAY_INTERCHANGE' ||
-        (centerZ >= 300 && centerZ <= 900) ||
-        (centerZ >= 1250 && centerZ <= 2200) ||
-        (centerZ >= 2950 && centerZ <= 3500);
+        !inRightDistrict &&
+        (playerX < -11.5 ||
+          this.currentCorridor === 'RIGHT_MARKET_STREET' ||
+          mainSpec.type === 'T_JUNCTION_RIGHT' ||
+          mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
+          mainSpec.type === 'ROUNDABOUT' ||
+          mainSpec.type === 'EXPRESSWAY_INTERCHANGE' ||
+          (centerZ >= 1720 && centerZ <= 2200) ||
+          (centerZ >= 2950 && centerZ <= 3500));
 
       const onLeftCorridor =
-        playerX > 11.5 ||
-        this.currentCorridor === 'LEFT_MARKET_STREET' ||
-        mainSpec.type === 'T_JUNCTION_LEFT' ||
-        mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
-        mainSpec.type === 'ROUNDABOUT' ||
-        mainSpec.type === 'EXPRESSWAY_INTERCHANGE' ||
-        (centerZ >= 600 && centerZ <= 1150) ||
-        (centerZ >= 2250 && centerZ <= 2950);
+        !inLeftDistrict &&
+        (playerX > 11.5 ||
+          this.currentCorridor === 'LEFT_MARKET_STREET' ||
+          mainSpec.type === 'T_JUNCTION_LEFT' ||
+          mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
+          mainSpec.type === 'ROUNDABOUT' ||
+          mainSpec.type === 'EXPRESSWAY_INTERCHANGE');
 
       if (onRightCorridor) {
         this.ensureTile(-1, gz);
@@ -347,8 +358,13 @@ export class RoadManager {
     }
 
     // 2. Active Driving Zone: Raycasting + Bounding-Box Turnoff Detection
+    const activeDistrict = findSmallStreetDistrictAt(playerX, playerZ);
+    const smallStreetStatus = activeDistrict ? getSmallStreetStatus(playerX, playerZ) : null;
     let activeGridX = 0;
-    if (playerX < -14.6) {
+    if (activeDistrict) {
+      activeGridX = activeDistrict.side === 'RIGHT' ? -1 : 1;
+      this.currentCorridor = activeDistrict.side === 'RIGHT' ? 'RIGHT_MARKET_STREET' : 'LEFT_MARKET_STREET';
+    } else if (playerX < -14.6) {
       activeGridX = -1;
       this.currentCorridor = 'RIGHT_MARKET_STREET';
     } else if (playerX > 14.6) {
@@ -413,7 +429,13 @@ export class RoadManager {
     let upcomingTurnLabel = 'Expressway Clear Ahead';
     let upcomingTurnDistanceM = 150;
 
-    if (this.currentCorridor === 'RIGHT_MARKET_STREET' || this.currentCorridor === 'LEFT_MARKET_STREET') {
+    if (smallStreetStatus) {
+      upcomingTurnDirection = 'MERGE_MAIN';
+      upcomingTurnDistanceM = smallStreetStatus.distToExitM;
+      upcomingTurnLabel = smallStreetStatus.isDeadEnd
+        ? `⛔ Dead End — Turn around (${smallStreetStatus.distToExitM}m to exit)`
+        : `${smallStreetStatus.streetName} · Exit ${smallStreetStatus.distToExitM}m`;
+    } else if (this.currentCorridor === 'RIGHT_MARKET_STREET' || this.currentCorridor === 'LEFT_MARKET_STREET') {
       upcomingTurnDirection = 'MERGE_MAIN';
       upcomingTurnLabel =
         this.currentCorridor === 'RIGHT_MARKET_STREET'
@@ -421,25 +443,37 @@ export class RoadManager {
           : 'Merge Right ↪ Rejoin Expressway';
       upcomingTurnDistanceM = Math.max(10, Math.round(RoadManager.TILE_SIZE - (playerZ % RoadManager.TILE_SIZE)));
     } else {
-      for (let lookGz = currentGridZ; lookGz <= currentGridZ + 4; lookGz++) {
-        const spec = this.getTileSpec(0, lookGz);
-        const dist = Math.round(lookGz * RoadManager.TILE_SIZE - playerZ);
-        if (dist >= -10 && spec.type !== 'STRAIGHT_EXPRESSWAY') {
-          upcomingTurnDistanceM = Math.max(0, dist);
-          if (spec.type === 'T_JUNCTION_RIGHT') {
-            upcomingTurnDirection = 'RIGHT';
-            upcomingTurnLabel = 'T-Junction Ahead ↪ Right Turnoff Open';
-          } else if (spec.type === 'T_JUNCTION_LEFT') {
-            upcomingTurnDirection = 'LEFT';
-            upcomingTurnLabel = 'T-Junction Ahead ↩ Left Turnoff Open';
-          } else if (spec.type === 'FOUR_WAY_INTERSECTION') {
-            upcomingTurnDirection = 'BOTH';
-            upcomingTurnLabel = '4-Way Crossroad ☩ Left & Right Side Streets';
-          } else if (spec.type === 'ROUNDABOUT') {
-            upcomingTurnDirection = 'BOTH';
-            upcomingTurnLabel = `${spec.streetName} ⟲`;
+      const nextDistrict = SMALL_STREET_DISTRICTS.find(
+        (d) => d.entryZ - playerZ >= -10 && d.entryZ - playerZ <= 140
+      );
+      if (nextDistrict) {
+        upcomingTurnDistanceM = Math.max(0, Math.round(nextDistrict.entryZ - playerZ));
+        upcomingTurnDirection = nextDistrict.side === 'RIGHT' ? 'RIGHT' : 'LEFT';
+        upcomingTurnLabel =
+          nextDistrict.side === 'RIGHT'
+            ? `↪ ${nextDistrict.name.split('/')[0].trim()} Street Cut-Off`
+            : `↩ ${nextDistrict.name.split('/')[0].trim()} Street Cut-Off`;
+      } else {
+        for (let lookGz = currentGridZ; lookGz <= currentGridZ + 4; lookGz++) {
+          const spec = this.getTileSpec(0, lookGz);
+          const dist = Math.round(lookGz * RoadManager.TILE_SIZE - playerZ);
+          if (dist >= -10 && spec.type !== 'STRAIGHT_EXPRESSWAY') {
+            upcomingTurnDistanceM = Math.max(0, dist);
+            if (spec.type === 'T_JUNCTION_RIGHT') {
+              upcomingTurnDirection = 'RIGHT';
+              upcomingTurnLabel = 'T-Junction Ahead ↪ Right Turnoff Open';
+            } else if (spec.type === 'T_JUNCTION_LEFT') {
+              upcomingTurnDirection = 'LEFT';
+              upcomingTurnLabel = 'T-Junction Ahead ↩ Left Turnoff Open';
+            } else if (spec.type === 'FOUR_WAY_INTERSECTION') {
+              upcomingTurnDirection = 'BOTH';
+              upcomingTurnLabel = '4-Way Crossroad ☩ Left & Right Side Streets';
+            } else if (spec.type === 'ROUNDABOUT') {
+              upcomingTurnDirection = 'BOTH';
+              upcomingTurnLabel = `${spec.streetName} ⟲`;
+            }
+            break;
           }
-          break;
         }
       }
     }
@@ -448,7 +482,11 @@ export class RoadManager {
       currentTileKey: activeKey,
       currentTileType: activeTile ? activeTile.type : 'STRAIGHT_EXPRESSWAY',
       currentCorridor: this.currentCorridor,
-      currentStreetName: activeTile ? activeTile.streetName : 'Lagos Mainland Expressway',
+      currentStreetName: smallStreetStatus
+        ? smallStreetStatus.streetName
+        : activeTile
+        ? activeTile.streetName
+        : 'Lagos Mainland Expressway',
       gridX: activeGridX,
       gridZ: currentGridZ,
       activeTilesCount: this.tiles.size,
@@ -457,7 +495,7 @@ export class RoadManager {
       upcomingTurnDirection,
       upcomingTurnLabel,
       upcomingTurnDistanceM,
-      raycastGroundHit: raycastHit,
+      raycastGroundHit: activeDistrict ? true : raycastHit,
       trafficLightAhead,
     };
 
@@ -482,13 +520,21 @@ export class RoadManager {
   public getCorridorBoundsAtZ(z: number): { canTurnRight: boolean; canTurnLeft: boolean } {
     const gz = Math.round(z / RoadManager.TILE_SIZE);
     const spec = this.getTileSpec(0, gz);
+    const hasRightDistrict = SMALL_STREET_DISTRICTS.some(
+      (d) => d.side === 'RIGHT' && z >= d.minZ && z <= d.maxZ
+    );
+    const hasLeftDistrict = SMALL_STREET_DISTRICTS.some(
+      (d) => d.side === 'LEFT' && z >= d.minZ && z <= d.maxZ
+    );
     const hasRightTile =
+      hasRightDistrict ||
       this.tiles.has(`-1:${gz}`) ||
       spec.type === 'T_JUNCTION_RIGHT' ||
       spec.type === 'FOUR_WAY_INTERSECTION' ||
       spec.type === 'ROUNDABOUT' ||
       spec.type === 'EXPRESSWAY_INTERCHANGE';
     const hasLeftTile =
+      hasLeftDistrict ||
       this.tiles.has(`1:${gz}`) ||
       spec.type === 'T_JUNCTION_LEFT' ||
       spec.type === 'FOUR_WAY_INTERSECTION' ||

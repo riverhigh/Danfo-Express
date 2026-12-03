@@ -83,7 +83,7 @@ export const DEFAULT_SAVE: SaveData = {
   busColorHex: '#facc15',
   busStripeColorHex: '#111317',
   busUpgrades: { ...DEFAULT_UPGRADES },
-  drivingControlMode: 'STEERING_WHEEL',
+  drivingControlMode: 'BUTTONS',
   totalShiftsCompleted: 0,
   dayNumber: 1,
   needsEndOfDayDeposit: false,
@@ -155,10 +155,7 @@ function normalizeSave(raw: any): SaveData {
     busColorHex: parsed.busColorHex || DEFAULT_SAVE.busColorHex,
     busStripeColorHex: parsed.busStripeColorHex || DEFAULT_SAVE.busStripeColorHex,
     busUpgrades: { ...DEFAULT_UPGRADES, ...(parsed.busUpgrades || {}) },
-    drivingControlMode:
-      parsed.drivingControlMode === 'BUTTONS' || parsed.drivingControlMode === 'STEERING_WHEEL'
-        ? parsed.drivingControlMode
-        : 'STEERING_WHEEL',
+    drivingControlMode: 'BUTTONS',
     totalShiftsCompleted:
       typeof parsed.totalShiftsCompleted === 'number' ? parsed.totalShiftsCompleted : 0,
     dayNumber:
@@ -292,7 +289,7 @@ export function useGameSave() {
         busColorHex: '#facc15',
         busStripeColorHex: payload.busStripeColorHex || '#111317',
         busUpgrades: upgrades,
-        drivingControlMode: payload.drivingControlMode || 'STEERING_WHEEL',
+        drivingControlMode: 'BUTTONS',
         totalShiftsCompleted: 0,
         homeTierIndex: 0,
         ownedFurniture: [],

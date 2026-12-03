@@ -1245,35 +1245,6 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* Driving Control Style (Buttons vs Steering Wheel) */}
-                    <div className="pt-2 border-t border-stone-800 space-y-2">
-                      <div className="text-xs font-bold text-white">Driving Steering Style</div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => updateSave({ drivingControlMode: 'STEERING_WHEEL' })}
-                          className={`px-3 py-2.5 rounded-xl border text-xs font-mono font-bold cursor-pointer transition-all ${
-                            saveData.drivingControlMode === 'STEERING_WHEEL'
-                              ? 'bg-amber-400 text-stone-950 border-amber-300 font-black'
-                              : 'bg-stone-950 text-stone-300 border-stone-800 hover:border-stone-700'
-                          }`}
-                        >
-                          Steering Wheel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateSave({ drivingControlMode: 'BUTTONS' })}
-                          className={`px-3 py-2.5 rounded-xl border text-xs font-mono font-bold cursor-pointer transition-all ${
-                            saveData.drivingControlMode === 'BUTTONS'
-                              ? 'bg-sky-400 text-stone-950 border-sky-300 font-black'
-                              : 'bg-stone-950 text-stone-300 border-stone-800 hover:border-stone-700'
-                          }`}
-                        >
-                          Left / Right Buttons
-                        </button>
-                      </div>
-                    </div>
-
                     {/* Switch Save Slot */}
                     <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                       <div>

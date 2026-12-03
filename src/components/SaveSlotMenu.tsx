@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Play, Plus, Trash2, RotateCcw, ShieldCheck, Gamepad2, CircleDot } from 'lucide-react';
+import { Play, Plus, Trash2, RotateCcw, ShieldCheck } from 'lucide-react';
 import { SaveSlotId } from '../types/game';
 import { SaveData, SaveSlotsMap } from '../hooks/useGameSave';
 import { BUS_PRESETS } from '../game/config';
@@ -85,20 +85,6 @@ export const SaveSlotMenu: React.FC<SaveSlotMenuProps> = ({
                         </span>
                       )}
                     </div>
-
-                    {slot && (
-                      <div className="flex items-center gap-1.5 text-[11px] font-mono text-stone-300">
-                        {slot.drivingControlMode === 'BUTTONS' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-950 border border-stone-800">
-                            <Gamepad2 className="w-3 h-3 text-sky-400" /> Buttons
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-950 border border-stone-800">
-                            <CircleDot className="w-3 h-3 text-amber-400" /> Wheel
-                          </span>
-                        )}
-                      </div>
-                    )}
                   </div>
 
                   {slot ? (
