@@ -70,6 +70,7 @@ export interface SceneUpdateParams {
   activePassengerDestUids?: string[];
   tutorialSafehouseZ?: number | null;
   isPouringJerrycan?: boolean;
+  isStoryMode?: boolean;
 }
 
 export class ThreeDrivingEngine {
@@ -114,6 +115,19 @@ export class ThreeDrivingEngine {
   private leftMirrorCanvas: HTMLCanvasElement | null = null;
   private rightMirrorCanvas: HTMLCanvasElement | null = null;
   private miniMapCanvas: HTMLCanvasElement | null = null;
+  private gasStationPylons: Array<{
+    stationId: string;
+    brand: string;
+    accentHex: string;
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+    tex: THREE.CanvasTexture;
+    signTexCanvas: HTMLCanvasElement;
+    signTexCtx: CanvasRenderingContext2D;
+    signTex: THREE.CanvasTexture;
+  }> = [];
+  private jailHouseGroup: THREE.Group | null = null;
+  private isStoryModeActive: boolean = false;
   private gasStationZones: Array<{
     id: string;
     name: string;
@@ -637,8 +651,161 @@ export class ThreeDrivingEngine {
   }
 
   /**
+   * Returns exact ground surface elevation Y at world (x, z) so vehicle tyres
+   * rest flush on expressway asphalt, bus park concrete, jail yard, or gas station forecourt
+   * without ever sinking underground or floating.
+   */
+  public getSurfaceHeightAt(x: number, z: number): number {
+    // 1. Oshodi Motor Park tarmac (-X, top Y = 0.06)
+    if (z >= -25 && z <= 42 && x <= -13.5) {
+      return 0.06;
+    }
+    // 2. Kirikiri Jail House concrete yard (+X, top Y = 0.06)
+    if (z >= -24 && z <= 35 && x >= 14.4) {
+      return 0.06;
+    }
+    // 3. Gas Station drive-in/drive-out forecourt bays (flush Y = 0.015)
+    if (
+      (x <= -13.0 && Math.abs(z - 210) <= 34) ||
+      (x >= 13.0 && Math.abs(z - 520) <= 34) ||
+      (x >= 13.0 && Math.abs(z - 1750) <= 34)
+    ) {
+      return 0.015;
+    }
+    // 4. Mechanic compound yards (Y = 0.025)
+    if (
+      (x >= 13.8 && Math.abs(z - 95) <= 24) ||
+      (x <= -13.8 && Math.abs(z - 1160) <= 24) ||
+      (x >= 13.8 && Math.abs(z - 2120) <= 24)
+    ) {
+      return 0.025;
+    }
+    // 5. Small Street branching districts (Y = 0.028)
+    if (findSmallStreetDistrictAt(x, z)) {
+      return 0.028;
+    }
+    // 6. Main Expressway asphalt surface (top Y = 0.008)
+    return 0.008;
+  }
+
+  public resetPlayerSpawn(isStoryMode: boolean) {
+    this.isStoryModeActive = isStoryMode;
+    if (!this.busRoot) return;
+    if (isStoryMode) {
+      const startX = 21.5;
+      const startZ = 2.0;
+      const startYaw = -0.16;
+      const groundY = 0.85 + this.getSurfaceHeightAt(startX, startZ);
+      this.busRoot.position.set(startX, groundY, startZ);
+      this.busRoot.rotation.set(0, startYaw, 0);
+      this.busHeadingYaw = startYaw;
+      this.lastBusPosX = startX;
+      this.lastBusPosZ = startZ;
+      if (this.rapierPhysics && this.rapierPhysics.isReady()) {
+        this.rapierPhysics.teleport(startX, 0.85, startZ, startYaw);
+      }
+      this.driverWalkPos.set(startX - 2.0, 0, startZ);
+      if (this.roadManager) {
+        this.roadManager.update(startX, startZ, 0.016);
+      }
+    } else {
+      const startX = -19.5;
+      const startZ = 0.0;
+      const groundY = 0.85 + this.getSurfaceHeightAt(startX, startZ);
+      this.busRoot.position.set(startX, groundY, startZ);
+      this.busRoot.rotation.set(0, 0, 0);
+      this.busHeadingYaw = 0;
+      this.lastBusPosX = startX;
+      this.lastBusPosZ = startZ;
+      if (this.rapierPhysics && this.rapierPhysics.isReady()) {
+        this.rapierPhysics.teleport(startX, 0.85, startZ, 0);
+      }
+      this.driverWalkPos.set(startX - 2.0, 0, startZ);
+      if (this.roadManager) {
+        this.roadManager.update(startX, startZ, 0.016);
+      }
+    }
+  }
+
+  private drawStationPylonCanvas(
+    ctx: CanvasRenderingContext2D,
+    brand: string,
+    accentHex: string,
+    pricePerLiter: number
+  ) {
+    const isSurge = pricePerLiter > 1200;
+    const dieselPrice = Math.round(pricePerLiter * 1.12);
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(0, 0, 256, 384);
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(10, 10, 236, 72);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(brand, 128, 56);
+
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(16, 100, 224, 86);
+    ctx.fillRect(16, 200, 224, 82);
+    ctx.fillRect(16, 294, 224, 72);
+
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 19px monospace';
+    ctx.fillText(isSurge ? 'PMS (SCARCITY)' : 'PMS PETROL', 128, 128);
+    ctx.fillStyle = isSurge ? '#fb7185' : '#4ade80';
+    ctx.font = 'bold 32px monospace';
+    ctx.fillText(`₦${pricePerLiter.toLocaleString()}/L`, 128, 170);
+
+    ctx.fillStyle = '#fb923c';
+    ctx.font = 'bold 19px monospace';
+    ctx.fillText('AGO DIESEL', 128, 228);
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 30px monospace';
+    ctx.fillText(`₦${dieselPrice.toLocaleString()}/L`, 128, 266);
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.fillText('DRIVE IN • EXIT ➔', 128, 338);
+  }
+
+  public updateFuelStationPrices(pricesById: Record<string, number>) {
+    for (const z of this.gasStationZones) {
+      if (typeof pricesById[z.id] === 'number' && Number.isFinite(pricesById[z.id])) {
+        z.pricePerLiter = pricesById[z.id];
+      }
+    }
+    for (const fp of this.fuelPumpPositions) {
+      if (typeof pricesById[fp.stationId] === 'number' && Number.isFinite(pricesById[fp.stationId])) {
+        fp.pricePerLiter = pricesById[fp.stationId];
+      }
+    }
+    for (const pylon of this.gasStationPylons) {
+      const nextPrice = pricesById[pylon.stationId];
+      if (typeof nextPrice === 'number' && Number.isFinite(nextPrice)) {
+        this.drawStationPylonCanvas(pylon.ctx, pylon.brand, pylon.accentHex, nextPrice);
+        pylon.tex.needsUpdate = true;
+
+        const sCtx = pylon.signTexCtx;
+        sCtx.fillStyle = '#18181b';
+        sCtx.fillRect(0, 0, pylon.signTexCanvas.width, pylon.signTexCanvas.height);
+        sCtx.fillStyle = '#facc15';
+        sCtx.fillRect(0, 0, pylon.signTexCanvas.width, 10);
+        sCtx.fillRect(0, pylon.signTexCanvas.height - 10, pylon.signTexCanvas.width, 10);
+        sCtx.fillStyle = nextPrice > 1200 ? '#fb7185' : '#ffffff';
+        sCtx.font = 'bold 38px sans-serif';
+        sCtx.textAlign = 'center';
+        sCtx.fillText(`${pylon.brand} · PMS ₦${nextPrice.toLocaleString()}/L`, pylon.signTexCanvas.width / 2, 56);
+        sCtx.fillStyle = '#facc15';
+        sCtx.font = 'bold 22px monospace';
+        sCtx.fillText('DRIVE IN ➔ FUEL PUMPS ➔ DRIVE OUT', pylon.signTexCanvas.width / 2, 98);
+        pylon.signTex.needsUpdate = true;
+      }
+    }
+  }
+
+  /**
    * Returns allowed lateral X bounds at longitudinal coordinate Z, expanding automatically
-   * for the Oshodi Bus Park, Gas Station Pull-Off Side Lanes, and Branching Road Shortcuts!
+   * for Oshodi Bus Park, Kirikiri Jail House Compound, Gas Station Drive-In/Out Lanes, and Side Streets!
    */
   public getAllowedRoadBounds(z: number): { minX: number; maxX: number } {
     let minX = -12.8;
@@ -648,13 +815,17 @@ export class ThreeDrivingEngine {
     if (z >= -25 && z <= 38) {
       minX = -26.5;
     }
+    // 1a. Kirikiri Jail House Compound (z = -22..36 on Left +X side; cellblock at x = +28.5)
+    if (z >= -24 && z <= 36) {
+      maxX = Math.max(maxX, 27.5);
+    }
     // 1b. Oshodi Interchange BRT Mega Terminal 2 (z = 1775..1885 on Right -X side)
     if (z >= 1775 && z <= 1885) {
       minX = Math.min(minX, -26.5);
     }
-    // 2. Gas Station #1 Pull-Off Side Lane (Conoil Express at z = 210 on Right -X side)
-    if (z >= 180 && z <= 240) {
-      minX = Math.min(minX, -26.5);
+    // 2. Gas Station #1 Drive-In/Drive-Out Corridor (Conoil Express at z = 210 on Right -X side)
+    if (z >= 174 && z <= 246) {
+      minX = Math.min(minX, -23.0);
     }
     // 3. Branching 2D Small-Street Neighborhood Districts
     for (const d of SMALL_STREET_DISTRICTS) {
@@ -666,17 +837,17 @@ export class ThreeDrivingEngine {
         }
       }
     }
-    // 4. Gas Station #2 Pull-Off Side Lane (Total Energies at z = 520 on Left +X side)
-    if (z >= 490 && z <= 550) {
-      maxX = Math.max(maxX, 26.5);
+    // 4. Gas Station #2 Drive-In/Drive-Out Corridor (Total Energies at z = 520 on Left +X side)
+    if (z >= 484 && z <= 556) {
+      maxX = Math.max(maxX, 23.0);
     }
     // 6b. Oshodi Central Market Shortcut Corridor (z = 1710..2150 on Right -X side, laneCenterX = -22.5)
     if (z >= 1710 && z <= 2150) {
       minX = Math.min(minX, -27.5);
     }
-    // 7. Gas Station #3 Pull-Off Side Lane (Oando Mega Petrol at z = 1720..1780 on Left +X side)
-    if (z >= 1720 && z <= 1780) {
-      maxX = Math.max(maxX, 26.5);
+    // 7. Gas Station #3 Drive-In/Drive-Out Corridor (Oando Mega Petrol at z = 1750 on Left +X side)
+    if (z >= 1714 && z <= 1786) {
+      maxX = Math.max(maxX, 23.0);
     }
     // 8b. Branching Intersection #5: Yaba / Tejuosho Market Backstreet (z = 2950..3470 on Right -X side)
     if (z >= 2950 && z <= 3470) {
@@ -750,40 +921,67 @@ export class ThreeDrivingEngine {
     let isHardHit = false;
     let collisionMsg: string | null = null;
 
-    // 1. Starting Motor Park Terminal Grounds (targetZ <= 40)
-    if (targetZ < 40) {
-      // Rear perimeter wall (z = -24) & rear parked buses
+    // 1a. Kirikiri Jail House Compound Grounds (+X side, targetZ < 40 && targetX > 13.5)
+    if (targetZ < 40 && targetX > 13.5) {
+      if (newZ < -17.5) {
+        newZ = -17.5;
+        collided = true;
+        isHardHit = true;
+        collisionMsg = '🚧 Kirikiri Cellblock back wall! Shift to D and drive out the open gate!';
+      }
+      // Left concrete prison wall separating yard from expressway (stops at z = 9.5 so prison exit gate opens cleanly z=10..33)
+      if (newZ < 9.5 && newX < 14.6) {
+        newX = 14.6;
+        collided = true;
+        collisionMsg = '🚧 Kirikiri Prison perimeter wall! Drive forward to the open Exit Gate!';
+      }
+      // Front boundary prison wall (z > 32.5) when still inside yard (x > 14.6)
+      if (newZ > 32.5 && newX > 14.6) {
+        newZ = 32.5;
+        collided = true;
+        isHardHit = true;
+        collisionMsg = '🚧 Kirikiri Prison front wall! Steer out through the open gate onto the expressway!';
+      }
+      // Cellblock structure at x > 26.8
+      if (newX > 26.8) {
+        newX = 26.8;
+        collided = true;
+        collisionMsg = '🚧 Kirikiri Cellblock wall!';
+      }
+    } else if (targetZ < 40) {
+      // 1b. Starting Motor Park Terminal Grounds (targetZ < 40, expressway & -X park)
       if (newZ < -16.5) {
         newZ = -16.5;
         collided = true;
         isHardHit = true;
         collisionMsg = '🚧 Motor Park back wall! Shift to D to drive forward!';
       }
-      // Yellow perimeter curb wall separating park tarmac from main expressway (stops at z = 8.5 so exit gate opens cleanly)
-      if (newZ < 8.5 && newX > -14.2) {
+      if (newZ < 8.5 && newX > -14.2 && newX < -13.5) {
         newX = -14.2;
         collided = true;
         collisionMsg = '🚧 Motor Park Departure Platform curb! Drive forward to the Exit Gate!';
       }
-      // Front boundary perimeter fence (z > 36.5) when not merged onto highway (x < -14.2)
       if (newZ > 36.5 && newX < -14.2) {
         newZ = 36.5;
         collided = true;
         isHardHit = true;
         collisionMsg = '🚧 Motor Park boundary fence! Merge left through the gate onto the highway!';
       }
-      // Right side terminal buildings & parked Danfo buses at x < -25.0 (z = -20..26)
       if (newX < -25.0 && newZ < 26.0) {
         newX = -25.0;
         collided = true;
         isHardHit = speedMps > 5.5;
         collisionMsg = '💥 Watch out! You bumped a parked Danfo bus in the terminal!';
       }
-      // Far right tarmac wall at x < -26.5
       if (newX < -26.5) {
         newX = -26.5;
         collided = true;
         collisionMsg = '💥 Motor park boundary wall!';
+      }
+      if (newZ < 9.5 && newX > 12.8 && newX <= 13.5) {
+        newX = 12.8;
+        collided = true;
+        collisionMsg = '🚧 Kirikiri Prison outer perimeter wall!';
       }
     } else {
       // 2. 3rd Mainland Bridge Roadblock Barricades
@@ -1688,9 +1886,10 @@ export class ThreeDrivingEngine {
     }
 
     // ================================================
-    // STARTING MOTOR PARK, MULTIPLE INTERSECTIONS, 3RD MAINLAND BRIDGE ROADBLOCK & LANDMARKS
+    // STARTING MOTOR PARK, KIRIKIRI JAIL HOUSE, INTERSECTIONS & LANDMARKS
     // ================================================
     this.buildBusPark();
+    this.buildJailHouse();
     this.buildSmallStreetDistricts();
     this.buildBranchingShortcuts();
     this.buildThirdMainlandRoadblocks();
@@ -2408,6 +2607,181 @@ export class ThreeDrivingEngine {
     this.scene.add(park);
   }
 
+  /**
+   * 3D KIRIKIRI CORRECTIONAL FACILITY (JAIL HOUSE COMPOUND) ON +X SIDE (z = -22 .. +34)
+   * Story Mode spawns the Keke Napep cleanly inside this prison courtyard at (21.5, 2.0),
+   * facing the open steel gates onto the expressway (NO passengers allowed during Story Mode).
+   */
+  private buildJailHouse() {
+    const jail = new THREE.Group();
+    jail.position.set(0, 0, 0);
+
+    // 1. Concrete Prison Courtyard Slab (top Y = 0.06, matching getSurfaceHeightAt)
+    const yardMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.9, metalness: 0.04 });
+    const yard = new THREE.Mesh(new THREE.BoxGeometry(20, 0.06, 58), yardMat);
+    yard.position.set(24.5, 0.03, 6);
+    jail.add(yard);
+
+    // Smooth Exit Drive-Out Apron connecting Prison Gate (z = 10..33) to Expressway
+    const exitApron = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.5, 24),
+      new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.86 })
+    );
+    exitApron.rotation.x = -Math.PI / 2;
+    exitApron.position.set(14.8, 0.02, 21.5);
+    jail.add(exitApron);
+
+    // Painted Green Exit Lane Markers guiding player from (21.5, 2.0) out the Prison Gate
+    const exitGuidePoints: [number, number, number][] = [
+      [21.5, 7, 0],
+      [20.6, 13, -0.25],
+      [18.8, 18.5, -0.55],
+      [16.2, 23, -0.82],
+      [13.4, 27, -0.6],
+    ];
+    exitGuidePoints.forEach(([gx, gz, rotY], idx) => {
+      const chev = new THREE.Mesh(
+        new THREE.ConeGeometry(0.7, 1.6, 3),
+        new THREE.MeshBasicMaterial({ color: idx % 2 === 0 ? 0x22c55e : 0xfacc15 })
+      );
+      chev.rotation.x = Math.PI / 2;
+      chev.rotation.z = -rotY;
+      chev.position.set(gx, 0.08, gz);
+      jail.add(chev);
+    });
+
+    // 2. High Prison Concrete Walls + Razor Wire Coils
+    const prisonWallMat = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.88 });
+    const wireMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.3 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.7, roughness: 0.35 });
+
+    // Back wall (z = -21)
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(20, 4.2, 0.8), prisonWallMat);
+    backWall.position.set(24.5, 2.1, -21);
+    jail.add(backWall);
+
+    // Front perimeter wall (z = 34)
+    const frontWall = new THREE.Mesh(new THREE.BoxGeometry(19, 4.2, 0.8), prisonWallMat);
+    frontWall.position.set(24.8, 2.1, 34);
+    jail.add(frontWall);
+
+    // Expressway-facing wall south of exit gate (z = -21..10)
+    const westWall = new THREE.Mesh(new THREE.BoxGeometry(0.8, 4.2, 31), prisonWallMat);
+    westWall.position.set(14.8, 2.1, -5.5);
+    jail.add(westWall);
+
+    const westWire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 31, 10), wireMat);
+    westWire.rotation.x = Math.PI / 2;
+    westWire.position.set(14.8, 4.45, -5.5);
+    jail.add(westWire);
+
+    const backWire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 20, 10), wireMat);
+    backWire.rotation.z = Math.PI / 2;
+    backWire.position.set(24.5, 4.45, -21);
+    jail.add(backWire);
+
+    // 3. Multi-story Cellblock Building along x = 31 (barred windows facing courtyard)
+    const cellBlock = new THREE.Mesh(
+      new THREE.BoxGeometry(7.2, 7.6, 52),
+      new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.9 })
+    );
+    cellBlock.position.set(31.2, 3.8, 6);
+    jail.add(cellBlock);
+
+    for (let wz = -14; wz <= 26; wz += 8) {
+      [2.2, 5.2].forEach((wy) => {
+        const winBg = new THREE.Mesh(
+          new THREE.BoxGeometry(0.18, 1.1, 2.4),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 })
+        );
+        winBg.position.set(27.55, wy, wz);
+        jail.add(winBg);
+        [-0.7, 0, 0.7].forEach((bo) => {
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.15, 6), ironMat);
+          bar.position.set(27.46, wy, wz + bo);
+          jail.add(bar);
+        });
+      });
+    }
+
+    // 4. Corner Guard Watchtower (at x = 15.6, z = -19)
+    const towerBase = new THREE.Mesh(new THREE.BoxGeometry(2.8, 7.4, 2.8), prisonWallMat);
+    towerBase.position.set(15.8, 3.7, -18.5);
+    const towerCab = new THREE.Mesh(
+      new THREE.BoxGeometry(3.6, 2.2, 3.6),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 })
+    );
+    towerCab.position.set(15.8, 8.2, -18.5);
+    const towerRoof = new THREE.Mesh(
+      new THREE.ConeGeometry(2.9, 1.4, 4),
+      new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.5 })
+    );
+    towerRoof.rotation.y = Math.PI / 4;
+    towerRoof.position.set(15.8, 9.9, -18.5);
+    jail.add(towerBase, towerCab, towerRoof);
+
+    // 5. Open Sliding Prison Gatehouse Archway ("KIRIKIRI CORRECTIONAL FACILITY" at x = 14.8, z = 10..33)
+    [10.2, 33.2].forEach((gz) => {
+      const gatePost = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.2, 1.1), prisonWallMat);
+      gatePost.position.set(14.8, 3.1, gz);
+      const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(1.3, 0.4, 1.3),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 })
+      );
+      cap.position.set(14.8, 6.3, gz);
+      jail.add(gatePost, cap);
+    });
+
+    const jailArchTex = createSignboardTexture(
+      'KIRIKIRI CORRECTIONAL FACILITY',
+      'EXIT GATE ➔ DRIVE TO MUSHIN SAFEHOUSE',
+      '#991b1b'
+    );
+    const jailArch = new THREE.Mesh(
+      new THREE.BoxGeometry(0.7, 2.0, 23.6),
+      new THREE.MeshStandardMaterial({ map: jailArchTex, roughness: 0.35 })
+    );
+    jailArch.position.set(14.8, 5.6, 21.7);
+    jail.add(jailArch);
+
+    // Twin Heavy Black-Iron Prison Gates slid open cleanly to either side
+    [-0.4, 29.8].forEach((panelZ, idx) => {
+      const gateFrame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.6, 7.5), ironMat);
+      gateFrame.position.set(15.35, 1.8, idx === 0 ? 6.0 : 37.2);
+      jail.add(gateFrame);
+      for (let b = -3.0; b <= 3.0; b += 1.0) {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.4, 6), ironMat);
+        bar.position.set(15.35, 1.8, (idx === 0 ? 6.0 : 37.2) + b);
+        jail.add(bar);
+      }
+      void panelZ;
+    });
+
+    // Brother Chinedu waving near the Prison Gatehouse
+    const chinedu = this.createProceduralCommuter({
+      outfitColor: 0x0284c7,
+      pantsColor: 0x1e293b,
+      capColor: 0xfacc15,
+      waving: true,
+    });
+    chinedu.position.set(17.2, 0.06, 12.2);
+    chinedu.rotation.y = 0.6;
+    jail.add(chinedu);
+
+    // Layer-1 Satellite Mini-Map Beacon for Kirikiri Jail House
+    const miniMapJailPad = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 46),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    );
+    miniMapJailPad.rotation.x = -Math.PI / 2;
+    miniMapJailPad.position.set(24.0, 6.2, 6);
+    miniMapJailPad.layers.set(1);
+    jail.add(miniMapJailPad);
+
+    this.jailHouseGroup = jail;
+    this.scene.add(jail);
+  }
+
   /** IKEJA — Administrative capital vibe. Tall glass buildings, Computer Village market */
   private buildIkejaArea() {
     const group = new THREE.Group();
@@ -2834,10 +3208,11 @@ export class ThreeDrivingEngine {
     this.gasStationZones = [];
     this.fuelPumpPositions = [];
     this.gasAttendants = [];
+    this.gasStationPylons = [];
     const stationSpecs = [
-      { id: 'gas-0', name: 'Conoil Express Service Bay', brand: 'CONOIL', z: 210, x: -18.5, color: 0x16a34a },
-      { id: 'gas-1', name: 'Total Energies Express Plaza', brand: 'TOTAL', z: 520, x: 18.5, color: 0xdc2626 },
-      { id: 'gas-2', name: 'Oando Mega Petrol Station', brand: 'OANDO', z: 1750, x: 18.5, color: 0x0284c7 },
+      { id: 'gas-0', name: 'Conoil Express Service Bay', brand: 'CONOIL', z: 210, x: -18.5, color: 0x16a34a, accentHex: '#16a34a' },
+      { id: 'gas-1', name: 'Total Energies Express Plaza', brand: 'TOTAL', z: 520, x: 18.5, color: 0xdc2626, accentHex: '#dc2626' },
+      { id: 'gas-2', name: 'Oando Mega Petrol Station', brand: 'OANDO', z: 1750, x: 18.5, color: 0x0284c7, accentHex: '#0284c7' },
     ];
 
     const bollardGeo = new THREE.CylinderGeometry(0.11, 0.12, 0.85, 10);
@@ -2857,6 +3232,22 @@ export class ThreeDrivingEngine {
       emissiveIntensity: 1.15,
       roughness: 0.2,
     });
+    const roadAsphaltMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.86, metalness: 0.06 });
+    const shoulderMat = new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.88 });
+    const lanePaintGreen = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      transparent: true,
+      opacity: 0.82,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const lanePaintAmber = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.88,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
 
     stationSpecs.forEach((st, stIdx) => {
       const group = new THREE.Group();
@@ -2864,51 +3255,89 @@ export class ThreeDrivingEngine {
       const isRightSide = st.x < 0;
       const roadFacingSign = isRightSide ? 1 : -1;
 
-      // 1. Elevated Curb-Cut Pull-Off Side Apron connecting expressway smoothly above roadside curb/sidewalk
+      // 1. Road-Grade Flush Forecourt Asphalt (top EXACTLY Y = 0.015 matching getSurfaceHeightAt so tyres NEVER sink!)
       const bayAsphalt = new THREE.Mesh(
-        new THREE.BoxGeometry(14.5, 0.08, 48),
-        new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.85 })
+        new THREE.BoxGeometry(15.5, 0.03, 66),
+        roadAsphaltMat
       );
-      bayAsphalt.position.set(0, 0.28, 0);
+      bayAsphalt.position.set(isRightSide ? -0.5 : 0.5, 0.0, 0);
       group.add(bayAsphalt);
 
-      // Sloped entry apron connecting main road (y=0.01) seamlessly into forecourt bay
-      const roadRamp = new THREE.Mesh(
-        new THREE.PlaneGeometry(3.2, 48),
-        new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.88 })
-      );
-      roadRamp.rotation.x = -Math.PI / 2;
-      roadRamp.rotation.y = isRightSide ? 0.09 : -0.09;
-      roadRamp.position.set(isRightSide ? 5.6 : -5.6, 0.16, 0);
-      group.add(roadRamp);
+      // Flush Road Merge Connector joining Expressway edge (|x|=14.0) to Station Forecourt
+      const mergeStrip = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 66), shoulderMat);
+      mergeStrip.rotation.x = -Math.PI / 2;
+      mergeStrip.position.set(isRightSide ? 5.2 : -5.2, 0.012, 0);
+      group.add(mergeStrip);
 
-      // Glowing Green/Amber Drive-In Refueling Lane Marker painted on forecourt
+      // Dedicated DRIVE-IN Entry Slip Lane (z = -31 .. -15) & DRIVE-OUT Merge Lane (z = +15 .. +31)
+      const laneCenterOffset = isRightSide ? 0.6 : -0.6;
+      const entryGuide = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 15.0), lanePaintGreen);
+      entryGuide.rotation.x = -Math.PI / 2;
+      entryGuide.rotation.z = isRightSide ? -0.26 : 0.26;
+      entryGuide.position.set(laneCenterOffset + roadFacingSign * 1.4, 0.02, -23.0);
+      group.add(entryGuide);
+
+      const exitGuide = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 15.0), lanePaintAmber);
+      exitGuide.rotation.x = -Math.PI / 2;
+      exitGuide.rotation.z = isRightSide ? 0.26 : -0.26;
+      exitGuide.position.set(laneCenterOffset + roadFacingSign * 1.4, 0.02, 23.0);
+      group.add(exitGuide);
+
+      // Painted Refueling Bay Box & Directional Chevrons (Drive-In ➔ Refuel ➔ Drive-Out)
       const zoneBorder = new THREE.Mesh(
-        new THREE.PlaneGeometry(7.2, 24),
+        new THREE.PlaneGeometry(5.8, 22),
         new THREE.MeshBasicMaterial({
           color: 0x22c55e,
           transparent: true,
-          opacity: 0.28,
+          opacity: 0.26,
           polygonOffset: true,
           polygonOffsetFactor: -1,
         })
       );
       zoneBorder.rotation.x = -Math.PI / 2;
-      zoneBorder.position.set(isRightSide ? 1.4 : -1.4, 0.33, 0);
+      zoneBorder.position.set(laneCenterOffset, 0.018, 0);
       group.add(zoneBorder);
 
-      // Oil Stain Decals on forecourt concrete
+      [-26, -20, 20, 26].forEach((cz, idx) => {
+        const chev = new THREE.Mesh(
+          new THREE.ConeGeometry(0.65, 1.5, 3),
+          idx < 2 ? lanePaintGreen : lanePaintAmber
+        );
+        chev.rotation.x = Math.PI / 2;
+        chev.rotation.z = isRightSide ? (idx < 2 ? 0.26 : -0.26) : (idx < 2 ? -0.26 : 0.26);
+        chev.position.set(laneCenterOffset + roadFacingSign * 1.2, 0.03, cz);
+        group.add(chev);
+      });
+
+      // Entry "DRIVE IN ➔" and Exit "DRIVE OUT ➔" Roadside Gantry Indicators
+      const entrySignTex = createSignboardTexture(`${st.brand} DRIVE-IN LANE`, 'ENTER SLOWLY ➔ FUEL PUMPS', '#15803d');
+      const entrySign = new THREE.Mesh(
+        new THREE.BoxGeometry(4.6, 1.1, 0.22),
+        new THREE.MeshStandardMaterial({ map: entrySignTex })
+      );
+      entrySign.position.set(isRightSide ? -4.8 : 4.8, 2.8, -28.0);
+      group.add(entrySign);
+
+      const exitSignTex = createSignboardTexture('DRIVE-OUT MERGE ➔', 'CHECK ONCOMING TRAFFIC', '#b45309');
+      const exitSign = new THREE.Mesh(
+        new THREE.BoxGeometry(4.6, 1.1, 0.22),
+        new THREE.MeshStandardMaterial({ map: exitSignTex })
+      );
+      exitSign.position.set(isRightSide ? -4.8 : 4.8, 2.8, 28.0);
+      group.add(exitSign);
+
+      // Oil Stain Decals on flush forecourt concrete
       [-5.2, -0.8, 4.6].forEach((oz, oIdx) => {
         const stain = new THREE.Mesh(oilStainGeo, oilStainMat);
         stain.rotation.x = -Math.PI / 2;
         stain.scale.set(1.0 + (oIdx % 2) * 0.45, 0.85 + oIdx * 0.2, 1);
-        stain.position.set((isRightSide ? 1.1 : -1.1) + (oIdx - 1) * 0.6, 0.332, oz);
+        stain.position.set(laneCenterOffset + (oIdx - 1) * 0.5, 0.019, oz);
         group.add(stain);
       });
 
       // Layer-1 Mini-Map Fuel Station Beacon
       const miniMapFuelPad = new THREE.Mesh(
-        new THREE.PlaneGeometry(10, 22),
+        new THREE.PlaneGeometry(10, 28),
         new THREE.MeshBasicMaterial({ color: 0xf97316 })
       );
       miniMapFuelPad.rotation.x = -Math.PI / 2;
@@ -2918,10 +3347,10 @@ export class ThreeDrivingEngine {
 
       // 2. Station Canopy Roof + Glowing Underside Recessed LED Light Panels
       const canopy = new THREE.Mesh(
-        new THREE.BoxGeometry(14, 0.5, 24),
+        new THREE.BoxGeometry(13.5, 0.5, 24),
         new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.4 })
       );
-      canopy.position.set(0, 5.4, 0);
+      canopy.position.set(isRightSide ? -0.4 : 0.4, 5.4, 0);
       group.add(canopy);
 
       [-2.8, 2.8].forEach((lx) => {
@@ -2936,15 +3365,29 @@ export class ThreeDrivingEngine {
       canopyGlow.position.set(0, 4.8, 0);
       group.add(canopyGlow);
 
-      // 3. Station Brand Signboard (Front & Back)
-      const signTex = createSignboardTexture(
-        `${st.brand} · 2007 PMS ₦70/L`,
-        'DRIVE IN • PUMP & JERRYCAN REFILL • FUEL MART',
-        '#facc15'
-      );
+      // 3. Station Brand Signboard (Front & Back — Live-updatable canvas!)
+      const signCanvas = document.createElement('canvas');
+      signCanvas.width = 768;
+      signCanvas.height = 128;
+      const signCtx = signCanvas.getContext('2d')!;
+      signCtx.fillStyle = '#18181b';
+      signCtx.fillRect(0, 0, 768, 128);
+      signCtx.fillStyle = '#facc15';
+      signCtx.fillRect(0, 0, 768, 10);
+      signCtx.fillRect(0, 118, 768, 10);
+      signCtx.fillStyle = '#ffffff';
+      signCtx.font = 'bold 38px sans-serif';
+      signCtx.textAlign = 'center';
+      signCtx.fillText(`${st.brand} · PMS ₦900/L`, 384, 56);
+      signCtx.fillStyle = '#facc15';
+      signCtx.font = 'bold 22px monospace';
+      signCtx.fillText('DRIVE IN ➔ FUEL PUMPS ➔ DRIVE OUT', 384, 98);
+      const signTex = new THREE.CanvasTexture(signCanvas);
+      signTex.colorSpace = THREE.SRGBColorSpace;
+
       [-11.9, 11.9].forEach((sz) => {
         const sign = new THREE.Mesh(
-          new THREE.BoxGeometry(13.8, 1.3, 0.25),
+          new THREE.BoxGeometry(13.2, 1.3, 0.25),
           new THREE.MeshStandardMaterial({
             map: signTex,
             emissive: 0xffffff,
@@ -2952,44 +3395,16 @@ export class ThreeDrivingEngine {
             emissiveIntensity: 0.2,
           })
         );
-        sign.position.set(0, 5.4, sz);
+        sign.position.set(isRightSide ? -0.4 : 0.4, 5.4, sz);
         group.add(sign);
       });
 
-      // 3b. Digital LED Price Board Pylon (2007 Naira Pricing: ₦70/L)
+      // 3b. Digital LED Price Board Pylon (Fluctuating ₦900–₦3,000/L live updates)
       const pylonCanvas = document.createElement('canvas');
       pylonCanvas.width = 256;
       pylonCanvas.height = 384;
-      const pCtx = pylonCanvas.getContext('2d');
-      if (pCtx) {
-        pCtx.fillStyle = '#09090b';
-        pCtx.fillRect(0, 0, 256, 384);
-        pCtx.fillStyle = stIdx === 0 ? '#16a34a' : stIdx === 1 ? '#dc2626' : '#0284c7';
-        pCtx.fillRect(10, 10, 236, 72);
-        pCtx.fillStyle = '#ffffff';
-        pCtx.font = 'bold 34px sans-serif';
-        pCtx.textAlign = 'center';
-        pCtx.fillText(st.brand, 128, 56);
-        pCtx.fillStyle = '#18181b';
-        pCtx.fillRect(16, 100, 224, 82);
-        pCtx.fillRect(16, 196, 224, 82);
-        pCtx.fillRect(16, 292, 224, 72);
-        pCtx.fillStyle = '#facc15';
-        pCtx.font = 'bold 20px monospace';
-        pCtx.fillText('PMS PETROL', 128, 128);
-        pCtx.fillStyle = '#4ade80';
-        pCtx.font = 'bold 34px monospace';
-        pCtx.fillText('₦70.00 / L', 128, 168);
-        pCtx.fillStyle = '#fb923c';
-        pCtx.font = 'bold 20px monospace';
-        pCtx.fillText('AGO DIESEL', 128, 224);
-        pCtx.fillStyle = '#fde047';
-        pCtx.font = 'bold 32px monospace';
-        pCtx.fillText('₦85.00 / L', 128, 264);
-        pCtx.fillStyle = '#38bdf8';
-        pCtx.font = 'bold 18px sans-serif';
-        pCtx.fillText('JERRYCAN REFILL OK', 128, 336);
-      }
+      const pCtx = pylonCanvas.getContext('2d')!;
+      this.drawStationPylonCanvas(pCtx, st.brand, st.accentHex, 900);
       const pylonTex = new THREE.CanvasTexture(pylonCanvas);
       pylonTex.colorSpace = THREE.SRGBColorSpace;
       const pylonMesh = new THREE.Mesh(
@@ -3002,29 +3417,42 @@ export class ThreeDrivingEngine {
           roughness: 0.3,
         })
       );
-      pylonMesh.position.set(roadFacingSign * 5.8, 2.3, -15.5);
-      pylonMesh.rotation.y = isRightSide ? Math.PI * 0.2 : -Math.PI * 0.2;
+      pylonMesh.position.set(roadFacingSign * 4.4, 2.1, -18.5);
+      pylonMesh.rotation.y = isRightSide ? Math.PI * 0.16 : -Math.PI * 0.16;
       group.add(pylonMesh);
 
-      // Canopy Pillars (Set wide for unobstructed drive-through access)
-      [-5.8, 5.8].forEach((px) => {
+      this.gasStationPylons.push({
+        stationId: st.id,
+        brand: st.brand,
+        accentHex: st.accentHex,
+        canvas: pylonCanvas,
+        ctx: pCtx,
+        tex: pylonTex,
+        signTexCanvas: signCanvas,
+        signTexCtx: signCtx,
+        signTex,
+      });
+
+      // Canopy Pillars (Positioned outside the drive-in/drive-out lane so access is wide open)
+      [-5.6, 4.2].forEach((px) => {
+        const colX = isRightSide ? px : -px;
         [-10.5, 10.5].forEach((pz) => {
           const col = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.24, 0.24, 5.2),
+            new THREE.CylinderGeometry(0.22, 0.22, 5.3),
             new THREE.MeshStandardMaterial({ color: 0xffffff })
           );
-          col.position.set(px, 2.8, pz);
+          col.position.set(colX, 2.65, pz);
           group.add(col);
         });
       });
 
-      // Fuel Pump Island + Safety Bollards
+      // Fuel Pump Island + Safety Bollards (Shifted cleanly outward so drive-through lane stays wide)
       const pumpSideX = isRightSide ? -4.2 : 4.2;
       const islandPad = new THREE.Mesh(
-        new THREE.BoxGeometry(2.1, 0.22, 10.5),
+        new THREE.BoxGeometry(2.0, 0.16, 10.5),
         new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 })
       );
-      islandPad.position.set(pumpSideX, 0.42, 0);
+      islandPad.position.set(pumpSideX, 0.08, 0);
       group.add(islandPad);
 
       [-3.0, 3.0].forEach((pz) => {
@@ -3032,14 +3460,14 @@ export class ThreeDrivingEngine {
           new THREE.BoxGeometry(1.1, 2.2, 1.8),
           new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.5, roughness: 0.3 })
         );
-        pump.position.set(pumpSideX, 1.5, pz);
+        pump.position.set(pumpSideX, 1.18, pz);
         group.add(pump);
 
         const pumpScreen = new THREE.Mesh(
           new THREE.BoxGeometry(0.12, 0.5, 0.78),
           new THREE.MeshBasicMaterial({ color: 0x22c55e })
         );
-        pumpScreen.position.set(pumpSideX + roadFacingSign * 0.52, 1.85, pz);
+        pumpScreen.position.set(pumpSideX + roadFacingSign * 0.52, 1.55, pz);
         group.add(pumpScreen);
 
         this.fuelPumpPositions.push({
@@ -3048,7 +3476,7 @@ export class ThreeDrivingEngine {
           brand: st.brand,
           x: st.x + pumpSideX,
           z: st.z + pz,
-          pricePerLiter: 70,
+          pricePerLiter: 900,
         });
       });
 
@@ -3056,9 +3484,9 @@ export class ThreeDrivingEngine {
       [-5.6, 5.6].forEach((bz) => {
         [-0.75, 0.75].forEach((bx) => {
           const b = new THREE.Mesh(bollardGeo, bollardMat);
-          b.position.set(pumpSideX + bx, 0.75, bz);
+          b.position.set(pumpSideX + bx, 0.44, bz);
           const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.18, 10), bollardStripeMat);
-          cap.position.set(pumpSideX + bx, 1.05, bz);
+          cap.position.set(pumpSideX + bx, 0.74, bz);
           group.add(b, cap);
         });
       });
@@ -3068,30 +3496,30 @@ export class ThreeDrivingEngine {
         new THREE.BoxGeometry(0.9, 1.5, 0.8),
         new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 })
       );
-      airStation.position.set(pumpSideX, 1.05, -9.2);
+      airStation.position.set(pumpSideX, 0.76, -9.2);
       const airFace = new THREE.Mesh(
         new THREE.BoxGeometry(0.08, 0.55, 0.55),
         new THREE.MeshBasicMaterial({ color: 0xfef08a })
       );
-      airFace.position.set(pumpSideX + roadFacingSign * 0.45, 1.35, -9.2);
+      airFace.position.set(pumpSideX + roadFacingSign * 0.45, 1.06, -9.2);
       group.add(airStation, airFace);
 
       // Convenience Shop Kiosk ("FUEL MART") behind pump island
-      const shopX = isRightSide ? -7.8 : 7.8;
+      const shopX = isRightSide ? -8.2 : 8.2;
       const martTex = createSignboardTexture('FUEL MART', 'JERRYCANS • DRINKS • OIL', '#0f172a');
       const kiosk = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, 3.2, 8.2),
+        new THREE.BoxGeometry(3.2, 3.2, 8.2),
         new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.6 })
       );
-      kiosk.position.set(shopX, 1.9, 13.5);
+      kiosk.position.set(shopX, 1.6, 11.5);
       const kioskSign = new THREE.Mesh(
         new THREE.BoxGeometry(0.18, 0.9, 7.6),
         new THREE.MeshStandardMaterial({ map: martTex })
       );
-      kioskSign.position.set(shopX + roadFacingSign * 1.72, 3.1, 13.5);
+      kioskSign.position.set(shopX + roadFacingSign * 1.62, 2.8, 11.5);
       group.add(kiosk, kioskSign);
 
-      // Pump Attendant in Bright Orange Overall standing beside the pump island
+      // Pump Attendant in Bright Orange Overall standing beside the pump island at road level
       const attendant = new THREE.Group();
       const aHead = new THREE.Mesh(
         new THREE.SphereGeometry(0.14, 8, 8),
@@ -3114,7 +3542,7 @@ export class ThreeDrivingEngine {
       aArm.position.y = -0.22;
       aArmPivot.add(aArm);
       attendant.add(aArmPivot);
-      attendant.position.set(isRightSide ? -2.4 : 2.4, 0.32, 0.8);
+      attendant.position.set(isRightSide ? -2.2 : 2.2, 0.015, 0.8);
       attendant.rotation.y = isRightSide ? Math.PI / 2 : -Math.PI / 2;
       group.add(attendant);
       this.gasAttendants.push({ group: attendant, armR: aArmPivot, phase: stIdx * 1.4 });
@@ -3123,11 +3551,11 @@ export class ThreeDrivingEngine {
       this.gasStationMeshes.push(group);
 
       // 4. Static 3D Bounding Box representing the drivable Gas Station Forecourt Bay
-      const minX = isRightSide ? -26.5 : 13.4;
-      const maxX = isRightSide ? -13.4 : 26.5;
+      const minX = isRightSide ? -24.5 : 13.0;
+      const maxX = isRightSide ? -13.0 : 24.5;
       const zoneBox = new THREE.Box3(
-        new THREE.Vector3(minX, -1.0, st.z - 16),
-        new THREE.Vector3(maxX, 6.0, st.z + 16)
+        new THREE.Vector3(minX, -1.0, st.z - 18),
+        new THREE.Vector3(maxX, 6.0, st.z + 18)
       );
       this.gasStationZones.push({
         id: st.id,
@@ -3135,7 +3563,7 @@ export class ThreeDrivingEngine {
         brand: st.brand,
         box: zoneBox,
         stationZ: st.z,
-        pricePerLiter: 70,
+        pricePerLiter: 900,
       });
     });
   }
@@ -8766,7 +9194,9 @@ export class ThreeDrivingEngine {
       }
     }
 
-    const groundOffsetY = targetZ < 40 && targetX < -13.5 ? 0.06 : 0.04;
+    this.isStoryModeActive = Boolean(params.isStoryMode);
+
+    const groundOffsetY = this.getSurfaceHeightAt(targetX, targetZ);
     this.busRoot.position.x = targetX;
     this.busRoot.position.z = targetZ;
     this.busRoot.position.y = 0.85 + groundOffsetY;
@@ -9293,13 +9723,15 @@ export class ThreeDrivingEngine {
           const wz = sz + item.localZ;
           const occ = getDistrictPropsOcclusion(wz, item.side);
           const blockedByStation =
-            (item.side === 'R' && wz >= 184 && wz <= 236) ||
-            (item.side === 'L' && ((wz >= 494 && wz <= 546) || (wz >= 1724 && wz <= 1776)));
+            (item.side === 'R' && wz >= 170 && wz <= 250) ||
+            (item.side === 'L' && ((wz >= 480 && wz <= 560) || (wz >= 1710 && wz <= 1790)));
           const blockedByMarket = item.side === 'R' && wz >= 1712 && wz <= 2148;
           const blockedByPark = item.side === 'R' && wz >= -35 && wz <= 55;
+          const blockedByJail = item.side === 'L' && wz >= -28 && wz <= 44;
           const hidden =
             blockedByStation ||
             blockedByPark ||
+            blockedByJail ||
             (item.kind === 'BUILDING'
               ? occ.hideBackBuildings || blockedByMarket
               : occ.hideMouth || blockedByMarket);
@@ -9384,7 +9816,7 @@ export class ThreeDrivingEngine {
         }
       }
 
-      if (isCleared) {
+      if (isCleared || params.isStoryMode) {
         jMesh.passengers.forEach((p) => {
           p.visible = false;
         });
@@ -9556,8 +9988,8 @@ export class ThreeDrivingEngine {
       u.laneChangeCooldown = Math.max(0, (u.laneChangeCooldown || 0) - dt);
       let desiredSpeed = u.baseSpeed || 10.5;
 
-      // 0. RIVAL NPC BUS DRIVER POACHING AI (Pulls into curb -10.5 at uncleared stops & takes passengers)
-      if (u.isRivalBus && dir === 1 && junctions && junctions.length > 0) {
+      // 0. RIVAL NPC BUS DRIVER POACHING AI (Disabled during Story Mode; pulls into curb -10.5 at uncleared stops)
+      if (!params.isStoryMode && u.isRivalBus && dir === 1 && junctions && junctions.length > 0) {
         if ((u.waitTimer || 0) > 0) {
           u.waitTimer = Math.max(0, u.waitTimer - dt);
           desiredSpeed = 0;
@@ -10109,7 +10541,8 @@ export class ThreeDrivingEngine {
         params.isNightTrip,
         params.activePassengerDestUids,
         params.tutorialSafehouseZ,
-        params.activeDelivery
+        params.activeDelivery,
+        params.isStoryMode
       );
     }
 
@@ -10129,7 +10562,8 @@ export class ThreeDrivingEngine {
     isNight?: boolean,
     activePassengerDestUids?: string[],
     tutorialSafehouseZ?: number | null,
-    activeDelivery?: DeliveryJob | null
+    activeDelivery?: DeliveryJob | null,
+    isStoryMode?: boolean
   ) {
     if (!this.miniMapCanvas || !this.busRoot) return;
     const ctx = this.miniMapCanvas.getContext('2d');
@@ -10291,55 +10725,69 @@ export class ThreeDrivingEngine {
     ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
     ctx.fillRect(routeScreenX - 2, 0, 4, h);
 
-    // Bus Stop Markers with Numbered Badges + Onboard Passenger Destination Beacons
+    // Kirikiri Jail House Compound on Mini-Map (visible near start z < 65)
+    if (busZ < 65) {
+      const jx1 = cx - (28 - busX) * pxPerMeter;
+      const jx2 = cx - (14.5 - busX) * pxPerMeter;
+      const jy1 = cy - (34 - busZ) * pxPerMeter;
+      const jy2 = cy - (-20 - busZ) * pxPerMeter;
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.35)';
+      ctx.fillRect(jx1, jy1, Math.max(8, jx2 - jx1), Math.max(10, jy2 - jy1));
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(jx1, jy1, Math.max(8, jx2 - jx1), Math.max(10, jy2 - jy1));
+    }
+
+    // Bus Stop Markers with Numbered Badges (Hidden in Story Mode so no passengers/stops distract)
     const stopCurbX = cx - (-14.8 - busX) * pxPerMeter;
     const destSet = new Set(activePassengerDestUids || []);
-    junctions.forEach((j, idx) => {
-      const dz = j.distanceMarkerMeters - busZ;
-      const isPaxDropDest = destSet.has(j.uid);
-      const isDelivDest =
-        activeDelivery &&
-        (activeDelivery.destinationJunctionUid === j.uid ||
-          activeDelivery.destinationName.toLowerCase().includes(j.name.toLowerCase()));
+    if (!isStoryMode) {
+      junctions.forEach((j, idx) => {
+        const dz = j.distanceMarkerMeters - busZ;
+        const isPaxDropDest = destSet.has(j.uid);
+        const isDelivDest =
+          activeDelivery &&
+          (activeDelivery.destinationJunctionUid === j.uid ||
+            activeDelivery.destinationName.toLowerCase().includes(j.name.toLowerCase()));
 
-      if (dz < -45 || dz > 125) {
-        if ((isPaxDropDest || isDelivDest) && dz > 125) {
-          // Edge pointer showing passenger/delivery destination ahead
-          const pinX = Math.min(w - 14, Math.max(14, stopCurbX));
-          ctx.fillStyle = isPaxDropDest ? '#10b981' : '#a855f7';
-          ctx.beginPath();
-          ctx.moveTo(pinX, 4);
-          ctx.lineTo(pinX - 5, 13);
-          ctx.lineTo(pinX + 5, 13);
-          ctx.closePath();
-          ctx.fill();
+        if (dz < -45 || dz > 125) {
+          if ((isPaxDropDest || isDelivDest) && dz > 125) {
+            const pinX = Math.min(w - 14, Math.max(14, stopCurbX));
+            ctx.fillStyle = isPaxDropDest ? '#10b981' : '#a855f7';
+            ctx.beginPath();
+            ctx.moveTo(pinX, 4);
+            ctx.lineTo(pinX - 5, 13);
+            ctx.lineTo(pinX + 5, 13);
+            ctx.closePath();
+            ctx.fill();
+          }
+          return;
         }
-        return;
-      }
 
-      const sy = cy - dz * pxPerMeter;
-      const pinX = Math.min(w - 8, Math.max(8, stopCurbX));
-      if (isPaxDropDest) {
-        ctx.strokeStyle = '#10b981';
-        ctx.lineWidth = 2.2;
+        const sy = cy - dz * pxPerMeter;
+        const pinX = Math.min(w - 8, Math.max(8, stopCurbX));
+        if (isPaxDropDest) {
+          ctx.strokeStyle = '#10b981';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(pinX, sy, 8.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = isPaxDropDest ? '#10b981' : isDelivDest ? '#a855f7' : j.cleared ? '#22c55e' : '#facc15';
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(pinX, sy, 8.5, 0, Math.PI * 2);
+        ctx.arc(pinX, sy, 5.5, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
-      }
-      ctx.fillStyle = isPaxDropDest ? '#10b981' : isDelivDest ? '#a855f7' : j.cleared ? '#22c55e' : '#facc15';
-      ctx.strokeStyle = '#09090b';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(pinX, sy, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
 
-      ctx.fillStyle = isPaxDropDest || isDelivDest ? '#ffffff' : '#09090b';
-      ctx.font = 'bold 7px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(isPaxDropDest ? '★' : j.cleared ? '✓' : String(idx + 1), pinX, sy + 0.5);
-    });
+        ctx.fillStyle = isPaxDropDest || isDelivDest ? '#ffffff' : '#09090b';
+        ctx.font = 'bold 7px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(isPaxDropDest ? '★' : j.cleared ? '✓' : String(idx + 1), pinX, sy + 0.5);
+      });
+    }
 
     // Tutorial Safehouse GPS Marker ("HOME")
     if (typeof tutorialSafehouseZ === 'number' && tutorialSafehouseZ > 0) {
@@ -10786,7 +11234,7 @@ export class ThreeDrivingEngine {
 
   public teleportDanfo(targetX: number, targetZ: number) {
     if (!this.busRoot) return;
-    const groundY = targetZ < 40 && targetX < -13.5 ? 0.91 : 0.89;
+    const groundY = 0.85 + this.getSurfaceHeightAt(targetX, targetZ);
     this.busRoot.position.set(targetX, groundY, targetZ);
     this.busRoot.rotation.set(0, 0, 0);
     this.busHeadingYaw = 0;
@@ -10813,9 +11261,9 @@ export class ThreeDrivingEngine {
   } {
     const curZ = this.busRoot ? this.busRoot.position.z : 0;
     const gasTargets = [
-      { name: 'Conoil Express Service Bay', x: -17.2, z: 210 },
-      { name: 'Total Energies Express Plaza', x: 17.2, z: 520 },
-      { name: 'Oando Mega Petrol Station', x: 17.2, z: 1750 },
+      { name: 'Conoil Express Service Bay', x: -17.5, z: 210 },
+      { name: 'Total Energies Express Plaza', x: 17.5, z: 520 },
+      { name: 'Oando Mega Petrol Station', x: 17.5, z: 1750 },
     ];
     const mechTargets = [
       { name: 'Baba Suwe Mechanic Compound', x: 18.8, z: 95 },

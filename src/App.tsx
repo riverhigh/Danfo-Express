@@ -169,6 +169,11 @@ export default function App() {
   const [actionFeed, setActionFeed] = useState<string[]>(() => {
     const startPreset = BUS_PRESETS[saveData.selectedBusId] || BUS_PRESETS.KEKE_NAPEP;
     const icon = startPreset.id === 'KEKE_NAPEP' ? '🛺' : '🚌';
+    if (!saveData.tutorialDriveCompleted) {
+      return [
+        `${icon} Parked inside Kirikiri Jail Yard (No passengers yet). Drive straight out the prison gate to your Mushin safehouse (380m) to unlock career hustle!`,
+      ];
+    }
     return [
       `${icon} Parked at Oshodi Motor Park (0/${startPreset.capacity} seats). Drive out the gate to Mangoro / Cement (150m) to load your first passengers!`,
     ];
@@ -776,8 +781,17 @@ export default function App() {
     [isDanfoOverdue, saveData.busUpgrades, saveData.busDurability, updateSave, addFeedMessage]
   );
 
-  // Start 3D Mission
+  // Start 3D Mission (Locked until Story Mode completes)
   const handleStartMission = (mission: MissionGoal) => {
+    if (!saveData.tutorialDriveCompleted) {
+      addFeedMessage('🔒 STORY LOCK: Complete your Story Drive from Kirikiri Gate to Mushin first to unlock Missions!');
+      if (!saveData.storyIntroCompleted) {
+        setStoryCutsceneMode('INTRO');
+      } else {
+        launchTutorialDrive();
+      }
+      return;
+    }
     if (selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
       addFeedMessage(
         '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!'
@@ -835,8 +849,21 @@ export default function App() {
     soundEngine.playHorn(bus.upgrades.musicalHorn);
   };
 
-  // Start Career Trip from current in-game time (Day or Night chosen automatically by current clock)
+  // Start Career Trip from current in-game time (Locked until Story Mode completes)
   const handleStartShift = (isMultiplayerConvoy: boolean = false) => {
+    if (!saveData.tutorialDriveCompleted) {
+      addFeedMessage(
+        isMultiplayerConvoy
+          ? '🔒 STORY LOCK: Complete Story Mode first to unlock Multiplayer Convoy!'
+          : '🔑 STORY MODE: Complete your drive from Kirikiri Jail Yard to your Mushin room first!'
+      );
+      if (!saveData.storyIntroCompleted) {
+        setStoryCutsceneMode('INTRO');
+      } else {
+        launchTutorialDrive();
+      }
+      return;
+    }
     if (selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
       addFeedMessage(
         '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!'
@@ -1091,9 +1118,9 @@ export default function App() {
           syncGameStateFromSave(created);
           setPendingNewSlotId(null);
           addFeedMessage(
-            `🎉 Slot 0${pendingNewSlotId} ready! Out after 8 years inside — welcome back to Lagos, ${created.playerName}! Your free ${
+            `🎉 Slot 0${pendingNewSlotId} ready! Out after 8 years inside — welcome back to Lagos, ${created.playerName}! Your loaned ${
               (BUS_PRESETS[created.selectedBusId] || BUS_PRESETS.KEKE_NAPEP).name
-            } is parked at Oshodi.`
+            } awaits inside Kirikiri Jail Yard.`
           );
         }}
       />
@@ -1594,14 +1621,45 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Primary PLAY Button */}
-                <button
-                  onClick={() => handleStartShift(false)}
-                  className="w-full py-5 px-8 bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-stone-950 font-black font-['Bungee'] text-lg sm:text-xl rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.35)] flex items-center justify-center gap-3 transition-all cursor-pointer"
-                >
-                  <span>START ENGINE &amp; DRIVE</span>
-                  <ArrowRight className="w-6 h-6" />
-                </button>
+                {/* Story Mode Lock Banner or Primary PLAY Button */}
+                {!saveData.tutorialDriveCompleted ? (
+                  <div className="space-y-3">
+                    <div className="bg-amber-950/60 border border-amber-400/60 rounded-2xl p-4 space-y-1">
+                      <div className="text-xs font-mono font-black text-amber-300 uppercase">
+                        🔒 STORY MODE IN PROGRESS · NO PASSENGERS YET
+                      </div>
+                      <p className="text-xs text-stone-200 leading-relaxed">
+                        Free-roam shifts, commuter pickups, missions, and multiplayer unlock once you drive your Keke
+                        from Kirikiri Jail Yard to your new Mushin room (380m).
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        if (!saveData.storyIntroCompleted) {
+                          setStoryCutsceneMode('INTRO');
+                        } else {
+                          launchTutorialDrive();
+                        }
+                      }}
+                      className="w-full py-5 px-8 bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-stone-950 font-black font-['Bungee'] text-lg sm:text-xl rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.35)] flex items-center justify-center gap-3 transition-all cursor-pointer"
+                    >
+                      <span>
+                        {!saveData.storyIntroCompleted
+                          ? 'WATCH STORY INTRO'
+                          : 'DRIVE KEKE FROM KIRIKIRI ➔ MUSHIN'}
+                      </span>
+                      <ArrowRight className="w-6 h-6" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => handleStartShift(false)}
+                    className="w-full py-5 px-8 bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-stone-950 font-black font-['Bungee'] text-lg sm:text-xl rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.35)] flex items-center justify-center gap-3 transition-all cursor-pointer"
+                  >
+                    <span>START ENGINE &amp; DRIVE</span>
+                    <ArrowRight className="w-6 h-6" />
+                  </button>
+                )}
               </div>
             )}
 
@@ -1714,15 +1772,39 @@ export default function App() {
                       ))}
                     </div>
 
-                    {/* Launch Multiplayer Convoy Run */}
-                    <button
-                      onClick={() => handleStartShift(true)}
-                      className="w-full py-4 px-6 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-base rounded-2xl shadow-lg flex items-center justify-center gap-3 cursor-pointer"
-                    >
-                      <Globe className="w-5 h-5" />
-                      <span>JOIN ROOM ({mpRoomCode}) &amp; LAUNCH CONVOY</span>
-                      <ArrowRight className="w-5 h-5" />
-                    </button>
+                    {/* Launch Multiplayer Convoy Run (Locked until Story Mode completes) */}
+                    {!saveData.tutorialDriveCompleted ? (
+                      <div className="bg-amber-950/50 border border-amber-400/50 rounded-2xl p-4 space-y-3">
+                        <div className="text-xs font-mono font-black text-amber-300 uppercase">
+                          🔒 MULTIPLAYER LOCKED DURING STORY MODE
+                        </div>
+                        <p className="text-xs text-stone-300">
+                          Complete Story Mode (Kirikiri Jail ➔ Mushin Safehouse) to unlock Multiplayer Convoy lobbies.
+                        </p>
+                        <button
+                          onClick={() => {
+                            if (!saveData.storyIntroCompleted) {
+                              setStoryCutsceneMode('INTRO');
+                            } else {
+                              launchTutorialDrive();
+                            }
+                          }}
+                          className="w-full py-3 px-5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <span>COMPLETE STORY MODE TO UNLOCK</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => handleStartShift(true)}
+                        className="w-full py-4 px-6 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-base rounded-2xl shadow-lg flex items-center justify-center gap-3 cursor-pointer"
+                      >
+                        <Globe className="w-5 h-5" />
+                        <span>JOIN ROOM ({mpRoomCode}) &amp; LAUNCH CONVOY</span>
+                        <ArrowRight className="w-5 h-5" />
+                      </button>
+                    )}
                   </div>
                 </div>
 

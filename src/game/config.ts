@@ -859,11 +859,15 @@ export const DEFAULT_INVENTORY = [
   },
 ];
 
-export const FUEL_PRICE_2007_PER_LITER = 70;
+export const BASE_FUEL_PRICE_PER_LITER = 900;
+export const MIN_FUEL_PRICE_PER_LITER = 900;
+export const NORMAL_MAX_FUEL_PRICE_PER_LITER = 1200;
+export const SCARCITY_MAX_FUEL_PRICE_PER_LITER = 3000;
+export const FUEL_PRICE_2007_PER_LITER = BASE_FUEL_PRICE_PER_LITER;
 export const JERRYCAN_CAPACITY_LITERS = 10;
-export const JERRYCAN_EMPTY_STATION_PRICE = 1000;
-export const JERRYCAN_BLACKMARKET_FILLED_PRICE = 2200;
-export const JERRYCAN_BLACKMARKET_REFILL_PER_LITER = 150;
+export const JERRYCAN_EMPTY_STATION_PRICE = 1500;
+export const JERRYCAN_BLACKMARKET_FILLED_PRICE = 13500;
+export const JERRYCAN_BLACKMARKET_REFILL_PER_LITER = 1350;
 export const SAFEHOUSE_TUTORIAL_METERS = 380;
 
 export const BLACK_MARKET_FUEL_SPOTS = [
@@ -877,8 +881,8 @@ export const DEFAULT_MESSAGES = [
     id: 'msg-chinedu-welcome',
     sender: 'Brother Chinedu (Park Plug)',
     avatar: '🤝',
-    preview: 'Welcome back outside after 8 years! Take my spare Keke — save ₦200k for your Danfo.',
-    fullText: 'My guy, thank God you are finally out after 8 long years inside! Lagos don change small, so start fresh with this free Keke Maruwa (3 rear seats). Grind your routes, bank your Naira, and once you save up ₦200,000 for down payment, hit me up — I will release my Rustic Danfo Bus to you on a weekly Work & Pay plan (₦50,000/week till e clear)!',
+    preview: 'Welcome outside Kirikiri after 8 years! Take my spare Keke to Mushin first.',
+    fullText: 'My guy, thank God you are finally out of Kirikiri after 8 long years inside! Drive my Keke straight to the single room I arranged for you in Mushin first — no passengers during your recovery drive. Once you settle in, hustle your routes, watch fluctuating petrol prices (₦900–₦1,200 normal, up to ₦3,000 during scarcity), and save ₦200,000 for my Rustic Danfo Work & Pay plan!',
     timestamp: '07:15 AM',
     unread: true,
     isRead: false,
@@ -966,7 +970,7 @@ export const DEFAULT_GAS_STATIONS = [
     name: 'Conoil Express Service Bay',
     brand: 'CONOIL',
     distanceMarkerMeters: 210,
-    fuelPricePerLiter: FUEL_PRICE_2007_PER_LITER,
+    fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
   },
   {
@@ -974,7 +978,7 @@ export const DEFAULT_GAS_STATIONS = [
     name: 'Total Energies Express Plaza',
     brand: 'TOTAL',
     distanceMarkerMeters: 520,
-    fuelPricePerLiter: FUEL_PRICE_2007_PER_LITER,
+    fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
   },
   {
@@ -982,7 +986,7 @@ export const DEFAULT_GAS_STATIONS = [
     name: 'Oando Mega Petrol Station',
     brand: 'OANDO',
     distanceMarkerMeters: 1750,
-    fuelPricePerLiter: FUEL_PRICE_2007_PER_LITER,
+    fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
   },
 ];

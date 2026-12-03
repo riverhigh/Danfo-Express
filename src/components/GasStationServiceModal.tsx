@@ -3,7 +3,7 @@ import { Fuel, X, Droplets, CheckCircle2, AlertCircle, ChevronRight, ShoppingBag
 import { soundEngine } from '../audio/soundEngine';
 import { JerrycanSlot } from '../types/game';
 import {
-  FUEL_PRICE_2007_PER_LITER,
+  BASE_FUEL_PRICE_PER_LITER,
   JERRYCAN_CAPACITY_LITERS,
   JERRYCAN_EMPTY_STATION_PRICE,
 } from '../game/config';
@@ -42,7 +42,8 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
   onBuyEmptyJerrycan,
   onFillJerrycan,
 }) => {
-  const pricePerLiter = station.pricePerLiter || FUEL_PRICE_2007_PER_LITER;
+  const pricePerLiter = station.pricePerLiter || BASE_FUEL_PRICE_PER_LITER;
+  const isScarcitySurge = pricePerLiter > 1200;
   const maxTankCapacityLiters = Math.max(10, tankCapacityLiters);
   const currentLitersInTank = (Math.max(0, Math.min(100, currentFuel)) / 100) * maxTankCapacityLiters;
   const maxLitersCanAdd = Math.max(0, Number((maxTankCapacityLiters - currentLitersInTank).toFixed(2)));
@@ -160,7 +161,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
       : 'border-sky-500 text-sky-400 bg-sky-500/10';
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md pointer-events-auto">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/85 pointer-events-auto">
       <div className="relative w-full max-w-md bg-stone-950 border-2 border-amber-500/80 rounded-2xl p-4 sm:p-5 shadow-[0_20px_50px_rgba(0,0,0,0.95)] flex flex-col text-stone-100 font-sans max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-stone-800">
@@ -176,8 +177,11 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                 <span className={`text-[9px] font-mono px-2 py-0.5 rounded border ${brandColor} font-black`}>
                   {station.brand} ATTENDANT
                 </span>
-                <span className="text-[10px] font-mono text-emerald-400 font-bold">
-                  ₦{pricePerLiter}/L · ₦{Math.round(pricePerLiter * LITERS_PER_GALLON).toLocaleString()}/gal
+                <span className={`text-[10px] font-mono font-bold ${isScarcitySurge ? 'text-rose-400' : 'text-emerald-400'}`}>
+                  ₦{pricePerLiter.toLocaleString()}/L · ₦{Math.round(pricePerLiter * LITERS_PER_GALLON).toLocaleString()}/gal
+                </span>
+                <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${isScarcitySurge ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : 'bg-stone-900 text-stone-300 border border-stone-700'}`}>
+                  {isScarcitySurge ? 'SCARCITY SURGE' : 'LIVE RATE'}
                 </span>
               </div>
             </div>
@@ -306,12 +310,12 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
               </div>
             )}
 
-            {/* Quick Presets (2007 Naira Presets) */}
+            {/* Quick Presets (Fluctuating Lagos Fuel Presets) */}
             <div className="mt-2.5 grid grid-cols-4 gap-1.5">
               {[
-                { label: '₦350', liters: 350 / pricePerLiter },
-                { label: '₦700', liters: 700 / pricePerLiter },
-                { label: '₦1,400', liters: 1400 / pricePerLiter },
+                { label: '₦2,000', liters: 2000 / pricePerLiter },
+                { label: '₦5,000', liters: 5000 / pricePerLiter },
+                { label: '₦10,000', liters: 10000 / pricePerLiter },
                 { label: '1/2 Tank', liters: maxTankCapacityLiters * 0.5 },
               ].map((preset) => (
                 <button

@@ -215,12 +215,12 @@ export class RoadManager {
     }
 
     // Dedicated Bus Stop Pull-Off Bays with indented side-lane geometry & passenger platforms
-    if (gridZ === 4 || gridZ === 15 || gridZ === 25 || gridZ === 35 || gridZ === 45 || gridZ === 55 || gridZ === 65) {
+    if (gridZ === 5 || gridZ === 15 || gridZ === 25 || gridZ === 37 || gridZ === 45 || gridZ === 55 || gridZ === 65) {
       const bayNames: Record<number, string> = {
-        4: 'Cement / Mangoro Bus Stop Bay',
+        5: 'Cement / Mangoro Bus Stop Bay',
         15: 'Maryland Terminal Bus Stop Bay',
         25: 'Anthony Village Bus Stop Bay',
-        35: 'Oshodi Interchange Bus Stop Bay',
+        37: 'Oshodi Interchange Bus Stop Bay',
         45: 'Palmgrove Bus Stop Bay',
         55: 'Yaba Tech Bus Stop Bay',
         65: 'Costain Commercial Bus Stop Bay',

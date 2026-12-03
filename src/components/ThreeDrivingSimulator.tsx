@@ -14,7 +14,10 @@ import { PoliceLastmaModal } from './PoliceLastmaModal';
 import {
   PASSENGER_NAMES,
   SAMPLE_DELIVERY_JOBS,
-  FUEL_PRICE_2007_PER_LITER,
+  BASE_FUEL_PRICE_PER_LITER,
+  MIN_FUEL_PRICE_PER_LITER,
+  NORMAL_MAX_FUEL_PRICE_PER_LITER,
+  SCARCITY_MAX_FUEL_PRICE_PER_LITER,
   JERRYCAN_CAPACITY_LITERS,
   JERRYCAN_EMPTY_STATION_PRICE,
   JERRYCAN_BLACKMARKET_FILLED_PRICE,
@@ -463,8 +466,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     boarding: false,
   });
 
-  // Start parked inside the Oshodi Danfo Bus Park (-19.5m Bay 02 center) when beginning a shift
-  const initialLaneOffset = (gameState.distanceTraveledMeters || 0) < 10 ? -19.5 : 0;
+  // Start parked inside Kirikiri Jail Yard (21.5, 2.0) in Story Mode or Oshodi Danfo Park (-19.5, 0) in Career Mode
+  const initialStoryMode = Boolean(gameState.tutorialSafehouse?.active);
+  const initialLaneOffset = (gameState.distanceTraveledMeters || 0) < 10 ? (initialStoryMode ? 21.5 : -19.5) : 0;
 
   // Mutable Simulation & Physics References
   const simRef = useRef({
@@ -474,8 +478,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     health: gameState.bus.durability ?? 100,
     comfort: gameState.bus.comfortMeter,
     laneOffset: initialLaneOffset,
-    headingYaw: 0,
-    distanceTraveled: gameState.distanceTraveledMeters || 0,
+    headingYaw: (gameState.distanceTraveledMeters || 0) < 10 && initialStoryMode ? -0.16 : 0,
+    distanceTraveled: gameState.distanceTraveledMeters || (initialStoryMode ? 2.0 : 0),
     targetDistance: gameState.targetDistanceMeters,
     steeringAngle: 0,
     doorState: (gameState.bus.doorState || 'CLOSED') as DoorState,
@@ -499,11 +503,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   });
 
   useEffect(() => {
+    const storyActive = Boolean(gameState.tutorialSafehouse?.active);
     simRef.current.busUpgrades = gameState.bus.upgrades;
     simRef.current.targetDistance = gameState.targetDistanceMeters || 15000;
-    simRef.current.distanceTraveled = gameState.distanceTraveledMeters || 0;
+    simRef.current.distanceTraveled = gameState.distanceTraveledMeters || (storyActive ? 2.0 : 0);
     if ((gameState.distanceTraveledMeters || 0) < 10) {
-      simRef.current.laneOffset = -19.5;
+      simRef.current.laneOffset = storyActive ? 21.5 : -19.5;
+      simRef.current.headingYaw = storyActive ? -0.16 : 0;
+      simRef.current.distanceTraveled = storyActive ? 2.0 : 0;
       simRef.current.health = gameState.bus.durability ?? 100;
       setHudHealth(Math.round(simRef.current.health));
       inputsRef.current.isEngineRunning = false;
@@ -526,9 +533,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       smokeWarnedRef.current = (simRef.current.health ?? 100) <= 30;
       activeCheckpointBribeRef.current = false;
       setActiveCheckpointBribe(null);
+      if (engineRef.current) {
+        engineRef.current.resetPlayerSpawn(storyActive);
+      }
     }
     simRef.current.finished = false;
-  }, [gameState.bus.upgrades, gameState.targetDistanceMeters]);
+  }, [gameState.bus.upgrades, gameState.targetDistanceMeters, gameState.tutorialSafehouse?.active]);
 
   useEffect(() => {
     if (
@@ -575,6 +585,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       engineRef.current = engine;
       engine.setMirrorCanvases(null, null, miniMapCanvasRef.current);
       engine.setVehicleAppearance(busColorHex, busStripeColorHex);
+      if ((gameStateRef.current.distanceTraveledMeters || 0) < 10) {
+        engine.resetPlayerSpawn(Boolean(gameStateRef.current.tutorialSafehouse?.active));
+      }
+      const initialPrices: Record<string, number> = {};
+      (gameStateRef.current.gasStations || []).forEach((st) => {
+        initialPrices[st.id] = st.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER;
+      });
+      engine.updateFuelStationPrices(initialPrices);
       setWebglInitError(null);
     } catch (err) {
       console.error('Failed to initialize 3D engine:', err);
@@ -602,6 +620,74 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       engineRef.current.setMirrorCanvases(null, null, miniMapCanvasRef.current);
     }
   }, [cameraMode, isSteppedDown]);
+
+  // Dynamic Fluctuating Lagos Fuel Price Market (₦900 base, bounces ₦900–₦1,200, scarcity surges up to ₦3,000/L)
+  useEffect(() => {
+    const fuelIv = window.setInterval(() => {
+      const currentStations = gameStateRef.current.gasStations || [];
+      if (currentStations.length === 0) return;
+
+      const prevAvg =
+        currentStations.reduce((acc, st) => acc + (st.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER), 0) /
+        currentStations.length;
+      const wasScarcity = prevAvg > NORMAL_MAX_FUEL_PRICE_PER_LITER;
+
+      let targetBasePrice: number;
+      if (wasScarcity) {
+        if (Math.random() < 0.58) {
+          // Ease back into normal ₦900 - ₦1,200 range
+          targetBasePrice =
+            Math.round(
+              (MIN_FUEL_PRICE_PER_LITER +
+                Math.random() * (NORMAL_MAX_FUEL_PRICE_PER_LITER - MIN_FUEL_PRICE_PER_LITER)) /
+                10
+            ) * 10;
+        } else {
+          // Hold or surge higher toward ₦3,000/L max
+          targetBasePrice =
+            Math.round((1500 + Math.random() * (SCARCITY_MAX_FUEL_PRICE_PER_LITER - 1500)) / 50) * 50;
+        }
+      } else if (Math.random() < 0.2) {
+        // Fuel queue / scarcity spike up to ₦3,000/L
+        targetBasePrice =
+          Math.round((1450 + Math.random() * (SCARCITY_MAX_FUEL_PRICE_PER_LITER - 1450)) / 50) * 50;
+      } else {
+        // Normal Lagos pump bounce between ₦900 and ₦1,200/L
+        targetBasePrice =
+          Math.round(
+            (MIN_FUEL_PRICE_PER_LITER +
+              Math.random() * (NORMAL_MAX_FUEL_PRICE_PER_LITER - MIN_FUEL_PRICE_PER_LITER)) /
+              10
+          ) * 10;
+      }
+
+      const pricesById: Record<string, number> = {};
+      const nextStations = currentStations.map((st, idx) => {
+        const stationVariance = idx === 0 ? 0 : idx === 1 ? 20 : -20;
+        const price = Math.max(
+          MIN_FUEL_PRICE_PER_LITER,
+          Math.min(SCARCITY_MAX_FUEL_PRICE_PER_LITER, targetBasePrice + stationVariance)
+        );
+        pricesById[st.id] = price;
+        return { ...st, fuelPricePerLiter: price };
+      });
+
+      engineRef.current?.updateFuelStationPrices(pricesById);
+      setGameState((prev) => ({
+        ...prev,
+        gasStations: nextStations,
+      }));
+
+      const nowScarcity = targetBasePrice > NORMAL_MAX_FUEL_PRICE_PER_LITER;
+      if (!wasScarcity && nowScarcity) {
+        addFeedMessage(`⛽ FUEL SCARCITY SURGE! Station pumps jumped to ₦${targetBasePrice.toLocaleString()}/L!`);
+      } else if (wasScarcity && !nowScarcity) {
+        addFeedMessage(`⛽ FUEL SUPPLY STABILIZED: Pump rates dropped back to ₦${targetBasePrice.toLocaleString()}/L!`);
+      }
+    }, 16000);
+
+    return () => window.clearInterval(fuelIv);
+  }, [addFeedMessage, setGameState]);
 
   const toggleEngine = useCallback(() => {
     const nextState = !inputsRef.current.isEngineRunning;
@@ -1157,10 +1243,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     );
   }, [onUpdateSave, addFeedMessage, triggerCashToast, setGameState]);
 
-  // Gas Station Drive-In Fill Up (2007 ₦70/L Pricing)
+  const getLiveFuelPricePerLiter = useCallback((stationId?: string): number => {
+    const stations = gameStateRef.current.gasStations || [];
+    const target =
+      (stationId ? stations.find((s) => s.id === stationId) : null) ||
+      (parkedBayRef.current?.type === 'GAS'
+        ? stations.find((s) => s.id === parkedBayRef.current?.id)
+        : null) ||
+      (activeGasStationRef.current
+        ? stations.find((s) => s.id === activeGasStationRef.current?.id)
+        : null) ||
+      stations[0];
+    return target?.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER;
+  }, []);
+
+  // Gas Station Drive-In Fill Up (Live Fluctuating Pricing ₦900–₦3,000/L)
   const handleFillGas = (full: boolean = true) => {
     const litersNeeded = full ? Math.round((100 - simRef.current.fuel) * 0.7) : 15;
-    const pricePerLiter = activeGasStation?.fuelPricePerLiter || FUEL_PRICE_2007_PER_LITER;
+    const pricePerLiter = getLiveFuelPricePerLiter(activeGasStation?.id);
     const totalCost = litersNeeded * pricePerLiter;
 
     if (gameState.walletNaira < totalCost) {
@@ -1498,7 +1598,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const emptyCan = (gameStateRef.current.jerrycans || []).find((j) => j.filledLiters < j.capacityLiters - 0.1);
             if (emptyCan) {
               const needed = Number((emptyCan.capacityLiters - emptyCan.filledLiters).toFixed(1));
-              handleFillJerrycan(emptyCan.id, needed, Math.round(needed * FUEL_PRICE_2007_PER_LITER));
+              const livePrice = getLiveFuelPricePerLiter(target.data?.stationId);
+              handleFillJerrycan(emptyCan.id, needed, Math.round(needed * livePrice));
             } else {
               setIsGasModalOpen(true);
             }
@@ -1976,8 +2077,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             triggerCashToast(exitBonus, `+₦${exitBonus.toLocaleString()} ${exitedName} Bonus!`);
             addFeedMessage(`↩ REJOINED MAIN EXPRESSWAY from ${exitedName}: +₦${exitBonus.toLocaleString()} Shortcut Bonus earned!`);
           }
-        } else if (currentlyOnShortcut && shortcutInfo) {
-          // Side-Street Commuter Street-Hail Pickups when cruising on side streets with open seats
+        } else if (currentlyOnShortcut && shortcutInfo && !currentGameState.tutorialSafehouse?.active) {
+          // Side-Street Commuter Street-Hail Pickups when cruising on side streets with open seats (unlocked after Story Mode)
           streetHailCooldownRef.current = Math.max(0, streetHailCooldownRef.current - dt);
           if (
             streetHailCooldownRef.current <= 0 &&
@@ -2256,10 +2357,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         sim.activeJunctionIndex = upcomingIdx;
       }
 
-      // 5A-0. DIRECT DESTINATION BUS-STOP ALIGHTING CHECK
+      // 5A-0. DIRECT DESTINATION BUS-STOP ALIGHTING CHECK (Disabled in Story Mode)
       // Runs independently of nearJunc/boardingTimer/cleared state so passengers ALWAYS drop off cleanly at their stop!
       const isKekeVehicle = currentGameState.bus.id === 'KEKE_NAPEP';
-      if (!sim.finished && (currentGameState.bus.passengers || []).length > 0) {
+      const isStoryDriveActive = Boolean(currentGameState.tutorialSafehouse?.active);
+      if (!isStoryDriveActive && !sim.finished && (currentGameState.bus.passengers || []).length > 0) {
         const matchedDrops: Array<{ p: Passenger; stop: JunctionStop }> = [];
         for (const p of currentGameState.bus.passengers || []) {
           if (alightedProcessedIdsRef.current.has(p.id) || overrunProcessedRef.current.has(p.id)) continue;
@@ -2347,7 +2449,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      if (nearJunc) {
+      if (nearJunc && !isStoryDriveActive) {
         const distToJunc = nearJunc.distanceMarkerMeters - sim.distanceTraveled;
         const isAtStop = Math.abs(distToJunc) <= 45 && sim.speed <= 24;
         const doorReady = isKekeVehicle || sim.doorState === 'OPEN';
@@ -2847,6 +2949,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 ? currentGameState.tutorialSafehouse.targetMeters
                 : null,
               isPouringJerrycan: isPouringJerrycanRef.current,
+              isStoryMode: Boolean(currentGameState.tutorialSafehouse?.active),
             },
             dt
           );
@@ -3394,14 +3497,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </div>
                 </button>
 
-                {/* Stacked Pill 1: Passengers / Conductor ("Who's riding?") */}
-                <button
-                  onClick={() => setShowPassengersDrawer((v) => !v)}
-                  className="h-6 px-2.5 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center gap-1.5 text-[10px] font-semibold text-white hover:bg-stone-900 active:scale-95 transition-transform"
-                >
-                  <Car className="w-3 h-3 text-emerald-400 shrink-0" />
-                  <span>Passengers ({passengersList.length}/{busCapacity})</span>
-                </button>
+                {/* Stacked Pill 1: Passengers / Conductor (Locked during Story Drive) */}
+                {gameState.tutorialSafehouse?.active ? (
+                  <div className="h-6 px-2.5 rounded-full bg-stone-950/90 border border-amber-400/35 shadow-lg flex items-center gap-1.5 text-[10px] font-semibold text-amber-300">
+                    <Car className="w-3 h-3 text-amber-400 shrink-0" />
+                    <span>Story Drive · No Passengers</span>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setShowPassengersDrawer((v) => !v)}
+                    className="h-6 px-2.5 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center gap-1.5 text-[10px] font-semibold text-white hover:bg-stone-900 active:scale-95 transition-transform"
+                  >
+                    <Car className="w-3 h-3 text-emerald-400 shrink-0" />
+                    <span>Passengers ({passengersList.length}/{busCapacity})</span>
+                  </button>
+                )}
 
                 {/* Stacked Pill 2: Nitro Boost / Overtake */}
                 {!isSteppedDown && (
@@ -3469,7 +3579,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
 
             {/* Expandable Passengers & Conductor Quick Sheet */}
-            {showPassengersDrawer && (
+            {showPassengersDrawer && !gameState.tutorialSafehouse?.active && (
               <div className="pointer-events-auto bg-stone-950/95 border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-sm animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="flex items-center justify-between">
                   <div>
@@ -3803,8 +3913,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Oshodi BRT Terminal Banner */}
-          {activeBrtStation && !activeGasStation && !activeMechanicCompound && (
+          {/* Oshodi BRT Terminal Banner (Unlocked after Story Drive) */}
+          {!gameState.tutorialSafehouse?.active && activeBrtStation && !activeGasStation && !activeMechanicCompound && (
             <div className="w-full pointer-events-auto bg-sky-950/95 border-2 border-sky-400 rounded-2xl p-2 shadow-2xl">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -3952,8 +4062,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* At Bus Stop Indicator */}
-          {(() => {
+          {/* At Bus Stop Indicator (Unlocked after Story Drive) */}
+          {!gameState.tutorialSafehouse?.active && (() => {
             const nearJ = gameState.junctions.find((j) => Math.abs(j.distanceMarkerMeters - currentDist) <= 28);
             if (!nearJ || activeGasStation || activeShop || isSteppedDown) return null;
             const dropOffsCount = (gameState.bus.passengers || []).filter((p) =>
@@ -4106,23 +4216,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
-          {walkInteractTarget.type === 'FUEL_PUMP' && (
-            <button
-              onClick={() => {
-                const emptyCan = (gameState.jerrycans || []).find((j) => j.filledLiters < j.capacityLiters - 0.1);
-                if (emptyCan) {
-                  const needed = Number((emptyCan.capacityLiters - emptyCan.filledLiters).toFixed(1));
-                  handleFillJerrycan(emptyCan.id, needed, Math.round(needed * FUEL_PRICE_2007_PER_LITER));
-                } else {
-                  setIsGasModalOpen(true);
-                }
-              }}
-              className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.6)] border-2 border-emerald-200 flex items-center gap-2.5 cursor-pointer"
-            >
-              <span>⛽ FILL JERRYCAN AT PUMP (₦70/L)</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
-            </button>
-          )}
+          {walkInteractTarget.type === 'FUEL_PUMP' && (() => {
+            const livePumpPrice = getLiveFuelPricePerLiter(walkInteractTarget.data?.stationId);
+            return (
+              <button
+                onClick={() => {
+                  const emptyCan = (gameState.jerrycans || []).find((j) => j.filledLiters < j.capacityLiters - 0.1);
+                  if (emptyCan) {
+                    const needed = Number((emptyCan.capacityLiters - emptyCan.filledLiters).toFixed(1));
+                    handleFillJerrycan(emptyCan.id, needed, Math.round(needed * livePumpPrice));
+                  } else {
+                    setIsGasModalOpen(true);
+                  }
+                }}
+                className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.6)] border-2 border-emerald-200 flex items-center gap-2.5 cursor-pointer"
+              >
+                <span>⛽ FILL JERRYCAN AT PUMP (₦{livePumpPrice.toLocaleString()}/L)</span>
+                <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              </button>
+            );
+          })()}
           {walkInteractTarget.type === 'BLACK_MARKET_FUEL' && (
             <button
               onClick={() => setActiveBlackMarketVendor(walkInteractTarget.data)}
@@ -4227,13 +4340,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       {/* ⛽ GAS STATION FUEL SERVICE MODAL */}
       {(() => {
         const tankCapacityLiters = getVehicleTankCapacityLiters(gameState.bus.id);
+        const liveStation =
+          (gameState.gasStations || []).find((s) => s.id === (parkedBay?.id || activeGasStation?.id)) ||
+          gameState.gasStations?.[0];
         return (
           <GasStationServiceModal
             station={{
-              id: parkedBay?.id || 'gas-station',
-              name: parkedBay?.name || 'Conoil Express Service Bay',
-              brand: parkedBay?.brand || 'CONOIL',
-              pricePerLiter: FUEL_PRICE_2007_PER_LITER,
+              id: parkedBay?.id || liveStation?.id || 'gas-station',
+              name: parkedBay?.name || liveStation?.name || 'Conoil Express Service Bay',
+              brand: parkedBay?.brand || liveStation?.brand || 'CONOIL',
+              pricePerLiter: liveStation?.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER,
             }}
             currentFuel={hudFuel}
             tankCapacityLiters={tankCapacityLiters}
