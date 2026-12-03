@@ -186,8 +186,14 @@ export class RoadManager {
       if (centerZ >= 300 && centerZ <= 900) {
         return { type: 'MARKET_SIDE_STREET', streetName: 'Allen / Computer Village Market Alley' };
       }
-      if (centerZ >= 1250 && centerZ <= 1850) {
+      if (centerZ >= 1250 && centerZ <= 1720) {
         return { type: 'MARKET_SIDE_STREET', streetName: 'Ladipo / Mushin Olosa Market Street' };
+      }
+      if (centerZ > 1720 && centerZ <= 2200) {
+        return { type: 'MARKET_SIDE_STREET', streetName: 'Oshodi Central Market Street' };
+      }
+      if (centerZ >= 2950 && centerZ <= 3500) {
+        return { type: 'MARKET_SIDE_STREET', streetName: 'Yaba / Tejuosho Market Backstreet' };
       }
       return { type: 'MARKET_SIDE_STREET', streetName: 'Lagos Inner Abeg Market Street (Right)' };
     }
@@ -221,11 +227,15 @@ export class RoadManager {
     }
 
     // Main Corridor (gridX === 0): Mix of Straight Expressway, T-Junctions, 4-Way Intersections & Roundabouts
-    if (gridZ === 7 || gridZ === 16 || gridZ === 26 || gridZ === 36) {
+    if (gridZ === 7 || gridZ === 16 || gridZ === 26 || gridZ === 36 || gridZ === 60) {
       return {
         type: 'T_JUNCTION_RIGHT',
         streetName:
-          gridZ <= 16 ? 'Ikeja–Maryland T-Junction (Right Turnoff)' : 'Mushin–Oshodi T-Junction (Right Turnoff)',
+          gridZ <= 16
+            ? 'Ikeja–Maryland T-Junction (Right Turnoff)'
+            : gridZ === 60
+            ? 'Yaba–Tejuosho Market T-Junction (Right Turnoff)'
+            : 'Mushin–Oshodi T-Junction (Right Turnoff)',
       };
     }
     if (gridZ === 13 || gridZ === 22 || gridZ === 46 || gridZ === 57) {
@@ -315,7 +325,8 @@ export class RoadManager {
         mainSpec.type === 'ROUNDABOUT' ||
         mainSpec.type === 'EXPRESSWAY_INTERCHANGE' ||
         (centerZ >= 300 && centerZ <= 900) ||
-        (centerZ >= 1250 && centerZ <= 2200);
+        (centerZ >= 1250 && centerZ <= 2200) ||
+        (centerZ >= 2950 && centerZ <= 3500);
 
       const onLeftCorridor =
         playerX > 11.5 ||

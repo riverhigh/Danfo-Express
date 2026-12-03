@@ -687,6 +687,9 @@ export default function App() {
             bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
             streetCred: saveData.streetCred,
           }}
+          homeTierIndex={saveData.homeTierIndex ?? 0}
+          ownedFurniture={saveData.ownedFurniture ?? []}
+          onUpdateHomeState={(updates) => updateSave(updates)}
           onUpdateWalletAndCred={(walletDelta, credDelta = 0, staminaSet) => {
             const currentWallet = saveData.walletNaira;
             const currentCred = saveData.streetCred;
@@ -1363,6 +1366,9 @@ export default function App() {
               bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
               streetCred: saveData.streetCred,
             }}
+            homeTierIndex={saveData.homeTierIndex ?? 0}
+            ownedFurniture={saveData.ownedFurniture ?? []}
+            onUpdateHomeState={(updates) => updateSave(updates)}
             onUpdateWalletAndCred={(walletDelta, credDelta = 0, staminaSet) => {
               const currentWallet = saveData.walletNaira;
               const currentCred = saveData.streetCred;

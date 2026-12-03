@@ -203,6 +203,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const refuelStatsRef = useRef<{ liters: number; cost: number }>({ liters: 0, cost: 0 });
   const [isOnShortcut, setIsOnShortcut] = useState<boolean>(false);
   const wasOnShortcutRef = useRef<boolean>(false);
+  const [activeShortcutMeta, setActiveShortcutMeta] = useState<{
+    name: string;
+    corridorType: 'EXPRESS_BYPASS' | 'MARKET_ALLEY' | 'COMMERCIAL_LINK';
+    speedMultiplier: number;
+    bonusNaira: number;
+    bypassesCheckpoint: boolean;
+    remainingMeters: number;
+  } | null>(null);
+  const activeShortcutMetaRef = useRef<{ bonusNaira: number; name: string } | null>(null);
+  const streetHailCooldownRef = useRef<number>(4);
   const [fareBargainMode, setFareBargainMode] = useState<'STANDARD' | 'SURGE_BARGAIN'>('STANDARD');
   const fareBargainModeRef = useRef<'STANDARD' | 'SURGE_BARGAIN'>('STANDARD');
   const [activeCheckpointBribe, setActiveCheckpointBribe] = useState<{
@@ -1756,8 +1766,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           while (sim.headingYaw < -Math.PI) sim.headingYaw += Math.PI * 2;
 
           sim.laneOffset += Math.sin(sim.headingYaw) * speedMps * dt;
-          const currentlyOnShortcut = engineRef.current ? engineRef.current.isOnShortcutBranch() : false;
-          const shortcutMult = currentlyOnShortcut ? 1.35 : 1.0;
+          const shortcutInfo = engineRef.current ? engineRef.current.getActiveShortcutInfo() : null;
+          const shortcutMult = shortcutInfo ? shortcutInfo.speedMultiplier : 1.0;
           sim.distanceTraveled = Math.max(0, sim.distanceTraveled + Math.cos(sim.headingYaw) * speedMps * shortcutMult * dt);
         }
 
@@ -1777,18 +1787,112 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
         }
 
-        // Check if driving on a 90-degree Branching Shortcut Bypass Lane (+35% route progress!)
-        const currentlyOnShortcut = engineRef.current ? engineRef.current.isOnShortcutBranch() : false;
+        // Check if driving on a branching Shortcut / Market Side Street
+        const shortcutInfo = engineRef.current ? engineRef.current.getActiveShortcutInfo() : null;
+        const currentlyOnShortcut = Boolean(shortcutInfo);
         if (currentlyOnShortcut !== wasOnShortcutRef.current) {
           wasOnShortcutRef.current = currentlyOnShortcut;
           setIsOnShortcut(currentlyOnShortcut);
-          if (currentlyOnShortcut) {
+          if (currentlyOnShortcut && shortcutInfo) {
+            activeShortcutMetaRef.current = { bonusNaira: shortcutInfo.bonusNaira, name: shortcutInfo.name };
+            setActiveShortcutMeta(shortcutInfo);
             soundEngine.playHorn(false);
-            addFeedMessage('🛣️ SHORTCUT BYPASS ENTERED: Cutting through side street! (+35% Route Progress & Zero Highway Traffic!)');
+            addFeedMessage(
+              `🛣️ ${shortcutInfo.name.toUpperCase()}: Side street entered! (${shortcutInfo.speedMultiplier.toFixed(2)}x route progress${shortcutInfo.bypassesCheckpoint ? ' · Evades Highway Patrol' : ''})`
+            );
           } else {
+            const exitBonus = activeShortcutMetaRef.current?.bonusNaira ?? 350;
+            const exitedName = activeShortcutMetaRef.current?.name ?? 'Side Street';
+            activeShortcutMetaRef.current = null;
+            setActiveShortcutMeta(null);
             soundEngine.playCoin();
-            triggerCashToast(350, '+₦350 Shortcut Time-Saver Bonus!');
-            addFeedMessage('↩ REJOINED MAIN EXPRESSWAY: +₦350 Shortcut Time-Saver Bonus earned!');
+            faresCollectedRef.current += exitBonus;
+            setGameState((prev) => {
+              const nextWallet = prev.walletNaira + exitBonus;
+              onUpdateSave?.({ walletNaira: nextWallet });
+              return {
+                ...prev,
+                walletNaira: nextWallet,
+                conductor: {
+                  ...prev.conductor,
+                  collectedCash: prev.conductor.collectedCash + exitBonus,
+                },
+              };
+            });
+            triggerCashToast(exitBonus, `+₦${exitBonus.toLocaleString()} ${exitedName} Bonus!`);
+            addFeedMessage(`↩ REJOINED MAIN EXPRESSWAY from ${exitedName}: +₦${exitBonus.toLocaleString()} Shortcut Bonus earned!`);
+          }
+        } else if (currentlyOnShortcut && shortcutInfo) {
+          if (telemetryAcc >= 0.25) {
+            setActiveShortcutMeta(shortcutInfo);
+          }
+          // Side-Street Commuter Street-Hail Pickups when cruising on side streets with open seats
+          streetHailCooldownRef.current = Math.max(0, streetHailCooldownRef.current - dt);
+          if (
+            streetHailCooldownRef.current <= 0 &&
+            sim.speed > 2 &&
+            sim.speed <= 45 &&
+            (currentGameState.bus.passengers?.length || 0) < (currentGameState.bus.capacity || 14)
+          ) {
+            streetHailCooldownRef.current = 11;
+            const downstreamStops = (currentGameState.junctions || []).filter(
+              (j) => j.distanceMarkerMeters > sim.distanceTraveled + 120
+            );
+            const targetStop =
+              downstreamStops.length > 0
+                ? downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))]
+                : currentGameState.junctions[currentGameState.junctions.length - 1];
+            if (targetStop) {
+              const hailFare = shortcutInfo.corridorType === 'MARKET_ALLEY' ? 450 : 400;
+              const hailName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
+              const newHailPax: Passenger = {
+                id: `p-hail-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                name: hailName,
+                archetype: shortcutInfo.corridorType === 'MARKET_ALLEY' ? 'MARKET_WOMAN' : 'CORPORATE',
+                archetypeLabel: shortcutInfo.corridorType === 'MARKET_ALLEY' ? '🧺 Street Hail' : '💼 Side-St Hail',
+                destination: targetStop.destinationTag,
+                destinationUid: targetStop.uid,
+                fare: hailFare,
+                amountTendered: hailFare,
+                changeNeeded: 0,
+                changeGiven: 0,
+                seatsTaken: 1,
+                paid: true,
+                patience: 95,
+                maxPatience: 100,
+                hasBigBill: false,
+                hasBootCargo: false,
+                cargoFee: 0,
+                seatedAt: currentGameState.bus.passengers?.length || 0,
+                satisfaction: 'HAPPY',
+              };
+              soundEngine.playPassengerBoarding();
+              soundEngine.playCoin();
+              faresCollectedRef.current += hailFare;
+              triggerCashToast(hailFare, `+₦${hailFare} Side-Street Hail (${hailName})`);
+              addFeedMessage(
+                `🙋 STREET HAIL (${shortcutInfo.name}): ${hailName} jumped aboard → ${targetStop.name} (+₦${hailFare})!`
+              );
+              setGameState((prev) => {
+                const cap = prev.bus.capacity || 14;
+                const currPax = prev.bus.passengers || [];
+                if (currPax.length >= cap) return prev;
+                const nextWallet = prev.walletNaira + hailFare;
+                onUpdateSave?.({ walletNaira: nextWallet });
+                return {
+                  ...prev,
+                  walletNaira: nextWallet,
+                  conductor: {
+                    ...prev.conductor,
+                    collectedCash: prev.conductor.collectedCash + hailFare,
+                  },
+                  bus: {
+                    ...prev.bus,
+                    passengers: [...currPax, newHailPax],
+                  },
+                };
+              });
+            }
           }
         }
       }
@@ -1957,9 +2061,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         soundEngine.playHorn(false);
       }
 
-      // 5. Junction Bus Stop Detection, Bus-Stop-Only Waybills, Boot Cargo Gate & Boarding
+      // 5. Junction Bus Stop Detection, Bus-Stop-Only Waybills, Boot Cargo Gate, Immediate Alighting & Boarding
       const juncs = currentGameState.junctions || [];
-      const nearJunc = juncs.find((j) => Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= 55);
+      let nearJunc: JunctionStop | undefined = undefined;
+      let closestAbsDist = Infinity;
+      for (const j of juncs) {
+        const d = Math.abs(j.distanceMarkerMeters - sim.distanceTraveled);
+        if (d <= 55 && d < closestAbsDist) {
+          closestAbsDist = d;
+          nearJunc = j;
+        }
+      }
 
       const upcomingIdx = juncs.findIndex((j) => j.distanceMarkerMeters > sim.distanceTraveled - 16);
       if (upcomingIdx !== -1 && upcomingIdx !== sim.activeJunctionIndex) {
@@ -1968,7 +2080,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       if (nearJunc) {
         const distToJunc = nearJunc.distanceMarkerMeters - sim.distanceTraveled;
-        const isAtStop = Math.abs(distToJunc) <= 28 && sim.speed < 16;
+        const isAtStop = Math.abs(distToJunc) <= 32 && sim.speed <= 18;
 
         // Bus-Stop-Only Waybill Offers (strictly offered at stops, never mid-highway!)
         if (
@@ -2028,6 +2140,81 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setBootCargoPrompt(null);
         }
 
+        // IMMEDIATE ALIGHTING CHECK: Decoupled from `!nearJunc.cleared`, boardingTimer, & bootCargoPrompt
+        // so passengers ALWAYS step off smoothly at their bus stop even if the stop was cleared or had no new riders!
+        const hasAlightingAtStop = (currentGameState.bus.passengers || []).some((p) =>
+          p.destinationUid ? p.destinationUid === nearJunc!.uid : p.destination === nearJunc!.destinationTag
+        );
+
+        if (isAtStop && hasAlightingAtStop && sim.doorState === 'CLOSED' && sim.speed <= 8) {
+          sim.doorState = 'OPEN';
+          setDoorState('OPEN');
+          soundEngine.playDoorSlide(true);
+          addFeedMessage(`🚪 Conductor slid door open for passengers alighting at ${nearJunc.name}!`);
+        }
+
+        if (isAtStop && hasAlightingAtStop && sim.doorState === 'OPEN') {
+          const targetStopUid = nearJunc.uid;
+          const targetStopTag = nearJunc.destinationTag;
+          const targetStopName = nearJunc.name;
+          soundEngine.playDoorSlide(true);
+          setGameState((prev) => {
+            const currentPassengers = prev.bus.passengers || [];
+            const remainingPassengers: Passenger[] = [];
+            let alightedCount = 0;
+            let cashCollected = 0;
+
+            for (const p of currentPassengers) {
+              const isDropOffHere = p.destinationUid
+                ? p.destinationUid === targetStopUid
+                : p.destination === targetStopTag;
+              if (isDropOffHere) {
+                alightedCount++;
+                passengersDeliveredRef.current += 1;
+                let tipBonus = 0;
+                if (p.archetype === 'CORPORATE' && p.patience >= 55 && p.paid) {
+                  tipBonus = 50;
+                  addFeedMessage(`💼 FAST DROP TIP: Office Worker ${p.name} tipped +₦50 for arriving on time!`);
+                } else if (p.archetype === 'PREACHER' && sim.comfort >= 70 && p.paid) {
+                  tipBonus = 100;
+                  addFeedMessage(`🤰 SMOOTH RIDE BONUS: VIP Mama ${p.name} tipped +₦100 for a smooth ride!`);
+                }
+                cashCollected += tipBonus;
+                addFeedMessage(
+                  tipBonus > 0
+                    ? `🚶 ALIGHTED: ${p.name} dropped at ${targetStopName}! (+₦${tipBonus} tip)`
+                    : `🚶 ALIGHTED: ${p.name} dropped off at ${targetStopName}.`
+                );
+              } else {
+                remainingPassengers.push(p);
+              }
+            }
+
+            if (alightedCount === 0) return prev;
+            if (cashCollected > 0) faresCollectedRef.current += cashCollected;
+            const nextWallet = prev.walletNaira + cashCollected;
+            const nextCred = prev.streetCred + alightedCount * 4;
+            onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
+            if (cashCollected > 0) {
+              triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Drop-Off Tip`);
+            }
+            const updatedJuncs = prev.junctions.map((j) =>
+              j.uid === targetStopUid ? { ...j, stopReached: true } : j
+            );
+            return {
+              ...prev,
+              bus: { ...prev.bus, passengers: remainingPassengers },
+              conductor: {
+                ...prev.conductor,
+                collectedCash: prev.conductor.collectedCash + cashCollected,
+              },
+              walletNaira: nextWallet,
+              streetCred: nextCred,
+              junctions: updatedJuncs,
+            };
+          });
+        }
+
         // Faster boarding when AI Conductor is hired!
         const boardingInterval = currentGameState.conductor.hasConductor ? 0.38 : 0.58;
 
@@ -2040,14 +2227,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
             setGameState((prev) => {
               const updatedJuncs = [...prev.junctions];
-              const activeJ = updatedJuncs.find((j) => j.uid === nearJunc.uid);
+              const activeJ = updatedJuncs.find((j) => j.uid === nearJunc!.uid);
               if (!activeJ || activeJ.cleared) return prev;
 
               const currentPassengers = [...(prev.bus.passengers || [])];
               let cashCollected = 0;
               let alightedCount = 0;
 
-              // 1. STRICT NPC ALIGHTING: Commuters drop off ONLY at their exact assigned destination bus stop
+              // Safety net alighting pass in case a commuter queued right before boarding tick
               const remainingPassengers: Passenger[] = [];
               for (const p of currentPassengers) {
                 const isDropOffHere = p.destinationUid
@@ -2304,7 +2491,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const destJ = juncs.find((j) =>
             p.destinationUid ? j.uid === p.destinationUid : j.destinationTag === p.destination
           );
-          return destJ && sim.distanceTraveled > destJ.distanceMarkerMeters + 38;
+          if (!destJ) return false;
+          if (sim.doorState === 'OPEN' && sim.speed <= 18 && sim.distanceTraveled <= destJ.distanceMarkerMeters + 60) {
+            return false;
+          }
+          return sim.distanceTraveled > destJ.distanceMarkerMeters + 52;
         });
 
         if (missedTargets.length > 0) {
@@ -2345,18 +2536,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // 5B. Police Checkpoint 50-50 Bribe Check (Higher frequency at Night, exact 50-50 bribe demand!)
+      // 5B. Police Checkpoint Rules: NO money collected in Daytime; Side Streets evade highway patrol; Night Patrol 50-50 settlement
       if (!sim.isSteppedDown && !activeCheckpointBribeRef.current && engineRef.current) {
         const nearbyCp = engineRef.current.getNearbyPoliceCheckpoint(sim.distanceTraveled);
         if (nearbyCp && !triggeredCheckpointsRef.current.has(nearbyCp.id)) {
           triggeredCheckpointsRef.current.add(nearbyCp.id);
-          const patrolActiveChance = currentGameState.isNightTrip ? 1.0 : 0.3;
-          if (Math.random() < patrolActiveChance) {
+          const evadedViaSideStreet = engineRef.current.isOnShortcutBranch();
+
+          if (evadedViaSideStreet) {
+            addFeedMessage(
+              `🕵️ CHECKPOINT EVADED: Bypassed ${nearbyCp.locationName} via parallel side street — zero delay!`
+            );
+          } else if (!currentGameState.isNightTrip) {
+            addFeedMessage(
+              `🚔 DAYTIME CHECKPOINT (${nearbyCp.locationName}): Officers inspected papers & waved you through — no money collected in daytime!`
+            );
+          } else {
             const demandsBribe = Math.random() < 0.5;
             if (!demandsBribe) {
-              addFeedMessage(`🚔 CHECKPOINT CLEAR (${nearbyCp.locationName}): Officer checked headlights & waved you past — carry go!`);
+              addFeedMessage(
+                `🚔 NIGHT PATROL CLEAR (${nearbyCp.locationName}): Officer checked headlamps & waved you past — carry go!`
+              );
             } else {
-              const bribeChoices = currentGameState.isNightTrip ? [1500, 2000, 2500] : [1000, 1500];
+              const bribeChoices = [1500, 2000, 2500];
               const bribeAmount = bribeChoices[Math.floor(Math.random() * bribeChoices.length)];
               sim.speed = 0;
               inputsRef.current.gas = false;
@@ -2371,7 +2573,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 bribeAmount,
               });
               soundEngine.playSiren(false);
-              addFeedMessage(`🚨 CHECKPOINT STOP (${nearbyCp.locationName}): Police asking for ₦${bribeAmount.toLocaleString()} settlement!`);
+              addFeedMessage(
+                `🚨 NIGHT CHECKPOINT STOP (${nearbyCp.locationName}): Police asking for ₦${bribeAmount.toLocaleString()} settlement!`
+              );
             }
           }
         }
@@ -2922,7 +3126,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 {/* Green Navigation Banner Card */}
                 <button
                   onClick={onOpenMap}
-                  className="w-full max-w-[215px] rounded-xl bg-emerald-950/90 border border-emerald-400/30 shadow-xl px-2.5 py-1.5 flex items-center gap-2 text-left active:scale-[0.98] transition-transform"
+                  className="w-full max-w-[225px] rounded-xl bg-emerald-950/90 border border-emerald-400/30 shadow-xl px-2.5 py-1.5 flex items-center gap-2 text-left active:scale-[0.98] transition-transform"
                 >
                   <div className="w-7 h-7 rounded-full bg-emerald-900/90 border border-emerald-400/40 flex items-center justify-center shrink-0">
                     <Flag className="w-3.5 h-3.5 text-white" />
@@ -2932,7 +3136,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       {currentJunction ? `${currentJunction.name} in ${distDisplay}` : 'Terminal Reached'}
                     </div>
                     <div className="text-[10px] text-emerald-200/85 truncate tabular-nums mt-0.5">
-                      {distDisplay} to go · about {etaMinutes} min
+                      {streetTelemetry &&
+                      streetTelemetry.upcomingTurnDirection !== 'STRAIGHT' &&
+                      streetTelemetry.upcomingTurnDistanceM <= 110
+                        ? `${streetTelemetry.upcomingTurnLabel} (${streetTelemetry.upcomingTurnDistanceM}m)`
+                        : `${distDisplay} to go · about ${etaMinutes} min`}
                     </div>
                   </div>
                 </button>
@@ -3493,12 +3701,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       {/* 🛣️ ACTIVE SHORTCUT BYPASS BANNER */}
       {!hideDrivingHud && isOnShortcut && !activeGasStation && (
         <div
-          className="absolute z-40 pointer-events-none bg-emerald-950/90 border border-emerald-400/90 rounded-full px-3 py-0.5 shadow-lg flex items-center gap-1.5 transition-all duration-300"
+          className="absolute z-40 pointer-events-none bg-emerald-950/92 border border-emerald-400/90 rounded-2xl px-3 py-1 shadow-lg flex items-center gap-2 transition-all duration-300 max-w-[90vw]"
           style={{ top: showTopHUD && !isDashHidden ? 242 : 12, left: '50%', transform: 'translateX(-50%)' }}
         >
-          <span className="text-[10px]">🛣️</span>
-          <span className="text-[9px] font-mono font-black text-emerald-300 whitespace-nowrap">
-            SHORTCUT BYPASS · 1.35x SPEED
+          <span className="text-xs shrink-0">
+            {activeShortcutMeta?.corridorType === 'MARKET_ALLEY' ? '🛍️' : '🛣️'}
+          </span>
+          <span className="text-[9px] font-mono font-black text-emerald-300 truncate">
+            {(activeShortcutMeta?.name || 'SIDE STREET BYPASS').toUpperCase()} ·{' '}
+            {(activeShortcutMeta?.speedMultiplier || 1.35).toFixed(2)}x
+            {activeShortcutMeta?.remainingMeters !== undefined ? ` · ${activeShortcutMeta.remainingMeters}m` : ''}
           </span>
         </div>
       )}

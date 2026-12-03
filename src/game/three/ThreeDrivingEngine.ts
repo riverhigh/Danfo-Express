@@ -634,6 +634,10 @@ export class ThreeDrivingEngine {
     if (z >= 2310 && z <= 2890) {
       maxX = Math.max(maxX, 25.5);
     }
+    // 8b. Branching Intersection #5: Yaba / Tejuosho Market Backstreet (z = 2950..3470 on Right -X side)
+    if (z >= 2950 && z <= 3470) {
+      minX = Math.min(minX, -25.5);
+    }
     // 9. Mechanic Drive-In Compound #1 (Baba Suwe Mechanic Yard at z = 95 on Left +X side)
     if (z >= 70 && z <= 120) {
       maxX = Math.max(maxX, 25.5);
@@ -711,8 +715,8 @@ export class ThreeDrivingEngine {
         isHardHit = true;
         collisionMsg = '🚧 Motor Park back wall! Shift to D to drive forward!';
       }
-      // Yellow perimeter curb wall separating park tarmac from main expressway (stops cleanly at z = 11.5 so exit gate z >= 12 is wide open)
-      if (newZ < 11.5 && newX > -14.2) {
+      // Yellow perimeter curb wall separating park tarmac from main expressway (stops at z = 8.5 so exit gate opens cleanly)
+      if (newZ < 8.5 && newX > -14.2) {
         newX = -14.2;
         collided = true;
         collisionMsg = '🚧 Motor Park Departure Platform curb! Drive forward to the Exit Gate!';
@@ -724,9 +728,9 @@ export class ThreeDrivingEngine {
         isHardHit = true;
         collisionMsg = '🚧 Motor Park boundary fence! Merge left through the gate onto the highway!';
       }
-      // Right side terminal buildings & parked Danfo buses at x < -23.0 (z = -20..26)
-      if (newX < -23.0 && newZ < 26.0) {
-        newX = -23.0;
+      // Right side terminal buildings & parked Danfo buses at x < -25.0 (z = -20..26)
+      if (newX < -25.0 && newZ < 26.0) {
+        newX = -25.0;
         collided = true;
         isHardHit = speedMps > 5.5;
         collisionMsg = '💥 Watch out! You bumped a parked Danfo bus in the terminal!';
@@ -755,12 +759,14 @@ export class ThreeDrivingEngine {
       // 3. Dynamic Corridor Bounds (handles 28m Expressway, Gas Stations, Mechanics & Shortcut Branches)
       const bounds = this.getAllowedRoadBounds(targetZ);
 
-      // Check Branching Shortcut Island Separators (shortcuts centered at ±22.5):
-      const isShortcutZone1 = targetZ >= 358 && targetZ <= 822; // Allen Ave (Right, lane -22.5)
-      const isShortcutZone2 = targetZ >= 678 && targetZ <= 1082; // Toyin St (Left, lane +22.5)
-      const isShortcutZone3 = targetZ >= 1298 && targetZ <= 1702; // Mushin (Right, lane -22.5)
-      const isShortcutZoneOshodi = targetZ >= 1738 && targetZ <= 2122; // Oshodi Central Market (Right, lane -22.5)
-      const isShortcutZone4 = targetZ >= 2338 && targetZ <= 2862; // Surulere (Left, lane +22.5)
+      // Check Branching Shortcut Island Separators (shortcuts centered at ±22.5), leaving mid-street 4-way crossroads open!
+      const isAtCrossroad = [550, 900, 1500, 1900, 2500, 3300].some((cz) => Math.abs(targetZ - cz) <= 22);
+      const isShortcutZone1 = !isAtCrossroad && targetZ >= 358 && targetZ <= 822; // Allen Ave (Right, lane -22.5)
+      const isShortcutZone2 = !isAtCrossroad && targetZ >= 678 && targetZ <= 1082; // Toyin St (Left, lane +22.5)
+      const isShortcutZone3 = !isAtCrossroad && targetZ >= 1298 && targetZ <= 1702; // Mushin (Right, lane -22.5)
+      const isShortcutZoneOshodi = !isAtCrossroad && targetZ >= 1738 && targetZ <= 2122; // Oshodi Central Market (Right, lane -22.5)
+      const isShortcutZone4 = !isAtCrossroad && targetZ >= 2338 && targetZ <= 2862; // Surulere (Left, lane +22.5)
+      const isShortcutZone5 = !isAtCrossroad && targetZ >= 2978 && targetZ <= 3442; // Yaba / Tejuosho (Right, lane -22.5)
 
       if (isShortcutZone1) {
         if (targetX > -14.8) {
@@ -773,7 +779,7 @@ export class ThreeDrivingEngine {
           if (newX > -17.8) {
             newX = -17.8;
             collided = true;
-            collisionMsg = '💥 Island divider barrier! Merge back only at the marked exit intersection!';
+            collisionMsg = '💥 Island divider barrier! Merge back only at the marked exit or crossroad!';
           } else if (newX < -26.0) {
             newX = -26.0;
             collided = true;
@@ -850,6 +856,24 @@ export class ThreeDrivingEngine {
             newX = 26.0;
             collided = true;
             collisionMsg = '💥 Roadside building scrape!';
+          }
+        }
+      } else if (isShortcutZone5) {
+        if (targetX > -14.8) {
+          if (newX < -12.8) {
+            newX = -12.8;
+            collided = true;
+            collisionMsg = '💥 Island divider curb! Enter Yaba / Tejuosho shortcut at the turnoff!';
+          }
+        } else {
+          if (newX > -17.8) {
+            newX = -17.8;
+            collided = true;
+            collisionMsg = '💥 Island divider barrier!';
+          } else if (newX < -26.0) {
+            newX = -26.0;
+            collided = true;
+            collisionMsg = '💥 Tejuosho market stall scrape!';
           }
         }
       } else {
@@ -968,6 +992,140 @@ export class ThreeDrivingEngine {
     return null;
   }
 
+  private static readonly SHORTCUT_CORRIDORS = [
+    {
+      id: 'sc-allen',
+      name: 'Allen Ave / Computer Village Bypass',
+      subtitle: 'EXPRESS BYPASS · EVADES MANGORO PATROL & BRIDGE BLOCK',
+      corridorType: 'EXPRESS_BYPASS' as const,
+      startZ: 340,
+      endZ: 840,
+      crossroadZ: 550,
+      side: 'RIGHT' as const,
+      laneCenterX: -22.5,
+      speedMultiplier: 1.38,
+      bonusNaira: 350,
+      bypassesCheckpoint: true,
+    },
+    {
+      id: 'sc-toyin',
+      name: 'Toyin St / Alausa Secretariat Link',
+      subtitle: 'COMMERCIAL LINK · SMOOTH BACKROAD TO IKEJA',
+      corridorType: 'COMMERCIAL_LINK' as const,
+      startZ: 660,
+      endZ: 1100,
+      crossroadZ: 900,
+      side: 'LEFT' as const,
+      laneCenterX: 22.5,
+      speedMultiplier: 1.35,
+      bonusNaira: 350,
+      bypassesCheckpoint: true,
+    },
+    {
+      id: 'sc-ladipo',
+      name: 'Mushin / Ladipo Auto Parts Alley',
+      subtitle: 'MARKET ALLEY · HAIL COMMUTERS & DODGE TUNNEL PATROL',
+      corridorType: 'MARKET_ALLEY' as const,
+      startZ: 1280,
+      endZ: 1720,
+      crossroadZ: 1500,
+      side: 'RIGHT' as const,
+      laneCenterX: -22.5,
+      speedMultiplier: 1.32,
+      bonusNaira: 400,
+      bypassesCheckpoint: true,
+    },
+    {
+      id: 'sc-oshodi',
+      name: 'Oshodi Central Market Passage',
+      subtitle: 'MARKET ALLEY · STREET HAILERS ON BOTH SIDES',
+      corridorType: 'MARKET_ALLEY' as const,
+      startZ: 1720,
+      endZ: 2140,
+      crossroadZ: 1900,
+      side: 'RIGHT' as const,
+      laneCenterX: -22.5,
+      speedMultiplier: 1.35,
+      bonusNaira: 450,
+      bypassesCheckpoint: false,
+    },
+    {
+      id: 'sc-surulere',
+      name: 'Surulere / Bode Thomas Express Link',
+      subtitle: 'EXPRESS BYPASS · STADIUM BACKROAD (+42% SPEED)',
+      corridorType: 'EXPRESS_BYPASS' as const,
+      startZ: 2320,
+      endZ: 2880,
+      crossroadZ: 2500,
+      side: 'LEFT' as const,
+      laneCenterX: 22.5,
+      speedMultiplier: 1.42,
+      bonusNaira: 450,
+      bypassesCheckpoint: true,
+    },
+    {
+      id: 'sc-yaba',
+      name: 'Yaba / Tejuosho Market Backstreet',
+      subtitle: 'MARKET ALLEY · CUTS THROUGH OJUELEGBA CROSSROAD',
+      corridorType: 'MARKET_ALLEY' as const,
+      startZ: 2960,
+      endZ: 3460,
+      crossroadZ: 3300,
+      side: 'RIGHT' as const,
+      laneCenterX: -22.5,
+      speedMultiplier: 1.38,
+      bonusNaira: 500,
+      bypassesCheckpoint: true,
+    },
+  ];
+
+  public getActiveShortcutInfo(): {
+    active: boolean;
+    id: string;
+    name: string;
+    corridorType: 'EXPRESS_BYPASS' | 'MARKET_ALLEY' | 'COMMERCIAL_LINK';
+    speedMultiplier: number;
+    bonusNaira: number;
+    bypassesCheckpoint: boolean;
+    remainingMeters: number;
+    side: 'LEFT' | 'RIGHT';
+  } | null {
+    if (!this.busRoot) return null;
+    const x = this.busRoot.position.x;
+    const z = this.busRoot.position.z;
+    if (Math.abs(x) <= 14.4) return null;
+    const matched = ThreeDrivingEngine.SHORTCUT_CORRIDORS.find(
+      (sc) =>
+        z >= sc.startZ - 15 &&
+        z <= sc.endZ + 15 &&
+        ((sc.side === 'RIGHT' && x < -14.4) || (sc.side === 'LEFT' && x > 14.4))
+    );
+    if (!matched) {
+      return {
+        active: true,
+        id: 'sc-side',
+        name: x < 0 ? 'Right Market Side Street' : 'Left Commercial Side Street',
+        corridorType: 'COMMERCIAL_LINK',
+        speedMultiplier: 1.32,
+        bonusNaira: 300,
+        bypassesCheckpoint: true,
+        remainingMeters: 80,
+        side: x < 0 ? 'RIGHT' : 'LEFT',
+      };
+    }
+    return {
+      active: true,
+      id: matched.id,
+      name: matched.name,
+      corridorType: matched.corridorType,
+      speedMultiplier: matched.speedMultiplier,
+      bonusNaira: matched.bonusNaira,
+      bypassesCheckpoint: matched.bypassesCheckpoint,
+      remainingMeters: Math.max(0, Math.round(matched.endZ - z)),
+      side: matched.side,
+    };
+  }
+
   /**
    * Returns true when the player is actively driving along one of the off-highway branching shortcut streets
    */
@@ -1020,6 +1178,7 @@ export class ThreeDrivingEngine {
         [18.5, 880, 16, 480],   // Shortcut #2: Toyin St / Alausa (z = 660..1100, x > 0)
         [-18.5, 1540, 16, 560], // Shortcut #3: Mushin / Ladipo (z = 1280..1800, x < 0)
         [18.5, 2600, 16, 600],  // Shortcut #4: Surulere / Bode Thomas (z = 2320..2880, x > 0)
+        [-18.5, 3210, 16, 540], // Shortcut #5: Yaba / Tejuosho Backstreet (z = 2960..3460, x < 0)
         [-14.5, 210, 14, 60],   // Gas Station #1 Pull-Off Bay (z = 210)
         [14.5, 520, 14, 60],    // Gas Station #2 Pull-Off Bay (z = 520)
         [14.5, 1750, 14, 60],   // Gas Station #3 Pull-Off Bay (z = 1750)
@@ -1543,48 +1702,7 @@ export class ThreeDrivingEngine {
     const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     const greenNeonMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
 
-    const shortcutConfigs = [
-      {
-        name: 'ALLEN AVE / COMPUTER VILLAGE BYPASS',
-        subtitle: 'TURN RIGHT ↪ BYPASS GO-SLOW TRAFFIC (+35% SPEED)',
-        startZ: 340,
-        endZ: 840,
-        side: 'RIGHT' as const,
-        laneCenterX: -22.5,
-      },
-      {
-        name: 'TOYIN ST / ALAUSA SECRETARIAT LINK',
-        subtitle: 'TURN LEFT ↩ FAST COMMERCIAL CORRIDOR (+35% SPEED)',
-        startZ: 660,
-        endZ: 1100,
-        side: 'LEFT' as const,
-        laneCenterX: 22.5,
-      },
-      {
-        name: 'MUSHIN / LADIPO AUTO PARTS BYPASS',
-        subtitle: 'TURN RIGHT ↪ INNER-STREET SHORTCUT (+35% SPEED)',
-        startZ: 1280,
-        endZ: 1720,
-        side: 'RIGHT' as const,
-        laneCenterX: -22.5,
-      },
-      {
-        name: 'OSHODI CENTRAL MARKET SHORTCUT',
-        subtitle: 'TURN RIGHT ↪ VENDORS ON BOTH SIDES • SLOW CRAWL (+35% PROGRESS)',
-        startZ: 1720,
-        endZ: 2140,
-        side: 'RIGHT' as const,
-        laneCenterX: -22.5,
-      },
-      {
-        name: 'SURULERE / BODE THOMAS EXPRESS LINK',
-        subtitle: 'TURN LEFT ↩ STADIUM BYPASS CORRIDOR (+35% SPEED)',
-        startZ: 2320,
-        endZ: 2880,
-        side: 'LEFT' as const,
-        laneCenterX: 22.5,
-      },
-    ];
+    const shortcutConfigs = ThreeDrivingEngine.SHORTCUT_CORRIDORS;
 
     shortcutConfigs.forEach((sc) => {
       const group = new THREE.Group();
@@ -1597,6 +1715,12 @@ export class ThreeDrivingEngine {
       entryRoad.rotation.x = -Math.PI / 2;
       entryRoad.position.set(sideSign * 20.5, 0.03, sc.startZ);
       group.add(entryRoad);
+
+      // 1b. Mid-Corridor Crossroad Link at crossroadZ linking side street back to main expressway!
+      const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(16, 26), shortcutMat);
+      crossRoad.rotation.x = -Math.PI / 2;
+      crossRoad.position.set(sideSign * 20.5, 0.03, sc.crossroadZ);
+      group.add(crossRoad);
 
       // 2. Main Parallel District Street Box cutting through urban buildings (z = startZ..endZ)
       const bypassRoad = new THREE.Mesh(new THREE.PlaneGeometry(10.5, lengthZ), shortcutMat);
@@ -1616,6 +1740,19 @@ export class ThreeDrivingEngine {
         dash.rotation.x = -Math.PI / 2;
         dash.position.set(sc.laneCenterX, 0.05, z);
         group.add(dash);
+      }
+
+      // Subtle painted yellow market speed-bump strips along Market Alley corridors
+      if (sc.corridorType === 'MARKET_ALLEY') {
+        for (let sz = sc.startZ + 90; sz < sc.endZ - 60; sz += 140) {
+          if (Math.abs(sz - sc.crossroadZ) < 30) continue;
+          const bump = new THREE.Mesh(
+            new THREE.BoxGeometry(8.5, 0.08, 0.7),
+            new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 })
+          );
+          bump.position.set(sc.laneCenterX, 0.04, sz);
+          group.add(bump);
+        }
       }
 
       const miniMapPath = new THREE.Mesh(
@@ -1662,7 +1799,7 @@ export class ThreeDrivingEngine {
       });
 
       // 6. Overhead Intersection Entrance & Rejoin Signboards
-      const entrySignTex = createSignboardTexture(sc.name, sc.subtitle, '#15803d');
+      const entrySignTex = createSignboardTexture(sc.name.toUpperCase(), sc.subtitle, '#15803d');
       const entrySign = new THREE.Mesh(
         new THREE.BoxGeometry(11.5, 2.3, 0.32),
         new THREE.MeshStandardMaterial({ map: entrySignTex, roughness: 0.3 })
@@ -1678,7 +1815,7 @@ export class ThreeDrivingEngine {
       exitSign.position.set(sideSign * 20.5, 5.8, sc.endZ - 6);
       group.add(exitSign);
 
-      // 7. Dense Urban District Buildings along the Shortcut Street
+      // 7. Dense Urban District Buildings along the Shortcut Street (skip crossroadZ gap so players drive straight through!)
       const shortcutBuildings = [
         ['ALLEN ROUNDABOUT PLAZA', '#0f766e'],
         ['BALA SUYA & SHAWARMA SPOT', '#b91c1c'],
@@ -1688,6 +1825,7 @@ export class ThreeDrivingEngine {
         ['SURULERE SHOPPING ARCADE', '#15803d'],
       ];
       for (let bz = sc.startZ + 28; bz < sc.endZ - 26; bz += 26) {
+        if (Math.abs(bz - sc.crossroadZ) < 24) continue;
         const bInfo = shortcutBuildings[Math.abs(Math.round(bz)) % shortcutBuildings.length];
         const bTex = createBuildingFacadeTexture(bInfo[0], bInfo[1]);
         const bHeight = 14 + (bz % 10);
@@ -8559,6 +8697,41 @@ export class ThreeDrivingEngine {
     ctx.fillStyle = isNight ? '#334155' : '#cbd5e1';
     ctx.fillRect(roadLeftX - 2, 0, 2, h);
     ctx.fillRect(roadRightX, 0, 2, h);
+
+    // Branching Shortcut Streets & 4-Way Crossroad Connectors
+    ThreeDrivingEngine.SHORTCUT_CORRIDORS.forEach((sc) => {
+      if (sc.endZ < busZ - 55 || sc.startZ > busZ + 135) return;
+      const laneW = 10.5 * pxPerMeter;
+      const scScreenX = cx - (sc.laneCenterX - busX) * pxPerMeter;
+      const yTop = cy - (sc.endZ - busZ) * pxPerMeter;
+      const yBot = cy - (sc.startZ - busZ) * pxPerMeter;
+      const segH = Math.max(4, yBot - yTop);
+
+      // Side street asphalt & emerald/amber accent strip
+      ctx.fillStyle = sc.corridorType === 'MARKET_ALLEY' ? 'rgba(245, 158, 11, 0.38)' : 'rgba(16, 185, 129, 0.42)';
+      ctx.fillRect(scScreenX - laneW / 2, yTop, laneW, segH);
+
+      ctx.strokeStyle = sc.corridorType === 'MARKET_ALLEY' ? '#f59e0b' : '#10b981';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(scScreenX, yTop);
+      ctx.lineTo(scScreenX, yBot);
+      ctx.stroke();
+
+      // Draw Entry, Mid Crossroad & Exit connector bars linking expressway to side street
+      const expressEdgeX = cx - ((sc.side === 'RIGHT' ? -13.5 : 13.5) - busX) * pxPerMeter;
+      [sc.startZ, sc.crossroadZ, sc.endZ].forEach((cz, idx) => {
+        const dz = cz - busZ;
+        if (dz < -50 || dz > 130) return;
+        const sy = cy - dz * pxPerMeter;
+        ctx.strokeStyle = idx === 1 ? '#38bdf8' : '#22c55e';
+        ctx.lineWidth = idx === 1 ? 2.5 : 3.5;
+        ctx.beginPath();
+        ctx.moveTo(expressEdgeX, sy);
+        ctx.lineTo(scScreenX, sy);
+        ctx.stroke();
+      });
+    });
 
     // Double Yellow Center Divider (x = 0)
     const centerDivX = cx + busX * pxPerMeter;

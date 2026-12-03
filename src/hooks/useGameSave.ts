@@ -30,6 +30,8 @@ export interface SaveData {
   lastPlayedAt: string;
   unlockedHouses: HouseTierId[];
   activeHouseId: HouseTierId;
+  homeTierIndex: number;
+  ownedFurniture: string[];
   worldMinutes?: number;
   busDurability?: number;
   needs: {
@@ -89,6 +91,8 @@ export const DEFAULT_SAVE: SaveData = {
   lastPlayedAt: new Date().toISOString(),
   unlockedHouses: ['FACE_ME_I_SLAP_YOU'],
   activeHouseId: 'FACE_ME_I_SLAP_YOU',
+  homeTierIndex: 0,
+  ownedFurniture: [],
   worldMinutes: 480,
   busDurability: 100,
   needs: { hunger: 100, energy: 100, fun: 100, social: 100, hygiene: 100, bladder: 100 },
@@ -141,6 +145,13 @@ function normalizeSave(raw: any): SaveData {
       Array.isArray(parsed.unlockedHouses) && parsed.unlockedHouses.length > 0
         ? parsed.unlockedHouses
         : DEFAULT_SAVE.unlockedHouses,
+    homeTierIndex:
+      typeof parsed.homeTierIndex === 'number' && !isNaN(parsed.homeTierIndex)
+        ? Math.max(0, Math.min(3, Math.round(parsed.homeTierIndex)))
+        : 0,
+    ownedFurniture: Array.isArray(parsed.ownedFurniture)
+      ? parsed.ownedFurniture.filter((id: unknown): id is string => typeof id === 'string')
+      : [],
     busColorHex: parsed.busColorHex || DEFAULT_SAVE.busColorHex,
     busStripeColorHex: parsed.busStripeColorHex || DEFAULT_SAVE.busStripeColorHex,
     busUpgrades: { ...DEFAULT_UPGRADES, ...(parsed.busUpgrades || {}) },
@@ -262,6 +273,11 @@ export function useGameSave() {
         upgrades[payload.starterUpgrade] = true;
       }
 
+      const allowedStarter: BusModelId =
+        payload.selectedBusId === 'TOYOTA_TOWNACE' || payload.selectedBusId === 'KEKE_NAPEP'
+          ? payload.selectedBusId
+          : 'RUSTIC_VAN';
+
       const freshSave: SaveData = normalizeSave({
         ...DEFAULT_SAVE,
         walletNaira: 5000,
@@ -271,13 +287,15 @@ export function useGameSave() {
         needsEndOfDayDeposit: false,
         playerName: payload.playerName.trim() || 'Driver',
         playerGender: payload.playerGender,
-        ownedVehicles: ['RUSTIC_VAN'],
-        selectedBusId: 'RUSTIC_VAN',
+        ownedVehicles: [allowedStarter],
+        selectedBusId: allowedStarter,
         busColorHex: '#facc15',
         busStripeColorHex: payload.busStripeColorHex || '#111317',
         busUpgrades: upgrades,
         drivingControlMode: payload.drivingControlMode || 'STEERING_WHEEL',
         totalShiftsCompleted: 0,
+        homeTierIndex: 0,
+        ownedFurniture: [],
         worldMinutes: 480,
         busDurability: 100,
         lastPlayedAt: new Date().toISOString(),

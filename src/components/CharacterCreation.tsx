@@ -76,7 +76,7 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
     onComplete({
       playerName: cleanName,
       playerGender: gender,
-      selectedBusId: 'RUSTIC_VAN',
+      selectedBusId,
       busColorHex: '#facc15',
       busStripeColorHex,
       drivingControlMode,
@@ -200,14 +200,15 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
         {step === 2 && (
           <div className="space-y-4">
             <p className="text-xs sm:text-sm text-stone-400 text-center">
-              Every driver starts from scratch (0 Cred) in the classic <strong className="text-amber-300">Rustic Danfo Van</strong>. Earn Street Cred &amp; Naira to unlock other vehicles!
+              Pick your starter ride (tune-up ready!). Earn Street Cred &amp; Naira to unlock heavy Sprinters, Coasters, and street racers.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {STARTER_BUS_IDS.map((bId) => {
                 const bus = BUS_PRESETS[bId];
                 if (!bus) return null;
-                const isLocked = bId !== 'RUSTIC_VAN';
+                const isStarterUnlocked = bId === 'RUSTIC_VAN' || bId === 'TOYOTA_TOWNACE' || bId === 'KEKE_NAPEP';
+                const isLocked = !isStarterUnlocked;
                 const isSelected = !isLocked && selectedBusId === bId;
                 return (
                   <button

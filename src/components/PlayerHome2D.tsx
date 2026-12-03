@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
+  Armchair,
   Bed,
   Eye,
   EyeOff,
   Home,
   Lock,
   RotateCcw,
+  ShoppingBag,
   Smartphone,
   Sparkles,
   Tv,
@@ -15,9 +17,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { GameState } from '../types/game';
+import { soundEngine } from '../audio/soundEngine';
 
 interface PlayerHome2DProps {
   gameState: GameState;
+  homeTierIndex?: number;
+  ownedFurniture?: string[];
+  onUpdateHomeState?: (updates: { homeTierIndex?: number; ownedFurniture?: string[] }) => void;
   onUpdateWalletAndCred: (walletDelta: number, credDelta?: number, staminaSet?: number) => void;
   onGoToDrive: () => void;
   onOpenPhone: () => void;
@@ -29,22 +35,95 @@ interface PlayerHome2DProps {
 
 const HOME_UPGRADE_TIERS = [
   {
-    id: 'starter_minor',
-    name: 'Mushin Starter Room & Bath',
-    location: 'Minor Bedroom + Minor Bath',
+    id: 'starter_single_room',
+    name: 'Mushin Single Room (Face-Me-I-Face-You)',
+    location: '1 Room Only · Floor Mat Starter',
     purchaseCostNaira: 0,
+  },
+  {
+    id: 'foyer_private_bath',
+    name: 'Room + Private Bath & Passage',
+    location: 'Unlocks Minor Bathroom + Entrance Foyer',
+    purchaseCostNaira: 18000,
   },
   {
     id: 'living_kitchen',
     name: 'Oshodi Pool Lounge & Dining Flat',
     location: 'Unlocks Main Living Room + Kitchen/Dining',
-    purchaseCostNaira: 35000,
+    purchaseCostNaira: 45000,
   },
   {
     id: 'studio_master',
     name: 'Ikeja Full 7-Room Studio Penthouse',
     location: 'Unlocks Major Studio Bedroom + Master Bath',
-    purchaseCostNaira: 95000,
+    purchaseCostNaira: 110000,
+  },
+];
+
+export interface FurnitureCatalogItem {
+  id: string;
+  name: string;
+  priceNaira: number;
+  perk: string;
+  category: 'SLEEP' | 'UTILITY' | 'COMFORT';
+}
+
+const HOME_FURNITURE_CATALOG: FurnitureCatalogItem[] = [
+  {
+    id: 'mattress_foam',
+    name: 'Vitafoam Floor Mattress',
+    priceNaira: 4500,
+    perk: 'Replaces thin floor mat · Sleep restores 88% Energy',
+    category: 'SLEEP',
+  },
+  {
+    id: 'bed_frame_wooden',
+    name: 'Wooden Single Bed & Bedding',
+    priceNaira: 12000,
+    perk: 'Proper bed frame + pillows · Sleep restores 100% Energy',
+    category: 'SLEEP',
+  },
+  {
+    id: 'nightstand_lamp',
+    name: 'Bedside Nightstand & Warm Lamp',
+    priceNaira: 5500,
+    perk: 'Warm bedside lighting & storage beside your mat/bed',
+    category: 'COMFORT',
+  },
+  {
+    id: 'standing_fan',
+    name: 'OX Standing Pedestal Fan',
+    priceNaira: 8000,
+    perk: 'Beats Lagos heat · +10% bonus rest efficiency',
+    category: 'UTILITY',
+  },
+  {
+    id: 'lounge_rug_chair',
+    name: 'Cozy Area Rug & Armchair',
+    priceNaira: 9500,
+    perk: 'Turns concrete corner into a warm sitting nook',
+    category: 'COMFORT',
+  },
+  {
+    id: 'wardrobe_cabinet',
+    name: 'Twin-Door Wooden Wardrobe',
+    priceNaira: 11000,
+    perk: 'Keep fresh shirts pressed (+3 Street Cred after sleep)',
+    category: 'COMFORT',
+  },
+  {
+    id: 'mini_fridge_cooker',
+    name: 'Camp Gas Cooker & Mini Fridge',
+    priceNaira: 14500,
+    perk: 'Unlocks Home Cooking (₦800 Indomie/Jollof) in your room!',
+    category: 'UTILITY',
+  },
+  {
+    id: 'tv_stand_console',
+    name: '32" LED TV & Wooden Stand',
+    priceNaira: 18000,
+    perk: 'Unlocks Watch TV relaxation right inside your single room!',
+    category: 'UTILITY',
   },
 ];
 
@@ -69,16 +148,16 @@ interface RoomDef {
 const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'bedroom_minor',
-    name: 'Minor Bedroom (Starter Room)',
+    name: 'Single Room (Starter)',
     tierRequired: 0,
     bounds: { minX: -11, maxX: -4, minZ: 2.5, maxZ: 9.5 },
     center: { x: -7.5, z: 6.0 },
-    description: 'Single bed with simplified bedding, nightstand & wall globe light',
+    description: 'Your starter single room — sleep on your mat or furnish it with money!',
   },
   {
     id: 'bathroom_minor',
-    name: 'Minor Bathroom',
-    tierRequired: 0,
+    name: 'Private Bathroom',
+    tierRequired: 1,
     bounds: { minX: -11, maxX: -6, minZ: -2.5, maxZ: 2.5 },
     center: { x: -8.5, z: 0.0 },
     description: 'Standing toilet, sink & small trash bin on patterned square tile',
@@ -86,15 +165,15 @@ const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'entrance_area',
     name: 'Entrance Foyer',
-    tierRequired: 0,
+    tierRequired: 1,
     bounds: { minX: -6, maxX: -2, minZ: -2.5, maxZ: 2.5 },
     center: { x: -4.0, z: 0.0 },
-    description: 'Simplified welcome mat & clean wall hooks',
+    description: 'Private passage foyer with welcome mat & wall hooks',
   },
   {
     id: 'kitchen_dining_area',
     name: 'Kitchen & Dining Area',
-    tierRequired: 1,
+    tierRequired: 2,
     bounds: { minX: -11, maxX: -2, minZ: -9.5, maxZ: -2.5 },
     center: { x: -6.5, z: -6.0 },
     description: 'Circular dining table with 4 chairs & microwave on stand',
@@ -102,7 +181,7 @@ const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'main_living_recreation_room',
     name: 'Main Living & Recreation Room',
-    tierRequired: 1,
+    tierRequired: 2,
     bounds: { minX: -2, maxX: 11, minZ: -9.5, maxZ: 1.5 },
     center: { x: 4.5, z: -4.0 },
     description: 'Pool table with green felt, black multi-seater sofa, flat-screen TV & concentric round rug',
@@ -110,7 +189,7 @@ const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'bedroom_major_studio',
     name: 'Major Studio Bedroom',
-    tierRequired: 2,
+    tierRequired: 3,
     bounds: { minX: -4, maxX: 6.5, minZ: 1.5, maxZ: 9.5 },
     center: { x: 1.2, z: 5.5 },
     description: 'Double bed with purple bedding, modern PC work desk & standing circular ring light',
@@ -118,7 +197,7 @@ const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'bathroom_major',
     name: 'Master Bathroom',
-    tierRequired: 2,
+    tierRequired: 3,
     bounds: { minX: 6.5, maxX: 11, minZ: 1.5, maxZ: 9.5 },
     center: { x: 8.75, z: 5.5 },
     description: 'White bathtub, standing toilet & sink unit on patterned square tile',
@@ -189,6 +268,9 @@ function createConcentricRugTexture(): THREE.CanvasTexture {
 
 export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   gameState,
+  homeTierIndex = 0,
+  ownedFurniture = [],
+  onUpdateHomeState,
   onUpdateWalletAndCred,
   onGoToDrive,
   onOpenPhone,
@@ -203,20 +285,23 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [cleanModelOnly, setCleanModelOnly] = useState<boolean>(false);
-  // Default to false so player STARTS IN SINGLE ROOM (Face-Me-I-Face-You), with luxury rooms locked!
+  // Strictly default to Tier 0 Single Room (Mat only) in new games
   const [showAllRoomsUnveiled, setShowAllRoomsUnveiled] = useState<boolean>(false);
   const [activeRoom, setActiveRoom] = useState<RoomId>('bedroom_minor');
   const [statusToast, setStatusToast] = useState<string>(
-    '🏠 Welcome home! Drag to orbit the 3D isometric apartment or click any room floor to walk.'
+    '🏠 Starter Single Room: Only a floor mat for now — earn Naira to buy furniture & expand rooms!'
   );
-  const [showUpgradeDrawer, setShowUpgradeDrawer] = useState<boolean>(false);
-  const [unlockedTierIndex, setUnlockedTierIndex] = useState<number>(() => {
-    try {
-      return Number(localStorage.getItem('danfo_home_3d_tier') || '0') || 0;
-    } catch {
-      return 0;
-    }
-  });
+  const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE'>('NONE');
+  const [unlockedTierIndex, setUnlockedTierIndex] = useState<number>(homeTierIndex);
+  const [furnitureIds, setFurnitureIds] = useState<string[]>(ownedFurniture);
+
+  useEffect(() => {
+    setUnlockedTierIndex(homeTierIndex);
+  }, [homeTierIndex]);
+
+  useEffect(() => {
+    setFurnitureIds(ownedFurniture);
+  }, [ownedFurniture]);
 
   const playerTargetRef = useRef<{ x: number; z: number }>({ x: -7.5, z: 6.0 });
   const playerPosRef = useRef<{ x: number; z: number; yaw: number }>({ x: -7.5, z: 6.0, yaw: 0 });
@@ -226,6 +311,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     zoom: 1.05,
   });
   const roomVeilMeshesRef = useRef<Record<string, THREE.Mesh>>({});
+  const furnitureGroupsRef = useRef<Record<string, THREE.Object3D>>({});
+  const unlockedTierRef = useRef<number>(unlockedTierIndex);
+  const showAllRoomsRef = useRef<boolean>(showAllRoomsUnveiled);
+  unlockedTierRef.current = unlockedTierIndex;
+  showAllRoomsRef.current = showAllRoomsUnveiled;
 
   // Sync room lock veils when showAllRoomsUnveiled or unlockedTierIndex changes
   useEffect(() => {
@@ -236,6 +326,30 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       mesh.visible = !showAllRoomsUnveiled && isLocked;
     });
   }, [showAllRoomsUnveiled, unlockedTierIndex]);
+
+  // Sync 3D furniture visibility inside the player's room without recreating WebGL context
+  useEffect(() => {
+    const ownedSet = new Set(furnitureIds);
+    const groups = furnitureGroupsRef.current;
+    const hasWoodenBed = ownedSet.has('bed_frame_wooden');
+    const hasFoamMattress = ownedSet.has('mattress_foam');
+
+    if (groups.floor_mat) {
+      groups.floor_mat.visible = !hasWoodenBed && !hasFoamMattress;
+    }
+    if (groups.mattress_foam) {
+      groups.mattress_foam.visible = hasFoamMattress && !hasWoodenBed;
+    }
+    if (groups.bed_frame_wooden) {
+      groups.bed_frame_wooden.visible = hasWoodenBed;
+    }
+    HOME_FURNITURE_CATALOG.forEach((item) => {
+      if (item.id === 'mattress_foam' || item.id === 'bed_frame_wooden') return;
+      if (groups[item.id]) {
+        groups[item.id].visible = ownedSet.has(item.id);
+      }
+    });
+  }, [furnitureIds]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -918,34 +1032,174 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       scene.add(ringGroup);
     }
 
-    // 13. ROOM 5: BEDROOM MINOR (Starter Room: Single bed with simplified bedding + nightstand)
+    // 13. ROOM 5: STARTER SINGLE ROOM (Starts with ONLY a woven floor mat — NO bed until bought!)
     {
+      const fMap: Record<string, THREE.Object3D> = {};
+      const ownedInit = new Set(furnitureIds);
+
+      // (A) DEFAULT STARTER WOVEN SLEEPING MAT (No bed!)
+      const floorMatGroup = new THREE.Group();
+      floorMatGroup.position.set(-8.8, 0, 7.15);
+      const matBase = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.045, 2.35), flatMat('#d6b88d', 0.92));
+      matBase.position.y = 0.035;
+      matBase.receiveShadow = true;
+      floorMatGroup.add(matBase);
+      // Woven red/green border strips on the mat
+      const trimL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.052, 2.36), flatMat('#b91c1c'));
+      trimL.position.set(-0.56, 0.038, 0);
+      const trimR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.052, 2.36), flatMat('#15803d'));
+      trimR.position.set(0.56, 0.038, 0);
+      floorMatGroup.add(trimL, trimR);
+      // Rolled cloth/wrapper headrest
+      const matRoll = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.12, 0.92, 10),
+        flatMat('#e2e8f0')
+      );
+      matRoll.rotation.z = Math.PI / 2;
+      matRoll.position.set(0, 0.12, 0.95);
+      floorMatGroup.add(matRoll);
+      floorMatGroup.visible = !ownedInit.has('mattress_foam') && !ownedInit.has('bed_frame_wooden');
+      scene.add(floorMatGroup);
+      fMap.floor_mat = floorMatGroup;
+
+      // (B) VITAFOAM FLOOR MATTRESS (Purchasable upgrade ₦4,500)
+      const foamGroup = new THREE.Group();
+      foamGroup.position.set(-8.8, 0, 7.15);
+      const foamPad = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.24, 2.5), flatMat('#2563eb', 0.85));
+      foamPad.position.y = 0.14;
+      foamPad.castShadow = true;
+      foamGroup.add(foamPad);
+      const foamPillow = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.13, 0.45), flatMat('#f8fafc'));
+      foamPillow.position.set(0, 0.3, 0.95);
+      foamGroup.add(foamPillow);
+      foamGroup.visible = ownedInit.has('mattress_foam') && !ownedInit.has('bed_frame_wooden');
+      scene.add(foamGroup);
+      fMap.mattress_foam = foamGroup;
+
+      // (C) WOODEN SINGLE BED FRAME + BEDDING (Purchasable upgrade ₦12,000)
       const minorBedGroup = new THREE.Group();
       minorBedGroup.position.set(-8.8, 0, 7.2);
-
       const frame = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.34, 2.8), flatMat('#5c3a21'));
       frame.position.y = 0.2;
       frame.castShadow = true;
       minorBedGroup.add(frame);
-
+      const headboard = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.95, 0.16), flatMat('#451a03'));
+      headboard.position.set(0, 0.55, 1.35);
+      minorBedGroup.add(headboard);
       const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.24, 2.65), flatMat('#cbd5e1'));
       mattress.position.y = 0.46;
       minorBedGroup.add(mattress);
-
       const blanket = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.26, 1.75), flatMat('#3b82f6'));
       blanket.position.set(0, 0.48, -0.4);
       minorBedGroup.add(blanket);
-
       const pillow = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.5), flatMat('#f8fafc'));
       pillow.position.set(0, 0.62, 0.92);
       minorBedGroup.add(pillow);
+      minorBedGroup.visible = ownedInit.has('bed_frame_wooden');
       scene.add(minorBedGroup);
+      fMap.bed_frame_wooden = minorBedGroup;
 
-      // Nightstand
+      // (D) NIGHTSTAND & WARM LAMP (Purchasable ₦5,500)
+      const nsGroup = new THREE.Group();
+      nsGroup.position.set(-6.8, 0, 8.35);
       const nightstand = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.62, 0.75), flatMat('#78350f'));
-      nightstand.position.set(-6.8, 0.32, 8.2);
+      nightstand.position.y = 0.32;
       nightstand.castShadow = true;
-      scene.add(nightstand);
+      nsGroup.add(nightstand);
+      const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.2, 8), flatMat('#1e293b'));
+      lampBase.position.y = 0.72;
+      const lampShade = new THREE.Mesh(
+        new THREE.ConeGeometry(0.24, 0.32, 10, 1, false),
+        new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 0.9 })
+      );
+      lampShade.position.y = 0.98;
+      nsGroup.add(lampBase, lampShade);
+      nsGroup.visible = ownedInit.has('nightstand_lamp');
+      scene.add(nsGroup);
+      fMap.nightstand_lamp = nsGroup;
+
+      // (E) OX STANDING PEDESTAL FAN (Purchasable ₦8,000)
+      const fanGroup = new THREE.Group();
+      fanGroup.position.set(-10.1, 0, 3.7);
+      const fanBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.08, 12), flatMat('#0f172a'));
+      fanBase.position.y = 0.05;
+      const fanPole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.35, 8), flatMat('#94a3b8'));
+      fanPole.position.y = 0.72;
+      const fanCage = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.36, 0.16, 12),
+        flatMat('#cbd5e1', 0.4, 0.4)
+      );
+      fanCage.rotation.x = Math.PI / 2;
+      fanCage.rotation.z = -0.5;
+      fanCage.position.y = 1.48;
+      fanGroup.add(fanBase, fanPole, fanCage);
+      fanGroup.visible = ownedInit.has('standing_fan');
+      scene.add(fanGroup);
+      fMap.standing_fan = fanGroup;
+
+      // (F) COZY RUG & ARMCHAIR (Purchasable ₦9,500)
+      const rugChairGroup = new THREE.Group();
+      rugChairGroup.position.set(-5.3, 0, 3.85);
+      const roomRug = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.03, 1.6), flatMat('#991b1b', 0.95));
+      roomRug.position.set(-0.3, 0.03, 0.3);
+      rugChairGroup.add(roomRug);
+      const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.95), flatMat('#334155'));
+      chairSeat.position.set(0.15, 0.24, 0);
+      chairSeat.castShadow = true;
+      const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.6, 0.2), flatMat('#1e293b'));
+      chairBack.position.set(0.15, 0.65, -0.38);
+      rugChairGroup.add(chairSeat, chairBack);
+      rugChairGroup.visible = ownedInit.has('lounge_rug_chair');
+      scene.add(rugChairGroup);
+      fMap.lounge_rug_chair = rugChairGroup;
+
+      // (G) TWIN-DOOR WOODEN WARDROBE (Purchasable ₦11,000)
+      const wardGroup = new THREE.Group();
+      wardGroup.position.set(-5.1, 0, 8.75);
+      const wardBody = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.15, 0.72), flatMat('#5c3a21'));
+      wardBody.position.y = 1.08;
+      wardBody.castShadow = true;
+      const wardSplit = new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.0, 0.74), flatMat('#29170a'));
+      wardSplit.position.y = 1.08;
+      wardGroup.add(wardBody, wardSplit);
+      wardGroup.visible = ownedInit.has('wardrobe_cabinet');
+      scene.add(wardGroup);
+      fMap.wardrobe_cabinet = wardGroup;
+
+      // (H) CAMP GAS COOKER & MINI FRIDGE (Purchasable ₦14,500)
+      const cookGroup = new THREE.Group();
+      cookGroup.position.set(-10.1, 0, 8.75);
+      const miniFridge = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.05, 0.72), flatMat('#e2e8f0'));
+      miniFridge.position.set(-0.15, 0.54, 0);
+      miniFridge.castShadow = true;
+      const gasCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.55, 10), flatMat('#0284c7'));
+      gasCyl.position.set(0.62, 0.28, 0);
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.18, 0.22, 10), flatMat('#94a3b8', 0.3, 0.6));
+      pot.position.set(0.62, 0.66, 0);
+      cookGroup.add(miniFridge, gasCyl, pot);
+      cookGroup.visible = ownedInit.has('mini_fridge_cooker');
+      scene.add(cookGroup);
+      fMap.mini_fridge_cooker = cookGroup;
+
+      // (I) 32" LED TV & STAND (Purchasable ₦18,000)
+      const roomTvGroup = new THREE.Group();
+      roomTvGroup.position.set(-4.55, 0, 5.9);
+      const standMesh = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 1.5), flatMat('#78350f'));
+      standMesh.position.y = 0.28;
+      standMesh.castShadow = true;
+      const tvBody = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.85, 1.35), flatMat('#09090b'));
+      tvBody.position.set(0.05, 1.02, 0);
+      const tvGlow = new THREE.Mesh(
+        new THREE.BoxGeometry(0.04, 0.76, 1.25),
+        new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#38bdf8', emissiveIntensity: 0.55 })
+      );
+      tvGlow.position.set(0.0, 1.02, 0);
+      roomTvGroup.add(standMesh, tvBody, tvGlow);
+      roomTvGroup.visible = ownedInit.has('tv_stand_console');
+      scene.add(roomTvGroup);
+      fMap.tv_stand_console = roomTvGroup;
+
+      furnitureGroupsRef.current = fMap;
     }
 
     // 14. ROOM 6: BATHROOM MAJOR (White bathtub + standing toilet & sink unit)
@@ -1082,6 +1336,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           const roomId = hit.object.userData.roomId as RoomId;
           const roomDef = APARTMENT_ROOMS.find((r) => r.id === roomId);
           if (roomDef) {
+            if (!showAllRoomsRef.current && roomDef.tierRequired > unlockedTierRef.current) {
+              setStatusToast(`🔒 ${roomDef.name} is locked! Open EXPAND ROOMS to unlock it with Naira.`);
+              return;
+            }
             playerTargetRef.current = {
               x: Math.max(roomDef.bounds.minX + 0.8, Math.min(roomDef.bounds.maxX - 0.8, hit.point.x)),
               z: Math.max(roomDef.bounds.minZ + 0.8, Math.min(roomDef.bounds.maxZ - 0.8, hit.point.z)),
@@ -1179,13 +1437,38 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   }, []);
 
   const currentRoomDef = APARTMENT_ROOMS.find((r) => r.id === activeRoom) || APARTMENT_ROOMS[0];
+  const hasBedUpgrade = furnitureIds.includes('bed_frame_wooden');
+  const hasFoamMattress = furnitureIds.includes('mattress_foam');
+  const hasMiniCooker = furnitureIds.includes('mini_fridge_cooker');
+  const hasRoomTv = furnitureIds.includes('tv_stand_console');
+  const hasStandingFan = furnitureIds.includes('standing_fan');
+  const hasWardrobe = furnitureIds.includes('wardrobe_cabinet');
 
   const jumpToRoom = (roomId: RoomId) => {
     const def = APARTMENT_ROOMS.find((r) => r.id === roomId);
     if (!def) return;
+    if (!showAllRoomsUnveiled && def.tierRequired > unlockedTierIndex) {
+      setDrawerTab('UPGRADE');
+      setStatusToast(`🔒 ${def.name} requires House Tier ${def.tierRequired + 1}. Upgrade with Naira!`);
+      return;
+    }
     playerTargetRef.current = { x: def.center.x, z: def.center.z };
     setActiveRoom(roomId);
     setStatusToast(`📍 Moved to ${def.name}`);
+  };
+
+  const handleBuyFurniture = (item: FurnitureCatalogItem) => {
+    if (furnitureIds.includes(item.id)) return;
+    if (walletNaira < item.priceNaira) {
+      setStatusToast(`⚠️ Need ₦${item.priceNaira.toLocaleString()} cash to buy ${item.name}!`);
+      return;
+    }
+    const nextOwned = [...furnitureIds, item.id];
+    setFurnitureIds(nextOwned);
+    onUpdateWalletAndCred(-item.priceNaira, 8);
+    onUpdateHomeState?.({ ownedFurniture: nextOwned });
+    soundEngine.playUpgradeChime();
+    setStatusToast(`🛋️ Purchased ${item.name}! Delivered right into your room.`);
   };
 
   return (
@@ -1271,7 +1554,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           </div>
         </div>
 
-        {/* Second Row: Room Lock / ISO View / Expand Rooms */}
+        {/* Second Row: Room Lock / ISO View / Expand Rooms / Buy Furniture */}
         {!cleanModelOnly && (
           <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
             <button
@@ -1283,7 +1566,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               }`}
             >
               {showAllRoomsUnveiled ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-              <span>{showAllRoomsUnveiled ? 'ALL 7 ROOMS' : 'STARTER LOCK'}</span>
+              <span>{showAllRoomsUnveiled ? 'PREVIEW ALL' : unlockedTierIndex === 0 ? 'SINGLE ROOM' : `TIER ${unlockedTierIndex + 1}`}</span>
             </button>
 
             <button
@@ -1297,11 +1580,27 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
 
             <button
-              onClick={() => setShowUpgradeDrawer((v) => !v)}
-              className="px-2.5 py-1.5 rounded-xl bg-purple-950/90 hover:bg-purple-900 border border-purple-400/60 text-purple-200 text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg"
+              onClick={() => setDrawerTab((t) => (t === 'FURNITURE' ? 'NONE' : 'FURNITURE'))}
+              className={`px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg ${
+                drawerTab === 'FURNITURE'
+                  ? 'bg-amber-400 text-stone-950 border-amber-300'
+                  : 'bg-amber-950/90 hover:bg-amber-900 border-amber-400/60 text-amber-200'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>FURNITURE ({furnitureIds.length}/{HOME_FURNITURE_CATALOG.length})</span>
+            </button>
+
+            <button
+              onClick={() => setDrawerTab((t) => (t === 'UPGRADE' ? 'NONE' : 'UPGRADE'))}
+              className={`px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg ${
+                drawerTab === 'UPGRADE'
+                  ? 'bg-purple-400 text-stone-950 border-purple-300'
+                  : 'bg-purple-950/90 hover:bg-purple-900 border-purple-400/60 text-purple-200'
+              }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>EXPAND ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})</span>
+              <span>UPGRADE HOUSE ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})</span>
             </button>
           </div>
         )}
@@ -1310,25 +1609,26 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       {/* GAME UI OVERLAYS (HIDDEN WHEN IN PURE 3D MODEL MODE) */}
       {!cleanModelOnly && (
         <>
-          {/* REAL ESTATE UPGRADE DRAWER */}
-          {showUpgradeDrawer && (
-            <div className="absolute top-28 sm:top-24 left-3 z-50 w-80 max-w-[92vw] bg-stone-950/95 border border-stone-700 rounded-2xl p-3 shadow-2xl backdrop-blur">
+          {/* REAL ESTATE HOUSE EXPANSION DRAWER */}
+          {drawerTab === 'UPGRADE' && (
+            <div className="absolute top-28 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[92vw] bg-stone-950/95 border border-purple-500/50 rounded-2xl p-3.5 shadow-2xl backdrop-blur">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-['Bungee'] text-amber-400">EXPAND APARTMENT ROOMS</span>
+                <span className="text-xs font-['Bungee'] text-purple-300">UPGRADE &amp; EXPAND HOUSE</span>
                 <button
-                  onClick={() => setShowUpgradeDrawer(false)}
-                  className="text-xs font-mono text-stone-400 hover:text-white"
+                  onClick={() => setDrawerTab('NONE')}
+                  className="text-xs font-mono text-stone-400 hover:text-white cursor-pointer"
                 >
                   ✕
                 </button>
               </div>
-              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                 {HOME_UPGRADE_TIERS.map((tier, idx) => {
                   const isOwned = idx <= unlockedTierIndex;
+                  const canBuyNext = idx === unlockedTierIndex + 1;
                   return (
                     <div
                       key={tier.id}
-                      className={`p-2 rounded-xl border flex items-center justify-between gap-2 ${
+                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
                         isOwned
                           ? 'bg-emerald-500/10 border-emerald-500/40'
                           : 'bg-stone-900/80 border-stone-800'
@@ -1339,24 +1639,77 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                         <div className="text-[10px] font-mono text-stone-400">{tier.location}</div>
                       </div>
                       {isOwned ? (
-                        <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-bold">
-                          UNLOCKED
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-bold shrink-0">
+                          OWNED
                         </span>
                       ) : (
                         <button
-                          disabled={walletNaira < tier.purchaseCostNaira}
+                          disabled={!canBuyNext || walletNaira < tier.purchaseCostNaira}
                           onClick={() => {
                             if (walletNaira < tier.purchaseCostNaira) return;
                             onUpdateWalletAndCred(-tier.purchaseCostNaira, 25);
                             setUnlockedTierIndex(idx);
-                            try {
-                              localStorage.setItem('danfo_home_3d_tier', String(idx));
-                            } catch {}
-                            setStatusToast(`🎉 Unlocked ${tier.name}!`);
+                            onUpdateHomeState?.({ homeTierIndex: idx });
+                            soundEngine.playUpgradeChime();
+                            setStatusToast(`🎉 Upgraded House to ${tier.name}!`);
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-amber-400 disabled:bg-stone-800 disabled:text-stone-600 text-stone-950 text-[10px] font-mono font-black"
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-mono font-black shrink-0 cursor-pointer"
                         >
-                          ₦{tier.purchaseCostNaira.toLocaleString()}
+                          {!canBuyNext ? 'LOCKED' : `₦${tier.purchaseCostNaira.toLocaleString()}`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* FURNITURE SHOP DRAWER */}
+          {drawerTab === 'FURNITURE' && (
+            <div className="absolute top-28 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[92vw] bg-stone-950/95 border border-amber-500/50 rounded-2xl p-3.5 shadow-2xl backdrop-blur">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-['Bungee'] text-amber-400 flex items-center gap-1.5">
+                  <Armchair className="w-4 h-4" />
+                  <span>ALABA FURNITURE MARKET</span>
+                </span>
+                <button
+                  onClick={() => setDrawerTab('NONE')}
+                  className="text-xs font-mono text-stone-400 hover:text-white cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+              <p className="text-[10px] font-mono text-stone-400 mb-2">
+                Upgrade your mat to a bed, stove, fan &amp; TV — appears live in your room!
+              </p>
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                {HOME_FURNITURE_CATALOG.map((item) => {
+                  const isOwned = furnitureIds.includes(item.id);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                        isOwned
+                          ? 'bg-emerald-500/10 border-emerald-500/40'
+                          : 'bg-stone-900/80 border-stone-800'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">{item.name}</div>
+                        <div className="text-[10px] font-mono text-stone-400 leading-tight mt-0.5">{item.perk}</div>
+                      </div>
+                      {isOwned ? (
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-bold shrink-0">
+                          PLACED
+                        </span>
+                      ) : (
+                        <button
+                          disabled={walletNaira < item.priceNaira}
+                          onClick={() => handleBuyFurniture(item)}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-mono font-black shrink-0 cursor-pointer"
+                        >
+                          ₦{item.priceNaira.toLocaleString()}
                         </button>
                       )}
                     </div>
@@ -1375,64 +1728,107 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-2 pointer-events-auto">
               {/* Room Selector Pills */}
               <div className="w-full sm:w-auto flex flex-wrap justify-center sm:justify-start items-center gap-1 bg-stone-950/90 border border-stone-700/80 rounded-2xl p-1.5 shadow-xl backdrop-blur">
-                {APARTMENT_ROOMS.map((r) => (
-                  <button
-                    key={r.id}
-                    onClick={() => jumpToRoom(r.id)}
-                    className={`px-2 sm:px-2.5 py-1 rounded-xl text-[10px] font-mono font-bold transition-all ${
-                      activeRoom === r.id
-                        ? 'bg-amber-400 text-stone-950 shadow'
-                        : 'text-stone-300 hover:bg-stone-800'
-                    }`}
-                  >
-                    {r.name.split(' (')[0]}
-                  </button>
-                ))}
+                {APARTMENT_ROOMS.map((r) => {
+                  const locked = !showAllRoomsUnveiled && r.tierRequired > unlockedTierIndex;
+                  return (
+                    <button
+                      key={r.id}
+                      onClick={() => jumpToRoom(r.id)}
+                      className={`px-2 sm:px-2.5 py-1 rounded-xl text-[10px] font-mono font-bold transition-all flex items-center gap-1 ${
+                        activeRoom === r.id
+                          ? 'bg-amber-400 text-stone-950 shadow'
+                          : locked
+                          ? 'text-stone-600 hover:bg-stone-900'
+                          : 'text-stone-300 hover:bg-stone-800'
+                      }`}
+                    >
+                      {locked && <Lock className="w-2.5 h-2.5" />}
+                      <span>{r.name.split(' (')[0]}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Quick Home Actions (Sleep, Cook, Pool Table) */}
+              {/* Quick Home Actions (Sleep on Mat/Bed, Cook, Watch TV/Pool) */}
               <div className="flex flex-wrap justify-center items-center gap-1.5 bg-stone-950/90 border border-stone-700/80 rounded-2xl p-1.5 shadow-xl backdrop-blur">
                 <button
                   onClick={() => {
-                    jumpToRoom(unlockedTierIndex >= 2 ? 'bedroom_major_studio' : 'bedroom_minor');
-                    onUpdateWalletAndCred(0, 5, 100);
+                    jumpToRoom(unlockedTierIndex >= 3 ? 'bedroom_major_studio' : 'bedroom_minor');
+                    const baseRestore =
+                      unlockedTierIndex >= 3 || hasBedUpgrade
+                        ? 100
+                        : hasFoamMattress
+                        ? 88
+                        : 70;
+                    const finalEnergy = Math.min(100, baseRestore + (hasStandingFan ? 8 : 0));
+                    const credBonus = (hasBedUpgrade ? 5 : hasFoamMattress ? 3 : 2) + (hasWardrobe ? 3 : 0);
+                    onUpdateWalletAndCred(0, credBonus, finalEnergy);
                     onAdvanceTime?.(420, true, true);
-                    setStatusToast('😴 Slept till 07:00 AM! Energy restored to 100%.');
+                    setStatusToast(
+                      hasBedUpgrade || unlockedTierIndex >= 3
+                        ? `😴 Slept soundly in bed till 07:00 AM! Energy ${finalEnergy}%, +${credBonus} Cred.`
+                        : hasFoamMattress
+                        ? `😴 Slept on foam mattress till 07:00 AM! Energy ${finalEnergy}% (buy a wooden bed for 100%).`
+                        : `😴 Slept on floor mat till 07:00 AM (${finalEnergy}% Energy). Buy a mattress or bed in FURNITURE!`
+                    );
                   }}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95 cursor-pointer"
                 >
                   <Bed className="w-3.5 h-3.5" />
-                  <span>SLEEP (07:00 AM)</span>
+                  <span>
+                    {unlockedTierIndex >= 3 || hasBedUpgrade
+                      ? 'SLEEP IN BED'
+                      : hasFoamMattress
+                      ? 'SLEEP (MATTRESS)'
+                      : 'SLEEP (MAT)'}
+                  </span>
                 </button>
 
                 <button
                   onClick={() => {
-                    if (walletNaira < 1500) {
-                      setStatusToast('⚠️ Need ₦1,500 to cook Jollof Rice & Plantain!');
+                    const canCookHere = unlockedTierIndex >= 2 || hasMiniCooker;
+                    if (!canCookHere) {
+                      setDrawerTab('FURNITURE');
+                      setStatusToast('🍳 Buy the Camp Gas Cooker (₦14.5k) in FURNITURE or unlock Kitchen to cook!');
                       return;
                     }
-                    jumpToRoom('kitchen_dining_area');
-                    onUpdateWalletAndCred(-1500, 3, Math.min(100, energy + 35));
+                    const cost = unlockedTierIndex >= 2 ? 1200 : 800;
+                    if (walletNaira < cost) {
+                      setStatusToast(`⚠️ Need ₦${cost.toLocaleString()} to cook!`);
+                      return;
+                    }
+                    jumpToRoom(unlockedTierIndex >= 2 ? 'kitchen_dining_area' : 'bedroom_minor');
+                    onUpdateWalletAndCred(-cost, 3, Math.min(100, energy + 35));
                     onAdvanceTime?.(30, false, false);
-                    setStatusToast('🍛 Ate hot Jollof (+35 Energy, +30m).');
+                    setStatusToast(`🍛 Cooked & ate hot Jollof (+35 Energy, +30m, -₦${cost}).`);
                   }}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95 cursor-pointer"
                 >
                   <Utensils className="w-3.5 h-3.5" />
-                  <span>EAT (₦1.5k)</span>
+                  <span>{unlockedTierIndex >= 2 ? 'EAT (₦1.2k)' : hasMiniCooker ? 'STOVE (₦800)' : 'EAT (LOCKED)'}</span>
                 </button>
 
                 <button
                   onClick={() => {
-                    jumpToRoom('main_living_recreation_room');
-                    onUpdateWalletAndCred(0, 4, Math.min(100, energy + 15));
+                    const canWatchTv = unlockedTierIndex >= 2 || hasRoomTv;
+                    if (!canWatchTv) {
+                      setDrawerTab('FURNITURE');
+                      setStatusToast('📺 Buy the 32" LED TV in FURNITURE or unlock Living Room!');
+                      return;
+                    }
+                    jumpToRoom(unlockedTierIndex >= 2 ? 'main_living_recreation_room' : 'bedroom_minor');
+                    onUpdateWalletAndCred(0, 4, Math.min(100, energy + 18));
                     onAdvanceTime?.(45, false, false);
-                    setStatusToast('🎱 Played pool & watched TV (+15 Energy, +45m)!');
+                    setStatusToast(
+                      unlockedTierIndex >= 2
+                        ? '🎱 Played pool & watched TV (+18 Energy, +45m)!'
+                        : '📺 Watched Afrobeats on your room TV (+18 Energy, +45m)!'
+                    );
                   }}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95"
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95 cursor-pointer"
                 >
                   <Tv className="w-3.5 h-3.5" />
-                  <span>POOL &amp; TV</span>
+                  <span>{unlockedTierIndex >= 2 ? 'POOL & TV' : hasRoomTv ? 'WATCH TV' : 'TV (LOCKED)'}</span>
                 </button>
               </div>
             </div>
