@@ -198,6 +198,7 @@ export class ThreeDrivingEngine {
     lightBarR: THREE.Mesh;
     group: THREE.Group;
   }> = [];
+  private policeGuardMeshes: THREE.Object3D[] = [];
   private isVehicleCollidingWithObstacle: boolean = false;
   private lastCollisionWasHard: boolean = false;
   private playerBodyMat: THREE.MeshStandardMaterial | null = null;
@@ -1280,6 +1281,17 @@ export class ThreeDrivingEngine {
       this.trafficNightGroups.forEach((g) => {
         g.visible = true;
       });
+      this.policeCheckpoints.forEach((cp) => {
+        cp.group.visible = true;
+      });
+      this.policeGuardMeshes.forEach((g) => {
+        g.visible = true;
+      });
+      this.trafficMeshes.forEach((t) => {
+        if (t.userData?.isPoliceTraffic) {
+          t.visible = true;
+        }
+      });
     } else {
       this.scene.background = new THREE.Color(0x1e1510);
       this.scene.fog = new THREE.FogExp2(0x322014, 0.009);
@@ -1314,6 +1326,17 @@ export class ThreeDrivingEngine {
       }
       this.trafficNightGroups.forEach((g) => {
         g.visible = false;
+      });
+      this.policeCheckpoints.forEach((cp) => {
+        cp.group.visible = false;
+      });
+      this.policeGuardMeshes.forEach((g) => {
+        g.visible = false;
+      });
+      this.trafficMeshes.forEach((t) => {
+        if (t.userData?.isPoliceTraffic) {
+          t.visible = false;
+        }
       });
     }
   }
@@ -1378,6 +1401,7 @@ export class ThreeDrivingEngine {
       officer.add(oLegs, oTorso, oHead, oBeret);
       group.add(officer);
 
+      group.visible = this.isNightMode;
       this.scene.add(group);
       this.policeCheckpoints.push({
         id: cp.id,
@@ -1391,6 +1415,7 @@ export class ThreeDrivingEngine {
   }
 
   public getNearbyPoliceCheckpoint(busZ: number): { id: string; locationName: string; z: number } | null {
+    if (!this.isNightMode) return null;
     for (const cp of this.policeCheckpoints) {
       if (Math.abs(cp.z - busZ) <= 13) {
         return { id: cp.id, locationName: cp.locationName, z: cp.z };
@@ -1959,11 +1984,13 @@ export class ThreeDrivingEngine {
         group.add(cone);
       }
 
-      // 4. Parked Police / LASTMA Enforcement Vehicle Guarding Behind the Roadblock
+      // 4. Parked Night Patrol Enforcement Vehicle Guarding Behind the Roadblock (Night Only)
       const policeGuard = this.createProceduralPoliceCar();
       policeGuard.position.set(sideSign * 17.8, 0.05, 0);
       policeGuard.rotation.y = sideSign * 0.45;
+      policeGuard.visible = this.isNightMode;
       group.add(policeGuard);
+      this.policeGuardMeshes.push(policeGuard);
 
       // 5. Layer-1 Satellite Mini-Map Red Roadblock Marker
       const miniMapBlock = new THREE.Mesh(
@@ -6997,7 +7024,8 @@ export class ThreeDrivingEngine {
       const dims = this.getVehicleDimensions(veh.type);
       const trafficGroup = new THREE.Group();
       const baseRotY = veh.dir === -1 ? Math.PI : 0;
-      const nightActive = veh.isRivalBus ? idx % 2 === 0 : idx % 5 === 0;
+      const isPoliceTraffic = veh.type === 'POLICE';
+      const nightActive = isPoliceTraffic ? true : veh.isRivalBus ? idx % 2 === 0 : idx % 5 === 0;
 
       trafficGroup.userData = {
         type: veh.type,
@@ -7013,6 +7041,7 @@ export class ThreeDrivingEngine {
         halfL: dims.halfL,
         laneChangeCooldown: Math.random() * 2.5 + 1.5,
         nightActive,
+        isPoliceTraffic,
         isRivalBus: Boolean(veh.isRivalBus),
         rivalId: veh.rivalId || null,
         waitTimer: 0,
@@ -7021,6 +7050,7 @@ export class ThreeDrivingEngine {
 
       trafficGroup.position.set(veh.lane, 0, veh.z);
       trafficGroup.rotation.y = baseRotY;
+      trafficGroup.visible = isPoliceTraffic ? this.isNightMode : true;
       this.scene.add(trafficGroup);
       this.trafficMeshes.push(trafficGroup);
 
@@ -7371,12 +7401,14 @@ export class ThreeDrivingEngine {
     // Sync Day/Night Atmosphere & Headlights
     this.setNightMode(!!params.isNightTrip);
 
-    // Animate Police Checkpoint Flashing Patrol Bars
-    const strobeOn = Math.floor(Date.now() / 220) % 2 === 0;
-    for (let i = 0; i < this.policeCheckpoints.length; i++) {
-      const cp = this.policeCheckpoints[i];
-      (cp.lightBarL.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x3b82f6 : 0x1e293b);
-      (cp.lightBarR.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x1e293b : 0xef4444);
+    // Animate Police Checkpoint Flashing Patrol Bars (Night Only)
+    if (params.isNightTrip) {
+      const strobeOn = Math.floor(Date.now() / 220) % 2 === 0;
+      for (let i = 0; i < this.policeCheckpoints.length; i++) {
+        const cp = this.policeCheckpoints[i];
+        (cp.lightBarL.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x3b82f6 : 0x1e293b);
+        (cp.lightBarR.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x1e293b : 0xef4444);
+      }
     }
 
     // 1. Synchronize Junction Stop Models
@@ -8097,8 +8129,10 @@ export class ThreeDrivingEngine {
       const u = t.userData;
       if (!u) continue;
 
-      // Light night traffic enforcement
-      const showVehicle = !this.isNightMode || Boolean(u.nightActive);
+      // Police cars only patrol at night; light night traffic enforcement
+      const showVehicle = u.isPoliceTraffic
+        ? this.isNightMode
+        : !this.isNightMode || Boolean(u.nightActive);
       t.visible = showVehicle;
       if (!showVehicle) continue;
 
@@ -8779,16 +8813,18 @@ export class ThreeDrivingEngine {
       ctx.fillText(j.cleared ? '✓' : String(idx + 1), Math.min(w - 8, Math.max(8, stopCurbX)), sy + 0.5);
     });
 
-    // Police Checkpoints
-    this.policeCheckpoints.forEach((cp) => {
-      const dz = cp.z - busZ;
-      if (dz < -45 || dz > 125) return;
-      const sy = cy - dz * pxPerMeter;
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(routeScreenX - 5, sy - 2, 5, 4);
-      ctx.fillStyle = '#3b82f6';
-      ctx.fillRect(routeScreenX, sy - 2, 5, 4);
-    });
+    // Police Checkpoints (Night Only)
+    if (isNight) {
+      this.policeCheckpoints.forEach((cp) => {
+        const dz = cp.z - busZ;
+        if (dz < -45 || dz > 125) return;
+        const sy = cy - dz * pxPerMeter;
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(routeScreenX - 5, sy - 2, 5, 4);
+        ctx.fillStyle = '#3b82f6';
+        ctx.fillRect(routeScreenX, sy - 2, 5, 4);
+      });
+    }
 
     // Visible Traffic Vehicles & Rival NPC Buses
     this.trafficMeshes.forEach((tMesh) => {

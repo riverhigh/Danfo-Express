@@ -465,7 +465,7 @@ export default function App() {
         const fuelAndRepairsCost = Math.round(summary ? summary.fuelAndRepairsCost : 0);
         const bribesSettled = Math.round(summary ? summary.bribesSettled : 0);
         const netProfit = faresCollected + waybillEarnings - fuelAndRepairsCost - bribesSettled;
-        const earnedCred = Math.max(0, Math.floor((faresCollected + waybillEarnings) / 200)) + (terminalReached ? 25 : 5);
+        const earnedCred = Math.floor(passengersDelivered / 5);
         const currentDay = prev.dayNumber || 1;
         const requiresDeposit = prev.walletNaira > 5000;
 
@@ -489,7 +489,7 @@ export default function App() {
         };
 
         const finalWallet = prev.walletNaira;
-        const finalCred = prev.streetCred + earnedCred;
+        const finalCred = prev.streetCred;
         const nextTotalShifts = (prev.totalShiftsCompleted || 0) + 1;
 
         updateSave({

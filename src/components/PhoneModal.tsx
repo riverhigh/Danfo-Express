@@ -72,7 +72,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 }) => {
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
-  const [iframeKey, setIframeKey] = useState<number>(0);
+  const [solarGridOnline, setSolarGridOnline] = useState<boolean>(false);
+  const [solarPlanTerm, setSolarPlanTerm] = useState<'OUTRIGHT' | '3M' | '12M' | '24M'>('OUTRIGHT');
+  const [installedSolarPkg, setInstalledSolarPkg] = useState<string | null>(null);
+  const [agsTab, setAgsTab] = useState<'OVERVIEW' | 'PORTAL' | 'FEES'>('OVERVIEW');
   const [tundaLiked, setTundaLiked] = useState<Record<string, boolean>>({});
   const [tundaLikesCount, setTundaLikesCount] = useState<Record<string, number>>({
     'post-1': 24820,
@@ -198,16 +201,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     }
     const nextBank = currentBank - cleanAmt;
     soundEngine.playCoin();
-    const credGain = transferRecipient.includes('Chairman') || transferRecipient.includes('Conductor') ? 2 : 1;
     onUpdateBalances?.(
       gameState.walletNaira,
       nextBank,
-      `💸 BANK TRANSFER: Sent ₦${cleanAmt.toLocaleString()} to ${transferRecipient}! (+${credGain} Cred)`
+      `💸 BANK TRANSFER: Sent ₦${cleanAmt.toLocaleString()} to ${transferRecipient}!`
     );
     setGameState((prev) => ({
       ...prev,
       bankBalanceNaira: nextBank,
-      streetCred: prev.streetCred + credGain,
     }));
     setBankLogs((prev) => [
       { id: `tx-${Date.now()}`, title: `Transfer to ${transferRecipient}`, amount: cleanAmt, kind: 'DEBIT', time: liveClock },
@@ -1250,68 +1251,115 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           )}
 
           {/* ======================================================== */}
-          {/* APP 9 & 10: WEB-VIEW ROUTED APPS (AGS & SOLARFIRST) */}
-          {/* ======================================================== */}
-          {/* ======================================================== */}
-          {/* APP 9 & 10: WEB-VIEW ROUTED APPS (AGS & SOLARFIRST) */}
+          {/* APP 9 & 10: SOLARFIRST & AGS PORTAL APPS (NO PROXY IFRAME) */}
           {/* ======================================================== */}
           {(activeApp === 'AGS' || activeApp === 'SOLAR_FIRST') && (() => {
             const isAgs = activeApp === 'AGS';
             const realDomain = isAgs ? 'myags.school' : 'getsolarfirst.com';
             const targetUrl = isAgs ? 'https://www.myags.school' : 'https://getsolarfirst.com';
-            const proxiedUrl = `/api/proxy-site?url=${encodeURIComponent(targetUrl)}`;
+
+            const solarPackages = [
+              {
+                id: 'sf-1500',
+                name: 'SolarFirst 1.5 kVA Mini Kit',
+                spec: '2× Solar Panels · Lithium Inverter · Lights & Fans',
+                outright: 45000,
+                badge: 'STARTER',
+              },
+              {
+                id: 'sf-3500',
+                name: 'SolarFirst 3.5 kVA Home Pro',
+                spec: '4× Panels · 5 kWh Lithium · Fridge, TV & Lights 24/7',
+                outright: 115000,
+                badge: 'POPULAR',
+              },
+              {
+                id: 'sf-5000',
+                name: 'SolarFirst 5 kVA Duplex Max',
+                spec: '8× Panels · 10 kWh Lithium · Full AC & Security Backup',
+                outright: 240000,
+                badge: 'HEAVY DUTY',
+              },
+            ];
+
+            const getPlanCost = (fullPrice: number) => {
+              if (solarPlanTerm === '3M') return Math.round(fullPrice / 3);
+              if (solarPlanTerm === '12M') return Math.round((fullPrice * 1.1) / 12);
+              if (solarPlanTerm === '24M') return Math.round((fullPrice * 1.18) / 24);
+              return fullPrice;
+            };
+
+            const handleBuySolarPackage = (pkg: typeof solarPackages[0]) => {
+              const dueNow = getPlanCost(pkg.outright);
+              const bankBal = gameState.bankBalanceNaira || 0;
+              const walletBal = gameState.walletNaira;
+              if (bankBal < dueNow && walletBal < dueNow) {
+                addFeedMessage(`⚠️ Need ₦${dueNow.toLocaleString()} in Bank or Wallet to activate ${pkg.name}!`);
+                return;
+              }
+              const payWithBank = bankBal >= dueNow;
+              const nextWallet = payWithBank ? walletBal : walletBal - dueNow;
+              const nextBank = payWithBank ? bankBal - dueNow : bankBal;
+
+              soundEngine.playUpgradeChime();
+              onUpdateBalances?.(
+                nextWallet,
+                nextBank,
+                `☀️ SOLARFIRST INSTALLED: ${pkg.name} activated for your home (₦${dueNow.toLocaleString()} paid)! 24/7 power active.`
+              );
+              setGameState((prev) => ({
+                ...prev,
+                walletNaira: nextWallet,
+                bankBalanceNaira: nextBank,
+                nepaBillDue: 0,
+                house: {
+                  ...prev.house,
+                  nepaActive: true,
+                  hasGenerator: true,
+                  comfortRating: Math.min(100, (prev.house.comfortRating || 20) + 15),
+                },
+              }));
+              setInstalledSolarPkg(pkg.id);
+              if (!onUpdateBalances) {
+                addFeedMessage(`☀️ SOLARFIRST INSTALLED: ${pkg.name} now powers your Lagos home 24/7!`);
+              }
+            };
 
             return (
               <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
                 {/* IN-PHONE NAVIGATION BAR */}
                 <div className="h-12 border-b border-stone-800 bg-stone-900/95 backdrop-blur px-3 flex items-center justify-between gap-2 shrink-0 z-30">
-                  {/* Back Arrow '<' to return to the phone's app home screen */}
                   <button
                     onClick={() => setActiveApp('HOME')}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 active:scale-95 text-stone-200 border border-stone-700 text-xs font-bold transition-all shadow-sm shrink-0"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 active:scale-95 text-stone-200 border border-stone-700 text-xs font-bold transition-all shadow-sm shrink-0 cursor-pointer"
                     title="Return to Phone Home Screen"
                     aria-label="Back to home screen"
                   >
                     <ChevronLeft className="w-4 h-4 text-amber-400 -mr-0.5" />
-                    <span className="font-mono text-sm leading-none font-black text-amber-400">&lt;</span>
-                    <span className="text-[11px] text-stone-300 ml-0.5">Home</span>
+                    <span className="text-[11px] text-stone-300">Home</span>
                   </button>
 
-                  {/* In-Phone Browser Address & Routing Display */}
                   <div className="flex-1 min-w-0 bg-stone-950/90 border border-stone-800 rounded-xl px-2.5 py-1 flex items-center justify-between gap-1 shadow-inner">
                     <div className="flex items-center gap-1.5 min-w-0 truncate">
                       <Lock className="w-3 h-3 text-emerald-400 shrink-0" />
                       <span className="text-[11px] font-mono text-stone-200 truncate font-semibold">
                         {realDomain}
                       </span>
-                      <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold border border-emerald-500/30">
-                        LIVE
-                      </span>
                     </div>
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        onClick={() => setIframeKey((k) => k + 1)}
-                        className="p-1 text-stone-400 hover:text-white rounded transition-colors"
-                        title="Reload Page"
-                      >
-                        <RotateCw className="w-3 h-3" />
-                      </button>
-                      <a
-                        href={targetUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="p-1 text-stone-400 hover:text-amber-400 rounded transition-colors"
-                        title="Open in new window"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
+                    <a
+                      href={targetUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1 text-stone-400 hover:text-amber-400 rounded transition-colors shrink-0"
+                      title={`Open ${realDomain} in browser`}
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
                   </div>
 
-                  {/* Global 'X Close' button to exit phone completely */}
                   <button
                     onClick={onClose}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-900 active:scale-95 text-rose-200 border border-rose-800/70 text-xs font-bold transition-all shadow-sm shrink-0"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-900 active:scale-95 text-rose-200 border border-rose-800/70 text-xs font-bold transition-all shadow-sm shrink-0 cursor-pointer"
                     title="Exit Phone Completely"
                     aria-label="Close phone"
                   >
@@ -1320,35 +1368,299 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </button>
                 </div>
 
-                {/* Embedded Iframe View Container (Using Local Proxy to Strip X-Frame-Options) */}
-                <div className="flex-1 relative flex flex-col bg-stone-900 overflow-hidden">
-                  <iframe
-                    key={iframeKey}
-                    src={proxiedUrl}
-                    title={isAgs ? 'AGS School Portal' : 'SolarFirst Clean Energy'}
-                    className="w-full flex-1 border-0 bg-white"
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-                    allow="fullscreen; autoplay; clipboard-write; encrypted-media"
-                  />
-
-                  {/* In-Phone View Status Ribbon */}
-                  <div className="h-7 bg-stone-950 border-t border-stone-800 px-3 flex items-center justify-between text-[10px] text-stone-400 shrink-0 select-none">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                      <span className="truncate">
-                        {isAgs ? '🎓 All Good Schools (AGS) Official Portal' : '☀️ SolarFirst Clean Energy & Inverters'}
-                      </span>
+                {/* PORTAL CONTENT */}
+                {!isAgs ? (
+                  <div className="flex-1 overflow-y-auto bg-gradient-to-b from-slate-950 via-stone-950 to-emerald-950/30 p-3.5 space-y-3.5">
+                    {/* Hero Card */}
+                    <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-500/15 via-stone-900 to-emerald-950/60 border border-amber-400/35 shadow-lg space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow">
+                            <Sun className="w-4.5 h-4.5 text-stone-950" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-black text-white tracking-tight">SolarFirst Nigeria</div>
+                            <div className="text-[10px] font-mono text-emerald-400">Clean 24/7 Power · Lagos</div>
+                          </div>
+                        </div>
+                        <a
+                          href={targetUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[10px] font-black font-mono flex items-center gap-1"
+                        >
+                          <span>Visit Site</span>
+                          <ExternalLink className="w-2.5 h-2.5" />
+                        </a>
+                      </div>
+                      <h3 className="text-sm font-black text-amber-300 leading-snug">
+                        Zero Bills, Own Your Power.
+                      </h3>
+                      <p className="text-[11px] text-stone-300 leading-relaxed">
+                        Replace generator fuel costs with 24/7 Tier-1 lithium solar backup for your Lagos residence. Trusted brands: SolarFirst, Felicity, Cworth &amp; Itel Energy.
+                      </p>
                     </div>
-                    <a
-                      href={targetUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-amber-400 hover:text-amber-300 flex items-center gap-1 shrink-0 font-medium font-mono"
-                    >
-                      <span>Direct Web</span>
-                      <ExternalLink className="w-2.5 h-2.5" />
-                    </a>
+
+                    {/* Interactive Live Grid vs Solar Demo */}
+                    <div className="p-3 rounded-2xl bg-stone-900/95 border border-stone-800 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-mono font-bold uppercase text-stone-400">
+                          Home Power Simulator
+                        </span>
+                        <button
+                          onClick={() => setSolarGridOnline((v) => !v)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
+                            solarGridOnline
+                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                              : 'bg-rose-500/20 border-rose-400/50 text-rose-300'
+                          }`}
+                        >
+                          {solarGridOnline ? '⚡ NEPA Grid: ON' : '❌ NEPA Grid: OFFLINE'}
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-center font-mono">
+                        <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
+                          <div className="text-[9px] text-stone-500">SOLAR OUTPUT</div>
+                          <div className="text-xs font-black text-amber-400 mt-0.5">3.8 kW</div>
+                        </div>
+                        <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
+                          <div className="text-[9px] text-stone-500">BATTERY</div>
+                          <div className="text-xs font-black text-emerald-400 mt-0.5">
+                            {installedSolarPkg || gameState.house.nepaActive ? '100%' : '88%'}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
+                          <div className="text-[9px] text-stone-500">HOME STATUS</div>
+                          <div className="text-xs font-black text-sky-400 mt-0.5">
+                            {solarGridOnline ? 'CHARGING' : 'SOLAR ON'}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Payment Plan Selector */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-mono font-bold uppercase text-stone-400">
+                          Flexible Financing Plan
+                        </span>
+                        <span className="text-[10px] font-mono text-emerald-400">
+                          Wallet: ₦{gameState.walletNaira.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                        {([
+                          ['OUTRIGHT', 'Outright'],
+                          ['3M', '3 Mos (0%)'],
+                          ['12M', '12 Mos'],
+                          ['24M', '24 Mos'],
+                        ] as const).map(([key, label]) => (
+                          <button
+                            key={key}
+                            onClick={() => setSolarPlanTerm(key)}
+                            className={`py-1.5 rounded-lg cursor-pointer transition-colors ${
+                              solarPlanTerm === key ? 'bg-amber-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Solar Packages */}
+                    <div className="space-y-2">
+                      {solarPackages.map((pkg) => {
+                        const dueNow = getPlanCost(pkg.outright);
+                        const isInstalled = installedSolarPkg === pkg.id;
+                        return (
+                          <div
+                            key={pkg.id}
+                            className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2 shadow"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-black text-white">{pkg.name}</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30 text-[8px] font-mono font-bold">
+                                    {pkg.badge}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-stone-400 mt-0.5">{pkg.spec}</div>
+                              </div>
+                              <div className="text-right shrink-0 font-mono">
+                                <div className="text-xs font-black text-emerald-400">
+                                  ₦{dueNow.toLocaleString()}
+                                </div>
+                                <div className="text-[9px] text-stone-500">
+                                  {solarPlanTerm === 'OUTRIGHT' ? 'One-time' : '1st Deposit'}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              onClick={() => handleBuySolarPackage(pkg)}
+                              disabled={isInstalled}
+                              className={`w-full py-2 rounded-xl text-[11px] font-mono font-black transition-colors cursor-pointer ${
+                                isInstalled
+                                  ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
+                                  : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                              }`}
+                            >
+                              {isInstalled
+                                ? '✓ INSTALLED AT YOUR LAGOS HOME'
+                                : `INSTALL FOR HOME (₦${dueNow.toLocaleString()})`}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
+                ) : (
+                  <div className="flex-1 overflow-y-auto bg-gradient-to-b from-slate-950 via-stone-950 to-indigo-950/30 p-3.5 space-y-3.5">
+                    <div className="p-4 rounded-2xl bg-gradient-to-br from-blue-600/20 via-stone-900 to-indigo-950/60 border border-blue-400/35 shadow-lg space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow">
+                            <GraduationCap className="w-4.5 h-4.5 text-white" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-black text-white">All Good Schools (AGS)</div>
+                            <div className="text-[10px] font-mono text-sky-400">Student &amp; Parent Portal</div>
+                          </div>
+                        </div>
+                        <a
+                          href={targetUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 rounded-lg bg-blue-500 hover:bg-blue-400 text-white text-[10px] font-black font-mono flex items-center gap-1"
+                        >
+                          <span>Visit Site</span>
+                          <ExternalLink className="w-2.5 h-2.5" />
+                        </a>
+                      </div>
+                      <p className="text-[11px] text-stone-300 leading-relaxed">
+                        Manage term fees, report cards, attendance, and Lagos school announcements in one place.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                      {([
+                        ['OVERVIEW', 'Overview'],
+                        ['PORTAL', 'Results'],
+                        ['FEES', 'School Fees'],
+                      ] as const).map(([key, label]) => (
+                        <button
+                          key={key}
+                          onClick={() => setAgsTab(key)}
+                          className={`py-1.5 rounded-lg cursor-pointer ${
+                            agsTab === key ? 'bg-blue-600 text-white' : 'text-stone-400 hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {agsTab === 'OVERVIEW' && (
+                      <div className="space-y-2 text-xs text-stone-300">
+                        <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1">
+                          <div className="font-bold text-white flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>Second Term Active · Ikeja Campus</span>
+                          </div>
+                          <p className="text-[11px] text-stone-400">
+                            Morning bus drop-off closes 7:45 AM. PTA Digital Fee Receipts enabled.
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1">
+                          <div className="font-bold text-amber-300">Attendance Summary</div>
+                          <div className="text-[11px] font-mono text-stone-300">Present: 42 / 44 Days (95.4%)</div>
+                        </div>
+                      </div>
+                    )}
+
+                    {agsTab === 'PORTAL' && (
+                      <div className="space-y-2">
+                        {[
+                          { subject: 'Mathematics', score: '88 / 100', grade: 'A1' },
+                          { subject: 'English Language', score: '84 / 100', grade: 'A1' },
+                          { subject: 'Basic Science & Tech', score: '79 / 100', grade: 'B2' },
+                          { subject: 'Civic Education', score: '91 / 100', grade: 'A1' },
+                        ].map((row) => (
+                          <div
+                            key={row.subject}
+                            className="p-2.5 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-between text-xs font-mono"
+                          >
+                            <span className="text-stone-200">{row.subject}</span>
+                            <span className="text-emerald-400 font-bold">
+                              {row.score} ({row.grade})
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {agsTab === 'FEES' && (
+                      <div className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-xs font-bold text-white">Term Tuition &amp; Bus Levy</div>
+                            <div className="text-[10px] text-stone-400 font-mono">Official AGS Receipt</div>
+                          </div>
+                          <div className="text-sm font-black font-mono text-emerald-400">₦15,000</div>
+                        </div>
+                        <button
+                          onClick={() => {
+                            const cost = 15000;
+                            const bankBal = gameState.bankBalanceNaira || 0;
+                            if (bankBal < cost && gameState.walletNaira < cost) {
+                              addFeedMessage('⚠️ Need ₦15,000 in Bank or Wallet to pay AGS school fees.');
+                              return;
+                            }
+                            const payWithBank = bankBal >= cost;
+                            const nextWallet = payWithBank ? gameState.walletNaira : gameState.walletNaira - cost;
+                            const nextBank = payWithBank ? bankBal - cost : bankBal;
+                            soundEngine.playCoin();
+                            onUpdateBalances?.(
+                              nextWallet,
+                              nextBank,
+                              '🎓 AGS PORTAL: Paid ₦15,000 school fees successfully!'
+                            );
+                            setGameState((prev) => ({
+                              ...prev,
+                              walletNaira: nextWallet,
+                              bankBalanceNaira: nextBank,
+                            }));
+                            if (!onUpdateBalances) {
+                              addFeedMessage('🎓 AGS PORTAL: Paid ₦15,000 school fees successfully!');
+                            }
+                          }}
+                          className="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-mono font-black cursor-pointer"
+                        >
+                          PAY ₦15,000 TERM FEE
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* In-Phone View Status Ribbon */}
+                <div className="h-7 bg-stone-950 border-t border-stone-800 px-3 flex items-center justify-between text-[10px] text-stone-400 shrink-0 select-none">
+                  <div className="flex items-center gap-1.5 truncate">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                    <span className="truncate">
+                      {isAgs ? '🎓 All Good Schools (AGS) Portal' : '☀️ SolarFirst Clean Energy & Inverters'}
+                    </span>
+                  </div>
+                  <a
+                    href={targetUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-amber-400 hover:text-amber-300 flex items-center gap-1 shrink-0 font-medium font-mono"
+                  >
+                    <span>Direct Web</span>
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
                 </div>
               </div>
             );

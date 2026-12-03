@@ -308,23 +308,49 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const orbitRef = useRef<{ azimuth: number; polar: number; zoom: number }>({
     azimuth: Math.PI / 4, // 45 deg true isometric angle
     polar: 0.88, // high-angle 3/4 top-down dimetric tilt
-    zoom: 1.05,
+    zoom: homeTierIndex === 0 ? 1.55 : 1.05,
   });
-  const roomVeilMeshesRef = useRef<Record<string, THREE.Mesh>>({});
+  const orbitTargetRef = useRef<{ x: number; y: number; z: number }>(
+    homeTierIndex === 0 ? { x: -7.5, y: 0.8, z: 6.0 } : { x: 0, y: 0.8, z: 0 }
+  );
+  const updateCameraTransformRef = useRef<(() => void) | null>(null);
+  const roomGroupsRef = useRef<Record<string, THREE.Group>>({});
+  const tier0ExtrasRef = useRef<{
+    starterBase: THREE.Group | null;
+    fullBase: THREE.Group | null;
+    doorPlug: THREE.Object3D | null;
+  }>({ starterBase: null, fullBase: null, doorPlug: null });
   const furnitureGroupsRef = useRef<Record<string, THREE.Object3D>>({});
   const unlockedTierRef = useRef<number>(unlockedTierIndex);
   const showAllRoomsRef = useRef<boolean>(showAllRoomsUnveiled);
   unlockedTierRef.current = unlockedTierIndex;
   showAllRoomsRef.current = showAllRoomsUnveiled;
 
-  // Sync room lock veils when showAllRoomsUnveiled or unlockedTierIndex changes
+  // Sync room visibility, foundation slab, and camera framing cleanly when tier or preview changes
   useEffect(() => {
-    Object.entries(roomVeilMeshesRef.current).forEach(([roomId, mesh]) => {
+    const isSingleRoomOnly = !showAllRoomsUnveiled && unlockedTierIndex === 0;
+    Object.entries(roomGroupsRef.current).forEach(([roomId, grp]) => {
       const roomDef = APARTMENT_ROOMS.find((r) => r.id === roomId);
       if (!roomDef) return;
-      const isLocked = roomDef.tierRequired > unlockedTierIndex;
-      mesh.visible = !showAllRoomsUnveiled && isLocked;
+      grp.visible = showAllRoomsUnveiled || roomDef.tierRequired <= unlockedTierIndex;
     });
+    if (tier0ExtrasRef.current.starterBase) {
+      tier0ExtrasRef.current.starterBase.visible = isSingleRoomOnly;
+    }
+    if (tier0ExtrasRef.current.fullBase) {
+      tier0ExtrasRef.current.fullBase.visible = !isSingleRoomOnly;
+    }
+    if (tier0ExtrasRef.current.doorPlug) {
+      tier0ExtrasRef.current.doorPlug.visible = isSingleRoomOnly;
+    }
+    if (isSingleRoomOnly) {
+      orbitTargetRef.current = { x: -7.5, y: 0.8, z: 6.0 };
+      orbitRef.current.zoom = 1.55;
+    } else {
+      orbitTargetRef.current = { x: 0, y: 0.8, z: 0 };
+      orbitRef.current.zoom = 1.05;
+    }
+    updateCameraTransformRef.current?.();
   }, [showAllRoomsUnveiled, unlockedTierIndex]);
 
   // Sync 3D furniture visibility inside the player's room without recreating WebGL context
@@ -362,7 +388,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#090b10'); // Clean, dark, non-descript void background
 
-    // 2. HIGH-ANGLE DIMETRIC / ISOMETRIC ORTHOGRAPHIC CAMERA (3/4 Top-Down)
+    // 2. HIGH-ANGLE DIMETRIC / ISOMETRIC ORTHOGRAPHIC CAMERA (Positive near plane prevents depth glitches)
     const aspect = Math.max(0.4, width / Math.max(1, height));
     const frustumSize = 27;
     const effectiveFrustum = aspect < 1 ? frustumSize / Math.max(0.48, aspect) : frustumSize;
@@ -371,22 +397,24 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       (effectiveFrustum * aspect) / 2,
       effectiveFrustum / 2,
       -effectiveFrustum / 2,
-      -100,
-      200
+      0.5,
+      140
     );
 
     const updateCameraTransform = () => {
       const { azimuth, polar, zoom } = orbitRef.current;
+      const tgt = orbitTargetRef.current;
       const radius = 36;
       camera.position.set(
-        Math.sin(azimuth) * Math.sin(polar) * radius,
-        Math.cos(polar) * radius,
-        Math.cos(azimuth) * Math.sin(polar) * radius
+        tgt.x + Math.sin(azimuth) * Math.sin(polar) * radius,
+        tgt.y + Math.cos(polar) * radius,
+        tgt.z + Math.cos(azimuth) * Math.sin(polar) * radius
       );
-      camera.lookAt(0, 0.8, 0);
+      camera.lookAt(tgt.x, tgt.y, tgt.z);
       camera.zoom = zoom;
       camera.updateProjectionMatrix();
     };
+    updateCameraTransformRef.current = updateCameraTransform;
     updateCameraTransform();
 
     // 3. RENDERER (With software-WebGL protection & context loss guard)
@@ -426,18 +454,19 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // 4. LIGHTING SETUP: Dim stylized night-time indoor ambient base + focused room point lights
-    const ambientLight = new THREE.AmbientLight('#273045', 0.95);
+    // 4. LIGHTING SETUP: Warm balanced indoor ambient + focused room point lights
+    const ambientLight = new THREE.AmbientLight('#334155', 1.1);
     scene.add(ambientLight);
 
-    const hemiLight = new THREE.HemisphereLight('#3b4968', '#141a24', 0.55);
+    const hemiLight = new THREE.HemisphereLight('#475569', '#141a24', 0.65);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight('#64748b', 0.45);
+    const dirLight = new THREE.DirectionalLight('#94a3b8', 0.55);
     dirLight.position.set(16, 28, 18);
     dirLight.castShadow = !isSoftwareGl;
     if (!isSoftwareGl) {
       dirLight.shadow.mapSize.set(512, 512);
+      dirLight.shadow.bias = -0.001;
     }
     dirLight.shadow.camera.left = -20;
     dirLight.shadow.camera.right = 20;
@@ -453,29 +482,72 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         flatShading: true,
       });
 
-    // 5. MODEL BASE: Simplified flat green circular grass patch directly below the model
-    const grassGroup = new THREE.Group();
-    const grassGeo = new THREE.CylinderGeometry(16.8, 17.3, 0.5, 48);
-    const grassMat = flatMat('#2d6a3e', 0.95, 0);
-    const grassMesh = new THREE.Mesh(grassGeo, grassMat);
-    grassMesh.position.y = -0.35;
+    // 5. MODEL BASES: Separate compact base for Single Room (Tier 0) vs Full Multi-Room Base (Tier 1+)
+    // Strict vertical separation prevents Z-fighting: grass top = -0.15, slab top = -0.01, floor top = +0.04
+    const isInitialSingleRoom = !showAllRoomsRef.current && unlockedTierRef.current === 0;
+
+    const starterBaseGroup = new THREE.Group();
+    const starterGrass = new THREE.Mesh(
+      new THREE.CylinderGeometry(7.8, 8.2, 0.44, 40),
+      flatMat('#2d6a3e', 0.95, 0)
+    );
+    starterGrass.position.set(-7.5, -0.37, 6.0);
+    starterGrass.receiveShadow = true;
+    const starterRim = new THREE.Mesh(
+      new THREE.CylinderGeometry(8.2, 8.4, 0.22, 40),
+      flatMat('#1e293b', 0.9, 0)
+    );
+    starterRim.position.set(-7.5, -0.66, 6.0);
+    const starterSlab = new THREE.Mesh(
+      new THREE.BoxGeometry(7.5, 0.14, 7.5),
+      flatMat('#334155', 0.9, 0)
+    );
+    starterSlab.position.set(-7.5, -0.08, 6.0);
+    starterSlab.receiveShadow = true;
+    starterBaseGroup.add(starterGrass, starterRim, starterSlab);
+    starterBaseGroup.visible = isInitialSingleRoom;
+    scene.add(starterBaseGroup);
+
+    const fullBaseGroup = new THREE.Group();
+    const grassMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(16.8, 17.3, 0.44, 48),
+      flatMat('#2d6a3e', 0.95, 0)
+    );
+    grassMesh.position.y = -0.37;
     grassMesh.receiveShadow = true;
-    grassGroup.add(grassMesh);
-
-    const soilRimGeo = new THREE.CylinderGeometry(17.3, 17.5, 0.25, 48);
-    const soilRimMesh = new THREE.Mesh(soilRimGeo, flatMat('#1e293b', 0.9, 0));
-    soilRimMesh.position.y = -0.62;
-    grassGroup.add(soilRimMesh);
-
-    // Concrete foundation slab under the apartment
-    const slabGeo = new THREE.BoxGeometry(22.4, 0.22, 19.4);
-    const slabMesh = new THREE.Mesh(slabGeo, flatMat('#334155', 0.9, 0));
-    slabMesh.position.set(0, -0.09, 0);
+    const soilRimMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(17.3, 17.5, 0.22, 48),
+      flatMat('#1e293b', 0.9, 0)
+    );
+    soilRimMesh.position.y = -0.66;
+    const slabMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(22.4, 0.14, 19.4),
+      flatMat('#334155', 0.9, 0)
+    );
+    slabMesh.position.set(0, -0.08, 0);
     slabMesh.receiveShadow = true;
-    grassGroup.add(slabMesh);
-    scene.add(grassGroup);
+    fullBaseGroup.add(grassMesh, soilRimMesh, slabMesh);
+    fullBaseGroup.visible = !isInitialSingleRoom;
+    scene.add(fullBaseGroup);
 
-    // 6. PROCEDURAL CHECKERED FLOOR TILES (Matching JSON Spec)
+    // Per-room THREE.Groups so locked rooms are completely hidden instead of ghosted/glitching
+    const roomGroups: Record<RoomId, THREE.Group> = {
+      bedroom_minor: new THREE.Group(),
+      bathroom_minor: new THREE.Group(),
+      entrance_area: new THREE.Group(),
+      kitchen_dining_area: new THREE.Group(),
+      main_living_recreation_room: new THREE.Group(),
+      bedroom_major_studio: new THREE.Group(),
+      bathroom_major: new THREE.Group(),
+    };
+    APARTMENT_ROOMS.forEach((r) => {
+      const grp = roomGroups[r.id];
+      grp.visible = showAllRoomsRef.current || r.tierRequired <= unlockedTierRef.current;
+      scene.add(grp);
+    });
+    roomGroupsRef.current = roomGroups;
+
+    // 6. PROCEDURAL CHECKERED FLOOR SLABS (Solid thin BoxGeometry at y = 0.015, top at 0.04 => ZERO z-fighting!)
     const texturesToDispose: THREE.Texture[] = [];
     const bwCheckerLiving = createCheckeredTexture('#1e1e24', '#e4e4e7', 6.5, 5.5);
     const bwCheckerEntrance = createCheckeredTexture('#1e1e24', '#e4e4e7', 2, 2.5);
@@ -507,22 +579,21 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     ) => {
       const w = maxX - minX;
       const d = maxZ - minZ;
-      const geo = new THREE.PlaneGeometry(w, d);
+      const geo = new THREE.BoxGeometry(w, 0.05, d);
       const mat = new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: 0.8,
-        metalness: 0.05,
+        roughness: 0.85,
+        metalness: 0.04,
       });
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set((minX + maxX) / 2, 0.02, (minZ + maxZ) / 2);
+      mesh.position.set((minX + maxX) / 2, 0.015, (minZ + maxZ) / 2);
       mesh.receiveShadow = true;
       mesh.userData = { roomId };
-      scene.add(mesh);
+      roomGroups[roomId].add(mesh);
       floorMeshes.push(mesh);
     };
 
-    // Build all 7 room floors
+    // Build all 7 room floors into their respective room groups
     addRoomFloor(-2, 11, -9.5, 1.5, bwCheckerLiving, 'main_living_recreation_room');
     addRoomFloor(-6, -2, -2.5, 2.5, bwCheckerEntrance, 'entrance_area');
     addRoomFloor(-11, -2, -9.5, -2.5, brownCheckerKitchen, 'kitchen_dining_area');
@@ -531,13 +602,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     addRoomFloor(6.5, 11, 1.5, 9.5, bathTileMajor, 'bathroom_major');
     addRoomFloor(-11, -6, -2.5, 2.5, bathTileMinor, 'bathroom_minor');
 
-    // 7. CLEAN SIMPLIFIED WALL DIVISIONS (Unroofed for full interior visibility)
+    // 7. CLEAN SIMPLIFIED WALL DIVISIONS PER ROOM (Unroofed for full interior visibility)
     const wallHeight = 3.1;
     const wallThickness = 0.24;
     const wallMat = flatMat('#64748b', 0.85, 0.05);
     const wallTopCapMat = flatMat('#334155', 0.9, 0.05);
 
-    const addWallSegment = (x1: number, z1: number, x2: number, z2: number, height = wallHeight) => {
+    const addWallSegment = (
+      x1: number,
+      z1: number,
+      x2: number,
+      z2: number,
+      roomId: RoomId,
+      height = wallHeight
+    ): THREE.Group => {
       const dx = x2 - x1;
       const dz = z2 - z1;
       const len = Math.hypot(dx, dz);
@@ -551,7 +629,6 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       wallMesh.receiveShadow = true;
       group.add(wallMesh);
 
-      // Crisp clean top trim edge
       const capGeo = new THREE.BoxGeometry(wallThickness + 0.04, 0.08, len + wallThickness * 0.6);
       const capMesh = new THREE.Mesh(capGeo, wallTopCapMat);
       capMesh.position.y = height + 0.04;
@@ -559,51 +636,70 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       group.position.set((x1 + x2) / 2, 0, (z1 + z2) / 2);
       group.rotation.y = angle;
-      scene.add(group);
+      roomGroups[roomId].add(group);
+      return group;
     };
 
-    // Outer Perimeter Walls
-    addWallSegment(-11, -9.5, 11, -9.5); // North wall
-    addWallSegment(11, -9.5, 11, 9.5); // East wall
-    addWallSegment(-11, 9.5, 11, 9.5); // South wall
-    addWallSegment(-11, -9.5, -11, -1.2); // West wall upper
-    addWallSegment(-11, 0.8, -11, 9.5); // West wall lower
+    // (Tier 0) Starter Single Room Enclosing Walls
+    addWallSegment(-11, 2.5, -11, 9.5, 'bedroom_minor'); // West
+    addWallSegment(-11, 9.5, -4, 9.5, 'bedroom_minor'); // South
+    addWallSegment(-4, 2.5, -4, 9.5, 'bedroom_minor'); // East
+    addWallSegment(-11, 2.5, -5.8, 2.5, 'bedroom_minor'); // North left
 
-    // Interior Partition Walls with Doorway Gaps
-    // Between Kitchen (-11..-2) and Entrance/Minor Bath (z = -2.5)
-    addWallSegment(-11, -2.5, -5.2, -2.5);
-    addWallSegment(-3.4, -2.5, -2, -2.5);
+    // Tier 0 sealed front wall + wooden entry door (hidden when Tier 1 Entrance opens up)
+    const tier0DoorPlugGroup = new THREE.Group();
+    const plugWall = addWallSegment(-5.8, 2.5, -4, 2.5, 'bedroom_minor');
+    roomGroups.bedroom_minor.remove(plugWall);
+    tier0DoorPlugGroup.add(plugWall);
+    const frontDoorLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.25, 0.28), flatMat('#78350f'));
+    frontDoorLeaf.position.set(-4.9, 1.15, 2.5);
+    tier0DoorPlugGroup.add(frontDoorLeaf);
+    tier0DoorPlugGroup.visible = isInitialSingleRoom;
+    roomGroups.bedroom_minor.add(tier0DoorPlugGroup);
+    tier0ExtrasRef.current = {
+      starterBase: starterBaseGroup,
+      fullBase: fullBaseGroup,
+      doorPlug: tier0DoorPlugGroup,
+    };
 
-    // Between Kitchen/Entrance and Main Living Room (x = -2, z = -9.5..1.5)
-    addWallSegment(-2, -9.5, -2, -5.8);
-    addWallSegment(-2, -3.8, -2, -1.2);
-    addWallSegment(-2, 0.6, -2, 1.5);
+    // (Tier 1) Private Bathroom + Entrance Foyer Walls
+    addWallSegment(-11, 0.8, -11, 2.5, 'bathroom_minor');
+    addWallSegment(-11, -2.5, -11, -1.2, 'bathroom_minor');
+    addWallSegment(-11, -2.5, -6, -2.5, 'bathroom_minor');
+    addWallSegment(-6, -2.5, -6, -0.7, 'bathroom_minor');
+    addWallSegment(-6, 0.7, -6, 2.5, 'bathroom_minor');
 
-    // Between Minor Bath (-11..-6) and Entrance (-6..-2) at x = -6
-    addWallSegment(-6, -2.5, -6, -0.7);
-    addWallSegment(-6, 0.7, -6, 2.5);
+    addWallSegment(-5.2, -2.5, -2, -2.5, 'entrance_area'); // Upper wall partial
+    addWallSegment(-2, -2.5, -2, -1.2, 'entrance_area');
+    addWallSegment(-2, 0.6, -2, 1.5, 'entrance_area');
 
-    // Between Minor Bedroom and Entrance/Minor Bath (z = 2.5, x = -11..-4)
-    addWallSegment(-11, 2.5, -5.8, 2.5);
+    // (Tier 2) Kitchen & Dining + Main Living Room Walls
+    addWallSegment(-11, -9.5, -2, -9.5, 'kitchen_dining_area');
+    addWallSegment(-11, -9.5, -11, -2.5, 'kitchen_dining_area');
+    addWallSegment(-2, -9.5, -2, -5.8, 'kitchen_dining_area');
+    addWallSegment(-2, -3.8, -2, -2.5, 'kitchen_dining_area');
 
-    // Between Minor Bedroom and Major Studio Bedroom (x = -4, z = 2.5..9.5)
-    addWallSegment(-4, 1.5, -4, 9.5);
+    addWallSegment(-2, -9.5, 11, -9.5, 'main_living_recreation_room');
+    addWallSegment(11, -9.5, 11, 1.5, 'main_living_recreation_room');
 
-    // Between Main Living Room and Major Studio / Master Bath (z = 1.5, x = -4..11)
-    addWallSegment(-4, 1.5, 0.2, 1.5);
-    addWallSegment(2.2, 1.5, 7.6, 1.5);
-    addWallSegment(9.2, 1.5, 11, 1.5);
+    // (Tier 3) Major Studio Bedroom + Master Bathroom Walls
+    addWallSegment(-4, 1.5, 0.2, 1.5, 'bedroom_major_studio');
+    addWallSegment(2.2, 1.5, 6.5, 1.5, 'bedroom_major_studio');
+    addWallSegment(-4, 9.5, 6.5, 9.5, 'bedroom_major_studio');
+    addWallSegment(6.5, 1.5, 6.5, 4.6, 'bedroom_major_studio');
+    addWallSegment(6.5, 6.2, 6.5, 9.5, 'bedroom_major_studio');
 
-    // Between Major Studio Bedroom and Master Bathroom (x = 6.5, z = 1.5..9.5)
-    addWallSegment(6.5, 1.5, 6.5, 4.6);
-    addWallSegment(6.5, 6.2, 6.5, 9.5);
+    addWallSegment(6.5, 1.5, 11, 1.5, 'bathroom_major');
+    addWallSegment(11, 1.5, 11, 9.5, 'bathroom_major');
+    addWallSegment(6.5, 9.5, 11, 9.5, 'bathroom_major');
 
-    // 8. WALL-MOUNTED POINT LIGHT FIXTURES (Globes on arm in all rooms)
+    // 8. WALL-MOUNTED POINT LIGHT FIXTURES (Assigned per room so locked lights stay off)
     const addWallGlobeLight = (
       x: number,
       z: number,
       armDirX: number,
       armDirZ: number,
+      roomId: RoomId,
       color = '#ffedd5',
       intensity = 6.5,
       distance = 11
@@ -611,11 +707,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const fixtureGroup = new THREE.Group();
       fixtureGroup.position.set(x, 2.35, z);
 
-      // Wall backplate
       const plate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.18), flatMat('#1e293b'));
       fixtureGroup.add(plate);
 
-      // Horizontal arm
       const arm = new THREE.Mesh(
         new THREE.CylinderGeometry(0.035, 0.035, 0.38, 8),
         flatMat('#0f172a', 0.4, 0.6)
@@ -625,7 +719,6 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       arm.position.set(armDirX * 0.2, 0.05, armDirZ * 0.2);
       fixtureGroup.add(arm);
 
-      // Glowing Low-Poly Globe Bulb
       const bulbMat = new THREE.MeshStandardMaterial({
         color: '#fffbeb',
         emissive: color,
@@ -641,18 +734,17 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       ptLight.position.set(armDirX * 0.45, -0.05, armDirZ * 0.45);
       fixtureGroup.add(ptLight);
 
-      scene.add(fixtureGroup);
+      roomGroups[roomId].add(fixtureGroup);
     };
 
-    // Place wall-mounted point lights in every room per JSON specification
-    addWallGlobeLight(4.5, -9.3, 0, 1, '#fde68a', 9.5, 14); // Main living room north wall
-    addWallGlobeLight(10.8, -3.5, -1, 0, '#fef3c7', 7.5, 12); // Main living room east wall
-    addWallGlobeLight(-6.5, -9.3, 0, 1, '#fde68a', 7.5, 11); // Kitchen dining area
-    addWallGlobeLight(-10.8, 6.0, 1, 0, '#fde68a', 6.5, 10); // Minor bedroom
-    addWallGlobeLight(-10.8, 0.0, 1, 0, '#e0f2fe', 5.0, 8); // Minor bathroom
-    addWallGlobeLight(-4.0, 2.35, 0, -1, '#fef3c7', 5.0, 8); // Entrance area
-    addWallGlobeLight(1.5, 9.3, 0, -1, '#f3e8ff', 7.5, 12); // Major studio bedroom
-    addWallGlobeLight(10.8, 5.5, -1, 0, '#e0f2fe', 6.5, 9); // Major bathroom
+    addWallGlobeLight(4.5, -9.3, 0, 1, 'main_living_recreation_room', '#fde68a', 9.5, 14);
+    addWallGlobeLight(10.8, -3.5, -1, 0, 'main_living_recreation_room', '#fef3c7', 7.5, 12);
+    addWallGlobeLight(-6.5, -9.3, 0, 1, 'kitchen_dining_area', '#fde68a', 7.5, 11);
+    addWallGlobeLight(-10.8, 6.0, 1, 0, 'bedroom_minor', '#fde68a', 8.0, 12);
+    addWallGlobeLight(-10.8, 0.0, 1, 0, 'bathroom_minor', '#e0f2fe', 5.0, 8);
+    addWallGlobeLight(-4.0, 2.35, 0, -1, 'entrance_area', '#fef3c7', 5.0, 8);
+    addWallGlobeLight(1.5, 9.3, 0, -1, 'bedroom_major_studio', '#f3e8ff', 7.5, 12);
+    addWallGlobeLight(10.8, 5.5, -1, 0, 'bathroom_major', '#e0f2fe', 6.5, 9);
 
     // 9. ROOM 1: ENTRANCE AREA (Simplified welcome mat + clean wall hooks)
     {
@@ -660,17 +752,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         new THREE.BoxGeometry(1.1, 0.04, 1.6),
         flatMat('#78350f')
       );
-      matMesh.position.set(-5.2, 0.03, 0);
-      scene.add(matMesh);
+      matMesh.position.set(-5.2, 0.06, 0);
+      roomGroups.entrance_area.add(matMesh);
 
-      // Wall hook rack
       const rack = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.14, 0.08), flatMat('#451a03'));
       rack.position.set(-3.8, 1.65, 2.34);
-      scene.add(rack);
+      roomGroups.entrance_area.add(rack);
       [-4.2, -3.8, -3.4].forEach((hx) => {
         const hook = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.12), flatMat('#94a3b8'));
         hook.position.set(hx, 1.6, 2.28);
-        scene.add(hook);
+        roomGroups.entrance_area.add(hook);
       });
     }
 
@@ -770,20 +861,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       cue2.position.set(-0.2, 0.99, -0.52);
       poolGroup.add(cue1, cue2);
 
-      scene.add(poolGroup);
+      roomGroups.main_living_recreation_room.add(poolGroup);
 
-      // (b) Concentric Patterned Round Rug (Green & Brown)
+      // (b) Concentric Patterned Round Rug (Green & Brown) — sits cleanly at y = 0.055 above floor top 0.04
       const rugMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.35, 2.35, 0.03, 32),
+        new THREE.CylinderGeometry(2.35, 2.35, 0.025, 32),
         new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.95 })
       );
-      rugMesh.position.set(7.2, 0.035, -3.6);
+      rugMesh.position.set(7.2, 0.055, -3.6);
       rugMesh.receiveShadow = true;
-      scene.add(rugMesh);
+      roomGroups.main_living_recreation_room.add(rugMesh);
 
       // (c) Large Black Multi-Seater Sofa (L-Shaped Modern Low-Poly)
       const sofaGroup = new THREE.Group();
-      sofaGroup.position.set(6.8, 0, -1.1);
+      sofaGroup.position.set(6.8, 0.04, -1.1);
       const sofaMat = flatMat('#18181b', 0.85, 0.05);
       const cushionMat = flatMat('#27272a', 0.8, 0.05);
 
@@ -797,23 +888,21 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       backMain.castShadow = true;
       sofaGroup.add(backMain);
 
-      // Chaise lounge extension
       const chaise = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.38, 1.3), sofaMat);
       chaise.position.set(-1.27, 0.22, -1.15);
       chaise.castShadow = true;
       sofaGroup.add(chaise);
 
-      // Seat cushions
       [-1.2, 0, 1.2].forEach((cx) => {
         const cush = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.14, 0.95), cushionMat);
         cush.position.set(cx, 0.45, -0.05);
         sofaGroup.add(cush);
       });
-      scene.add(sofaGroup);
+      roomGroups.main_living_recreation_room.add(sofaGroup);
 
       // (d) Large Flat-Screen TV on Modern Wooden Console Unit (against East wall)
       const tvGroup = new THREE.Group();
-      tvGroup.position.set(10.25, 0, -3.6);
+      tvGroup.position.set(10.25, 0.04, -3.6);
 
       const consoleUnit = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.55, 3.2), flatMat('#78350f'));
       consoleUnit.position.y = 0.3;
@@ -835,7 +924,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       );
       tvScreen.position.set(-0.1, 1.4, 0);
       tvGroup.add(tvScreen);
-      scene.add(tvGroup);
+      roomGroups.main_living_recreation_room.add(tvGroup);
 
       // (e) Open Wall Shelving with Simplified Props (North Wall)
       const shelfGroup = new THREE.Group();
@@ -850,7 +939,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const propB = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.34, 7), flatMat('#f59e0b'));
       propB.position.set(0.4, 0.75, 0);
       shelfGroup.add(propA, propB);
-      scene.add(shelfGroup);
+      roomGroups.main_living_recreation_room.add(shelfGroup);
     }
 
     // 11. ROOM 3: KITCHEN & DINING AREA (Circular dining table with 4 chairs + microwave on stand)
@@ -896,11 +985,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         chair.add(chairBase);
         diningGroup.add(chair);
       });
-      scene.add(diningGroup);
+      roomGroups.kitchen_dining_area.add(diningGroup);
 
       // Microwave on a Separate Stand (North-West Kitchen Corner)
       const mwGroup = new THREE.Group();
-      mwGroup.position.set(-9.6, 0, -8.4);
+      mwGroup.position.set(-9.6, 0.04, -8.4);
       const stand = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.88, 0.85), flatMat('#475569'));
       stand.position.y = 0.44;
       stand.castShadow = true;
@@ -916,14 +1005,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       );
       mwWindow.position.set(-0.1, 1.12, 0.27);
       mwGroup.add(mwWindow);
-      scene.add(mwGroup);
+      roomGroups.kitchen_dining_area.add(mwGroup);
     }
 
     // 12. ROOM 4: BEDROOM MAJOR STUDIO (Double bed with purple bedding, PC work desk, circular ring light)
     {
-      // (a) Double Bed with Specific Purple Bedding and Brown Frame
       const bedGroup = new THREE.Group();
-      bedGroup.position.set(-1.3, 0, 6.7);
+      bedGroup.position.set(-1.3, 0.04, 6.7);
 
       const frame = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.38, 3.2), flatMat('#5c3a21'));
       frame.position.y = 0.22;
@@ -934,7 +1022,6 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       headboard.position.set(0, 0.65, 1.5);
       bedGroup.add(headboard);
 
-      // Purple mattress & duvet
       const mattress = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.28, 2.95), flatMat('#9333ea'));
       mattress.position.set(0, 0.52, -0.02);
       bedGroup.add(mattress);
@@ -943,17 +1030,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       blanket.position.set(0, 0.54, -0.45);
       bedGroup.add(blanket);
 
-      // Two pillows
       [-0.62, 0.62].forEach((px) => {
         const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 0.55), flatMat('#e9d5ff'));
         pillow.position.set(px, 0.72, 1.05);
         bedGroup.add(pillow);
       });
-      scene.add(bedGroup);
+      roomGroups.bedroom_major_studio.add(bedGroup);
 
-      // (b) Modern Work Desk with Office Chair, Computer, Monitor & Small Details
       const deskGroup = new THREE.Group();
-      deskGroup.position.set(4.1, 0, 7.8);
+      deskGroup.position.set(4.1, 0.04, 7.8);
 
       const deskTop = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.1, 1.1), flatMat('#78350f'));
       deskTop.position.y = 0.82;
@@ -966,7 +1051,6 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       deskLegR.position.set(1.08, 0.4, 0);
       deskGroup.add(deskLegL, deskLegR);
 
-      // Monitor
       const monitor = new THREE.Mesh(
         new THREE.BoxGeometry(1.05, 0.62, 0.08),
         new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#38bdf8', emissiveIntensity: 0.65 })
@@ -974,12 +1058,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       monitor.position.set(-0.15, 1.28, 0.25);
       deskGroup.add(monitor);
 
-      // PC Tower
       const pcTower = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.58, 0.55), flatMat('#09090b'));
       pcTower.position.set(0.82, 1.16, 0.15);
       deskGroup.add(pcTower);
 
-      // Office Chair
       const officeChair = new THREE.Group();
       officeChair.position.set(-0.15, 0, -0.85);
       const cSeat = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.1, 0.68), flatMat('#1e293b'));
@@ -990,13 +1072,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       cPost.position.y = 0.24;
       officeChair.add(cSeat, cBack, cPost);
       deskGroup.add(officeChair);
-      scene.add(deskGroup);
+      roomGroups.bedroom_major_studio.add(deskGroup);
 
-      // (c) Large Professional Circular Ring Light on a Black Tripod Stand
       const ringGroup = new THREE.Group();
-      ringGroup.position.set(2.3, 0, 5.2);
+      ringGroup.position.set(2.3, 0.04, 5.2);
 
-      // 3 Black Tripod Legs
       for (let i = 0; i < 3; i++) {
         const angle = (i * Math.PI * 2) / 3;
         const leg = new THREE.Mesh(
@@ -1029,7 +1109,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const ringPointLight = new THREE.PointLight('#e0f2fe', 8.0, 10, 1.4);
       ringPointLight.position.set(0, 2.15, 0);
       ringGroup.add(ringPointLight);
-      scene.add(ringGroup);
+      roomGroups.bedroom_major_studio.add(ringGroup);
     }
 
     // 13. ROOM 5: STARTER SINGLE ROOM (Starts with ONLY a woven floor mat — NO bed until bought!)
@@ -1039,164 +1119,162 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       // (A) DEFAULT STARTER WOVEN SLEEPING MAT (No bed!)
       const floorMatGroup = new THREE.Group();
-      floorMatGroup.position.set(-8.8, 0, 7.15);
+      floorMatGroup.position.set(-8.8, 0.04, 7.15);
       const matBase = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.045, 2.35), flatMat('#d6b88d', 0.92));
-      matBase.position.y = 0.035;
+      matBase.position.y = 0.025;
       matBase.receiveShadow = true;
       floorMatGroup.add(matBase);
-      // Woven red/green border strips on the mat
       const trimL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.052, 2.36), flatMat('#b91c1c'));
-      trimL.position.set(-0.56, 0.038, 0);
+      trimL.position.set(-0.56, 0.028, 0);
       const trimR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.052, 2.36), flatMat('#15803d'));
-      trimR.position.set(0.56, 0.038, 0);
+      trimR.position.set(0.56, 0.028, 0);
       floorMatGroup.add(trimL, trimR);
-      // Rolled cloth/wrapper headrest
       const matRoll = new THREE.Mesh(
         new THREE.CylinderGeometry(0.12, 0.12, 0.92, 10),
         flatMat('#e2e8f0')
       );
       matRoll.rotation.z = Math.PI / 2;
-      matRoll.position.set(0, 0.12, 0.95);
+      matRoll.position.set(0, 0.11, 0.95);
       floorMatGroup.add(matRoll);
       floorMatGroup.visible = !ownedInit.has('mattress_foam') && !ownedInit.has('bed_frame_wooden');
-      scene.add(floorMatGroup);
+      roomGroups.bedroom_minor.add(floorMatGroup);
       fMap.floor_mat = floorMatGroup;
 
       // (B) VITAFOAM FLOOR MATTRESS (Purchasable upgrade ₦4,500)
       const foamGroup = new THREE.Group();
-      foamGroup.position.set(-8.8, 0, 7.15);
+      foamGroup.position.set(-8.8, 0.04, 7.15);
       const foamPad = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.24, 2.5), flatMat('#2563eb', 0.85));
-      foamPad.position.y = 0.14;
+      foamPad.position.y = 0.12;
       foamPad.castShadow = true;
       foamGroup.add(foamPad);
       const foamPillow = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.13, 0.45), flatMat('#f8fafc'));
-      foamPillow.position.set(0, 0.3, 0.95);
+      foamPillow.position.set(0, 0.28, 0.95);
       foamGroup.add(foamPillow);
       foamGroup.visible = ownedInit.has('mattress_foam') && !ownedInit.has('bed_frame_wooden');
-      scene.add(foamGroup);
+      roomGroups.bedroom_minor.add(foamGroup);
       fMap.mattress_foam = foamGroup;
 
       // (C) WOODEN SINGLE BED FRAME + BEDDING (Purchasable upgrade ₦12,000)
       const minorBedGroup = new THREE.Group();
-      minorBedGroup.position.set(-8.8, 0, 7.2);
+      minorBedGroup.position.set(-8.8, 0.04, 7.2);
       const frame = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.34, 2.8), flatMat('#5c3a21'));
-      frame.position.y = 0.2;
+      frame.position.y = 0.18;
       frame.castShadow = true;
       minorBedGroup.add(frame);
       const headboard = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.95, 0.16), flatMat('#451a03'));
-      headboard.position.set(0, 0.55, 1.35);
+      headboard.position.set(0, 0.52, 1.35);
       minorBedGroup.add(headboard);
       const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.24, 2.65), flatMat('#cbd5e1'));
-      mattress.position.y = 0.46;
+      mattress.position.y = 0.44;
       minorBedGroup.add(mattress);
       const blanket = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.26, 1.75), flatMat('#3b82f6'));
-      blanket.position.set(0, 0.48, -0.4);
+      blanket.position.set(0, 0.46, -0.4);
       minorBedGroup.add(blanket);
       const pillow = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.5), flatMat('#f8fafc'));
-      pillow.position.set(0, 0.62, 0.92);
+      pillow.position.set(0, 0.6, 0.92);
       minorBedGroup.add(pillow);
       minorBedGroup.visible = ownedInit.has('bed_frame_wooden');
-      scene.add(minorBedGroup);
+      roomGroups.bedroom_minor.add(minorBedGroup);
       fMap.bed_frame_wooden = minorBedGroup;
 
       // (D) NIGHTSTAND & WARM LAMP (Purchasable ₦5,500)
       const nsGroup = new THREE.Group();
-      nsGroup.position.set(-6.8, 0, 8.35);
+      nsGroup.position.set(-6.8, 0.04, 8.35);
       const nightstand = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.62, 0.75), flatMat('#78350f'));
-      nightstand.position.y = 0.32;
+      nightstand.position.y = 0.31;
       nightstand.castShadow = true;
       nsGroup.add(nightstand);
       const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.2, 8), flatMat('#1e293b'));
-      lampBase.position.y = 0.72;
+      lampBase.position.y = 0.71;
       const lampShade = new THREE.Mesh(
         new THREE.ConeGeometry(0.24, 0.32, 10, 1, false),
         new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 0.9 })
       );
-      lampShade.position.y = 0.98;
+      lampShade.position.y = 0.97;
       nsGroup.add(lampBase, lampShade);
       nsGroup.visible = ownedInit.has('nightstand_lamp');
-      scene.add(nsGroup);
+      roomGroups.bedroom_minor.add(nsGroup);
       fMap.nightstand_lamp = nsGroup;
 
       // (E) OX STANDING PEDESTAL FAN (Purchasable ₦8,000)
       const fanGroup = new THREE.Group();
-      fanGroup.position.set(-10.1, 0, 3.7);
+      fanGroup.position.set(-10.1, 0.04, 3.7);
       const fanBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.08, 12), flatMat('#0f172a'));
-      fanBase.position.y = 0.05;
+      fanBase.position.y = 0.04;
       const fanPole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.35, 8), flatMat('#94a3b8'));
-      fanPole.position.y = 0.72;
+      fanPole.position.y = 0.71;
       const fanCage = new THREE.Mesh(
         new THREE.CylinderGeometry(0.36, 0.36, 0.16, 12),
         flatMat('#cbd5e1', 0.4, 0.4)
       );
       fanCage.rotation.x = Math.PI / 2;
       fanCage.rotation.z = -0.5;
-      fanCage.position.y = 1.48;
+      fanCage.position.y = 1.47;
       fanGroup.add(fanBase, fanPole, fanCage);
       fanGroup.visible = ownedInit.has('standing_fan');
-      scene.add(fanGroup);
+      roomGroups.bedroom_minor.add(fanGroup);
       fMap.standing_fan = fanGroup;
 
       // (F) COZY RUG & ARMCHAIR (Purchasable ₦9,500)
       const rugChairGroup = new THREE.Group();
-      rugChairGroup.position.set(-5.3, 0, 3.85);
-      const roomRug = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.03, 1.6), flatMat('#991b1b', 0.95));
-      roomRug.position.set(-0.3, 0.03, 0.3);
+      rugChairGroup.position.set(-5.3, 0.04, 3.85);
+      const roomRug = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.025, 1.6), flatMat('#991b1b', 0.95));
+      roomRug.position.set(-0.3, 0.015, 0.3);
       rugChairGroup.add(roomRug);
       const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.95), flatMat('#334155'));
-      chairSeat.position.set(0.15, 0.24, 0);
+      chairSeat.position.set(0.15, 0.23, 0);
       chairSeat.castShadow = true;
       const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.6, 0.2), flatMat('#1e293b'));
-      chairBack.position.set(0.15, 0.65, -0.38);
+      chairBack.position.set(0.15, 0.64, -0.38);
       rugChairGroup.add(chairSeat, chairBack);
       rugChairGroup.visible = ownedInit.has('lounge_rug_chair');
-      scene.add(rugChairGroup);
+      roomGroups.bedroom_minor.add(rugChairGroup);
       fMap.lounge_rug_chair = rugChairGroup;
 
       // (G) TWIN-DOOR WOODEN WARDROBE (Purchasable ₦11,000)
       const wardGroup = new THREE.Group();
-      wardGroup.position.set(-5.1, 0, 8.75);
+      wardGroup.position.set(-5.1, 0.04, 8.75);
       const wardBody = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.15, 0.72), flatMat('#5c3a21'));
-      wardBody.position.y = 1.08;
+      wardBody.position.y = 1.07;
       wardBody.castShadow = true;
       const wardSplit = new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.0, 0.74), flatMat('#29170a'));
-      wardSplit.position.y = 1.08;
+      wardSplit.position.y = 1.07;
       wardGroup.add(wardBody, wardSplit);
       wardGroup.visible = ownedInit.has('wardrobe_cabinet');
-      scene.add(wardGroup);
+      roomGroups.bedroom_minor.add(wardGroup);
       fMap.wardrobe_cabinet = wardGroup;
 
       // (H) CAMP GAS COOKER & MINI FRIDGE (Purchasable ₦14,500)
       const cookGroup = new THREE.Group();
-      cookGroup.position.set(-10.1, 0, 8.75);
+      cookGroup.position.set(-10.1, 0.04, 8.75);
       const miniFridge = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.05, 0.72), flatMat('#e2e8f0'));
-      miniFridge.position.set(-0.15, 0.54, 0);
+      miniFridge.position.set(-0.15, 0.52, 0);
       miniFridge.castShadow = true;
       const gasCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.55, 10), flatMat('#0284c7'));
-      gasCyl.position.set(0.62, 0.28, 0);
+      gasCyl.position.set(0.62, 0.27, 0);
       const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.18, 0.22, 10), flatMat('#94a3b8', 0.3, 0.6));
-      pot.position.set(0.62, 0.66, 0);
+      pot.position.set(0.62, 0.65, 0);
       cookGroup.add(miniFridge, gasCyl, pot);
       cookGroup.visible = ownedInit.has('mini_fridge_cooker');
-      scene.add(cookGroup);
+      roomGroups.bedroom_minor.add(cookGroup);
       fMap.mini_fridge_cooker = cookGroup;
 
       // (I) 32" LED TV & STAND (Purchasable ₦18,000)
       const roomTvGroup = new THREE.Group();
-      roomTvGroup.position.set(-4.55, 0, 5.9);
+      roomTvGroup.position.set(-4.55, 0.04, 5.9);
       const standMesh = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 1.5), flatMat('#78350f'));
-      standMesh.position.y = 0.28;
+      standMesh.position.y = 0.27;
       standMesh.castShadow = true;
       const tvBody = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.85, 1.35), flatMat('#09090b'));
-      tvBody.position.set(0.05, 1.02, 0);
+      tvBody.position.set(0.05, 1.01, 0);
       const tvGlow = new THREE.Mesh(
         new THREE.BoxGeometry(0.04, 0.76, 1.25),
         new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#38bdf8', emissiveIntensity: 0.55 })
       );
-      tvGlow.position.set(0.0, 1.02, 0);
+      tvGlow.position.set(0.0, 1.01, 0);
       roomTvGroup.add(standMesh, tvBody, tvGlow);
       roomTvGroup.visible = ownedInit.has('tv_stand_console');
-      scene.add(roomTvGroup);
+      roomGroups.bedroom_minor.add(roomTvGroup);
       fMap.tv_stand_console = roomTvGroup;
 
       furnitureGroupsRef.current = fMap;
@@ -1204,68 +1282,46 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
     // 14. ROOM 6: BATHROOM MAJOR (White bathtub + standing toilet & sink unit)
     {
-      // White Bathtub
       const tubGroup = new THREE.Group();
-      tubGroup.position.set(9.7, 0, 6.8);
+      tubGroup.position.set(9.7, 0.04, 6.8);
       const tubOuter = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.68, 2.9), flatMat('#f8fafc', 0.4));
-      tubOuter.position.y = 0.35;
+      tubOuter.position.y = 0.34;
       tubOuter.castShadow = true;
       tubGroup.add(tubOuter);
 
       const tubWater = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.1, 2.55), flatMat('#38bdf8', 0.2));
-      tubWater.position.y = 0.66;
+      tubWater.position.y = 0.65;
       tubGroup.add(tubWater);
-      scene.add(tubGroup);
+      roomGroups.bathroom_major.add(tubGroup);
 
-      // Standing Toilet & Sink Unit
       const sinkUnit = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.82, 1.2), flatMat('#e2e8f0'));
-      sinkUnit.position.set(7.2, 0.41, 3.2);
-      scene.add(sinkUnit);
+      sinkUnit.position.set(7.2, 0.45, 3.2);
+      roomGroups.bathroom_major.add(sinkUnit);
 
       const toilet = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.75, 0.75), flatMat('#f8fafc'));
-      toilet.position.set(7.2, 0.38, 8.2);
-      scene.add(toilet);
+      toilet.position.set(7.2, 0.41, 8.2);
+      roomGroups.bathroom_major.add(toilet);
     }
 
     // 15. ROOM 7: BATHROOM MINOR (Standing toilet & sink + small trash bin)
     {
       const minorSink = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.8, 0.9), flatMat('#f1f5f9'));
-      minorSink.position.set(-10.2, 0.4, -1.3);
-      scene.add(minorSink);
+      minorSink.position.set(-10.2, 0.44, -1.3);
+      roomGroups.bathroom_minor.add(minorSink);
 
       const minorToilet = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.72, 0.7), flatMat('#f8fafc'));
-      minorToilet.position.set(-10.2, 0.36, 1.3);
-      scene.add(minorToilet);
+      minorToilet.position.set(-10.2, 0.4, 1.3);
+      roomGroups.bathroom_minor.add(minorToilet);
 
       const trashBin = new THREE.Mesh(
         new THREE.CylinderGeometry(0.22, 0.18, 0.45, 10),
         flatMat('#475569')
       );
-      trashBin.position.set(-7.2, 0.23, -1.6);
-      scene.add(trashBin);
+      trashBin.position.set(-7.2, 0.26, -1.6);
+      roomGroups.bathroom_minor.add(trashBin);
     }
 
-    // 16. ROOM LOCK VEIL MESHES (When viewing in Starter Room Progression Mode)
-    const veilMap: Record<string, THREE.Mesh> = {};
-    APARTMENT_ROOMS.forEach((r) => {
-      const w = r.bounds.maxX - r.bounds.minX;
-      const d = r.bounds.maxZ - r.bounds.minZ;
-      const veilGeo = new THREE.BoxGeometry(w - 0.15, 3.05, d - 0.15);
-      const veilMat = new THREE.MeshStandardMaterial({
-        color: '#090d16',
-        transparent: true,
-        opacity: 0.84,
-        roughness: 1,
-      });
-      const veilMesh = new THREE.Mesh(veilGeo, veilMat);
-      veilMesh.position.set(r.center.x, 1.55, r.center.z);
-      veilMesh.visible = !showAllRoomsUnveiled && r.tierRequired > unlockedTierIndex;
-      scene.add(veilMesh);
-      veilMap[r.id] = veilMesh;
-    });
-    roomVeilMeshesRef.current = veilMap;
-
-    // 17. LOW-POLY 3D DRIVER AVATAR IN THE APARTMENT
+    // 16. LOW-POLY 3D DRIVER AVATAR IN THE APARTMENT
     const avatarGroup = new THREE.Group();
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.72, 0.32), flatMat('#facc15')); // Danfo yellow shirt
     torso.position.y = 0.88;
@@ -1281,15 +1337,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     legs.position.y = 0.26;
     avatarGroup.add(legs);
 
-    // Selection ring under player
     const ringGeo = new THREE.RingGeometry(0.36, 0.48, 24);
     const ringMat = new THREE.MeshBasicMaterial({ color: '#34d399', side: THREE.DoubleSide });
     const footRing = new THREE.Mesh(ringGeo, ringMat);
     footRing.rotation.x = -Math.PI / 2;
-    footRing.position.y = 0.04;
+    footRing.position.y = 0.06;
     avatarGroup.add(footRing);
 
-    avatarGroup.position.set(playerPosRef.current.x, 0, playerPosRef.current.z);
+    avatarGroup.position.set(playerPosRef.current.x, 0.04, playerPosRef.current.z);
     scene.add(avatarGroup);
 
     // 18. POINTER INTERACTION: Click floor to walk OR drag to orbit 3D isometric model
@@ -1400,10 +1455,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         pos.x += (dx / dist) * step;
         pos.z += (dz / dist) * step;
         pos.yaw = Math.atan2(dx, dz);
-        avatarGroup.position.set(pos.x, Math.abs(Math.sin(now * 0.012)) * 0.08, pos.z);
+        avatarGroup.position.set(pos.x, 0.04 + Math.abs(Math.sin(now * 0.012)) * 0.08, pos.z);
         avatarGroup.rotation.y = pos.yaw;
       } else {
-        avatarGroup.position.set(pos.x, 0, pos.z);
+        avatarGroup.position.set(pos.x, 0.04, pos.z);
       }
 
       if (!isContextLost) {
@@ -1465,7 +1520,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     }
     const nextOwned = [...furnitureIds, item.id];
     setFurnitureIds(nextOwned);
-    onUpdateWalletAndCred(-item.priceNaira, 8);
+    onUpdateWalletAndCred(-item.priceNaira, 0);
     onUpdateHomeState?.({ ownedFurniture: nextOwned });
     soundEngine.playUpgradeChime();
     setStatusToast(`🛋️ Purchased ${item.name}! Delivered right into your room.`);
@@ -1571,7 +1626,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
             <button
               onClick={() => {
-                orbitRef.current = { azimuth: Math.PI / 4, polar: 0.88, zoom: 1.05 };
+                const isSingle = !showAllRoomsUnveiled && unlockedTierIndex === 0;
+                orbitTargetRef.current = isSingle ? { x: -7.5, y: 0.8, z: 6.0 } : { x: 0, y: 0.8, z: 0 };
+                orbitRef.current = { azimuth: Math.PI / 4, polar: 0.88, zoom: isSingle ? 1.55 : 1.05 };
+                updateCameraTransformRef.current?.();
               }}
               className="px-2.5 py-1.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-700 text-stone-300 text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg"
             >
@@ -1647,7 +1705,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                           disabled={!canBuyNext || walletNaira < tier.purchaseCostNaira}
                           onClick={() => {
                             if (walletNaira < tier.purchaseCostNaira) return;
-                            onUpdateWalletAndCred(-tier.purchaseCostNaira, 25);
+                            onUpdateWalletAndCred(-tier.purchaseCostNaira, 1);
                             setUnlockedTierIndex(idx);
                             onUpdateHomeState?.({ homeTierIndex: idx });
                             soundEngine.playUpgradeChime();
@@ -1761,12 +1819,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                         ? 88
                         : 70;
                     const finalEnergy = Math.min(100, baseRestore + (hasStandingFan ? 8 : 0));
-                    const credBonus = (hasBedUpgrade ? 5 : hasFoamMattress ? 3 : 2) + (hasWardrobe ? 3 : 0);
-                    onUpdateWalletAndCred(0, credBonus, finalEnergy);
+                    onUpdateWalletAndCred(0, 0, finalEnergy);
                     onAdvanceTime?.(420, true, true);
                     setStatusToast(
                       hasBedUpgrade || unlockedTierIndex >= 3
-                        ? `😴 Slept soundly in bed till 07:00 AM! Energy ${finalEnergy}%, +${credBonus} Cred.`
+                        ? `😴 Slept soundly in bed till 07:00 AM! Energy ${finalEnergy}%.`
                         : hasFoamMattress
                         ? `😴 Slept on foam mattress till 07:00 AM! Energy ${finalEnergy}% (buy a wooden bed for 100%).`
                         : `😴 Slept on floor mat till 07:00 AM (${finalEnergy}% Energy). Buy a mattress or bed in FURNITURE!`
@@ -1798,7 +1855,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                       return;
                     }
                     jumpToRoom(unlockedTierIndex >= 2 ? 'kitchen_dining_area' : 'bedroom_minor');
-                    onUpdateWalletAndCred(-cost, 3, Math.min(100, energy + 35));
+                    onUpdateWalletAndCred(-cost, 0, Math.min(100, energy + 35));
                     onAdvanceTime?.(30, false, false);
                     setStatusToast(`🍛 Cooked & ate hot Jollof (+35 Energy, +30m, -₦${cost}).`);
                   }}
@@ -1817,7 +1874,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                       return;
                     }
                     jumpToRoom(unlockedTierIndex >= 2 ? 'main_living_recreation_room' : 'bedroom_minor');
-                    onUpdateWalletAndCred(0, 4, Math.min(100, energy + 18));
+                    onUpdateWalletAndCred(0, 0, Math.min(100, energy + 18));
                     onAdvanceTime?.(45, false, false);
                     setStatusToast(
                       unlockedTierIndex >= 2

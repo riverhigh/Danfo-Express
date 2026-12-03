@@ -223,6 +223,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const activeCheckpointBribeRef = useRef<boolean>(false);
   const triggeredCheckpointsRef = useRef<Set<string>>(new Set());
   const overrunProcessedRef = useRef<Set<string>>(new Set());
+  const alightedProcessedIdsRef = useRef<Set<string>>(new Set());
+  const credDropBufferRef = useRef<number>(0);
   const faresCollectedRef = useRef<number>(0);
   const waybillEarningsRef = useRef<number>(0);
   const passengersDeliveredRef = useRef<number>(0);
@@ -494,6 +496,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       bribesSettledRef.current = 0;
       triggeredCheckpointsRef.current.clear();
       waybillOfferedStopsRef.current.clear();
+      overrunProcessedRef.current.clear();
+      alightedProcessedIdsRef.current.clear();
+      credDropBufferRef.current = 0;
       pendingBootCargoRef.current = null;
       setBootCargoPrompt(null);
       terminalNotifiedRef.current = false;
@@ -1028,7 +1033,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         return {
           ...prev,
           walletNaira: nextWallet,
-          streetCred: prev.streetCred + 4,
           bus: {
             ...prev.bus,
             passengers: (prev.bus.passengers || []).map((p) =>
@@ -2078,9 +2082,97 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         sim.activeJunctionIndex = upcomingIdx;
       }
 
+      // 5A-0. DIRECT DESTINATION BUS-STOP ALIGHTING CHECK
+      // Runs independently of nearJunc/boardingTimer/cleared state so passengers ALWAYS drop off cleanly at their stop!
+      if (!sim.finished && !sim.isSteppedDown && (currentGameState.bus.passengers || []).length > 0) {
+        const matchedDrops: Array<{ p: Passenger; stop: JunctionStop }> = [];
+        for (const p of currentGameState.bus.passengers || []) {
+          if (alightedProcessedIdsRef.current.has(p.id) || overrunProcessedRef.current.has(p.id)) continue;
+          const destJ = juncs.find((j) =>
+            p.destinationUid
+              ? j.uid === p.destinationUid
+              : p.destination === j.destinationTag ||
+                (p.destination && j.name.toLowerCase().includes(p.destination.toLowerCase()))
+          );
+          if (!destJ) continue;
+          const distToStop = Math.abs(destJ.distanceMarkerMeters - sim.distanceTraveled);
+          if (distToStop <= 48 && (sim.speed <= 32 || sim.doorState === 'OPEN')) {
+            matchedDrops.push({ p, stop: destJ });
+          }
+        }
+
+        if (matchedDrops.length > 0) {
+          if (sim.doorState === 'CLOSED') {
+            sim.doorState = 'OPEN';
+            setDoorState('OPEN');
+          }
+          soundEngine.playDoorSlide(true);
+
+          const droppedIds = new Set(matchedDrops.map((m) => m.p.id));
+          matchedDrops.forEach((m) => alightedProcessedIdsRef.current.add(m.p.id));
+          const touchedStopUids = new Set(matchedDrops.map((m) => m.stop.uid));
+          const stopNameByPaxId = new Map(matchedDrops.map((m) => [m.p.id, m.stop.name]));
+
+          let cashCollected = 0;
+          const alightedLogs: string[] = [];
+          for (const { p, stop } of matchedDrops) {
+            passengersDeliveredRef.current += 1;
+            let tipBonus = 0;
+            if (p.archetype === 'CORPORATE' && p.patience >= 55 && p.paid) {
+              tipBonus = 50;
+              alightedLogs.push(`💼 FAST DROP TIP: Office Worker ${p.name} tipped +₦50 for arriving on time!`);
+            } else if (p.archetype === 'PREACHER' && sim.comfort >= 70 && p.paid) {
+              tipBonus = 100;
+              alightedLogs.push(`🤰 SMOOTH RIDE BONUS: VIP Mama ${p.name} tipped +₦100 for a smooth ride!`);
+            }
+            cashCollected += tipBonus;
+            alightedLogs.push(
+              tipBonus > 0
+                ? `🚶 ALIGHTED: ${p.name} dropped at ${stop.name}! (+₦${tipBonus} tip)`
+                : `🚶 ALIGHTED: ${p.name} dropped off at ${stop.name}.`
+            );
+          }
+
+          credDropBufferRef.current += matchedDrops.length;
+          const credEarnedNow = Math.floor(credDropBufferRef.current / 5);
+          credDropBufferRef.current %= 5;
+
+          if (cashCollected > 0) {
+            faresCollectedRef.current += cashCollected;
+            triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Drop-Off Tip`);
+          }
+          if (credEarnedNow > 0) {
+            alightedLogs.push(`⭐ STREET CRED +${credEarnedNow} (${matchedDrops.length > 1 ? '5+ passengers dropped!' : '5th passenger dropped!'})`);
+          }
+          alightedLogs.slice(0, 4).forEach((msg) => addFeedMessage(msg));
+
+          setGameState((prev) => {
+            const remainingPassengers = (prev.bus.passengers || []).filter((p) => !droppedIds.has(p.id));
+            const nextWallet = prev.walletNaira + cashCollected;
+            const nextCred = prev.streetCred + credEarnedNow;
+            onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
+            const updatedJuncs = prev.junctions.map((j) =>
+              touchedStopUids.has(j.uid) ? { ...j, stopReached: true } : j
+            );
+            return {
+              ...prev,
+              bus: { ...prev.bus, passengers: remainingPassengers },
+              conductor: {
+                ...prev.conductor,
+                collectedCash: prev.conductor.collectedCash + cashCollected,
+              },
+              walletNaira: nextWallet,
+              streetCred: nextCred,
+              junctions: updatedJuncs,
+            };
+          });
+          void stopNameByPaxId;
+        }
+      }
+
       if (nearJunc) {
         const distToJunc = nearJunc.distanceMarkerMeters - sim.distanceTraveled;
-        const isAtStop = Math.abs(distToJunc) <= 32 && sim.speed <= 18;
+        const isAtStop = Math.abs(distToJunc) <= 40 && sim.speed <= 22;
 
         // Bus-Stop-Only Waybill Offers (strictly offered at stops, never mid-highway!)
         if (
@@ -2123,12 +2215,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             addFeedMessage(`🎉 WAYBILL DELIVERED: ${delJob.itemName} handed over safely at ${nearJunc.name}! (+₦${delJob.rewardNaira.toLocaleString()} Cash Reward!)`);
             setGameState((prev) => {
               const nextWallet = prev.walletNaira + delJob.rewardNaira;
-              const nextCred = prev.streetCred + 30;
-              onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
+              onUpdateSave?.({ walletNaira: nextWallet });
               return {
                 ...prev,
                 walletNaira: nextWallet,
-                streetCred: nextCred,
                 activeDelivery: null,
               };
             });
@@ -2138,81 +2228,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         if (!isAtStop && pendingBootCargoRef.current) {
           pendingBootCargoRef.current = null;
           setBootCargoPrompt(null);
-        }
-
-        // IMMEDIATE ALIGHTING CHECK: Decoupled from `!nearJunc.cleared`, boardingTimer, & bootCargoPrompt
-        // so passengers ALWAYS step off smoothly at their bus stop even if the stop was cleared or had no new riders!
-        const hasAlightingAtStop = (currentGameState.bus.passengers || []).some((p) =>
-          p.destinationUid ? p.destinationUid === nearJunc!.uid : p.destination === nearJunc!.destinationTag
-        );
-
-        if (isAtStop && hasAlightingAtStop && sim.doorState === 'CLOSED' && sim.speed <= 8) {
-          sim.doorState = 'OPEN';
-          setDoorState('OPEN');
-          soundEngine.playDoorSlide(true);
-          addFeedMessage(`🚪 Conductor slid door open for passengers alighting at ${nearJunc.name}!`);
-        }
-
-        if (isAtStop && hasAlightingAtStop && sim.doorState === 'OPEN') {
-          const targetStopUid = nearJunc.uid;
-          const targetStopTag = nearJunc.destinationTag;
-          const targetStopName = nearJunc.name;
-          soundEngine.playDoorSlide(true);
-          setGameState((prev) => {
-            const currentPassengers = prev.bus.passengers || [];
-            const remainingPassengers: Passenger[] = [];
-            let alightedCount = 0;
-            let cashCollected = 0;
-
-            for (const p of currentPassengers) {
-              const isDropOffHere = p.destinationUid
-                ? p.destinationUid === targetStopUid
-                : p.destination === targetStopTag;
-              if (isDropOffHere) {
-                alightedCount++;
-                passengersDeliveredRef.current += 1;
-                let tipBonus = 0;
-                if (p.archetype === 'CORPORATE' && p.patience >= 55 && p.paid) {
-                  tipBonus = 50;
-                  addFeedMessage(`💼 FAST DROP TIP: Office Worker ${p.name} tipped +₦50 for arriving on time!`);
-                } else if (p.archetype === 'PREACHER' && sim.comfort >= 70 && p.paid) {
-                  tipBonus = 100;
-                  addFeedMessage(`🤰 SMOOTH RIDE BONUS: VIP Mama ${p.name} tipped +₦100 for a smooth ride!`);
-                }
-                cashCollected += tipBonus;
-                addFeedMessage(
-                  tipBonus > 0
-                    ? `🚶 ALIGHTED: ${p.name} dropped at ${targetStopName}! (+₦${tipBonus} tip)`
-                    : `🚶 ALIGHTED: ${p.name} dropped off at ${targetStopName}.`
-                );
-              } else {
-                remainingPassengers.push(p);
-              }
-            }
-
-            if (alightedCount === 0) return prev;
-            if (cashCollected > 0) faresCollectedRef.current += cashCollected;
-            const nextWallet = prev.walletNaira + cashCollected;
-            const nextCred = prev.streetCred + alightedCount * 4;
-            onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
-            if (cashCollected > 0) {
-              triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Drop-Off Tip`);
-            }
-            const updatedJuncs = prev.junctions.map((j) =>
-              j.uid === targetStopUid ? { ...j, stopReached: true } : j
-            );
-            return {
-              ...prev,
-              bus: { ...prev.bus, passengers: remainingPassengers },
-              conductor: {
-                ...prev.conductor,
-                collectedCash: prev.conductor.collectedCash + cashCollected,
-              },
-              walletNaira: nextWallet,
-              streetCred: nextCred,
-              junctions: updatedJuncs,
-            };
-          });
         }
 
         // Faster boarding when AI Conductor is hired!
@@ -2234,14 +2249,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               let cashCollected = 0;
               let alightedCount = 0;
 
-              // Safety net alighting pass in case a commuter queued right before boarding tick
+              // Safety net alighting pass in case any passenger was queued right before boarding tick
               const remainingPassengers: Passenger[] = [];
               for (const p of currentPassengers) {
-                const isDropOffHere = p.destinationUid
-                  ? p.destinationUid === activeJ.uid
-                  : p.destination === activeJ.destinationTag;
+                const isDropOffHere =
+                  !alightedProcessedIdsRef.current.has(p.id) &&
+                  (p.destinationUid
+                    ? p.destinationUid === activeJ.uid
+                    : p.destination === activeJ.destinationTag);
 
                 if (isDropOffHere) {
+                  alightedProcessedIdsRef.current.add(p.id);
                   alightedCount++;
                   passengersDeliveredRef.current += 1;
                   let tipBonus = 0;
@@ -2263,8 +2281,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 }
               }
 
+              let credEarnedNow = 0;
               if (alightedCount > 0) {
                 soundEngine.playDoorSlide(true);
+                credDropBufferRef.current += alightedCount;
+                credEarnedNow = Math.floor(credDropBufferRef.current / 5);
+                credDropBufferRef.current %= 5;
               }
 
               // 2. NPC BOARDING: Luggage Boot Gate + Absolute Integer Fare + Cash Denomination
@@ -2335,9 +2357,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       `🧳 BOOT REQUIRED: ${randomName} has ${luggageItem}! Open the boot to load cargo (+₦${cargoFee} extra load fee).`
                     );
                   }
-                  if (alightedCount > 0 || cashCollected > 0) {
+                  if (alightedCount > 0 || cashCollected > 0 || credEarnedNow > 0) {
                     const nextWallet = prev.walletNaira + cashCollected;
-                    const nextCred = prev.streetCred + alightedCount * 4;
+                    const nextCred = prev.streetCred + credEarnedNow;
                     onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
                     return {
                       ...prev,
@@ -2449,8 +2471,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 faresCollectedRef.current += cashCollected;
               }
               const nextWallet = prev.walletNaira + cashCollected;
-              const nextCred = prev.streetCred + alightedCount * 4 + (isCleared ? 10 : 0);
-              if (cashCollected > 0 || alightedCount > 0) {
+              const nextCred = prev.streetCred + credEarnedNow;
+              if (cashCollected > 0 || alightedCount > 0 || credEarnedNow > 0) {
                 onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
                 if (cashCollected > 0) {
                   triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Fare Settled`);
@@ -2487,15 +2509,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       // 5A-2. STRICT BUS STOP OVERRUN PENALTY: Carrying a passenger past their assigned stop insults driver & deducts -1 Cred!
       if (!sim.finished && !sim.isSteppedDown && (currentGameState.bus.passengers || []).length > 0 && telemetryAcc >= 0.2) {
         const missedTargets = (currentGameState.bus.passengers || []).filter((p) => {
-          if (overrunProcessedRef.current.has(p.id)) return false;
+          if (overrunProcessedRef.current.has(p.id) || alightedProcessedIdsRef.current.has(p.id)) return false;
           const destJ = juncs.find((j) =>
-            p.destinationUid ? j.uid === p.destinationUid : j.destinationTag === p.destination
+            p.destinationUid
+              ? j.uid === p.destinationUid
+              : j.destinationTag === p.destination ||
+                (p.destination && j.name.toLowerCase().includes(p.destination.toLowerCase()))
           );
           if (!destJ) return false;
-          if (sim.doorState === 'OPEN' && sim.speed <= 18 && sim.distanceTraveled <= destJ.distanceMarkerMeters + 60) {
+          if ((sim.doorState === 'OPEN' || sim.speed <= 32) && Math.abs(sim.distanceTraveled - destJ.distanceMarkerMeters) <= 62) {
             return false;
           }
-          return sim.distanceTraveled > destJ.distanceMarkerMeters + 52;
+          return sim.distanceTraveled > destJ.distanceMarkerMeters + 62;
         });
 
         if (missedTargets.length > 0) {
@@ -4545,12 +4570,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onSettleOrBuy={(cost, reward, msg) => {
             setGameState((prev) => {
               const nextWallet = Math.max(0, prev.walletNaira - cost + (reward?.cashNaira || 0));
-              const nextCred = Math.max(0, prev.streetCred + (reward?.streetCred || 0));
-              onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
+              onUpdateSave?.({ walletNaira: nextWallet });
               return {
                 ...prev,
                 walletNaira: nextWallet,
-                streetCred: nextCred,
               };
             });
             addFeedMessage(msg);
