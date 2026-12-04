@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { ThreeDrivingEngine } from '../game/three/ThreeDrivingEngine';
 import { StreetNavigationTelemetry } from '../game/three/RoadManager';
+import { SmallStreetSpotKind } from '../game/three/smallStreets';
 import { GameState, CameraViewMode, WalkCameraMode, GearPosition, DoorState, JunctionStop, GasStationBay, RoadsideShop, Passenger, PassengerArchetype, DeliveryJob, PlayerOutfit } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
@@ -426,6 +427,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     id: string;
     name: string;
     specialty: string;
+    kind?: SmallStreetSpotKind;
   } | null>(null);
   const [activeBlackMarketVendor, setActiveBlackMarketVendor] = useState<{
     id: string;
@@ -454,6 +456,71 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       towOverlayText
   );
   const hideDrivingHudRef = useRef<boolean>(false);
+  const latestMpInteraction = useMultiplayerStore((s) => s.latestInteraction);
+  const lastHandledInteractionIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!latestMpInteraction) return;
+    if (lastHandledInteractionIdRef.current === latestMpInteraction.id) return;
+    lastHandledInteractionIdRef.current = latestMpInteraction.id;
+
+    const mp = useMultiplayerStore.getState();
+    const isTargetingMe = latestMpInteraction.toPlayerId === mp.localPlayerId;
+    const isFromMe = latestMpInteraction.fromPlayerId === mp.localPlayerId;
+
+    if (!isFromMe) {
+      if (latestMpInteraction.kind === 'WAVE_HONK') {
+        soundEngine.playHorn(false);
+        addFeedMessage(
+          `📯 ${latestMpInteraction.fromName} honked & waved at ${
+            isTargetingMe ? 'you' : latestMpInteraction.toName
+          } (${latestMpInteraction.placeName})!`
+        );
+      } else if (latestMpInteraction.kind === 'CHALLENGE_SPRINT') {
+        soundEngine.playHorn(true);
+        addFeedMessage(
+          `🏁 SPRINT CHALLENGE: ${latestMpInteraction.fromName} challenged ${
+            isTargetingMe ? 'YOU' : latestMpInteraction.toName
+          } at ${latestMpInteraction.placeName}!`
+        );
+      } else if (latestMpInteraction.kind === 'CHALLENGE_FARES') {
+        soundEngine.playCoin();
+        addFeedMessage(
+          `💼 FARE HUSTLE DUEL: ${latestMpInteraction.fromName} challenged ${
+            isTargetingMe ? 'YOU' : latestMpInteraction.toName
+          } to beat their daily fares!`
+        );
+      } else if (latestMpInteraction.kind === 'CHEER') {
+        addFeedMessage(
+          `🙌 ${latestMpInteraction.fromName} cheered on ${
+            isTargetingMe ? 'your hustle' : latestMpInteraction.toName
+          }!`
+        );
+      } else if (latestMpInteraction.kind === 'TIP_NAIRA') {
+        const amt = Math.max(0, Math.round(latestMpInteraction.amountNaira || 0));
+        if (isTargetingMe && amt > 0) {
+          soundEngine.playCoin();
+          const nextBank = (gameStateRef.current.bankBalanceNaira || 0) + amt;
+          gameStateRef.current = { ...gameStateRef.current, bankBalanceNaira: nextBank };
+          onUpdateSave?.({ bankBalanceNaira: nextBank });
+          setGameState((prev) => ({
+            ...prev,
+            bankBalanceNaira: (prev.bankBalanceNaira || 0) + amt,
+          }));
+          triggerCashToast(amt, `+₦${amt.toLocaleString()} Dash from ${latestMpInteraction.fromName}`);
+          addFeedMessage(
+            `💵 RECEIVED DASH: ${latestMpInteraction.fromName} sent ₦${amt.toLocaleString()} to your Bank Account!`
+          );
+        } else if (amt > 0) {
+          addFeedMessage(
+            `💵 ${latestMpInteraction.fromName} dashed ${latestMpInteraction.toName} ₦${amt.toLocaleString()}!`
+          );
+        }
+      }
+    }
+
+    mp.dismissLatestInteraction();
+  }, [latestMpInteraction, addFeedMessage, onUpdateSave, setGameState, triggerCashToast]);
 
   useEffect(() => {
     hideDrivingHudRef.current = hideDrivingHud;
@@ -3507,6 +3574,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const mpState = useMultiplayerStore.getState();
           if (mpState.activeServerId) {
             const tx = engineRef.current.getPlayerTransform();
+            const liveNav = engineRef.current.getStreetNavigationTelemetry();
+            const activeJ = (currentGameState.junctions || [])[sim.activeJunctionIndex];
+            const livePlaceName =
+              activeShortcutMetaRef.current?.name ||
+              liveNav?.currentStreetName ||
+              (activeJ ? `Ikorodu / ${activeJ.name}` : 'Lagos Expressway');
             mpState.sendTelemetry({
               x: tx.x,
               z: tx.z,
@@ -3516,6 +3589,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               faresCollected: Math.round(faresCollectedRef.current + waybillEarningsRef.current),
               tripsCompleted: tripsCompletedRef.current,
               passengersDelivered: passengersDeliveredRef.current,
+              placeName: livePlaceName,
             });
             engineRef.current.syncRemotePlayers(
               mpState.roomSnapshot?.players || [],
@@ -3744,6 +3818,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
 
         // Sync high-performance telemetry to Zustand store (Zero React re-render overhead!)
+        const nextStreetTel = engineRef.current ? engineRef.current.getStreetNavigationTelemetry() : null;
+        const activeJForStore = (currentGameState.junctions || [])[sim.activeJunctionIndex];
+        const livePlaceForStore =
+          activeShortcutMetaRef.current?.name ||
+          nextStreetTel?.currentStreetName ||
+          (activeJForStore ? `Ikorodu / ${activeJForStore.name}` : 'Lagos Expressway');
+
         useDanfoStore.getState().updateTelemetry({
           speedKmH: rSpeed,
           fuelPercent: rFuel,
@@ -3751,10 +3832,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           comfortMeter: rComfort,
           distanceTraveledMeters: rDist,
           passengersCount: passengersCountRef.current,
+          currentStreetName: livePlaceForStore,
         });
 
         if (engineRef.current) {
-          const nextStreetTel = engineRef.current.getStreetNavigationTelemetry();
           const streetKey = nextStreetTel
             ? `${nextStreetTel.currentTileKey}|${nextStreetTel.upcomingTurnDirection}|${nextStreetTel.upcomingTurnLabel}|${Math.round(nextStreetTel.upcomingTurnDistanceM / 5)}|${nextStreetTel.trafficLightAhead?.state || ''}`
             : 'none';
@@ -4900,31 +4981,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             <button
               onClick={() => {
                 const vendorData = walkInteractTarget.data;
-                const vendorNpc = {
-                  id: `vendor-${walkInteractTarget.name.toLowerCase().replace(/\s+/g, '-')}`,
-                  name: walkInteractTarget.name,
-                  role: `Oshodi Central Market Vendor (${vendorData?.specialty || 'General Goods'})`,
-                  avatar: '🛍️',
-                  category: 'MARKET_WOMAN' as const,
-                  location: 'Oshodi Central Market Shortcut',
-                  personality: 'Energetic Lagos trader calling out special wholesale prices to Danfo drivers',
-                  dialogue: [
-                    `"Danfo master! Come buy fresh ${vendorData?.specialty || 'goods'} direct from wholesale importer!"`,
-                    `"Pure Oshodi market quality o! Best prices on this entire corridor!"`,
-                    `"Buy chilled minerals and fresh Gala for your passengers make their journey sweet!"`
-                  ],
-                  wares: [
-                    { id: 'oshodi-water', name: 'Cold Pure Water Pack (10s)', price: 300, icon: '💧', effect: 'Quenches thirst' },
-                    { id: 'oshodi-gala', name: 'Sausage Roll (Gala) + Drink', price: 350, icon: '🥖', effect: 'Restores energy' },
-                    { id: 'oshodi-dodo', name: 'Fried Sweet Plantain (Dodo)', price: 400, icon: '🍌', effect: '+15 Driver Comfort' },
-                    { id: 'oshodi-radio', name: 'Alaba Bluetooth Stereo Radio', price: 2500, icon: '📻', effect: 'Upgrades bus afrobeat radio' },
-                  ]
-                };
-                setActiveNpc(vendorNpc as any);
+                setActiveMarketVendor(
+                  vendorData || {
+                    id: `vendor-${walkInteractTarget.name.toLowerCase().replace(/\s+/g, '-')}`,
+                    name: walkInteractTarget.name,
+                    specialty: 'Roadside Suya & Shortcut Goods',
+                    kind: 'SUYA',
+                  }
+                );
               }}
-              className="px-6 py-3 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-400 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(245,158,11,0.7)] border-2 border-amber-200 flex items-center gap-2.5 animate-bounce tracking-wide"
+              className="px-6 py-3 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-400 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(245,158,11,0.7)] border-2 border-amber-200 flex items-center gap-2.5 animate-bounce tracking-wide cursor-pointer"
             >
-              <span>🛍️ BUY FROM {walkInteractTarget.name.toUpperCase()} ({walkInteractTarget.data?.specialty || 'GOODS'})</span>
+              <span>
+                {walkInteractTarget.data?.kind === 'SUYA'
+                  ? '🔥'
+                  : walkInteractTarget.data?.kind === 'BUKKA'
+                  ? '🍲'
+                  : walkInteractTarget.data?.kind === 'SPARES'
+                  ? '🔧'
+                  : '🛍️'}{' '}
+                BUY FROM {walkInteractTarget.name.toUpperCase()}
+              </span>
               <span className="px-2 py-0.5 rounded bg-black/40 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
@@ -5489,13 +5566,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       inputsRef.current.brake = false;
                       setIsBrakePressed(false);
                     }}
-                    className={`w-[56px] sm:w-[64px] h-[76px] sm:h-[86px] rounded-2xl flex flex-col items-center justify-end pb-2.5 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-2xl ${
+                    className={`w-[66px] min-[400px]:w-[76px] sm:w-[86px] h-[88px] sm:h-[104px] rounded-2xl flex flex-col items-center justify-end pb-3 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-2xl ${
                       isBrakePressed
                         ? 'bg-rose-600/95 border-rose-200 scale-95 shadow-[0_0_24px_rgba(244,63,94,0.85)]'
                         : 'bg-rose-950/88 border-rose-400/75 hover:bg-rose-900/90'
                     }`}
                   >
-                    <span className="text-[10px] font-black tracking-wider text-white pointer-events-none">
+                    <span className="text-xs font-black tracking-wider text-white pointer-events-none">
                       BRAKE
                     </span>
                   </button>
@@ -5539,7 +5616,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       inputsRef.current.gas = false;
                       setIsGasPressed(false);
                     }}
-                    className={`w-[56px] sm:w-[64px] h-[98px] sm:h-[110px] rounded-2xl flex flex-col items-center justify-end pb-2.5 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-2xl ${
+                    className={`w-[66px] min-[400px]:w-[76px] sm:w-[86px] h-[110px] sm:h-[124px] rounded-2xl flex flex-col items-center justify-end pb-3 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-2xl ${
                       gear === 'R'
                         ? isGasPressed
                           ? 'bg-amber-500 border-amber-200 scale-95 shadow-[0_0_24px_rgba(245,158,11,0.9)]'
@@ -5549,7 +5626,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         : 'bg-emerald-950/88 border-emerald-400/75 hover:bg-emerald-900/85'
                     }`}
                   >
-                    <span className="text-[10px] sm:text-[11px] font-black tracking-wider text-white pointer-events-none">
+                    <span className="text-xs sm:text-[13px] font-black tracking-wider text-white pointer-events-none">
                       {gear === 'R' ? 'REV' : 'GAS'}
                     </span>
                   </button>
@@ -5633,7 +5710,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
 
               {!isDashHidden && (
-                <div className="relative w-[166px] sm:w-[188px] h-[74px] rounded-2xl bg-stone-950/90 backdrop-blur-md border border-white/18 shadow-2xl flex items-center justify-between gap-2 p-2 select-none touch-none">
+                <div className="relative w-[180px] min-[400px]:w-[206px] sm:w-[238px] h-[86px] sm:h-[96px] rounded-2xl bg-stone-950/90 border border-white/18 shadow-2xl flex items-center justify-between gap-2 p-2 select-none touch-none">
                   {/* Steer Left Button */}
                   <button
                     type="button"
@@ -5661,7 +5738,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     }`}
                     title="Steer Left (A / ◀)"
                   >
-                    <ChevronLeft className="w-8 h-8 stroke-[2.75]" />
+                    <ChevronLeft className="w-10 h-10 stroke-[2.75]" />
                   </button>
 
                   {/* Steer Right Button */}
@@ -5691,7 +5768,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     }`}
                     title="Steer Right (D / ▶)"
                   >
-                    <ChevronRight className="w-8 h-8 stroke-[2.75]" />
+                    <ChevronRight className="w-10 h-10 stroke-[2.75]" />
                   </button>
                 </div>
               )}
@@ -5902,6 +5979,197 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }}
         />
       )}
+
+      {/* 🔥 Roadside Suya & Shortcut Street Shop Modal */}
+      {activeMarketVendor && (() => {
+        const kind = activeMarketVendor.kind;
+        const catalog: Array<{
+          id: string;
+          name: string;
+          icon: string;
+          price: number;
+          effectLabel: string;
+          hunger?: number;
+          energy?: number;
+          fun?: number;
+          coolHeat?: boolean;
+          healthBoost?: number;
+        }> =
+          kind === 'SUYA'
+            ? [
+                { id: 'suya-beef', name: 'Hot Charcoal Beef Suya + Yaji', icon: '🥩', price: 800, effectLabel: '+45 Hunger · +15 Energy · +15 Fun', hunger: 45, energy: 15, fun: 15 },
+                { id: 'suya-tozo', name: 'Tozo Suya & Grilled Masa', icon: '🔥', price: 1200, effectLabel: '+55 Hunger · +25 Fun', hunger: 55, energy: 10, fun: 25 },
+                { id: 'suya-malt', name: 'Chilled Malt & Onions Pack', icon: '🥤', price: 500, effectLabel: '+25 Energy · +15 Fun', hunger: 10, energy: 25, fun: 15 },
+              ]
+            : kind === 'BUKKA'
+            ? [
+                { id: 'bukka-jollof', name: 'Party Jollof & Fried Plantain', icon: '🍛', price: 1200, effectLabel: '+55 Hunger · +20 Energy', hunger: 55, energy: 20, fun: 12 },
+                { id: 'bukka-amala', name: 'Amala, Ewedu & Assorted', icon: '🍲', price: 1500, effectLabel: '+65 Hunger · +25 Energy', hunger: 65, energy: 25, fun: 15 },
+                { id: 'bukka-peppersoup', name: 'Hot Goat Meat Peppersoup', icon: '🥣', price: 1000, effectLabel: '+35 Hunger · +30 Energy', hunger: 35, energy: 30, fun: 18 },
+              ]
+            : kind === 'PROVISIONS'
+            ? [
+                { id: 'prov-gala', name: 'Gala Sausage Roll + Lacasera', icon: '🥐', price: 600, effectLabel: '+28 Hunger · +18 Energy', hunger: 28, energy: 18, fun: 10 },
+                { id: 'prov-water', name: 'Cold Bottled Water Pack', icon: '💧', price: 400, effectLabel: '+22 Energy · +8 Fun', hunger: 8, energy: 22, fun: 8 },
+                { id: 'prov-coolant', name: 'Bottled Radiator Water', icon: '❄️', price: 900, effectLabel: 'Cools Engine +10% Health', coolHeat: true, healthBoost: 10 },
+              ]
+            : kind === 'SPARES'
+            ? [
+                { id: 'spares-coolant', name: 'Express Coolant Flush', icon: '🧊', price: 1200, effectLabel: 'Cools Engine to 20°C · +15% Health', coolHeat: true, healthBoost: 15 },
+                { id: 'spares-oil', name: 'Engine Oil Top-Up & Belt', icon: '🛢️', price: 1500, effectLabel: '+20% Vehicle Health', healthBoost: 20 },
+                { id: 'spares-plugs', name: 'Spark Plugs & Brake Pad Patch', icon: '🔧', price: 2200, effectLabel: '+30% Vehicle Health', healthBoost: 30 },
+              ]
+            : [
+                { id: 'mkt-water', name: 'Cold Pure Water Pack (10s)', icon: '💧', price: 350, effectLabel: '+18 Energy · +8 Hunger', hunger: 8, energy: 18, fun: 6 },
+                { id: 'mkt-gala', name: 'Gala Sausage Roll + Drink', icon: '🥖', price: 600, effectLabel: '+28 Hunger · +18 Energy', hunger: 28, energy: 18, fun: 10 },
+                { id: 'mkt-dodo', name: 'Hot Fried Plantain (Dodo)', icon: '🍌', price: 700, effectLabel: '+32 Hunger · +15 Fun', hunger: 32, energy: 10, fun: 15 },
+                { id: 'mkt-radio', name: 'Alaba Bluetooth Stereo Radio', icon: '📻', price: 2500, effectLabel: '+40 Fun · Bus Vibes Boost', fun: 40, energy: 10 },
+              ];
+
+        const badgeIcon =
+          kind === 'SUYA' ? '🔥' : kind === 'BUKKA' ? '🍲' : kind === 'PROVISIONS' ? '🏪' : kind === 'SPARES' ? '🔧' : '🛍️';
+        const kindLabel =
+          kind === 'SUYA'
+            ? 'Roadside Charcoal Suya Stand'
+            : kind === 'BUKKA'
+            ? 'Shortcut Street Bukka Kitchen'
+            : kind === 'PROVISIONS'
+            ? 'Shortcut Provisions Kiosk'
+            : kind === 'SPARES'
+            ? 'Ladipo Shortcut Auto Spares'
+            : 'Oshodi Market Alley Stall';
+
+        return (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[90] bg-stone-950/90 flex items-center justify-center p-4 pointer-events-auto"
+          >
+            <div className="w-full max-w-sm bg-stone-900 border-2 border-amber-400/70 rounded-3xl p-5 shadow-2xl space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/60 flex items-center justify-center text-2xl shrink-0">
+                    {badgeIcon}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono font-bold text-amber-300 uppercase tracking-wider truncate">
+                      {kindLabel}
+                    </div>
+                    <h3 className="text-base font-black font-['Bungee'] text-white leading-tight truncate">
+                      {activeMarketVendor.name}
+                    </h3>
+                    <div className="text-[11px] text-stone-400 truncate">{activeMarketVendor.specialty}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveMarketVendor(null)}
+                  className="px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-bold cursor-pointer shrink-0"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between text-xs font-mono bg-stone-950/80 px-3 py-2 rounded-xl border border-stone-800">
+                <span className="text-stone-400">Pocket Cash</span>
+                <span className="font-black text-emerald-400 tabular-nums">
+                  ₦{gameState.walletNaira.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="space-y-2 max-h-[50vh] overflow-y-auto pr-0.5">
+                {catalog.map((item) => {
+                  const canAfford = gameState.walletNaira >= item.price;
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-2xl bg-stone-950 border border-stone-800 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-2xl shrink-0">{item.icon}</span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{item.name}</div>
+                          <div className="text-[10px] font-mono text-amber-300 truncate">{item.effectLabel}</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canAfford}
+                        onClick={() => {
+                          if (gameStateRef.current.walletNaira < item.price) {
+                            addFeedMessage(`⚠️ Need ₦${item.price.toLocaleString()} pocket cash for ${item.name}.`);
+                            return;
+                          }
+                          soundEngine.playCoin();
+                          const nextWallet = gameStateRef.current.walletNaira - item.price;
+                          const currNeeds = gameStateRef.current.needs;
+                          const nextNeeds = {
+                            ...currNeeds,
+                            hunger: Math.min(100, currNeeds.hunger + (item.hunger || 0)),
+                            energy: Math.min(100, currNeeds.energy + (item.energy || 0)),
+                            fun: Math.min(100, currNeeds.fun + (item.fun || 0)),
+                          };
+                          let nextHeat = simRef.current.heat;
+                          let nextHealth = simRef.current.health;
+                          if (item.coolHeat) {
+                            nextHeat = 20;
+                            simRef.current.heat = 20;
+                            setHudHeat(20);
+                          }
+                          if (item.healthBoost) {
+                            nextHealth = Math.min(100, nextHealth + item.healthBoost);
+                            simRef.current.health = nextHealth;
+                            setHudHealth(Math.round(nextHealth));
+                          }
+
+                          gameStateRef.current = {
+                            ...gameStateRef.current,
+                            walletNaira: nextWallet,
+                            needs: nextNeeds,
+                            bus: {
+                              ...gameStateRef.current.bus,
+                              heat: nextHeat,
+                              durability: nextHealth,
+                            },
+                          };
+
+                          onUpdateSave?.({
+                            walletNaira: nextWallet,
+                            needs: nextNeeds,
+                            engineHeat: nextHeat,
+                            busDurability: nextHealth,
+                          });
+
+                          setGameState((prev) => ({
+                            ...prev,
+                            walletNaira: nextWallet,
+                            needs: nextNeeds,
+                            bus: {
+                              ...prev.bus,
+                              heat: nextHeat,
+                              durability: nextHealth,
+                            },
+                          }));
+                          triggerCashToast(-item.price, `${item.icon} ${item.name}`);
+                          addFeedMessage(
+                            `${badgeIcon} ${activeMarketVendor.name}: Bought ${item.name} (-₦${item.price.toLocaleString()}) · ${item.effectLabel}`
+                          );
+                        }}
+                        className={`px-3 py-2 rounded-xl font-mono font-black text-xs shrink-0 tabular-nums transition-all cursor-pointer ${
+                          canAfford
+                            ? 'bg-amber-400 hover:bg-amber-300 text-stone-950 active:scale-95'
+                            : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        ₦{item.price.toLocaleString()}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 🚔 Joint Police & LASTMA Enforcement Command Modal */}
       <PoliceLastmaModal

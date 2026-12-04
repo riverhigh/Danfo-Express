@@ -366,6 +366,8 @@ export interface GameState {
   messages: PhoneMessage[];
   nepaBillDue: number;
   rentDue: number;
+  nextNepaDueDay?: number;
+  nextRentDueDay?: number;
   gasStations: GasStationBay[];
   roadsideShops: RoadsideShop[];
   isGasStationBayActive: boolean;

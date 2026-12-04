@@ -42,6 +42,7 @@ export interface DanfoStoreState {
   comfortMeter: number;
   distanceTraveledMeters: number;
   passengersCount: number;
+  currentStreetName: string;
   capacity: number;
   isEngineRunning: boolean;
   doorState: DoorState;
@@ -72,6 +73,7 @@ export interface DanfoStoreState {
     comfortMeter?: number;
     distanceTraveledMeters?: number;
     passengersCount?: number;
+    currentStreetName?: string;
   }) => void;
 }
 
@@ -96,6 +98,7 @@ export const useDanfoStore = create<DanfoStoreState>()(
       comfortMeter: 100,
       distanceTraveledMeters: 0,
       passengersCount: 0,
+      currentStreetName: 'Oshodi Motor Park',
       capacity: 14,
       isEngineRunning: true,
       doorState: 'CLOSED',
@@ -214,6 +217,7 @@ export const useDanfoStore = create<DanfoStoreState>()(
           ...(data.comfortMeter !== undefined ? { comfortMeter: data.comfortMeter } : {}),
           ...(data.distanceTraveledMeters !== undefined ? { distanceTraveledMeters: data.distanceTraveledMeters } : {}),
           ...(data.passengersCount !== undefined ? { passengersCount: data.passengersCount } : {}),
+          ...(data.currentStreetName !== undefined ? { currentStreetName: data.currentStreetName } : {}),
         }));
       },
     }),

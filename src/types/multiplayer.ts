@@ -23,6 +23,7 @@ export interface MultiplayerPlayerState {
   name: string;
   busId: string;
   colorHex: string;
+  placeName: string;
   x: number;
   z: number;
   headingYaw: number;
@@ -36,6 +37,26 @@ export interface MultiplayerPlayerState {
   raceRank: number | null;
   joinedAtMs: number;
   updatedAtMs: number;
+}
+
+export type MultiplayerInteractionKind =
+  | 'WAVE_HONK'
+  | 'CHALLENGE_SPRINT'
+  | 'CHALLENGE_FARES'
+  | 'TIP_NAIRA'
+  | 'CHEER';
+
+export interface MultiplayerInteractionEvent {
+  id: string;
+  serverId: string;
+  fromPlayerId: string;
+  fromName: string;
+  toPlayerId: string;
+  toName: string;
+  kind: MultiplayerInteractionKind;
+  amountNaira?: number;
+  placeName: string;
+  time: string;
 }
 
 export interface MultiplayerChatMessage {
@@ -59,6 +80,7 @@ export interface JoinServerPayload {
   playerName: string;
   busId: string;
   colorHex?: string;
+  placeName?: string;
   mode?: MultiplayerCompetitionMode;
 }
 
@@ -78,4 +100,5 @@ export interface PlayerTelemetryPayload {
   faresCollected: number;
   tripsCompleted: number;
   passengersDelivered: number;
+  placeName?: string;
 }

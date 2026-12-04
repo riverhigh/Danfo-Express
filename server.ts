@@ -8,6 +8,8 @@ import type {
   JoinServerPayload,
   MultiplayerChatMessage,
   MultiplayerCompetitionMode,
+  MultiplayerInteractionEvent,
+  MultiplayerInteractionKind,
   MultiplayerPlayerState,
   MultiplayerRoomSnapshot,
   MultiplayerServerSummary,
@@ -125,6 +127,13 @@ interface RoomState {
 }
 
 const VALID_MODES = new Set<MultiplayerCompetitionMode>(['RACE', 'HIGHEST_FARES', 'TOTAL_TRIPS']);
+const VALID_INTERACTION_KINDS = new Set<MultiplayerInteractionKind>([
+  'WAVE_HONK',
+  'CHALLENGE_SPRINT',
+  'CHALLENGE_FARES',
+  'TIP_NAIRA',
+  'CHEER',
+]);
 const VALID_BUS_IDS = new Set([
   'RUSTIC_VAN',
   'TURBO_SPRINTER',
@@ -354,6 +363,7 @@ async function startServer() {
             ? rawPayload.busId
             : 'KEKE_NAPEP';
         const colorHex = sanitizeColorHex(rawPayload.colorHex);
+        const placeName = sanitizeText(rawPayload.placeName, 'Ikeja Along Expressway', 44);
         if (rawPayload.mode && VALID_MODES.has(rawPayload.mode) && targetRoom.players.size === 0) {
           targetRoom.mode = rawPayload.mode;
         }
@@ -366,6 +376,7 @@ async function startServer() {
               name: playerName,
               busId,
               colorHex,
+              placeName,
               updatedAtMs: now,
             }
           : {
@@ -373,6 +384,7 @@ async function startServer() {
               name: playerName,
               busId,
               colorHex,
+              placeName,
               x: -10.5,
               z: 18,
               headingYaw: 0,
@@ -458,6 +470,9 @@ async function startServer() {
       player.tripsCompleted = nextTrips;
       player.passengersDelivered = nextPax;
       player.raceProgressMeters = raceProgressMeters;
+      if (typeof raw.placeName === 'string' && raw.placeName.trim()) {
+        player.placeName = sanitizeText(raw.placeName, player.placeName, 44);
+      }
       player.updatedAtMs = Date.now();
 
       if (room.raceActive && player.raceFinishedAtMs === null && raceProgressMeters >= room.raceTargetMeters) {
@@ -570,6 +585,64 @@ async function startServer() {
       appendRoomChat(room, chatMsg);
       io.to(serverId).emit('chat:message', chatMsg);
     });
+
+    socket.on(
+      'player:interact',
+      (raw: { targetPlayerId?: string; kind?: MultiplayerInteractionKind; amountNaira?: number }) => {
+        const serverId = socketToServer.get(socket.id);
+        if (!serverId || !raw || typeof raw !== 'object') return;
+        const room = rooms.get(serverId);
+        if (!room) return;
+        const actor = room.players.get(socket.id);
+        const targetId = typeof raw.targetPlayerId === 'string' ? raw.targetPlayerId : '';
+        const target = room.players.get(targetId);
+        if (!actor || !target || actor.playerId === target.playerId) return;
+        if (!raw.kind || !VALID_INTERACTION_KINDS.has(raw.kind)) return;
+
+        const amountNaira =
+          raw.kind === 'TIP_NAIRA'
+            ? Math.round(clampFinite(raw.amountNaira, 100, 10000, 500))
+            : undefined;
+
+        const event: MultiplayerInteractionEvent = {
+          id: `ix-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          serverId,
+          fromPlayerId: actor.playerId,
+          fromName: actor.name,
+          toPlayerId: target.playerId,
+          toName: target.name,
+          kind: raw.kind,
+          amountNaira,
+          placeName: actor.placeName || room.def.route,
+          time: formatTime(),
+        };
+
+        let summaryLine = `${actor.name} cheered ${target.name} at ${event.placeName}!`;
+        if (raw.kind === 'WAVE_HONK') {
+          summaryLine = `📯 ${actor.name} flashed headlights & honked at ${target.name} (${event.placeName})`;
+        } else if (raw.kind === 'CHALLENGE_SPRINT') {
+          summaryLine = `🏁 ${actor.name} challenged ${target.name} to a Corridor Sprint Race!`;
+        } else if (raw.kind === 'CHALLENGE_FARES') {
+          summaryLine = `💰 ${actor.name} challenged ${target.name} in Highest Fares Hustle!`;
+        } else if (raw.kind === 'TIP_NAIRA' && amountNaira) {
+          summaryLine = `💵 ${actor.name} dashed ${target.name} ₦${amountNaira.toLocaleString()} road appreciation!`;
+        }
+
+        const msg: MultiplayerChatMessage = {
+          id: `sys-ix-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          serverId,
+          playerId: 'system',
+          sender: 'Street Connect',
+          text: summaryLine,
+          time: event.time,
+          isSystem: true,
+        };
+
+        appendRoomChat(room, msg);
+        io.to(serverId).emit('player:interaction', event);
+        io.to(serverId).emit('chat:message', msg);
+      }
+    );
 
     socket.on('disconnect', () => {
       leaveCurrentRoom(socket);

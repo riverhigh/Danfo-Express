@@ -129,20 +129,24 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
     }, 650);
   };
 
+  const previewBodyColor = activeTab === 'BODYWORK' ? draftBodyColor : bodyColorHex;
+  const previewStripeColor = activeTab === 'BODYWORK' ? draftStripeColor : stripeColorHex;
+  const isSmoking = busCondition <= 30 || engineHeat > 82;
+
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/85 pointer-events-auto">
-      <div className="relative w-full max-w-lg bg-stone-950 border-2 border-sky-400 rounded-2xl p-5 shadow-[0_20px_50px_rgba(0,0,0,0.95)] flex flex-col text-stone-100 font-sans max-h-[92vh] overflow-y-auto">
+      <div className="relative w-full max-w-lg bg-stone-950 border border-sky-400/70 rounded-2xl p-4 sm:p-5 shadow-[0_24px_60px_rgba(0,0,0,0.95)] flex flex-col text-stone-100 font-sans max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-stone-800">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-2xl shadow-inner">
-              🔧
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center shrink-0">
+              <Wrench className="w-5 h-5 text-sky-400" />
             </div>
-            <div>
-              <h3 className="text-sm sm:text-base font-black font-['Bungee'] text-sky-400 truncate max-w-[240px]">
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-black font-['Bungee'] text-sky-400 truncate">
                 {workshop.name}
               </h3>
-              <p className="text-[10px] font-mono text-stone-400 truncate max-w-[260px]">
+              <p className="text-[10px] font-mono text-stone-400 truncate">
                 {workshop.specialty}
               </p>
             </div>
@@ -150,28 +154,143 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-stone-800/80 hover:bg-stone-700 active:scale-95 text-stone-300 flex items-center justify-center border border-stone-700 transition cursor-pointer"
+            className="w-8 h-8 rounded-full bg-stone-800 hover:bg-stone-700 active:scale-95 text-stone-300 flex items-center justify-center border border-stone-700 transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Mechanic Speech Bubble */}
-        <div className="my-3 p-3 bg-stone-900/90 border border-stone-800 rounded-xl flex items-start gap-3">
-          <span className="text-2xl shrink-0">👨🏾‍🔧</span>
-          <div className="text-xs">
-            <span className="font-bold text-sky-300 font-mono">Baba Kazeem (Chief Mechanic):</span>
-            <p className="text-stone-300 text-[11px] mt-0.5 leading-snug">
-              {activeMessage ||
-                '“Oga driver! Park well inside compound. Engine tune-up, fresh spray paint, bull-bar, or neon underglow — we do am sharp sharp!”'}
+        {/* Hydraulic Lift Bay Visual Scene */}
+        <div className="mt-3 relative rounded-2xl bg-gradient-to-b from-slate-900 via-stone-900 to-stone-950 border border-stone-800 p-3 overflow-hidden">
+          <div className="flex items-center justify-between text-[10px] font-mono mb-1.5">
+            <span className="text-sky-300 font-bold tracking-wider uppercase">
+              BAY 01 • HYDRAULIC LIFT &amp; DIAGNOSTICS
+            </span>
+            <span className="text-amber-300 font-bold truncate max-w-[160px]">{busName}</span>
+          </div>
+
+          <svg viewBox="0 0 380 128" className="w-full h-28 sm:h-32 block">
+            <defs>
+              <linearGradient id="mechBayGlow" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#0c0a09" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id="mechFloor" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#292524" />
+                <stop offset="100%" stopColor="#09090b" />
+              </linearGradient>
+            </defs>
+
+            {/* Concrete Bay Wall & LED Light Cone */}
+            <rect x="0" y="0" width="380" height="106" fill="#0f172a" opacity="0.55" />
+            <polygon points="90,14 290,14 345,108 35,108" fill="url(#mechBayGlow)" />
+
+            {/* Overhead Shop LED Fixture */}
+            <rect x="86" y="7" width="208" height="7" rx="3" fill="#334155" stroke="#475569" strokeWidth="1" />
+            <rect x="94" y="10" width="192" height="4" rx="2" fill="#e0f2fe" />
+
+            {/* Workshop Floor & Safety Hazard Strip */}
+            <rect x="0" y="106" width="380" height="22" fill="url(#mechFloor)" />
+            <rect x="34" y="106" width="312" height="3" fill="#facc15" opacity="0.5" />
+
+            {/* Red Rolling Tool Chest (Left) & Air Compressor (Right) */}
+            <rect x="12" y="66" width="32" height="40" rx="2" fill="#991b1b" stroke="#450a0a" strokeWidth="1.5" />
+            <line x1="15" y1="75" x2="41" y2="75" stroke="#fca5a5" strokeWidth="1.5" opacity="0.5" />
+            <line x1="15" y1="84" x2="41" y2="84" stroke="#fca5a5" strokeWidth="1.5" opacity="0.5" />
+            <line x1="15" y1="93" x2="41" y2="93" stroke="#fca5a5" strokeWidth="1.5" opacity="0.5" />
+
+            <rect x="336" y="70" width="28" height="36" rx="6" fill="#0284c7" stroke="#0c4a6e" strokeWidth="1.5" />
+            <rect x="342" y="58" width="16" height="12" rx="2" fill="#334155" />
+
+            {/* 2-Post Hydraulic Lift Columns */}
+            <rect x="70" y="18" width="11" height="88" rx="1.5" fill="#1d4ed8" stroke="#1e3a8a" strokeWidth="1.5" />
+            <rect x="64" y="102" width="23" height="5" rx="1" fill="#475569" />
+            <rect x="299" y="18" width="11" height="88" rx="1.5" fill="#1d4ed8" stroke="#1e3a8a" strokeWidth="1.5" />
+            <rect x="293" y="102" width="23" height="5" rx="1" fill="#475569" />
+
+            {/* Hydraulic Lift Arms */}
+            <rect x="81" y="84" width="44" height="5" rx="1.5" fill="#eab308" />
+            <rect x="255" y="84" width="44" height="5" rx="1.5" fill="#eab308" />
+
+            {/* Engine Smoke Puffs when damaged or overheating */}
+            {isSmoking && (
+              <g opacity="0.55">
+                <circle cx="256" cy="40" r="7" fill="#a8a29e" />
+                <circle cx="268" cy="30" r="10" fill="#d6d3d1" />
+                <circle cx="282" cy="22" r="8" fill="#78716c" />
+              </g>
+            )}
+
+            {/* Active Vehicle Mounted on Hydraulic Lift */}
+            <g transform="translate(118, 22)">
+              {isKeke ? (
+                <g>
+                  <path d="M22 20 C30 8, 102 8, 114 22 L112 27 L22 27 Z" fill="#1c1917" stroke="#09090b" strokeWidth="2" />
+                  <line x1="26" y1="25" x2="26" y2="50" stroke="#18181b" strokeWidth="3" />
+                  <line x1="74" y1="23" x2="74" y2="50" stroke="#18181b" strokeWidth="2.5" />
+                  <line x1="110" y1="23" x2="104" y2="48" stroke="#18181b" strokeWidth="3" />
+                  <rect x="20" y="36" width="56" height="22" rx="4" fill={previewBodyColor} stroke="#09090b" strokeWidth="2" />
+                  <path d="M74 42 L112 38 L118 56 L74 58 Z" fill={previewBodyColor} stroke="#09090b" strokeWidth="2" />
+                  <rect x="21" y="43" width="54" height="3.5" fill={previewStripeColor} />
+                  <rect x="21" y="49" width="54" height="3.5" fill={previewStripeColor} />
+                  <line x1="103" y1="25" x2="112" y2="39" stroke="#93c5fd" strokeWidth="3" />
+                  {upgrades.roofMegaSpeakers && <rect x="30" y="8" width="16" height="5" rx="1.5" fill="#e2e8f0" />}
+                  {upgrades.heavyBullBar && <rect x="116" y="46" width="5" height="11" rx="1.5" fill="#e2e8f0" />}
+                  {upgrades.customUnderglow && <rect x="28" y="62" width="84" height="3.5" rx="1.5" fill="#f59e0b" />}
+                  <circle cx="38" cy="59" r="9" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                  <circle cx="38" cy="59" r="3.5" fill="#e2e8f0" />
+                  <circle cx="108" cy="59" r="9" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                  <circle cx="108" cy="59" r="3.5" fill="#e2e8f0" />
+                </g>
+              ) : isCar ? (
+                <g>
+                  <path d="M14 38 L34 22 L92 22 L116 36 L130 40 L130 56 L12 56 Z" fill={previewBodyColor} stroke="#09090b" strokeWidth="2" />
+                  <rect x="38" y="26" width="48" height="12" rx="2" fill="#93c5fd" opacity="0.85" />
+                  <rect x="14" y="44" width="114" height="4" fill={previewStripeColor} />
+                  {upgrades.roofMegaSpeakers && <rect x="52" y="16" width="20" height="5" rx="1.5" fill="#e2e8f0" />}
+                  {upgrades.heavyBullBar && <rect x="128" y="42" width="5" height="13" rx="1.5" fill="#e2e8f0" />}
+                  {upgrades.customUnderglow && <rect x="20" y="62" width="100" height="3.5" rx="1.5" fill="#f59e0b" />}
+                  <circle cx="34" cy="58" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                  <circle cx="34" cy="58" r="4" fill="#94a3b8" />
+                  <circle cx="106" cy="58" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                  <circle cx="106" cy="58" r="4" fill="#94a3b8" />
+                </g>
+              ) : (
+                <g>
+                  <rect x="10" y="16" width="122" height="43" rx="7" fill={previewBodyColor} stroke="#09090b" strokeWidth="2" />
+                  <rect x="22" y="10" width="84" height="5" rx="2" fill="#64748b" />
+                  <rect x="18" y="21" width="24" height="13" rx="2" fill="#93c5fd" opacity="0.85" />
+                  <rect x="46" y="21" width="24" height="13" rx="2" fill="#93c5fd" opacity="0.85" />
+                  <rect x="74" y="21" width="24" height="13" rx="2" fill="#93c5fd" opacity="0.85" />
+                  <rect x="102" y="21" width="22" height="13" rx="2" fill="#93c5fd" opacity="0.85" />
+                  <rect x="10" y="38" width="122" height="4" fill={previewStripeColor} />
+                  <rect x="10" y="45" width="122" height="4" fill={previewStripeColor} />
+                  {upgrades.roofMegaSpeakers && <rect x="92" y="4" width="16" height="6" rx="1.5" fill="#e2e8f0" />}
+                  {upgrades.heavyBullBar && <rect x="130" y="37" width="5" height="19" rx="1.5" fill="#e2e8f0" />}
+                  {upgrades.customUnderglow && <rect x="20" y="64" width="102" height="3.5" rx="1.5" fill="#f59e0b" />}
+                  <circle cx="34" cy="60" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                  <circle cx="34" cy="60" r="4" fill="#94a3b8" />
+                  <circle cx="106" cy="60" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                  <circle cx="106" cy="60" r="4" fill="#94a3b8" />
+                </g>
+              )}
+            </g>
+          </svg>
+
+          {/* Mechanic Note Strip */}
+          <div className="mt-1.5 pt-2 border-t border-stone-800/80 flex items-center gap-2.5 text-[11px]">
+            <span className="text-lg shrink-0">👨🏾‍🔧</span>
+            <p className="text-stone-300 leading-snug">
+              <strong className="text-sky-300 font-mono">Baba Kazeem: </strong>
+              {activeMessage || '“Engine tune, respray, bull-bar or neon underglow — we run am clean!”'}
             </p>
           </div>
         </div>
 
         {/* Vehicle Condition Diagnostics */}
-        <div className="grid grid-cols-4 gap-1.5 p-2.5 bg-stone-900/80 border border-stone-800 rounded-xl text-center font-mono">
+        <div className="mt-3 grid grid-cols-4 gap-1.5 p-2.5 bg-stone-900 border border-stone-800 rounded-xl text-center font-mono">
           <div className="p-1">
-            <span className="text-[9px] text-stone-400 block flex items-center justify-center gap-1">
+            <span className="text-[9px] text-stone-400 flex items-center justify-center gap-1">
               <Thermometer className="w-3 h-3 text-sky-400" />
               HEAT
             </span>
@@ -183,29 +302,29 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               {engineHeat.toFixed(0)}°C
             </span>
             <span className="text-[8px] text-stone-500 block">
-              {engineHeat > 80 ? 'DANGER' : 'COOL'}
+              {engineHeat > 80 ? 'OVERHEAT' : 'NOMINAL'}
             </span>
           </div>
 
           <div className="p-1 border-l border-stone-800">
-            <span className="text-[9px] text-stone-400 block flex items-center justify-center gap-1">
+            <span className="text-[9px] text-stone-400 flex items-center justify-center gap-1">
               <Wrench className="w-3 h-3 text-emerald-400" />
               HEALTH
             </span>
             <span
               className={`text-sm font-black tabular-nums ${
-                busCondition <= 30 ? 'text-rose-400 animate-pulse' : busCondition < 65 ? 'text-amber-400' : 'text-emerald-400'
+                busCondition <= 30 ? 'text-rose-400' : busCondition < 65 ? 'text-amber-400' : 'text-emerald-400'
               }`}
             >
               {Math.round(busCondition)}%
             </span>
             <span className="text-[8px] text-stone-500 block">
-              {busCondition <= 30 ? 'SMOKING!' : 'BODY OK'}
+              {busCondition <= 30 ? 'CRITICAL' : 'CHASSIS OK'}
             </span>
           </div>
 
           <div className="p-1 border-x border-stone-800">
-            <span className="text-[9px] text-stone-400 block flex items-center justify-center gap-1">
+            <span className="text-[9px] text-stone-400 flex items-center justify-center gap-1">
               <Smile className="w-3 h-3 text-emerald-400" />
               COMFORT
             </span>
@@ -213,19 +332,19 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               {busComfort.toFixed(0)}%
             </span>
             <span className="text-[8px] text-stone-500 block">
-              {busComfort < 40 ? 'BUMPY' : 'SMOOTH'}
+              {busComfort < 40 ? 'ROUGH' : 'SMOOTH'}
             </span>
           </div>
 
           <div className="p-1">
-            <span className="text-[9px] text-stone-400 block flex items-center justify-center gap-1">
+            <span className="text-[9px] text-stone-400 flex items-center justify-center gap-1">
               <Shield className="w-3 h-3 text-amber-400" />
-              WALLET
+              CASH
             </span>
             <span className="text-sm font-black text-amber-400 tabular-nums">
               ₦{walletNaira.toLocaleString()}
             </span>
-            <span className="text-[8px] text-stone-500 block">CASH</span>
+            <span className="text-[8px] text-stone-500 block">WALLET</span>
           </div>
         </div>
 
@@ -234,7 +353,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('REPAIRS')}
-            className={`py-2 px-3 rounded-lg text-[11px] font-black font-['Bungee'] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            className={`py-2 px-3 rounded-lg text-[11px] font-black font-['Bungee'] flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
               activeTab === 'REPAIRS'
                 ? 'bg-sky-500 text-stone-950 shadow'
                 : 'text-stone-400 hover:text-stone-200'
@@ -246,7 +365,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('BODYWORK')}
-            className={`py-2 px-3 rounded-lg text-[11px] font-black font-['Bungee'] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            className={`py-2 px-3 rounded-lg text-[11px] font-black font-['Bungee'] flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
               activeTab === 'BODYWORK'
                 ? 'bg-amber-400 text-stone-950 shadow'
                 : 'text-stone-400 hover:text-stone-200'
@@ -282,7 +401,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                     newHeat: Math.min(engineHeat, 30),
                   }));
                 }}
-                className="py-1.5 px-3 bg-rose-500 hover:bg-rose-400 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+                className="py-1.5 px-3 bg-rose-500 hover:bg-rose-400 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer tabular-nums"
               >
                 {busCondition >= 99
                   ? '100% HEALTHY'
@@ -403,62 +522,9 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
           </div>
         ) : (
           <div className="mt-3 flex flex-col gap-3">
-            {/* Live Preview Strip */}
-            <div className="bg-stone-900/90 border border-amber-500/30 rounded-xl p-3 flex items-center gap-3">
-              <div className="w-28 h-16 shrink-0 flex items-center justify-center">
-                {isKeke ? (
-                  <svg viewBox="0 0 140 76" className="w-full h-full drop-shadow-lg">
-                    <path d="M22 24 C28 12, 102 12, 114 26 L112 30 L22 30 Z" fill="#1c1917" stroke="#09090b" strokeWidth="2" />
-                    <line x1="26" y1="28" x2="26" y2="52" stroke="#18181b" strokeWidth="3" />
-                    <line x1="74" y1="26" x2="74" y2="52" stroke="#18181b" strokeWidth="2.5" />
-                    <line x1="110" y1="26" x2="104" y2="50" stroke="#18181b" strokeWidth="3" />
-                    <rect x="20" y="38" width="56" height="22" rx="4" fill={draftBodyColor} stroke="#09090b" strokeWidth="2" />
-                    <path d="M74 44 L112 40 L118 58 L74 60 Z" fill={draftBodyColor} stroke="#09090b" strokeWidth="2" />
-                    <rect x="21" y="45" width="54" height="3.5" fill={draftStripeColor} />
-                    <rect x="21" y="51" width="54" height="3.5" fill={draftStripeColor} />
-                    <line x1="103" y1="28" x2="112" y2="41" stroke="#93c5fd" strokeWidth="3" />
-                    {upgrades.heavyBullBar && <rect x="116" y="48" width="5" height="11" rx="1.5" fill="#e2e8f0" />}
-                    {upgrades.customUnderglow && <rect x="28" y="64" width="84" height="3" rx="1.5" fill="#f59e0b" />}
-                    <circle cx="38" cy="61" r="9" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
-                    <circle cx="38" cy="61" r="3.5" fill="#e2e8f0" />
-                    <circle cx="108" cy="61" r="9" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
-                    <circle cx="108" cy="61" r="3.5" fill="#e2e8f0" />
-                  </svg>
-                ) : isCar ? (
-                  <svg viewBox="0 0 140 76" className="w-full h-full drop-shadow-lg">
-                    <path d="M16 40 L34 24 L92 24 L116 38 L128 42 L128 58 L14 58 Z" fill={draftBodyColor} stroke="#09090b" strokeWidth="2" />
-                    <rect x="38" y="28" width="48" height="12" rx="2" fill="#93c5fd" opacity="0.85" />
-                    <rect x="16" y="46" width="110" height="4" fill={draftStripeColor} />
-                    {upgrades.customUnderglow && <rect x="22" y="64" width="96" height="3" rx="1.5" fill="#f59e0b" />}
-                    <circle cx="34" cy="60" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
-                    <circle cx="106" cy="60" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 140 76" className="w-full h-full drop-shadow-lg">
-                    <rect x="10" y="16" width="118" height="44" rx="8" fill={draftBodyColor} stroke="#09090b" strokeWidth="2" />
-                    <rect x="22" y="10" width="84" height="5" rx="2" fill="#64748b" />
-                    <rect x="18" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
-                    <rect x="46" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
-                    <rect x="74" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
-                    <rect x="102" y="21" width="20" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
-                    <rect x="10" y="39" width="118" height="4" fill={draftStripeColor} />
-                    <rect x="10" y="46" width="118" height="4" fill={draftStripeColor} />
-                    {upgrades.heavyBullBar && <rect x="126" y="38" width="5" height="18" rx="1.5" fill="#e2e8f0" />}
-                    {upgrades.customUnderglow && <rect x="20" y="65" width="98" height="3" rx="1.5" fill="#f59e0b" />}
-                    <circle cx="34" cy="61" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
-                    <circle cx="102" cy="61" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
-                  </svg>
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-[10px] font-mono uppercase text-amber-400 font-bold">
-                  LIVE 3D SPRAY &amp; BODYWORK BAY
-                </div>
-                <div className="text-xs font-black text-white truncate">{busName}</div>
-                <div className="text-[10px] text-stone-400 mt-0.5">
-                  All paint, stripe &amp; bolt-on bodywork shows right on your 3D vehicle outside!
-                </div>
-              </div>
+            <div className="px-3 py-2 bg-stone-900/90 border border-amber-500/30 rounded-xl flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-amber-300 font-mono font-bold uppercase">Live Lift Preview Active</span>
+              <span className="text-stone-400 truncate">Pick spray colors below to preview above</span>
             </div>
 
             {/* Body Paint Spray */}

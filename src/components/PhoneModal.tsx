@@ -1,8 +1,10 @@
-import React, { useState, useMemo } from 'react';
-import { GameState, PhoneMessage, HouseInfo, InventoryItem } from '../types/game';
+import React, { useState, useMemo, useEffect } from 'react';
+import { GameState, PhoneMessage, InventoryItem } from '../types/game';
 import { CHOWDECK_MENU } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
+import { useMultiplayerStore } from '../game/multiplayer/socketClient';
+import type { MultiplayerCompetitionMode } from '../types/multiplayer';
 import {
   CURATED_LAGOS_GIST,
   getTundaCategoryStyles,
@@ -19,22 +21,18 @@ import {
   ShoppingBag, 
   Utensils, 
   HelpCircle, 
-  Car, 
   Zap, 
   Wifi, 
   Battery, 
   CheckCircle2, 
-  Flame, 
   Home, 
   AlertTriangle,
   Send,
-  Plus,
   GraduationCap,
   Sun,
   Lock,
   RotateCw,
   ExternalLink,
-  Globe,
   Megaphone,
   Heart,
   Share2,
@@ -42,7 +40,17 @@ import {
   Truck,
   Fuel,
   Wrench,
-  Trophy
+  Trophy,
+  Users,
+  Radio,
+  Flag,
+  Coins,
+  Server,
+  MapPin,
+  Swords,
+  Hand,
+  LogOut,
+  Sparkles,
 } from 'lucide-react';
 
 interface DanfoLoanPhoneState {
@@ -63,8 +71,13 @@ interface PhoneModalProps {
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
   addFeedMessage: (msg: string) => void;
   onStartShift?: () => void;
-  onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL') => void;
   onUpdateBalances?: (newWallet: number, newBank: number, logMessage: string) => void;
+  onPayMonthlyBill?: (billType: 'NEPA' | 'RENT', amountNaira: number) => boolean;
+  onPeerTip?: (amountNaira: number, targetName: string) => boolean;
+  playerName?: string;
+  selectedBusId?: string;
+  busColorHex?: string;
+  currentPlaceName?: string;
   danfoLoanState?: DanfoLoanPhoneState;
   onAcceptDanfoOffer?: () => boolean;
   onPayDanfoWeekly?: () => boolean;
@@ -77,11 +90,11 @@ type PhoneApp =
   | 'HOME' 
   | 'JOBS' 
   | 'MESSAGES' 
+  | 'SERVER_CONNECT'
   | 'BANK' 
   | 'CHOWDECK' 
   | 'HOUSING' 
   | 'BOUTIQUE' 
-  | 'RIDE' 
   | 'GUIDE'
   | 'TOW'
   | 'AGS'
@@ -95,8 +108,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   setGameState,
   addFeedMessage,
   onStartShift,
-  onOpenPosOrBank,
   onUpdateBalances,
+  onPayMonthlyBill,
+  onPeerTip,
+  playerName = 'Captain',
+  selectedBusId = 'KEKE_NAPEP',
+  busColorHex = '#facc15',
+  currentPlaceName = 'Lagos Expressway',
   danfoLoanState,
   onAcceptDanfoOffer,
   onPayDanfoWeekly,
@@ -111,6 +129,34 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [solarPlanTerm, setSolarPlanTerm] = useState<'OUTRIGHT' | '3M' | '12M' | '24M'>('OUTRIGHT');
   const [installedSolarPkg, setInstalledSolarPkg] = useState<string | null>(null);
   const [agsTab, setAgsTab] = useState<'OVERVIEW' | 'PORTAL' | 'FEES'>('OVERVIEW');
+  const [scTab, setScTab] = useState<'PLAYERS' | 'COMPETE' | 'CHAT'>('PLAYERS');
+  const [joinMode, setJoinMode] = useState<MultiplayerCompetitionMode>('RACE');
+  const [scChatInput, setScChatInput] = useState<string>('');
+  const [scNotice, setScNotice] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
+
+  const mpConnected = useMultiplayerStore((s) => s.connected);
+  const mpConnecting = useMultiplayerStore((s) => s.connecting);
+  const mpServers = useMultiplayerStore((s) => s.servers);
+  const mpActiveServerId = useMultiplayerStore((s) => s.activeServerId);
+  const mpLocalPlayerId = useMultiplayerStore((s) => s.localPlayerId);
+  const mpRoomSnapshot = useMultiplayerStore((s) => s.roomSnapshot);
+  const mpChatMessages = useMultiplayerStore((s) => s.chatMessages);
+  const mpInteractions = useMultiplayerStore((s) => s.interactions);
+  const mpLastJoinError = useMultiplayerStore((s) => s.lastJoinError);
+  const refreshServers = useMultiplayerStore((s) => s.refreshServers);
+  const joinServer = useMultiplayerStore((s) => s.joinServer);
+  const leaveServer = useMultiplayerStore((s) => s.leaveServer);
+  const sendMpChat = useMultiplayerStore((s) => s.sendChat);
+  const setCompetitionMode = useMultiplayerStore((s) => s.setCompetitionMode);
+  const startRace = useMultiplayerStore((s) => s.startRace);
+  const sendInteraction = useMultiplayerStore((s) => s.sendInteraction);
+
+  useEffect(() => {
+    if (isOpen && activeApp === 'SERVER_CONNECT') {
+      void refreshServers();
+    }
+  }, [isOpen, activeApp, refreshServers]);
+
   const tundaPosts = useDanfoStore((s) => s.tundaPosts);
   const tundaLiked = useDanfoStore((s) => s.tundaLiked);
   const tundaLikesCount = useDanfoStore((s) => s.tundaLikesCount);
@@ -130,20 +176,37 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Settle Bill via Bank App (deducts from Bank Account first, or Wallet if Bank is lower)
+  // Settle Bill strictly via Bank Account (no pocket-cash fallback inside mobile Bank App)
   const handlePayBill = (type: 'RENT' | 'NEPA' | 'LEVY', cost: number) => {
-    const canPayFromBank = (gameState.bankBalanceNaira || 0) >= cost;
-    const canPayFromWallet = gameState.walletNaira >= cost;
+    const liveClock = gameState.shiftClockDisplay || '08:00 AM';
 
-    if (!canPayFromBank && !canPayFromWallet) {
-      addFeedMessage(`⚠️ Insufficient funds in Bank or Wallet! Need ₦${cost.toLocaleString()} to settle this bill.`);
+    if ((type === 'RENT' || type === 'NEPA') && onPayMonthlyBill) {
+      const ok = onPayMonthlyBill(type, cost);
+      if (ok) {
+        setBankLogs((prev) => [
+          {
+            id: `tx-${Date.now()}`,
+            title: type === 'NEPA' ? 'Monthly EKEDC / NEPA Power' : 'Monthly Landlord Rent',
+            amount: cost,
+            kind: 'DEBIT',
+            time: liveClock,
+          },
+          ...prev.slice(0, 9),
+        ]);
+      }
       return;
     }
 
-    const payWithBank = (gameState.bankBalanceNaira || 0) >= cost;
-    const nextWallet = payWithBank ? gameState.walletNaira : gameState.walletNaira - cost;
-    const nextBank = payWithBank ? (gameState.bankBalanceNaira || 0) - cost : gameState.bankBalanceNaira || 0;
-    const liveClock = gameState.shiftClockDisplay || '08:00 AM';
+    const bankBal = gameState.bankBalanceNaira || 0;
+    if (bankBal < cost) {
+      addFeedMessage(
+        `⚠️ Insufficient bank balance! Need ₦${cost.toLocaleString()} in Bank Account (deposit pocket cash at POS or Bank Hall first).`
+      );
+      return;
+    }
+
+    const nextWallet = gameState.walletNaira;
+    const nextBank = bankBal - cost;
 
     soundEngine.playCoin();
     onUpdateBalances?.(nextWallet, nextBank, `✅ BANK DEBIT: ₦${cost.toLocaleString()} paid for ${type}!`);
@@ -152,7 +215,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       ...prev.slice(0, 9),
     ]);
     setGameState((prev) => {
-      let updatedHouse = { ...prev.house };
+      const updatedHouse = { ...prev.house };
       let updatedRent = prev.rentDue;
       let updatedNepa = prev.nepaBillDue;
 
@@ -160,7 +223,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         updatedRent = 0;
       } else if (type === 'NEPA') {
         updatedNepa = 0;
-        updatedHouse.nepaActive = true; // Power restored!
+        updatedHouse.nepaActive = true;
       }
 
       const updatedMsgs = prev.messages.map((m) => {
@@ -177,7 +240,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       return {
         ...prev,
         bankBalanceNaira: nextBank,
-        walletNaira: nextWallet,
         house: updatedHouse,
         rentDue: updatedRent,
         nepaBillDue: updatedNepa,
@@ -187,44 +249,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
     if (!onUpdateBalances) {
       addFeedMessage(`✅ BANK DEBIT: ₦${cost.toLocaleString()} paid for ${type}! Transaction approved.`);
-    }
-  };
-
-  const handleWalletBankMove = (direction: 'TO_BANK' | 'TO_WALLET', amount: number) => {
-    const cleanAmt = Math.max(0, Math.round(amount));
-    if (cleanAmt <= 0) return;
-    const currentWallet = gameState.walletNaira;
-    const currentBank = gameState.bankBalanceNaira || 0;
-    const liveClock = gameState.shiftClockDisplay || '08:00 AM';
-
-    if (direction === 'TO_BANK') {
-      if (currentWallet < cleanAmt) {
-        addFeedMessage(`⚠️ Not enough cash in wallet (₦${currentWallet.toLocaleString()}) to deposit ₦${cleanAmt.toLocaleString()}.`);
-        return;
-      }
-      const nextWallet = currentWallet - cleanAmt;
-      const nextBank = currentBank + cleanAmt;
-      soundEngine.playBankTellerStamp();
-      onUpdateBalances?.(nextWallet, nextBank, `🏦 MOBILE DEPOSIT: Moved ₦${cleanAmt.toLocaleString()} from Wallet to Bank.`);
-      setGameState((prev) => ({ ...prev, walletNaira: nextWallet, bankBalanceNaira: nextBank }));
-      setBankLogs((prev) => [
-        { id: `tx-${Date.now()}`, title: 'Wallet → Bank Transfer', amount: cleanAmt, kind: 'CREDIT', time: liveClock },
-        ...prev.slice(0, 9),
-      ]);
-    } else {
-      if (currentBank < cleanAmt) {
-        addFeedMessage(`⚠️ Insufficient bank balance (₦${currentBank.toLocaleString()}) for ₦${cleanAmt.toLocaleString()} withdrawal.`);
-        return;
-      }
-      const nextWallet = currentWallet + cleanAmt;
-      const nextBank = currentBank - cleanAmt;
-      soundEngine.playCoin();
-      onUpdateBalances?.(nextWallet, nextBank, `💵 E-WALLET CASHOUT: Moved ₦${cleanAmt.toLocaleString()} from Bank to Pocket.`);
-      setGameState((prev) => ({ ...prev, walletNaira: nextWallet, bankBalanceNaira: nextBank }));
-      setBankLogs((prev) => [
-        { id: `tx-${Date.now()}`, title: 'Bank → Wallet Cashout', amount: cleanAmt, kind: 'DEBIT', time: liveClock },
-        ...prev.slice(0, 9),
-      ]);
     }
   };
 
@@ -359,8 +383,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-950/80 backdrop-blur-md flex items-center justify-center p-3 animate-in fade-in duration-150">
-      {/* PHONE CONTAINER (Modeled directly after uploaded iOS design with Dynamic Island) */}
+    <div className="fixed inset-0 z-50 bg-stone-950/88 flex items-center justify-center p-3">
+      {/* PHONE CONTAINER */}
       <div className="relative w-[360px] sm:w-[390px] h-[720px] max-h-[94vh] bg-stone-950 border-[6px] border-stone-800 rounded-[48px] shadow-[0_25px_60px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden ring-2 ring-stone-700/50">
         
         {/* Dynamic Island Pill */}
@@ -372,24 +396,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
         {/* Top Status Bar */}
         <div className="h-10 pt-2 px-7 flex items-center justify-between text-xs text-white z-40 shrink-0 font-medium select-none">
-          <span className="font-semibold text-[12px] tracking-tight font-mono">
+          <span className="font-semibold text-[12px] tracking-tight font-mono tabular-nums">
             {gameState.shiftClockDisplay || '08:00 AM'}
           </span>
           <div className="flex items-center gap-1.5 opacity-90 text-[11px]">
             <span className="font-mono text-[10px]">4G</span>
             <Wifi className="w-3.5 h-3.5" />
-            <div className="flex items-center gap-0.5">
+            <div className="flex items-center gap-0.5 tabular-nums">
               <span className="text-[10px]">84%</span>
               <Battery className="w-4 h-4 text-emerald-400" />
             </div>
           </div>
         </div>
 
-        {/* Phone Close Button (Visible on Home Screen; routed apps feature dedicated in-phone navigation bars) */}
-        {activeApp !== 'AGS' && activeApp !== 'SOLAR_FIRST' && activeApp !== 'TUNDAHEADBUTT' && (
+        {/* Phone Close Button (Home Screen & Standard Sub-Apps; custom-header apps render inline Close) */}
+        {activeApp !== 'AGS' && activeApp !== 'SOLAR_FIRST' && activeApp !== 'TUNDAHEADBUTT' && activeApp !== 'SERVER_CONNECT' && (
           <button
             onClick={onClose}
-            className="absolute top-12 right-6 z-40 bg-stone-900/90 hover:bg-stone-800 text-stone-200 px-3 py-1 rounded-full text-xs font-bold border border-stone-700 flex items-center gap-1 shadow-md transition-transform active:scale-95"
+            className="absolute top-12 right-5 z-40 bg-stone-900/90 hover:bg-stone-800 text-stone-200 px-3 py-1 rounded-full text-xs font-bold border border-stone-700 flex items-center gap-1 shadow-md transition-transform active:scale-95 cursor-pointer"
           >
             <X className="w-3 h-3" />
             <span>Close</span>
@@ -405,7 +429,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {activeApp === 'HOME' && (
             <div className="flex-1 flex flex-col justify-between p-6 pt-4 overflow-y-auto">
               {/* Header Big Clock & Date */}
-              <div className="pt-2 text-white">
+              <div className="pt-2 text-white pr-20">
                 <h1 className="text-4xl font-extralight tracking-tight font-sans tabular-nums">
                   {gameState.shiftClockDisplay || '08:00 AM'}
                 </h1>
@@ -414,12 +438,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </p>
               </div>
 
-              {/* Main Apps Grid (Matching Screenshot + AGS & SolarFirst Web Apps) */}
+              {/* Main Apps Grid (Clean 4-column layout) */}
               <div className="grid grid-cols-4 gap-y-4 gap-x-3 my-auto pt-3">
                 {/* 1. Jobs */}
                 <button
                   onClick={() => setActiveApp('JOBS')}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform"
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
                 >
                   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-lg shadow-emerald-950/40">
                     <Briefcase className="w-7 h-7 text-white" />
@@ -430,23 +454,43 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 {/* 2. Messages */}
                 <button
                   onClick={() => setActiveApp('MESSAGES')}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative"
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
                 >
                   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-950/40">
                     <MessageSquare className="w-7 h-7 text-white" />
                   </div>
                   {unreadCount > 0 && (
-                    <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-stone-900 shadow">
+                    <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-stone-900 shadow tabular-nums">
                       {unreadCount}
                     </span>
                   )}
                   <span className="text-[11px] font-medium text-stone-200">Messages</span>
                 </button>
 
-                {/* 3. Housing */}
+                {/* 3. Server Connect (Multiplayer Lobby, Place Players & Competition) */}
+                <button
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setScNotice(null);
+                    setActiveApp('SERVER_CONNECT');
+                  }}
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-400 via-sky-500 to-indigo-700 border border-cyan-300/60 flex items-center justify-center shadow-lg shadow-sky-950/60">
+                    <Radio className="w-7 h-7 text-white drop-shadow-md" />
+                  </div>
+                  {mpActiveServerId && (
+                    <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      {mpRoomSnapshot?.players.length || 1}
+                    </span>
+                  )}
+                  <span className="text-[11px] font-semibold text-stone-100 truncate max-w-[74px]">Connect</span>
+                </button>
+
+                {/* 4. Housing */}
                 <button
                   onClick={() => setActiveApp('HOUSING')}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform"
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
                 >
                   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-600 to-amber-800 flex items-center justify-center shadow-lg shadow-amber-950/40">
                     <Home className="w-7 h-7 text-white" />
@@ -454,10 +498,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <span className="text-[11px] font-medium text-stone-200">Housing</span>
                 </button>
 
-                {/* 4. Help & Guide */}
+                {/* 5. Help & Guide */}
                 <button
                   onClick={() => setActiveApp('GUIDE')}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform"
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
                 >
                   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-yellow-600 flex items-center justify-center shadow-lg shadow-amber-950/40">
                     <HelpCircle className="w-7 h-7 text-stone-950" />
@@ -465,14 +509,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <span className="text-[11px] font-medium text-stone-200">Guide</span>
                 </button>
 
-                {/* 5. AGS (Education & School Portal) */}
+                {/* 6. AGS (Education & School Portal) */}
                 <button
                   onClick={() => {
                     soundEngine.playCoin();
                     addFeedMessage('🎓 AGS: Connecting to https://www.myags.school portal...');
                     setActiveApp('AGS');
                   }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group"
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group cursor-pointer"
                 >
                   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-700 via-indigo-900 to-slate-900 border border-blue-400/50 group-hover:border-blue-300 flex items-center justify-center shadow-lg shadow-indigo-950/60 relative overflow-hidden ring-1 ring-amber-400/30">
                     <div className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent pointer-events-none" />
@@ -481,14 +525,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <span className="text-[11px] font-semibold text-stone-200">AGS</span>
                 </button>
 
-                {/* 6. SolarFirst (Clean Energy & Solar Solutions) */}
+                {/* 7. SolarFirst (Clean Energy & Solar Solutions) */}
                 <button
                   onClick={() => {
                     soundEngine.playCoin();
                     addFeedMessage('☀️ SolarFirst: Connecting to https://www.getsolarfirst.com clean energy portal...');
                     setActiveApp('SOLAR_FIRST');
                   }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group"
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group cursor-pointer"
                 >
                   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 via-orange-500 to-emerald-600 border border-yellow-300/50 group-hover:border-yellow-200 flex items-center justify-center shadow-lg shadow-amber-950/60 relative overflow-hidden ring-1 ring-emerald-400/30">
                     <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
@@ -497,7 +541,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[72px]">SolarFirst</span>
                 </button>
 
-                {/* 7. TundeHeadbutt (Lagos Viral Blogger & Breaking News) */}
+                {/* 8. TundeHeadbutt (Lagos Viral Blogger & Breaking News) */}
                 <button
                   onClick={() => {
                     soundEngine.playCoin();
@@ -505,32 +549,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     addFeedMessage('📢 TundeHeadbutt: Loading latest Lagos street gist...');
                     setActiveApp('TUNDAHEADBUTT');
                   }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group relative"
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group relative cursor-pointer"
                 >
                   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-600 via-orange-500 to-amber-500 border border-rose-400/60 group-hover:border-amber-300 flex items-center justify-center shadow-lg shadow-rose-950/60 relative overflow-hidden ring-1 ring-amber-400/40">
                     <div className="absolute inset-0 bg-gradient-to-t from-black/25 to-transparent pointer-events-none" />
                     <Megaphone className="w-7 h-7 text-white drop-shadow-md" />
                   </div>
                   {tundaUnreadCount > 0 && (
-                    <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-stone-900 shadow">
+                    <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-stone-900 shadow tabular-nums">
                       {tundaUnreadCount}
                     </span>
                   )}
                   <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[78px]">TundeHeadbutt</span>
-                </button>
-
-                {/* 8. Tow Service (Roadside Assist) */}
-                <button
-                  onClick={() => {
-                    soundEngine.playCoin();
-                    setActiveApp('TOW');
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-500 via-amber-600 to-red-700 border border-orange-300/50 group-hover:border-yellow-300 flex items-center justify-center shadow-lg shadow-orange-950/60">
-                    <Truck className="w-7 h-7 text-white drop-shadow-md" />
-                  </div>
-                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Tow Service</span>
                 </button>
 
                 {/* 9. Lagos Drivers Leaderboard */}
@@ -541,7 +571,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       onClose();
                       onOpenLeaderboard();
                     }}
-                    className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group"
+                    className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group cursor-pointer"
                   >
                     <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 via-yellow-500 to-orange-600 border border-amber-200/70 group-hover:border-white flex items-center justify-center shadow-lg shadow-amber-950/60">
                       <Trophy className="w-7 h-7 text-stone-950 drop-shadow-sm" />
@@ -551,23 +581,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 )}
               </div>
 
-              {/* Bottom App Dock (Matching Screenshot: Ride, Chowdeck, Bank, Boutique) */}
-              <div className="w-full bg-stone-900/60 backdrop-blur-xl border border-white/10 rounded-3xl p-3 flex items-center justify-around shadow-2xl mt-4">
-                {/* Ride */}
+              {/* Bottom App Dock (Tow Service, Chowdeck, Bank, Boutique) */}
+              <div className="w-full bg-stone-900/75 border border-white/10 rounded-3xl p-3 flex items-center justify-around shadow-2xl mt-4">
+                {/* Tow Service */}
                 <button
-                  onClick={() => setActiveApp('RIDE')}
-                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform"
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setActiveApp('TOW');
+                  }}
+                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer"
                 >
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center shadow-md">
-                    <Car className="w-6 h-6 text-stone-950" />
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-500 to-red-700 flex items-center justify-center shadow-md">
+                    <Truck className="w-6 h-6 text-white" />
                   </div>
-                  <span className="text-[10px] font-medium text-stone-300">Ride</span>
+                  <span className="text-[10px] font-medium text-stone-300">Tow</span>
                 </button>
 
                 {/* Chowdeck */}
                 <button
                   onClick={() => setActiveApp('CHOWDECK')}
-                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform"
+                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer"
                 >
                   <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 to-red-600 flex items-center justify-center shadow-md">
                     <Utensils className="w-6 h-6 text-white" />
@@ -578,7 +611,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 {/* Bank */}
                 <button
                   onClick={() => setActiveApp('BANK')}
-                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform"
+                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer"
                 >
                   <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-700 flex items-center justify-center shadow-md">
                     <Building2 className="w-6 h-6 text-white" />
@@ -589,7 +622,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 {/* Boutique */}
                 <button
                   onClick={() => setActiveApp('BOUTIQUE')}
-                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform"
+                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer"
                 >
                   <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-500 to-rose-700 flex items-center justify-center shadow-md">
                     <ShoppingBag className="w-6 h-6 text-white" />
@@ -599,6 +632,535 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               </div>
             </div>
           )}
+
+          {/* ======================================================== */}
+          {/* APP: SERVER CONNECT (JOIN SERVER, INTERACT & COMPETE)     */}
+          {/* ======================================================== */}
+          {activeApp === 'SERVER_CONNECT' && (() => {
+            const roomPlayers = mpRoomSnapshot?.players || [];
+            const activeServer = mpRoomSnapshot?.server;
+            const currentPlace = (currentPlaceName || 'Lagos Expressway').trim();
+            const samePlacePlayers = roomPlayers.filter(
+              (p) => (p.placeName || '').toLowerCase() === currentPlace.toLowerCase()
+            );
+
+            const sortedRoomPlayers = [...roomPlayers].sort((a, b) => {
+              const mode = activeServer?.mode || 'RACE';
+              if (mode === 'HIGHEST_FARES') {
+                return b.faresCollected - a.faresCollected || b.tripsCompleted - a.tripsCompleted;
+              }
+              if (mode === 'TOTAL_TRIPS') {
+                return b.tripsCompleted - a.tripsCompleted || b.passengersDelivered - a.passengersDelivered;
+              }
+              if (a.raceFinishedAtMs !== null && b.raceFinishedAtMs !== null) {
+                return a.raceFinishedAtMs - b.raceFinishedAtMs;
+              }
+              if (a.raceFinishedAtMs !== null) return -1;
+              if (b.raceFinishedAtMs !== null) return 1;
+              return b.raceProgressMeters - a.raceProgressMeters;
+            });
+
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                {/* Header */}
+                <div className="h-12 border-b border-stone-800 bg-stone-900/95 px-3.5 flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      onClick={() => setActiveApp('HOME')}
+                      className="w-8 h-8 rounded-xl bg-stone-800 hover:bg-stone-700 flex items-center justify-center text-stone-200 cursor-pointer shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                    <div className="min-w-0">
+                      <h2 className="font-bold text-xs text-cyan-300 font-mono truncate flex items-center gap-1.5">
+                        <Radio className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span>Server Connect</span>
+                      </h2>
+                      <div className="text-[10px] font-mono text-stone-400 truncate">
+                        {mpConnected ? 'Connected' : mpConnecting ? 'Connecting...' : 'Offline'}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    onClick={onClose}
+                    className="px-2.5 py-1 rounded-full bg-stone-800 hover:bg-stone-700 text-stone-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Close</span>
+                  </button>
+                </div>
+
+                {/* Current Place Ribbon */}
+                <div className="px-3.5 py-2 bg-stone-900/75 border-b border-stone-800 flex items-center justify-between gap-2 text-[11px] font-mono shrink-0">
+                  <div className="flex items-center gap-1.5 text-amber-300 min-w-0">
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate font-bold">{currentPlace}</span>
+                  </div>
+                  {mpActiveServerId && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold shrink-0 whitespace-nowrap tabular-nums">
+                      {samePlacePlayers.length} Here
+                    </span>
+                  )}
+                </div>
+
+                {scNotice && (
+                  <div
+                    className={`mx-3.5 mt-2.5 px-3 py-2 rounded-xl border text-[11px] font-mono shrink-0 ${
+                      scNotice.kind === 'ok'
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                        : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                    }`}
+                  >
+                    {scNotice.text}
+                  </div>
+                )}
+
+                {!mpActiveServerId ? (
+                  <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                    {mpLastJoinError && (
+                      <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono">
+                        {mpLastJoinError}
+                      </div>
+                    )}
+
+                    {/* Competition Mode Selector */}
+                    <div className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-mono uppercase tracking-wider text-stone-400 font-bold">
+                          Competition Mode
+                        </span>
+                        <button
+                          onClick={() => void refreshServers()}
+                          className="text-[10px] font-mono text-cyan-300 hover:text-cyan-200 flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCw className="w-3 h-3" />
+                          <span>Refresh</span>
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                        {([
+                          { id: 'RACE' as MultiplayerCompetitionMode, label: 'Street Race' },
+                          { id: 'HIGHEST_FARES' as MultiplayerCompetitionMode, label: 'Fare Hustle' },
+                          { id: 'TOTAL_TRIPS' as MultiplayerCompetitionMode, label: 'Total Trips' },
+                        ]).map((m) => (
+                          <button
+                            key={m.id}
+                            onClick={() => setJoinMode(m.id)}
+                            className={`py-1.5 rounded-lg cursor-pointer whitespace-nowrap ${
+                              joinMode === m.id
+                                ? 'bg-cyan-400 text-stone-950'
+                                : 'text-stone-400 hover:text-white'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Live Servers List */}
+                    <div className="space-y-2">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-stone-400 font-bold">
+                        Lagos Live Servers ({mpServers.length})
+                      </div>
+                      {mpServers.length === 0 ? (
+                        <div className="p-4 rounded-2xl bg-stone-900 border border-stone-800 text-center text-xs text-stone-400 font-mono">
+                          Loading Lagos servers...
+                        </div>
+                      ) : (
+                        mpServers.map((srv) => {
+                          const isFull = srv.playerCount >= srv.maxPlayers;
+                          return (
+                            <div
+                              key={srv.id}
+                              className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2 shadow-md"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <Server className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                                    <span className="text-xs font-black text-white truncate">{srv.name}</span>
+                                  </div>
+                                  <div className="text-[10px] text-stone-400 truncate mt-0.5">{srv.route}</div>
+                                </div>
+                                <span className="px-2 py-0.5 rounded-md bg-stone-950 border border-stone-700 text-[10px] font-mono text-amber-300 font-bold shrink-0 tabular-nums">
+                                  {srv.playerCount}/{srv.maxPlayers}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 pt-1">
+                                <span className="text-[10px] font-mono text-stone-400 truncate">
+                                  {srv.topDriverName ? `Leader: ${srv.topDriverName}` : `Code: ${srv.code}`}
+                                </span>
+                                <button
+                                  disabled={isFull}
+                                  onClick={async () => {
+                                    setScNotice(null);
+                                    const ack = await joinServer({
+                                      serverId: srv.id,
+                                      playerName: playerName || 'Captain',
+                                      busId: selectedBusId || 'KEKE_NAPEP',
+                                      colorHex: busColorHex || '#facc15',
+                                      placeName: currentPlace,
+                                      mode: joinMode,
+                                    });
+                                    if (ack.ok) {
+                                      soundEngine.playCoin();
+                                      setScNotice({
+                                        text: `Joined ${srv.name} (${ack.snapshot?.players.length || 1} drivers active)`,
+                                        kind: 'ok',
+                                      });
+                                      addFeedMessage(`📡 SERVER CONNECT: Joined ${srv.name} at ${currentPlace}!`);
+                                    } else {
+                                      setScNotice({
+                                        text: ack.error || 'Unable to join server.',
+                                        kind: 'err',
+                                      });
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black font-mono text-[11px] cursor-pointer shrink-0 whitespace-nowrap"
+                                >
+                                  {isFull ? 'FULL' : 'JOIN SERVER'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex-1 flex flex-col overflow-hidden">
+                    {/* Joined Server Banner */}
+                    <div className="p-3 bg-stone-900/90 border-b border-stone-800 flex items-center justify-between gap-2 shrink-0">
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white truncate">
+                          {activeServer?.name || 'Connected Server'}
+                        </div>
+                        <div className="text-[10px] font-mono text-emerald-400 tabular-nums">
+                          {roomPlayers.length}/{activeServer?.maxPlayers || 12} Drivers · Round #{activeServer?.raceRound || 1}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => {
+                          leaveServer();
+                          setScNotice({ text: 'Disconnected from server.', kind: 'ok' });
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <LogOut className="w-3 h-3" />
+                        <span>Leave</span>
+                      </button>
+                    </div>
+
+                    {/* Tabs */}
+                    <div className="px-3 pt-2.5 shrink-0">
+                      <div className="grid grid-cols-3 gap-1 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                        <button
+                          onClick={() => setScTab('PLAYERS')}
+                          className={`py-1.5 rounded-lg cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+                            scTab === 'PLAYERS' ? 'bg-cyan-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                          }`}
+                        >
+                          <Users className="w-3 h-3" />
+                          <span>Players ({roomPlayers.length})</span>
+                        </button>
+                        <button
+                          onClick={() => setScTab('COMPETE')}
+                          className={`py-1.5 rounded-lg cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+                            scTab === 'COMPETE' ? 'bg-amber-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                          }`}
+                        >
+                          <Trophy className="w-3 h-3" />
+                          <span>Compete</span>
+                        </button>
+                        <button
+                          onClick={() => setScTab('CHAT')}
+                          className={`py-1.5 rounded-lg cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+                            scTab === 'CHAT' ? 'bg-emerald-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                          }`}
+                        >
+                          <MessageSquare className="w-3 h-3" />
+                          <span>Chat ({mpChatMessages.length})</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Tab Body */}
+                    <div className="flex-1 p-3 overflow-y-auto space-y-2.5">
+                      {scTab === 'PLAYERS' && (
+                        <>
+                          {roomPlayers.map((p) => {
+                            const isMe = p.playerId === mpLocalPlayerId;
+                            const isSamePlace =
+                              (p.placeName || '').toLowerCase() === currentPlace.toLowerCase();
+                            return (
+                              <div
+                                key={p.playerId}
+                                className={`p-3 rounded-2xl border space-y-2 ${
+                                  isMe
+                                    ? 'bg-amber-400/10 border-amber-400/50'
+                                    : isSamePlace
+                                    ? 'bg-emerald-950/30 border-emerald-500/40'
+                                    : 'bg-stone-900 border-stone-800'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span
+                                      className="w-3 h-3 rounded-full border border-white/40 shrink-0"
+                                      style={{ backgroundColor: p.colorHex || '#facc15' }}
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-black text-white truncate">
+                                        {p.name} {isMe ? '(You)' : ''}
+                                      </div>
+                                      <div className="text-[10px] font-mono text-stone-400 truncate">
+                                        {p.busId.replace(/_/g, ' ')} · {p.speedKmH} km/h
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold shrink-0 max-w-[130px] truncate ${
+                                      isSamePlace
+                                        ? 'bg-emerald-400 text-stone-950'
+                                        : 'bg-stone-800 text-stone-300'
+                                    }`}
+                                  >
+                                    {isSamePlace ? 'SAME PLACE' : p.placeName || 'Expressway'}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between text-[10px] font-mono text-stone-300 bg-stone-950/70 px-2.5 py-1.5 rounded-xl border border-stone-800 tabular-nums">
+                                  <span>Fares: ₦{p.faresCollected.toLocaleString()}</span>
+                                  <span>Trips: {p.tripsCompleted}</span>
+                                  <span>Pax: {p.passengersDelivered}</span>
+                                </div>
+
+                                {!isMe && (
+                                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                    <button
+                                      onClick={() => {
+                                        soundEngine.playHorn(false);
+                                        sendInteraction(p.playerId, 'WAVE_HONK');
+                                        setScNotice({ text: `Honked & waved at ${p.name}!`, kind: 'ok' });
+                                      }}
+                                      className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-100 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Hand className="w-3 h-3 text-amber-300" />
+                                      <span>Honk</span>
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        soundEngine.playHorn(true);
+                                        sendInteraction(p.playerId, 'CHALLENGE_SPRINT');
+                                        setScNotice({ text: `Sent Sprint Duel to ${p.name}!`, kind: 'ok' });
+                                      }}
+                                      className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Swords className="w-3 h-3" />
+                                      <span>Sprint Duel</span>
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        sendInteraction(p.playerId, 'CHALLENGE_FARES');
+                                        setScNotice({ text: `Challenged ${p.name} to Fare Hustle!`, kind: 'ok' });
+                                      }}
+                                      className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Coins className="w-3 h-3" />
+                                      <span>Fare Duel</span>
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        const tipAmt = 500;
+                                        if (onPeerTip) {
+                                          if (!onPeerTip(tipAmt, p.name)) {
+                                            setScNotice({
+                                              text: 'Need ₦500 in Bank Balance to dash another driver.',
+                                              kind: 'err',
+                                            });
+                                            return;
+                                          }
+                                        }
+                                        sendInteraction(p.playerId, 'TIP_NAIRA', tipAmt);
+                                        setScNotice({ text: `Sent ₦500 dash to ${p.name}!`, kind: 'ok' });
+                                      }}
+                                      className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <span>Dash ₦500</span>
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        sendInteraction(p.playerId, 'CHEER');
+                                        setScNotice({ text: `Cheered on ${p.name}!`, kind: 'ok' });
+                                      }}
+                                      className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-pink-300 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Sparkles className="w-3 h-3" />
+                                      <span>Cheer</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+
+                          {mpInteractions.length > 0 && (
+                            <div className="p-2.5 rounded-2xl bg-stone-900/70 border border-stone-800 space-y-1">
+                              <div className="text-[9px] font-mono uppercase tracking-wider text-stone-400 font-bold">
+                                Recent Server Activity
+                              </div>
+                              {mpInteractions.slice(-4).reverse().map((ev) => (
+                                <div key={ev.id} className="text-[10px] font-mono text-stone-300 leading-snug">
+                                  <span className="text-amber-300 font-bold">{ev.fromName}</span> →{' '}
+                                  <span className="text-cyan-300 font-bold">{ev.toName}</span>:{' '}
+                                  <span>
+                                    {ev.kind === 'WAVE_HONK'
+                                      ? 'Honked & Waved'
+                                      : ev.kind === 'CHALLENGE_SPRINT'
+                                      ? 'Sprint Duel'
+                                      : ev.kind === 'CHALLENGE_FARES'
+                                      ? 'Fare Hustle Duel'
+                                      : ev.kind === 'TIP_NAIRA'
+                                      ? `Sent ₦${(ev.amountNaira || 0).toLocaleString()} Dash`
+                                      : 'Cheered'}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {scTab === 'COMPETE' && (
+                        <div className="space-y-3">
+                          <div className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
+                            <div className="text-[10px] font-mono uppercase text-stone-400 font-bold">
+                              Active Competition Rule
+                            </div>
+                            <div className="grid grid-cols-3 gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                              {([
+                                { id: 'RACE' as MultiplayerCompetitionMode, label: 'Race' },
+                                { id: 'HIGHEST_FARES' as MultiplayerCompetitionMode, label: 'Fares' },
+                                { id: 'TOTAL_TRIPS' as MultiplayerCompetitionMode, label: 'Trips' },
+                              ]).map((m) => (
+                                <button
+                                  key={m.id}
+                                  onClick={() => setCompetitionMode(m.id)}
+                                  className={`py-1.5 rounded-lg cursor-pointer ${
+                                    (activeServer?.mode || 'RACE') === m.id
+                                      ? 'bg-amber-400 text-stone-950'
+                                      : 'text-stone-400 hover:text-white'
+                                  }`}
+                                >
+                                  {m.label}
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              onClick={() => {
+                                soundEngine.playHorn(false);
+                                startRace(activeServer?.raceTargetMeters || 3800, activeServer?.mode || 'RACE');
+                                setScNotice({ text: 'Started fresh competition round!', kind: 'ok' });
+                              }}
+                              className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-mono text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Flag className="w-3.5 h-3.5" />
+                              <span>START FRESH ROUND</span>
+                            </button>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="text-[10px] font-mono uppercase text-stone-400 font-bold">
+                              Live Standings
+                            </div>
+                            {sortedRoomPlayers.map((p, idx) => {
+                              const isMe = p.playerId === mpLocalPlayerId;
+                              return (
+                                <div
+                                  key={p.playerId}
+                                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs font-mono ${
+                                    isMe
+                                      ? 'bg-amber-400/15 border-amber-400/60 text-white'
+                                      : 'bg-stone-900 border-stone-800 text-stone-200'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span className="font-black text-amber-400 w-5 shrink-0 tabular-nums">
+                                      #{idx + 1}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className="font-bold truncate">
+                                        {p.name} {isMe ? '(You)' : ''}
+                                      </div>
+                                      <div className="text-[10px] text-stone-400 truncate">
+                                        {p.placeName || 'Expressway'}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="text-right shrink-0 tabular-nums font-black">
+                                    {(activeServer?.mode || 'RACE') === 'HIGHEST_FARES' ? (
+                                      <span className="text-emerald-400">₦{p.faresCollected.toLocaleString()}</span>
+                                    ) : (activeServer?.mode || 'RACE') === 'TOTAL_TRIPS' ? (
+                                      <span className="text-sky-400">{p.tripsCompleted} trips</span>
+                                    ) : (
+                                      <span className="text-amber-300">
+                                        {p.raceRank ? `🏁 #${p.raceRank}` : `${p.raceProgressMeters}m`}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {scTab === 'CHAT' && (
+                        <div className="flex flex-col h-full gap-2">
+                          <div className="flex-1 min-h-[220px] max-h-[340px] overflow-y-auto space-y-1.5 bg-stone-900 border border-stone-800 rounded-2xl p-3 font-mono text-[11px]">
+                            {mpChatMessages.map((m) => (
+                              <div key={m.id} className="leading-snug">
+                                <span className={m.isSystem ? 'text-cyan-400 font-bold' : 'text-amber-400 font-bold'}>
+                                  {m.sender}:{' '}
+                                </span>
+                                <span className="text-stone-200">{m.text}</span>
+                              </div>
+                            ))}
+                          </div>
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const clean = scChatInput.trim();
+                              if (!clean) return;
+                              sendMpChat(clean);
+                              setScChatInput('');
+                            }}
+                            className="flex gap-1.5 shrink-0"
+                          >
+                            <input
+                              type="text"
+                              value={scChatInput}
+                              onChange={(e) => setScChatInput(e.target.value)}
+                              placeholder="Message drivers in server..."
+                              maxLength={140}
+                              className="flex-1 min-w-0 bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-400"
+                            />
+                            <button
+                              type="submit"
+                              className="px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black cursor-pointer shrink-0"
+                            >
+                              <Send className="w-4 h-4" />
+                            </button>
+                          </form>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* ======================================================== */}
           {/* APP 1: MESSAGES (LANDLORD, NEPA, WIFE, CHAIRMAN) */}
@@ -661,7 +1223,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           ? `ACCEPT DANFO DEAL (₦${selectedMessage.costNaira.toLocaleString()})`
                           : selectedMessage.actionRequired === 'DANFO_WEEKLY_PAY'
                             ? `PAY WEEKLY ₦${selectedMessage.costNaira.toLocaleString()}`
-                            : `SETTLE BILL NOW (₦${selectedMessage.costNaira.toLocaleString()})`}
+                            : `PAY VIA BANK (₦${selectedMessage.costNaira.toLocaleString()})`}
                       </button>
                     </div>
                   )}
@@ -742,18 +1304,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <div className="p-3.5 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
                     <div className="flex items-center justify-between text-xs font-bold text-stone-300">
                       <span>{gameState.bus.name}</span>
-                      <span className="font-mono text-stone-400">{Math.round(curZ)}m Marker</span>
+                      <span className="font-mono text-stone-400 tabular-nums">{Math.round(curZ)}m Marker</span>
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div className="bg-stone-950 rounded-xl p-2.5 border border-stone-800">
                         <div className="text-[10px] text-stone-400">Fuel Level</div>
-                        <div className={`font-black font-mono text-sm ${gameState.bus.fuelPercent <= 15 ? 'text-red-400' : 'text-emerald-400'}`}>
+                        <div className={`font-black font-mono text-sm tabular-nums ${gameState.bus.fuelPercent <= 15 ? 'text-red-400' : 'text-emerald-400'}`}>
                           {Math.round(gameState.bus.fuelPercent)}%
                         </div>
                       </div>
                       <div className="bg-stone-950 rounded-xl p-2.5 border border-stone-800">
                         <div className="text-[10px] text-stone-400">Engine Health</div>
-                        <div className={`font-black font-mono text-sm ${gameState.bus.durability <= 30 ? 'text-red-400' : 'text-sky-400'}`}>
+                        <div className={`font-black font-mono text-sm tabular-nums ${gameState.bus.durability <= 30 ? 'text-red-400' : 'text-sky-400'}`}>
                           {Math.round(gameState.bus.durability)}%
                         </div>
                       </div>
@@ -783,7 +1345,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           <div className="text-[11px] text-stone-400">{nearestGas.name}</div>
                         </div>
                       </div>
-                      <div className="text-right font-mono">
+                      <div className="text-right font-mono tabular-nums">
                         <div className="text-xs font-black text-emerald-400">{gasDist}m</div>
                         <div className="text-[10px] text-stone-400">₦{Math.min(5500, 1500 + gasDist * 3).toLocaleString()}</div>
                       </div>
@@ -806,7 +1368,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           <div className="text-[11px] text-stone-400">{nearestMech.name}</div>
                         </div>
                       </div>
-                      <div className="text-right font-mono">
+                      <div className="text-right font-mono tabular-nums">
                         <div className="text-xs font-black text-amber-400">{mechDist}m</div>
                         <div className="text-[10px] text-stone-400">₦{Math.min(5500, 1500 + mechDist * 3).toLocaleString()}</div>
                       </div>
@@ -817,11 +1379,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <div className="p-4 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-stone-400">Distance to {chosenTarget.name}:</span>
-                      <span className="font-mono font-bold text-white">{chosenDist}m</span>
+                      <span className="font-mono font-bold text-white tabular-nums">{chosenDist}m</span>
                     </div>
                     <div className="flex items-center justify-between text-sm border-t border-stone-800 pt-2">
                       <span className="font-bold text-stone-300">Flatbed Tow Fee:</span>
-                      <span className="font-mono font-black text-orange-400">₦{towFee.toLocaleString()}</span>
+                      <span className="font-mono font-black text-orange-400 tabular-nums">₦{towFee.toLocaleString()}</span>
                     </div>
 
                     {!onRequestTow && (
@@ -851,7 +1413,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           })()}
 
           {/* ======================================================== */}
-          {/* APP 2: BANK (KUDA/OPAY STYLE ACCOUNT & BILLS) */}
+          {/* APP 2: BANK (DIGITAL TRANSFERS, MONTHLY BILLS & SHOP)    */}
           {/* ======================================================== */}
           {activeApp === 'BANK' && (
             <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
@@ -863,11 +1425,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               </div>
 
               <div className="flex-1 p-4 overflow-y-auto space-y-3.5">
-                {/* Bank Balance vs Wallet Cash Card */}
+                {/* Digital Bank Account Balance Card (No Cash Deposit/Withdraw on Phone) */}
                 <div className="p-4 bg-gradient-to-br from-indigo-900 via-purple-900 to-stone-900 rounded-2xl border border-purple-500/30 text-white shadow-xl space-y-2.5">
                   <div>
                     <div className="text-[10px] uppercase font-mono text-purple-300 tracking-wider">
-                      Bank Account Balance
+                      Digital Bank Balance
                     </div>
                     <div className="text-2xl font-black font-mono text-sky-300 tabular-nums">
                       ₦{(gameState.bankBalanceNaira || 0).toLocaleString()}
@@ -879,44 +1441,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       ₦{gameState.walletNaira.toLocaleString()}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 pt-1">
-                    <button
-                      onClick={() => handleWalletBankMove('TO_BANK', Math.min(gameState.walletNaira, 5000))}
-                      disabled={gameState.walletNaira <= 0}
-                      className="py-1.5 px-2 bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-mono font-black text-[10px] rounded-xl cursor-pointer"
-                    >
-                      ⬇ Deposit ₦{Math.min(gameState.walletNaira, 5000).toLocaleString()}
-                    </button>
-                    <button
-                      onClick={() => handleWalletBankMove('TO_WALLET', Math.min(gameState.bankBalanceNaira || 0, 5000))}
-                      disabled={(gameState.bankBalanceNaira || 0) <= 0}
-                      className="py-1.5 px-2 bg-sky-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-mono font-black text-[10px] rounded-xl cursor-pointer"
-                    >
-                      ⬆ Withdraw ₦{Math.min(gameState.bankBalanceNaira || 0, 5000).toLocaleString()}
-                    </button>
+                  <div className="text-[10px] text-purple-200/80 font-mono leading-snug bg-black/25 px-2.5 py-1.5 rounded-xl border border-white/10">
+                    Cash deposits &amp; withdrawals happen in person at roadside POS umbrellas or the Bank Hall.
                   </div>
-                  {onOpenPosOrBank && (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        onClick={() => {
-                          onClose();
-                          onOpenPosOrBank('POS_KIOSK');
-                        }}
-                        className="py-1.5 px-2 bg-amber-400/90 hover:bg-amber-300 text-stone-950 font-mono font-black text-[10px] rounded-xl cursor-pointer"
-                      >
-                        💳 POS Kiosk
-                      </button>
-                      <button
-                        onClick={() => {
-                          onClose();
-                          onOpenPosOrBank('BANK_HALL');
-                        }}
-                        className="py-1.5 px-2 bg-rose-500/90 hover:bg-rose-400 text-white font-mono font-black text-[10px] rounded-xl cursor-pointer"
-                      >
-                        🏦 Bank Hall
-                      </button>
-                    </div>
-                  )}
                 </div>
 
                 {/* Bank App Navigation Tabs */}
@@ -1090,59 +1617,94 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     )}
 
                     <div className="text-xs font-bold text-stone-400 uppercase tracking-wider">
-                      Bills &amp; Taxes
+                      Monthly Bills &amp; Taxes (Bank Pay Only)
                     </div>
 
-                    {/* 1. NEPA Electricity Bill */}
-                    <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between">
-                      <div>
-                        <div className="font-bold text-xs text-white flex items-center gap-1.5">
-                          <Zap className="w-3.5 h-3.5 text-amber-400" />
-                          EKEDC / NEPA Power
+                    {/* 1. Monthly NEPA Electricity Bill */}
+                    {(() => {
+                      const nepaDue = Math.max(0, gameState.nepaBillDue ?? 0);
+                      const nextNepaDay = gameState.nextNepaDueDay || ((gameState.dayNumber || 1) + 30);
+                      const canPayNepa = nepaDue > 0 && (gameState.bankBalanceNaira || 0) >= nepaDue;
+                      return (
+                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs text-white flex items-center gap-1.5">
+                              <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                              <span className="truncate">EKEDC / NEPA Power</span>
+                            </div>
+                            <div className="text-[10px] text-stone-400 font-mono truncate">
+                              {nepaDue > 0
+                                ? `Monthly · Due Day ${nextNepaDay}`
+                                : `PAID ✓ · Next bill Day ${nextNepaDay}`}
+                            </div>
+                          </div>
+                          <button
+                            disabled={nepaDue <= 0 || !canPayNepa}
+                            onClick={() => handlePayBill('NEPA', nepaDue)}
+                            className={`px-3 py-1.5 font-black text-xs rounded-lg font-mono shrink-0 tabular-nums cursor-pointer ${
+                              nepaDue <= 0
+                                ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 cursor-default'
+                                : canPayNepa
+                                ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            {nepaDue <= 0 ? 'PAID ✓' : `PAY ₦${nepaDue.toLocaleString()}`}
+                          </button>
                         </div>
-                        <div className="text-[10px] text-stone-400">
-                          {gameState.house.nepaActive ? 'Power active • Current bill: ₦4,500' : 'DISCONNECTED! Wire cut!'}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => handlePayBill('NEPA', 4500)}
-                        className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-lg font-mono cursor-pointer"
-                      >
-                        PAY ₦4,500
-                      </button>
-                    </div>
+                      );
+                    })()}
 
-                    {/* 2. Landlord House Rent */}
-                    <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between">
-                      <div>
-                        <div className="font-bold text-xs text-white flex items-center gap-1.5">
-                          <Home className="w-3.5 h-3.5 text-emerald-400" />
-                          {gameState.house.title} Rent
+                    {/* 2. Monthly Landlord House Rent */}
+                    {(() => {
+                      const rentDue = Math.max(0, gameState.rentDue ?? 0);
+                      const nextRentDay = gameState.nextRentDueDay || ((gameState.dayNumber || 1) + 30);
+                      const canPayRent = rentDue > 0 && (gameState.bankBalanceNaira || 0) >= rentDue;
+                      return (
+                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs text-white flex items-center gap-1.5">
+                              <Home className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                              <span className="truncate">{gameState.house.title} Rent</span>
+                            </div>
+                            <div className="text-[10px] text-stone-400 font-mono truncate">
+                              {rentDue > 0
+                                ? `Monthly · Due Day ${nextRentDay}`
+                                : `PAID ✓ · Next bill Day ${nextRentDay}`}
+                            </div>
+                          </div>
+                          <button
+                            disabled={rentDue <= 0 || !canPayRent}
+                            onClick={() => handlePayBill('RENT', rentDue)}
+                            className={`px-3 py-1.5 font-black text-xs rounded-lg font-mono shrink-0 tabular-nums cursor-pointer ${
+                              rentDue <= 0
+                                ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 cursor-default'
+                                : canPayRent
+                                ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            {rentDue <= 0 ? 'PAID ✓' : `PAY ₦${rentDue.toLocaleString()}`}
+                          </button>
                         </div>
-                        <div className="text-[10px] text-stone-400">
-                          Monthly rent due: ₦{gameState.house.rentCost.toLocaleString()}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => handlePayBill('RENT', gameState.house.rentCost)}
-                        className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs rounded-lg font-mono cursor-pointer"
-                      >
-                        PAY ₦{gameState.house.rentCost.toLocaleString()}
-                      </button>
-                    </div>
+                      );
+                    })()}
 
                     {/* 3. Park Chairman Union Tax */}
-                    <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between">
-                      <div>
+                    <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-2">
+                      <div className="min-w-0">
                         <div className="font-bold text-xs text-white flex items-center gap-1.5">
-                          <Briefcase className="w-3.5 h-3.5 text-sky-400" />
-                          Park Chairman Union Levy
+                          <Briefcase className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                          <span className="truncate">Park Chairman Union Levy</span>
                         </div>
-                        <div className="text-[10px] text-stone-400">Daily Third Mainland pass: ₦3,500</div>
+                        <div className="text-[10px] text-stone-400 font-mono truncate">
+                          Third Mainland pass: ₦3,500
+                        </div>
                       </div>
                       <button
+                        disabled={(gameState.bankBalanceNaira || 0) < 3500}
                         onClick={() => handlePayBill('LEVY', 3500)}
-                        className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-stone-950 font-black text-xs rounded-lg font-mono cursor-pointer"
+                        className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs rounded-lg font-mono shrink-0 tabular-nums cursor-pointer"
                       >
                         PAY ₦3,500
                       </button>
@@ -1417,72 +1979,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       onClose();
                       if (onStartShift) onStartShift();
                     }}
-                    className="w-full py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-lg font-['Bungee']"
+                    className="w-full py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-lg font-['Bungee'] cursor-pointer"
                   >
                     START RUSH SHIFT NOW
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ======================================================== */}
-          {/* APP 7: RIDE & TOWING */}
-          {/* ======================================================== */}
-          {activeApp === 'RIDE' && (
-            <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-              <div className="h-12 border-b border-stone-800 px-4 flex items-center gap-3 shrink-0">
-                <button onClick={() => setActiveApp('HOME')}>
-                  <ArrowLeft className="w-5 h-5 text-stone-300" />
-                </button>
-                <h2 className="font-bold text-sm text-amber-400">Lagos Roadside Dispatch</h2>
-              </div>
-
-              <div className="flex-1 p-4 space-y-4 text-xs text-stone-300">
-                <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
-                  <div className="font-bold text-white flex items-center gap-2">
-                    <Car className="w-4 h-4 text-amber-400" />
-                    Emergency Towing & Fuel Drop
-                  </div>
-                  <p className="text-[11px] text-stone-400">
-                    Stuck in Third Mainland traffic or ran out of diesel? Dispatch a local mechanic van.
-                  </p>
-                  <button
-                    onClick={() => {
-                      if (gameState.walletNaira < 3000) {
-                        addFeedMessage('⚠️ Need ₦3,000 for emergency tow dispatch!');
-                        return;
-                      }
-                      soundEngine.playHorn();
-                      setGameState((prev) => ({
-                        ...prev,
-                        walletNaira: prev.walletNaira - 3000,
-                        bus: {
-                          ...prev.bus,
-                          fuelPercent: 100,
-                          heat: 30,
-                        },
-                      }));
-                      addFeedMessage('🛟 DISPATCH ARRIVED: 10L diesel poured & engine cooled!');
-                      useDanfoStore.getState().pushTundaPost(
-                        {
-                          eventKey: 'emergency-fuel-drop',
-                          category: 'FUEL WATCH',
-                          statusBadge: 'SPOTTED',
-                          location: 'Third Mainland Corridor',
-                          title: `Roadside rescue van drops emergency fuel for stranded ${gameState.bus.name}!`,
-                          content: `Instead of pushing a dry vehicle in traffic, a quick-thinking driver paid ₦3,000 for an express 10L roadside fuel drop and radiator cool-down.`,
-                          comments: [
-                            { user: '@lagos_tow_watch', text: 'Smart move! Better than paying LASTMA ₦15k impound bail!' },
-                          ],
-                          baseLikes: 1290,
-                        },
-                        60000
-                      );
-                    }}
-                    className="w-full py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold rounded-lg font-mono"
-                  >
-                    DISPATCH EMERGENCY (₦3,000)
                   </button>
                 </div>
               </div>
@@ -1982,7 +2481,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   King of Lagos Street Gist • <span className="text-amber-300 font-semibold">#1 Blog in 9JA</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[9px] font-mono font-bold text-emerald-300 shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                   LIVE FEED
                 </span>
               </div>

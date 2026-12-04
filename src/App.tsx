@@ -5,6 +5,7 @@ import {
   NewGameSlotPayload,
   formatWorldClock,
   isNightWorldMinutes,
+  MONTHLY_BILL_CYCLE_DAYS,
 } from './hooks/useGameSave';
 import {
   GameState,
@@ -282,8 +283,10 @@ export default function App() {
         completed: Boolean(saveData.tutorialDriveCompleted),
       },
       messages: DEFAULT_MESSAGES,
-      nepaBillDue: 4500,
-      rentDue: 10000,
+      nepaBillDue: saveData.nepaBillDue ?? 4500,
+      rentDue: saveData.rentDue ?? (DEFAULT_HOUSE.rentCost || 10000),
+      nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
+      nextRentDueDay: saveData.nextRentDueDay ?? 1,
       gasStations: DEFAULT_GAS_STATIONS,
       roadsideShops: DEFAULT_ROADSIDE_SHOPS,
       isGasStationBayActive: false,
@@ -408,6 +411,10 @@ export default function App() {
           completed: Boolean(loaded.tutorialDriveCompleted),
         },
         totalShiftsCompleted: loaded.totalShiftsCompleted || 0,
+        nepaBillDue: loaded.nepaBillDue ?? 4500,
+        rentDue: loaded.rentDue ?? 10000,
+        nextNepaDueDay: loaded.nextNepaDueDay ?? 1,
+        nextRentDueDay: loaded.nextRentDueDay ?? 1,
       }));
 
       if (!loaded.storyIntroCompleted) {
@@ -433,20 +440,49 @@ export default function App() {
       const nextIsNight = isNightWorldMinutes(nextMins);
       const nextClock = formatWorldClock(nextMins);
 
+      const dueNepa =
+        nextDayNumber >= (saveData.nextNepaDueDay ?? 1) && (saveData.nepaBillDue ?? 0) === 0
+          ? 4500
+          : saveData.nepaBillDue ?? gameState.nepaBillDue;
+      const dueRent =
+        nextDayNumber >= (saveData.nextRentDueDay ?? 1) && (saveData.rentDue ?? 0) === 0
+          ? gameState.house.rentCost || 10000
+          : saveData.rentDue ?? gameState.rentDue;
+
       setSelectedTripMode(nextIsNight ? 'NIGHT' : 'DAY');
-      updateSave({ worldMinutes: nextMins, dayNumber: nextDayNumber });
+      updateSave({
+        worldMinutes: nextMins,
+        dayNumber: nextDayNumber,
+        nepaBillDue: dueNepa,
+        rentDue: dueRent,
+      });
       setGameState((prev) => ({
         ...prev,
         worldMinutes: nextMins,
         shiftClockDisplay: nextClock,
         isNightTrip: nextIsNight,
         dayNumber: nextDayNumber,
+        nepaBillDue: dueNepa,
+        rentDue: dueRent,
       }));
     },
-    [gameState.worldMinutes, gameState.dayNumber, saveData.worldMinutes, saveData.dayNumber, updateSave]
+    [
+      gameState.worldMinutes,
+      gameState.dayNumber,
+      gameState.nepaBillDue,
+      gameState.rentDue,
+      gameState.house.rentCost,
+      saveData.worldMinutes,
+      saveData.dayNumber,
+      saveData.nextNepaDueDay,
+      saveData.nextRentDueDay,
+      saveData.nepaBillDue,
+      saveData.rentDue,
+      updateSave,
+    ]
   );
 
-  // Keep gameState wallet & bank in sync with saveData
+  // Keep gameState wallet, bank, and monthly bills in sync with saveData
   useEffect(() => {
     setGameState((prev) => ({
       ...prev,
@@ -454,8 +490,21 @@ export default function App() {
       bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
       dayNumber: saveData.dayNumber || prev.dayNumber,
       needsEndOfDayDeposit: Boolean(saveData.needsEndOfDayDeposit),
+      nepaBillDue: saveData.nepaBillDue ?? prev.nepaBillDue,
+      rentDue: saveData.rentDue ?? prev.rentDue,
+      nextNepaDueDay: saveData.nextNepaDueDay ?? prev.nextNepaDueDay,
+      nextRentDueDay: saveData.nextRentDueDay ?? prev.nextRentDueDay,
     }));
-  }, [saveData.walletNaira, saveData.bankBalanceNaira, saveData.dayNumber, saveData.needsEndOfDayDeposit]);
+  }, [
+    saveData.walletNaira,
+    saveData.bankBalanceNaira,
+    saveData.dayNumber,
+    saveData.needsEndOfDayDeposit,
+    saveData.nepaBillDue,
+    saveData.rentDue,
+    saveData.nextNepaDueDay,
+    saveData.nextRentDueDay,
+  ]);
 
   // Audio toggle
   const toggleAudio = () => {
@@ -497,6 +546,15 @@ export default function App() {
     const nextBank = bankBalanceNaira + depositAmount;
     const nextDay = (saveData.dayNumber || gameState.dayNumber || 1) + 1;
 
+    const dueNepa =
+      nextDay >= (saveData.nextNepaDueDay ?? 1) && (saveData.nepaBillDue ?? 0) === 0
+        ? 4500
+        : saveData.nepaBillDue ?? gameState.nepaBillDue;
+    const dueRent =
+      nextDay >= (saveData.nextRentDueDay ?? 1) && (saveData.rentDue ?? 0) === 0
+        ? gameState.house.rentCost || 10000
+        : saveData.rentDue ?? gameState.rentDue;
+
     soundEngine.playBankTellerStamp();
     soundEngine.playCoin();
 
@@ -506,6 +564,8 @@ export default function App() {
       needsEndOfDayDeposit: false,
       hasDepositedToBank: Boolean(saveData.hasDepositedToBank) || depositAmount > 0,
       dayNumber: nextDay,
+      nepaBillDue: dueNepa,
+      rentDue: dueRent,
     });
     setGameState((prev) => ({
       ...prev,
@@ -513,13 +573,99 @@ export default function App() {
       bankBalanceNaira: nextBank,
       needsEndOfDayDeposit: false,
       dayNumber: nextDay,
+      nepaBillDue: dueNepa,
+      rentDue: dueRent,
     }));
     addFeedMessage(
       depositAmount > 0
         ? `🏛️ END-OF-DAY DEPOSIT: Banked ₦${depositAmount.toLocaleString()} (kept ₦5,000 change float)! Ready for Day ${nextDay}.`
         : `✅ END-OF-DAY CLEARANCE: Pocket float balanced. Ready for Day ${nextDay}.`
     );
-  }, [walletNaira, bankBalanceNaira, saveData.dayNumber, gameState.dayNumber, updateSave, addFeedMessage]);
+  }, [
+    walletNaira,
+    bankBalanceNaira,
+    saveData.dayNumber,
+    saveData.hasDepositedToBank,
+    saveData.nextNepaDueDay,
+    saveData.nextRentDueDay,
+    saveData.nepaBillDue,
+    saveData.rentDue,
+    gameState.dayNumber,
+    gameState.nepaBillDue,
+    gameState.rentDue,
+    gameState.house.rentCost,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  const handlePayMonthlyBill = useCallback(
+    (billType: 'NEPA' | 'RENT', amountNaira: number): boolean => {
+      const due = billType === 'NEPA' ? gameState.nepaBillDue : gameState.rentDue;
+      const charge = Math.max(0, due || amountNaira);
+      if (charge <= 0) {
+        addFeedMessage(`✅ Monthly ${billType === 'NEPA' ? 'NEPA Power' : 'Rent'} bill is already paid for this 30-day cycle!`);
+        return false;
+      }
+      if (bankBalanceNaira < charge) {
+        addFeedMessage(`❌ Insufficient bank balance! Need ₦${charge.toLocaleString()} in Bank Account (deposit pocket cash at POS or Bank Hall first).`);
+        return false;
+      }
+      const nextBank = bankBalanceNaira - charge;
+      const nextDueDay = (saveData.dayNumber || gameState.dayNumber || 1) + MONTHLY_BILL_CYCLE_DAYS;
+      if (billType === 'NEPA') {
+        updateSave({
+          bankBalanceNaira: nextBank,
+          nepaBillDue: 0,
+          nextNepaDueDay: nextDueDay,
+        });
+      } else {
+        updateSave({
+          bankBalanceNaira: nextBank,
+          rentDue: 0,
+          nextRentDueDay: nextDueDay,
+        });
+      }
+      setGameState((prev) => ({
+        ...prev,
+        bankBalanceNaira: nextBank,
+        nepaBillDue: billType === 'NEPA' ? 0 : prev.nepaBillDue,
+        rentDue: billType === 'RENT' ? 0 : prev.rentDue,
+        nextNepaDueDay: billType === 'NEPA' ? nextDueDay : prev.nextNepaDueDay,
+        nextRentDueDay: billType === 'RENT' ? nextDueDay : prev.nextRentDueDay,
+        house: billType === 'NEPA' ? { ...prev.house, nepaActive: true } : prev.house,
+        messages: prev.messages.map((m) =>
+          (billType === 'NEPA' && m.actionRequired === 'PAY_NEPA') ||
+          (billType === 'RENT' && m.actionRequired === 'PAY_RENT')
+            ? { ...m, unread: false, isRead: true }
+            : m
+        ),
+      }));
+      soundEngine.playBankTellerStamp();
+      soundEngine.playCoin();
+      addFeedMessage(
+        `✅ MONTHLY ${billType === 'NEPA' ? 'NEPA POWER' : 'RENT'} PAID: Debited ₦${charge.toLocaleString()} from Bank. Next bill due Day ${nextDueDay}.`
+      );
+      return true;
+    },
+    [bankBalanceNaira, gameState.nepaBillDue, gameState.rentDue, gameState.dayNumber, saveData.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handlePeerTipFromBank = useCallback(
+    (amountNaira: number, targetName: string): boolean => {
+      const clean = Math.max(100, Math.round(amountNaira));
+      if (bankBalanceNaira < clean) {
+        addFeedMessage(`❌ Insufficient bank balance to tip ${targetName} ₦${clean.toLocaleString()}!`);
+        return false;
+      }
+      const nextBank = bankBalanceNaira - clean;
+      updateSave({ bankBalanceNaira: nextBank });
+      setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      soundEngine.playCoin();
+      addFeedMessage(`💵 STREET CONNECT: Sent ₦${clean.toLocaleString()} dash to ${targetName}!`);
+      return true;
+    },
+    [bankBalanceNaira, updateSave, addFeedMessage]
+  );
 
   const isOverlayBlockingCall =
     isBankModalOpen ||
@@ -1352,8 +1498,17 @@ export default function App() {
           gameState={gameState}
           setGameState={setGameState}
           addFeedMessage={addFeedMessage}
-          onOpenPosOrBank={openPosOrBank}
           onUpdateBalances={handleUpdateWalletAndBank}
+          onPayMonthlyBill={handlePayMonthlyBill}
+          onPeerTip={handlePeerTipFromBank}
+          playerName={saveData.playerName || 'Captain'}
+          selectedBusId={saveData.selectedBusId || 'KEKE_NAPEP'}
+          busColorHex={saveData.busColorHex || '#facc15'}
+          currentPlaceName={
+            useDanfoStore.getState().currentStreetName ||
+            gameState.junctions[gameState.activeJunctionIndex]?.name ||
+            'Oshodi Motor Park'
+          }
           danfoLoanState={danfoLoanState}
           onAcceptDanfoOffer={handleAcceptFriendDanfoOffer}
           onPayDanfoWeekly={handlePayDanfoWeeklyInstallment}
@@ -2578,8 +2733,17 @@ export default function App() {
         gameState={gameState}
         setGameState={setGameState}
         addFeedMessage={addFeedMessage}
-        onOpenPosOrBank={openPosOrBank}
         onUpdateBalances={handleUpdateWalletAndBank}
+        onPayMonthlyBill={handlePayMonthlyBill}
+        onPeerTip={handlePeerTipFromBank}
+        playerName={saveData.playerName || 'Captain'}
+        selectedBusId={saveData.selectedBusId || 'KEKE_NAPEP'}
+        busColorHex={saveData.busColorHex || '#facc15'}
+        currentPlaceName={
+          useDanfoStore.getState().currentStreetName ||
+          gameState.junctions[gameState.activeJunctionIndex]?.name ||
+          'Lagos Expressway'
+        }
         danfoLoanState={danfoLoanState}
         onAcceptDanfoOffer={handleAcceptFriendDanfoOffer}
         onPayDanfoWeekly={handlePayDanfoWeeklyInstallment}

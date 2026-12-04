@@ -55,7 +55,13 @@ export interface SaveData {
   jerrycans?: JerrycanSlot[];
   ownedOutfitIds?: string[];
   equippedOutfitId?: string;
+  nepaBillDue?: number;
+  rentDue?: number;
+  nextNepaDueDay?: number;
+  nextRentDueDay?: number;
 }
+
+export const MONTHLY_BILL_CYCLE_DAYS = 30;
 
 export function formatWorldClock(totalMinutes: number): string {
   const safeMin = Math.floor(((totalMinutes % 1440) + 1440) % 1440);
@@ -121,6 +127,10 @@ export const DEFAULT_SAVE: SaveData = {
   jerrycans: [],
   ownedOutfitIds: ['lagos_hustler'],
   equippedOutfitId: 'lagos_hustler',
+  nepaBillDue: 4500,
+  rentDue: 10000,
+  nextNepaDueDay: 1,
+  nextRentDueDay: 1,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -253,6 +263,22 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.equippedOutfitId === 'string' && parsed.equippedOutfitId
         ? parsed.equippedOutfitId
         : 'lagos_hustler',
+    nepaBillDue:
+      typeof parsed.nepaBillDue === 'number' && !isNaN(parsed.nepaBillDue)
+        ? Math.max(0, Math.round(parsed.nepaBillDue))
+        : DEFAULT_SAVE.nepaBillDue,
+    rentDue:
+      typeof parsed.rentDue === 'number' && !isNaN(parsed.rentDue)
+        ? Math.max(0, Math.round(parsed.rentDue))
+        : DEFAULT_SAVE.rentDue,
+    nextNepaDueDay:
+      typeof parsed.nextNepaDueDay === 'number' && !isNaN(parsed.nextNepaDueDay)
+        ? Math.max(1, Math.round(parsed.nextNepaDueDay))
+        : 1,
+    nextRentDueDay:
+      typeof parsed.nextRentDueDay === 'number' && !isNaN(parsed.nextRentDueDay)
+        ? Math.max(1, Math.round(parsed.nextRentDueDay))
+        : 1,
   };
 }
 
@@ -386,6 +412,10 @@ export function useGameSave() {
         jerrycans: [],
         ownedOutfitIds: ['lagos_hustler'],
         equippedOutfitId: 'lagos_hustler',
+        nepaBillDue: 4500,
+        rentDue: 10000,
+        nextNepaDueDay: 1,
+        nextRentDueDay: 1,
         lastPlayedAt: new Date().toISOString(),
       });
 

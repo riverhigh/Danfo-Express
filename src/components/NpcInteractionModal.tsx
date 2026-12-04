@@ -32,6 +32,7 @@ export const NpcInteractionModal: React.FC<NpcInteractionModalProps> = ({
 }) => {
   const [currentStep, setCurrentStep] = useState<'INITIAL' | 'HAGGLED' | 'RESOLVED'>('INITIAL');
   const [resolvedMsg, setResolvedMsg] = useState<string>('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [hagglePrice, setHagglePrice] = useState<number>(npc.haggleMinNaira || (npc.settleCostNaira ? Math.round(npc.settleCostNaira * 0.7) : 500));
 
   if (!isOpen) return null;
@@ -40,11 +41,12 @@ export const NpcInteractionModal: React.FC<NpcInteractionModalProps> = ({
 
   const handlePayFull = () => {
     if (walletNaira < cost) {
-      alert(`⚠️ Not enough cash! You need ₦${cost.toLocaleString()}.`);
+      setErrorMsg(`Not enough pocket cash — need ₦${cost.toLocaleString()} (you have ₦${walletNaira.toLocaleString()}).`);
       return;
     }
+    setErrorMsg(null);
     soundEngine.playCoin();
-    const msg = `🤝 Deal closed with ${npc.name}! Paid ₦${cost.toLocaleString()} in full. Street respect earned!`;
+    const msg = `Deal closed with ${npc.name}! Paid ₦${cost.toLocaleString()} in full. Street respect earned!`;
     setResolvedMsg(msg);
     setCurrentStep('RESOLVED');
     onSettleOrBuy(cost, { ...npc.reward, streetCred: (npc.reward.streetCred || 10) + 15 }, msg);
@@ -54,17 +56,19 @@ export const NpcInteractionModal: React.FC<NpcInteractionModalProps> = ({
   };
 
   const handleHaggle = () => {
+    setErrorMsg(null);
     soundEngine.playCoin();
     setCurrentStep('HAGGLED');
   };
 
   const handleAcceptHaggle = () => {
     if (walletNaira < hagglePrice) {
-      alert(`⚠️ Not enough cash! You need ₦${hagglePrice.toLocaleString()}.`);
+      setErrorMsg(`Not enough pocket cash — need ₦${hagglePrice.toLocaleString()} (you have ₦${walletNaira.toLocaleString()}).`);
       return;
     }
+    setErrorMsg(null);
     soundEngine.playCoin();
-    const msg = `⚡ Sharp Haggle! ${npc.name} accepted ₦${hagglePrice.toLocaleString()}! Business settled.`;
+    const msg = `Sharp Haggle! ${npc.name} accepted ₦${hagglePrice.toLocaleString()}! Business settled.`;
     setResolvedMsg(msg);
     setCurrentStep('RESOLVED');
     onSettleOrBuy(hagglePrice, npc.reward, msg);
@@ -74,16 +78,21 @@ export const NpcInteractionModal: React.FC<NpcInteractionModalProps> = ({
   };
 
   const handleBluffUnion = () => {
-    soundEngine.playCoin();
     const bluffFee = Math.round((npc.haggleMinNaira || 500) * 0.5);
-    const msg = `🗣️ Street Diplomacy: You shouted "Chairman Rasaki na my blood brother!" ${npc.name} saluted and waved you forward for just ₦${bluffFee.toLocaleString()}!`;
+    if (walletNaira < bluffFee) {
+      setErrorMsg(`Not enough pocket cash — need ₦${bluffFee.toLocaleString()} for token tip.`);
+      return;
+    }
+    setErrorMsg(null);
+    soundEngine.playCoin();
+    const msg = `Street Diplomacy: You shouted "Chairman Rasaki na my blood brother!" ${npc.name} saluted and waved you forward for just ₦${bluffFee.toLocaleString()}!`;
     setResolvedMsg(msg);
     setCurrentStep('RESOLVED');
     onSettleOrBuy(bluffFee, { ...npc.reward, streetCred: 35 }, msg);
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 bg-black/85 backdrop-blur-md" style={{pointerEvents:"all"}}>
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 bg-black/85" style={{pointerEvents:"all"}}>
       <div className="relative w-full max-w-lg bg-stone-900 border-2 border-amber-500/80 rounded-2xl p-5 shadow-2xl flex flex-col text-stone-100 font-sans">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-stone-800">
@@ -129,6 +138,12 @@ export const NpcInteractionModal: React.FC<NpcInteractionModalProps> = ({
             </div>
           </div>
         </div>
+
+        {errorMsg && (
+          <div className="mb-2.5 px-3 py-2 rounded-xl bg-rose-950/70 border border-rose-500/60 text-xs font-semibold text-rose-200">
+            {errorMsg}
+          </div>
+        )}
 
         {/* Action Panel */}
         {currentStep === 'INITIAL' && (

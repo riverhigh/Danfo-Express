@@ -25,6 +25,20 @@ export interface DeadEndSpec {
   label: string;
 }
 
+export type SmallStreetSpotKind = 'SUYA' | 'BUKKA' | 'PROVISIONS' | 'SPARES';
+
+export interface SmallStreetShopSpot {
+  id: string;
+  districtId: string;
+  name: string;
+  vendorName: string;
+  kind: SmallStreetSpotKind;
+  subtitle: string;
+  x: number;
+  z: number;
+  rotY: number;
+}
+
 export interface SmallStreetDistrict {
   id: string;
   name: string;
@@ -43,6 +57,123 @@ export interface SmallStreetDistrict {
   signs: StreetSignSpec[];
   deadEnds: DeadEndSpec[];
 }
+
+export const SMALL_STREET_SHOP_SPOTS: SmallStreetShopSpot[] = [
+  // Allen / Computer Village Backstreets
+  {
+    id: 'spot-allen-suya',
+    districtId: 'dist-allen',
+    name: 'Mallam Musa Charcoal Suya',
+    vendorName: 'Mallam Musa (Suya Spot)',
+    kind: 'SUYA',
+    subtitle: 'HOT BEEF SUYA · YAJI · COLD MALT',
+    x: -41.4,
+    z: 382,
+    rotY: -Math.PI / 2,
+  },
+  {
+    id: 'spot-allen-provisions',
+    districtId: 'dist-allen',
+    name: 'Sister Titi Phone & Snacks',
+    vendorName: 'Sister Titi (Shortcut Kiosk)',
+    kind: 'PROVISIONS',
+    subtitle: 'CHILLED DRINKS · GALA · COOLANT',
+    x: -79.4,
+    z: 492,
+    rotY: Math.PI / 2,
+  },
+  // Alausa / Oregun Inner Grid
+  {
+    id: 'spot-alausa-suya',
+    districtId: 'dist-alausa',
+    name: 'Alausa Night & Day Suya',
+    vendorName: 'Abubakar (Suya Master)',
+    kind: 'SUYA',
+    subtitle: 'SPICY KILISHI · RAM SUYA · ONIONS',
+    x: 60.6,
+    z: 742,
+    rotY: -Math.PI / 2,
+  },
+  {
+    id: 'spot-alausa-bukka',
+    districtId: 'dist-alausa',
+    name: 'Iya Oregun Amala Spot',
+    vendorName: 'Iya Oregun (Bukka Kitchen)',
+    kind: 'BUKKA',
+    subtitle: 'HOT AMALA · JOLLOF · PEPPER SOUP',
+    x: 81.4,
+    z: 838,
+    rotY: Math.PI / 2,
+  },
+  // Ladipo / Mushin Inner Market Maze
+  {
+    id: 'spot-ladipo-spares',
+    districtId: 'dist-ladipo',
+    name: 'Chief Okafor Ladipo Spares',
+    vendorName: 'Chief Okafor (Auto Spares)',
+    kind: 'SPARES',
+    subtitle: 'COOLANT · BRAKE FLUID · FAN BELT',
+    x: -45.4,
+    z: 1280,
+    rotY: -Math.PI / 2,
+  },
+  {
+    id: 'spot-ladipo-suya',
+    districtId: 'dist-ladipo',
+    name: 'Mushin Under-Lamp Suya',
+    vendorName: 'Sani Suya (Mushin)',
+    kind: 'SUYA',
+    subtitle: 'BARREL GRILL SUYA · DODO · ZOBO',
+    x: -89.4,
+    z: 1384,
+    rotY: Math.PI / 2,
+  },
+  {
+    id: 'spot-ladipo-provisions',
+    districtId: 'dist-ladipo',
+    name: 'Mama Chiamaka Cold Bar',
+    vendorName: 'Mama Chiamaka (Drinks & Food)',
+    kind: 'PROVISIONS',
+    subtitle: 'PURE WATER · MEAT PIE · ENERGY',
+    x: -49.4,
+    z: 1484,
+    rotY: -Math.PI / 2,
+  },
+  // Surulere / Bode Thomas Inner Streets
+  {
+    id: 'spot-surulere-suya',
+    districtId: 'dist-surulere',
+    name: 'Bode Thomas Famous Suya',
+    vendorName: 'Garba (Bode Thomas Suya)',
+    kind: 'SUYA',
+    subtitle: 'SHISHA BEEF SUYA · ROASTED PLANTAIN',
+    x: 60.6,
+    z: 2385,
+    rotY: -Math.PI / 2,
+  },
+  {
+    id: 'spot-surulere-bukka',
+    districtId: 'dist-surulere',
+    name: 'Stadium Corner Bukka & Grill',
+    vendorName: 'Aunty Folake (Bukka)',
+    kind: 'BUKKA',
+    subtitle: 'OFADA RICE · PEPPER SOUP · MALT',
+    x: 89.4,
+    z: 2565,
+    rotY: Math.PI / 2,
+  },
+  {
+    id: 'spot-surulere-provisions',
+    districtId: 'dist-surulere',
+    name: 'Randle Corner Shop',
+    vendorName: 'Bro Emma (Mini Mart)',
+    kind: 'PROVISIONS',
+    subtitle: 'SNACKS · COOLANT · RECHARGE',
+    x: 62.6,
+    z: 2748,
+    rotY: -Math.PI / 2,
+  },
+];
 
 export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
   {

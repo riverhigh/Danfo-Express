@@ -5,6 +5,8 @@ import type {
   JoinServerPayload,
   MultiplayerChatMessage,
   MultiplayerCompetitionMode,
+  MultiplayerInteractionEvent,
+  MultiplayerInteractionKind,
   MultiplayerRoomSnapshot,
   MultiplayerServerSummary,
   PlayerTelemetryPayload,
@@ -19,6 +21,8 @@ interface MultiplayerStoreState {
   localPlayerId: string | null;
   roomSnapshot: MultiplayerRoomSnapshot | null;
   chatMessages: MultiplayerChatMessage[];
+  interactions: MultiplayerInteractionEvent[];
+  latestInteraction: MultiplayerInteractionEvent | null;
   lastJoinError: string | null;
   connect: () => Socket;
   refreshServers: () => Promise<void>;
@@ -27,6 +31,8 @@ interface MultiplayerStoreState {
   sendTelemetry: (payload: PlayerTelemetryPayload) => void;
   setCompetitionMode: (mode: MultiplayerCompetitionMode) => void;
   startRace: (targetMeters?: number, mode?: MultiplayerCompetitionMode) => void;
+  sendInteraction: (targetPlayerId: string, kind: MultiplayerInteractionKind, amountNaira?: number) => void;
+  dismissLatestInteraction: () => void;
   sendChat: (text: string) => void;
   clearJoinError: () => void;
 }
@@ -137,6 +143,15 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
       }));
     });
 
+    socket.on('player:interaction', (event: MultiplayerInteractionEvent) => {
+      if (!event || !event.id) return;
+      if (get().activeServerId && event.serverId !== get().activeServerId) return;
+      set((prev) => ({
+        interactions: [...prev.interactions, event].slice(-25),
+        latestInteraction: event,
+      }));
+    });
+
     socketInstance = socket;
     return socket;
   };
@@ -150,6 +165,8 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
     localPlayerId: null,
     roomSnapshot: null,
     chatMessages: [],
+    interactions: [],
+    latestInteraction: null,
     lastJoinError: null,
 
     connect: () => ensureSocket(),
@@ -223,6 +240,8 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
         activeServerId: null,
         roomSnapshot: null,
         chatMessages: [],
+        interactions: [],
+        latestInteraction: null,
         lastJoinError: null,
       });
     },
@@ -244,6 +263,13 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
       if (!socketInstance?.connected || !get().activeServerId) return;
       socketInstance.emit('race:start', { targetMeters, mode });
     },
+
+    sendInteraction: (targetPlayerId: string, kind: MultiplayerInteractionKind, amountNaira?: number) => {
+      if (!socketInstance?.connected || !get().activeServerId) return;
+      socketInstance.emit('player:interact', { targetPlayerId, kind, amountNaira });
+    },
+
+    dismissLatestInteraction: () => set({ latestInteraction: null }),
 
     sendChat: (text: string) => {
       if (!socketInstance?.connected || !get().activeServerId) return;

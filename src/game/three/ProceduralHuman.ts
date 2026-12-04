@@ -24,6 +24,7 @@ export interface StylizedHumanOptions {
   hasBasket?: boolean;
   hasBriefcase?: boolean;
   hasGhanaMustGo?: boolean;
+  hasSuyaTray?: boolean;
   waving?: boolean;
   seated?: boolean;
   scale?: number;
@@ -60,12 +61,52 @@ function getMat(
   return m;
 }
 
-export function isSharedHumanResource(obj: THREE.BufferGeometry | THREE.Material): boolean {
+const texCache = new Map<string, THREE.CanvasTexture>();
+
+function getAnkaraTrimTexture(accentHex: string): THREE.CanvasTexture {
+  const key = `ankara:${accentHex}`;
+  let tex = texCache.get(key);
+  if (!tex) {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = '#facc15';
+    for (let x = 0; x < 64; x += 16) {
+      ctx.beginPath();
+      ctx.moveTo(x + 8, 4);
+      ctx.lineTo(x + 14, 16);
+      ctx.lineTo(x + 8, 28);
+      ctx.lineTo(x + 2, 16);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.fillRect(0, 32, 64, 10);
+    ctx.fillStyle = '#f8fafc';
+    for (let x = 4; x < 64; x += 12) {
+      ctx.fillRect(x, 48, 6, 6);
+    }
+    tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    texCache.set(key, tex);
+  }
+  return tex;
+}
+
+export function isSharedHumanResource(obj: THREE.BufferGeometry | THREE.Material | THREE.Texture): boolean {
   for (const g of geoCache.values()) {
     if (g === obj) return true;
   }
   for (const m of matCache.values()) {
     if (m === obj) return true;
+  }
+  for (const t of texCache.values()) {
+    if (t === obj) return true;
   }
   return false;
 }
@@ -191,6 +232,52 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     );
     chestTrim.position.set(0, 0.11, 0);
     torsoGroup.add(chestTrim);
+
+    // Subtle chest pocket badge
+    const pocket = new THREE.Mesh(
+      cachedGeo('shirt_pocket', () => new THREE.BoxGeometry(0.045, 0.052, 0.014)),
+      accentMat
+    );
+    pocket.position.set(0.065, 0.08, 0.098);
+    torsoGroup.add(pocket);
+  }
+
+  // Leather belt + polished buckle for non-robe outfits
+  if (!isRobe) {
+    const belt = new THREE.Mesh(
+      cachedGeo(`human_belt_${seg}`, () => {
+        const g = new THREE.CylinderGeometry(waistRadius * 1.07, waistRadius * 1.07, 0.045, seg);
+        g.scale(1.01, 1, 0.69);
+        return g;
+      }),
+      getMat(0x18181b, 0.35, 0.25)
+    );
+    belt.position.set(0, -0.2, 0);
+    const buckle = new THREE.Mesh(
+      cachedGeo('human_buckle', () => new THREE.BoxGeometry(0.038, 0.036, 0.016)),
+      goldMat
+    );
+    buckle.position.set(0, -0.2, 0.096);
+    torsoGroup.add(belt, buckle);
+  } else {
+    // Rich Ankara-inspired textured embroidery strip on traditional robes
+    const accentStr = typeof accentCol === 'number' ? `#${accentCol.toString(16).padStart(6, '0')}` : accentCol;
+    const robeTrimMatKey = `ankara_mat_${accentStr}`;
+    let robeTrimMat = matCache.get(robeTrimMatKey);
+    if (!robeTrimMat) {
+      robeTrimMat = new THREE.MeshStandardMaterial({
+        map: getAnkaraTrimTexture(accentStr),
+        roughness: 0.52,
+        metalness: 0.08,
+      });
+      matCache.set(robeTrimMatKey, robeTrimMat);
+    }
+    const robeEmblem = new THREE.Mesh(
+      cachedGeo('robe_trim_strip', () => new THREE.BoxGeometry(0.08, 0.32, 0.016)),
+      robeTrimMat
+    );
+    robeEmblem.position.set(0, -0.02, 0.114);
+    torsoGroup.add(robeEmblem);
   }
 
   if (opts.hasTie) {
@@ -236,13 +323,39 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   );
   headGroup.add(skull);
 
-  // Subtle nose + eyes + optional sunglasses
+  // Sculpted ears, nose bridge, brow ridge, lips + eyes / sunglasses
+  [-0.102, 0.102].forEach((earX) => {
+    const ear = new THREE.Mesh(
+      cachedGeo('human_ear', () => {
+        const g = new THREE.SphereGeometry(0.022, 6, 6);
+        g.scale(0.55, 1.15, 0.72);
+        return g;
+      }),
+      skinMat
+    );
+    ear.position.set(earX, 0.0, -0.006);
+    headGroup.add(ear);
+  });
+
   const nose = new THREE.Mesh(
-    cachedGeo('human_nose', () => new THREE.BoxGeometry(0.022, 0.036, 0.026)),
+    cachedGeo('human_nose_sculpt', () => {
+      const g = new THREE.CylinderGeometry(0.009, 0.015, 0.036, 6);
+      g.scale(1.0, 1.0, 0.95);
+      return g;
+    }),
     skinMat
   );
-  nose.position.set(0, -0.008, 0.108);
+  nose.position.set(0, -0.004, 0.108);
+  nose.rotation.x = -0.18;
   headGroup.add(nose);
+
+  const lipMat = getMat(0x2a140c, 0.65, 0.02);
+  const mouth = new THREE.Mesh(
+    cachedGeo('human_mouth', () => new THREE.BoxGeometry(0.038, 0.011, 0.012)),
+    lipMat
+  );
+  mouth.position.set(0, -0.044, 0.102);
+  headGroup.add(mouth);
 
   if (hasShades) {
     const lensL = new THREE.Mesh(
@@ -257,18 +370,40 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     lensR.position.set(0.036, 0.018, 0.106);
     const bridge = new THREE.Mesh(
       cachedGeo('shades_bridge', () => new THREE.BoxGeometry(0.095, 0.009, 0.014)),
-      shadesMat
+      goldMat
     );
     bridge.position.set(0, 0.024, 0.108);
+    [-0.068, 0.068].forEach((tx) => {
+      const temple = new THREE.Mesh(
+        cachedGeo('shades_temple', () => new THREE.BoxGeometry(0.01, 0.008, 0.08)),
+        shadesMat
+      );
+      temple.position.set(tx, 0.02, 0.064);
+      headGroup.add(temple);
+    });
     headGroup.add(lensL, lensR, bridge);
   } else {
+    const browMat = getMat(0x141110, 0.75, 0.02);
     [-0.034, 0.034].forEach((ex) => {
+      const eyeWhite = new THREE.Mesh(
+        cachedGeo('human_eye_sclera', () => new THREE.SphereGeometry(0.014, 6, 6)),
+        getMat(0xf1f5f9, 0.35, 0.0)
+      );
+      eyeWhite.scale.set(1.15, 0.72, 0.6);
+      eyeWhite.position.set(ex, 0.016, 0.102);
+
       const eye = new THREE.Mesh(
-        cachedGeo('human_eye', () => new THREE.SphereGeometry(0.011, 6, 6)),
+        cachedGeo('human_eye', () => new THREE.SphereGeometry(0.009, 6, 6)),
         eyeMat
       );
-      eye.position.set(ex, 0.016, 0.104);
-      headGroup.add(eye);
+      eye.position.set(ex, 0.016, 0.108);
+
+      const brow = new THREE.Mesh(
+        cachedGeo('human_brow', () => new THREE.BoxGeometry(0.034, 0.008, 0.01)),
+        browMat
+      );
+      brow.position.set(ex, 0.034, 0.104);
+      headGroup.add(eyeWhite, eye, brow);
     });
   }
 
@@ -448,6 +583,15 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     hand.position.set(0, -0.49, 0.03);
     armPivot.add(hand);
 
+    if (side === -1 && !opts.lightweight) {
+      const watch = new THREE.Mesh(
+        cachedGeo('wrist_watch', () => new THREE.CylinderGeometry(0.031, 0.031, 0.022, 8)),
+        goldMat
+      );
+      watch.position.set(0, -0.43, 0.022);
+      armPivot.add(watch);
+    }
+
     armPivot.rotation.z = side * 0.07;
     if (seated) {
       armPivot.rotation.x = -0.78;
@@ -596,6 +740,41 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     );
     gmg.position.set(-0.3, seated ? 0.45 : 0.24, 0.05);
     root.add(gmg);
+  }
+  if (opts.hasSuyaTray) {
+    const trayGroup = new THREE.Group();
+    const tray = new THREE.Mesh(
+      cachedGeo('suya_tray', () => new THREE.CylinderGeometry(0.21, 0.17, 0.035, 12)),
+      getMat(0x78350f, 0.78, 0.05)
+    );
+    trayGroup.add(tray);
+    // Foil paper & spiced beef suya skewers
+    const foil = new THREE.Mesh(
+      cachedGeo('suya_foil', () => new THREE.CylinderGeometry(0.16, 0.16, 0.015, 10)),
+      getMat(0xe2e8f0, 0.3, 0.65)
+    );
+    foil.position.y = 0.022;
+    trayGroup.add(foil);
+    const meatMat = getMat(0x9a3412, 0.62, 0.05);
+    const onionMat = getMat(0xede9fe, 0.55, 0.0);
+    for (let k = -2; k <= 2; k++) {
+      const skewer = new THREE.Mesh(
+        cachedGeo('suya_skewer', () => new THREE.BoxGeometry(0.028, 0.024, 0.22)),
+        meatMat
+      );
+      skewer.position.set(k * 0.045, 0.04, 0);
+      skewer.rotation.y = k * 0.08;
+      trayGroup.add(skewer);
+    }
+    const onionRing = new THREE.Mesh(
+      cachedGeo('suya_onion', () => new THREE.TorusGeometry(0.035, 0.008, 6, 10)),
+      onionMat
+    );
+    onionRing.rotation.x = Math.PI / 2;
+    onionRing.position.set(0.05, 0.055, 0.04);
+    trayGroup.add(onionRing);
+    trayGroup.position.set(0.06, 0.96, 0.26);
+    root.add(trayGroup);
   }
 
   if (opts.withSelectionRing) {
