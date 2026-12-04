@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Play, Plus, Trash2, RotateCcw, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { SaveSlotId } from '../types/game';
-import { SaveData, SaveSlotsMap } from '../hooks/useGameSave';
+import { SaveData, SaveSlotsMap, formatGameDate } from '../hooks/useGameSave';
 import { BUS_PRESETS } from '../game/config';
 
 interface SaveSlotMenuProps {
@@ -131,7 +131,7 @@ export const SaveSlotMenu: React.FC<SaveSlotMenuProps> = ({
                               {slot.playerName}
                             </div>
                             <div className="text-xs text-stone-300 font-medium truncate">
-                              {busPreset?.name || 'Keke Maruwa'} · <span className="text-amber-300">Day {slot.dayNumber || 1}</span>
+                              {busPreset?.name || 'Keke Maruwa'} · <span className="text-amber-300">{formatGameDate(slot.dayNumber || 1, 'short')}</span>
                             </div>
                           </div>
                         </div>

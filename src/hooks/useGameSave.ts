@@ -78,6 +78,60 @@ export function isNightWorldMinutes(totalMinutes: number): boolean {
   return hour24 >= 19 || hour24 < 6;
 }
 
+const CALENDAR_MONTHS_FULL = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+const CALENDAR_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const CALENDAR_WEEKDAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const CALENDAR_WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function getOrdinalSuffix(dayOfMonth: number): string {
+  const mod100 = dayOfMonth % 100;
+  if (mod100 >= 11 && mod100 <= 13) return 'th';
+  switch (dayOfMonth % 10) {
+    case 1:
+      return 'st';
+    case 2:
+      return 'nd';
+    case 3:
+      return 'rd';
+    default:
+      return 'th';
+  }
+}
+
+export function formatGameDate(
+  dayNumber: number,
+  variant: 'full' | 'short' | 'compact' = 'full'
+): string {
+  const safeDay = Math.max(1, Math.floor(Number.isFinite(dayNumber) ? dayNumber : 1));
+  const date = new Date(Date.UTC(2004, 4, 5 + (safeDay - 1)));
+  const monthIdx = date.getUTCMonth();
+  const dayOfMonth = date.getUTCDate();
+  const year = date.getUTCFullYear();
+  const weekdayIdx = date.getUTCDay();
+  const ordinal = `${dayOfMonth}${getOrdinalSuffix(dayOfMonth)}`;
+
+  if (variant === 'compact') {
+    return `${CALENDAR_MONTHS_SHORT[monthIdx]} ${ordinal} '${String(year).slice(-2)} · ${CALENDAR_WEEKDAYS_SHORT[weekdayIdx]}`;
+  }
+  if (variant === 'short') {
+    return `${CALENDAR_MONTHS_SHORT[monthIdx]} ${ordinal}, ${year} (${CALENDAR_WEEKDAYS_SHORT[weekdayIdx]})`;
+  }
+  return `${CALENDAR_MONTHS_FULL[monthIdx]} ${ordinal}, ${year} · ${CALENDAR_WEEKDAYS_FULL[weekdayIdx]}`;
+}
+
 export const DEFAULT_UPGRADES: BusUpgrades = {
   dualRadiatorFan: false,
   heavyBullBar: false,

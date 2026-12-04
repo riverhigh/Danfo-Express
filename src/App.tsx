@@ -4,6 +4,7 @@ import {
   SaveData,
   NewGameSlotPayload,
   formatWorldClock,
+  formatGameDate,
   isNightWorldMinutes,
   MONTHLY_BILL_CYCLE_DAYS,
 } from './hooks/useGameSave';
@@ -589,8 +590,8 @@ export default function App() {
     }));
     addFeedMessage(
       depositAmount > 0
-        ? `🏛️ END-OF-DAY DEPOSIT: Banked ₦${depositAmount.toLocaleString()} (kept ₦5,000 change float)! Ready for Day ${nextDay}.`
-        : `✅ END-OF-DAY CLEARANCE: Pocket float balanced. Ready for Day ${nextDay}.`
+        ? `🏛️ END-OF-DAY DEPOSIT: Banked ₦${depositAmount.toLocaleString()} (kept ₦5,000 change float)! Ready for ${formatGameDate(nextDay, 'full')}.`
+        : `✅ END-OF-DAY CLEARANCE: Pocket float balanced. Ready for ${formatGameDate(nextDay, 'full')}.`
     );
   }, [
     walletNaira,
@@ -654,7 +655,7 @@ export default function App() {
       soundEngine.playBankTellerStamp();
       soundEngine.playCoin();
       addFeedMessage(
-        `✅ MONTHLY ${billType === 'NEPA' ? 'NEPA POWER' : 'RENT'} PAID: Debited ₦${charge.toLocaleString()} from Bank. Next bill due Day ${nextDueDay}.`
+        `✅ MONTHLY ${billType === 'NEPA' ? 'NEPA POWER' : 'RENT'} PAID: Debited ₦${charge.toLocaleString()} from Bank. Next bill due ${formatGameDate(nextDueDay, 'short')}.`
       );
       return true;
     },
@@ -793,8 +794,8 @@ export default function App() {
               sender: 'Brother Chinedu (Park Chairman)',
               avatar: '🚌',
               preview: `Weekly Danfo Payment Due (₦${dueAmt.toLocaleString()})`,
-              fullText: `Day ${saveData.dayNumber || 1} update: Your weekly Work & Pay installment of ₦${dueAmt.toLocaleString()} for the Rustic Danfo is due. Balance left: ₦${(saveData.danfoLoanBalanceNaira || 0).toLocaleString()}. Pay promptly so park boys no lock your Danfo keys!`,
-              timestamp: `Day ${saveData.dayNumber || 1}`,
+              fullText: `${formatGameDate(saveData.dayNumber || 1, 'full')} update: Your weekly Work & Pay installment of ₦${dueAmt.toLocaleString()} for the Rustic Danfo is due. Balance left: ₦${(saveData.danfoLoanBalanceNaira || 0).toLocaleString()}. Pay promptly so park boys no lock your Danfo keys!`,
+              timestamp: formatGameDate(saveData.dayNumber || 1, 'short'),
               unread: true,
               isRead: false,
               actionRequired: 'DANFO_WEEKLY_PAY',
@@ -876,7 +877,7 @@ export default function App() {
     soundEngine.playUpgradeChime();
     setShowDanfoOfferModal(false);
     addFeedMessage(
-      `🚌 RUSTIC DANFO UNLOCKED! Paid ₦200,000 down. Balance: ₦350,000 (₦50,000/week, 1st payment due Day ${nextPayDay}).`
+      `🚌 RUSTIC DANFO UNLOCKED! Paid ₦200,000 down. Balance: ₦350,000 (₦50,000/week, 1st payment due ${formatGameDate(nextPayDay, 'short')}).`
     );
     useDanfoStore.getState().pushTundaPost(
       {
@@ -958,7 +959,7 @@ export default function App() {
     addFeedMessage(
       isPaidOff
         ? `🎉 DANFO PAID IN FULL! You cleared all 7 weekly installments — the Rustic Danfo is 100% yours!`
-        : `✅ WEEK ${nextWeeks} PAID (₦${due.toLocaleString()})! Remaining Danfo balance: ₦${nextBal.toLocaleString()} (Next due Day ${nextPayDay}).`
+        : `✅ WEEK ${nextWeeks} PAID (₦${due.toLocaleString()})! Remaining Danfo balance: ₦${nextBal.toLocaleString()} (Next due ${formatGameDate(nextPayDay, 'short')}).`
     );
     return true;
   }, [
@@ -1704,8 +1705,8 @@ export default function App() {
                       {selectedBusId === 'KEKE_NAPEP' ? '🛺' : '🚌'}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[10px] sm:text-xs font-mono font-bold text-amber-400 uppercase tracking-widest">
-                        Day {saveData.dayNumber || 1} · Lagos Expressway
+                      <div className="text-[10px] sm:text-xs font-mono font-bold text-amber-400 tracking-wide">
+                        {formatGameDate(saveData.dayNumber || 1, 'full')} · Lagos Expressway
                       </div>
                       <h2 className="text-xl sm:text-3xl font-black font-['Bungee'] text-white leading-tight">
                         {activeBusPreset.name}
@@ -1793,11 +1794,11 @@ export default function App() {
                           </span>
                         ) : isDanfoOverdue ? (
                           <span className="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/60 text-rose-300 text-[11px] font-black">
-                            OVERDUE (DUE DAY {saveData.danfoNextPaymentDay})
+                            OVERDUE (DUE {formatGameDate(saveData.danfoNextPaymentDay || 1, 'compact')})
                           </span>
                         ) : (
                           <span className="px-2.5 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-bold">
-                            DUE DAY {saveData.danfoNextPaymentDay}
+                            DUE {formatGameDate(saveData.danfoNextPaymentDay || 1, 'compact')}
                           </span>
                         )}
                       </div>
@@ -1916,7 +1917,7 @@ export default function App() {
                         End-of-Day Bank Deposit Required
                       </div>
                       <p className="text-xs text-stone-200 mt-0.5">
-                        Deposit your ₦{(walletNaira - 5000).toLocaleString()} earnings to Eko Zenith Bank (keeping your ₦5,000 change float) before starting Day {(saveData.dayNumber || 1) + 1}.
+                        Deposit your ₦{(walletNaira - 5000).toLocaleString()} earnings to Eko Zenith Bank (keeping your ₦5,000 change float) before starting {formatGameDate((saveData.dayNumber || 1) + 1, 'short')}.
                       </p>
                     </div>
                     <button
@@ -2634,8 +2635,8 @@ export default function App() {
             <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 sm:py-8 flex flex-col items-center justify-start sm:justify-center max-w-2xl mx-auto w-full">
               <div className="w-full bg-stone-900 border-2 border-amber-400/70 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-5">
                 <div className="text-center space-y-1">
-                  <div className="text-amber-400 text-xs font-mono font-bold uppercase">
-                    Day {res.dayNumber} · {res.isNightTrip ? '🌙 Night Trip' : '☀️ Day Trip'} Close-Out
+                  <div className="text-amber-400 text-xs font-mono font-bold">
+                    {formatGameDate(res.dayNumber, 'full')} · {res.isNightTrip ? '🌙 Night Trip' : '☀️ Day Trip'} Close-Out
                   </div>
                   <h2 className="text-2xl md:text-3xl font-black font-['Bungee'] text-white">
                     {res.terminalReached ? 'ROUTE COMPLETED!' : 'END OF DAY LEDGER'}
@@ -2729,7 +2730,7 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-2xl px-3.5 py-2.5 text-xs font-mono text-emerald-300 flex items-center justify-between gap-2">
-                    <span>✅ Day {res.dayNumber} cash reconciled in bank! Ready for Day {(saveData.dayNumber || res.dayNumber)}.</span>
+                    <span>✅ {formatGameDate(res.dayNumber, 'short')} cash reconciled in bank! Ready for {formatGameDate(saveData.dayNumber || res.dayNumber, 'short')}.</span>
                     <button
                       onClick={() => openPosOrBank('POS_KIOSK')}
                       className="px-2.5 py-1 rounded-lg bg-stone-900 border border-stone-700 text-sky-300 text-[11px] font-bold shrink-0 cursor-pointer"

@@ -78,7 +78,7 @@ import {
   User
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
-import { formatWorldClock, isNightWorldMinutes } from '../hooks/useGameSave';
+import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
 
 export interface ShiftLedgerSummary {
   faresCollected: number;
@@ -4433,13 +4433,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 <button
                   onClick={() => setShowAlertsDrawer((v) => !v)}
                   className="h-7 px-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1 text-[11px] font-semibold text-white active:scale-95 transition-transform shrink-0"
-                  title="Live Clock & Street Feed"
+                  title={`${formatGameDate(gameState.dayNumber || 1, 'full')} · ${gameState.shiftClockDisplay || '08:00 AM'}`}
                 >
                   {gameState.isNightTrip ? (
                     <Moon className="w-3 h-3 text-indigo-300 shrink-0" />
                   ) : (
                     <Sun className="w-3 h-3 text-amber-400 shrink-0" />
                   )}
+                  <span className="hidden sm:inline text-stone-300 whitespace-nowrap">
+                    {formatGameDate(gameState.dayNumber || 1, 'compact')} ·
+                  </span>
                   <span className="tabular-nums whitespace-nowrap">{gameState.shiftClockDisplay || '08:00 AM'}</span>
                 </button>
 
@@ -4500,7 +4503,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {showAlertsDrawer && (
               <div className="pointer-events-auto bg-stone-950/95 backdrop-blur-md border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2 animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="flex items-center justify-between text-[11px] font-bold text-stone-300">
-                  <span>Day {gameState.dayNumber} · {Math.round(currentDist)}m driven</span>
+                  <span>{formatGameDate(gameState.dayNumber || 1, 'short')} · {Math.round(currentDist)}m driven</span>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={onOpenInventory}

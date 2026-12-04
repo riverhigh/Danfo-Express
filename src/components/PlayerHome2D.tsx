@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { GameState } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
+import { formatGameDate } from '../hooks/useGameSave';
 
 interface PlayerHome2DProps {
   gameState: GameState;
@@ -1592,7 +1593,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           <>
             {/* Row 1: Compact Status Strip + Quick-Access PHONE & BACK TO BUS */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div className="pointer-events-auto h-10 px-3.5 rounded-xl bg-[#0D1017]/92 border border-white/10 shadow-lg flex items-center justify-between sm:justify-start gap-2.5 text-xs font-mono tabular-nums">
+              <div className="pointer-events-auto min-h-10 py-1.5 px-3 rounded-xl bg-[#0D1017]/92 border border-white/10 shadow-lg flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-start gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums">
                 <div className="flex items-center gap-2 min-w-0">
                   <button
                     onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
@@ -1631,9 +1632,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     className={`flex items-center gap-1.5 font-bold whitespace-nowrap ${
                       gameState.isNightTrip ? 'text-indigo-300' : 'text-amber-300'
                     }`}
-                    title="Current Lagos Day & Time"
+                    title={`${formatGameDate(gameState.dayNumber || 1, 'full')} · ${gameState.shiftClockDisplay || '08:00 AM'}`}
                   >
-                    <span className="text-[10px] text-stone-400 font-semibold">D{gameState.dayNumber || 1}</span>
+                    <span className="text-[10px] text-stone-300 font-semibold">
+                      <span className="sm:hidden">{formatGameDate(gameState.dayNumber || 1, 'compact')}</span>
+                      <span className="hidden sm:inline">{formatGameDate(gameState.dayNumber || 1, 'short')}</span>
+                    </span>
                     <span aria-hidden="true">{gameState.isNightTrip ? '🌙' : '☀️'}</span>
                     <span>{gameState.shiftClockDisplay || '08:00 AM'}</span>
                   </div>
@@ -1865,7 +1869,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 </button>
               </div>
               <p className="text-[10px] font-mono text-stone-400 mb-2.5 tabular-nums">
-                Current: Day {gameState.dayNumber || 1} · {gameState.shiftClockDisplay || '08:00 AM'} — Sleeping advances time &amp; shifts Day/Night.
+                Current: {formatGameDate(gameState.dayNumber || 1, 'full')} · {gameState.shiftClockDisplay || '08:00 AM'} — Sleeping advances time &amp; shifts Day/Night.
               </p>
               <div className="grid grid-cols-2 gap-2">
                 {[
@@ -1902,7 +1906,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                         onAdvanceTime?.(opt.mins, false, false);
                         setShowSleepPicker(false);
                         setStatusToast(
-                          `Slept ${opt.label.toLowerCase()}. Woke up Day ${(gameState.dayNumber || 1) + wrapped} at ${wakeLabel} (${Math.round(finalEnergy)}% Energy).`
+                          `Slept ${opt.label.toLowerCase()}. Woke up ${formatGameDate((gameState.dayNumber || 1) + wrapped, 'short')} at ${wakeLabel} (${Math.round(finalEnergy)}% Energy).`
                         );
                       }}
                       className="p-2.5 rounded-xl bg-[#131722] hover:bg-purple-900/45 border border-white/10 hover:border-purple-400/60 text-left transition-colors cursor-pointer active:scale-95 tabular-nums"

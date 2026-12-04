@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { GameState, PhoneMessage, InventoryItem } from '../types/game';
+import { formatGameDate } from '../hooks/useGameSave';
 import { CHOWDECK_MENU } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
@@ -441,7 +442,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   {gameState.shiftClockDisplay || '08:00 AM'}
                 </h1>
                 <p className="text-xs text-stone-300 font-medium mt-1">
-                  Day {gameState.dayNumber || 1} · {gameState.isNightTrip ? '🌙 Night Shift' : '☀️ Day Shift'} · Lagos
+                  {formatGameDate(gameState.dayNumber || 1, 'full')} · {gameState.isNightTrip ? '🌙 Night Shift' : '☀️ Day Shift'} · Lagos
                 </p>
               </div>
 
@@ -1623,7 +1624,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         ) : !danfoLoanState.paidOff && danfoLoanState.balanceNaira > 0 ? (
                           <div className="space-y-1.5">
                             <div className="text-[10px] text-stone-300 font-mono">
-                              Next due: Day {danfoLoanState.nextPayDay} (Current: Day {danfoLoanState.currentDay})
+                              Next due: {formatGameDate(danfoLoanState.nextPayDay, 'short')} (Today: {formatGameDate(danfoLoanState.currentDay, 'short')})
                             </div>
                             <button
                               onClick={() => onPayDanfoWeekly?.()}
@@ -1654,8 +1655,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             </div>
                             <div className="text-[10px] text-stone-400 font-mono truncate">
                               {nepaDue > 0
-                                ? `Monthly · Due Day ${nextNepaDay}`
-                                : `PAID ✓ · Next bill Day ${nextNepaDay}`}
+                                ? `Monthly · Due ${formatGameDate(nextNepaDay, 'short')}`
+                                : `PAID ✓ · Next bill ${formatGameDate(nextNepaDay, 'short')}`}
                             </div>
                           </div>
                           <button
@@ -1689,8 +1690,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             </div>
                             <div className="text-[10px] text-stone-400 font-mono truncate">
                               {rentDue > 0
-                                ? `Monthly · Due Day ${nextRentDay}`
-                                : `PAID ✓ · Next bill Day ${nextRentDay}`}
+                                ? `Monthly · Due ${formatGameDate(nextRentDay, 'short')}`
+                                : `PAID ✓ · Next bill ${formatGameDate(nextRentDay, 'short')}`}
                             </div>
                           </div>
                           <button
