@@ -39,6 +39,7 @@ export class RapierPhysicsEngine {
   private chassisCollider: RAPIER.Collider | null = null;
   private groundCollider: RAPIER.Collider | null = null;
   private staticColliders: RAPIER.Collider[] = [];
+  private staticBodies: RAPIER.RigidBody[] = [];
 
   // Vehicle Parameters (Danfo Bus Specs)
   private readonly mass = 1600; // kg
@@ -146,8 +147,27 @@ export class RapierPhysicsEngine {
       const body = this.world.createRigidBody(bodyDesc);
       const colDesc = RAPIER.ColliderDesc.cuboid(halfWidth, halfHeight, halfLength).setFriction(0.8);
       const collider = this.world.createCollider(colDesc, body);
+      this.staticBodies.push(body);
       this.staticColliders.push(collider);
     } catch {}
+  }
+
+  public clearStaticColliders() {
+    if (!this.world) return;
+    try {
+      for (const col of this.staticColliders) {
+        if (this.world.getCollider(col.handle)) {
+          this.world.removeCollider(col, false);
+        }
+      }
+      for (const body of this.staticBodies) {
+        if (this.world.getRigidBody(body.handle)) {
+          this.world.removeRigidBody(body);
+        }
+      }
+    } catch {}
+    this.staticColliders = [];
+    this.staticBodies = [];
   }
 
   /**

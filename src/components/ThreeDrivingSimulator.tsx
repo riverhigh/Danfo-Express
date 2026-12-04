@@ -276,6 +276,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [activeNpc, setActiveNpc] = useState<LagosNpc | null>(null);
   const [cashToast, setCashToast] = useState<{ amount: number; text: string; id: number } | null>(null);
   const cashToastTimerRef = useRef<number | null>(null);
+  const conductorShoutTimerRef = useRef<number | null>(null);
+  const jerrycanPourIntervalRef = useRef<number | null>(null);
 
   const triggerCashToast = useCallback((amount: number, text: string) => {
     if (cashToastTimerRef.current !== null) {
@@ -292,7 +294,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     return () => {
       if (cashToastTimerRef.current !== null) {
         window.clearTimeout(cashToastTimerRef.current);
+        cashToastTimerRef.current = null;
       }
+      if (conductorShoutTimerRef.current !== null) {
+        window.clearTimeout(conductorShoutTimerRef.current);
+        conductorShoutTimerRef.current = null;
+      }
+      if (jerrycanPourIntervalRef.current !== null) {
+        window.clearInterval(jerrycanPourIntervalRef.current);
+        jerrycanPourIntervalRef.current = null;
+      }
+      soundEngine.stopEngine();
     };
   }, []);
 
@@ -349,6 +361,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [isMechanicModalOpen, setIsMechanicModalOpen] = useState<boolean>(false);
   const [isPoliceModalOpen, setIsPoliceModalOpen] = useState<boolean>(false);
   const [activePoliceCompound, setActivePoliceCompound] = useState<{
+    id: string;
+    name: string;
+    insideOffice: boolean;
+  } | null>(null);
+  const activePoliceCompoundRef = useRef<{
     id: string;
     name: string;
     insideOffice: boolean;
@@ -734,21 +751,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const item = gameStateRef.current.inventory.find((i) => i.id === itemId && i.quantity > 0);
       if (!item) return;
       soundEngine.playCoin();
+      const n = gameStateRef.current.needs;
+      const isDrink = item.name.toLowerCase().includes('water') || item.name.toLowerCase().includes('drink');
+      const nextNeeds = {
+        ...n,
+        hunger: Math.min(100, n.hunger + (isDrink ? 12 : 35)),
+        energy: Math.min(100, n.energy + (isDrink ? 24 : 18)),
+        fun: Math.min(100, n.fun + 10),
+        hygiene: Math.min(100, n.hygiene + (isDrink ? 12 : 4)),
+      };
+      onUpdateSave?.({ needs: nextNeeds });
       setGameState((prev) => {
         const updatedInv = prev.inventory
           .map((i) => (i.id === itemId ? { ...i, quantity: Math.max(0, i.quantity - 1) } : i))
           .filter((i) => i.quantity > 0);
-        const n = prev.needs;
-        const isDrink = item.name.toLowerCase().includes('water') || item.name.toLowerCase().includes('drink');
-        const nextNeeds = {
-          ...n,
-          hunger: Math.min(100, n.hunger + (isDrink ? 12 : 35)),
-          energy: Math.min(100, n.energy + (isDrink ? 24 : 18)),
-          fun: Math.min(100, n.fun + 10),
-          hygiene: Math.min(100, n.hygiene + (isDrink ? 12 : 4)),
+        const pn = prev.needs;
+        return {
+          ...prev,
+          inventory: updatedInv,
+          needs: {
+            ...pn,
+            hunger: Math.min(100, pn.hunger + (isDrink ? 12 : 35)),
+            energy: Math.min(100, pn.energy + (isDrink ? 24 : 18)),
+            fun: Math.min(100, pn.fun + 10),
+            hygiene: Math.min(100, pn.hygiene + (isDrink ? 12 : 4)),
+          },
         };
-        onUpdateSave?.({ needs: nextNeeds });
-        return { ...prev, inventory: updatedInv, needs: nextNeeds };
       });
       triggerCashToast(0, `${item.icon} Enjoyed ${item.name}!`);
       addFeedMessage(`${item.icon} CONSUMED ${item.name}: Refreshed Hunger & Energy mid-shift!`);
@@ -758,7 +786,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // AI Conductor Shouting Destinations Out the Door ("Maryland, next stop Idiroko & Anthony, enter!")
   const triggerConductorShout = useCallback(() => {
-    const nextStop = gameState.junctions[simRef.current.activeJunctionIndex];
+    const nextStop = gameStateRef.current.junctions[simRef.current.activeJunctionIndex];
     const isOnOppositeSide = simRef.current.laneOffset > 1.5;
     const stopName = nextStop ? nextStop.name : 'CMS Marina';
     const followingStopName = nextStop
@@ -784,35 +812,39 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       );
       return { ...prev, junctions: updated };
     });
-    setTimeout(() => {
+    if (conductorShoutTimerRef.current !== null) {
+      window.clearTimeout(conductorShoutTimerRef.current);
+    }
+    conductorShoutTimerRef.current = window.setTimeout(() => {
       setConductorShoutText('');
+      conductorShoutTimerRef.current = null;
     }, 4200);
-  }, [gameState.junctions, addFeedMessage, setGameState]);
+  }, [addFeedMessage, setGameState]);
 
   // Consumable Nitro Boost Canister Purchase (₦500 per canister)
   const handleBuyBoost = useCallback((count: number = 1) => {
     const costPer = 500;
     const totalCost = count * costPer;
-    if (gameState.walletNaira < totalCost) {
+    const snap = gameStateRef.current;
+    if (snap.walletNaira < totalCost) {
       addFeedMessage(`⚠️ INSUFFICIENT NAIRA: Need ₦${totalCost.toLocaleString()} to purchase ${count} Nitro Boost Canister(s)!`);
       return false;
     }
+    const nextWallet = snap.walletNaira - totalCost;
+    const nextBoosts = (snap.boostCanisters ?? 0) + count;
+    gameStateRef.current = { ...snap, walletNaira: nextWallet, boostCanisters: nextBoosts };
     soundEngine.playCoin();
     triggerCashToast(-totalCost, `-₦${totalCost.toLocaleString()} Bought +${count} Boost Canister(s)`);
-    setGameState((prev) => {
-      const nextWallet = prev.walletNaira - totalCost;
-      const nextBoosts = (prev.boostCanisters ?? 0) + count;
-      onUpdateSave?.({ walletNaira: nextWallet, boostCanisters: nextBoosts });
-      useDanfoStore.getState().buyBoostCanisters(count, costPer);
-      return {
-        ...prev,
-        walletNaira: nextWallet,
-        boostCanisters: nextBoosts,
-      };
-    });
-    addFeedMessage(`⚡ BOUGHT +${count} NITRO BOOST CANISTER(S)! Total inventory: ${(gameState.boostCanisters ?? 0) + count}`);
+    onUpdateSave?.({ walletNaira: nextWallet, boostCanisters: nextBoosts });
+    useDanfoStore.getState().buyBoostCanisters(count, costPer);
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: prev.walletNaira - totalCost,
+      boostCanisters: (prev.boostCanisters ?? 0) + count,
+    }));
+    addFeedMessage(`⚡ BOUGHT +${count} NITRO BOOST CANISTER(S)! Total inventory: ${nextBoosts}`);
     return true;
-  }, [gameState.walletNaira, gameState.boostCanisters, onUpdateSave, addFeedMessage, triggerCashToast]);
+  }, [onUpdateSave, addFeedMessage, triggerCashToast, setGameState]);
 
   // Overtake / Nitro Boost Move (Consumes 1 Canister per activation)
   const triggerOvertakeBoost = useCallback(() => {
@@ -841,25 +873,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         addFeedMessage('⚡ 0 BOOSTS REMAINING: Auto-purchasing 1 Boost Canister for ₦500...');
         const bought = handleBuyBoost(1);
         if (!bought) return;
-        // Consume the newly purchased canister immediately
-        setGameState((prev) => {
-          const next = Math.max(0, (prev.boostCanisters ?? 1) - 1);
-          onUpdateSave?.({ boostCanisters: next });
-          return { ...prev, boostCanisters: next };
-        });
+        const postBuy = gameStateRef.current;
+        const nextAfterFire = Math.max(0, (postBuy.boostCanisters ?? 1) - 1);
+        gameStateRef.current = { ...postBuy, boostCanisters: nextAfterFire };
+        onUpdateSave?.({ boostCanisters: nextAfterFire });
         useDanfoStore.getState().useBoostCanister();
+        setGameState((prev) => ({
+          ...prev,
+          boostCanisters: Math.max(0, (prev.boostCanisters ?? 1) - 1),
+        }));
         remainingAfterFire = 0;
       } else {
         addFeedMessage('⚠️ NO NITRO BOOST CANISTERS LEFT! Buy more for ₦500 at shops or tap +₦500 on HUD.');
         return;
       }
     } else {
-      setGameState((prev) => {
-        const next = Math.max(0, (prev.boostCanisters ?? 1) - 1);
-        onUpdateSave?.({ boostCanisters: next });
-        return { ...prev, boostCanisters: next };
-      });
+      const nextAfterFire = Math.max(0, availableBoosts - 1);
+      gameStateRef.current = { ...curState, boostCanisters: nextAfterFire };
+      onUpdateSave?.({ boostCanisters: nextAfterFire });
       useDanfoStore.getState().useBoostCanister();
+      setGameState((prev) => ({
+        ...prev,
+        boostCanisters: Math.max(0, (prev.boostCanisters ?? 1) - 1),
+      }));
     }
 
     if (inputsRef.current.gear === 'P' || inputsRef.current.gear === 'N' || inputsRef.current.gear === 'R') {
@@ -883,7 +919,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       `⚡ AGBAARA NITRO FIRED (${remainingAfterFire} left): "Clear road for Lagos King! Waka fast!" 🚀`,
     ];
     addFeedMessage(pidginBoostQuotes[Math.floor(Math.random() * pidginBoostQuotes.length)]);
-  }, [onUpdateSave, addFeedMessage, handleBuyBoost]);
+  }, [onUpdateSave, addFeedMessage, handleBuyBoost, setGameState]);
 
   const toggleDoor = () => {
     if (gameStateRef.current.bus.id === 'KEKE_NAPEP') return;
@@ -1102,24 +1138,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     soundEngine.playBootDoorSound(nextBoot === 'OPEN');
     if (nextBoot === 'OPEN') {
       const currentDist = simRef.current.distanceTraveled;
-      const nearJ = gameState.junctions.find((j) => Math.abs(j.distanceMarkerMeters - currentDist) <= 28);
-      if (nearJ && !luggageClaimedStopsRef.current[nearJ.uid] && (gameState.bus.passengers?.length || 0) > 0) {
+      const snap = gameStateRef.current;
+      const nearJ = snap.junctions.find((j) => Math.abs(j.distanceMarkerMeters - currentDist) <= 28);
+      if (nearJ && !luggageClaimedStopsRef.current[nearJ.uid] && (snap.bus.passengers?.length || 0) > 0) {
         luggageClaimedStopsRef.current[nearJ.uid] = true;
         const luggageFee = 300;
+        const nextWallet = snap.walletNaira + luggageFee;
+        gameStateRef.current = { ...snap, walletNaira: nextWallet };
         soundEngine.playCoin();
         triggerCashToast(luggageFee, `+₦${luggageFee} Market Load Fee!`);
-        setGameState((prev) => {
-          const nextWallet = prev.walletNaira + luggageFee;
-          onUpdateSave?.({ walletNaira: nextWallet });
-          return {
-            ...prev,
-            walletNaira: nextWallet,
-            conductor: {
-              ...prev.conductor,
-              collectedCash: prev.conductor.collectedCash + luggageFee,
-            },
-          };
-        });
+        onUpdateSave?.({ walletNaira: nextWallet });
+        setGameState((prev) => ({
+          ...prev,
+          walletNaira: prev.walletNaira + luggageFee,
+          conductor: {
+            ...prev.conductor,
+            collectedCash: prev.conductor.collectedCash + luggageFee,
+          },
+        }));
         addFeedMessage(`🧳 BOOT SWUNG OUTWARDS: Loaded passenger market bags at ${nearJ.name} (+₦${luggageFee} luggage fee).`);
       } else {
         addFeedMessage('🧳 BOOT OPENED OUTWARDS: Rear trunk lid swung open!');
@@ -1132,7 +1168,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   // Absolute Change Settlement for a passenger who handed a big note
   const handleGivePassengerChange = useCallback(
     (passengerId: string) => {
-      const currentPassengers = gameStateRef.current.bus.passengers || [];
+      const snap = gameStateRef.current;
+      const currentPassengers = snap.bus.passengers || [];
       const target = currentPassengers.find((p) => p.id === passengerId && !p.paid);
       if (!target) return;
 
@@ -1140,38 +1177,37 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const amountTendered = Math.round(target.amountTendered || target.fare);
       const fare = Math.round(target.fare);
 
-      if (gameStateRef.current.walletNaira < changeNeeded) {
+      if (snap.walletNaira < changeNeeded) {
         addFeedMessage(
           `⚠️ SHORT CHANGE FLOAT: Need ₦${changeNeeded.toLocaleString()} cash in wallet to break ${target.name}'s ₦${amountTendered.toLocaleString()} note!`
         );
         return;
       }
 
+      const deltaWallet = amountTendered - changeNeeded;
+      const nextWallet = snap.walletNaira + deltaWallet;
+      gameStateRef.current = { ...snap, walletNaira: nextWallet };
       soundEngine.playCoin();
       faresCollectedRef.current += fare;
       triggerCashToast(
         fare,
         `+₦${fare.toLocaleString()} Settled (₦${amountTendered.toLocaleString()} - ₦${changeNeeded.toLocaleString()} chg)`
       );
-
-      setGameState((prev) => {
-        const nextWallet = prev.walletNaira + amountTendered - changeNeeded;
-        onUpdateSave?.({ walletNaira: nextWallet });
-        return {
-          ...prev,
-          walletNaira: nextWallet,
-          bus: {
-            ...prev.bus,
-            passengers: (prev.bus.passengers || []).map((p) =>
-              p.id === passengerId ? { ...p, paid: true, changeGiven: changeNeeded } : p
-            ),
-          },
-          conductor: {
-            ...prev.conductor,
-            collectedCash: prev.conductor.collectedCash + fare,
-          },
-        };
-      });
+      onUpdateSave?.({ walletNaira: nextWallet });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: prev.walletNaira + deltaWallet,
+        bus: {
+          ...prev.bus,
+          passengers: (prev.bus.passengers || []).map((p) =>
+            p.id === passengerId ? { ...p, paid: true, changeGiven: changeNeeded } : p
+          ),
+        },
+        conductor: {
+          ...prev.conductor,
+          collectedCash: prev.conductor.collectedCash + fare,
+        },
+      }));
       addFeedMessage(
         `🪙 EXACT CHANGE GIVEN: Took ₦${amountTendered.toLocaleString()} from ${target.name}, returned ₦${changeNeeded.toLocaleString()} change (+₦${fare.toLocaleString()} net fare)!`
       );
@@ -1181,10 +1217,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // Absolute Fare Collection for all unpaid passengers on board (exact fares + affordable change)
   const handleCollectFares = useCallback(() => {
-    const currentPassengers = gameStateRef.current.bus.passengers || [];
+    const snap = gameStateRef.current;
+    const currentPassengers = snap.bus.passengers || [];
     if (currentPassengers.length === 0) {
-      const cap = gameStateRef.current.bus.capacity || 3;
-      const isKeke = gameStateRef.current.bus.id === 'KEKE_NAPEP';
+      const cap = snap.bus.capacity || 3;
+      const isKeke = snap.bus.id === 'KEKE_NAPEP';
       addFeedMessage(
         isKeke
           ? `🛺 KEKE IS EMPTY (0/${cap}): Pull up to a bus stop to load passengers!`
@@ -1194,11 +1231,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     }
     const unpaidPassengers = currentPassengers.filter((p) => !p.paid);
     if (unpaidPassengers.length === 0) {
-      addFeedMessage(`✅ ALL FARES PAID: All ${currentPassengers.length}/${gameStateRef.current.bus.capacity || 14} passengers have paid!`);
+      addFeedMessage(`✅ ALL FARES PAID: All ${currentPassengers.length}/${snap.bus.capacity || 14} passengers have paid!`);
       return;
     }
 
-    let runningWallet = gameStateRef.current.walletNaira;
+    let runningWallet = snap.walletNaira;
     let totalFareCollected = 0;
     let settledCount = 0;
     let skippedForFloat = 0;
@@ -1223,27 +1260,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       return;
     }
 
+    const nextWallet = snap.walletNaira + totalFareCollected;
+    gameStateRef.current = { ...snap, walletNaira: nextWallet };
     soundEngine.playCoin();
     faresCollectedRef.current += totalFareCollected;
     triggerCashToast(totalFareCollected, `+₦${totalFareCollected.toLocaleString()} Fares Settled!`);
-    setGameState((prev) => {
-      const nextWallet = prev.walletNaira + totalFareCollected;
-      onUpdateSave?.({ walletNaira: nextWallet });
-      return {
-        ...prev,
-        walletNaira: nextWallet,
-        bus: {
-          ...prev.bus,
-          passengers: (prev.bus.passengers || []).map((p) =>
-            settledIds.has(p.id) ? { ...p, paid: true, changeGiven: p.changeNeeded } : p
-          ),
-        },
-        conductor: {
-          ...prev.conductor,
-          collectedCash: prev.conductor.collectedCash + totalFareCollected,
-        },
-      };
-    });
+    onUpdateSave?.({ walletNaira: nextWallet });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: prev.walletNaira + totalFareCollected,
+      bus: {
+        ...prev.bus,
+        passengers: (prev.bus.passengers || []).map((p) =>
+          settledIds.has(p.id) ? { ...p, paid: true, changeGiven: p.changeNeeded } : p
+        ),
+      },
+      conductor: {
+        ...prev.conductor,
+        collectedCash: prev.conductor.collectedCash + totalFareCollected,
+      },
+    }));
     addFeedMessage(
       skippedForFloat > 0
         ? `💵 COLLECTED ₦${totalFareCollected.toLocaleString()} from ${settledCount} passenger(s) (${skippedForFloat} awaiting bigger change float).`
@@ -1267,11 +1303,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // Gas Station Drive-In Fill Up (Live Fluctuating Pricing ₦900–₦3,000/L)
   const handleFillGas = (full: boolean = true) => {
+    const snap = gameStateRef.current;
     const litersNeeded = full ? Math.round((100 - simRef.current.fuel) * 0.7) : 15;
     const pricePerLiter = getLiveFuelPricePerLiter(activeGasStation?.id);
     const totalCost = litersNeeded * pricePerLiter;
 
-    if (gameState.walletNaira < totalCost) {
+    if (snap.walletNaira < totalCost) {
       addFeedMessage(`⚠️ Need ₦${totalCost.toLocaleString()} to fill ${litersNeeded}L petrol!`);
       return;
     }
@@ -1282,18 +1319,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     simRef.current.fuel = full ? 100 : Math.min(100, simRef.current.fuel + 35);
     setHudFuel(simRef.current.fuel);
 
-    setGameState((prev) => {
-      const nextWallet = prev.walletNaira - totalCost;
-      onUpdateSave?.({ walletNaira: nextWallet });
-      return {
-        ...prev,
-        walletNaira: nextWallet,
-        bus: {
-          ...prev.bus,
-          fuelPercent: simRef.current.fuel,
-        },
-      };
-    });
+    const nextWallet = snap.walletNaira - totalCost;
+    gameStateRef.current = { ...snap, walletNaira: nextWallet };
+    onUpdateSave?.({ walletNaira: nextWallet });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: prev.walletNaira - totalCost,
+      bus: {
+        ...prev.bus,
+        fuelPercent: simRef.current.fuel,
+      },
+    }));
 
     addFeedMessage(`⛽ PUMP DISPENSED: +${litersNeeded}L petrol filled! Paid ₦${totalCost.toLocaleString()}.`);
     setActiveGasStation(null);
@@ -1301,12 +1337,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // Jerrycan Trunk Management (Buy Empty, Fill at Pump/Black Market, Pour Into Vehicle Cap)
   const handleBuyEmptyJerrycan = useCallback(() => {
-    const existing = gameStateRef.current.jerrycans || [];
+    const snap = gameStateRef.current;
+    const existing = snap.jerrycans || [];
     if (existing.length >= 2) {
       addFeedMessage('🛢️ Trunk full! You can carry up to 2 Jerrycans.');
       return;
     }
-    if (gameStateRef.current.walletNaira < JERRYCAN_EMPTY_STATION_PRICE) {
+    if (snap.walletNaira < JERRYCAN_EMPTY_STATION_PRICE) {
       addFeedMessage(`⚠️ Need ₦${JERRYCAN_EMPTY_STATION_PRICE.toLocaleString()} to buy an empty 10L Jerrycan.`);
       return;
     }
@@ -1319,46 +1356,52 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       source: 'STATION' as const,
     };
     const nextJcs = [...existing, newCan];
-    setGameState((prev) => {
-      const nextWallet = prev.walletNaira - JERRYCAN_EMPTY_STATION_PRICE;
-      onUpdateSave?.({ walletNaira: nextWallet, jerrycans: nextJcs });
-      return {
-        ...prev,
-        walletNaira: nextWallet,
-        jerrycans: nextJcs,
-        selectedJerrycanId: newCan.id,
-      };
-    });
+    const nextWallet = snap.walletNaira - JERRYCAN_EMPTY_STATION_PRICE;
+    gameStateRef.current = { ...snap, walletNaira: nextWallet, jerrycans: nextJcs };
+    onUpdateSave?.({ walletNaira: nextWallet, jerrycans: nextJcs });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: prev.walletNaira - JERRYCAN_EMPTY_STATION_PRICE,
+      jerrycans: nextJcs,
+      selectedJerrycanId: newCan.id,
+    }));
     addFeedMessage(`🛢️ Bought Empty 10L Jerrycan (₦${JERRYCAN_EMPTY_STATION_PRICE.toLocaleString()}). Fill it at any fuel pump!`);
   }, [addFeedMessage, onUpdateSave, setGameState]);
 
   const handleFillJerrycan = useCallback(
     (jerrycanId: string, litersToAdd: number, costNaira: number) => {
-      if (gameStateRef.current.walletNaira < costNaira) {
+      const snap = gameStateRef.current;
+      if (snap.walletNaira < costNaira) {
         addFeedMessage(`⚠️ Need ₦${costNaira.toLocaleString()} cash to fill Jerrycan!`);
         return;
       }
       soundEngine.playSplash();
       soundEngine.playCoin();
       fuelAndRepairsCostRef.current += costNaira;
-      setGameState((prev) => {
-        const nextWallet = prev.walletNaira - costNaira;
-        const nextJcs = (prev.jerrycans || []).map((jc) =>
+      const nextWallet = snap.walletNaira - costNaira;
+      const nextJcs = (snap.jerrycans || []).map((jc) =>
+        jc.id === jerrycanId
+          ? {
+              ...jc,
+              filledLiters: Math.min(jc.capacityLiters, Number((jc.filledLiters + litersToAdd).toFixed(1))),
+            }
+          : jc
+      );
+      gameStateRef.current = { ...snap, walletNaira: nextWallet, jerrycans: nextJcs };
+      onUpdateSave?.({ walletNaira: nextWallet, jerrycans: nextJcs });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: prev.walletNaira - costNaira,
+        jerrycans: (prev.jerrycans || []).map((jc) =>
           jc.id === jerrycanId
             ? {
                 ...jc,
                 filledLiters: Math.min(jc.capacityLiters, Number((jc.filledLiters + litersToAdd).toFixed(1))),
               }
             : jc
-        );
-        onUpdateSave?.({ walletNaira: nextWallet, jerrycans: nextJcs });
-        return {
-          ...prev,
-          walletNaira: nextWallet,
-          jerrycans: nextJcs,
-          selectedJerrycanId: jerrycanId,
-        };
-      });
+        ),
+        selectedJerrycanId: jerrycanId,
+      }));
       triggerCashToast(-costNaira, `-₦${costNaira.toLocaleString()} Jerrycan Filled`);
       addFeedMessage(`⛽ JERRYCAN FILLED: +${litersToAdd.toFixed(1)}L PMS stored in your trunk!`);
     },
@@ -1367,16 +1410,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   const handleBuyBlackMarketJerrycan = useCallback(
     (mode: 'BUY_FILLED' | 'REFILL_CAN', existingCanId?: string) => {
+      const snap = gameStateRef.current;
       const cost =
         mode === 'BUY_FILLED'
           ? JERRYCAN_BLACKMARKET_FILLED_PRICE
           : Math.round(JERRYCAN_CAPACITY_LITERS * JERRYCAN_BLACKMARKET_REFILL_PER_LITER);
-      if (gameStateRef.current.walletNaira < cost) {
+      if (snap.walletNaira < cost) {
         addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} cash for black-market fuel!`);
         return;
       }
       if (mode === 'BUY_FILLED') {
-        const existing = gameStateRef.current.jerrycans || [];
+        const existing = snap.jerrycans || [];
         if (existing.length >= 2) {
           addFeedMessage('🛢️ Trunk already has 2 Jerrycans! Refill an empty one instead.');
           return;
@@ -1390,21 +1434,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           source: 'BLACK_MARKET' as const,
         };
         const nextJcs = [...existing, newCan];
-        setGameState((prev) => {
-          const nextWallet = prev.walletNaira - cost;
-          onUpdateSave?.({ walletNaira: nextWallet, jerrycans: nextJcs });
-          return {
-            ...prev,
-            walletNaira: nextWallet,
-            jerrycans: nextJcs,
-            selectedJerrycanId: newCan.id,
-          };
-        });
+        const nextWallet = snap.walletNaira - cost;
+        gameStateRef.current = { ...snap, walletNaira: nextWallet, jerrycans: nextJcs };
+        onUpdateSave?.({ walletNaira: nextWallet, jerrycans: nextJcs });
+        setGameState((prev) => ({
+          ...prev,
+          walletNaira: prev.walletNaira - cost,
+          jerrycans: nextJcs,
+          selectedJerrycanId: newCan.id,
+        }));
         triggerCashToast(-cost, `-₦${cost.toLocaleString()} Black-Market 10L Keg`);
         addFeedMessage(`🛢️ BLACK MARKET: Bought filled 10L petrol jerrycan for ₦${cost.toLocaleString()}!`);
         setActiveBlackMarketVendor(null);
       } else if (existingCanId) {
-        const target = (gameStateRef.current.jerrycans || []).find((j) => j.id === existingCanId);
+        const target = (snap.jerrycans || []).find((j) => j.id === existingCanId);
         if (!target) return;
         const needed = Math.max(0, Number((target.capacityLiters - target.filledLiters).toFixed(1)));
         const refillCost = Math.round(needed * JERRYCAN_BLACKMARKET_REFILL_PER_LITER);
@@ -1440,12 +1483,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       setJerrycanPourProgress(5);
       soundEngine.playSplash();
 
+      if (jerrycanPourIntervalRef.current !== null) {
+        window.clearInterval(jerrycanPourIntervalRef.current);
+      }
       let progress = 5;
       const iv = window.setInterval(() => {
         progress += 15;
         setJerrycanPourProgress(Math.min(100, progress));
         if (progress >= 100) {
           window.clearInterval(iv);
+          if (jerrycanPourIntervalRef.current === iv) {
+            jerrycanPourIntervalRef.current = null;
+          }
           isPouringJerrycanRef.current = false;
           setJerrycanPourProgress(null);
 
@@ -1454,24 +1503,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           simRef.current.fuel = nextFuel;
           setHudFuel(Math.round(nextFuel));
 
-          setGameState((prev) => {
-            const nextJcs = (prev.jerrycans || []).map((jc) =>
+          const snap = gameStateRef.current;
+          const nextJcs = (snap.jerrycans || []).map((jc) =>
+            jc.id === chosen.id
+              ? { ...jc, filledLiters: Math.max(0, Number((jc.filledLiters - pourLiters).toFixed(1))) }
+              : jc
+          );
+          gameStateRef.current = { ...snap, jerrycans: nextJcs };
+          onUpdateSave?.({ jerrycans: nextJcs });
+          setGameState((prev) => ({
+            ...prev,
+            jerrycans: (prev.jerrycans || []).map((jc) =>
               jc.id === chosen.id
                 ? { ...jc, filledLiters: Math.max(0, Number((jc.filledLiters - pourLiters).toFixed(1))) }
                 : jc
-            );
-            onUpdateSave?.({ jerrycans: nextJcs });
-            return {
-              ...prev,
-              jerrycans: nextJcs,
-              bus: { ...prev.bus, fuelPercent: Math.round(nextFuel) },
-            };
-          });
+            ),
+            bus: { ...prev.bus, fuelPercent: Math.round(nextFuel) },
+          }));
           soundEngine.playCoin();
           triggerCashToast(0, `⛽ Poured +${pourLiters.toFixed(1)}L into tank!`);
           addFeedMessage(`⛽ POURED FROM JERRYCAN: Transferred +${pourLiters.toFixed(1)}L into ${gameStateRef.current.bus.name}!`);
         }
       }, 220);
+      jerrycanPourIntervalRef.current = iv;
     },
     [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]
   );
@@ -1492,17 +1546,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setCurrentDist(res.z);
       }
 
+      const snap = gameStateRef.current;
+      const payFromWallet = snap.walletNaira >= towRequest.feeNaira;
+      const nextWallet = payFromWallet ? snap.walletNaira - towRequest.feeNaira : snap.walletNaira;
+      const nextBank = payFromWallet
+        ? snap.bankBalanceNaira
+        : Math.max(0, (snap.bankBalanceNaira || 0) - towRequest.feeNaira);
+      gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank };
+      onUpdateSave?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
       setGameState((prev) => {
-        const payFromWallet = prev.walletNaira >= towRequest.feeNaira;
-        const nextWallet = payFromWallet ? prev.walletNaira - towRequest.feeNaira : prev.walletNaira;
-        const nextBank = payFromWallet
-          ? prev.bankBalanceNaira
-          : Math.max(0, (prev.bankBalanceNaira || 0) - towRequest.feeNaira);
-        onUpdateSave?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
+        const payW = prev.walletNaira >= towRequest.feeNaira;
         return {
           ...prev,
-          walletNaira: nextWallet,
-          bankBalanceNaira: nextBank,
+          walletNaira: payW ? prev.walletNaira - towRequest.feeNaira : prev.walletNaira,
+          bankBalanceNaira: payW
+            ? prev.bankBalanceNaira
+            : Math.max(0, (prev.bankBalanceNaira || 0) - towRequest.feeNaira),
         };
       });
 
@@ -1517,11 +1576,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // Roadside Shop Purchase
   const handleBuyShopItem = (item: { id: string; name: string; price: number; icon: string; description: string; category: any }) => {
-    if (gameState.walletNaira < item.price) {
+    const snap = gameStateRef.current;
+    if (snap.walletNaira < item.price) {
       addFeedMessage(`⚠️ Need ₦${item.price.toLocaleString()} to purchase ${item.name}!`);
       return;
     }
+    const nextWallet = snap.walletNaira - item.price;
+    const nextBoosts = item.id === 'item-boost-canister' ? (snap.boostCanisters ?? 0) + 1 : snap.boostCanisters;
+    gameStateRef.current = { ...snap, walletNaira: nextWallet, boostCanisters: nextBoosts };
     soundEngine.playCoin();
+    onUpdateSave?.({ walletNaira: nextWallet, boostCanisters: nextBoosts });
+    if (item.id === 'item-boost-canister') {
+      useDanfoStore.getState().buyBoostCanisters(1, item.price);
+    }
     setGameState((prev) => {
       const existing = prev.inventory.find((i) => i.id === item.id);
       let updatedInv;
@@ -1538,16 +1605,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           effect: item.category === 'MEAL' ? '+40 Stamina' : item.category === 'GROCERY' ? 'Cook at home' : 'Vehicle part',
         }];
       }
-      const nextWallet = prev.walletNaira - item.price;
-      const nextBoosts = item.id === 'item-boost-canister' ? (prev.boostCanisters ?? 0) + 1 : prev.boostCanisters;
-      onUpdateSave?.({ walletNaira: nextWallet, boostCanisters: nextBoosts });
-      if (item.id === 'item-boost-canister') {
-        useDanfoStore.getState().buyBoostCanisters(1, item.price);
-      }
       return {
         ...prev,
-        walletNaira: nextWallet,
-        boostCanisters: nextBoosts,
+        walletNaira: prev.walletNaira - item.price,
+        boostCanisters: item.id === 'item-boost-canister' ? (prev.boostCanisters ?? 0) + 1 : prev.boostCanisters,
         inventory: updatedInv,
       };
     });
@@ -1764,12 +1825,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
       if (e.key === ' ') handleHorn();
       if (e.key === 'h' || e.key === 'H' || e.key === 'u' || e.key === 'U') {
-        setIsDashHidden((prev) => {
-          const nextVal = !prev;
-          isDashHiddenRef.current = nextVal;
-          addFeedMessage(nextVal ? '👁️ HUD MODE: Clean Windshield View' : '🎛️ DASHBOARD RESTORED');
-          return nextVal;
-        });
+        const nextVal = !isDashHiddenRef.current;
+        isDashHiddenRef.current = nextVal;
+        setIsDashHidden(nextVal);
+        addFeedMessage(nextVal ? '👁️ HUD MODE: Clean Windshield View' : '🎛️ DASHBOARD RESTORED');
       }
       if (e.key === 'o' || e.key === 'O') toggleDoor();
       if (e.key === 'b' || e.key === 'B') toggleBoot();
@@ -2070,18 +2129,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setActiveShortcutMeta(null);
             soundEngine.playCoin();
             faresCollectedRef.current += exitBonus;
-            setGameState((prev) => {
-              const nextWallet = prev.walletNaira + exitBonus;
-              onUpdateSave?.({ walletNaira: nextWallet });
-              return {
-                ...prev,
-                walletNaira: nextWallet,
-                conductor: {
-                  ...prev.conductor,
-                  collectedCash: prev.conductor.collectedCash + exitBonus,
-                },
-              };
-            });
+            const nextWallet = currentGameState.walletNaira + exitBonus;
+            currentGameState.walletNaira = nextWallet;
+            onUpdateSave?.({ walletNaira: nextWallet });
+            setGameState((prev) => ({
+              ...prev,
+              walletNaira: prev.walletNaira + exitBonus,
+              conductor: {
+                ...prev.conductor,
+                collectedCash: prev.conductor.collectedCash + exitBonus,
+              },
+            }));
             triggerCashToast(exitBonus, `+₦${exitBonus.toLocaleString()} ${exitedName} Bonus!`);
             addFeedMessage(`↩ REJOINED MAIN EXPRESSWAY from ${exitedName}: +₦${exitBonus.toLocaleString()} Shortcut Bonus earned!`);
           }
@@ -2133,25 +2191,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               addFeedMessage(
                 `🙋 STREET HAIL (${shortcutInfo.name}): ${hailName} jumped aboard → ${targetStop.name} (+₦${hailFare})!`
               );
-              setGameState((prev) => {
-                const cap = prev.bus.capacity || 14;
-                const currPax = prev.bus.passengers || [];
-                if (currPax.length >= cap) return prev;
-                const nextWallet = prev.walletNaira + hailFare;
+              const cap = currentGameState.bus.capacity || 14;
+              const curPax = currentGameState.bus.passengers || [];
+              if (curPax.length < cap) {
+                const nextWallet = currentGameState.walletNaira + hailFare;
+                currentGameState.walletNaira = nextWallet;
+                currentGameState.bus = { ...currentGameState.bus, passengers: [...curPax, newHailPax] };
+                passengersCountRef.current = curPax.length + 1;
                 onUpdateSave?.({ walletNaira: nextWallet });
-                return {
-                  ...prev,
-                  walletNaira: nextWallet,
-                  conductor: {
-                    ...prev.conductor,
-                    collectedCash: prev.conductor.collectedCash + hailFare,
-                  },
-                  bus: {
-                    ...prev.bus,
-                    passengers: [...currPax, newHailPax],
-                  },
-                };
-              });
+                setGameState((prev) => {
+                  const pCap = prev.bus.capacity || 14;
+                  const pPax = prev.bus.passengers || [];
+                  if (pPax.length >= pCap) return prev;
+                  return {
+                    ...prev,
+                    walletNaira: prev.walletNaira + hailFare,
+                    conductor: {
+                      ...prev.conductor,
+                      collectedCash: prev.conductor.collectedCash + hailFare,
+                    },
+                    bus: {
+                      ...prev.bus,
+                      passengers: [...pPax, newHailPax],
+                    },
+                  };
+                });
+              }
             }
           }
         }
@@ -2312,10 +2377,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       // 4B. Joint Police & LASTMA Compound Detection (Driving into compound or approaching gate)
       const policeZone = engineRef.current ? engineRef.current.getIntersectingPoliceLastmaCompound() : null;
       if (policeZone) {
-        if (!activePoliceCompound || activePoliceCompound.id !== policeZone.id) {
+        if (
+          !activePoliceCompoundRef.current ||
+          activePoliceCompoundRef.current.id !== policeZone.id ||
+          activePoliceCompoundRef.current.insideOffice !== policeZone.insideOffice
+        ) {
+          activePoliceCompoundRef.current = policeZone;
           setActivePoliceCompound(policeZone);
         }
-      } else if (activePoliceCompound) {
+      } else if (activePoliceCompoundRef.current) {
+        activePoliceCompoundRef.current = null;
         setActivePoliceCompound(null);
       }
 
@@ -2433,11 +2504,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
           alightedLogs.slice(0, 4).forEach((msg) => addFeedMessage(msg));
 
+          const nextWallet = currentGameState.walletNaira + cashCollected;
+          const nextCred = currentGameState.streetCred + credEarnedNow;
+          const remainingAfterDrop = (currentGameState.bus.passengers || []).filter((p) => !droppedIds.has(p.id));
+          currentGameState.walletNaira = nextWallet;
+          currentGameState.streetCred = nextCred;
+          currentGameState.bus = { ...currentGameState.bus, passengers: remainingAfterDrop };
+          passengersCountRef.current = remainingAfterDrop.length;
+          onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
+
           setGameState((prev) => {
             const remainingPassengers = (prev.bus.passengers || []).filter((p) => !droppedIds.has(p.id));
-            const nextWallet = prev.walletNaira + cashCollected;
-            const nextCred = prev.streetCred + credEarnedNow;
-            onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
             const updatedJuncs = prev.junctions.map((j) =>
               touchedStopUids.has(j.uid) ? { ...j, stopReached: true } : j
             );
@@ -2448,8 +2525,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 ...prev.conductor,
                 collectedCash: prev.conductor.collectedCash + cashCollected,
               },
-              walletNaira: nextWallet,
-              streetCred: nextCred,
+              walletNaira: prev.walletNaira + cashCollected,
+              streetCred: prev.streetCred + credEarnedNow,
               junctions: updatedJuncs,
             };
           });
@@ -2531,17 +2608,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             soundEngine.playCoin();
             soundEngine.playHorn(true);
             waybillEarningsRef.current += Math.round(delJob.rewardNaira);
+            const nextWallet = currentGameState.walletNaira + delJob.rewardNaira;
+            currentGameState.walletNaira = nextWallet;
+            currentGameState.activeDelivery = null;
+            onUpdateSave?.({ walletNaira: nextWallet });
             triggerCashToast(delJob.rewardNaira, `+₦${delJob.rewardNaira.toLocaleString()} Waybill Delivered!`);
             addFeedMessage(`🎉 WAYBILL DELIVERED: ${delJob.itemName} handed over safely at ${nearJunc.name}! (+₦${delJob.rewardNaira.toLocaleString()} Cash Reward!)`);
-            setGameState((prev) => {
-              const nextWallet = prev.walletNaira + delJob.rewardNaira;
-              onUpdateSave?.({ walletNaira: nextWallet });
-              return {
-                ...prev,
-                walletNaira: nextWallet,
-                activeDelivery: null,
-              };
-            });
+            setGameState((prev) => ({
+              ...prev,
+              walletNaira: prev.walletNaira + delJob.rewardNaira,
+              activeDelivery: null,
+            }));
           }
         }
 
@@ -2568,18 +2645,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (boardingTimer >= boardingInterval) {
             boardingTimer = 0;
 
-            setGameState((prev) => {
-              const isKekeNow = prev.bus.id === 'KEKE_NAPEP';
-              const updatedJuncs = [...prev.junctions];
-              const activeJ = updatedJuncs.find((j) => j.uid === nearJunc!.uid);
-              if (!activeJ || activeJ.cleared) return prev;
-
-              const currentPassengers = [...(prev.bus.passengers || [])];
+            const isKekeNow = currentGameState.bus.id === 'KEKE_NAPEP';
+            const activeJ = currentGameState.junctions.find((j) => j.uid === nearJunc!.uid);
+            if (activeJ && !activeJ.cleared) {
+              const currentPassengers = [...(currentGameState.bus.passengers || [])];
               let cashCollected = 0;
               let alightedCount = 0;
+              const feedMsgs: string[] = [];
 
               // Safety net alighting pass in case any passenger was queued right before boarding tick
               const remainingPassengers: Passenger[] = [];
+              const alightedIdsHere = new Set<string>();
               for (const p of currentPassengers) {
                 const isDropOffHere =
                   !alightedProcessedIdsRef.current.has(p.id) &&
@@ -2589,18 +2665,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                 if (isDropOffHere) {
                   alightedProcessedIdsRef.current.add(p.id);
+                  alightedIdsHere.add(p.id);
                   alightedCount++;
                   passengersDeliveredRef.current += 1;
                   let tipBonus = 0;
                   if (p.archetype === 'CORPORATE' && p.patience >= 55 && p.paid) {
                     tipBonus = 50;
-                    addFeedMessage(`💼 FAST DROP TIP: Office Worker ${p.name} tipped +₦50 for arriving on time!`);
+                    feedMsgs.push(`💼 FAST DROP TIP: Office Worker ${p.name} tipped +₦50 for arriving on time!`);
                   } else if (p.archetype === 'PREACHER' && sim.comfort >= 70 && p.paid) {
                     tipBonus = 100;
-                    addFeedMessage(`🤰 SMOOTH RIDE BONUS: VIP Mama ${p.name} tipped +₦100 for a smooth ride!`);
+                    feedMsgs.push(`🤰 SMOOTH RIDE BONUS: VIP Mama ${p.name} tipped +₦100 for a smooth ride!`);
                   }
                   cashCollected += tipBonus;
-                  addFeedMessage(
+                  feedMsgs.push(
                     tipBonus > 0
                       ? `🚶 ALIGHTED: ${p.name} dropped at ${activeJ.name}! (+₦${tipBonus} tip)`
                       : `🚶 ALIGHTED: ${p.name} dropped off at ${activeJ.name}.`
@@ -2618,12 +2695,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 credDropBufferRef.current %= 5;
               }
 
-              // 2. NPC BOARDING: Luggage Boot Gate + Absolute Integer Fare + Cash Denomination
-              const busCapacity = prev.bus.capacity || 14;
+              const busCapacity = currentGameState.bus.capacity || 14;
               const seatsUsed = remainingPassengers.length;
               let remainingWaiting = activeJ.waitingPassengersCount;
-              const currIndexInList = updatedJuncs.findIndex((j) => j.uid === activeJ.uid);
-              const downstreamStops = updatedJuncs.slice(currIndexInList + 1);
+              const currJIdx = currentGameState.junctions.findIndex((j) => j.uid === activeJ.uid);
+              const downstreamStops = currentGameState.junctions.slice(currJIdx + 1);
+              let blockedForBoot = false;
+              let newlyBoarded: Passenger | null = null;
 
               if (seatsUsed < busCapacity && remainingWaiting > 0 && downstreamStops.length > 0) {
                 const pendingCargo =
@@ -2665,8 +2743,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   }
                 }
 
-                // Require driver to OPEN BOOT before heavy-luggage passenger boards (buses/cars only)
                 if (!isKekeNow && hasBootCargo && bootStateRef.current !== 'OPEN') {
+                  blockedForBoot = true;
                   if (!pendingBootCargoRef.current) {
                     pendingBootCargoRef.current = {
                       stopUid: activeJ.uid,
@@ -2684,141 +2762,171 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       cargoFee,
                     });
                     soundEngine.playDoorSlap();
-                    addFeedMessage(
+                    feedMsgs.push(
                       `🧳 BOOT REQUIRED: ${randomName} has ${luggageItem}! Open the boot to load cargo (+₦${cargoFee} extra load fee).`
                     );
                   }
-                  if (alightedCount > 0 || cashCollected > 0 || credEarnedNow > 0) {
-                    const nextWallet = prev.walletNaira + cashCollected;
-                    const nextCred = prev.streetCred + credEarnedNow;
-                    onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
-                    return {
-                      ...prev,
-                      walletNaira: nextWallet,
-                      streetCred: nextCred,
-                      bus: { ...prev.bus, passengers: remainingPassengers },
-                      junctions: updatedJuncs,
-                    };
-                  }
-                  return prev;
-                }
-
-                if (pendingBootCargoRef.current) {
-                  pendingBootCargoRef.current = null;
-                  setBootCargoPrompt(null);
-                }
-
-                const targetStop = downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))];
-
-                const stopBaseFare = Math.max(300, activeJ.averageFare || 300);
-                const tripFareMult = prev.activeShift.fareMultiplier || 1.0;
-                const bargainMult = fareBargainModeRef.current === 'SURGE_BARGAIN' ? 1.2 : 1.0;
-
-                let archMult = 1.0;
-                if (chosenArch === 'CORPORATE') archMult = 1.15;
-                else if (chosenArch === 'MARKET_WOMAN') archMult = 1.25;
-                else if (chosenArch === 'STUDENT') archMult = 0.85;
-                else if (chosenArch === 'PREACHER') archMult = 1.15;
-
-                const seatFare = Math.max(300, Math.round((stopBaseFare * tripFareMult * bargainMult * archMult) / 50) * 50);
-                const fareToCharge = seatFare + cargoFee;
-
-                // Realistic Nigerian currency rule: ₦1,000 is the highest single banknote
-                // Fares <= ₦1,000 cap at ₦500 or ₦1,000; fares > ₦1,000 allow ₦2,000 (2×₦1,000, e.g. ₦400 change on ₦1,600)
-                const noteRoll = Math.random();
-                let amountTendered = fareToCharge;
-                if (fareToCharge <= 500) {
-                  if (noteRoll >= 0.5 && noteRoll < 0.82) {
-                    amountTendered = 500;
-                  } else if (noteRoll >= 0.82) {
-                    amountTendered = 1000;
-                  }
-                } else if (fareToCharge <= 1000) {
-                  if (noteRoll >= 0.65) {
-                    amountTendered = 1000;
-                  }
-                } else if (noteRoll >= 0.65 && fareToCharge <= 2000) {
-                  amountTendered = 2000;
-                }
-
-                const changeNeeded = Math.max(0, amountTendered - fareToCharge);
-                const needsChange = changeNeeded > 0;
-
-                const newPassenger: Passenger = {
-                  id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                  name: randomName,
-                  archetype: chosenArch,
-                  archetypeLabel: archLabel,
-                  destination: targetStop.destinationTag,
-                  destinationUid: targetStop.uid,
-                  fare: fareToCharge,
-                  amountTendered,
-                  changeNeeded,
-                  changeGiven: 0,
-                  seatsTaken: 1,
-                  paid: !needsChange,
-                  patience: chosenArch === 'CORPORATE' ? 80 : 100,
-                  maxPatience: 100,
-                  hasBigBill: needsChange,
-                  hasBootCargo,
-                  luggageItem: hasBootCargo ? luggageItem : undefined,
-                  cargoFee: hasBootCargo ? cargoFee : 0,
-                  seatedAt: remainingPassengers.length,
-                  satisfaction: 'HAPPY',
-                };
-
-                remainingPassengers.push(newPassenger);
-                remainingWaiting = Math.max(0, remainingWaiting - 1);
-
-                if (!needsChange) {
-                  cashCollected += fareToCharge;
-                  addFeedMessage(
-                    hasBootCargo
-                      ? `🧳 [${remainingPassengers.length}/${busCapacity}] ${newPassenger.name} loaded ${luggageItem} in boot → ${targetStop.name} (₦${seatFare} + ₦${cargoFee} load = ₦${fareToCharge})`
-                      : `🎟️ [${remainingPassengers.length}/${busCapacity}] ${archLabel} ${newPassenger.name} boarded → ${targetStop.name} (Exact ₦${fareToCharge})`
-                  );
                 } else {
-                  addFeedMessage(
-                    hasBootCargo
-                      ? `🧳💵 [${remainingPassengers.length}/${busCapacity}] ${newPassenger.name} loaded ${luggageItem} & gave ₦${amountTendered.toLocaleString()} for ₦${fareToCharge} (Change: ₦${changeNeeded.toLocaleString()})`
-                      : `💵 [${remainingPassengers.length}/${busCapacity}] ${newPassenger.name} gave ₦${amountTendered.toLocaleString()} for ₦${fareToCharge} fare (Change due: ₦${changeNeeded.toLocaleString()})!`
-                  );
+                  if (pendingBootCargoRef.current) {
+                    pendingBootCargoRef.current = null;
+                    setBootCargoPrompt(null);
+                  }
+
+                  const targetStop = downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))];
+                  const stopBaseFare = Math.max(300, activeJ.averageFare || 300);
+                  const tripFareMult = currentGameState.activeShift.fareMultiplier || 1.0;
+                  const bargainMult = fareBargainModeRef.current === 'SURGE_BARGAIN' ? 1.2 : 1.0;
+
+                  let archMult = 1.0;
+                  if (chosenArch === 'CORPORATE') archMult = 1.15;
+                  else if (chosenArch === 'MARKET_WOMAN') archMult = 1.25;
+                  else if (chosenArch === 'STUDENT') archMult = 0.85;
+                  else if (chosenArch === 'PREACHER') archMult = 1.15;
+
+                  const seatFare = Math.max(300, Math.round((stopBaseFare * tripFareMult * bargainMult * archMult) / 50) * 50);
+                  const fareToCharge = seatFare + cargoFee;
+
+                  const noteRoll = Math.random();
+                  let amountTendered = fareToCharge;
+                  if (fareToCharge <= 500) {
+                    if (noteRoll >= 0.5 && noteRoll < 0.82) {
+                      amountTendered = 500;
+                    } else if (noteRoll >= 0.82) {
+                      amountTendered = 1000;
+                    }
+                  } else if (fareToCharge <= 1000) {
+                    if (noteRoll >= 0.65) {
+                      amountTendered = 1000;
+                    }
+                  } else if (noteRoll >= 0.65 && fareToCharge <= 2000) {
+                    amountTendered = 2000;
+                  }
+
+                  const changeNeeded = Math.max(0, amountTendered - fareToCharge);
+                  const needsChange = changeNeeded > 0;
+
+                  newlyBoarded = {
+                    id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    name: randomName,
+                    archetype: chosenArch,
+                    archetypeLabel: archLabel,
+                    destination: targetStop.destinationTag,
+                    destinationUid: targetStop.uid,
+                    fare: fareToCharge,
+                    amountTendered,
+                    changeNeeded,
+                    changeGiven: 0,
+                    seatsTaken: 1,
+                    paid: !needsChange,
+                    patience: chosenArch === 'CORPORATE' ? 80 : 100,
+                    maxPatience: 100,
+                    hasBigBill: needsChange,
+                    hasBootCargo,
+                    luggageItem: hasBootCargo ? luggageItem : undefined,
+                    cargoFee: hasBootCargo ? cargoFee : 0,
+                    seatedAt: remainingPassengers.length,
+                    satisfaction: 'HAPPY',
+                  };
+
+                  remainingPassengers.push(newlyBoarded);
+                  remainingWaiting = Math.max(0, remainingWaiting - 1);
+
+                  if (!needsChange) {
+                    cashCollected += fareToCharge;
+                    feedMsgs.push(
+                      hasBootCargo
+                        ? `🧳 [${remainingPassengers.length}/${busCapacity}] ${newlyBoarded.name} loaded ${luggageItem} in boot → ${targetStop.name} (₦${seatFare} + ₦${cargoFee} load = ₦${fareToCharge})`
+                        : `🎟️ [${remainingPassengers.length}/${busCapacity}] ${archLabel} ${newlyBoarded.name} boarded → ${targetStop.name} (Exact ₦${fareToCharge})`
+                    );
+                  } else {
+                    feedMsgs.push(
+                      hasBootCargo
+                        ? `🧳💵 [${remainingPassengers.length}/${busCapacity}] ${newlyBoarded.name} loaded ${luggageItem} & gave ₦${amountTendered.toLocaleString()} for ₦${fareToCharge} (Change: ₦${changeNeeded.toLocaleString()})`
+                        : `💵 [${remainingPassengers.length}/${busCapacity}] ${newlyBoarded.name} gave ₦${amountTendered.toLocaleString()} for ₦${fareToCharge} fare (Change due: ₦${changeNeeded.toLocaleString()})!`
+                    );
+                  }
+                  soundEngine.playPassengerBoarding();
+                  soundEngine.playCoin();
                 }
-                soundEngine.playPassengerBoarding();
-                soundEngine.playCoin();
               }
 
-              activeJ.waitingPassengersCount = remainingWaiting;
-              activeJ.cleared = remainingWaiting === 0;
-              activeJ.stopReached = true;
+              feedMsgs.forEach((m) => addFeedMessage(m));
 
-              if (cashCollected > 0) {
-                faresCollectedRef.current += cashCollected;
-              }
-              const nextWallet = prev.walletNaira + cashCollected;
-              const nextCred = prev.streetCred + credEarnedNow;
-              if (cashCollected > 0 || alightedCount > 0 || credEarnedNow > 0) {
-                onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
+              if (blockedForBoot) {
+                if (alightedCount > 0 || cashCollected > 0 || credEarnedNow > 0) {
+                  if (cashCollected > 0) faresCollectedRef.current += cashCollected;
+                  const nextWallet = currentGameState.walletNaira + cashCollected;
+                  const nextCred = currentGameState.streetCred + credEarnedNow;
+                  currentGameState.walletNaira = nextWallet;
+                  currentGameState.streetCred = nextCred;
+                  currentGameState.bus = { ...currentGameState.bus, passengers: remainingPassengers };
+                  passengersCountRef.current = remainingPassengers.length;
+                  onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
+                  if (cashCollected > 0) {
+                    triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Fare Settled`);
+                  }
+                  setGameState((prev) => ({
+                    ...prev,
+                    walletNaira: prev.walletNaira + cashCollected,
+                    streetCred: prev.streetCred + credEarnedNow,
+                    bus: {
+                      ...prev.bus,
+                      passengers: (prev.bus.passengers || []).filter((p) => !alightedIdsHere.has(p.id)),
+                    },
+                  }));
+                }
+              } else {
                 if (cashCollected > 0) {
+                  faresCollectedRef.current += cashCollected;
                   triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Fare Settled`);
                 }
-              }
+                const nextWallet = currentGameState.walletNaira + cashCollected;
+                const nextCred = currentGameState.streetCred + credEarnedNow;
+                if (cashCollected > 0 || alightedCount > 0 || credEarnedNow > 0) {
+                  onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
+                }
+                const nextStopCleared = remainingWaiting === 0;
+                currentGameState.walletNaira = nextWallet;
+                currentGameState.streetCred = nextCred;
+                currentGameState.bus = { ...currentGameState.bus, passengers: remainingPassengers };
+                currentGameState.junctions = currentGameState.junctions.map((j) =>
+                  j.uid === activeJ.uid
+                    ? { ...j, waitingPassengersCount: remainingWaiting, cleared: nextStopCleared, stopReached: true }
+                    : j
+                );
+                passengersCountRef.current = remainingPassengers.length;
 
-              return {
-                ...prev,
-                bus: {
-                  ...prev.bus,
-                  passengers: remainingPassengers,
-                },
-                conductor: {
-                  ...prev.conductor,
-                  collectedCash: prev.conductor.collectedCash + cashCollected,
-                },
-                walletNaira: nextWallet,
-                streetCred: nextCred,
-                junctions: updatedJuncs,
-              };
-            });
+                const stopUidToUpdate = activeJ.uid;
+                const boardedCopy = newlyBoarded;
+                setGameState((prev) => {
+                  const prevPax = (prev.bus.passengers || []).filter((p) => !alightedIdsHere.has(p.id));
+                  const nextPax = boardedCopy ? [...prevPax, boardedCopy] : prevPax;
+                  return {
+                    ...prev,
+                    bus: {
+                      ...prev.bus,
+                      passengers: nextPax,
+                    },
+                    conductor: {
+                      ...prev.conductor,
+                      collectedCash: prev.conductor.collectedCash + cashCollected,
+                    },
+                    walletNaira: prev.walletNaira + cashCollected,
+                    streetCred: prev.streetCred + credEarnedNow,
+                    junctions: prev.junctions.map((j) => {
+                      if (j.uid !== stopUidToUpdate) return j;
+                      const nextW = boardedCopy ? Math.max(0, j.waitingPassengersCount - 1) : j.waitingPassengersCount;
+                      return {
+                        ...j,
+                        waitingPassengersCount: nextW,
+                        cleared: nextW === 0,
+                        stopReached: true,
+                      };
+                    }),
+                  };
+                });
+              }
+            }
           }
         } else {
           sim.isBoarding = false;
@@ -2868,15 +2976,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           addFeedMessage(insults[Math.floor(Math.random() * insults.length)]);
           triggerCashToast(-lostCount, `😡 Passed Bus Stop! -${lostCount} Street Cred`);
 
+          const nextCred = Math.max(0, currentGameState.streetCred - lostCount);
+          const keptNow = (currentGameState.bus.passengers || []).filter(
+            (p) => !missedTargets.some((m) => m.id === p.id)
+          );
+          currentGameState.streetCred = nextCred;
+          currentGameState.bus = { ...currentGameState.bus, passengers: keptNow };
+          passengersCountRef.current = keptNow.length;
+          onUpdateSave?.({ streetCred: nextCred });
+
           setGameState((prev) => {
             const keptPassengers = (prev.bus.passengers || []).filter(
               (p) => !missedTargets.some((m) => m.id === p.id)
             );
-            const nextCred = Math.max(0, prev.streetCred - lostCount);
-            onUpdateSave?.({ streetCred: nextCred });
             return {
               ...prev,
-              streetCred: nextCred,
+              streetCred: Math.max(0, prev.streetCred - lostCount),
               bus: {
                 ...prev.bus,
                 passengers: keptPassengers,
@@ -3218,18 +3333,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const costToDeduct = Math.round(pendingRefuelCostRef.current);
             pendingRefuelCostRef.current -= costToDeduct;
             fuelAndRepairsCostRef.current += costToDeduct;
-            setGameState((prev) => {
-              const nextWallet = Math.max(0, prev.walletNaira - costToDeduct);
-              onUpdateSave?.({ walletNaira: nextWallet });
-              return {
-                ...prev,
-                walletNaira: nextWallet,
-                bus: {
-                  ...prev.bus,
-                  fuelPercent: rFuel,
-                },
-              };
-            });
+            const nextWallet = Math.max(0, currentGameState.walletNaira - costToDeduct);
+            currentGameState.walletNaira = nextWallet;
+            onUpdateSave?.({ walletNaira: nextWallet });
+            setGameState((prev) => ({
+              ...prev,
+              walletNaira: Math.max(0, prev.walletNaira - costToDeduct),
+              bus: {
+                ...prev.bus,
+                fuelPercent: rFuel,
+              },
+            }));
           }
         }
       }
@@ -4032,21 +4146,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     const totalEarned = poachedCount * brtFare;
                     faresCollectedRef.current += totalEarned;
                     passengersCountRef.current = curr + poachedCount;
+                    const nextWallet = gameStateRef.current.walletNaira + totalEarned;
+                    gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
                     soundEngine.playHorn(false);
                     soundEngine.playCoin();
                     triggerCashToast(totalEarned, `+₦${totalEarned.toLocaleString()} BRT Queue Fares!`);
-                    setGameState((prev) => {
-                      const nextWallet = prev.walletNaira + totalEarned;
-                      onUpdateSave?.({ walletNaira: nextWallet });
-                      return {
-                        ...prev,
-                        walletNaira: nextWallet,
-                        bus: {
-                          ...prev.bus,
-                          passengers: [...(prev.bus.passengers || []), ...newPax],
-                        },
-                      };
-                    });
+                    onUpdateSave?.({ walletNaira: nextWallet });
+                    setGameState((prev) => ({
+                      ...prev,
+                      walletNaira: prev.walletNaira + totalEarned,
+                      bus: {
+                        ...prev.bus,
+                        passengers: [...(prev.bus.passengers || []), ...newPax],
+                      },
+                    }));
                     addFeedMessage(
                       `📢 "NO QUEUE FOR BRT, ENTER DANFO!" Poached +${poachedCount} commuters from Oshodi BRT Station (${curr + poachedCount}/${cap} seats, +₦${totalEarned})!`
                     );
@@ -4346,7 +4459,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* 🛢️ BLACK MARKET FUEL HAWKER MODAL */}
       {activeBlackMarketVendor && (
-        <div className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
+        <div className="fixed inset-0 z-[95] bg-black/90 flex items-center justify-center p-4 pointer-events-auto">
           <div className="w-full max-w-sm bg-stone-950 border-2 border-orange-500 rounded-2xl p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-stone-800 pb-3">
               <div>
@@ -4435,18 +4548,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               fuelAndRepairsCostRef.current += cost;
               simRef.current.fuel = nextFuel;
               setHudFuel(Math.round(nextFuel));
-              setGameState((prev) => {
-                const nextWallet = Math.max(0, prev.walletNaira - cost);
-                onUpdateSave?.({ walletNaira: nextWallet });
-                return {
-                  ...prev,
-                  walletNaira: nextWallet,
-                  bus: {
-                    ...prev.bus,
-                    fuelPercent: Math.round(nextFuel),
-                  },
-                };
-              });
+              const nextWallet = Math.max(0, gameStateRef.current.walletNaira - cost);
+              gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
+              onUpdateSave?.({ walletNaira: nextWallet });
+              setGameState((prev) => ({
+                ...prev,
+                walletNaira: Math.max(0, prev.walletNaira - cost),
+                bus: {
+                  ...prev.bus,
+                  fuelPercent: Math.round(nextFuel),
+                },
+              }));
               triggerCashToast(-cost, `-₦${cost.toLocaleString()} Refueled ${liters.toFixed(1)}L`);
               addFeedMessage(`⛽ REFUEL COMPLETE: Added +${liters.toFixed(1)}L of fuel for ₦${cost.toLocaleString()}!`);
             }}
@@ -4489,24 +4601,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             };
           }
           fuelAndRepairsCostRef.current += costNaira;
+          const snap = gameStateRef.current;
+          const nextWallet = Math.max(0, snap.walletNaira - costNaira);
+          const nextUpgrades = newUpgrades ? { ...snap.bus.upgrades, ...newUpgrades } : snap.bus.upgrades;
+          const nextDurability = newCondition !== undefined ? Math.round(newCondition) : snap.bus.durability;
+          gameStateRef.current = { ...snap, walletNaira: nextWallet };
+          onUpdateSave?.({
+            walletNaira: nextWallet,
+            busUpgrades: nextUpgrades,
+            busDurability: nextDurability,
+          });
           setGameState((prev) => {
-            const nextWallet = Math.max(0, prev.walletNaira - costNaira);
-            const nextUpgrades = newUpgrades ? { ...prev.bus.upgrades, ...newUpgrades } : prev.bus.upgrades;
-            const nextDurability = newCondition !== undefined ? Math.round(newCondition) : prev.bus.durability;
-            onUpdateSave?.({
-              walletNaira: nextWallet,
-              busUpgrades: nextUpgrades,
-              busDurability: nextDurability,
-            });
+            const pUpgrades = newUpgrades ? { ...prev.bus.upgrades, ...newUpgrades } : prev.bus.upgrades;
+            const pDurability = newCondition !== undefined ? Math.round(newCondition) : prev.bus.durability;
             return {
               ...prev,
-              walletNaira: nextWallet,
+              walletNaira: Math.max(0, prev.walletNaira - costNaira),
               bus: {
                 ...prev.bus,
                 heat: newHeat !== undefined ? newHeat : prev.bus.heat,
                 comfortMeter: newComfort !== undefined ? newComfort : prev.bus.comfortMeter,
-                durability: nextDurability,
-                upgrades: nextUpgrades,
+                durability: pDurability,
+                upgrades: pUpgrades,
               },
             };
           });
@@ -5090,14 +5206,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           walletNaira={gameState.walletNaira}
           onClose={() => setActiveNpc(null)}
           onSettleOrBuy={(cost, reward, msg) => {
-            setGameState((prev) => {
-              const nextWallet = Math.max(0, prev.walletNaira - cost + (reward?.cashNaira || 0));
-              onUpdateSave?.({ walletNaira: nextWallet });
-              return {
-                ...prev,
-                walletNaira: nextWallet,
-              };
-            });
+            const nextWallet = Math.max(0, gameStateRef.current.walletNaira - cost + (reward?.cashNaira || 0));
+            gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
+            onUpdateSave?.({ walletNaira: nextWallet });
+            setGameState((prev) => ({
+              ...prev,
+              walletNaira: Math.max(0, prev.walletNaira - cost + (reward?.cashNaira || 0)),
+            }));
             addFeedMessage(msg);
             setActiveNpc(null);
           }}
@@ -5117,28 +5232,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             addFeedMessage('⚠️ Insufficient cash to pay impound fine! Visit POS Lady or Bank.');
             return;
           }
+          const nextWallet = gameStateRef.current.walletNaira - amount;
+          gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
           soundEngine.playCoin();
-          setGameState((prev) => {
-            const nextWallet = prev.walletNaira - amount;
-            onUpdateSave?.({ walletNaira: nextWallet });
-            return { ...prev, walletNaira: nextWallet };
-          });
+          onUpdateSave?.({ walletNaira: nextWallet });
+          setGameState((prev) => ({ ...prev, walletNaira: prev.walletNaira - amount }));
           setImpoundFineDue(0);
           setImpoundReason('');
           addFeedMessage(`✅ IMPOUND RELEASED: Paid ₦${amount.toLocaleString()} fine to LASTMA! Vehicle cleared.`);
         }}
         onBuyRoadClearancePass={() => {
           const cost = 25000;
-          if (gameState.walletNaira < cost) {
+          if (gameStateRef.current.walletNaira < cost) {
             addFeedMessage('⚠️ Insufficient funds for Road Clearance Pass! Need ₦25,000.');
             return;
           }
+          const nextWallet = gameStateRef.current.walletNaira - cost;
+          gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
           soundEngine.playCoin();
-          setGameState((prev) => {
-            const nextWallet = prev.walletNaira - cost;
-            onUpdateSave?.({ walletNaira: nextWallet });
-            return { ...prev, walletNaira: nextWallet };
-          });
+          onUpdateSave?.({ walletNaira: nextWallet });
+          setGameState((prev) => ({ ...prev, walletNaira: prev.walletNaira - cost }));
           setHasRoadClearancePass(true);
           addFeedMessage('🛡️ OFFICIAL ROAD CLEARANCE PASS ISSUED: Immune to LASTMA towing & fines for today!');
         }}
@@ -5160,7 +5273,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       {activeCheckpointBribe && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="fixed inset-0 z-[90] bg-stone-950/80 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto"
+          className="fixed inset-0 z-[90] bg-stone-950/90 flex items-center justify-center p-4 pointer-events-auto"
         >
           <div className="w-full max-w-sm bg-stone-900 border-2 border-blue-500/80 rounded-3xl p-5 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
@@ -5192,15 +5305,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 disabled={gameState.walletNaira < activeCheckpointBribe.bribeAmount}
                 onClick={() => {
                   const bribe = activeCheckpointBribe.bribeAmount;
-                  if (gameState.walletNaira < bribe) return;
+                  if (gameStateRef.current.walletNaira < bribe) return;
+                  const nextWallet = Math.max(0, gameStateRef.current.walletNaira - bribe);
+                  gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
                   soundEngine.playCoin();
                   bribesSettledRef.current += bribe;
                   triggerCashToast(-bribe, `-₦${bribe.toLocaleString()} Checkpoint Settled`);
-                  setGameState((prev) => {
-                    const nextWallet = Math.max(0, prev.walletNaira - bribe);
-                    onUpdateSave?.({ walletNaira: nextWallet });
-                    return { ...prev, walletNaira: nextWallet };
-                  });
+                  onUpdateSave?.({ walletNaira: nextWallet });
+                  setGameState((prev) => ({
+                    ...prev,
+                    walletNaira: Math.max(0, prev.walletNaira - bribe),
+                  }));
                   addFeedMessage(`💸 SETTLED CHECKPOINT: Paid ₦${bribe.toLocaleString()} at ${activeCheckpointBribe.locationName}. Road clear!`);
                   activeCheckpointBribeRef.current = false;
                   setActiveCheckpointBribe(null);
@@ -5221,17 +5336,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     soundEngine.playHorn(false);
                     addFeedMessage(`🛡️ CHECKPOINT ARGUED DOWN: Officer backed off at ${activeCheckpointBribe.locationName}! ₦0 paid.`);
                   } else {
-                    const ticketCost = Math.min(gameState.walletNaira, 2500);
+                    const ticketCost = Math.min(gameStateRef.current.walletNaira, 2500);
+                    const nextWallet = Math.max(0, gameStateRef.current.walletNaira - ticketCost);
+                    gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
                     bribesSettledRef.current += ticketCost;
                     soundEngine.playSiren(false);
                     if (ticketCost > 0) {
                       triggerCashToast(-ticketCost, `-₦${ticketCost.toLocaleString()} Official Fine`);
                     }
-                    setGameState((prev) => {
-                      const nextWallet = Math.max(0, prev.walletNaira - ticketCost);
-                      onUpdateSave?.({ walletNaira: nextWallet });
-                      return { ...prev, walletNaira: nextWallet };
-                    });
+                    onUpdateSave?.({ walletNaira: nextWallet });
+                    setGameState((prev) => ({
+                      ...prev,
+                      walletNaira: Math.max(0, prev.walletNaira - ticketCost),
+                    }));
                     if (ticketCost < 2500) {
                       setImpoundFineDue((d) => d + (2500 - ticketCost));
                       setImpoundReason(`UNPAID CHECKPOINT TICKET AT ${activeCheckpointBribe.locationName.toUpperCase()}`);

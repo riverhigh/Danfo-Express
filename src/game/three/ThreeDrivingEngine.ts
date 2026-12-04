@@ -16,7 +16,8 @@ import {
   createBankQueueDisplayTexture,
   createPosUmbrellaSignTexture,
   createCustomCarShopTexture,
-  createPoliceLastmaSignTexture
+  createPoliceLastmaSignTexture,
+  isSharedCachedTexture
 } from './textures';
 import { getCustomBillboards, createBillboardTexture, BillboardAd } from '../billboards';
 import { RoadManager, StreetNavigationTelemetry } from './RoadManager';
@@ -245,6 +246,10 @@ export class ThreeDrivingEngine {
   private isSoftwareGl: boolean = false;
   private _tmpVecA: THREE.Vector3 = new THREE.Vector3();
   private _tmpVecB: THREE.Vector3 = new THREE.Vector3();
+  private _tmpBox3: THREE.Box3 = new THREE.Box3();
+  private _tmpBoxSize: THREE.Vector3 = new THREE.Vector3(2.4, 2.6, 5.4);
+  private _lastCamFov: number = -1;
+  private _lastCamAspect: number = -1;
   private _originZero: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
   private _chassisPos: THREE.Vector3 = new THREE.Vector3();
   private policeCheckpoints: Array<{
@@ -392,6 +397,7 @@ export class ThreeDrivingEngine {
           (dbg ? probeGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') || probeGl.getParameter(probeGl.RENDERER) || ''
         );
         this.isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
+        probeGl.getExtension('WEBGL_lose_context')?.loseContext();
       }
     } catch {}
 
@@ -1114,12 +1120,9 @@ export class ThreeDrivingEngine {
     pricePerLiter: number;
   } | null {
     if (!this.busRoot) return null;
-    const busBox = new THREE.Box3().setFromCenterAndSize(
-      this.busRoot.position,
-      new THREE.Vector3(2.4, 2.6, 5.4)
-    );
+    this._tmpBox3.setFromCenterAndSize(this.busRoot.position, this._tmpBoxSize);
     for (const zone of this.gasStationZones) {
-      if (zone.box.intersectsBox(busBox)) {
+      if (zone.box.intersectsBox(this._tmpBox3)) {
         return {
           id: zone.id,
           name: zone.name,
@@ -1142,12 +1145,9 @@ export class ThreeDrivingEngine {
     compoundZ: number;
   } | null {
     if (!this.busRoot) return null;
-    const busBox = new THREE.Box3().setFromCenterAndSize(
-      this.busRoot.position,
-      new THREE.Vector3(2.4, 2.6, 5.4)
-    );
+    this._tmpBox3.setFromCenterAndSize(this.busRoot.position, this._tmpBoxSize);
     for (const zone of this.mechanicCompoundZones) {
-      if (zone.box.intersectsBox(busBox)) {
+      if (zone.box.intersectsBox(this._tmpBox3)) {
         return {
           id: zone.id,
           name: zone.name,
@@ -1170,12 +1170,9 @@ export class ThreeDrivingEngine {
     activeBusCount: number;
   } | null {
     if (!this.busRoot) return null;
-    const busBox = new THREE.Box3().setFromCenterAndSize(
-      this.busRoot.position,
-      new THREE.Vector3(2.4, 2.6, 5.4)
-    );
+    this._tmpBox3.setFromCenterAndSize(this.busRoot.position, this._tmpBoxSize);
     for (const zone of this.oshodiBrtStationZones) {
-      if (zone.box.intersectsBox(busBox)) {
+      if (zone.box.intersectsBox(this._tmpBox3)) {
         return {
           id: zone.id,
           name: zone.name,
@@ -1344,7 +1341,9 @@ export class ThreeDrivingEngine {
    */
   private setupPhysics() {
     RapierPhysicsEngine.getInstance().then((engine) => {
+      if (this.isDisposed) return;
       this.rapierPhysics = engine;
+      engine.clearStaticColliders();
       const shortcutGroundCoords: Array<[number, number, number, number]> = [
         [-18.5, 3210, 16, 540],
         [-14.5, 210, 14, 60],
@@ -10114,7 +10113,7 @@ export class ThreeDrivingEngine {
       this.camera.rotation.x = pitch;
       this.camera.rotation.z = 0;
       this.camera.fov = 70 + portraitFovBoost;
-      this.camera.updateProjectionMatrix();
+      this.updateCameraProjectionIfNeeded();
     } else {
       this.wasSteppedDown = false;
       if (this.driverCharacterGroup) {
@@ -10138,7 +10137,7 @@ export class ThreeDrivingEngine {
         this.camera.up.set(0, 0, 1);
         this.camera.lookAt(this._tmpVecB);
         this.camera.fov = 52 + portraitFovBoost * 0.6;
-        this.camera.updateProjectionMatrix();
+        this.updateCameraProjectionIfNeeded();
       } else if (params.cameraMode === 'THIRD_PERSON') {
         this.camera.up.set(0, 1, 0);
         const isReversing = gear === 'R';
@@ -10186,7 +10185,7 @@ export class ThreeDrivingEngine {
           this.busRoot.position.y + lookAheadY - (isBraking ? 0.1 : 0),
           this.busRoot.position.z + Math.cos(this.busHeadingYaw) * lookAheadDist
         );
-        this.camera.updateProjectionMatrix();
+        this.updateCameraProjectionIfNeeded();
       } else if (params.cameraMode === 'CABIN_VIEW' || (params.cameraMode as any) === 'CABIN_1ST') {
         this.camera.up.set(0, 1, 0);
         const headBob = speedKmH > 10 ? Math.sin(Date.now() * 0.02) * 0.005 : 0;
@@ -10203,7 +10202,7 @@ export class ThreeDrivingEngine {
         this.camera.rotation.x = userPitch;
         this.camera.rotation.z = 0;
         this.camera.fov = 78 + portraitFovBoost * 0.5;
-        this.camera.updateProjectionMatrix();
+        this.updateCameraProjectionIfNeeded();
       } else if (params.cameraMode === 'ORBIT') {
         this.camera.up.set(0, 1, 0);
         const orbitDist = (isKekeVehicle ? 5.2 : isCompactVehicle ? 7.2 : 8.6) + (isPortrait ? 1.4 : 0);
@@ -10217,7 +10216,7 @@ export class ThreeDrivingEngine {
         this._tmpVecB.set(this.busRoot.position.x, this.busRoot.position.y + (isKekeVehicle ? 0.55 : 1.35), this.busRoot.position.z);
         this.camera.lookAt(this._tmpVecB);
         this.camera.fov = 62 + portraitFovBoost * 0.7;
-        this.camera.updateProjectionMatrix();
+        this.updateCameraProjectionIfNeeded();
       } else {
         this.camera.up.set(0, 1, 0);
         const headBob = speedKmH > 10 ? Math.sin(Date.now() * 0.02) * 0.005 : 0;
@@ -10245,7 +10244,7 @@ export class ThreeDrivingEngine {
         this.camera.rotation.x = -0.035 + pitchG + clampedLookPitch;
         this.camera.rotation.z = 0;
         this.camera.fov = this.smoothedFirstPersonFov;
-        this.camera.updateProjectionMatrix();
+        this.updateCameraProjectionIfNeeded();
       }
     }
 
@@ -11924,6 +11923,17 @@ export class ThreeDrivingEngine {
     };
   }
 
+  private updateCameraProjectionIfNeeded() {
+    if (
+      Math.abs(this.camera.fov - this._lastCamFov) > 0.02 ||
+      Math.abs(this.camera.aspect - this._lastCamAspect) > 0.0005
+    ) {
+      this._lastCamFov = this.camera.fov;
+      this._lastCamAspect = this.camera.aspect;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
   public dispose() {
     if (this.isDisposed) return;
     this.isDisposed = true;
@@ -11936,19 +11946,46 @@ export class ThreeDrivingEngine {
       this.roadManager.dispose();
     }
     try {
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
       this.scene.traverse((obj: any) => {
-        if (obj.isMesh) {
-          obj.geometry?.dispose?.();
+        if (obj.isMesh || obj.isPoints || obj.isLine) {
+          if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+            disposedGeos.add(obj.geometry);
+            obj.geometry.dispose?.();
+          }
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (const m of mats) {
-            if (m) {
-              m.map?.dispose?.();
+            if (m && !disposedMats.has(m)) {
+              disposedMats.add(m);
+              if (m.map && !isSharedCachedTexture(m.map)) {
+                m.map.dispose?.();
+              }
+              if (m.emissiveMap && !isSharedCachedTexture(m.emissiveMap)) {
+                m.emissiveMap.dispose?.();
+              }
               m.dispose?.();
             }
           }
         }
       });
+      this.scene.clear();
     } catch {}
+    this.trafficMeshes = [];
+    this.trafficNightGroups = [];
+    this.junctionMeshes = [];
+    this.gasStationMeshes = [];
+    this.billboardMeshes = [];
+    this.shopMeshes = [];
+    this.ambientPedestrians = [];
+    this.brtStationShuttleBuses = [];
+    this.brtStationCommuterSwarms = [];
+    this.oshodiMarketTraffic = [];
+    this.roadSegments = [];
+    this.cabinPassengerMeshes = [];
+    this.policeCheckpoints = [];
+    this.policeGuardMeshes = [];
+    this.bankQueueCustomers = [];
     try {
       this.renderer.dispose();
     } catch {}

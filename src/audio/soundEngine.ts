@@ -10,6 +10,22 @@ class DanfoSoundEngine {
   private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
   private isMuted: boolean = false;
+  private noiseBufferCache: Map<string, AudioBuffer> = new Map();
+
+  private getNoiseBuffer(key: string, durationSec: number, shapeFn: (i: number, sr: number, len: number) => number): AudioBuffer | null {
+    if (!this.ctx) return null;
+    const cacheKey = `${key}:${this.ctx.sampleRate}`;
+    const existing = this.noiseBufferCache.get(cacheKey);
+    if (existing) return existing;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * durationSec));
+    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = shapeFn(i, this.ctx.sampleRate, len);
+    }
+    this.noiseBufferCache.set(cacheKey, buffer);
+    return buffer;
+  }
 
   private initCtx() {
     if (!this.ctx && typeof window !== 'undefined') {
@@ -248,11 +264,8 @@ class DanfoSoundEngine {
     if (!this.ctx) return;
 
     const t = this.ctx.currentTime;
-    const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.2, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < buffer.length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * (i / buffer.length));
-    }
+    const buffer = this.getNoiseBuffer('splash', 0.2, (i, _sr, len) => (Math.random() * 2 - 1) * Math.sin(Math.PI * (i / len)));
+    if (!buffer) return;
     const noise = this.ctx.createBufferSource();
     noise.buffer = buffer;
 
@@ -309,11 +322,8 @@ class DanfoSoundEngine {
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const noise = this.ctx.createBufferSource();
-    const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.1, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < buffer.length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.02));
-    }
+    const buffer = this.getNoiseBuffer('slap1', 0.1, (i, sr) => (Math.random() * 2 - 1) * Math.exp(-i / (sr * 0.02)));
+    if (!buffer) return;
     noise.buffer = buffer;
 
     const gain = this.ctx.createGain();
@@ -339,11 +349,8 @@ class DanfoSoundEngine {
       const t2 = this.ctx.currentTime;
       const osc2 = this.ctx.createOscillator();
       const noise2 = this.ctx.createBufferSource();
-      const buffer2 = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.08, this.ctx.sampleRate);
-      const data2 = buffer2.getChannelData(0);
-      for (let i = 0; i < buffer2.length; i++) {
-        data2[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.02));
-      }
+      const buffer2 = this.getNoiseBuffer('slap2', 0.08, (i, sr) => (Math.random() * 2 - 1) * Math.exp(-i / (sr * 0.02)));
+      if (!buffer2) return;
       noise2.buffer = buffer2;
 
       const gain2 = this.ctx.createGain();
@@ -376,11 +383,8 @@ class DanfoSoundEngine {
     const t = this.ctx.currentTime;
     
     // 1. Sliding roller rumble
-    const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.28, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < buffer.length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * (i / buffer.length));
-    }
+    const buffer = this.getNoiseBuffer('doorSlide', 0.28, (i, _sr, len) => (Math.random() * 2 - 1) * Math.sin(Math.PI * (i / len)));
+    if (!buffer) return;
     const noise = this.ctx.createBufferSource();
     noise.buffer = buffer;
 
@@ -428,11 +432,8 @@ class DanfoSoundEngine {
     if (!this.ctx) return;
 
     const t = this.ctx.currentTime;
-    const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.35, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < buffer.length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.15));
-    }
+    const buffer = this.getNoiseBuffer('airBrake', 0.35, (i, sr) => (Math.random() * 2 - 1) * Math.exp(-i / (sr * 0.15)));
+    if (!buffer) return;
     const noise = this.ctx.createBufferSource();
     noise.buffer = buffer;
 
@@ -1062,17 +1063,13 @@ class DanfoSoundEngine {
     const t = this.ctx.currentTime;
     const notesToCount = 24; // 24 rapid paper snaps over 0.72s
 
+    const sharedPaperSnapBuf = this.getNoiseBuffer('billSnap', 0.018, (j, sr) => (Math.random() * 2 - 1) * Math.exp(-j / (sr * 0.005)));
     for (let i = 0; i < notesToCount; i++) {
       const noteTime = t + i * 0.028;
 
-      // Short crisp paper snap noise burst
-      const buffer = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * 0.018), this.ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let j = 0; j < buffer.length; j++) {
-        data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (this.ctx.sampleRate * 0.005));
-      }
+      if (!sharedPaperSnapBuf) continue;
       const noise = this.ctx.createBufferSource();
-      noise.buffer = buffer;
+      noise.buffer = sharedPaperSnapBuf;
 
       const filter = this.ctx.createBiquadFilter();
       filter.type = 'bandpass';

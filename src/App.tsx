@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   useGameSave,
   SaveData,
@@ -273,6 +273,9 @@ export default function App() {
       isPaused: false,
     };
   });
+
+  const gameStateRef = useRef<GameState>(gameState);
+  gameStateRef.current = gameState;
 
   const launchTutorialDrive = useCallback(
     (sourceSave?: SaveData) => {
@@ -944,6 +947,19 @@ export default function App() {
     (terminalReached: boolean = true, summary?: ShiftLedgerSummary) => {
       soundEngine.stopEngine();
 
+      const snap = gameStateRef.current;
+      const finalWallet = snap.walletNaira;
+      const finalCred = snap.streetCred;
+      const nextTotalShifts = (snap.totalShiftsCompleted || 0) + 1;
+      const requiresDeposit = finalWallet > 5000;
+
+      updateSave({
+        walletNaira: finalWallet,
+        streetCred: finalCred,
+        totalShiftsCompleted: nextTotalShifts,
+        needsEndOfDayDeposit: requiresDeposit,
+      });
+
       setGameState((prev) => {
         const faresCollected = Math.round(summary ? summary.faresCollected : prev.conductor.collectedCash);
         const waybillEarnings = Math.round(summary ? summary.waybillEarnings : 0);
@@ -954,7 +970,10 @@ export default function App() {
         const netProfit = faresCollected + waybillEarnings - fuelAndRepairsCost - bribesSettled;
         const earnedCred = Math.floor(passengersDelivered / 5);
         const currentDay = prev.dayNumber || 1;
-        const requiresDeposit = prev.walletNaira > 5000;
+        const prevWallet = prev.walletNaira;
+        const prevCred = prev.streetCred;
+        const prevRequiresDeposit = prevWallet > 5000;
+        const prevTotalShifts = (prev.totalShiftsCompleted || 0) + 1;
 
         const result: ShiftResultData = {
           shiftId: prev.activeShift.id,
@@ -975,25 +994,14 @@ export default function App() {
           terminalReached: terminalReached,
         };
 
-        const finalWallet = prev.walletNaira;
-        const finalCred = prev.streetCred;
-        const nextTotalShifts = (prev.totalShiftsCompleted || 0) + 1;
-
-        updateSave({
-          walletNaira: finalWallet,
-          streetCred: finalCred,
-          totalShiftsCompleted: nextTotalShifts,
-          needsEndOfDayDeposit: requiresDeposit,
-        });
-
         return {
           ...prev,
-          walletNaira: finalWallet,
-          streetCred: finalCred,
-          needsEndOfDayDeposit: requiresDeposit,
+          walletNaira: prevWallet,
+          streetCred: prevCred,
+          needsEndOfDayDeposit: prevRequiresDeposit,
           screen: 'SHIFT_RESULTS',
           lastShiftResult: result,
-          totalShiftsCompleted: nextTotalShifts,
+          totalShiftsCompleted: prevTotalShifts,
         };
       });
     },
@@ -1327,7 +1335,7 @@ export default function App() {
         className={`min-h-14 py-2 sm:py-0 sm:h-16 border-b px-3 sm:px-6 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4 z-50 shrink-0 transition-colors ${
           gameState.screen === 'SHIFT_ACTIVE'
             ? 'hidden'
-            : 'bg-stone-900/95 border-stone-800 backdrop-blur-md shadow-xl'
+            : 'bg-stone-900/95 border-stone-800 shadow-xl'
         }`}
       >
         {/* Zone 1: Brand Wordmark */}
@@ -1416,7 +1424,7 @@ export default function App() {
             {/* 1. SINGLE PLAYER VIEW                                        */}
             {/* ──────────────────────────────────────────────────────────── */}
             {mainMenuTab === 'SINGLE_PLAYER' && (
-              <div className="bg-stone-900/95 border-2 border-stone-800 rounded-3xl p-4 sm:p-8 space-y-5 sm:space-y-6 shadow-2xl backdrop-blur-md">
+              <div className="bg-stone-900/95 border-2 border-stone-800 rounded-3xl p-4 sm:p-8 space-y-5 sm:space-y-6 shadow-2xl">
                 {/* Hero Header */}
                 <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b border-stone-800/80 pb-4 sm:pb-5">
                   <div className="flex items-center gap-3 sm:gap-4 min-w-0">
@@ -2414,7 +2422,7 @@ export default function App() {
 
       {/* CONDUCTOR HIRING MODAL */}
       {isConductorModalOpen && (
-        <div className="fixed inset-0 z-50 bg-stone-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-stone-950/90 flex items-center justify-center p-4">
           <div className="bg-stone-900 border-2 border-amber-400/60 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <div>

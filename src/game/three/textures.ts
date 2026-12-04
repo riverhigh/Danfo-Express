@@ -11,6 +11,26 @@ let cachedNairaTex: THREE.CanvasTexture | null = null;
 const facadeTextureCache = new Map<string, THREE.CanvasTexture>();
 const signboardTextureCache = new Map<string, THREE.CanvasTexture>();
 const busStopSignTextureCache = new Map<string, THREE.CanvasTexture>();
+const bankSignTextureCache = new Map<string, THREE.CanvasTexture>();
+const highwayGantryTextureCache = new Map<string, THREE.CanvasTexture>();
+const roundaboutSignTextureCache = new Map<string, THREE.CanvasTexture>();
+const sharedTextureSet = new Set<THREE.Texture>();
+
+function registerSharedTexture(tex: THREE.CanvasTexture): THREE.CanvasTexture {
+  sharedTextureSet.add(tex);
+  return tex;
+}
+
+export function isSharedCachedTexture(tex: THREE.Texture | null | undefined): boolean {
+  if (!tex) return false;
+  return (
+    tex === cachedAsphaltTex ||
+    tex === cachedCurbTex ||
+    tex === cachedDashboardTex ||
+    tex === cachedNairaTex ||
+    sharedTextureSet.has(tex)
+  );
+}
 
 export function createAsphaltTexture(): THREE.CanvasTexture {
   if (cachedAsphaltTex) return cachedAsphaltTex;
@@ -47,7 +67,7 @@ export function createAsphaltTexture(): THREE.CanvasTexture {
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(2, 16);
-  cachedAsphaltTex = texture;
+  cachedAsphaltTex = registerSharedTexture(texture);
   return texture;
 }
 
@@ -72,7 +92,7 @@ export function createCurbTexture(): THREE.CanvasTexture {
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(16, 1);
-  cachedCurbTex = texture;
+  cachedCurbTex = registerSharedTexture(texture);
   return texture;
 }
 
@@ -119,7 +139,7 @@ export function createBuildingFacadeTexture(name: string, accentColor: string): 
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  facadeTextureCache.set(cacheKey, texture);
+  facadeTextureCache.set(cacheKey, registerSharedTexture(texture));
   return texture;
 }
 
@@ -151,7 +171,7 @@ export function createSignboardTexture(text: string, subtext: string, bgColor: s
   ctx.fillText(subtext, 256, 120, 480);
 
   const texture = new THREE.CanvasTexture(canvas);
-  signboardTextureCache.set(cacheKey, texture);
+  signboardTextureCache.set(cacheKey, registerSharedTexture(texture));
   return texture;
 }
 
@@ -218,7 +238,7 @@ export function createBusStopSignTexture(
   );
 
   const texture = new THREE.CanvasTexture(canvas);
-  busStopSignTextureCache.set(cacheKey, texture);
+  busStopSignTextureCache.set(cacheKey, registerSharedTexture(texture));
   return texture;
 }
 
@@ -363,7 +383,7 @@ export function createDashboardClusterTexture(): THREE.CanvasTexture {
   ctx.fillText('BEAM', 325, 36);
 
   const tex = new THREE.CanvasTexture(canvas);
-  cachedDashboardTex = tex;
+  cachedDashboardTex = registerSharedTexture(tex);
   return tex;
 }
 
@@ -407,11 +427,9 @@ export function createNairaNoteTexture(): THREE.CanvasTexture {
   ctx.fillRect(80, 6, 14, 116);
 
   const tex = new THREE.CanvasTexture(canvas);
-  cachedNairaTex = tex;
+  cachedNairaTex = registerSharedTexture(tex);
   return tex;
 }
-
-const bankSignTextureCache = new Map<string, THREE.CanvasTexture>();
 
 export function createBankCorporateTexture(
   bankName: string = 'EKO ZENITH BANK',
@@ -461,7 +479,7 @@ export function createBankCorporateTexture(
   ctx.fillText('WALK-IN TELLER WITHDRAWAL (>₦100,000) • SAFE & SECURE', 256, 150);
 
   const tex = new THREE.CanvasTexture(canvas);
-  bankSignTextureCache.set(cacheKey, tex);
+  bankSignTextureCache.set(cacheKey, registerSharedTexture(tex));
   return tex;
 }
 
@@ -635,6 +653,10 @@ export function createHighwayGantrySignTexture(
   leftDest: string = 'IKORODU / OJOTA',
   rightDest: string = 'AIRPORT RD / IKEJA ALONG'
 ): THREE.CanvasTexture {
+  const cacheKey = `${mainDest}::${leftDest}::${rightDest}`;
+  const existing = highwayGantryTextureCache.get(cacheKey);
+  if (existing) return existing;
+
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 256;
@@ -678,12 +700,17 @@ export function createHighwayGantrySignTexture(
   ctx.textAlign = 'center';
   ctx.fillText('🚦 MAINTAIN 50 KM/H SPEED LIMIT • COMPLY WITH TRAFFIC SIGNALS', 512, 218);
 
-  return new THREE.CanvasTexture(canvas);
+  const tex = registerSharedTexture(new THREE.CanvasTexture(canvas));
+  highwayGantryTextureCache.set(cacheKey, tex);
+  return tex;
 }
 
 export function createRoundaboutSignTexture(
   name: string = 'MARYLAND INDEPENDENCE ROUNDABOUT'
 ): THREE.CanvasTexture {
+  const existing = roundaboutSignTextureCache.get(name);
+  if (existing) return existing;
+
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
@@ -724,5 +751,7 @@ export function createRoundaboutSignTexture(
   ctx.font = 'bold 16px sans-serif';
   ctx.fillText('YIELD TO TRAFFIC ON ROUNDABOUT RING', 256, 220);
 
-  return new THREE.CanvasTexture(canvas);
+  const tex = registerSharedTexture(new THREE.CanvasTexture(canvas));
+  roundaboutSignTextureCache.set(name, tex);
+  return tex;
 }

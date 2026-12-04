@@ -6,6 +6,7 @@ import {
   createRoundaboutSignTexture,
   createBusStopSignTexture,
   createCurbTexture,
+  isSharedCachedTexture,
 } from './textures';
 import { DEFAULT_JUNCTIONS } from '../config';
 import { TrafficLightSystem, TrafficLightTelemetry } from './TrafficLightSystem';
@@ -180,7 +181,9 @@ export class RoadManager {
       if (oldestKey !== undefined) {
         const oldTex = this.textureCache.get(oldestKey);
         this.textureCache.delete(oldestKey);
-        oldTex?.dispose();
+        if (oldTex && !isSharedCachedTexture(oldTex)) {
+          oldTex.dispose();
+        }
       }
     }
     this.textureCache.set(key, tex);
@@ -1414,8 +1417,21 @@ export class RoadManager {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (const m of mats) {
             if (!sharedMats.has(m)) {
-              if (m.map && !cachedTextures.has(m.map) && typeof m.map.dispose === 'function') {
+              if (
+                m.map &&
+                !cachedTextures.has(m.map) &&
+                !isSharedCachedTexture(m.map) &&
+                typeof m.map.dispose === 'function'
+              ) {
                 m.map.dispose();
+              }
+              if (
+                m.emissiveMap &&
+                !cachedTextures.has(m.emissiveMap) &&
+                !isSharedCachedTexture(m.emissiveMap) &&
+                typeof m.emissiveMap.dispose === 'function'
+              ) {
+                m.emissiveMap.dispose();
               }
               m.dispose();
             }
@@ -1429,9 +1445,15 @@ export class RoadManager {
     this.tiles.forEach((tile) => this.disposeTileSafely(tile));
     this.tiles.clear();
     this.trafficLights.dispose();
-    this.textureCache.forEach((tex) => tex.dispose());
+    this.textureCache.forEach((tex) => {
+      if (!isSharedCachedTexture(tex)) {
+        tex.dispose();
+      }
+    });
     this.textureCache.clear();
-    this.sharedAsphaltMat.map?.dispose();
+    if (this.sharedAsphaltMat.map && !isSharedCachedTexture(this.sharedAsphaltMat.map)) {
+      this.sharedAsphaltMat.map.dispose();
+    }
     this.sharedAsphaltMat.dispose();
     this.sharedSideStreetMat.dispose();
     this.sharedGutterWallMat.dispose();

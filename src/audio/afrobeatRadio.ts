@@ -11,6 +11,7 @@ class AfrobeatRadioEngine {
   private masterGain: GainNode | null = null;
   private step: number = 0;
   private volume: number = 0.25;
+  private cachedShakerBuffer: AudioBuffer | null = null;
 
   private initCtx() {
     if (!this.ctx && typeof window !== 'undefined') {
@@ -123,13 +124,17 @@ class AfrobeatRadioEngine {
 
     // 3. Shaker / Shekere rhythm (continuous high frequency sizzle)
     if (this.step % 2 === 0) {
-      const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.04, this.ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < buffer.length; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.01));
+      if (!this.cachedShakerBuffer || this.cachedShakerBuffer.sampleRate !== this.ctx.sampleRate) {
+        const len = Math.max(1, Math.floor(this.ctx.sampleRate * 0.04));
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < buf.length; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.01));
+        }
+        this.cachedShakerBuffer = buf;
       }
       const noise = this.ctx.createBufferSource();
-      noise.buffer = buffer;
+      noise.buffer = this.cachedShakerBuffer;
       const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0.08, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
