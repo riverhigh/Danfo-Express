@@ -136,6 +136,7 @@ interface ThreeDrivingSimulatorProps {
   onCompleteTutorialDrive?: () => void;
   towRequest?: { id: number; destType: 'GAS' | 'MECHANIC'; destName: string; feeNaira: number } | null;
   onTowComplete?: () => void;
+  playerGender?: 'MALE' | 'FEMALE';
   equippedOutfitId?: string;
   ownedOutfitIds?: string[];
   onEquipOutfit?: (outfitId: string) => void;
@@ -164,6 +165,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onCompleteTutorialDrive,
   towRequest,
   onTowComplete,
+  playerGender = 'MALE',
   equippedOutfitId = 'lagos_hustler',
   ownedOutfitIds = ['lagos_hustler'],
   onEquipOutfit,
@@ -768,11 +770,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     if (!mountRef.current) return;
     let engine: ThreeDrivingEngine | null = null;
     try {
-      engine = new ThreeDrivingEngine(mountRef.current, gameState.bus.id);
+      engine = new ThreeDrivingEngine(
+        mountRef.current,
+        gameState.bus.id,
+        playerGender,
+        previewOutfitId || equippedOutfitId
+      );
       engineRef.current = engine;
       engine.setMirrorCanvases(null, null, miniMapCanvasRef.current);
       engine.setVehicleAppearance(busColorHex, busStripeColorHex);
-      engine.setPlayerOutfit(equippedOutfitId);
+      engine.setPlayerOutfit(previewOutfitId || equippedOutfitId);
       if ((gameStateRef.current.distanceTraveledMeters || 0) < 10) {
         const storyActive = Boolean(gameStateRef.current.tutorialSafehouse?.active);
         const mpState = useMultiplayerStore.getState();
@@ -813,6 +820,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       engineRef.current.setVehicleAppearance(busColorHex, busStripeColorHex);
     }
   }, [busColorHex, busStripeColorHex]);
+
+  useEffect(() => {
+    if (engineRef.current) {
+      engineRef.current.setPlayerGender(playerGender);
+    }
+  }, [playerGender]);
 
   useEffect(() => {
     if (engineRef.current) {
@@ -3945,6 +3958,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               headingYaw: sim.headingYaw,
               walkThirdPerson: walkCameraModeRef.current !== 'EYES',
               walkCameraMode: walkCameraModeRef.current,
+              playerGender,
               equippedOutfitId: previewOutfitIdRef.current || equippedOutfitId,
               angstyStopUids: angstyStopUidsRef.current,
               gear: inp.gear,

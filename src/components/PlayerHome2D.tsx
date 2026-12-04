@@ -3,12 +3,14 @@ import * as THREE from 'three';
 import {
   Armchair,
   Bed,
+  Check,
   Clock,
   Eye,
   EyeOff,
   Lock,
   LogOut,
   RotateCcw,
+  Shirt,
   ShoppingBag,
   Smartphone,
   Sparkles,
@@ -17,7 +19,9 @@ import {
   Utensils,
   Zap,
 } from 'lucide-react';
-import { GameState } from '../types/game';
+import { GameState, PlayerOutfit } from '../types/game';
+import { PLAYER_OUTFITS } from '../game/config';
+import { buildStylizedHuman, isSharedHumanResource } from '../game/three/ProceduralHuman';
 import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
 
@@ -25,6 +29,11 @@ interface PlayerHome2DProps {
   gameState: GameState;
   homeTierIndex?: number;
   ownedFurniture?: string[];
+  playerGender?: 'MALE' | 'FEMALE';
+  equippedOutfitId?: string;
+  ownedOutfitIds?: string[];
+  onEquipOutfit?: (outfitId: string) => void;
+  onBuyOutfit?: (outfit: PlayerOutfit) => boolean;
   onUpdateHomeState?: (updates: { homeTierIndex?: number; ownedFurniture?: string[] }) => void;
   onUpdateWalletAndCred: (walletDelta: number, credDelta?: number, staminaSet?: number) => void;
   onGoToDrive: () => void;
@@ -280,6 +289,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   gameState,
   homeTierIndex = 0,
   ownedFurniture = [],
+  playerGender = 'MALE',
+  equippedOutfitId = 'lagos_hustler',
+  ownedOutfitIds = ['lagos_hustler'],
+  onEquipOutfit,
+  onBuyOutfit,
   onUpdateHomeState,
   onUpdateWalletAndCred,
   onGoToDrive,
@@ -302,11 +316,17 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [statusToast, setStatusToast] = useState<string>(
     'Starter Single Room: Floor mat only. Hustle to upgrade & furnish.'
   );
-  const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE'>('NONE');
+  const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE'>('NONE');
   const [showSleepPicker, setShowSleepPicker] = useState<boolean>(false);
   const [unlockedTierIndex, setUnlockedTierIndex] = useState<number>(homeTierIndex);
   const [furnitureIds, setFurnitureIds] = useState<string[]>(ownedFurniture);
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
+  const avatarContainerRef = useRef<THREE.Group | null>(null);
+  const humanMeshRef = useRef<THREE.Group | null>(null);
+  const equippedOutfitIdRef = useRef<string>(equippedOutfitId);
+  const playerGenderRef = useRef<'MALE' | 'FEMALE'>(playerGender);
+  equippedOutfitIdRef.current = equippedOutfitId;
+  playerGenderRef.current = playerGender;
 
   useEffect(() => {
     setUnlockedTierIndex(homeTierIndex);
@@ -389,6 +409,39 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       }
     });
   }, [furnitureIds]);
+
+  // Sync stylized 3D player avatar inside the house when outfit or gender changes
+  useEffect(() => {
+    const containerGroup = avatarContainerRef.current;
+    if (!containerGroup) return;
+    if (humanMeshRef.current) {
+      containerGroup.remove(humanMeshRef.current);
+      humanMeshRef.current.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry && !isSharedHumanResource(mesh.geometry)) {
+          mesh.geometry.dispose();
+        }
+        if (mesh.material) {
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach((m) => {
+              if (!isSharedHumanResource(m)) m.dispose();
+            });
+          } else if (!isSharedHumanResource(mesh.material)) {
+            mesh.material.dispose();
+          }
+        }
+      });
+    }
+    const activeOutfit = PLAYER_OUTFITS.find((o) => o.id === equippedOutfitId) || PLAYER_OUTFITS[0];
+    const nextHuman = buildStylizedHuman({
+      outfit: activeOutfit,
+      gender: playerGender,
+      withSelectionRing: true,
+      selectionRingColor: 0x34d399,
+    });
+    containerGroup.add(nextHuman);
+    humanMeshRef.current = nextHuman;
+  }, [equippedOutfitId, playerGender]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -1342,30 +1395,22 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       roomGroups.bathroom_minor.add(trashBin);
     }
 
-    // 16. LOW-POLY 3D DRIVER AVATAR IN THE APARTMENT
+    // 16. STYLIZED 3D DRIVER AVATAR IN THE APARTMENT (Synced with Boutique Outfits & Gender)
     const avatarGroup = new THREE.Group();
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.72, 0.32), flatMat('#facc15')); // Danfo yellow shirt
-    torso.position.y = 0.88;
-    torso.castShadow = true;
-    avatarGroup.add(torso);
-
-    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 1), flatMat('#78350f'));
-    head.position.y = 1.44;
-    head.castShadow = true;
-    avatarGroup.add(head);
-
-    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.52, 0.28), flatMat('#1e293b'));
-    legs.position.y = 0.26;
-    avatarGroup.add(legs);
-
-    const ringGeo = new THREE.RingGeometry(0.36, 0.48, 24);
-    const ringMat = new THREE.MeshBasicMaterial({ color: '#34d399', side: THREE.DoubleSide });
-    const footRing = new THREE.Mesh(ringGeo, ringMat);
-    footRing.rotation.x = -Math.PI / 2;
-    footRing.position.y = 0.06;
-    avatarGroup.add(footRing);
+    const initialOutfit =
+      PLAYER_OUTFITS.find((o) => o.id === equippedOutfitIdRef.current) || PLAYER_OUTFITS[0];
+    const initialHuman = buildStylizedHuman({
+      outfit: initialOutfit,
+      gender: playerGenderRef.current,
+      withSelectionRing: true,
+      selectionRingColor: 0x34d399,
+    });
+    avatarGroup.add(initialHuman);
+    avatarContainerRef.current = avatarGroup;
+    humanMeshRef.current = initialHuman;
 
     avatarGroup.position.set(playerPosRef.current.x, 0.04, playerPosRef.current.z);
+    avatarGroup.rotation.y = playerPosRef.current.yaw || 0;
     scene.add(avatarGroup);
 
     // 18. POINTER INTERACTION: Click floor to walk OR drag to orbit 3D isometric model
@@ -1464,21 +1509,36 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      // Move avatar smoothly toward target
+      // Move avatar smoothly toward target & animate articulated limbs
       const pos = playerPosRef.current;
       const tgt = playerTargetRef.current;
       const dx = tgt.x - pos.x;
       const dz = tgt.z - pos.z;
       const dist = Math.hypot(dx, dz);
+      const human = humanMeshRef.current;
+      const legL = human?.userData?.leftLeg as THREE.Object3D | undefined;
+      const legR = human?.userData?.rightLeg as THREE.Object3D | undefined;
+      const armL = human?.userData?.leftArm as THREE.Object3D | undefined;
+      const armR = human?.userData?.rightArm as THREE.Object3D | undefined;
+
       if (dist > 0.08) {
         const speed = 5.5;
         const step = Math.min(dist, speed * dt);
         pos.x += (dx / dist) * step;
         pos.z += (dz / dist) * step;
         pos.yaw = Math.atan2(dx, dz);
-        avatarGroup.position.set(pos.x, 0.04 + Math.abs(Math.sin(now * 0.012)) * 0.08, pos.z);
+        const swing = Math.sin(now * 0.014) * 0.52;
+        if (legL) legL.rotation.x = swing;
+        if (legR) legR.rotation.x = -swing;
+        if (armL) armL.rotation.x = -swing * 0.72;
+        if (armR) armR.rotation.x = swing * 0.72;
+        avatarGroup.position.set(pos.x, 0.04 + Math.abs(Math.sin(now * 0.014)) * 0.04, pos.z);
         avatarGroup.rotation.y = pos.yaw;
       } else {
+        if (legL) legL.rotation.x = 0;
+        if (legR) legR.rotation.x = 0;
+        if (armL) armL.rotation.x = 0;
+        if (armR) armR.rotation.x = 0;
         avatarGroup.position.set(pos.x, 0.04, pos.z);
       }
 
@@ -1499,13 +1559,22 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       window.removeEventListener('resize', onResize);
       if (resizeObserver) resizeObserver.disconnect();
 
+      avatarContainerRef.current = null;
+      humanMeshRef.current = null;
       texturesToDispose.forEach((t) => t.dispose());
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.geometry && !isSharedHumanResource(mesh.geometry)) {
+          mesh.geometry.dispose();
+        }
         if (mesh.material) {
-          if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
-          else mesh.material.dispose();
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach((m) => {
+              if (!isSharedHumanResource(m)) m.dispose();
+            });
+          } else if (!isSharedHumanResource(mesh.material)) {
+            mesh.material.dispose();
+          }
         }
       });
       renderer.dispose();
@@ -1717,6 +1786,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               </button>
 
               <button
+                onClick={() => setDrawerTab((t) => (t === 'WARDROBE' ? 'NONE' : 'WARDROBE'))}
+                className={`h-9 px-2.5 rounded-lg border text-[11px] font-mono font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  drawerTab === 'WARDROBE'
+                    ? 'bg-emerald-400 text-stone-950 border-emerald-300'
+                    : 'bg-emerald-500/12 hover:bg-emerald-500/20 border-emerald-400/35 text-emerald-300'
+                }`}
+              >
+                <Shirt className="w-3.5 h-3.5 shrink-0" />
+                <span className="tabular-nums">
+                  CLOTHINGS ({ownedOutfitIds.length}/{PLAYER_OUTFITS.length})
+                </span>
+              </button>
+
+              <button
                 onClick={() => setShowAllRoomsUnveiled((v) => !v)}
                 className={`h-9 px-2.5 rounded-lg border text-[11px] font-mono font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   showAllRoomsUnveiled
@@ -1788,6 +1871,100 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                           className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-amber-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-mono font-black shrink-0 cursor-pointer tabular-nums"
                         >
                           {!canBuyNext ? 'LOCKED' : `₦${tier.purchaseCostNaira.toLocaleString()}`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* WARDROBE / CLOTHINGS DRAWER */}
+          {drawerTab === 'WARDROBE' && (
+            <div className="absolute top-36 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[calc(100vw-24px)] bg-[#0D1017]/96 border border-emerald-500/45 rounded-2xl p-3.5 shadow-2xl">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-['Bungee'] text-emerald-300 flex items-center gap-1.5">
+                  <Shirt className="w-4 h-4 shrink-0" />
+                  <span>MY CLOTHINGS &amp; CLOSET</span>
+                </span>
+                <button
+                  onClick={() => setDrawerTab('NONE')}
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-stone-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                  aria-label="Close clothings drawer"
+                >
+                  ✕
+                </button>
+              </div>
+              <p className="text-[10px] font-mono text-stone-400 mb-2.5">
+                Change outfits right at home — updates your 3D character here and on the road!
+              </p>
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                {PLAYER_OUTFITS.map((outfit) => {
+                  const isOwned = ownedOutfitIds.includes(outfit.id) || outfit.priceNaira === 0;
+                  const isEquipped = equippedOutfitId === outfit.id;
+                  const canAfford = walletNaira >= outfit.priceNaira;
+
+                  return (
+                    <div
+                      key={outfit.id}
+                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2.5 ${
+                        isEquipped
+                          ? 'bg-emerald-500/15 border-emerald-400/60'
+                          : 'bg-[#131722] border-white/8'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <span
+                            className="w-3.5 h-6 rounded-l-md border border-white/20"
+                            style={{ backgroundColor: outfit.topColor }}
+                          />
+                          <span
+                            className="w-2.5 h-6 border-y border-white/20"
+                            style={{ backgroundColor: outfit.pantsColor }}
+                          />
+                          <span
+                            className="w-2 h-6 rounded-r-md border border-white/20"
+                            style={{ backgroundColor: outfit.accentColor }}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{outfit.name}</div>
+                          <div className="text-[10px] font-mono text-stone-400 truncate">
+                            {outfit.hairStyle.replace('_', ' ')} · {outfit.category}
+                          </div>
+                        </div>
+                      </div>
+
+                      {isEquipped ? (
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-mono font-bold flex items-center gap-1 shrink-0">
+                          <Check className="w-3 h-3" />
+                          <span>WEARING</span>
+                        </span>
+                      ) : isOwned ? (
+                        <button
+                          onClick={() => {
+                            onEquipOutfit?.(outfit.id);
+                            soundEngine.playCoin();
+                            setStatusToast(`👕 Put on ${outfit.name}!`);
+                          }}
+                          className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 text-[10px] font-mono font-black shrink-0 cursor-pointer"
+                        >
+                          WEAR
+                        </button>
+                      ) : (
+                        <button
+                          disabled={!canAfford || !onBuyOutfit}
+                          onClick={() => {
+                            if (onBuyOutfit && onBuyOutfit(outfit)) {
+                              soundEngine.playUpgradeChime();
+                              setStatusToast(`🛍️ Bought & put on ${outfit.name}!`);
+                            }
+                          }}
+                          className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-mono font-black shrink-0 cursor-pointer tabular-nums"
+                        >
+                          ₦{outfit.priceNaira.toLocaleString()}
                         </button>
                       )}
                     </div>

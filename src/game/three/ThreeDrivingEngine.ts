@@ -57,6 +57,7 @@ export interface SceneUpdateParams {
   walkThirdPerson?: boolean;
   walkCameraMode?: WalkCameraMode;
   equippedOutfitId?: string;
+  playerGender?: 'MALE' | 'FEMALE';
   angstyStopUids?: string[];
   gear: 'P' | 'R' | 'N' | 'D' | 'L';
   isBraking: boolean;
@@ -106,6 +107,7 @@ export class ThreeDrivingEngine {
   private driverWalkAnimTimer: number = 0;
   private driverCharacterGroup!: THREE.Group;
   private equippedOutfitId: string = 'lagos_hustler';
+  private playerGender: 'MALE' | 'FEMALE' = 'MALE';
   private walkBaseYaw: number = 0;
   private wasSteppedDown: boolean = false;
   private bumpTimer: number = 0;
@@ -430,8 +432,15 @@ export class ThreeDrivingEngine {
   private bootDoorAngle: number = 0; // 0 (closed) to Math.PI * 0.42 (open)
   private conductorClapTimer: number = 0;
 
-  constructor(container: HTMLElement, busId: string = 'RUSTIC_VAN') {
+  constructor(
+    container: HTMLElement,
+    busId: string = 'RUSTIC_VAN',
+    playerGender: 'MALE' | 'FEMALE' = 'MALE',
+    equippedOutfitId: string = 'lagos_hustler'
+  ) {
     this.currentBusId = busId || 'RUSTIC_VAN';
+    this.playerGender = playerGender === 'FEMALE' ? 'FEMALE' : 'MALE';
+    this.equippedOutfitId = equippedOutfitId || 'lagos_hustler';
     (this as any)._currentBusId = this.currentBusId;
     this.container = container;
     const width = container.clientWidth || 800;
@@ -6077,14 +6086,22 @@ export class ThreeDrivingEngine {
     const outfit = PLAYER_OUTFITS.find((o) => o.id === id) || PLAYER_OUTFITS[0];
     return buildStylizedHuman({
       outfit,
+      gender: this.playerGender,
       withSelectionRing: true,
       selectionRingColor: 0xfacc15,
     });
   }
 
-  public setPlayerOutfit(outfitId: string) {
+  public setPlayerGender(gender: 'MALE' | 'FEMALE') {
+    const nextGender: 'MALE' | 'FEMALE' = gender === 'FEMALE' ? 'FEMALE' : 'MALE';
+    if (this.playerGender === nextGender) return;
+    this.playerGender = nextGender;
+    this.setPlayerOutfit(this.equippedOutfitId, true);
+  }
+
+  public setPlayerOutfit(outfitId: string, forceRebuild: boolean = false) {
     const nextId = outfitId || 'lagos_hustler';
-    if (this.equippedOutfitId === nextId && this.driverCharacterGroup) {
+    if (!forceRebuild && this.equippedOutfitId === nextId && this.driverCharacterGroup) {
       return;
     }
     this.equippedOutfitId = nextId;
@@ -6098,6 +6115,7 @@ export class ThreeDrivingEngine {
       this.scene.remove(this.driverCharacterGroup);
       this.driverCharacterGroup = buildStylizedHuman({
         outfit,
+        gender: this.playerGender,
         withSelectionRing: true,
         selectionRingColor: 0xfacc15,
       });
@@ -6115,6 +6133,7 @@ export class ThreeDrivingEngine {
       }
       const seated = buildStylizedHuman({
         outfit,
+        gender: this.playerGender,
         seated: true,
         scale: this.playerSeatedMount.scale,
         lightweight: true,
@@ -6923,6 +6942,7 @@ export class ThreeDrivingEngine {
     const driverMountPos = new THREE.Vector3(-0.55, 0.68, 1.72);
     const driverGroup = buildStylizedHuman({
       outfit: activeOutfit,
+      gender: this.playerGender,
       seated: true,
       scale: 0.9,
       lightweight: true,
@@ -7304,6 +7324,7 @@ export class ThreeDrivingEngine {
     const kekeDriverMountPos = new THREE.Vector3(0, 0.31, 0.14);
     const riderGroup = buildStylizedHuman({
       outfit: activeOutfitKeke,
+      gender: this.playerGender,
       seated: true,
       scale: 0.85,
       lightweight: true,
@@ -7841,6 +7862,7 @@ export class ThreeDrivingEngine {
     const carDriverMountPos = new THREE.Vector3(-0.42, tireR + bodyH - 0.32, 0.32);
     const carDriverGroup = buildStylizedHuman({
       outfit: activeOutfitCar,
+      gender: this.playerGender,
       seated: true,
       scale: 0.84,
       lightweight: true,
@@ -10341,7 +10363,10 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 6c. Sync Equipped Outfit live (for instant Boutique preview & ownership switching)
+    // 6c. Sync Player Gender & Equipped Outfit live (for instant Boutique preview & ownership switching)
+    if (params.playerGender && params.playerGender !== this.playerGender) {
+      this.setPlayerGender(params.playerGender);
+    }
     if (params.equippedOutfitId && params.equippedOutfitId !== this.equippedOutfitId) {
       this.setPlayerOutfit(params.equippedOutfitId);
     }

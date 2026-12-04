@@ -1511,6 +1511,35 @@ export default function App() {
           }}
           homeTierIndex={saveData.homeTierIndex ?? 0}
           ownedFurniture={saveData.ownedFurniture ?? []}
+          playerGender={saveData.playerGender || 'MALE'}
+          equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
+          ownedOutfitIds={saveData.ownedOutfitIds || ['lagos_hustler']}
+          onEquipOutfit={(outfitId: string) => {
+            updateSave({ equippedOutfitId: outfitId });
+          }}
+          onBuyOutfit={(outfit: PlayerOutfit) => {
+            const currentCash = saveData.walletNaira;
+            if (currentCash < outfit.priceNaira) {
+              addFeedMessage(
+                `⚠️ Need ₦${outfit.priceNaira.toLocaleString()} pocket cash to buy ${outfit.name}!`
+              );
+              return false;
+            }
+            const nextCash = currentCash - outfit.priceNaira;
+            const nextOwned = Array.from(
+              new Set([...(saveData.ownedOutfitIds || ['lagos_hustler']), outfit.id])
+            );
+            updateSave({
+              walletNaira: nextCash,
+              ownedOutfitIds: nextOwned,
+              equippedOutfitId: outfit.id,
+            });
+            setGameState((prev) => ({
+              ...prev,
+              walletNaira: nextCash,
+            }));
+            return true;
+          }}
           onUpdateHomeState={(updates) => updateSave(updates)}
           onUpdateWalletAndCred={(walletDelta, credDelta = 0, staminaSet) => {
             const currentWallet = saveData.walletNaira;
@@ -2554,6 +2583,7 @@ export default function App() {
             onCompleteTutorialDrive={handleCompleteTutorialDrive}
             towRequest={towRequest}
             onTowComplete={() => setTowRequest(null)}
+            playerGender={saveData.playerGender || 'MALE'}
             equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
             ownedOutfitIds={saveData.ownedOutfitIds || ['lagos_hustler']}
             onEquipOutfit={(outfitId: string) => {
@@ -2596,6 +2626,35 @@ export default function App() {
             }}
             homeTierIndex={saveData.homeTierIndex ?? 0}
             ownedFurniture={saveData.ownedFurniture ?? []}
+            playerGender={saveData.playerGender || 'MALE'}
+            equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
+            ownedOutfitIds={saveData.ownedOutfitIds || ['lagos_hustler']}
+            onEquipOutfit={(outfitId: string) => {
+              updateSave({ equippedOutfitId: outfitId });
+            }}
+            onBuyOutfit={(outfit: PlayerOutfit) => {
+              const currentCash = saveData.walletNaira;
+              if (currentCash < outfit.priceNaira) {
+                addFeedMessage(
+                  `⚠️ Need ₦${outfit.priceNaira.toLocaleString()} pocket cash to buy ${outfit.name}!`
+                );
+                return false;
+              }
+              const nextCash = currentCash - outfit.priceNaira;
+              const nextOwned = Array.from(
+                new Set([...(saveData.ownedOutfitIds || ['lagos_hustler']), outfit.id])
+              );
+              updateSave({
+                walletNaira: nextCash,
+                ownedOutfitIds: nextOwned,
+                equippedOutfitId: outfit.id,
+              });
+              setGameState((prev) => ({
+                ...prev,
+                walletNaira: nextCash,
+              }));
+              return true;
+            }}
             onUpdateHomeState={(updates) => updateSave(updates)}
             onUpdateWalletAndCred={(walletDelta, credDelta = 0, staminaSet) => {
               const currentWallet = saveData.walletNaira;
