@@ -1,5 +1,7 @@
 import React from 'react';
 import { GameState, InventoryItem } from '../types/game';
+import { SaveData } from '../hooks/useGameSave';
+import { REPAIR_KIT_ITEM_ID, REPAIR_KIT_REPAIR_PERCENT } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
 import { X, Package, CookingPot, Sparkles, AlertTriangle, ShieldCheck } from 'lucide-react';
 
@@ -8,6 +10,7 @@ interface InventoryModalProps {
   onClose: () => void;
   gameState: GameState;
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
+  onUpdateSave?: (updates: Partial<SaveData>) => void;
   addFeedMessage: (msg: string) => void;
 }
 
@@ -16,6 +19,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   onClose,
   gameState,
   setGameState,
+  onUpdateSave,
   addFeedMessage,
 }) => {
   if (!isOpen) return null;
@@ -32,6 +36,36 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         hustleMeter: Math.min(100, prev.hustleMeter + 45),
       }));
       addFeedMessage(`😋 ATE ${item.name}: Delicious meal! Stamina & Hustle Meter restored.`);
+    } else if (item.id === REPAIR_KIT_ITEM_ID || item.id.includes('repair-kit')) {
+      const currentHealth = Math.round(gameState.bus.durability ?? 100);
+      if (currentHealth >= 100) {
+        addFeedMessage('🔧 VEHICLE ALREADY AT 100% HEALTH: Save your Repair Kit for the road!');
+        return;
+      }
+      const nextHealth = Math.min(100, currentHealth + REPAIR_KIT_REPAIR_PERCENT);
+      const nextKitCount = Math.max(0, item.quantity - 1);
+      soundEngine.playUpgradeChime();
+      setGameState((prev) => {
+        const pHealth = Math.round(prev.bus.durability ?? 100);
+        const updatedHealth = Math.min(100, pHealth + REPAIR_KIT_REPAIR_PERCENT);
+        return {
+          ...prev,
+          inventory: prev.inventory
+            .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - 1 } : i))
+            .filter((i) => i.quantity > 0),
+          bus: {
+            ...prev.bus,
+            durability: updatedHealth,
+          },
+        };
+      });
+      onUpdateSave?.({
+        busDurability: nextHealth,
+        repairKits: nextKitCount,
+      });
+      addFeedMessage(
+        `🧰 REPAIR KIT USED (+${REPAIR_KIT_REPAIR_PERCENT}%): ${gameState.bus.name} health restored from ${currentHealth}% to ${nextHealth}%!`
+      );
     } else if (item.id.includes('coolant')) {
       soundEngine.playSplash();
       setGameState((prev) => ({
@@ -137,9 +171,15 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
 
                 <button
                   onClick={() => handleUseItem(item)}
-                  className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl shadow shrink-0 font-mono"
+                  className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl shadow shrink-0 font-mono cursor-pointer"
                 >
-                  {item.category === 'MEAL' ? 'EAT' : item.category === 'SPARE_PART' ? 'USE' : 'INSPECT'}
+                  {item.category === 'MEAL'
+                    ? 'EAT'
+                    : item.id === REPAIR_KIT_ITEM_ID
+                    ? `USE (+${REPAIR_KIT_REPAIR_PERCENT}%)`
+                    : item.category === 'SPARE_PART'
+                    ? 'USE'
+                    : 'INSPECT'}
                 </button>
               </div>
             ))

@@ -31,6 +31,9 @@ import {
   LOUNGE_LOCATION_METERS,
   PLAYER_OUTFITS,
   CONDUCTOR_ROSTER,
+  REPAIR_KIT_ITEM_ID,
+  REPAIR_KIT_REPAIR_PERCENT,
+  REPAIR_KIT_INVENTORY_TEMPLATE,
 } from '../game/config';
 import { 
   Fuel, 
@@ -765,6 +768,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     bootStateRef.current = bootState;
   }, [bootState]);
 
+  useEffect(() => {
+    const targetDurability = Math.round(gameState.bus.durability ?? 100);
+    if (Math.abs(targetDurability - Math.round(simRef.current.health)) >= 1) {
+      simRef.current.health = targetDurability;
+      setHudHealth(targetDurability);
+      smokeWarnedRef.current = targetDurability <= 30;
+    }
+  }, [gameState.bus.durability]);
+
   // Initialize Three.js Engine on mount & connect live rear-view mirror + orthographic mini-map canvases
   useEffect(() => {
     if (!mountRef.current) return;
@@ -977,6 +989,102 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     },
     [onUpdateSave, setGameState, triggerCashToast, addFeedMessage]
   );
+
+  const repairKitCount =
+    gameState.inventory.find((i) => i.id === REPAIR_KIT_ITEM_ID)?.quantity ?? 0;
+
+  const handleBuyRepairKit = useCallback(
+    (quantity: number, costNaira: number) => {
+      const snap = gameStateRef.current;
+      if (snap.walletNaira < costNaira) {
+        addFeedMessage(`⚠️ Need ₦${costNaira.toLocaleString()} cash to buy a Repair Kit!`);
+        return;
+      }
+      const nextWallet = Math.max(0, snap.walletNaira - costNaira);
+      const existing = snap.inventory.find((i) => i.id === REPAIR_KIT_ITEM_ID);
+      const nextQty = (existing?.quantity ?? 0) + quantity;
+      const nextInventory = existing
+        ? snap.inventory.map((i) =>
+            i.id === REPAIR_KIT_ITEM_ID ? { ...i, quantity: i.quantity + quantity } : i
+          )
+        : [...snap.inventory, { ...REPAIR_KIT_INVENTORY_TEMPLATE, quantity }];
+      fuelAndRepairsCostRef.current += costNaira;
+      gameStateRef.current = {
+        ...snap,
+        walletNaira: nextWallet,
+        inventory: nextInventory,
+      };
+      onUpdateSave?.({
+        walletNaira: nextWallet,
+        repairKits: nextQty,
+      });
+      setGameState((prev) => {
+        const prevExisting = prev.inventory.find((i) => i.id === REPAIR_KIT_ITEM_ID);
+        const updatedInv = prevExisting
+          ? prev.inventory.map((i) =>
+              i.id === REPAIR_KIT_ITEM_ID ? { ...i, quantity: i.quantity + quantity } : i
+            )
+          : [...prev.inventory, { ...REPAIR_KIT_INVENTORY_TEMPLATE, quantity }];
+        return {
+          ...prev,
+          walletNaira: Math.max(0, prev.walletNaira - costNaira),
+          inventory: updatedInv,
+        };
+      });
+      triggerCashToast(-costNaira, `-₦${costNaira.toLocaleString()} +${quantity} Repair Kit`);
+      addFeedMessage(
+        `🧰 BOUGHT ROADSIDE REPAIR KIT: +${quantity} kit in bag (each kit repairs +${REPAIR_KIT_REPAIR_PERCENT}% health).`
+      );
+    },
+    [onUpdateSave, setGameState, triggerCashToast, addFeedMessage]
+  );
+
+  const handleUseRepairKit = useCallback(() => {
+    const snap = gameStateRef.current;
+    const kitItem = snap.inventory.find((i) => i.id === REPAIR_KIT_ITEM_ID && i.quantity > 0);
+    if (!kitItem) {
+      addFeedMessage('🧰 No Repair Kits in bag! Buy one at any Mechanic Yard.');
+      return;
+    }
+    const currentHealth = Math.round(simRef.current.health);
+    if (currentHealth >= 100) {
+      addFeedMessage('🔧 Vehicle health is already at 100%!');
+      return;
+    }
+    const nextHealth = Math.min(100, currentHealth + REPAIR_KIT_REPAIR_PERCENT);
+    const nextKitQty = Math.max(0, kitItem.quantity - 1);
+    simRef.current.health = nextHealth;
+    setHudHealth(nextHealth);
+    smokeWarnedRef.current = nextHealth <= 30;
+    soundEngine.playUpgradeChime();
+
+    const nextInventory = snap.inventory
+      .map((i) => (i.id === REPAIR_KIT_ITEM_ID ? { ...i, quantity: Math.max(0, i.quantity - 1) } : i))
+      .filter((i) => i.quantity > 0);
+    gameStateRef.current = {
+      ...snap,
+      inventory: nextInventory,
+      bus: { ...snap.bus, durability: nextHealth },
+    };
+    onUpdateSave?.({
+      busDurability: nextHealth,
+      repairKits: nextKitQty,
+    });
+    setGameState((prev) => ({
+      ...prev,
+      inventory: prev.inventory
+        .map((i) => (i.id === REPAIR_KIT_ITEM_ID ? { ...i, quantity: Math.max(0, i.quantity - 1) } : i))
+        .filter((i) => i.quantity > 0),
+      bus: {
+        ...prev.bus,
+        durability: nextHealth,
+      },
+    }));
+    triggerCashToast(0, `🧰 +${REPAIR_KIT_REPAIR_PERCENT}% Health (${nextHealth}%)`);
+    addFeedMessage(
+      `🧰 REPAIR KIT APPLIED (+${REPAIR_KIT_REPAIR_PERCENT}%): Vehicle health restored to ${nextHealth}% (${nextKitQty} left).`
+    );
+  }, [onUpdateSave, setGameState, triggerCashToast, addFeedMessage]);
 
   // AI Conductor / Driver Shouting Destinations Out the Door ("Oshodi, Ikeja, CMS — enter with your change!")
   const triggerConductorShout = useCallback(() => {
@@ -4752,6 +4860,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       )}
                     </>
                   )}
+
+                  {repairKitCount > 0 && hudHealth < 100 && (
+                    <button
+                      type="button"
+                      onClick={handleUseRepairKit}
+                      className="h-6 px-2.5 rounded-full border border-sky-400/60 bg-sky-950/90 hover:bg-sky-900 text-sky-200 shadow flex items-center gap-1 text-[10px] font-semibold active:scale-95 transition-transform cursor-pointer"
+                      title={`Use 1 Roadside Repair Kit (+${REPAIR_KIT_REPAIR_PERCENT}% Vehicle Health)`}
+                    >
+                      <span>🧰</span>
+                      <span className="tabular-nums">Repair +{REPAIR_KIT_REPAIR_PERCENT}% ({repairKitCount})</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Compact Active Waybill Delivery Row (Wrapped cleanly, never cuts off mid-word) */}
@@ -5722,9 +5842,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       {/* 🔧 MECHANIC REPAIR & UPGRADE MODAL */}
       <MechanicServiceModal
         workshop={{
-          id: parkedBay?.id || 'mechanic-workshop',
-          name: parkedBay?.name || 'Baba Suwe Mechanic Yard',
-          specialty: parkedBay?.specialty || 'Engine Overhaul & Custom Bodywork',
+          id: parkedBay?.id || activeMechanicCompound?.id || 'mechanic-workshop',
+          name: parkedBay?.name || activeMechanicCompound?.name || 'Baba Suwe Mechanic Yard',
+          specialty: parkedBay?.specialty || activeMechanicCompound?.specialty || 'Engine Overhaul & Custom Bodywork',
         }}
         busId={gameState.bus.id}
         busName={gameState.bus.name}
@@ -5735,8 +5855,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         busCondition={gameState.bus.durability}
         upgrades={gameState.bus.upgrades}
         walletNaira={gameState.walletNaira}
+        repairKitCount={repairKitCount}
         isOpen={isMechanicModalOpen}
         onClose={() => setIsMechanicModalOpen(false)}
+        onBuyRepairKit={handleBuyRepairKit}
         onServiceApplied={({
           newHeat,
           newComfort,
@@ -6014,6 +6136,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   >
                     <KeyRound className="w-3.5 h-3.5" />
                     <span>START ENGINE</span>
+                  </button>
+                )}
+
+                {hudHealth <= 0 && repairKitCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleUseRepairKit}
+                    className="pointer-events-auto h-8 px-3 rounded-full bg-sky-400 hover:bg-sky-300 border border-sky-200 text-stone-950 text-[11px] font-black font-['Bungee'] shadow-xl flex items-center gap-1.5 active:scale-95 transition-transform animate-pulse cursor-pointer shrink-0"
+                    title={`Use 1 Roadside Repair Kit (+${REPAIR_KIT_REPAIR_PERCENT}% Health)`}
+                  >
+                    <span>🧰 REPAIR +{REPAIR_KIT_REPAIR_PERCENT}% ({repairKitCount})</span>
                   </button>
                 )}
 

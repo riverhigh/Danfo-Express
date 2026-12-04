@@ -946,6 +946,18 @@ export const HOUSE_TIERS = [
   },
 ];
 
+export const REPAIR_KIT_ITEM_ID = 'item-repair-kit';
+export const REPAIR_KIT_PRICE_NAIRA = 2000;
+export const REPAIR_KIT_REPAIR_PERCENT = 10;
+export const REPAIR_KIT_INVENTORY_TEMPLATE = {
+  id: REPAIR_KIT_ITEM_ID,
+  name: 'Roadside Repair Kit (+10%)',
+  category: 'SPARE_PART' as const,
+  icon: '🧰',
+  description: 'Portable wrench, duct tape & gasket patch. Each kit only repairs +10% vehicle health.',
+  effect: '+10% Vehicle Health per kit',
+};
+
 export const DEFAULT_INVENTORY = [
   {
     id: 'item-indomie',

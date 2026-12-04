@@ -32,6 +32,8 @@ import {
   DEFAULT_MESSAGES,
   DEFAULT_GAS_STATIONS,
   DEFAULT_ROADSIDE_SHOPS,
+  REPAIR_KIT_INVENTORY_TEMPLATE,
+  REPAIR_KIT_ITEM_ID,
   SAFEHOUSE_TUTORIAL_METERS,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
@@ -277,7 +279,12 @@ export default function App() {
       activeDelivery: null,
       availableDelivery: null,
       house: DEFAULT_HOUSE,
-      inventory: DEFAULT_INVENTORY,
+      inventory: [
+        ...DEFAULT_INVENTORY,
+        ...((saveData.repairKits ?? 0) > 0
+          ? [{ ...REPAIR_KIT_INVENTORY_TEMPLATE, quantity: saveData.repairKits ?? 0 }]
+          : []),
+      ],
       jerrycans: saveData.jerrycans || [],
       selectedJerrycanId: null,
       tutorialSafehouse: {
@@ -415,6 +422,12 @@ export default function App() {
         streetCred: loaded.streetCred,
         boostCanisters: loaded.boostCanisters ?? 2,
         needs: loaded.needs || prev.needs,
+        inventory: [
+          ...prev.inventory.filter((i) => i.id !== REPAIR_KIT_ITEM_ID),
+          ...((loaded.repairKits ?? 0) > 0
+            ? [{ ...REPAIR_KIT_INVENTORY_TEMPLATE, quantity: loaded.repairKits ?? 0 }]
+            : []),
+        ],
         jerrycans: loaded.jerrycans || [],
         selectedJerrycanId: null,
         tutorialSafehouse: {
@@ -2964,6 +2977,7 @@ export default function App() {
         onClose={() => setIsInventoryOpen(false)}
         gameState={gameState}
         setGameState={setGameState}
+        onUpdateSave={updateSave}
         addFeedMessage={addFeedMessage}
       />
 

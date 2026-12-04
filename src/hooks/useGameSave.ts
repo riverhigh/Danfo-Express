@@ -16,6 +16,7 @@ export interface SaveData {
   ajoContributionsNaira: number;
   streetCred: number;
   boostCanisters: number;
+  repairKits?: number;
   playerName: string;
   playerGender: 'MALE' | 'FEMALE';
   ownedVehicles: BusModelId[];
@@ -149,6 +150,7 @@ export const DEFAULT_SAVE: SaveData = {
   ajoContributionsNaira: 0,
   streetCred: 0,
   boostCanisters: 2,
+  repairKits: 0,
   playerName: 'Driver',
   playerGender: 'MALE',
   ownedVehicles: ['KEKE_NAPEP'],
@@ -247,6 +249,10 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.boostCanisters === 'number' && Number.isFinite(parsed.boostCanisters)
         ? Math.max(0, Math.round(parsed.boostCanisters))
         : DEFAULT_SAVE.boostCanisters,
+    repairKits:
+      typeof parsed.repairKits === 'number' && Number.isFinite(parsed.repairKits)
+        ? Math.max(0, Math.round(parsed.repairKits))
+        : 0,
     ownedVehicles: validOwnedVehicles.length > 0 ? validOwnedVehicles : DEFAULT_SAVE.ownedVehicles,
     unlockedHouses:
       Array.isArray(parsed.unlockedHouses) && parsed.unlockedHouses.length > 0
@@ -478,6 +484,7 @@ export function useGameSave() {
         walletNaira: 5000,
         bankBalanceNaira: 0,
         streetCred: 0,
+        repairKits: 0,
         dayNumber: 1,
         needsEndOfDayDeposit: false,
         playerName: payload.playerName.trim() || 'Driver',

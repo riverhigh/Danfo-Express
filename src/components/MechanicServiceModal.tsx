@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import { REPAIR_KIT_PRICE_NAIRA, REPAIR_KIT_REPAIR_PERCENT } from '../game/config';
 import { BusUpgrades } from '../types/game';
 
 interface MechanicServiceModalProps {
@@ -27,8 +28,10 @@ interface MechanicServiceModalProps {
   busCondition?: number;
   upgrades: BusUpgrades;
   walletNaira: number;
+  repairKitCount?: number;
   isOpen: boolean;
   onClose: () => void;
+  onBuyRepairKit?: (quantity: number, costNaira: number) => void;
   onServiceApplied: (params: {
     newHeat?: number;
     newComfort?: number;
@@ -75,8 +78,10 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   busCondition = 75,
   upgrades,
   walletNaira,
+  repairKitCount = 0,
   isOpen,
   onClose,
+  onBuyRepairKit,
   onServiceApplied,
 }) => {
   const [activeTab, setActiveTab] = useState<'REPAIRS' | 'BODYWORK'>('REPAIRS');
@@ -426,6 +431,43 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 {busCondition >= 99
                   ? '100% HEALTHY'
                   : `₦${Math.max(400, Math.round((100 - busCondition) * 10)).toLocaleString()} • REPAIR`}
+              </button>
+            </div>
+
+            {/* Portable Roadside Repair Kit (+10% only) */}
+            <div className="p-3 bg-stone-900/90 border border-amber-400/40 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/40 flex items-center justify-center text-lg shrink-0">
+                  🧰
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
+                    <span>Roadside Repair Kit (+{REPAIR_KIT_REPAIR_PERCENT}% Health)</span>
+                    {repairKitCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[9px] font-mono font-black">
+                        IN BAG: {repairKitCount}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-stone-400">
+                    Carry in your bag for road emergencies — each kit only repairs {REPAIR_KIT_REPAIR_PERCENT}% health
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={walletNaira < REPAIR_KIT_PRICE_NAIRA || isServicing || !onBuyRepairKit}
+                onClick={() => {
+                  if (walletNaira < REPAIR_KIT_PRICE_NAIRA || isServicing || !onBuyRepairKit) return;
+                  soundEngine.playCoin();
+                  onBuyRepairKit(1, REPAIR_KIT_PRICE_NAIRA);
+                  setActiveMessage(
+                    `“Sharp! 1 Roadside Repair Kit inside your bag (+1 kit). Remember, each kit only patches +${REPAIR_KIT_REPAIR_PERCENT}% health!”`
+                  );
+                }}
+                className="py-1.5 px-3 bg-amber-400 hover:bg-amber-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer tabular-nums"
+              >
+                ₦{REPAIR_KIT_PRICE_NAIRA.toLocaleString()} • BUY KIT
               </button>
             </div>
 
