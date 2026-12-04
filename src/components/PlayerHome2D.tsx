@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import {
   Armchair,
   Bed,
+  Clock,
   Eye,
   EyeOff,
-  Home,
   Lock,
   RotateCcw,
   ShoppingBag,
@@ -15,7 +15,6 @@ import {
   Unlock,
   Utensils,
   Zap,
-  Clock,
 } from 'lucide-react';
 import { GameState } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
@@ -140,6 +139,7 @@ type RoomId =
 interface RoomDef {
   id: RoomId;
   name: string;
+  shortName: string;
   tierRequired: number;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   center: { x: number; z: number };
@@ -150,6 +150,7 @@ const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'bedroom_minor',
     name: 'Single Room (Starter)',
+    shortName: 'Single Room',
     tierRequired: 0,
     bounds: { minX: -11, maxX: -4, minZ: 2.5, maxZ: 9.5 },
     center: { x: -7.5, z: 6.0 },
@@ -158,6 +159,7 @@ const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'bathroom_minor',
     name: 'Private Bathroom',
+    shortName: 'Private Bath',
     tierRequired: 1,
     bounds: { minX: -11, maxX: -6, minZ: -2.5, maxZ: 2.5 },
     center: { x: -8.5, z: 0.0 },
@@ -166,6 +168,7 @@ const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'entrance_area',
     name: 'Entrance Foyer',
+    shortName: 'Foyer',
     tierRequired: 1,
     bounds: { minX: -6, maxX: -2, minZ: -2.5, maxZ: 2.5 },
     center: { x: -4.0, z: 0.0 },
@@ -174,6 +177,7 @@ const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'kitchen_dining_area',
     name: 'Kitchen & Dining Area',
+    shortName: 'Kitchen & Dining',
     tierRequired: 2,
     bounds: { minX: -11, maxX: -2, minZ: -9.5, maxZ: -2.5 },
     center: { x: -6.5, z: -6.0 },
@@ -182,6 +186,7 @@ const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'main_living_recreation_room',
     name: 'Main Living & Recreation Room',
+    shortName: 'Living & Pool',
     tierRequired: 2,
     bounds: { minX: -2, maxX: 11, minZ: -9.5, maxZ: 1.5 },
     center: { x: 4.5, z: -4.0 },
@@ -190,6 +195,7 @@ const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'bedroom_major_studio',
     name: 'Major Studio Bedroom',
+    shortName: 'Studio Bed',
     tierRequired: 3,
     bounds: { minX: -4, maxX: 6.5, minZ: 1.5, maxZ: 9.5 },
     center: { x: 1.2, z: 5.5 },
@@ -198,6 +204,7 @@ const APARTMENT_ROOMS: RoomDef[] = [
   {
     id: 'bathroom_major',
     name: 'Master Bathroom',
+    shortName: 'Master Bath',
     tierRequired: 3,
     bounds: { minX: 6.5, maxX: 11, minZ: 1.5, maxZ: 9.5 },
     center: { x: 8.75, z: 5.5 },
@@ -290,7 +297,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [showAllRoomsUnveiled, setShowAllRoomsUnveiled] = useState<boolean>(false);
   const [activeRoom, setActiveRoom] = useState<RoomId>('bedroom_minor');
   const [statusToast, setStatusToast] = useState<string>(
-    '🏠 Starter Single Room: Only a floor mat for now — earn Naira to buy furniture & expand rooms!'
+    'Starter Single Room: Floor mat only. Hustle to upgrade & furnish.'
   );
   const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE'>('NONE');
   const [showSleepPicker, setShowSleepPicker] = useState<boolean>(false);
@@ -1499,7 +1506,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const hasMiniCooker = furnitureIds.includes('mini_fridge_cooker');
   const hasRoomTv = furnitureIds.includes('tv_stand_console');
   const hasStandingFan = furnitureIds.includes('standing_fan');
-  const hasWardrobe = furnitureIds.includes('wardrobe_cabinet');
+  const canCookHere = unlockedTierIndex >= 2 || hasMiniCooker;
+  const canWatchTv = unlockedTierIndex >= 2 || hasRoomTv;
 
   const jumpToRoom = (roomId: RoomId) => {
     const def = APARTMENT_ROOMS.find((r) => r.id === roomId);
@@ -1511,13 +1519,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     }
     playerTargetRef.current = { x: def.center.x, z: def.center.z };
     setActiveRoom(roomId);
-    setStatusToast(`📍 Moved to ${def.name}`);
+    setStatusToast(`Moved to ${def.name}`);
   };
 
   const handleBuyFurniture = (item: FurnitureCatalogItem) => {
     if (furnitureIds.includes(item.id)) return;
     if (walletNaira < item.priceNaira) {
-      setStatusToast(`⚠️ Need ₦${item.priceNaira.toLocaleString()} cash to buy ${item.name}!`);
+      setStatusToast(`Need ₦${item.priceNaira.toLocaleString()} cash to buy ${item.name}.`);
       return;
     }
     const nextOwned = [...furnitureIds, item.id];
@@ -1525,146 +1533,174 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     onUpdateWalletAndCred(-item.priceNaira, 0);
     onUpdateHomeState?.({ ownedFurniture: nextOwned });
     soundEngine.playUpgradeChime();
-    setStatusToast(`🛋️ Purchased ${item.name}! Delivered right into your room.`);
+    setStatusToast(`Purchased ${item.name}! Delivered right into your room.`);
+  };
+
+  const resetIsoCamera = () => {
+    const isSingle = !showAllRoomsUnveiled && unlockedTierIndex === 0;
+    orbitTargetRef.current = isSingle ? { x: -7.5, y: 0.8, z: 6.0 } : { x: 0, y: 0.8, z: 0 };
+    orbitRef.current = { azimuth: Math.PI / 4, polar: 0.88, zoom: isSingle ? 1.55 : 1.05 };
+    updateCameraTransformRef.current?.();
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#090b10] flex flex-col overflow-hidden select-none">
+    <div className="fixed inset-0 z-50 bg-[#0A0A0F] flex flex-col overflow-hidden select-none">
       {/* 3D LOW-POLY ISOMETRIC APARTMENT VIEWPORT */}
       <div ref={mountRef} className="relative flex-1 w-full h-full cursor-grab active:cursor-grabbing" />
 
-      {/* RESPONSIVE TOP HUD BAR (NO OVERLAP IN PORTRAIT OR LANDSCAPE) */}
-      <div className="absolute top-2.5 pt-safe inset-x-2.5 sm:inset-x-3 z-40 flex flex-col gap-2 pointer-events-none">
-        {/* Top Row: Compact Status + Pure 3D / Phone / Back to Bus */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {!cleanModelOnly ? (
-            <div className="pointer-events-auto bg-stone-950/95 border border-stone-700/90 rounded-xl px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center gap-2 sm:gap-3 shadow-xl">
-              <div className="flex items-center gap-1.5">
-                <Home className="w-4 h-4 text-amber-400" />
-                <span className="text-[11px] sm:text-xs font-['Bungee'] text-white">3D HOME</span>
-              </div>
-              <button
-                onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
-                className="flex items-center gap-1 text-[11px] sm:text-xs font-mono font-black text-emerald-400 hover:text-emerald-300 cursor-pointer tabular-nums"
-                title="Wallet Cash (Click for POS Kiosk)"
-              >
-                <span>₦{walletNaira.toLocaleString()}</span>
-              </button>
-              <span className="text-stone-700">·</span>
-              <button
-                onClick={() => onOpenPosOrBank?.('BANK_HALL')}
-                className="flex items-center gap-1 text-[11px] sm:text-xs font-mono font-black text-sky-400 hover:text-sky-300 cursor-pointer tabular-nums"
-                title="Bank Account (Click for Bank Hall)"
-              >
-                <span>🏦 ₦{bankBalanceNaira.toLocaleString()}</span>
-              </button>
-              <div className="flex items-center gap-1 text-[11px] sm:text-xs font-mono text-sky-300 tabular-nums">
-                <Zap className="w-3.5 h-3.5 text-amber-400" />
-                <span>
-                  {Math.round(energy)}/{maxEnergy}
-                </span>
-              </div>
-              <span className="text-stone-700">·</span>
-              <div
-                className={`flex items-center gap-1.5 text-[11px] sm:text-xs font-mono font-bold tabular-nums px-2 py-0.5 rounded-lg border ${
-                  gameState.isNightTrip
-                    ? 'bg-indigo-950/95 border-indigo-400/50 text-indigo-200'
-                    : 'bg-amber-500/15 border-amber-400/40 text-amber-300'
-                }`}
-                title="Current Lagos Day & Time (Driving starts in Day or Night based on this clock)"
-              >
-                <span className="text-[10px] font-black text-stone-200">Day {gameState.dayNumber || 1}</span>
-                <span>·</span>
-                <span>{gameState.isNightTrip ? '🌙' : '☀️'}</span>
-                <span>{gameState.shiftClockDisplay || '08:00 AM'}</span>
-              </div>
-            </div>
-          ) : (
-            <div />
-          )}
+      {/* SOFT AMBIENT VIGNETTE FOR HERO ROOM FOCUS */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(8,10,15,0.78)_100%)]"
+      />
 
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
+      {/* TOP HUD: CLEAN STATUS BAR + PRIMARY ACTIONS + COMPACT SECONDARY TOOLBAR */}
+      <div className="absolute top-2.5 pt-safe inset-x-3 z-40 pointer-events-none flex flex-col gap-2 max-w-5xl mx-auto">
+        {cleanModelOnly ? (
+          <div className="flex justify-end">
             <button
-              onClick={() => setCleanModelOnly((v) => !v)}
-              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-950/95 hover:bg-stone-800 border border-amber-400/60 text-amber-300 text-[11px] sm:text-xs font-mono font-bold flex items-center gap-1.5 shadow-xl"
-              title="Toggle pure 3D isometric model without game UI overlays"
+              onClick={() => setCleanModelOnly(false)}
+              className="pointer-events-auto min-h-[44px] px-3.5 rounded-xl bg-[#0D1017]/92 hover:bg-[#171C28] border border-amber-400/50 text-amber-300 text-xs font-mono font-bold flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer"
+              title="Restore Home HUD controls"
             >
-              {cleanModelOnly ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              <span>{cleanModelOnly ? 'SHOW UI' : '3D ONLY'}</span>
+              <Eye className="w-4 h-4 shrink-0" />
+              <span>SHOW UI</span>
             </button>
+          </div>
+        ) : (
+          <>
+            {/* Row 1: Compact Status Strip + Quick-Access PHONE & BACK TO BUS */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="pointer-events-auto h-10 px-3.5 rounded-xl bg-[#0D1017]/92 border border-white/10 shadow-lg flex items-center justify-between sm:justify-start gap-2.5 text-xs font-mono tabular-nums">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
+                    className="font-black text-emerald-400 hover:text-emerald-300 cursor-pointer whitespace-nowrap"
+                    title="Wallet Cash (Tap for POS Kiosk)"
+                  >
+                    ₦{walletNaira.toLocaleString()}
+                  </button>
+                  {bankBalanceNaira > 0 && (
+                    <>
+                      <span className="w-px h-3.5 bg-white/10 shrink-0" />
+                      <button
+                        onClick={() => onOpenPosOrBank?.('BANK_HALL')}
+                        className="font-bold text-sky-400 hover:text-sky-300 cursor-pointer whitespace-nowrap"
+                        title="Bank Balance (Tap for Bank Hall)"
+                      >
+                        Bank ₦{bankBalanceNaira.toLocaleString()}
+                      </button>
+                    </>
+                  )}
+                  <span className="w-px h-3.5 bg-white/10 shrink-0" />
+                  <div
+                    className="flex items-center gap-1 font-bold text-sky-300 whitespace-nowrap"
+                    title="Driver Energy"
+                  >
+                    <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>
+                      {Math.round(energy)}/{maxEnergy}
+                    </span>
+                  </div>
+                </div>
 
-            {!cleanModelOnly && (
-              <>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="hidden sm:block w-px h-3.5 bg-white/10" />
+                  <div
+                    className={`flex items-center gap-1.5 font-bold whitespace-nowrap ${
+                      gameState.isNightTrip ? 'text-indigo-300' : 'text-amber-300'
+                    }`}
+                    title="Current Lagos Day & Time"
+                  >
+                    <span className="text-[10px] text-stone-400 font-semibold">D{gameState.dayNumber || 1}</span>
+                    <span aria-hidden="true">{gameState.isNightTrip ? '🌙' : '☀️'}</span>
+                    <span>{gameState.shiftClockDisplay || '08:00 AM'}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pointer-events-auto grid grid-cols-[auto_1fr] sm:flex items-center gap-2">
                 <button
                   onClick={onOpenPhone}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-700 text-stone-200 text-[11px] sm:text-xs font-mono font-bold flex items-center gap-1 shadow-xl"
+                  className="min-h-[42px] sm:min-h-[40px] px-3.5 rounded-xl bg-[#131722]/95 hover:bg-[#1B2130] border border-white/12 text-stone-100 text-xs font-mono font-bold flex items-center justify-center gap-1.5 shadow-lg whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
                 >
-                  <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+                  <Smartphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>PHONE</span>
                 </button>
                 <button
                   onClick={onGoToDrive}
-                  className="px-3 sm:px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[11px] sm:text-xs shadow-xl active:scale-95"
+                  className="min-h-[42px] sm:min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-xs flex items-center justify-center gap-1.5 shadow-lg whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
                 >
                   {ctaLabel || '🚌 GO TO WORK / DRIVE'}
                 </button>
-              </>
-            )}
-          </div>
-        </div>
+              </div>
+            </div>
 
-        {/* Second Row: Room Lock / ISO View / Expand Rooms / Buy Furniture */}
-        {!cleanModelOnly && (
-          <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
-            <button
-              onClick={() => setShowAllRoomsUnveiled((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg ${
-                showAllRoomsUnveiled
-                  ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-300'
-                  : 'bg-stone-900/90 border-stone-700 text-stone-300'
-              }`}
-            >
-              {showAllRoomsUnveiled ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-              <span>{showAllRoomsUnveiled ? 'PREVIEW ALL' : unlockedTierIndex === 0 ? 'SINGLE ROOM' : `TIER ${unlockedTierIndex + 1}`}</span>
-            </button>
+            {/* Row 2: Neat Single-Row Secondary Toolbar (Camera / 3D Mode / Furniture / Upgrade / Preview) */}
+            <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <button
+                onClick={resetIsoCamera}
+                className="h-9 px-2.5 rounded-lg bg-[#111520]/90 hover:bg-[#191F2E] border border-white/10 text-stone-200 text-[11px] font-mono font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                <span>ISO VIEW</span>
+              </button>
 
-            <button
-              onClick={() => {
-                const isSingle = !showAllRoomsUnveiled && unlockedTierIndex === 0;
-                orbitTargetRef.current = isSingle ? { x: -7.5, y: 0.8, z: 6.0 } : { x: 0, y: 0.8, z: 0 };
-                orbitRef.current = { azimuth: Math.PI / 4, polar: 0.88, zoom: isSingle ? 1.55 : 1.05 };
-                updateCameraTransformRef.current?.();
-              }}
-              className="px-2.5 py-1.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-700 text-stone-300 text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>ISO VIEW</span>
-            </button>
+              <button
+                onClick={() => setCleanModelOnly(true)}
+                className="h-9 px-2.5 rounded-lg bg-[#111520]/90 hover:bg-[#191F2E] border border-white/10 text-stone-200 text-[11px] font-mono font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                title="Hide UI overlays for pure 3D view"
+              >
+                <EyeOff className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                <span>3D ONLY</span>
+              </button>
 
-            <button
-              onClick={() => setDrawerTab((t) => (t === 'FURNITURE' ? 'NONE' : 'FURNITURE'))}
-              className={`px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg ${
-                drawerTab === 'FURNITURE'
-                  ? 'bg-amber-400 text-stone-950 border-amber-300'
-                  : 'bg-amber-950/90 hover:bg-amber-900 border-amber-400/60 text-amber-200'
-              }`}
-            >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span>FURNITURE ({furnitureIds.length}/{HOME_FURNITURE_CATALOG.length})</span>
-            </button>
+              <button
+                onClick={() => setDrawerTab((t) => (t === 'FURNITURE' ? 'NONE' : 'FURNITURE'))}
+                className={`h-9 px-2.5 rounded-lg border text-[11px] font-mono font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  drawerTab === 'FURNITURE'
+                    ? 'bg-amber-400 text-stone-950 border-amber-300'
+                    : 'bg-amber-500/12 hover:bg-amber-500/20 border-amber-400/35 text-amber-300'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                <span className="tabular-nums">
+                  FURNITURE ({furnitureIds.length}/{HOME_FURNITURE_CATALOG.length})
+                </span>
+              </button>
 
-            <button
-              onClick={() => setDrawerTab((t) => (t === 'UPGRADE' ? 'NONE' : 'UPGRADE'))}
-              className={`px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 shadow-lg ${
-                drawerTab === 'UPGRADE'
-                  ? 'bg-purple-400 text-stone-950 border-purple-300'
-                  : 'bg-purple-950/90 hover:bg-purple-900 border-purple-400/60 text-purple-200'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>UPGRADE HOUSE ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})</span>
-            </button>
-          </div>
+              <button
+                onClick={() => setDrawerTab((t) => (t === 'UPGRADE' ? 'NONE' : 'UPGRADE'))}
+                className={`h-9 px-2.5 rounded-lg border text-[11px] font-mono font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  drawerTab === 'UPGRADE'
+                    ? 'bg-purple-400 text-stone-950 border-purple-300'
+                    : 'bg-purple-500/12 hover:bg-purple-500/20 border-purple-400/35 text-purple-300'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span className="tabular-nums">
+                  UPGRADE ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})
+                </span>
+              </button>
+
+              <button
+                onClick={() => setShowAllRoomsUnveiled((v) => !v)}
+                className={`h-9 px-2.5 rounded-lg border text-[11px] font-mono font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  showAllRoomsUnveiled
+                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                    : 'bg-[#111520]/90 hover:bg-[#191F2E] border-white/10 text-stone-400'
+                }`}
+                title="Preview full apartment layout"
+              >
+                {showAllRoomsUnveiled ? (
+                  <Unlock className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{showAllRoomsUnveiled ? 'PREVIEW ON' : 'PREVIEW ALL'}</span>
+              </button>
+            </div>
+          </>
         )}
       </div>
 
@@ -1673,12 +1709,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         <>
           {/* REAL ESTATE HOUSE EXPANSION DRAWER */}
           {drawerTab === 'UPGRADE' && (
-            <div className="absolute top-28 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[92vw] bg-stone-950 border border-purple-500/50 rounded-2xl p-3.5 shadow-2xl">
-              <div className="flex items-center justify-between mb-2">
+            <div className="absolute top-36 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[calc(100vw-24px)] bg-[#0D1017]/96 border border-purple-500/40 rounded-2xl p-3.5 shadow-2xl">
+              <div className="flex items-center justify-between mb-2.5">
                 <span className="text-xs font-['Bungee'] text-purple-300">UPGRADE &amp; EXPAND HOUSE</span>
                 <button
                   onClick={() => setDrawerTab('NONE')}
-                  className="text-xs font-mono text-stone-400 hover:text-white cursor-pointer"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-stone-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                  aria-label="Close upgrade drawer"
                 >
                   ✕
                 </button>
@@ -1693,10 +1730,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                       className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
                         isOwned
                           ? 'bg-emerald-500/10 border-emerald-500/40'
-                          : 'bg-stone-900/80 border-stone-800'
+                          : 'bg-[#131722] border-white/8'
                       }`}
                     >
-                      <div>
+                      <div className="min-w-0">
                         <div className="text-xs font-bold text-white">{tier.name}</div>
                         <div className="text-[10px] font-mono text-stone-400">{tier.location}</div>
                       </div>
@@ -1713,9 +1750,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                             setUnlockedTierIndex(idx);
                             onUpdateHomeState?.({ homeTierIndex: idx });
                             soundEngine.playUpgradeChime();
-                            setStatusToast(`🎉 Upgraded House to ${tier.name}!`);
+                            setStatusToast(`Upgraded house to ${tier.name}!`);
                           }}
-                          className="px-2.5 py-1.5 rounded-lg bg-amber-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-mono font-black shrink-0 cursor-pointer"
+                          className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-amber-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-mono font-black shrink-0 cursor-pointer tabular-nums"
                         >
                           {!canBuyNext ? 'LOCKED' : `₦${tier.purchaseCostNaira.toLocaleString()}`}
                         </button>
@@ -1729,20 +1766,21 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
           {/* FURNITURE SHOP DRAWER */}
           {drawerTab === 'FURNITURE' && (
-            <div className="absolute top-28 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[92vw] bg-stone-950 border border-amber-500/50 rounded-2xl p-3.5 shadow-2xl">
+            <div className="absolute top-36 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[calc(100vw-24px)] bg-[#0D1017]/96 border border-amber-500/40 rounded-2xl p-3.5 shadow-2xl">
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-xs font-['Bungee'] text-amber-400 flex items-center gap-1.5">
-                  <Armchair className="w-4 h-4" />
+                  <Armchair className="w-4 h-4 shrink-0" />
                   <span>ALABA FURNITURE MARKET</span>
                 </span>
                 <button
                   onClick={() => setDrawerTab('NONE')}
-                  className="text-xs font-mono text-stone-400 hover:text-white cursor-pointer"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-stone-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                  aria-label="Close furniture drawer"
                 >
                   ✕
                 </button>
               </div>
-              <p className="text-[10px] font-mono text-stone-400 mb-2">
+              <p className="text-[10px] font-mono text-stone-400 mb-2.5">
                 Upgrade your mat to a bed, stove, fan &amp; TV — appears live in your room!
               </p>
               <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
@@ -1754,11 +1792,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                       className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
                         isOwned
                           ? 'bg-emerald-500/10 border-emerald-500/40'
-                          : 'bg-stone-900/80 border-stone-800'
+                          : 'bg-[#131722] border-white/8'
                       }`}
                     >
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">{item.name}</div>
+                        <div className="text-xs font-bold text-white">{item.name}</div>
                         <div className="text-[10px] font-mono text-stone-400 leading-tight mt-0.5">{item.perk}</div>
                       </div>
                       {isOwned ? (
@@ -1769,7 +1807,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                         <button
                           disabled={walletNaira < item.priceNaira}
                           onClick={() => handleBuyFurniture(item)}
-                          className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-mono font-black shrink-0 cursor-pointer"
+                          className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-mono font-black shrink-0 cursor-pointer tabular-nums"
                         >
                           ₦{item.priceNaira.toLocaleString()}
                         </button>
@@ -1783,21 +1821,22 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
           {/* SLEEP DURATION PICKER POPOVER */}
           {showSleepPicker && (
-            <div className="absolute bottom-24 right-3 z-50 w-80 max-w-[92vw] bg-stone-950 border border-purple-400/60 rounded-2xl p-3.5 shadow-2xl">
+            <div className="absolute bottom-44 sm:bottom-36 right-3 z-50 w-80 max-w-[calc(100vw-24px)] bg-[#0D1017]/96 border border-purple-400/50 rounded-2xl p-3.5 shadow-2xl">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-purple-300" />
+                  <Clock className="w-4 h-4 text-purple-300 shrink-0" />
                   <span className="text-xs font-['Bungee'] text-purple-200">CHOOSE SLEEP DURATION</span>
                 </div>
                 <button
                   onClick={() => setShowSleepPicker(false)}
-                  className="text-xs font-mono text-stone-400 hover:text-white cursor-pointer"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-stone-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                  aria-label="Close sleep picker"
                 >
                   ✕
                 </button>
               </div>
-              <p className="text-[10px] font-mono text-stone-400 mb-2.5">
-                Current: Day {gameState.dayNumber || 1} · {gameState.shiftClockDisplay || '08:00 AM'} — Sleeping advances time &amp; shifts Day/Night!
+              <p className="text-[10px] font-mono text-stone-400 mb-2.5 tabular-nums">
+                Current: Day {gameState.dayNumber || 1} · {gameState.shiftClockDisplay || '08:00 AM'} — Sleeping advances time &amp; shifts Day/Night.
               </p>
               <div className="grid grid-cols-2 gap-2">
                 {[
@@ -1834,10 +1873,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                         onAdvanceTime?.(opt.mins, false, false);
                         setShowSleepPicker(false);
                         setStatusToast(
-                          `😴 Slept ${opt.label.toLowerCase()}! Woke up Day ${(gameState.dayNumber || 1) + wrapped} at ${wakeLabel} (${Math.round(finalEnergy)}% Energy).`
+                          `Slept ${opt.label.toLowerCase()}. Woke up Day ${(gameState.dayNumber || 1) + wrapped} at ${wakeLabel} (${Math.round(finalEnergy)}% Energy).`
                         );
                       }}
-                      className="p-2.5 rounded-xl bg-stone-900 hover:bg-purple-900/50 border border-stone-700 hover:border-purple-400/70 text-left transition-colors cursor-pointer active:scale-95"
+                      className="p-2.5 rounded-xl bg-[#131722] hover:bg-purple-900/45 border border-white/10 hover:border-purple-400/60 text-left transition-colors cursor-pointer active:scale-95 tabular-nums"
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[11px] font-['Bungee'] text-white">{opt.label}</span>
@@ -1854,103 +1893,122 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </div>
           )}
 
-          {/* BOTTOM STATUS CAPTION + ROOM TELEPORT & HOME ACTIONS BAR */}
-          <div className="absolute bottom-2.5 pb-safe inset-x-2.5 sm:inset-x-3 z-40 flex flex-col items-center gap-2 pointer-events-none">
-            <div className="pointer-events-none max-w-full truncate bg-stone-950/90 border border-stone-800 px-3 py-1 rounded-full text-[10px] sm:text-[11px] font-mono text-stone-300 shadow">
-              {statusToast} • <span className="text-amber-300">{currentRoomDef.name}</span>
+          {/* BOTTOM DOCK: NON-TRUNCATED STATUS CARD + SINGLE-ROW ROOM SCROLLER + UNIFORM ACTION BAR */}
+          <div className="absolute bottom-2.5 pb-safe inset-x-3 z-40 flex flex-col gap-2 max-w-4xl mx-auto pointer-events-none">
+            {/* Full-Width Non-Truncated Status / Tip Card */}
+            <div className="pointer-events-none w-full bg-[#0D1017]/90 border border-white/10 rounded-xl px-3.5 py-2 shadow-lg flex items-center justify-between gap-3">
+              <p className="text-[11px] sm:text-xs font-mono text-stone-200 leading-snug">
+                {statusToast}
+              </p>
+              <span className="shrink-0 text-[10px] sm:text-[11px] font-mono font-bold text-amber-300 whitespace-nowrap">
+                {currentRoomDef.shortName}
+              </span>
             </div>
 
-            <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-2 pointer-events-auto">
-              {/* Room Selector Pills */}
-              <div className="w-full sm:w-auto flex flex-wrap justify-center sm:justify-start items-center gap-1 bg-stone-950/95 border border-stone-700/90 rounded-2xl p-1.5 shadow-xl">
-                {APARTMENT_ROOMS.map((r) => {
-                  const locked = !showAllRoomsUnveiled && r.tierRequired > unlockedTierIndex;
-                  return (
-                    <button
-                      key={r.id}
-                      onClick={() => jumpToRoom(r.id)}
-                      className={`px-2 sm:px-2.5 py-1 rounded-xl text-[10px] font-mono font-bold transition-all flex items-center gap-1 ${
-                        activeRoom === r.id
-                          ? 'bg-amber-400 text-stone-950 shadow'
-                          : locked
-                          ? 'text-stone-600 hover:bg-stone-900'
-                          : 'text-stone-300 hover:bg-stone-800'
-                      }`}
-                    >
-                      {locked && <Lock className="w-2.5 h-2.5" />}
-                      <span>{r.name.split(' (')[0]}</span>
-                    </button>
+            {/* Single Horizontal Scrollable Room Switcher Strip */}
+            <div className="pointer-events-auto w-full flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-[#0D1017]/90 border border-white/10 rounded-xl p-1.5 shadow-lg">
+              {APARTMENT_ROOMS.map((r) => {
+                const locked = !showAllRoomsUnveiled && r.tierRequired > unlockedTierIndex;
+                const isActive = activeRoom === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    onClick={() => jumpToRoom(r.id)}
+                    className={`min-h-[34px] px-3 rounded-lg text-[11px] font-mono font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                      isActive
+                        ? 'bg-amber-400 text-stone-950 shadow-sm'
+                        : locked
+                        ? 'text-stone-500 hover:text-stone-300 hover:bg-white/5'
+                        : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                    }`}
+                  >
+                    {locked && <Lock className="w-3 h-3 opacity-70 shrink-0" />}
+                    <span>{r.shortName}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Uniform Action-First Bottom Bar */}
+            <div className="pointer-events-auto grid grid-cols-3 gap-2 w-full bg-[#0D1017]/95 border border-white/10 rounded-2xl p-1.5 shadow-2xl">
+              <button
+                onClick={() => setShowSleepPicker((v) => !v)}
+                className={`min-h-[46px] px-2 rounded-xl text-white text-[11px] sm:text-xs font-mono font-bold flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
+                  showSleepPicker
+                    ? 'bg-purple-500 ring-2 ring-purple-300'
+                    : 'bg-purple-600 hover:bg-purple-500'
+                }`}
+              >
+                <Bed className="w-4 h-4 shrink-0" />
+                <span>
+                  {unlockedTierIndex >= 3 || hasBedUpgrade
+                    ? 'SLEEP (BED)'
+                    : hasFoamMattress
+                    ? 'SLEEP (FOAM)'
+                    : 'SLEEP (MAT)'}
+                </span>
+              </button>
+
+              <button
+                onClick={() => {
+                  if (!canCookHere) {
+                    setDrawerTab('FURNITURE');
+                    setStatusToast('Buy the Camp Gas Cooker (₦14.5k) in Furniture or unlock Kitchen to cook.');
+                    return;
+                  }
+                  const cost = unlockedTierIndex >= 2 ? 1200 : 800;
+                  if (walletNaira < cost) {
+                    setStatusToast(`Need ₦${cost.toLocaleString()} cash to cook a hot meal.`);
+                    return;
+                  }
+                  jumpToRoom(unlockedTierIndex >= 2 ? 'kitchen_dining_area' : 'bedroom_minor');
+                  onUpdateWalletAndCred(-cost, 0, Math.min(100, energy + 35));
+                  onAdvanceTime?.(30, false, false);
+                  setStatusToast(`Cooked & ate hot Jollof (+35 Energy, +30m, -₦${cost}).`);
+                }}
+                className={`min-h-[46px] px-2 rounded-xl text-[11px] sm:text-xs font-mono font-bold flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
+                  canCookHere
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    : 'bg-[#161B26] hover:bg-[#1D2332] border border-white/8 text-stone-400'
+                }`}
+              >
+                {canCookHere ? (
+                  <Utensils className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+                )}
+                <span>{unlockedTierIndex >= 2 ? 'EAT (₦1.2k)' : hasMiniCooker ? 'STOVE (₦800)' : 'EAT (LOCKED)'}</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  if (!canWatchTv) {
+                    setDrawerTab('FURNITURE');
+                    setStatusToast('Buy the 32" LED TV in Furniture or unlock Living Room to watch TV.');
+                    return;
+                  }
+                  jumpToRoom(unlockedTierIndex >= 2 ? 'main_living_recreation_room' : 'bedroom_minor');
+                  onUpdateWalletAndCred(0, 0, Math.min(100, energy + 18));
+                  onAdvanceTime?.(45, false, false);
+                  setStatusToast(
+                    unlockedTierIndex >= 2
+                      ? 'Played pool & watched TV (+18 Energy, +45m)!'
+                      : 'Watched Afrobeats on your room TV (+18 Energy, +45m)!'
                   );
-                })}
-              </div>
-
-              {/* Quick Home Actions (Sleep on Mat/Bed, Cook, Watch TV/Pool) */}
-              <div className="flex flex-wrap justify-center items-center gap-1.5 bg-stone-950/95 border border-stone-700/90 rounded-2xl p-1.5 shadow-xl">
-                <button
-                  onClick={() => setShowSleepPicker((v) => !v)}
-                  className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95 cursor-pointer ${
-                    showSleepPicker
-                      ? 'bg-purple-500 ring-2 ring-purple-300'
-                      : 'bg-purple-600 hover:bg-purple-500'
-                  }`}
-                >
-                  <Bed className="w-3.5 h-3.5" />
-                  <span>
-                    {unlockedTierIndex >= 3 || hasBedUpgrade
-                      ? 'SLEEP (1-24H)'
-                      : hasFoamMattress
-                      ? 'SLEEP (MATTRESS)'
-                      : 'SLEEP (MAT)'}
-                  </span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    const canCookHere = unlockedTierIndex >= 2 || hasMiniCooker;
-                    if (!canCookHere) {
-                      setDrawerTab('FURNITURE');
-                      setStatusToast('🍳 Buy the Camp Gas Cooker (₦14.5k) in FURNITURE or unlock Kitchen to cook!');
-                      return;
-                    }
-                    const cost = unlockedTierIndex >= 2 ? 1200 : 800;
-                    if (walletNaira < cost) {
-                      setStatusToast(`⚠️ Need ₦${cost.toLocaleString()} to cook!`);
-                      return;
-                    }
-                    jumpToRoom(unlockedTierIndex >= 2 ? 'kitchen_dining_area' : 'bedroom_minor');
-                    onUpdateWalletAndCred(-cost, 0, Math.min(100, energy + 35));
-                    onAdvanceTime?.(30, false, false);
-                    setStatusToast(`🍛 Cooked & ate hot Jollof (+35 Energy, +30m, -₦${cost}).`);
-                  }}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95 cursor-pointer"
-                >
-                  <Utensils className="w-3.5 h-3.5" />
-                  <span>{unlockedTierIndex >= 2 ? 'EAT (₦1.2k)' : hasMiniCooker ? 'STOVE (₦800)' : 'EAT (LOCKED)'}</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    const canWatchTv = unlockedTierIndex >= 2 || hasRoomTv;
-                    if (!canWatchTv) {
-                      setDrawerTab('FURNITURE');
-                      setStatusToast('📺 Buy the 32" LED TV in FURNITURE or unlock Living Room!');
-                      return;
-                    }
-                    jumpToRoom(unlockedTierIndex >= 2 ? 'main_living_recreation_room' : 'bedroom_minor');
-                    onUpdateWalletAndCred(0, 0, Math.min(100, energy + 18));
-                    onAdvanceTime?.(45, false, false);
-                    setStatusToast(
-                      unlockedTierIndex >= 2
-                        ? '🎱 Played pool & watched TV (+18 Energy, +45m)!'
-                        : '📺 Watched Afrobeats on your room TV (+18 Energy, +45m)!'
-                    );
-                  }}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95 cursor-pointer"
-                >
-                  <Tv className="w-3.5 h-3.5" />
-                  <span>{unlockedTierIndex >= 2 ? 'POOL & TV' : hasRoomTv ? 'WATCH TV' : 'TV (LOCKED)'}</span>
-                </button>
-              </div>
+                }}
+                className={`min-h-[46px] px-2 rounded-xl text-[11px] sm:text-xs font-mono font-bold flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
+                  canWatchTv
+                    ? 'bg-sky-600 hover:bg-sky-500 text-white'
+                    : 'bg-[#161B26] hover:bg-[#1D2332] border border-white/8 text-stone-400'
+                }`}
+              >
+                {canWatchTv ? (
+                  <Tv className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+                )}
+                <span>{unlockedTierIndex >= 2 ? 'POOL & TV' : hasRoomTv ? 'WATCH TV' : 'TV (LOCKED)'}</span>
+              </button>
             </div>
           </div>
         </>
