@@ -597,8 +597,25 @@ async function startServer() {
   if (isDev) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: process.env.DISABLE_HMR !== 'true' },
+      server: { middlewareMode: true, hmr: false, ws: false, watch: null },
       appType: 'spa',
+    });
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result?.code) {
+          next();
+          return;
+        }
+        const safeCode = result.code.replace(
+          'transport.connect(createHMRHandler(handleMessage));',
+          '/* HMR disabled: WebSocket transport suppressed */'
+        );
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.end(safeCode);
+      } catch {
+        next();
+      }
     });
     app.use(vite.middlewares);
   } else {
