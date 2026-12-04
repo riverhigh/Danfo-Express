@@ -1200,6 +1200,49 @@ class DanfoSoundEngine {
       osc.stop(t + 0.36);
     }
   }
+
+  /**
+   * Conductor Megaphone Callout ("OYA-OYA! ENTER WITH YOUR CHANGE!")
+   */
+  public playConductorShout() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx) return;
+
+    const t = this.ctx.currentTime;
+    const syllables = [
+      { offset: 0.0, fStart: 290, fEnd: 390, dur: 0.14 },
+      { offset: 0.16, fStart: 360, fEnd: 460, dur: 0.15 },
+      { offset: 0.34, fStart: 420, fEnd: 320, dur: 0.22 },
+    ];
+
+    syllables.forEach((syl) => {
+      if (!this.ctx) return;
+      const st = t + syl.offset;
+      const osc = this.ctx.createOscillator();
+      const formant = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(syl.fStart, st);
+      osc.frequency.exponentialRampToValueAtTime(syl.fEnd, st + syl.dur);
+
+      formant.type = 'bandpass';
+      formant.frequency.setValueAtTime(1150, st);
+      formant.Q.setValueAtTime(2.8, st);
+
+      gain.gain.setValueAtTime(0.01, st);
+      gain.gain.linearRampToValueAtTime(0.24, st + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, st + syl.dur);
+
+      osc.connect(formant);
+      formant.connect(gain);
+      gain.connect(this.ctx.destination);
+
+      osc.start(st);
+      osc.stop(st + syl.dur + 0.02);
+    });
+  }
 }
 
 export const soundEngine = new DanfoSoundEngine();

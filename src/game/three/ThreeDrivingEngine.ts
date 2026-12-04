@@ -288,6 +288,8 @@ export class ThreeDrivingEngine {
   private playerBodyMat: THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial | null = null;
   private playerStripeMat: THREE.MeshStandardMaterial | null = null;
   private hornPanicTimer: number = 0;
+  private shoutAttractTimer: number = 0;
+  private shoutAttractStopUid: string | null = null;
   private ambientPedestrians: Array<{
     group: THREE.Group;
     legL: THREE.Group;
@@ -1038,6 +1040,12 @@ export class ThreeDrivingEngine {
 
   public triggerHornPanic(): void {
     this.hornPanicTimer = 2.0;
+  }
+
+  public triggerShoutAttract(stopUid?: string): void {
+    this.shoutAttractTimer = 3.8;
+    this.shoutAttractStopUid = stopUid || null;
+    this.hornPanicTimer = 0;
   }
 
   /**
@@ -8219,12 +8227,11 @@ export class ThreeDrivingEngine {
           group.add(stopRing);
         });
 
-        // 8. Curb-Only Waiting Commuters: spawn boardable commuters on the outbound RIGHT curb (-X) so they walk straight into the player's vehicle without crossing 6 lanes
+        // 8. Curb-Only Waiting Commuters: pre-spawn up to 8 meshes per boardable curb so Conductor Shout reveals extra commuters immediately!
         const shouldSpawnBoardableHere =
           effectiveSide === 'LEFT' ? isLeft : !isLeft;
-        const totalCommuters = shouldSpawnBoardableHere
-          ? Math.min(8, Math.max(4, junc.waitingPassengersCount))
-          : 0;
+        const initialWaiting = Math.min(8, Math.max(0, junc.waitingPassengersCount));
+        const totalCommuters = shouldSpawnBoardableHere ? 8 : 0;
         for (let p = 0; p < totalCommuters; p++) {
           const pX = (p % 2 === 0 ? 14.78 : 15.95) * sideMult;
           const pZ = -7.5 + p * 2.2;
@@ -8248,13 +8255,15 @@ export class ThreeDrivingEngine {
           pGroup.position.set(pX, 0.22, pZ);
           pGroup.rotation.y = sideMult < 0 ? Math.PI / 2 : -Math.PI / 2;
 
+          const startsVisible = p < initialWaiting;
+          pGroup.visible = startsVisible;
           pGroup.userData = {
             ...pGroup.userData,
             origX: pX,
             origZ: pZ,
             isLeft,
             sideMult,
-            boarded: false,
+            boarded: !startsVisible,
             walkPhase: p * 0.9,
           };
 
@@ -9830,6 +9839,9 @@ export class ThreeDrivingEngine {
     if (this.hornPanicTimer > 0) {
       this.hornPanicTimer = Math.max(0, this.hornPanicTimer - dt);
     }
+    if (this.shoutAttractTimer > 0) {
+      this.shoutAttractTimer = Math.max(0, this.shoutAttractTimer - dt);
+    }
 
     const busX = this.busRoot.position.x;
 
@@ -10901,27 +10913,38 @@ export class ThreeDrivingEngine {
             }
           }
         }
-        // Commuters wait or recoil onto the shelter platform if bus passes fast or blasts horn nearby
-        const recoil = Math.abs(relZ) < 26 && (speedKmH > 28 || this.hornPanicTimer > 0) ? 0.75 : 0;
+        // Commuters wait, step forward waving eagerly on Shout, or recoil onto shelter if bus blasts horn fast
+        const isShoutAttracted =
+          this.shoutAttractTimer > 0 &&
+          (Math.abs(relZ) < 85 || jMesh.junction.uid === this.shoutAttractStopUid);
+        const recoil = isShoutAttracted
+          ? -1.1
+          : Math.abs(relZ) < 26 && (speedKmH > 28 || this.hornPanicTimer > 0)
+            ? 0.75
+            : 0;
         const isStopAngsty = Boolean(params.angstyStopUids?.includes(jMesh.junction.uid));
-        const angstNow = isStopAngsty ? Date.now() * 0.011 : 0;
+        const angstNow = isStopAngsty || isShoutAttracted ? Date.now() * 0.011 : 0;
         jMesh.passengers.forEach((p, idx) => {
           if (p.userData && !p.userData.boarded) {
             const sideSign = p.userData.sideMult ?? (p.userData.isLeft ? 1 : -1);
             const baseX = p.userData.origX ?? 14.8 * sideSign;
             const safeTargetX = baseX + sideSign * recoil;
             p.position.x = THREE.MathUtils.lerp(p.position.x, safeTargetX, Math.min(1, dt * 6.5));
-            p.position.y = 0.22 + (isStopAngsty ? Math.abs(Math.sin(angstNow + idx * 1.3)) * 0.06 : 0);
+            p.position.y = 0.22 + (isStopAngsty || isShoutAttracted ? Math.abs(Math.sin(angstNow + idx * 1.3)) * 0.06 : 0);
             p.position.z = THREE.MathUtils.lerp(p.position.z, p.userData.origZ ?? 0, Math.min(1, dt * 5.0));
             p.rotation.y = sideSign < 0 ? Math.PI / 2 : -Math.PI / 2;
-            if (p.userData.legL) p.userData.legL.rotation.x = isStopAngsty ? Math.sin(angstNow + idx) * 0.16 : 0;
-            if (p.userData.legR) p.userData.legR.rotation.x = isStopAngsty ? -Math.sin(angstNow + idx) * 0.16 : 0;
+            if (p.userData.legL) p.userData.legL.rotation.x = isStopAngsty || isShoutAttracted ? Math.sin(angstNow + idx) * 0.16 : 0;
+            if (p.userData.legR) p.userData.legR.rotation.x = isStopAngsty || isShoutAttracted ? -Math.sin(angstNow + idx) * 0.16 : 0;
             if (p.userData.armL) {
-              p.userData.armL.rotation.x = isStopAngsty ? -1.45 + Math.sin(angstNow * 1.4 + idx) * 0.45 : 0;
+              p.userData.armL.rotation.x = isShoutAttracted
+                ? -1.6 + Math.sin(angstNow * 1.6 + idx) * 0.5
+                : isStopAngsty
+                  ? -1.45 + Math.sin(angstNow * 1.4 + idx) * 0.45
+                  : 0;
             }
             if (p.userData.armR) {
-              if (isStopAngsty) {
-                p.userData.armR.rotation.x = -1.6 + Math.cos(angstNow * 1.4 + idx) * 0.45;
+              if (isShoutAttracted || isStopAngsty) {
+                p.userData.armR.rotation.x = -1.7 + Math.cos(angstNow * 1.5 + idx) * 0.5;
                 p.userData.armR.rotation.z = -0.35;
               } else if (idx % 2 === 0) {
                 p.userData.armR.rotation.x = -0.3;

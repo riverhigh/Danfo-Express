@@ -1302,7 +1302,6 @@ export default function App() {
     (action: 'CALLING' | 'COLLECTING' | 'SLAPPING_VAN' | 'SETTLING' | 'GIVE_CHANGE') => {
       if (action === 'CALLING') {
         soundEngine.playDoorSlap();
-        addFeedMessage('Conductor: "OSHODI / IKEJA / YABA / CMS DIRECT! ENTER WITH YOUR CHANGE O!"');
       } else if (action === 'SLAPPING_VAN') {
         soundEngine.playDoorSlap();
         addFeedMessage('Conductor slaps van side: "GBAM-GBAM! Oya oya move!"');

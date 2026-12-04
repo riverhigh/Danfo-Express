@@ -30,6 +30,7 @@ import {
   BOUTIQUE_LOCATION_METERS,
   LOUNGE_LOCATION_METERS,
   PLAYER_OUTFITS,
+  CONDUCTOR_ROSTER,
 } from '../game/config';
 import { 
   Fuel, 
@@ -310,8 +311,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     []
   );
   const [conductorShoutText, setConductorShoutText] = useState<string>('');
+  const [conductorShoutEffect, setConductorShoutEffect] = useState<string>('');
   const [isBoosting, setIsBoosting] = useState<boolean>(false);
   const boostTimerRef = useRef<number>(0);
+  const shoutAttractBoostRef = useRef<number>(0);
+  const lastShoutAtRef = useRef<number>(0);
+  const shoutHailCooldownRef = useRef<number>(0);
 
   useEffect(() => {
     fareBargainModeRef.current = fareBargainMode;
@@ -953,42 +958,252 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     [onUpdateSave, setGameState, triggerCashToast, addFeedMessage]
   );
 
-  // AI Conductor Shouting Destinations Out the Door ("Maryland, next stop Idiroko & Anthony, enter!")
+  // AI Conductor / Driver Shouting Destinations Out the Door ("Oshodi, Ikeja, CMS — enter with your change!")
   const triggerConductorShout = useCallback(() => {
-    const nextStop = gameStateRef.current.junctions[simRef.current.activeJunctionIndex];
-    const isOnOppositeSide = simRef.current.laneOffset > 1.5;
-    const stopName = nextStop ? nextStop.name : 'CMS Marina';
-    const followingStopName = nextStop
+    const now = Date.now();
+    if (now - lastShoutAtRef.current < 1200) {
+      return;
+    }
+    lastShoutAtRef.current = now;
+
+    const snap = gameStateRef.current;
+    const sim = simRef.current;
+    const isStoryMode = Boolean(snap.tutorialSafehouse?.active);
+
+    soundEngine.playConductorShout();
+    soundEngine.playDoorSlap();
+
+    if (isStoryMode) {
+      const storyShout = '📢 "Coming out of Kirikiri! Headed straight to Mushin Compound!"';
+      setConductorShoutText(storyShout);
+      setConductorShoutEffect('Story Mode: Reach your Mushin room (380m) to unlock passengers');
+      addFeedMessage('🗣️ STORY DRIVE: Reach your Mushin compound before picking up commuters!');
+      if (conductorShoutTimerRef.current !== null) window.clearTimeout(conductorShoutTimerRef.current);
+      conductorShoutTimerRef.current = window.setTimeout(() => {
+        setConductorShoutText('');
+        setConductorShoutEffect('');
+        conductorShoutTimerRef.current = null;
+      }, 3600);
+      return;
+    }
+
+    const juncs = snap.junctions || [];
+    const nearStop = juncs.find((j) => Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= 65);
+    const upcomingStop =
+      juncs.find((j) => j.distanceMarkerMeters > sim.distanceTraveled - 16) ||
+      juncs[sim.activeJunctionIndex] ||
+      juncs[juncs.length - 1];
+    const targetStop = nearStop || upcomingStop;
+    const targetIdx = targetStop ? juncs.findIndex((j) => j.uid === targetStop.uid) : -1;
+    const hasDownstreamStops = targetIdx >= 0 && targetIdx < juncs.length - 1;
+
+    const isOnOppositeSide = sim.laneOffset > 1.5;
+    const stopName = targetStop ? targetStop.name : 'CMS Marina';
+    const followingStopName = targetStop
       ? isOnOppositeSide
-        ? nextStop.oppositeNextStopName
-        : nextStop.nextStopName
+        ? targetStop.oppositeNextStopName
+        : targetStop.nextStopName
       : 'CMS Marina Waterfront';
+
     const pidginShouts = [
       `📢 "${stopName}! Next stop: ${followingStopName}! Enter with your change o!"`,
       `📢 "${stopName} straight ➔ ${followingStopName}! Smart people enter fast!"`,
       `📢 "Oya ${stopName} dey go ${followingStopName}! Hold your ₦200 change o!"`,
     ];
     const chosen = pidginShouts[Math.floor(Math.random() * pidginShouts.length)];
-    setConductorShoutText(chosen);
-    soundEngine.playHorn(false);
-    addFeedMessage(`🗣️ CONDUCTOR SHOUTING: ${chosen}`);
-    // Boost waiting commuters at upcoming stop when conductor shouts!
-    setGameState((prev) => {
-      const updated = prev.junctions.map((j, idx) =>
-        idx === simRef.current.activeJunctionIndex && !j.cleared
-          ? { ...j, waitingPassengersCount: Math.min(14, j.waitingPassengersCount + 2) }
+
+    const rosterMatch = CONDUCTOR_ROSTER.find((c) => c.id === snap.conductor.id);
+    const shoutGain = snap.conductor.hasConductor ? rosterMatch?.shoutBonus || 2 : 2;
+    const curPax = snap.bus.passengers || [];
+    const cap = snap.bus.capacity || 14;
+    const seatsFree = curPax.length < cap;
+    const isKekeVehicle = snap.bus.id === 'KEKE_NAPEP';
+
+    let effectSummary = '';
+
+    if (!seatsFree) {
+      // Bus is full: alert passengers approaching next drop-off & boost patience slightly
+      const boostedPax = curPax.map((p) =>
+        targetStop && (p.destinationUid === targetStop.uid || p.destination === targetStop.destinationTag)
+          ? { ...p, patience: Math.min(100, p.patience + 4) }
+          : p
+      );
+      gameStateRef.current = {
+        ...snap,
+        bus: { ...snap.bus, passengers: boostedPax },
+      };
+      setGameState((prev) => ({
+        ...prev,
+        bus: {
+          ...prev.bus,
+          passengers: (prev.bus.passengers || []).map((p) =>
+            targetStop && (p.destinationUid === targetStop.uid || p.destination === targetStop.destinationTag)
+              ? { ...p, patience: Math.min(100, p.patience + 4) }
+              : p
+          ),
+        },
+      }));
+      effectSummary = `🚌 Bus Full (${curPax.length}/${cap}) · Alerted ${stopName} drop-offs!`;
+      addFeedMessage(`🗣️ SHOUTED NEXT STOP: ${chosen} (${effectSummary})`);
+    } else if (nearStop && hasDownstreamStops) {
+      // Case A: At or pulling up to a bus stop -> summon extra 3D commuters, auto-open door, & speed up boarding!
+      const nextCount = Math.min(14, (nearStop.waitingPassengersCount || 0) + shoutGain);
+      const updatedJunctions = juncs.map((j) =>
+        j.uid === nearStop.uid
+          ? { ...j, cleared: false, waitingPassengersCount: nextCount }
           : j
       );
-      return { ...prev, junctions: updated };
-    });
+      gameStateRef.current = {
+        ...snap,
+        junctions: updatedJunctions,
+        hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 4),
+        needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 2) },
+      };
+      setGameState((prev) => ({
+        ...prev,
+        junctions: prev.junctions.map((j) =>
+          j.uid === nearStop.uid
+            ? { ...j, cleared: false, waitingPassengersCount: Math.min(14, (j.waitingPassengersCount || 0) + shoutGain) }
+            : j
+        ),
+        hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 4),
+        needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 2) },
+      }));
+
+      engineRef.current?.triggerShoutAttract(nearStop.uid);
+      shoutAttractBoostRef.current = 4.0;
+
+      if (sim.speed <= 26 && !isKekeVehicle && sim.doorState === 'CLOSED') {
+        sim.doorState = 'OPEN';
+        setDoorState('OPEN');
+        soundEngine.playDoorSlide(true);
+      }
+
+      if (sim.speed <= 24) {
+        effectSummary = `🙋 +${shoutGain} Commuters Rushed Over at ${nearStop.name} (${nextCount} waiting — Boarding!)`;
+      } else {
+        effectSummary = `🙋 +${shoutGain} Commuters Waving at ${nearStop.name} (${nextCount} waiting — Slow down to board!)`;
+      }
+      addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
+      triggerCashToast(0, `📢 +${shoutGain} Commuters Summoned at ${nearStop.name}!`);
+    } else {
+      // Case B: Between stops -> roadside shout-hail pickup when rolling slowly (<35 km/h), plus boost upcoming stop
+      const downstreamStops = juncs.filter((j) => j.distanceMarkerMeters > sim.distanceTraveled + 90);
+      const canHailRoadsideNow =
+        sim.speed <= 35 &&
+        downstreamStops.length > 0 &&
+        now - shoutHailCooldownRef.current > 4500;
+
+      const updatedJunctions = targetStop && hasDownstreamStops
+        ? juncs.map((j) =>
+            j.uid === targetStop.uid
+              ? {
+                  ...j,
+                  cleared: false,
+                  waitingPassengersCount: Math.min(14, (j.waitingPassengersCount || 0) + (canHailRoadsideNow ? 1 : shoutGain)),
+                }
+              : j
+          )
+        : juncs;
+
+      if (targetStop) {
+        engineRef.current?.triggerShoutAttract(targetStop.uid);
+      }
+
+      if (canHailRoadsideNow) {
+        shoutHailCooldownRef.current = now;
+        const destStop = downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))];
+        const hailFare = activeShortcutMetaRef.current ? 400 : 300;
+        const hailName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
+        const newHailPax: Passenger = {
+          id: `p-shout-${now}-${Math.random().toString(36).slice(2, 5)}`,
+          name: hailName,
+          archetype: 'CORPORATE',
+          archetypeLabel: '🗣️ Roadside Hail',
+          destination: destStop.destinationTag,
+          destinationUid: destStop.uid,
+          fare: hailFare,
+          amountTendered: hailFare,
+          changeNeeded: 0,
+          changeGiven: 0,
+          seatsTaken: 1,
+          paid: true,
+          patience: 96,
+          maxPatience: 100,
+          hasBigBill: false,
+          hasBootCargo: false,
+          cargoFee: 0,
+          seatedAt: curPax.length,
+          satisfaction: 'HAPPY',
+        };
+
+        soundEngine.playPassengerBoarding();
+        soundEngine.playCoin();
+        faresCollectedRef.current += hailFare;
+        const nextPax = [...curPax, newHailPax];
+        const nextWallet = snap.walletNaira + hailFare;
+        passengersCountRef.current = nextPax.length;
+        gameStateRef.current = {
+          ...snap,
+          walletNaira: nextWallet,
+          junctions: updatedJunctions,
+          bus: { ...snap.bus, passengers: nextPax },
+          conductor: { ...snap.conductor, collectedCash: snap.conductor.collectedCash + hailFare },
+          hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 5),
+          needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 3) },
+        };
+        onUpdateSave?.({ walletNaira: nextWallet });
+        setGameState((prev) => {
+          const pPax = prev.bus.passengers || [];
+          const pCap = prev.bus.capacity || 14;
+          if (pPax.length >= pCap) return prev;
+          return {
+            ...prev,
+            walletNaira: prev.walletNaira + hailFare,
+            junctions: updatedJunctions,
+            conductor: { ...prev.conductor, collectedCash: prev.conductor.collectedCash + hailFare },
+            bus: { ...prev.bus, passengers: [...pPax, newHailPax] },
+            hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 5),
+            needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 3) },
+          };
+        });
+        effectSummary = `🙋 ${hailName} heard you & hopped in → ${destStop.name} (+₦${hailFare})!`;
+        triggerCashToast(hailFare, `+₦${hailFare} Shout Pickup (${hailName})`);
+        addFeedMessage(`🙋 SHOUT PICKUP: ${hailName} hailed your shout → ${destStop.name} (+₦${hailFare})!`);
+      } else {
+        gameStateRef.current = {
+          ...snap,
+          junctions: updatedJunctions,
+          hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 3),
+          needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 2) },
+        };
+        setGameState((prev) => ({
+          ...prev,
+          junctions: updatedJunctions,
+          hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 3),
+          needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 2) },
+        }));
+        const distAhead = targetStop ? Math.max(0, Math.round(targetStop.distanceMarkerMeters - sim.distanceTraveled)) : 0;
+        effectSummary =
+          sim.speed > 35
+            ? `📢 +${shoutGain} queued at ${stopName} (${distAhead}m ahead) · Slow <35 km/h for roadside hail!`
+            : `📢 +${shoutGain} Commuters queued at ${stopName} (${distAhead}m ahead)!`;
+        triggerCashToast(0, `📢 +${shoutGain} Waiting at ${stopName}!`);
+        addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
+      }
+    }
+
+    setConductorShoutText(chosen);
+    setConductorShoutEffect(effectSummary);
     if (conductorShoutTimerRef.current !== null) {
       window.clearTimeout(conductorShoutTimerRef.current);
     }
     conductorShoutTimerRef.current = window.setTimeout(() => {
       setConductorShoutText('');
+      setConductorShoutEffect('');
       conductorShoutTimerRef.current = null;
     }, 4200);
-  }, [addFeedMessage, setGameState]);
+  }, [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]);
 
   // Consumable Nitro Boost Canister Purchase (₦500 per canister)
   const handleBuyBoost = useCallback((count: number = 1) => {
@@ -2194,7 +2409,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [handleHorn, onConductorAction, onOpenPhone, onOpenInventory, cycleCameraMode, toggleEngine, toggleDoor, toggleBoot, toggleStepDown, handleCollectFares, triggerOvertakeBoost]);
+  }, [handleHorn, triggerConductorShout, onConductorAction, onOpenPhone, onOpenInventory, cycleCameraMode, toggleEngine, toggleDoor, toggleBoot, toggleStepDown, handleCollectFares, triggerOvertakeBoost]);
 
   // Main 60 FPS RequestAnimationFrame Physics Loop
   useEffect(() => {
@@ -2216,6 +2431,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       telemetryAcc += dt;
       if (collisionDamageCooldownRef.current > 0) {
         collisionDamageCooldownRef.current = Math.max(0, collisionDamageCooldownRef.current - dt);
+      }
+      if (shoutAttractBoostRef.current > 0) {
+        shoutAttractBoostRef.current = Math.max(0, shoutAttractBoostRef.current - dt);
       }
 
       // Advance live Lagos world clock (~1.5 in-game mins per real second so driver can drive morning till night!)
@@ -3026,8 +3244,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setBootCargoPrompt(null);
         }
 
-        // Faster boarding when AI Conductor is hired!
-        const boardingInterval = currentGameState.conductor.hasConductor ? 0.38 : 0.58;
+        // Faster boarding when AI Conductor is hired or when actively Shouting for passengers!
+        const baseBoardingInterval = currentGameState.conductor.hasConductor ? 0.38 : 0.58;
+        const boardingInterval = shoutAttractBoostRef.current > 0 ? Math.max(0.18, baseBoardingInterval * 0.5) : baseBoardingInterval;
         const canBoardNow =
           isAtStop &&
           doorReady &&
@@ -3038,7 +3257,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           !waitingBootOpen;
 
         if (canBoardNow) {
-          boardingTimer += dt;
+          boardingTimer += dt * (shoutAttractBoostRef.current > 0 ? 1.8 : 1.0);
           sim.isBoarding = true;
 
           if (boardingTimer >= boardingInterval) {
@@ -4767,8 +4986,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Conductor Shout Banner */}
           {conductorShoutText && !activeGasStation && (
-            <div className="bg-amber-400 text-stone-950 border-2 border-stone-950 rounded-xl px-3 py-1 shadow-xl font-mono font-black text-[10px] max-w-full text-center">
-              {conductorShoutText}
+            <div className="w-full bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-3 py-2 shadow-2xl text-center space-y-0.5 animate-in fade-in zoom-in-95 duration-150">
+              <div className="font-mono font-black text-[11px] text-amber-300 leading-tight">
+                {conductorShoutText}
+              </div>
+              {conductorShoutEffect && (
+                <div className="font-mono font-bold text-[10px] text-emerald-300 leading-tight">
+                  {conductorShoutEffect}
+                </div>
+              )}
             </div>
           )}
 
@@ -5682,17 +5908,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <span className="text-[7px] font-bold leading-none mt-0.5">Exit</span>
                   </button>
 
-                  {/* 3. Shout / Horn */}
+                  {/* 3. Shout for Passengers */}
                   <button
                     type="button"
                     onClick={() => {
-                      handleHorn();
                       triggerConductorShout();
+                      onConductorAction('CALLING');
                     }}
-                    className="w-8 h-8 rounded-xl text-stone-200 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90 shrink-0"
-                    title="Danfo Horn & Conductor Callout (Space)"
+                    className={`w-8 h-8 rounded-xl flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
+                      conductorShoutText
+                        ? 'bg-amber-400 text-stone-950 shadow-[0_0_12px_rgba(250,204,21,0.55)] animate-pulse'
+                        : 'text-amber-300 hover:bg-white/10'
+                    }`}
+                    title="Shout for Passengers & Summon Commuters (Q)"
                   >
-                    <Megaphone className="w-4 h-4" />
+                    <Megaphone className="w-3.5 h-3.5" />
+                    <span className="text-[7px] font-bold leading-none mt-0.5">Shout</span>
                   </button>
 
                   {/* 4. Highlighted Lavender Dispatch / Phone Button */}
