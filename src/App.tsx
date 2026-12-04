@@ -42,6 +42,7 @@ import { InventoryModal } from './components/InventoryModal';
 import { MainMap } from './components/MainMap';
 import { CharacterCreation } from './components/CharacterCreation';
 import { SaveSlotMenu } from './components/SaveSlotMenu';
+import { StartMenu } from './components/StartMenu';
 import { AjoApp, KoloSystem } from './components/SavingsSystems';
 import { SplashLoadingScreen } from './components/SplashLoadingScreen';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
@@ -115,6 +116,7 @@ export default function App() {
     updateSave({ streetCred: typeof val === 'function' ? val(streetCred) : val });
 
   const [showSplash, setShowSplash] = useState<boolean>(true);
+  const [startMenuScreen, setStartMenuScreen] = useState<'HOME' | 'LOAD_SLOTS' | 'NEW_SLOT_PICKER'>('HOME');
   const [showPwaModal, setShowPwaModal] = useState<boolean>(false);
   const [selectedTripMode, setSelectedTripMode] = useState<TripTimeMode>('DAY');
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -1353,6 +1355,7 @@ export default function App() {
         onCancel={() => setPendingNewSlotId(null)}
         onComplete={(payload: NewGameSlotPayload) => {
           const created = startNewSlot(pendingNewSlotId, payload);
+          setStartMenuScreen('HOME');
           syncGameStateFromSave(created);
           setPendingNewSlotId(null);
           addFeedMessage(
@@ -1366,12 +1369,48 @@ export default function App() {
   }
 
   if (activeSlotId === null) {
+    const slotIds: SaveSlotId[] = [1, 2, 3];
+    const savedSlotsCount = slotIds.filter((id) => Boolean(slots[id])).length;
+
+    if (startMenuScreen === 'HOME') {
+      return (
+        <>
+          <StartMenu
+            isMuted={isMuted}
+            onToggleMute={toggleAudio}
+            hasSavedSlots={savedSlotsCount > 0}
+            savedSlotsCount={savedSlotsCount}
+            onNewGame={() => {
+              const firstEmpty = slotIds.find((id) => !slots[id]);
+              if (firstEmpty) {
+                setPendingNewSlotId(firstEmpty);
+              } else {
+                setStartMenuScreen('NEW_SLOT_PICKER');
+              }
+            }}
+            onLoadGame={() => setStartMenuScreen('LOAD_SLOTS')}
+            onOpenPwaInstall={() => setShowPwaModal(true)}
+          />
+          {showPwaModal && (
+            <div className="fixed inset-0 z-[100] bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+              <div className="w-full max-w-2xl">
+                <PwaInstallBanner forceShow={true} onClose={() => setShowPwaModal(false)} />
+              </div>
+            </div>
+          )}
+        </>
+      );
+    }
+
     return (
       <SaveSlotMenu
         slots={slots}
+        mode={startMenuScreen === 'NEW_SLOT_PICKER' ? 'NEW' : 'LOAD'}
+        onBackToMenu={() => setStartMenuScreen('HOME')}
         onLoadSlot={(slotId) => {
           const loaded = loadSlot(slotId);
           if (loaded) {
+            setStartMenuScreen('HOME');
             syncGameStateFromSave(loaded);
             addFeedMessage(`✅ Resumed Slot 0${slotId}: Welcome back, ${loaded.playerName}!`);
           }
@@ -1624,6 +1663,7 @@ export default function App() {
           <button
             onClick={() => {
               setGameState((prev) => ({ ...prev, screen: 'MENU' }));
+              setStartMenuScreen('LOAD_SLOTS');
               exitToSlotMenu();
             }}
             className="px-2.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-amber-300 font-mono font-bold text-[11px] transition-colors cursor-pointer"
@@ -2434,7 +2474,10 @@ export default function App() {
                         </div>
                       </div>
                       <button
-                        onClick={() => exitToSlotMenu()}
+                        onClick={() => {
+                          setStartMenuScreen('LOAD_SLOTS');
+                          exitToSlotMenu();
+                        }}
                         className="px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-amber-300 font-mono font-bold text-xs cursor-pointer shrink-0"
                       >
                         Switch Slot
@@ -2468,6 +2511,7 @@ export default function App() {
                       </div>
                       <button
                         onClick={() => {
+                          setStartMenuScreen('LOAD_SLOTS');
                           wipeSave();
                         }}
                         className="px-3.5 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 border border-rose-500/50 text-rose-300 font-mono font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"

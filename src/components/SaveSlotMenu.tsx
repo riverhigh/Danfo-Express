@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Play, Plus, Trash2, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Play, Plus, Trash2, RotateCcw, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { SaveSlotId } from '../types/game';
 import { SaveData, SaveSlotsMap } from '../hooks/useGameSave';
 import { BUS_PRESETS } from '../game/config';
@@ -9,6 +9,8 @@ interface SaveSlotMenuProps {
   onLoadSlot: (slotId: SaveSlotId) => void;
   onStartNewSlot: (slotId: SaveSlotId) => void;
   onDeleteSlot: (slotId: SaveSlotId) => void;
+  onBackToMenu?: () => void;
+  mode?: 'LOAD' | 'NEW';
 }
 
 const SLOT_IDS: SaveSlotId[] = [1, 2, 3];
@@ -18,6 +20,8 @@ export const SaveSlotMenu: React.FC<SaveSlotMenuProps> = ({
   onLoadSlot,
   onStartNewSlot,
   onDeleteSlot,
+  onBackToMenu,
+  mode = 'LOAD',
 }) => {
   const [confirmOverwriteSlot, setConfirmOverwriteSlot] = useState<SaveSlotId | null>(null);
   const [confirmDeleteSlot, setConfirmDeleteSlot] = useState<SaveSlotId | null>(null);
@@ -44,16 +48,31 @@ export const SaveSlotMenu: React.FC<SaveSlotMenuProps> = ({
 
       <div className="flex-1 overflow-y-auto px-4 py-6 sm:py-10 flex flex-col items-center">
         <div className="w-full max-w-lg space-y-6">
+          {onBackToMenu && (
+            <div className="flex items-center justify-start">
+              <button
+                type="button"
+                onClick={onBackToMenu}
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-200 font-mono font-bold text-xs flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ArrowLeft className="w-4 h-4 text-amber-400" />
+                <span>Back to Start Menu</span>
+              </button>
+            </div>
+          )}
+
           {/* Header Title */}
           <div className="text-center space-y-2">
             <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-amber-400 border-2 border-amber-200 text-3xl shadow-lg">
               🚌
             </div>
             <h1 className="text-2xl sm:text-3xl font-black font-['Bungee'] text-amber-400 tracking-wide">
-              DANFO EXPRESS
+              {mode === 'NEW' ? 'SELECT SLOT FOR NEW GAME' : 'LOAD CAREER SLOT'}
             </h1>
             <p className="text-xs sm:text-sm text-stone-400">
-              Choose a career slot to resume immediately, or start a fresh Lagos hustle.
+              {mode === 'NEW'
+                ? 'All 3 career slots have saved progress. Choose a slot to overwrite or clear.'
+                : 'Choose a saved career slot to resume, or start a fresh Lagos hustle.'}
             </p>
           </div>
 
