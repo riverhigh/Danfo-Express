@@ -54,14 +54,14 @@ export class TrafficLightSystem {
   constructor(scene: THREE.Scene) {
     this.scene = scene;
 
-    this.redOnMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-    this.redOffMat = new THREE.MeshBasicMaterial({ color: 0x3f1212 });
+    this.redOnMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b, side: THREE.DoubleSide, toneMapped: false });
+    this.redOffMat = new THREE.MeshBasicMaterial({ color: 0x3b0d0d, side: THREE.DoubleSide });
 
-    this.yellowOnMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-    this.yellowOffMat = new THREE.MeshBasicMaterial({ color: 0x3f2f0a });
+    this.yellowOnMat = new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, toneMapped: false });
+    this.yellowOffMat = new THREE.MeshBasicMaterial({ color: 0x3f2f0a, side: THREE.DoubleSide });
 
-    this.greenOnMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-    this.greenOffMat = new THREE.MeshBasicMaterial({ color: 0x063319 });
+    this.greenOnMat = new THREE.MeshBasicMaterial({ color: 0x22ff66, side: THREE.DoubleSide, toneMapped: false });
+    this.greenOffMat = new THREE.MeshBasicMaterial({ color: 0x063319, side: THREE.DoubleSide });
 
     this.gantryMetalMat = new THREE.MeshStandardMaterial({
       color: 0x475569,
@@ -71,7 +71,8 @@ export class TrafficLightSystem {
 
     this.hoodMat = new THREE.MeshStandardMaterial({
       color: 0x18181b,
-      roughness: 0.8,
+      roughness: 0.75,
+      side: THREE.DoubleSide,
     });
 
     this.stopLineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
@@ -92,6 +93,15 @@ export class TrafficLightSystem {
       return this.junctions.get(id)!;
     }
 
+    const totalCycle = greenDuration + yellowDuration + redDuration;
+    const initialTimer = (Math.abs(worldZ) * 0.1) % totalCycle;
+    let initialState: TrafficLightState = 'GREEN';
+    if (initialTimer >= greenDuration + yellowDuration) {
+      initialState = 'RED';
+    } else if (initialTimer >= greenDuration) {
+      initialState = 'YELLOW';
+    }
+
     const junction: TrafficLightJunction = {
       id,
       name,
@@ -100,14 +110,15 @@ export class TrafficLightSystem {
       yellowDuration,
       redDuration,
       allRedDuration: 1.5,
-      timer: (Math.abs(worldZ) * 0.1) % (greenDuration + yellowDuration + redDuration),
-      state: 'GREEN',
+      timer: initialTimer,
+      state: initialState,
       stopLineZ: worldZ - 13.5, // 13.5m before junction center
     };
 
     // Build 3D Traffic Light Overhanging Gantry
     const gantry = this.buildTrafficLightGantry(junction);
     junction.gantryGroup = gantry;
+    this.updateVisuals(junction);
     this.scene.add(gantry);
 
     this.junctions.set(id, junction);
@@ -121,32 +132,32 @@ export class TrafficLightSystem {
     const group = new THREE.Group();
     group.position.set(0, 0, junction.worldZ - 12);
 
-    // 1. Vertical Steel Pole on right sidewalk (x = 14.4m)
-    const poleHeight = 6.4;
+    // 1. Vertical Steel Pole on curb/sidewalk well outside the 28m road (x = 15.4m)
+    const poleHeight = 5.45;
     const mastPole = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.22, poleHeight, 12),
       this.gantryMetalMat
     );
-    mastPole.position.set(14.4, poleHeight / 2, 0);
+    mastPole.position.set(15.4, poleHeight / 2, 0);
     group.add(mastPole);
 
-    // 2. Horizontal Cantilever Mast-Arm extending over 28m two-way lanes (from X = 14.4 to X = -10.6)
-    const armLength = 25.0;
+    // 2. Horizontal Cantilever Mast-Arm extending over 28m two-way lanes (from X = 15.4 to X = -10.6)
+    const armLength = 26.0;
     const mastArm = new THREE.Mesh(
       new THREE.CylinderGeometry(0.12, 0.16, armLength, 10),
       this.gantryMetalMat
     );
     mastArm.rotation.z = Math.PI / 2;
-    mastArm.position.set(14.4 - armLength / 2, poleHeight - 0.2, 0);
+    mastArm.position.set(15.4 - armLength / 2, poleHeight - 0.18, 0);
     group.add(mastArm);
 
-    // 3. Traffic Light Signal Heads suspended over both oncoming & outbound lanes
+    // 3. Traffic Light Signal Heads suspended over both oncoming & outbound lanes (bottom clearance ~3.75m)
     const headXPositions = [10.2, 5.2, -3.8, -9.8];
     let primaryHead: THREE.Group | null = null;
 
     headXPositions.forEach((hx, idx) => {
       const headGroup = this.buildSignalHead();
-      headGroup.position.set(hx, poleHeight - 1.2, 0);
+      headGroup.position.set(hx, poleHeight - 0.95, 0);
       group.add(headGroup);
 
       if (idx === 0) {
@@ -178,46 +189,45 @@ export class TrafficLightSystem {
   private buildSignalHead(): THREE.Group {
     const head = new THREE.Group();
 
-    // Black Signal Housing Box
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.85, 0.48), this.hoodMat);
+    // Dark Signal Housing Box
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.56, 0.44), this.hoodMat);
     head.add(housing);
 
-    // 3 Circular Lenses with sun hoods on BOTH -Z (outbound) and +Z (oncoming) faces
-    const lensRadius = 0.22;
-    const lensYOffsets = [0.55, 0.0, -0.55]; // Red (top), Yellow (mid), Green (bot)
+    // 3 Circular Lenses with top sun hoods on BOTH -Z (approaching +Z traffic) and +Z (oncoming -Z traffic)
+    const lensRadius = 0.21;
+    const lensYOffsets = [0.48, 0.0, -0.48]; // Red (top), Yellow (mid), Green (bot)
 
     const lensesFront: THREE.Mesh[] = [];
     const lensesBack: THREE.Mesh[] = [];
 
     lensYOffsets.forEach((ly, i) => {
-      // Front (-Z) visor hood
+      // Front (-Z) top arch visor hood + outward-facing lens (rotation.y = Math.PI -> normal faces -Z)
       const visorFront = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.24, 0.22, 10, 1, true, 0, Math.PI),
+        new THREE.CylinderGeometry(0.23, 0.23, 0.18, 12, 1, true, -Math.PI / 2, Math.PI),
         this.hoodMat
       );
-      visorFront.rotation.x = Math.PI / 2;
-      visorFront.rotation.z = Math.PI;
-      visorFront.position.set(0, ly + 0.08, -0.26);
+      visorFront.rotation.x = -Math.PI / 2;
+      visorFront.position.set(0, ly + 0.02, -0.31);
       head.add(visorFront);
 
       const mat = i === 0 ? this.redOffMat : i === 1 ? this.yellowOffMat : this.greenOnMat;
-      const lensFront = new THREE.Mesh(new THREE.CircleGeometry(lensRadius, 16), mat);
-      lensFront.position.set(0, ly, -0.245);
+      const lensFront = new THREE.Mesh(new THREE.CircleGeometry(lensRadius, 18), mat);
+      lensFront.rotation.y = Math.PI;
+      lensFront.position.set(0, ly, -0.235);
       head.add(lensFront);
       lensesFront.push(lensFront);
 
-      // Rear (+Z) visor hood & lens for oncoming lane traffic
+      // Rear (+Z) top arch visor hood + outward-facing lens (normal faces +Z)
       const visorBack = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.24, 0.22, 10, 1, true, 0, Math.PI),
+        new THREE.CylinderGeometry(0.23, 0.23, 0.18, 12, 1, true, -Math.PI / 2, Math.PI),
         this.hoodMat
       );
-      visorBack.rotation.x = Math.PI / 2;
-      visorBack.position.set(0, ly + 0.08, 0.26);
+      visorBack.rotation.x = -Math.PI / 2;
+      visorBack.position.set(0, ly + 0.02, 0.31);
       head.add(visorBack);
 
-      const lensBack = new THREE.Mesh(new THREE.CircleGeometry(lensRadius, 16), mat);
-      lensBack.rotation.y = Math.PI;
-      lensBack.position.set(0, ly, 0.245);
+      const lensBack = new THREE.Mesh(new THREE.CircleGeometry(lensRadius, 18), mat);
+      lensBack.position.set(0, ly, 0.235);
       head.add(lensBack);
       lensesBack.push(lensBack);
     });

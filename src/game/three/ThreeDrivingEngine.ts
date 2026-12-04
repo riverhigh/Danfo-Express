@@ -1711,25 +1711,22 @@ export class ThreeDrivingEngine {
         });
       }
 
-      // 2.5 Overhead Pedestrian Bridges
+      // 2.5 Overhead Pedestrian Bridges (placed at localZ = 28 so never stacked on expressway gantries)
       if (i % 2 === 1) {
         const bridgeGroup = new THREE.Group();
+        bridgeGroup.position.z = 28;
         const bridgePillarMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.8 });
         const bridgeSpanMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, metalness: 0.4, roughness: 0.6 });
 
-        [-15.0, 15.0].forEach((px) => {
-          const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 7, 1.5), bridgePillarMat);
-          pillar.position.set(px, 3.5, 0);
+        [-15.6, 15.6].forEach((px) => {
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.2, 1.4), bridgePillarMat);
+          pillar.position.set(px, 3.6, 0);
           bridgeGroup.add(pillar);
         });
 
-        const span = new THREE.Mesh(new THREE.BoxGeometry(32, 1, 3), bridgeSpanMat);
-        span.position.set(0, 7.5, 0);
+        const span = new THREE.Mesh(new THREE.BoxGeometry(33, 0.9, 2.8), bridgeSpanMat);
+        span.position.set(0, 7.6, 0);
         bridgeGroup.add(span);
-
-        const sign = new THREE.Mesh(new THREE.PlaneGeometry(22, 1.5), new THREE.MeshBasicMaterial({ color: 0x15803d }));
-        sign.position.set(0, 7.5, 1.55);
-        bridgeGroup.add(sign);
 
         group.add(bridgeGroup);
       }
@@ -1915,16 +1912,22 @@ export class ThreeDrivingEngine {
         group.add(bumpMesh);
       }
 
-      // Overhead gantry signs on every other segment (elevated cleanly above 6.4m traffic lights)
+      // Overhead gantry signs on every other segment (poles on curb ±15.4m, sign raised to y=12.2m above traffic lights)
       if (i % 2 === 1) {
+        const gantryMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65 });
         const signTex = createSignboardTexture('LAGOS–IBADAN EXPRESSWAY', 'IKEJA → OSHODI → YABA → CMS', '#047857');
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(22, 3.2, 0.35), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.35 }));
-        sign.position.set(0, 10.2, 0);
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(22, 3.0, 0.35), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.35 }));
+        sign.position.set(0, 12.2, -24);
         group.add(sign);
 
-        [-14.5, 14.5].forEach((px) => {
-          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 10.4), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65 }));
-          pillar.position.set(px, 5.2, 0);
+        const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 31.4, 10), gantryMat);
+        crossbar.rotation.z = Math.PI / 2;
+        crossbar.position.set(0, 13.7, -24);
+        group.add(crossbar);
+
+        [-15.4, 15.4].forEach((px) => {
+          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 13.8, 10), gantryMat);
+          pillar.position.set(px, 6.9, -24);
           group.add(pillar);
         });
       }
@@ -2219,13 +2222,13 @@ export class ThreeDrivingEngine {
         group.add(exitChev);
       });
 
-      // 6. Overhead Intersection Entrance & Rejoin Signboards (raised above traffic lights)
+      // 6. Overhead Intersection Entrance & Rejoin Signboards (raised well above traffic lights)
       const entrySignTex = createSignboardTexture(sc.name.toUpperCase(), sc.subtitle, '#15803d');
       const entrySign = new THREE.Mesh(
         new THREE.BoxGeometry(11.5, 2.3, 0.32),
         new THREE.MeshStandardMaterial({ map: entrySignTex, roughness: 0.3 })
       );
-      entrySign.position.set(sideSign * 17.5, 8.8, sc.startZ - 10);
+      entrySign.position.set(sideSign * 17.5, 10.8, sc.startZ - 10);
       group.add(entrySign);
 
       const exitSignTex = createSignboardTexture('↩ REJOIN MAIN EXPRESSWAY', 'MERGE BACK ONTO LAGOS CORRIDOR', '#0284c7');
@@ -2233,7 +2236,7 @@ export class ThreeDrivingEngine {
         new THREE.BoxGeometry(9.5, 2.0, 0.3),
         new THREE.MeshStandardMaterial({ map: exitSignTex, roughness: 0.3 })
       );
-      exitSign.position.set(sideSign * 20.5, 8.2, sc.endZ - 6);
+      exitSign.position.set(sideSign * 20.5, 10.2, sc.endZ - 6);
       group.add(exitSign);
 
       // 7. Dense Urban District Buildings along the Shortcut Street (skip crossroadZ gap so players drive straight through!)
@@ -2316,14 +2319,23 @@ export class ThreeDrivingEngine {
         group.add(pylon);
       });
 
-      // 2. Giant Overhead Federal Highway Gantry Banner Across Main Road + Ramp Entrance
+      // 2. Giant Overhead Federal Highway Gantry Banner Across Main Road (curb poles at ±15.4m before ramp mouth)
       const bannerTex = createSignboardTexture(br.title, br.subtitle, '#047857');
       const mainBanner = new THREE.Mesh(
-        new THREE.BoxGeometry(22, 3.2, 0.45),
+        new THREE.BoxGeometry(22, 3.0, 0.45),
         new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.3 })
       );
-      mainBanner.position.set(sideSign * 7.5, 9.8, -8);
+      mainBanner.position.set(0, 12.0, -16);
       group.add(mainBanner);
+      const mainBannerBar = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 31.4, 10), concreteMat);
+      mainBannerBar.rotation.z = Math.PI / 2;
+      mainBannerBar.position.set(0, 13.5, -16);
+      group.add(mainBannerBar);
+      [-15.4, 15.4].forEach((bx) => {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 13.6, 10), concreteMat);
+        col.position.set(bx, 6.8, -16);
+        group.add(col);
+      });
 
       // Dedicated Ramp Entrance "3RD MAINLAND BRIDGE - LOCKED / ROAD CLOSED" Gantry
       const lockedTex = createSignboardTexture(
@@ -3085,18 +3097,27 @@ export class ThreeDrivingEngine {
       rail.position.set(bx, 5.8, 0);
       group.add(rail);
     });
-    // Bridge columns
-    [-17, 0, 17].forEach((bx) => {
+    // Bridge columns placed cleanly on curbs away from the road
+    [-16.0, 16.0].forEach((bx) => {
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 5.5), new THREE.MeshStandardMaterial({ color: 0x57534e, metalness: 0.5 }));
       col.position.set(bx, 2.75, 0);
       group.add(col);
     });
 
-    // IKEJA overhead sign
+    // IKEJA overhead sign (curb-mounted above traffic lights)
     const signTex = createSignboardTexture('IKEJA ALONG', 'Computer Village • Allen Avenue', '#1e40af');
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(14, 2.5, 0.3), new THREE.MeshStandardMaterial({ map: signTex }));
-    sign.position.set(0, 9.5, 0);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(15, 2.5, 0.3), new THREE.MeshStandardMaterial({ map: signTex }));
+    sign.position.set(0, 12.2, 0);
     group.add(sign);
+    const ikejaBar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 31.4, 10), new THREE.MeshStandardMaterial({ color: 0x57534e, metalness: 0.5 }));
+    ikejaBar.rotation.z = Math.PI / 2;
+    ikejaBar.position.set(0, 12.2, 0);
+    group.add(ikejaBar);
+    [-15.4, 15.4].forEach((px) => {
+      const pCol = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 12.4, 10), new THREE.MeshStandardMaterial({ color: 0x57534e, metalness: 0.5 }));
+      pCol.position.set(px, 6.2, 0);
+      group.add(pCol);
+    });
 
     // Computer Village stalls (market on right)
     for (let i = 0; i < 5; i++) {
@@ -3130,17 +3151,17 @@ export class ThreeDrivingEngine {
     const flyover = new THREE.Mesh(new THREE.BoxGeometry(48, 1.2, 8), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.6 }));
     flyover.position.set(0, 6.8, 0);
     group.add(flyover);
-    // Flyover support pillars
-    [-20, -12, 0, 12, 20].forEach((px) => {
+    // Flyover support pillars placed off road asphalt on curbs & sidewalks
+    [-20, -15.6, 15.6, 20].forEach((px) => {
       const fp = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 7), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.4 }));
       fp.position.set(px, 3.5, 0);
       group.add(fp);
     });
 
-    // OSHODI overhead sign
+    // OSHODI overhead sign (raised clear above flyover & traffic lights)
     const signTex = createSignboardTexture('OSHODI INTERCHANGE', 'Airport Road • Mushin • Ikorodu', '#dc2626');
     const sign = new THREE.Mesh(new THREE.BoxGeometry(16, 2.8, 0.35), new THREE.MeshStandardMaterial({ map: signTex }));
-    sign.position.set(0, 10.5, 0);
+    sign.position.set(0, 12.4, 0);
     group.add(sign);
 
     // Dense market stalls left and right (chaotic Oshodi market)
@@ -3449,14 +3470,18 @@ export class ThreeDrivingEngine {
     const group = new THREE.Group();
     group.position.set(0, 0, 3000); // distanceMarker 3000
 
-    // SURULERE overhead sign
+    // SURULERE overhead sign & curb-mounted rods (moved past T-junction mouth to z=+18 and curbs ±15.4m away from road)
     const signTex = createSignboardTexture('SURULERE', 'Balogun Stadium • Ojuelegba • Costain', '#7c3aed');
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(15, 2.6, 0.35), new THREE.MeshStandardMaterial({ map: signTex }));
-    sign.position.set(0, 8.8, 0);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(16, 2.6, 0.35), new THREE.MeshStandardMaterial({ map: signTex }));
+    sign.position.set(0, 12.2, 18);
     group.add(sign);
-    [-8, 8].forEach((px) => {
-      const pc = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 9), new THREE.MeshStandardMaterial({ color: 0x52525b }));
-      pc.position.set(px, 4.5, 0);
+    const surulereBar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 31.4, 10), new THREE.MeshStandardMaterial({ color: 0x52525b }));
+    surulereBar.rotation.z = Math.PI / 2;
+    surulereBar.position.set(0, 12.2, 18);
+    group.add(surulereBar);
+    [-15.4, 15.4].forEach((px) => {
+      const pc = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.28, 12.6, 10), new THREE.MeshStandardMaterial({ color: 0x52525b }));
+      pc.position.set(px, 6.3, 18);
       group.add(pc);
     });
 
@@ -5670,22 +5695,22 @@ export class ThreeDrivingEngine {
       const group = new THREE.Group();
       group.position.set(0, 0, ad.distanceMarkerMeters);
 
-      // Steel gantry columns on left and right shoulders
-      [-14.5, 14.5].forEach((colX) => {
+      // Steel gantry columns on left and right curbs well outside road lanes
+      [-15.4, 15.4].forEach((colX) => {
         const col = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.3, 0.38, 9, 12),
+          new THREE.CylinderGeometry(0.3, 0.38, 12.6, 12),
           new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.3 })
         );
-        col.position.set(colX, 4.5, 0);
+        col.position.set(colX, 6.3, 0);
         group.add(col);
       });
 
-      // Overhead cross-truss bridge spanning across both lanes
+      // Overhead cross-truss bridge spanning across both lanes above traffic lights
       const truss = new THREE.Mesh(
-        new THREE.BoxGeometry(30, 0.7, 1.2),
+        new THREE.BoxGeometry(31.8, 0.7, 1.2),
         new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 })
       );
-      truss.position.set(0, 8.4, 0);
+      truss.position.set(0, 12.0, 0);
       group.add(truss);
 
       // Billboard LED Board
@@ -5696,7 +5721,7 @@ export class ThreeDrivingEngine {
         roughness: 0.2,
       });
       const board = new THREE.Mesh(boardGeo, boardMat);
-      board.position.set(0, 8.4, 0);
+      board.position.set(0, 12.0, 0);
       group.add(board);
 
       this.scene.add(group);
