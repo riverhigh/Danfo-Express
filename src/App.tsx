@@ -283,7 +283,7 @@ export default function App() {
       },
       messages: DEFAULT_MESSAGES,
       nepaBillDue: 4500,
-      rentDue: 8000,
+      rentDue: 10000,
       gasStations: DEFAULT_GAS_STATIONS,
       roadsideShops: DEFAULT_ROADSIDE_SHOPS,
       isGasStationBayActive: false,

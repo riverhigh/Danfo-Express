@@ -3000,7 +3000,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 const boardedCopy = newlyBoarded;
                 setGameState((prev) => {
                   const prevPax = (prev.bus.passengers || []).filter((p) => !alightedIdsHere.has(p.id));
-                  const nextPax = boardedCopy ? [...prevPax, boardedCopy] : prevPax;
+                  const pCap = prev.bus.capacity || 14;
+                  const canAddBoarded =
+                    boardedCopy &&
+                    prevPax.length < pCap &&
+                    !prevPax.some((p) => p.id === boardedCopy.id);
+                  const nextPax = canAddBoarded ? [...prevPax, boardedCopy] : prevPax;
+                  passengersCountRef.current = nextPax.length;
                   return {
                     ...prev,
                     bus: {
@@ -3823,62 +3829,96 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
-      {/* ═══════ PORTRAIT TOP HUD CLUSTER (HIDDEN CLEANLY WHEN ANY BUILDING, BANK, PHONE OR MODAL IS OPEN) ═══════ */}
+      {/* ═══════ PORTRAIT TOP HUD CLUSTER (CLEAN SINGLE TOP BAR + COMPACT LEFT NAV STACK) ═══════ */}
       {!hideDrivingHud && !isDashHidden && (
         <div
-          className={`absolute top-0 inset-x-0 z-[60] pointer-events-none px-3 pt-[max(10px,env(safe-area-inset-top,10px))] transition-all duration-300 ${
+          className={`absolute top-0 inset-x-0 z-[60] pointer-events-none px-2.5 pt-[max(8px,env(safe-area-inset-top,8px))] transition-all duration-300 ${
             showTopHUD ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-6'
           }`}
         >
           <div className="max-w-[520px] mx-auto w-full flex flex-col gap-2">
-            {/* Row 1: Shift Clock Pill · Center Alerts Dropdown · Wallet Cash Pill */}
-            <div className="flex items-center justify-between gap-2 pointer-events-auto">
-              {/* Top-Left: Live Lagos Time Pill */}
-              <button
-                onClick={() => setShowAlertsDrawer((v) => !v)}
-                className="h-9 px-3 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center gap-1.5 text-xs font-semibold text-white active:scale-95 transition-transform"
-                title="Live Clock & Street Feed"
-              >
-                {gameState.isNightTrip ? (
-                  <Moon className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
-                ) : (
-                  <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            {/* 1. Single Clean Top Status Bar */}
+            <div className="pointer-events-auto h-10 px-1.5 rounded-2xl bg-stone-950/90 backdrop-blur-md border border-white/15 shadow-xl flex items-center justify-between gap-1">
+              <div className="flex items-center gap-1 min-w-0">
+                {onGoHome && (
+                  <button
+                    onClick={onGoHome}
+                    className="w-7 h-7 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-white active:scale-95 transition-transform shrink-0"
+                    title="Go Home (2D Apartment)"
+                  >
+                    <Home className="w-3.5 h-3.5" />
+                  </button>
                 )}
-                <span className="tabular-nums whitespace-nowrap">{gameState.shiftClockDisplay || '08:00 AM'}</span>
-              </button>
 
-              {/* Top-Center: Collapsible Notification / Feed Pill */}
-              <button
-                onClick={() => setShowAlertsDrawer((v) => !v)}
-                className="relative h-9 px-4 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center justify-center text-stone-200 hover:text-white active:scale-95 transition-transform"
-                title="Toggle Street Alerts & Feed"
-              >
-                {showAlertsDrawer ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                {(actionFeed.length > 0 || unreadMessagesCount > 0) && (
-                  <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-violet-300 text-stone-950 text-[10px] font-black flex items-center justify-center shadow">
-                    {Math.min(9, actionFeed.length + unreadMessagesCount)}
-                  </span>
-                )}
-              </button>
-
-              {/* Top-Right: Wallet Pill + Quick Add/Bank Button */}
-              <div className="h-9 pl-3 pr-1 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center gap-2">
-                <span className="text-xs font-bold text-white tabular-nums whitespace-nowrap">
-                  {formatNairaCompact(gameState.walletNaira)}
-                </span>
                 <button
-                  onClick={() => (onOpenPosOrBank ? onOpenPosOrBank('POS_KIOSK') : onOpenPhone())}
-                  className="w-7 h-7 rounded-full bg-violet-300 hover:bg-violet-200 text-stone-950 flex items-center justify-center shadow active:scale-95 transition-transform"
-                  title="POS / Bank & Wallet"
+                  onClick={() => setShowAlertsDrawer((v) => !v)}
+                  className="h-7 px-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1 text-[11px] font-semibold text-white active:scale-95 transition-transform shrink-0"
+                  title="Live Clock & Street Feed"
                 >
-                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  {gameState.isNightTrip ? (
+                    <Moon className="w-3 h-3 text-indigo-300 shrink-0" />
+                  ) : (
+                    <Sun className="w-3 h-3 text-amber-400 shrink-0" />
+                  )}
+                  <span className="tabular-nums whitespace-nowrap">{gameState.shiftClockDisplay || '08:00 AM'}</span>
                 </button>
+
+                <button
+                  onClick={() => setShowAlertsDrawer((v) => !v)}
+                  className="relative h-7 px-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center gap-1 text-stone-200 hover:text-white active:scale-95 transition-transform shrink-0"
+                  title="Toggle Street Alerts & Feed"
+                >
+                  {showAlertsDrawer ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  {(actionFeed.length > 0 || unreadMessagesCount > 0) && (
+                    <span className="min-w-[16px] h-4 px-1 rounded-full bg-violet-300 text-stone-950 text-[9px] font-black flex items-center justify-center tabular-nums">
+                      {Math.min(9, actionFeed.length + unreadMessagesCount)}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {(() => {
+                  const n = gameState.needs;
+                  const minNeed = Math.min(n.hunger, n.energy, n.hygiene, n.bladder, n.fun, n.social);
+                  const low = minNeed <= 30;
+                  return (
+                    <button
+                      onClick={() => setShowNeedsDrawer((v) => !v)}
+                      className={`h-7 px-2 rounded-xl border flex items-center gap-1 text-[11px] font-bold active:scale-95 transition-transform shrink-0 ${
+                        low
+                          ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
+                          : showNeedsDrawer
+                          ? 'bg-amber-400 text-stone-950 border-amber-200'
+                          : 'bg-white/5 border-white/10 text-stone-200 hover:bg-white/10'
+                      }`}
+                      title="Check Driver Needs (Energy, Hunger, Hygiene)"
+                    >
+                      <Activity className="w-3 h-3 shrink-0" />
+                      <span>Needs</span>
+                      {low && <span className="text-[10px] font-black">!</span>}
+                    </button>
+                  );
+                })()}
+
+                <div className="h-7 pl-2 pr-0.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-1.5 shrink-0">
+                  <span className="text-[11px] font-bold text-white tabular-nums whitespace-nowrap">
+                    {formatNairaCompact(gameState.walletNaira)}
+                  </span>
+                  <button
+                    onClick={() => (onOpenPosOrBank ? onOpenPosOrBank('POS_KIOSK') : onOpenPhone())}
+                    className="w-6 h-6 rounded-lg bg-violet-300 hover:bg-violet-200 text-stone-950 flex items-center justify-center shadow active:scale-95 transition-transform"
+                    title="POS / Bank & Wallet"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                  </button>
+                </div>
               </div>
             </div>
 
             {/* Expandable Street Alerts & Feed Drawer */}
             {showAlertsDrawer && (
-              <div className="pointer-events-auto bg-stone-950/95 border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2 animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="pointer-events-auto bg-stone-950/95 backdrop-blur-md border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2 animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="flex items-center justify-between text-[11px] font-bold text-stone-300">
                   <span>Day {gameState.dayNumber} · {Math.round(currentDist)}m driven</span>
                   <div className="flex items-center gap-2">
@@ -3913,54 +3953,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             )}
 
-            {/* Row 2: Home Icon Button + Active Destination Pill + Needs Check Pill */}
-            <div className="flex items-center gap-1.5 pointer-events-auto">
-              {onGoHome && (
-                <button
-                  onClick={onGoHome}
-                  className="w-9 h-9 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center justify-center text-white hover:bg-stone-900 active:scale-95 transition-transform shrink-0"
-                  title="Go Home (2D Apartment)"
-                >
-                  <Home className="w-4 h-4" />
-                </button>
-              )}
-              <button
-                onClick={onOpenMap}
-                className="h-9 px-3 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center gap-1.5 text-xs font-semibold text-white hover:bg-stone-900 active:scale-95 transition-transform max-w-[180px]"
-                title="Open Lagos Corridor Map"
-              >
-                <Navigation className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span className="truncate">
-                  {currentJunction ? currentJunction.name : 'CMS Marina Terminal'}
-                </span>
-              </button>
-              {(() => {
-                const n = gameState.needs;
-                const minNeed = Math.min(n.hunger, n.energy, n.hygiene, n.bladder, n.fun, n.social);
-                const low = minNeed <= 30;
-                return (
-                  <button
-                    onClick={() => setShowNeedsDrawer((v) => !v)}
-                    className={`h-9 px-2.5 rounded-full border shadow-lg flex items-center gap-1 text-[11px] font-bold active:scale-95 transition-transform shrink-0 ${
-                      low
-                        ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
-                        : showNeedsDrawer
-                        ? 'bg-amber-400 text-stone-950 border-amber-200'
-                        : 'bg-stone-950/90 border-white/15 text-stone-200 hover:bg-stone-900'
-                    }`}
-                    title="Check Driver Needs (Energy, Hunger, Hygiene)"
-                  >
-                    <Activity className="w-3.5 h-3.5 shrink-0" />
-                    <span>Needs</span>
-                    {low && <span className="text-[10px] font-black">!</span>}
-                  </button>
-                );
-              })()}
-            </div>
-
             {/* Expandable Driver Needs & Mid-Shift Snacks Drawer */}
             {showNeedsDrawer && (
-              <div className="pointer-events-auto bg-stone-950/95 border border-amber-400/50 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-xs animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="pointer-events-auto bg-stone-950/95 backdrop-blur-md border border-amber-400/50 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-xs animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-mono font-black text-amber-300 uppercase">
                     Driver Needs & Snacks
@@ -4001,129 +3996,212 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             )}
 
-            {/* Row 3: Split Navigation Banner (Left) + Rounded-Square Live Mini-Map (Right) */}
-            <div className="flex items-start justify-between gap-3">
-              {/* Left Column: Compact Green Navigation Card + Stacked Quick Action Pills */}
-              <div className="flex flex-col items-start gap-1.5 min-w-0 flex-1 pointer-events-auto">
-                {/* Green Navigation Banner Card */}
-                <button
-                  onClick={onOpenMap}
-                  className="w-full max-w-[225px] rounded-xl bg-emerald-950/90 border border-emerald-400/30 shadow-xl px-2.5 py-1.5 flex items-center gap-2 text-left active:scale-[0.98] transition-transform"
-                >
-                  <div className="w-7 h-7 rounded-full bg-emerald-900/90 border border-emerald-400/40 flex items-center justify-center shrink-0">
-                    <Flag className="w-3.5 h-3.5 text-white" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate">
-                      {currentJunction ? `${currentJunction.name} in ${distDisplay}` : 'Terminal Reached'}
-                    </div>
-                    <div className="text-[10px] text-emerald-200/85 truncate tabular-nums mt-0.5">
-                      {streetTelemetry &&
-                      streetTelemetry.upcomingTurnDirection !== 'STRAIGHT' &&
-                      streetTelemetry.upcomingTurnDistanceM <= 140
-                        ? `${streetTelemetry.upcomingTurnLabel} (${streetTelemetry.upcomingTurnDistanceM}m)`
-                        : `${distDisplay} to go · about ${etaMinutes} min`}
-                    </div>
-                  </div>
-                </button>
-
-                {/* Stacked Pill 1: Passengers / Conductor (Locked during Story Drive) */}
-                {gameState.tutorialSafehouse?.active ? (
-                  <div className="h-6 px-2.5 rounded-full bg-stone-950/90 border border-amber-400/35 shadow-lg flex items-center gap-1.5 text-[10px] font-semibold text-amber-300">
-                    <Car className="w-3 h-3 text-amber-400 shrink-0" />
-                    <span>Story Drive · No Passengers</span>
-                  </div>
-                ) : (() => {
-                  const hasFurious = passengersList.some((p) => p.angstLevel === 'FURIOUS');
-                  const hasAngsty = passengersList.some((p) => p.angstLevel === 'ANGSTY');
+            {/* 2. Compact Left Navigation & Active Run Cluster (Zero overlap with right Mini-Map) */}
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex flex-col items-start gap-1.5 min-w-0 flex-1 max-w-[calc(100%-108px)] sm:max-w-[300px] pointer-events-auto">
+                {/* Unified Compact Navigation Card: Destination · Turn/Side-St · At-Stop */}
+                {(() => {
+                  const nearJ =
+                    !gameState.tutorialSafehouse?.active && !activeGasStation && !activeShop && !isSteppedDown
+                      ? gameState.junctions.find((j) => Math.abs(j.distanceMarkerMeters - currentDist) <= 28)
+                      : undefined;
+                  const dropOffsCount = nearJ
+                    ? (gameState.bus.passengers || []).filter((p) =>
+                        p.destinationUid ? p.destinationUid === nearJ.uid : p.destination === nearJ.destinationTag
+                      ).length
+                    : 0;
                   return (
-                    <button
-                      onClick={() => setShowPassengersDrawer((v) => !v)}
-                      className={`h-6 px-2.5 rounded-full border shadow-lg flex items-center gap-1.5 text-[10px] font-semibold hover:bg-stone-900 active:scale-95 transition-transform ${
-                        hasFurious
-                          ? 'bg-rose-950/95 border-rose-400 text-rose-200'
-                          : hasAngsty
-                          ? 'bg-amber-950/95 border-amber-400 text-amber-200'
-                          : 'bg-stone-950/90 border-white/15 text-white'
-                      }`}
-                    >
-                      <Car className={`w-3 h-3 shrink-0 ${hasFurious ? 'text-rose-400' : hasAngsty ? 'text-amber-400' : 'text-emerald-400'}`} />
-                      <span>
-                        Passengers ({passengersList.length}/{busCapacity})
-                        {hasFurious ? ' 🤬' : hasAngsty ? ' 😤' : ''}
-                      </span>
-                    </button>
+                    <div className="w-full rounded-2xl bg-stone-950/88 backdrop-blur-md border border-emerald-400/35 shadow-xl overflow-hidden">
+                      <button
+                        onClick={onOpenMap}
+                        className="w-full px-2.5 py-2 flex items-start gap-2 text-left hover:bg-white/5 active:scale-[0.99] transition-all"
+                        title="Open Lagos Corridor Map"
+                      >
+                        <div className="w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0 mt-0.5">
+                          <Navigation className="w-3.5 h-3.5 text-emerald-400" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-1.5">
+                            <span className="text-[11px] font-bold text-white leading-tight line-clamp-2">
+                              {currentJunction ? currentJunction.name : 'CMS Marina Terminal'}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-[9px] font-mono font-bold text-emerald-300 tabular-nums whitespace-nowrap shrink-0">
+                              {currentJunction ? distDisplay : '0 m'} · {etaMinutes}m
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-emerald-200/85 leading-tight mt-0.5 line-clamp-2">
+                            {streetTelemetry &&
+                            streetTelemetry.upcomingTurnDirection !== 'STRAIGHT' &&
+                            streetTelemetry.upcomingTurnDistanceM <= 140
+                              ? `${streetTelemetry.upcomingTurnLabel} (${streetTelemetry.upcomingTurnDistanceM}m)`
+                              : `Next stop ahead · ${distDisplay} (${etaMinutes} min)`}
+                          </div>
+                        </div>
+                      </button>
+
+                      {/* Inline Side-Street / Dead-End Strip */}
+                      {isOnShortcut && !activeGasStation && (
+                        <div
+                          className={`px-2.5 py-1 border-t flex items-center justify-between gap-1.5 text-[10px] font-mono font-bold ${
+                            activeShortcutMeta?.isDeadEnd
+                              ? 'bg-rose-950/75 border-rose-400/35 text-rose-200'
+                              : 'bg-emerald-950/60 border-emerald-400/25 text-emerald-200'
+                          }`}
+                        >
+                          <span className="truncate">
+                            {activeShortcutMeta?.isDeadEnd
+                              ? `⛔ ${activeShortcutMeta.streetName || 'Dead End'} · Reverse!`
+                              : `${activeShortcutMeta?.corridorType === 'MARKET_ALLEY' ? '🛍️' : '🛣️'} ${activeShortcutMeta?.streetName || activeShortcutMeta?.name || 'Side Street'}`}
+                          </span>
+                          {!activeShortcutMeta?.isDeadEnd && (
+                            <span className="text-emerald-300 shrink-0 tabular-nums">
+                              Exit {activeShortcutMeta?.remainingMeters ?? 0}m
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Inline At-Bus-Stop Bay Info + Quick Actions */}
+                      {nearJ && (
+                        <div className="px-2.5 py-1.5 bg-amber-950/45 border-t border-amber-400/30 flex items-center justify-between gap-1.5">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[10px] font-bold text-amber-300 leading-tight truncate">
+                              🚏 {nearJ.name} <span className="text-emerald-300 font-mono">({nearJ.waitingPassengersCount})</span>
+                            </div>
+                            <div className="text-[9px] text-stone-300 leading-tight truncate">
+                              Next: {nearJ.nextStopName}{dropOffsCount > 0 ? ` · 🎯 ${dropOffsCount} drop` : ''}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {['bustop-02-ikeja-along', 'bustop-06-maryland', 'bustop-10-oshodi', 'bustop-18-ojuelegba'].includes(nearJ.uid) && (
+                              <button
+                                onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
+                                className="px-1.5 py-1 font-black text-[8px] font-['Bungee'] rounded-lg active:scale-95 bg-emerald-500 hover:bg-emerald-400 text-stone-950"
+                                title="Aunty POS Agent (Max ₦100,000)"
+                              >
+                                💳 POS
+                              </button>
+                            )}
+                            {!isKekeRide && (
+                              <button
+                                onClick={toggleDoor}
+                                className={`px-2 py-1 font-black text-[8px] font-['Bungee'] rounded-lg active:scale-95 ${
+                                  doorState === 'CLOSED'
+                                    ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                                    : 'bg-rose-500 text-white'
+                                }`}
+                              >
+                                {doorState === 'CLOSED' ? 'DOOR' : 'CLOSE'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   );
                 })()}
 
-                {/* Stacked Pill 2: Nitro Boost / Overtake */}
-                {!isSteppedDown && (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={triggerOvertakeBoost}
-                      className={`h-6 px-2.5 rounded-full bg-stone-950/90 border shadow-lg flex items-center gap-1 text-[10px] font-semibold active:scale-95 transition-transform ${
-                        isBoosting
-                          ? 'bg-emerald-500 text-stone-950 border-emerald-300 animate-pulse'
-                          : 'bg-stone-950/75 border-white/15 text-white hover:bg-stone-900'
-                      }`}
-                      title="Fire Nitro Boost (Shift)"
-                    >
-                      <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
-                      <span>Boost ({gameState.boostCanisters ?? 0})</span>
-                    </button>
-                    {(gameState.boostCanisters ?? 0) === 0 && (
+                {/* Compact Inline Chips Row: Passengers & Boost */}
+                <div className="flex items-center flex-wrap gap-1.5">
+                  {gameState.tutorialSafehouse?.active ? (
+                    <div className="h-6 px-2.5 rounded-full bg-stone-950/90 border border-amber-400/35 shadow flex items-center gap-1 text-[10px] font-semibold text-amber-300">
+                      <Car className="w-3 h-3 text-amber-400 shrink-0" />
+                      <span>Story Drive · 0 Pax</span>
+                    </div>
+                  ) : (() => {
+                    const hasFurious = passengersList.some((p) => p.angstLevel === 'FURIOUS');
+                    const hasAngsty = passengersList.some((p) => p.angstLevel === 'ANGSTY');
+                    return (
                       <button
-                        onClick={() => handleBuyBoost(1)}
-                        className="h-6 px-2 rounded-full bg-amber-400 text-stone-950 text-[10px] font-black shadow active:scale-95"
+                        onClick={() => setShowPassengersDrawer((v) => !v)}
+                        className={`h-6 px-2.5 rounded-full border shadow flex items-center gap-1 text-[10px] font-semibold hover:bg-stone-900 active:scale-95 transition-transform ${
+                          hasFurious
+                            ? 'bg-rose-950/95 border-rose-400 text-rose-200'
+                            : hasAngsty
+                            ? 'bg-amber-950/95 border-amber-400 text-amber-200'
+                            : 'bg-stone-950/90 border-white/15 text-white'
+                        }`}
                       >
-                        +₦500
+                        <Car className={`w-3 h-3 shrink-0 ${hasFurious ? 'text-rose-400' : hasAngsty ? 'text-amber-400' : 'text-emerald-400'}`} />
+                        <span className="tabular-nums">
+                          Passengers ({passengersList.length}/{busCapacity})
+                          {hasFurious ? ' 🤬' : hasAngsty ? ' 😤' : ''}
+                        </span>
                       </button>
-                    )}
-                  </div>
-                )}
+                    );
+                  })()}
 
-                {/* Compact Active Waybill Delivery Pill (Left Column, never overlaps center banners) */}
+                  {!isSteppedDown && (
+                    <>
+                      <button
+                        onClick={triggerOvertakeBoost}
+                        className={`h-6 px-2.5 rounded-full border shadow flex items-center gap-1 text-[10px] font-semibold active:scale-95 transition-transform ${
+                          isBoosting
+                            ? 'bg-emerald-500 text-stone-950 border-emerald-300 animate-pulse'
+                            : 'bg-stone-950/90 border-white/15 text-white hover:bg-stone-900'
+                        }`}
+                        title="Fire Nitro Boost (Shift)"
+                      >
+                        <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <span className="tabular-nums">Boost ({gameState.boostCanisters ?? 0})</span>
+                      </button>
+                      {(gameState.boostCanisters ?? 0) === 0 && (
+                        <button
+                          onClick={() => handleBuyBoost(1)}
+                          className="h-6 px-2 rounded-full bg-amber-400 text-stone-950 text-[10px] font-black shadow active:scale-95"
+                        >
+                          +₦500
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {/* Compact Active Waybill Delivery Row (Wrapped cleanly, never cuts off mid-word) */}
                 {gameState.activeDelivery && (
-                  <div className="bg-stone-950/92 border border-emerald-400/50 rounded-xl px-2.5 py-1 shadow-xl flex items-center gap-1.5 max-w-[225px]">
-                    <span className="text-xs shrink-0">{gameState.activeDelivery.itemIcon || '📦'}</span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[9px] font-bold text-white leading-tight truncate">
-                        {gameState.activeDelivery.itemName} ➔ <span className="text-amber-300">{gameState.activeDelivery.destinationName}</span>
+                  <div className="w-full bg-stone-950/90 backdrop-blur-md border border-emerald-400/40 rounded-xl px-2.5 py-1 shadow-lg flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                      <span className="text-xs shrink-0">{gameState.activeDelivery.itemIcon || '📦'}</span>
+                      <div className="text-[10px] font-semibold text-white leading-tight line-clamp-2">
+                        {gameState.activeDelivery.itemName}{' '}
+                        <span className="text-amber-300">→ {gameState.activeDelivery.destinationName}</span>
                       </div>
                     </div>
-                    <span className="text-[9px] font-mono font-black text-emerald-300 shrink-0 tabular-nums">
+                    <span className="text-[10px] font-mono font-black text-emerald-300 shrink-0 tabular-nums">
                       {Math.max(0, Math.round(gameState.activeDelivery.destinationMarkerMeters - currentDist))}m
                     </span>
                   </div>
                 )}
               </div>
 
-              {/* Right Column: Rounded-Square Live Mini-Map */}
-              <div
-                onClick={onOpenMap}
-                className="relative w-[104px] h-[104px] sm:w-[116px] sm:h-[116px] rounded-2xl overflow-hidden bg-stone-900 border-2 border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.8)] cursor-pointer pointer-events-auto shrink-0 active:scale-95 transition-transform"
-                title="Live Lagos Mini-Map (Tap for Full Map)"
-              >
-                <canvas
-                  ref={miniMapCanvasRef}
-                  width={180}
-                  height={180}
-                  className="w-full h-full object-cover block"
-                />
-                <div className="absolute bottom-0 inset-x-0 bg-stone-950/80 px-1.5 py-0.5 flex items-center justify-between text-[8px] font-mono text-stone-200">
-                  <span className="text-emerald-300 font-bold">
-                    {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
-                      ? 'SIDE ST'
-                      : 'EXP'}
-                  </span>
-                  <span className="tabular-nums font-bold">{Math.round(currentDist)}m</span>
+              {/* Walk-Mode Top-Right Mini-Map (Driving mode renders Mini-Map in unified right rail column) */}
+              {isSteppedDown && (
+                <div
+                  onClick={onOpenMap}
+                  className="relative w-[96px] h-[96px] sm:w-[110px] sm:h-[110px] rounded-2xl overflow-hidden bg-stone-900 border border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.8)] cursor-pointer pointer-events-auto shrink-0 active:scale-95 transition-transform"
+                  title="Live Lagos Mini-Map (Tap for Full Map)"
+                >
+                  <canvas
+                    ref={miniMapCanvasRef}
+                    width={180}
+                    height={180}
+                    className="w-full h-full object-cover block"
+                  />
+                  <div className="absolute bottom-0 inset-x-0 bg-stone-950/85 px-1.5 py-0.5 flex items-center justify-between text-[8px] font-mono text-stone-200 border-t border-white/10">
+                    <span className="text-emerald-300 font-bold">
+                      {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
+                        ? 'SIDE ST'
+                        : 'EXP'}
+                    </span>
+                    <span className="tabular-nums font-bold">{Math.round(currentDist)}m</span>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Expandable Passengers & Conductor Quick Sheet */}
             {showPassengersDrawer && !gameState.tutorialSafehouse?.active && (
-              <div className="pointer-events-auto bg-stone-950/95 border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-sm animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="pointer-events-auto bg-stone-950/95 backdrop-blur-md border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-sm animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-xs font-bold text-white">
@@ -4291,11 +4369,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
-      {/* ═══════ UNIFIED NON-OVERLAPPING TOP PROMPT STACK ═══════ */}
+      {/* ═══════ CONTEXTUAL ALERTS & ACTION PROMPTS (CLEAR OF RIGHT RAIL & NAVIGATION CARD) ═══════ */}
       {!hideDrivingHud && (
         <div
-          className="absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col items-center gap-1.5 w-[92vw] max-w-sm"
-          style={{ top: showTopHUD && !isDashHidden ? 242 : 12 }}
+          className="absolute left-2.5 right-[62px] sm:left-1/2 sm:-translate-x-1/2 sm:right-auto z-50 pointer-events-none flex flex-col items-start sm:items-center gap-1.5 sm:w-[340px]"
+          style={{ top: showTopHUD && !isDashHidden ? 210 : 12 }}
         >
           {/* Tutorial Safehouse GPS Objective Banner */}
           {gameState.tutorialSafehouse?.active && (() => {
@@ -4307,7 +4385,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 ? 'Pull Left to Right-Curb Green Sky-Beam & Stop'
                 : 'Follow Green Road Arrows & Green Sky-Beam';
             return (
-              <div className="w-full rounded-2xl px-3.5 py-2 shadow-xl flex items-center justify-between gap-2 bg-emerald-950/95 border-2 border-emerald-400 text-white">
+              <div className="w-full rounded-2xl px-3 py-2 shadow-xl flex items-center justify-between gap-2 bg-emerald-950/95 border border-emerald-400/80 text-white">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="text-base shrink-0">🏠</span>
                   <div className="min-w-0">
@@ -4327,7 +4405,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           {cashToast && (
             <div
               key={cashToast.id}
-              className={`px-3.5 py-1.5 rounded-full bg-stone-950/92 border shadow-xl text-xs font-bold tracking-tight animate-in fade-in zoom-in-95 ${
+              className={`px-3 py-1 rounded-full bg-stone-950/92 border shadow-xl text-[11px] font-bold tracking-tight animate-in fade-in zoom-in-95 ${
                 cashToast.amount >= 0
                   ? 'border-emerald-400/70 text-emerald-300'
                   : 'border-amber-400/70 text-amber-300'
@@ -4337,40 +4415,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Small Street / Dead-End Navigation Banner */}
-          {isOnShortcut && !activeGasStation && (
-            <div
-              className={`rounded-2xl px-3 py-1.5 shadow-lg flex items-center gap-2 max-w-full border ${
-                activeShortcutMeta?.isDeadEnd
-                  ? 'bg-rose-950/95 border-rose-400/90 text-rose-200'
-                  : 'bg-emerald-950/92 border-emerald-400/90 text-emerald-200'
-              }`}
-            >
-              <span className="text-xs shrink-0">
-                {activeShortcutMeta?.isDeadEnd
-                  ? '⛔'
-                  : activeShortcutMeta?.corridorType === 'MARKET_ALLEY'
-                  ? '🛍️'
-                  : '🛣️'}
-              </span>
-              <span className="text-[10px] font-mono font-bold truncate">
-                {activeShortcutMeta?.isDeadEnd
-                  ? `${activeShortcutMeta.streetName || 'Dead End'} · Reverse or turn back!`
-                  : `${activeShortcutMeta?.streetName || activeShortcutMeta?.name || 'Small Street'} · Exit ${activeShortcutMeta?.remainingMeters ?? 0}m`}
-              </span>
-            </div>
-          )}
-
           {/* Conductor Shout Banner */}
           {conductorShoutText && !activeGasStation && (
-            <div className="bg-amber-400 text-stone-950 border-2 border-stone-950 rounded-2xl px-3.5 py-1 shadow-xl font-mono font-black text-[10px] max-w-full text-center">
+            <div className="bg-amber-400 text-stone-950 border-2 border-stone-950 rounded-xl px-3 py-1 shadow-xl font-mono font-black text-[10px] max-w-full text-center">
               {conductorShoutText}
             </div>
           )}
 
           {/* NPC Waybill Offer Dialog */}
           {gameState.availableDelivery && (
-            <div className="w-full bg-stone-950/95 border-2 border-emerald-400 rounded-2xl p-3.5 shadow-2xl flex flex-col gap-2 pointer-events-auto animate-in fade-in zoom-in-95 duration-200">
+            <div className="w-full bg-stone-950/95 border-2 border-emerald-400 rounded-2xl p-3 shadow-2xl flex flex-col gap-2 pointer-events-auto animate-in fade-in zoom-in-95 duration-200">
               <div className="flex items-center gap-2.5">
                 <span className="text-2xl">{gameState.availableDelivery.itemIcon || '📦'}</span>
                 <div className="flex-1 min-w-0">
@@ -4426,13 +4480,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           {activeCurseBubble && !isBoutiqueOpen && (
             <div
               key={activeCurseBubble.id}
-              className={`w-full rounded-2xl px-3.5 py-2 shadow-2xl border-2 flex items-start gap-2.5 ${
+              className={`w-full rounded-2xl px-3 py-2 shadow-2xl border flex items-start gap-2 ${
                 activeCurseBubble.level === 'FURIOUS'
                   ? 'bg-rose-950/96 border-rose-400 text-rose-100'
                   : 'bg-amber-950/95 border-amber-400 text-amber-100'
               }`}
             >
-              <span className="text-xl shrink-0 leading-none mt-0.5">
+              <span className="text-lg shrink-0 leading-none mt-0.5">
                 {activeCurseBubble.level === 'FURIOUS' ? '🤬' : '😤'}
               </span>
               <div className="min-w-0 flex-1">
@@ -4448,23 +4502,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Parked outside Eko Drip 3D Boutique Prompt */}
           {parkedBoutique && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border-2 border-emerald-400 rounded-2xl p-3 shadow-2xl flex items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-xl shrink-0">
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-emerald-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-lg shrink-0">
                   👕
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[10px] font-mono font-black text-emerald-400 uppercase tracking-wide truncate">
+                  <div className="text-[9px] font-mono font-black text-emerald-400 uppercase tracking-wide truncate">
                     👕 {parkedBoutique.name} ({BOUTIQUE_LOCATION_METERS}m)
                   </div>
-                  <div className="text-xs text-white font-bold truncate">
+                  <div className="text-[11px] text-white font-bold truncate">
                     Step out &amp; walk inside to try 3D outfits
                   </div>
                 </div>
               </div>
               <button
                 onClick={toggleStepDown}
-                className="px-3 py-2 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer shrink-0"
+                className="px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer shrink-0"
               >
                 <span>🚶 STEP OUT</span>
               </button>
@@ -4473,16 +4527,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Parked in Service Bay Prompt */}
           {parkedBay && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border-2 border-amber-400 rounded-2xl p-3 shadow-2xl flex items-center justify-between gap-2.5 animate-in fade-in slide-in-from-top-3">
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-xl shrink-0">
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-3">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shrink-0">
                   {parkedBay.type === 'GAS' ? '⛽' : '🔧'}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[10px] font-mono font-black text-amber-400 uppercase tracking-wide truncate">
+                  <div className="text-[9px] font-mono font-black text-amber-400 uppercase tracking-wide truncate">
                     🅿️ PARKED • {parkedBay.name}
                   </div>
-                  <div className="text-xs text-white font-bold truncate">
+                  <div className="text-[11px] text-white font-bold truncate">
                     {parkedBay.type === 'GAS' ? 'Ask Fuel Attendant or Step Out' : 'Step out to see the Mechanic'}
                   </div>
                 </div>
@@ -4491,14 +4545,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 {parkedBay.type === 'GAS' && (
                   <button
                     onClick={() => setIsGasModalOpen(true)}
-                    className="px-3 py-2 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                    className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
                   >
                     <span>⛽ REFUEL</span>
                   </button>
                 )}
                 <button
                   onClick={toggleStepDown}
-                  className="px-3 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                  className="px-2.5 py-1.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
                 >
                   <span>🚶 STEP OUT</span>
                 </button>
@@ -4508,9 +4562,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Joint Police & LASTMA Compound Drive-in Prompt */}
           {activePoliceCompound && !isSteppedDown && (
-            <div className="w-full bg-stone-950/95 border-2 border-rose-500 rounded-2xl px-4 py-2 shadow-2xl flex items-center justify-between gap-3 pointer-events-auto animate-in fade-in">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="text-xl">🚔</span>
+            <div className="w-full bg-stone-950/95 border border-rose-500 rounded-2xl px-3 py-2 shadow-2xl flex items-center justify-between gap-2 pointer-events-auto animate-in fade-in">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-lg">🚔</span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[9.5px] font-mono font-black text-rose-400 truncate">
                     ZONE 2 POLICE & LASTMA COMPOUND
@@ -4531,7 +4585,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Oshodi BRT Terminal Banner (Unlocked after Story Drive) */}
           {!gameState.tutorialSafehouse?.active && activeBrtStation && !activeGasStation && !activeMechanicCompound && (
-            <div className="w-full pointer-events-auto bg-sky-950/95 border-2 border-sky-400 rounded-2xl p-2 shadow-2xl">
+            <div className="w-full pointer-events-auto bg-sky-950/95 border border-sky-400 rounded-2xl p-2 shadow-2xl">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-7 h-7 rounded-lg bg-sky-500/25 border border-sky-400 flex items-center justify-center text-sm shrink-0">
@@ -4549,13 +4603,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 <button
                   onClick={() => {
                     const cap = gameState.bus.capacity || 14;
-                    const curr = passengersCountRef.current;
+                    const currList = gameState.bus.passengers || [];
+                    const curr = Math.max(passengersCountRef.current, currList.length);
                     if (curr >= cap) {
                       addFeedMessage(`🚌 FULL LOAD (${cap}/${cap})! Drive to the next stop to drop passengers!`);
                       return;
                     }
-                    const seatsLeft = cap - curr;
+                    const seatsLeft = Math.max(0, cap - curr);
                     const poachedCount = Math.min(3, seatsLeft);
+                    if (poachedCount <= 0) return;
                     const brtFare = Math.max(300, Math.round((350 * (gameState.activeShift.fareMultiplier || 1.0)) / 50) * 50);
                     const newPax: Passenger[] = Array.from({ length: poachedCount }, (_, idx) => ({
                       id: `brt-poach-${Date.now()}-${idx}`,
@@ -4578,23 +4634,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     }));
                     const totalEarned = poachedCount * brtFare;
                     faresCollectedRef.current += totalEarned;
-                    passengersCountRef.current = curr + poachedCount;
+                    passengersCountRef.current = Math.min(cap, curr + poachedCount);
                     const nextWallet = gameStateRef.current.walletNaira + totalEarned;
                     gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
                     soundEngine.playHorn(false);
                     soundEngine.playCoin();
                     triggerCashToast(totalEarned, `+₦${totalEarned.toLocaleString()} BRT Queue Fares!`);
                     onUpdateSave?.({ walletNaira: nextWallet });
-                    setGameState((prev) => ({
-                      ...prev,
-                      walletNaira: prev.walletNaira + totalEarned,
-                      bus: {
-                        ...prev.bus,
-                        passengers: [...(prev.bus.passengers || []), ...newPax],
-                      },
-                    }));
+                    setGameState((prev) => {
+                      const pCap = prev.bus.capacity || 14;
+                      const prevPax = prev.bus.passengers || [];
+                      const slots = Math.max(0, pCap - prevPax.length);
+                      const clipped = newPax.slice(0, slots);
+                      const nextPax = [...prevPax, ...clipped];
+                      passengersCountRef.current = nextPax.length;
+                      return {
+                        ...prev,
+                        walletNaira: prev.walletNaira + totalEarned,
+                        bus: {
+                          ...prev.bus,
+                          passengers: nextPax,
+                        },
+                      };
+                    });
                     addFeedMessage(
-                      `📢 "NO QUEUE FOR BRT, ENTER DANFO!" Poached +${poachedCount} commuters from Oshodi BRT Station (${curr + poachedCount}/${cap} seats, +₦${totalEarned})!`
+                      `📢 "NO QUEUE FOR BRT, ENTER DANFO!" Poached +${poachedCount} commuters from Oshodi BRT Station (${Math.min(cap, curr + poachedCount)}/${cap} seats, +₦${totalEarned})!`
                     );
                   }}
                   className="px-2.5 py-1.5 bg-yellow-400 hover:bg-yellow-300 active:scale-95 text-stone-950 font-black text-[9px] font-['Bungee'] rounded-xl shadow shrink-0"
@@ -4607,8 +4671,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Heavy Luggage Boot Gate Prompt */}
           {!isKekeRide && bootCargoPrompt && bootState === 'CLOSED' && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-3.5 py-2 shadow-2xl flex items-center gap-3">
-              <span className="text-xl shrink-0">🧳</span>
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl px-3 py-2 shadow-2xl flex items-center gap-2.5">
+              <span className="text-lg shrink-0">🧳</span>
               <div className="flex-1 min-w-0">
                 <div className="text-[9px] font-mono font-black text-amber-400 uppercase truncate">
                   {bootCargoPrompt.passengerName} · {bootCargoPrompt.itemName}
@@ -4619,7 +4683,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
               <button
                 onClick={toggleBoot}
-                className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 transition-transform cursor-pointer"
+                className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 transition-transform cursor-pointer"
               >
                 OPEN BOOT
               </button>
@@ -4633,8 +4697,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const firstPending = pendingChangeList[0];
             const canGiveChange = gameState.walletNaira >= firstPending.changeNeeded;
             return (
-              <div className="w-full pointer-events-auto bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-3.5 py-2 shadow-2xl flex items-center gap-3">
-                <span className="text-xl shrink-0">🪙</span>
+              <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl px-3 py-2 shadow-2xl flex items-center gap-2.5">
+                <span className="text-lg shrink-0">🪙</span>
                 <div className="flex-1 min-w-0">
                   <div className="text-[9px] font-mono font-black text-amber-400 uppercase flex items-center justify-between gap-2">
                     <span className="truncate">{firstPending.name} · ₦{firstPending.amountTendered.toLocaleString()} Note</span>
@@ -4648,7 +4712,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </div>
                 <button
                   onClick={() => handleGivePassengerChange(firstPending.id)}
-                  className={`px-3 py-1.5 font-black text-[10px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 transition-transform ${
+                  className={`px-2.5 py-1.5 font-black text-[10px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 transition-transform ${
                     canGiveChange
                       ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
                       : 'bg-rose-900/80 border border-rose-400/70 text-rose-200'
@@ -4662,7 +4726,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Roadside Shop Pull-over */}
           {activeShop && (
-            <div className="w-full bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-3 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto">
+            <div className="w-full bg-stone-950/95 border border-amber-400 rounded-2xl px-3 py-2 shadow-2xl flex items-center gap-2.5 pointer-events-auto">
               <Store className="w-5 h-5 text-amber-400 shrink-0" />
               <div className="flex-1 min-w-0">
                 <div className="text-[9px] font-mono font-black text-amber-400 truncate">{activeShop.name}</div>
@@ -4676,50 +4740,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             </div>
           )}
-
-          {/* At Bus Stop Indicator (Unlocked after Story Drive) */}
-          {!gameState.tutorialSafehouse?.active && (() => {
-            const nearJ = gameState.junctions.find((j) => Math.abs(j.distanceMarkerMeters - currentDist) <= 28);
-            if (!nearJ || activeGasStation || activeShop || isSteppedDown) return null;
-            const dropOffsCount = (gameState.bus.passengers || []).filter((p) =>
-              p.destinationUid ? p.destinationUid === nearJ.uid : p.destination === nearJ.destinationTag
-            ).length;
-            return (
-              <div className="w-full bg-stone-950/92 border border-amber-400/80 rounded-2xl px-2.5 py-1.5 shadow-xl flex items-center gap-2 pointer-events-auto">
-                <MapPin className="w-3.5 h-3.5 text-amber-400 animate-pulse shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1">
-                    <span className="text-[9.5px] font-mono font-black text-amber-400 truncate">🚏 {nearJ.name}</span>
-                    <span className="text-[8px] font-mono text-emerald-400 shrink-0">({nearJ.waitingPassengersCount})</span>
-                  </div>
-                  <div className="text-[8px] text-stone-300 font-mono truncate">
-                    Next: {nearJ.nextStopName} {dropOffsCount > 0 ? `· 🎯 ${dropOffsCount} drop` : ''}
-                  </div>
-                </div>
-                {['bustop-02-ikeja-along', 'bustop-06-maryland', 'bustop-10-oshodi', 'bustop-18-ojuelegba'].includes(nearJ.uid) && (
-                  <button
-                    onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
-                    className="px-1.5 py-1 font-black text-[8px] font-['Bungee'] rounded-lg transition-transform active:scale-95 shadow shrink-0 bg-emerald-500 hover:bg-emerald-400 text-stone-950 flex items-center gap-0.5"
-                    title="Aunty POS Agent (Max ₦100,000)"
-                  >
-                    <span>💳 POS</span>
-                  </button>
-                )}
-                {!isKekeRide && (
-                  <button
-                    onClick={toggleDoor}
-                    className={`px-2 py-1 font-black text-[8px] font-['Bungee'] rounded-lg transition-transform active:scale-95 shadow shrink-0 ${
-                      doorState === 'CLOSED'
-                        ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
-                        : 'bg-rose-500 text-white'
-                    }`}
-                  >
-                    {doorState === 'CLOSED' ? 'DOOR' : 'CLOSE'}
-                  </button>
-                )}
-              </div>
-            );
-          })()}
 
           {/* Eko Zenith Bank Notification */}
           {Math.abs(currentDist - 950) <= 32 && !isSteppedDown && (
@@ -5148,119 +5168,313 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
 
 
-      {/* ═══════ PORTRAIT RIGHT VERTICAL ACTION RAIL ═══════ */}
-      {!hideDrivingHud && !isSteppedDown && !isDashHidden && (
-        <div className="absolute inset-x-0 bottom-[228px] z-50 pointer-events-none px-2.5">
-          <div className="max-w-[520px] mx-auto flex justify-end">
-            <div
-              onPointerDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto w-11 rounded-full bg-stone-950/90 border border-white/15 shadow-2xl py-1.5 flex flex-col items-center gap-1 max-h-[44dvh] overflow-y-auto"
-            >
-              {/* 0. Engine Ignition Toggle */}
-              <button
-                type="button"
-                onClick={toggleEngine}
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex flex-col items-center justify-center transition-all active:scale-90 ${
-                  isEngineRunning
-                    ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/50'
-                    : 'bg-amber-400 text-stone-950 animate-pulse shadow-md'
-                }`}
-                title={isEngineRunning ? 'Turn Off Engine (K)' : 'Start Engine (K)'}
+      {/* ═══════ PORTRAIT RIGHT-HAND COLUMN (MINI-MAP TOP + ACTION RAIL + TELEMETRY + PEDALS) ═══════ */}
+      {!hideDrivingHud && !isSteppedDown && !isBoutiqueOpen && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerMove={(e) => e.stopPropagation()}
+          className="absolute inset-x-0 top-[max(56px,calc(env(safe-area-inset-top,8px)+48px))] bottom-[max(10px,env(safe-area-inset-bottom,10px))] z-50 pointer-events-none px-2.5"
+        >
+          <div className="max-w-[520px] mx-auto w-full h-full flex flex-col items-end justify-between gap-2">
+            {/* Top-Right: Crisp Rounded-Square Mini-Map */}
+            {!isDashHidden ? (
+              <div
+                onClick={onOpenMap}
+                className="relative w-[96px] h-[96px] sm:w-[110px] sm:h-[110px] rounded-2xl overflow-hidden bg-stone-900 border border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.85)] cursor-pointer pointer-events-auto shrink-0 active:scale-95 transition-transform"
+                title="Live Lagos Mini-Map (Tap for Full Map)"
               >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span className="text-[7px] font-black leading-none mt-0.5">{isEngineRunning ? 'ON' : 'START'}</span>
-              </button>
-
-              {/* 1. Passenger Door Toggle (Hidden on open-sided Keke) */}
-              {!isKekeRide && (
-                <button
-                  type="button"
-                  onClick={toggleDoor}
-                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex flex-col items-center justify-center transition-all active:scale-90 ${
-                    doorState === 'OPEN'
-                      ? 'bg-amber-400 text-stone-950 shadow-md'
-                      : 'text-stone-200 hover:bg-white/10'
-                  }`}
-                  title="Toggle Passenger Door (O)"
-                >
-                  {doorState === 'OPEN' ? <DoorOpen className="w-4 h-4" /> : <DoorClosed className="w-4 h-4" />}
-                  <span className="text-[7px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
-                </button>
-              )}
-
-              {/* 2. Step Out / Walk Mode */}
-              <button
-                type="button"
-                onClick={toggleStepDown}
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90"
-                title="Step Out of Bus (F)"
-              >
-                <Footprints className="w-3.5 h-3.5" />
-                <span className="text-[7px] font-bold leading-none mt-0.5">Exit</span>
-              </button>
-
-              {/* 3. Shout / Horn */}
-              <button
-                type="button"
-                onClick={() => {
-                  handleHorn();
-                  triggerConductorShout();
-                }}
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full text-stone-200 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90"
-                title="Danfo Horn & Conductor Callout (Space)"
-              >
-                <Megaphone className="w-4 h-4" />
-              </button>
-
-              {/* 4. Highlighted Lavender Dispatch / Phone Button */}
-              <button
-                type="button"
-                onClick={onOpenPhone}
-                className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-violet-300 hover:bg-violet-200 text-stone-950 shadow-[0_0_16px_rgba(196,181,253,0.55)] flex items-center justify-center transition-all active:scale-90 my-0.5"
-                title="Open Lagos Smartphone & Bank App (P)"
-              >
-                <Smartphone className="w-4 h-4 stroke-[2.25]" />
-                {unreadMessagesCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
-                    {unreadMessagesCount}
+                <canvas
+                  ref={miniMapCanvasRef}
+                  width={180}
+                  height={180}
+                  className="w-full h-full object-cover block"
+                />
+                <div className="absolute bottom-0 inset-x-0 bg-stone-950/85 px-1.5 py-0.5 flex items-center justify-between text-[8px] font-mono text-stone-200 border-t border-white/10">
+                  <span className="text-emerald-300 font-bold">
+                    {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
+                      ? 'SIDE ST'
+                      : 'EXP'}
                   </span>
+                  <span className="tabular-nums font-bold">{Math.round(currentDist)}m</span>
+                </div>
+              </div>
+            ) : (
+              <div />
+            )}
+
+            {/* Bottom-Right Aligned Cluster: Vertical Action Rail + Telemetry Card + D/R + BRAKE/GAS */}
+            {!isDashHidden && (
+              <div className="flex flex-col items-end gap-2 min-h-0 flex-1 justify-end">
+                {/* Vertical Action Rail (Aligned neatly right above telemetry with zero gap/overlap) */}
+                <div className="pointer-events-auto w-11 rounded-2xl bg-stone-950/90 backdrop-blur-md border border-white/15 shadow-2xl py-1.5 flex flex-col items-center gap-1 min-h-0 overflow-y-auto">
+                  {/* 0. Engine Ignition Toggle */}
+                  <button
+                    type="button"
+                    onClick={toggleEngine}
+                    className={`w-8 h-8 rounded-xl flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
+                      isEngineRunning
+                        ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/50'
+                        : 'bg-amber-400 text-stone-950 animate-pulse shadow-md'
+                    }`}
+                    title={isEngineRunning ? 'Turn Off Engine (K)' : 'Start Engine (K)'}
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span className="text-[7px] font-black leading-none mt-0.5">{isEngineRunning ? 'ON' : 'START'}</span>
+                  </button>
+
+                  {/* 1. Passenger Door Toggle (Hidden on open-sided Keke) */}
+                  {!isKekeRide && (
+                    <button
+                      type="button"
+                      onClick={toggleDoor}
+                      className={`w-8 h-8 rounded-xl flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
+                        doorState === 'OPEN'
+                          ? 'bg-amber-400 text-stone-950 shadow-md'
+                          : 'text-stone-200 hover:bg-white/10'
+                      }`}
+                      title="Toggle Passenger Door (O)"
+                    >
+                      {doorState === 'OPEN' ? <DoorOpen className="w-3.5 h-3.5" /> : <DoorClosed className="w-3.5 h-3.5" />}
+                      <span className="text-[7px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
+                    </button>
+                  )}
+
+                  {/* 2. Step Out / Walk Mode */}
+                  <button
+                    type="button"
+                    onClick={toggleStepDown}
+                    className="w-8 h-8 rounded-xl text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0"
+                    title="Step Out of Bus (F)"
+                  >
+                    <Footprints className="w-3.5 h-3.5" />
+                    <span className="text-[7px] font-bold leading-none mt-0.5">Exit</span>
+                  </button>
+
+                  {/* 3. Shout / Horn */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleHorn();
+                      triggerConductorShout();
+                    }}
+                    className="w-8 h-8 rounded-xl text-stone-200 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90 shrink-0"
+                    title="Danfo Horn & Conductor Callout (Space)"
+                  >
+                    <Megaphone className="w-4 h-4" />
+                  </button>
+
+                  {/* 4. Highlighted Lavender Dispatch / Phone Button */}
+                  <button
+                    type="button"
+                    onClick={onOpenPhone}
+                    className="relative w-8 h-8 rounded-xl bg-violet-300 hover:bg-violet-200 text-stone-950 shadow-[0_0_14px_rgba(196,181,253,0.45)] flex items-center justify-center transition-all active:scale-90 shrink-0"
+                    title="Open Lagos Smartphone & Bank App (P)"
+                  >
+                    <Smartphone className="w-4 h-4 stroke-[2.25]" />
+                    {unreadMessagesCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                        {unreadMessagesCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {/* 5. Camera Mode Switcher */}
+                  <button
+                    type="button"
+                    onClick={cycleCameraMode}
+                    className="w-8 h-8 rounded-xl text-stone-200 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90 shrink-0"
+                    title="Switch Camera Angle (V)"
+                  >
+                    <Camera className="w-4 h-4" />
+                  </button>
+
+                  {/* 5b. Lagos Drivers Leaderboard */}
+                  {onOpenLeaderboard && (
+                    <button
+                      type="button"
+                      onClick={onOpenLeaderboard}
+                      className="w-8 h-8 rounded-xl text-amber-300 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90 shrink-0"
+                      title="Lagos Drivers Leaderboard"
+                    >
+                      <Trophy className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  {/* 6. Audio Mute Toggle */}
+                  <button
+                    type="button"
+                    onClick={toggleAudioMute}
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all active:scale-90 shrink-0 ${
+                      isAudioMuted ? 'text-rose-400 bg-rose-950/50' : 'text-stone-200 hover:bg-white/10'
+                    }`}
+                    title={isAudioMuted ? 'Unmute Audio' : 'Mute Audio'}
+                  >
+                    {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+                </div>
+
+                {/* Prominent Engine Start Pill when Engine is OFF */}
+                {!isEngineRunning && hudFuel > 0 && hudHealth > 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleEngine}
+                    className="pointer-events-auto h-8 px-3 rounded-full bg-amber-400 hover:bg-amber-300 border border-amber-200 text-stone-950 text-[11px] font-black font-['Bungee'] shadow-xl flex items-center gap-1.5 active:scale-95 transition-transform animate-pulse cursor-pointer shrink-0"
+                    title="Crank Ignition & Start Engine (K)"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>START ENGINE</span>
+                  </button>
                 )}
-              </button>
 
-              {/* 5. Camera Mode Switcher */}
-              <button
-                type="button"
-                onClick={cycleCameraMode}
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full text-stone-200 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90"
-                title="Switch Camera Angle (V)"
-              >
-                <Camera className="w-4 h-4" />
-              </button>
+                {/* Crisp Dark Telemetry Card: Speed · Street Name · Fuel & Condition */}
+                <div className="pointer-events-auto rounded-2xl bg-stone-950/88 backdrop-blur-md border border-white/15 px-2.5 py-1.5 shadow-xl flex flex-col items-end shrink-0 max-w-[175px]">
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-xl sm:text-2xl font-black text-white tabular-nums leading-none">
+                      {hudSpeed}
+                    </span>
+                    <span className="text-[10px] font-bold text-stone-300">km/h</span>
+                  </div>
+                  <div className="text-[10px] font-semibold text-stone-200 truncate w-full text-right mt-0.5">
+                    {roadLabel}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold mt-0.5 tabular-nums">
+                    <span className={hudFuel < 20 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'}>⛽ {hudFuel}%</span>
+                    <span className="text-stone-500">·</span>
+                    <span
+                      className={
+                        hudHealth <= 30
+                          ? 'text-rose-400 animate-pulse'
+                          : hudHealth <= 65
+                          ? 'text-amber-300'
+                          : 'text-emerald-300'
+                      }
+                      title="Vehicle Health (Smokes at <=30%)"
+                    >
+                      🛠️ {hudHealth}%
+                    </span>
+                  </div>
+                </div>
 
-              {/* 5b. Lagos Drivers Leaderboard */}
-              {onOpenLeaderboard && (
-                <button
-                  type="button"
-                  onClick={onOpenLeaderboard}
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full text-amber-300 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90"
-                  title="Lagos Drivers Leaderboard"
-                >
-                  <Trophy className="w-4 h-4" />
-                </button>
-              )}
+                {/* Clean Drive (D) / Reverse (R) Gear Toggle above Pedals */}
+                <div className="pointer-events-auto bg-stone-950/90 border border-white/20 rounded-full p-0.5 flex items-center gap-1 shadow-lg shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => selectDriveOrReverseGear('D')}
+                    className={`px-3 py-1 rounded-full text-[11px] font-black tracking-wider transition-all cursor-pointer ${
+                      gear !== 'R'
+                        ? 'bg-emerald-400 text-stone-950 shadow'
+                        : 'text-stone-400 hover:text-white'
+                    }`}
+                  >
+                    D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectDriveOrReverseGear('R')}
+                    className={`px-3 py-1 rounded-full text-[11px] font-black tracking-wider transition-all cursor-pointer ${
+                      gear === 'R'
+                        ? 'bg-rose-500 text-white shadow'
+                        : 'text-stone-400 hover:text-white'
+                    }`}
+                  >
+                    R
+                  </button>
+                </div>
 
-              {/* 6. Audio Mute Toggle */}
-              <button
-                type="button"
-                onClick={toggleAudioMute}
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all active:scale-90 ${
-                  isAudioMuted ? 'text-rose-400 bg-rose-950/50' : 'text-stone-200 hover:bg-white/10'
-                }`}
-                title={isAudioMuted ? 'Unmute Audio' : 'Mute Audio'}
-              >
-                {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-            </div>
+                {/* Separate BRAKE and GAS (or REV in R) Pedals */}
+                <div className="pointer-events-auto flex items-end gap-2 shrink-0">
+                  {/* BRAKE Pedal */}
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+                      inputsRef.current.gas = false;
+                      setIsGasPressed(false);
+                      inputsRef.current.brake = true;
+                      setIsBrakePressed(true);
+                      if (simRef.current.speed > 5) {
+                        soundEngine.playAirBrakeHiss();
+                      }
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+                      inputsRef.current.brake = false;
+                      setIsBrakePressed(false);
+                    }}
+                    onPointerCancel={(e) => {
+                      e.stopPropagation();
+                      inputsRef.current.brake = false;
+                      setIsBrakePressed(false);
+                    }}
+                    className={`w-[56px] sm:w-[64px] h-[76px] sm:h-[86px] rounded-2xl flex flex-col items-center justify-end pb-2.5 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-2xl ${
+                      isBrakePressed
+                        ? 'bg-rose-600/95 border-rose-200 scale-95 shadow-[0_0_24px_rgba(244,63,94,0.85)]'
+                        : 'bg-rose-950/88 border-rose-400/75 hover:bg-rose-900/90'
+                    }`}
+                  >
+                    <span className="text-[10px] font-black tracking-wider text-white pointer-events-none">
+                      BRAKE
+                    </span>
+                  </button>
+
+                  {/* GAS / REV Pedal */}
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+                      if (simRef.current.fuel <= 0) {
+                        addFeedMessage('⛽ OUT OF FUEL! Tank is empty (0%). Walk to a Fuel Station to refuel!');
+                        return;
+                      }
+                      if (simRef.current.health <= 0) {
+                        addFeedMessage('🔧 ENGINE DEAD (0% Health)! Visit a Mechanic Yard to repair!');
+                        return;
+                      }
+                      if (!inputsRef.current.isEngineRunning) {
+                        soundEngine.playEngineIgnition(false);
+                        addFeedMessage('🔑 ENGINE IS OFF! Tap START ENGINE (or press K) first!');
+                        return;
+                      }
+                      if (inputsRef.current.gear === 'N' || inputsRef.current.gear === 'P') {
+                        setGear('D');
+                        inputsRef.current.gear = 'D';
+                      }
+                      inputsRef.current.brake = false;
+                      setIsBrakePressed(false);
+                      inputsRef.current.gas = true;
+                      setIsGasPressed(true);
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+                      inputsRef.current.gas = false;
+                      setIsGasPressed(false);
+                    }}
+                    onPointerCancel={(e) => {
+                      e.stopPropagation();
+                      inputsRef.current.gas = false;
+                      setIsGasPressed(false);
+                    }}
+                    className={`w-[56px] sm:w-[64px] h-[98px] sm:h-[110px] rounded-2xl flex flex-col items-center justify-end pb-2.5 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-2xl ${
+                      gear === 'R'
+                        ? isGasPressed
+                          ? 'bg-amber-500 border-amber-200 scale-95 shadow-[0_0_24px_rgba(245,158,11,0.9)]'
+                          : 'bg-amber-950/88 border-amber-400/80 hover:bg-amber-900/85'
+                        : isGasPressed
+                        ? 'bg-emerald-500/95 border-emerald-200 scale-95 shadow-[0_0_26px_rgba(16,185,129,0.9)]'
+                        : 'bg-emerald-950/88 border-emerald-400/75 hover:bg-emerald-900/85'
+                    }`}
+                  >
+                    <span className="text-[10px] sm:text-[11px] font-black tracking-wider text-white pointer-events-none">
+                      {gear === 'R' ? 'REV' : 'GAS'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -5300,7 +5514,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
-      {/* ═══════ PORTRAIT BOTTOM CONTROL DOCK (STEERING LEFT · TELEMETRY & PEDALS RIGHT) ═══════ */}
+      {/* ═══════ PORTRAIT BOTTOM-LEFT CONTROL DOCK (STEERING / WALK JOYSTICK + WALK RIGHT ACTIONS) ═══════ */}
       {!hideDrivingHud && !isBoutiqueOpen && (
       <div
         onPointerDown={(e) => e.stopPropagation()}
@@ -5338,7 +5552,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
 
               {!isDashHidden && (
-                <div className="relative w-[172px] sm:w-[192px] h-[76px] rounded-2xl bg-stone-950/88 border border-white/20 shadow-2xl flex items-center justify-between gap-2.5 p-2 select-none touch-none">
+                <div className="relative w-[166px] sm:w-[188px] h-[74px] rounded-2xl bg-stone-950/90 backdrop-blur-md border border-white/18 shadow-2xl flex items-center justify-between gap-2 p-2 select-none touch-none">
                   {/* Steer Left Button */}
                   <button
                     type="button"
@@ -5430,175 +5644,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* ── BOTTOM-RIGHT: Start Engine / Get Out / Telemetry / REVERSE + GAS Pedals ── */}
-          {!isSteppedDown ? (
-            <div className="flex flex-col items-end gap-1.5 pointer-events-auto">
-              {!isDashHidden && (
-                <>
-                  {/* Prominent Engine Start Pill when Engine is OFF */}
-                  {!isEngineRunning && hudFuel > 0 && hudHealth > 0 && (
-                    <button
-                      type="button"
-                      onClick={toggleEngine}
-                      className="h-9 px-3.5 mr-1 rounded-full bg-amber-400 hover:bg-amber-300 border-2 border-amber-200 text-stone-950 text-xs font-black font-['Bungee'] shadow-xl flex items-center gap-1.5 active:scale-95 transition-transform animate-pulse cursor-pointer"
-                      title="Crank Ignition & Start Engine (K)"
-                    >
-                      <KeyRound className="w-3.5 h-3.5" />
-                      <span>START ENGINE</span>
-                    </button>
-                  )}
-
-                  {/* Digital Speedometer + Road Name + Fuel/Health */}
-                  <div className="flex flex-col items-end pr-1 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
-                    <div className="flex items-baseline gap-1">
-                      <span className="text-2xl sm:text-3xl font-black text-white tabular-nums leading-none">
-                        {hudSpeed}
-                      </span>
-                      <span className="text-xs font-bold text-stone-200">km/h</span>
-                    </div>
-                    <div className="text-[11px] font-semibold text-stone-200 truncate max-w-[165px]">
-                      {roadLabel}
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold mt-0.5">
-                      <span className={hudFuel < 20 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'}>⛽ {hudFuel}%</span>
-                      <span className="text-stone-400">·</span>
-                      <span
-                        className={
-                          hudHealth <= 30
-                            ? 'text-rose-400 animate-pulse'
-                            : hudHealth <= 65
-                            ? 'text-amber-300'
-                            : 'text-emerald-300'
-                        }
-                        title="Vehicle Health (Smokes at <=30%)"
-                      >
-                        🛠️ {hudHealth}%
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Clean Drive (D) / Reverse (R) Gear Toggle above Pedals */}
-                  <div className="bg-stone-950/90 border border-white/20 rounded-full p-0.5 flex items-center gap-1 shadow-lg">
-                    <button
-                      type="button"
-                      onClick={() => selectDriveOrReverseGear('D')}
-                      className={`px-3 py-1 rounded-full text-[11px] font-black tracking-wider transition-all cursor-pointer ${
-                        gear !== 'R'
-                          ? 'bg-emerald-400 text-stone-950 shadow'
-                          : 'text-stone-400 hover:text-white'
-                      }`}
-                    >
-                      D
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectDriveOrReverseGear('R')}
-                      className={`px-3 py-1 rounded-full text-[11px] font-black tracking-wider transition-all cursor-pointer ${
-                        gear === 'R'
-                          ? 'bg-rose-500 text-white shadow'
-                          : 'text-stone-400 hover:text-white'
-                      }`}
-                    >
-                      R
-                    </button>
-                  </div>
-
-                  {/* Separate BRAKE and GAS (or REV GAS in R) Pedals */}
-                  <div className="flex items-end gap-2">
-                    {/* BRAKE Pedal */}
-                    <button
-                      type="button"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-                        inputsRef.current.gas = false;
-                        setIsGasPressed(false);
-                        inputsRef.current.brake = true;
-                        setIsBrakePressed(true);
-                        if (simRef.current.speed > 5) {
-                          soundEngine.playAirBrakeHiss();
-                        }
-                      }}
-                      onPointerUp={(e) => {
-                        e.stopPropagation();
-                        try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                        inputsRef.current.brake = false;
-                        setIsBrakePressed(false);
-                      }}
-                      onPointerCancel={(e) => {
-                        e.stopPropagation();
-                        inputsRef.current.brake = false;
-                        setIsBrakePressed(false);
-                      }}
-                      className={`w-[58px] sm:w-[66px] h-[78px] sm:h-[88px] rounded-2xl flex flex-col items-center justify-end pb-2.5 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-2xl ${
-                        isBrakePressed
-                          ? 'bg-rose-600/95 border-rose-200 scale-95 shadow-[0_0_24px_rgba(244,63,94,0.85)]'
-                          : 'bg-rose-950/85 border-rose-400/75 hover:bg-rose-900/90'
-                      }`}
-                    >
-                      <span className="text-[10px] font-black tracking-wider text-white pointer-events-none">
-                        BRAKE
-                      </span>
-                    </button>
-
-                    {/* GAS / REV Pedal */}
-                    <button
-                      type="button"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-                        if (simRef.current.fuel <= 0) {
-                          addFeedMessage('⛽ OUT OF FUEL! Tank is empty (0%). Walk to a Fuel Station to refuel!');
-                          return;
-                        }
-                        if (simRef.current.health <= 0) {
-                          addFeedMessage('🔧 ENGINE DEAD (0% Health)! Visit a Mechanic Yard to repair!');
-                          return;
-                        }
-                        if (!inputsRef.current.isEngineRunning) {
-                          soundEngine.playEngineIgnition(false);
-                          addFeedMessage('🔑 ENGINE IS OFF! Tap START ENGINE (or press K) first!');
-                          return;
-                        }
-                        if (inputsRef.current.gear === 'N' || inputsRef.current.gear === 'P') {
-                          setGear('D');
-                          inputsRef.current.gear = 'D';
-                        }
-                        inputsRef.current.brake = false;
-                        setIsBrakePressed(false);
-                        inputsRef.current.gas = true;
-                        setIsGasPressed(true);
-                      }}
-                      onPointerUp={(e) => {
-                        e.stopPropagation();
-                        try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                        inputsRef.current.gas = false;
-                        setIsGasPressed(false);
-                      }}
-                      onPointerCancel={(e) => {
-                        e.stopPropagation();
-                        inputsRef.current.gas = false;
-                        setIsGasPressed(false);
-                      }}
-                      className={`w-[58px] sm:w-[66px] h-[104px] sm:h-[114px] rounded-2xl flex flex-col items-center justify-end pb-2.5 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-2xl ${
-                        gear === 'R'
-                          ? isGasPressed
-                            ? 'bg-amber-500 border-amber-200 scale-95 shadow-[0_0_24px_rgba(245,158,11,0.9)]'
-                            : 'bg-amber-950/85 border-amber-400/80 hover:bg-amber-900/85'
-                          : isGasPressed
-                          ? 'bg-emerald-500/95 border-emerald-200 scale-95 shadow-[0_0_26px_rgba(16,185,129,0.9)]'
-                          : 'bg-emerald-950/85 border-emerald-400/75 hover:bg-emerald-900/85'
-                      }`}
-                    >
-                      <span className="text-[10px] sm:text-[11px] font-black tracking-wider text-white pointer-events-none">
-                        {gear === 'R' ? 'REV' : 'GAS'}
-                      </span>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          ) : (
+          {/* ── BOTTOM-RIGHT: Walk Mode Buttons (Driving right controls live in unified right column) ── */}
+          {isSteppedDown && (
             /* ── ON-FOOT WALK MODE BUTTONS (BOTTOM-RIGHT) ── */
             <div className="flex flex-col gap-2 items-end mb-1 pointer-events-auto">
               <button

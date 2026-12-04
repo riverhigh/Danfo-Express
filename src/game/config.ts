@@ -888,7 +888,7 @@ export const DEFAULT_HOUSE = {
   id: 'FACE_ME_I_SLAP_YOU' as const,
   title: 'Face-Me-I-Face-You Single Room',
   location: 'Olosa Street, Mushin, Lagos',
-  rentCost: 8000, // Weekly rent
+  rentCost: 10000, // Monthly rent
   purchaseCost: 0,
   isOwned: false,
   hasGenerator: false,
@@ -904,7 +904,7 @@ export const HOUSE_TIERS = [
     id: 'FACE_ME_I_SLAP_YOU' as const,
     title: 'Face-Me-I-Face-You Single Room',
     location: 'Olosa Street, Mushin',
-    rentCost: 8000,
+    rentCost: 10000,
     purchaseCost: 0,
     hasGenerator: false,
     hasStove: true,
@@ -949,11 +949,11 @@ export const HOUSE_TIERS = [
 export const DEFAULT_INVENTORY = [
   {
     id: 'item-indomie',
-    name: 'Carton of Indomie Noodles',
+    name: 'Carton of Noodles (40 pcs)',
     category: 'GROCERY' as const,
     quantity: 6,
     icon: '🍜',
-    description: 'Super pack onion flavor. Cook at home on the stove for instant energy!',
+    description: '40 pcs super pack onion flavor carton. Cook at home on the stove for instant energy!',
     effect: '+35 Stamina when cooked',
   },
   {
@@ -1026,13 +1026,13 @@ export const DEFAULT_MESSAGES = [
     id: 'msg-landlord',
     sender: 'Landlord Baba Alagbo',
     avatar: '👴🏾',
-    preview: 'Your Mushin single room rent ₦8,000 is due this week!',
-    fullText: 'Welcome back from inside, young man. Your weekly single room rent of ₦8,000 is due! Use your phone Bank app to settle on time so I do not padlock the room door!',
+    preview: 'Your Mushin single room rent ₦10,000/month is due!',
+    fullText: 'Welcome back from inside, young man. Your monthly single room rent of ₦10,000 is due! Use your phone Bank app to settle on time so I do not padlock the room door!',
     timestamp: '11:42 AM',
     unread: true,
     isRead: false,
     actionRequired: 'PAY_RENT' as const,
-    costNaira: 8000,
+    costNaira: 10000,
   },
   {
     id: 'msg-nepa',
@@ -1146,7 +1146,7 @@ export const DEFAULT_ROADSIDE_SHOPS = [
     distanceMarkerMeters: 780,
     category: 'FOOD' as const,
     items: [
-      { id: 'item-indomie-shop', name: 'Carton of Indomie Noodles', price: 7500, icon: '🍜', description: 'Cook at home on stove', category: 'GROCERY' as const },
+      { id: 'item-indomie-shop', name: 'Carton of Noodles (40 pcs)', price: 10000, icon: '🍜', description: '40 pcs carton · Cook at home on stove', category: 'GROCERY' as const },
       { id: 'item-eggs-shop', name: 'Crate of Eggs (30 pcs)', price: 3800, icon: '🥚', description: 'Fresh farm eggs', category: 'GROCERY' as const },
       { id: 'item-energy-drink', name: 'Fearless Energy Drink (Cold)', price: 600, icon: '⚡', description: 'Restores instant focus & stamina', category: 'MEAL' as const },
     ],

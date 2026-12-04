@@ -1105,7 +1105,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           {gameState.house.title} Rent
                         </div>
                         <div className="text-[10px] text-stone-400">
-                          Weekly rent due: ₦{gameState.house.rentCost.toLocaleString()}
+                          Monthly rent due: ₦{gameState.house.rentCost.toLocaleString()}
                         </div>
                       </div>
                       <button
@@ -1230,12 +1230,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-[10px] text-stone-400 font-mono">
-                        {gameState.house.isOwned ? 'TENURE' : 'WEEKLY RENT'}
+                        {gameState.house.isOwned ? 'TENURE' : 'MONTHLY RENT'}
                       </div>
                       <div className="font-mono font-black text-xs text-emerald-400">
                         {gameState.house.isOwned
                           ? 'Owned Outright'
-                          : `₦${gameState.house.rentCost.toLocaleString()}/wk`}
+                          : `₦${gameState.house.rentCost.toLocaleString()}/mo`}
                       </div>
                     </div>
                   </div>
@@ -1315,11 +1315,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
               <div className="flex-1 p-3 overflow-y-auto space-y-2.5">
                 {[
-                  { id: 'indomie-b', name: 'Carton of Indomie Noodles', price: 7500, icon: '🍜', category: 'GROCERY' as const },
-                  { id: 'eggs-b', name: 'Crate of Eggs (30 pcs)', price: 3800, icon: '🥚', category: 'GROCERY' as const },
-                  { id: 'yam-b', name: 'Tuber of Abuja Yam', price: 2500, icon: '🍠', category: 'GROCERY' as const },
-                  { id: 'gen-b', name: 'Tiger Portable Generator', price: 38000, icon: '⚡', category: 'GEAR' as const },
-                  { id: 'coolant-b', name: 'Radiator Coolant Sachet', price: 1500, icon: '❄️', category: 'SPARE_PART' as const },
+                  { id: 'indomie-b', name: 'Carton of Noodles (40 pcs)', price: 10000, icon: '🍜', category: 'GROCERY' as const, description: '40 pcs carton · Cook at home on stove' },
+                  { id: 'eggs-b', name: 'Crate of Eggs (30 pcs)', price: 3800, icon: '🥚', category: 'GROCERY' as const, description: 'Fresh farm eggs' },
+                  { id: 'yam-b', name: 'Tuber of Abuja Yam', price: 2500, icon: '🍠', category: 'GROCERY' as const, description: 'Boil or fry at home' },
+                  { id: 'gen-b', name: 'Tiger Portable Generator', price: 38000, icon: '⚡', category: 'GEAR' as const, description: 'Backup home power unit' },
+                  { id: 'coolant-b', name: 'Radiator Coolant Sachet', price: 1500, icon: '❄️', category: 'SPARE_PART' as const, description: 'Cools engine radiator' },
                 ].map((item) => (
                   <div
                     key={item.id}
@@ -1342,21 +1342,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           return;
                         }
                         soundEngine.playCoin();
-                        setGameState((prev) => ({
-                          ...prev,
-                          walletNaira: prev.walletNaira - item.price,
-                          inventory: [
-                            ...prev.inventory,
-                            {
-                              id: `item-${Date.now()}`,
-                              name: item.name,
-                              category: item.category,
-                              quantity: 1,
-                              icon: item.icon,
-                              description: 'Purchased from boutique.',
-                            },
-                          ],
-                        }));
+                        setGameState((prev) => {
+                          const existing = prev.inventory.find(
+                            (i) => i.id === item.id || i.name.toLowerCase() === item.name.toLowerCase()
+                          );
+                          const nextInventory = existing
+                            ? prev.inventory.map((i) =>
+                                i.id === existing.id ? { ...i, quantity: i.quantity + 1 } : i
+                              )
+                            : [
+                                ...prev.inventory,
+                                {
+                                  id: `item-${Date.now()}`,
+                                  name: item.name,
+                                  category: item.category,
+                                  quantity: 1,
+                                  icon: item.icon,
+                                  description: item.description,
+                                },
+                              ];
+                          return {
+                            ...prev,
+                            walletNaira: prev.walletNaira - item.price,
+                            inventory: nextInventory,
+                          };
+                        });
                         addFeedMessage(`🛍️ BOUGHT: ${item.name} added to inventory!`);
                       }}
                       className="px-3 py-1.5 bg-pink-600 hover:bg-pink-500 text-white font-black text-xs rounded-lg font-mono shadow"
