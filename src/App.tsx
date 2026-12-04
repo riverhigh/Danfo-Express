@@ -16,6 +16,7 @@ import {
   BusModelId,
   SaveSlotId,
   DrivingControlMode,
+  PlayerOutfit,
 } from './types/game';
 import {
   BUS_PRESETS,
@@ -2307,6 +2308,34 @@ export default function App() {
             onCompleteTutorialDrive={handleCompleteTutorialDrive}
             towRequest={towRequest}
             onTowComplete={() => setTowRequest(null)}
+            equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
+            ownedOutfitIds={saveData.ownedOutfitIds || ['lagos_hustler']}
+            onEquipOutfit={(outfitId: string) => {
+              updateSave({ equippedOutfitId: outfitId });
+            }}
+            onBuyOutfit={(outfit: PlayerOutfit) => {
+              const currentCash = saveData.walletNaira;
+              if (currentCash < outfit.priceNaira) {
+                addFeedMessage(
+                  `⚠️ Need ₦${outfit.priceNaira.toLocaleString()} pocket cash to buy ${outfit.name}!`
+                );
+                return false;
+              }
+              const nextCash = currentCash - outfit.priceNaira;
+              const nextOwned = Array.from(
+                new Set([...(saveData.ownedOutfitIds || ['lagos_hustler']), outfit.id])
+              );
+              updateSave({
+                walletNaira: nextCash,
+                ownedOutfitIds: nextOwned,
+                equippedOutfitId: outfit.id,
+              });
+              setGameState((prev) => ({
+                ...prev,
+                walletNaira: nextCash,
+              }));
+              return true;
+            }}
           />
         )}
 
@@ -2707,6 +2736,9 @@ export default function App() {
           } else if (loc.type === 'GARAGE') {
             setMainMenuTab('SINGLE_PLAYER');
             setSinglePlayerSubView('GARAGE');
+          } else if (loc.type === 'BOUTIQUE') {
+            addFeedMessage('👕 GPS NOTE: Eko Drip 3D Boutique is at 360m on the Left (+X) expressway curb — park, step out & walk inside!');
+            return;
           }
           addFeedMessage(`📍 Selected ${loc.name}`);
         }}

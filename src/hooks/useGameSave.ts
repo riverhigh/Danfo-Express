@@ -53,6 +53,8 @@ export interface SaveData {
   storyIntroCompleted?: boolean;
   tutorialDriveCompleted?: boolean;
   jerrycans?: JerrycanSlot[];
+  ownedOutfitIds?: string[];
+  equippedOutfitId?: string;
 }
 
 export function formatWorldClock(totalMinutes: number): string {
@@ -117,6 +119,8 @@ export const DEFAULT_SAVE: SaveData = {
   storyIntroCompleted: false,
   tutorialDriveCompleted: false,
   jerrycans: [],
+  ownedOutfitIds: ['lagos_hustler'],
+  equippedOutfitId: 'lagos_hustler',
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -241,6 +245,14 @@ function normalizeSave(raw: any): SaveData {
           source: j?.source === 'BLACK_MARKET' ? 'BLACK_MARKET' : 'STATION',
         }))
       : [],
+    ownedOutfitIds:
+      Array.isArray(parsed.ownedOutfitIds) && parsed.ownedOutfitIds.length > 0
+        ? Array.from(new Set(['lagos_hustler', ...parsed.ownedOutfitIds.filter((id: unknown): id is string => typeof id === 'string')]))
+        : ['lagos_hustler'],
+    equippedOutfitId:
+      typeof parsed.equippedOutfitId === 'string' && parsed.equippedOutfitId
+        ? parsed.equippedOutfitId
+        : 'lagos_hustler',
   };
 }
 
@@ -372,6 +384,8 @@ export function useGameSave() {
         storyIntroCompleted: false,
         tutorialDriveCompleted: false,
         jerrycans: [],
+        ownedOutfitIds: ['lagos_hustler'],
+        equippedOutfitId: 'lagos_hustler',
         lastPlayedAt: new Date().toISOString(),
       });
 

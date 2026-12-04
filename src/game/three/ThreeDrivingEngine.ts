@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RapierPhysicsEngine } from '../physics/RapierPhysicsEngine';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { CameraViewMode, BusUpgrades, JunctionStop, DoorState, GasStationBay, RoadsideShop, DeliveryJob } from '../../types/game';
+import { CameraViewMode, WalkCameraMode, BusUpgrades, JunctionStop, DoorState, GasStationBay, RoadsideShop, DeliveryJob } from '../../types/game';
 import type { MultiplayerPlayerState } from '../../types/multiplayer';
 import { soundEngine } from '../../audio/soundEngine';
 import { 
@@ -18,11 +18,15 @@ import {
   createPosUmbrellaSignTexture,
   createCustomCarShopTexture,
   createPoliceLastmaSignTexture,
+  createHardwoodFloorTexture,
+  createBoutiqueRugTexture,
+  createBoutiqueSignTexture,
   isSharedCachedTexture
 } from './textures';
 import { getCustomBillboards, createBillboardTexture, BillboardAd } from '../billboards';
 import { RoadManager, StreetNavigationTelemetry } from './RoadManager';
-import { RIVAL_BUS_DRIVERS } from '../config';
+import { RIVAL_BUS_DRIVERS, PLAYER_OUTFITS, BOUTIQUE_LOCATION_METERS } from '../config';
+import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
 import {
   SMALL_STREET_DISTRICTS,
   getDistrictPropsOcclusion,
@@ -40,6 +44,9 @@ export interface SceneUpdateParams {
   laneOffsetMeters: number;
   headingYaw?: number;
   walkThirdPerson?: boolean;
+  walkCameraMode?: WalkCameraMode;
+  equippedOutfitId?: string;
+  angstyStopUids?: string[];
   gear: 'P' | 'R' | 'N' | 'D' | 'L';
   isBraking: boolean;
   cameraMode: CameraViewMode;
@@ -87,6 +94,7 @@ export class ThreeDrivingEngine {
   private driverFacingYaw: number = 0;
   private driverWalkAnimTimer: number = 0;
   private driverCharacterGroup!: THREE.Group;
+  private equippedOutfitId: string = 'lagos_hustler';
   private walkBaseYaw: number = 0;
   private wasSteppedDown: boolean = false;
   private bumpTimer: number = 0;
@@ -217,6 +225,7 @@ export class ThreeDrivingEngine {
   private bootInteriorLight!: THREE.PointLight;
   private conductorMesh: THREE.Group;
   private playerDriverMesh: THREE.Group | null = null;
+  private playerSeatedMount: { parent: THREE.Object3D; pos: THREE.Vector3; scale: number } | null = null;
   private cabinPassengerMeshes: THREE.Group[] = [];
   private doorStepLight!: THREE.PointLight;
   private leftFrontWheel: THREE.Group;
@@ -326,6 +335,15 @@ export class ThreeDrivingEngine {
   private bankQueueCustomers: THREE.Group[] = [];
   // 🎨 Custom Car & Slogan Shop Compound
   private customCarShopZone: { id: string; name: string; box: THREE.Box3; shopX: number; shopZ: number } | null = null;
+  // 👕 Eko Drip 3D Clothing Boutique
+  private boutiqueZone: {
+    id: string;
+    name: string;
+    box: THREE.Box3;
+    interiorBox: THREE.Box3;
+    shopX: number;
+    shopZ: number;
+  } | null = null;
   // 🚔 Nigeria Police Force & LASTMA Joint Enforcement Command Compound
   private policeLastmaCompoundZone: {
     id: string;
@@ -478,6 +496,7 @@ export class ThreeDrivingEngine {
     this.underglowLight = busComponents.underglow;
     this.underglowMeshGroup = busComponents.underglowMeshGroup || null;
     this.playerDriverMesh = busComponents.driverMesh || null;
+    this.playerSeatedMount = busComponents.driverMount || null;
 
     // 6a. Distinct Bright Green/Red Sphere & Arrow Beacon on top of the Player's Bus (Layer 1 ONLY for Mini-Map!)
     this.miniMapPlayerBeacon = new THREE.Group();
@@ -598,6 +617,7 @@ export class ThreeDrivingEngine {
     this.setupCustomCarShop();
     this.setupPoliceLastmaCompound();
     this.setupPoliceCheckpoints();
+    this.setupClothingBoutique();
 
     // 8. Overhead Highway Billboards (Flutterwave, OPay, Chowdeck, Custom Ads)
     this.setupBillboards();
@@ -707,6 +727,13 @@ export class ThreeDrivingEngine {
       (x <= -13.8 && Math.abs(z - 1160) <= 24) ||
       (x >= 13.8 && Math.abs(z - 2120) <= 24)
     ) {
+      return 0.025;
+    }
+    // 4b. Eko Drip 3D Boutique hardwood interior & parking apron
+    if (x >= 16.0 && x <= 29.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 15) {
+      return 0.04;
+    }
+    if (x >= 13.2 && x < 16.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 21) {
       return 0.025;
     }
     // 5. Small Street branching districts (Y = 0.028)
@@ -905,6 +932,10 @@ export class ThreeDrivingEngine {
     // 14. Nigeria Police Force & LASTMA Joint Enforcement Command Compound (z = 585..655 on Left +X side)
     if (z >= 585 && z <= 655) {
       maxX = Math.max(maxX, 32.5);
+    }
+    // 14b. Eko Drip 3D Boutique roadside customer parking apron (vehicles park neatly on apron at z = 338..382 on Left +X side)
+    if (z >= BOUTIQUE_LOCATION_METERS - 22 && z <= BOUTIQUE_LOCATION_METERS + 22) {
+      maxX = Math.max(maxX, 15.8);
     }
 
     // 15. Modular RoadManager T-Junctions, 4-Way Intersections, Roundabouts & Active Market Side Streets
@@ -4049,17 +4080,17 @@ export class ThreeDrivingEngine {
       bmSign.position.set(bm.x < 0 ? 0.9 : -0.9, 1.65, 0);
       grp.add(bmSign);
 
-      const hBody = new THREE.Mesh(
-        new THREE.BoxGeometry(0.36, 0.76, 0.24),
-        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 })
-      );
-      hBody.position.set(0, 0.85, -0.75);
-      const hHead = new THREE.Mesh(
-        new THREE.SphereGeometry(0.14, 8, 8),
-        new THREE.MeshStandardMaterial({ color: 0x4a2c18 })
-      );
-      hHead.position.set(0, 1.38, -0.75);
-      grp.add(hBody, hHead);
+      const hawker = buildStylizedHuman({
+        topColor: 0x15803d,
+        accentColor: 0xfacc15,
+        pantsColor: 0x1e293b,
+        hairStyle: 'CAP',
+        hairColor: 0xd97706,
+        skinColor: 0x4a2c18,
+        lightweight: true,
+      });
+      hawker.position.set(0, 0, -0.75);
+      grp.add(hawker);
 
       this.scene.add(grp);
       this.blackMarketFuelSpots.push({
@@ -4911,27 +4942,17 @@ export class ThreeDrivingEngine {
     });
 
     // Armed MOPOL / Security Guard outside the entrance
-    const guardGroup = new THREE.Group();
-    guardGroup.position.set(-7.2, 0, 4.8);
-    const guardTorso = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.62, 0.26),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 }) // Navy Tactical Vest
-    );
-    guardTorso.position.y = 1.18;
-    const guardHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), skinMat);
-    guardHead.position.y = 1.62;
-    const guardBeret = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.17, 0.1, 10),
-      new THREE.MeshStandardMaterial({ color: 0x1e3a8a })
-    );
-    guardBeret.position.set(0.02, 1.74, 0);
-    guardBeret.rotation.z = -0.15;
-    [-0.1, 0.1].forEach((lx) => {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.8, 0.16), blackPantsMat);
-      leg.position.set(lx, 0.46, 0);
-      guardGroup.add(leg);
+    const guardGroup = buildStylizedHuman({
+      topColor: 0x0f172a,
+      accentColor: 0xfacc15,
+      pantsColor: 0x09090b,
+      hairStyle: 'BERET',
+      hairColor: 0x1e3a8a,
+      skinColor: 0x452210,
+      hasShades: true,
+      lightweight: true,
     });
-    guardGroup.add(guardTorso, guardHead, guardBeret);
+    guardGroup.position.set(-7.2, 0, 4.8);
     group.add(guardGroup);
 
     // 4. 🏛️ WALK-IN BANKING HALL INTERIOR (Flooring, Mantrap, Queue, Chairs, Teller)
@@ -5019,53 +5040,23 @@ export class ThreeDrivingEngine {
 
     this.bankQueueCustomers = [];
     queueCustomers.forEach((c) => {
-      const customer = new THREE.Group();
-      customer.position.set(c.x, 0, c.z);
-      customer.rotation.y = -Math.PI / 2; // Facing forward toward the Bank Teller counter!
-
-      // Torso / Outfit
-      const torso = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.64, 0.26),
-        new THREE.MeshStandardMaterial({ color: c.outfitColor, roughness: 0.65 })
-      );
-      torso.position.y = 1.16;
-      customer.add(torso);
-
-      // Head & Traditional Cap / Gele
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), skinMat);
-      head.position.y = 1.58;
-      customer.add(head);
-
-      const cap = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.15, 0.16, 0.12, 10),
-        new THREE.MeshStandardMaterial({ color: c.capColor, roughness: 0.5 })
-      );
-      cap.position.y = 1.7;
-      customer.add(cap);
-
-      // Legs (hip-pivoted at y=0.78)
-      [-0.1, 0.1].forEach((lx) => {
-        const legPivot = new THREE.Group();
-        legPivot.position.set(lx, 0.78, 0);
-        const leg = new THREE.Mesh(
-          new THREE.BoxGeometry(0.15, 0.78, 0.16),
-          c.role === 'Alhaji' ? new THREE.MeshStandardMaterial({ color: 0xf8fafc }) : blackPantsMat
-        );
-        leg.position.set(0, -0.39, 0);
-        legPivot.add(leg);
-        customer.add(legPivot);
+      const customer = buildStylizedHuman({
+        topColor: c.outfitColor,
+        accentColor: c.capColor,
+        pantsColor: c.role === 'Alhaji' ? 0xf8fafc : 0x0f172a,
+        hairStyle: c.role === 'Alhaji' ? 'FILA' : c.role === 'Trader' ? 'GELE' : 'SHORT_FADE',
+        hairColor: c.role === 'Alhaji' || c.role === 'Trader' ? c.capColor : 0x141414,
+        isWoman: c.role === 'Trader',
+        isRobe: c.role === 'Alhaji',
+        isBlazer: c.role === 'Corporate',
+        hasTie: c.role === 'Corporate',
+        hasBriefcase: Boolean(c.hasFolder),
+        hasBag: Boolean(c.hasBag),
+        hasGhanaMustGo: Boolean(c.hasCashBag),
+        lightweight: true,
       });
-
-      // Accessory item (Document Folder, Handbag, Bulk Cash Sack)
-      if (c.hasFolder || c.hasCashBag || c.hasBag) {
-        const item = new THREE.Mesh(
-          new THREE.BoxGeometry(0.12, 0.32, 0.28),
-          new THREE.MeshStandardMaterial({ color: c.hasCashBag ? 0x15803d : 0x78350f })
-        );
-        item.position.set(0.26, 1.05, 0.1);
-        customer.add(item);
-      }
-
+      customer.position.set(c.x, 0.04, c.z);
+      customer.rotation.y = Math.PI / 2; // Facing forward (+X) toward the Bank Teller counter!
       group.add(customer);
       this.bankQueueCustomers.push(customer);
     });
@@ -5112,22 +5103,17 @@ export class ThreeDrivingEngine {
     group.add(nairaStack);
 
     // Bank Teller (Teller Tunde) seated behind Counter 2
-    const tellerGroup = new THREE.Group();
-    tellerGroup.position.set(5.8, 0, 0);
-    tellerGroup.rotation.y = Math.PI / 2; // Facing customer queue
-    const tellerTorso = new THREE.Mesh(
-      new THREE.BoxGeometry(0.4, 0.58, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }) // White shirt
-    );
-    tellerTorso.position.y = 1.12;
-    const tellerTie = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.32, 0.04),
-      new THREE.MeshStandardMaterial({ color: 0x1e3a8a }) // Navy tie
-    );
-    tellerTie.position.set(0, 1.12, 0.13);
-    const tellerHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), skinMat);
-    tellerHead.position.y = 1.54;
-    tellerGroup.add(tellerTorso, tellerTie, tellerHead);
+    const tellerGroup = buildStylizedHuman({
+      topColor: 0xf8fafc,
+      accentColor: 0x1e3a8a,
+      pantsColor: 0x0f172a,
+      hasTie: true,
+      hairStyle: 'SHORT_FADE',
+      skinColor: 0x452210,
+      lightweight: true,
+    });
+    tellerGroup.position.set(5.8, 0.04, 0);
+    tellerGroup.rotation.y = -Math.PI / 2; // Facing customer queue (-X)
     group.add(tellerGroup);
 
     // 8. Mini-Map Layer-1 Blue/Gold Bank Beacon
@@ -5249,35 +5235,19 @@ export class ThreeDrivingEngine {
       chairBack.position.set(0, 0.72, 0.55);
       group.add(chairSeat, chairBack);
 
-      const ladyGroup = new THREE.Group();
-      ladyGroup.position.set(0, 0, 0.3);
-
-      // Blouse / Torso in patterned Ankara
-      const torso = new THREE.Mesh(
-        new THREE.BoxGeometry(0.38, 0.52, 0.24),
-        new THREE.MeshStandardMaterial({ color: pos.umbrellaColor, roughness: 0.6 })
-      );
-      torso.position.y = 0.85;
-
-      // Gele Headwrap & Head
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), skinMat);
-      head.position.y = 1.25;
-
-      const gele = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.15, 0.14, 10),
-        new THREE.MeshStandardMaterial({ color: pos.umbrellaColor, roughness: 0.45 })
-      );
-      gele.position.set(0, 1.36, 0);
-      gele.rotation.z = 0.08;
-
-      // Wrapper Skirt over seated lap
-      const wrapperSkirt = new THREE.Mesh(
-        new THREE.BoxGeometry(0.44, 0.38, 0.48),
-        new THREE.MeshStandardMaterial({ color: pos.fringeColor, roughness: 0.7 })
-      );
-      wrapperSkirt.position.set(0, 0.38, -0.05);
-
-      ladyGroup.add(torso, head, gele, wrapperSkirt);
+      const ladyGroup = buildStylizedHuman({
+        topColor: pos.umbrellaColor,
+        accentColor: pos.fringeColor,
+        pantsColor: pos.fringeColor,
+        hairStyle: 'GELE',
+        hairColor: pos.umbrellaColor,
+        isWoman: true,
+        seated: true,
+        skinColor: 0x482413,
+        lightweight: true,
+      });
+      ladyGroup.position.set(0, 0.06, 0.25);
+      ladyGroup.rotation.y = Math.PI; // Facing desk (-Z)
       group.add(ladyGroup);
 
       // 3. Wooden POS Desk Table in front of her
@@ -5427,16 +5397,19 @@ export class ThreeDrivingEngine {
     table.position.set(6.2, 0.45, 6.0);
     group.add(table);
 
-    // Signwriter NPC (Bro Shola in stylish artist apron)
-    const artist = new THREE.Group();
-    const aHead = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 10), new THREE.MeshStandardMaterial({ color: 0x3e2723 }));
-    aHead.position.y = 1.62;
-    const aCap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.08, 12), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
-    aCap.position.y = 1.72;
-    const aBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.85, 0.25), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
-    aBody.position.y = 1.12;
-    artist.add(aHead, aCap, aBody);
-    artist.position.set(2.2, 0, 5.2);
+    // Signwriter NPC (Bro Shola in stylish artist beret & streetwear)
+    const artist = buildStylizedHuman({
+      topColor: 0xfacc15,
+      accentColor: 0xdc2626,
+      pantsColor: 0x1e293b,
+      hairStyle: 'BERET',
+      hairColor: 0xdc2626,
+      skinColor: 0x3e2723,
+      hasShades: true,
+      lightweight: true,
+    });
+    artist.position.set(2.2, 0.025, 5.2);
+    artist.rotation.y = -Math.PI / 2;
     group.add(artist);
 
     this.scene.add(group);
@@ -5594,85 +5567,47 @@ export class ThreeDrivingEngine {
     group.add(desk);
 
     // 5. OFFICERS:
-    // (a) LASTMA Marshal Balogun (Authentic Cream shirt with Wine lines & Wine trousers!)
-    const lastmaOfficer = new THREE.Group();
-    const lHead = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 10), new THREE.MeshStandardMaterial({ color: 0x4a2c18 }));
-    lHead.position.y = 1.62;
-
-    // Peak Cap (Wine crown with cream band)
-    const lCap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.1, 12), new THREE.MeshStandardMaterial({ color: 0x881337 }));
-    lCap.position.y = 1.74;
-    const lCapVisor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.14), new THREE.MeshStandardMaterial({ color: 0x09090b }));
-    lCapVisor.position.set(0, 1.71, 0.1);
-
-    // Cream shirt body
-    const lTorso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.62, 0.26), new THREE.MeshStandardMaterial({ color: 0xfef08a }));
-    lTorso.position.y = 1.18;
-
-    // Two vertical wine stripes down chest ("wine lines")
-    [-0.1, 0.1].forEach((lineX) => {
-      const lineMesh = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.60, 0.02), new THREE.MeshStandardMaterial({ color: 0x881337 }));
-      lineMesh.position.set(lineX, 1.18, 0.14);
-      lastmaOfficer.add(lineMesh);
+    // (a) LASTMA Marshal Balogun (Authentic Cream shirt with Wine accents & Wine trousers)
+    const lastmaOfficer = buildStylizedHuman({
+      topColor: 0xfef08a,
+      accentColor: 0x881337,
+      pantsColor: 0x881337,
+      hairStyle: 'CAP',
+      hairColor: 0x881337,
+      skinColor: 0x4a2c18,
+      lightweight: true,
     });
-
-    // Wine shoulder epaulettes
-    [-0.2, 0.2].forEach((epX) => {
-      const epMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.18), new THREE.MeshStandardMaterial({ color: 0x881337 }));
-      epMesh.position.set(epX, 1.48, 0);
-      lastmaOfficer.add(epMesh);
-    });
-
-    // Wine Trousers
-    [-0.1, 0.1].forEach((lx) => {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.82, 0.18), new THREE.MeshStandardMaterial({ color: 0x881337 }));
-      leg.position.set(lx, 0.46, 0);
-      lastmaOfficer.add(leg);
-    });
-
-    lastmaOfficer.add(lHead, lCap, lCapVisor, lTorso);
-    lastmaOfficer.position.set(bldgX - 0.4, 0, 1.2);
+    lastmaOfficer.position.set(bldgX - 0.4, 0.03, 1.2);
     lastmaOfficer.rotation.y = -Math.PI / 2;
     group.add(lastmaOfficer);
 
     // (b) Police Officer Adebayo (Navy/Black uniform with beret)
-    const policeOfficer = new THREE.Group();
-    const pHead = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 10), new THREE.MeshStandardMaterial({ color: 0x3e2723 }));
-    pHead.position.y = 1.62;
-    const pBeret = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.1, 10), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
-    pBeret.position.set(0.02, 1.74, 0);
-    pBeret.rotation.z = -0.15;
-    const pTorso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.62, 0.26), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
-    pTorso.position.y = 1.18;
-    // Police badge
-    const pBadge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8 }));
-    pBadge.position.set(-0.12, 1.35, 0.14);
-    policeOfficer.add(pBadge);
-    [-0.1, 0.1].forEach((lx) => {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.82, 0.18), new THREE.MeshStandardMaterial({ color: 0x09090b }));
-      leg.position.set(lx, 0.46, 0);
-      policeOfficer.add(leg);
+    const policeOfficer = buildStylizedHuman({
+      topColor: 0x0f172a,
+      accentColor: 0xfacc15,
+      pantsColor: 0x09090b,
+      hairStyle: 'BERET',
+      hairColor: 0x0f172a,
+      skinColor: 0x3e2723,
+      lightweight: true,
     });
-    policeOfficer.add(pHead, pBeret, pTorso);
-    policeOfficer.position.set(bldgX - 0.4, 0, -1.2);
+    policeOfficer.position.set(bldgX - 0.4, 0.03, -1.2);
     policeOfficer.rotation.y = -Math.PI / 2;
     group.add(policeOfficer);
 
     // (c) Armed Police Officer by the Security Gate Barrier
-    const gateGuard = new THREE.Group();
-    const gHead = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 10), new THREE.MeshStandardMaterial({ color: 0x3e2723 }));
-    gHead.position.y = 1.62;
-    const gBeret = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.1, 10), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
-    gBeret.position.set(0.02, 1.74, 0);
-    const gTorso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.62, 0.26), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
-    gTorso.position.y = 1.18;
-    [-0.1, 0.1].forEach((lx) => {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.82, 0.18), new THREE.MeshStandardMaterial({ color: 0x09090b }));
-      leg.position.set(lx, 0.46, 0);
-      gateGuard.add(leg);
+    const gateGuard = buildStylizedHuman({
+      topColor: 0x0f172a,
+      accentColor: 0x38bdf8,
+      pantsColor: 0x09090b,
+      hairStyle: 'BERET',
+      hairColor: 0x0f172a,
+      skinColor: 0x3e2723,
+      hasShades: true,
+      lightweight: true,
     });
-    gateGuard.add(gHead, gBeret, gTorso);
-    gateGuard.position.set(-8.5, 0, -8.2);
+    gateGuard.position.set(-8.5, 0.03, -8.2);
+    gateGuard.rotation.y = -Math.PI / 2;
     group.add(gateGuard);
 
     // 6. PARKED VEHICLES IN COMPOUND YARD:
@@ -5782,81 +5717,58 @@ export class ThreeDrivingEngine {
   /**
    * Builds a 3D Lagos Driver Character for On-Foot Walk Mode with articulated limbs
    */
-  private createDriverCharacter(): THREE.Group {
-    const group = new THREE.Group();
+  private createDriverCharacter(outfitId?: string): THREE.Group {
+    const id = outfitId || this.equippedOutfitId || 'lagos_hustler';
+    const outfit = PLAYER_OUTFITS.find((o) => o.id === id) || PLAYER_OUTFITS[0];
+    return buildStylizedHuman({
+      outfit,
+      withSelectionRing: true,
+      selectionRingColor: 0xfacc15,
+    });
+  }
 
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.65 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
-    const vestTrimMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.4 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.5 });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4 });
+  public setPlayerOutfit(outfitId: string) {
+    const nextId = outfitId || 'lagos_hustler';
+    if (this.equippedOutfitId === nextId && this.driverCharacterGroup) {
+      return;
+    }
+    this.equippedOutfitId = nextId;
+    const outfit = PLAYER_OUTFITS.find((o) => o.id === nextId) || PLAYER_OUTFITS[0];
 
-    // Torso (Lagos Danfo Yellow & Green Ankara-accented Driver Shirt)
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.58, 0.26), shirtMat);
-    torso.position.set(0, 1.12, 0);
-    group.add(torso);
+    // 1. Rebuild Walk Mode 3D Driver Character cleanly preserving position, facing & visibility
+    if (this.driverCharacterGroup && this.scene) {
+      const prevPos = this.driverCharacterGroup.position.clone();
+      const prevRotY = this.driverCharacterGroup.rotation.y;
+      const prevVis = this.driverCharacterGroup.visible;
+      this.scene.remove(this.driverCharacterGroup);
+      this.driverCharacterGroup = buildStylizedHuman({
+        outfit,
+        withSelectionRing: true,
+        selectionRingColor: 0xfacc15,
+      });
+      this.driverCharacterGroup.position.copy(prevPos);
+      this.driverCharacterGroup.rotation.y = prevRotY;
+      this.driverCharacterGroup.visible = prevVis;
+      this.scene.add(this.driverCharacterGroup);
+    }
 
-    const chestStripe = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 0.27), vestTrimMat);
-    chestStripe.position.set(0, 1.2, 0);
-    group.add(chestStripe);
-
-    // Head & Driver Cap
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 16), skinMat);
-    head.position.set(0, 1.56, 0);
-    group.add(head);
-
-    const capCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.09, 16), capMat);
-    capCrown.position.set(0, 1.66, 0);
-    group.add(capCrown);
-
-    const capVisor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.025, 0.16), vestTrimMat);
-    capVisor.position.set(0, 1.62, 0.12);
-    group.add(capVisor);
-
-    // Articulated Left & Right Legs
-    const makeLeg = (lx: number) => {
-      const legPivot = new THREE.Group();
-      legPivot.position.set(lx, 0.82, 0);
-      const legMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.72, 0.18), pantsMat);
-      legMesh.position.set(0, -0.36, 0);
-      const shoeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.1, 0.26), shoeMat);
-      shoeMesh.position.set(0, -0.75, 0.04);
-      legPivot.add(legMesh, shoeMesh);
-      group.add(legPivot);
-      return legPivot;
-    };
-
-    const leftLeg = makeLeg(-0.12);
-    const rightLeg = makeLeg(0.12);
-
-    // Articulated Left & Right Arms
-    const makeArm = (ax: number) => {
-      const armPivot = new THREE.Group();
-      armPivot.position.set(ax, 1.35, 0);
-      const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.22, 0.14), shirtMat);
-      sleeve.position.set(0, -0.1, 0);
-      const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.34, 0.11), skinMat);
-      forearm.position.set(0, -0.34, 0);
-      armPivot.add(sleeve, forearm);
-      group.add(armPivot);
-      return armPivot;
-    };
-
-    const leftArm = makeArm(-0.29);
-    const rightArm = makeArm(0.29);
-
-    // Ground selection ring under driver feet so player position is unmistakable
-    const footRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.32, 0.44, 24),
-      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
-    );
-    footRing.rotation.x = -Math.PI / 2;
-    footRing.position.set(0, 0.03, 0);
-    group.add(footRing);
-
-    group.userData = { leftLeg, rightLeg, leftArm, rightArm };
-    return group;
+    // 2. Rebuild Seated Driver Mesh inside vehicle cabin
+    if (this.playerSeatedMount) {
+      const wasVisible = this.playerDriverMesh ? this.playerDriverMesh.visible : true;
+      if (this.playerDriverMesh) {
+        this.playerSeatedMount.parent.remove(this.playerDriverMesh);
+      }
+      const seated = buildStylizedHuman({
+        outfit,
+        seated: true,
+        scale: this.playerSeatedMount.scale,
+        lightweight: true,
+      });
+      seated.position.copy(this.playerSeatedMount.pos);
+      seated.visible = wasVisible;
+      this.playerSeatedMount.parent.add(seated);
+      this.playerDriverMesh = seated;
+    }
   }
 
   /**
@@ -5876,121 +5788,21 @@ export class ThreeDrivingEngine {
     waving?: boolean;
     seated?: boolean;
   } = {}): THREE.Group {
-    const person = new THREE.Group();
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.85 });
-    const outfitMat = new THREE.MeshStandardMaterial({
-      color: options.outfitColor || 0xd97706,
-      roughness: 0.65,
+    return buildStylizedHuman({
+      topColor: options.outfitColor ?? 0xd97706,
+      accentColor: options.capColor ?? (options.isWoman ? 0xfacc15 : 0xf8fafc),
+      pantsColor: options.pantsColor ?? (options.isWoman ? 0xb45309 : 0x1e293b),
+      hairStyle: options.isWoman ? 'GELE' : options.capColor ? 'CAP' : 'SHORT_FADE',
+      hairColor: options.capColor ?? 0x141414,
+      isWoman: options.isWoman,
+      hasBag: options.hasBag,
+      hasBasket: options.hasBasket,
+      hasBriefcase: options.hasBriefcase,
+      hasGhanaMustGo: options.hasGhanaMustGo,
+      waving: options.waving,
+      seated: options.seated,
+      lightweight: true,
     });
-    const pantsMat = new THREE.MeshStandardMaterial({
-      color: options.pantsColor || (options.isWoman ? 0xb45309 : 0x1e293b),
-      roughness: 0.75,
-    });
-    const headwearMat = new THREE.MeshStandardMaterial({
-      color: options.capColor || 0xfacc15,
-      roughness: 0.5,
-    });
-
-    const isSeated = options.seated || false;
-
-    // Torso / Ankara Gown or Shirt
-    const torsoGeo = options.isWoman
-      ? new THREE.CylinderGeometry(0.2, 0.28, 0.68, 10)
-      : new THREE.BoxGeometry(0.38, 0.58, 0.24);
-    const torso = new THREE.Mesh(torsoGeo, outfitMat);
-    torso.position.y = isSeated ? 0.82 : 1.12;
-    person.add(torso);
-
-    // Head
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), skinMat);
-    head.position.y = isSeated ? 1.25 : 1.54;
-    person.add(head);
-
-    // Headwear: Gele headwrap for women or cap for men
-    if (options.isWoman) {
-      const gele = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.16, 10), headwearMat);
-      gele.position.set(0, isSeated ? 1.38 : 1.67, 0);
-      gele.rotation.z = 0.12;
-      person.add(gele);
-    } else if (options.capColor) {
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.1, 10), headwearMat);
-      cap.position.set(0, isSeated ? 1.35 : 1.64, 0.02);
-      person.add(cap);
-    }
-
-    // Legs (hip-pivoted at y = 0.78 so walking/running stride never crosses like an X)
-    if (!isSeated) {
-      if (!options.isWoman) {
-        [-0.09, 0.09].forEach((lx) => {
-          const legPivot = new THREE.Group();
-          legPivot.position.set(lx, 0.78, 0);
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.78, 0.15), pantsMat);
-          leg.position.set(0, -0.39, 0);
-          legPivot.add(leg);
-          person.add(legPivot);
-        });
-      } else {
-        const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.35, 0.8, 10), pantsMat);
-        skirt.position.set(0, 0.43, 0);
-        person.add(skirt);
-      }
-    } else {
-      [-0.09, 0.09].forEach((lx) => {
-        const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.42), pantsMat);
-        thigh.position.set(lx, 0.48, 0.2);
-        const shin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.14), pantsMat);
-        shin.position.set(lx, 0.24, 0.38);
-        person.add(thigh, shin);
-      });
-    }
-
-    // Arms (shoulder-pivoted at armY + 0.21)
-    const armY = isSeated ? 0.85 : 1.15;
-    const leftArmPivot = new THREE.Group();
-    leftArmPivot.position.set(-0.25, armY + 0.21, 0);
-    const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, 0.11), outfitMat);
-    leftArm.position.set(0, -0.21, 0);
-    leftArmPivot.add(leftArm);
-    person.add(leftArmPivot);
-
-    const rightArmPivot = new THREE.Group();
-    rightArmPivot.position.set(0.25, armY + 0.21, 0);
-    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, 0.11), outfitMat);
-    rightArm.position.set(0, -0.21, 0);
-    if (options.waving) {
-      rightArmPivot.rotation.z = -2.2;
-      rightArmPivot.rotation.x = -0.35;
-    }
-    rightArmPivot.add(rightArm);
-    person.add(rightArmPivot);
-
-    // Accessories: Woven Market Basket, Briefcase, Ghana-Must-Go Bag
-    if (options.hasBasket) {
-      const basket = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.26, 0.2, 0.2, 10),
-        new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.9 })
-      );
-      basket.position.set(0.3, isSeated ? 0.6 : 0.88, 0.15);
-      person.add(basket);
-    }
-    if (options.hasBriefcase) {
-      const caseMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.1, 0.28, 0.38),
-        new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.5 })
-      );
-      caseMesh.position.set(-0.29, isSeated ? 0.55 : 0.8, 0.05);
-      person.add(caseMesh);
-    }
-    if (options.hasGhanaMustGo) {
-      const gmg = new THREE.Mesh(
-        new THREE.BoxGeometry(0.44, 0.54, 0.34),
-        new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.7 })
-      );
-      gmg.position.set(0.38, 0.27, 0.12);
-      person.add(gmg);
-    }
-
-    return person;
   }
 
   /**
@@ -6585,34 +6397,18 @@ export class ThreeDrivingEngine {
     slidingDoor.add(doorPanel, doorGlass, doorStripe1, doorStripe2, doorHandle);
     danfoGroup.add(slidingDoor);
 
-    // 17. Conductor Character (Stands on the street beside the bus in Walk Mode, never stuck to the door!)
-    const conductor = new THREE.Group();
-    conductor.position.set(1.25, 0.85, 0.42);
-    const condBody = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.22, 0.78, 12),
-      new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.6 })
-    );
-    const condHead = new THREE.Mesh(
-      new THREE.SphereGeometry(0.15, 12, 12),
-      new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.7 })
-    );
-    condHead.position.y = 0.56;
-    const condCap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.16, 0.07, 12),
-      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 })
-    );
-    condCap.position.y = 0.69;
-    const condLegs = new THREE.Mesh(
-      new THREE.BoxGeometry(0.3, 0.65, 0.2),
-      new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.8 })
-    );
-    condLegs.position.y = -0.58;
-    const condArm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.11, 0.48, 0.11),
-      new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.7 })
-    );
-    condArm.position.set(0.22, 0.2, 0);
-    conductor.add(condBody, condHead, condCap, condLegs, condArm);
+    // 17. Conductor Character (Slim stylized Lagos conductor standing on step-well or street)
+    const conductor = buildStylizedHuman({
+      topColor: 0x16a34a,
+      accentColor: 0xfacc15,
+      pantsColor: 0x1f2937,
+      hairStyle: 'CAP',
+      hairColor: 0xfacc15,
+      skinColor: 0x3e2723,
+      scale: 0.94,
+      lightweight: true,
+    });
+    conductor.position.set(1.25, 0.04, 0.42);
     conductor.visible = false;
     danfoGroup.add(conductor);
 
@@ -6764,59 +6560,33 @@ export class ThreeDrivingEngine {
     driverSeat.position.set(-0.55, 0.95, 1.7);
     danfoGroup.add(driverSeat);
 
-    const driverGroup = new THREE.Group();
-    driverGroup.position.set(-0.55, 1.08, 1.8);
-    const driverTorso = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, 0.44, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.6 })
-    );
-    driverTorso.position.set(0, 0.24, 0);
-    const driverHead = new THREE.Mesh(
-      new THREE.SphereGeometry(0.125, 12, 12),
-      new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.7 })
-    );
-    driverHead.position.set(0, 0.55, 0.02);
-    const driverCap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.13, 0.13, 0.05, 12),
-      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.5 })
-    );
-    driverCap.position.set(0, 0.63, 0.03);
-    driverCap.rotation.x = -0.12;
-    const driverArmL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.08), new THREE.MeshStandardMaterial({ color: 0x3e2723 }));
-    driverArmL.position.set(-0.17, 0.22, 0.16);
-    driverArmL.rotation.x = Math.PI * 0.32;
-    const driverArmR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.08), new THREE.MeshStandardMaterial({ color: 0x3e2723 }));
-    driverArmR.position.set(0.17, 0.22, 0.16);
-    driverArmR.rotation.x = Math.PI * 0.32;
-    const driverTrouserMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
-    [-0.095, 0.095].forEach((lx) => {
-      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.1, 0.32), driverTrouserMat);
-      thigh.position.set(lx, 0.02, 0.14);
-      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.32, 0.095), driverTrouserMat);
-      shin.position.set(lx, -0.14, 0.28);
-      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.16), darkMat);
-      shoe.position.set(lx, -0.28, 0.34);
-      driverGroup.add(thigh, shin, shoe);
+    const activeOutfit = PLAYER_OUTFITS.find((o) => o.id === this.equippedOutfitId) || PLAYER_OUTFITS[0];
+    const driverMountPos = new THREE.Vector3(-0.55, 0.68, 1.72);
+    const driverGroup = buildStylizedHuman({
+      outfit: activeOutfit,
+      seated: true,
+      scale: 0.9,
+      lightweight: true,
     });
-    driverGroup.add(driverTorso, driverHead, driverCap, driverArmL, driverArmR);
+    driverGroup.position.copy(driverMountPos);
     danfoGroup.add(driverGroup);
 
     // Rich African Passenger Styles & Commuters
     const paxStylePresets = [
-      { shirt: 0xdc2626, headgear: 'CAP', headgearColor: 0xfacc15, skin: 0x3e2723 },
-      { shirt: 0x1e3a8a, headgear: 'GELE', headgearColor: 0x9333ea, skin: 0x4a2c18 },
-      { shirt: 0xf8fafc, headgear: 'NONE', headgearColor: 0x000000, skin: 0x3e2723 },
-      { shirt: 0x16a34a, headgear: 'HEADPHONES', headgearColor: 0x111827, skin: 0x4a2c18 },
-      { shirt: 0xd97706, headgear: 'BEANIE', headgearColor: 0xdc2626, skin: 0x381e0d },
-      { shirt: 0x7c3aed, headgear: 'GELE', headgearColor: 0xec4899, skin: 0x4a2c18 },
-      { shirt: 0x0284c7, headgear: 'CAP', headgearColor: 0x15803d, skin: 0x3e2723 },
-      { shirt: 0x111827, headgear: 'NONE', headgearColor: 0x000000, skin: 0x4a2c18 },
-      { shirt: 0xea580c, headgear: 'HEADPHONES', headgearColor: 0xfacc15, skin: 0x3e2723 },
-      { shirt: 0x059669, headgear: 'CAP', headgearColor: 0x1e293b, skin: 0x381e0d },
-      { shirt: 0xb91c1c, headgear: 'GELE', headgearColor: 0xf59e0b, skin: 0x4a2c18 },
-      { shirt: 0x4f46e5, headgear: 'NONE', headgearColor: 0x000000, skin: 0x3e2723 },
-      { shirt: 0xca8a04, headgear: 'BEANIE', headgearColor: 0x166534, skin: 0x4a2c18 },
-      { shirt: 0x0f766e, headgear: 'CAP', headgearColor: 0xd97706, skin: 0x381e0d },
+      { shirt: 0xdc2626, headgear: 'CAP' as const, headgearColor: 0xfacc15, skin: 0x3e2723, woman: false },
+      { shirt: 0x1e3a8a, headgear: 'GELE' as const, headgearColor: 0x9333ea, skin: 0x4a2c18, woman: true },
+      { shirt: 0xf8fafc, headgear: 'SHORT_FADE' as const, headgearColor: 0x141414, skin: 0x3e2723, woman: false },
+      { shirt: 0x16a34a, headgear: 'HEADPHONES' as const, headgearColor: 0x111827, skin: 0x4a2c18, woman: false },
+      { shirt: 0xd97706, headgear: 'BEANIE' as const, headgearColor: 0xdc2626, skin: 0x381e0d, woman: false },
+      { shirt: 0x7c3aed, headgear: 'GELE' as const, headgearColor: 0xec4899, skin: 0x4a2c18, woman: true },
+      { shirt: 0x0284c7, headgear: 'CAP' as const, headgearColor: 0x15803d, skin: 0x3e2723, woman: false },
+      { shirt: 0x111827, headgear: 'LONG_SLEEK' as const, headgearColor: 0x141414, skin: 0x4a2c18, woman: true },
+      { shirt: 0xea580c, headgear: 'HEADPHONES' as const, headgearColor: 0xfacc15, skin: 0x3e2723, woman: false },
+      { shirt: 0x059669, headgear: 'CAP' as const, headgearColor: 0x1e293b, skin: 0x381e0d, woman: false },
+      { shirt: 0xb91c1c, headgear: 'GELE' as const, headgearColor: 0xf59e0b, skin: 0x4a2c18, woman: true },
+      { shirt: 0x4f46e5, headgear: 'SHORT_FADE' as const, headgearColor: 0x141414, skin: 0x3e2723, woman: false },
+      { shirt: 0xca8a04, headgear: 'BEANIE' as const, headgearColor: 0x166534, skin: 0x4a2c18, woman: false },
+      { shirt: 0x0f766e, headgear: 'CAP' as const, headgearColor: 0xd97706, skin: 0x381e0d, woman: false },
     ];
 
     this.cabinPassengerMeshes = [];
@@ -6844,75 +6614,19 @@ export class ThreeDrivingEngine {
         const preset = paxStylePresets[paxGlobalIdx % paxStylePresets.length];
         paxGlobalIdx++;
 
-        const paxGroup = new THREE.Group();
-        // Torso with colorful shirt (lifted cleanly above bench cushion)
-        const paxTorso = new THREE.Mesh(
-          new THREE.BoxGeometry(0.32, 0.44, 0.24),
-          new THREE.MeshStandardMaterial({ color: preset.shirt, roughness: 0.6 })
-        );
-        paxTorso.position.set(px, 1.35, pz - 0.04);
-
-        // Head with authentic skin tone
-        const paxHead = new THREE.Mesh(
-          new THREE.SphereGeometry(0.12, 12, 12),
-          new THREE.MeshStandardMaterial({ color: preset.skin, roughness: 0.7 })
-        );
-        paxHead.position.set(px, 1.67, pz - 0.04);
-        paxGroup.add(paxTorso, paxHead);
-
-        // Headwear / accessories
-        if (preset.headgear === 'GELE') {
-          const gele = new THREE.Mesh(
-            new THREE.BoxGeometry(0.28, 0.12, 0.26),
-            new THREE.MeshStandardMaterial({ color: preset.headgearColor, roughness: 0.4 })
-          );
-          gele.position.set(px, 1.77, pz - 0.04);
-          paxGroup.add(gele);
-        } else if (preset.headgear === 'CAP') {
-          const cap = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.13, 0.13, 0.05, 12),
-            new THREE.MeshStandardMaterial({ color: preset.headgearColor, roughness: 0.5 })
-          );
-          cap.position.set(px, 1.76, pz - 0.03);
-          paxGroup.add(cap);
-        } else if (preset.headgear === 'BEANIE') {
-          const beanie = new THREE.Mesh(
-            new THREE.SphereGeometry(0.125, 10, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
-            new THREE.MeshStandardMaterial({ color: preset.headgearColor, roughness: 0.8 })
-          );
-          beanie.position.set(px, 1.69, pz - 0.04);
-          paxGroup.add(beanie);
-        } else if (preset.headgear === 'HEADPHONES') {
-          const band = new THREE.Mesh(
-            new THREE.TorusGeometry(0.125, 0.016, 8, 16, Math.PI),
-            new THREE.MeshStandardMaterial({ color: preset.headgearColor, metalness: 0.6 })
-          );
-          band.rotation.x = Math.PI / 2;
-          band.position.set(px, 1.69, pz - 0.04);
-          paxGroup.add(band);
-        }
-
-        // Seated arms resting on lap or seat
-        const armL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.28, 0.07), new THREE.MeshStandardMaterial({ color: preset.skin }));
-        armL.position.set(px - 0.16, 1.28, pz + 0.06);
-        armL.rotation.x = Math.PI * 0.35;
-        const armR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.28, 0.07), new THREE.MeshStandardMaterial({ color: preset.skin }));
-        armR.position.set(px + 0.16, 1.28, pz + 0.06);
-        armR.rotation.x = Math.PI * 0.35;
-
-        // Articulated seated thighs, shins, and shoes down to cabin floor
-        const paxTrouserMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
-        [-0.08, 0.08].forEach((lx) => {
-          const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.095, 0.3), paxTrouserMat);
-          thigh.position.set(px + lx, 1.13, pz + 0.09);
-          const shin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.33, 0.09), paxTrouserMat);
-          shin.position.set(px + lx, 0.96, pz + 0.22);
-          const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.06, 0.15), darkMat);
-          shoe.position.set(px + lx, 0.81, pz + 0.27);
-          paxGroup.add(thigh, shin, shoe);
+        const paxGroup = buildStylizedHuman({
+          topColor: preset.shirt,
+          accentColor: preset.headgearColor,
+          pantsColor: 0x1e293b,
+          hairStyle: preset.headgear,
+          hairColor: preset.headgearColor,
+          skinColor: preset.skin,
+          isWoman: preset.woman,
+          seated: true,
+          scale: 0.9,
+          lightweight: true,
         });
-
-        paxGroup.add(armL, armR);
+        paxGroup.position.set(px, 0.72, pz - 0.14);
         paxGroup.visible = false; // Starts empty until passengers board at bus stops!
         danfoGroup.add(paxGroup);
         this.cabinPassengerMeshes.push(paxGroup);
@@ -6995,6 +6709,7 @@ export class ThreeDrivingEngine {
       underglow,
       underglowMeshGroup,
       driverMesh: driverGroup,
+      driverMount: { parent: danfoGroup, pos: driverMountPos, scale: 0.9 },
     } as any;
   }
 
@@ -7208,42 +6923,15 @@ export class ThreeDrivingEngine {
     driverSeatPost.position.set(0, 0.41, 0.18);
     keke.add(driverSeat, driverSeatPost);
 
-    const riderGroup = new THREE.Group();
-    riderGroup.position.set(0, 0.72, 0.2);
-    const riderTorso = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.38, 0.22),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.65 })
-    );
-    riderTorso.position.set(0, 0.23, 0);
-    const riderHead = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 12, 12),
-      new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.7 })
-    );
-    riderHead.position.set(0, 0.5, 0.02);
-    const riderCap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.115, 0.115, 0.045, 12),
-      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.5 })
-    );
-    riderCap.position.set(0, 0.58, 0.03);
-    const riderArmL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.28, 0.07), new THREE.MeshStandardMaterial({ color: 0x3e2723 }));
-    riderArmL.position.set(-0.2, 0.22, 0.24);
-    riderArmL.rotation.x = Math.PI * 0.38;
-    const riderArmR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.28, 0.07), new THREE.MeshStandardMaterial({ color: 0x3e2723 }));
-    riderArmR.position.set(0.2, 0.22, 0.24);
-    riderArmR.rotation.x = Math.PI * 0.38;
-    const riderTrouserMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
-    [-0.105, 0.105].forEach((lx) => {
-      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.095, 0.3), riderTrouserMat);
-      thigh.position.set(lx, -0.02, 0.13);
-      thigh.rotation.x = 0.16;
-      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.34, 0.088), riderTrouserMat);
-      shin.position.set(lx * 1.08, -0.21, 0.27);
-      shin.rotation.x = -0.14;
-      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.06, 0.15), darkMat);
-      shoe.position.set(lx * 1.08, -0.39, 0.33);
-      riderGroup.add(thigh, shin, shoe);
+    const activeOutfitKeke = PLAYER_OUTFITS.find((o) => o.id === this.equippedOutfitId) || PLAYER_OUTFITS[0];
+    const kekeDriverMountPos = new THREE.Vector3(0, 0.31, 0.14);
+    const riderGroup = buildStylizedHuman({
+      outfit: activeOutfitKeke,
+      seated: true,
+      scale: 0.85,
+      lightweight: true,
     });
-    riderGroup.add(riderTorso, riderHead, riderCap, riderArmL, riderArmR);
+    riderGroup.position.copy(kekeDriverMountPos);
     keke.add(riderGroup);
 
     // Steering Handlebar Assembly (Pivots cleanly on Y in update() when KEKE_NAPEP!)
@@ -7299,48 +6987,26 @@ export class ThreeDrivingEngine {
     keke.add(benchPedestal, passengerBench, passengerBackrest);
 
     const paxColors = [
-      { shirt: 0xdc2626, skin: 0x3e2723, head: 0xfacc15 },
-      { shirt: 0x1e3a8a, skin: 0x4a2c18, head: 0x9333ea },
-      { shirt: 0x16a34a, skin: 0x381e0d, head: 0x111827 },
+      { shirt: 0xdc2626, skin: 0x3e2723, head: 0xfacc15, woman: false },
+      { shirt: 0x1e3a8a, skin: 0x4a2c18, head: 0x9333ea, woman: true },
+      { shirt: 0x16a34a, skin: 0x381e0d, head: 0x111827, woman: false },
     ];
-    const paxTrouserMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
     this.cabinPassengerMeshes = [];
     [-0.36, 0.0, 0.36].forEach((px, idx) => {
       const style = paxColors[idx];
-      const pax = new THREE.Group();
-      const torso = new THREE.Mesh(
-        new THREE.BoxGeometry(0.26, 0.36, 0.19),
-        new THREE.MeshStandardMaterial({ color: style.shirt, roughness: 0.6 })
-      );
-      torso.position.set(px, 0.89, -0.76);
-      const head = new THREE.Mesh(
-        new THREE.SphereGeometry(0.10, 10, 10),
-        new THREE.MeshStandardMaterial({ color: style.skin, roughness: 0.7 })
-      );
-      head.position.set(px, 1.16, -0.75);
-      const cap = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.105, 0.105, 0.04, 10),
-        new THREE.MeshStandardMaterial({ color: style.head, roughness: 0.5 })
-      );
-      cap.position.set(px, 1.24, -0.74);
-      const skinMat = new THREE.MeshStandardMaterial({ color: style.skin, roughness: 0.7 });
-      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.24, 0.065), skinMat);
-      armL.position.set(px - 0.155, 0.83, -0.66);
-      armL.rotation.x = Math.PI * 0.32;
-      const armR = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.24, 0.065), skinMat);
-      armR.position.set(px + 0.155, 0.83, -0.66);
-      armR.rotation.x = Math.PI * 0.32;
-      [-0.075, 0.075].forEach((lx) => {
-        const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.095, 0.3), paxTrouserMat);
-        thigh.position.set(px + lx, 0.67, -0.60);
-        const shin = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.34, 0.088), paxTrouserMat);
-        shin.position.set(px + lx, 0.49, -0.45);
-        shin.rotation.x = -0.06;
-        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.06, 0.15), darkMat);
-        shoe.position.set(px + lx, 0.33, -0.39);
-        pax.add(thigh, shin, shoe);
+      const pax = buildStylizedHuman({
+        topColor: style.shirt,
+        accentColor: style.head,
+        pantsColor: 0x1e293b,
+        hairStyle: style.woman ? 'GELE' : 'CAP',
+        hairColor: style.head,
+        skinColor: style.skin,
+        isWoman: style.woman,
+        seated: true,
+        scale: 0.82,
+        lightweight: true,
       });
-      pax.add(torso, head, cap, armL, armR);
+      pax.position.set(px, 0.31, -0.78);
       pax.visible = false;
       keke.add(pax);
       this.cabinPassengerMeshes.push(pax);
@@ -7565,6 +7231,7 @@ export class ThreeDrivingEngine {
       underglow,
       underglowMeshGroup,
       driverMesh: riderGroup,
+      driverMount: { parent: keke, pos: kekeDriverMountPos, scale: 0.85 },
     } as any;
   }
 
@@ -7716,19 +7383,15 @@ export class ThreeDrivingEngine {
     car.add(bootLuggage);
 
     // Seated Driver in Car/Jeep
-    const carDriverGroup = new THREE.Group();
-    carDriverGroup.position.set(-0.42, tireR + bodyH + 0.02, 0.35);
-    const cdTorso = new THREE.Mesh(
-      new THREE.BoxGeometry(0.3, 0.36, 0.2),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.6 })
-    );
-    cdTorso.position.set(0, 0.18, 0);
-    const cdHead = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 10, 10),
-      new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.7 })
-    );
-    cdHead.position.set(0, 0.44, 0.02);
-    carDriverGroup.add(cdTorso, cdHead);
+    const activeOutfitCar = PLAYER_OUTFITS.find((o) => o.id === this.equippedOutfitId) || PLAYER_OUTFITS[0];
+    const carDriverMountPos = new THREE.Vector3(-0.42, tireR + bodyH - 0.32, 0.32);
+    const carDriverGroup = buildStylizedHuman({
+      outfit: activeOutfitCar,
+      seated: true,
+      scale: 0.84,
+      lightweight: true,
+    });
+    carDriverGroup.position.copy(carDriverMountPos);
     car.add(carDriverGroup);
 
     // Seated passengers up to seatCap (lifted slightly above cushion height)
@@ -7750,12 +7413,17 @@ export class ThreeDrivingEngine {
         ];
     for (let i = 0; i < Math.min(seatCap, carSeatCoords.length); i++) {
       const [px, pz] = carSeatCoords[i];
-      const pax = new THREE.Group();
-      const t = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.2), new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0xf59e0b : 0x2563eb }));
-      t.position.set(px, tireR + bodyH + 0.14, pz);
-      const h = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), new THREE.MeshStandardMaterial({ color: 0x3e2723 }));
-      h.position.set(px, tireR + bodyH + 0.41, pz);
-      pax.add(t, h);
+      const pax = buildStylizedHuman({
+        topColor: i % 2 === 0 ? 0xf59e0b : 0x2563eb,
+        accentColor: i % 2 === 0 ? 0x16a34a : 0xfacc15,
+        pantsColor: 0x1e293b,
+        hairStyle: i % 2 === 1 ? 'GELE' : 'SHORT_FADE',
+        isWoman: i % 2 === 1,
+        seated: true,
+        scale: 0.82,
+        lightweight: true,
+      });
+      pax.position.set(px, tireR + bodyH - 0.32, pz);
       pax.visible = false;
       car.add(pax);
       this.cabinPassengerMeshes.push(pax);
@@ -7869,6 +7537,7 @@ export class ThreeDrivingEngine {
       underglow,
       underglowMeshGroup,
       driverMesh: carDriverGroup,
+      driverMount: { parent: car, pos: carDriverMountPos, scale: 0.84 },
     } as any;
   }
 
@@ -8111,71 +7780,37 @@ export class ThreeDrivingEngine {
           ? Math.min(8, Math.max(4, junc.waitingPassengersCount))
           : 0;
         for (let p = 0; p < totalCommuters; p++) {
-          const pGroup = new THREE.Group();
-          (pGroup as any)._isNpc = true;
-
-          // Front row behind yellow bollards (14.78 * sideMult), back row near benches (15.95 * sideMult)
           const pX = (p % 2 === 0 ? 14.78 : 15.95) * sideMult;
           const pZ = -7.5 + p * 2.2;
+          const paletteIdx = (jIdx * 3 + p + (isLeft ? 2 : 0)) % 6;
+          const shirtPalette = [0xf59e0b, 0x0284c7, 0x16a34a, 0xdc2626, 0x9333ea, 0x0f172a];
+          const hairPool = ['SHORT_FADE', 'LONG_SLEEK', 'CAP', 'GELE', 'DREADS', 'AFRO_PUFF'] as const;
+          const isWoman = p % 3 === 1;
+
+          const pGroup = buildStylizedHuman({
+            topColor: shirtPalette[paletteIdx],
+            accentColor: paletteIdx % 2 === 0 ? 0xfacc15 : 0xf8fafc,
+            pantsColor: p % 2 === 0 ? 0x1e293b : 0x0f172a,
+            hairStyle: isWoman ? (p % 2 === 0 ? 'GELE' : 'LONG_SLEEK') : hairPool[paletteIdx],
+            hairColor: isWoman && p % 2 === 0 ? shirtPalette[paletteIdx] : 0x141414,
+            isWoman,
+            hasBag: (jIdx + p) % 2 === 0,
+            waving: p % 2 === 0,
+            lightweight: true,
+          });
+          (pGroup as any)._isNpc = true;
           pGroup.position.set(pX, 0.22, pZ);
           pGroup.rotation.y = sideMult < 0 ? Math.PI / 2 : -Math.PI / 2;
 
-          const shirtMat = shirtMats[(jIdx * 3 + p + (isLeft ? 2 : 0)) % shirtMats.length];
-          const head = new THREE.Mesh(headGeo, skinMat);
-          head.position.y = 1.54;
-          const torso = new THREE.Mesh(torsoGeo, shirtMat);
-          torso.position.y = 1.12;
-
-          // Hip-pivoted legs (pivot at y = 0.78, mesh shifted down by -0.36)
-          const legLPivot = new THREE.Group();
-          legLPivot.position.set(-0.1, 0.78, 0);
-          const legL = new THREE.Mesh(legGeo, pantsMat);
-          legL.position.set(0, -0.36, 0);
-          legLPivot.add(legL);
-
-          const legRPivot = new THREE.Group();
-          legRPivot.position.set(0.1, 0.78, 0);
-          const legR = new THREE.Mesh(legGeo, pantsMat);
-          legR.position.set(0, -0.36, 0);
-          legRPivot.add(legR);
-
-          // Shoulder-pivoted arms (pivot at y = 1.36, mesh shifted down by -0.22)
-          const armLPivot = new THREE.Group();
-          armLPivot.position.set(-0.24, 1.36, 0);
-          const armL = new THREE.Mesh(armGeo, shirtMat);
-          armL.position.set(0, -0.22, 0);
-          armLPivot.add(armL);
-
-          const armRPivot = new THREE.Group();
-          armRPivot.position.set(0.24, 1.36, 0);
-          const armR = new THREE.Mesh(armGeo, shirtMat);
-          armR.position.set(0, -0.22, 0);
-          if (p % 2 === 0) {
-            // Front-row curb commuters gently hail buses from behind the bollards
-            armRPivot.rotation.x = -0.95;
-            armRPivot.rotation.z = -0.25;
-          }
-          armRPivot.add(armR);
-
-          pGroup.add(head, torso, legLPivot, legRPivot, armLPivot, armRPivot);
           pGroup.userData = {
+            ...pGroup.userData,
             origX: pX,
             origZ: pZ,
             isLeft,
             sideMult,
             boarded: false,
-            legL: legLPivot,
-            legR: legRPivot,
-            armL: armLPivot,
-            armR: armRPivot,
             walkPhase: p * 0.9,
           };
-
-          if ((jIdx + p) % 2 === 0) {
-            const bag = new THREE.Mesh(bagGeo, bagMat);
-            bag.position.set(-0.26, 0.72, 0);
-            pGroup.add(bag);
-          }
 
           group.add(pGroup);
           passengers.push(pGroup);
@@ -9528,16 +9163,9 @@ export class ThreeDrivingEngine {
    */
   private setupAmbientPedestrians() {
     this.ambientPedestrians = [];
-    const headGeo = new THREE.SphereGeometry(0.14, 10, 10);
-    const torsoGeo = new THREE.BoxGeometry(0.36, 0.54, 0.22);
-    const legGeo = new THREE.BoxGeometry(0.13, 0.70, 0.14);
-    const shoeGeo = new THREE.BoxGeometry(0.14, 0.08, 0.22);
-    const armGeo = new THREE.BoxGeometry(0.1, 0.42, 0.1);
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.75 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.9 });
     const shirtPalette = [0xef4444, 0x3b82f6, 0x22c55e, 0xfacc15, 0xa855f7, 0xf97316, 0x06b6d4, 0xf43f5e];
-    const shirtMats = shirtPalette.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 }));
+    const hairStyles = ['SHORT_FADE', 'DREADS', 'CAP', 'LONG_SLEEK', 'AFRO_PUFF', 'BEANIE', 'BERET'] as const;
+    const skinTones = [0x4a2c18, 0x3e2723, 0x5c341e, 0x361e10];
 
     const totalPeds = 34;
     for (let i = 0; i < totalPeds; i++) {
@@ -9545,46 +9173,26 @@ export class ThreeDrivingEngine {
       const sidewalkX = sideSign * (15.3 + (i % 4) * 0.45);
       const startZ = 65 + i * 28;
       const walkDirZ = i % 3 === 0 ? -1 : 1;
+      const isWoman = i % 2 === 1;
 
-      const group = new THREE.Group();
-      const sMat = shirtMats[i % shirtMats.length];
+      const group = buildStylizedHuman({
+        topColor: shirtPalette[i % shirtPalette.length],
+        accentColor: i % 3 === 0 ? 0xfacc15 : 0xf8fafc,
+        pantsColor: i % 4 === 0 ? 0x0f172a : 0x1e293b,
+        hairStyle: isWoman ? (i % 3 === 0 ? 'AFRO_PUFF' : 'LONG_SLEEK') : hairStyles[i % hairStyles.length],
+        hairColor: i % 5 === 0 ? 0x881337 : 0x161210,
+        skinColor: skinTones[i % skinTones.length],
+        isWoman,
+        hasBag: isWoman && i % 4 === 1,
+        hasShades: i % 7 === 0,
+        lightweight: true,
+      });
 
-      const torso = new THREE.Mesh(torsoGeo, sMat);
-      torso.position.y = 1.10;
-      const head = new THREE.Mesh(headGeo, skinMat);
-      head.position.y = 1.52;
+      const legL = (group.userData.legL as THREE.Group) || new THREE.Group();
+      const legR = (group.userData.legR as THREE.Group) || new THREE.Group();
+      const armL = (group.userData.armL as THREE.Group) || new THREE.Group();
+      const armR = (group.userData.armR as THREE.Group) || new THREE.Group();
 
-      // Hip pivots (y = 0.78) so legs swing naturally from the hip instead of center X-crossing
-      const legL = new THREE.Group();
-      legL.position.set(-0.09, 0.78, 0);
-      const legLMesh = new THREE.Mesh(legGeo, pantsMat);
-      legLMesh.position.set(0, -0.35, 0);
-      const shoeL = new THREE.Mesh(shoeGeo, shoeMat);
-      shoeL.position.set(0, -0.71, 0.03);
-      legL.add(legLMesh, shoeL);
-
-      const legR = new THREE.Group();
-      legR.position.set(0.09, 0.78, 0);
-      const legRMesh = new THREE.Mesh(legGeo, pantsMat);
-      legRMesh.position.set(0, -0.35, 0);
-      const shoeR = new THREE.Mesh(shoeGeo, shoeMat);
-      shoeR.position.set(0, -0.71, 0.03);
-      legR.add(legRMesh, shoeR);
-
-      // Shoulder pivots (y = 1.34)
-      const armL = new THREE.Group();
-      armL.position.set(-0.24, 1.34, 0);
-      const armLMesh = new THREE.Mesh(armGeo, sMat);
-      armLMesh.position.set(0, -0.21, 0);
-      armL.add(armLMesh);
-
-      const armR = new THREE.Group();
-      armR.position.set(0.24, 1.34, 0);
-      const armRMesh = new THREE.Mesh(armGeo, sMat);
-      armRMesh.position.set(0, -0.21, 0);
-      armR.add(armRMesh);
-
-      group.add(torso, head, legL, legR, armL, armR);
       group.position.set(sidewalkX, 0.22, startZ);
       group.rotation.y = walkDirZ > 0 ? 0 : Math.PI;
       this.scene.add(group);
@@ -10110,24 +9718,34 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // 6c. Sync Equipped Outfit live (for instant Boutique preview & ownership switching)
+    if (params.equippedOutfitId && params.equippedOutfitId !== this.equippedOutfitId) {
+      this.setPlayerOutfit(params.equippedOutfitId);
+    }
+
     // 7. Conductor Character Positioning (Stands cleanly outside open sliding door step-well, never inside bus body)
+    const condArmR = this.conductorMesh.userData?.rightArm as THREE.Object3D | undefined;
     if (hasConductor) {
       if (isSteppedDown) {
         this.conductorMesh.visible = true;
-        this.conductorMesh.position.set(2.05, 0.72, 0.45);
+        this.conductorMesh.position.set(2.05, 0.02, 0.45);
         this.conductorMesh.rotation.y = Math.PI * 0.25;
         this.conductorClapTimer += dt * 5;
         const waveSwing = Math.sin(this.conductorClapTimer) * 0.35;
-        if (this.conductorMesh.children.length >= 5) {
+        if (condArmR) {
+          condArmR.rotation.z = -1.6 + waveSwing;
+        } else if (this.conductorMesh.children.length >= 5) {
           this.conductorMesh.children[4].rotation.z = waveSwing;
         }
       } else if (this.doorSlidePos > 0.25) {
         this.conductorMesh.visible = true;
-        this.conductorMesh.position.set(1.46, 0.84, 0.42);
+        this.conductorMesh.position.set(1.46, 0.14, 0.42);
         this.conductorMesh.rotation.y = Math.PI * 0.15;
         this.conductorClapTimer += dt * 6;
         const slapSwing = Math.sin(this.conductorClapTimer) * 0.3;
-        if (this.conductorMesh.children.length >= 5) {
+        if (condArmR) {
+          condArmR.rotation.z = -1.4 + slapSwing;
+        } else if (this.conductorMesh.children.length >= 5) {
           this.conductorMesh.children[4].rotation.z = slapSwing;
         }
       } else {
@@ -10166,8 +9784,9 @@ export class ThreeDrivingEngine {
     // ========================================================
     // 11. STRICT CAMERA MODES & ON-FOOT WALK MODE LOGIC
     // ========================================================
-    const activeWalk3P = params.walkThirdPerson !== false;
-    const modeKey = isSteppedDown ? (activeWalk3P ? 'WALK_3P' : 'WALK_1P') : params.cameraMode;
+    const walkCam: WalkCameraMode =
+      params.walkCameraMode || (params.walkThirdPerson === false ? 'EYES' : 'THIRD_PERSON');
+    const modeKey = isSteppedDown ? `WALK_${walkCam}` : params.cameraMode;
     const modeJustChanged = modeKey !== this.lastCameraModeKey;
     this.lastCameraModeKey = modeKey;
 
@@ -10181,7 +9800,6 @@ export class ThreeDrivingEngine {
       const busZ = this.busRoot.position.z;
 
       if (!this.wasSteppedDown) {
-        // Spawn 3.6m to the side and 1.8m in front of the Danfo bus, looking directly at the Danfo bus!
         const sideSign = busX > 3.5 ? -1 : 1;
         this.driverWalkPos.set(busX + sideSign * 3.6, 0, busZ + 1.8);
         this.walkBaseYaw = Math.atan2(
@@ -10230,8 +9848,8 @@ export class ThreeDrivingEngine {
           }
         }
 
-        this.driverWalkPos.x = Math.max(-28.5, Math.min(28.5, this.driverWalkPos.x));
-        this.driverWalkPos.z = Math.max(busZ - 40, Math.min(busZ + 40, this.driverWalkPos.z));
+        this.driverWalkPos.x = Math.max(-31.5, Math.min(31.5, this.driverWalkPos.x));
+        this.driverWalkPos.z = Math.max(busZ - 55, Math.min(busZ + 55, this.driverWalkPos.z));
 
         // Animate 3D Driver Character walking stride
         this.driverWalkAnimTimer += dt * 11 * Math.min(1.0, joyMag);
@@ -10239,22 +9857,70 @@ export class ThreeDrivingEngine {
         this.driverWalkAnimTimer = 0;
       }
 
-      // Update 3D Driver Character position & limb swing
+      const walkGroundY = Math.max(0.02, this.getSurfaceHeightAt(this.driverWalkPos.x, this.driverWalkPos.z));
+      this.driverWalkPos.y = walkGroundY;
+
+      // Update 3D Stylized Player Character position, smooth turn & limb swing
       if (this.driverCharacterGroup) {
-        // WALK MODE MUST NOT SHOW THE PLAYER - STRICT FIRST PERSON ONLY!
-        this.driverCharacterGroup.visible = false;
+        this.driverCharacterGroup.visible = walkCam !== 'EYES';
+        this.driverCharacterGroup.position.set(this.driverWalkPos.x, walkGroundY, this.driverWalkPos.z);
+
+        const twoPi = Math.PI * 2;
+        const yawDiff = (((this.driverFacingYaw - this.driverCharacterGroup.rotation.y + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+        this.driverCharacterGroup.rotation.y += yawDiff * Math.min(1.0, dt * 14);
+
+        const { leftLeg, rightLeg, leftArm, rightArm } = this.driverCharacterGroup.userData as {
+          leftLeg?: THREE.Object3D;
+          rightLeg?: THREE.Object3D;
+          leftArm?: THREE.Object3D;
+          rightArm?: THREE.Object3D;
+        };
+        if (joyMag > 0.04) {
+          const stride = Math.sin(this.driverWalkAnimTimer) * 0.56;
+          if (leftLeg) leftLeg.rotation.x = stride;
+          if (rightLeg) rightLeg.rotation.x = -stride;
+          if (leftArm) leftArm.rotation.x = -stride * 0.65;
+          if (rightArm) rightArm.rotation.x = stride * 0.65;
+        } else {
+          const damp = Math.min(1.0, dt * 12);
+          if (leftLeg) leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, damp);
+          if (rightLeg) rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, damp);
+          if (leftArm) leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, 0, damp);
+          if (rightArm) rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, 0, damp);
+        }
       }
 
-      // STRICT 1ST-PERSON ON-FOOT EYE VIEW
       const aspect = this.camera.aspect || 1;
-      const portraitFovBoost = aspect < 1 ? Math.min(18, (1 - aspect) * 28) : 0;
-      const headBob = joyMag > 0.06 ? Math.sin(this.driverWalkAnimTimer * 1.4) * 0.035 : 0;
-      this.camera.position.set(this.driverWalkPos.x, 1.70 + headBob, this.driverWalkPos.z);
-      this.camera.rotation.order = 'YXZ';
-      this.camera.rotation.y = yaw;
-      this.camera.rotation.x = pitch;
-      this.camera.rotation.z = 0;
-      this.camera.fov = 70 + portraitFovBoost;
+      const portraitFovBoost = aspect < 1 ? Math.min(16, (1 - aspect) * 24) : 0;
+      const insideBoutique = Boolean(this.boutiqueZone?.interiorBox.containsPoint(this.driverWalkPos));
+
+      if (walkCam === 'EYES') {
+        const headBob = joyMag > 0.06 ? Math.sin(this.driverWalkAnimTimer * 1.4) * 0.035 : 0;
+        this.camera.position.set(this.driverWalkPos.x, walkGroundY + 1.66 + headBob, this.driverWalkPos.z);
+        this.camera.rotation.order = 'YXZ';
+        this.camera.rotation.y = yaw;
+        this.camera.rotation.x = pitch;
+        this.camera.rotation.z = 0;
+        this.camera.fov = 70 + portraitFovBoost;
+      } else if (walkCam === 'ABOVE') {
+        const dist = 5.4;
+        const camX = this.driverWalkPos.x + Math.sin(yaw) * dist;
+        const camZ = this.driverWalkPos.z + Math.cos(yaw) * dist;
+        this.camera.position.set(camX, walkGroundY + 5.8 + pitch * 1.6, camZ);
+        this._tmpVecB.set(this.driverWalkPos.x, walkGroundY + 1.05, this.driverWalkPos.z);
+        this.camera.lookAt(this._tmpVecB);
+        this.camera.fov = 60 + portraitFovBoost;
+      } else {
+        // THIRD_PERSON ("Inside" / 3rd-person orbit shoulder view matching Eko Drip Boutique look)
+        const dist = insideBoutique ? 3.15 : 3.75;
+        const camX = this.driverWalkPos.x + Math.sin(yaw) * dist;
+        const camZ = this.driverWalkPos.z + Math.cos(yaw) * dist;
+        const camY = Math.max(walkGroundY + 0.85, walkGroundY + 1.85 + pitch * 1.9);
+        this.camera.position.set(camX, camY, camZ);
+        this._tmpVecB.set(this.driverWalkPos.x, walkGroundY + 1.18, this.driverWalkPos.z);
+        this.camera.lookAt(this._tmpVecB);
+        this.camera.fov = (insideBoutique ? 62 : 66) + portraitFovBoost;
+      }
       this.updateCameraProjectionIfNeeded();
     } else {
       this.wasSteppedDown = false;
@@ -10432,6 +10098,8 @@ export class ThreeDrivingEngine {
           const blockedByMarket = item.side === 'R' && wz >= 1712 && wz <= 2148;
           const blockedByPark = item.side === 'R' && wz >= -35 && wz <= 55;
           const blockedByJail = item.side === 'L' && wz >= -28 && wz <= 44;
+          const blockedByBoutique =
+            item.side === 'L' && Math.abs(wz - BOUTIQUE_LOCATION_METERS) <= 22;
           const blockedBySafehouse =
             safehouseZ !== null &&
             item.side === 'R' &&
@@ -10442,6 +10110,7 @@ export class ThreeDrivingEngine {
             blockedByStation ||
             blockedByPark ||
             blockedByJail ||
+            blockedByBoutique ||
             blockedBySafehouse ||
             (item.kind === 'BUILDING'
               ? occ.hideBackBuildings || blockedByMarket
@@ -10611,18 +10280,34 @@ export class ThreeDrivingEngine {
         }
         // Commuters wait or recoil onto the shelter platform if bus passes fast or blasts horn nearby
         const recoil = Math.abs(relZ) < 26 && (speedKmH > 28 || this.hornPanicTimer > 0) ? 0.75 : 0;
-        jMesh.passengers.forEach((p) => {
+        const isStopAngsty = Boolean(params.angstyStopUids?.includes(jMesh.junction.uid));
+        const angstNow = isStopAngsty ? Date.now() * 0.011 : 0;
+        jMesh.passengers.forEach((p, idx) => {
           if (p.userData && !p.userData.boarded) {
             const sideSign = p.userData.sideMult ?? (p.userData.isLeft ? 1 : -1);
             const baseX = p.userData.origX ?? 14.8 * sideSign;
             const safeTargetX = baseX + sideSign * recoil;
             p.position.x = THREE.MathUtils.lerp(p.position.x, safeTargetX, Math.min(1, dt * 6.5));
-            p.position.y = 0.22;
+            p.position.y = 0.22 + (isStopAngsty ? Math.abs(Math.sin(angstNow + idx * 1.3)) * 0.06 : 0);
             p.position.z = THREE.MathUtils.lerp(p.position.z, p.userData.origZ ?? 0, Math.min(1, dt * 5.0));
             p.rotation.y = sideSign < 0 ? Math.PI / 2 : -Math.PI / 2;
-            if (p.userData.legL) p.userData.legL.rotation.x = 0;
-            if (p.userData.legR) p.userData.legR.rotation.x = 0;
-            if (p.userData.armL) p.userData.armL.rotation.x = 0;
+            if (p.userData.legL) p.userData.legL.rotation.x = isStopAngsty ? Math.sin(angstNow + idx) * 0.16 : 0;
+            if (p.userData.legR) p.userData.legR.rotation.x = isStopAngsty ? -Math.sin(angstNow + idx) * 0.16 : 0;
+            if (p.userData.armL) {
+              p.userData.armL.rotation.x = isStopAngsty ? -1.45 + Math.sin(angstNow * 1.4 + idx) * 0.45 : 0;
+            }
+            if (p.userData.armR) {
+              if (isStopAngsty) {
+                p.userData.armR.rotation.x = -1.6 + Math.cos(angstNow * 1.4 + idx) * 0.45;
+                p.userData.armR.rotation.z = -0.35;
+              } else if (idx % 2 === 0) {
+                p.userData.armR.rotation.x = -0.3;
+                p.userData.armR.rotation.z = -2.15;
+              } else {
+                p.userData.armR.rotation.x = 0;
+                p.userData.armR.rotation.z = 0.07;
+              }
+            }
             p.visible = true;
           }
         });
@@ -11590,6 +11275,27 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // Eko Drip 3D Boutique GPS Marker ("DRIP")
+    if (this.boutiqueZone) {
+      const dz = this.boutiqueZone.shopZ - busZ;
+      if (dz >= -45 && dz <= 125) {
+        const bx = Math.min(w - 14, Math.max(14, cx - (this.boutiqueZone.shopX - busX) * pxPerMeter));
+        const by = cy - dz * pxPerMeter;
+        ctx.fillStyle = '#c084fc';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(bx, by, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#1e1b4b';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('👕', bx, by + 0.5);
+      }
+    }
+
     // Police Checkpoints (Night Only)
     if (isNight) {
       this.policeCheckpoints.forEach((cp) => {
@@ -11700,6 +11406,7 @@ export class ThreeDrivingEngine {
     nearbyCustomCarShop: { id: string; name: string; x: number; z: number; dist: number } | null;
     nearbyMarketVendor: { id: string; name: string; specialty: string; x: number; z: number; dist: number } | null;
     nearbyPoliceStation: { id: string; name: string; dist: number; insideOffice: boolean } | null;
+    nearbyBoutique: { id: string; name: string; x: number; z: number; dist: number; insideShop: boolean } | null;
     busDistance: number;
   } {
     const p = this.driverWalkPos;
@@ -11864,6 +11571,25 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // 👕 Eko Drip 3D Boutique check
+    let nearbyBoutique: { id: string; name: string; x: number; z: number; dist: number; insideShop: boolean } | null = null;
+    if (this.boutiqueZone) {
+      const bX = this.boutiqueZone.shopX;
+      const bZ = this.boutiqueZone.shopZ;
+      const dist = Math.hypot(p.x - bX, p.z - bZ);
+      const insideShop = this.boutiqueZone.interiorBox.containsPoint(p);
+      if (dist < 28 || insideShop) {
+        nearbyBoutique = {
+          id: this.boutiqueZone.id,
+          name: this.boutiqueZone.name,
+          x: bX,
+          z: bZ,
+          dist,
+          insideShop,
+        };
+      }
+    }
+
     return {
       nearbyGasAttendant: nearbyGas,
       nearbyFuelPump,
@@ -11875,7 +11601,246 @@ export class ThreeDrivingEngine {
       nearbyCustomCarShop: nearbyCustom,
       nearbyMarketVendor: nearbyVendor,
       nearbyPoliceStation: nearbyPolice,
+      nearbyBoutique,
       busDistance: busDist,
+    };
+  }
+
+  public getIntersectingBoutiqueZone(): { id: string; name: string } | null {
+    if (!this.boutiqueZone || !this.busRoot) return null;
+    if (this.boutiqueZone.box.containsPoint(this.busRoot.position)) {
+      return { id: this.boutiqueZone.id, name: this.boutiqueZone.name };
+    }
+    return null;
+  }
+
+  /**
+   * 👕 Builds the Eko Drip 3D Walk-In Clothing Boutique at z = 360m (+X Left side).
+   * Styled with rich hardwood plank floor, circular green-and-yellow emblem rug, sleek charcoal gallery walls,
+   * glowing glass entrance & window alcoves, potted plants, stylist counter, mirror, and featured outfit mannequins.
+   */
+  private setupClothingBoutique() {
+    const shopZ = BOUTIQUE_LOCATION_METERS;
+    const shopX = 21.5;
+    const group = new THREE.Group();
+    group.position.set(shopX, 0, shopZ);
+
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.85 });
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: createHardwoodFloorTexture(),
+      roughness: 0.48,
+      metalness: 0.06,
+    });
+    const rugMat = new THREE.MeshStandardMaterial({
+      map: createBoutiqueRugTexture(),
+      transparent: true,
+      roughness: 0.82,
+    });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.65 });
+    const tealCounterMat = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.38, metalness: 0.1 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x050507, roughness: 0.35, metalness: 0.65 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x93c5fd,
+      roughness: 0.08,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.32,
+      side: THREE.DoubleSide,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.85 });
+    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72 });
+    const potMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.4 });
+
+    // 1. Roadside Parking Apron (-7.8 to -5.0 local X => 13.7 to 16.5 world X)
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 40), apronMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(-6.6, 0.025, 0);
+    group.add(apron);
+
+    [-10, 0, 10].forEach((bz) => {
+      const stripe = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.6, 0.18),
+        new THREE.MeshBasicMaterial({ color: 0xc084fc })
+      );
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.position.set(-6.2, 0.032, bz);
+      group.add(stripe);
+    });
+
+    // Overhead Roadside Boutique Signboard facing Expressway
+    const signTex = createBoutiqueSignTexture(
+      'EKO DRIP 3D BOUTIQUE',
+      'WALK IN • RED SUITS • AGBADA • STREETWEAR'
+    );
+    const gantrySign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 1.85, 18),
+      new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.28 })
+    );
+    gantrySign.position.set(-5.6, 4.9, 0);
+    group.add(gantrySign);
+
+    // 2. Hardwood Boutique Hall Floor (12m wide x 26m deep)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 26), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0.8, 0.04, 0);
+    group.add(floor);
+
+    // 3. Signature Circular Green & Yellow Emblem Rug in Center
+    const centerRug = new THREE.Mesh(new THREE.CircleGeometry(3.4, 36), rugMat);
+    centerRug.rotation.x = -Math.PI / 2;
+    centerRug.position.set(-0.2, 0.052, 0);
+    group.add(centerRug);
+
+    // 4. Charcoal Gallery Perimeter Walls + Illuminated Glass Alcoves + Open Portal
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.5, 5.2, 26), wallMat);
+    backWall.position.set(6.8, 2.6, 0);
+    group.add(backWall);
+
+    [-13, 13].forEach((wz) => {
+      const sideWall = new THREE.Mesh(new THREE.BoxGeometry(12.2, 5.2, 0.5), wallMat);
+      sideWall.position.set(0.8, 2.6, wz);
+      group.add(sideWall);
+    });
+
+    // Front Facade Wings leaving a wide 7m central walk-in glass portal (-3.5..3.5 local Z)
+    [-8.2, 8.2].forEach((wz) => {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 9.6), wallMat);
+      wing.position.set(-5.2, 2.6, wz);
+      group.add(wing);
+
+      const displayWindow = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.3, 6.4), glassMat);
+      displayWindow.position.set(-5.28, 2.2, wz);
+      group.add(displayWindow);
+    });
+
+    // Roof + Warm Interior Showroom Lighting
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.3, 26.4), trimMat);
+    roof.position.set(0.8, 5.25, 0);
+    group.add(roof);
+
+    const interiorLight = new THREE.PointLight(0xfff1d6, 2.4, 24);
+    interiorLight.position.set(0.5, 4.4, 0);
+    group.add(interiorLight);
+
+    // Threshold Zebra Welcome Strips & Interior Back Doorway Arch (matches IMG_7392_d22a862c.png)
+    const archGlass = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 3.6),
+      new THREE.MeshBasicMaterial({ color: 0x94a3b8 })
+    );
+    archGlass.rotation.y = -Math.PI / 2;
+    archGlass.position.set(6.48, 1.85, 0);
+    group.add(archGlass);
+
+    for (let s = -1.2; s <= 1.2; s += 0.48) {
+      const zebra = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.5, 0.24),
+        new THREE.MeshBasicMaterial({ color: 0xe2e8f0 })
+      );
+      zebra.rotation.x = -Math.PI / 2;
+      zebra.position.set(-4.6, 0.052, s);
+      group.add(zebra);
+    }
+
+    // 5. Full-Length Illuminated Fitting Mirror on South Wing
+    const mirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.2, 2.4), goldMat);
+    mirrorFrame.position.set(6.45, 1.65, -7.2);
+    const mirrorGlass = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.15, 2.95),
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.92, roughness: 0.08 })
+    );
+    mirrorGlass.rotation.y = -Math.PI / 2;
+    mirrorGlass.position.set(6.35, 1.65, -7.2);
+    group.add(mirrorFrame, mirrorGlass);
+
+    // 6. Teal Checkout Counter & Stylish Boutique Host NPC
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.05, 4.4), tealCounterMat);
+    counter.position.set(4.1, 0.525, 5.8);
+    group.add(counter);
+
+    const stylist = buildStylizedHuman({
+      outfit: PLAYER_OUTFITS.find((o) => o.id === 'midnight_exec') || PLAYER_OUTFITS[1],
+      isWoman: true,
+      hairStyle: 'LONG_SLEEK',
+      lightweight: true,
+    });
+    stylist.position.set(5.2, 0.04, 5.8);
+    stylist.rotation.y = -Math.PI / 2;
+    group.add(stylist);
+
+    // 7. Featured 3D Outfit Mannequins on Pedestals + Potted Plants + Stanchions
+    const showcaseIds = ['crimson_tailored', 'eko_agbada', 'ankara_royale', 'emerald_track'];
+    const pedestalCoords: Array<[number, number, number]> = [
+      [2.8, -9.2, -Math.PI * 0.35],
+      [4.5, -3.5, -Math.PI * 0.5],
+      [4.5, 2.2, -Math.PI * 0.5],
+      [2.4, 9.5, -Math.PI * 0.65],
+    ];
+    showcaseIds.forEach((oid, idx) => {
+      const outfit = PLAYER_OUTFITS.find((o) => o.id === oid) || PLAYER_OUTFITS[idx % PLAYER_OUTFITS.length];
+      const [mx, mz, rot] = pedestalCoords[idx];
+
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.72, 0.22, 16), trimMat);
+      plinth.position.set(mx, 0.15, mz);
+      const plinthRing = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.7, 24), tealCounterMat);
+      plinthRing.rotation.x = -Math.PI / 2;
+      plinthRing.position.set(mx, 0.265, mz);
+      group.add(plinth, plinthRing);
+
+      const mannequin = buildStylizedHuman({ outfit, lightweight: true });
+      mannequin.position.set(mx, 0.26, mz);
+      mannequin.rotation.y = rot;
+      group.add(mannequin);
+    });
+
+    // Potted Tropical Plants + Sleek Stanchion Poles
+    [
+      [-2.8, -6.5],
+      [-2.8, 6.5],
+      [5.4, -10.5],
+    ].forEach(([px, pz]) => {
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.52, 12), potMat);
+      pot.position.set(px, 0.3, pz);
+      const leaves = new THREE.Mesh(new THREE.DodecahedronGeometry(0.48, 0), foliageMat);
+      leaves.position.set(px, 0.92, pz);
+      group.add(pot, leaves);
+    });
+
+    [
+      [-1.8, -4.2],
+      [-1.8, 4.2],
+    ].forEach(([sx, sz]) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.55, 8), trimMat);
+      post.position.set(sx, 0.82, sz);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.04, 12), trimMat);
+      base.position.set(sx, 0.06, sz);
+      group.add(post, base);
+    });
+
+    // 8. Mini-Map Layer-1 Purple Beacon
+    const miniBeacon = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 24),
+      new THREE.MeshBasicMaterial({ color: 0xc084fc })
+    );
+    miniBeacon.rotation.x = -Math.PI / 2;
+    miniBeacon.position.set(0, 6.4, 0);
+    miniBeacon.layers.set(1);
+    group.add(miniBeacon);
+
+    this.scene.add(group);
+
+    this.boutiqueZone = {
+      id: 'boutique-eko-drip',
+      name: 'Eko Drip 3D Boutique',
+      box: new THREE.Box3(
+        new THREE.Vector3(13.2, -1.0, shopZ - 21),
+        new THREE.Vector3(29.0, 6.5, shopZ + 21)
+      ),
+      interiorBox: new THREE.Box3(
+        new THREE.Vector3(16.0, -1.0, shopZ - 13.5),
+        new THREE.Vector3(28.8, 6.5, shopZ + 13.5)
+      ),
+      shopX,
+      shopZ,
     };
   }
 
@@ -12258,13 +12223,13 @@ export class ThreeDrivingEngine {
       const disposedMats = new Set<THREE.Material>();
       this.scene.traverse((obj: any) => {
         if (obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite) {
-          if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+          if (obj.geometry && !disposedGeos.has(obj.geometry) && !isSharedHumanResource(obj.geometry)) {
             disposedGeos.add(obj.geometry);
             obj.geometry.dispose?.();
           }
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (const m of mats) {
-            if (m && !disposedMats.has(m)) {
+            if (m && !disposedMats.has(m) && !isSharedHumanResource(m)) {
               disposedMats.add(m);
               if (m.map && !isSharedCachedTexture(m.map)) {
                 m.map.dispose?.();

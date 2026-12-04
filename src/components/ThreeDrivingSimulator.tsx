@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { ThreeDrivingEngine } from '../game/three/ThreeDrivingEngine';
 import { StreetNavigationTelemetry } from '../game/three/RoadManager';
-import { GameState, CameraViewMode, GearPosition, DoorState, JunctionStop, GasStationBay, RoadsideShop, Passenger, PassengerArchetype, DeliveryJob } from '../types/game';
+import { GameState, CameraViewMode, WalkCameraMode, GearPosition, DoorState, JunctionStop, GasStationBay, RoadsideShop, Passenger, PassengerArchetype, DeliveryJob, PlayerOutfit } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
 import { useDanfoStore } from '../game/store/useDanfoStore';
@@ -11,6 +11,7 @@ import { NpcInteractionModal } from './NpcInteractionModal';
 import { GasStationServiceModal } from './GasStationServiceModal';
 import { MechanicServiceModal } from './MechanicServiceModal';
 import { PoliceLastmaModal } from './PoliceLastmaModal';
+import { BoutiqueWardrobeModal } from './BoutiqueWardrobeModal';
 import { MultiplayerLiveHud } from './MultiplayerLiveHud';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
 import {
@@ -24,6 +25,8 @@ import {
   JERRYCAN_EMPTY_STATION_PRICE,
   JERRYCAN_BLACKMARKET_FILLED_PRICE,
   JERRYCAN_BLACKMARKET_REFILL_PER_LITER,
+  BOUTIQUE_LOCATION_METERS,
+  PLAYER_OUTFITS,
 } from '../game/config';
 import { 
   Fuel, 
@@ -66,7 +69,9 @@ import {
   KeyRound,
   Activity,
   CloudRain,
-  Trophy
+  Trophy,
+  Shirt,
+  User
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes } from '../hooks/useGameSave';
@@ -127,6 +132,10 @@ interface ThreeDrivingSimulatorProps {
   onCompleteTutorialDrive?: () => void;
   towRequest?: { id: number; destType: 'GAS' | 'MECHANIC'; destName: string; feeNaira: number } | null;
   onTowComplete?: () => void;
+  equippedOutfitId?: string;
+  ownedOutfitIds?: string[];
+  onEquipOutfit?: (outfitId: string) => void;
+  onBuyOutfit?: (outfit: PlayerOutfit) => boolean;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -151,6 +160,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onCompleteTutorialDrive,
   towRequest,
   onTowComplete,
+  equippedOutfitId = 'lagos_hustler',
+  ownedOutfitIds = ['lagos_hustler'],
+  onEquipOutfit,
+  onBuyOutfit,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -164,8 +177,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [doorState, setDoorState] = useState<DoorState>(gameState.bus.doorState || 'CLOSED');
   const [bootState, setBootState] = useState<'OPEN' | 'CLOSED'>('CLOSED');
   const [isSteppedDown, setIsSteppedDown] = useState<boolean>(false);
-  const [walkThirdPerson, setWalkThirdPerson] = useState<boolean>(false);
-  const walkThirdPersonRef = useRef<boolean>(false);
+  const [walkCameraMode, setWalkCameraMode] = useState<WalkCameraMode>('THIRD_PERSON');
+  const walkCameraModeRef = useRef<WalkCameraMode>('THIRD_PERSON');
+  const [isBoutiqueOpen, setIsBoutiqueOpen] = useState<boolean>(false);
+  const isBoutiqueOpenRef = useRef<boolean>(false);
+  const [previewOutfitId, setPreviewOutfitId] = useState<string | null>(null);
+  const previewOutfitIdRef = useRef<string | null>(null);
+  const [parkedBoutique, setParkedBoutique] = useState<{ id: string; name: string } | null>(null);
+  const parkedBoutiqueRef = useRef<{ id: string; name: string } | null>(null);
+  const [activeCurseBubble, setActiveCurseBubble] = useState<{
+    id: number;
+    speaker: string;
+    destination: string;
+    quote: string;
+    level: 'ANGSTY' | 'FURIOUS';
+  } | null>(null);
+  const curseBubbleTimerRef = useRef<number | null>(null);
+  const lastCurseBubbleAtRef = useRef<number>(0);
+  const paxDelayAccRef = useRef<Record<string, number>>({});
+  const stopWasteAccRef = useRef<Record<string, number>>({});
+  const angstyStopUidsRef = useRef<string[]>([]);
+  const angstSyncAccRef = useRef<number>(0);
   const [turnSignal, setTurnSignal] = useState<'OFF' | 'LEFT' | 'RIGHT'>('OFF');
   const [hazardLights, setHazardLights] = useState<boolean>(false);
   const [wipersActive, setWipersActive] = useState<boolean>(false);
@@ -272,8 +304,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   }, [cameraMode]);
 
   useEffect(() => {
-    walkThirdPersonRef.current = walkThirdPerson;
-  }, [walkThirdPerson]);
+    walkCameraModeRef.current = walkCameraMode;
+  }, [walkCameraMode]);
+
+  useEffect(() => {
+    isBoutiqueOpenRef.current = isBoutiqueOpen;
+  }, [isBoutiqueOpen]);
+
+  useEffect(() => {
+    previewOutfitIdRef.current = previewOutfitId;
+  }, [previewOutfitId]);
 
   // NPC Interaction State
   const [activeNpc, setActiveNpc] = useState<LagosNpc | null>(null);
@@ -307,6 +347,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         window.clearInterval(jerrycanPourIntervalRef.current);
         jerrycanPourIntervalRef.current = null;
       }
+      if (curseBubbleTimerRef.current !== null) {
+        window.clearTimeout(curseBubbleTimerRef.current);
+        curseBubbleTimerRef.current = null;
+      }
       soundEngine.stopEngine();
     };
   }, []);
@@ -339,7 +383,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'POLICE_LASTMA'
       | 'FUEL_PUMP'
       | 'BLACK_MARKET_FUEL'
-      | 'FUEL_CAP';
+      | 'FUEL_CAP'
+      | 'BOUTIQUE';
     name: string;
     data?: any;
   } | null>(null);
@@ -355,7 +400,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'POLICE_LASTMA'
       | 'FUEL_PUMP'
       | 'BLACK_MARKET_FUEL'
-      | 'FUEL_CAP';
+      | 'FUEL_CAP'
+      | 'BOUTIQUE';
     name: string;
     data?: any;
   } | null>(null);
@@ -614,6 +660,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       engineRef.current = engine;
       engine.setMirrorCanvases(null, null, miniMapCanvasRef.current);
       engine.setVehicleAppearance(busColorHex, busStripeColorHex);
+      engine.setPlayerOutfit(equippedOutfitId);
       if ((gameStateRef.current.distanceTraveledMeters || 0) < 10) {
         engine.resetPlayerSpawn(Boolean(gameStateRef.current.tutorialSafehouse?.active));
       }
@@ -636,12 +683,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     };
   }, [gameState.bus.id]);
 
-  // Keep custom paint synced cleanly
+  // Keep custom paint & equipped outfit synced cleanly
   useEffect(() => {
     if (engineRef.current) {
       engineRef.current.setVehicleAppearance(busColorHex, busStripeColorHex);
     }
   }, [busColorHex, busStripeColorHex]);
+
+  useEffect(() => {
+    if (engineRef.current) {
+      engineRef.current.setPlayerOutfit(previewOutfitId || equippedOutfitId);
+    }
+  }, [previewOutfitId, equippedOutfitId]);
 
   // Keep mini-map canvas synced if camera mode or step-down state changes
   useEffect(() => {
@@ -964,7 +1017,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     }
 
     if (simRef.current.isSteppedDown) {
-      addFeedMessage('👁️ Walk Mode: Immersive First-Person eye view active.');
+      const order: WalkCameraMode[] = ['THIRD_PERSON', 'ABOVE', 'EYES'];
+      const cur = walkCameraModeRef.current;
+      const nextWalk = order[(order.indexOf(cur) + 1) % order.length];
+      walkCameraModeRef.current = nextWalk;
+      setWalkCameraMode(nextWalk);
+      const walkLabels: Record<WalkCameraMode, string> = {
+        THIRD_PERSON: '🧍 Walk View: Inside / 3rd-Person Orbit',
+        ABOVE: '🦅 Walk View: Above Overhead',
+        EYES: '👁️ Walk View: First-Person Eyes',
+      };
+      addFeedMessage(walkLabels[nextWalk]);
       return;
     }
 
@@ -1006,6 +1069,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const nextStep = !simRef.current.isSteppedDown;
     simRef.current.isSteppedDown = nextStep;
     setIsSteppedDown(nextStep);
+    if (!nextStep) {
+      setIsBoutiqueOpen(false);
+      setPreviewOutfitId(null);
+    }
     if (!isKeke) {
       soundEngine.playDoorOpenClose();
     }
@@ -1022,15 +1089,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       walkJoyRef.current.x = 0;
       walkJoyRef.current.y = 0;
       setWalkJoyVisual({ x: 0, y: 0 });
-      walkThirdPersonRef.current = false;
-      setWalkThirdPerson(false);
+      walkCameraModeRef.current = 'THIRD_PERSON';
+      setWalkCameraMode('THIRD_PERSON');
 
       if (!isKeke && simRef.current.doorState === 'CLOSED') {
         setDoorState('OPEN');
         simRef.current.doorState = 'OPEN';
         soundEngine.playDoorSlide(true);
       }
-      // Reset walk look angles so camera points ahead from eye level
+      // Reset walk look angles so camera points cleanly in 3rd-person orbit
       lookRef.current.yaw = 0;
       lookRef.current.pitch = -0.04;
 
@@ -1682,6 +1749,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             return;
           } else if (target?.type === 'POLICE_LASTMA') {
             setIsPoliceModalOpen(true);
+            return;
+          } else if (target?.type === 'BOUTIQUE') {
+            setWalkCameraMode('THIRD_PERSON');
+            walkCameraModeRef.current = 'THIRD_PERSON';
+            setIsBoutiqueOpen(true);
             return;
           } else if (target?.type === 'BUS') {
             toggleStepDown();
@@ -2338,6 +2410,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           };
           walkInteractTargetRef.current = newTarget;
           setWalkInteractTarget(newTarget);
+        } else if (entities.nearbyBoutique && (entities.nearbyBoutique.insideShop || entities.nearbyBoutique.dist < 11.5)) {
+          const newTarget = {
+            type: 'BOUTIQUE' as const,
+            name: entities.nearbyBoutique.name,
+            data: entities.nearbyBoutique,
+          };
+          walkInteractTargetRef.current = newTarget;
+          setWalkInteractTarget(newTarget);
         } else if (entities.busDistance < 4.5) {
           const newTarget = {
             type: 'BUS' as const,
@@ -2353,6 +2433,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (walkInteractTargetRef.current) {
         walkInteractTargetRef.current = null;
         setWalkInteractTarget(null);
+      }
+
+      // 3B. Eko Drip 3D Boutique Apron Pull-Up Detection (z ≈ 360m)
+      const boutiqueZone = engineRef.current ? engineRef.current.getIntersectingBoutiqueZone() : null;
+      if (boutiqueZone && !sim.isSteppedDown && sim.speed < 8) {
+        if (!parkedBoutiqueRef.current || parkedBoutiqueRef.current.id !== boutiqueZone.id) {
+          parkedBoutiqueRef.current = boutiqueZone;
+          setParkedBoutique(boutiqueZone);
+          addFeedMessage(`👕 ${boutiqueZone.name.toUpperCase()}: Step out & walk inside the boutique to try on outfits in 3D!`);
+        }
+      } else if (parkedBoutiqueRef.current && (!boutiqueZone || sim.isSteppedDown || sim.speed >= 8)) {
+        parkedBoutiqueRef.current = null;
+        setParkedBoutique(null);
       }
 
       // 3C. OSHODI NPC BRT STATION DETECTION (THREE.Box3 Zone Intersection)
@@ -3008,6 +3101,220 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
+      // 5A-3. PASSENGER BUS-STOP DELAY -> ANGST & PIDGIN CURSING (Onboard + Waiting Commuters)
+      if (!isStoryDriveActive && !sim.finished) {
+        const onboardList = currentGameState.bus.passengers || [];
+        const isStalling = sim.isSteppedDown || sim.speed < 18;
+        if (onboardList.length > 0) {
+          onboardList.forEach((p) => {
+            if (alightedProcessedIdsRef.current.has(p.id) || overrunProcessedRef.current.has(p.id)) return;
+            const destJ = juncs.find((j) =>
+              p.destinationUid
+                ? j.uid === p.destinationUid
+                : p.destination === j.destinationTag ||
+                  (p.destination && j.name.toLowerCase().includes(p.destination.toLowerCase()))
+            );
+            const distToDest = destJ ? Math.max(0, destJ.distanceMarkerMeters - sim.distanceTraveled) : 999;
+            if (distToDest > 45) {
+              const prevElapsed = paxDelayAccRef.current[p.id] ?? (p.rideElapsedSec || 0);
+              const mult = sim.isSteppedDown ? 1.55 : sim.speed < 5 ? 1.35 : sim.speed < 18 ? 1.0 : 0.45;
+              paxDelayAccRef.current[p.id] = prevElapsed + dt * mult;
+            }
+          });
+        }
+
+        // Track if driver wastes too much time approaching an uncleared bus stop with waiting commuters
+        const upcomingStop = juncs[sim.activeJunctionIndex];
+        const nextAngstyUids: string[] = [];
+        if (upcomingStop && !upcomingStop.cleared && upcomingStop.waitingPassengersCount > 0) {
+          const distToStop = upcomingStop.distanceMarkerMeters - sim.distanceTraveled;
+          if (distToStop > 22 && distToStop < 190 && (sim.speed < 14 || sim.isSteppedDown)) {
+            const wasted = (stopWasteAccRef.current[upcomingStop.uid] || 0) + dt;
+            stopWasteAccRef.current[upcomingStop.uid] = wasted;
+            if (wasted >= 7.0) {
+              nextAngstyUids.push(upcomingStop.uid);
+            }
+          } else {
+            stopWasteAccRef.current[upcomingStop.uid] = 0;
+          }
+        }
+        angstyStopUidsRef.current = nextAngstyUids;
+
+        // Sync angst / patience drain / curses at ~1 Hz so React stays silky smooth
+        angstSyncAccRef.current += dt;
+        if (angstSyncAccRef.current >= 1.0) {
+          const stepSec = angstSyncAccRef.current;
+          angstSyncAccRef.current = 0;
+          const nowMs = performance.now();
+
+          if (onboardList.length > 0) {
+            let anyPatienceOrMoodChanged = false;
+            const bailedIds = new Set<string>();
+            let newlyCursedSample: {
+              speaker: string;
+              destination: string;
+              quote: string;
+              level: 'ANGSTY' | 'FURIOUS';
+            } | null = null;
+
+            const updatedPax = onboardList.map((p) => {
+              const elapsed = paxDelayAccRef.current[p.id] ?? (p.rideElapsedSec || 0);
+              const destJ = juncs.find((j) =>
+                p.destinationUid
+                  ? j.uid === p.destinationUid
+                  : p.destination === j.destinationTag ||
+                    (p.destination && j.name.toLowerCase().includes(p.destination.toLowerCase()))
+              );
+              const distToDest = destJ ? Math.max(0, destJ.distanceMarkerMeters - sim.distanceTraveled) : 999;
+              const wastingTime = distToDest > 45 && (isStalling || elapsed > 26);
+
+              if (!wastingTime && elapsed <= 26) {
+                return p;
+              }
+
+              const drainPerSec =
+                sim.isSteppedDown ? 2.6 : sim.speed < 5 ? 2.1 : sim.speed < 18 ? 1.4 : elapsed > 34 ? 1.3 : 0;
+              if (drainPerSec <= 0) return p;
+
+              anyPatienceOrMoodChanged = true;
+              const nextPat = Math.max(0, p.patience - drainPerSec * stepSec);
+              const nextLevel: 'CALM' | 'ANGSTY' | 'FURIOUS' =
+                nextPat < 36 ? 'FURIOUS' : nextPat < 70 ? 'ANGSTY' : 'CALM';
+              const nextSat: Passenger['satisfaction'] = nextPat >= 70 ? 'HAPPY' : nextPat >= 35 ? 'NEUTRAL' : 'ANGRY';
+
+              if (nextPat <= 0) {
+                bailedIds.add(p.id);
+              }
+
+              let nextSpeech = p.lastSpeech;
+              let nextLastAngst = p.lastAngstAtSec ?? -99;
+              if (nextLevel !== 'CALM' && elapsed - nextLastAngst >= 7.5 && !bailedIds.has(p.id)) {
+                nextLastAngst = elapsed;
+                const stopLabel = destJ ? destJ.name : p.destination;
+                const angstyQuotes = [
+                  `Oga driver, move dis bus na! ${stopLabel} don far!`,
+                  `Why you dey waste time for road?! Time dey go o!`,
+                  `Abeg step on gas! My Oga go query me for work!`,
+                ];
+                const furiousQuotes = [
+                  `Werey driver! Which kind mumu delay be dis?! Drop us for ${stopLabel}!`,
+                  `Oloshi! Are we sleeping inside bus?! Move dis motor now!`,
+                  `Na craze dey worry you?! Person dey rush you dey crawl!`,
+                ];
+                const pool = nextLevel === 'FURIOUS' ? furiousQuotes : angstyQuotes;
+                nextSpeech = pool[Math.floor(Math.random() * pool.length)];
+                if (!newlyCursedSample && nowMs - lastCurseBubbleAtRef.current > 6500) {
+                  newlyCursedSample = {
+                    speaker: p.name,
+                    destination: stopLabel,
+                    quote: nextSpeech,
+                    level: nextLevel,
+                  };
+                }
+              }
+
+              return {
+                ...p,
+                patience: nextPat,
+                satisfaction: nextSat,
+                rideElapsedSec: elapsed,
+                angstLevel: nextLevel,
+                lastAngstAtSec: nextLastAngst,
+                lastSpeech: nextSpeech,
+              };
+            });
+
+            if (newlyCursedSample) {
+              lastCurseBubbleAtRef.current = nowMs;
+              const sample = newlyCursedSample as {
+                speaker: string;
+                destination: string;
+                quote: string;
+                level: 'ANGSTY' | 'FURIOUS';
+              };
+              setActiveCurseBubble({ id: Date.now(), ...sample });
+              if (curseBubbleTimerRef.current !== null) window.clearTimeout(curseBubbleTimerRef.current);
+              curseBubbleTimerRef.current = window.setTimeout(() => {
+                setActiveCurseBubble(null);
+                curseBubbleTimerRef.current = null;
+              }, 4400);
+              soundEngine.playDoorSlap();
+              addFeedMessage(
+                `${sample.level === 'FURIOUS' ? '🤬' : '😤'} ${sample.speaker} (→ ${sample.destination}): "${sample.quote}"`
+              );
+            }
+
+            if (bailedIds.size > 0) {
+              const bailedCount = bailedIds.size;
+              const keptAfterBail = updatedPax.filter((p) => !bailedIds.has(p.id));
+              bailedIds.forEach((id) => delete paxDelayAccRef.current[id]);
+              passengersLostRef.current += bailedCount;
+              sim.comfort = Math.max(10, sim.comfort - 7 * bailedCount);
+              const nextCred = Math.max(0, currentGameState.streetCred - bailedCount);
+              currentGameState.streetCred = nextCred;
+              currentGameState.bus = { ...currentGameState.bus, passengers: keptAfterBail };
+              passengersCountRef.current = keptAfterBail.length;
+              onUpdateSave?.({ streetCred: nextCred });
+              soundEngine.playHorn(false);
+              triggerCashToast(-bailedCount, `🤬 ${bailedCount} Passenger Bailed! (-${bailedCount} Cred)`);
+              addFeedMessage(
+                `🤬 DELAY BAILOUT: "Mumu driver, I dey waka go!" ${bailedCount} passenger(s) cursed out & walked off (-${bailedCount} Street Cred).`
+              );
+              setGameState((prev) => ({
+                ...prev,
+                streetCred: Math.max(0, prev.streetCred - bailedCount),
+                bus: {
+                  ...prev.bus,
+                  passengers: keptAfterBail,
+                },
+              }));
+            } else if (anyPatienceOrMoodChanged) {
+              sim.comfort = Math.max(15, sim.comfort - 0.6);
+              currentGameState.bus = { ...currentGameState.bus, passengers: updatedPax };
+              setGameState((prev) => ({
+                ...prev,
+                bus: {
+                  ...prev.bus,
+                  passengers: updatedPax,
+                },
+              }));
+            }
+          }
+
+          // Waiting stop frustration if stalling outside an upcoming stop > 14s
+          if (nextAngstyUids.length > 0 && upcomingStop) {
+            const wastedSec = stopWasteAccRef.current[upcomingStop.uid] || 0;
+            if (wastedSec >= 14.0) {
+              stopWasteAccRef.current[upcomingStop.uid] = 7.2; // Keep angsty & repeat every ~7s
+              if (nowMs - lastCurseBubbleAtRef.current > 6500) {
+                lastCurseBubbleAtRef.current = nowMs;
+                const stopQuote = 'Oga come pick us na! Sun dey burn us for bus stop, you dey dull!';
+                setActiveCurseBubble({
+                  id: Date.now(),
+                  speaker: `${upcomingStop.name} Commuters`,
+                  destination: 'Bus Stop Queue',
+                  quote: stopQuote,
+                  level: 'ANGSTY',
+                });
+                if (curseBubbleTimerRef.current !== null) window.clearTimeout(curseBubbleTimerRef.current);
+                curseBubbleTimerRef.current = window.setTimeout(() => {
+                  setActiveCurseBubble(null);
+                  curseBubbleTimerRef.current = null;
+                }, 4200);
+                addFeedMessage(`😤 ${upcomingStop.name}: "${stopQuote}" (1 commuter left the stop!)`);
+              }
+              setGameState((prev) => ({
+                ...prev,
+                junctions: prev.junctions.map((j) => {
+                  if (j.uid !== upcomingStop.uid || j.waitingPassengersCount <= 1) return j;
+                  return { ...j, waitingPassengersCount: j.waitingPassengersCount - 1 };
+                }),
+              }));
+            }
+          }
+        }
+      }
+
       // 5B. Police Checkpoint Rules: NO money collected in Daytime; Side Streets evade highway patrol; Night Patrol 50-50 settlement
       if (!sim.isSteppedDown && !activeCheckpointBribeRef.current && engineRef.current) {
         const nearbyCp = engineRef.current.getNearbyPoliceCheckpoint(sim.distanceTraveled);
@@ -3083,7 +3390,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               steeringWheelAngleDeg: sim.steeringAngle,
               laneOffsetMeters: sim.laneOffset,
               headingYaw: sim.headingYaw,
-              walkThirdPerson: walkThirdPersonRef.current,
+              walkThirdPerson: walkCameraModeRef.current !== 'EYES',
+              walkCameraMode: walkCameraModeRef.current,
+              equippedOutfitId: previewOutfitIdRef.current || equippedOutfitId,
+              angstyStopUids: angstyStopUidsRef.current,
               gear: inp.gear,
               isBraking: inp.brake,
               cameraMode: cameraModeRef.current,
@@ -3706,15 +4016,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <Car className="w-3 h-3 text-amber-400 shrink-0" />
                     <span>Story Drive · No Passengers</span>
                   </div>
-                ) : (
-                  <button
-                    onClick={() => setShowPassengersDrawer((v) => !v)}
-                    className="h-6 px-2.5 rounded-full bg-stone-950/90 border border-white/15 shadow-lg flex items-center gap-1.5 text-[10px] font-semibold text-white hover:bg-stone-900 active:scale-95 transition-transform"
-                  >
-                    <Car className="w-3 h-3 text-emerald-400 shrink-0" />
-                    <span>Passengers ({passengersList.length}/{busCapacity})</span>
-                  </button>
-                )}
+                ) : (() => {
+                  const hasFurious = passengersList.some((p) => p.angstLevel === 'FURIOUS');
+                  const hasAngsty = passengersList.some((p) => p.angstLevel === 'ANGSTY');
+                  return (
+                    <button
+                      onClick={() => setShowPassengersDrawer((v) => !v)}
+                      className={`h-6 px-2.5 rounded-full border shadow-lg flex items-center gap-1.5 text-[10px] font-semibold hover:bg-stone-900 active:scale-95 transition-transform ${
+                        hasFurious
+                          ? 'bg-rose-950/95 border-rose-400 text-rose-200'
+                          : hasAngsty
+                          ? 'bg-amber-950/95 border-amber-400 text-amber-200'
+                          : 'bg-stone-950/90 border-white/15 text-white'
+                      }`}
+                    >
+                      <Car className={`w-3 h-3 shrink-0 ${hasFurious ? 'text-rose-400' : hasAngsty ? 'text-amber-400' : 'text-emerald-400'}`} />
+                      <span>
+                        Passengers ({passengersList.length}/{busCapacity})
+                        {hasFurious ? ' 🤬' : hasAngsty ? ' 😤' : ''}
+                      </span>
+                    </button>
+                  );
+                })()}
 
                 {/* Stacked Pill 2: Nitro Boost / Overtake */}
                 {!isSteppedDown && (
@@ -3881,11 +4204,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             className="flex flex-col gap-1 px-2 py-1.5 rounded-lg bg-stone-900/90 border border-white/10 text-[10px]"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-white font-semibold truncate">{pax.name}</span>
+                              <span className="text-white font-semibold truncate flex items-center gap-1.5">
+                                <span>{pax.name}</span>
+                                {pax.angstLevel === 'FURIOUS' && (
+                                  <span className="px-1 py-0.5 rounded bg-rose-500/25 text-rose-300 text-[8px] font-mono font-black">
+                                    🤬 FURIOUS
+                                  </span>
+                                )}
+                                {pax.angstLevel === 'ANGSTY' && (
+                                  <span className="px-1 py-0.5 rounded bg-amber-500/25 text-amber-300 text-[8px] font-mono font-black">
+                                    😤 ANGSTY
+                                  </span>
+                                )}
+                              </span>
                               <span className="text-amber-300 font-mono truncate">
                                 → {destStop?.name || pax.destination}
                               </span>
                             </div>
+                            {pax.lastSpeech && pax.angstLevel && pax.angstLevel !== 'CALM' && (
+                              <div className="text-[9px] italic text-rose-200/90 leading-tight truncate">
+                                &ldquo;{pax.lastSpeech}&rdquo;
+                              </div>
+                            )}
                             <div className="flex items-center gap-2">
                               <div className="flex-1 h-1 bg-stone-950 rounded-full overflow-hidden">
                                 <div
@@ -4062,6 +4402,55 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   DECLINE
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Passenger Delay Curse Bubble */}
+          {activeCurseBubble && !isBoutiqueOpen && (
+            <div
+              key={activeCurseBubble.id}
+              className={`w-full rounded-2xl px-3.5 py-2 shadow-2xl border-2 flex items-start gap-2.5 ${
+                activeCurseBubble.level === 'FURIOUS'
+                  ? 'bg-rose-950/96 border-rose-400 text-rose-100'
+                  : 'bg-amber-950/95 border-amber-400 text-amber-100'
+              }`}
+            >
+              <span className="text-xl shrink-0 leading-none mt-0.5">
+                {activeCurseBubble.level === 'FURIOUS' ? '🤬' : '😤'}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[9px] font-mono font-black uppercase tracking-wider opacity-90 truncate">
+                  {activeCurseBubble.speaker} · {activeCurseBubble.destination}
+                </div>
+                <div className="text-[11px] font-bold leading-snug">
+                  &ldquo;{activeCurseBubble.quote}&rdquo;
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Parked outside Eko Drip 3D Boutique Prompt */}
+          {parkedBoutique && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border-2 border-emerald-400 rounded-2xl p-3 shadow-2xl flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-xl shrink-0">
+                  👕
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono font-black text-emerald-400 uppercase tracking-wide truncate">
+                    👕 {parkedBoutique.name} ({BOUTIQUE_LOCATION_METERS}m)
+                  </div>
+                  <div className="text-xs text-white font-bold truncate">
+                    Step out &amp; walk inside to try 3D outfits
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={toggleStepDown}
+                className="px-3 py-2 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer shrink-0"
+              >
+                <span>🚶 STEP OUT</span>
+              </button>
             </div>
           )}
 
@@ -4337,8 +4726,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* 💬 ON-FOOT SERVICE INTERACTION PROMPT */}
-      {!hideDrivingHud && isSteppedDown && walkInteractTarget && (
+      {!hideDrivingHud && !isBoutiqueOpen && isSteppedDown && walkInteractTarget && (
         <div className="absolute bottom-[206px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-2 w-[90vw] max-w-sm">
+          {walkInteractTarget.type === 'BOUTIQUE' && (
+            <button
+              onClick={() => {
+                setWalkCameraMode('THIRD_PERSON');
+                walkCameraModeRef.current = 'THIRD_PERSON';
+                setIsBoutiqueOpen(true);
+              }}
+              className="px-6 py-3 bg-gradient-to-r from-emerald-500 via-teal-500 to-amber-400 hover:from-emerald-400 hover:to-amber-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(16,185,129,0.7)] border-2 border-white flex items-center gap-2.5 tracking-wide cursor-pointer"
+            >
+              <Shirt className="w-4 h-4 shrink-0" />
+              <span>TRY OUTFITS &amp; SHOP 3D WARDROBE</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
           {walkInteractTarget.type === 'BANK' && (
             <button
               onClick={() => onOpenPosOrBank?.('BANK_HALL')}
@@ -4412,7 +4815,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               onClick={() => setIsPoliceModalOpen(true)}
               className="px-6 py-3 bg-gradient-to-r from-rose-700 via-stone-900 to-blue-800 hover:from-rose-600 hover:to-blue-700 active:scale-95 text-white font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(225,29,72,0.7)] border-2 border-amber-300 flex items-center gap-2.5 animate-bounce tracking-wide"
             >
-              <span>🚨 ENTER POLICE & LASTMA DESK (OFFICER ADEBAYO & MARSHAL BALOGUN)</span>
+              <span>🚨 ENTER POLICE &amp; LASTMA DESK (OFFICER ADEBAYO &amp; MARSHAL BALOGUN)</span>
               <span className="px-2 py-0.5 rounded bg-black/40 text-[10px] font-mono text-amber-300">[E]</span>
             </button>
           )}
@@ -4845,8 +5248,43 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
+      {/* ═══════ WALK CAMERA MODE SWITCHER (ABOVE / INSIDE / EYES) ═══════ */}
+      {!hideDrivingHud && isSteppedDown && !isBoutiqueOpen && !isDashHidden && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="fixed right-3 top-1/2 -translate-y-1/2 z-[65] pointer-events-auto rounded-2xl bg-stone-950/92 border border-white/15 shadow-2xl p-1.5 flex flex-col items-center gap-1.5"
+        >
+          {([
+            { id: 'ABOVE' as WalkCameraMode, label: 'Above', icon: Home },
+            { id: 'THIRD_PERSON' as WalkCameraMode, label: 'Inside', icon: User },
+            { id: 'EYES' as WalkCameraMode, label: 'Eyes', icon: Eye },
+          ]).map((opt) => {
+            const Icon = opt.icon;
+            const active = walkCameraMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  walkCameraModeRef.current = opt.id;
+                  setWalkCameraMode(opt.id);
+                }}
+                className={`w-14 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+                  active
+                    ? 'bg-violet-300 text-stone-950 font-black shadow-md'
+                    : 'text-stone-200 hover:bg-white/10'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span className="text-[10px] font-bold leading-none">{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* ═══════ PORTRAIT BOTTOM CONTROL DOCK (STEERING LEFT · TELEMETRY & PEDALS RIGHT) ═══════ */}
-      {!hideDrivingHud && (
+      {!hideDrivingHud && !isBoutiqueOpen && (
       <div
         onPointerDown={(e) => e.stopPropagation()}
         onPointerMove={(e) => e.stopPropagation()}
@@ -5183,7 +5621,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* ═══════ ON-FOOT WALK MODE ACTION BAR (Cleanly positioned above bottom controls, never overlapping Waybill or Top HUD) ═══════ */}
-      {!hideDrivingHud && isSteppedDown && (
+      {!hideDrivingHud && isSteppedDown && !isBoutiqueOpen && (
         <div className="absolute bottom-[152px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 bg-stone-950/92 border border-amber-400/70 rounded-2xl px-2.5 py-1.5 shadow-2xl w-[94vw] max-w-md">
           <button
             onClick={() => {
@@ -5201,6 +5639,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             className="px-2.5 py-1 bg-stone-800 hover:bg-stone-700 text-amber-300 border border-amber-400/50 rounded-full text-[10px] font-mono font-bold active:scale-95 cursor-pointer"
           >
             {isKekeRide ? '🎯 FACE KEKE' : '🎯 FACE BUS'}
+          </button>
+          <button
+            onClick={() => {
+              setWalkCameraMode('THIRD_PERSON');
+              walkCameraModeRef.current = 'THIRD_PERSON';
+              setIsBoutiqueOpen(true);
+            }}
+            className="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/50 rounded-full text-[10px] font-mono font-bold active:scale-95 cursor-pointer flex items-center gap-1"
+          >
+            <Shirt className="w-3 h-3" />
+            <span>WARDROBE</span>
           </button>
           {!isKekeRide && (
             <>
@@ -5244,6 +5693,49 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           </button>
         </div>
       )}
+
+      {/* 👕 EKO DRIP 3D BOUTIQUE WARDROBE DOCK (Non-occluding bottom dock so upper 60% spins 3D avatar) */}
+      <BoutiqueWardrobeModal
+        isOpen={isBoutiqueOpen}
+        walletNaira={gameState.walletNaira}
+        ownedOutfitIds={ownedOutfitIds}
+        equippedOutfitId={equippedOutfitId}
+        previewOutfitId={previewOutfitId}
+        onPreviewOutfit={(id) => {
+          setPreviewOutfitId(id);
+          previewOutfitIdRef.current = id;
+          engineRef.current?.setPlayerOutfit(id);
+        }}
+        onEquipOutfit={(id) => {
+          setPreviewOutfitId(null);
+          previewOutfitIdRef.current = null;
+          onEquipOutfit?.(id);
+          engineRef.current?.setPlayerOutfit(id);
+          soundEngine.playCoin();
+          const chosen = PLAYER_OUTFITS.find((o) => o.id === id);
+          triggerCashToast(0, `👕 Equipped ${chosen?.name || 'Outfit'}!`);
+          addFeedMessage(`👕 WARDROBE UPDATED: Now rocking ${chosen?.name || id} on street & in vehicle!`);
+        }}
+        onBuyOutfit={(outfit) => {
+          const ok = onBuyOutfit ? onBuyOutfit(outfit) : false;
+          if (ok) {
+            setPreviewOutfitId(null);
+            previewOutfitIdRef.current = null;
+            engineRef.current?.setPlayerOutfit(outfit.id);
+            soundEngine.playUpgradeChime();
+            soundEngine.playCoin();
+            triggerCashToast(-outfit.priceNaira, `👕 Bought ${outfit.name}!`);
+            addFeedMessage(`🛍️ EKO DRIP BOUTIQUE: Purchased & equipped ${outfit.name} (-₦${outfit.priceNaira.toLocaleString()})!`);
+          }
+          return ok;
+        }}
+        onClose={() => {
+          setIsBoutiqueOpen(false);
+          setPreviewOutfitId(null);
+          previewOutfitIdRef.current = null;
+          engineRef.current?.setPlayerOutfit(equippedOutfitId);
+        }}
+      />
 
       {/* NPC Modal */}
       {activeNpc && (

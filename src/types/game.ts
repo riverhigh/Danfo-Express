@@ -48,6 +48,30 @@ export type LagosDestination =
   | 'Lekki Phase 1 Toll Gate'
   | 'CMS Marina Terminal';
 
+export type WalkCameraMode = 'THIRD_PERSON' | 'ABOVE' | 'EYES';
+
+export type HairStyleId = 'SHORT_FADE' | 'DREADS' | 'LONG_SLEEK' | 'AFRO_PUFF' | 'CAP' | 'FILA' | 'FEDORA';
+
+export interface PlayerOutfit {
+  id: string;
+  name: string;
+  category: 'SUIT' | 'STREET' | 'TRADITIONAL' | 'RESORT';
+  priceNaira: number;
+  description: string;
+  topColor: string;
+  accentColor: string;
+  pantsColor: string;
+  shoeColor: string;
+  shoeSoleColor: string;
+  hairStyle: HairStyleId;
+  hairColor: string;
+  hasShades?: boolean;
+  hasChain?: boolean;
+  isShorts?: boolean;
+  isRobe?: boolean;
+  isBlazer?: boolean;
+}
+
 export interface Passenger {
   id: string;
   name: string;
@@ -69,6 +93,10 @@ export interface Passenger {
   hasBootCargo?: boolean;
   luggageItem?: string;
   cargoFee?: number;
+  rideElapsedSec?: number;
+  lastAngstAtSec?: number;
+  angstLevel?: 'CALM' | 'ANGSTY' | 'FURIOUS';
+  lastSpeech?: string;
 }
 
 export interface BusUpgrades {

@@ -14,6 +14,9 @@ const busStopSignTextureCache = new Map<string, THREE.CanvasTexture>();
 const bankSignTextureCache = new Map<string, THREE.CanvasTexture>();
 const highwayGantryTextureCache = new Map<string, THREE.CanvasTexture>();
 const roundaboutSignTextureCache = new Map<string, THREE.CanvasTexture>();
+const boutiqueSignTextureCache = new Map<string, THREE.CanvasTexture>();
+let cachedHardwoodFloorTex: THREE.CanvasTexture | null = null;
+let cachedBoutiqueRugTex: THREE.CanvasTexture | null = null;
 const sharedTextureSet = new Set<THREE.Texture>();
 
 function registerSharedTexture(tex: THREE.CanvasTexture): THREE.CanvasTexture {
@@ -755,3 +758,138 @@ export function createRoundaboutSignTexture(
   roundaboutSignTextureCache.set(name, tex);
   return tex;
 }
+
+export function createHardwoodFloorTexture(): THREE.CanvasTexture {
+  if (cachedHardwoodFloorTex) return cachedHardwoodFloorTex;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#8b5a2b';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const plankCols = 8;
+  const plankRows = 4;
+  const plankW = 512 / plankCols;
+  const plankH = 512 / plankRows;
+  const tones = ['#946032', '#7e4e24', '#8b572a', '#9c6737', '#754820'];
+
+  for (let col = 0; col < plankCols; col++) {
+    const stagger = (col % 2) * (plankH * 0.5);
+    for (let row = -1; row <= plankRows; row++) {
+      const y = row * plankH + stagger;
+      const x = col * plankW;
+      ctx.fillStyle = tones[(col * 3 + row + 5) % tones.length];
+      ctx.fillRect(x + 1, y + 1, plankW - 2, plankH - 2);
+
+      ctx.strokeStyle = 'rgba(42, 22, 10, 0.22)';
+      ctx.lineWidth = 1;
+      for (let g = 0; g < 6; g++) {
+        const gx = x + 6 + g * ((plankW - 12) / 5);
+        ctx.beginPath();
+        ctx.moveTo(gx, y + 2);
+        ctx.bezierCurveTo(gx + 3, y + plankH * 0.35, gx - 3, y + plankH * 0.65, gx, y + plankH - 2);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = '#3f2310';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 0.5, y + 0.5, plankW - 1, plankH - 1);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3.5, 4.5);
+  cachedHardwoodFloorTex = registerSharedTexture(tex);
+  return cachedHardwoodFloorTex;
+}
+
+export function createBoutiqueRugTexture(): THREE.CanvasTexture {
+  if (cachedBoutiqueRugTex) return cachedBoutiqueRugTex;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 512, 512);
+
+  // Outer mint/emerald rim
+  ctx.beginPath();
+  ctx.arc(256, 256, 248, 0, Math.PI * 2);
+  ctx.fillStyle = '#34d399';
+  ctx.fill();
+
+  // Deep forest green ring
+  ctx.beginPath();
+  ctx.arc(256, 256, 224, 0, Math.PI * 2);
+  ctx.fillStyle = '#064e3b';
+  ctx.fill();
+
+  // Vibrant gold-yellow inner medallion
+  ctx.beginPath();
+  ctx.arc(256, 256, 176, 0, Math.PI * 2);
+  ctx.fillStyle = '#facc15';
+  ctx.fill();
+
+  // Stylized teardrop speech/pin motif matching Eko Drip boutique floor emblem
+  ctx.beginPath();
+  ctx.ellipse(246, 256, 108, 62, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#064e3b';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(298, 256, 36, 0, Math.PI * 2);
+  ctx.fillStyle = '#facc15';
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedBoutiqueRugTex = registerSharedTexture(tex);
+  return cachedBoutiqueRugTex;
+}
+
+export function createBoutiqueSignTexture(
+  title: string = 'EKO DRIP BOUTIQUE',
+  sub: string = 'LAGOS STREETWEAR • SUITS • AGBADA'
+): THREE.CanvasTexture {
+  const key = `${title}|${sub}`;
+  const existing = boutiqueSignTextureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 1024, 0);
+  grad.addColorStop(0, '#09090b');
+  grad.addColorStop(0.5, '#064e3b');
+  grad.addColorStop(1, '#09090b');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 256);
+
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 1004, 236);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#facc15';
+  ctx.font = '900 58px sans-serif';
+  ctx.fillText(title, 512, 118);
+
+  ctx.fillStyle = '#34d399';
+  ctx.font = 'bold 28px monospace';
+  ctx.fillText(sub, 512, 188);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  registerSharedTexture(tex);
+  boutiqueSignTextureCache.set(key, tex);
+  return tex;
+}
+
