@@ -66,7 +66,7 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
   const ensureSocket = (): Socket => {
     if (socketInstance) {
       if (!socketInstance.connected && !socketInstance.active) {
-        set({ connecting: true });
+        set({ connecting: true, connectionError: null });
         socketInstance.connect();
       }
       return socketInstance;
@@ -75,14 +75,18 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
     set({ connecting: true, connectionError: null });
     const socket = io({
       path: '/socket.io',
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
+      upgrade: true,
+      rememberUpgrade: false,
+      timeout: 20000,
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
-      reconnectionDelayMax: 5000,
+      reconnectionDelayMax: 4000,
     });
 
     socket.on('connect', () => {
+      lastTelemetrySentAt = 0;
       set({
         connected: true,
         connecting: false,
@@ -106,6 +110,10 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
           }
         });
       }
+    });
+
+    socket.io.on('reconnect_attempt', () => {
+      set({ connecting: true });
     });
 
     socket.on('disconnect', () => {
@@ -192,7 +200,13 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
       return new Promise<JoinServerAck>((resolve) => {
         const socket = ensureSocket();
         lastJoinPayload = payload;
+        lastTelemetrySentAt = 0;
         set({ lastJoinError: null });
+
+        if (!socket.connected) {
+          set({ connecting: true });
+          socket.connect();
+        }
 
         const emitJoin = () => {
           socket.emit('server:join', payload, (ack: JoinServerAck) => {
@@ -202,7 +216,11 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
               resolve({ ok: false, error: errMsg });
               return;
             }
+            lastTelemetrySentAt = 0;
             set({
+              connected: true,
+              connecting: false,
+              connectionError: null,
               activeServerId: ack.snapshot.server.id,
               localPlayerId: ack.playerId || socket.id || null,
               roomSnapshot: ack.snapshot,
@@ -218,10 +236,10 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
         } else {
           const timeout = window.setTimeout(() => {
             socket.off('connect', onConnectOnce);
-            const errMsg = 'Timed out connecting to Lagos multiplayer server.';
-            set({ lastJoinError: errMsg });
+            const errMsg = 'Timed out connecting to Lagos multiplayer server. Tap Retry or check connection.';
+            set({ lastJoinError: errMsg, connecting: false });
             resolve({ ok: false, error: errMsg });
-          }, 6000);
+          }, 12000);
           const onConnectOnce = () => {
             window.clearTimeout(timeout);
             emitJoin();

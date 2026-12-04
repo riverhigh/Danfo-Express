@@ -335,6 +335,7 @@ export class ThreeDrivingEngine {
       busId: string;
     }
   > = new Map();
+  private remotePlayersList: MultiplayerPlayerState[] = [];
   private npcBeamGeo: THREE.CylinderGeometry | null = null;
   private npcBeamMat: THREE.MeshBasicMaterial | null = null;
   private npcPoolGeo: THREE.PlaneGeometry | null = null;
@@ -821,6 +822,29 @@ export class ThreeDrivingEngine {
       if (this.roadManager) {
         this.roadManager.update(startX, startZ, 0.016);
       }
+    }
+  }
+
+  public resetPlayerAt(targetX: number, targetZ: number, headingYaw: number = 0) {
+    if (!this.busRoot) return;
+    const safeX = Number.isFinite(targetX) ? targetX : -19.5;
+    const safeZ = Number.isFinite(targetZ) ? targetZ : 0;
+    const safeYaw = Number.isFinite(headingYaw) ? headingYaw : 0;
+    const groundY = 0.85 + this.getSurfaceHeightAt(safeX, safeZ);
+    this.busRoot.position.set(safeX, groundY, safeZ);
+    this.busRoot.rotation.set(0, safeYaw, 0);
+    this.busHeadingYaw = safeYaw;
+    this.lastBusPosX = safeX;
+    this.lastBusPosZ = safeZ;
+    if (this.rapierPhysics && this.rapierPhysics.isReady()) {
+      this.rapierPhysics.teleport(safeX, 0.85, safeZ, safeYaw);
+    }
+    this.driverWalkPos.set(safeX - 2.0, 0, safeZ);
+    if (this.driverCharacterGroup) {
+      this.driverCharacterGroup.position.set(safeX - 2.0, 0, safeZ);
+    }
+    if (this.roadManager) {
+      this.roadManager.update(safeX, safeZ, 0.016);
     }
   }
 
@@ -11972,6 +11996,50 @@ export class ThreeDrivingEngine {
       }
     });
 
+    // Live Remote Multiplayer Players (Cyan/Emerald Beacons + Off-Radar Directional Arrows)
+    for (const rp of this.remotePlayersList) {
+      const dz = rp.z - busZ;
+      const rx = Math.min(w - 10, Math.max(10, cx - (rp.x - busX) * pxPerMeter));
+      if (dz > 115) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(rx, 4);
+        ctx.lineTo(rx - 5.5, 13);
+        ctx.lineTo(rx + 5.5, 13);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (dz < -42) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(rx, h - 4);
+        ctx.lineTo(rx - 5.5, h - 13);
+        ctx.lineTo(rx + 5.5, h - 13);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        const ry = cy - dz * pxPerMeter;
+        ctx.fillStyle = '#22d3ee';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(rx, ry, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#042f2e';
+        ctx.font = 'bold 7.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText((rp.name || 'P').slice(0, 1).toUpperCase(), rx, ry + 0.5);
+      }
+    }
+
     // Player Bus Arrow
     ctx.save();
     ctx.translate(cx, cy);
@@ -13180,12 +13248,15 @@ export class ThreeDrivingEngine {
     dt: number
   ) {
     if (this.isDisposed) return;
+    const activeOthers = remotePlayers.filter((p) => Boolean(p.playerId) && p.playerId !== localPlayerId);
+    this.remotePlayersList = activeOthers;
+    if (activeOthers.length === 0 && this.remotePlayersMap.size === 0) return;
+
     const activeIds = new Set<string>();
     const clampedDt = Math.min(0.1, Math.max(0.008, dt));
     const lerpAlpha = 1 - Math.exp(-clampedDt * 10);
 
-    for (const p of remotePlayers) {
-      if (!p.playerId || p.playerId === localPlayerId) continue;
+    for (const p of activeOthers) {
       activeIds.add(p.playerId);
 
       let entry = this.remotePlayersMap.get(p.playerId);
@@ -13199,6 +13270,14 @@ export class ThreeDrivingEngine {
         const vehicleMesh = this.buildRemoteVehicleMesh(p.busId, p.colorHex || '#facc15', p.name);
         group.add(vehicleMesh);
 
+        // Distinct cyan rooftop multiplayer beacon so real drivers stand out from NPC traffic
+        const beaconMesh = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.24, 0),
+          new THREE.MeshBasicMaterial({ color: 0x22d3ee })
+        );
+        beaconMesh.position.set(0, 2.72, 0);
+        group.add(beaconMesh);
+
         const labelCanvas = document.createElement('canvas');
         labelCanvas.width = 360;
         labelCanvas.height = 92;
@@ -13211,8 +13290,9 @@ export class ThreeDrivingEngine {
           depthTest: false,
         });
         const labelSprite = new THREE.Sprite(spriteMat);
-        labelSprite.position.set(0, 3.6, 0);
-        labelSprite.scale.set(4.5, 1.15, 1);
+        labelSprite.position.set(0, 3.65, 0);
+        labelSprite.scale.set(4.6, 1.18, 1);
+        labelSprite.renderOrder = 12;
         group.add(labelSprite);
 
         const groundY = this.getSurfaceHeightAt(p.x, p.z);
@@ -13284,6 +13364,7 @@ export class ThreeDrivingEngine {
       this.roadManager.dispose();
     }
     this.remotePlayersMap.clear();
+    this.remotePlayersList = [];
     try {
       const disposedGeos = new Set<THREE.BufferGeometry>();
       const disposedMats = new Set<THREE.Material>();

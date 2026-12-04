@@ -136,6 +136,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
   const mpConnected = useMultiplayerStore((s) => s.connected);
   const mpConnecting = useMultiplayerStore((s) => s.connecting);
+  const mpConnectionError = useMultiplayerStore((s) => s.connectionError);
   const mpServers = useMultiplayerStore((s) => s.servers);
   const mpActiveServerId = useMultiplayerStore((s) => s.activeServerId);
   const mpLocalPlayerId = useMultiplayerStore((s) => s.localPlayerId);
@@ -143,6 +144,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const mpChatMessages = useMultiplayerStore((s) => s.chatMessages);
   const mpInteractions = useMultiplayerStore((s) => s.interactions);
   const mpLastJoinError = useMultiplayerStore((s) => s.lastJoinError);
+  const mpConnect = useMultiplayerStore((s) => s.connect);
   const refreshServers = useMultiplayerStore((s) => s.refreshServers);
   const joinServer = useMultiplayerStore((s) => s.joinServer);
   const leaveServer = useMultiplayerStore((s) => s.leaveServer);
@@ -153,9 +155,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
   useEffect(() => {
     if (isOpen && activeApp === 'SERVER_CONNECT') {
+      mpConnect();
       void refreshServers();
     }
-  }, [isOpen, activeApp, refreshServers]);
+  }, [isOpen, activeApp, mpConnect, refreshServers]);
 
   const tundaPosts = useDanfoStore((s) => s.tundaPosts);
   const tundaLiked = useDanfoStore((s) => s.tundaLiked);
@@ -717,9 +720,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                 {!mpActiveServerId ? (
                   <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
-                    {mpLastJoinError && (
-                      <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono">
-                        {mpLastJoinError}
+                    {(mpLastJoinError || mpConnectionError) && (
+                      <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono flex items-center justify-between gap-2">
+                        <span className="min-w-0 break-words">{mpLastJoinError || mpConnectionError}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            mpConnect();
+                            void refreshServers();
+                          }}
+                          className="px-2 py-1 rounded-lg bg-rose-500/30 hover:bg-rose-500/45 text-white font-bold text-[10px] shrink-0 cursor-pointer"
+                        >
+                          Retry
+                        </button>
                       </div>
                     )}
 
@@ -730,7 +743,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           Competition Mode
                         </span>
                         <button
-                          onClick={() => void refreshServers()}
+                          onClick={() => {
+                            mpConnect();
+                            void refreshServers();
+                          }}
                           className="text-[10px] font-mono text-cyan-300 hover:text-cyan-200 flex items-center gap-1 cursor-pointer"
                         >
                           <RotateCw className="w-3 h-3" />

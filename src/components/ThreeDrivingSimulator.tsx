@@ -698,7 +698,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       activeCheckpointBribeRef.current = false;
       setActiveCheckpointBribe(null);
       if (engineRef.current) {
-        engineRef.current.resetPlayerSpawn(storyActive);
+        const mpState = useMultiplayerStore.getState();
+        const myMpPlayer = mpState.activeServerId
+          ? mpState.roomSnapshot?.players.find((p) => p.playerId === mpState.localPlayerId)
+          : null;
+        if (myMpPlayer && !storyActive) {
+          simRef.current.laneOffset = myMpPlayer.x;
+          simRef.current.distanceTraveled = Math.max(0, myMpPlayer.z);
+          simRef.current.headingYaw = myMpPlayer.headingYaw || 0;
+          engineRef.current.resetPlayerAt(myMpPlayer.x, myMpPlayer.z, myMpPlayer.headingYaw || 0);
+        } else {
+          engineRef.current.resetPlayerSpawn(storyActive);
+        }
       }
     }
     simRef.current.finished = false;
@@ -751,7 +762,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       engine.setVehicleAppearance(busColorHex, busStripeColorHex);
       engine.setPlayerOutfit(equippedOutfitId);
       if ((gameStateRef.current.distanceTraveledMeters || 0) < 10) {
-        engine.resetPlayerSpawn(Boolean(gameStateRef.current.tutorialSafehouse?.active));
+        const storyActive = Boolean(gameStateRef.current.tutorialSafehouse?.active);
+        const mpState = useMultiplayerStore.getState();
+        const myMpPlayer = mpState.activeServerId
+          ? mpState.roomSnapshot?.players.find((p) => p.playerId === mpState.localPlayerId)
+          : null;
+        if (myMpPlayer && !storyActive) {
+          simRef.current.laneOffset = myMpPlayer.x;
+          simRef.current.distanceTraveled = Math.max(0, myMpPlayer.z);
+          simRef.current.headingYaw = myMpPlayer.headingYaw || 0;
+          engine.resetPlayerAt(myMpPlayer.x, myMpPlayer.z, myMpPlayer.headingYaw || 0);
+        } else {
+          engine.resetPlayerSpawn(storyActive);
+        }
       }
       const initialPrices: Record<string, number> = {};
       (gameStateRef.current.gasStations || []).forEach((st) => {
@@ -3759,6 +3782,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               mpState.localPlayerId,
               dt
             );
+          } else {
+            engineRef.current.syncRemotePlayers([], null, dt);
           }
 
           // Tutorial Drive GPS Arrival Detection ("Drive to your new place")

@@ -270,6 +270,7 @@ function appendRoomChat(room: RoomState, msg: MultiplayerChatMessage) {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '16kb' }));
 
   app.get('/api/multiplayer/servers', (_req, res) => {
@@ -283,7 +284,13 @@ async function startServer() {
   const server = http.createServer(app);
   const io = new SocketIOServer(server, {
     path: '/socket.io',
-    transports: ['websocket', 'polling'],
+    cors: {
+      origin: true,
+      methods: ['GET', 'POST'],
+      credentials: true,
+    },
+    allowEIO3: true,
+    transports: ['polling', 'websocket'],
     pingInterval: 15000,
     pingTimeout: 25000,
   });
@@ -370,6 +377,33 @@ async function startServer() {
 
         const now = Date.now();
         const existing = targetRoom.players.get(socket.id);
+        const spawnBays: Array<{ x: number; z: number }> = [
+          { x: -19.5, z: 0 },
+          { x: -19.5, z: 8.5 },
+          { x: -19.5, z: 17 },
+          { x: -19.5, z: -8.5 },
+          { x: -22.2, z: 4 },
+          { x: -22.2, z: 12.5 },
+          { x: -10.5, z: 18 },
+          { x: -10.5, z: 27 },
+          { x: -7.0, z: 18 },
+          { x: -7.0, z: 27 },
+        ];
+        const pickFreeSpawnBay = () => {
+          for (const bay of spawnBays) {
+            let occupied = false;
+            for (const other of targetRoom.players.values()) {
+              if (Math.hypot(other.x - bay.x, other.z - bay.z) < 4.0) {
+                occupied = true;
+                break;
+              }
+            }
+            if (!occupied) return bay;
+          }
+          const idx = targetRoom.players.size;
+          return { x: -10.5, z: 18 + (idx % 12) * 8 };
+        };
+        const chosenBay = existing ? { x: existing.x, z: existing.z } : pickFreeSpawnBay();
         const playerRecord: MultiplayerPlayerState = existing
           ? {
               ...existing,
@@ -385,8 +419,8 @@ async function startServer() {
               busId,
               colorHex,
               placeName,
-              x: -10.5,
-              z: 18,
+              x: chosenBay.x,
+              z: chosenBay.z,
               headingYaw: 0,
               speedKmH: 0,
               distanceMeters: 0,
@@ -666,6 +700,7 @@ async function startServer() {
 
   const distDir = path.resolve(import.meta.dirname, 'dist');
   const isDev = process.env.NODE_ENV === 'development' || !fs.existsSync(path.join(distDir, 'index.html'));
+  let viteServer: { close: () => Promise<void> } | null = null;
 
   if (isDev) {
     const { createServer: createViteServer } = await import('vite');
@@ -673,6 +708,7 @@ async function startServer() {
       server: { middlewareMode: true, hmr: false, ws: false, watch: null },
       appType: 'spa',
     });
+    viteServer = vite;
     app.get('/@vite/client', async (_req, res, next) => {
       try {
         const result = await vite.transformRequest('/@vite/client');
@@ -702,13 +738,21 @@ async function startServer() {
     console.log(`Danfo Express server listening on http://0.0.0.0:${PORT} (${isDev ? 'dev' : 'prod'})`);
   });
 
-  const shutdown = () => {
+  const shutdown = async () => {
     clearInterval(broadcastInterval);
     io.close();
-    server.close();
+    if (viteServer) {
+      try {
+        await viteServer.close();
+      } catch {}
+    }
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 1000).unref();
   };
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', () => { void shutdown(); });
+  process.on('SIGINT', () => { void shutdown(); });
 }
 
 startServer().catch((err) => {

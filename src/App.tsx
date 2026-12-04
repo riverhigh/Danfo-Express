@@ -302,9 +302,18 @@ export default function App() {
   gameStateRef.current = gameState;
 
   useEffect(() => {
+    mpConnect();
+    void mpRefreshServers();
+  }, [mpConnect, mpRefreshServers]);
+
+  useEffect(() => {
     if (mainMenuTab === 'MULTIPLAYER' && gameState.screen === 'MENU') {
       mpConnect();
       void mpRefreshServers();
+      const iv = window.setInterval(() => {
+        void mpRefreshServers();
+      }, 4500);
+      return () => window.clearInterval(iv);
     }
   }, [mainMenuTab, gameState.screen, mpConnect, mpRefreshServers]);
 
@@ -1984,11 +1993,15 @@ export default function App() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => void mpRefreshServers()}
-                            className="p-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300 cursor-pointer"
-                            title="Refresh server list"
+                            onClick={() => {
+                              mpConnect();
+                              void mpRefreshServers();
+                            }}
+                            className="p-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300 cursor-pointer flex items-center gap-1.5 text-[11px] font-mono"
+                            title="Reconnect & refresh server list"
                           >
-                            <RefreshCw className="w-3.5 h-3.5" />
+                            <RefreshCw className={`w-3.5 h-3.5 ${mpConnecting ? 'animate-spin text-amber-400' : ''}`} />
+                            {!mpConnected && !mpConnecting && <span>Retry</span>}
                           </button>
                         </div>
                       </div>
