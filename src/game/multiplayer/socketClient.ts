@@ -24,7 +24,7 @@ interface MultiplayerStoreState {
   interactions: MultiplayerInteractionEvent[];
   latestInteraction: MultiplayerInteractionEvent | null;
   lastJoinError: string | null;
-  connect: () => Socket;
+  connect: (force?: boolean) => Socket;
   refreshServers: () => Promise<void>;
   joinServer: (payload: JoinServerPayload) => Promise<JoinServerAck>;
   leaveServer: () => void;
@@ -63,11 +63,17 @@ function mergeChatIdempotent(
 }
 
 export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
-  const ensureSocket = (): Socket => {
+  const ensureSocket = (forceReconnect = false): Socket => {
     if (socketInstance) {
-      if (!socketInstance.connected && !socketInstance.active) {
-        set({ connecting: true, connectionError: null });
-        socketInstance.connect();
+      if (!socketInstance.connected) {
+        if (forceReconnect) {
+          set({ connecting: true, connectionError: null });
+          socketInstance.disconnect();
+          socketInstance.connect();
+        } else if (!socketInstance.active) {
+          set({ connecting: true, connectionError: null });
+          socketInstance.connect();
+        }
       }
       return socketInstance;
     }
@@ -75,13 +81,15 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
     set({ connecting: true, connectionError: null });
     const socket = io({
       path: '/socket.io',
-      transports: ['polling', 'websocket'],
+      transports: ['websocket', 'polling'],
+      tryAllTransports: true,
       upgrade: true,
-      rememberUpgrade: false,
-      timeout: 20000,
+      rememberUpgrade: true,
+      withCredentials: true,
+      timeout: 15000,
       reconnection: true,
       reconnectionAttempts: Infinity,
-      reconnectionDelay: 1000,
+      reconnectionDelay: 800,
       reconnectionDelayMax: 4000,
     });
 
@@ -130,7 +138,7 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
 
     socket.on('servers:list', (list: MultiplayerServerSummary[]) => {
       if (Array.isArray(list)) {
-        set({ servers: list });
+        set({ servers: list, connectionError: null });
       }
     });
 
@@ -177,12 +185,16 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
     latestInteraction: null,
     lastJoinError: null,
 
-    connect: () => ensureSocket(),
+    connect: (force?: boolean) => ensureSocket(Boolean(force)),
 
     refreshServers: async () => {
       try {
-        const res = await fetch('/api/multiplayer/servers');
-        if (res.ok) {
+        const res = await fetch('/api/multiplayer/servers', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
           const data = await res.json();
           if (Array.isArray(data?.servers)) {
             set({ servers: data.servers });
@@ -198,22 +210,31 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
 
     joinServer: (payload: JoinServerPayload) => {
       return new Promise<JoinServerAck>((resolve) => {
-        const socket = ensureSocket();
+        const socket = ensureSocket(false);
         lastJoinPayload = payload;
         lastTelemetrySentAt = 0;
         set({ lastJoinError: null });
 
-        if (!socket.connected) {
-          set({ connecting: true });
-          socket.connect();
-        }
+        let settled = false;
+        const finish = (ack: JoinServerAck) => {
+          if (settled) return;
+          settled = true;
+          resolve(ack);
+        };
 
         const emitJoin = () => {
+          const ackTimeout = window.setTimeout(() => {
+            const errMsg = 'Multiplayer server did not respond in time. Tap Retry to reconnect.';
+            set({ lastJoinError: errMsg, connecting: false });
+            finish({ ok: false, error: errMsg });
+          }, 10000);
+
           socket.emit('server:join', payload, (ack: JoinServerAck) => {
+            window.clearTimeout(ackTimeout);
             if (!ack || !ack.ok || !ack.snapshot) {
               const errMsg = ack?.error || 'Could not join server.';
               set({ lastJoinError: errMsg });
-              resolve({ ok: false, error: errMsg });
+              finish({ ok: false, error: errMsg });
               return;
             }
             lastTelemetrySentAt = 0;
@@ -227,23 +248,31 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
               chatMessages: ack.snapshot.chat || [],
               lastJoinError: null,
             });
-            resolve(ack);
+            finish(ack);
           });
         };
 
         if (socket.connected) {
           emitJoin();
         } else {
-          const timeout = window.setTimeout(() => {
-            socket.off('connect', onConnectOnce);
-            const errMsg = 'Timed out connecting to Lagos multiplayer server. Tap Retry or check connection.';
-            set({ lastJoinError: errMsg, connecting: false });
-            resolve({ ok: false, error: errMsg });
-          }, 12000);
+          set({ connecting: true, connectionError: null });
+          socket.disconnect();
+          socket.connect();
+
           const onConnectOnce = () => {
             window.clearTimeout(timeout);
             emitJoin();
           };
+          const timeout = window.setTimeout(() => {
+            socket.off('connect', onConnectOnce);
+            const lastErr = get().connectionError;
+            const errMsg = lastErr
+              ? `Unable to connect to Lagos multiplayer server (${lastErr}). Tap Retry.`
+              : 'Timed out connecting to Lagos multiplayer server. Tap Retry or check connection.';
+            set({ lastJoinError: errMsg, connecting: false });
+            finish({ ok: false, error: errMsg });
+          }, 12000);
+
           socket.once('connect', onConnectOnce);
         }
       });

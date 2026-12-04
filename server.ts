@@ -273,7 +273,12 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '16kb' }));
 
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, totalServers: TOTAL_SERVERS, maxPlayersPerServer: MAX_PLAYERS_PER_SERVER });
+  });
+
   app.get('/api/multiplayer/servers', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       totalServers: TOTAL_SERVERS,
       maxPlayersPerServer: MAX_PLAYERS_PER_SERVER,
@@ -290,9 +295,13 @@ async function startServer() {
       credentials: true,
     },
     allowEIO3: true,
-    transports: ['polling', 'websocket'],
+    transports: ['websocket', 'polling'],
     pingInterval: 15000,
     pingTimeout: 25000,
+  });
+
+  io.engine.on('connection_error', (err) => {
+    console.warn('[Socket.IO] connection_error:', err.code, err.message);
   });
 
   const socketToServer = new Map<string, string>();
@@ -697,6 +706,10 @@ async function startServer() {
       broadcastServersList();
     }
   }, 85);
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found' });
+  });
 
   const distDir = path.resolve(import.meta.dirname, 'dist');
   const isDev = process.env.NODE_ENV === 'development' || !fs.existsSync(path.join(distDir, 'index.html'));

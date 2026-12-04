@@ -2034,7 +2034,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => {
-                              mpConnect();
+                              mpConnect(true);
                               void mpRefreshServers();
                             }}
                             className="p-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300 cursor-pointer flex items-center gap-1.5 text-[11px] font-mono"

@@ -731,7 +731,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            mpConnect();
+                            mpConnect(true);
                             void refreshServers();
                           }}
                           className="px-2 py-1 rounded-lg bg-rose-500/30 hover:bg-rose-500/45 text-white font-bold text-[10px] shrink-0 cursor-pointer"
@@ -749,7 +749,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </span>
                         <button
                           onClick={() => {
-                            mpConnect();
+                            mpConnect(true);
                             void refreshServers();
                           }}
                           className="text-[10px] font-mono text-cyan-300 hover:text-cyan-200 flex items-center gap-1 cursor-pointer"
