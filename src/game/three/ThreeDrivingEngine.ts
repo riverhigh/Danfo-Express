@@ -34,6 +34,7 @@ import {
   BOUTIQUE_LOCATION_METERS,
   LOUNGE_LOCATION_METERS,
   MOBILE_TOILET_SPOTS,
+  DEFAULT_JUNCTIONS,
 } from '../config';
 import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
 import {
@@ -769,22 +770,44 @@ export class ThreeDrivingEngine {
     }
     // 4. Mechanic compound yards (Y = 0.025)
     if (
-      (x >= 13.8 && Math.abs(z - 95) <= 24) ||
-      (x <= -13.8 && Math.abs(z - 1160) <= 24) ||
-      (x >= 13.8 && Math.abs(z - 2120) <= 24)
+      (x >= 11.5 && Math.abs(z - 95) <= 25) ||
+      (x <= -11.5 && Math.abs(z - 1160) <= 25) ||
+      (x >= 11.5 && Math.abs(z - 2120) <= 25)
     ) {
       return 0.025;
     }
-    // 4b. Eko Drip 3D Boutique hardwood interior & parking apron
+    // 4a. Oshodi BRT Terminals (-X, tarmac 0.02 / blue BRT lanes 0.035)
+    if (
+      x <= -13.5 &&
+      x >= -36.0 &&
+      ((z >= 48 && z <= 144) || (z >= 1782 && z <= 1878))
+    ) {
+      return 0.035;
+    }
+    // 4b. Eko Zenith Commercial Bank hall (0.04) & customer parking apron (0.025)
+    if (x >= 13.0 && Math.abs(z - 950) <= 24) {
+      if (x >= 13.2 && Math.abs(z - 950) <= 18) return 0.04;
+      return 0.025;
+    }
+    // 4c. Alaba Custom Danfo & Signwriter Compound (Y = 0.025)
+    if (x >= 11.5 && Math.abs(z - 1460) <= 22) {
+      return 0.025;
+    }
+    // 4d. Police & LASTMA Joint Enforcement Compound (ground 0.03, entrance porch 0.12)
+    if (x >= 12.5 && Math.abs(z - 620) <= 31) {
+      if (x >= 21.7 && x <= 25.2 && Math.abs(z - 620) <= 3.1) return 0.12;
+      return 0.03;
+    }
+    // 4e. Eko Drip 3D Boutique hardwood interior & parking apron
     if (x >= 16.0 && x <= 29.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 15) {
       return 0.04;
     }
     if (x >= 13.2 && x < 16.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 21) {
       return 0.025;
     }
-    // 4c. Eko Palm Wine & Chill Lounge wooden deck & parking apron
+    // 4f. Eko Palm Wine & Chill Lounge wooden deck (top = 0.06) & parking apron
     if (x >= 16.0 && x <= 29.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 13) {
-      return 0.05;
+      return 0.06;
     }
     if (x >= 13.2 && x < 16.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 20) {
       return 0.025;
@@ -793,8 +816,167 @@ export class ThreeDrivingEngine {
     if (findSmallStreetDistrictAt(x, z)) {
       return 0.028;
     }
+    // 5b. Parallel Market Shortcut Corridors (Oshodi Market & Yaba Backstreet)
+    if (
+      x <= -13.5 &&
+      ((z >= 1707 && z <= 2153) || (z >= 2947 && z <= 3473))
+    ) {
+      return x >= -26.8 && x <= -18.2 ? 0.03 : 0.015;
+    }
+    // 5c. 3rd Mainland Bridge locked off-ramp aprons
+    if (
+      (x <= -13.0 && Math.abs(z - 600) <= 15) ||
+      (x >= 13.0 && Math.abs(z - 2020) <= 15)
+    ) {
+      return 0.03;
+    }
+    // 5d. Modular RoadManager Bus Stop Bays, Roundabouts & Side Turnoff Aprons
+    if (this.roadManager && Math.abs(x) >= 13.0) {
+      const { type, centerZ } = this.roadManager.getTileTypeAtZ(z);
+      const dz = Math.abs(z - centerZ);
+      if (type === 'BUS_STOP_BAY' && x > 0 && dz <= 25) return 0.015;
+      if (type === 'T_JUNCTION_RIGHT' && x < 0 && dz <= 12) return 0.035;
+      if (type === 'T_JUNCTION_LEFT' && x > 0 && dz <= 12) return 0.035;
+      if (type === 'FOUR_WAY_INTERSECTION' && dz <= 13) return 0.035;
+      if (type === 'EXPRESSWAY_INTERCHANGE' && dz <= 14) return 0.035;
+      if (type === 'ROUNDABOUT' && dz <= 19) return 0.012;
+    }
     // 6. Main Expressway asphalt surface (top Y = 0.008)
     return 0.008;
+  }
+
+  /**
+   * Returns exact walkable surface elevation Y at world (x, z) for the player in Walk Mode,
+   * ambient pedestrians, bus stop commuters, and roadside NPCs so feet rest flush on top of
+   * sidewalks, curbs, bus stop platforms, BRT boarding decks, porches, and compound floors.
+   */
+  public getWalkSurfaceHeightAt(x: number, z: number, safehouseZ?: number | null): number {
+    const absX = Math.abs(x);
+
+    // 1. Oshodi Motor Park Bay 02 raised boarding platform
+    if (x >= -17.5 && x <= -15.1 && z >= -12.2 && z <= 10.2) {
+      return 0.22;
+    }
+    // 2. Oshodi BRT Terminal 1 & 2 raised boarding platforms (top Y = 0.36)
+    if (
+      x >= -26.4 &&
+      x <= -22.4 &&
+      (Math.abs(z - 96) <= 41.5 || Math.abs(z - 1830) <= 41.5)
+    ) {
+      return 0.36;
+    }
+    // 3. Police & LASTMA Compound raised entrance porch (top Y = 0.12)
+    if (x >= 21.7 && x <= 25.2 && Math.abs(z - 620) <= 3.1) {
+      return 0.12;
+    }
+    // 4. Gas Station pump islands (top Y = 0.18)
+    if (
+      (x >= -23.2 && x <= -21.0 && Math.abs(z - 210) <= 5.8) ||
+      (x >= 21.0 && x <= 23.2 && (Math.abs(z - 520) <= 5.8 || Math.abs(z - 1750) <= 5.8))
+    ) {
+      return 0.18;
+    }
+    // 5. Roadside Mobile Toilet concrete pads (top Y = 0.08)
+    for (const wc of MOBILE_TOILET_SPOTS) {
+      if (Math.abs(x - wc.x) <= 2.4 && Math.abs(z - wc.distanceMarkerMeters) <= 2.2) {
+        return 0.08;
+      }
+    }
+    // 6. Junction Bus Stop Shelters raised boarding platforms (|x| = 14.0..18.4, top Y = 0.22)
+    if (absX >= 13.95 && absX <= 18.45) {
+      const activeJuncs = this.junctionMeshes.length > 0
+        ? this.junctionMeshes.map((jm) => jm.junction)
+        : DEFAULT_JUNCTIONS;
+      for (const j of activeJuncs) {
+        if (Math.abs(z - j.distanceMarkerMeters) <= 11.2) {
+          const jSide = j.side || 'BOTH';
+          if (jSide === 'BOTH' || (jSide === 'LEFT' && x > 0) || (jSide === 'RIGHT' && x < 0)) {
+            return 0.22;
+          }
+        }
+      }
+    }
+    // 7. Modular RoadManager Bus Stop Bay raised shelter platform (x = 18.0..21.9, top Y = 0.30)
+    if (this.roadManager && x >= 13.5) {
+      const { type, centerZ } = this.roadManager.getTileTypeAtZ(z);
+      if (type === 'BUS_STOP_BAY' && x >= 18.0 && x <= 21.9 && Math.abs(z - centerZ) <= 10.6) {
+        return 0.30;
+      }
+    }
+    // 8. Small Street district shop aprons (0.14) and raised N-S walkways (0.11)
+    if (absX > 14.0) {
+      const district = findSmallStreetDistrictAt(x, z);
+      if (district) {
+        for (const sp of SMALL_STREET_SHOP_SPOTS) {
+          if (sp.districtId !== district.id) continue;
+          if (Math.abs(x - sp.x) <= 2.4 && Math.abs(z - sp.z) <= 2.4) {
+            return 0.14;
+          }
+        }
+        for (const r of district.rects) {
+          const w = r.maxX - r.minX;
+          const len = r.maxZ - r.minZ;
+          if (r.kind !== 'DEAD_END' && len >= w && len > 36 && z >= r.minZ + 9 && z <= r.maxZ - 9) {
+            if ((x >= r.minX - 2.8 && x <= r.minX - 0.1) || (x >= r.maxX + 0.1 && x <= r.maxX + 2.8)) {
+              return 0.11;
+            }
+          }
+        }
+        return 0.028;
+      }
+    }
+    // 9. Determine whether expressway sidewalk/curb is culled at (x, z)
+    if (absX >= 14.0 && absX <= 24.4) {
+      const side: 'R' | 'L' = x < 0 ? 'R' : 'L';
+      const occ = getDistrictPropsOcclusion(z, side);
+      const isCulledCompound =
+        (side === 'R' && z >= -35 && z <= 55) ||
+        (side === 'L' && z >= -28 && z <= 44) ||
+        (side === 'R' && z >= 170 && z <= 250) ||
+        (side === 'L' && ((z >= 480 && z <= 560) || (z >= 1710 && z <= 1790))) ||
+        (side === 'L' && Math.abs(z - 95) <= 26) ||
+        (side === 'R' && Math.abs(z - 1160) <= 26) ||
+        (side === 'L' && Math.abs(z - 2120) <= 26) ||
+        (side === 'L' && Math.abs(z - 950) <= 26) ||
+        (side === 'L' && Math.abs(z - 1460) <= 24) ||
+        (side === 'L' && Math.abs(z - 620) <= 33) ||
+        (side === 'R' && (Math.abs(z - 96) <= 46 || Math.abs(z - 1830) <= 46)) ||
+        (side === 'L' && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 22) ||
+        (side === 'L' && Math.abs(z - LOUNGE_LOCATION_METERS) <= 21) ||
+        (side === 'R' && z >= 1712 && z <= 2148) ||
+        (side === 'R' && z >= 2948 && z <= 3472) ||
+        (side === 'R' && Math.abs(z - 600) <= 16) ||
+        (side === 'L' && Math.abs(z - 2020) <= 16) ||
+        (typeof safehouseZ === 'number' && safehouseZ > 0 && side === 'R' && Math.abs(z - safehouseZ) <= 10) ||
+        MOBILE_TOILET_SPOTS.some(
+          (wc) =>
+            ((wc.side === 'RIGHT' && side === 'R') || (wc.side === 'LEFT' && side === 'L')) &&
+            Math.abs(z - wc.distanceMarkerMeters) <= 7
+        ) ||
+        occ.hideMouth;
+
+      let isCulledRoadTile = false;
+      if (this.roadManager) {
+        const { type, centerZ } = this.roadManager.getTileTypeAtZ(z);
+        const dz = Math.abs(z - centerZ);
+        if (
+          (type === 'BUS_STOP_BAY' && side === 'L' && dz <= 25) ||
+          (type === 'T_JUNCTION_RIGHT' && side === 'R' && dz <= 13) ||
+          (type === 'T_JUNCTION_LEFT' && side === 'L' && dz <= 13) ||
+          (type === 'FOUR_WAY_INTERSECTION' && dz <= 13) ||
+          (type === 'EXPRESSWAY_INTERCHANGE' && dz <= 14) ||
+          (type === 'ROUNDABOUT' && dz <= 19)
+        ) {
+          isCulledRoadTile = true;
+        }
+      }
+
+      if (!isCulledCompound && !isCulledRoadTile) {
+        return absX < 15.4 ? 0.30 : 0.22;
+      }
+    }
+
+    return this.getSurfaceHeightAt(x, z);
   }
 
   public resetPlayerSpawn(isStoryMode: boolean) {
@@ -813,7 +995,8 @@ export class ThreeDrivingEngine {
       if (this.rapierPhysics && this.rapierPhysics.isReady()) {
         this.rapierPhysics.teleport(startX, 0.85, startZ, startYaw);
       }
-      this.driverWalkPos.set(startX - 2.0, 0, startZ);
+      const walkY = this.getWalkSurfaceHeightAt(startX - 2.0, startZ);
+      this.driverWalkPos.set(startX - 2.0, walkY, startZ);
       if (this.roadManager) {
         this.roadManager.update(startX, startZ, 0.016);
       }
@@ -829,7 +1012,8 @@ export class ThreeDrivingEngine {
       if (this.rapierPhysics && this.rapierPhysics.isReady()) {
         this.rapierPhysics.teleport(startX, 0.85, startZ, 0);
       }
-      this.driverWalkPos.set(startX - 2.0, 0, startZ);
+      const walkY = this.getWalkSurfaceHeightAt(startX - 2.0, startZ);
+      this.driverWalkPos.set(startX - 2.0, walkY, startZ);
       if (this.roadManager) {
         this.roadManager.update(startX, startZ, 0.016);
       }
@@ -850,9 +1034,10 @@ export class ThreeDrivingEngine {
     if (this.rapierPhysics && this.rapierPhysics.isReady()) {
       this.rapierPhysics.teleport(safeX, 0.85, safeZ, safeYaw);
     }
-    this.driverWalkPos.set(safeX - 2.0, 0, safeZ);
+    const walkY = this.getWalkSurfaceHeightAt(safeX - 2.0, safeZ);
+    this.driverWalkPos.set(safeX - 2.0, walkY, safeZ);
     if (this.driverCharacterGroup) {
-      this.driverCharacterGroup.position.set(safeX - 2.0, 0, safeZ);
+      this.driverCharacterGroup.position.set(safeX - 2.0, walkY, safeZ);
     }
     if (this.roadManager) {
       this.roadManager.update(safeX, safeZ, 0.016);
@@ -1796,7 +1981,7 @@ export class ThreeDrivingEngine {
         obj: THREE.Object3D;
         localZ: number;
         side: 'R' | 'L';
-        kind: 'CURB' | 'BUILDING';
+        kind: 'CURB' | 'SIDEWALK' | 'BUILDING';
       }>;
 
       const chunkCurbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.7 });
@@ -1808,8 +1993,8 @@ export class ThreeDrivingEngine {
           const curb = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, chunkLen), chunkCurbMat);
           curb.position.set(curbX, 0.15, cz);
           curb.receiveShadow = true;
-          const walk = new THREE.Mesh(new THREE.BoxGeometry(9, 0.25, chunkLen), chunkWalkMat);
-          walk.position.set(idx === 0 ? -19.9 : 19.9, 0.12, cz);
+          const walk = new THREE.Mesh(new THREE.BoxGeometry(9, 0.22, chunkLen), chunkWalkMat);
+          walk.position.set(idx === 0 ? -19.9 : 19.9, 0.11, cz);
           if (idx === 0) {
             rightSideProps.add(curb, walk);
           } else {
@@ -1817,7 +2002,7 @@ export class ThreeDrivingEngine {
           }
           group.userData.roadPropsToCull.push(
             { obj: curb, localZ: cz, side: sideChar, kind: 'CURB' },
-            { obj: walk, localZ: cz, side: sideChar, kind: 'CURB' }
+            { obj: walk, localZ: cz, side: sideChar, kind: 'SIDEWALK' }
           );
         });
       }
@@ -3666,7 +3851,7 @@ export class ThreeDrivingEngine {
     umbrellaColor: number
   ) {
     const stall = new THREE.Group();
-    stall.position.set(x, 0, z);
+    stall.position.set(x, this.getWalkSurfaceHeightAt(x, z), z);
     stall.rotation.y = rotY;
 
     // 1. Wooden Display Table
@@ -4367,7 +4552,7 @@ export class ThreeDrivingEngine {
 
     bmSpecs.forEach((bm) => {
       const grp = new THREE.Group();
-      grp.position.set(bm.x, 0.22, bm.z);
+      grp.position.set(bm.x, this.getWalkSurfaceHeightAt(bm.x, bm.z), bm.z);
 
       // Crate table + 3 yellow fuel jerrycans
       const table = new THREE.Mesh(
@@ -4816,7 +5001,7 @@ export class ThreeDrivingEngine {
         waving: true,
         scale: 1.02,
       });
-      mechNpc.position.set(-roadEdgeSign * 2.2, 0, 5.5);
+      mechNpc.position.set(-roadEdgeSign * 2.2, 0.025, 5.5);
       mechNpc.rotation.y = roadEdgeSign * Math.PI * 0.45;
       group.add(mechNpc);
 
@@ -5316,7 +5501,7 @@ export class ThreeDrivingEngine {
       hasShades: true,
       lightweight: true,
     });
-    guardGroup.position.set(-7.2, 0, 4.8);
+    guardGroup.position.set(-7.2, 0.025, 4.8);
     group.add(guardGroup);
 
     // 4. 🏛️ WALK-IN BANKING HALL INTERIOR (Flooring, Mantrap, Queue, Chairs, Teller)
@@ -5566,7 +5751,8 @@ export class ThreeDrivingEngine {
 
     posLocations.forEach((pos) => {
       const group = new THREE.Group();
-      group.position.set(pos.x, 0, pos.z);
+      const groundY = this.getWalkSurfaceHeightAt(pos.x, pos.z);
+      group.position.set(pos.x, groundY, pos.z);
       const isRight = pos.x > 0;
       group.rotation.y = isRight ? -Math.PI / 2 : Math.PI / 2; // Facing oncoming Danfo bus!
 
@@ -9875,11 +10061,13 @@ export class ThreeDrivingEngine {
       if (pos.z < busZ - 55) {
         pos.z = Math.max(60, busZ + 185 + (i % 7) * 18);
         pos.x = ped.sidewalkX;
+        pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
         ped.isCrossing = false;
         ped.panicTimer = 0;
       } else if (pos.z > busZ + 260) {
         pos.z = Math.max(60, busZ + 50 + (i % 6) * 20);
         pos.x = ped.sidewalkX;
+        pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
         ped.isCrossing = false;
         ped.panicTimer = 0;
       }
@@ -9932,13 +10120,12 @@ export class ThreeDrivingEngine {
         const dxToSafe = safeSidewalkX - pos.x;
         const escapeStep = Math.sign(dxToSafe) * Math.min(Math.abs(dxToSafe), 6.2 * dt);
         pos.x += escapeStep;
-        pos.y = Math.abs(pos.x) >= 14.2 ? 0.22 : 0.04;
 
         // Instant emergency leap onto curb if vehicle is dangerously close (< 3.8m)
         if (closestThreatDist < 3.8 && Math.abs(pos.x - threatX) < 3.4) {
           pos.x = escapeSign * 15.8;
-          pos.y = 0.22;
         }
+        pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
 
         ped.group.rotation.y = escapeSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
         ped.phase += dt * 15;
@@ -9962,16 +10149,15 @@ export class ThreeDrivingEngine {
           if (Math.abs(dxCross) < 0.25) {
             pos.x = ped.crossTargetX;
             ped.isCrossing = false;
-            pos.y = 0.22;
           } else {
             pos.x += Math.sign(dxCross) * 3.4 * dt;
-            pos.y = Math.abs(pos.x) >= 14.2 ? 0.22 : 0.04;
             ped.group.rotation.y = dxCross > 0 ? Math.PI / 2 : -Math.PI / 2;
           }
+          pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
         } else {
           pos.x = THREE.MathUtils.lerp(pos.x, ped.sidewalkX, Math.min(1, dt * 4));
-          pos.y = 0.22;
           pos.z += ped.walkDirZ * ped.baseSpeed * dt;
+          pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
           ped.group.rotation.y = ped.walkDirZ > 0 ? 0 : Math.PI;
         }
 
@@ -10376,7 +10562,13 @@ export class ThreeDrivingEngine {
     if (hasConductor) {
       if (isSteppedDown) {
         this.conductorMesh.visible = true;
-        this.conductorMesh.position.set(2.05, 0.02, 0.45);
+        const cosYaw = Math.cos(this.busHeadingYaw);
+        const sinYaw = Math.sin(this.busHeadingYaw);
+        const condWorldX = this.busRoot.position.x + 2.05 * cosYaw + 0.45 * sinYaw;
+        const condWorldZ = this.busRoot.position.z - 2.05 * sinYaw + 0.45 * cosYaw;
+        const condWorldY = this.getWalkSurfaceHeightAt(condWorldX, condWorldZ, params.tutorialSafehouseZ);
+        const busFloorWorldY = this.busRoot.position.y - 0.85;
+        this.conductorMesh.position.set(2.05, Math.max(0.02, condWorldY - busFloorWorldY), 0.45);
         this.conductorMesh.rotation.y = Math.PI * 0.25;
         this.conductorClapTimer += dt * 5;
         const waveSwing = Math.sin(this.conductorClapTimer) * 0.35;
@@ -10449,7 +10641,13 @@ export class ThreeDrivingEngine {
 
       if (!this.wasSteppedDown) {
         const sideSign = busX > 3.5 ? -1 : 1;
-        this.driverWalkPos.set(busX + sideSign * 3.6, 0, busZ + 1.8);
+        const spawnX = busX + sideSign * 3.6;
+        const spawnZ = busZ + 1.8;
+        this.driverWalkPos.set(
+          spawnX,
+          this.getWalkSurfaceHeightAt(spawnX, spawnZ, params.tutorialSafehouseZ),
+          spawnZ
+        );
         this.walkBaseYaw = Math.atan2(
           this.driverWalkPos.x - busX,
           this.driverWalkPos.z - busZ
@@ -10505,7 +10703,11 @@ export class ThreeDrivingEngine {
         this.driverWalkAnimTimer = 0;
       }
 
-      const walkGroundY = Math.max(0.02, this.getSurfaceHeightAt(this.driverWalkPos.x, this.driverWalkPos.z));
+      const walkGroundY = this.getWalkSurfaceHeightAt(
+        this.driverWalkPos.x,
+        this.driverWalkPos.z,
+        params.tutorialSafehouseZ
+      );
       this.driverWalkPos.y = walkGroundY;
 
       // Update 3D Stylized Player Character position, smooth turn & limb swing
@@ -10727,11 +10929,8 @@ export class ThreeDrivingEngine {
           seg.position.z -= steps * 960;
         }
       const sz = seg.position.z;
-      // Keep street buildings visible everywhere down the expressway (open right side at Oshodi Park & Oshodi BRT Terminals!)
       if (seg.userData && seg.userData.rightSideProps) {
-        const isAtOshodiParkOrBrt1 = sz >= -35 && sz <= 145;
-        const isAtOshodiBrt2 = sz >= 1770 && sz <= 1890;
-        seg.userData.rightSideProps.visible = !isAtOshodiParkOrBrt1 && !isAtOshodiBrt2;
+        seg.userData.rightSideProps.visible = true;
       }
       if (seg.userData && seg.userData.leftSideProps) {
         seg.userData.leftSideProps.visible = true;
@@ -10740,6 +10939,10 @@ export class ThreeDrivingEngine {
         const safehouseZ = typeof params.tutorialSafehouseZ === 'number' && params.tutorialSafehouseZ > 0
           ? params.tutorialSafehouseZ
           : null;
+        const activeJuncs = this.junctionMeshes.length > 0
+          ? this.junctionMeshes.map((jm) => jm.junction)
+          : DEFAULT_JUNCTIONS;
+
         for (const item of seg.userData.roadPropsToCull) {
           const wz = sz + item.localZ;
           const occ = getDistrictPropsOcclusion(wz, item.side);
@@ -10747,8 +10950,21 @@ export class ThreeDrivingEngine {
             (item.side === 'R' && wz >= 170 && wz <= 250) ||
             (item.side === 'L' && ((wz >= 480 && wz <= 560) || (wz >= 1710 && wz <= 1790)));
           const blockedByMarket = item.side === 'R' && wz >= 1712 && wz <= 2148;
+          const blockedByYabaShortcut = item.side === 'R' && wz >= 2948 && wz <= 3472;
           const blockedByPark = item.side === 'R' && wz >= -35 && wz <= 55;
           const blockedByJail = item.side === 'L' && wz >= -28 && wz <= 44;
+          const blockedByBrtTerminal =
+            item.side === 'R' && (Math.abs(wz - 96) <= 46 || Math.abs(wz - 1830) <= 46);
+          const blockedByMechanic =
+            (item.side === 'L' && Math.abs(wz - 95) <= 26) ||
+            (item.side === 'R' && Math.abs(wz - 1160) <= 26) ||
+            (item.side === 'L' && Math.abs(wz - 2120) <= 26);
+          const blockedByBank = item.side === 'L' && Math.abs(wz - 950) <= 26;
+          const blockedByCustomShop = item.side === 'L' && Math.abs(wz - 1460) <= 24;
+          const blockedByPoliceLastma = item.side === 'L' && Math.abs(wz - 620) <= 33;
+          const blockedByBridgeRamp =
+            (item.side === 'R' && Math.abs(wz - 600) <= 16) ||
+            (item.side === 'L' && Math.abs(wz - 2020) <= 16);
           const blockedByBoutique =
             item.side === 'L' && Math.abs(wz - BOUTIQUE_LOCATION_METERS) <= 22;
           const blockedByLounge =
@@ -10764,17 +10980,57 @@ export class ThreeDrivingEngine {
             (item.kind === 'BUILDING'
               ? Math.abs(wz - safehouseZ) <= 22
               : Math.abs(wz - safehouseZ) <= 10);
-          const hidden =
+
+          const blockedByJunctionCurb =
+            item.kind === 'CURB' &&
+            activeJuncs.some((j) => {
+              const jSide = j.side || 'BOTH';
+              const sideMatch =
+                jSide === 'BOTH' ||
+                (jSide === 'LEFT' && item.side === 'L') ||
+                (jSide === 'RIGHT' && item.side === 'R');
+              return sideMatch && Math.abs(wz - j.distanceMarkerMeters) <= 13;
+            });
+
+          let blockedByRoadTile = false;
+          if (this.roadManager) {
+            const { type, centerZ } = this.roadManager.getTileTypeAtZ(wz);
+            const dz = Math.abs(wz - centerZ);
+            if (item.kind !== 'BUILDING' && type === 'BUS_STOP_BAY' && item.side === 'L' && dz <= 25) {
+              blockedByRoadTile = true;
+            } else if (
+              (type === 'T_JUNCTION_RIGHT' && item.side === 'R' && dz <= 13) ||
+              (type === 'T_JUNCTION_LEFT' && item.side === 'L' && dz <= 13) ||
+              (type === 'FOUR_WAY_INTERSECTION' && dz <= 13) ||
+              (type === 'EXPRESSWAY_INTERCHANGE' && dz <= 14) ||
+              (type === 'ROUNDABOUT' && dz <= 19)
+            ) {
+              blockedByRoadTile = true;
+            }
+          }
+
+          const blockedByCompound =
             blockedByStation ||
             blockedByPark ||
             blockedByJail ||
+            blockedByBrtTerminal ||
+            blockedByMechanic ||
+            blockedByBank ||
+            blockedByCustomShop ||
+            blockedByPoliceLastma ||
+            blockedByBridgeRamp ||
             blockedByBoutique ||
             blockedByLounge ||
             blockedByToilet ||
             blockedBySafehouse ||
-            (item.kind === 'BUILDING'
-              ? occ.hideBackBuildings || blockedByMarket
-              : occ.hideMouth || blockedByMarket);
+            blockedByMarket ||
+            blockedByYabaShortcut ||
+            blockedByRoadTile;
+
+          const hidden =
+            blockedByCompound ||
+            blockedByJunctionCurb ||
+            (item.kind === 'BUILDING' ? occ.hideBackBuildings : occ.hideMouth);
           item.obj.visible = !hidden;
         }
       }
@@ -10900,7 +11156,10 @@ export class ThreeDrivingEngine {
             p.position.x += (dx / dist) * step;
             p.position.z += (dz / dist) * step;
             // Smooth curb step-down and final step-up onto vehicle floor without clipping
-            const baseGroundY = Math.abs(p.position.x) < 14.1 ? 0.04 : 0.22;
+            const baseGroundY = this.getWalkSurfaceHeightAt(
+              p.position.x,
+              jMesh.junction.distanceMarkerMeters + p.position.z
+            );
             const stepUp = dist < 1.85 ? THREE.MathUtils.clamp((1.85 - dist) / 0.9, 0, 1) * 0.34 : 0;
             p.position.y = baseGroundY + stepUp;
             const targetRot = Math.atan2(dx, dz);
@@ -10933,7 +11192,9 @@ export class ThreeDrivingEngine {
             const p = jMesh.passengers[i];
             if (p.userData?.boarded) {
               p.userData.boarded = false;
-              p.position.set(p.userData.origX ?? -14.8, 0.22, p.userData.origZ ?? 0);
+              const ox = p.userData.origX ?? -14.8;
+              const oz = p.userData.origZ ?? 0;
+              p.position.set(ox, this.getWalkSurfaceHeightAt(ox, jMesh.junction.distanceMarkerMeters + oz), oz);
               unboardedNow++;
             }
           }
@@ -10955,8 +11216,12 @@ export class ThreeDrivingEngine {
             const baseX = p.userData.origX ?? 14.8 * sideSign;
             const safeTargetX = baseX + sideSign * recoil;
             p.position.x = THREE.MathUtils.lerp(p.position.x, safeTargetX, Math.min(1, dt * 6.5));
-            p.position.y = 0.22 + (isStopAngsty || isShoutAttracted ? Math.abs(Math.sin(angstNow + idx * 1.3)) * 0.06 : 0);
             p.position.z = THREE.MathUtils.lerp(p.position.z, p.userData.origZ ?? 0, Math.min(1, dt * 5.0));
+            const standGroundY = this.getWalkSurfaceHeightAt(
+              p.position.x,
+              jMesh.junction.distanceMarkerMeters + p.position.z
+            );
+            p.position.y = standGroundY + (isStopAngsty || isShoutAttracted ? Math.abs(Math.sin(angstNow + idx * 1.3)) * 0.06 : 0);
             p.rotation.y = sideSign < 0 ? Math.PI / 2 : -Math.PI / 2;
             if (p.userData.legL) p.userData.legL.rotation.x = isStopAngsty || isShoutAttracted ? Math.sin(angstNow + idx) * 0.16 : 0;
             if (p.userData.legR) p.userData.legR.rotation.x = isStopAngsty || isShoutAttracted ? -Math.sin(angstNow + idx) * 0.16 : 0;
@@ -13085,9 +13350,10 @@ export class ThreeDrivingEngine {
       this.rapierPhysics.teleport(bayX, 0.85, bayZ, -Math.PI / 2);
     }
 
-    this.driverWalkPos.set(bayX - 2.0, 0, bayZ);
+    const walkY = this.getWalkSurfaceHeightAt(bayX - 2.0, bayZ);
+    this.driverWalkPos.set(bayX - 2.0, walkY, bayZ);
     if (this.driverCharacterGroup) {
-      this.driverCharacterGroup.position.set(bayX - 2.0, 0, bayZ);
+      this.driverCharacterGroup.position.set(bayX - 2.0, walkY, bayZ);
     }
 
     this.lastBusPosX = bayX;
@@ -13160,9 +13426,10 @@ export class ThreeDrivingEngine {
     if (this.rapierPhysics && this.rapierPhysics.isReady()) {
       this.rapierPhysics.teleport(targetX, 0.85, targetZ, 0);
     }
-    this.driverWalkPos.set(targetX - 2.0, 0, targetZ);
+    const walkY = this.getWalkSurfaceHeightAt(targetX - 2.0, targetZ);
+    this.driverWalkPos.set(targetX - 2.0, walkY, targetZ);
     if (this.driverCharacterGroup) {
-      this.driverCharacterGroup.position.set(targetX - 2.0, 0, targetZ);
+      this.driverCharacterGroup.position.set(targetX - 2.0, walkY, targetZ);
     }
     if (this.roadManager) {
       this.roadManager.update(targetX, targetZ, 0.016);

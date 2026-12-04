@@ -585,6 +585,14 @@ export class RoadManager {
     return { canTurnRight: hasRightTile, canTurnLeft: hasLeftTile };
   }
 
+  public getTileTypeAtZ(z: number): { type: RoadTileType; centerZ: number } {
+    const gz = Math.round(z / RoadManager.TILE_SIZE);
+    return {
+      type: this.getTileSpec(0, gz).type,
+      centerZ: gz * RoadManager.TILE_SIZE,
+    };
+  }
+
   private ensureTile(gridX: number, gridZ: number) {
     const key = `${gridX}:${gridZ}`;
     if (this.tiles.has(key)) return;
