@@ -449,6 +449,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [impoundFineDue, setImpoundFineDue] = useState<number>(0);
   const [impoundReason, setImpoundReason] = useState<string>('');
   const [hasRoadClearancePass, setHasRoadClearancePass] = useState<boolean>(false);
+  const hasRoadClearancePassRef = useRef<boolean>(false);
+  useEffect(() => {
+    hasRoadClearancePassRef.current = hasRoadClearancePass;
+  }, [hasRoadClearancePass]);
   const [activeMarketVendor, setActiveMarketVendor] = useState<{
     id: string;
     name: string;
@@ -669,8 +673,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   });
 
   useEffect(() => {
-    const storyActive = Boolean(gameState.tutorialSafehouse?.active);
     simRef.current.busUpgrades = gameState.bus.upgrades;
+  }, [gameState.bus.upgrades]);
+
+  useEffect(() => {
+    const storyActive = Boolean(gameState.tutorialSafehouse?.active);
     simRef.current.targetDistance = gameState.targetDistanceMeters || 15000;
     simRef.current.distanceTraveled = gameState.distanceTraveledMeters || (storyActive ? 2.0 : 0);
     if ((gameState.distanceTraveledMeters || 0) < 10) {
@@ -718,7 +725,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
     }
     simRef.current.finished = false;
-  }, [gameState.bus.upgrades, gameState.targetDistanceMeters, gameState.tutorialSafehouse?.active]);
+  }, [gameState.targetDistanceMeters, gameState.tutorialSafehouse?.active]);
 
   useEffect(() => {
     if (
@@ -3868,6 +3875,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             addFeedMessage(
               `🕵️ CHECKPOINT EVADED: Bypassed ${nearbyCp.locationName} via parallel side street — zero delay!`
             );
+          } else if (hasRoadClearancePassRef.current) {
+            addFeedMessage(
+              `🛡️ PRIORITY CLEARANCE PASS (${nearbyCp.locationName}): Officers spotted your official sticker & waved you past!`
+            );
           } else if (!currentGameState.isNightTrip) {
             addFeedMessage(
               `🚔 DAYTIME CHECKPOINT (${nearbyCp.locationName}): Officers inspected papers & waved you through — no money collected in daytime!`
@@ -6728,16 +6739,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           );
         }}
         onBuyRoadClearancePass={() => {
-          const cost = 25000;
+          const cost = 5000;
           if (gameStateRef.current.walletNaira < cost) {
-            addFeedMessage('⚠️ Insufficient funds for Road Clearance Pass! Need ₦25,000.');
+            addFeedMessage('⚠️ Insufficient funds for Road Clearance Pass! Need ₦5,000.');
             return;
           }
           const nextWallet = gameStateRef.current.walletNaira - cost;
           gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
           soundEngine.playCoin();
           onUpdateSave?.({ walletNaira: nextWallet });
-          setGameState((prev) => ({ ...prev, walletNaira: prev.walletNaira - cost }));
+          setGameState((prev) => ({ ...prev, walletNaira: Math.max(0, prev.walletNaira - cost) }));
           setHasRoadClearancePass(true);
           addFeedMessage('🛡️ OFFICIAL ROAD CLEARANCE PASS ISSUED: Immune to LASTMA towing & fines for today!');
         }}

@@ -346,7 +346,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       return;
     }
 
+    const nextWallet = Math.max(0, gameState.walletNaira - food.price);
     soundEngine.playCoin();
+    onUpdateBalances?.(
+      nextWallet,
+      gameState.bankBalanceNaira ?? 0,
+      `🛵 CHOWDECK DISPATCH: ${food.name} delivered to driver (-₦${food.price.toLocaleString()})! Hustle meter boosted.`
+    );
     setGameState((prev) => {
       const newMeal: InventoryItem = {
         id: `meal-${Date.now()}`,
@@ -360,13 +366,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
       return {
         ...prev,
-        walletNaira: prev.walletNaira - food.price,
+        walletNaira: nextWallet,
         inventory: [...prev.inventory, newMeal],
         hustleMeter: Math.min(100, prev.hustleMeter + food.staminaGain),
       };
     });
-
-    addFeedMessage(`🛵 CHOWDECK DISPATCH: ${food.name} delivered to driver! Hustle meter boosted.`);
   };
 
   const isMsgUnread = (m: PhoneMessage) => (m.isRead !== undefined ? !m.isRead : m.unread);
@@ -1934,7 +1938,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           addFeedMessage('⚠️ Insufficient funds!');
                           return;
                         }
+                        const nextWallet = Math.max(0, gameState.walletNaira - item.price);
                         soundEngine.playCoin();
+                        onUpdateBalances?.(
+                          nextWallet,
+                          gameState.bankBalanceNaira ?? 0,
+                          `🛍️ BOUGHT: ${item.name} (-₦${item.price.toLocaleString()}) added to inventory!`
+                        );
                         setGameState((prev) => {
                           const existing = prev.inventory.find(
                             (i) => i.id === item.id || i.name.toLowerCase() === item.name.toLowerCase()
@@ -1956,11 +1966,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               ];
                           return {
                             ...prev,
-                            walletNaira: prev.walletNaira - item.price,
+                            walletNaira: nextWallet,
                             inventory: nextInventory,
                           };
                         });
-                        addFeedMessage(`🛍️ BOUGHT: ${item.name} added to inventory!`);
                       }}
                       className="px-3 py-1.5 bg-pink-600 hover:bg-pink-500 text-white font-black text-xs rounded-lg font-mono shadow"
                     >

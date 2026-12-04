@@ -2944,8 +2944,8 @@ export default function App() {
           if (loc.type === 'MARKET') {
             setIsKoloOpen(true);
           } else if (loc.type === 'GARAGE') {
-            setMainMenuTab('SINGLE_PLAYER');
-            setSinglePlayerSubView('GARAGE');
+            addFeedMessage('🔧 GPS NOTE: Pull into any Mechanic Yard along the expressway curb (wrench icon on MiniMap) to repair or tune your ride!');
+            return;
           } else if (loc.type === 'BOUTIQUE') {
             addFeedMessage('👕 GPS NOTE: Eko Drip 3D Boutique is at 360m on the Left (+X) expressway curb — park, step out & walk inside!');
             return;
@@ -3022,6 +3022,14 @@ export default function App() {
                 setIsAjoOpen(false);
               }}
             />
+          </div>
+        </div>
+      )}
+      {/* PWA INSTALL GUIDE MODAL */}
+      {showPwaModal && (
+        <div className="fixed inset-0 z-[100] bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="w-full max-w-2xl">
+            <PwaInstallBanner forceShow={true} onClose={() => setShowPwaModal(false)} />
           </div>
         </div>
       )}

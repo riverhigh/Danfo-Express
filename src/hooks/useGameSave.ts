@@ -139,10 +139,10 @@ const LEGACY_SAVE_KEY = 'danfo_express_save_v1';
 export type SaveSlotsMap = Record<SaveSlotId, SaveData | null>;
 
 function normalizeSave(raw: any): SaveData {
-  const parsed = raw || {};
+  const parsed = raw && typeof raw === 'object' ? raw : {};
   const hasDeposited = Boolean(parsed.hasDepositedToBank);
   let bankBalance =
-    typeof parsed.bankBalanceNaira === 'number' && !isNaN(parsed.bankBalanceNaira)
+    typeof parsed.bankBalanceNaira === 'number' && Number.isFinite(parsed.bankBalanceNaira)
       ? Math.max(0, Math.round(parsed.bankBalanceNaira))
       : 0;
 
@@ -151,77 +151,109 @@ function normalizeSave(raw: any): SaveData {
     bankBalance = 0;
   }
 
+  const clampNeed = (val: unknown, fallback: number): number =>
+    typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.min(100, val)) : fallback;
+  const rawNeeds = parsed.needs && typeof parsed.needs === 'object' ? parsed.needs : {};
+
+  const validOwnedVehicles = Array.isArray(parsed.ownedVehicles)
+    ? parsed.ownedVehicles.filter((v: unknown): v is string => typeof v === 'string' && v.trim().length > 0)
+    : [];
+
   return {
     ...DEFAULT_SAVE,
     ...parsed,
+    playerName:
+      typeof parsed.playerName === 'string' && parsed.playerName.trim().length > 0
+        ? parsed.playerName.trim().slice(0, 24)
+        : DEFAULT_SAVE.playerName,
+    playerGender: parsed.playerGender === 'FEMALE' ? 'FEMALE' : 'MALE',
+    selectedBusId:
+      typeof parsed.selectedBusId === 'string' && parsed.selectedBusId.trim().length > 0
+        ? parsed.selectedBusId
+        : DEFAULT_SAVE.selectedBusId,
     walletNaira:
-      typeof parsed.walletNaira === 'number' && !isNaN(parsed.walletNaira)
+      typeof parsed.walletNaira === 'number' && Number.isFinite(parsed.walletNaira)
         ? Math.max(0, Math.round(parsed.walletNaira))
         : DEFAULT_SAVE.walletNaira,
     bankBalanceNaira: bankBalance,
     hasDepositedToBank: hasDeposited,
     koloBalanceNaira:
-      typeof parsed.koloBalanceNaira === 'number' && !isNaN(parsed.koloBalanceNaira)
+      typeof parsed.koloBalanceNaira === 'number' && Number.isFinite(parsed.koloBalanceNaira)
         ? Math.max(0, Math.round(parsed.koloBalanceNaira))
         : DEFAULT_SAVE.koloBalanceNaira,
+    ajoContributionsNaira:
+      typeof parsed.ajoContributionsNaira === 'number' && Number.isFinite(parsed.ajoContributionsNaira)
+        ? Math.max(0, Math.round(parsed.ajoContributionsNaira))
+        : DEFAULT_SAVE.ajoContributionsNaira,
     streetCred:
-      typeof parsed.streetCred === 'number' && !isNaN(parsed.streetCred)
+      typeof parsed.streetCred === 'number' && Number.isFinite(parsed.streetCred)
         ? Math.max(0, Math.round(parsed.streetCred))
         : DEFAULT_SAVE.streetCred,
     boostCanisters:
-      typeof parsed.boostCanisters === 'number' && !isNaN(parsed.boostCanisters)
+      typeof parsed.boostCanisters === 'number' && Number.isFinite(parsed.boostCanisters)
         ? Math.max(0, Math.round(parsed.boostCanisters))
         : DEFAULT_SAVE.boostCanisters,
-    ownedVehicles:
-      Array.isArray(parsed.ownedVehicles) && parsed.ownedVehicles.length > 0
-        ? parsed.ownedVehicles
-        : DEFAULT_SAVE.ownedVehicles,
+    ownedVehicles: validOwnedVehicles.length > 0 ? validOwnedVehicles : DEFAULT_SAVE.ownedVehicles,
     unlockedHouses:
       Array.isArray(parsed.unlockedHouses) && parsed.unlockedHouses.length > 0
-        ? parsed.unlockedHouses
+        ? parsed.unlockedHouses.filter((h: unknown): h is string => typeof h === 'string')
         : DEFAULT_SAVE.unlockedHouses,
     homeTierIndex:
-      typeof parsed.homeTierIndex === 'number' && !isNaN(parsed.homeTierIndex)
+      typeof parsed.homeTierIndex === 'number' && Number.isFinite(parsed.homeTierIndex)
         ? Math.max(0, Math.min(3, Math.round(parsed.homeTierIndex)))
         : 0,
     ownedFurniture: Array.isArray(parsed.ownedFurniture)
       ? parsed.ownedFurniture.filter((id: unknown): id is string => typeof id === 'string')
       : [],
-    busColorHex: parsed.busColorHex || DEFAULT_SAVE.busColorHex,
-    busStripeColorHex: parsed.busStripeColorHex || DEFAULT_SAVE.busStripeColorHex,
-    busUpgrades: { ...DEFAULT_UPGRADES, ...(parsed.busUpgrades || {}) },
+    busColorHex: typeof parsed.busColorHex === 'string' && parsed.busColorHex ? parsed.busColorHex : DEFAULT_SAVE.busColorHex,
+    busStripeColorHex:
+      typeof parsed.busStripeColorHex === 'string' && parsed.busStripeColorHex
+        ? parsed.busStripeColorHex
+        : DEFAULT_SAVE.busStripeColorHex,
+    busUpgrades: { ...DEFAULT_UPGRADES, ...(parsed.busUpgrades && typeof parsed.busUpgrades === 'object' ? parsed.busUpgrades : {}) },
     drivingControlMode: 'BUTTONS',
     totalShiftsCompleted:
-      typeof parsed.totalShiftsCompleted === 'number' ? parsed.totalShiftsCompleted : 0,
+      typeof parsed.totalShiftsCompleted === 'number' && Number.isFinite(parsed.totalShiftsCompleted)
+        ? Math.max(0, Math.round(parsed.totalShiftsCompleted))
+        : 0,
     dayNumber:
-      typeof parsed.dayNumber === 'number' && parsed.dayNumber >= 1 ? Math.round(parsed.dayNumber) : 1,
+      typeof parsed.dayNumber === 'number' && Number.isFinite(parsed.dayNumber) && parsed.dayNumber >= 1
+        ? Math.round(parsed.dayNumber)
+        : 1,
     needsEndOfDayDeposit: Boolean(parsed.needsEndOfDayDeposit),
-    lastPlayedAt: parsed.lastPlayedAt || new Date().toISOString(),
+    lastPlayedAt: typeof parsed.lastPlayedAt === 'string' && parsed.lastPlayedAt ? parsed.lastPlayedAt : new Date().toISOString(),
     worldMinutes:
-      typeof parsed.worldMinutes === 'number' && !isNaN(parsed.worldMinutes)
+      typeof parsed.worldMinutes === 'number' && Number.isFinite(parsed.worldMinutes)
         ? Math.floor(((parsed.worldMinutes % 1440) + 1440) % 1440)
         : DEFAULT_SAVE.worldMinutes,
     busDurability:
-      typeof parsed.busDurability === 'number' && !isNaN(parsed.busDurability)
+      typeof parsed.busDurability === 'number' && Number.isFinite(parsed.busDurability)
         ? Math.max(0, Math.min(100, Math.round(parsed.busDurability)))
         : 100,
-    needs: { ...DEFAULT_SAVE.needs, ...(parsed.needs || {}) },
+    needs: {
+      hunger: clampNeed(rawNeeds.hunger, DEFAULT_SAVE.needs.hunger),
+      energy: clampNeed(rawNeeds.energy, DEFAULT_SAVE.needs.energy),
+      fun: clampNeed(rawNeeds.fun, DEFAULT_SAVE.needs.fun),
+      social: clampNeed(rawNeeds.social, DEFAULT_SAVE.needs.social),
+      hygiene: clampNeed(rawNeeds.hygiene, DEFAULT_SAVE.needs.hygiene),
+      bladder: clampNeed(rawNeeds.bladder, DEFAULT_SAVE.needs.bladder),
+    },
     danfoOfferUnlocked: Boolean(parsed.danfoOfferUnlocked),
     danfoDealAccepted: Boolean(parsed.danfoDealAccepted),
     danfoLoanBalanceNaira:
-      typeof parsed.danfoLoanBalanceNaira === 'number' && !isNaN(parsed.danfoLoanBalanceNaira)
+      typeof parsed.danfoLoanBalanceNaira === 'number' && Number.isFinite(parsed.danfoLoanBalanceNaira)
         ? Math.max(0, Math.round(parsed.danfoLoanBalanceNaira))
         : 0,
     danfoWeeklyInstallmentNaira:
-      typeof parsed.danfoWeeklyInstallmentNaira === 'number' && parsed.danfoWeeklyInstallmentNaira > 0
+      typeof parsed.danfoWeeklyInstallmentNaira === 'number' && Number.isFinite(parsed.danfoWeeklyInstallmentNaira) && parsed.danfoWeeklyInstallmentNaira > 0
         ? Math.round(parsed.danfoWeeklyInstallmentNaira)
         : 50000,
     danfoNextPaymentDay:
-      typeof parsed.danfoNextPaymentDay === 'number' && !isNaN(parsed.danfoNextPaymentDay)
+      typeof parsed.danfoNextPaymentDay === 'number' && Number.isFinite(parsed.danfoNextPaymentDay)
         ? Math.max(0, Math.round(parsed.danfoNextPaymentDay))
         : 0,
     danfoWeeksPaid:
-      typeof parsed.danfoWeeksPaid === 'number' && !isNaN(parsed.danfoWeeksPaid)
+      typeof parsed.danfoWeeksPaid === 'number' && Number.isFinite(parsed.danfoWeeksPaid)
         ? Math.max(0, Math.round(parsed.danfoWeeksPaid))
         : 0,
     danfoPaidOff: Boolean(parsed.danfoPaidOff),
@@ -244,16 +276,23 @@ function normalizeSave(raw: any): SaveData {
               (typeof parsed.dayNumber === 'number' && parsed.dayNumber > 1)
           ),
     jerrycans: Array.isArray(parsed.jerrycans)
-      ? parsed.jerrycans.slice(0, 2).map((j: any, idx: number) => ({
-          id: typeof j?.id === 'string' ? j.id : `jerrycan-${idx + 1}`,
-          label: typeof j?.label === 'string' ? j.label : `10L Jerrycan #${idx + 1}`,
-          capacityLiters: typeof j?.capacityLiters === 'number' && j.capacityLiters > 0 ? j.capacityLiters : 10,
-          filledLiters:
-            typeof j?.filledLiters === 'number' && !isNaN(j.filledLiters)
-              ? Math.max(0, Math.min(j?.capacityLiters || 10, Number(j.filledLiters.toFixed(1))))
-              : 0,
-          source: j?.source === 'BLACK_MARKET' ? 'BLACK_MARKET' : 'STATION',
-        }))
+      ? parsed.jerrycans.slice(0, 2).map((j: any, idx: number) => {
+          const cap =
+            typeof j?.capacityLiters === 'number' && Number.isFinite(j.capacityLiters) && j.capacityLiters > 0
+              ? j.capacityLiters
+              : 10;
+          const filled =
+            typeof j?.filledLiters === 'number' && Number.isFinite(j.filledLiters)
+              ? Math.max(0, Math.min(cap, Number(j.filledLiters.toFixed(1))))
+              : 0;
+          return {
+            id: typeof j?.id === 'string' && j.id ? j.id : `jerrycan-${idx + 1}`,
+            label: typeof j?.label === 'string' && j.label ? j.label : `10L Jerrycan #${idx + 1}`,
+            capacityLiters: cap,
+            filledLiters: filled,
+            source: j?.source === 'BLACK_MARKET' ? 'BLACK_MARKET' : 'STATION',
+          };
+        })
       : [],
     ownedOutfitIds:
       Array.isArray(parsed.ownedOutfitIds) && parsed.ownedOutfitIds.length > 0
@@ -264,19 +303,19 @@ function normalizeSave(raw: any): SaveData {
         ? parsed.equippedOutfitId
         : 'lagos_hustler',
     nepaBillDue:
-      typeof parsed.nepaBillDue === 'number' && !isNaN(parsed.nepaBillDue)
+      typeof parsed.nepaBillDue === 'number' && Number.isFinite(parsed.nepaBillDue)
         ? Math.max(0, Math.round(parsed.nepaBillDue))
         : DEFAULT_SAVE.nepaBillDue,
     rentDue:
-      typeof parsed.rentDue === 'number' && !isNaN(parsed.rentDue)
+      typeof parsed.rentDue === 'number' && Number.isFinite(parsed.rentDue)
         ? Math.max(0, Math.round(parsed.rentDue))
         : DEFAULT_SAVE.rentDue,
     nextNepaDueDay:
-      typeof parsed.nextNepaDueDay === 'number' && !isNaN(parsed.nextNepaDueDay)
+      typeof parsed.nextNepaDueDay === 'number' && Number.isFinite(parsed.nextNepaDueDay)
         ? Math.max(1, Math.round(parsed.nextNepaDueDay))
         : 1,
     nextRentDueDay:
-      typeof parsed.nextRentDueDay === 'number' && !isNaN(parsed.nextRentDueDay)
+      typeof parsed.nextRentDueDay === 'number' && Number.isFinite(parsed.nextRentDueDay)
         ? Math.max(1, Math.round(parsed.nextRentDueDay))
         : 1,
   };

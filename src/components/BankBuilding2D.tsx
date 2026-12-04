@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -98,9 +98,25 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
 
   const playerTicket = 'B-044';
   const excessOverFloat = Math.max(0, Math.round(walletNaira - 5000));
+  const timersRef = useRef<number[]>([]);
+
+  const clearScheduledTimers = () => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  };
 
   useEffect(() => {
-    if (!isOpen) return;
+    return () => {
+      clearScheduledTimers();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      clearScheduledTimers();
+      setIsCountingCash(false);
+      return;
+    }
     setMode(initialMode);
     setActiveZone(initialMode === 'POS_KIOSK' ? 'POS_OUTSIDE' : passedMantrap ? (queueIndex >= QUEUE_AHEAD.length ? 'TELLER_COUNTER' : 'QUEUE_LOUNGE') : 'MANTRAP');
     setPosError(null);
@@ -178,9 +194,10 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
     setActiveZone('QUEUE_LOUNGE');
     setTellerReceipt(null);
     setTellerError(null);
-    window.setTimeout(() => {
+    const chimeId = window.setTimeout(() => {
       soundEngine.playBankQueueChime(QUEUE_AHEAD[0].ticket, 2, true);
     }, 500);
+    timersRef.current.push(chimeId);
   };
 
   const handleAdvanceQueue = () => {
@@ -282,7 +299,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
       }
       setIsCountingCash(true);
       soundEngine.playBankCashCounter();
-      window.setTimeout(() => {
+      const withdrawId = window.setTimeout(() => {
         soundEngine.playBankTellerStamp();
         setIsCountingCash(false);
         onUpdateBalances(
@@ -297,6 +314,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         });
       }, 750);
+      timersRef.current.push(withdrawId);
     } else {
       if (walletNaira < amt) {
         soundEngine.playPosBeep(false);
@@ -305,7 +323,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
       }
       setIsCountingCash(true);
       soundEngine.playBankCashCounter();
-      window.setTimeout(() => {
+      const depositId = window.setTimeout(() => {
         soundEngine.playBankTellerStamp();
         setIsCountingCash(false);
         onUpdateBalances(
@@ -320,6 +338,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         });
       }, 750);
+      timersRef.current.push(depositId);
     }
   };
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { soundEngine } from '../audio/soundEngine';
 import {
   X,
@@ -101,19 +101,35 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
     time: string;
   } | null>(null);
 
+  const timersRef = useRef<number[]>([]);
+
+  const clearScheduledTimers = () => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => {
+      clearScheduledTimers();
+    };
+  }, []);
+
   // Sync mode and smartly pre-fill End-of-Day excess cash deposit when opened
   useEffect(() => {
-    if (isOpen) {
-      setMode(initialMode);
-      setPosError(null);
-      setTellerError(null);
-      if (walletNaira > 5000) {
-        const excess = Math.max(0, Math.round(walletNaira - 5000));
-        setPosAction('DEPOSIT');
-        setPosAmountInput(String(Math.min(100000, excess)));
-        setTellerAction('DEPOSIT_BULK');
-        setTellerAmountInput(String(excess));
-      }
+    if (!isOpen) {
+      clearScheduledTimers();
+      setIsCountingCash(false);
+      return;
+    }
+    setMode(initialMode);
+    setPosError(null);
+    setTellerError(null);
+    if (walletNaira > 5000) {
+      const excess = Math.max(0, Math.round(walletNaira - 5000));
+      setPosAction('DEPOSIT');
+      setPosAmountInput(String(Math.min(100000, excess)));
+      setTellerAction('DEPOSIT_BULK');
+      setTellerAmountInput(String(excess));
     }
   }, [isOpen, initialMode, walletNaira]);
 
@@ -232,9 +248,10 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
     setQueueIndex(0);
     setTellerReceipt(null);
     setTellerError(null);
-    setTimeout(() => {
+    const chimeId = window.setTimeout(() => {
       soundEngine.playBankQueueChime(INITIAL_QUEUE_AHEAD[0].ticket, 2, true);
     }, 650);
+    timersRef.current.push(chimeId);
   };
 
   // Speed up queue by filling slip / alerting bank security
@@ -276,7 +293,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
       setIsCountingCash(true);
       soundEngine.playBankCashCounter();
 
-      setTimeout(() => {
+      const withdrawId = window.setTimeout(() => {
         soundEngine.playBankTellerStamp();
         setIsCountingCash(false);
         const nextWallet = walletNaira + parsedTellerAmount;
@@ -295,6 +312,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         });
       }, 880);
+      timersRef.current.push(withdrawId);
     } else {
       // Bulk Cash Deposit (Wallet -> Bank)
       if (walletNaira < parsedTellerAmount) {
@@ -308,7 +326,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
       setIsCountingCash(true);
       soundEngine.playBankCashCounter();
 
-      setTimeout(() => {
+      const depositId = window.setTimeout(() => {
         soundEngine.playBankTellerStamp();
         setIsCountingCash(false);
         const nextWallet = walletNaira - parsedTellerAmount;
@@ -327,6 +345,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         });
       }, 880);
+      timersRef.current.push(depositId);
     }
   };
 

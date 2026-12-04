@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Palette,
@@ -84,13 +84,29 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   const [isServicing, setIsServicing] = useState<boolean>(false);
   const [draftBodyColor, setDraftBodyColor] = useState<string>(bodyColorHex);
   const [draftStripeColor, setDraftStripeColor] = useState<string>(stripeColorHex);
+  const serviceTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (!isOpen && serviceTimerRef.current !== null) {
+      window.clearTimeout(serviceTimerRef.current);
+      serviceTimerRef.current = null;
+      setIsServicing(false);
+    }
     if (isOpen) {
       setDraftBodyColor(bodyColorHex || '#facc15');
       setDraftStripeColor(stripeColorHex || '#111317');
+      setIsServicing(false);
     }
   }, [isOpen, bodyColorHex, stripeColorHex]);
+
+  useEffect(() => {
+    return () => {
+      if (serviceTimerRef.current !== null) {
+        window.clearTimeout(serviceTimerRef.current);
+        serviceTimerRef.current = null;
+      }
+    };
+  }, []);
 
   if (!isOpen) return null;
 
@@ -116,7 +132,11 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
     setIsServicing(true);
     soundEngine.playCoin();
 
-    setTimeout(() => {
+    if (serviceTimerRef.current !== null) {
+      window.clearTimeout(serviceTimerRef.current);
+    }
+    serviceTimerRef.current = window.setTimeout(() => {
+      serviceTimerRef.current = null;
       soundEngine.playCoin();
       const updates = action();
       onServiceApplied({

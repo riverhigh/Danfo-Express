@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Fuel, X, Droplets, CheckCircle2, AlertCircle, ChevronRight, ShoppingBag } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { JerrycanSlot } from '../types/game';
@@ -60,8 +60,13 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
   const [liveMeterNaira, setLiveMeterNaira] = useState<number>(0);
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
   const [completedStats, setCompletedStats] = useState<{ liters: number; cost: number } | null>(null);
+  const dispenseTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (!isOpen && dispenseTimerRef.current !== null) {
+      window.clearInterval(dispenseTimerRef.current);
+      dispenseTimerRef.current = null;
+    }
     if (isOpen) {
       const initialLiters = Math.min(maxLitersCanAdd, Math.max(1, Math.min(10, maxLitersCanAdd)));
       const cleanLiters = Number(initialLiters.toFixed(2));
@@ -76,6 +81,15 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
       setCompletedStats(null);
     }
   }, [isOpen, maxLitersCanAdd, pricePerLiter]);
+
+  useEffect(() => {
+    return () => {
+      if (dispenseTimerRef.current !== null) {
+        window.clearInterval(dispenseTimerRef.current);
+        dispenseTimerRef.current = null;
+      }
+    };
+  }, []);
 
   if (!isOpen) return null;
 
@@ -137,13 +151,19 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
     const totalSteps = 12;
     let step = 0;
 
-    const timer = window.setInterval(() => {
+    if (dispenseTimerRef.current !== null) {
+      window.clearInterval(dispenseTimerRef.current);
+    }
+    dispenseTimerRef.current = window.setInterval(() => {
       step += 1;
       const ratio = Math.min(1, step / totalSteps);
       setLiveMeterLiters(Number((finalLiters * ratio).toFixed(2)));
       setLiveMeterNaira(Math.round(finalCost * ratio));
       if (step >= totalSteps) {
-        window.clearInterval(timer);
+        if (dispenseTimerRef.current !== null) {
+          window.clearInterval(dispenseTimerRef.current);
+          dispenseTimerRef.current = null;
+        }
         soundEngine.playCoin();
         setIsDispensing(false);
         setIsCompleted(true);

@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Lock,
+  LogOut,
   RotateCcw,
   ShoppingBag,
   Smartphone,
@@ -282,6 +283,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onUpdateWalletAndCred,
   onGoToDrive,
   onOpenPhone,
+  onBackToMenu,
   onOpenPosOrBank,
   onAdvanceTime,
   ctaLabel,
@@ -1638,7 +1640,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 </div>
               </div>
 
-              <div className="pointer-events-auto grid grid-cols-[auto_1fr] sm:flex items-center gap-2">
+              <div className="pointer-events-auto flex flex-wrap sm:flex-nowrap items-center justify-end gap-2">
+                <button
+                  onClick={onBackToMenu}
+                  className="min-h-[42px] sm:min-h-[40px] px-3 rounded-xl bg-[#131722]/95 hover:bg-[#1B2130] border border-white/12 text-stone-200 text-xs font-mono font-bold flex items-center justify-center gap-1.5 shadow-lg whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
+                  title="Return to Main Menu"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>MENU</span>
+                </button>
                 <button
                   onClick={onOpenPhone}
                   className="min-h-[42px] sm:min-h-[40px] px-3.5 rounded-xl bg-[#131722]/95 hover:bg-[#1B2130] border border-white/12 text-stone-100 text-xs font-mono font-bold flex items-center justify-center gap-1.5 shadow-lg whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-transform"

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Car, Zap, X, Star, ShoppingCart, CheckCircle2, Lock } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 
@@ -230,6 +230,24 @@ export const Dealership: React.FC<DealershipProps> = ({
   const [activeTab, setActiveTab] = useState<'DANFO' | 'SCOOTER' | 'CAR'>('DANFO');
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
   const [showPurchaseAnim, setShowPurchaseAnim] = useState(false);
+  const purchaseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isOpen && purchaseTimerRef.current !== null) {
+      window.clearTimeout(purchaseTimerRef.current);
+      purchaseTimerRef.current = null;
+      setShowPurchaseAnim(false);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (purchaseTimerRef.current !== null) {
+        window.clearTimeout(purchaseTimerRef.current);
+        purchaseTimerRef.current = null;
+      }
+    };
+  }, []);
 
   if (!isOpen) return null;
 
@@ -239,7 +257,11 @@ export const Dealership: React.FC<DealershipProps> = ({
     soundEngine.playUpgradeChime();
     onPurchase(vehicle);
     setShowPurchaseAnim(true);
-    setTimeout(() => {
+    if (purchaseTimerRef.current !== null) {
+      window.clearTimeout(purchaseTimerRef.current);
+    }
+    purchaseTimerRef.current = window.setTimeout(() => {
+      purchaseTimerRef.current = null;
       setShowPurchaseAnim(false);
       setSelectedVehicle(null);
     }, 1800);

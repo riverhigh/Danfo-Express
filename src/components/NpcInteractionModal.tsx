@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { LagosNpc } from '../game/npcData';
 import { soundEngine } from '../audio/soundEngine';
 import { 
@@ -30,10 +30,20 @@ export const NpcInteractionModal: React.FC<NpcInteractionModalProps> = ({
   onSettleOrBuy,
   onOpenBoot,
 }) => {
+  const defaultHaggle = npc.haggleMinNaira || (npc.settleCostNaira ? Math.round(npc.settleCostNaira * 0.7) : 500);
   const [currentStep, setCurrentStep] = useState<'INITIAL' | 'HAGGLED' | 'RESOLVED'>('INITIAL');
   const [resolvedMsg, setResolvedMsg] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [hagglePrice, setHagglePrice] = useState<number>(npc.haggleMinNaira || (npc.settleCostNaira ? Math.round(npc.settleCostNaira * 0.7) : 500));
+  const [hagglePrice, setHagglePrice] = useState<number>(defaultHaggle);
+
+  useEffect(() => {
+    if (isOpen) {
+      setCurrentStep('INITIAL');
+      setResolvedMsg('');
+      setErrorMsg(null);
+      setHagglePrice(npc.haggleMinNaira || (npc.settleCostNaira ? Math.round(npc.settleCostNaira * 0.7) : 500));
+    }
+  }, [isOpen, npc.id, npc.haggleMinNaira, npc.settleCostNaira]);
 
   if (!isOpen) return null;
 
