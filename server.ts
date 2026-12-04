@@ -1,0 +1,627 @@
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import express from 'express';
+import { Server as SocketIOServer, Socket } from 'socket.io';
+import type {
+  JoinServerAck,
+  JoinServerPayload,
+  MultiplayerChatMessage,
+  MultiplayerCompetitionMode,
+  MultiplayerPlayerState,
+  MultiplayerRoomSnapshot,
+  MultiplayerServerSummary,
+  PlayerTelemetryPayload,
+} from './src/types/multiplayer.js';
+
+const PORT = Number(process.env.PORT) || 3000;
+const MAX_PLAYERS_PER_SERVER = 30;
+const TOTAL_SERVERS = 10;
+const DEFAULT_RACE_TARGET_METERS = 3800;
+
+interface ServerDefinition {
+  id: string;
+  index: number;
+  name: string;
+  route: string;
+  code: string;
+  defaultMode: MultiplayerCompetitionMode;
+}
+
+const SERVER_DEFINITIONS: ServerDefinition[] = [
+  {
+    id: 'server-1',
+    index: 1,
+    name: 'Oshodi Underbridge Express #01',
+    route: 'Ikeja Along -> Maryland -> Oshodi -> CMS',
+    code: 'EKO-01',
+    defaultMode: 'RACE',
+  },
+  {
+    id: 'server-2',
+    index: 2,
+    name: 'Third Mainland Sprint #02',
+    route: 'Obalende -> Adeniji -> Lagos Island',
+    code: 'EKO-02',
+    defaultMode: 'RACE',
+  },
+  {
+    id: 'server-3',
+    index: 3,
+    name: 'Yaba / Ojuelegba Rush #03',
+    route: 'Palmgrove -> Jibowu -> Yaba -> Costain',
+    code: 'EKO-03',
+    defaultMode: 'HIGHEST_FARES',
+  },
+  {
+    id: 'server-4',
+    index: 4,
+    name: 'Ikeja Along Turf War #04',
+    route: 'Mangoro -> Ikeja Along -> Allen -> Maryland',
+    code: 'EKO-04',
+    defaultMode: 'TOTAL_TRIPS',
+  },
+  {
+    id: 'server-5',
+    index: 5,
+    name: 'Lekki-Ajah Convoy #05',
+    route: 'VI -> Lekki Toll Gate -> Chevron',
+    code: 'EKO-05',
+    defaultMode: 'HIGHEST_FARES',
+  },
+  {
+    id: 'server-6',
+    index: 6,
+    name: 'Mushin Olosa Hustle #06',
+    route: 'Idi-Oro -> Mushin -> Fadeyi -> Onipanu',
+    code: 'EKO-06',
+    defaultMode: 'TOTAL_TRIPS',
+  },
+  {
+    id: 'server-7',
+    index: 7,
+    name: 'Mile 12 Market Run #07',
+    route: 'Ketu -> Mile 12 -> Ojota -> Anthony',
+    code: 'EKO-07',
+    defaultMode: 'HIGHEST_FARES',
+  },
+  {
+    id: 'server-8',
+    index: 8,
+    name: 'Costain / Stadium Express #08',
+    route: 'Surulere -> National Stadium -> Costain',
+    code: 'EKO-08',
+    defaultMode: 'RACE',
+  },
+  {
+    id: 'server-9',
+    index: 9,
+    name: 'Midnight Danfo Showdown #09',
+    route: 'Allen -> Opebi -> Third Mainland Night',
+    code: 'EKO-09',
+    defaultMode: 'RACE',
+  },
+  {
+    id: 'server-10',
+    index: 10,
+    name: 'EKO Grand Championship #10',
+    route: 'Full Lagos Corridor All-Stars',
+    code: 'EKO-10',
+    defaultMode: 'HIGHEST_FARES',
+  },
+];
+
+interface RoomState {
+  def: ServerDefinition;
+  mode: MultiplayerCompetitionMode;
+  raceActive: boolean;
+  raceRound: number;
+  raceTargetMeters: number;
+  raceStartedAtMs: number | null;
+  raceBaselineDistance: Map<string, number>;
+  players: Map<string, MultiplayerPlayerState>;
+  chat: MultiplayerChatMessage[];
+  dirty: boolean;
+}
+
+const VALID_MODES = new Set<MultiplayerCompetitionMode>(['RACE', 'HIGHEST_FARES', 'TOTAL_TRIPS']);
+const VALID_BUS_IDS = new Set([
+  'RUSTIC_VAN',
+  'TURBO_SPRINTER',
+  'HIGH_RISER_COASTER',
+  'KEKE_NAPEP',
+  'HONDA_CIVIC',
+  'TOYOTA_TOWNACE',
+  'KIA_CARNIVAL',
+  'TOYOTA_FORTUNER',
+  'POLICE_CAR',
+  'ARMY_JEEP',
+]);
+
+function sanitizeText(raw: unknown, fallback: string, maxLen: number): string {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F<>]/g, '').trim().slice(0, maxLen);
+  return cleaned || fallback;
+}
+
+function sanitizeColorHex(raw: unknown): string {
+  if (typeof raw === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.trim())) {
+    return raw.trim();
+  }
+  return '#facc15';
+}
+
+function clampFinite(raw: unknown, min: number, max: number, fallback = 0): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
+  return Math.max(min, Math.min(max, raw));
+}
+
+function formatTime(): string {
+  return new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+}
+
+const rooms = new Map<string, RoomState>();
+for (let i = 0; i < TOTAL_SERVERS; i++) {
+  const def = SERVER_DEFINITIONS[i];
+  rooms.set(def.id, {
+    def,
+    mode: def.defaultMode,
+    raceActive: true,
+    raceRound: 1,
+    raceTargetMeters: DEFAULT_RACE_TARGET_METERS,
+    raceStartedAtMs: Date.now(),
+    raceBaselineDistance: new Map(),
+    players: new Map(),
+    chat: [
+      {
+        id: `sys-${def.id}-init`,
+        serverId: def.id,
+        playerId: 'system',
+        sender: 'Park Dispatch',
+        text: `${def.name} online (Max ${MAX_PLAYERS_PER_SERVER} drivers). Compete on Race, Highest Fares & Total Trips!`,
+        time: formatTime(),
+        isSystem: true,
+      },
+    ],
+    dirty: false,
+  });
+}
+
+function buildServerSummary(room: RoomState): MultiplayerServerSummary {
+  let topDriverName: string | null = null;
+  let topFaresNaira = 0;
+  let topTripsCount = 0;
+
+  for (const p of room.players.values()) {
+    if (p.faresCollected >= topFaresNaira) {
+      topFaresNaira = p.faresCollected;
+      topDriverName = p.name;
+    }
+    if (p.tripsCompleted > topTripsCount) {
+      topTripsCount = p.tripsCompleted;
+    }
+  }
+
+  return {
+    id: room.def.id,
+    index: room.def.index,
+    name: room.def.name,
+    route: room.def.route,
+    code: room.def.code,
+    mode: room.mode,
+    maxPlayers: MAX_PLAYERS_PER_SERVER,
+    playerCount: room.players.size,
+    raceActive: room.raceActive,
+    raceRound: room.raceRound,
+    raceTargetMeters: room.raceTargetMeters,
+    raceStartedAtMs: room.raceStartedAtMs,
+    topDriverName,
+    topFaresNaira,
+    topTripsCount,
+  };
+}
+
+function getSortedPlayers(room: RoomState): MultiplayerPlayerState[] {
+  const list = Array.from(room.players.values());
+  if (room.mode === 'HIGHEST_FARES') {
+    list.sort((a, b) => b.faresCollected - a.faresCollected || b.tripsCompleted - a.tripsCompleted);
+  } else if (room.mode === 'TOTAL_TRIPS') {
+    list.sort((a, b) => b.tripsCompleted - a.tripsCompleted || b.passengersDelivered - a.passengersDelivered || b.faresCollected - a.faresCollected);
+  } else {
+    list.sort((a, b) => {
+      if (a.raceFinishedAtMs !== null && b.raceFinishedAtMs !== null) {
+        return a.raceFinishedAtMs - b.raceFinishedAtMs;
+      }
+      if (a.raceFinishedAtMs !== null) return -1;
+      if (b.raceFinishedAtMs !== null) return 1;
+      return b.raceProgressMeters - a.raceProgressMeters;
+    });
+  }
+  return list;
+}
+
+function buildRoomSnapshot(room: RoomState): MultiplayerRoomSnapshot {
+  return {
+    server: buildServerSummary(room),
+    players: getSortedPlayers(room),
+    chat: room.chat.slice(-40),
+  };
+}
+
+function getAllServerSummaries(): MultiplayerServerSummary[] {
+  return SERVER_DEFINITIONS.map((def) => buildServerSummary(rooms.get(def.id)!));
+}
+
+function appendRoomChat(room: RoomState, msg: MultiplayerChatMessage) {
+  room.chat.push(msg);
+  if (room.chat.length > 40) {
+    room.chat = room.chat.slice(-40);
+  }
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '16kb' }));
+
+  app.get('/api/multiplayer/servers', (_req, res) => {
+    res.json({
+      totalServers: TOTAL_SERVERS,
+      maxPlayersPerServer: MAX_PLAYERS_PER_SERVER,
+      servers: getAllServerSummaries(),
+    });
+  });
+
+  const server = http.createServer(app);
+  const io = new SocketIOServer(server, {
+    path: '/socket.io',
+    transports: ['websocket', 'polling'],
+    pingInterval: 15000,
+    pingTimeout: 25000,
+  });
+
+  const socketToServer = new Map<string, string>();
+
+  const broadcastServersList = () => {
+    io.emit('servers:list', getAllServerSummaries());
+  };
+
+  const leaveCurrentRoom = (socket: Socket) => {
+    const prevServerId = socketToServer.get(socket.id);
+    if (!prevServerId) return;
+    socketToServer.delete(socket.id);
+    socket.leave(prevServerId);
+
+    const room = rooms.get(prevServerId);
+    if (!room) return;
+    const removed = room.players.get(socket.id);
+    room.players.delete(socket.id);
+    room.raceBaselineDistance.delete(socket.id);
+
+    if (removed) {
+      const sysMsg: MultiplayerChatMessage = {
+        id: `sys-leave-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        serverId: prevServerId,
+        playerId: 'system',
+        sender: 'Park Dispatch',
+        text: `${removed.name} left ${room.def.code}.`,
+        time: formatTime(),
+        isSystem: true,
+      };
+      appendRoomChat(room, sysMsg);
+      io.to(prevServerId).emit('chat:message', sysMsg);
+      io.to(prevServerId).emit('room:state', buildRoomSnapshot(room));
+      broadcastServersList();
+    }
+  };
+
+  io.on('connection', (socket) => {
+    socket.emit('servers:list', getAllServerSummaries());
+
+    socket.on('servers:refresh', () => {
+      socket.emit('servers:list', getAllServerSummaries());
+    });
+
+    socket.on('server:join', (rawPayload: JoinServerPayload, ack?: (res: JoinServerAck) => void) => {
+      try {
+        if (!rawPayload || typeof rawPayload !== 'object') {
+          ack?.({ ok: false, error: 'Invalid join request.' });
+          return;
+        }
+
+        const serverId = typeof rawPayload.serverId === 'string' ? rawPayload.serverId.trim() : '';
+        const targetRoom = rooms.get(serverId);
+        if (!targetRoom) {
+          ack?.({ ok: false, error: 'Requested server does not exist.' });
+          return;
+        }
+
+        const alreadyInTarget = socketToServer.get(socket.id) === serverId && targetRoom.players.has(socket.id);
+        if (!alreadyInTarget && targetRoom.players.size >= MAX_PLAYERS_PER_SERVER) {
+          ack?.({
+            ok: false,
+            error: `${targetRoom.def.name} is full (${MAX_PLAYERS_PER_SERVER}/${MAX_PLAYERS_PER_SERVER} players). Pick another server!`,
+          });
+          return;
+        }
+
+        if (socketToServer.get(socket.id) && socketToServer.get(socket.id) !== serverId) {
+          leaveCurrentRoom(socket);
+        }
+
+        const playerName = sanitizeText(rawPayload.playerName, 'Lagos Captain', 24);
+        const busId =
+          typeof rawPayload.busId === 'string' && VALID_BUS_IDS.has(rawPayload.busId)
+            ? rawPayload.busId
+            : 'KEKE_NAPEP';
+        const colorHex = sanitizeColorHex(rawPayload.colorHex);
+        if (rawPayload.mode && VALID_MODES.has(rawPayload.mode) && targetRoom.players.size === 0) {
+          targetRoom.mode = rawPayload.mode;
+        }
+
+        const now = Date.now();
+        const existing = targetRoom.players.get(socket.id);
+        const playerRecord: MultiplayerPlayerState = existing
+          ? {
+              ...existing,
+              name: playerName,
+              busId,
+              colorHex,
+              updatedAtMs: now,
+            }
+          : {
+              playerId: socket.id,
+              name: playerName,
+              busId,
+              colorHex,
+              x: -10.5,
+              z: 18,
+              headingYaw: 0,
+              speedKmH: 0,
+              distanceMeters: 0,
+              faresCollected: 0,
+              tripsCompleted: 0,
+              passengersDelivered: 0,
+              raceProgressMeters: 0,
+              raceFinishedAtMs: null,
+              raceRank: null,
+              joinedAtMs: now,
+              updatedAtMs: now,
+            };
+
+        targetRoom.players.set(socket.id, playerRecord);
+        if (!targetRoom.raceBaselineDistance.has(socket.id)) {
+          targetRoom.raceBaselineDistance.set(socket.id, playerRecord.distanceMeters);
+        }
+        socketToServer.set(socket.id, serverId);
+        socket.join(serverId);
+
+        if (!existing) {
+          const joinMsg: MultiplayerChatMessage = {
+            id: `sys-join-${now}-${Math.random().toString(36).slice(2, 6)}`,
+            serverId,
+            playerId: 'system',
+            sender: 'Park Dispatch',
+            text: `${playerName} joined ${targetRoom.def.code} (${targetRoom.players.size}/${MAX_PLAYERS_PER_SERVER}).`,
+            time: formatTime(),
+            isSystem: true,
+          };
+          appendRoomChat(targetRoom, joinMsg);
+          io.to(serverId).emit('chat:message', joinMsg);
+        }
+
+        const snapshot = buildRoomSnapshot(targetRoom);
+        io.to(serverId).emit('room:state', snapshot);
+        broadcastServersList();
+
+        ack?.({
+          ok: true,
+          playerId: socket.id,
+          snapshot,
+        });
+      } catch {
+        ack?.({ ok: false, error: 'Failed to join server.' });
+      }
+    });
+
+    socket.on('server:leave', () => {
+      leaveCurrentRoom(socket);
+    });
+
+    socket.on('player:update', (raw: PlayerTelemetryPayload) => {
+      const serverId = socketToServer.get(socket.id);
+      if (!serverId || !raw || typeof raw !== 'object') return;
+      const room = rooms.get(serverId);
+      if (!room) return;
+      const player = room.players.get(socket.id);
+      if (!player) return;
+
+      const x = clampFinite(raw.x, -400, 400, player.x);
+      const z = clampFinite(raw.z, -500, 12000, player.z);
+      const headingYaw = clampFinite(raw.headingYaw, -Math.PI * 4, Math.PI * 4, player.headingYaw);
+      const speedKmH = clampFinite(raw.speedKmH, 0, 260, 0);
+      const distanceMeters = clampFinite(raw.distanceMeters, 0, 500000, player.distanceMeters);
+
+      // Authoritative bounded updates for competitive metrics (never allow decreases or absurd spikes)
+      const nextFares = clampFinite(raw.faresCollected, player.faresCollected, player.faresCollected + 50000, player.faresCollected);
+      const nextTrips = Math.floor(clampFinite(raw.tripsCompleted, player.tripsCompleted, player.tripsCompleted + 10, player.tripsCompleted));
+      const nextPax = Math.floor(clampFinite(raw.passengersDelivered, player.passengersDelivered, player.passengersDelivered + 40, player.passengersDelivered));
+
+      const baseDist = room.raceBaselineDistance.get(socket.id) ?? 0;
+      const raceProgressMeters = Math.max(0, Math.round(distanceMeters - baseDist));
+
+      player.x = x;
+      player.z = z;
+      player.headingYaw = headingYaw;
+      player.speedKmH = Math.round(speedKmH);
+      player.distanceMeters = Math.round(distanceMeters);
+      player.faresCollected = Math.round(nextFares);
+      player.tripsCompleted = nextTrips;
+      player.passengersDelivered = nextPax;
+      player.raceProgressMeters = raceProgressMeters;
+      player.updatedAtMs = Date.now();
+
+      if (room.raceActive && player.raceFinishedAtMs === null && raceProgressMeters >= room.raceTargetMeters) {
+        const finishedCount = Array.from(room.players.values()).filter((p) => p.raceFinishedAtMs !== null).length;
+        player.raceFinishedAtMs = Date.now();
+        player.raceRank = finishedCount + 1;
+
+        const finishMsg: MultiplayerChatMessage = {
+          id: `sys-fin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          serverId,
+          playerId: 'system',
+          sender: 'Race Marshal',
+          text: `🏁 ${player.name} crossed the ${room.raceTargetMeters}m finish line in Rank #${player.raceRank}!`,
+          time: formatTime(),
+          isSystem: true,
+        };
+        appendRoomChat(room, finishMsg);
+        io.to(serverId).emit('chat:message', finishMsg);
+      }
+
+      room.dirty = true;
+    });
+
+    socket.on('competition:mode', (rawMode: MultiplayerCompetitionMode) => {
+      const serverId = socketToServer.get(socket.id);
+      if (!serverId || !VALID_MODES.has(rawMode)) return;
+      const room = rooms.get(serverId);
+      if (!room) return;
+      const actor = room.players.get(socket.id);
+      room.mode = rawMode;
+      const label =
+        rawMode === 'RACE'
+          ? 'Corridor Sprint Race'
+          : rawMode === 'HIGHEST_FARES'
+            ? 'Highest Fares Battle'
+            : 'Total Trips & Commuters';
+      const msg: MultiplayerChatMessage = {
+        id: `sys-mode-${Date.now()}`,
+        serverId,
+        playerId: 'system',
+        sender: 'Park Dispatch',
+        text: `${actor?.name || 'A driver'} switched competition focus to ${label}.`,
+        time: formatTime(),
+        isSystem: true,
+      };
+      appendRoomChat(room, msg);
+      io.to(serverId).emit('chat:message', msg);
+      io.to(serverId).emit('room:state', buildRoomSnapshot(room));
+      broadcastServersList();
+    });
+
+    socket.on('race:start', (payload?: { targetMeters?: number; mode?: MultiplayerCompetitionMode }) => {
+      const serverId = socketToServer.get(socket.id);
+      if (!serverId) return;
+      const room = rooms.get(serverId);
+      if (!room) return;
+      const actor = room.players.get(socket.id);
+
+      const targetMeters = clampFinite(payload?.targetMeters, 500, 10000, DEFAULT_RACE_TARGET_METERS);
+      if (payload?.mode && VALID_MODES.has(payload.mode)) {
+        room.mode = payload.mode;
+      }
+
+      room.raceActive = true;
+      room.raceRound += 1;
+      room.raceTargetMeters = Math.round(targetMeters);
+      room.raceStartedAtMs = Date.now();
+
+      for (const [pid, p] of room.players.entries()) {
+        room.raceBaselineDistance.set(pid, p.distanceMeters);
+        p.raceProgressMeters = 0;
+        p.raceFinishedAtMs = null;
+        p.raceRank = null;
+      }
+
+      const startMsg: MultiplayerChatMessage = {
+        id: `sys-race-${Date.now()}`,
+        serverId,
+        playerId: 'system',
+        sender: 'Race Marshal',
+        text: `🚦 ROUND #${room.raceRound} STARTED by ${actor?.name || 'Captain'} — ${room.raceTargetMeters}m Sprint + Highest Fares & Trips!`,
+        time: formatTime(),
+        isSystem: true,
+      };
+      appendRoomChat(room, startMsg);
+      io.to(serverId).emit('chat:message', startMsg);
+      io.to(serverId).emit('room:state', buildRoomSnapshot(room));
+      broadcastServersList();
+    });
+
+    socket.on('chat:send', (raw: { text?: string }) => {
+      const serverId = socketToServer.get(socket.id);
+      if (!serverId || !raw || typeof raw !== 'object') return;
+      const room = rooms.get(serverId);
+      if (!room) return;
+      const player = room.players.get(socket.id);
+      if (!player) return;
+
+      const text = sanitizeText(raw.text, '', 160);
+      if (!text) return;
+
+      const chatMsg: MultiplayerChatMessage = {
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        serverId,
+        playerId: socket.id,
+        sender: player.name,
+        text,
+        time: formatTime(),
+      };
+      appendRoomChat(room, chatMsg);
+      io.to(serverId).emit('chat:message', chatMsg);
+    });
+
+    socket.on('disconnect', () => {
+      leaveCurrentRoom(socket);
+    });
+  });
+
+  // 12Hz delta broadcast loop for active rooms with movement
+  const broadcastInterval = setInterval(() => {
+    let anyActive = false;
+    for (const [serverId, room] of rooms.entries()) {
+      if (room.dirty && room.players.size > 0) {
+        room.dirty = false;
+        anyActive = true;
+        io.to(serverId).emit('room:state', buildRoomSnapshot(room));
+      }
+    }
+    if (anyActive) {
+      broadcastServersList();
+    }
+  }, 85);
+
+  const distDir = path.resolve(import.meta.dirname, 'dist');
+  const isDev = process.env.NODE_ENV === 'development' || !fs.existsSync(path.join(distDir, 'index.html'));
+
+  if (isDev) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: process.env.DISABLE_HMR !== 'true' },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Danfo Express server listening on http://0.0.0.0:${PORT} (${isDev ? 'dev' : 'prod'})`);
+  });
+
+  const shutdown = () => {
+    clearInterval(broadcastInterval);
+    io.close();
+    server.close();
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start Danfo Express server:', err);
+  process.exit(1);
+});

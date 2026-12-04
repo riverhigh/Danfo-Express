@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { GameState, PhoneMessage, HouseInfo, InventoryItem } from '../types/game';
-import { CHOWDECK_MENU, HOUSE_TIERS } from '../game/config';
+import { CHOWDECK_MENU } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
 import { 
   X, 
@@ -22,7 +22,6 @@ import {
   AlertTriangle,
   Send,
   Plus,
-  CookingPot,
   GraduationCap,
   Sun,
   Lock,
@@ -332,67 +331,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     });
 
     addFeedMessage(`🛵 CHOWDECK DISPATCH: ${food.name} delivered to driver! Hustle meter boosted.`);
-  };
-
-  // Cook Grocery at Home (Mushin House)
-  const handleCookMeal = (recipe: string, costIndomie: number, costEggs: number) => {
-    const indomieItem = gameState.inventory.find((i) => i.id === 'item-indomie');
-    const eggItem = gameState.inventory.find((i) => i.id === 'item-eggs');
-
-    if (!indomieItem || indomieItem.quantity < costIndomie) {
-      addFeedMessage('⚠️ You need more Indomie in inventory to cook this meal! Buy from boutique.');
-      return;
-    }
-
-    soundEngine.playSplash();
-    setGameState((prev) => {
-      const updatedInv = prev.inventory
-        .map((item) => {
-          if (item.id === 'item-indomie') return { ...item, quantity: item.quantity - costIndomie };
-          if (item.id === 'item-eggs' && eggItem) return { ...item, quantity: Math.max(0, item.quantity - costEggs) };
-          return item;
-        })
-        .filter((item) => item.quantity > 0);
-
-      return {
-        ...prev,
-        inventory: updatedInv,
-        hustleMeter: Math.min(100, prev.hustleMeter + 50),
-      };
-    });
-
-    addFeedMessage(`🍳 COOKED AT HOME: Fresh ${recipe} prepared on the stove! Driver fully energized.`);
-  };
-
-  // Upgrade House Tier
-  const handleUpgradeHouse = (tier: typeof HOUSE_TIERS[0]) => {
-    const cost = tier.purchaseCost || tier.rentCost;
-    if (gameState.walletNaira < cost) {
-      addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} to move to ${tier.title}!`);
-      return;
-    }
-
-    soundEngine.playUpgradeChime();
-    setGameState((prev) => ({
-      ...prev,
-      walletNaira: prev.walletNaira - cost,
-      house: {
-        id: tier.id,
-        title: tier.title,
-        location: tier.location,
-        rentCost: tier.rentCost,
-        purchaseCost: tier.purchaseCost,
-        isOwned: tier.purchaseCost ? true : false,
-        hasGenerator: tier.hasGenerator,
-        generatorFuelLiters: tier.hasGenerator ? 15 : 0,
-        nepaActive: true,
-        hasStove: tier.hasStove,
-        description: tier.description,
-        comfortRating: tier.comfortRating,
-      },
-    }));
-
-    addFeedMessage(`🎉 NEW HOME UNLOCKED: Moved into ${tier.title} (${tier.location})!`);
   };
 
   const isMsgUnread = (m: PhoneMessage) => (m.isRead !== undefined ? !m.isRead : m.unread);
@@ -1268,7 +1206,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           )}
 
           {/* ======================================================== */}
-          {/* APP 4: HOUSING & LIFE SIMULATION ("FACE-ME-I-FACE-YOU") */}
+          {/* APP 4: HOUSING INFO (READ-ONLY RESIDENCE & UTILITY STATUS) */}
           {/* ======================================================== */}
           {activeApp === 'HOUSING' && (
             <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
@@ -1276,86 +1214,88 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <button onClick={() => setActiveApp('HOME')}>
                   <ArrowLeft className="w-5 h-5 text-stone-300" />
                 </button>
-                <h2 className="font-bold text-sm text-amber-400">My Lagos Home & Properties</h2>
+                <h2 className="font-bold text-sm text-amber-400">House Info &amp; Utilities</h2>
               </div>
 
-              <div className="flex-1 p-3 overflow-y-auto space-y-4">
-                {/* Current Home Card */}
-                <div className="p-4 bg-stone-900 border-2 border-amber-400/50 rounded-2xl space-y-3 shadow-lg">
-                  <div className="flex items-center justify-between">
+              <div className="flex-1 p-3.5 overflow-y-auto space-y-3.5">
+                {/* Current Home Overview Card */}
+                <div className="p-4 bg-stone-900 border border-amber-400/40 rounded-2xl space-y-3 shadow-lg">
+                  <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="text-[10px] uppercase font-mono font-bold text-amber-400">
+                      <div className="text-[10px] uppercase font-mono font-bold text-amber-400 tracking-wider">
                         Current Residence
                       </div>
-                      <div className="font-black text-sm text-white">{gameState.house.title}</div>
+                      <div className="font-black text-base text-white mt-0.5">{gameState.house.title}</div>
                       <div className="text-[11px] text-stone-400">{gameState.house.location}</div>
                     </div>
-                    <div className="text-right">
-                      <div className="text-[10px] text-stone-400">Rent</div>
-                      <div className="font-mono font-bold text-xs text-emerald-400">
-                        ₦{gameState.house.rentCost.toLocaleString()}/wk
+                    <div className="text-right shrink-0">
+                      <div className="text-[10px] text-stone-400 font-mono">
+                        {gameState.house.isOwned ? 'TENURE' : 'WEEKLY RENT'}
+                      </div>
+                      <div className="font-mono font-black text-xs text-emerald-400">
+                        {gameState.house.isOwned
+                          ? 'Owned Outright'
+                          : `₦${gameState.house.rentCost.toLocaleString()}/wk`}
                       </div>
                     </div>
                   </div>
 
-                  <p className="text-xs text-stone-300 leading-relaxed">{gameState.house.description}</p>
+                  <p className="text-xs text-stone-300 leading-relaxed border-t border-stone-800/80 pt-2.5">
+                    {gameState.house.description}
+                  </p>
 
+                  {/* Property & Utility Specs Grid */}
                   <div className="grid grid-cols-2 gap-2 text-[11px] font-mono pt-1">
-                    <div className="p-2 bg-stone-950 rounded-lg border border-stone-800">
-                      <span className="text-stone-400 block text-[9px]">ELECTRICITY</span>
+                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
+                      <span className="text-stone-400 block text-[9px]">NEPA / ELECTRICITY</span>
                       <strong className={gameState.house.nepaActive ? 'text-emerald-400' : 'text-rose-400'}>
-                        {gameState.house.nepaActive ? '⚡ NEPA ON' : '❌ BLACKOUT'}
+                        {gameState.house.nepaActive ? '⚡ Active' : '❌ Disconnected'}
                       </strong>
                     </div>
 
-                    <div className="p-2 bg-stone-950 rounded-lg border border-stone-800">
+                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
                       <span className="text-stone-400 block text-[9px]">GENERATOR</span>
                       <strong className={gameState.house.hasGenerator ? 'text-emerald-400' : 'text-stone-500'}>
-                        {gameState.house.hasGenerator ? '🔌 Gen Available' : 'None (Buy Gen)'}
+                        {gameState.house.hasGenerator
+                          ? `🔌 ${gameState.house.generatorFuelLiters}L Fuel`
+                          : 'Not Installed'}
                       </strong>
                     </div>
-                  </div>
 
-                  {/* Cook at Home Action */}
-                  <div className="pt-2 border-t border-stone-800">
-                    <div className="text-xs font-bold text-stone-300 mb-1.5 flex items-center gap-1.5">
-                      <CookingPot className="w-3.5 h-3.5 text-amber-400" />
-                      Cook in Kitchen (Uses Inventory Groceries)
+                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
+                      <span className="text-stone-400 block text-[9px]">COMFORT RATING</span>
+                      <strong className="text-amber-300">{gameState.house.comfortRating} / 100</strong>
                     </div>
-                    <button
-                      onClick={() => handleCookMeal('Indomie Noodles & Fried Eggs', 2, 2)}
-                      className="w-full py-2 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-xs rounded-xl shadow font-mono"
-                    >
-                      🍳 COOK NOODLES & EGGS (+50 Stamina)
-                    </button>
+
+                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
+                      <span className="text-stone-400 block text-[9px]">KITCHEN / STOVE</span>
+                      <strong className={gameState.house.hasStove ? 'text-sky-400' : 'text-stone-500'}>
+                        {gameState.house.hasStove ? 'Available' : 'Not Installed'}
+                      </strong>
+                    </div>
                   </div>
                 </div>
 
-                {/* Upgrade House Catalog */}
-                <div className="space-y-2">
-                  <div className="text-xs font-bold text-stone-400 uppercase tracking-wider">
-                    Upgrade to Better Houses
+                {/* Bills & Tenancy Info Card */}
+                <div className="p-3.5 bg-stone-900 border border-stone-800 rounded-2xl space-y-2">
+                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-stone-400">
+                    Account &amp; Tenancy Summary
                   </div>
-                  {HOUSE_TIERS.filter((t) => t.id !== gameState.house.id).map((tier) => (
-                    <div
-                      key={tier.id}
-                      className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-amber-400">{tier.title}</span>
-                        <span className="font-mono text-xs font-bold text-emerald-400">
-                          ₦{(tier.purchaseCost || tier.rentCost).toLocaleString()}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-stone-400">{tier.description}</p>
-                      <button
-                        onClick={() => handleUpgradeHouse(tier)}
-                        className="w-full py-1.5 bg-stone-800 hover:bg-amber-400 hover:text-stone-950 text-stone-200 font-bold text-xs rounded-lg transition-colors font-mono"
-                      >
-                        MOVE INTO {tier.title.split(' ')[0]}
-                      </button>
-                    </div>
-                  ))}
+                  <div className="flex items-center justify-between text-xs font-mono py-1 border-b border-stone-800/80">
+                    <span className="text-stone-300">Rent Balance Due</span>
+                    <span className={gameState.rentDue > 0 ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold'}>
+                      ₦{gameState.rentDue.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs font-mono py-1">
+                    <span className="text-stone-300">NEPA / EKEDC Bill Due</span>
+                    <span className={gameState.nepaBillDue > 0 ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold'}>
+                      ₦{gameState.nepaBillDue.toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-stone-400 leading-relaxed pt-1">
+                    Property info only. Visit your Home Compound on foot to rest or upgrade, and use the Bank app to settle rent or NEPA bills.
+                  </p>
                 </div>
               </div>
             </div>

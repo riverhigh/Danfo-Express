@@ -1,5 +1,14 @@
-import React, { useState } from 'react';
-import { Wrench, X, Shield, Sparkles, CheckCircle2, AlertCircle, Thermometer, Smile, Volume2, ShieldAlert } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Check,
+  Palette,
+  Shield,
+  Smile,
+  Sparkles,
+  Thermometer,
+  Wrench,
+  X,
+} from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { BusUpgrades } from '../types/game';
 
@@ -9,6 +18,10 @@ interface MechanicServiceModalProps {
     name: string;
     specialty: string;
   };
+  busId?: string;
+  busName?: string;
+  bodyColorHex?: string;
+  stripeColorHex?: string;
   engineHeat: number;
   busComfort: number;
   busCondition?: number;
@@ -21,13 +34,42 @@ interface MechanicServiceModalProps {
     newComfort?: number;
     newCondition?: number;
     newUpgrades?: Partial<BusUpgrades>;
+    newBodyColorHex?: string;
+    newStripeColorHex?: string;
     costNaira: number;
     serviceName: string;
   }) => void;
 }
 
+const BODY_PAINTS = [
+  { name: 'Lagos Yellow', hex: '#facc15' },
+  { name: 'Molue Amber', hex: '#f59e0b' },
+  { name: 'Emerald Lagos', hex: '#16a34a' },
+  { name: 'BRT Sky Blue', hex: '#0284c7' },
+  { name: 'Fire Crimson', hex: '#dc2626' },
+  { name: 'Royal Purple', hex: '#7c3aed' },
+  { name: 'Midnight Matte', hex: '#27272a' },
+  { name: 'Pearl White', hex: '#f8fafc' },
+];
+
+const STRIPE_COLORS = [
+  { name: 'Matte Black', hex: '#111317' },
+  { name: 'Racing White', hex: '#f8fafc' },
+  { name: 'Danfo Gold', hex: '#facc15' },
+  { name: 'Crimson Stripe', hex: '#dc2626' },
+  { name: 'Emerald Green', hex: '#15803d' },
+  { name: 'Electric Blue', hex: '#2563eb' },
+];
+
+const BODY_PAINT_COST = 1500;
+const STRIPE_PAINT_COST = 800;
+
 export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   workshop,
+  busId = 'KEKE_NAPEP',
+  busName = 'Vehicle',
+  bodyColorHex = '#facc15',
+  stripeColorHex = '#111317',
   engineHeat,
   busComfort,
   busCondition = 75,
@@ -37,10 +79,25 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   onClose,
   onServiceApplied,
 }) => {
+  const [activeTab, setActiveTab] = useState<'REPAIRS' | 'BODYWORK'>('REPAIRS');
   const [activeMessage, setActiveMessage] = useState<string | null>(null);
   const [isServicing, setIsServicing] = useState<boolean>(false);
+  const [draftBodyColor, setDraftBodyColor] = useState<string>(bodyColorHex);
+  const [draftStripeColor, setDraftStripeColor] = useState<string>(stripeColorHex);
+
+  useEffect(() => {
+    if (isOpen) {
+      setDraftBodyColor(bodyColorHex || '#facc15');
+      setDraftStripeColor(stripeColorHex || '#111317');
+    }
+  }, [isOpen, bodyColorHex, stripeColorHex]);
 
   if (!isOpen) return null;
+
+  const isKeke = busId === 'KEKE_NAPEP';
+  const isCar = busId === 'HONDA_CIVIC' || busId === 'POLICE_CAR' || busId === 'ARMY_JEEP';
+  const bodyColorChanged = draftBodyColor.toLowerCase() !== (bodyColorHex || '#facc15').toLowerCase();
+  const stripeColorChanged = draftStripeColor.toLowerCase() !== (stripeColorHex || '#111317').toLowerCase();
 
   const handleApplyService = (
     name: string,
@@ -50,6 +107,8 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
       newComfort?: number;
       newCondition?: number;
       newUpgrades?: Partial<BusUpgrades>;
+      newBodyColorHex?: string;
+      newStripeColorHex?: string;
     }
   ) => {
     if (walletNaira < cost || isServicing) return;
@@ -66,13 +125,13 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
         serviceName: name,
       });
       setIsServicing(false);
-      setActiveMessage(`“Sharp! ${name} complete! Your Danfo dey sound sweet like new!”`);
-    }, 900);
+      setActiveMessage(`“Sharp! ${name} complete! Your ${busName} dey shine and sound sweet!”`);
+    }, 650);
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md pointer-events-auto">
-      <div className="relative w-full max-w-lg bg-stone-950 border-2 border-sky-400 rounded-2xl p-5 shadow-[0_20px_50px_rgba(0,0,0,0.95)] flex flex-col text-stone-100 font-sans animate-in fade-in zoom-in-95 duration-150 max-h-[92vh] overflow-y-auto">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/85 pointer-events-auto">
+      <div className="relative w-full max-w-lg bg-stone-950 border-2 border-sky-400 rounded-2xl p-5 shadow-[0_20px_50px_rgba(0,0,0,0.95)] flex flex-col text-stone-100 font-sans max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-stone-800">
           <div className="flex items-center gap-3">
@@ -89,8 +148,9 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-stone-800/80 hover:bg-stone-700 active:scale-95 text-stone-300 flex items-center justify-center border border-stone-700 transition"
+            className="w-8 h-8 rounded-full bg-stone-800/80 hover:bg-stone-700 active:scale-95 text-stone-300 flex items-center justify-center border border-stone-700 transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -103,7 +163,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
             <span className="font-bold text-sky-300 font-mono">Baba Kazeem (Chief Mechanic):</span>
             <p className="text-stone-300 text-[11px] mt-0.5 leading-snug">
               {activeMessage ||
-                '“Oga driver! Good thing you park enter compound. Let me check the radiator, suspension shocks, and engine for you!”'}
+                '“Oga driver! Park well inside compound. Engine tune-up, fresh spray paint, bull-bar, or neon underglow — we do am sharp sharp!”'}
             </p>
           </div>
         </div>
@@ -169,189 +229,446 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
           </div>
         </div>
 
-        {/* Available Mechanic Services */}
-        <div className="mt-3 flex flex-col gap-2">
-          <div className="text-[10px] font-mono text-stone-400 font-bold uppercase tracking-wider">
-            Available Services &amp; Upgrades:
-          </div>
-
-          {/* 0. Full Engine & Bodywork Repair (Restores 100% Vehicle Health & stops hood smoke) */}
-          <div className="p-3 bg-stone-900/90 border border-rose-500/40 rounded-xl flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-400/40 flex items-center justify-center text-lg shrink-0">
-                🔧
-              </div>
-              <div>
-                <div className="text-xs font-bold text-white">Engine &amp; Bodywork Repair (100% Health)</div>
-                <div className="text-[10px] text-stone-400">
-                  Fixes accident dents, clears engine smoke, restores 100% health
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={walletNaira < Math.max(400, Math.round((100 - busCondition) * 10)) || busCondition >= 99 || isServicing}
-              onClick={() => {
-                const cost = Math.max(400, Math.round((100 - busCondition) * 10));
-                handleApplyService('Engine & Bodywork Repair', cost, () => ({
-                  newCondition: 100,
-                  newHeat: Math.min(engineHeat, 30),
-                }));
-              }}
-              className="py-1.5 px-3 bg-rose-500 hover:bg-rose-400 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition"
-            >
-              {busCondition >= 99
-                ? '100% HEALTHY'
-                : `₦${Math.max(400, Math.round((100 - busCondition) * 10)).toLocaleString()} • REPAIR`}
-            </button>
-          </div>
-
-          {/* 1. Radiator & Coolant Flush */}
-          <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-400/30 flex items-center justify-center text-lg shrink-0">
-                ❄️
-              </div>
-              <div>
-                <div className="text-xs font-bold text-white">Radiator Flush & Pipe Seal</div>
-                <div className="text-[10px] text-stone-400">
-                  Cools engine to 15°C, clears airlocks and boiling water
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={walletNaira < 350 || engineHeat <= 20 || isServicing}
-              onClick={() =>
-                handleApplyService('Radiator Flush', 350, () => ({
-                  newHeat: 15,
-                }))
-              }
-              className="py-1.5 px-3 bg-sky-500 hover:bg-sky-400 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition"
-            >
-              {engineHeat <= 20 ? 'ALREADY COOL' : '₦350 • FLUSH'}
-            </button>
-          </div>
-
-          {/* 2. Chassis & Suspension Overhaul */}
-          <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center justify-center text-lg shrink-0">
-                🛞
-              </div>
-              <div>
-                <div className="text-xs font-bold text-white">Full Suspension & Shocks Tune</div>
-                <div className="text-[10px] text-stone-400">
-                  Restores Bus Comfort to 100% and fixes wheel alignment
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={walletNaira < 650 || busComfort >= 98 || isServicing}
-              onClick={() =>
-                handleApplyService('Suspension Overhaul', 650, () => ({
-                  newComfort: 100,
-                  newCondition: 100,
-                }))
-              }
-              className="py-1.5 px-3 bg-emerald-400 hover:bg-emerald-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition"
-            >
-              {busComfort >= 98 ? '100% SMOOTH' : '₦650 • OVERHAUL'}
-            </button>
-          </div>
-
-          {/* 3. Heavy Bull-Bar Installation */}
-          <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/30 flex items-center justify-center text-lg shrink-0">
-                🛡️
-              </div>
-              <div>
-                <div className="text-xs font-bold text-white">Heavy Front Steel Bull-Bar</div>
-                <div className="text-[10px] text-stone-400">
-                  Protects Danfo front end from highway bumps and agbero impact
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={upgrades.heavyBullBar || walletNaira < 1200 || isServicing}
-              onClick={() =>
-                handleApplyService('Heavy Steel Bull-Bar', 1200, () => ({
-                  newUpgrades: { heavyBullBar: true },
-                }))
-              }
-              className="py-1.5 px-3 bg-amber-400 hover:bg-amber-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition"
-            >
-              {upgrades.heavyBullBar ? 'INSTALLED' : '₦1,200 • INSTALL'}
-            </button>
-          </div>
-
-          {/* 4. Dual Radiator High-Flow Fan */}
-          <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 flex items-center justify-center text-lg shrink-0">
-                💨
-              </div>
-              <div>
-                <div className="text-xs font-bold text-white">Dual Radiator High-Flow Fan</div>
-                <div className="text-[10px] text-stone-400">
-                  Doubles continuous cooling speed while driving
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={upgrades.dualRadiatorFan || walletNaira < 1000 || isServicing}
-              onClick={() =>
-                handleApplyService('Dual Radiator Fan', 1000, () => ({
-                  newUpgrades: { dualRadiatorFan: true },
-                  newHeat: 15,
-                }))
-              }
-              className="py-1.5 px-3 bg-cyan-400 hover:bg-cyan-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition"
-            >
-              {upgrades.dualRadiatorFan ? 'INSTALLED' : '₦1,000 • TUNE'}
-            </button>
-          </div>
-
-          {/* 5. Roof Mega-Speakers */}
-          <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-purple-500/20 text-purple-300 border border-purple-400/30 flex items-center justify-center text-lg shrink-0">
-                🔊
-              </div>
-              <div>
-                <div className="text-xs font-bold text-white">Roof Mega-Speakers Sound Blast</div>
-                <div className="text-[10px] text-stone-400">
-                  Blasts high-energy Afrobeat to attract more passenger fares
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={upgrades.roofMegaSpeakers || walletNaira < 1500 || isServicing}
-              onClick={() =>
-                handleApplyService('Roof Mega-Speakers', 1500, () => ({
-                  newUpgrades: { roofMegaSpeakers: true },
-                }))
-              }
-              className="py-1.5 px-3 bg-purple-400 hover:bg-purple-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition"
-            >
-              {upgrades.roofMegaSpeakers ? 'INSTALLED' : '₦1,500 • INSTALL'}
-            </button>
-          </div>
+        {/* Workshop Section Tabs */}
+        <div className="mt-3 grid grid-cols-2 gap-2 p-1 bg-stone-900 border border-stone-800 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setActiveTab('REPAIRS')}
+            className={`py-2 px-3 rounded-lg text-[11px] font-black font-['Bungee'] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              activeTab === 'REPAIRS'
+                ? 'bg-sky-500 text-stone-950 shadow'
+                : 'text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <Wrench className="w-3.5 h-3.5" />
+            <span>REPAIRS &amp; ENGINE</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('BODYWORK')}
+            className={`py-2 px-3 rounded-lg text-[11px] font-black font-['Bungee'] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              activeTab === 'BODYWORK'
+                ? 'bg-amber-400 text-stone-950 shadow'
+                : 'text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5" />
+            <span>CUSTOM BODYWORK</span>
+          </button>
         </div>
+
+        {activeTab === 'REPAIRS' ? (
+          <div className="mt-3 flex flex-col gap-2">
+            {/* Engine & Bodywork Repair */}
+            <div className="p-3 bg-stone-900/90 border border-rose-500/40 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-400/40 flex items-center justify-center text-lg shrink-0">
+                  🔧
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white">Engine &amp; Bodywork Repair (100% Health)</div>
+                  <div className="text-[10px] text-stone-400">
+                    Fixes accident dents, clears engine smoke, restores 100% health
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={walletNaira < Math.max(400, Math.round((100 - busCondition) * 10)) || busCondition >= 99 || isServicing}
+                onClick={() => {
+                  const cost = Math.max(400, Math.round((100 - busCondition) * 10));
+                  handleApplyService('Engine & Bodywork Repair', cost, () => ({
+                    newCondition: 100,
+                    newHeat: Math.min(engineHeat, 30),
+                  }));
+                }}
+                className="py-1.5 px-3 bg-rose-500 hover:bg-rose-400 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+              >
+                {busCondition >= 99
+                  ? '100% HEALTHY'
+                  : `₦${Math.max(400, Math.round((100 - busCondition) * 10)).toLocaleString()} • REPAIR`}
+              </button>
+            </div>
+
+            {/* Radiator & Coolant Flush */}
+            <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-400/30 flex items-center justify-center text-lg shrink-0">
+                  ❄️
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white">Radiator Flush &amp; Pipe Seal</div>
+                  <div className="text-[10px] text-stone-400">
+                    Cools engine to 15°C, clears airlocks and boiling water
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={walletNaira < 350 || engineHeat <= 20 || isServicing}
+                onClick={() =>
+                  handleApplyService('Radiator Flush', 350, () => ({
+                    newHeat: 15,
+                  }))
+                }
+                className="py-1.5 px-3 bg-sky-500 hover:bg-sky-400 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+              >
+                {engineHeat <= 20 ? 'ALREADY COOL' : '₦350 • FLUSH'}
+              </button>
+            </div>
+
+            {/* Chassis & Suspension Overhaul */}
+            <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center justify-center text-lg shrink-0">
+                  🛞
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white">Full Suspension &amp; Shocks Tune</div>
+                  <div className="text-[10px] text-stone-400">
+                    Restores comfort to 100% and fixes wheel alignment
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={walletNaira < 650 || busComfort >= 98 || isServicing}
+                onClick={() =>
+                  handleApplyService('Suspension Overhaul', 650, () => ({
+                    newComfort: 100,
+                    newCondition: 100,
+                  }))
+                }
+                className="py-1.5 px-3 bg-emerald-400 hover:bg-emerald-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+              >
+                {busComfort >= 98 ? '100% SMOOTH' : '₦650 • OVERHAUL'}
+              </button>
+            </div>
+
+            {/* Dual Radiator High-Flow Fan */}
+            <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 flex items-center justify-center text-lg shrink-0">
+                  💨
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white">Dual Radiator High-Flow Fan</div>
+                  <div className="text-[10px] text-stone-400">
+                    Doubles continuous cooling speed while stuck in traffic
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={upgrades.dualRadiatorFan || walletNaira < 1000 || isServicing}
+                onClick={() =>
+                  handleApplyService('Dual Radiator Fan', 1000, () => ({
+                    newUpgrades: { dualRadiatorFan: true },
+                    newHeat: 15,
+                  }))
+                }
+                className="py-1.5 px-3 bg-cyan-400 hover:bg-cyan-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+              >
+                {upgrades.dualRadiatorFan ? 'INSTALLED' : '₦1,000 • TUNE'}
+              </button>
+            </div>
+
+            {/* Offroad Reinforced Suspension */}
+            <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-teal-500/20 text-teal-300 border border-teal-400/30 flex items-center justify-center text-lg shrink-0">
+                  🔩
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white">Heavy-Duty Reinforced Shocks</div>
+                  <div className="text-[10px] text-stone-400">
+                    Cuts pothole damage and stabilizes rough Lagos roads
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={upgrades.offroadSuspension || walletNaira < 2000 || isServicing}
+                onClick={() =>
+                  handleApplyService('Reinforced Shocks', 2000, () => ({
+                    newUpgrades: { offroadSuspension: true },
+                    newComfort: 100,
+                  }))
+                }
+                className="py-1.5 px-3 bg-teal-400 hover:bg-teal-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+              >
+                {upgrades.offroadSuspension ? 'INSTALLED' : '₦2,000 • FIT'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-3 flex flex-col gap-3">
+            {/* Live Preview Strip */}
+            <div className="bg-stone-900/90 border border-amber-500/30 rounded-xl p-3 flex items-center gap-3">
+              <div className="w-28 h-16 shrink-0 flex items-center justify-center">
+                {isKeke ? (
+                  <svg viewBox="0 0 140 76" className="w-full h-full drop-shadow-lg">
+                    <path d="M22 24 C28 12, 102 12, 114 26 L112 30 L22 30 Z" fill="#1c1917" stroke="#09090b" strokeWidth="2" />
+                    <line x1="26" y1="28" x2="26" y2="52" stroke="#18181b" strokeWidth="3" />
+                    <line x1="74" y1="26" x2="74" y2="52" stroke="#18181b" strokeWidth="2.5" />
+                    <line x1="110" y1="26" x2="104" y2="50" stroke="#18181b" strokeWidth="3" />
+                    <rect x="20" y="38" width="56" height="22" rx="4" fill={draftBodyColor} stroke="#09090b" strokeWidth="2" />
+                    <path d="M74 44 L112 40 L118 58 L74 60 Z" fill={draftBodyColor} stroke="#09090b" strokeWidth="2" />
+                    <rect x="21" y="45" width="54" height="3.5" fill={draftStripeColor} />
+                    <rect x="21" y="51" width="54" height="3.5" fill={draftStripeColor} />
+                    <line x1="103" y1="28" x2="112" y2="41" stroke="#93c5fd" strokeWidth="3" />
+                    {upgrades.heavyBullBar && <rect x="116" y="48" width="5" height="11" rx="1.5" fill="#e2e8f0" />}
+                    {upgrades.customUnderglow && <rect x="28" y="64" width="84" height="3" rx="1.5" fill="#f59e0b" />}
+                    <circle cx="38" cy="61" r="9" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                    <circle cx="38" cy="61" r="3.5" fill="#e2e8f0" />
+                    <circle cx="108" cy="61" r="9" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                    <circle cx="108" cy="61" r="3.5" fill="#e2e8f0" />
+                  </svg>
+                ) : isCar ? (
+                  <svg viewBox="0 0 140 76" className="w-full h-full drop-shadow-lg">
+                    <path d="M16 40 L34 24 L92 24 L116 38 L128 42 L128 58 L14 58 Z" fill={draftBodyColor} stroke="#09090b" strokeWidth="2" />
+                    <rect x="38" y="28" width="48" height="12" rx="2" fill="#93c5fd" opacity="0.85" />
+                    <rect x="16" y="46" width="110" height="4" fill={draftStripeColor} />
+                    {upgrades.customUnderglow && <rect x="22" y="64" width="96" height="3" rx="1.5" fill="#f59e0b" />}
+                    <circle cx="34" cy="60" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                    <circle cx="106" cy="60" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 140 76" className="w-full h-full drop-shadow-lg">
+                    <rect x="10" y="16" width="118" height="44" rx="8" fill={draftBodyColor} stroke="#09090b" strokeWidth="2" />
+                    <rect x="22" y="10" width="84" height="5" rx="2" fill="#64748b" />
+                    <rect x="18" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
+                    <rect x="46" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
+                    <rect x="74" y="21" width="24" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
+                    <rect x="102" y="21" width="20" height="14" rx="2" fill="#93c5fd" opacity="0.85" />
+                    <rect x="10" y="39" width="118" height="4" fill={draftStripeColor} />
+                    <rect x="10" y="46" width="118" height="4" fill={draftStripeColor} />
+                    {upgrades.heavyBullBar && <rect x="126" y="38" width="5" height="18" rx="1.5" fill="#e2e8f0" />}
+                    {upgrades.customUnderglow && <rect x="20" y="65" width="98" height="3" rx="1.5" fill="#f59e0b" />}
+                    <circle cx="34" cy="61" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                    <circle cx="102" cy="61" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
+                  </svg>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-[10px] font-mono uppercase text-amber-400 font-bold">
+                  LIVE 3D SPRAY &amp; BODYWORK BAY
+                </div>
+                <div className="text-xs font-black text-white truncate">{busName}</div>
+                <div className="text-[10px] text-stone-400 mt-0.5">
+                  All paint, stripe &amp; bolt-on bodywork shows right on your 3D vehicle outside!
+                </div>
+              </div>
+            </div>
+
+            {/* Body Paint Spray */}
+            <div className="p-3 bg-stone-900/75 border border-stone-800 rounded-xl space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Full Body Oven Respray</span>
+                  </div>
+                  <div className="text-[10px] text-stone-400">
+                    Pick a custom coat, then spray your 3D body panels
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={!bodyColorChanged || walletNaira < BODY_PAINT_COST || isServicing}
+                  onClick={() => {
+                    const chosen = BODY_PAINTS.find((p) => p.hex === draftBodyColor)?.name || 'Custom Spray';
+                    handleApplyService(`${chosen} Body Spray`, BODY_PAINT_COST, () => ({
+                      newBodyColorHex: draftBodyColor,
+                    }));
+                  }}
+                  className="py-1.5 px-3 bg-amber-400 hover:bg-amber-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+                >
+                  {!bodyColorChanged ? 'APPLIED' : `₦${BODY_PAINT_COST.toLocaleString()} • SPRAY`}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {BODY_PAINTS.map((p) => {
+                  const isActive = draftBodyColor.toLowerCase() === p.hex.toLowerCase();
+                  const isLight = p.hex === '#facc15' || p.hex === '#f8fafc';
+                  return (
+                    <button
+                      key={p.hex}
+                      type="button"
+                      onClick={() => setDraftBodyColor(p.hex)}
+                      title={p.name}
+                      className={`w-8 h-8 rounded-lg border-2 flex items-center justify-center transition-transform cursor-pointer ${
+                        isActive ? 'border-white scale-110 shadow-lg' : 'border-stone-700 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: p.hex }}
+                    >
+                      {isActive && <Check className={`w-4 h-4 ${isLight ? 'text-stone-950' : 'text-white'}`} />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Side Stripe Trim Paint */}
+            <div className="p-3 bg-stone-900/75 border border-stone-800 rounded-xl space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-white">Side Racing Stripe Trim</div>
+                  <div className="text-[10px] text-stone-400">
+                    Custom double-stripe livery along the doors and nose
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={!stripeColorChanged || walletNaira < STRIPE_PAINT_COST || isServicing}
+                  onClick={() => {
+                    const chosen = STRIPE_COLORS.find((s) => s.hex === draftStripeColor)?.name || 'Stripe Trim';
+                    handleApplyService(`${chosen} Stripes`, STRIPE_PAINT_COST, () => ({
+                      newStripeColorHex: draftStripeColor,
+                    }));
+                  }}
+                  className="py-1.5 px-3 bg-sky-400 hover:bg-sky-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+                >
+                  {!stripeColorChanged ? 'APPLIED' : `₦${STRIPE_PAINT_COST.toLocaleString()} • TRIM`}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {STRIPE_COLORS.map((s) => {
+                  const isActive = draftStripeColor.toLowerCase() === s.hex.toLowerCase();
+                  const isLight = s.hex === '#facc15' || s.hex === '#f8fafc';
+                  return (
+                    <button
+                      key={s.hex}
+                      type="button"
+                      onClick={() => setDraftStripeColor(s.hex)}
+                      title={s.name}
+                      className={`w-8 h-8 rounded-lg border-2 flex items-center justify-center transition-transform cursor-pointer ${
+                        isActive ? 'border-amber-400 scale-110 shadow-lg' : 'border-stone-700 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: s.hex }}
+                    >
+                      {isActive && <Check className={`w-4 h-4 ${isLight ? 'text-stone-950' : 'text-white'}`} />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 3D Bolt-on Bodywork Parts */}
+            <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/30 flex items-center justify-center text-lg shrink-0">
+                  🛡️
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white">Heavy Front Steel Bull-Bar</div>
+                  <div className="text-[10px] text-stone-400">
+                    Mounts chrome bull-bar armor on your 3D front bumper
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={upgrades.heavyBullBar || walletNaira < 1200 || isServicing}
+                onClick={() =>
+                  handleApplyService('Heavy Steel Bull-Bar', 1200, () => ({
+                    newUpgrades: { heavyBullBar: true },
+                  }))
+                }
+                className="py-1.5 px-3 bg-amber-400 hover:bg-amber-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+              >
+                {upgrades.heavyBullBar ? 'INSTALLED' : '₦1,200 • WELD'}
+              </button>
+            </div>
+
+            <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/30 flex items-center justify-center text-lg shrink-0">
+                  ✨
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white">Lagos Neon Underglow Kit</div>
+                  <div className="text-[10px] text-stone-400">
+                    Installs glowing golden-amber underbody neon strips in 3D
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={upgrades.customUnderglow || walletNaira < 1800 || isServicing}
+                onClick={() =>
+                  handleApplyService('Lagos Neon Underglow', 1800, () => ({
+                    newUpgrades: { customUnderglow: true },
+                  }))
+                }
+                className="py-1.5 px-3 bg-amber-400 hover:bg-amber-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+              >
+                {upgrades.customUnderglow ? 'INSTALLED' : '₦1,800 • FIT'}
+              </button>
+            </div>
+
+            <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-purple-500/20 text-purple-300 border border-purple-400/30 flex items-center justify-center text-lg shrink-0">
+                  🔊
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white">Roof Mega-Speakers Sound Blast</div>
+                  <div className="text-[10px] text-stone-400">
+                    Mounts twin 3D chrome horn speakers on roof/canopy
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={upgrades.roofMegaSpeakers || walletNaira < 1500 || isServicing}
+                onClick={() =>
+                  handleApplyService('Roof Mega-Speakers', 1500, () => ({
+                    newUpgrades: { roofMegaSpeakers: true },
+                  }))
+                }
+                className="py-1.5 px-3 bg-purple-400 hover:bg-purple-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+              >
+                {upgrades.roofMegaSpeakers ? 'INSTALLED' : '₦1,500 • MOUNT'}
+              </button>
+            </div>
+
+            <div className="p-3 bg-stone-900/70 border border-stone-800 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center justify-center text-lg shrink-0">
+                  🎺
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white">Musical 3-Tone Air Horn</div>
+                  <div className="text-[10px] text-stone-400">
+                    Upgrades horn to classic melodic Lagos street blast
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={upgrades.musicalHorn || walletNaira < 1200 || isServicing}
+                onClick={() =>
+                  handleApplyService('Musical 3-Tone Horn', 1200, () => ({
+                    newUpgrades: { musicalHorn: true },
+                  }))
+                }
+                className="py-1.5 px-3 bg-emerald-400 hover:bg-emerald-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
+              >
+                {upgrades.musicalHorn ? 'INSTALLED' : '₦1,200 • FIT'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Footer Walk Back Button */}
         <div className="mt-4 pt-3 border-t border-stone-800 flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="w-full py-2.5 bg-stone-800 hover:bg-stone-700 active:scale-95 text-stone-200 font-black text-xs font-['Bungee'] rounded-xl transition shadow flex items-center justify-center gap-2"
+            className="w-full py-2.5 bg-stone-800 hover:bg-stone-700 active:scale-95 text-stone-200 font-black text-xs font-['Bungee'] rounded-xl transition shadow flex items-center justify-center gap-2 cursor-pointer"
           >
-            <span>WALK BACK TO DANFO BUS</span>
+            <span>WALK BACK TO {busName.toUpperCase()}</span>
           </button>
         </div>
       </div>

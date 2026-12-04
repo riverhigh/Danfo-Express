@@ -11,6 +11,8 @@ import { NpcInteractionModal } from './NpcInteractionModal';
 import { GasStationServiceModal } from './GasStationServiceModal';
 import { MechanicServiceModal } from './MechanicServiceModal';
 import { PoliceLastmaModal } from './PoliceLastmaModal';
+import { MultiplayerLiveHud } from './MultiplayerLiveHud';
+import { useMultiplayerStore } from '../game/multiplayer/socketClient';
 import {
   PASSENGER_NAMES,
   SAMPLE_DELIVERY_JOBS,
@@ -242,6 +244,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const faresCollectedRef = useRef<number>(0);
   const waybillEarningsRef = useRef<number>(0);
   const passengersDeliveredRef = useRef<number>(0);
+  const tripsCompletedRef = useRef<number>(0);
   const passengersLostRef = useRef<number>(0);
   const fuelAndRepairsCostRef = useRef<number>(0);
   const bribesSettledRef = useRef<number>(0);
@@ -543,6 +546,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       faresCollectedRef.current = 0;
       waybillEarningsRef.current = 0;
       passengersDeliveredRef.current = 0;
+      tripsCompletedRef.current = 0;
       fuelAndRepairsCostRef.current = 0;
       bribesSettledRef.current = 0;
       triggeredCheckpointsRef.current.clear();
@@ -2475,6 +2479,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const alightedLogs: string[] = [];
           for (const { p, stop } of matchedDrops) {
             passengersDeliveredRef.current += 1;
+            tripsCompletedRef.current += 1;
             let tipBonus = 0;
             if (p.patience >= 75 && p.paid) {
               tipBonus = p.archetype === 'PREACHER' ? 100 : 50;
@@ -2608,6 +2613,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             soundEngine.playCoin();
             soundEngine.playHorn(true);
             waybillEarningsRef.current += Math.round(delJob.rewardNaira);
+            tripsCompletedRef.current += 1;
             const nextWallet = currentGameState.walletNaira + delJob.rewardNaira;
             currentGameState.walletNaira = nextWallet;
             currentGameState.activeDelivery = null;
@@ -2668,6 +2674,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   alightedIdsHere.add(p.id);
                   alightedCount++;
                   passengersDeliveredRef.current += 1;
+                  tripsCompletedRef.current += 1;
                   let tipBonus = 0;
                   if (p.archetype === 'CORPORATE' && p.patience >= 55 && p.paid) {
                     tipBonus = 50;
@@ -3116,6 +3123,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             },
             dt
           );
+
+          const mpState = useMultiplayerStore.getState();
+          if (mpState.activeServerId) {
+            const tx = engineRef.current.getPlayerTransform();
+            mpState.sendTelemetry({
+              x: tx.x,
+              z: tx.z,
+              headingYaw: tx.headingYaw,
+              speedKmH: sim.speed,
+              distanceMeters: Math.round(sim.distanceTraveled),
+              faresCollected: Math.round(faresCollectedRef.current + waybillEarningsRef.current),
+              tripsCompleted: tripsCompletedRef.current,
+              passengersDelivered: passengersDeliveredRef.current,
+            });
+            engineRef.current.syncRemotePlayers(
+              mpState.roomSnapshot?.players || [],
+              mpState.localPlayerId,
+              dt
+            );
+          }
 
           // Tutorial Drive GPS Arrival Detection ("Drive to your new place")
           if (
@@ -4571,8 +4598,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         workshop={{
           id: parkedBay?.id || 'mechanic-workshop',
           name: parkedBay?.name || 'Baba Suwe Mechanic Yard',
-          specialty: parkedBay?.specialty || 'Engine Overhaul & Suspension',
+          specialty: parkedBay?.specialty || 'Engine Overhaul & Custom Bodywork',
         }}
+        busId={gameState.bus.id}
+        busName={gameState.bus.name}
+        bodyColorHex={busColorHex}
+        stripeColorHex={busStripeColorHex}
         engineHeat={hudHeat}
         busComfort={hudComfort}
         busCondition={gameState.bus.durability}
@@ -4580,7 +4611,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         walletNaira={gameState.walletNaira}
         isOpen={isMechanicModalOpen}
         onClose={() => setIsMechanicModalOpen(false)}
-        onServiceApplied={({ newHeat, newComfort, newCondition, newUpgrades, costNaira, serviceName }) => {
+        onServiceApplied={({
+          newHeat,
+          newComfort,
+          newCondition,
+          newUpgrades,
+          newBodyColorHex,
+          newStripeColorHex,
+          costNaira,
+          serviceName,
+        }) => {
           if (newHeat !== undefined) {
             simRef.current.heat = newHeat;
             setHudHeat(newHeat);
@@ -4600,6 +4640,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               ...newUpgrades,
             };
           }
+          const nextBodyColor = newBodyColorHex || busColorHex;
+          const nextStripeColor = newStripeColorHex || busStripeColorHex;
+          if (newBodyColorHex !== undefined || newStripeColorHex !== undefined) {
+            engineRef.current?.setVehicleAppearance(nextBodyColor, nextStripeColor);
+          }
           fuelAndRepairsCostRef.current += costNaira;
           const snap = gameStateRef.current;
           const nextWallet = Math.max(0, snap.walletNaira - costNaira);
@@ -4610,6 +4655,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             walletNaira: nextWallet,
             busUpgrades: nextUpgrades,
             busDurability: nextDurability,
+            ...(newBodyColorHex !== undefined ? { busColorHex: newBodyColorHex } : {}),
+            ...(newStripeColorHex !== undefined ? { busStripeColorHex: newStripeColorHex } : {}),
           });
           setGameState((prev) => {
             const pUpgrades = newUpgrades ? { ...prev.bus.upgrades, ...newUpgrades } : prev.bus.upgrades;
@@ -5366,6 +5413,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           </div>
         </div>
       )}
+
+      {/* Live Socket.IO Multiplayer Standings, Race & CB Radio HUD */}
+      <MultiplayerLiveHud />
     </div>
   );
 };

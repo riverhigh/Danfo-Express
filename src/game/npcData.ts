@@ -33,7 +33,7 @@ export const LAGOS_NPCS: LagosNpc[] = [
     greeting: 'Driver! Park well make I load 4 heavy tubers of Abuja yam for boot!',
     description: 'Energetic trader with heavy yam tubers tied in raffia sacks.',
     dialogueLines: [
-      'Bamidele my customer! Abuja yam sweet today. ₦2,500 each!',
+      'My customer! Abuja yam sweet today. ₦2,500 each!',
       'Haba driver, you want pay ₦1,800 for export quality yam? Oya bring ₦2,000 last!',
       'God bless your steering wheel as you carry my load.'
     ],
@@ -418,7 +418,7 @@ export const LAGOS_NPCS: LagosNpc[] = [
     description: 'Veteran engine specialist in grease-covered blue boilersuit.',
     dialogueLines: [
       'Full top-cylinder overhaul and valve tuning: ₦4,500. Restores 100% durability!',
-      'Haba Bamidele! Settle ₦3,500 and I will also blow your carburettor clean!',
+      'Haba Oga driver! Settle ₦3,500 and I will also blow your carburettor clean!',
       'Engine is roaring sweet like brand new Tokunbo engine now!'
     ],
     settleCostNaira: 4500,

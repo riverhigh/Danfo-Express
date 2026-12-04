@@ -73,7 +73,16 @@ import {
   Globe,
   ShieldCheck,
   Trash2,
+  Flag,
+  Coins,
+  Route,
+  Send,
+  Wifi,
+  WifiOff,
+  RefreshCw,
 } from 'lucide-react';
+import { useMultiplayerStore } from './game/multiplayer/socketClient';
+import type { MultiplayerCompetitionMode } from './types/multiplayer';
 
 type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
 type SinglePlayerSubView = 'SHIFT_DISPATCH' | 'MISSIONS' | 'GARAGE';
@@ -112,15 +121,26 @@ export default function App() {
   const [mainMenuTab, setMainMenuTab] = useState<MainMenuSection>('SINGLE_PLAYER');
   const [singlePlayerSubView, setSinglePlayerSubView] = useState<SinglePlayerSubView>('SHIFT_DISPATCH');
 
-  // Multiplayer Lobby States
-  const [mpMode, setMpMode] = useState<'EXPRESS_RACE' | 'TURF_WAR' | 'CONVOY_CRUISE'>('EXPRESS_RACE');
-  const [selectedLobbyId, setSelectedLobbyId] = useState<string>('lobby-oshodi-1');
-  const [mpRoomCode, setMpRoomCode] = useState<string>('EKO-409');
-  const [mpChatLog, setMpChatLog] = useState<Array<{ sender: string; text: string; time: string }>>([
-    { sender: 'Tunde_Ikeja', text: 'Oya who dey ready for Oshodi to CMS express run?', time: '11:54' },
-    { sender: 'Rasaki_Yellow', text: 'No overtake me for Maryland Underbridge o!', time: '11:55' },
-    { sender: 'Sabo_Express', text: 'My Danfo engine don warm. Make we move!', time: '11:56' },
-  ]);
+  // Multiplayer Lobby States (10 Servers x 30 Max Players via Socket.IO)
+  const [mpMode, setMpMode] = useState<MultiplayerCompetitionMode>('RACE');
+  const [selectedServerId, setSelectedServerId] = useState<string>('server-1');
+  const [mpChatInput, setMpChatInput] = useState<string>('');
+  const [mpJoining, setMpJoining] = useState<boolean>(false);
+
+  const mpConnected = useMultiplayerStore((s) => s.connected);
+  const mpConnecting = useMultiplayerStore((s) => s.connecting);
+  const mpConnectionError = useMultiplayerStore((s) => s.connectionError);
+  const mpServers = useMultiplayerStore((s) => s.servers);
+  const mpActiveServerId = useMultiplayerStore((s) => s.activeServerId);
+  const mpRoomSnapshot = useMultiplayerStore((s) => s.roomSnapshot);
+  const mpChatMessages = useMultiplayerStore((s) => s.chatMessages);
+  const mpJoinError = useMultiplayerStore((s) => s.lastJoinError);
+  const mpConnect = useMultiplayerStore((s) => s.connect);
+  const mpRefreshServers = useMultiplayerStore((s) => s.refreshServers);
+  const mpJoinServer = useMultiplayerStore((s) => s.joinServer);
+  const mpLeaveServer = useMultiplayerStore((s) => s.leaveServer);
+  const mpSendChat = useMultiplayerStore((s) => s.sendChat);
+  const mpClearJoinError = useMultiplayerStore((s) => s.clearJoinError);
 
   const [selectedMissionId, setSelectedMissionId] = useState<string>(MISSIONS_CATALOG[0].id);
   const [isConductorModalOpen, setIsConductorModalOpen] = useState<boolean>(false);
@@ -276,6 +296,13 @@ export default function App() {
 
   const gameStateRef = useRef<GameState>(gameState);
   gameStateRef.current = gameState;
+
+  useEffect(() => {
+    if (mainMenuTab === 'MULTIPLAYER' && gameState.screen === 'MENU') {
+      mpConnect();
+      void mpRefreshServers();
+    }
+  }, [mainMenuTab, gameState.screen, mpConnect, mpRefreshServers]);
 
   const launchTutorialDrive = useCallback(
     (sourceSave?: SaveData) => {
@@ -859,14 +886,14 @@ export default function App() {
     soundEngine.playHorn(bus.upgrades.musicalHorn);
   };
 
-  // Start Career Trip from current in-game time (Locked until Story Mode completes)
-  const handleStartShift = (isMultiplayerConvoy: boolean = false) => {
-    if (!saveData.tutorialDriveCompleted) {
-      addFeedMessage(
-        isMultiplayerConvoy
-          ? '🔒 STORY LOCK: Complete Story Mode first to unlock Multiplayer Convoy!'
-          : '🔑 STORY MODE: Complete your drive from Kirikiri Jail Yard to your Mushin room first!'
-      );
+  // Start Career Trip or Multiplayer Server Run from current in-game time
+  const handleStartShift = (
+    isMultiplayerConvoy: boolean = false,
+    joinedServerCode?: string,
+    joinedServerName?: string
+  ) => {
+    if (!isMultiplayerConvoy && !saveData.tutorialDriveCompleted) {
+      addFeedMessage('🔑 STORY MODE: Complete your drive from Kirikiri Jail Yard to your Mushin room first!');
       if (!saveData.storyIntroCompleted) {
         setStoryCutsceneMode('INTRO');
       } else {
@@ -874,13 +901,13 @@ export default function App() {
       }
       return;
     }
-    if (selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
+    if (!isMultiplayerConvoy && selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
       addFeedMessage(
         '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!'
       );
       return;
     }
-    if (saveData.needsEndOfDayDeposit && walletNaira > 5000) {
+    if (!isMultiplayerConvoy && saveData.needsEndOfDayDeposit && walletNaira > 5000) {
       addFeedMessage('🏛️ END-OF-DAY RULE: Deposit your excess day cash at the bank before starting tomorrow!');
       openPosOrBank('BANK_HALL');
       return;
@@ -898,6 +925,7 @@ export default function App() {
     bus.passengers = createInitialPassengers();
     const isKeke = bus.id === 'KEKE_NAPEP';
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
+    const roomLabel = joinedServerCode || selectedServerId.toUpperCase();
 
     setGameState((prev) => ({
       ...prev,
@@ -905,7 +933,7 @@ export default function App() {
       activeShift: isMultiplayerConvoy
         ? {
             ...shift,
-            title: `MP Convoy (${mpRoomCode}) • ${shift.title}`,
+            title: `${roomLabel} · ${joinedServerName || 'Multiplayer Server'}`,
             baseTrafficDensity: 0.85,
           }
         : shift,
@@ -922,6 +950,9 @@ export default function App() {
         nickname: isKeke ? 'Owner-Rider' : prev.conductor.nickname,
         collectedCash: 0,
       },
+      tutorialSafehouse: isMultiplayerConvoy
+        ? { active: false, targetMeters: SAFEHOUSE_TUTORIAL_METERS, completed: true }
+        : prev.tutorialSafehouse,
       distanceTraveledMeters: 0,
       targetDistanceMeters: 3800,
       junctions: junctions,
@@ -934,7 +965,7 @@ export default function App() {
 
     addFeedMessage(
       isMultiplayerConvoy
-        ? `🌐 MULTIPLAYER CONVOY LIVE (Room ${mpRoomCode}): Race rival riders from Ikeja Along ➔ Maryland ➔ Oshodi ➔ CMS!`
+        ? `🌐 LIVE SERVER (${roomLabel}): Compete in real time for Race Rank, Highest Fares & Total Trips!`
         : currentIsNight
         ? `🌙 NIGHT SHIFT (${currentClock}): Headlights & +60% fares active! Start engine to move.`
         : `☀️ DAY SHIFT (${currentClock}): Parked at Oshodi Motor Park! Start your engine and pull out onto the road.`
@@ -946,6 +977,9 @@ export default function App() {
   const handleFinishShift = useCallback(
     (terminalReached: boolean = true, summary?: ShiftLedgerSummary) => {
       soundEngine.stopEngine();
+      if (useMultiplayerStore.getState().activeServerId) {
+        useMultiplayerStore.getState().leaveServer();
+      }
 
       const snap = gameStateRef.current;
       const finalWallet = snap.walletNaira;
@@ -1699,208 +1733,378 @@ export default function App() {
             )}
 
             {/* ──────────────────────────────────────────────────────────── */}
-            {/* 2. MULTIPLAYER VIEW (LAGOS CONVOY & HIGHWAY TURF LOBBY)      */}
+            {/* 2. MULTIPLAYER VIEW (10 SERVERS x 30 PLAYERS VIA SOCKET.IO)  */}
             {/* ──────────────────────────────────────────────────────────── */}
-            {mainMenuTab === 'MULTIPLAYER' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* Left 7 Cols: Multiplayer Mode & Active Lagos Rooms */}
-                <div className="lg:col-span-7 space-y-4">
-                  <div className="bg-stone-900 border border-stone-800 rounded-3xl p-5 space-y-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h2 className="text-xl font-black font-['Bungee'] text-amber-400">
-                          LAGOS MULTIPLAYER CONVOY LOBBY
-                        </h2>
-                        <p className="text-xs text-stone-400 mt-0.5">
-                          Compete with rival Danfo drivers for commuters along Ikeja ➔ Oshodi ➔ CMS
-                        </p>
-                      </div>
-                      <div className="font-mono text-xs bg-stone-950 border border-stone-800 px-3 py-1.5 rounded-xl text-emerald-400 font-bold">
-                        Room Code: {mpRoomCode}
-                      </div>
-                    </div>
+            {mainMenuTab === 'MULTIPLAYER' && (() => {
+              const selectedServer =
+                mpServers.find((s) => s.id === selectedServerId) || mpServers[0] || null;
+              const isJoinedSelected = Boolean(mpActiveServerId && mpActiveServerId === selectedServer?.id);
+              const totalOnlineDrivers = mpServers.reduce((acc, s) => acc + s.playerCount, 0);
 
-                    {/* Multiplayer Game Mode Selector */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {[
-                        {
-                          id: 'EXPRESS_RACE' as const,
-                          title: 'Oshodi–CMS Sprint',
-                          desc: '4 Danfos race from Ikeja Along to CMS Marina.',
-                        },
-                        {
-                          id: 'TURF_WAR' as const,
-                          title: 'Passenger Turf War',
-                          desc: 'Poach waiting commuters at 20 bus stops before rivals.',
-                        },
-                        {
-                          id: 'CONVOY_CRUISE' as const,
-                          title: 'Lagos Convoy Cruise',
-                          desc: 'Open highway convoy with side-street shortcuts.',
-                        },
-                      ].map((m) => (
-                        <button
-                          key={m.id}
-                          onClick={() => setMpMode(m.id)}
-                          className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                            mpMode === m.id
-                              ? 'bg-amber-400/15 border-amber-400 text-white'
-                              : 'bg-stone-950 border-stone-800 text-stone-400 hover:border-stone-700'
-                          }`}
-                        >
-                          <div className="font-bold text-xs text-amber-400">{m.title}</div>
-                          <p className="text-[11px] text-stone-300 mt-1">{m.desc}</p>
-                        </button>
-                      ))}
-                    </div>
+              const handleJoinAndDrive = async (launch3D: boolean) => {
+                if (!selectedServer) return;
+                setMpJoining(true);
+                mpClearJoinError();
+                const ack = await mpJoinServer({
+                  serverId: selectedServer.id,
+                  playerName: saveData.playerName || 'Captain',
+                  busId: selectedBusId || 'KEKE_NAPEP',
+                  colorHex: saveData.busColorHex || '#facc15',
+                  mode: mpMode,
+                });
+                setMpJoining(false);
+                if (!ack.ok) {
+                  addFeedMessage(`⚠️ ${ack.error || 'Server join failed.'}`);
+                  return;
+                }
+                soundEngine.playHorn(false);
+                if (launch3D) {
+                  handleStartShift(true, selectedServer.code, selectedServer.name);
+                }
+              };
 
-                    {/* Active Lagos Highway Lobbies */}
-                    <div className="space-y-2">
-                      <div className="text-xs font-mono text-stone-400 font-semibold">
-                        Select Active Lagos Server Room
-                      </div>
-                      {[
-                        {
-                          id: 'lobby-oshodi-1',
-                          name: 'Oshodi Underbridge Express #01',
-                          route: 'Ikeja Along ➔ Maryland ➔ Oshodi ➔ CMS',
-                          players: '3 / 4 Drivers',
-                          code: 'EKO-409',
-                        },
-                        {
-                          id: 'lobby-yaba-2',
-                          name: 'Yaba / Ojuelegba Rush Hour #02',
-                          route: 'Palmgrove ➔ Jibowu ➔ Yaba ➔ Costain',
-                          players: '2 / 4 Drivers',
-                          code: 'YBA-218',
-                        },
-                        {
-                          id: 'lobby-island-3',
-                          name: 'CMS Marina Night Convoy #03',
-                          route: 'Obanikoro ➔ Stadium ➔ CMS Terminal',
-                          players: '4 / 4 Drivers',
-                          code: 'CMS-884',
-                        },
-                      ].map((room) => (
-                        <button
-                          key={room.id}
-                          onClick={() => {
-                            setSelectedLobbyId(room.id);
-                            setMpRoomCode(room.code);
-                            soundEngine.playHorn(false);
-                          }}
-                          className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between transition-all cursor-pointer ${
-                            selectedLobbyId === room.id
-                              ? 'bg-stone-950 border-amber-400 text-white'
-                              : 'bg-stone-950/60 border-stone-800 text-stone-400 hover:border-stone-700'
-                          }`}
-                        >
-                          <div>
-                            <div className="font-bold text-xs text-white">{room.name}</div>
-                            <div className="text-[11px] font-mono text-stone-400 mt-0.5">{room.route}</div>
-                          </div>
-                          <div className="text-right font-mono">
-                            <div className="text-xs font-bold text-emerald-400">{room.players}</div>
-                            <div className="text-[10px] text-stone-500">{room.code}</div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Launch Multiplayer Convoy Run (Locked until Story Mode completes) */}
-                    {!saveData.tutorialDriveCompleted ? (
-                      <div className="bg-amber-950/50 border border-amber-400/50 rounded-2xl p-4 space-y-3">
-                        <div className="text-xs font-mono font-black text-amber-300 uppercase">
-                          🔒 MULTIPLAYER LOCKED DURING STORY MODE
-                        </div>
-                        <p className="text-xs text-stone-300">
-                          Complete Story Mode (Kirikiri Jail ➔ Mushin Safehouse) to unlock Multiplayer Convoy lobbies.
-                        </p>
-                        <button
-                          onClick={() => {
-                            if (!saveData.storyIntroCompleted) {
-                              setStoryCutsceneMode('INTRO');
-                            } else {
-                              launchTutorialDrive();
-                            }
-                          }}
-                          className="w-full py-3 px-5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <span>COMPLETE STORY MODE TO UNLOCK</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => handleStartShift(true)}
-                        className="w-full py-4 px-6 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-base rounded-2xl shadow-lg flex items-center justify-center gap-3 cursor-pointer"
-                      >
-                        <Globe className="w-5 h-5" />
-                        <span>JOIN ROOM ({mpRoomCode}) &amp; LAUNCH CONVOY</span>
-                        <ArrowRight className="w-5 h-5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Right 5 Cols: Motor Park Radio & Quick Pidgin Callouts */}
-                <div className="lg:col-span-5 space-y-4">
-                  <div className="bg-stone-900 border border-stone-800 rounded-3xl p-5 flex flex-col justify-between space-y-4 h-full">
-                    <div className="space-y-3">
+              return (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  {/* Left 7 Cols: 10 Live Lagos Servers (Max 30 Drivers Each) */}
+                  <div className="lg:col-span-7 space-y-4">
+                    <div className="bg-stone-900 border border-stone-800 rounded-3xl p-4 sm:p-5 space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-black font-['Bungee'] text-amber-400 flex items-center gap-2">
-                          <Radio className="w-4 h-4 text-emerald-400" />
-                          <span>PARK CB RADIO CHAT</span>
-                        </h3>
-                        <span className="text-[11px] font-mono text-stone-400">Channel 19 · Lagos Mainland</span>
+                        <div>
+                          <h2 className="text-lg sm:text-xl font-black font-['Bungee'] text-amber-400">
+                            LAGOS MULTIPLAYER SERVERS (10 SERVERS)
+                          </h2>
+                          <p className="text-xs text-stone-400 mt-0.5">
+                            Live Socket.IO servers · Max 30 players each · Race, Highest Fares &amp; Total Trips
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="font-mono text-[11px] bg-stone-950 border border-stone-800 px-2.5 py-1.5 rounded-xl flex items-center gap-1.5">
+                            {mpConnected ? (
+                              <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <WifiOff className="w-3.5 h-3.5 text-amber-400" />
+                            )}
+                            <span className={mpConnected ? 'text-emerald-400 font-bold' : 'text-amber-300'}>
+                              {mpConnected
+                                ? `LIVE · ${totalOnlineDrivers}/300`
+                                : mpConnecting
+                                  ? 'Connecting...'
+                                  : 'Offline'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void mpRefreshServers()}
+                            className="p-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300 cursor-pointer"
+                            title="Refresh server list"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 space-y-2.5 max-h-[240px] overflow-y-auto font-mono text-xs">
-                        {mpChatLog.map((entry, idx) => (
-                          <div key={idx} className="border-b border-stone-900 pb-2 last:border-none last:pb-0">
-                            <div className="flex justify-between text-[10px] text-stone-500">
-                              <span className="font-bold text-amber-400">{entry.sender}</span>
-                              <span>{entry.time}</span>
+                      {/* Competition Focus Selector */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {[
+                          {
+                            id: 'RACE' as const,
+                            title: 'Corridor Race',
+                            desc: 'First driver to 3,800m CMS Terminal wins Round Rank #1.',
+                            icon: Flag,
+                          },
+                          {
+                            id: 'HIGHEST_FARES' as const,
+                            title: 'Highest Fares (₦)',
+                            desc: 'Out-earn every driver on passenger fares & waybills.',
+                            icon: Coins,
+                          },
+                          {
+                            id: 'TOTAL_TRIPS' as const,
+                            title: 'Total Trips & Pax',
+                            desc: 'Pick & drop the most commuters across Lagos stops.',
+                            icon: Route,
+                          },
+                        ].map((m) => {
+                          const Icon = m.icon;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setMpMode(m.id)}
+                              className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                                mpMode === m.id
+                                  ? 'bg-amber-400/15 border-amber-400 text-white'
+                                  : 'bg-stone-950 border-stone-800 text-stone-400 hover:border-stone-700'
+                              }`}
+                            >
+                              <div className="font-bold text-xs text-amber-400 flex items-center gap-1.5">
+                                <Icon className="w-3.5 h-3.5" />
+                                <span>{m.title}</span>
+                              </div>
+                              <p className="text-[11px] text-stone-300 mt-1 leading-snug">{m.desc}</p>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {(mpConnectionError || mpJoinError) && (
+                        <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs font-mono text-rose-200">
+                          {mpJoinError || mpConnectionError}
+                        </div>
+                      )}
+
+                      {/* 10 Real Socket.IO Server List */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs font-mono text-stone-400 font-semibold">
+                          <span>Select Server (1–10)</span>
+                          <span>Max 30 Drivers / Server</span>
+                        </div>
+
+                        <div className="max-h-[320px] overflow-y-auto space-y-2 pr-1">
+                          {mpServers.length === 0 ? (
+                            <div className="p-4 rounded-2xl bg-stone-950 border border-stone-800 text-xs font-mono text-stone-400 text-center">
+                              Loading 10 Lagos multiplayer servers...
                             </div>
-                            <div className="text-stone-200 mt-0.5">{entry.text}</div>
-                          </div>
-                        ))}
+                          ) : (
+                            mpServers.map((srv) => {
+                              const isFull = srv.playerCount >= srv.maxPlayers;
+                              const isSelected = selectedServerId === srv.id;
+                              const isCurrentlyJoined = mpActiveServerId === srv.id;
+                              const fillPct = Math.min(100, Math.round((srv.playerCount / srv.maxPlayers) * 100));
+
+                              return (
+                                <button
+                                  key={srv.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedServerId(srv.id);
+                                    mpClearJoinError();
+                                    soundEngine.playHorn(false);
+                                  }}
+                                  className={`w-full p-3 rounded-2xl border text-left transition-all cursor-pointer space-y-1.5 ${
+                                    isSelected
+                                      ? 'bg-stone-950 border-amber-400 text-white'
+                                      : 'bg-stone-950/60 border-stone-800 text-stone-300 hover:border-stone-700'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="font-bold text-xs text-white flex items-center gap-2 truncate">
+                                        <span>{srv.name}</span>
+                                        {isCurrentlyJoined && (
+                                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-[9px] font-mono">
+                                            JOINED
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-[11px] font-mono text-stone-400 truncate mt-0.5">
+                                        {srv.route}
+                                      </div>
+                                    </div>
+
+                                    <div className="text-right font-mono shrink-0">
+                                      <div
+                                        className={`text-xs font-black ${
+                                          isFull
+                                            ? 'text-rose-400'
+                                            : srv.playerCount > 0
+                                              ? 'text-emerald-400'
+                                              : 'text-stone-300'
+                                        }`}
+                                      >
+                                        {srv.playerCount} / {srv.maxPlayers}
+                                      </div>
+                                      <div className="text-[10px] text-stone-500">
+                                        {srv.code} · Rd #{srv.raceRound}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-stone-400">
+                                    <div className="flex-1 h-1.5 bg-stone-900 rounded-full overflow-hidden">
+                                      <div
+                                        className={`h-full transition-all ${isFull ? 'bg-rose-500' : 'bg-emerald-400'}`}
+                                        style={{ width: `${Math.max(4, fillPct)}%` }}
+                                      />
+                                    </div>
+                                    {srv.topDriverName ? (
+                                      <span className="text-amber-300 truncate max-w-[190px]">
+                                        Top: {srv.topDriverName} (₦{srv.topFaresNaira.toLocaleString()})
+                                      </span>
+                                    ) : (
+                                      <span>Open lobby · {srv.mode.replace('_', ' ')}</span>
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Join & Launch Actions */}
+                      <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                        {isJoinedSelected ? (
+                          <button
+                            type="button"
+                            onClick={() => mpLeaveServer()}
+                            className="sm:w-40 py-3.5 px-4 bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold font-mono text-xs rounded-2xl cursor-pointer"
+                          >
+                            LEAVE {selectedServer?.code}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!selectedServer || mpJoining || (selectedServer.playerCount >= selectedServer.maxPlayers)}
+                            onClick={() => void handleJoinAndDrive(false)}
+                            className="sm:w-44 py-3.5 px-4 bg-stone-800 hover:bg-stone-700 disabled:opacity-50 text-amber-300 font-bold font-mono text-xs rounded-2xl cursor-pointer"
+                          >
+                            {mpJoining ? 'JOINING...' : `JOIN ${selectedServer?.code || 'SERVER'} LOBBY`}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={
+                            !selectedServer ||
+                            mpJoining ||
+                            (!isJoinedSelected && selectedServer.playerCount >= selectedServer.maxPlayers)
+                          }
+                          onClick={() => void handleJoinAndDrive(true)}
+                          className="flex-1 py-3.5 px-6 bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black font-['Bungee'] text-sm sm:text-base rounded-2xl shadow-lg flex items-center justify-center gap-2.5 cursor-pointer"
+                        >
+                          <Globe className="w-5 h-5" />
+                          <span>
+                            {!selectedServer
+                              ? 'CONNECTING TO SERVERS...'
+                              : !isJoinedSelected && selectedServer.playerCount >= selectedServer.maxPlayers
+                                ? `SERVER FULL (${selectedServer.maxPlayers}/${selectedServer.maxPlayers})`
+                                : `JOIN ${selectedServer.code} & START DRIVING`}
+                          </span>
+                          <ArrowRight className="w-5 h-5" />
+                        </button>
                       </div>
                     </div>
+                  </div>
 
-                    <div className="space-y-2">
-                      <div className="text-[11px] font-mono text-stone-400">Send Quick Pidgin Radio Callout:</div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {[
-                          'No dulling! Clear road o!',
-                          'Oshodi straight, follow my back!',
-                          'LASTMA dey Maryland Underbridge!',
-                          'My Danfo full ground, see you at CMS!',
-                        ].map((msg) => (
+                  {/* Right 5 Cols: Live Server Standings & Real-Time Socket.IO CB Radio Chat */}
+                  <div className="lg:col-span-5 space-y-4">
+                    <div className="bg-stone-900 border border-stone-800 rounded-3xl p-4 sm:p-5 flex flex-col justify-between space-y-4 h-full">
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-sm font-black font-['Bungee'] text-amber-400 flex items-center gap-2">
+                            <Radio className="w-4 h-4 text-emerald-400" />
+                            <span>LIVE SERVER RADIO &amp; STANDINGS</span>
+                          </h3>
+                          <span className="text-[11px] font-mono text-stone-400">
+                            {mpRoomSnapshot ? `${mpRoomSnapshot.server.code} · ${mpRoomSnapshot.server.playerCount}/30` : 'Not joined'}
+                          </span>
+                        </div>
+
+                        {/* Live Drivers Currently in Joined Room */}
+                        {mpRoomSnapshot && (
+                          <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3 space-y-1.5">
+                            <div className="text-[10px] font-mono font-bold text-stone-400 uppercase flex justify-between">
+                              <span>Active Drivers in {mpRoomSnapshot.server.code}</span>
+                              <span>Fares · Trips</span>
+                            </div>
+                            <div className="max-h-[120px] overflow-y-auto space-y-1">
+                              {mpRoomSnapshot.players.map((p, idx) => (
+                                <div
+                                  key={p.playerId}
+                                  className="flex items-center justify-between text-[11px] font-mono py-1 border-b border-stone-900 last:border-none"
+                                >
+                                  <span className="text-stone-200 truncate">
+                                    <strong className="text-amber-400">#{idx + 1}</strong> {p.name}
+                                  </span>
+                                  <span className="text-emerald-400 font-bold shrink-0">
+                                    ₦{p.faresCollected.toLocaleString()} · {p.tripsCompleted}t
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Live Socket.IO Chat Feed */}
+                        <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 space-y-2 h-[220px] overflow-y-auto font-mono text-xs">
+                          {!mpActiveServerId ? (
+                            <div className="text-stone-500 text-center py-10 space-y-2">
+                              <p>Join any of the 10 servers on the left to chat live and see active drivers.</p>
+                            </div>
+                          ) : mpChatMessages.length === 0 ? (
+                            <div className="text-stone-500 text-center py-10">No CB radio messages yet.</div>
+                          ) : (
+                            mpChatMessages.map((entry) => (
+                              <div key={entry.id} className="border-b border-stone-900 pb-2 last:border-none last:pb-0">
+                                <div className="flex justify-between text-[10px] text-stone-500">
+                                  <span className={entry.isSystem ? 'font-bold text-sky-400' : 'font-bold text-amber-400'}>
+                                    {entry.sender}
+                                  </span>
+                                  <span>{entry.time}</span>
+                                </div>
+                                <div className="text-stone-200 mt-0.5">{entry.text}</div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (!mpActiveServerId || !mpChatInput.trim()) return;
+                            mpSendChat(mpChatInput);
+                            setMpChatInput('');
+                          }}
+                          className="flex gap-2"
+                        >
+                          <input
+                            type="text"
+                            value={mpChatInput}
+                            onChange={(e) => setMpChatInput(e.target.value)}
+                            disabled={!mpActiveServerId}
+                            placeholder={mpActiveServerId ? 'Send live message to server...' : 'Join a server to chat...'}
+                            maxLength={140}
+                            className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs font-mono text-white disabled:opacity-50 focus:outline-none focus:border-amber-400"
+                          />
                           <button
-                            key={msg}
-                            onClick={() => {
-                              soundEngine.playDoorSlap();
-                              setMpChatLog((prev) => [
-                                ...prev,
-                                {
-                                  sender: saveData.playerName || 'Captain',
-                                  text: msg,
-                                  time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                                },
-                              ]);
-                            }}
-                            className="p-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-[11px] font-mono text-stone-300 hover:text-amber-300 text-left transition-colors cursor-pointer"
+                            type="submit"
+                            disabled={!mpActiveServerId || !mpChatInput.trim()}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black cursor-pointer shrink-0"
                           >
-                            "{msg}"
+                            <Send className="w-4 h-4" />
                           </button>
-                        ))}
+                        </form>
+
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {[
+                            'No dulling! Clear road o!',
+                            'Oshodi straight, who dey lead?',
+                            'LASTMA dey Maryland!',
+                            'My Danfo full ground!',
+                          ].map((msg) => (
+                            <button
+                              key={msg}
+                              type="button"
+                              disabled={!mpActiveServerId}
+                              onClick={() => {
+                                soundEngine.playDoorSlap();
+                                mpSendChat(msg);
+                              }}
+                              className="p-2 rounded-xl bg-stone-950 hover:bg-stone-800 disabled:opacity-40 border border-stone-800 text-[10px] font-mono text-stone-300 hover:text-amber-300 text-left transition-colors cursor-pointer truncate"
+                            >
+                              &ldquo;{msg}&rdquo;
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* ──────────────────────────────────────────────────────────── */}
             {/* 3. SETTINGS VIEW (AUDIO, NIGERIAN BANK SOUNDS, PWA, SAVE)   */}
