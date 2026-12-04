@@ -35,7 +35,8 @@ import {
   MessageCircle,
   Truck,
   Fuel,
-  Wrench
+  Wrench,
+  Trophy
 } from 'lucide-react';
 
 interface DanfoLoanPhoneState {
@@ -63,6 +64,7 @@ interface PhoneModalProps {
   onPayDanfoWeekly?: () => boolean;
   currentDistanceMeters?: number;
   onRequestTow?: (destType: 'GAS' | 'MECHANIC', destName: string, feeNaira: number) => void;
+  onOpenLeaderboard?: () => void;
 }
 
 type PhoneApp = 
@@ -94,6 +96,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onPayDanfoWeekly,
   currentDistanceMeters,
   onRequestTow,
+  onOpenLeaderboard,
 }) => {
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
@@ -576,6 +579,23 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </div>
                   <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Tow Service</span>
                 </button>
+
+                {/* 9. Lagos Drivers Leaderboard */}
+                {onOpenLeaderboard && (
+                  <button
+                    onClick={() => {
+                      soundEngine.playCoin();
+                      onClose();
+                      onOpenLeaderboard();
+                    }}
+                    className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group"
+                  >
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 via-yellow-500 to-orange-600 border border-amber-200/70 group-hover:border-white flex items-center justify-center shadow-lg shadow-amber-950/60">
+                      <Trophy className="w-7 h-7 text-stone-950 drop-shadow-sm" />
+                    </div>
+                    <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Rankings</span>
+                  </button>
+                )}
               </div>
 
               {/* Bottom App Dock (Matching Screenshot: Ride, Chowdeck, Bank, Boutique) */}

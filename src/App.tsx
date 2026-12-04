@@ -47,6 +47,7 @@ import { PlayerHome2D } from './components/PlayerHome2D';
 import { BankBuilding2D, BankingHallMode } from './components/BankBuilding2D';
 import { StoryIntroCutscene, StoryCutsceneMode } from './components/StoryIntroCutscene';
 import { IncomingCallModal } from './components/IncomingCallModal';
+import { LeaderboardModal } from './components/LeaderboardModal';
 import {
   Trophy,
   Volume2,
@@ -129,6 +130,7 @@ export default function App() {
   const [isKoloOpen, setIsKoloOpen] = useState<boolean>(false);
   const [isAjoOpen, setIsAjoOpen] = useState<boolean>(false);
   const [isHome2DOpen, setIsHome2DOpen] = useState<boolean>(false);
+  const [isLeaderboardOpen, setIsLeaderboardOpen] = useState<boolean>(false);
 
   // 2D Banking Hall & POS Stand
   const [isBankModalOpen, setIsBankModalOpen] = useState<boolean>(false);
@@ -145,6 +147,11 @@ export default function App() {
   } | null>(null);
 
   const totalSavingsNaira = walletNaira + bankBalanceNaira;
+  const playerNetWorthNaira =
+    walletNaira +
+    bankBalanceNaira +
+    (saveData.koloBalanceNaira || 0) +
+    (saveData.ajoContributionsNaira || 0);
   const isDanfoOverdue = Boolean(
     saveData.danfoDealAccepted &&
       !saveData.danfoPaidOff &&
@@ -1217,6 +1224,7 @@ export default function App() {
     isConductorModalOpen ||
     isKoloOpen ||
     isAjoOpen ||
+    isLeaderboardOpen ||
     showIncoming200kCall ||
     showDanfoOfferModal;
 
@@ -1279,6 +1287,7 @@ export default function App() {
             setIsHome2DOpen(false);
             handleStartShift(false);
           }}
+          onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
         />
         <BankBuilding2D
           isOpen={isBankModalOpen}
@@ -1288,6 +1297,14 @@ export default function App() {
           bankBalanceNaira={bankBalanceNaira}
           playerName={saveData.playerName || 'Captain'}
           onUpdateBalances={handleUpdateWalletAndBank}
+        />
+        <LeaderboardModal
+          isOpen={isLeaderboardOpen}
+          onClose={() => setIsLeaderboardOpen(false)}
+          playerName={saveData.playerName || 'Captain'}
+          playerNetWorthNaira={playerNetWorthNaira}
+          playerVehicleName={activeBusPreset.name}
+          playerStreetCred={streetCred}
         />
       </>
     );
@@ -1419,9 +1436,19 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="bg-stone-950 px-4 py-2 rounded-2xl border border-stone-800 text-right font-mono">
-                    <div className="text-[10px] text-stone-400 uppercase">Driver Street Cred</div>
-                    <div className="text-sm font-black text-amber-400">{streetCred} Cred</div>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setIsLeaderboardOpen(true)}
+                      className="px-3.5 py-2.5 rounded-2xl bg-stone-950 hover:bg-stone-800 border border-amber-400/50 text-amber-300 font-mono font-black text-xs flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Trophy className="w-4 h-4 text-amber-400" />
+                      <span>LEADERBOARD</span>
+                    </button>
+                    <div className="bg-stone-950 px-4 py-2 rounded-2xl border border-stone-800 text-right font-mono">
+                      <div className="text-[10px] text-stone-400 uppercase">Driver Street Cred</div>
+                      <div className="text-sm font-black text-amber-400 tabular-nums">{streetCred} Cred</div>
+                    </div>
                   </div>
                 </div>
 
@@ -2051,6 +2078,7 @@ export default function App() {
             onConductorAction={handleConductorAction}
             onHireConductor={() => setIsConductorModalOpen(true)}
             onOpenPhone={() => setIsPhoneOpen(true)}
+            onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
             isPhoneOpen={isPhoneOpen}
             isOverlayOpen={isAnyBuildingOverlayOpen}
             busColorHex={saveData.busColorHex}
@@ -2286,6 +2314,17 @@ export default function App() {
           setIsPhoneOpen(false);
           handleStartShift(false);
         }}
+        onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+      />
+
+      {/* LAGOS DRIVERS LEADERBOARD */}
+      <LeaderboardModal
+        isOpen={isLeaderboardOpen}
+        onClose={() => setIsLeaderboardOpen(false)}
+        playerName={saveData.playerName || 'Captain'}
+        playerNetWorthNaira={playerNetWorthNaira}
+        playerVehicleName={activeBusPreset.name}
+        playerStreetCred={streetCred}
       />
 
       {/* ₦200,000 MILESTONE INCOMING GSM CALL */}

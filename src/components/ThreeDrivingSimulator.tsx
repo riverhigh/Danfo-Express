@@ -63,7 +63,8 @@ import {
   Moon,
   KeyRound,
   Activity,
-  CloudRain
+  CloudRain,
+  Trophy
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes } from '../hooks/useGameSave';
@@ -107,6 +108,7 @@ interface ThreeDrivingSimulatorProps {
   onConductorAction: (action: 'CALLING' | 'COLLECTING' | 'SLAPPING_VAN' | 'SETTLING' | 'GIVE_CHANGE') => void;
   onHireConductor: () => void;
   onOpenPhone: () => void;
+  onOpenLeaderboard?: () => void;
   isPhoneOpen?: boolean;
   isOverlayOpen?: boolean;
   busColorHex?: string;
@@ -132,6 +134,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onConductorAction,
   onHireConductor,
   onOpenPhone,
+  onOpenLeaderboard,
   isPhoneOpen = false,
   isOverlayOpen = false,
   busColorHex = '#facc15',
@@ -454,6 +457,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [currentDist, setCurrentDist] = useState<number>(0);
   const [activeJuncIndex, setActiveJuncIndex] = useState<number>(gameState.activeJunctionIndex || 0);
   const [streetTelemetry, setStreetTelemetry] = useState<StreetNavigationTelemetry | null>(null);
+  const lastStreetTelemetryKeyRef = useRef<string>('');
+  const autoOpenedStopRef = useRef<string>('');
+  const fullBusWarnedStopRef = useRef<string>('');
   const lastHudRef = useRef({
     speed: -1,
     rpm: -1,
@@ -526,6 +532,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       waybillOfferedStopsRef.current.clear();
       overrunProcessedRef.current.clear();
       alightedProcessedIdsRef.current.clear();
+      autoOpenedStopRef.current = '';
+      fullBusWarnedStopRef.current = '';
       credDropBufferRef.current = 0;
       pendingBootCargoRef.current = null;
       setBootCargoPrompt(null);
@@ -710,7 +718,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     soundEngine.playEngineIgnition(nextState);
     if (nextState) {
       setIsRefueling(false);
-      if (gear === 'N' || gear === 'P' || inputsRef.current.gear === 'N' || inputsRef.current.gear === 'P') {
+      if (inputsRef.current.gear === 'N' || inputsRef.current.gear === 'P') {
         setGear('D');
         inputsRef.current.gear = 'D';
       }
@@ -719,7 +727,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       simRef.current.speed = 0;
       addFeedMessage('🛑 ENGINE OFF: Ignition cut. Vehicle locked until you crank the starter again.');
     }
-  }, [gear, addFeedMessage]);
+  }, [addFeedMessage]);
 
   const handleUseInventorySnack = useCallback(
     (itemId: string) => {
@@ -2008,8 +2016,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const yawRate = (effSpeedMps / wheelbase) * Math.sin(steerAngleRad) * 1.35 * handlingMult;
           sim.headingYaw += yawRate * dt;
 
-          while (sim.headingYaw > Math.PI) sim.headingYaw -= Math.PI * 2;
-          while (sim.headingYaw < -Math.PI) sim.headingYaw += Math.PI * 2;
+          const twoPi = Math.PI * 2;
+          sim.headingYaw = (((sim.headingYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
 
           sim.laneOffset -= Math.sin(sim.headingYaw) * speedMps * dt;
           sim.distanceTraveled = Math.max(0, sim.distanceTraveled - Math.cos(sim.headingYaw) * speedMps * dt);
@@ -2033,8 +2041,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               }
             }
           }
-          while (sim.headingYaw > Math.PI) sim.headingYaw -= Math.PI * 2;
-          while (sim.headingYaw < -Math.PI) sim.headingYaw += Math.PI * 2;
+          const twoPi = Math.PI * 2;
+          sim.headingYaw = (((sim.headingYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
 
           sim.laneOffset += Math.sin(sim.headingYaw) * speedMps * dt;
           const shortcutInfo = engineRef.current ? engineRef.current.getActiveShortcutInfo() : null;
@@ -2452,6 +2460,38 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (nearJunc && !isStoryDriveActive) {
         const distToJunc = nearJunc.distanceMarkerMeters - sim.distanceTraveled;
         const isAtStop = Math.abs(distToJunc) <= 45 && sim.speed <= 24;
+        const currIndexInList = juncs.findIndex((j) => j.uid === nearJunc!.uid);
+        const hasDownstreamStops = currIndexInList >= 0 && currIndexInList < juncs.length - 1;
+        const seatsFree = (currentGameState.bus.passengers?.length || 0) < (currentGameState.bus.capacity || 14);
+        const waitingBootOpen =
+          !isKekeVehicle &&
+          pendingBootCargoRef.current?.stopUid === nearJunc.uid &&
+          bootStateRef.current !== 'OPEN';
+
+        // Auto-open Danfo/Van passenger door cleanly when pulled up slowly at an uncleared bus stop with open seats
+        if (
+          !isKekeVehicle &&
+          isAtStop &&
+          sim.speed <= 16 &&
+          sim.doorState === 'CLOSED' &&
+          !nearJunc.cleared &&
+          nearJunc.waitingPassengersCount > 0 &&
+          seatsFree &&
+          hasDownstreamStops &&
+          autoOpenedStopRef.current !== nearJunc.uid
+        ) {
+          autoOpenedStopRef.current = nearJunc.uid;
+          sim.doorState = 'OPEN';
+          setDoorState('OPEN');
+          soundEngine.playDoorSlide(true);
+          addFeedMessage(`🚪 DOOR OPENED at ${nearJunc.name} — commuters walking up to board!`);
+        }
+
+        if (isAtStop && !seatsFree && nearJunc.waitingPassengersCount > 0 && !nearJunc.cleared && fullBusWarnedStopRef.current !== nearJunc.uid) {
+          fullBusWarnedStopRef.current = nearJunc.uid;
+          addFeedMessage(`🚌 BUS FULL (${currentGameState.bus.passengers?.length}/${currentGameState.bus.capacity}): Drop off passengers at their stops first!`);
+        }
+
         const doorReady = isKekeVehicle || sim.doorState === 'OPEN';
 
         // Bus-Stop-Only Waybill Offers (strictly offered at stops, never mid-highway!)
@@ -2512,8 +2552,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
         // Faster boarding when AI Conductor is hired!
         const boardingInterval = currentGameState.conductor.hasConductor ? 0.38 : 0.58;
+        const canBoardNow =
+          isAtStop &&
+          doorReady &&
+          !nearJunc.cleared &&
+          nearJunc.waitingPassengersCount > 0 &&
+          seatsFree &&
+          hasDownstreamStops &&
+          !waitingBootOpen;
 
-        if (isAtStop && doorReady && !nearJunc.cleared) {
+        if (canBoardNow) {
           boardingTimer += dt;
           sim.isBoarding = true;
 
@@ -3097,38 +3145,45 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setIsBoarding(sim.isBoarding);
         }
 
-        // Sync live world clock (ticks continuously morning to night + auto-toggles day/night lighting)
+        // Sync live world clock (throttled to 5-in-game-min intervals so React & localStorage never thrash at 60fps)
         const wrappedMin = ((Math.floor(worldMinutesRef.current) % 1440) + 1440) % 1440;
         if (wrappedMin !== lastSyncedMinuteRef.current) {
           const prevMin = lastSyncedMinuteRef.current;
           const rolledDay = wrappedMin < prevMin;
-          lastSyncedMinuteRef.current = wrappedMin;
-          const nextClock = formatWorldClock(wrappedMin);
           const nextIsNight = isNightWorldMinutes(wrappedMin);
           const prevIsNight = currentGameState.isNightTrip;
 
-          setGameState((prev) => ({
-            ...prev,
-            worldMinutes: wrappedMin,
-            shiftClockDisplay: nextClock,
-            isNightTrip: nextIsNight,
-            dayNumber: prev.dayNumber + (rolledDay ? 1 : 0),
-          }));
+          if (wrappedMin % 5 === 0 || rolledDay || nextIsNight !== prevIsNight) {
+            lastSyncedMinuteRef.current = wrappedMin;
+            const nextClock = formatWorldClock(wrappedMin);
 
-          if (Math.abs(wrappedMin - lastSavedClockMinuteRef.current) >= 5 || rolledDay || nextIsNight !== prevIsNight) {
-            lastSavedClockMinuteRef.current = wrappedMin;
-            onUpdateSave?.({
+            setGameState((prev) => ({
+              ...prev,
               worldMinutes: wrappedMin,
-              ...(rolledDay ? { dayNumber: currentGameState.dayNumber + 1 } : {}),
-            });
-          }
+              shiftClockDisplay: nextClock,
+              isNightTrip: nextIsNight,
+              dayNumber: prev.dayNumber + (rolledDay ? 1 : 0),
+            }));
 
-          if (nextIsNight !== prevIsNight) {
-            addFeedMessage(
-              nextIsNight
-                ? `🌙 DUSK IN LAGOS (${nextClock}): Nightfall! Headlights active & +60% Night Shift fares enabled!`
-                : `☀️ DAWN OVER LAGOS (${nextClock}): Morning light is out — watch out for rush hour commuters!`
-            );
+            if (
+              Math.abs(wrappedMin - lastSavedClockMinuteRef.current) >= 15 ||
+              rolledDay ||
+              nextIsNight !== prevIsNight
+            ) {
+              lastSavedClockMinuteRef.current = wrappedMin;
+              onUpdateSave?.({
+                worldMinutes: wrappedMin,
+                ...(rolledDay ? { dayNumber: currentGameState.dayNumber + 1 } : {}),
+              });
+            }
+
+            if (nextIsNight !== prevIsNight) {
+              addFeedMessage(
+                nextIsNight
+                  ? `🌙 DUSK IN LAGOS (${nextClock}): Nightfall! Headlights active & +60% Night Shift fares enabled!`
+                  : `☀️ DAWN OVER LAGOS (${nextClock}): Morning light is out — watch out for rush hour commuters!`
+              );
+            }
           }
         }
 
@@ -3143,9 +3198,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         });
 
         if (engineRef.current) {
-          setStreetTelemetry(engineRef.current.getStreetNavigationTelemetry());
+          const nextStreetTel = engineRef.current.getStreetNavigationTelemetry();
+          const streetKey = nextStreetTel
+            ? `${nextStreetTel.currentTileKey}|${nextStreetTel.upcomingTurnDirection}|${nextStreetTel.upcomingTurnLabel}|${Math.round(nextStreetTel.upcomingTurnDistanceM / 5)}|${nextStreetTel.trafficLightAhead?.state || ''}`
+            : 'none';
+          if (lastStreetTelemetryKeyRef.current !== streetKey) {
+            lastStreetTelemetryKeyRef.current = streetKey;
+            setStreetTelemetry(nextStreetTel);
+          }
           const liveSc = engineRef.current.getActiveShortcutInfo();
-          if (liveSc) {
+          if (liveSc && activeShortcutMetaRef.current?.name !== liveSc.name) {
             setActiveShortcutMeta(liveSc);
           }
         }
@@ -3738,24 +3800,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           style={{ top: showTopHUD && !isDashHidden ? 242 : 12 }}
         >
           {/* Tutorial Safehouse GPS Objective Banner */}
-          {gameState.tutorialSafehouse?.active && (
-            <div className="w-full rounded-2xl px-3.5 py-2 shadow-xl flex items-center justify-between gap-2 bg-emerald-950/95 border-2 border-emerald-400 text-white">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-base shrink-0">🏠</span>
-                <div className="min-w-0">
-                  <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
-                    Objective: Drive to your new place
-                  </div>
-                  <div className="text-xs font-bold truncate">
-                    Follow GPS [H] marker to Mushin Compound
+          {gameState.tutorialSafehouse?.active && (() => {
+            const remDist = Math.max(0, Math.round(gameState.tutorialSafehouse.targetMeters - currentDist));
+            const cueText =
+              currentDist < 32
+                ? 'Drive out Kirikiri Police Gate ➔ Follow Green Arrows'
+                : remDist <= 70
+                ? 'Pull Left to Right-Curb Green Sky-Beam & Stop'
+                : 'Follow Green Road Arrows & Green Sky-Beam';
+            return (
+              <div className="w-full rounded-2xl px-3.5 py-2 shadow-xl flex items-center justify-between gap-2 bg-emerald-950/95 border-2 border-emerald-400 text-white">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-base shrink-0">🏠</span>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                      Objective: Drive to Mushin Compound
+                    </div>
+                    <div className="text-xs font-bold truncate">{cueText}</div>
                   </div>
                 </div>
+                <span className="text-xs font-mono font-black text-emerald-300 shrink-0 tabular-nums">
+                  {remDist}m
+                </span>
               </div>
-              <span className="text-xs font-mono font-black text-emerald-300 shrink-0 tabular-nums">
-                {Math.max(0, Math.round(gameState.tutorialSafehouse.targetMeters - currentDist))}m
-              </span>
-            </div>
-          )}
+            );
+          })()}
 
           {cashToast && (
             <div
@@ -4584,6 +4653,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               >
                 <Camera className="w-4 h-4" />
               </button>
+
+              {/* 5b. Lagos Drivers Leaderboard */}
+              {onOpenLeaderboard && (
+                <button
+                  type="button"
+                  onClick={onOpenLeaderboard}
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full text-amber-300 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90"
+                  title="Lagos Drivers Leaderboard"
+                >
+                  <Trophy className="w-4 h-4" />
+                </button>
+              )}
 
               {/* 6. Audio Mute Toggle */}
               <button

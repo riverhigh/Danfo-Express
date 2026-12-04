@@ -175,6 +175,14 @@ export class RoadManager {
     const existing = this.textureCache.get(key);
     if (existing) return existing;
     const tex = factory();
+    if (this.textureCache.size >= 80) {
+      const oldestKey = this.textureCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        const oldTex = this.textureCache.get(oldestKey);
+        this.textureCache.delete(oldestKey);
+        oldTex?.dispose();
+      }
+    }
     this.textureCache.set(key, tex);
     return tex;
   }
@@ -303,8 +311,12 @@ export class RoadManager {
    * 1. FRONT SPAWNER & 3. 150-METER REAR MIRROR BUFFER LOOP
    */
   public update(playerX: number, playerZ: number, dt: number = 0.016): StreetNavigationTelemetry {
+    if (!Number.isFinite(playerX) || !Number.isFinite(playerZ)) {
+      return this.lastTelemetry;
+    }
+    const safeDt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0.016;
     // 0. Update 3D Traffic Light system & retrieve light telemetry ahead of player
-    this.trafficLights.update(dt);
+    this.trafficLights.update(safeDt);
     const trafficLightAhead = this.trafficLights.getPlayerTelemetry(playerZ);
 
     const currentGridZ = Math.round(playerZ / RoadManager.TILE_SIZE);

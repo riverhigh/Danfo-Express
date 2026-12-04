@@ -15,6 +15,7 @@ import {
   Unlock,
   Utensils,
   Zap,
+  Clock,
 } from 'lucide-react';
 import { GameState } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
@@ -292,6 +293,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     '🏠 Starter Single Room: Only a floor mat for now — earn Naira to buy furniture & expand rooms!'
   );
   const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE'>('NONE');
+  const [showSleepPicker, setShowSleepPicker] = useState<boolean>(false);
   const [unlockedTierIndex, setUnlockedTierIndex] = useState<number>(homeTierIndex);
   const [furnitureIds, setFurnitureIds] = useState<string[]>(ownedFurniture);
 
@@ -1536,7 +1538,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         {/* Top Row: Compact Status + Pure 3D / Phone / Back to Bus */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           {!cleanModelOnly ? (
-            <div className="pointer-events-auto bg-stone-950/90 border border-stone-700/80 rounded-xl px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center gap-2 sm:gap-3 shadow-xl backdrop-blur">
+            <div className="pointer-events-auto bg-stone-950/95 border border-stone-700/90 rounded-xl px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center gap-2 sm:gap-3 shadow-xl">
               <div className="flex items-center gap-1.5">
                 <Home className="w-4 h-4 text-amber-400" />
                 <span className="text-[11px] sm:text-xs font-['Bungee'] text-white">3D HOME</span>
@@ -1564,13 +1566,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               </div>
               <span className="text-stone-700">·</span>
               <div
-                className={`flex items-center gap-1 text-[11px] sm:text-xs font-mono font-bold tabular-nums px-2 py-0.5 rounded-lg border ${
+                className={`flex items-center gap-1.5 text-[11px] sm:text-xs font-mono font-bold tabular-nums px-2 py-0.5 rounded-lg border ${
                   gameState.isNightTrip
-                    ? 'bg-indigo-950/90 border-indigo-400/50 text-indigo-200'
+                    ? 'bg-indigo-950/95 border-indigo-400/50 text-indigo-200'
                     : 'bg-amber-500/15 border-amber-400/40 text-amber-300'
                 }`}
-                title="Current Lagos Time (Driving starts in Day or Night based on this clock)"
+                title="Current Lagos Day & Time (Driving starts in Day or Night based on this clock)"
               >
+                <span className="text-[10px] font-black text-stone-200">Day {gameState.dayNumber || 1}</span>
+                <span>·</span>
                 <span>{gameState.isNightTrip ? '🌙' : '☀️'}</span>
                 <span>{gameState.shiftClockDisplay || '08:00 AM'}</span>
               </div>
@@ -1582,7 +1586,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
             <button
               onClick={() => setCleanModelOnly((v) => !v)}
-              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-amber-400/60 text-amber-300 text-[11px] sm:text-xs font-mono font-bold flex items-center gap-1.5 shadow-xl backdrop-blur"
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-950/95 hover:bg-stone-800 border border-amber-400/60 text-amber-300 text-[11px] sm:text-xs font-mono font-bold flex items-center gap-1.5 shadow-xl"
               title="Toggle pure 3D isometric model without game UI overlays"
             >
               {cleanModelOnly ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -1669,7 +1673,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         <>
           {/* REAL ESTATE HOUSE EXPANSION DRAWER */}
           {drawerTab === 'UPGRADE' && (
-            <div className="absolute top-28 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[92vw] bg-stone-950/95 border border-purple-500/50 rounded-2xl p-3.5 shadow-2xl backdrop-blur">
+            <div className="absolute top-28 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[92vw] bg-stone-950 border border-purple-500/50 rounded-2xl p-3.5 shadow-2xl">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-['Bungee'] text-purple-300">UPGRADE &amp; EXPAND HOUSE</span>
                 <button
@@ -1725,7 +1729,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
           {/* FURNITURE SHOP DRAWER */}
           {drawerTab === 'FURNITURE' && (
-            <div className="absolute top-28 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[92vw] bg-stone-950/95 border border-amber-500/50 rounded-2xl p-3.5 shadow-2xl backdrop-blur">
+            <div className="absolute top-28 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[92vw] bg-stone-950 border border-amber-500/50 rounded-2xl p-3.5 shadow-2xl">
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-xs font-['Bungee'] text-amber-400 flex items-center gap-1.5">
                   <Armchair className="w-4 h-4" />
@@ -1777,15 +1781,88 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </div>
           )}
 
+          {/* SLEEP DURATION PICKER POPOVER */}
+          {showSleepPicker && (
+            <div className="absolute bottom-24 right-3 z-50 w-80 max-w-[92vw] bg-stone-950 border border-purple-400/60 rounded-2xl p-3.5 shadow-2xl">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-purple-300" />
+                  <span className="text-xs font-['Bungee'] text-purple-200">CHOOSE SLEEP DURATION</span>
+                </div>
+                <button
+                  onClick={() => setShowSleepPicker(false)}
+                  className="text-xs font-mono text-stone-400 hover:text-white cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+              <p className="text-[10px] font-mono text-stone-400 mb-2.5">
+                Current: Day {gameState.dayNumber || 1} · {gameState.shiftClockDisplay || '08:00 AM'} — Sleeping advances time &amp; shifts Day/Night!
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { label: '1 HOUR', sub: '+22% Energy', mins: 60, boost: 22, full: false },
+                  { label: '3 HOURS', sub: '+52% Energy', mins: 180, boost: 52, full: false },
+                  { label: '6 HOURS', sub: '+84% Energy', mins: 360, boost: 84, full: false },
+                  { label: 'FULL DAY (24H)', sub: 'Max Bed Cap +1 Day', mins: 1440, boost: 100, full: true },
+                ].map((opt) => {
+                  const baseMins = gameState.worldMinutes ?? 480;
+                  const targetTotal = baseMins + opt.mins;
+                  const wrapped = Math.floor(targetTotal / 1440);
+                  const modMins = ((targetTotal % 1440) + 1440) % 1440;
+                  const h24 = Math.floor(modMins / 60);
+                  const minsPart = modMins % 60;
+                  const ampm = h24 >= 12 ? 'PM' : 'AM';
+                  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+                  const wakeLabel = `${String(h12).padStart(2, '0')}:${String(minsPart).padStart(2, '0')} ${ampm}`;
+                  const isNightWake = h24 >= 19 || h24 < 6;
+                  const tierCap = Math.min(
+                    100,
+                    (unlockedTierIndex >= 3 || hasBedUpgrade ? 100 : hasFoamMattress ? 88 : 70) +
+                      (hasStandingFan ? 8 : 0)
+                  );
+
+                  return (
+                    <button
+                      key={opt.mins}
+                      onClick={() => {
+                        jumpToRoom(unlockedTierIndex >= 3 ? 'bedroom_major_studio' : 'bedroom_minor');
+                        const finalEnergy = opt.full
+                          ? Math.max(energy, tierCap)
+                          : Math.min(tierCap, Math.max(energy, Math.round(energy + opt.boost)));
+                        onUpdateWalletAndCred(0, 0, finalEnergy);
+                        onAdvanceTime?.(opt.mins, false, false);
+                        setShowSleepPicker(false);
+                        setStatusToast(
+                          `😴 Slept ${opt.label.toLowerCase()}! Woke up Day ${(gameState.dayNumber || 1) + wrapped} at ${wakeLabel} (${Math.round(finalEnergy)}% Energy).`
+                        );
+                      }}
+                      className="p-2.5 rounded-xl bg-stone-900 hover:bg-purple-900/50 border border-stone-700 hover:border-purple-400/70 text-left transition-colors cursor-pointer active:scale-95"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-['Bungee'] text-white">{opt.label}</span>
+                        <span className="text-xs">{isNightWake ? '🌙' : '☀️'}</span>
+                      </div>
+                      <div className="text-[10px] font-mono text-purple-300 mt-0.5">
+                        Wake {wakeLabel} {wrapped > 0 ? `(+${wrapped}d)` : ''}
+                      </div>
+                      <div className="text-[9px] font-mono text-emerald-400 mt-0.5">{opt.sub}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* BOTTOM STATUS CAPTION + ROOM TELEPORT & HOME ACTIONS BAR */}
           <div className="absolute bottom-2.5 pb-safe inset-x-2.5 sm:inset-x-3 z-40 flex flex-col items-center gap-2 pointer-events-none">
-            <div className="pointer-events-none max-w-full truncate bg-stone-950/85 border border-stone-800 px-3 py-1 rounded-full text-[10px] sm:text-[11px] font-mono text-stone-300 shadow">
+            <div className="pointer-events-none max-w-full truncate bg-stone-950/90 border border-stone-800 px-3 py-1 rounded-full text-[10px] sm:text-[11px] font-mono text-stone-300 shadow">
               {statusToast} • <span className="text-amber-300">{currentRoomDef.name}</span>
             </div>
 
             <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-2 pointer-events-auto">
               {/* Room Selector Pills */}
-              <div className="w-full sm:w-auto flex flex-wrap justify-center sm:justify-start items-center gap-1 bg-stone-950/90 border border-stone-700/80 rounded-2xl p-1.5 shadow-xl backdrop-blur">
+              <div className="w-full sm:w-auto flex flex-wrap justify-center sm:justify-start items-center gap-1 bg-stone-950/95 border border-stone-700/90 rounded-2xl p-1.5 shadow-xl">
                 {APARTMENT_ROOMS.map((r) => {
                   const locked = !showAllRoomsUnveiled && r.tierRequired > unlockedTierIndex;
                   return (
@@ -1808,33 +1885,19 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               </div>
 
               {/* Quick Home Actions (Sleep on Mat/Bed, Cook, Watch TV/Pool) */}
-              <div className="flex flex-wrap justify-center items-center gap-1.5 bg-stone-950/90 border border-stone-700/80 rounded-2xl p-1.5 shadow-xl backdrop-blur">
+              <div className="flex flex-wrap justify-center items-center gap-1.5 bg-stone-950/95 border border-stone-700/90 rounded-2xl p-1.5 shadow-xl">
                 <button
-                  onClick={() => {
-                    jumpToRoom(unlockedTierIndex >= 3 ? 'bedroom_major_studio' : 'bedroom_minor');
-                    const baseRestore =
-                      unlockedTierIndex >= 3 || hasBedUpgrade
-                        ? 100
-                        : hasFoamMattress
-                        ? 88
-                        : 70;
-                    const finalEnergy = Math.min(100, baseRestore + (hasStandingFan ? 8 : 0));
-                    onUpdateWalletAndCred(0, 0, finalEnergy);
-                    onAdvanceTime?.(420, true, true);
-                    setStatusToast(
-                      hasBedUpgrade || unlockedTierIndex >= 3
-                        ? `😴 Slept soundly in bed till 07:00 AM! Energy ${finalEnergy}%.`
-                        : hasFoamMattress
-                        ? `😴 Slept on foam mattress till 07:00 AM! Energy ${finalEnergy}% (buy a wooden bed for 100%).`
-                        : `😴 Slept on floor mat till 07:00 AM (${finalEnergy}% Energy). Buy a mattress or bed in FURNITURE!`
-                    );
-                  }}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95 cursor-pointer"
+                  onClick={() => setShowSleepPicker((v) => !v)}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-white text-[10px] sm:text-[11px] font-mono font-bold flex items-center gap-1 active:scale-95 cursor-pointer ${
+                    showSleepPicker
+                      ? 'bg-purple-500 ring-2 ring-purple-300'
+                      : 'bg-purple-600 hover:bg-purple-500'
+                  }`}
                 >
                   <Bed className="w-3.5 h-3.5" />
                   <span>
                     {unlockedTierIndex >= 3 || hasBedUpgrade
-                      ? 'SLEEP IN BED'
+                      ? 'SLEEP (1-24H)'
                       : hasFoamMattress
                       ? 'SLEEP (MATTRESS)'
                       : 'SLEEP (MAT)'}
