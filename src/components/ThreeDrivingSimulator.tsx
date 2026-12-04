@@ -144,6 +144,8 @@ interface ThreeDrivingSimulatorProps {
   ownedOutfitIds?: string[];
   onEquipOutfit?: (outfitId: string) => void;
   onBuyOutfit?: (outfit: PlayerOutfit) => boolean;
+  homeTierIndex?: number;
+  unlockedHouses?: string[];
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -173,6 +175,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   ownedOutfitIds = ['lagos_hustler'],
   onEquipOutfit,
   onBuyOutfit,
+  homeTierIndex = 0,
+  unlockedHouses = ['FACE_ME_I_SLAP_YOU'],
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -209,6 +213,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     locationName: string;
     feeNaira: number;
   } | null>(null);
+  const [parkedHouse, setParkedHouse] = useState<{
+    tierIndex: number;
+    houseId: string;
+    name: string;
+    locationName: string;
+    z: number;
+  } | null>(null);
+  const parkedHouseRef = useRef<{
+    tierIndex: number;
+    houseId: string;
+    name: string;
+    locationName: string;
+    z: number;
+  } | null>(null);
+  const homeTierIndexRef = useRef<number>(homeTierIndex);
+  const unlockedHousesRef = useRef<string[]>(unlockedHouses);
+  useEffect(() => {
+    homeTierIndexRef.current = homeTierIndex;
+  }, [homeTierIndex]);
+  useEffect(() => {
+    unlockedHousesRef.current = unlockedHouses;
+  }, [unlockedHouses]);
   const [activeCurseBubble, setActiveCurseBubble] = useState<{
     id: number;
     speaker: string;
@@ -414,7 +440,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'FUEL_CAP'
       | 'BOUTIQUE'
       | 'LOUNGE'
-      | 'MOBILE_TOILET';
+      | 'MOBILE_TOILET'
+      | 'HOUSE';
     name: string;
     data?: any;
   } | null>(null);
@@ -433,7 +460,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'FUEL_CAP'
       | 'BOUTIQUE'
       | 'LOUNGE'
-      | 'MOBILE_TOILET';
+      | 'MOBILE_TOILET'
+      | 'HOUSE';
     name: string;
     data?: any;
   } | null>(null);
@@ -1612,13 +1640,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const dy = clientY - centerY;
     const maxRadius = 38;
     const dist = Math.hypot(dx, dy);
-    if (dist < 2) {
+    if (dist < 4) {
       walkJoyRef.current.x = 0;
       walkJoyRef.current.y = 0;
       setWalkJoyVisual({ x: 0, y: 0 });
       return;
     }
-    const clampedDist = Math.min(maxRadius, Math.max(16, dist));
+    const clampedDist = Math.min(maxRadius, dist);
     const angle = Math.atan2(dy, dx);
     const clampedX = Math.cos(angle) * clampedDist;
     const clampedY = Math.sin(angle) * clampedDist;
@@ -2323,6 +2351,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             return;
           } else if (target?.type === 'MOBILE_TOILET') {
             handleUseMobileToiletRef.current(target.data);
+            return;
+          } else if (target?.type === 'HOUSE') {
+            onGoHome?.();
             return;
           } else if (target?.type === 'BUS') {
             toggleStepDown();
@@ -3038,6 +3069,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           };
           walkInteractTargetRef.current = newTarget;
           setWalkInteractTarget(newTarget);
+        } else if (entities.nearbyHouse) {
+          const h = entities.nearbyHouse;
+          const ownedList = unlockedHousesRef.current || ['FACE_ME_I_SLAP_YOU'];
+          const isOwned = h.tierIndex <= homeTierIndexRef.current || ownedList.includes(h.houseId);
+          const newTarget = {
+            type: 'HOUSE' as const,
+            name: h.name,
+            data: { ...h, isOwned },
+          };
+          walkInteractTargetRef.current = newTarget;
+          setWalkInteractTarget(newTarget);
         } else if (entities.busDistance < 4.5) {
           const newTarget = {
             type: 'BUS' as const,
@@ -3092,6 +3134,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (parkedMobileToiletRef.current && (!wcZone || sim.isSteppedDown || sim.speed >= 8)) {
         parkedMobileToiletRef.current = null;
         setParkedMobileToilet(null);
+      }
+
+      // 3B-4. Player House Compound Pull-Up Detection across Mushin, Gbagada, Surulere & Lekki
+      const houseZone = engineRef.current ? engineRef.current.getIntersectingHouseZone() : null;
+      if (houseZone && !sim.isSteppedDown && sim.speed < 8) {
+        if (!parkedHouseRef.current || parkedHouseRef.current.houseId !== houseZone.houseId) {
+          parkedHouseRef.current = houseZone;
+          setParkedHouse(houseZone);
+          addFeedMessage(`🏠 OUTSIDE ${houseZone.name.toUpperCase()} (${houseZone.locationName}): Step out to walk inside your compound!`);
+        }
+      } else if (parkedHouseRef.current && (!houseZone || sim.isSteppedDown || sim.speed >= 8)) {
+        parkedHouseRef.current = null;
+        setParkedHouse(null);
       }
 
       // 3C. OSHODI NPC BRT STATION DETECTION (THREE.Box3 Zone Intersection)
@@ -4103,6 +4158,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               tutorialSafehouseZ: currentGameState.tutorialSafehouse?.active
                 ? currentGameState.tutorialSafehouse.targetMeters
                 : null,
+              homeTierIndex: homeTierIndexRef.current,
+              unlockedHouses: unlockedHousesRef.current,
               isPouringJerrycan: isPouringJerrycanRef.current,
               isStoryMode: Boolean(currentGameState.tutorialSafehouse?.active),
             },
@@ -5249,6 +5306,41 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
+          {/* Parked outside Player House Compound Prompt */}
+          {parkedHouse && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-emerald-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-lg shrink-0">
+                  🏠
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-emerald-400 uppercase tracking-wide truncate">
+                    🏠 {parkedHouse.name} ({parkedHouse.z}m)
+                  </div>
+                  <div className="text-[11px] text-white font-bold truncate">
+                    {parkedHouse.locationName} · Step out or walk inside
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onGoHome && (
+                  <button
+                    onClick={onGoHome}
+                    className="px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <span>🏠 ENTER</span>
+                  </button>
+                )}
+                <button
+                  onClick={toggleStepDown}
+                  className="px-2.5 py-1.5 bg-stone-800 hover:bg-stone-700 active:scale-95 text-emerald-300 border border-emerald-400/40 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                >
+                  <span>🚶 WALK</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Parked outside 3D Palm Wine & Beer Lounge Prompt */}
           {parkedLounge && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
@@ -5697,6 +5789,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               className="px-6 py-3 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-400 hover:to-amber-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(249,115,22,0.6)] border-2 border-amber-200 flex items-center gap-2.5 cursor-pointer"
             >
               <span>🛢️ BUY BLACK-MARKET PETROL KEG</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'HOUSE' && onGoHome && (
+            <button
+              onClick={onGoHome}
+              className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.6)] border-2 border-emerald-200 flex items-center gap-2.5 cursor-pointer"
+            >
+              <span>
+                {walkInteractTarget.data?.isOwned
+                  ? `🏠 WALK INTO ${walkInteractTarget.name.toUpperCase()}`
+                  : `🏠 INSPECT / MOVE TO ${walkInteractTarget.name.toUpperCase()}`}
+              </span>
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}

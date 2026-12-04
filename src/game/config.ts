@@ -1,4 +1,4 @@
-import { Bus, ShiftConfig, TripTimeMode, PassengerArchetype, LagosDestination, DeliveryJob, JunctionStop } from '../types/game';
+import { Bus, ShiftConfig, TripTimeMode, PassengerArchetype, LagosDestination, DeliveryJob, JunctionStop, HouseTierId } from '../types/game';
 
 export const BUS_PRESETS: Record<string, Bus> = {
   RUSTIC_VAN: {
@@ -943,6 +943,85 @@ export const HOUSE_TIERS = [
     hasStove: true,
     comfortRating: 100,
     description: 'The Lagos Big Boy dream! Private swimming pool, 24/7 uninterrupted power, ocean breeze!',
+  },
+];
+
+export interface PlayerHouseLocation {
+  tierIndex: number;
+  houseId: HouseTierId;
+  name: string;
+  title: string;
+  locationName: string;
+  z: number;
+  side: 'RIGHT' | 'LEFT';
+  houseCenterX: number;
+  doorX: number;
+  apronX: number;
+  accentColor: number;
+  wallColor: number;
+  roofColor: number;
+}
+
+export const PLAYER_HOUSE_LOCATIONS: PlayerHouseLocation[] = [
+  {
+    tierIndex: 0,
+    houseId: 'FACE_ME_I_SLAP_YOU',
+    name: 'Mushin Starter House',
+    title: 'Face-Me-I-Face-You Single Room',
+    locationName: 'Olosa Street, Mushin',
+    z: 380,
+    side: 'RIGHT',
+    houseCenterX: -23.0,
+    doorX: -19.2,
+    apronX: -15.5,
+    accentColor: 0x15803d,
+    wallColor: 0xfef3c7,
+    roofColor: 0x991b1b,
+  },
+  {
+    tierIndex: 1,
+    houseId: 'SELF_CONTAIN',
+    name: 'Surulere Room & Parlour',
+    title: 'Self-Contain Room & Parlour',
+    locationName: 'Ogunlana Drive, Surulere',
+    z: 2360,
+    side: 'RIGHT',
+    houseCenterX: -23.5,
+    doorX: -19.2,
+    apronX: -15.5,
+    accentColor: 0x0f766e,
+    wallColor: 0xe7e5e4,
+    roofColor: 0x1e3a8a,
+  },
+  {
+    tierIndex: 2,
+    houseId: 'FLAT_3BED',
+    name: 'Gbagada Modern 3-Bed Flat',
+    title: 'Modern 3-Bedroom Flat',
+    locationName: 'Medina Estate, Gbagada',
+    z: 1345,
+    side: 'LEFT',
+    houseCenterX: 23.5,
+    doorX: 19.2,
+    apronX: 15.5,
+    accentColor: 0xd97706,
+    wallColor: 0xf5f5f4,
+    roofColor: 0x334155,
+  },
+  {
+    tierIndex: 3,
+    houseId: 'LEKKI_DUPLEX',
+    name: 'Lekki Waterfront Duplex',
+    title: 'Luxury 5-Bedroom Waterfront Duplex',
+    locationName: 'Admiralty Way, Lekki Phase 1',
+    z: 3680,
+    side: 'LEFT',
+    houseCenterX: 24.5,
+    doorX: 19.6,
+    apronX: 15.5,
+    accentColor: 0x0ea5e9,
+    wallColor: 0xf8fafc,
+    roofColor: 0x0f172a,
   },
 ];
 

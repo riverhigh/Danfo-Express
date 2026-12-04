@@ -28,6 +28,7 @@ import {
   DEFAULT_JUNCTIONS,
   CONDUCTOR_ROSTER,
   DEFAULT_HOUSE,
+  HOUSE_TIERS,
   DEFAULT_INVENTORY,
   DEFAULT_MESSAGES,
   DEFAULT_GAS_STATIONS,
@@ -1553,7 +1554,24 @@ export default function App() {
             }));
             return true;
           }}
-          onUpdateHomeState={(updates) => updateSave(updates)}
+          onUpdateHomeState={(updates) => {
+            if (typeof updates.homeTierIndex === 'number') {
+              const tier = HOUSE_TIERS[updates.homeTierIndex];
+              const nextUnlocked = Array.from(
+                new Set([
+                  ...(saveData.unlockedHouses || ['FACE_ME_I_SLAP_YOU']),
+                  ...(tier ? [tier.id] : []),
+                ])
+              );
+              updateSave({
+                ...updates,
+                activeHouseId: tier ? tier.id : saveData.activeHouseId,
+                unlockedHouses: nextUnlocked,
+              });
+            } else {
+              updateSave(updates);
+            }
+          }}
           onUpdateWalletAndCred={(walletDelta, credDelta = 0, staminaSet) => {
             const currentWallet = saveData.walletNaira;
             const currentCred = saveData.streetCred;
@@ -2599,6 +2617,8 @@ export default function App() {
             playerGender={saveData.playerGender || 'MALE'}
             equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
             ownedOutfitIds={saveData.ownedOutfitIds || ['lagos_hustler']}
+            homeTierIndex={saveData.homeTierIndex ?? 0}
+            unlockedHouses={saveData.unlockedHouses || ['FACE_ME_I_SLAP_YOU']}
             onEquipOutfit={(outfitId: string) => {
               updateSave({ equippedOutfitId: outfitId });
             }}
@@ -2668,7 +2688,24 @@ export default function App() {
               }));
               return true;
             }}
-            onUpdateHomeState={(updates) => updateSave(updates)}
+            onUpdateHomeState={(updates) => {
+              if (typeof updates.homeTierIndex === 'number') {
+                const tier = HOUSE_TIERS[updates.homeTierIndex];
+                const nextUnlocked = Array.from(
+                  new Set([
+                    ...(saveData.unlockedHouses || ['FACE_ME_I_SLAP_YOU']),
+                    ...(tier ? [tier.id] : []),
+                  ])
+                );
+                updateSave({
+                  ...updates,
+                  activeHouseId: tier ? tier.id : saveData.activeHouseId,
+                  unlockedHouses: nextUnlocked,
+                });
+              } else {
+                updateSave(updates);
+              }
+            }}
             onUpdateWalletAndCred={(walletDelta, credDelta = 0, staminaSet) => {
               const currentWallet = saveData.walletNaira;
               const currentCred = saveData.streetCred;

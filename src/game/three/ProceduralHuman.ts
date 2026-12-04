@@ -542,13 +542,13 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
 
   root.add(headGroup);
 
-  // 3. SLIM ARTICULATED ARMS (Shoulder -> Upper Arm -> Forearm -> Hand)
+  // 3. SLIM ARTICULATED ARMS (Shoulder -> Upper Arm -> Elbow -> Forearm -> Hand)
   const makeArm = (side: -1 | 1) => {
     const armPivot = new THREE.Group();
-    const shoulderX = side * (isWoman ? 0.185 : 0.205);
+    const shoulderX = side * (isWoman ? 0.182 : 0.198);
     armPivot.position.set(shoulderX, shoulderY, 0);
 
-    const sleeveColorMat = isBlazer || isRobe ? topMat : topMat;
+    const sleeveColorMat = topMat;
     const lowerArmMat = isBlazer || isRobe ? topMat : skinMat;
 
     const shoulderBall = new THREE.Mesh(
@@ -564,13 +564,21 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     upperArm.position.set(0, -0.12, 0);
     armPivot.add(upperArm);
 
+    const elbowPivot = new THREE.Group();
+    elbowPivot.position.set(0, -0.235, 0);
+
+    const elbowJoint = new THREE.Mesh(
+      cachedGeo('arm_elbow_joint', () => new THREE.SphereGeometry(0.034, 8, 8)),
+      lowerArmMat
+    );
+    elbowPivot.add(elbowJoint);
+
     const forearm = new THREE.Mesh(
       cachedGeo('arm_forearm', () => new THREE.CylinderGeometry(0.034, 0.027, 0.24, 8)),
       lowerArmMat
     );
-    forearm.position.set(0, -0.35, 0.015);
-    forearm.rotation.x = -0.08;
-    armPivot.add(forearm);
+    forearm.position.set(0, -0.12, 0);
+    elbowPivot.add(forearm);
 
     const hand = new THREE.Mesh(
       cachedGeo('arm_hand', () => {
@@ -580,19 +588,22 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
       }),
       skinMat
     );
-    hand.position.set(0, -0.49, 0.03);
-    armPivot.add(hand);
+    hand.position.set(0, -0.255, 0.005);
+    elbowPivot.add(hand);
 
     if (side === -1 && !opts.lightweight) {
       const watch = new THREE.Mesh(
         cachedGeo('wrist_watch', () => new THREE.CylinderGeometry(0.031, 0.031, 0.022, 8)),
         goldMat
       );
-      watch.position.set(0, -0.43, 0.022);
-      armPivot.add(watch);
+      watch.position.set(0, -0.195, 0.003);
+      elbowPivot.add(watch);
     }
 
-    armPivot.rotation.z = side * 0.07;
+    elbowPivot.rotation.x = seated ? -0.52 : -0.14;
+    armPivot.add(elbowPivot);
+
+    armPivot.rotation.z = side * 0.045;
     if (seated) {
       armPivot.rotation.x = -0.78;
       armPivot.rotation.z = side * 0.04;
@@ -602,13 +613,17 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     }
 
     root.add(armPivot);
-    return armPivot;
+    return { armPivot, elbowPivot };
   };
 
-  const leftArm = makeArm(-1);
-  const rightArm = makeArm(1);
+  const leftArmRig = makeArm(-1);
+  const rightArmRig = makeArm(1);
+  const leftArm = leftArmRig.armPivot;
+  const rightArm = rightArmRig.armPivot;
+  const leftElbow = leftArmRig.elbowPivot;
+  const rightElbow = rightArmRig.elbowPivot;
 
-  // 4. SLIM ARTICULATED LEGS + SCULPTED SNEAKERS/SHOES
+  // 4. SLIM ARTICULATED LEGS (Hip -> Thigh -> Knee -> Shin -> Shoe)
   const legSpreadX = isWoman ? 0.078 : 0.086;
 
   const makeStandingLeg = (side: -1 | 1) => {
@@ -625,19 +640,28 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     thigh.position.set(0, -0.2, 0);
     legPivot.add(thigh);
 
+    const kneePivot = new THREE.Group();
+    kneePivot.position.set(0, -0.4, 0);
+
+    const kneeJoint = new THREE.Mesh(
+      cachedGeo('leg_knee_joint', () => new THREE.SphereGeometry(0.051, 8, 6)),
+      thighMat
+    );
+    kneePivot.add(kneeJoint);
+
     const shin = new THREE.Mesh(
       cachedGeo('leg_shin', () => new THREE.CylinderGeometry(0.052, 0.038, 0.39, 8)),
       shinMat
     );
-    shin.position.set(0, -0.585, 0);
-    legPivot.add(shin);
+    shin.position.set(0, -0.185, 0);
+    kneePivot.add(shin);
 
     // Sculpted Shoe Upper + Crisp Sole
     const shoeUpper = new THREE.Mesh(
       cachedGeo('shoe_upper', () => new THREE.BoxGeometry(0.088, 0.062, 0.19)),
       shoeMat
     );
-    shoeUpper.position.set(0, -0.8, 0.035);
+    shoeUpper.position.set(0, -0.4, 0.035);
     const shoeToe = new THREE.Mesh(
       cachedGeo('shoe_toe', () => {
         const g = new THREE.SphereGeometry(0.044, 8, 6);
@@ -646,25 +670,32 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
       }),
       shoeMat
     );
-    shoeToe.position.set(0, -0.805, 0.115);
+    shoeToe.position.set(0, -0.405, 0.115);
 
     const shoeSole = new THREE.Mesh(
       cachedGeo('shoe_sole', () => new THREE.BoxGeometry(0.094, 0.024, 0.215)),
       soleMat
     );
-    shoeSole.position.set(0, -0.836, 0.04);
+    shoeSole.position.set(0, -0.436, 0.04);
 
-    legPivot.add(shoeUpper, shoeToe, shoeSole);
+    kneePivot.add(shoeUpper, shoeToe, shoeSole);
+    legPivot.add(kneePivot);
     root.add(legPivot);
-    return legPivot;
+    return { legPivot, kneePivot };
   };
 
   let leftLeg: THREE.Group;
   let rightLeg: THREE.Group;
+  let leftKnee: THREE.Group | undefined;
+  let rightKnee: THREE.Group | undefined;
 
   if (!seated) {
-    leftLeg = makeStandingLeg(-1);
-    rightLeg = makeStandingLeg(1);
+    const leftLegRig = makeStandingLeg(-1);
+    const rightLegRig = makeStandingLeg(1);
+    leftLeg = leftLegRig.legPivot;
+    rightLeg = rightLegRig.legPivot;
+    leftKnee = leftLegRig.kneePivot;
+    rightKnee = rightLegRig.kneePivot;
   } else {
     const makeSeatedLeg = (side: -1 | 1) => {
       const legPivot = new THREE.Group();
@@ -799,8 +830,12 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   root.userData = {
     leftLeg,
     rightLeg,
+    leftKnee,
+    rightKnee,
     leftArm,
     rightArm,
+    leftElbow,
+    rightElbow,
     legL: leftLeg,
     legR: rightLeg,
     armL: leftArm,

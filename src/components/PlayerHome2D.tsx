@@ -47,26 +47,26 @@ interface PlayerHome2DProps {
 const HOME_UPGRADE_TIERS = [
   {
     id: 'starter_single_room',
-    name: 'Mushin Single Room (Face-Me-I-Face-You)',
-    location: '1 Room Only · Floor Mat Starter',
+    name: 'Mushin Starter House (Face-Me-I-Face-You)',
+    location: 'Olosa St, Mushin (380m) · 1 Room Starter',
     purchaseCostNaira: 0,
   },
   {
     id: 'foyer_private_bath',
-    name: 'Room + Private Bath & Passage',
-    location: 'Unlocks Minor Bathroom + Entrance Foyer',
+    name: 'Surulere Self-Contain Room & Parlour',
+    location: 'Ogunlana Dr, Surulere (2360m) · Bath & Foyer',
     purchaseCostNaira: 18000,
   },
   {
     id: 'living_kitchen',
-    name: 'Oshodi Pool Lounge & Dining Flat',
-    location: 'Unlocks Main Living Room + Kitchen/Dining',
+    name: 'Gbagada Modern 3-Bedroom Flat',
+    location: 'Medina Est, Gbagada (1345m) · Living & Kitchen',
     purchaseCostNaira: 45000,
   },
   {
     id: 'studio_master',
-    name: 'Ikeja Full 7-Room Studio Penthouse',
-    location: 'Unlocks Major Studio Bedroom + Master Bath',
+    name: 'Lekki Phase 1 Waterfront Duplex',
+    location: 'Admiralty Way, Lekki (3680m) · 7-Room Penthouse',
     purchaseCostNaira: 110000,
   },
 ];
