@@ -893,3 +893,82 @@ export function createBoutiqueSignTexture(
   return tex;
 }
 
+const loungeSignTextureCache = new Map<string, THREE.CanvasTexture>();
+
+export function createLoungeSignTexture(
+  title: string = "EKO PALM WINE & CHILL LOUNGE",
+  sub: string = 'FRESH PALM WINE • ICE COLD BEER • PEPPER SOUP'
+): THREE.CanvasTexture {
+  const key = `${title}|${sub}`;
+  const existing = loungeSignTextureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 1024, 0);
+  grad.addColorStop(0, '#1c1008');
+  grad.addColorStop(0.5, '#451a03');
+  grad.addColorStop(1, '#1c1008');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 256);
+
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 1004, 236);
+
+  ctx.strokeStyle = '#10b981';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(20, 20, 984, 216);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fde68a';
+  ctx.font = '900 50px sans-serif';
+  ctx.fillText(title, 512, 114, 960);
+
+  ctx.fillStyle = '#34d399';
+  ctx.font = 'bold 26px monospace';
+  ctx.fillText(sub, 512, 186, 960);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  registerSharedTexture(tex);
+  loungeSignTextureCache.set(key, tex);
+  return tex;
+}
+
+let cachedMobileWcTex: THREE.CanvasTexture | null = null;
+
+export function createMobileToiletSignTexture(): THREE.CanvasTexture {
+  if (cachedMobileWcTex) return cachedMobileWcTex;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0369a1';
+  ctx.fillRect(0, 0, 512, 192);
+
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, 496, 176);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.font = '900 42px sans-serif';
+  ctx.fillText('WC • MOBILE TOILET', 256, 86, 480);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 26px monospace';
+  ctx.fillText('CLEAN & FRESH · ₦200 USE', 256, 146, 480);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedMobileWcTex = registerSharedTexture(tex);
+  return cachedMobileWcTex;
+}
+
+

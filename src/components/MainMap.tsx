@@ -8,7 +8,7 @@ export type MapLocation = {
   icon: string;
   x: number; // % from left
   y: number; // % from top
-  type: 'JUNCTION' | 'GARAGE' | 'DEALERSHIP' | 'MARKET' | 'GAS_STATION' | 'HOME' | 'PARK' | 'BOUTIQUE';
+  type: 'JUNCTION' | 'GARAGE' | 'DEALERSHIP' | 'MARKET' | 'GAS_STATION' | 'HOME' | 'PARK' | 'BOUTIQUE' | 'LOUNGE' | 'TOILET';
   description: string;
   color: string;
 };
@@ -16,7 +16,9 @@ export type MapLocation = {
 const LAGOS_LOCATIONS: MapLocation[] = [
   { id: 'home-mushin', name: 'Mushin Home', label: 'HOME', icon: '🏠', x: 22, y: 60, type: 'HOME', description: 'Your base. Sleep, cook, and save game here.', color: 'bg-emerald-400' },
   { id: 'park-oshodi', name: 'Oshodi Motor Park', label: 'PARK', icon: '🚍', x: 35, y: 52, type: 'PARK', description: 'Pick up passengers. Start your daily Danfo shift.', color: 'bg-amber-400' },
+  { id: 'wc-cleanway', name: 'Roadside Mobile WC Bays', label: 'WC', icon: '🚽', x: 32, y: 49, type: 'TOILET', description: 'Clean portable street toilets at 155m, 640m, 1040m & 2230m. Relieve bladder & wash hands away from home!', color: 'bg-sky-400' },
   { id: 'boutique-eko-drip', name: 'Eko Drip 3D Boutique', label: 'BOUTIQUE', icon: '👕', x: 34, y: 44, type: 'BOUTIQUE', description: 'Walk-in 3D fashion store at 360m. Try & buy suits, streetwear, Agbada & Ankara!', color: 'bg-teal-400' },
+  { id: 'lounge-palmwine', name: "Oba's Palm Wine & Beer Lounge", label: 'LOUNGE', icon: '🌴', x: 39, y: 40, type: 'LOUNGE', description: '3D outdoor palm wine, chilled beer & pepper soup deck at 435m (+X Left side). Hang out & boost vibes!', color: 'bg-amber-500' },
   { id: 'junction-ikeja', name: 'Ikeja Along', label: 'JUNCTION', icon: '📍', x: 28, y: 38, type: 'JUNCTION', description: 'Busy junction. Pick up Ikeja commuters.', color: 'bg-sky-400' },
   { id: 'dealership-ladipo', name: "Ladipo Car Dealership", label: 'DEALERSHIP', icon: '🚗', x: 48, y: 45, type: 'DEALERSHIP', description: 'Buy new Danfos, electric scooters, and private cars.', color: 'bg-purple-400' },
   { id: 'market-oshodi', name: 'Oshodi Market', label: 'MARKET', icon: '🛒', x: 38, y: 58, type: 'MARKET', description: 'Buy Kolo pot, groceries and spare parts here.', color: 'bg-rose-400' },

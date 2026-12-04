@@ -21,7 +21,9 @@ class HowlerAudioEngine {
   private hawkerSounds: Howl[] = [];
 
   constructor() {
-    Howler.volume(this.masterVolume);
+    try {
+      Howler.volume(this.masterVolume);
+    } catch {}
     this.initCoreHowlerPool();
   }
 
@@ -39,7 +41,9 @@ class HowlerAudioEngine {
 
   public setMuted(muted: boolean) {
     this.isMuted = muted;
-    Howler.mute(muted);
+    try {
+      Howler.mute(muted);
+    } catch {}
   }
 
   public toggleMute(): boolean {
@@ -54,7 +58,9 @@ class HowlerAudioEngine {
 
   public setMasterVolume(vol: number) {
     this.masterVolume = Math.max(0, Math.min(1, vol));
-    Howler.volume(this.masterVolume);
+    try {
+      Howler.volume(this.masterVolume);
+    } catch {}
   }
 
   /**
@@ -73,13 +79,15 @@ class HowlerAudioEngine {
   public playSpatialEffect(type: 'HORN' | 'HAWKER' | 'MOTORCYCLE' | 'SIREN' | 'BOOST', pos: SpatialPosition, vol = 1.0) {
     if (this.isMuted) return;
 
-    // Use Howler's 3D positional audio API if sound instance is active
-    const howl = this.getOrCreateHowl(type);
-    if (howl) {
-      const id = howl.play();
-      howl.pos(pos.x, pos.y, pos.z, id);
-      howl.volume(vol * this.masterVolume, id);
-    }
+    try {
+      // Use Howler's 3D positional audio API if sound instance is active
+      const howl = this.getOrCreateHowl(type);
+      if (howl) {
+        const id = howl.play();
+        howl.pos(pos.x, pos.y, pos.z, id);
+        howl.volume(vol * this.masterVolume, id);
+      }
+    } catch {}
   }
 
   /**
@@ -94,15 +102,19 @@ class HowlerAudioEngine {
     const audioUri = this.generateProceduralWavUri(type);
     if (!audioUri) return null;
 
-    const howl = new Howl({
-      src: [audioUri],
-      format: ['wav'],
-      volume: 0.8,
-      html5: false, // Use WebAudio for multi-channel concurrent playback
-    });
+    try {
+      const howl = new Howl({
+        src: [audioUri],
+        format: ['wav'],
+        volume: 0.8,
+        html5: false, // Use WebAudio for multi-channel concurrent playback
+      });
 
-    this.soundPool.set(type, howl);
-    return howl;
+      this.soundPool.set(type, howl);
+      return howl;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -207,10 +219,12 @@ class HowlerAudioEngine {
    */
   public playBoostIgnite() {
     if (this.isMuted) return;
-    const howl = this.getOrCreateHowl('BOOST');
-    if (howl) {
-      howl.play();
-    }
+    try {
+      const howl = this.getOrCreateHowl('BOOST');
+      if (howl) {
+        howl.play();
+      }
+    } catch {}
   }
 
   /**
@@ -218,10 +232,12 @@ class HowlerAudioEngine {
    */
   public playAirHorn() {
     if (this.isMuted) return;
-    const howl = this.getOrCreateHowl('HORN');
-    if (howl) {
-      howl.play();
-    }
+    try {
+      const howl = this.getOrCreateHowl('HORN');
+      if (howl) {
+        howl.play();
+      }
+    } catch {}
   }
 
   /**
@@ -229,7 +245,9 @@ class HowlerAudioEngine {
    */
   public playHawkerCall(x = 0, z = 0) {
     if (this.isMuted) return;
-    this.playSpatialEffect('HAWKER', { x, y: 0.5, z }, 0.85);
+    try {
+      this.playSpatialEffect('HAWKER', { x, y: 0.5, z }, 0.85);
+    } catch {}
   }
 }
 

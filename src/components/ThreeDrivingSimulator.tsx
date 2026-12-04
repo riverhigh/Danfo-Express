@@ -13,6 +13,7 @@ import { GasStationServiceModal } from './GasStationServiceModal';
 import { MechanicServiceModal } from './MechanicServiceModal';
 import { PoliceLastmaModal } from './PoliceLastmaModal';
 import { BoutiqueWardrobeModal } from './BoutiqueWardrobeModal';
+import { LoungeModal, LoungeMenuItem } from './LoungeModal';
 import { MultiplayerLiveHud } from './MultiplayerLiveHud';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
 import {
@@ -27,6 +28,7 @@ import {
   JERRYCAN_BLACKMARKET_FILLED_PRICE,
   JERRYCAN_BLACKMARKET_REFILL_PER_LITER,
   BOUTIQUE_LOCATION_METERS,
+  LOUNGE_LOCATION_METERS,
   PLAYER_OUTFITS,
 } from '../game/config';
 import { 
@@ -186,6 +188,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const previewOutfitIdRef = useRef<string | null>(null);
   const [parkedBoutique, setParkedBoutique] = useState<{ id: string; name: string } | null>(null);
   const parkedBoutiqueRef = useRef<{ id: string; name: string } | null>(null);
+  const [isLoungeOpen, setIsLoungeOpen] = useState<boolean>(false);
+  const [parkedLounge, setParkedLounge] = useState<{ id: string; name: string } | null>(null);
+  const parkedLoungeRef = useRef<{ id: string; name: string } | null>(null);
+  const [parkedMobileToilet, setParkedMobileToilet] = useState<{
+    id: string;
+    name: string;
+    locationName: string;
+    feeNaira: number;
+  } | null>(null);
+  const parkedMobileToiletRef = useRef<{
+    id: string;
+    name: string;
+    locationName: string;
+    feeNaira: number;
+  } | null>(null);
   const [activeCurseBubble, setActiveCurseBubble] = useState<{
     id: number;
     speaker: string;
@@ -385,7 +402,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'FUEL_PUMP'
       | 'BLACK_MARKET_FUEL'
       | 'FUEL_CAP'
-      | 'BOUTIQUE';
+      | 'BOUTIQUE'
+      | 'LOUNGE'
+      | 'MOBILE_TOILET';
     name: string;
     data?: any;
   } | null>(null);
@@ -402,7 +421,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'FUEL_PUMP'
       | 'BLACK_MARKET_FUEL'
       | 'FUEL_CAP'
-      | 'BOUTIQUE';
+      | 'BOUTIQUE'
+      | 'LOUNGE'
+      | 'MOBILE_TOILET';
     name: string;
     data?: any;
   } | null>(null);
@@ -449,6 +470,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isGasModalOpen ||
       isMechanicModalOpen ||
       isPoliceModalOpen ||
+      isLoungeOpen ||
       activeNpc ||
       activeCheckpointBribe ||
       activeMarketVendor ||
@@ -1791,6 +1813,99 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     addFeedMessage(next ? '🌧️ WIPERS ON: Windshield cleared' : 'Wipers off');
   };
 
+  const handleUseMobileToilet = useCallback(
+    (wc: { name: string; feeNaira: number }, isFreeLoungeRestroom: boolean = false) => {
+      const snap = gameStateRef.current;
+      const actualFee = isFreeLoungeRestroom || snap.walletNaira < wc.feeNaira ? 0 : wc.feeNaira;
+      const nextWallet = Math.max(0, snap.walletNaira - actualFee);
+      const nextNeeds = {
+        ...snap.needs,
+        bladder: 100,
+        hygiene: Math.min(100, (snap.needs?.hygiene ?? 75) + (isFreeLoungeRestroom ? 12 : 15)),
+      };
+      gameStateRef.current = { ...snap, walletNaira: nextWallet, needs: nextNeeds };
+      onUpdateSave?.({ walletNaira: nextWallet, needs: nextNeeds });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: Math.max(0, prev.walletNaira - actualFee),
+        needs: {
+          ...prev.needs,
+          bladder: 100,
+          hygiene: Math.min(100, (prev.needs?.hygiene ?? 75) + (isFreeLoungeRestroom ? 12 : 15)),
+        },
+      }));
+      soundEngine.playSplash();
+      if (actualFee > 0) {
+        soundEngine.playCoin();
+        triggerCashToast(-actualFee, `🚽 ${wc.name} · Bladder 100%`);
+        addFeedMessage(`🚽 ${wc.name}: Relieved bladder (100%) & washed hands (+15% Hygiene, -₦${actualFee}).`);
+      } else {
+        triggerCashToast(0, `🚽 ${isFreeLoungeRestroom ? 'Lounge Restroom' : 'Emergency Relief'} · Bladder 100%`);
+        addFeedMessage(`🚽 ${wc.name}: Bladder restored to 100% & hands washed!`);
+      }
+    },
+    [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]
+  );
+
+  const handleUseMobileToiletRef = useRef(handleUseMobileToilet);
+  useEffect(() => {
+    handleUseMobileToiletRef.current = handleUseMobileToilet;
+  }, [handleUseMobileToilet]);
+
+  const handleLoungeOrder = useCallback(
+    (item: LoungeMenuItem) => {
+      const snap = gameStateRef.current;
+      if (snap.walletNaira < item.priceNaira) {
+        addFeedMessage(`⚠️ Need ₦${item.priceNaira.toLocaleString()} pocket cash for ${item.name}!`);
+        return;
+      }
+      const nextWallet = snap.walletNaira - item.priceNaira;
+      const curr = snap.needs;
+      const nextNeeds = {
+        ...curr,
+        hunger: Math.max(0, Math.min(100, curr.hunger + (item.effects.hunger || 0))),
+        energy: Math.max(0, Math.min(100, curr.energy + (item.effects.energy || 0))),
+        fun: Math.max(0, Math.min(100, curr.fun + (item.effects.fun || 0))),
+        social: Math.max(0, Math.min(100, curr.social + (item.effects.social || 0))),
+        hygiene: Math.max(0, Math.min(100, curr.hygiene + (item.effects.hygiene || 0))),
+        bladder:
+          typeof item.effects.setBladderTo === 'number'
+            ? item.effects.setBladderTo
+            : Math.max(0, Math.min(100, curr.bladder + (item.effects.bladder || 0))),
+      };
+      gameStateRef.current = { ...snap, walletNaira: nextWallet, needs: nextNeeds };
+      onUpdateSave?.({ walletNaira: nextWallet, needs: nextNeeds });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: Math.max(0, prev.walletNaira - item.priceNaira),
+        needs: nextNeeds,
+      }));
+      soundEngine.playCoin();
+      if (item.category === 'PALM_WINE' || item.category === 'BEER') {
+        soundEngine.playSplash();
+      }
+      triggerCashToast(-item.priceNaira, `${item.icon} ${item.name}`);
+      addFeedMessage(`🌴 LOUNGE BAR: Enjoyed ${item.name} (-₦${item.priceNaira.toLocaleString()}) · ${item.effectSummary}`);
+    },
+    [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]
+  );
+
+  const handleLoungeHangoutFree = useCallback(() => {
+    const snap = gameStateRef.current;
+    const curr = snap.needs;
+    const nextNeeds = {
+      ...curr,
+      fun: Math.min(100, curr.fun + 18),
+      social: Math.min(100, curr.social + 22),
+    };
+    gameStateRef.current = { ...snap, needs: nextNeeds };
+    onUpdateSave?.({ needs: nextNeeds });
+    setGameState((prev) => ({ ...prev, needs: nextNeeds }));
+    soundEngine.playCoin();
+    triggerCashToast(0, '🎶 Vibing at Lounge (+18 Fun · +22 Social)');
+    addFeedMessage("🌴 OBA'S LOUNGE: Chilled to Afrobeat tunes & shared street stories with crew (+18 Fun, +22 Social)!");
+  }, [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]);
+
   // Keyboard controls (Supports Driving Mode, Engine Toggle 'E'/'K', Overtake Boost 'Shift', and Walk Mode 'F')
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1836,6 +1951,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setWalkCameraMode('THIRD_PERSON');
             walkCameraModeRef.current = 'THIRD_PERSON';
             setIsBoutiqueOpen(true);
+            return;
+          } else if (target?.type === 'LOUNGE') {
+            setIsLoungeOpen(true);
+            return;
+          } else if (target?.type === 'MOBILE_TOILET') {
+            handleUseMobileToiletRef.current(target.data);
             return;
           } else if (target?.type === 'BUS') {
             toggleStepDown();
@@ -2532,6 +2653,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           };
           walkInteractTargetRef.current = newTarget;
           setWalkInteractTarget(newTarget);
+        } else if (entities.nearbyMobileToilet && entities.nearbyMobileToilet.dist < 4.6) {
+          const newTarget = {
+            type: 'MOBILE_TOILET' as const,
+            name: entities.nearbyMobileToilet.name,
+            data: entities.nearbyMobileToilet,
+          };
+          walkInteractTargetRef.current = newTarget;
+          setWalkInteractTarget(newTarget);
+        } else if (entities.nearbyLounge && (entities.nearbyLounge.insideLounge || entities.nearbyLounge.dist < 11.5)) {
+          const newTarget = {
+            type: 'LOUNGE' as const,
+            name: entities.nearbyLounge.name,
+            data: entities.nearbyLounge,
+          };
+          walkInteractTargetRef.current = newTarget;
+          setWalkInteractTarget(newTarget);
         } else if (entities.busDistance < 4.5) {
           const newTarget = {
             type: 'BUS' as const,
@@ -2560,6 +2697,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (parkedBoutiqueRef.current && (!boutiqueZone || sim.isSteppedDown || sim.speed >= 8)) {
         parkedBoutiqueRef.current = null;
         setParkedBoutique(null);
+      }
+
+      // 3B-2. 3D Palm Wine & Beer Lounge Pull-Up Detection (z ≈ 435m)
+      const loungeZone = engineRef.current ? engineRef.current.getIntersectingLoungeZone() : null;
+      if (loungeZone && !sim.isSteppedDown && sim.speed < 8) {
+        if (!parkedLoungeRef.current || parkedLoungeRef.current.id !== loungeZone.id) {
+          parkedLoungeRef.current = loungeZone;
+          setParkedLounge(loungeZone);
+          addFeedMessage(`🌴 ${loungeZone.name.toUpperCase()}: Fresh palm wine & cold beer ready! Step out or tap Enter Lounge!`);
+        }
+      } else if (parkedLoungeRef.current && (!loungeZone || sim.isSteppedDown || sim.speed >= 8)) {
+        parkedLoungeRef.current = null;
+        setParkedLounge(null);
+      }
+
+      // 3B-3. Roadside Mobile Toilet Curbside Pull-Up Detection
+      const wcZone = engineRef.current ? engineRef.current.getIntersectingMobileToiletZone() : null;
+      if (wcZone && !sim.isSteppedDown && sim.speed < 8) {
+        if (!parkedMobileToiletRef.current || parkedMobileToiletRef.current.id !== wcZone.id) {
+          parkedMobileToiletRef.current = wcZone;
+          setParkedMobileToilet(wcZone);
+          addFeedMessage(`🚽 ${wcZone.name}: Clean Roadside Mobile Toilet (₦${wcZone.feeNaira}) right at the curb!`);
+        }
+      } else if (parkedMobileToiletRef.current && (!wcZone || sim.isSteppedDown || sim.speed >= 8)) {
+        parkedMobileToiletRef.current = null;
+        setParkedMobileToilet(null);
       }
 
       // 3C. OSHODI NPC BRT STATION DETECTION (THREE.Box3 Zone Intersection)
@@ -4687,6 +4850,72 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
+          {/* Parked outside 3D Palm Wine & Beer Lounge Prompt */}
+          {parkedLounge && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shrink-0">
+                  🌴
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-amber-400 uppercase tracking-wide truncate">
+                    🌴 {parkedLounge.name} ({LOUNGE_LOCATION_METERS}m)
+                  </div>
+                  <div className="text-[11px] text-white font-bold truncate">
+                    Cold Palm Wine, Beer &amp; Chill Lounge
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => setIsLoungeOpen(true)}
+                  className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                >
+                  <span>🍺 CHILL</span>
+                </button>
+                <button
+                  onClick={toggleStepDown}
+                  className="px-2.5 py-1.5 bg-stone-800 hover:bg-stone-700 active:scale-95 text-amber-300 border border-amber-400/40 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                >
+                  <span>🚶 WALK</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Pulled up beside Roadside Mobile Toilet Prompt */}
+          {parkedMobileToilet && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-sky-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-lg shrink-0">
+                  🚽
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-sky-400 uppercase tracking-wide truncate">
+                    🚽 {parkedMobileToilet.name}
+                  </div>
+                  <div className="text-[11px] text-white font-bold truncate">
+                    Bladder {Math.round(gameState.needs?.bladder ?? 100)}% · Clean WC &amp; Sink (₦{parkedMobileToilet.feeNaira})
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => handleUseMobileToilet(parkedMobileToilet)}
+                  className="px-2.5 py-1.5 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                >
+                  <span>🚽 USE WC</span>
+                </button>
+                <button
+                  onClick={toggleStepDown}
+                  className="px-2 py-1.5 bg-stone-800 hover:bg-stone-700 active:scale-95 text-sky-300 border border-sky-400/40 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg transition cursor-pointer"
+                >
+                  <span>🚶</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Parked in Service Bay Prompt */}
           {parkedBay && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-3">
@@ -4938,6 +5167,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             >
               <Shirt className="w-4 h-4 shrink-0" />
               <span>TRY OUTFITS &amp; SHOP 3D WARDROBE</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'LOUNGE' && (
+            <button
+              onClick={() => setIsLoungeOpen(true)}
+              className="px-6 py-3 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-400 hover:from-amber-400 hover:to-yellow-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(245,158,11,0.7)] border-2 border-amber-100 flex items-center gap-2.5 tracking-wide cursor-pointer"
+            >
+              <span>🌴 HANG OUT · PALM WINE &amp; BEER LOUNGE</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'MOBILE_TOILET' && (
+            <button
+              onClick={() => handleUseMobileToilet(walkInteractTarget.data)}
+              className="px-6 py-3 bg-gradient-to-r from-sky-500 via-cyan-500 to-sky-400 hover:from-sky-400 hover:to-cyan-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(14,165,233,0.7)] border-2 border-white flex items-center gap-2.5 tracking-wide cursor-pointer"
+            >
+              <span>
+                🚽 USE MOBILE TOILET ({gameState.walletNaira >= (walkInteractTarget.data?.feeNaira ?? 200) ? `₦${walkInteractTarget.data?.feeNaira ?? 200}` : 'FREE'})
+              </span>
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
@@ -5957,6 +6206,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           previewOutfitIdRef.current = null;
           engineRef.current?.setPlayerOutfit(equippedOutfitId);
         }}
+      />
+
+      {/* 🌴 3D ROADSIDE PALM WINE & BEER LOUNGE MODAL */}
+      <LoungeModal
+        isOpen={isLoungeOpen}
+        loungeName="Oba's Palm Wine & Chill Lounge"
+        walletNaira={gameState.walletNaira}
+        needs={gameState.needs}
+        onOrderItem={handleLoungeOrder}
+        onUseRestroom={() =>
+          handleUseMobileToilet({ name: "Oba's Lounge Restroom", feeNaira: 0 }, true)
+        }
+        onHangoutFree={handleLoungeHangoutFree}
+        onClose={() => setIsLoungeOpen(false)}
       />
 
       {/* NPC Modal */}

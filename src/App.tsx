@@ -2937,6 +2937,12 @@ export default function App() {
           } else if (loc.type === 'BOUTIQUE') {
             addFeedMessage('👕 GPS NOTE: Eko Drip 3D Boutique is at 360m on the Left (+X) expressway curb — park, step out & walk inside!');
             return;
+          } else if (loc.type === 'LOUNGE') {
+            addFeedMessage("🌴 GPS NOTE: Oba's Palm Wine & Beer Lounge is at 435m on the Left (+X) curb — pull in for fresh palm wine, beer & grill!");
+            return;
+          } else if (loc.type === 'TOILET') {
+            addFeedMessage('🚽 GPS NOTE: Clean Roadside Mobile Toilets are stationed at 155m, 640m, 1040m & 2230m on the Right (-X) curb!');
+            return;
           }
           addFeedMessage(`📍 Selected ${loc.name}`);
         }}

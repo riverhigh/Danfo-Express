@@ -303,6 +303,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [showSleepPicker, setShowSleepPicker] = useState<boolean>(false);
   const [unlockedTierIndex, setUnlockedTierIndex] = useState<number>(homeTierIndex);
   const [furnitureIds, setFurnitureIds] = useState<string[]>(ownedFurniture);
+  const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
 
   useEffect(() => {
     setUnlockedTierIndex(homeTierIndex);
@@ -438,13 +439,21 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           (dbg ? probeGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') || probeGl.getParameter(probeGl.RENDERER) || ''
         );
         isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
+        probeGl.getExtension('WEBGL_lose_context')?.loseContext();
       }
     } catch {}
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: isSoftwareGl ? 'default' : 'high-performance',
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: isSoftwareGl ? 'default' : 'high-performance',
+      });
+      setWebglUnavailable(false);
+    } catch {
+      setWebglUnavailable(true);
+      return;
+    }
     renderer.setSize(width, height);
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -1547,6 +1556,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     <div className="fixed inset-0 z-50 bg-[#0A0A0F] flex flex-col overflow-hidden select-none">
       {/* 3D LOW-POLY ISOMETRIC APARTMENT VIEWPORT */}
       <div ref={mountRef} className="relative flex-1 w-full h-full cursor-grab active:cursor-grabbing" />
+      {webglUnavailable && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6 text-center">
+          <div className="bg-[#0D1017]/90 border border-amber-400/40 rounded-2xl px-5 py-4 max-w-sm">
+            <div className="text-sm font-['Bungee'] text-amber-400 mb-1">MUSHIN SAFEHOUSE</div>
+            <p className="text-xs font-mono text-stone-300">
+              3D room preview is unavailable on this device, but you can still sleep, eat, upgrade, and head out to drive below.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* SOFT AMBIENT VIGNETTE FOR HERO ROOM FOCUS */}
       <div

@@ -22,11 +22,19 @@ import {
   createHardwoodFloorTexture,
   createBoutiqueRugTexture,
   createBoutiqueSignTexture,
+  createLoungeSignTexture,
+  createMobileToiletSignTexture,
   isSharedCachedTexture
 } from './textures';
 import { getCustomBillboards, createBillboardTexture, BillboardAd } from '../billboards';
 import { RoadManager, StreetNavigationTelemetry } from './RoadManager';
-import { RIVAL_BUS_DRIVERS, PLAYER_OUTFITS, BOUTIQUE_LOCATION_METERS } from '../config';
+import {
+  RIVAL_BUS_DRIVERS,
+  PLAYER_OUTFITS,
+  BOUTIQUE_LOCATION_METERS,
+  LOUNGE_LOCATION_METERS,
+  MOBILE_TOILET_SPOTS,
+} from '../config';
 import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
 import {
   SMALL_STREET_DISTRICTS,
@@ -347,6 +355,25 @@ export class ThreeDrivingEngine {
     shopX: number;
     shopZ: number;
   } | null = null;
+  // 🌴 3D Roadside Palm Wine & Beer Chill Lounge
+  private loungeZone: {
+    id: string;
+    name: string;
+    box: THREE.Box3;
+    interiorBox: THREE.Box3;
+    loungeX: number;
+    loungeZ: number;
+  } | null = null;
+  // 🚽 Roadside Mobile Toilets for on-the-go bladder relief
+  private mobileToiletZones: Array<{
+    id: string;
+    name: string;
+    locationName: string;
+    feeNaira: number;
+    x: number;
+    z: number;
+    box: THREE.Box3;
+  }> = [];
   // 🚔 Nigeria Police Force & LASTMA Joint Enforcement Command Compound
   private policeLastmaCompoundZone: {
     id: string;
@@ -623,6 +650,8 @@ export class ThreeDrivingEngine {
     this.setupPoliceLastmaCompound();
     this.setupPoliceCheckpoints();
     this.setupClothingBoutique();
+    this.setupRoadsideLounge();
+    this.setupRoadsideMobileToilets();
 
     // 8. Overhead Highway Billboards (Flutterwave, OPay, Chowdeck, Custom Ads)
     this.setupBillboards();
@@ -739,6 +768,13 @@ export class ThreeDrivingEngine {
       return 0.04;
     }
     if (x >= 13.2 && x < 16.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 21) {
+      return 0.025;
+    }
+    // 4c. Eko Palm Wine & Chill Lounge wooden deck & parking apron
+    if (x >= 16.0 && x <= 29.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 13) {
+      return 0.05;
+    }
+    if (x >= 13.2 && x < 16.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 20) {
       return 0.025;
     }
     // 5. Small Street branching districts (Y = 0.028)
@@ -941,6 +977,17 @@ export class ThreeDrivingEngine {
     // 14b. Eko Drip 3D Boutique roadside customer parking apron (vehicles park neatly on apron at z = 338..382 on Left +X side)
     if (z >= BOUTIQUE_LOCATION_METERS - 22 && z <= BOUTIQUE_LOCATION_METERS + 22) {
       maxX = Math.max(maxX, 15.8);
+    }
+    // 14c. Eko Palm Wine & Chill Lounge parking apron (z = 415..455 on Left +X side)
+    if (z >= LOUNGE_LOCATION_METERS - 20 && z <= LOUNGE_LOCATION_METERS + 20) {
+      maxX = Math.max(maxX, 16.2);
+    }
+    // 14d. Roadside Mobile Toilet pull-over laybys
+    for (const wc of MOBILE_TOILET_SPOTS) {
+      if (Math.abs(z - wc.distanceMarkerMeters) <= 9) {
+        if (wc.side === 'RIGHT') minX = Math.min(minX, -14.2);
+        else maxX = Math.max(maxX, 14.2);
+      }
     }
 
     // 15. Modular RoadManager T-Junctions, 4-Way Intersections, Roundabouts & Active Market Side Streets
@@ -8378,37 +8425,44 @@ export class ThreeDrivingEngine {
       keke.add(rearWheel);
     });
 
-    // Chassis & Black Underbody Platform
+    // Chassis & Hollow Floorpans (Open-sided Lagos Bajaj RE Keke silhouette matching player Keke)
     const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.08, 2.30), rubberGasketMat);
-    chassis.position.set(0, 0.22, 0.0);
+    chassis.position.set(0, 0.22, 0);
     keke.add(chassis);
 
-    // Rear Passenger Tub (Main Yellow Body)
-    const rearTub = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.42, 1.25), yellowMat);
-    rearTub.position.set(0, 0.44, -0.52);
-    keke.add(rearTub);
+    const rearFloor = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.06, 1.38), rubberGasketMat);
+    rearFloor.position.set(0, 0.27, -0.45);
+    const frontFloor = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.05, 0.90), rubberGasketMat);
+    frontFloor.position.set(0, 0.27, 0.42);
+    const rearLowerBody = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.56, 0.07), yellowMat);
+    rearLowerBody.position.set(0, 0.55, -1.11);
+    const midBulkhead = new THREE.Mesh(new THREE.BoxGeometry(1.20, 0.24, 0.06), yellowMat);
+    midBulkhead.position.set(0, 0.40, -0.02);
+    const rightStepSill = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.58), chromeMat);
+    rightStepSill.position.set(0.60, 0.30, -0.20);
+    keke.add(rearFloor, frontFloor, rearLowerBody, midBulkhead, rightStepSill);
 
-    // Rear Tub Upper Side Panels
-    [-0.62, 0.62].forEach((sx) => {
-      const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.38, 1.25), yellowMat);
-      sideWall.position.set(sx, 0.68, -0.52);
-      keke.add(sideWall);
+    // Left full side wall & right rear quarter panel with open boarding bay + twin Lagos black stripes
+    const leftSideWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.58, 1.25), yellowMat);
+    leftSideWall.position.set(-0.62, 0.57, -0.52);
+    const lStripe1 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 1.25), blackStripeMat);
+    lStripe1.position.set(-0.646, 0.74, -0.52);
+    const lStripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 1.25), blackStripeMat);
+    lStripe2.position.set(-0.646, 0.62, -0.52);
+    const leftRail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.24, 8), chromeMat);
+    leftRail.rotation.x = Math.PI / 2;
+    leftRail.position.set(-0.62, 0.88, -0.52);
+    keke.add(leftSideWall, lStripe1, lStripe2, leftRail);
 
-      // Lagos Iconic Twin Black Livery Stripes on sides!
-      const topStripe = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 1.25), blackStripeMat);
-      topStripe.position.set(sx + (sx > 0 ? 0.026 : -0.026), 0.74, -0.52);
-      const btmStripe = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 1.25), blackStripeMat);
-      btmStripe.position.set(sx + (sx > 0 ? 0.026 : -0.026), 0.62, -0.52);
-      keke.add(topStripe, btmStripe);
+    const rightRearWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.58, 0.65), yellowMat);
+    rightRearWall.position.set(0.62, 0.57, -0.82);
+    const rStripe1 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 0.65), blackStripeMat);
+    rStripe1.position.set(0.646, 0.74, -0.82);
+    const rStripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 0.65), blackStripeMat);
+    rStripe2.position.set(0.646, 0.62, -0.82);
+    keke.add(rightRearWall, rStripe1, rStripe2);
 
-      // Low Tubular Passenger Safety Side Rail
-      const sideRail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.24, 8), chromeMat);
-      sideRail.rotation.x = Math.PI / 2;
-      sideRail.position.set(sx, 0.88, -0.52);
-      keke.add(sideRail);
-    });
-
-    // Sloping Front Nosecone / Cowl (Tapered aerodynamic Bajaj RE front)
+    // Sloping Front Nosecone / Apron + Stripes + Chrome Crash Guard
     const frontNose = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.46, 0.78), yellowNoseMat);
     frontNose.position.set(0, 0.46, 0.60);
     keke.add(frontNose);
@@ -8418,41 +8472,149 @@ export class ThreeDrivingEngine {
     frontApron.rotation.x = -0.16;
     keke.add(frontApron);
 
-    // Front Apron Black Lagos Livery Stripe
     const frontStripe = new THREE.Mesh(new THREE.BoxGeometry(0.71, 0.065, 0.02), blackStripeMat);
     frontStripe.position.set(0, 0.56, 1.15);
     frontStripe.rotation.x = -0.16;
     keke.add(frontStripe);
 
-    // Chrome Front Bumper / Crash Guard
     const frontBumper = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.78, 10), chromeMat);
     frontBumper.rotation.z = Math.PI / 2;
     frontBumper.position.set(0, 0.30, 1.18);
     keke.add(frontBumper);
 
-    // Driver Saddle Seat & Articulated Stylized Rider
-    const driverSeat = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.34), vinylSeatMat);
-    driverSeat.position.set(0, 0.56, 0.18);
-    keke.add(driverSeat);
+    // Steering Handlebar & Compact Speedo Pod
+    const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.56, 10), chromeMat);
+    handlebar.rotation.z = Math.PI / 2;
+    handlebar.position.set(0, 0.89, 0.74);
+    const dashPod = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.10), rubberGasketMat);
+    dashPod.position.set(0, 0.87, 0.82);
+    keke.add(handlebar, dashPod);
 
+    // Driver Saddle Seat & Articulated Seated Rider (varied shirt color deterministically)
+    const driverSeat = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.34), vinylSeatMat);
+    driverSeat.position.set(0, 0.57, 0.18);
+    const driverSeatPost = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), rubberGasketMat);
+    driverSeatPost.position.set(0, 0.41, 0.18);
+    keke.add(driverSeat, driverSeatPost);
+
+    const driverShirtPalette = [0x16a34a, 0x0284c7, 0xd97706, 0x1d4ed8, 0xbe123c];
+    const sloganSeed = (slogan || 'GOD DEY').split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
     const kekeDriver = buildStylizedHuman({
-      topColor: 0x16a34a,
+      topColor: driverShirtPalette[sloganSeed % driverShirtPalette.length],
       accentColor: 0xfacc15,
       pantsColor: 0x1e293b,
       hairStyle: 'CAP',
       hairColor: 0x111827,
       seated: true,
-      scale: 0.8,
+      scale: 0.82,
       lightweight: true,
     });
-    kekeDriver.position.set(0, 0.30, 0.14);
+    kekeDriver.position.set(0, 0.31, 0.14);
     keke.add(kekeDriver);
 
-    // Chrome Rear Exhaust Silencer Pipe
+    // Rear Passenger Bench + Backrest + 1-2 Seated Commuters tucked under the canopy!
+    const benchPedestal = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.22, 0.34), yellowMat);
+    benchPedestal.position.set(0, 0.41, -0.80);
+    const passengerBench = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.12, 0.42), vinylSeatMat);
+    passengerBench.position.set(0, 0.56, -0.75);
+    const passengerBackrest = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.38, 0.09), vinylSeatMat);
+    passengerBackrest.position.set(0, 0.89, -0.97);
+    keke.add(benchPedestal, passengerBench, passengerBackrest);
+
+    if (sloganSeed % 2 === 0) {
+      const npcPax = buildStylizedHuman({
+        topColor: sloganSeed % 4 === 0 ? 0x9333ea : 0x0ea5e9,
+        accentColor: 0xfef08a,
+        pantsColor: 0x0f172a,
+        hairStyle: sloganSeed % 4 === 0 ? 'GELE' : 'SHORT_FADE',
+        hairColor: sloganSeed % 4 === 0 ? 0xfacc15 : 0x161210,
+        isWoman: sloganSeed % 4 === 0,
+        seated: true,
+        scale: 0.78,
+        lightweight: true,
+      });
+      npcPax.position.set(-0.28, 0.31, -0.78);
+      keke.add(npcPax);
+    }
+
+    // Angled Windshield Frame + Tinted Glass + Single Wiper
+    const wsFrame = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.64, 0.025), rubberGasketMat);
+    wsFrame.position.set(0, 1.25, 0.93);
+    wsFrame.rotation.x = -0.16;
+    const wsGlassMat = glassMat.clone();
+    wsGlassMat.depthWrite = false;
+    wsGlassMat.side = THREE.DoubleSide;
+    const wsGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.58), wsGlassMat);
+    wsGlass.position.set(0, 1.25, 0.945);
+    wsGlass.rotation.x = -0.16;
+    const wiperArm = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.32, 0.015), rubberGasketMat);
+    wiperArm.position.set(0.04, 1.15, 0.95);
+    wiperArm.rotation.x = -0.16;
+    wiperArm.rotation.z = -0.22;
+    keke.add(wsFrame, wsGlass, wiperArm);
+
+    // Full Curved Black Tarpaulin Canopy Roof & Tubular Roll Cage Pillars!
+    const canopyBase = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.06, 2.32), blackCanvasMat);
+    canopyBase.position.set(0, 1.62, -0.06);
+    const canopyCrown = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.06, 2.26), darkCanvasRibMat);
+    canopyCrown.position.set(0, 1.66, -0.06);
+    keke.add(canopyBase, canopyCrown);
+
+    [-0.41, 0.41].forEach((px) => {
+      const aPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.88, 8), tubularFrameMat);
+      aPillar.position.set(px, 1.25, 0.93);
+      aPillar.rotation.x = -0.16;
+      keke.add(aPillar);
+    });
+    [-0.62, 0.62].forEach((px) => {
+      const bPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.84, 8), tubularFrameMat);
+      bPillar.position.set(px, 1.24, 0.04);
+      const cPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.84, 8), tubularFrameMat);
+      cPillar.position.set(px, 1.24, -1.14);
+      const roofRail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 2.15, 8), tubularFrameMat);
+      roofRail.rotation.x = Math.PI / 2;
+      roofRail.position.set(px, 1.60, -0.10);
+      keke.add(bPillar, cPillar, roofRail);
+    });
+
+    // Rear Canvas Flap + Rear Plastic Window (eliminates open bathtub rear silhouette!)
+    const rearFlap = new THREE.Mesh(new THREE.BoxGeometry(1.20, 0.62, 0.03), blackCanvasMat);
+    rearFlap.position.set(0, 1.26, -1.16);
+    const rearWin = new THREE.Mesh(new THREE.PlaneGeometry(0.60, 0.30), wsGlassMat);
+    rearWin.position.set(0, 1.31, -1.176);
+    rearWin.rotation.y = Math.PI;
+    keke.add(rearFlap, rearWin);
+
+    // Headlamp, Front Indicators, Rear Taillights, Chrome Bumper, Exhaust & Slogan Plate
+    const headlamp = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.06, 14), headlightMat);
+    headlamp.rotateX(Math.PI / 2);
+    headlamp.position.set(0, 0.72, 1.16);
+    const headlampRim = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 14), chromeMat);
+    headlampRim.rotateX(Math.PI / 2);
+    headlampRim.position.set(0, 0.72, 1.14);
+    const lBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.065, 0.04), indicatorMat);
+    lBlinker.position.set(-0.32, 0.72, 1.12);
+    const rBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.065, 0.04), indicatorMat);
+    rBlinker.position.set(0.32, 0.72, 1.12);
+    const lBrake = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.04), taillightMat);
+    lBrake.position.set(-0.50, 0.64, -1.16);
+    const rBrake = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.04), taillightMat);
+    rBrake.position.set(0.50, 0.64, -1.16);
+    const rearBumper = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.24, 10), chromeMat);
+    rearBumper.rotation.z = Math.PI / 2;
+    rearBumper.position.set(0, 0.28, -1.18);
     const kekeMuffler = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.34, 10), chromeMat);
     kekeMuffler.rotation.x = Math.PI / 2;
-    kekeMuffler.position.set(-0.34, 0.22, -1.06);
-    keke.add(kekeMuffler);
+    kekeMuffler.position.set(-0.36, 0.20, -1.08);
+    keke.add(headlamp, headlampRim, lBlinker, rBlinker, lBrake, rBrake, rearBumper, kekeMuffler);
+
+    const sloganTex = createSignboardTexture((slogan || 'GOD DEY').toUpperCase(), 'LAGOS KEKE', '#09090b');
+    const sloganPlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.70, 0.16, 0.02),
+      new THREE.MeshStandardMaterial({ map: sloganTex, roughness: 0.65 })
+    );
+    sloganPlate.position.set(0, 0.44, -1.15);
+    keke.add(sloganPlate);
 
     return keke;
   }
@@ -10317,7 +10479,10 @@ export class ThreeDrivingEngine {
 
       const aspect = this.camera.aspect || 1;
       const portraitFovBoost = aspect < 1 ? Math.min(16, (1 - aspect) * 24) : 0;
-      const insideBoutique = Boolean(this.boutiqueZone?.interiorBox.containsPoint(this.driverWalkPos));
+      const insideCozyVenue = Boolean(
+        this.boutiqueZone?.interiorBox.containsPoint(this.driverWalkPos) ||
+          this.loungeZone?.interiorBox.containsPoint(this.driverWalkPos)
+      );
 
       if (walkCam === 'EYES') {
         const headBob = joyMag > 0.06 ? Math.sin(this.driverWalkAnimTimer * 1.4) * 0.035 : 0;
@@ -10336,15 +10501,15 @@ export class ThreeDrivingEngine {
         this.camera.lookAt(this._tmpVecB);
         this.camera.fov = 60 + portraitFovBoost;
       } else {
-        // THIRD_PERSON ("Inside" / 3rd-person orbit shoulder view matching Eko Drip Boutique look)
-        const dist = insideBoutique ? 3.15 : 3.75;
+        // THIRD_PERSON ("Inside" / 3rd-person orbit shoulder view matching Boutique & Lounge look)
+        const dist = insideCozyVenue ? 3.15 : 3.75;
         const camX = this.driverWalkPos.x + Math.sin(yaw) * dist;
         const camZ = this.driverWalkPos.z + Math.cos(yaw) * dist;
         const camY = Math.max(walkGroundY + 0.85, walkGroundY + 1.85 + pitch * 1.9);
         this.camera.position.set(camX, camY, camZ);
         this._tmpVecB.set(this.driverWalkPos.x, walkGroundY + 1.18, this.driverWalkPos.z);
         this.camera.lookAt(this._tmpVecB);
-        this.camera.fov = (insideBoutique ? 62 : 66) + portraitFovBoost;
+        this.camera.fov = (insideCozyVenue ? 62 : 66) + portraitFovBoost;
       }
       this.updateCameraProjectionIfNeeded();
     } else {
@@ -10525,6 +10690,13 @@ export class ThreeDrivingEngine {
           const blockedByJail = item.side === 'L' && wz >= -28 && wz <= 44;
           const blockedByBoutique =
             item.side === 'L' && Math.abs(wz - BOUTIQUE_LOCATION_METERS) <= 22;
+          const blockedByLounge =
+            item.side === 'L' && Math.abs(wz - LOUNGE_LOCATION_METERS) <= 21;
+          const blockedByToilet = MOBILE_TOILET_SPOTS.some(
+            (wc) =>
+              ((wc.side === 'RIGHT' && item.side === 'R') || (wc.side === 'LEFT' && item.side === 'L')) &&
+              Math.abs(wz - wc.distanceMarkerMeters) <= 7
+          );
           const blockedBySafehouse =
             safehouseZ !== null &&
             item.side === 'R' &&
@@ -10536,6 +10708,8 @@ export class ThreeDrivingEngine {
             blockedByPark ||
             blockedByJail ||
             blockedByBoutique ||
+            blockedByLounge ||
+            blockedByToilet ||
             blockedBySafehouse ||
             (item.kind === 'BUILDING'
               ? occ.hideBackBuildings || blockedByMarket
@@ -11721,6 +11895,47 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // Eko Palm Wine & Chill Lounge GPS Marker
+    if (this.loungeZone) {
+      const dz = this.loungeZone.loungeZ - busZ;
+      if (dz >= -45 && dz <= 125) {
+        const lx = Math.min(w - 14, Math.max(14, cx - (this.loungeZone.loungeX - busX) * pxPerMeter));
+        const ly = cy - dz * pxPerMeter;
+        ctx.fillStyle = '#f59e0b';
+        ctx.strokeStyle = '#fef3c7';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#1c1917';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🌴', lx, ly + 0.5);
+      }
+    }
+
+    // Roadside Mobile Toilets GPS Markers ("WC")
+    this.mobileToiletZones.forEach((wc) => {
+      const dz = wc.z - busZ;
+      if (dz < -45 || dz > 125) return;
+      const wx = Math.min(w - 12, Math.max(12, cx - (wc.x - busX) * pxPerMeter));
+      const wy = cy - dz * pxPerMeter;
+      ctx.fillStyle = '#0284c7';
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(wx, wy, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 6px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('WC', wx, wy + 0.5);
+    });
+
     // Police Checkpoints (Night Only)
     if (isNight) {
       this.policeCheckpoints.forEach((cp) => {
@@ -11832,6 +12047,8 @@ export class ThreeDrivingEngine {
     nearbyMarketVendor: { id: string; name: string; specialty: string; kind?: SmallStreetSpotKind; x: number; z: number; dist: number } | null;
     nearbyPoliceStation: { id: string; name: string; dist: number; insideOffice: boolean } | null;
     nearbyBoutique: { id: string; name: string; x: number; z: number; dist: number; insideShop: boolean } | null;
+    nearbyLounge: { id: string; name: string; x: number; z: number; dist: number; insideLounge: boolean } | null;
+    nearbyMobileToilet: { id: string; name: string; locationName: string; feeNaira: number; x: number; z: number; dist: number } | null;
     busDistance: number;
   } {
     const p = this.driverWalkPos;
@@ -12031,6 +12248,43 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // 🌴 Eko Palm Wine & Chill 3D Lounge check
+    let nearbyLounge: { id: string; name: string; x: number; z: number; dist: number; insideLounge: boolean } | null = null;
+    if (this.loungeZone) {
+      const lX = this.loungeZone.loungeX;
+      const lZ = this.loungeZone.loungeZ;
+      const dist = Math.hypot(p.x - lX, p.z - lZ);
+      const insideLounge = this.loungeZone.interiorBox.containsPoint(p);
+      if (dist < 26 || insideLounge) {
+        nearbyLounge = {
+          id: this.loungeZone.id,
+          name: this.loungeZone.name,
+          x: lX,
+          z: lZ,
+          dist,
+          insideLounge,
+        };
+      }
+    }
+
+    // 🚽 Roadside Mobile Toilet check
+    let nearbyMobileToilet: { id: string; name: string; locationName: string; feeNaira: number; x: number; z: number; dist: number } | null = null;
+    for (const wc of this.mobileToiletZones) {
+      const dist = Math.hypot(p.x - wc.x, p.z - wc.z);
+      if (dist < 6.0) {
+        nearbyMobileToilet = {
+          id: wc.id,
+          name: wc.name,
+          locationName: wc.locationName,
+          feeNaira: wc.feeNaira,
+          x: wc.x,
+          z: wc.z,
+          dist,
+        };
+        break;
+      }
+    }
+
     return {
       nearbyGasAttendant: nearbyGas,
       nearbyFuelPump,
@@ -12043,6 +12297,8 @@ export class ThreeDrivingEngine {
       nearbyMarketVendor: nearbyVendor,
       nearbyPoliceStation: nearbyPolice,
       nearbyBoutique,
+      nearbyLounge,
+      nearbyMobileToilet,
       busDistance: busDist,
     };
   }
@@ -12051,6 +12307,24 @@ export class ThreeDrivingEngine {
     if (!this.boutiqueZone || !this.busRoot) return null;
     if (this.boutiqueZone.box.containsPoint(this.busRoot.position)) {
       return { id: this.boutiqueZone.id, name: this.boutiqueZone.name };
+    }
+    return null;
+  }
+
+  public getIntersectingLoungeZone(): { id: string; name: string } | null {
+    if (!this.loungeZone || !this.busRoot) return null;
+    if (this.loungeZone.box.containsPoint(this.busRoot.position)) {
+      return { id: this.loungeZone.id, name: this.loungeZone.name };
+    }
+    return null;
+  }
+
+  public getIntersectingMobileToiletZone(): { id: string; name: string; locationName: string; feeNaira: number } | null {
+    if (!this.busRoot) return null;
+    for (const wc of this.mobileToiletZones) {
+      if (wc.box.containsPoint(this.busRoot.position)) {
+        return { id: wc.id, name: wc.name, locationName: wc.locationName, feeNaira: wc.feeNaira };
+      }
     }
     return null;
   }
@@ -12283,6 +12557,357 @@ export class ThreeDrivingEngine {
       shopX,
       shopZ,
     };
+  }
+
+  /**
+   * 🌴 Builds the 3D Eko Palm Wine & Chill Lounge at z = LOUNGE_LOCATION_METERS (435m, +X Left side).
+   * Features an open wooden deck, bamboo/timber pergola canopy with festive string lights, wooden bar counter,
+   * palm wine gourds/calabashes, chilled beer bottle crates, bartender & seated patrons, speaker stacks & parking apron.
+   */
+  private setupRoadsideLounge() {
+    const loungeZ = LOUNGE_LOCATION_METERS;
+    const loungeX = 21.8;
+    const group = new THREE.Group();
+    group.position.set(loungeX, 0, loungeZ);
+
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.85 });
+    const deckMat = new THREE.MeshStandardMaterial({
+      map: createHardwoodFloorTexture(),
+      roughness: 0.58,
+      metalness: 0.05,
+    });
+    const timberMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.82 });
+    const warmWoodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.72 });
+    const bambooMat = new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.68 });
+    const canopyRoofMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.88 });
+    const stringBulbMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+    const greenBottleMat = new THREE.MeshPhysicalMaterial({
+      color: 0x15803d,
+      roughness: 0.12,
+      metalness: 0.15,
+      clearcoat: 0.85,
+    });
+    const calabashMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.72 });
+    const foamMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.45 });
+    const plasticChairMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.5 });
+    const redPlasticMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 });
+    const potMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.4 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 });
+
+    // 1. Pull-In Roadside Parking Apron
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 36), apronMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(-6.6, 0.025, 0);
+    group.add(apron);
+
+    [-8, 0, 8].forEach((bz) => {
+      const stripe = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.6, 0.2),
+        new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+      );
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.position.set(-6.2, 0.032, bz);
+      group.add(stripe);
+    });
+
+    // Illuminated Overhead Gantry Signboard facing Expressway
+    const signTex = createLoungeSignTexture(
+      "OBA'S PALM WINE & BEER LOUNGE",
+      'FRESH PALM WINE • ICE COLD BEER • PEPPER SOUP'
+    );
+    const gantrySign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 1.85, 16.5),
+      new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.26, emissive: 0x3b1d04, emissiveIntensity: 0.35 })
+    );
+    gantrySign.position.set(-5.5, 4.75, 0);
+    group.add(gantrySign);
+
+    // 2. Raised Wooden Chill Deck (12m wide x 22m deep)
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.08, 22), deckMat);
+    deck.position.set(0.8, 0.02, 0);
+    group.add(deck);
+
+    // Low perimeter bamboo railings leaving wide 8m open entrance in center (-4..+4 Z)
+    [-7.4, 7.4].forEach((rz) => {
+      const frontRail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.95, 7.2), bambooMat);
+      frontRail.position.set(-4.8, 0.52, rz);
+      group.add(frontRail);
+    });
+
+    // Timber Pergola Posts & Slatted Shade Canopy
+    [-4.6, 0.8, 6.2].forEach((px) => {
+      [-9.8, -3.5, 3.5, 9.8].forEach((pz) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 4.3, 8), timberMat);
+        post.position.set(px, 2.2, pz);
+        group.add(post);
+      });
+    });
+
+    const mainRoof = new THREE.Mesh(new THREE.BoxGeometry(12.4, 0.18, 22.4), canopyRoofMat);
+    mainRoof.position.set(0.8, 4.38, 0);
+    group.add(mainRoof);
+
+    // Warm draped string lights under pergola beams
+    for (let lz = -9; lz <= 9; lz += 2.25) {
+      [-3.8, 0.2, 4.2].forEach((lx) => {
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), stringBulbMat);
+        bulb.position.set(lx, 4.18, lz);
+        group.add(bulb);
+      });
+    }
+
+    const loungeGlow = new THREE.PointLight(0xfbbf24, 2.8, 26);
+    loungeGlow.position.set(0.2, 3.8, 0);
+    group.add(loungeGlow);
+
+    // 3. L-Shaped Palm Wine & Beer Bar Counter + Bartender NPC + Gourds & Crates
+    const barCounter = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.15, 7.6), warmWoodMat);
+    barCounter.position.set(4.1, 0.62, -2.2);
+    const barTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 7.8), bambooMat);
+    barTop.position.set(4.1, 1.22, -2.2);
+    group.add(barCounter, barTop);
+
+    // Illuminated Cooler / Fridge behind bar
+    const fridge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.95, 2.2, 1.6),
+      new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.25, emissive: 0x064e3b, emissiveIntensity: 0.45 })
+    );
+    fridge.position.set(6.0, 1.15, -4.4);
+    const fridgeGlass = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.25, 1.75),
+      new THREE.MeshBasicMaterial({ color: 0xa7f3d0 })
+    );
+    fridgeGlass.rotation.y = -Math.PI / 2;
+    fridgeGlass.position.set(5.51, 1.2, -4.4);
+    group.add(fridge, fridgeGlass);
+
+    // Palm Wine Calabashes & Frothing Gourds on Bar Top
+    [-4.6, -3.5, -2.4].forEach((gz) => {
+      const gourd = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), calabashMat);
+      gourd.scale.set(1, 0.78, 1);
+      gourd.position.set(4.0, 1.38, gz);
+      const foam = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 10), foamMat);
+      foam.position.set(4.0, 1.54, gz);
+      group.add(gourd, foam);
+    });
+
+    // Green & Amber Beer Bottles lined up on Bar
+    [-0.9, -0.5, -0.1, 0.3, 0.7].forEach((bz) => {
+      const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.26, 8), greenBottleMat);
+      bottle.position.set(3.95, 1.39, bz);
+      group.add(bottle);
+    });
+
+    // Friendly Bartender behind counter
+    const bartender = buildStylizedHuman({
+      topColor: 0xf59e0b,
+      accentColor: 0x09090b,
+      pantsColor: 0x1c1917,
+      hairStyle: 'SHORT_FADE',
+      isWoman: false,
+      lightweight: true,
+    });
+    bartender.position.set(5.2, 0.06, -2.0);
+    bartender.rotation.y = -Math.PI / 2;
+    group.add(bartender);
+
+    // Afrobeat Speaker Stacks in corner
+    [4.4, 7.2].forEach((sz) => {
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.9, 0.9), new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.4 }));
+      cab.position.set(5.6, 1.0, sz);
+      const woofer = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.08, 14), new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
+      woofer.rotation.z = Math.PI / 2;
+      woofer.position.set(5.12, 1.25, sz);
+      group.add(cab, woofer);
+    });
+
+    // 4. Lounge Tables, Chairs, Drinks & Patrons hanging out
+    const tableSpots: Array<[number, number, boolean]> = [
+      [-0.6, -5.8, true],
+      [-0.6, 0.8, false],
+      [-0.6, 6.6, true],
+      [2.2, 4.8, false],
+    ];
+    tableSpots.forEach(([tx, tz, withPatron], idx) => {
+      const tblTop = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.07, 14), warmWoodMat);
+      tblTop.position.set(tx, 0.78, tz);
+      const tblPost = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.74, 8), timberMat);
+      tblPost.position.set(tx, 0.4, tz);
+      const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.16, 8), stringBulbMat);
+      lantern.position.set(tx, 0.88, tz);
+      const tableBeer = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.24, 8), greenBottleMat);
+      tableBeer.position.set(tx + 0.22, 0.92, tz + 0.15);
+      group.add(tblTop, tblPost, lantern, tableBeer);
+
+      // Chairs around table
+      [-0.95, 0.95].forEach((cz, cIdx) => {
+        const cMat = (idx + cIdx) % 2 === 0 ? plasticChairMat : redPlasticMat;
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.46), cMat);
+        seat.position.set(tx, 0.46, tz + cz);
+        const back = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.07), cMat);
+        back.position.set(tx, 0.72, tz + cz + (cz > 0 ? 0.2 : -0.2));
+        group.add(seat, back);
+      });
+
+      if (withPatron) {
+        const patron = buildStylizedHuman({
+          topColor: idx === 0 ? 0x3b82f6 : 0xec4899,
+          accentColor: 0xfacc15,
+          pantsColor: 0x0f172a,
+          hairStyle: idx === 2 ? 'GELE' : 'CAP',
+          isWoman: idx === 2,
+          seated: true,
+          scale: 0.88,
+          lightweight: true,
+        });
+        patron.position.set(tx, 0.24, tz - 0.95);
+        group.add(patron);
+      }
+    });
+
+    // Potted Entrance Palms flanking Walk-In Gate
+    [-4.8, 4.8].forEach((pz) => {
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.28, 0.56, 12), potMat);
+      pot.position.set(-4.6, 0.34, pz);
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 0), leafMat);
+      crown.position.set(-4.6, 1.35, pz);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.75, 8), timberMat);
+      trunk.position.set(-4.6, 0.85, pz);
+      group.add(pot, trunk, crown);
+    });
+
+    // Layer-1 Minimap Beacon
+    const miniBeacon = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 22),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+    );
+    miniBeacon.rotation.x = -Math.PI / 2;
+    miniBeacon.position.set(0, 6.4, 0);
+    miniBeacon.layers.set(1);
+    group.add(miniBeacon);
+
+    this.scene.add(group);
+
+    this.loungeZone = {
+      id: 'lounge-oba-palmwine',
+      name: "Oba's Palm Wine & Chill Lounge",
+      box: new THREE.Box3(
+        new THREE.Vector3(13.0, -1.0, loungeZ - 20),
+        new THREE.Vector3(29.0, 6.5, loungeZ + 20)
+      ),
+      interiorBox: new THREE.Box3(
+        new THREE.Vector3(15.6, -1.0, loungeZ - 12.5),
+        new THREE.Vector3(28.8, 6.5, loungeZ + 12.5)
+      ),
+      loungeX,
+      loungeZ,
+    };
+  }
+
+  /**
+   * 🚽 Builds Roadside Mobile Toilet Stations along the Lagos corridor for on-the-go bladder relief.
+   */
+  private setupRoadsideMobileToilets() {
+    this.mobileToiletZones = [];
+    const wcSignTex = createMobileToiletSignTexture();
+
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const cabinBlueMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0284c7,
+      roughness: 0.32,
+      metalness: 0.08,
+      clearcoat: 0.35,
+    });
+    const whiteRoofMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+    const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
+    const yellowTrimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.18 });
+    const drumMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 });
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    MOBILE_TOILET_SPOTS.forEach((wc) => {
+      const facingSign = wc.side === 'RIGHT' ? 1 : -1;
+      const g = new THREE.Group();
+      g.position.set(wc.x, 0, wc.distanceMarkerMeters);
+      g.rotation.y = facingSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+
+      // Curbside Concrete Base Pad & Caution Stripes
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 4.6), padMat);
+      pad.position.set(0, 0.04, 0.2);
+      g.add(pad);
+
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 4.4), yellowTrimMat);
+      stripe.position.set(0, 0.045, 2.35);
+      g.add(stripe);
+
+      // Molded Blue HDPE Portable Toilet Cabin (Main Shell)
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.38, 2.24, 1.38), cabinBlueMat);
+      cabin.position.set(0, 1.20, 0);
+      g.add(cabin);
+
+      // Translucent White Sloped Roof + PVC Vent Pipe
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.14, 1.48), whiteRoofMat);
+      roof.position.set(0, 2.38, 0);
+      const ventPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.55, 8), whiteRoofMat);
+      ventPipe.position.set(-0.42, 2.66, -0.42);
+      g.add(roof, ventPipe);
+
+      // Lockable Door Facing Roadside (+Z local) with Chrome Handle & Indicator Plate
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.94, 0.06), cabinBlueMat);
+      door.position.set(0, 1.10, 0.70);
+      const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.02, 2.02, 0.03), darkTrimMat);
+      doorFrame.position.set(0, 1.10, 0.685);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.06), chromeMat);
+      handle.position.set(0.32, 1.08, 0.75);
+      const vacPlate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 0.02), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+      vacPlate.position.set(0, 1.56, 0.745);
+      g.add(doorFrame, door, handle, vacPlate);
+
+      // Bright Overhead "WC • MOBILE TOILET" Signboard + Porch Bulb
+      const signBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(1.85, 0.65, 0.12),
+        new THREE.MeshStandardMaterial({ map: wcSignTex, roughness: 0.28, emissive: 0x075985, emissiveIntensity: 0.35 })
+      );
+      signBoard.position.set(0, 2.86, 0.1);
+      const signPostL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.55, 6), darkTrimMat);
+      signPostL.position.set(-0.68, 2.55, 0.1);
+      const signPostR = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.55, 6), darkTrimMat);
+      signPostR.position.set(0.68, 2.55, 0.1);
+      const porchBulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+      porchBulb.position.set(0, 2.25, 0.80);
+      g.add(signBoard, signPostL, signPostR, porchBulb);
+
+      // Hand-Wash Water Drum & Sink Stand right beside cabin
+      const waterDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.82, 12), drumMat);
+      waterDrum.position.set(-1.12, 0.49, 0.1);
+      const sinkBasin = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.14, 0.16, 10), whiteRoofMat);
+      sinkBasin.position.set(-1.12, 0.96, 0.1);
+      const tap = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 6), chromeMat);
+      tap.position.set(-1.12, 1.08, 0.0);
+      g.add(waterDrum, sinkBasin, tap);
+
+      // Layer-1 Minimap Cyan Marker
+      const miniDot = new THREE.Mesh(new THREE.CircleGeometry(2.6, 12), beaconMat);
+      miniDot.rotation.x = -Math.PI / 2;
+      miniDot.position.set(0, 5.8, 0);
+      miniDot.layers.set(1);
+      g.add(miniDot);
+
+      this.scene.add(g);
+
+      this.mobileToiletZones.push({
+        id: wc.id,
+        name: wc.name,
+        locationName: wc.locationName,
+        feeNaira: wc.feeNaira,
+        x: wc.x,
+        z: wc.distanceMarkerMeters,
+        box: new THREE.Box3(
+          new THREE.Vector3(wc.x - 4.5, -1.0, wc.distanceMarkerMeters - 9.0),
+          new THREE.Vector3(wc.x + 5.5, 5.0, wc.distanceMarkerMeters + 9.0)
+        ),
+      });
+    });
   }
 
   public isInOshodiMarket(): boolean {
@@ -12700,6 +13325,8 @@ export class ThreeDrivingEngine {
     this.policeCheckpoints = [];
     this.policeGuardMeshes = [];
     this.bankQueueCustomers = [];
+    this.mobileToiletZones = [];
+    this.loungeZone = null;
     try {
       if (this.envMapTarget) {
         this.envMapTarget.dispose();

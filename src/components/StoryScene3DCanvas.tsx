@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export type StorySceneBeat =
   | 'FLASHBACK'
@@ -365,39 +365,63 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
     if (!container) return;
 
     const isSoftwareGl = (() => {
-      const gl = document.createElement('canvas').getContext('webgl2');
-      if (!gl) return true;
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      const gpu = String(gl.getParameter(param));
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      try {
+        const gl = document.createElement('canvas').getContext('webgl2');
+        if (!gl) return true;
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+        const gpu = String(gl.getParameter(param));
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return true;
+      }
     })();
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 220);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      return;
+    }
+    let isContextLost = false;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
+    const onContextLost = (ev: Event) => {
+      ev.preventDefault();
+      isContextLost = true;
+    };
+    const onContextRestored = () => {
+      isContextLost = false;
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envTarget.texture;
-    pmremGenerator.dispose();
+    let envTarget: THREE.WebGLRenderTarget | null = null;
+    try {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const envRoom = new RoomEnvironment();
+      envTarget = pmremGenerator.fromScene(envRoom, 0.04);
+      scene.environment = envTarget.texture;
+      envRoom.dispose();
+      pmremGenerator.dispose();
+    } catch {}
 
     const camera = new THREE.PerspectiveCamera(46, width / height, 0.1, 140);
 
@@ -1057,7 +1081,11 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.elapsedTime;
       onFrame(elapsed, dt);
-      renderer.render(scene, camera);
+      if (!isContextLost) {
+        try {
+          renderer.render(scene, camera);
+        } catch {}
+      }
       if (isSoftwareGl) {
         afterDraw(tick);
       } else {
@@ -1086,6 +1114,8 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
       clearTimeout(frameId);
       resizeObserver?.disconnect();
       window.removeEventListener('resize', handleResize);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh || (obj as THREE.LineSegments).isLineSegments) {
@@ -1112,7 +1142,7 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
         }
       });
 
-      envTarget.dispose();
+      envTarget?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

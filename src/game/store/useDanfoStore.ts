@@ -1,6 +1,35 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { GearPosition, DoorState, CameraViewMode } from '../../types/game';
+
+const memoryStorage = new Map<string, string>();
+const safeStorage: StateStorage = {
+  getItem: (name: string) => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage
+        ? window.localStorage.getItem(name)
+        : memoryStorage.get(name) ?? null;
+    } catch {
+      return memoryStorage.get(name) ?? null;
+    }
+  },
+  setItem: (name: string, value: string) => {
+    memoryStorage.set(name, value);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(name, value);
+      }
+    } catch {}
+  },
+  removeItem: (name: string) => {
+    memoryStorage.delete(name);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(name);
+      }
+    } catch {}
+  },
+};
 import {
   TundaPost,
   TundaPostCategory,
@@ -223,7 +252,7 @@ export const useDanfoStore = create<DanfoStoreState>()(
     }),
     {
       name: 'danfo_express_zustand_store',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => safeStorage),
       // Only persist long-term economic and inventory properties, not transient loop properties
       partialize: (state) => ({
         walletNaira: state.walletNaira,

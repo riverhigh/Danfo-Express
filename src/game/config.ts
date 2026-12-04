@@ -1180,6 +1180,57 @@ export const DEFAULT_ROADSIDE_SHOPS = [
 
 export const BOUTIQUE_LOCATION_METERS = 360;
 
+export const LOUNGE_LOCATION_METERS = 435;
+
+export interface MobileToiletSpot {
+  id: string;
+  name: string;
+  locationName: string;
+  distanceMarkerMeters: number;
+  x: number;
+  side: 'RIGHT' | 'LEFT';
+  feeNaira: number;
+}
+
+export const MOBILE_TOILET_SPOTS: MobileToiletSpot[] = [
+  {
+    id: 'wc-oshodi-layby',
+    name: 'Oshodi Express Mobile WC',
+    locationName: 'Oshodi Outbound Layby',
+    distanceMarkerMeters: 155,
+    x: -15.4,
+    side: 'RIGHT',
+    feeNaira: 200,
+  },
+  {
+    id: 'wc-maryland-curb',
+    name: 'Maryland Clean-Way Mobile Toilet',
+    locationName: 'Maryland Curbside Bay',
+    distanceMarkerMeters: 640,
+    x: -15.4,
+    side: 'RIGHT',
+    feeNaira: 200,
+  },
+  {
+    id: 'wc-anthony-flyover',
+    name: 'Anthony Flyover Eco-WC',
+    locationName: 'Anthony Underbridge Layby',
+    distanceMarkerMeters: 1040,
+    x: -15.4,
+    side: 'RIGHT',
+    feeNaira: 200,
+  },
+  {
+    id: 'wc-surulere-stadium',
+    name: 'Surulere / Costain Mobile WC',
+    locationName: 'Costain Verge',
+    distanceMarkerMeters: 2230,
+    x: -15.4,
+    side: 'RIGHT',
+    feeNaira: 200,
+  },
+];
+
 export const PLAYER_OUTFITS: import('../types/game').PlayerOutfit[] = [
   {
     id: 'lagos_hustler',

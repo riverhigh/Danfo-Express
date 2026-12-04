@@ -28,13 +28,17 @@
       }
       window.addEventListener('error', function(e) {
         console.error('Danfo Express Runtime Error:', e.error || e.message);
+        var root = document.getElementById('root');
+        if (root && root.childElementCount === 0) {
+          root.innerHTML = '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#0c0a09;color:#f5f5f4;font-family:sans-serif;text-align:center"><h2 style="color:#facc15;margin-bottom:8px">Danfo Express failed to start</h2><p style="color:#a8a29e;font-size:14px;max-width:420px;margin-bottom:16px">' + String((e.error && e.error.message) || e.message || 'Initialization error') + '</p><button onclick="location.reload()" style="padding:10px 18px;border:none;border-radius:10px;background:#facc15;color:#0c0a09;font-weight:700;cursor:pointer">Reload App</button></div>';
+        }
       });
       window.addEventListener('unhandledrejection', function(e) {
         console.warn('Danfo Express Unhandled Rejection:', e.reason);
       });
     </script>
 </head>
-  <body class="bg-stone-950 text-stone-100 antialiased overflow-hidden select-none">
+  <body class="bg-stone-950 text-stone-100 antialiased overflow-hidden select-none" style="background-color:#0c0a09;color:#f5f5f4;">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

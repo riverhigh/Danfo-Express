@@ -83,6 +83,7 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
+      dedupe: ['react', 'react-dom', 'three'],
     },
     build: {
       chunkSizeWarningLimit: 5000,
