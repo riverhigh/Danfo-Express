@@ -1,6 +1,24 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { GearPosition, DoorState, CameraViewMode } from '../../types/game';
+import {
+  TundaPost,
+  TundaPostCategory,
+  TundaPostStatus,
+  TundaComment,
+} from '../tundaFeed';
+
+export interface PushTundaPostInput {
+  eventKey?: string;
+  category: TundaPostCategory;
+  statusBadge?: TundaPostStatus;
+  location: string;
+  timeLabel?: string;
+  title: string;
+  content: string;
+  comments: TundaComment[];
+  baseLikes?: number;
+}
 
 export interface DanfoStoreState {
   // Persisted Economy & Progression
@@ -8,6 +26,13 @@ export interface DanfoStoreState {
   bankBalanceNaira: number;
   streetCred: number;
   boostCanisters: number;
+
+  // TundeHeadbutt Dynamic Street News Feed
+  tundaPosts: TundaPost[];
+  tundaLiked: Record<string, boolean>;
+  tundaLikesCount: Record<string, number>;
+  tundaCooldowns: Record<string, number>;
+  tundaUnreadCount: number;
 
   // Real-time Vehicle Telemetry (High-frequency updates from Three.js loop)
   speedKmH: number;
@@ -37,6 +62,9 @@ export interface DanfoStoreState {
   setIsBoosting: (boosting: boolean) => void;
   setCameraMode: (mode: CameraViewMode) => void;
   showToast: (text: string, amount?: number) => void;
+  pushTundaPost: (input: PushTundaPostInput, cooldownMs?: number) => boolean;
+  toggleTundaLike: (postId: string, fallbackBaseLikes: number) => void;
+  clearTundaUnread: () => void;
   updateTelemetry: (data: {
     speedKmH?: number;
     fuelPercent?: number;
@@ -54,6 +82,12 @@ export const useDanfoStore = create<DanfoStoreState>()(
       bankBalanceNaira: 0,
       streetCred: 0,
       boostCanisters: 2,
+
+      tundaPosts: [],
+      tundaLiked: {},
+      tundaLikesCount: {},
+      tundaCooldowns: {},
+      tundaUnreadCount: 0,
 
       speedKmH: 0,
       gear: 'D',
@@ -119,6 +153,58 @@ export const useDanfoStore = create<DanfoStoreState>()(
         set({ toastMessage: { text, amount, timestamp: Date.now() } });
       },
 
+      pushTundaPost: (input, cooldownMs = 45000) => {
+        const now = Date.now();
+        const state = get();
+        if (input.eventKey) {
+          const lastFired = state.tundaCooldowns[input.eventKey] || 0;
+          if (now - lastFired < cooldownMs) {
+            return false;
+          }
+        }
+        const id = `dyn-${now}-${Math.random().toString(36).slice(2, 6)}`;
+        const baseLikes = input.baseLikes ?? (840 + Math.floor(Math.random() * 1800));
+        const newPost: TundaPost = {
+          id,
+          eventKey: input.eventKey,
+          category: input.category,
+          statusBadge: input.statusBadge ?? 'BREAKING • LIVE',
+          location: input.location,
+          timeLabel: input.timeLabel ?? 'Just now',
+          title: input.title,
+          content: input.content,
+          comments: input.comments,
+          baseLikes,
+          isDynamic: true,
+          createdAt: now,
+        };
+        set((curr) => ({
+          tundaPosts: [newPost, ...curr.tundaPosts].slice(0, 14),
+          tundaLikesCount: { ...curr.tundaLikesCount, [id]: baseLikes },
+          tundaCooldowns: input.eventKey
+            ? { ...curr.tundaCooldowns, [input.eventKey]: now }
+            : curr.tundaCooldowns,
+          tundaUnreadCount: Math.min(9, curr.tundaUnreadCount + 1),
+        }));
+        return true;
+      },
+
+      toggleTundaLike: (postId: string, fallbackBaseLikes: number) => {
+        set((state) => {
+          const wasLiked = !!state.tundaLiked[postId];
+          const currentCount = state.tundaLikesCount[postId] ?? fallbackBaseLikes;
+          return {
+            tundaLiked: { ...state.tundaLiked, [postId]: !wasLiked },
+            tundaLikesCount: {
+              ...state.tundaLikesCount,
+              [postId]: Math.max(0, currentCount + (wasLiked ? -1 : 1)),
+            },
+          };
+        });
+      },
+
+      clearTundaUnread: () => set({ tundaUnreadCount: 0 }),
+
       updateTelemetry: (data) => {
         set((state) => ({
           ...state,
@@ -140,7 +226,11 @@ export const useDanfoStore = create<DanfoStoreState>()(
         bankBalanceNaira: state.bankBalanceNaira,
         streetCred: state.streetCred,
         boostCanisters: state.boostCanisters,
+        tundaPosts: state.tundaPosts.slice(0, 10),
+        tundaLiked: state.tundaLiked,
+        tundaLikesCount: state.tundaLikesCount,
       }),
     }
   )
 );
+

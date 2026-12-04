@@ -590,6 +590,23 @@ export default function App() {
         addFeedMessage('📞 BROTHER CHINEDU: You hit ₦200k! Accept his Rustic Danfo Work & Pay deal (₦200k down + ₦50k/week).');
         setShowDanfoOfferModal(true);
       }
+      useDanfoStore.getState().pushTundaPost(
+        {
+          eventKey: 'milestone-200k',
+          category: 'PLAYER SPOTLIGHT',
+          statusBadge: 'SPOTTED',
+          location: 'Lagos Motor Park',
+          title: 'Hustler driver crosses ₦200K milestone — Brother Chinedu calls with Danfo keys!',
+          content:
+            'Word around the park says a gritty Keke rider just stacked over ₦200,000 in combined cash and bank savings. Chairman Chinedu wasted zero time offering a Rustic Danfo Work & Pay deal.',
+          comments: [
+            { user: '@eko_sharp_guy', text: 'From Keke Maruwa straight to Danfo boss! Real Lagos hustle!' },
+            { user: '@rasaki_agbero', text: 'I don book front seat as conductor already!' },
+          ],
+          baseLikes: 3420,
+        },
+        300000
+      );
     },
     [updateSave, addFeedMessage]
   );
@@ -703,6 +720,23 @@ export default function App() {
     setShowDanfoOfferModal(false);
     addFeedMessage(
       `🚌 RUSTIC DANFO UNLOCKED! Paid ₦200,000 down. Balance: ₦350,000 (₦50,000/week, 1st payment due Day ${nextPayDay}).`
+    );
+    useDanfoStore.getState().pushTundaPost(
+      {
+        eventKey: 'upgrade-rustic-danfo',
+        category: 'PLAYER SPOTLIGHT',
+        statusBadge: 'BREAKING • LIVE',
+        location: 'Ikeja Central Motor Park',
+        title: 'Keke-to-Danfo upgrade! Driver rolls out yellow Rustic Danfo with full conductor!',
+        content:
+          'Cheers erupted at the motor park as a rising street hustler dropped ₦200,000 down to trade his 3-seat Keke for a heavy-duty Rustic Danfo. Conductor Rasaki was spotted testing the horn immediately.',
+        comments: [
+          { user: '@park_chairman', text: 'Na big boy league now! Watch out for Zone 2 LASTMA on express!' },
+          { user: '@danfo_pilot_01', text: '14-seater capacity go print Naira every trip!' },
+        ],
+        baseLikes: 5180,
+      },
+      300000
     );
     return true;
   }, [

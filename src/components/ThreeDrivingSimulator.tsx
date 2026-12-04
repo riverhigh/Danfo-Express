@@ -1638,6 +1638,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       triggerCashToast(-towRequest.feeNaira, `🚛 Towed to ${towRequest.destName}`);
       addFeedMessage(`🚛 TOW COMPLETE: Safely dropped at ${towRequest.destName} (Fee: ₦${towRequest.feeNaira.toLocaleString()}).`);
+      useDanfoStore.getState().pushTundaPost(
+        {
+          eventKey: `roadside-tow-${towRequest.destType}`,
+          category: 'CRIME & TRAFFIC',
+          statusBadge: 'SPOTTED',
+          location: towRequest.destName,
+          title: `Flatbed tow truck hauls stranded ${gameStateRef.current.bus.name} into ${towRequest.destName}!`,
+          content: `Commuters stared as an emergency flatbed towed a Lagos commercial ride straight to ${towRequest.destName}. Owner reportedly coughed out ₦${towRequest.feeNaira.toLocaleString()} on the spot to get back on the road.`,
+          comments: [
+            { user: '@lagos_tow_watch', text: '₦' + towRequest.feeNaira.toLocaleString() + ' tow bill no be beans! Check fuel & health early!' },
+          ],
+          baseLikes: 1490,
+        },
+        60000
+      );
       setTowOverlayText(null);
       onTowComplete?.();
     }, 1150);
@@ -2054,6 +2069,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           soundEngine.playEngineIgnition(false);
           triggerCashToast(0, '⛽ OUT OF FUEL! Vehicle Stalled!');
           addFeedMessage('⛽ OUT OF FUEL! Your fuel finished and the vehicle has stopped!');
+          const stallStreet = engineRef.current?.getStreetTelemetry()?.currentStreetName || 'Lagos Expressway';
+          useDanfoStore.getState().pushTundaPost(
+            {
+              eventKey: 'fuel-stall',
+              category: 'FUEL WATCH',
+              statusBadge: 'SPOTTED',
+              location: stallStreet,
+              title: `Commercial ${currentGameState.bus.name} dries out on ${stallStreet} — passengers stranded!`,
+              content: `Traffic slowed behind a dead-stopped ${currentGameState.bus.name} after its tank hit 0% along ${stallStreet}. Driver is scrambling for a jerrycan or roadside tow.`,
+              comments: [
+                { user: '@jerrycan_king', text: 'Always keep spare fuel for trunk before expressway hold-up catch you!' },
+              ],
+              baseLikes: 1120,
+            },
+            90000
+          );
         }
         if (sim.health <= 0 && inp.isEngineRunning) {
           sim.health = 0;
@@ -2125,6 +2156,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           soundEngine.playEngineIgnition(false);
           triggerCashToast(0, '⛽ OUT OF FUEL! Vehicle Stalled!');
           addFeedMessage('⛽ OUT OF FUEL! Your fuel finished and the vehicle has stopped!');
+          const stallStreet = engineRef.current?.getStreetTelemetry()?.currentStreetName || 'Lagos Expressway';
+          useDanfoStore.getState().pushTundaPost(
+            {
+              eventKey: 'fuel-stall',
+              category: 'FUEL WATCH',
+              statusBadge: 'SPOTTED',
+              location: stallStreet,
+              title: `Commercial ${currentGameState.bus.name} dries out on ${stallStreet} — passengers stranded!`,
+              content: `Traffic slowed behind a dead-stopped ${currentGameState.bus.name} after its tank hit 0% along ${stallStreet}. Driver is scrambling for a jerrycan or roadside tow.`,
+              comments: [
+                { user: '@jerrycan_king', text: 'Always keep spare fuel for trunk before expressway hold-up catch you!' },
+              ],
+              baseLikes: 1120,
+            },
+            90000
+          );
         }
       }
 
@@ -3502,6 +3549,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const isCollidingNow = engineRef.current.isColliding();
           const isHardCollision = engineRef.current.isHardCollision ? engineRef.current.isHardCollision() : false;
           const collisionMsg = engineRef.current.consumeCollisionMessage();
+          const preImpactSpeed = sim.speed;
           if (isCollidingNow) {
             if (isHardCollision) {
               sim.speed = 0;
@@ -3533,11 +3581,44 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   }),
                 },
               }));
+              const crashStreet = engineRef.current?.getStreetTelemetry()?.currentStreetName || 'Lagos Expressway';
               if (nextRoundedHealth <= 30 && !smokeWarnedRef.current) {
                 smokeWarnedRef.current = true;
                 triggerCashToast(0, `💨 Engine Smoking (${nextRoundedHealth}% Health)!`);
                 addFeedMessage(
                   `💨 BONNET SMOKING (${nextRoundedHealth}% Health)! Too many collisions — visit a Mechanic Yard before engine fails!`
+                );
+                useDanfoStore.getState().pushTundaPost(
+                  {
+                    eventKey: 'bonnet-smoking',
+                    category: 'CRIME & TRAFFIC',
+                    statusBadge: 'BREAKING • LIVE',
+                    location: crashStreet,
+                    title: `Reckless ${currentGameState.bus.name} spotted billowing thick smoke along ${crashStreet}!`,
+                    content: `Passengers screamed for mercy as a battered ${currentGameState.bus.name} dropped to ${nextRoundedHealth}% condition after repeated impacts. Mechanics warn the engine could seize anytime.`,
+                    comments: [
+                      { user: '@mechanic_ladipo', text: 'Come Ladipo sharp-sharp before gasket blow completely!' },
+                      { user: '@eko_sharp_guy', text: 'Driver dey drive like Formula 1 for expressway!' },
+                    ],
+                    baseLikes: 2140,
+                  },
+                  90000
+                );
+              } else if (isHardCollision && preImpactSpeed >= 38) {
+                useDanfoStore.getState().pushTundaPost(
+                  {
+                    eventKey: 'reckless-crash',
+                    category: 'CRIME & TRAFFIC',
+                    statusBadge: 'SPOTTED',
+                    location: crashStreet,
+                    title: `High-speed fender bender rocks ${crashStreet} as ${currentGameState.bus.name} slams barrier!`,
+                    content: `Eyewitnesses ducked as a speeding ${currentGameState.bus.name} clipped traffic at ${Math.round(preImpactSpeed)} km/h. Passengers inside immediately lost patience over the rough driving.`,
+                    comments: [
+                      { user: '@lastma_watcher', text: 'Slow down o! LASTMA no dey smile with reckless drivers.' },
+                    ],
+                    baseLikes: 1620,
+                  },
+                  90000
                 );
               }
             }
@@ -5843,6 +5924,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setImpoundFineDue(0);
           setImpoundReason('');
           addFeedMessage(`✅ IMPOUND RELEASED: Paid ₦${amount.toLocaleString()} fine to LASTMA! Vehicle cleared.`);
+          useDanfoStore.getState().pushTundaPost(
+            {
+              eventKey: 'lastma-bail-paid',
+              category: 'TASK FORCE RAID',
+              statusBadge: 'SPOTTED',
+              location: 'Zone 2 Impound Yard',
+              title: `Driver pays ₦${amount.toLocaleString()} LASTMA bail to free seized ${gameState.bus.name}!`,
+              content: `After settling a ₦${amount.toLocaleString()} enforcement fine at the Zone 2 counter, a relieved driver reclaimed his ${gameState.bus.name} and hit the expressway again.`,
+              comments: [
+                { user: '@danfo_pilot_01', text: '₦' + amount.toLocaleString() + ' gone like play! Curb parking no pay!' },
+              ],
+              baseLikes: 1940,
+            },
+            45000
+          );
         }}
         onBuyRoadClearancePass={() => {
           const cost = 25000;
@@ -5867,6 +5963,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setImpoundReason('OBSTRUCTION & ILLEGAL CURB PARKING');
             addFeedMessage('🚨 LASTMA HEAVY TOW TRUCK DISPATCHED: Your Danfo was towed to Zone 2 Impound Yard! Pay fine to release.');
             setIsPoliceModalOpen(true);
+            useDanfoStore.getState().pushTundaPost(
+              {
+                eventKey: 'lastma-impound-tow',
+                category: 'TASK FORCE RAID',
+                statusBadge: 'BREAKING • LIVE',
+                location: 'Zone 2 Compound',
+                title: `LASTMA flatbed drags ${gameState.bus.name} to Zone 2 Yard over curb obstruction!`,
+                content: `Task Force sirens echoed down the expressway as officers hooked a ${gameState.bus.name} for illegal loading. Bail is locked at ₦${res.fineNaira.toLocaleString()} at the station desk.`,
+                comments: [
+                  { user: '@lastma_watcher', text: 'Zone 2 tow truck no dey waste time! Pay bail sharp-sharp!' },
+                ],
+                baseLikes: 2860,
+              },
+              45000
+            );
           }
         }}
         addFeedMessage={addFeedMessage}
@@ -5920,6 +6031,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     walletNaira: Math.max(0, prev.walletNaira - bribe),
                   }));
                   addFeedMessage(`💸 SETTLED CHECKPOINT: Paid ₦${bribe.toLocaleString()} at ${activeCheckpointBribe.locationName}. Road clear!`);
+                  useDanfoStore.getState().pushTundaPost(
+                    {
+                      eventKey: 'checkpoint-settled',
+                      category: 'TASK FORCE RAID',
+                      statusBadge: 'SPOTTED',
+                      location: activeCheckpointBribe.locationName,
+                      title: `Driver drops ₦${bribe.toLocaleString()} at ${activeCheckpointBribe.locationName} patrol stop!`,
+                      content: `Commuters watched a ${gameState.bus.name} clear the ${activeCheckpointBribe.locationName} checkpoint after a quick ₦${bribe.toLocaleString()} paper check settlement.`,
+                      comments: [
+                        { user: '@night_crawler_lagos', text: 'Na normal Lagos night tax! Once you settle, road open.' },
+                      ],
+                      baseLikes: 1350,
+                    },
+                    60000
+                  );
                   activeCheckpointBribeRef.current = false;
                   setActiveCheckpointBribe(null);
                 }}
@@ -5957,6 +6083,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       setImpoundReason(`UNPAID CHECKPOINT TICKET AT ${activeCheckpointBribe.locationName.toUpperCase()}`);
                     }
                     addFeedMessage(`📄 CITATION ISSUED: Official checkpoint fine ₦2,500 at ${activeCheckpointBribe.locationName}!`);
+                    useDanfoStore.getState().pushTundaPost(
+                      {
+                        eventKey: 'checkpoint-citation',
+                        category: 'TASK FORCE RAID',
+                        statusBadge: 'SPOTTED',
+                        location: activeCheckpointBribe.locationName,
+                        title: `Stubborn driver slapped with ₦2,500 official fine at ${activeCheckpointBribe.locationName}!`,
+                        content: `Refusing to settle at the ${activeCheckpointBribe.locationName} patrol stop backfired when officers slapped a full ₦2,500 citation onto the ${gameState.bus.name}.`,
+                        comments: [
+                          { user: '@eko_sharp_guy', text: 'You for just drop small change pass! Official ticket cost pass!' },
+                        ],
+                        baseLikes: 1780,
+                      },
+                      60000
+                    );
                   }
                   activeCheckpointBribeRef.current = false;
                   setActiveCheckpointBribe(null);

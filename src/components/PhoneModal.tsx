@@ -1,7 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { GameState, PhoneMessage, HouseInfo, InventoryItem } from '../types/game';
 import { CHOWDECK_MENU } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
+import { useDanfoStore } from '../game/store/useDanfoStore';
+import {
+  CURATED_LAGOS_GIST,
+  getTundaCategoryStyles,
+  formatCompactCount,
+  TundaPost,
+} from '../game/tundaFeed';
 import { 
   X, 
   ArrowLeft, 
@@ -79,7 +86,7 @@ type PhoneApp =
   | 'TOW'
   | 'AGS'
   | 'SOLAR_FIRST'
-  | 'TUNDAHEADLOT';
+  | 'TUNDAHEADBUTT';
 
 export const PhoneModal: React.FC<PhoneModalProps> = ({
   isOpen,
@@ -104,20 +111,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [solarPlanTerm, setSolarPlanTerm] = useState<'OUTRIGHT' | '3M' | '12M' | '24M'>('OUTRIGHT');
   const [installedSolarPkg, setInstalledSolarPkg] = useState<string | null>(null);
   const [agsTab, setAgsTab] = useState<'OVERVIEW' | 'PORTAL' | 'FEES'>('OVERVIEW');
-  const [tundaLiked, setTundaLiked] = useState<Record<string, boolean>>({});
-  const [tundaLikesCount, setTundaLikesCount] = useState<Record<string, number>>({
-    'post-1': 24820,
-    'post-2': 19350,
-    'post-3': 38510,
-    'post-4': 42100,
-    'post-5': 55240,
-  });
+  const tundaPosts = useDanfoStore((s) => s.tundaPosts);
+  const tundaLiked = useDanfoStore((s) => s.tundaLiked);
+  const tundaLikesCount = useDanfoStore((s) => s.tundaLikesCount);
+  const tundaUnreadCount = useDanfoStore((s) => s.tundaUnreadCount);
+  const toggleTundaLike = useDanfoStore((s) => s.toggleTundaLike);
+  const clearTundaUnread = useDanfoStore((s) => s.clearTundaUnread);
   const [bankTab, setBankTab] = useState<'OVERVIEW' | 'TRANSFER' | 'SHOP'>('OVERVIEW');
   const [transferRecipient, setTransferRecipient] = useState<string>('Conductor Rasaki');
   const [transferAmount, setTransferAmount] = useState<number>(2000);
   const [bankLogs, setBankLogs] = useState<Array<{ id: string; title: string; amount: number; kind: 'CREDIT' | 'DEBIT'; time: string }>>([
     { id: 'init-1', title: 'Eko Trust Account Active', amount: 0, kind: 'CREDIT', time: '08:00 AM' },
   ]);
+
+  const combinedTundaFeed: TundaPost[] = useMemo(() => {
+    return [...tundaPosts, ...CURATED_LAGOS_GIST];
+  }, [tundaPosts]);
 
   if (!isOpen) return null;
 
@@ -377,7 +386,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         </div>
 
         {/* Phone Close Button (Visible on Home Screen; routed apps feature dedicated in-phone navigation bars) */}
-        {activeApp !== 'AGS' && activeApp !== 'SOLAR_FIRST' && (
+        {activeApp !== 'AGS' && activeApp !== 'SOLAR_FIRST' && activeApp !== 'TUNDAHEADBUTT' && (
           <button
             onClick={onClose}
             className="absolute top-12 right-6 z-40 bg-stone-900/90 hover:bg-stone-800 text-stone-200 px-3 py-1 rounded-full text-xs font-bold border border-stone-700 flex items-center gap-1 shadow-md transition-transform active:scale-95"
@@ -488,12 +497,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[72px]">SolarFirst</span>
                 </button>
 
-                {/* 7. Tundaheadlot (Lagos Viral Blogger & Breaking News) */}
+                {/* 7. TundeHeadbutt (Lagos Viral Blogger & Breaking News) */}
                 <button
                   onClick={() => {
                     soundEngine.playCoin();
-                    addFeedMessage('📢 Tundaheadlot: Loading latest Lagos viral news and street gist...');
-                    setActiveApp('TUNDAHEADLOT');
+                    clearTundaUnread();
+                    addFeedMessage('📢 TundeHeadbutt: Loading latest Lagos street gist...');
+                    setActiveApp('TUNDAHEADBUTT');
                   }}
                   className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group relative"
                 >
@@ -501,7 +511,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <div className="absolute inset-0 bg-gradient-to-t from-black/25 to-transparent pointer-events-none" />
                     <Megaphone className="w-7 h-7 text-white drop-shadow-md" />
                   </div>
-                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Tundaheadlot</span>
+                  {tundaUnreadCount > 0 && (
+                    <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-stone-900 shadow">
+                      {tundaUnreadCount}
+                    </span>
+                  )}
+                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[78px]">TundeHeadbutt</span>
                 </button>
 
                 {/* 8. Tow Service (Roadside Assist) */}
@@ -1449,6 +1464,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         },
                       }));
                       addFeedMessage('🛟 DISPATCH ARRIVED: 10L diesel poured & engine cooled!');
+                      useDanfoStore.getState().pushTundaPost(
+                        {
+                          eventKey: 'emergency-fuel-drop',
+                          category: 'FUEL WATCH',
+                          statusBadge: 'SPOTTED',
+                          location: 'Third Mainland Corridor',
+                          title: `Roadside rescue van drops emergency fuel for stranded ${gameState.bus.name}!`,
+                          content: `Instead of pushing a dry vehicle in traffic, a quick-thinking driver paid ₦3,000 for an express 10L roadside fuel drop and radiator cool-down.`,
+                          comments: [
+                            { user: '@lagos_tow_watch', text: 'Smart move! Better than paying LASTMA ₦15k impound bail!' },
+                          ],
+                          baseLikes: 1290,
+                        },
+                        60000
+                      );
                     }}
                     className="w-full py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold rounded-lg font-mono"
                   >
@@ -1905,180 +1935,156 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           })()}
 
           {/* ======================================================== */}
-          {/* TUNDAHEADLOT (LAGOS STREET BLOGGER & BREAKING GIST APP)  */}
+          {/* TUNDEHEADBUTT (LAGOS STREET GIST & LIVE PLAYER NEWS)    */}
           {/* ======================================================== */}
-          {activeApp === 'TUNDAHEADLOT' && (
-            <div className="flex-1 flex flex-col bg-stone-950 text-white overflow-hidden">
-              {/* Blogger Top App Header */}
-              <div className="bg-stone-900 border-b border-stone-800 p-3 pt-2 flex items-center justify-between shrink-0 shadow-md">
-                <div className="flex items-center gap-2">
+          {activeApp === 'TUNDAHEADBUTT' && (
+            <div className="flex-1 flex flex-col bg-[#0A0A0F] text-white overflow-hidden">
+              {/* Clean Phone App Header (Zero Right-Edge Clipping) */}
+              <div className="bg-[#14141C] border-b border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     onClick={() => setActiveApp('HOME')}
-                    className="p-1 rounded-full hover:bg-stone-800 text-stone-300 hover:text-white"
+                    aria-label="Back to Phone Home"
+                    className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-stone-300 hover:text-white transition-colors shrink-0 active:scale-95"
                   >
-                    <ChevronLeft className="w-5 h-5" />
+                    <ChevronLeft className="w-4 h-4" />
                   </button>
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 via-rose-500 to-red-600 flex items-center justify-center text-sm font-black border border-amber-300">
-                      TH
+                  <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-amber-500 via-rose-500 to-red-600 flex items-center justify-center text-xs font-black tracking-tight border border-amber-300/70 shrink-0 shadow-md">
+                    TH
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-['Bungee'] text-[11px] text-amber-300 tracking-wide truncate">
+                        TUNDAHEADBUTT
+                      </span>
+                      <span className="w-3.5 h-3.5 rounded-full bg-sky-500 text-white flex items-center justify-center text-[8px] font-bold shrink-0">
+                        ✓
+                      </span>
                     </div>
-                    <div>
-                      <div className="flex items-center gap-1">
-                        <span className="font-['Bungee'] text-xs text-amber-400 tracking-wide">TUNDAHEADLOT</span>
-                        <span className="w-3.5 h-3.5 rounded-full bg-blue-500 text-white flex items-center justify-center text-[8px] font-bold">✓</span>
-                      </div>
-                      <p className="text-[9px] text-stone-400 font-mono">@tundaheadlot • 5.4M Followers</p>
-                    </div>
+                    <p className="text-[10px] text-stone-400 font-mono truncate">
+                      @tundaheadbut • 5.4M Followers
+                    </p>
                   </div>
                 </div>
-                <div className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-[9px] font-mono text-rose-300 flex items-center gap-1 font-bold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-                  LIVE GIST
-                </div>
+
+                <button
+                  onClick={onClose}
+                  className="px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-stone-300 hover:text-white text-[11px] font-bold flex items-center gap-1 shrink-0 transition-colors active:scale-95"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Close</span>
+                </button>
               </div>
 
-              {/* Blogger Bio Banner */}
-              <div className="bg-gradient-to-r from-stone-900 via-amber-950/40 to-stone-900 px-3 py-1.5 border-b border-stone-800 text-[9.5px] text-stone-300 flex items-center justify-between shrink-0">
-                <span>🔥 King of Lagos Street Gist • Followed by Davido, Burna Boy, MC Oluomo</span>
-                <span className="text-amber-400 font-mono text-[9px] font-bold">#1 BLOG IN 9JA</span>
+              {/* Slim Tagline Sub-Bar */}
+              <div className="bg-[#101018] border-b border-white/10 px-4 py-2 flex items-center justify-between gap-2 shrink-0">
+                <span className="text-[10.5px] text-stone-300 font-medium truncate">
+                  King of Lagos Street Gist • <span className="text-amber-300 font-semibold">#1 Blog in 9JA</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[9px] font-mono font-bold text-emerald-300 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  LIVE FEED
+                </span>
               </div>
 
-              {/* Feed Posts List */}
-              <div className="flex-1 overflow-y-auto p-3 space-y-3">
-                {[
-                  {
-                    id: 'post-1',
-                    category: '🚨 CRIME & TRAFFIC',
-                    categoryColor: 'bg-rose-500/20 text-rose-400 border-rose-500/40',
-                    time: '12m ago • Victoria Island / Eko Hotel',
-                    title: 'Danfo driver hits pedestrian crossing Eko Hotel roundabout - LASTMA on scene!',
-                    content: 'WAAAHALA PRO MAX! A yellow Danfo driver allegedly lost brake while speeding and brushed a pedestrian crossing the Eko Hotel roundabout! LASTMA heavy-duty tow truck has arrived with sirens blaring, and the bus is currently being towed straight to the Joint Police & LASTMA Enforcement Command compound on the expressway! Driver is arguing that pedestrian was pressing phone while crossing.',
-                    badge: 'BREAKING',
-                    comments: [
-                      { user: '@eko_sharp_guy', text: 'Pedestrian sef go dey press TikTok for road! But Danfo drivers no dey get brake at all!' },
-                      { user: '@lastma_watcher', text: 'They don tow the bus to Zone 2 compound! Driver go pay heavy fine!' },
-                    ]
-                  },
-                  {
-                    id: 'post-2',
-                    category: '🚔 TASK FORCE RAID',
-                    categoryColor: 'bg-blue-500/20 text-blue-400 border-blue-500/40',
-                    time: '45m ago • Expressway Corridor',
-                    title: 'Joint Police & LASTMA Command impounds 14 commercial vehicles for picking outside extended bus stops!',
-                    content: 'The newly commissioned Joint Police & LASTMA Enforcement Command compound (Zone 2) along the expressway has launched a massive 24/7 clampdown! Officers wearing their authentic cream and wine uniforms impounded 14 Danfo buses and 3 private cars for one-way driving and blocking road curbs outside the extended 22-meter bus stops! Motorists can only bail impounded vehicles at the station counter for ₦15,000 fine.',
-                    badge: 'HOT GIST',
-                    comments: [
-                      { user: '@danfo_pilot_01', text: 'Those LASTMA officers in wine trousers don come again o! Make nobody pass one-way!' },
-                      { user: '@mama_titilayo', text: 'Good for them! Some drivers dey pack for middle of road dey load passenger!' }
-                    ]
-                  },
-                  {
-                    id: 'post-3',
-                    category: '🚏 STREET DRAMA',
-                    categoryColor: 'bg-amber-500/20 text-amber-400 border-amber-500/40',
-                    time: '2h ago • Oshodi Bus Stop',
-                    title: 'Agbero union fight scatters Oshodi bus stop over ₦100 ticket; 3 Keke tricycles blocked!',
-                    content: 'Commuters were stranded for over 40 minutes at Oshodi bus stop after agbero ticket boys engaged in a heated brawl over unpaid ₦100 loading levies! Agitated crowd spilled into the main expressway blocking traffic, while 3 Keke Napep tricycles were stuck at the curb. Conductor reportedly collected fare from 12 passengers and ran into the market!',
-                    badge: 'VIRAL',
-                    comments: [
-                      { user: '@oshodi_lord', text: 'Everyday na normal routine for Oshodi! Conductor run with money is a classic!' }
-                    ]
-                  },
-                  {
-                    id: 'post-4',
-                    category: '⛽ FUEL WATCH',
-                    categoryColor: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40',
-                    time: '4h ago • Maryland / Ikeja Along',
-                    title: 'Petrol pump price reaches ₦950/Litre; Danfo drivers announce new minimum fare of ₦800!',
-                    content: 'Fuel queues have stretched from Mobil filling station down to Maryland junction as pump price climbed to ₦950 per litre. Lagos Danfo drivers union Chairman has announced that transport fare from Ikeja Along to CMS is now ₦800 flat. "No enter our bus if you get ₦1,000 note without change!"',
-                    badge: 'TRENDING',
-                    comments: [
-                      { user: '@poor_commuter', text: 'My salary don finish for transport fare! God abeg save us!' }
-                    ]
-                  },
-                  {
-                    id: 'post-5',
-                    category: '🔥 COMEDY',
-                    categoryColor: 'bg-purple-500/20 text-purple-400 border-purple-500/40',
-                    time: '6h ago • Ojuelegba Bridge',
-                    title: 'Passenger jumps down from moving Danfo because conductor refused to return ₦200 change!',
-                    content: 'A hilarious video is trending showing a passenger jumping out of a moving Danfo bus at Ojuelegba bridge after shouting "Conductor, give me my change!" for 5 kilometers. The conductor threw a ₦200 note onto the road and the passenger picked it up while dusting his trousers!',
-                    badge: 'MEME',
-                    comments: [
-                      { user: '@funny_lagosian', text: 'Lagos no be place for the weak! He collect his complete ₦200!' }
-                    ]
-                  }
-                ].map((post) => {
+              {/* Dual Feed List: Live Player-Reactive Headlines + Curated Lagos Street Gist */}
+              <div className="flex-1 overflow-y-auto px-3.5 py-3.5 space-y-3.5">
+                {combinedTundaFeed.map((post) => {
                   const isLiked = !!tundaLiked[post.id];
-                  const likes = tundaLikesCount[post.id] || 25000;
+                  const likes = tundaLikesCount[post.id] ?? post.baseLikes;
+                  const catStyle = getTundaCategoryStyles(post.category);
 
                   return (
-                    <div key={post.id} className="bg-stone-900/90 border border-stone-800 rounded-2xl p-3 shadow-lg flex flex-col gap-2">
-                      {/* Post Header */}
-                      <div className="flex items-center justify-between text-[9px] font-mono">
-                        <span className={`px-2 py-0.5 rounded-full border text-[8.5px] font-black uppercase ${post.categoryColor}`}>
-                          {post.category}
+                    <article
+                      key={post.id}
+                      className={`bg-[#14141C] rounded-2xl p-3.5 border flex flex-col gap-2.5 shadow-lg ${
+                        post.isDynamic
+                          ? 'border-amber-400/35 ring-1 ring-amber-400/10'
+                          : 'border-white/10'
+                      }`}
+                    >
+                      {/* 1. Meta Row */}
+                      <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-full border text-[8.5px] font-bold uppercase tracking-wide shrink-0 ${catStyle.pillClass}`}
+                          >
+                            {post.category}
+                          </span>
+                          {post.statusBadge && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-md text-[8px] font-bold uppercase tracking-wider shrink-0 ${
+                                post.statusBadge === 'BREAKING • LIVE'
+                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
+                                  : post.statusBadge === 'SPOTTED'
+                                  ? 'bg-amber-400/15 text-amber-300 border border-amber-400/30'
+                                  : 'bg-white/5 text-stone-300 border border-white/10'
+                              }`}
+                            >
+                              {post.statusBadge}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-stone-400 truncate text-right">
+                          {post.timeLabel} • {post.location}
                         </span>
-                        <span className="text-stone-400">{post.time}</span>
                       </div>
 
-                      {/* Title */}
-                      <h3 className="text-xs font-bold text-amber-300 leading-snug">
+                      {/* 2. Headline (Max 2 Lines, Bold High-Contrast) */}
+                      <h3 className="text-[13px] font-bold text-stone-50 leading-snug line-clamp-2">
                         {post.title}
                       </h3>
 
-                      {/* Content */}
-                      <p className="text-[10px] text-stone-300 leading-relaxed">
+                      {/* 3. Concise 2-Sentence Street Gist */}
+                      <p className="text-[11px] text-stone-300 leading-relaxed">
                         {post.content}
                       </p>
 
-                      {/* Comment Preview */}
-                      <div className="bg-stone-950/80 rounded-xl p-2 border border-stone-800/80 space-y-1">
-                        <div className="text-[8.5px] font-mono text-stone-400 font-bold uppercase tracking-wider flex items-center gap-1">
-                          <MessageCircle className="w-2.5 h-2.5 text-stone-400" />
-                          Top Lagos Comments:
-                        </div>
-                        {post.comments.map((c, ci) => (
-                          <div key={ci} className="text-[9px] text-stone-300">
-                            <span className="font-bold text-amber-400">{c.user}: </span>
-                            <span>{c.text}</span>
+                      {/* 4. Compact Inset Street Comments Box */}
+                      {post.comments.length > 0 && (
+                        <div className="bg-[#0A0A0F] rounded-xl px-3 py-2 border border-white/5 space-y-1.5">
+                          <div className="text-[8.5px] font-mono text-stone-400 font-bold uppercase tracking-wider flex items-center gap-1">
+                            <MessageCircle className="w-2.5 h-2.5 text-amber-400/80" />
+                            <span>Street Replies</span>
                           </div>
-                        ))}
-                      </div>
+                          {post.comments.slice(0, 2).map((c, ci) => (
+                            <div key={ci} className="text-[10px] text-stone-300 leading-snug">
+                              <span className="font-semibold text-amber-300">{c.user} </span>
+                              <span className="text-stone-300">{c.text}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
-                      {/* Action Buttons */}
-                      <div className="flex items-center justify-between pt-1 border-t border-stone-800/80 text-[10px] font-mono">
+                      {/* 5. Footer Action Bar */}
+                      <div className="flex items-center justify-between pt-2 border-t border-white/10 text-[10px] font-mono">
                         <button
                           onClick={() => {
                             soundEngine.playCoin();
-                            setTundaLiked((prev) => ({ ...prev, [post.id]: !prev[post.id] }));
-                            setTundaLikesCount((prev) => ({
-                              ...prev,
-                              [post.id]: (prev[post.id] || 25000) + (isLiked ? -1 : 1),
-                            }));
+                            toggleTundaLike(post.id, post.baseLikes);
                           }}
                           className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-all active:scale-95 ${
                             isLiked
-                              ? 'bg-rose-500/20 border-rose-500 text-rose-300'
-                              : 'bg-stone-800/60 border-stone-700 text-stone-400 hover:text-white'
+                              ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                              : 'bg-white/5 border-white/10 text-stone-300 hover:text-white hover:bg-white/10'
                           }`}
                         >
-                          <Heart className={`w-3 h-3 ${isLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
-                          <span className="tabular-nums font-bold">{likes.toLocaleString()}</span>
+                          <Heart className={`w-3 h-3 ${isLiked ? 'fill-rose-400 text-rose-400' : ''}`} />
+                          <span className="tabular-nums font-bold">{formatCompactCount(likes)}</span>
                         </button>
 
                         <button
                           onClick={() => {
                             soundEngine.playHorn(false);
-                            addFeedMessage(`📢 TUNDAHEADLOT SHARED: "${post.title}"`);
+                            addFeedMessage(`📢 TUNDEHEADBUTT SHARED: "${post.title}"`);
                           }}
-                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 active:scale-95 text-[9px] font-bold"
+                          className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-300 active:scale-95 text-[10px] font-bold transition-colors"
                         >
                           <Share2 className="w-3 h-3" />
                           <span>Share Gossip</span>
                         </button>
                       </div>
-                    </div>
+                    </article>
                   );
                 })}
               </div>
