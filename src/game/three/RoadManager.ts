@@ -995,16 +995,16 @@ export class RoadManager {
           });
         });
 
-        // 5. Massive Green Lagos State Highway Overhead Gantry (spanning 28m)
+        // 5. Massive Green Lagos State Highway Overhead Gantry (spanning 28m, raised cleanly above 6.4m traffic lights)
         const gantryGroup = new THREE.Group();
         gantryGroup.position.set(0, 0, -14.5);
 
         [-14.5, 14.5].forEach((gx) => {
           const pole = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.18, 0.22, 6.6, 10),
+            new THREE.CylinderGeometry(0.18, 0.24, 11.4, 10),
             this.sharedConcreteDividerMat
           );
-          pole.position.set(gx, 3.3, 0);
+          pole.position.set(gx, 5.7, 0);
           gantryGroup.add(pole);
         });
 
@@ -1013,7 +1013,7 @@ export class RoadManager {
           this.sharedConcreteDividerMat
         );
         crossbar.rotation.z = Math.PI / 2;
-        crossbar.position.set(0, 6.3, 0);
+        crossbar.position.set(0, 11.1, 0);
         gantryGroup.add(crossbar);
 
         const gantrySignTex = this.getCachedTexture('highway-gantry-tmb', () =>
@@ -1027,7 +1027,7 @@ export class RoadManager {
           new THREE.BoxGeometry(24.0, 2.5, 0.14),
           new THREE.MeshBasicMaterial({ map: gantrySignTex })
         );
-        gantrySignBoard.position.set(0, 4.8, 0);
+        gantrySignBoard.position.set(0, 9.6, 0);
         gantryGroup.add(gantrySignBoard);
 
         group.add(gantryGroup);

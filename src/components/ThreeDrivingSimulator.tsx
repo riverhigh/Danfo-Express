@@ -3104,7 +3104,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       // 5A-3. PASSENGER BUS-STOP DELAY -> ANGST & PIDGIN CURSING (Onboard + Waiting Commuters)
       if (!isStoryDriveActive && !sim.finished) {
         const onboardList = currentGameState.bus.passengers || [];
-        const isStalling = sim.isSteppedDown || sim.speed < 18;
+        const tlAhead = engineRef.current?.getStreetNavigationTelemetry()?.trafficLightAhead;
+        const waitingAtTrafficLight = Boolean(
+          tlAhead &&
+            tlAhead.hasLightAhead &&
+            (tlAhead.state === 'RED' || tlAhead.state === 'YELLOW') &&
+            tlAhead.distanceToStopLineM <= 28 &&
+            tlAhead.distanceToStopLineM >= -6 &&
+            !sim.isSteppedDown
+        );
+        const isStalling = !waitingAtTrafficLight && !sim.isBoarding && (sim.isSteppedDown || sim.speed < 8);
         if (onboardList.length > 0) {
           onboardList.forEach((p) => {
             if (alightedProcessedIdsRef.current.has(p.id) || overrunProcessedRef.current.has(p.id)) return;
@@ -3115,9 +3124,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   (p.destination && j.name.toLowerCase().includes(p.destination.toLowerCase()))
             );
             const distToDest = destJ ? Math.max(0, destJ.distanceMarkerMeters - sim.distanceTraveled) : 999;
-            if (distToDest > 45) {
+            if (distToDest > 45 && !waitingAtTrafficLight && !sim.isBoarding) {
               const prevElapsed = paxDelayAccRef.current[p.id] ?? (p.rideElapsedSec || 0);
-              const mult = sim.isSteppedDown ? 1.55 : sim.speed < 5 ? 1.35 : sim.speed < 18 ? 1.0 : 0.45;
+              const mult = sim.isSteppedDown ? 1.0 : sim.speed < 4 ? 0.85 : sim.speed < 10 ? 0.45 : 0.16;
               paxDelayAccRef.current[p.id] = prevElapsed + dt * mult;
             }
           });
@@ -3128,10 +3137,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const nextAngstyUids: string[] = [];
         if (upcomingStop && !upcomingStop.cleared && upcomingStop.waitingPassengersCount > 0) {
           const distToStop = upcomingStop.distanceMarkerMeters - sim.distanceTraveled;
-          if (distToStop > 22 && distToStop < 190 && (sim.speed < 14 || sim.isSteppedDown)) {
+          if (!waitingAtTrafficLight && distToStop > 24 && distToStop < 165 && (sim.speed < 6 || sim.isSteppedDown)) {
             const wasted = (stopWasteAccRef.current[upcomingStop.uid] || 0) + dt;
             stopWasteAccRef.current[upcomingStop.uid] = wasted;
-            if (wasted >= 7.0) {
+            if (wasted >= 18.0) {
               nextAngstyUids.push(upcomingStop.uid);
             }
           } else {
@@ -3156,6 +3165,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               quote: string;
               level: 'ANGSTY' | 'FURIOUS';
             } | null = null;
+            const speakerComfortMult = currentGameState.bus.upgrades.roofMegaSpeakers ? 0.65 : 1.0;
 
             const updatedPax = onboardList.map((p) => {
               const elapsed = paxDelayAccRef.current[p.id] ?? (p.rideElapsedSec || 0);
@@ -3166,21 +3176,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     (p.destination && j.name.toLowerCase().includes(p.destination.toLowerCase()))
               );
               const distToDest = destJ ? Math.max(0, destJ.distanceMarkerMeters - sim.distanceTraveled) : 999;
-              const wastingTime = distToDest > 45 && (isStalling || elapsed > 26);
+              const stallingTooLong = distToDest > 45 && isStalling && elapsed > 45;
+              const rideOvertime = distToDest > 45 && elapsed > 140;
 
-              if (!wastingTime && elapsed <= 26) {
+              if (!stallingTooLong && !rideOvertime) {
                 return p;
               }
 
-              const drainPerSec =
-                sim.isSteppedDown ? 2.6 : sim.speed < 5 ? 2.1 : sim.speed < 18 ? 1.4 : elapsed > 34 ? 1.3 : 0;
+              const baseDrain = stallingTooLong
+                ? sim.isSteppedDown
+                  ? 1.1
+                  : sim.speed < 4
+                  ? 0.85
+                  : 0.45
+                : 0.28;
+              const drainPerSec = baseDrain * speakerComfortMult;
               if (drainPerSec <= 0) return p;
 
               anyPatienceOrMoodChanged = true;
               const nextPat = Math.max(0, p.patience - drainPerSec * stepSec);
               const nextLevel: 'CALM' | 'ANGSTY' | 'FURIOUS' =
-                nextPat < 36 ? 'FURIOUS' : nextPat < 70 ? 'ANGSTY' : 'CALM';
-              const nextSat: Passenger['satisfaction'] = nextPat >= 70 ? 'HAPPY' : nextPat >= 35 ? 'NEUTRAL' : 'ANGRY';
+                nextPat < 32 ? 'FURIOUS' : nextPat < 65 ? 'ANGSTY' : 'CALM';
+              const nextSat: Passenger['satisfaction'] = nextPat >= 65 ? 'HAPPY' : nextPat >= 32 ? 'NEUTRAL' : 'ANGRY';
 
               if (nextPat <= 0) {
                 bailedIds.add(p.id);
@@ -3188,7 +3205,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
               let nextSpeech = p.lastSpeech;
               let nextLastAngst = p.lastAngstAtSec ?? -99;
-              if (nextLevel !== 'CALM' && elapsed - nextLastAngst >= 7.5 && !bailedIds.has(p.id)) {
+              if (nextLevel !== 'CALM' && elapsed - nextLastAngst >= 18 && !bailedIds.has(p.id)) {
                 nextLastAngst = elapsed;
                 const stopLabel = destJ ? destJ.name : p.destination;
                 const angstyQuotes = [
@@ -3203,7 +3220,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 ];
                 const pool = nextLevel === 'FURIOUS' ? furiousQuotes : angstyQuotes;
                 nextSpeech = pool[Math.floor(Math.random() * pool.length)];
-                if (!newlyCursedSample && nowMs - lastCurseBubbleAtRef.current > 6500) {
+                if (!newlyCursedSample && nowMs - lastCurseBubbleAtRef.current > 12000) {
                   newlyCursedSample = {
                     speaker: p.name,
                     destination: stopLabel,
@@ -3269,7 +3286,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 },
               }));
             } else if (anyPatienceOrMoodChanged) {
-              sim.comfort = Math.max(15, sim.comfort - 0.6);
+              sim.comfort = Math.max(15, sim.comfort - 0.35);
               currentGameState.bus = { ...currentGameState.bus, passengers: updatedPax };
               setGameState((prev) => ({
                 ...prev,
@@ -3281,12 +3298,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             }
           }
 
-          // Waiting stop frustration if stalling outside an upcoming stop > 14s
+          // Waiting stop frustration if stalling outside an upcoming stop > 30s
           if (nextAngstyUids.length > 0 && upcomingStop) {
             const wastedSec = stopWasteAccRef.current[upcomingStop.uid] || 0;
-            if (wastedSec >= 14.0) {
-              stopWasteAccRef.current[upcomingStop.uid] = 7.2; // Keep angsty & repeat every ~7s
-              if (nowMs - lastCurseBubbleAtRef.current > 6500) {
+            if (wastedSec >= 30.0) {
+              stopWasteAccRef.current[upcomingStop.uid] = 14.0; // Keep angsty & repeat every ~16s
+              if (nowMs - lastCurseBubbleAtRef.current > 12000) {
                 lastCurseBubbleAtRef.current = nowMs;
                 const stopQuote = 'Oga come pick us na! Sun dey burn us for bus stop, you dey dull!';
                 setActiveCurseBubble({

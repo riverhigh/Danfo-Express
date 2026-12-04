@@ -1566,7 +1566,6 @@ export class ThreeDrivingEngine {
 
     const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 });
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
-    const carBodyMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 });
     const officerMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 });
     const skinMat = new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.7 });
 
@@ -1583,24 +1582,20 @@ export class ThreeDrivingEngine {
         group.add(cone, stripe);
       });
 
-      // Parked NPF Patrol Van on shoulder
-      const van = new THREE.Group();
-      van.position.set(-7.8, 0.65, 2.5);
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.1, 4.1), carBodyMat);
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.68, 2.4), whiteMat);
-      cabin.position.set(0, 0.85, -0.2);
-      const lightBarL = new THREE.Mesh(
-        new THREE.BoxGeometry(0.65, 0.18, 0.28),
+      // Parked NPF Patrol Car on shoulder with 4 visible wheels, rims & flashing lightbar
+      const patrolCar = this.createProceduralPoliceCar();
+      patrolCar.position.set(-7.8, 0.02, 2.5);
+      patrolCar.rotation.y = Math.PI * 0.06;
+      group.add(patrolCar);
+
+      const lightBarL = (patrolCar.userData.lightBarL as THREE.Mesh) || new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 0.12, 0.18),
         new THREE.MeshBasicMaterial({ color: 0x2563eb })
       );
-      lightBarL.position.set(-0.35, 1.28, 0.2);
-      const lightBarR = new THREE.Mesh(
-        new THREE.BoxGeometry(0.65, 0.18, 0.28),
+      const lightBarR = (patrolCar.userData.lightBarR as THREE.Mesh) || new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 0.12, 0.18),
         new THREE.MeshBasicMaterial({ color: 0xef4444 })
       );
-      lightBarR.position.set(0.35, 1.28, 0.2);
-      van.add(hull, cabin, lightBarL, lightBarR);
-      group.add(van);
 
       // Uniformed Police Officer at cone line
       const officer = new THREE.Group();
@@ -1920,16 +1915,16 @@ export class ThreeDrivingEngine {
         group.add(bumpMesh);
       }
 
-      // Overhead gantry signs on every other segment
+      // Overhead gantry signs on every other segment (elevated cleanly above 6.4m traffic lights)
       if (i % 2 === 1) {
         const signTex = createSignboardTexture('LAGOS–IBADAN EXPRESSWAY', 'IKEJA → OSHODI → YABA → CMS', '#047857');
         const sign = new THREE.Mesh(new THREE.BoxGeometry(22, 3.2, 0.35), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.35 }));
-        sign.position.set(0, 8.0, 0);
+        sign.position.set(0, 10.2, 0);
         group.add(sign);
 
         [-14.5, 14.5].forEach((px) => {
-          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 8.2), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65 }));
-          pillar.position.set(px, 4.1, 0);
+          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 10.4), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65 }));
+          pillar.position.set(px, 5.2, 0);
           group.add(pillar);
         });
       }
@@ -2224,13 +2219,13 @@ export class ThreeDrivingEngine {
         group.add(exitChev);
       });
 
-      // 6. Overhead Intersection Entrance & Rejoin Signboards
+      // 6. Overhead Intersection Entrance & Rejoin Signboards (raised above traffic lights)
       const entrySignTex = createSignboardTexture(sc.name.toUpperCase(), sc.subtitle, '#15803d');
       const entrySign = new THREE.Mesh(
         new THREE.BoxGeometry(11.5, 2.3, 0.32),
         new THREE.MeshStandardMaterial({ map: entrySignTex, roughness: 0.3 })
       );
-      entrySign.position.set(sideSign * 17.5, 6.4, sc.startZ - 10);
+      entrySign.position.set(sideSign * 17.5, 8.8, sc.startZ - 10);
       group.add(entrySign);
 
       const exitSignTex = createSignboardTexture('↩ REJOIN MAIN EXPRESSWAY', 'MERGE BACK ONTO LAGOS CORRIDOR', '#0284c7');
@@ -2238,7 +2233,7 @@ export class ThreeDrivingEngine {
         new THREE.BoxGeometry(9.5, 2.0, 0.3),
         new THREE.MeshStandardMaterial({ map: exitSignTex, roughness: 0.3 })
       );
-      exitSign.position.set(sideSign * 20.5, 5.8, sc.endZ - 6);
+      exitSign.position.set(sideSign * 20.5, 8.2, sc.endZ - 6);
       group.add(exitSign);
 
       // 7. Dense Urban District Buildings along the Shortcut Street (skip crossroadZ gap so players drive straight through!)
@@ -2327,7 +2322,7 @@ export class ThreeDrivingEngine {
         new THREE.BoxGeometry(22, 3.2, 0.45),
         new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.3 })
       );
-      mainBanner.position.set(sideSign * 7.5, 8.2, -8);
+      mainBanner.position.set(sideSign * 7.5, 9.8, -8);
       group.add(mainBanner);
 
       // Dedicated Ramp Entrance "3RD MAINLAND BRIDGE - LOCKED / ROAD CLOSED" Gantry
@@ -8674,73 +8669,87 @@ export class ThreeDrivingEngine {
     const blueStripeMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.3 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x050812, roughness: 0.05, transparent: true, opacity: 0.7 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.1, metalness: 0.95 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x1f2124, roughness: 0.8 });
     const headlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const taillightMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
 
     const carW = 1.95;
     const carL = 4.6;
-    const tireR = 0.35;
+    const tireR = 0.38;
 
     // Body & Cabin
     const body = new THREE.Mesh(new THREE.BoxGeometry(carW, 0.52, carL), whiteMat);
-    body.position.set(0, tireR + 0.3, 0);
+    body.position.set(0, tireR + 0.32, 0);
     police.add(body);
 
     // Police Blue Side Stripes
     [-carW / 2 - 0.01, carW / 2 + 0.01].forEach((sx) => {
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, carL * 0.92), blueStripeMat);
-      stripe.position.set(sx, tireR + 0.32, 0);
+      stripe.position.set(sx, tireR + 0.34, 0);
       police.add(stripe);
     });
 
     const cabin = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.82, 0.54, carL * 0.52), whiteMat);
-    cabin.position.set(0, tireR + 0.75, -0.15);
+    cabin.position.set(0, tireR + 0.77, -0.15);
     police.add(cabin);
 
     // Windshields
     const ws = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.78, 0.52, 0.04), glassMat);
-    ws.position.set(0, tireR + 0.72, 0.92);
+    ws.position.set(0, tireR + 0.74, 0.92);
     ws.rotation.x = -0.35;
     police.add(ws);
 
     // ROOF EMERGENCY STROBE LIGHTBAR (Flashing Red & Blue)
     const lightbarBase = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.22), chromeMat);
-    lightbarBase.position.set(0, tireR + 1.05, -0.15);
+    lightbarBase.position.set(0, tireR + 1.07, -0.15);
     police.add(lightbarBase);
 
     const blueStrobe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.18), new THREE.MeshBasicMaterial({ color: 0x0284c7 }));
-    blueStrobe.position.set(-0.24, tireR + 1.12, -0.15);
+    blueStrobe.position.set(-0.24, tireR + 1.14, -0.15);
     police.add(blueStrobe);
 
     const redStrobe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.18), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-    redStrobe.position.set(0.24, tireR + 1.12, -0.15);
+    redStrobe.position.set(0.24, tireR + 1.14, -0.15);
     police.add(redStrobe);
 
-    // 4 Wheels
-    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.24, 16);
+    // 4 Protruding Tyres with Bright Alloy Rims & Center Hubs (clearly visible day & night)
+    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.28, 18);
     wheelGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(tireR * 0.62, tireR * 0.62, 0.3, 16);
+    rimGeo.rotateZ(Math.PI / 2);
+    const hubGeo = new THREE.CylinderGeometry(tireR * 0.24, tireR * 0.24, 0.315, 10);
+    hubGeo.rotateZ(Math.PI / 2);
+    const wheelRubberMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.75, metalness: 0.08 });
+    const hubMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.8 });
+
     [
-      [-carW / 2 - 0.01, 1.35],
-      [carW / 2 + 0.01, 1.35],
-      [-carW / 2 - 0.01, -1.35],
-      [carW / 2 + 0.01, -1.35],
+      [-carW / 2 - 0.06, 1.38],
+      [carW / 2 + 0.06, 1.38],
+      [-carW / 2 - 0.06, -1.38],
+      [carW / 2 + 0.06, -1.38],
     ].forEach(([wx, wz]) => {
-      const wheel = new THREE.Mesh(wheelGeo, tireMat);
-      wheel.position.set(wx, tireR, wz);
-      police.add(wheel);
+      const wheelGroup = new THREE.Group();
+      wheelGroup.position.set(wx, tireR, wz);
+      wheelGroup.add(
+        new THREE.Mesh(wheelGeo, wheelRubberMat),
+        new THREE.Mesh(rimGeo, chromeMat),
+        new THREE.Mesh(hubGeo, hubMat)
+      );
+      police.add(wheelGroup);
     });
 
     // Lights
     [-0.7, 0.7].forEach((lx) => {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.05), headlightMat);
-      hl.position.set(lx, tireR + 0.38, carL / 2 + 0.02);
+      hl.position.set(lx, tireR + 0.4, carL / 2 + 0.02);
       police.add(hl);
 
       const tl = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.05), taillightMat);
-      tl.position.set(lx, tireR + 0.4, -carL / 2 - 0.02);
+      tl.position.set(lx, tireR + 0.42, -carL / 2 - 0.02);
       police.add(tl);
     });
+
+    police.userData.lightBarL = blueStrobe;
+    police.userData.lightBarR = redStrobe;
 
     return police;
   }
