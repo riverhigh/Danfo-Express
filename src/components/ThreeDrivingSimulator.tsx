@@ -14,6 +14,7 @@ import { MechanicServiceModal } from './MechanicServiceModal';
 import { PoliceLastmaModal } from './PoliceLastmaModal';
 import { BoutiqueWardrobeModal } from './BoutiqueWardrobeModal';
 import { LoungeModal, LoungeMenuItem } from './LoungeModal';
+import { HousingAgencyModal } from './HousingAgencyModal';
 import { MultiplayerLiveHud } from './MultiplayerLiveHud';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
 import {
@@ -29,6 +30,8 @@ import {
   JERRYCAN_BLACKMARKET_REFILL_PER_LITER,
   BOUTIQUE_LOCATION_METERS,
   LOUNGE_LOCATION_METERS,
+  HOUSING_AGENCY_LOCATION,
+  HOUSING_AGENCY_FEE_NAIRA,
   PLAYER_OUTFITS,
   CONDUCTOR_ROSTER,
   REPAIR_KIT_ITEM_ID,
@@ -146,6 +149,7 @@ interface ThreeDrivingSimulatorProps {
   onBuyOutfit?: (outfit: PlayerOutfit) => boolean;
   homeTierIndex?: number;
   unlockedHouses?: string[];
+  onRentHouseViaAgency?: (houseId: string, payFrom: 'WALLET' | 'BANK') => boolean;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -177,6 +181,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onBuyOutfit,
   homeTierIndex = 0,
   unlockedHouses = ['FACE_ME_I_SLAP_YOU'],
+  onRentHouseViaAgency,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -227,6 +232,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     locationName: string;
     z: number;
   } | null>(null);
+  const [parkedHousingAgency, setParkedHousingAgency] = useState<{
+    id: string;
+    name: string;
+    locationName: string;
+    z: number;
+  } | null>(null);
+  const parkedHousingAgencyRef = useRef<{
+    id: string;
+    name: string;
+    locationName: string;
+    z: number;
+  } | null>(null);
+  const [isHousingAgencyOpen, setIsHousingAgencyOpen] = useState<boolean>(false);
+  const houseAutoEnterCooldownRef = useRef<number>(0);
+  const agencyAutoEnterCooldownRef = useRef<number>(0);
   const homeTierIndexRef = useRef<number>(homeTierIndex);
   const unlockedHousesRef = useRef<string[]>(unlockedHouses);
   useEffect(() => {
@@ -235,6 +255,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   useEffect(() => {
     unlockedHousesRef.current = unlockedHouses;
   }, [unlockedHouses]);
+  useEffect(() => {
+    if (!isOverlayOpen) {
+      houseAutoEnterCooldownRef.current = Date.now() + 5000;
+    }
+  }, [isOverlayOpen]);
   const [activeCurseBubble, setActiveCurseBubble] = useState<{
     id: number;
     speaker: string;
@@ -441,7 +466,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'BOUTIQUE'
       | 'LOUNGE'
       | 'MOBILE_TOILET'
-      | 'HOUSE';
+      | 'HOUSE'
+      | 'HOUSING_AGENCY';
     name: string;
     data?: any;
   } | null>(null);
@@ -461,7 +487,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'BOUTIQUE'
       | 'LOUNGE'
       | 'MOBILE_TOILET'
-      | 'HOUSE';
+      | 'HOUSE'
+      | 'HOUSING_AGENCY';
     name: string;
     data?: any;
   } | null>(null);
@@ -513,6 +540,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isMechanicModalOpen ||
       isPoliceModalOpen ||
       isLoungeOpen ||
+      isHousingAgencyOpen ||
       activeNpc ||
       activeCheckpointBribe ||
       activeMarketVendor ||
@@ -520,8 +548,51 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       towOverlayText
   );
   const hideDrivingHudRef = useRef<boolean>(false);
+  const mpConnected = useMultiplayerStore((s) => s.connected);
+  const mpActiveServerId = useMultiplayerStore((s) => s.activeServerId);
+  const mpRoomSnapshot = useMultiplayerStore((s) => s.roomSnapshot);
+  const latestStopClaimed = useMultiplayerStore((s) => s.latestStopClaimed);
   const latestMpInteraction = useMultiplayerStore((s) => s.latestInteraction);
   const lastHandledInteractionIdRef = useRef<string | null>(null);
+  const lastHandledStopClaimRef = useRef<typeof latestStopClaimed>(null);
+
+  useEffect(() => {
+    if (!mpConnected || !mpActiveServerId || !mpRoomSnapshot?.stops?.length) return;
+    const stopMap = new Map(mpRoomSnapshot.stops.map((s) => [s.uid, s]));
+    const applyServerStops = (junctions: JunctionStop[]) =>
+      junctions.map((j) => {
+        const srv = stopMap.get(j.uid);
+        if (!srv) return j;
+        return {
+          ...j,
+          waitingPassengersCount: srv.waitingCount,
+          cleared: srv.waitingCount === 0,
+        };
+      });
+    gameStateRef.current = {
+      ...gameStateRef.current,
+      junctions: applyServerStops(gameStateRef.current.junctions || []),
+    };
+    setGameState((prev) => ({
+      ...prev,
+      junctions: applyServerStops(prev.junctions || []),
+    }));
+  }, [mpConnected, mpActiveServerId, mpRoomSnapshot?.stops, setGameState]);
+
+  useEffect(() => {
+    if (!latestStopClaimed) return;
+    if (lastHandledStopClaimRef.current === latestStopClaimed) return;
+    lastHandledStopClaimRef.current = latestStopClaimed;
+
+    const mp = useMultiplayerStore.getState();
+    if (latestStopClaimed.claimedByPlayerId !== mp.localPlayerId) {
+      soundEngine.playHorn(false);
+      addFeedMessage(
+        `🏃 ${latestStopClaimed.claimedByName} picked ${latestStopClaimed.countTaken} commuter(s) at ${latestStopClaimed.stopName} (${latestStopClaimed.remainingCount} left)!`
+      );
+    }
+    mp.dismissStopClaimed();
+  }, [latestStopClaimed, addFeedMessage]);
 
   useEffect(() => {
     if (!latestMpInteraction) return;
@@ -1174,6 +1245,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const cap = snap.bus.capacity || 14;
     const seatsFree = curPax.length < cap;
     const isKekeVehicle = snap.bus.id === 'KEKE_NAPEP';
+    const mpStateNow = useMultiplayerStore.getState();
+    const isOnlineNow = Boolean(mpStateNow.connected && mpStateNow.activeServerId);
+    const onlineFareMult = isOnlineNow ? 1.15 : 1.0;
 
     let effectSummary = '';
 
@@ -1202,74 +1276,75 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       effectSummary = `🚌 Bus Full (${curPax.length}/${cap}) · Alerted ${stopName} drop-offs!`;
       addFeedMessage(`🗣️ SHOUTED NEXT STOP: ${chosen} (${effectSummary})`);
     } else if (nearStop && hasDownstreamStops) {
-      // Case A: At or pulling up to a bus stop -> summon extra 3D commuters, auto-open door, & speed up boarding!
-      const nextCount = Math.min(14, (nearStop.waitingPassengersCount || 0) + shoutGain);
-      const updatedJunctions = juncs.map((j) =>
-        j.uid === nearStop.uid
-          ? { ...j, cleared: false, waitingPassengersCount: nextCount }
-          : j
-      );
-      gameStateRef.current = {
-        ...snap,
-        junctions: updatedJunctions,
-        hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 4),
-        needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 2) },
-      };
-      setGameState((prev) => ({
-        ...prev,
-        junctions: prev.junctions.map((j) =>
-          j.uid === nearStop.uid
-            ? { ...j, cleared: false, waitingPassengersCount: Math.min(14, (j.waitingPassengersCount || 0) + shoutGain) }
-            : j
-        ),
-        hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 4),
-        needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 2) },
-      }));
+      // Case A: At or pulling up to a bus stop -> luck-based shout roll!
+      const luckChance = snap.conductor.hasConductor
+        ? Math.min(0.78, 0.58 + ((rosterMatch?.shoutBonus || 2) - 2) * 0.08)
+        : 0.45;
+      const gotLucky = Math.random() <= luckChance;
 
-      engineRef.current?.triggerShoutAttract(nearStop.uid);
-      shoutAttractBoostRef.current = 4.0;
-
-      if (sim.speed <= 26 && !isKekeVehicle && sim.doorState === 'CLOSED') {
-        sim.doorState = 'OPEN';
-        setDoorState('OPEN');
-        soundEngine.playDoorSlide(true);
-      }
-
-      if (sim.speed <= 24) {
-        effectSummary = `🙋 +${shoutGain} Commuters Rushed Over at ${nearStop.name} (${nextCount} waiting — Boarding!)`;
+      if (!gotLucky) {
+        effectSummary = `🤷 Nobody came over at ${nearStop.name} — try shouting again or check the next stop!`;
+        addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
+        triggerCashToast(0, `🤷 No commuters answered at ${nearStop.name}`);
       } else {
-        effectSummary = `🙋 +${shoutGain} Commuters Waving at ${nearStop.name} (${nextCount} waiting — Slow down to board!)`;
+        const luckyGain = 1 + Math.floor(Math.random() * Math.max(1, shoutGain));
+        const nextCount = Math.min(14, (nearStop.waitingPassengersCount || 0) + luckyGain);
+        const updatedJunctions = juncs.map((j) =>
+          j.uid === nearStop.uid
+            ? { ...j, cleared: false, waitingPassengersCount: nextCount }
+            : j
+        );
+        gameStateRef.current = {
+          ...snap,
+          junctions: updatedJunctions,
+          hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 4),
+          needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 2) },
+        };
+        setGameState((prev) => ({
+          ...prev,
+          junctions: prev.junctions.map((j) =>
+            j.uid === nearStop.uid
+              ? { ...j, cleared: false, waitingPassengersCount: Math.min(14, (j.waitingPassengersCount || 0) + luckyGain) }
+              : j
+          ),
+          hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 4),
+          needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 2) },
+        }));
+
+        engineRef.current?.triggerShoutAttract(nearStop.uid);
+        shoutAttractBoostRef.current = 4.0;
+
+        if (sim.speed <= 26 && !isKekeVehicle && sim.doorState === 'CLOSED') {
+          sim.doorState = 'OPEN';
+          setDoorState('OPEN');
+          soundEngine.playDoorSlide(true);
+        }
+
+        if (sim.speed <= 24) {
+          effectSummary = `🍀 Lucky Shout! +${luckyGain} Commuters Rushed Over at ${nearStop.name} (${nextCount} waiting — Boarding!)`;
+        } else {
+          effectSummary = `🍀 Lucky Shout! +${luckyGain} Commuters Waving at ${nearStop.name} (${nextCount} waiting — Slow down!)`;
+        }
+        addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
+        triggerCashToast(0, `📢 +${luckyGain} Commuters Summoned at ${nearStop.name}!`);
       }
-      addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
-      triggerCashToast(0, `📢 +${shoutGain} Commuters Summoned at ${nearStop.name}!`);
     } else {
-      // Case B: Between stops -> roadside shout-hail pickup when rolling slowly (<35 km/h), plus boost upcoming stop
+      // Case B: Between stops -> luck-based roadside hail when rolling slowly (<35 km/h)
       const downstreamStops = juncs.filter((j) => j.distanceMarkerMeters > sim.distanceTraveled + 90);
       const canHailRoadsideNow =
         sim.speed <= 35 &&
         downstreamStops.length > 0 &&
         now - shoutHailCooldownRef.current > 4500;
+      const hailLuck = snap.conductor.hasConductor ? 0.44 : 0.30;
+      const luckyHail = canHailRoadsideNow && Math.random() <= hailLuck;
 
-      const updatedJunctions = targetStop && hasDownstreamStops
-        ? juncs.map((j) =>
-            j.uid === targetStop.uid
-              ? {
-                  ...j,
-                  cleared: false,
-                  waitingPassengersCount: Math.min(14, (j.waitingPassengersCount || 0) + (canHailRoadsideNow ? 1 : shoutGain)),
-                }
-              : j
-          )
-        : juncs;
-
-      if (targetStop) {
-        engineRef.current?.triggerShoutAttract(targetStop.uid);
-      }
-
-      if (canHailRoadsideNow) {
+      if (luckyHail) {
         shoutHailCooldownRef.current = now;
         const destStop = downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))];
-        const hailFare = activeShortcutMetaRef.current ? 400 : 300;
+        const hailFare = Math.max(
+          300,
+          Math.round(((activeShortcutMetaRef.current ? 400 : 300) * onlineFareMult) / 50) * 50
+        );
         const hailName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
         const newHailPax: Passenger = {
           id: `p-shout-${now}-${Math.random().toString(36).slice(2, 5)}`,
@@ -1302,7 +1377,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         gameStateRef.current = {
           ...snap,
           walletNaira: nextWallet,
-          junctions: updatedJunctions,
           bus: { ...snap.bus, passengers: nextPax },
           conductor: { ...snap.conductor, collectedCash: snap.conductor.collectedCash + hailFare },
           hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 5),
@@ -1316,35 +1390,58 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           return {
             ...prev,
             walletNaira: prev.walletNaira + hailFare,
-            junctions: updatedJunctions,
             conductor: { ...prev.conductor, collectedCash: prev.conductor.collectedCash + hailFare },
             bus: { ...prev.bus, passengers: [...pPax, newHailPax] },
             hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 5),
             needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 3) },
           };
         });
-        effectSummary = `🙋 ${hailName} heard you & hopped in → ${destStop.name} (+₦${hailFare})!`;
+        effectSummary = `🍀 Lucky Shout! ${hailName} hailed your bus → ${destStop.name} (+₦${hailFare})!`;
         triggerCashToast(hailFare, `+₦${hailFare} Shout Pickup (${hailName})`);
-        addFeedMessage(`🙋 SHOUT PICKUP: ${hailName} hailed your shout → ${destStop.name} (+₦${hailFare})!`);
+        addFeedMessage(`🙋 LUCKY SHOUT PICKUP: ${hailName} hailed you → ${destStop.name} (+₦${hailFare})!`);
       } else {
+        if (canHailRoadsideNow) {
+          shoutHailCooldownRef.current = now;
+        }
+        const luckyQueueAdd = targetStop && hasDownstreamStops && Math.random() < 0.45 ? 1 : 0;
+        const updatedJunctions =
+          luckyQueueAdd > 0 && targetStop
+            ? juncs.map((j) =>
+                j.uid === targetStop.uid
+                  ? {
+                      ...j,
+                      cleared: false,
+                      waitingPassengersCount: Math.min(14, (j.waitingPassengersCount || 0) + luckyQueueAdd),
+                    }
+                  : j
+              )
+            : juncs;
+
+        if (luckyQueueAdd > 0 && targetStop) {
+          engineRef.current?.triggerShoutAttract(targetStop.uid);
+        }
+
         gameStateRef.current = {
           ...snap,
           junctions: updatedJunctions,
-          hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 3),
-          needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 2) },
+          hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 2),
+          needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 1) },
         };
         setGameState((prev) => ({
           ...prev,
           junctions: updatedJunctions,
-          hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 3),
-          needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 2) },
+          hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 2),
+          needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 1) },
         }));
+
         const distAhead = targetStop ? Math.max(0, Math.round(targetStop.distanceMarkerMeters - sim.distanceTraveled)) : 0;
-        effectSummary =
-          sim.speed > 35
-            ? `📢 +${shoutGain} queued at ${stopName} (${distAhead}m ahead) · Slow <35 km/h for roadside hail!`
-            : `📢 +${shoutGain} Commuters queued at ${stopName} (${distAhead}m ahead)!`;
-        triggerCashToast(0, `📢 +${shoutGain} Waiting at ${stopName}!`);
+        if (luckyQueueAdd > 0) {
+          effectSummary = `🍀 +1 commuter heard you at ${stopName} (${distAhead}m ahead)!`;
+          triggerCashToast(0, `📢 +1 Waiting at ${stopName}!`);
+        } else {
+          effectSummary = `🤷 No commuters responded to your shout — keep rolling (${distAhead}m to ${stopName})!`;
+          triggerCashToast(0, `🤷 No shout bite this time`);
+        }
         addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
       }
     }
@@ -2355,6 +2452,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           } else if (target?.type === 'HOUSE') {
             onGoHome?.();
             return;
+          } else if (target?.type === 'HOUSING_AGENCY') {
+            setIsHousingAgencyOpen(true);
+            return;
           } else if (target?.type === 'BUS') {
             toggleStepDown();
             return;
@@ -2577,6 +2677,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     let telemetryAcc = 0;
     let boardingTimer = 0;
     let reverseBeepTimer = 0;
+    const isAndroidDevice = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 
     const loop = (currTime: number) => {
       if (hideDrivingHudRef.current) {
@@ -2872,7 +2973,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 ? downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))]
                 : currentGameState.junctions[currentGameState.junctions.length - 1];
             if (targetStop) {
-              const hailFare = shortcutInfo.corridorType === 'MARKET_ALLEY' ? 450 : 400;
+              const mpNowHail = useMultiplayerStore.getState();
+              const onlineHailMult = mpNowHail.connected && mpNowHail.activeServerId ? 1.15 : 1.0;
+              const baseHail = shortcutInfo.corridorType === 'MARKET_ALLEY' ? 450 : 400;
+              const hailFare = Math.max(300, Math.round((baseHail * onlineHailMult) / 50) * 50);
               const hailName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
               const newHailPax: Passenger = {
                 id: `p-hail-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -3069,17 +3173,38 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           };
           walkInteractTargetRef.current = newTarget;
           setWalkInteractTarget(newTarget);
-        } else if (entities.nearbyHouse) {
-          const h = entities.nearbyHouse;
-          const ownedList = unlockedHousesRef.current || ['FACE_ME_I_SLAP_YOU'];
-          const isOwned = h.tierIndex <= homeTierIndexRef.current || ownedList.includes(h.houseId);
+        } else if (entities.nearbyHousingAgency && (entities.nearbyHousingAgency.insideOffice || entities.nearbyHousingAgency.dist < 11)) {
+          const ag = entities.nearbyHousingAgency;
           const newTarget = {
-            type: 'HOUSE' as const,
-            name: h.name,
-            data: { ...h, isOwned },
+            type: 'HOUSING_AGENCY' as const,
+            name: ag.name,
+            data: ag,
           };
           walkInteractTargetRef.current = newTarget;
           setWalkInteractTarget(newTarget);
+          if (ag.insideOffice && Date.now() > agencyAutoEnterCooldownRef.current) {
+            agencyAutoEnterCooldownRef.current = Date.now() + 8000;
+            walkJoyRef.current.x = 0;
+            walkJoyRef.current.y = 0;
+            setWalkJoyVisual({ x: 0, y: 0 });
+            setIsHousingAgencyOpen(true);
+          }
+        } else if (entities.nearbyHouse) {
+          const h = entities.nearbyHouse;
+          const newTarget = {
+            type: 'HOUSE' as const,
+            name: h.name,
+            data: { ...h, isOwned: true },
+          };
+          walkInteractTargetRef.current = newTarget;
+          setWalkInteractTarget(newTarget);
+          if (h.dist < 1.85 && Date.now() > houseAutoEnterCooldownRef.current && onGoHome) {
+            houseAutoEnterCooldownRef.current = Date.now() + 6000;
+            walkJoyRef.current.x = 0;
+            walkJoyRef.current.y = 0;
+            setWalkJoyVisual({ x: 0, y: 0 });
+            onGoHome();
+          }
         } else if (entities.busDistance < 4.5) {
           const newTarget = {
             type: 'BUS' as const,
@@ -3136,17 +3261,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setParkedMobileToilet(null);
       }
 
-      // 3B-4. Player House Compound Pull-Up Detection across Mushin, Gbagada, Surulere & Lekki
+      // 3B-4. Active Player House Compound Pull-Up Detection
       const houseZone = engineRef.current ? engineRef.current.getIntersectingHouseZone() : null;
       if (houseZone && !sim.isSteppedDown && sim.speed < 8) {
         if (!parkedHouseRef.current || parkedHouseRef.current.houseId !== houseZone.houseId) {
           parkedHouseRef.current = houseZone;
           setParkedHouse(houseZone);
-          addFeedMessage(`🏠 OUTSIDE ${houseZone.name.toUpperCase()} (${houseZone.locationName}): Step out to walk inside your compound!`);
+          addFeedMessage(`🏠 OUTSIDE ${houseZone.name.toUpperCase()} (${houseZone.locationName}): Step out & walk right inside your house!`);
         }
       } else if (parkedHouseRef.current && (!houseZone || sim.isSteppedDown || sim.speed >= 8)) {
         parkedHouseRef.current = null;
         setParkedHouse(null);
+      }
+
+      // 3B-5. Eko Homes & Tenancy Agency Pull-Up Detection (z = 855m, Right Side -X)
+      const agencyZone = engineRef.current ? engineRef.current.getIntersectingHousingAgencyZone() : null;
+      if (agencyZone && !sim.isSteppedDown && sim.speed < 8) {
+        if (!parkedHousingAgencyRef.current || parkedHousingAgencyRef.current.id !== agencyZone.id) {
+          parkedHousingAgencyRef.current = agencyZone;
+          setParkedHousingAgency(agencyZone);
+          addFeedMessage(`🏢 ${agencyZone.name.toUpperCase()} (${agencyZone.z}m): Step out & walk inside to rent another house (₦${HOUSING_AGENCY_FEE_NAIRA.toLocaleString()} agency fee)!`);
+        }
+      } else if (parkedHousingAgencyRef.current && (!agencyZone || sim.isSteppedDown || sim.speed >= 8)) {
+        parkedHousingAgencyRef.current = null;
+        setParkedHousingAgency(null);
       }
 
       // 3C. OSHODI NPC BRT STATION DETECTION (THREE.Box3 Zone Intersection)
@@ -3578,6 +3716,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const stopBaseFare = Math.max(300, activeJ.averageFare || 300);
                   const tripFareMult = currentGameState.activeShift.fareMultiplier || 1.0;
                   const bargainMult = fareBargainModeRef.current === 'SURGE_BARGAIN' ? 1.2 : 1.0;
+                  const mpNowStop = useMultiplayerStore.getState();
+                  const onlineFareMult = mpNowStop.connected && mpNowStop.activeServerId ? 1.15 : 1.0;
 
                   let archMult = 1.0;
                   if (chosenArch === 'CORPORATE') archMult = 1.15;
@@ -3585,7 +3725,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   else if (chosenArch === 'STUDENT') archMult = 0.85;
                   else if (chosenArch === 'PREACHER') archMult = 1.15;
 
-                  const seatFare = Math.max(300, Math.round((stopBaseFare * tripFareMult * bargainMult * archMult) / 50) * 50);
+                  const seatFare = Math.max(
+                    300,
+                    Math.round((stopBaseFare * tripFareMult * bargainMult * archMult * onlineFareMult) / 50) * 50
+                  );
                   const fareToCharge = seatFare + cargoFee;
 
                   const noteRoll = Math.random();
@@ -3632,6 +3775,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                   remainingPassengers.push(newlyBoarded);
                   remainingWaiting = Math.max(0, remainingWaiting - 1);
+                  if (mpNowStop.connected && mpNowStop.activeServerId) {
+                    mpNowStop.claimStopPassengers(activeJ.uid, 1);
+                  }
 
                   if (!needsChange) {
                     cashCollected += fareToCharge;
@@ -4040,7 +4186,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // 5B. Police Checkpoint Rules: NO money collected in Daytime; Side Streets evade highway patrol; Night Patrol 50-50 settlement
+      // 5B. Police Checkpoint Rules: 50/50 inspection both Day & Night, avoidable by cutting corners into parallel side streets
       if (!sim.isSteppedDown && !activeCheckpointBribeRef.current && engineRef.current) {
         const nearbyCp = engineRef.current.getNearbyPoliceCheckpoint(sim.distanceTraveled);
         if (nearbyCp && !triggeredCheckpointsRef.current.has(nearbyCp.id)) {
@@ -4049,21 +4195,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           if (evadedViaSideStreet) {
             addFeedMessage(
-              `🕵️ CHECKPOINT EVADED: Bypassed ${nearbyCp.locationName} via parallel side street — zero delay!`
+              `🕵️ CHECKPOINT EVADED: Bypassed ${nearbyCp.locationName} by cutting through a side street — zero delay!`
             );
           } else if (hasRoadClearancePassRef.current) {
             addFeedMessage(
               `🛡️ PRIORITY CLEARANCE PASS (${nearbyCp.locationName}): Officers spotted your official sticker & waved you past!`
             );
-          } else if (!currentGameState.isNightTrip) {
-            addFeedMessage(
-              `🚔 DAYTIME CHECKPOINT (${nearbyCp.locationName}): Officers inspected papers & waved you through — no money collected in daytime!`
-            );
           } else {
             const demandsBribe = Math.random() < 0.5;
             if (!demandsBribe) {
               addFeedMessage(
-                `🚔 NIGHT PATROL CLEAR (${nearbyCp.locationName}): Officer checked headlamps & waved you past — carry go!`
+                `🚔 CHECKPOINT CLEAR (${nearbyCp.locationName}): 50/50 check passed — officers inspected your papers & waved you go!`
               );
             } else {
               const bribeChoices = [1500, 2000, 2500];
@@ -4081,7 +4223,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               });
               soundEngine.playSiren(false);
               addFeedMessage(
-                `🚨 NIGHT CHECKPOINT STOP (${nearbyCp.locationName}): Police asking for ₦${bribeAmount.toLocaleString()} settlement!`
+                `🚨 POLICE CHECKPOINT STOP (${nearbyCp.locationName}): Officers demanding ₦${bribeAmount.toLocaleString()} settlement!`
               );
             }
           }
@@ -4324,8 +4466,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // 6. Decoupled UI Telemetry at 4.5 Hz & Clock Sync (Only update React states that changed!)
-      if (telemetryAcc >= 0.22) {
+      // 6. Decoupled UI Telemetry (throttled slightly further on Android for buttery FPS)
+      if (telemetryAcc >= (isAndroidDevice ? 0.34 : 0.22)) {
         telemetryAcc = 0;
         const rSpeed = Math.round(sim.speed);
         const calcRPM = inp.isEngineRunning ? Math.round(800 + (sim.speed / 85) * 3500) : 0;
@@ -4865,6 +5007,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                 {/* Compact Inline Chips Row: Passengers & Boost */}
                 <div className="flex items-center flex-wrap gap-1.5">
+                  {mpConnected && mpActiveServerId && (
+                    <div
+                      className="h-6 px-2.5 rounded-full bg-emerald-950/95 border border-emerald-400/60 shadow flex items-center gap-1 text-[10px] font-black text-emerald-300"
+                      title="Connected Online: All passenger fares are +15% higher & bus stops are shared with rival drivers!"
+                    >
+                      <span>🌐 ONLINE · +15% FARES</span>
+                    </div>
+                  )}
                   {gameState.tutorialSafehouse?.active ? (
                     <div className="h-6 px-2.5 rounded-full bg-stone-950/90 border border-amber-400/35 shadow flex items-center gap-1 text-[10px] font-semibold text-amber-300">
                       <Car className="w-3 h-3 text-amber-400 shrink-0" />
@@ -5341,6 +5491,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
+          {/* Parked outside Eko Homes & Tenancy Agency Prompt */}
+          {parkedHousingAgency && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shrink-0">
+                  🏢
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-amber-400 uppercase tracking-wide truncate">
+                    🏢 {parkedHousingAgency.name} ({HOUSING_AGENCY_LOCATION.z}m)
+                  </div>
+                  <div className="text-[11px] text-white font-bold truncate">
+                    Step out &amp; walk inside to rent another house (₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()} fee)
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={toggleStepDown}
+                className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer shrink-0"
+              >
+                <span>🚶 STEP OUT</span>
+              </button>
+            </div>
+          )}
+
           {/* Parked outside 3D Palm Wine & Beer Lounge Prompt */}
           {parkedLounge && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
@@ -5494,7 +5669,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     const seatsLeft = Math.max(0, cap - curr);
                     const poachedCount = Math.min(3, seatsLeft);
                     if (poachedCount <= 0) return;
-                    const brtFare = Math.max(300, Math.round((350 * (gameState.activeShift.fareMultiplier || 1.0)) / 50) * 50);
+                    const onlineBrtMult = mpConnected && mpActiveServerId ? 1.15 : 1.0;
+                    const brtFare = Math.max(
+                      300,
+                      Math.round((350 * (gameState.activeShift.fareMultiplier || 1.0) * onlineBrtMult) / 50) * 50
+                    );
                     const newPax: Passenger[] = Array.from({ length: poachedCount }, (_, idx) => ({
                       id: `brt-poach-${Date.now()}-${idx}`,
                       name: ['Tunde', 'Ngozi', 'Kunle', 'Bisi'][idx % 4],
@@ -5792,16 +5971,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
+          {walkInteractTarget.type === 'HOUSING_AGENCY' && (
+            <button
+              onClick={() => setIsHousingAgencyOpen(true)}
+              className="px-6 py-3 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(250,204,21,0.6)] border-2 border-amber-200 flex items-center gap-2.5 cursor-pointer"
+            >
+              <span>🏢 TALK TO EKO HOUSING AGENT (₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()})</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
           {walkInteractTarget.type === 'HOUSE' && onGoHome && (
             <button
               onClick={onGoHome}
               className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.6)] border-2 border-emerald-200 flex items-center gap-2.5 cursor-pointer"
             >
-              <span>
-                {walkInteractTarget.data?.isOwned
-                  ? `🏠 WALK INTO ${walkInteractTarget.name.toUpperCase()}`
-                  : `🏠 INSPECT / MOVE TO ${walkInteractTarget.name.toUpperCase()}`}
-              </span>
+              <span>🏠 WALK INTO {walkInteractTarget.name.toUpperCase()}</span>
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
@@ -6742,6 +6926,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
         onHangoutFree={handleLoungeHangoutFree}
         onClose={() => setIsLoungeOpen(false)}
+      />
+
+      {/* 🏢 EKO HOMES & TENANCY AGENCY MODAL */}
+      <HousingAgencyModal
+        isOpen={isHousingAgencyOpen}
+        onClose={() => {
+          agencyAutoEnterCooldownRef.current = Date.now() + 8000;
+          setIsHousingAgencyOpen(false);
+        }}
+        currentHomeTierIndex={homeTierIndex}
+        walletNaira={gameState.walletNaira}
+        bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+        onRentHouse={(houseId, payFrom) =>
+          onRentHouseViaAgency ? onRentHouseViaAgency(houseId, payFrom) : false
+        }
       />
 
       {/* NPC Modal */}

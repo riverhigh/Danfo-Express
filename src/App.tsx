@@ -29,6 +29,12 @@ import {
   CONDUCTOR_ROSTER,
   DEFAULT_HOUSE,
   HOUSE_TIERS,
+  PLAYER_HOUSE_LOCATIONS,
+  HOUSING_AGENCY_FEE_NAIRA,
+  DANFO_TOTAL_PRICE_NAIRA,
+  DANFO_DOWN_PAYMENT_NAIRA,
+  DANFO_LOAN_REMAINING_NAIRA,
+  DANFO_WEEKLY_INSTALLMENT_NAIRA,
   DEFAULT_INVENTORY,
   DEFAULT_MESSAGES,
   DEFAULT_GAS_STATIONS,
@@ -93,6 +99,65 @@ import type { MultiplayerCompetitionMode } from './types/multiplayer';
 
 type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
 type SinglePlayerSubView = 'SHIFT_DISPATCH' | 'MISSIONS' | 'GARAGE';
+
+function computeOverdueRentInterest(params: {
+  rentDue: number;
+  nextRentDueDay: number;
+  lastRentInterestDay: number;
+  rentInterestTotalNaira: number;
+  dayNumber: number;
+}) {
+  const { rentDue, nextRentDueDay, lastRentInterestDay, rentInterestTotalNaira, dayNumber } = params;
+  if (rentDue <= 0 || dayNumber <= nextRentDueDay) {
+    return {
+      rentDue,
+      rentInterestTotalNaira,
+      lastRentInterestDay,
+      addedInterest: 0,
+    };
+  }
+  const anchorDay = Math.max(nextRentDueDay, lastRentInterestDay || nextRentDueDay);
+  const overdueDays = Math.max(0, dayNumber - anchorDay);
+  if (overdueDays <= 0) {
+    return {
+      rentDue,
+      rentInterestTotalNaira,
+      lastRentInterestDay: dayNumber,
+      addedInterest: 0,
+    };
+  }
+  let nextRent = rentDue;
+  let added = 0;
+  for (let d = 0; d < overdueDays; d++) {
+    const fee = Math.max(1000, Math.round(nextRent * 0.1));
+    nextRent += fee;
+    added += fee;
+  }
+  return {
+    rentDue: nextRent,
+    rentInterestTotalNaira: rentInterestTotalNaira + added,
+    lastRentInterestDay: dayNumber,
+    addedInterest: added,
+  };
+}
+
+function buildHouseFromTierIndex(tierIndex: number, nepaDue: number) {
+  const tier = HOUSE_TIERS[tierIndex] || HOUSE_TIERS[0];
+  return {
+    id: tier.id,
+    title: tier.title,
+    location: tier.location,
+    rentCost: tier.rentCost,
+    purchaseCost: tier.purchaseCost,
+    isOwned: false,
+    hasGenerator: tier.hasGenerator,
+    generatorFuelLiters: tier.hasGenerator ? 10 : 0,
+    nepaActive: tierIndex >= 2 || nepaDue === 0,
+    hasStove: tier.hasStove,
+    description: tier.description,
+    comfortRating: tier.comfortRating,
+  };
+}
 
 export default function App() {
   const {
@@ -281,7 +346,7 @@ export default function App() {
       activeJunctionIndex: 0,
       activeDelivery: null,
       availableDelivery: null,
-      house: DEFAULT_HOUSE,
+      house: buildHouseFromTierIndex(saveData.homeTierIndex ?? 0, saveData.nepaBillDue ?? 4500),
       inventory: [
         ...DEFAULT_INVENTORY,
         ...((saveData.repairKits ?? 0) > 0
@@ -297,9 +362,11 @@ export default function App() {
       },
       messages: DEFAULT_MESSAGES,
       nepaBillDue: saveData.nepaBillDue ?? 4500,
-      rentDue: saveData.rentDue ?? (DEFAULT_HOUSE.rentCost || 10000),
+      rentDue: saveData.rentDue ?? (HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.rentCost || DEFAULT_HOUSE.rentCost || 10000),
       nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
       nextRentDueDay: saveData.nextRentDueDay ?? 1,
+      lastRentInterestDay: saveData.lastRentInterestDay ?? 1,
+      rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? 0,
       gasStations: DEFAULT_GAS_STATIONS,
       roadsideShops: DEFAULT_ROADSIDE_SHOPS,
       isGasStationBayActive: false,
@@ -405,17 +472,28 @@ export default function App() {
       setShowIncoming200kCall(false);
       setDismissed200kCallThisSession(false);
 
+      const loadedDay = loaded.dayNumber || 1;
+      const loadedHouse = buildHouseFromTierIndex(loaded.homeTierIndex ?? 0, loaded.nepaBillDue ?? 4500);
+      const rentInterestEval = computeOverdueRentInterest({
+        rentDue: loaded.rentDue ?? loadedHouse.rentCost,
+        nextRentDueDay: loaded.nextRentDueDay ?? 1,
+        lastRentInterestDay: loaded.lastRentInterestDay ?? (loaded.nextRentDueDay ?? 1),
+        rentInterestTotalNaira: loaded.rentInterestTotalNaira ?? 0,
+        dayNumber: loadedDay,
+      });
+
       setGameState((prev) => ({
         ...prev,
         screen: 'MENU',
         bus,
+        house: loadedHouse,
         conductor: {
           ...prev.conductor,
           hasConductor: !isKekeStarter,
           name: isKekeStarter ? 'Solo Rider' : 'Rasaki Catch-It',
           nickname: isKekeStarter ? 'Owner-Rider' : 'Agbero Pro',
         },
-        dayNumber: loaded.dayNumber || 1,
+        dayNumber: loadedDay,
         worldMinutes: loadedMinutes,
         shiftClockDisplay: formatWorldClock(loadedMinutes),
         isNightTrip: loadedIsNight,
@@ -440,9 +518,11 @@ export default function App() {
         },
         totalShiftsCompleted: loaded.totalShiftsCompleted || 0,
         nepaBillDue: loaded.nepaBillDue ?? 4500,
-        rentDue: loaded.rentDue ?? 10000,
-        nextNepaDueDay: loaded.nextNepaDueDay ?? 1,
+        rentDue: rentInterestEval.rentDue,
+        nextNepaDueDay: loaded.nextRentDueDay ?? 1,
         nextRentDueDay: loaded.nextRentDueDay ?? 1,
+        lastRentInterestDay: rentInterestEval.lastRentInterestDay,
+        rentInterestTotalNaira: rentInterestEval.rentInterestTotalNaira,
       }));
 
       if (!loaded.storyIntroCompleted) {
@@ -472,17 +552,26 @@ export default function App() {
         nextDayNumber >= (saveData.nextNepaDueDay ?? 1) && (saveData.nepaBillDue ?? 0) === 0
           ? 4500
           : saveData.nepaBillDue ?? gameState.nepaBillDue;
-      const dueRent =
+      const baseDueRent =
         nextDayNumber >= (saveData.nextRentDueDay ?? 1) && (saveData.rentDue ?? 0) === 0
           ? gameState.house.rentCost || 10000
           : saveData.rentDue ?? gameState.rentDue;
+      const interestResult = computeOverdueRentInterest({
+        rentDue: baseDueRent,
+        nextRentDueDay: saveData.nextRentDueDay ?? 1,
+        lastRentInterestDay: saveData.lastRentInterestDay ?? (saveData.nextRentDueDay ?? 1),
+        rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? 0,
+        dayNumber: nextDayNumber,
+      });
 
       setSelectedTripMode(nextIsNight ? 'NIGHT' : 'DAY');
       updateSave({
         worldMinutes: nextMins,
         dayNumber: nextDayNumber,
         nepaBillDue: dueNepa,
-        rentDue: dueRent,
+        rentDue: interestResult.rentDue,
+        lastRentInterestDay: interestResult.lastRentInterestDay,
+        rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
       });
       setGameState((prev) => ({
         ...prev,
@@ -491,8 +580,15 @@ export default function App() {
         isNightTrip: nextIsNight,
         dayNumber: nextDayNumber,
         nepaBillDue: dueNepa,
-        rentDue: dueRent,
+        rentDue: interestResult.rentDue,
+        lastRentInterestDay: interestResult.lastRentInterestDay,
+        rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
       }));
+      if (interestResult.addedInterest > 0) {
+        addFeedMessage(
+          `🏠⚠️ LANDLORD LATE INTEREST: Rent overdue past ${formatGameDate(saveData.nextRentDueDay ?? 1, 'short')}! Landlord added +₦${interestResult.addedInterest.toLocaleString()} interest (Total due: ₦${interestResult.rentDue.toLocaleString()}).`
+        );
+      }
     },
     [
       gameState.worldMinutes,
@@ -504,11 +600,86 @@ export default function App() {
       saveData.dayNumber,
       saveData.nextNepaDueDay,
       saveData.nextRentDueDay,
+      saveData.lastRentInterestDay,
+      saveData.rentInterestTotalNaira,
       saveData.nepaBillDue,
       saveData.rentDue,
       updateSave,
+      addFeedMessage,
     ]
   );
+
+  // Guarded Overdue Rent Interest & Landlord Message Effect whenever dayNumber changes
+  useEffect(() => {
+    if (activeSlotId === null) return;
+    const currentDay = saveData.dayNumber || 1;
+    const nextRentDay = saveData.nextRentDueDay ?? 1;
+    const currentRent = saveData.rentDue ?? 0;
+
+    if (currentDay >= nextRentDay && currentRent === 0) {
+      const cycleRent = HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.rentCost || gameState.house.rentCost || 10000;
+      updateSave({
+        rentDue: cycleRent,
+        lastRentInterestDay: nextRentDay,
+        rentInterestTotalNaira: 0,
+      });
+      return;
+    }
+
+    const res = computeOverdueRentInterest({
+      rentDue: currentRent,
+      nextRentDueDay: nextRentDay,
+      lastRentInterestDay: saveData.lastRentInterestDay ?? nextRentDay,
+      rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? 0,
+      dayNumber: currentDay,
+    });
+    if (res.addedInterest > 0) {
+      updateSave({
+        rentDue: res.rentDue,
+        lastRentInterestDay: res.lastRentInterestDay,
+        rentInterestTotalNaira: res.rentInterestTotalNaira,
+      });
+      const msgId = `msg-landlord-interest-${currentDay}`;
+      setGameState((prev) => {
+        if (prev.messages?.some((m) => m.id === msgId)) return prev;
+        return {
+          ...prev,
+          rentDue: res.rentDue,
+          lastRentInterestDay: res.lastRentInterestDay,
+          rentInterestTotalNaira: res.rentInterestTotalNaira,
+          messages: [
+            {
+              id: msgId,
+              sender: 'Landlord Chief (Tenancy)',
+              avatar: '🏠',
+              preview: `Overdue Rent +₦${res.addedInterest.toLocaleString()} Interest!`,
+              fullText: `${formatGameDate(currentDay, 'full')} notice: Your rent was due on ${formatGameDate(nextRentDay, 'full')}. Landlord added 10% late interest (+₦${res.addedInterest.toLocaleString()}). Total rent now due: ₦${res.rentDue.toLocaleString()}. Pay via Bank App immediately!`,
+              timestamp: formatGameDate(currentDay, 'short'),
+              unread: true,
+              isRead: false,
+              actionRequired: 'PAY_RENT',
+              costNaira: res.rentDue,
+            },
+            ...(prev.messages || []),
+          ],
+        };
+      });
+      addFeedMessage(
+        `🏠⚠️ LANDLORD LATE INTEREST (+₦${res.addedInterest.toLocaleString()}): Overdue rent now ₦${res.rentDue.toLocaleString()}!`
+      );
+    }
+  }, [
+    activeSlotId,
+    saveData.dayNumber,
+    saveData.rentDue,
+    saveData.nextRentDueDay,
+    saveData.lastRentInterestDay,
+    saveData.rentInterestTotalNaira,
+    saveData.homeTierIndex,
+    gameState.house.rentCost,
+    updateSave,
+    addFeedMessage,
+  ]);
 
   // Keep gameState wallet, bank, and monthly bills in sync with saveData
   useEffect(() => {
@@ -522,6 +693,8 @@ export default function App() {
       rentDue: saveData.rentDue ?? prev.rentDue,
       nextNepaDueDay: saveData.nextNepaDueDay ?? prev.nextNepaDueDay,
       nextRentDueDay: saveData.nextRentDueDay ?? prev.nextRentDueDay,
+      lastRentInterestDay: saveData.lastRentInterestDay ?? prev.lastRentInterestDay,
+      rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? prev.rentInterestTotalNaira,
     }));
   }, [
     saveData.walletNaira,
@@ -532,6 +705,8 @@ export default function App() {
     saveData.rentDue,
     saveData.nextNepaDueDay,
     saveData.nextRentDueDay,
+    saveData.lastRentInterestDay,
+    saveData.rentInterestTotalNaira,
   ]);
 
   // Audio toggle
@@ -578,10 +753,17 @@ export default function App() {
       nextDay >= (saveData.nextNepaDueDay ?? 1) && (saveData.nepaBillDue ?? 0) === 0
         ? 4500
         : saveData.nepaBillDue ?? gameState.nepaBillDue;
-    const dueRent =
+    const baseDueRent =
       nextDay >= (saveData.nextRentDueDay ?? 1) && (saveData.rentDue ?? 0) === 0
         ? gameState.house.rentCost || 10000
         : saveData.rentDue ?? gameState.rentDue;
+    const interestEval = computeOverdueRentInterest({
+      rentDue: baseDueRent,
+      nextRentDueDay: saveData.nextRentDueDay ?? 1,
+      lastRentInterestDay: saveData.lastRentInterestDay ?? (saveData.nextRentDueDay ?? 1),
+      rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? 0,
+      dayNumber: nextDay,
+    });
 
     soundEngine.playBankTellerStamp();
     soundEngine.playCoin();
@@ -593,7 +775,9 @@ export default function App() {
       hasDepositedToBank: Boolean(saveData.hasDepositedToBank) || depositAmount > 0,
       dayNumber: nextDay,
       nepaBillDue: dueNepa,
-      rentDue: dueRent,
+      rentDue: interestEval.rentDue,
+      lastRentInterestDay: interestEval.lastRentInterestDay,
+      rentInterestTotalNaira: interestEval.rentInterestTotalNaira,
     });
     setGameState((prev) => ({
       ...prev,
@@ -602,7 +786,9 @@ export default function App() {
       needsEndOfDayDeposit: false,
       dayNumber: nextDay,
       nepaBillDue: dueNepa,
-      rentDue: dueRent,
+      rentDue: interestEval.rentDue,
+      lastRentInterestDay: interestEval.lastRentInterestDay,
+      rentInterestTotalNaira: interestEval.rentInterestTotalNaira,
     }));
     addFeedMessage(
       depositAmount > 0
@@ -616,6 +802,8 @@ export default function App() {
     saveData.hasDepositedToBank,
     saveData.nextNepaDueDay,
     saveData.nextRentDueDay,
+    saveData.lastRentInterestDay,
+    saveData.rentInterestTotalNaira,
     saveData.nepaBillDue,
     saveData.rentDue,
     gameState.dayNumber,
@@ -650,32 +838,125 @@ export default function App() {
         updateSave({
           bankBalanceNaira: nextBank,
           rentDue: 0,
+          rentInterestTotalNaira: 0,
+          lastRentInterestDay: nextDueDay,
           nextRentDueDay: nextDueDay,
         });
       }
-      setGameState((prev) => ({
-        ...prev,
-        bankBalanceNaira: nextBank,
-        nepaBillDue: billType === 'NEPA' ? 0 : prev.nepaBillDue,
-        rentDue: billType === 'RENT' ? 0 : prev.rentDue,
-        nextNepaDueDay: billType === 'NEPA' ? nextDueDay : prev.nextNepaDueDay,
-        nextRentDueDay: billType === 'RENT' ? nextDueDay : prev.nextRentDueDay,
-        house: billType === 'NEPA' ? { ...prev.house, nepaActive: true } : prev.house,
-        messages: prev.messages.map((m) =>
+      setGameState((prev) => {
+        const cleanedMsgs = prev.messages.map((m) =>
           (billType === 'NEPA' && m.actionRequired === 'PAY_NEPA') ||
           (billType === 'RENT' && m.actionRequired === 'PAY_RENT')
-            ? { ...m, unread: false, isRead: true }
+            ? { ...m, unread: false, isRead: true, actionRequired: undefined }
             : m
-        ),
-      }));
+        );
+        const receiptMsg =
+          billType === 'RENT'
+            ? [
+                {
+                  id: `msg-rent-receipt-${Date.now()}`,
+                  sender: 'Landlord Chief (Receipt)',
+                  avatar: '🏠',
+                  preview: `Rent Paid ✓ · Next Payment: ${formatGameDate(nextDueDay, 'short')}`,
+                  fullText: `Thank you for settling ₦${charge.toLocaleString()} for ${prev.house.title}. Your Next Rent Payment Date is ${formatGameDate(nextDueDay, 'full')}. Please pay on or before the due date to avoid 10% daily landlord late interest.`,
+                  timestamp: formatGameDate(saveData.dayNumber || prev.dayNumber || 1, 'short'),
+                  unread: false,
+                  isRead: true,
+                },
+                ...cleanedMsgs.slice(0, 12),
+              ]
+            : cleanedMsgs;
+        return {
+          ...prev,
+          bankBalanceNaira: nextBank,
+          nepaBillDue: billType === 'NEPA' ? 0 : prev.nepaBillDue,
+          rentDue: billType === 'RENT' ? 0 : prev.rentDue,
+          rentInterestTotalNaira: billType === 'RENT' ? 0 : prev.rentInterestTotalNaira,
+          lastRentInterestDay: billType === 'RENT' ? nextDueDay : prev.lastRentInterestDay,
+          nextNepaDueDay: billType === 'NEPA' ? nextDueDay : prev.nextNepaDueDay,
+          nextRentDueDay: billType === 'RENT' ? nextDueDay : prev.nextRentDueDay,
+          house: billType === 'NEPA' ? { ...prev.house, nepaActive: true } : prev.house,
+          messages: receiptMsg,
+        };
+      });
       soundEngine.playBankTellerStamp();
       soundEngine.playCoin();
       addFeedMessage(
-        `✅ MONTHLY ${billType === 'NEPA' ? 'NEPA POWER' : 'RENT'} PAID: Debited ₦${charge.toLocaleString()} from Bank. Next bill due ${formatGameDate(nextDueDay, 'short')}.`
+        billType === 'RENT'
+          ? `✅ RENT PAID: Debited ₦${charge.toLocaleString()} from Bank. Next Payment Date: ${formatGameDate(nextDueDay, 'full')}.`
+          : `✅ MONTHLY NEPA POWER PAID: Debited ₦${charge.toLocaleString()} from Bank. Next bill due ${formatGameDate(nextDueDay, 'short')}.`
       );
       return true;
     },
     [bankBalanceNaira, gameState.nepaBillDue, gameState.rentDue, gameState.dayNumber, saveData.dayNumber, updateSave, addFeedMessage]
+  );
+
+  // Rent another house via Eko Homes & Tenancy Agency (855m, ₦10,000 agency fee)
+  const handleRentHouseViaAgency = useCallback(
+    (houseId: string, payFrom: 'WALLET' | 'BANK'): boolean => {
+      const loc = PLAYER_HOUSE_LOCATIONS.find((h) => h.houseId === houseId);
+      const tier = HOUSE_TIERS.find((t) => t.id === houseId);
+      if (!loc || !tier) return false;
+      if (loc.tierIndex === (saveData.homeTierIndex ?? 0)) {
+        addFeedMessage(`🏠 You already live in ${tier.title} (${tier.location})!`);
+        return false;
+      }
+
+      const fee = HOUSING_AGENCY_FEE_NAIRA;
+      const available = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (available < fee) {
+        addFeedMessage(
+          `❌ Insufficient ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} balance for the ₦${fee.toLocaleString()} agency fee!`
+        );
+        return false;
+      }
+
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - fee : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - fee : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextDueDay = currentDay + MONTHLY_BILL_CYCLE_DAYS;
+      const nextHouse = buildHouseFromTierIndex(loc.tierIndex, saveData.nepaBillDue ?? 0);
+
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        homeTierIndex: loc.tierIndex,
+        activeHouseId: loc.houseId,
+        unlockedHouses: [loc.houseId],
+        rentDue: 0,
+        rentInterestTotalNaira: 0,
+        lastRentInterestDay: nextDueDay,
+        nextRentDueDay: nextDueDay,
+      });
+
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        house: nextHouse,
+        rentDue: 0,
+        rentInterestTotalNaira: 0,
+        lastRentInterestDay: nextDueDay,
+        nextRentDueDay: nextDueDay,
+      }));
+
+      soundEngine.playUpgradeChime();
+      soundEngine.playCoin();
+      addFeedMessage(
+        `🏠 NEW RESIDENCE SECURED: Paid ₦${fee.toLocaleString()} agency fee & moved into ${tier.title} at ${loc.z}m (${tier.location})! Next rent payment date: ${formatGameDate(nextDueDay, 'full')}.`
+      );
+      return true;
+    },
+    [
+      saveData.homeTierIndex,
+      saveData.dayNumber,
+      saveData.nepaBillDue,
+      gameState.dayNumber,
+      bankBalanceNaira,
+      walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
   );
 
   const handlePeerTipFromBank = useCallback(
@@ -748,12 +1029,12 @@ export default function App() {
               avatar: '🚌',
               preview: 'Your Rustic Danfo Ready — ₦200k Down!',
               fullText:
-                'Guy, I get better update for you. Opportunity don show to upgrade enter Bus (Danfo)! Drop ₦200,000 down payment now, take the keys immediately, and balance the remaining ₦350,000 at ₦50,000 per week (7 days).',
+                `Guy, I get better update for you. Opportunity don show to upgrade enter Bus (Danfo) worth ₦${DANFO_TOTAL_PRICE_NAIRA.toLocaleString()}! Drop ₦${DANFO_DOWN_PAYMENT_NAIRA.toLocaleString()} down payment now, take the keys immediately, and pay off the remaining ₦${DANFO_LOAN_REMAINING_NAIRA.toLocaleString()} at ₦${DANFO_WEEKLY_INSTALLMENT_NAIRA.toLocaleString()}/week (or pay extra anytime from your Bank App)!`,
               timestamp: 'Just now',
               unread: true,
               isRead: false,
               actionRequired: 'DANFO_OFFER',
-              costNaira: 200000,
+              costNaira: DANFO_DOWN_PAYMENT_NAIRA,
             },
             ...(prev.messages || []),
           ],
@@ -761,7 +1042,7 @@ export default function App() {
       });
       if (openModalNow) {
         soundEngine.playUpgradeChime();
-        addFeedMessage('📞 BROTHER CHINEDU: You hit ₦200k! Accept his Rustic Danfo Work & Pay deal (₦200k down + ₦50k/week).');
+        addFeedMessage('📞 BROTHER CHINEDU: You hit ₦200k! Accept his ₦7M Rustic Danfo Work & Pay deal (₦200k down + ₦50k/week, or pay extra from Bank App).');
         setShowDanfoOfferModal(true);
       }
       useDanfoStore.getState().pushTundaPost(
@@ -832,13 +1113,13 @@ export default function App() {
     saveData.dayNumber,
   ]);
 
-  // Accept Brother Chinedu's ₦200,000 down-payment Rustic Danfo deal
+  // Accept Brother Chinedu's ₦7,000,000 (₦200k down + ₦6,800,000 remaining) Rustic Danfo deal
   const handleAcceptFriendDanfoOffer = useCallback((): boolean => {
     if (saveData.danfoDealAccepted) return false;
-    const downPayment = 200000;
+    const downPayment = DANFO_DOWN_PAYMENT_NAIRA;
     if (totalSavingsNaira < downPayment) {
       addFeedMessage(
-        `⚠️ Need ₦200,000 total cash (Wallet + Bank) for the Rustic Danfo down payment. Current total: ₦${totalSavingsNaira.toLocaleString()}.`
+        `⚠️ Need ₦${downPayment.toLocaleString()} total cash (Wallet + Bank) for the Rustic Danfo down payment. Current total: ₦${totalSavingsNaira.toLocaleString()}.`
       );
       return false;
     }
@@ -858,8 +1139,8 @@ export default function App() {
       selectedBusId: 'RUSTIC_VAN',
       danfoOfferUnlocked: true,
       danfoDealAccepted: true,
-      danfoLoanBalanceNaira: 350000,
-      danfoWeeklyInstallmentNaira: 50000,
+      danfoLoanBalanceNaira: DANFO_LOAN_REMAINING_NAIRA,
+      danfoWeeklyInstallmentNaira: DANFO_WEEKLY_INSTALLMENT_NAIRA,
       danfoNextPaymentDay: nextPayDay,
       danfoWeeksPaid: 0,
       danfoPaidOff: false,
@@ -893,7 +1174,7 @@ export default function App() {
     soundEngine.playUpgradeChime();
     setShowDanfoOfferModal(false);
     addFeedMessage(
-      `🚌 RUSTIC DANFO UNLOCKED! Paid ₦200,000 down. Balance: ₦350,000 (₦50,000/week, 1st payment due ${formatGameDate(nextPayDay, 'short')}).`
+      `🚌 RUSTIC DANFO UNLOCKED (₦${DANFO_TOTAL_PRICE_NAIRA.toLocaleString()} Total)! Paid ₦${downPayment.toLocaleString()} down. Balance: ₦${DANFO_LOAN_REMAINING_NAIRA.toLocaleString()} (₦${DANFO_WEEKLY_INSTALLMENT_NAIRA.toLocaleString()}/week or extra via Bank App, 1st due ${formatGameDate(nextPayDay, 'short')}).`
     );
     useDanfoStore.getState().pushTundaPost(
       {
@@ -903,7 +1184,7 @@ export default function App() {
         location: 'Ikeja Central Motor Park',
         title: 'Keke-to-Danfo upgrade! Driver rolls out yellow Rustic Danfo with full conductor!',
         content:
-          'Cheers erupted at the motor park as a rising street hustler dropped ₦200,000 down to trade his 3-seat Keke for a heavy-duty Rustic Danfo. Conductor Rasaki was spotted testing the horn immediately.',
+          'Cheers erupted at the motor park as a rising street hustler dropped ₦200,000 down toward a ₦7,000,000 Rustic Danfo deal. Conductor Rasaki was spotted testing the horn immediately.',
         comments: [
           { user: '@park_chairman', text: 'Na big boy league now! Watch out for Zone 2 LASTMA on express!' },
           { user: '@danfo_pilot_01', text: '14-seater capacity go print Naira every trip!' },
@@ -926,72 +1207,96 @@ export default function App() {
     addFeedMessage,
   ]);
 
-  // Pay weekly ₦50,000 installment on Brother Chinedu's Rustic Danfo
-  const handlePayDanfoWeeklyInstallment = useCallback((): boolean => {
-    const remaining = saveData.danfoLoanBalanceNaira ?? 0;
-    if (!saveData.danfoDealAccepted || saveData.danfoPaidOff || remaining <= 0) {
-      return false;
-    }
-    const due = Math.min(saveData.danfoWeeklyInstallmentNaira || 50000, remaining);
-    if (totalSavingsNaira < due) {
-      addFeedMessage(
-        `⚠️ Need ₦${due.toLocaleString()} (Wallet + Bank) to pay this week's Danfo installment! Drive your Keke to raise cash.`
+  // Pay weekly ₦50,000 minimum or extra/custom amount from Bank App on Brother Chinedu's ₦7,000,000 Rustic Danfo
+  const handlePayDanfoWeeklyInstallment = useCallback(
+    (customAmountNaira?: number, source: 'ANY' | 'BANK' = 'ANY'): boolean => {
+      const remaining = saveData.danfoLoanBalanceNaira ?? 0;
+      if (!saveData.danfoDealAccepted || saveData.danfoPaidOff || remaining <= 0) {
+        return false;
+      }
+      const weeklyMin = saveData.danfoWeeklyInstallmentNaira || DANFO_WEEKLY_INSTALLMENT_NAIRA;
+      const requested =
+        typeof customAmountNaira === 'number' && customAmountNaira > 0
+          ? Math.round(customAmountNaira)
+          : weeklyMin;
+      const due = Math.min(remaining, Math.max(1000, requested));
+
+      if (source === 'BANK') {
+        if (bankBalanceNaira < due) {
+          addFeedMessage(
+            `❌ Insufficient Bank Balance! Need ₦${due.toLocaleString()} in your Bank account (available: ₦${bankBalanceNaira.toLocaleString()}).`
+          );
+          return false;
+        }
+      } else if (totalSavingsNaira < due) {
+        addFeedMessage(
+          `⚠️ Need ₦${due.toLocaleString()} (Wallet + Bank) to pay toward your Danfo balance!`
+        );
+        return false;
+      }
+
+      const fromBank = source === 'BANK' ? due : Math.min(bankBalanceNaira, due);
+      const fromWallet = source === 'BANK' ? 0 : due - fromBank;
+      const nextBank = bankBalanceNaira - fromBank;
+      const nextWallet = Math.max(0, walletNaira - fromWallet);
+      const nextBal = Math.max(0, remaining - due);
+      const isPaidOff = nextBal === 0;
+      const coversWeeklyInstallment = due >= Math.min(weeklyMin, remaining) || isPaidOff;
+      const computedWeeks = Math.max(
+        (saveData.danfoWeeksPaid || 0) + (coversWeeklyInstallment ? 1 : 0),
+        Math.floor((DANFO_LOAN_REMAINING_NAIRA - nextBal) / weeklyMin)
       );
-      return false;
-    }
-    const fromBank = Math.min(bankBalanceNaira, due);
-    const fromWallet = due - fromBank;
-    const nextBank = bankBalanceNaira - fromBank;
-    const nextWallet = Math.max(0, walletNaira - fromWallet);
-    const nextBal = Math.max(0, remaining - due);
-    const nextWeeks = (saveData.danfoWeeksPaid || 0) + 1;
-    const isPaidOff = nextBal === 0;
-    const nextPayDay = isPaidOff
-      ? 0
-      : Math.max((saveData.danfoNextPaymentDay || saveData.dayNumber || 1) + 7, (saveData.dayNumber || 1) + 7);
+      const currentDay = saveData.dayNumber || 1;
+      const nextPayDay = isPaidOff
+        ? 0
+        : coversWeeklyInstallment
+        ? Math.max((saveData.danfoNextPaymentDay || currentDay) + 7, currentDay + 7)
+        : saveData.danfoNextPaymentDay || currentDay + 7;
 
-    updateSave({
-      walletNaira: nextWallet,
-      bankBalanceNaira: nextBank,
-      danfoLoanBalanceNaira: nextBal,
-      danfoWeeksPaid: nextWeeks,
-      danfoNextPaymentDay: nextPayDay,
-      danfoPaidOff: isPaidOff,
-    });
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        danfoLoanBalanceNaira: nextBal,
+        danfoWeeksPaid: computedWeeks,
+        danfoNextPaymentDay: nextPayDay,
+        danfoPaidOff: isPaidOff,
+      });
 
-    setGameState((prev) => ({
-      ...prev,
-      walletNaira: nextWallet,
-      bankBalanceNaira: nextBank,
-      messages: (prev.messages || []).map((m) =>
-        m.actionRequired === 'DANFO_WEEKLY_PAY'
-          ? { ...m, unread: false, isRead: true, actionRequired: undefined }
-          : m
-      ),
-    }));
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        messages: (prev.messages || []).map((m) =>
+          m.actionRequired === 'DANFO_WEEKLY_PAY' && coversWeeklyInstallment
+            ? { ...m, unread: false, isRead: true, actionRequired: undefined }
+            : m
+        ),
+      }));
 
-    soundEngine.playBankTellerStamp();
-    soundEngine.playCoin();
-    addFeedMessage(
-      isPaidOff
-        ? `🎉 DANFO PAID IN FULL! You cleared all 7 weekly installments — the Rustic Danfo is 100% yours!`
-        : `✅ WEEK ${nextWeeks} PAID (₦${due.toLocaleString()})! Remaining Danfo balance: ₦${nextBal.toLocaleString()} (Next due ${formatGameDate(nextPayDay, 'short')}).`
-    );
-    return true;
-  }, [
-    saveData.danfoLoanBalanceNaira,
-    saveData.danfoDealAccepted,
-    saveData.danfoPaidOff,
-    saveData.danfoWeeklyInstallmentNaira,
-    saveData.danfoWeeksPaid,
-    saveData.danfoNextPaymentDay,
-    saveData.dayNumber,
-    totalSavingsNaira,
-    bankBalanceNaira,
-    walletNaira,
-    updateSave,
-    addFeedMessage,
-  ]);
+      soundEngine.playBankTellerStamp();
+      soundEngine.playCoin();
+      addFeedMessage(
+        isPaidOff
+          ? `🎉 DANFO PAID IN FULL (₦7,000,000)! You cleared the entire Rustic Danfo loan — the bus is 100% yours!`
+          : `✅ DANFO PAYMENT ₦${due.toLocaleString()} (${source === 'BANK' ? 'Bank App' : 'Cash/Bank'})! Remaining balance: ₦${nextBal.toLocaleString()} · Next weekly due: ${formatGameDate(nextPayDay, 'short')}.`
+      );
+      return true;
+    },
+    [
+      saveData.danfoLoanBalanceNaira,
+      saveData.danfoDealAccepted,
+      saveData.danfoPaidOff,
+      saveData.danfoWeeklyInstallmentNaira,
+      saveData.danfoWeeksPaid,
+      saveData.danfoNextPaymentDay,
+      saveData.dayNumber,
+      totalSavingsNaira,
+      bankBalanceNaira,
+      walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
 
   // Switch between owned vehicles in Garage (e.g. Keke Maruwa <-> Rustic Danfo)
   const handleSelectVehicle = useCallback(
@@ -1823,7 +2128,7 @@ export default function App() {
                     {totalSavingsNaira >= 200000 ? (
                       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-1">
                         <p className="text-xs text-emerald-300 font-mono">
-                          Brother Chinedu&apos;s 14-seat Rustic Danfo is ready! Drop ₦200,000 down and pay ₦50,000/week for 7 weeks.
+                          Brother Chinedu&apos;s 14-seat Rustic Danfo (₦7,000,000 total) is ready! Drop ₦200,000 down and pay ₦50,000/week (or pay extra via Bank App).
                         </p>
                         <button
                           onClick={handleAcceptFriendDanfoOffer}
@@ -1834,7 +2139,7 @@ export default function App() {
                       </div>
                     ) : (
                       <p className="text-[11px] text-stone-400 font-mono">
-                        Free Keke Maruwa (3 seats) unlocked. Save ₦{(200000 - totalSavingsNaira).toLocaleString()} more across Wallet + Bank to unlock your friend&apos;s Rustic Danfo deal.
+                        Free Keke Maruwa (3 seats) unlocked. Save ₦{(200000 - totalSavingsNaira).toLocaleString()} more across Wallet + Bank to unlock your friend&apos;s ₦7M Rustic Danfo deal.
                       </p>
                     )}
                   </div>
@@ -1918,10 +2223,10 @@ export default function App() {
                           <span className="text-amber-300 font-black">
                             ₦{(saveData.danfoLoanBalanceNaira ?? 0).toLocaleString()}
                           </span>{' '}
-                          · Weeks Paid: <span className="text-white font-bold">{saveData.danfoWeeksPaid ?? 0}/7</span>
+                          <span className="text-stone-400">(of ₦7,000,000 · ₦50k/wk min · Pay extra in Bank App)</span>
                         </div>
                         <button
-                          onClick={handlePayDanfoWeeklyInstallment}
+                          onClick={() => handlePayDanfoWeeklyInstallment()}
                           className="px-4 py-2 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black font-mono text-xs rounded-xl shrink-0 cursor-pointer"
                         >
                           PAY WEEKLY ₦{Math.min(saveData.danfoWeeklyInstallmentNaira || 50000, saveData.danfoLoanBalanceNaira || 0).toLocaleString()}
@@ -2625,6 +2930,7 @@ export default function App() {
             ownedOutfitIds={saveData.ownedOutfitIds || ['lagos_hustler']}
             homeTierIndex={saveData.homeTierIndex ?? 0}
             unlockedHouses={saveData.unlockedHouses || ['FACE_ME_I_SLAP_YOU']}
+            onRentHouseViaAgency={handleRentHouseViaAgency}
             onEquipOutfit={(outfitId: string) => {
               updateSave({ equippedOutfitId: outfitId });
             }}
@@ -2983,15 +3289,19 @@ export default function App() {
 
             <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 space-y-1.5 font-mono text-xs">
               <div className="flex justify-between">
+                <span className="text-stone-400">Total Vehicle Value</span>
+                <span className="text-white font-black">₦7,000,000</span>
+              </div>
+              <div className="flex justify-between">
                 <span className="text-stone-400">Down Payment Today</span>
                 <span className="text-emerald-400 font-black">₦200,000</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-stone-400">Remaining Work &amp; Pay Balance</span>
-                <span className="text-amber-300 font-bold">₦350,000</span>
+                <span className="text-amber-300 font-bold">₦6,800,000</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-stone-400">Weekly Installment (Every 7 Days)</span>
+                <span className="text-stone-400">Weekly Minimum (Or Extra in Bank App)</span>
                 <span className="text-white font-bold">₦50,000 / week</span>
               </div>
             </div>

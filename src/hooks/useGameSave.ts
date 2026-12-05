@@ -60,6 +60,8 @@ export interface SaveData {
   rentDue?: number;
   nextNepaDueDay?: number;
   nextRentDueDay?: number;
+  lastRentInterestDay?: number;
+  rentInterestTotalNaira?: number;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -187,6 +189,8 @@ export const DEFAULT_SAVE: SaveData = {
   rentDue: 10000,
   nextNepaDueDay: 1,
   nextRentDueDay: 1,
+  lastRentInterestDay: 1,
+  rentInterestTotalNaira: 0,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -378,6 +382,14 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.nextRentDueDay === 'number' && Number.isFinite(parsed.nextRentDueDay)
         ? Math.max(1, Math.round(parsed.nextRentDueDay))
         : 1,
+    lastRentInterestDay:
+      typeof parsed.lastRentInterestDay === 'number' && Number.isFinite(parsed.lastRentInterestDay)
+        ? Math.max(1, Math.round(parsed.lastRentInterestDay))
+        : 1,
+    rentInterestTotalNaira:
+      typeof parsed.rentInterestTotalNaira === 'number' && Number.isFinite(parsed.rentInterestTotalNaira)
+        ? Math.max(0, Math.round(parsed.rentInterestTotalNaira))
+        : 0,
   };
 }
 
@@ -516,6 +528,8 @@ export function useGameSave() {
         rentDue: 10000,
         nextNepaDueDay: 1,
         nextRentDueDay: 1,
+        lastRentInterestDay: 1,
+        rentInterestTotalNaira: 0,
         lastPlayedAt: new Date().toISOString(),
       });
 

@@ -1780,9 +1780,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span className="tabular-nums">
-                  UPGRADE ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})
-                </span>
+                <span className="tabular-nums">RESIDENCE &amp; RENT</span>
               </button>
 
               <button
@@ -1823,62 +1821,65 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       {/* GAME UI OVERLAYS (HIDDEN WHEN IN PURE 3D MODEL MODE) */}
       {!cleanModelOnly && (
         <>
-          {/* REAL ESTATE HOUSE EXPANSION DRAWER */}
-          {drawerTab === 'UPGRADE' && (
-            <div className="absolute top-36 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[calc(100vw-24px)] bg-[#0D1017]/96 border border-purple-500/40 rounded-2xl p-3.5 shadow-2xl">
-              <div className="flex items-center justify-between mb-2.5">
-                <span className="text-xs font-['Bungee'] text-purple-300">UPGRADE &amp; EXPAND HOUSE</span>
-                <button
-                  onClick={() => setDrawerTab('NONE')}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-stone-400 hover:text-white hover:bg-white/10 cursor-pointer"
-                  aria-label="Close upgrade drawer"
-                >
-                  ✕
-                </button>
-              </div>
-              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                {HOME_UPGRADE_TIERS.map((tier, idx) => {
-                  const isOwned = idx <= unlockedTierIndex;
-                  const canBuyNext = idx === unlockedTierIndex + 1;
-                  return (
-                    <div
-                      key={tier.id}
-                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
-                        isOwned
-                          ? 'bg-emerald-500/10 border-emerald-500/40'
-                          : 'bg-[#131722] border-white/8'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white">{tier.name}</div>
-                        <div className="text-[10px] font-mono text-stone-400">{tier.location}</div>
-                      </div>
-                      {isOwned ? (
-                        <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-bold shrink-0">
-                          OWNED
-                        </span>
-                      ) : (
-                        <button
-                          disabled={!canBuyNext || walletNaira < tier.purchaseCostNaira}
-                          onClick={() => {
-                            if (walletNaira < tier.purchaseCostNaira) return;
-                            onUpdateWalletAndCred(-tier.purchaseCostNaira, 1);
-                            setUnlockedTierIndex(idx);
-                            onUpdateHomeState?.({ homeTierIndex: idx });
-                            soundEngine.playUpgradeChime();
-                            setStatusToast(`Upgraded house to ${tier.name}!`);
-                          }}
-                          className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-amber-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-mono font-black shrink-0 cursor-pointer tabular-nums"
-                        >
-                          {!canBuyNext ? 'LOCKED' : `₦${tier.purchaseCostNaira.toLocaleString()}`}
-                        </button>
-                      )}
+          {/* RESIDENCE & TENANCY STATUS DRAWER */}
+          {drawerTab === 'UPGRADE' && (() => {
+            const activeTier = HOME_UPGRADE_TIERS[unlockedTierIndex] || HOME_UPGRADE_TIERS[0];
+            const rentDue = Math.max(0, gameState.rentDue ?? 0);
+            const nextRentDay = gameState.nextRentDueDay || ((gameState.dayNumber || 1) + 30);
+            const currentDay = gameState.dayNumber || 1;
+            const lateInterest = Math.max(0, gameState.rentInterestTotalNaira ?? 0);
+            const isOverdue = rentDue > 0 && currentDay > nextRentDay;
+            return (
+              <div className="absolute top-36 sm:top-24 left-3 z-50 w-80 sm:w-96 max-w-[calc(100vw-24px)] bg-[#0D1017]/96 border border-purple-500/40 rounded-2xl p-3.5 shadow-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-['Bungee'] text-purple-300">RESIDENCE &amp; RENT</span>
+                  <button
+                    onClick={() => setDrawerTab('NONE')}
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-stone-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                    aria-label="Close residence drawer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 space-y-1">
+                  <div className="text-[10px] font-mono font-bold text-emerald-300 uppercase">
+                    Active Home
+                  </div>
+                  <div className="text-xs font-bold text-white">{activeTier.name}</div>
+                  <div className="text-[10px] font-mono text-stone-400">{activeTier.location}</div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#131722] border border-white/8 space-y-1.5 text-[11px] font-mono">
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-400">Rent Status:</span>
+                    <span className={rentDue > 0 ? (isOverdue ? 'text-rose-400 font-black' : 'text-amber-300 font-bold') : 'text-emerald-400 font-bold'}>
+                      {rentDue > 0 ? `₦${rentDue.toLocaleString()} Due` : 'PAID ✓'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-400">
+                      {rentDue > 0 ? 'Due Date:' : 'Next Payment Date:'}
+                    </span>
+                    <span className="text-white font-bold">
+                      {formatGameDate(nextRentDay, 'full')}
+                    </span>
+                  </div>
+                  {lateInterest > 0 && (
+                    <div className="flex items-center justify-between text-rose-300 bg-rose-950/40 px-2 py-1 rounded-lg border border-rose-500/30">
+                      <span>Landlord Late Interest (+10%/day):</span>
+                      <span className="font-black">+₦{lateInterest.toLocaleString()}</span>
                     </div>
-                  );
-                })}
+                  )}
+                </div>
+
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/35 text-[11px] text-amber-100 leading-relaxed">
+                  <strong className="text-amber-300 block mb-1">Want to rent a bigger house?</strong>
+                  Drive to <strong>Eko Homes &amp; Tenancy Agency</strong> at <strong>855m (Right Side -X)</strong>, walk inside, and pay the <strong>₦10,000 agency fee</strong> to move!
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* WARDROBE / CLOTHINGS DRAWER */}
           {drawerTab === 'WARDROBE' && (

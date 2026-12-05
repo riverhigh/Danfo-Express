@@ -66,7 +66,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
 
           <div className="flex items-center gap-2 bg-emerald-950/40 border border-emerald-500/30 rounded-xl px-3.5 py-2.5 text-xs text-emerald-200">
             <Truck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Unlocks Rustic Danfo Work &amp; Pay Upgrade (₦200k Deposit)</span>
+            <span>Unlocks Rustic Danfo Work &amp; Pay (₦7M Total · ₦200k Down · ₦50k/wk)</span>
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-1">

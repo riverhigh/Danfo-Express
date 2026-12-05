@@ -1025,6 +1025,24 @@ export const PLAYER_HOUSE_LOCATIONS: PlayerHouseLocation[] = [
   },
 ];
 
+export const HOUSING_AGENCY_FEE_NAIRA = 10000;
+
+export const HOUSING_AGENCY_LOCATION = {
+  id: 'housing-agency-eko',
+  name: 'Eko Homes & Tenancy Agency',
+  locationName: 'Ikeja / Alausa Express Frontage',
+  z: 855,
+  side: 'RIGHT' as const,
+  centerX: -22.2,
+  doorX: -17.8,
+  apronX: -15.5,
+} as const;
+
+export const DANFO_TOTAL_PRICE_NAIRA = 7000000;
+export const DANFO_DOWN_PAYMENT_NAIRA = 200000;
+export const DANFO_LOAN_REMAINING_NAIRA = 6800000;
+export const DANFO_WEEKLY_INSTALLMENT_NAIRA = 50000;
+
 export const REPAIR_KIT_ITEM_ID = 'item-repair-kit';
 export const REPAIR_KIT_PRICE_NAIRA = 2000;
 export const REPAIR_KIT_REPAIR_PERCENT = 10;

@@ -13,7 +13,9 @@ import type {
   MultiplayerPlayerState,
   MultiplayerRoomSnapshot,
   MultiplayerServerSummary,
+  MultiplayerStopState,
   PlayerTelemetryPayload,
+  StopClaimedEvent,
 } from './src/types/multiplayer.js';
 
 function resolveListenPort(): number {
@@ -143,8 +145,38 @@ interface RoomState {
   raceStartedAtMs: number | null;
   raceBaselineDistance: Map<string, number>;
   players: Map<string, MultiplayerPlayerState>;
+  stops: Map<string, MultiplayerStopState>;
   chat: MultiplayerChatMessage[];
   dirty: boolean;
+}
+
+const CANONICAL_STOPS: Array<{ uid: string; name: string; initialCount: number }> = [
+  { uid: 'bustop-00-motor-park-terminal', name: 'Ikeja Central Motor Park (Bay 02)', initialCount: 8 },
+  { uid: 'bustop-01-mangoro-cement', name: 'Mangoro / Cement Bus Stop', initialCount: 6 },
+  { uid: 'bustop-02-ikeja-along', name: 'Ikeja Along Bus Stop', initialCount: 7 },
+  { uid: 'bustop-03-ikeja-underbridge', name: 'Ikeja Underbridge (Computer Village)', initialCount: 8 },
+  { uid: 'bustop-04-allen-roundabout', name: 'Allen Avenue Roundabout', initialCount: 7 },
+  { uid: 'bustop-06-maryland', name: 'Maryland Bus Stop (Independence Tunnel)', initialCount: 8 },
+  { uid: 'bustop-08-anthony', name: 'Anthony Oke Interchange', initialCount: 7 },
+  { uid: 'bustop-10-oshodi', name: 'Oshodi Underbridge Terminal', initialCount: 9 },
+  { uid: 'bustop-18-ojuelegba', name: 'Ojuelegba Underbridge (Western Ave)', initialCount: 8 },
+  { uid: 'bustop-20-costain-cms', name: 'Costain / CMS Marina Terminal', initialCount: 9 },
+];
+
+function createRoomStopsMap(): Map<string, MultiplayerStopState> {
+  const m = new Map<string, MultiplayerStopState>();
+  for (const s of CANONICAL_STOPS) {
+    m.set(s.uid, {
+      uid: s.uid,
+      name: s.name,
+      waitingCount: s.initialCount,
+      cleared: false,
+      respawnAtMs: null,
+      lastClaimedByPlayerId: null,
+      lastClaimedByName: null,
+    });
+  }
+  return m;
 }
 
 const VALID_MODES = new Set<MultiplayerCompetitionMode>(['RACE', 'HIGHEST_FARES', 'TOTAL_TRIPS']);
@@ -202,6 +234,7 @@ for (let i = 0; i < TOTAL_SERVERS; i++) {
     raceStartedAtMs: Date.now(),
     raceBaselineDistance: new Map(),
     players: new Map(),
+    stops: createRoomStopsMap(),
     chat: [
       {
         id: `sys-${def.id}-init`,
@@ -275,6 +308,7 @@ function buildRoomSnapshot(room: RoomState): MultiplayerRoomSnapshot {
     server: buildServerSummary(room),
     players: getSortedPlayers(room),
     chat: room.chat.slice(-40),
+    stops: Array.from(room.stops.values()),
   };
 }
 
@@ -729,15 +763,64 @@ async function startServer() {
       }
     );
 
+    socket.on('stop:claim', (raw: { stopUid?: string; count?: number }) => {
+      const serverId = socketToServer.get(socket.id);
+      if (!serverId || !raw || typeof raw !== 'object') return;
+      const room = rooms.get(serverId);
+      if (!room) return;
+      const actor = room.players.get(socket.id);
+      if (!actor) return;
+
+      const stopUid = typeof raw.stopUid === 'string' ? raw.stopUid.trim() : '';
+      const stop = room.stops.get(stopUid);
+      if (!stop || stop.waitingCount <= 0) return;
+
+      const reqCount = Math.max(1, Math.min(4, Math.floor(typeof raw.count === 'number' ? raw.count : 1)));
+      const countTaken = Math.min(stop.waitingCount, reqCount);
+      if (countTaken <= 0) return;
+
+      stop.waitingCount = Math.max(0, stop.waitingCount - countTaken);
+      stop.cleared = stop.waitingCount <= 0;
+      stop.lastClaimedByPlayerId = actor.playerId;
+      stop.lastClaimedByName = actor.name;
+      if (stop.waitingCount <= 0) {
+        stop.respawnAtMs = Date.now() + 25000;
+      }
+
+      const claimedEvent: StopClaimedEvent = {
+        serverId,
+        stopUid: stop.uid,
+        stopName: stop.name,
+        claimedByPlayerId: actor.playerId,
+        claimedByName: actor.name,
+        countTaken,
+        remainingCount: stop.waitingCount,
+      };
+      room.dirty = true;
+      io.to(serverId).emit('stop:claimed', claimedEvent);
+      io.to(serverId).emit('room:state', buildRoomSnapshot(room));
+    });
+
     socket.on('disconnect', () => {
       leaveCurrentRoom(socket);
     });
   });
 
-  // 12Hz delta broadcast loop for active rooms with movement
+  // 12Hz delta broadcast loop for active rooms with movement & bus stop queue respawns
   const broadcastInterval = setInterval(() => {
+    const now = Date.now();
     let anyActive = false;
     for (const [serverId, room] of rooms.entries()) {
+      for (const stop of room.stops.values()) {
+        if (stop.respawnAtMs !== null && now >= stop.respawnAtMs) {
+          stop.waitingCount = 5 + Math.floor(Math.random() * 5);
+          stop.cleared = false;
+          stop.respawnAtMs = null;
+          stop.lastClaimedByPlayerId = null;
+          stop.lastClaimedByName = null;
+          room.dirty = true;
+        }
+      }
       if (room.dirty && room.players.size > 0) {
         room.dirty = false;
         anyActive = true;

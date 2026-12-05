@@ -10,6 +10,7 @@ import type {
   MultiplayerRoomSnapshot,
   MultiplayerServerSummary,
   PlayerTelemetryPayload,
+  StopClaimedEvent,
 } from '../../types/multiplayer';
 
 interface MultiplayerStoreState {
@@ -25,12 +26,15 @@ interface MultiplayerStoreState {
   chatMessages: MultiplayerChatMessage[];
   interactions: MultiplayerInteractionEvent[];
   latestInteraction: MultiplayerInteractionEvent | null;
+  latestStopClaimed: StopClaimedEvent | null;
   lastJoinError: string | null;
   connect: (force?: boolean) => Socket;
   refreshServers: () => Promise<void>;
   joinServer: (payload: JoinServerPayload) => Promise<JoinServerAck>;
   leaveServer: () => void;
   sendTelemetry: (payload: PlayerTelemetryPayload) => void;
+  claimStopPassengers: (stopUid: string, count?: number) => void;
+  dismissStopClaimed: () => void;
   setCompetitionMode: (mode: MultiplayerCompetitionMode) => void;
   startRace: (targetMeters?: number, mode?: MultiplayerCompetitionMode) => void;
   sendInteraction: (targetPlayerId: string, kind: MultiplayerInteractionKind, amountNaira?: number) => void;
@@ -200,6 +204,12 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
       }));
     });
 
+    socket.on('stop:claimed', (ev: StopClaimedEvent) => {
+      if (!ev || !ev.stopUid) return;
+      if (get().activeServerId && ev.serverId !== get().activeServerId) return;
+      set({ latestStopClaimed: ev });
+    });
+
     socketInstance = socket;
     return socket;
   };
@@ -217,6 +227,7 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
     chatMessages: [],
     interactions: [],
     latestInteraction: null,
+    latestStopClaimed: null,
     lastJoinError: null,
 
     connect: (force?: boolean) => ensureSocket(Boolean(force)),
@@ -346,6 +357,7 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
         chatMessages: [],
         interactions: [],
         latestInteraction: null,
+        latestStopClaimed: null,
         lastJoinError: null,
       });
     },
@@ -357,6 +369,13 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
       lastTelemetrySentAt = now;
       socketInstance.emit('player:update', payload);
     },
+
+    claimStopPassengers: (stopUid: string, count: number = 1) => {
+      if (!socketInstance?.connected || !get().activeServerId || !stopUid) return;
+      socketInstance.emit('stop:claim', { stopUid, count });
+    },
+
+    dismissStopClaimed: () => set({ latestStopClaimed: null }),
 
     setCompetitionMode: (mode: MultiplayerCompetitionMode) => {
       if (!socketInstance?.connected || !get().activeServerId) return;

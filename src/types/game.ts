@@ -368,6 +368,8 @@ export interface GameState {
   rentDue: number;
   nextNepaDueDay?: number;
   nextRentDueDay?: number;
+  lastRentInterestDay?: number;
+  rentInterestTotalNaira?: number;
   gasStations: GasStationBay[];
   roadsideShops: RoadsideShop[];
   isGasStationBayActive: boolean;

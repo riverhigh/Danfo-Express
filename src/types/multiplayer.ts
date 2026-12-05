@@ -69,10 +69,31 @@ export interface MultiplayerChatMessage {
   isSystem?: boolean;
 }
 
+export interface MultiplayerStopState {
+  uid: string;
+  name: string;
+  waitingCount: number;
+  cleared: boolean;
+  respawnAtMs: number | null;
+  lastClaimedByPlayerId?: string | null;
+  lastClaimedByName?: string | null;
+}
+
+export interface StopClaimedEvent {
+  serverId: string;
+  stopUid: string;
+  stopName: string;
+  claimedByPlayerId: string;
+  claimedByName: string;
+  countTaken: number;
+  remainingCount: number;
+}
+
 export interface MultiplayerRoomSnapshot {
   server: MultiplayerServerSummary;
   players: MultiplayerPlayerState[];
   chat: MultiplayerChatMessage[];
+  stops: MultiplayerStopState[];
 }
 
 export interface JoinServerPayload {

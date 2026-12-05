@@ -81,7 +81,7 @@ interface PhoneModalProps {
   currentPlaceName?: string;
   danfoLoanState?: DanfoLoanPhoneState;
   onAcceptDanfoOffer?: () => boolean;
-  onPayDanfoWeekly?: () => boolean;
+  onPayDanfoWeekly?: (amountNaira?: number, source?: 'ANY' | 'BANK') => boolean;
   currentDistanceMeters?: number;
   onRequestTow?: (destType: 'GAS' | 'MECHANIC', destName: string, feeNaira: number) => void;
   onOpenLeaderboard?: () => void;
@@ -176,6 +176,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [bankTab, setBankTab] = useState<'OVERVIEW' | 'TRANSFER' | 'SHOP'>('OVERVIEW');
   const [transferRecipient, setTransferRecipient] = useState<string>('Conductor Rasaki');
   const [transferAmount, setTransferAmount] = useState<number>(2000);
+  const [customLoanPay, setCustomLoanPay] = useState<number>(50000);
   const [bankLogs, setBankLogs] = useState<Array<{ id: string; title: string; amount: number; kind: 'CREDIT' | 'DEBIT'; time: string }>>([
     { id: 'init-1', title: 'Eko Trust Account Active', amount: 0, kind: 'CREDIT', time: '08:00 AM' },
   ]);
@@ -1629,7 +1630,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <div className="p-3 bg-amber-500/10 border border-amber-400/40 rounded-xl space-y-2 mb-2">
                         <div className="flex items-center justify-between gap-2">
                           <div className="font-bold text-xs text-amber-300">
-                            🚌 Brother Chinedu&apos;s Danfo Deal
+                            🚌 Rustic Danfo Plan (₦7M Total)
                           </div>
                           <span className="text-[10px] font-mono text-amber-200">
                             {danfoLoanState.paidOff
@@ -1646,19 +1647,76 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           >
                             ACCEPT DANFO BUS (₦200,000 DOWN)
                           </button>
-                        ) : !danfoLoanState.paidOff && danfoLoanState.balanceNaira > 0 ? (
-                          <div className="space-y-1.5">
-                            <div className="text-[10px] text-stone-300 font-mono">
-                              Next due: {formatGameDate(danfoLoanState.nextPayDay, 'short')} (Today: {formatGameDate(danfoLoanState.currentDay, 'short')})
+                        ) : !danfoLoanState.paidOff && danfoLoanState.balanceNaira > 0 ? (() => {
+                          const weeklyMin = Math.min(danfoLoanState.installmentNaira || 50000, danfoLoanState.balanceNaira);
+                          const bankBal = gameState.bankBalanceNaira || 0;
+                          const clampedCustom = Math.min(
+                            danfoLoanState.balanceNaira,
+                            Math.max(1000, Math.round(customLoanPay || weeklyMin))
+                          );
+                          const payFromBank = (amt: number) => {
+                            const ok = onPayDanfoWeekly?.(amt, 'BANK');
+                            if (ok) {
+                              setBankLogs((prev) => [
+                                {
+                                  id: `tx-loan-${Date.now()}`,
+                                  title: 'Rustic Danfo Loan Payment',
+                                  amount: Math.min(amt, danfoLoanState.balanceNaira),
+                                  kind: 'DEBIT',
+                                  time: gameState.shiftClockDisplay || '08:00 AM',
+                                },
+                                ...prev.slice(0, 9),
+                              ]);
+                            }
+                          };
+                          return (
+                            <div className="space-y-2">
+                              <div className="text-[10px] text-stone-300 font-mono">
+                                Weekly min: ₦50,000 · Next due: {formatGameDate(danfoLoanState.nextPayDay, 'short')} (Today: {formatGameDate(danfoLoanState.currentDay, 'short')})
+                              </div>
+                              <div className="grid grid-cols-4 gap-1">
+                                {[
+                                  { label: '₦50k Min', val: weeklyMin },
+                                  { label: '₦100k', val: Math.min(100000, danfoLoanState.balanceNaira) },
+                                  { label: '₦250k', val: Math.min(250000, danfoLoanState.balanceNaira) },
+                                  { label: 'Pay Full', val: danfoLoanState.balanceNaira },
+                                ].map((preset) => (
+                                  <button
+                                    key={preset.label}
+                                    type="button"
+                                    onClick={() => setCustomLoanPay(preset.val)}
+                                    className={`py-1 rounded-lg text-[9px] font-mono font-bold border cursor-pointer ${
+                                      clampedCustom === preset.val
+                                        ? 'bg-amber-400 border-amber-300 text-stone-950'
+                                        : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-600'
+                                    }`}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min={1000}
+                                  max={danfoLoanState.balanceNaira}
+                                  step={5000}
+                                  value={customLoanPay}
+                                  onChange={(e) => setCustomLoanPay(Math.max(0, Number(e.target.value) || 0))}
+                                  className="w-28 px-2 py-1.5 rounded-lg bg-stone-950 border border-stone-700 text-white font-mono text-[11px]"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={bankBal < clampedCustom}
+                                  onClick={() => payFromBank(clampedCustom)}
+                                  className="flex-1 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] rounded-lg font-mono cursor-pointer truncate px-2"
+                                >
+                                  PAY ₦{clampedCustom.toLocaleString()} FROM BANK
+                                </button>
+                              </div>
                             </div>
-                            <button
-                              onClick={() => onPayDanfoWeekly?.()}
-                              className="w-full py-2 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-[11px] rounded-lg font-mono cursor-pointer"
-                            >
-                              PAY WEEKLY INSTALLMENT (₦{Math.min(danfoLoanState.installmentNaira, danfoLoanState.balanceNaira).toLocaleString()})
-                            </button>
-                          </div>
-                        ) : null}
+                          );
+                        })() : null}
                       </div>
                     )}
 
@@ -1705,6 +1763,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     {(() => {
                       const rentDue = Math.max(0, gameState.rentDue ?? 0);
                       const nextRentDay = gameState.nextRentDueDay || ((gameState.dayNumber || 1) + 30);
+                      const interestTotal = Math.max(0, gameState.rentInterestTotalNaira || 0);
+                      const isOverdue = rentDue > 0 && (gameState.dayNumber || 1) > nextRentDay;
                       const canPayRent = rentDue > 0 && (gameState.bankBalanceNaira || 0) >= rentDue;
                       return (
                         <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-2">
@@ -1713,10 +1773,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               <Home className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                               <span className="truncate">{gameState.house.title} Rent</span>
                             </div>
-                            <div className="text-[10px] text-stone-400 font-mono truncate">
+                            <div className={`text-[10px] font-mono truncate ${isOverdue || interestTotal > 0 ? 'text-rose-400 font-bold' : 'text-stone-400'}`}>
                               {rentDue > 0
-                                ? `Monthly · Due ${formatGameDate(nextRentDay, 'short')}`
-                                : `PAID ✓ · Next bill ${formatGameDate(nextRentDay, 'short')}`}
+                                ? isOverdue || interestTotal > 0
+                                  ? `OVERDUE (Due ${formatGameDate(nextRentDay, 'short')}) · +₦${interestTotal.toLocaleString()} interest`
+                                  : `Due ${formatGameDate(nextRentDay, 'short')} · 10%/day late fee after due date`
+                                : `PAID ✓ · Next Payment: ${formatGameDate(nextRentDay, 'short')}`}
                             </div>
                           </div>
                           <button
@@ -1910,6 +1972,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       ₦{gameState.rentDue.toLocaleString()}
                     </span>
                   </div>
+                  <div className="flex items-center justify-between text-xs font-mono py-1 border-b border-stone-800/80">
+                    <span className="text-stone-300">Next Payment Date</span>
+                    <span className="text-sky-300 font-bold">
+                      {formatGameDate(gameState.nextRentDueDay || ((gameState.dayNumber || 1) + 30), 'full')}
+                    </span>
+                  </div>
+                  {(gameState.rentInterestTotalNaira || 0) > 0 && (
+                    <div className="flex items-center justify-between text-xs font-mono py-1 border-b border-stone-800/80">
+                      <span className="text-rose-300">Landlord Late Interest</span>
+                      <span className="text-rose-400 font-bold">
+                        +₦{(gameState.rentInterestTotalNaira || 0).toLocaleString()}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-xs font-mono py-1">
                     <span className="text-stone-300">NEPA / EKEDC Bill Due</span>
                     <span className={gameState.nepaBillDue > 0 ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold'}>
@@ -1917,7 +1993,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-stone-400 leading-relaxed pt-1">
-                    Property info only. Visit your Home Compound on foot to rest or upgrade, and use the Bank app to settle rent or NEPA bills.
+                    To move to another house, drive to <strong className="text-amber-300">Eko Homes &amp; Tenancy Agency (855m, Right Side -X)</strong>, walk inside, and pay the ₦10,000 agency fee.
                   </p>
                 </div>
               </div>
