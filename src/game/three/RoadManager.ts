@@ -101,6 +101,7 @@ export class RoadManager {
   private sharedLampPoolMat: THREE.MeshBasicMaterial;
   private sharedLampPoolGeo: THREE.PlaneGeometry;
   private sharedSideLampPoolGeo: THREE.PlaneGeometry;
+  private sharedLampHaloGeo: THREE.PlaneGeometry;
   private sharedLampPoleGeo: THREE.CylinderGeometry;
   private sharedLampArmGeo: THREE.BoxGeometry;
   private sharedLampBulbGeo: THREE.BoxGeometry;
@@ -233,10 +234,10 @@ export class RoadManager {
     poolCanvas.height = 128;
     const pCtx = poolCanvas.getContext('2d');
     if (pCtx) {
-      const grad = pCtx.createRadialGradient(64, 64, 3, 64, 64, 62);
-      grad.addColorStop(0, 'rgba(254, 249, 195, 0.96)');
-      grad.addColorStop(0.4, 'rgba(251, 191, 36, 0.62)');
-      grad.addColorStop(0.78, 'rgba(245, 158, 11, 0.22)');
+      const grad = pCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
+      grad.addColorStop(0, 'rgba(255, 248, 224, 0.58)');
+      grad.addColorStop(0.45, 'rgba(253, 224, 140, 0.26)');
+      grad.addColorStop(0.8, 'rgba(245, 180, 60, 0.08)');
       grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
       pCtx.fillStyle = grad;
       pCtx.fillRect(0, 0, 128, 128);
@@ -245,17 +246,20 @@ export class RoadManager {
     this.sharedLampPoolMat = new THREE.MeshBasicMaterial({
       map: this.sharedLampPoolTex,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.36,
       depthWrite: false,
+      side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
-    this.sharedLampPoolGeo = new THREE.PlaneGeometry(16.5, 18.5);
+    this.sharedLampPoolGeo = new THREE.PlaneGeometry(18.0, 20.0);
     this.sharedLampPoolGeo.rotateX(-Math.PI / 2);
-    this.sharedSideLampPoolGeo = new THREE.PlaneGeometry(11.5, 13.5);
+    this.sharedSideLampPoolGeo = new THREE.PlaneGeometry(12.5, 14.5);
     this.sharedSideLampPoolGeo.rotateX(-Math.PI / 2);
-    this.sharedLampPoleGeo = new THREE.CylinderGeometry(0.06, 0.085, 4.8, 8);
-    this.sharedLampArmGeo = new THREE.BoxGeometry(1.15, 0.07, 0.09);
-    this.sharedLampBulbGeo = new THREE.BoxGeometry(0.48, 0.16, 0.28);
+    this.sharedLampHaloGeo = new THREE.PlaneGeometry(3.2, 3.2);
+    this.sharedLampHaloGeo.rotateX(Math.PI / 2);
+    this.sharedLampPoleGeo = new THREE.CylinderGeometry(0.065, 0.11, 9.2, 8);
+    this.sharedLampArmGeo = new THREE.BoxGeometry(1.85, 0.08, 0.1);
+    this.sharedLampBulbGeo = new THREE.BoxGeometry(0.58, 0.14, 0.32);
 
     this.sharedYellowBasicMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     this.sharedWhiteBasicMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
@@ -792,11 +796,11 @@ export class RoadManager {
       widePool: boolean = true
     ) => {
       const pole = new THREE.Mesh(this.sharedLampPoleGeo, this.sharedLampPoleMat);
-      pole.position.set(localX, baseY + 2.4, localZ);
+      pole.position.set(localX, baseY + 4.6, localZ);
       const arm = new THREE.Mesh(this.sharedLampArmGeo, this.sharedLampPoleMat);
-      arm.position.set(localX + armDirX * 0.48, baseY + 4.75, localZ);
+      arm.position.set(localX + armDirX * 0.85, baseY + 9.15, localZ);
       const bulb = new THREE.Mesh(this.sharedLampBulbGeo, this.sharedLampGlowMat);
-      bulb.position.set(localX + armDirX * 0.9, baseY + 4.66, localZ);
+      bulb.position.set(localX + armDirX * 1.55, baseY + 9.05, localZ);
       group.add(pole, arm, bulb);
 
       const pool = new THREE.Mesh(
@@ -808,25 +812,16 @@ export class RoadManager {
       group.add(pool);
       nightPools.push(pool);
 
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(widePool ? 2.5 : 1.9, 4.4, 10, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: 0xfde68a,
-          transparent: true,
-          opacity: 0.14,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        })
-      );
-      cone.position.set(localX + armDirX * 0.9, baseY + 2.4, localZ);
-      cone.visible = this.isNightMode;
-      group.add(cone);
-      nightPools.push(cone);
+      // Subtle high-altitude luminaire halo right beneath the 9m bulb (above eye/windshield line)
+      const halo = new THREE.Mesh(this.sharedLampHaloGeo, this.sharedLampPoolMat);
+      halo.position.set(localX + armDirX * 1.55, baseY + 8.95, localZ);
+      halo.visible = this.isNightMode;
+      group.add(halo);
+      nightPools.push(halo);
 
       lampPositions.push({
-        x: worldX + localX + armDirX * 0.9,
-        y: baseY + 4.5,
+        x: worldX + localX + armDirX * 1.55,
+        y: baseY + 8.8,
         z: worldZ + localZ,
       });
     };
@@ -1585,6 +1580,7 @@ export class RoadManager {
     const sharedGeos = new Set<THREE.BufferGeometry>([
       this.sharedLampPoolGeo,
       this.sharedSideLampPoolGeo,
+      this.sharedLampHaloGeo,
       this.sharedLampPoleGeo,
       this.sharedLampArmGeo,
       this.sharedLampBulbGeo,
@@ -1697,6 +1693,7 @@ export class RoadManager {
     this.sharedLampPoolMat.dispose();
     this.sharedLampPoolGeo.dispose();
     this.sharedSideLampPoolGeo.dispose();
+    this.sharedLampHaloGeo.dispose();
     this.sharedLampPoleGeo.dispose();
     this.sharedLampArmGeo.dispose();
     this.sharedLampBulbGeo.dispose();
