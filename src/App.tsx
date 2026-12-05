@@ -2254,8 +2254,9 @@ export default function App() {
             handleStartShift(false);
           }}
           onAdvanceTime={handleAdvanceWorldTime}
-          ctaLabel="🚗 GO TO WORK / DRIVE"
+          ctaLabel="🚗 Work / Drive"
           onOpenPhone={() => setIsPhoneOpen(true)}
+          onOpenMap={() => setIsMapOpen(true)}
           onOpenPosOrBank={openPosOrBank}
           onBackToMenu={() => {
             setIsHome2DOpen(false);
@@ -2309,6 +2310,31 @@ export default function App() {
           playerNetWorthNaira={playerNetWorthNaira}
           playerVehicleName={activeBusPreset.name}
           playerStreetCred={streetCred}
+        />
+        <MainMap
+          isOpen={isMapOpen}
+          onClose={() => setIsMapOpen(false)}
+          walletNaira={walletNaira}
+          onNavigateTo={(loc) => {
+            if (loc.type === 'DEALERSHIP') {
+              setIsDealershipOpen(true);
+              return;
+            }
+            if (loc.type === 'HOME') {
+              return;
+            }
+            setIsHome2DOpen(false);
+            handleStartShift(false);
+            addFeedMessage(`📍 Heading toward ${loc.name}`);
+          }}
+        />
+        <Dealership
+          isOpen={isDealershipOpen}
+          onClose={() => setIsDealershipOpen(false)}
+          walletNaira={walletNaira}
+          streetCred={streetCred}
+          ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+          onPurchase={handlePurchaseVehicle}
         />
       </>
     );
@@ -3429,8 +3455,9 @@ export default function App() {
               setIsHome2DOpen(false);
             }}
             onAdvanceTime={handleAdvanceWorldTime}
-            ctaLabel="🚌 BACK TO BUS"
+            ctaLabel="🚌 Back to Bus"
             onOpenPhone={() => setIsPhoneOpen(true)}
+            onOpenMap={() => setIsMapOpen(true)}
             onOpenPosOrBank={openPosOrBank}
             onBackToMenu={() => {
               soundEngine.stopEngine();

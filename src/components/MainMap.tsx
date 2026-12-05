@@ -54,7 +54,7 @@ export const MainMap: React.FC<MainMapProps> = ({ isOpen, onClose, onNavigateTo,
   };
 
   return (
-    <div className="absolute inset-0 z-50 bg-stone-950/90 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[80] bg-stone-950/90 flex items-center justify-center p-4">
       {/* Container holding the map UI */}
       <div className="relative w-full max-w-6xl h-[85vh] bg-sky-300 rounded-3xl overflow-hidden shadow-2xl border border-stone-800 flex flex-col">
         {/* Header */}

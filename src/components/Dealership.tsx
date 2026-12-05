@@ -270,7 +270,7 @@ export const Dealership: React.FC<DealershipProps> = ({
   const displayVehicles = VEHICLES.filter(v => v.type === activeTab);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/95 flex flex-col">
+    <div className="fixed inset-0 z-[85] bg-black/95 flex flex-col">
       {/* Dealership Header - "You've driven into the lot" */}
       <div className="relative h-28 bg-gradient-to-b from-stone-900 to-stone-950 border-b border-stone-700 flex flex-col items-center justify-center overflow-hidden">
         {/* Showroom lights */}
