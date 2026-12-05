@@ -650,6 +650,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const latestMpInteraction = useMultiplayerStore((s) => s.latestInteraction);
   const lastHandledInteractionIdRef = useRef<string | null>(null);
   const lastHandledStopClaimRef = useRef<typeof latestStopClaimed>(null);
+  const activeGpsTarget = useDanfoStore((s) => s.activeGpsTarget);
+  const clearActiveGpsTarget = useDanfoStore((s) => s.clearActiveGpsTarget);
+  const [showTopHUD, setShowTopHUD] = useState(true);
 
   useEffect(() => {
     if (!mpConnected || !mpActiveServerId || !mpRoomSnapshot?.stops?.length) return;
@@ -5157,7 +5160,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (distToLocked <= 35) {
             useDanfoStore.getState().clearActiveGpsTarget();
             soundEngine.playCoin();
-            triggerCashToast(0, `🎯 Arrived: ${lockedGps.name}`);
+            triggerCashToastRef.current(0, `🎯 Arrived: ${lockedGps.name}`);
             addFeedMessageRef.current(`🎯 GPS ARRIVED: You have reached ${lockedGps.name}!`);
           }
         }
@@ -5217,7 +5220,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
 
   // ── Retractable panel & Portrait HUD Helpers ──────────────────────────────────────
-  const [showTopHUD, setShowTopHUD] = React.useState(true);
   const isKekeRide = gameState.bus.id === 'KEKE_NAPEP';
   const passengersList = gameState.bus.passengers || [];
   const busCapacity = gameState.bus.capacity || 14;
@@ -5538,8 +5540,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         p.destinationUid ? p.destinationUid === nearJ.uid : p.destination === nearJ.destinationTag
                       ).length
                     : 0;
-                  const activeGps = useDanfoStore((s) => s.activeGpsTarget);
-                  const clearActiveGps = useDanfoStore((s) => s.clearActiveGpsTarget);
+                  const activeGps = activeGpsTarget;
+                  const clearActiveGps = clearActiveGpsTarget;
                   const gpsRouteInfo = activeGps
                     ? computeLagosRoutePath(currentX, currentDist, activeGps.x, activeGps.z)
                     : null;

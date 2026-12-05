@@ -3850,6 +3850,7 @@ export default function App() {
         isNightTrip={gameState.isNightTrip}
         worldMinutes={gameState.worldMinutes}
         onNavigateTo={(loc) => {
+          setIsHome2DOpen(false);
           if (gameState.screen !== 'SHIFT_ACTIVE') {
             handleStartShift(false);
           }

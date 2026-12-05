@@ -168,9 +168,14 @@ export const MainMap: React.FC<MainMapProps> = ({
     [allPins, selectedPinId]
   );
 
-  // Sync camera to player when map opens
+  // Sync camera to player when map opens, and reset active pointers when closing
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      activePointersRef.current.clear();
+      pinchStartRef.current = null;
+      dragStartRef.current = null;
+      return;
+    }
     if (activeGpsTarget) {
       setSelectedPinId(activeGpsTarget.id);
     }
@@ -501,7 +506,11 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(islTL.x, islTL.y, islBR.x - islTL.x, islBR.y - islTL.y, 14);
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(islTL.x, islTL.y, islBR.x - islTL.x, islBR.y - islTL.y, 14);
+      } else {
+        ctx.rect(islTL.x, islTL.y, islBR.x - islTL.x, islBR.y - islTL.y);
+      }
       ctx.fill();
       ctx.stroke();
 
@@ -830,6 +839,13 @@ export const MainMap: React.FC<MainMapProps> = ({
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore pointer capture cleanup errors
+    }
     activePointersRef.current.delete(e.pointerId);
     if (activePointersRef.current.size < 2) {
       pinchStartRef.current = null;
@@ -882,7 +898,7 @@ export const MainMap: React.FC<MainMapProps> = ({
           </button>
 
           <div className="px-2.5 sm:px-3.5 py-1.5 bg-slate-900 rounded-full font-black text-emerald-400 text-xs sm:text-sm font-mono border border-slate-700/80 tabular-nums">
-            ₦{walletNaira.toLocaleString()}
+            ₦{(walletNaira || 0).toLocaleString()}
           </div>
 
           <button
