@@ -1824,130 +1824,133 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       {/* MINIMAL FLOATING TOP HUD: SINGLE CLEAN ROW */}
       <header className="absolute top-3 pt-safe inset-x-3 z-40 pointer-events-none max-w-6xl mx-auto">
-        <div className="flex items-center justify-between gap-2">
-          {/* Left: Time & Date Pill */}
-          <div
-            className="pointer-events-auto min-h-[40px] px-3 rounded-full bg-[#1B244C]/92 border border-white/15 shadow-lg flex items-center gap-1.5 text-xs font-semibold text-white tabular-nums whitespace-nowrap shrink-0"
-            title={`${formatGameDate(gameState.dayNumber || 1, 'full')} · ${gameState.shiftClockDisplay || '08:00 AM'}`}
-          >
-            <span aria-hidden="true">{gameState.isNightTrip ? '🌙' : '☀️'}</span>
-            <span>{gameState.shiftClockDisplay || '08:00 AM'}</span>
-            <span className="text-sky-300/60" aria-hidden="true">•</span>
-            <span className="text-sky-100/90">
-              <span className="sm:hidden">{formatGameDate(gameState.dayNumber || 1, 'compact')}</span>
-              <span className="hidden sm:inline">{formatGameDate(gameState.dayNumber || 1, 'short')}</span>
-            </span>
-          </div>
+        <div className="relative">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
+            {/* Left: Time & Date Pill */}
+            <div
+              className="pointer-events-auto min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-full bg-[#1B244C]/92 border border-white/15 shadow-lg flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-white tabular-nums whitespace-nowrap min-w-0 truncate"
+              title={`${formatGameDate(gameState.dayNumber || 1, 'full')} · ${gameState.shiftClockDisplay || '08:00 AM'}`}
+            >
+              <span aria-hidden="true" className="shrink-0">{gameState.isNightTrip ? '🌙' : '☀️'}</span>
+              <span className="shrink-0">{gameState.shiftClockDisplay || '08:00 AM'}</span>
+              <span className="text-sky-300/60 shrink-0" aria-hidden="true">•</span>
+              <span className="text-sky-100/90 truncate">
+                <span className="sm:hidden">{formatGameDate(gameState.dayNumber || 1, 'mini')}</span>
+                <span className="hidden sm:inline">{formatGameDate(gameState.dayNumber || 1, 'short')}</span>
+              </span>
+            </div>
 
-          {/* Center: Compact Expandable Dropdown Pill (Energy, Bank Balance & Daily Status) */}
-          <div className="relative pointer-events-auto shrink-0">
+            {/* Center: Compact Expandable Dropdown Pill (Energy, Bank Balance & Daily Status) */}
             <button
               type="button"
               onClick={() => {
                 setShowTopStatsDropdown((v) => !v);
                 setDrawerTab('NONE');
               }}
-              className="min-h-[40px] px-3 rounded-full bg-[#1B244C]/92 hover:bg-[#232F63] border border-white/15 shadow-lg flex items-center gap-1.5 text-xs font-semibold text-white tabular-nums whitespace-nowrap cursor-pointer transition-colors"
+              className="pointer-events-auto shrink-0 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-full bg-[#1B244C]/92 hover:bg-[#232F63] border border-white/15 shadow-lg flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-white tabular-nums whitespace-nowrap cursor-pointer transition-colors"
               aria-expanded={showTopStatsDropdown}
               title="Energy, Bank & Daily Status"
             >
               <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span>{Math.round(energy)}/{maxEnergy}</span>
               <ChevronDown
-                className={`w-3.5 h-3.5 text-sky-300 transition-transform duration-150 ${
+                className={`w-3.5 h-3.5 text-sky-300 transition-transform duration-150 shrink-0 ${
                   showTopStatsDropdown ? 'rotate-180' : ''
                 }`}
               />
             </button>
 
-            {showTopStatsDropdown && (
-              <div className="absolute left-1/2 -translate-x-1/2 top-12 w-72 max-w-[calc(100vw-24px)] bg-[#161E42]/98 border border-white/15 rounded-2xl p-3.5 shadow-2xl space-y-3 z-50">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-sky-100">Driver Energy</span>
-                  <span className="font-mono font-bold text-amber-300 tabular-nums">
-                    {Math.round(energy)}/{maxEnergy}
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-[#0F1530] overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
-                    style={{ width: `${Math.max(4, Math.min(100, energy))}%` }}
-                  />
-                </div>
+            {/* Right: Cash Pill (₦49,157 with + button) */}
+            <div className="pointer-events-auto min-h-[38px] sm:min-h-[40px] pl-2.5 sm:pl-3 pr-1 py-1 rounded-full bg-[#1B244C]/92 border border-white/15 shadow-lg flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <span className="text-[11px] sm:text-xs font-mono font-bold text-emerald-300 tabular-nums whitespace-nowrap">
+                ₦{walletNaira.toLocaleString()}
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
+                className="w-7 h-7 rounded-full bg-emerald-400 hover:bg-emerald-300 text-stone-950 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
+                title="Open POS / Cash & Bank Transfer"
+                aria-label="Open POS or Bank transfer"
+              >
+                <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.75]" />
+              </button>
+            </div>
+          </div>
 
-                <div className="h-px bg-white/10" />
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowTopStatsDropdown(false);
-                    onOpenPosOrBank?.('BANK_HALL');
-                  }}
-                  className="w-full flex items-center justify-between text-xs py-1.5 px-2.5 rounded-xl bg-[#1E2958] hover:bg-[#25336B] border border-white/10 text-left cursor-pointer transition-colors"
-                >
-                  <span className="text-sky-200 font-medium">Bank Balance</span>
-                  <span className="font-mono font-bold text-sky-300 tabular-nums">
-                    ₦{bankBalanceNaira.toLocaleString()}
-                  </span>
-                </button>
-
-                <div className="rounded-xl bg-[#111836] border border-white/10 p-2.5 space-y-1 text-[11px]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sky-200/70">Home Tier</span>
-                    <span className="font-semibold text-white">Level {unlockedTierIndex + 1}/4</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sky-200/70">Rent Status</span>
-                    <span
-                      className={`font-mono font-bold tabular-nums ${
-                        rentDue > 0 ? (isOverdue ? 'text-rose-400' : 'text-amber-300') : 'text-emerald-400'
-                      }`}
-                    >
-                      {rentDue > 0 ? `₦${rentDue.toLocaleString()} Due` : 'Paid'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sky-200/70">{rentDue > 0 ? 'Due Date' : 'Next Rent'}</span>
-                    <span className="text-sky-100 tabular-nums">{formatGameDate(nextRentDay, 'short')}</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowTopStatsDropdown(false);
-                    onBackToMenu();
-                  }}
-                  className="w-full min-h-[38px] rounded-xl bg-[#1E2958] hover:bg-[#283670] border border-white/12 text-xs font-semibold text-sky-100 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Main Menu</span>
-                </button>
+          {/* Centered Stats Dropdown anchored to full-width header so it never clips off-screen */}
+          {showTopStatsDropdown && (
+            <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-full mt-2 w-[min(20rem,100%)] bg-[#161E42]/98 border border-white/15 rounded-2xl p-3.5 shadow-2xl space-y-3 z-50">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-sky-100">Driver Energy</span>
+                <span className="font-mono font-bold text-amber-300 tabular-nums">
+                  {Math.round(energy)}/{maxEnergy}
+                </span>
               </div>
-            )}
-          </div>
+              <div className="h-2 rounded-full bg-[#0F1530] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
+                  style={{ width: `${Math.max(4, Math.min(100, energy))}%` }}
+                />
+              </div>
 
-          {/* Right: Cash Pill (₦49,157 with + button) */}
-          <div className="pointer-events-auto min-h-[40px] pl-3 pr-1 py-1 rounded-full bg-[#1B244C]/92 border border-white/15 shadow-lg flex items-center gap-2 shrink-0">
-            <span className="text-xs font-mono font-bold text-emerald-300 tabular-nums whitespace-nowrap">
-              ₦{walletNaira.toLocaleString()}
-            </span>
-            <button
-              type="button"
-              onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
-              className="w-7 h-7 rounded-full bg-emerald-400 hover:bg-emerald-300 text-stone-950 flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
-              title="Open POS / Cash & Bank Transfer"
-              aria-label="Open POS or Bank transfer"
-            >
-              <Plus className="w-4 h-4 stroke-[2.75]" />
-            </button>
-          </div>
+              <div className="h-px bg-white/10" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTopStatsDropdown(false);
+                  onOpenPosOrBank?.('BANK_HALL');
+                }}
+                className="w-full flex items-center justify-between text-xs py-1.5 px-2.5 rounded-xl bg-[#1E2958] hover:bg-[#25336B] border border-white/10 text-left cursor-pointer transition-colors"
+              >
+                <span className="text-sky-200 font-medium">Bank Balance</span>
+                <span className="font-mono font-bold text-sky-300 tabular-nums">
+                  ₦{bankBalanceNaira.toLocaleString()}
+                </span>
+              </button>
+
+              <div className="rounded-xl bg-[#111836] border border-white/10 p-2.5 space-y-1 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sky-200/70">Home Tier</span>
+                  <span className="font-semibold text-white">Level {unlockedTierIndex + 1}/4</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sky-200/70">Rent Status</span>
+                  <span
+                    className={`font-mono font-bold tabular-nums ${
+                      rentDue > 0 ? (isOverdue ? 'text-rose-400' : 'text-amber-300') : 'text-emerald-400'
+                    }`}
+                  >
+                    {rentDue > 0 ? `₦${rentDue.toLocaleString()} Due` : 'Paid'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sky-200/70 shrink-0">{rentDue > 0 ? 'Due Date' : 'Next Rent'}</span>
+                  <span className="text-sky-100 tabular-nums text-right truncate">
+                    {formatGameDate(nextRentDay, 'short')}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTopStatsDropdown(false);
+                  onBackToMenu();
+                }}
+                className="w-full min-h-[38px] rounded-xl bg-[#1E2958] hover:bg-[#283670] border border-white/12 text-xs font-semibold text-sky-100 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5 text-amber-400" />
+                <span>Main Menu</span>
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
       {/* RESIDENCE / UPGRADE DRAWER */}
       {drawerTab === 'UPGRADE' && (
-        <div className="absolute top-16 pt-safe right-3 z-50 w-80 sm:w-96 max-w-[calc(100vw-24px)] bg-[#161E42]/98 border border-purple-400/40 rounded-2xl p-4 shadow-2xl space-y-3">
+        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] inset-x-3 mx-auto sm:inset-x-auto sm:right-3 sm:mx-0 z-50 w-auto sm:w-96 max-w-md max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/98 border border-purple-400/40 rounded-2xl p-4 shadow-2xl space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-['Bungee'] text-purple-200">
               UPGRADE ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})
@@ -1983,9 +1986,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 {rentDue > 0 ? `₦${rentDue.toLocaleString()} Due` : 'Paid'}
               </span>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sky-200/70">{rentDue > 0 ? 'Due Date' : 'Next Payment'}</span>
-              <span className="text-white font-medium tabular-nums">{formatGameDate(nextRentDay, 'full')}</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sky-200/70 shrink-0">{rentDue > 0 ? 'Due Date' : 'Next Payment'}</span>
+              <span className="text-white font-medium tabular-nums text-right truncate">
+                {formatGameDate(nextRentDay, 'short')}
+              </span>
             </div>
             {lateInterest > 0 && (
               <div className="flex items-center justify-between text-rose-300 bg-rose-950/40 px-2 py-1 rounded-lg border border-rose-500/30">
@@ -2017,7 +2022,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       {/* PLAYER AVATAR / WARDROBE DRAWER */}
       {drawerTab === 'WARDROBE' && (
-        <div className="absolute top-16 pt-safe left-3 z-50 w-80 sm:w-96 max-w-[calc(100vw-24px)] bg-[#161E42]/98 border border-emerald-400/40 rounded-2xl p-4 shadow-2xl">
+        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] inset-x-3 mx-auto sm:inset-x-auto sm:left-3 sm:mx-0 z-50 w-auto sm:w-96 max-w-md max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/98 border border-emerald-400/40 rounded-2xl p-4 shadow-2xl">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-['Bungee'] text-emerald-300 flex items-center gap-1.5">
               <Shirt className="w-4 h-4 shrink-0" />
@@ -2114,7 +2119,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       {/* FURNITURE SHOP DRAWER */}
       {drawerTab === 'FURNITURE' && (
-        <div className="absolute top-16 pt-safe right-3 z-50 w-80 sm:w-96 max-w-[calc(100vw-24px)] bg-[#161E42]/98 border border-amber-400/40 rounded-2xl p-4 shadow-2xl">
+        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] inset-x-3 mx-auto sm:inset-x-auto sm:right-3 sm:mx-0 z-50 w-auto sm:w-96 max-w-md max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/98 border border-amber-400/40 rounded-2xl p-4 shadow-2xl">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-['Bungee'] text-amber-300 flex items-center gap-1.5">
               <Armchair className="w-4 h-4 shrink-0" />
@@ -2171,7 +2176,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       {/* SLEEP DURATION PICKER POPOVER */}
       {showSleepPicker && (
-        <div className="absolute bottom-40 sm:bottom-36 left-3 sm:left-auto sm:right-3 z-50 w-80 max-w-[calc(100vw-24px)] bg-[#161E42]/98 border border-indigo-400/50 rounded-2xl p-4 shadow-2xl">
+        <div className="absolute bottom-36 inset-x-3 mx-auto sm:inset-x-auto sm:right-3 sm:mx-0 z-50 w-auto sm:w-80 max-w-sm bg-[#161E42]/98 border border-indigo-400/50 rounded-2xl p-4 shadow-2xl">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-1.5">
               <Clock className="w-4 h-4 text-indigo-300 shrink-0" />
@@ -2187,7 +2192,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
           </div>
           <p className="text-[11px] text-sky-200/75 mb-2.5 tabular-nums">
-            {formatGameDate(gameState.dayNumber || 1, 'full')} · {gameState.shiftClockDisplay || '08:00 AM'} — Rest restores energy and advances the clock.
+            {formatGameDate(gameState.dayNumber || 1, 'short')} · {gameState.shiftClockDisplay || '08:00 AM'} — Rest restores energy and advances the clock.
           </p>
           <div className="grid grid-cols-2 gap-2">
             {[
@@ -2248,12 +2253,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       {/* CLEAN BOTTOM OVERLAY: LOWER-RIGHT FLOATING CONTROLS + PROGRESSIVE ROOMS + SLIM STATUS & ACTION + SLEEK BOTTOM NAV */}
       <div className="absolute bottom-3 pb-safe inset-x-3 z-40 pointer-events-none flex flex-col gap-2 max-w-6xl mx-auto">
         {/* Lower-Right Floating Translucent Action Pills */}
-        <div className="flex justify-end pointer-events-none">
-          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
+        <div className="flex justify-end pointer-events-none max-w-full">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 max-w-full">
             <button
               type="button"
               onClick={resetIsoCamera}
-              className="min-h-[38px] px-3 rounded-full bg-[#1B244C]/88 hover:bg-[#243063] border border-white/15 text-sky-100 text-xs font-semibold flex items-center gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors"
+              className="min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full bg-[#1B244C]/88 hover:bg-[#243063] border border-white/15 text-sky-100 text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5 text-sky-300 shrink-0" />
               <span>ISO View</span>
@@ -2266,7 +2271,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 setShowTopStatsDropdown(false);
                 setDrawerTab((t) => (t === 'FURNITURE' ? 'NONE' : 'FURNITURE'));
               }}
-              className={`min-h-[38px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
+              className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
                 drawerTab === 'FURNITURE'
                   ? 'bg-amber-400 text-stone-950 border-amber-300'
                   : 'bg-[#1B244C]/88 hover:bg-[#243063] border-white/15 text-amber-200'
@@ -2285,7 +2290,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 setShowTopStatsDropdown(false);
                 setDrawerTab((t) => (t === 'UPGRADE' ? 'NONE' : 'UPGRADE'));
               }}
-              className={`min-h-[38px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
+              className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
                 drawerTab === 'UPGRADE'
                   ? 'bg-purple-400 text-stone-950 border-purple-300'
                   : 'bg-[#1B244C]/88 hover:bg-[#243063] border-white/15 text-purple-200'
@@ -2300,7 +2305,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             <button
               type="button"
               onClick={onGoToDrive}
-              className="min-h-[40px] px-4 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-xs flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-transform"
+              className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[11px] sm:text-xs flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-transform"
             >
               <Car className="w-4 h-4 shrink-0" />
               <span>{compactDriveLabel}</span>
@@ -2332,15 +2337,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         )}
 
         {/* Slim Single-Line Status Pill + Available Room Action(s) Only */}
-        <div className="pointer-events-auto w-full bg-[#161E42]/92 border border-white/15 rounded-2xl px-3 py-1.5 shadow-xl flex items-center justify-between gap-2">
-          <p className="text-xs font-medium text-sky-100/90 truncate min-w-0">
+        <div className="pointer-events-auto w-full bg-[#161E42]/92 border border-white/15 rounded-2xl px-3 py-1.5 shadow-xl flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+          <p className="text-xs font-medium text-sky-100/90 truncate min-w-0 flex-1">
             {statusToast}
           </p>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 max-w-full">
             <button
               type="button"
               onClick={triggerSleepAction}
-              className={`min-h-[40px] px-3.5 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
+              className={`min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
                 showSleepPicker
                   ? 'bg-indigo-500 ring-2 ring-indigo-300'
                   : 'bg-indigo-600 hover:bg-indigo-500'
@@ -2354,7 +2359,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <button
                 type="button"
                 onClick={triggerEatAction}
-                className="min-h-[40px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
+                className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
               >
                 <Utensils className="w-4 h-4 shrink-0" />
                 <span>{unlockedTierIndex >= 2 ? 'Eat (₦1.2k)' : 'Cook (₦800)'}</span>
@@ -2365,7 +2370,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <button
                 type="button"
                 onClick={triggerTvAction}
-                className="min-h-[40px] px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
+                className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
               >
                 <Tv className="w-4 h-4 shrink-0" />
                 <span>{unlockedTierIndex >= 2 ? 'Pool & TV' : 'Watch TV'}</span>
@@ -2374,72 +2379,70 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           </div>
         </div>
 
-        {/* Sleek Floating Bottom Navigation Bar */}
+        {/* Sleek Floating Bottom Navigation Bar (5 equal columns so zero edge clipping on mobile) */}
         <nav
           aria-label="Home Navigation"
-          className="pointer-events-auto w-full bg-[#141B3D]/96 border border-white/15 rounded-2xl px-2 py-1.5 shadow-2xl flex items-center justify-between gap-1"
+          className="pointer-events-auto w-full bg-[#141B3D]/96 border border-white/15 rounded-2xl p-1.5 shadow-2xl grid grid-cols-5 gap-1"
         >
-          <div className="flex items-center gap-1 sm:gap-2 flex-1">
-            <button
-              type="button"
-              onClick={() => {
-                setShowSleepPicker(false);
-                setShowTopStatsDropdown(false);
-                setDrawerTab((t) => (t === 'WARDROBE' ? 'NONE' : 'WARDROBE'));
-              }}
-              className={`flex-1 sm:flex-none min-h-[44px] px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
-                drawerTab === 'WARDROBE'
-                  ? 'bg-emerald-400 text-stone-950'
-                  : 'text-sky-100/85 hover:text-white hover:bg-white/8'
-              }`}
-            >
-              <User className="w-4 h-4 shrink-0" />
-              <span>Avatar</span>
-            </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowSleepPicker(false);
+              setShowTopStatsDropdown(false);
+              setDrawerTab((t) => (t === 'WARDROBE' ? 'NONE' : 'WARDROBE'));
+            }}
+            className={`min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0 ${
+              drawerTab === 'WARDROBE'
+                ? 'bg-emerald-400 text-stone-950'
+                : 'text-sky-100/85 hover:text-white hover:bg-white/8'
+            }`}
+          >
+            <User className="w-4 h-4 shrink-0" />
+            <span className="truncate">Avatar</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setDrawerTab('NONE');
-                setShowSleepPicker(false);
-                setShowTopStatsDropdown(false);
-                resetIsoCamera();
-              }}
-              className={`flex-1 sm:flex-none min-h-[44px] px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
-                drawerTab === 'NONE'
-                  ? 'bg-amber-400/18 text-amber-300 border border-amber-400/40'
-                  : 'text-sky-100/85 hover:text-white hover:bg-white/8'
-              }`}
-            >
-              <HomeIcon className="w-4 h-4 shrink-0" />
-              <span>Home</span>
-            </button>
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerTab('NONE');
+              setShowSleepPicker(false);
+              setShowTopStatsDropdown(false);
+              resetIsoCamera();
+            }}
+            className={`min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0 ${
+              drawerTab === 'NONE'
+                ? 'bg-amber-400/18 text-amber-300 border border-amber-400/40'
+                : 'text-sky-100/85 hover:text-white hover:bg-white/8'
+            }`}
+          >
+            <HomeIcon className="w-4 h-4 shrink-0" />
+            <span className="truncate">Home</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={onGoToDrive}
-              className="flex-1 sm:flex-none min-h-[44px] px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-sky-100/85 hover:text-white hover:bg-white/8 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <Car className="w-4 h-4 shrink-0" />
-              <span>Drive</span>
-            </button>
+          <button
+            type="button"
+            onClick={onGoToDrive}
+            className="min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight text-sky-100/85 hover:text-white hover:bg-white/8 cursor-pointer transition-colors whitespace-nowrap min-w-0"
+          >
+            <Car className="w-4 h-4 shrink-0" />
+            <span className="truncate">Drive</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setShowTopStatsDropdown(false);
-                if (onOpenMap) {
-                  onOpenMap();
-                } else {
-                  setStatusToast('Head to Drive to view Lagos City Map');
-                }
-              }}
-              className="flex-1 sm:flex-none min-h-[44px] px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-sky-100/85 hover:text-white hover:bg-white/8 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <MapPin className="w-4 h-4 shrink-0" />
-              <span>Map</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setShowTopStatsDropdown(false);
+              if (onOpenMap) {
+                onOpenMap();
+              } else {
+                setStatusToast('Head to Drive to view Lagos City Map');
+              }
+            }}
+            className="min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight text-sky-100/85 hover:text-white hover:bg-white/8 cursor-pointer transition-colors whitespace-nowrap min-w-0"
+          >
+            <MapPin className="w-4 h-4 shrink-0" />
+            <span className="truncate">Map</span>
+          </button>
 
           <button
             type="button"
@@ -2447,16 +2450,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               setShowTopStatsDropdown(false);
               onOpenPhone();
             }}
-            className="relative min-h-[44px] min-w-[44px] px-3.5 rounded-xl bg-[#1F2A5C] hover:bg-[#2A3878] border border-white/15 text-emerald-300 flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors shrink-0 whitespace-nowrap"
+            className="min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl bg-[#1F2A5C] hover:bg-[#2A3878] border border-white/15 text-emerald-300 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0"
             aria-label="Open Phone"
           >
-            <Smartphone className="w-4 h-4 shrink-0" />
-            <span className="hidden sm:inline">Phone</span>
-            {unreadMessagesCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-mono font-bold leading-none tabular-nums">
-                {unreadMessagesCount}
-              </span>
-            )}
+            <span className="relative inline-flex items-center justify-center shrink-0">
+              <Smartphone className="w-4 h-4 shrink-0" />
+              {unreadMessagesCount > 0 && (
+                <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-mono font-bold flex items-center justify-center leading-none tabular-nums shadow">
+                  {unreadMessagesCount}
+                </span>
+              )}
+            </span>
+            <span className="truncate">Phone</span>
           </button>
         </nav>
       </div>

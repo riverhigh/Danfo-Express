@@ -122,7 +122,7 @@ function getOrdinalSuffix(dayOfMonth: number): string {
 
 export function formatGameDate(
   dayNumber: number,
-  variant: 'full' | 'short' | 'compact' = 'full'
+  variant: 'full' | 'short' | 'compact' | 'mini' = 'full'
 ): string {
   const safeDay = Math.max(1, Math.floor(Number.isFinite(dayNumber) ? dayNumber : 1));
   const date = new Date(Date.UTC(2004, 4, 5 + (safeDay - 1)));
@@ -132,6 +132,9 @@ export function formatGameDate(
   const weekdayIdx = date.getUTCDay();
   const ordinal = `${dayOfMonth}${getOrdinalSuffix(dayOfMonth)}`;
 
+  if (variant === 'mini') {
+    return `${CALENDAR_MONTHS_SHORT[monthIdx]} ${dayOfMonth}`;
+  }
   if (variant === 'compact') {
     return `${CALENDAR_MONTHS_SHORT[monthIdx]} ${ordinal} '${String(year).slice(-2)} · ${CALENDAR_WEEKDAYS_SHORT[weekdayIdx]}`;
   }
