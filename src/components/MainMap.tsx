@@ -198,9 +198,13 @@ export const MainMap: React.FC<MainMapProps> = ({
       }
     };
     updateSize();
-    const ro = new ResizeObserver(updateSize);
-    ro.observe(el);
-    return () => ro.disconnect();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateSize) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', updateSize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
   }, [isOpen]);
 
   const worldToScreen = useCallback(

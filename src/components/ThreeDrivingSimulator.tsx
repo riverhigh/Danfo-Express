@@ -1050,12 +1050,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     }
   }, [previewOutfitId, equippedOutfitId]);
 
-  // Keep mini-map canvas synced if camera mode or step-down state changes
+  // Keep mini-map canvas synced if camera mode, step-down, or HUD overlay state changes
   useEffect(() => {
     if (engineRef.current) {
       engineRef.current.setMirrorCanvases(null, null, miniMapCanvasRef.current);
     }
-  }, [cameraMode, isSteppedDown]);
+  }, [cameraMode, isSteppedDown, hideDrivingHud, isDashHidden, isBoutiqueOpen]);
 
   // Fuel prices change on in-game day cadence (1, 2, or 5-7 days) handled at day rollover & shift start
 
