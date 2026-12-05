@@ -303,9 +303,44 @@ export class ThreeDrivingEngine {
   private ambientLight!: THREE.AmbientLight;
   private sunLight!: THREE.DirectionalLight;
   private skyLight!: THREE.HemisphereLight;
+  private npcBeamGeo: THREE.CylinderGeometry | null = null;
+  private npcBeamMat: THREE.MeshBasicMaterial | null = null;
+  private npcPoolGeo: THREE.PlaneGeometry | null = null;
+  private npcPoolMat: THREE.MeshBasicMaterial | null = null;
+  private npcHeadPoolTex: THREE.CanvasTexture | null = null;
+  private npcHeadGlareTex: THREE.CanvasTexture | null = null;
+  private npcHeadGlareMat: THREE.SpriteMaterial | null = null;
+  private npcTailGlareTex: THREE.CanvasTexture | null = null;
+  private npcTailGlareMat: THREE.SpriteMaterial | null = null;
+  private npcBulbGeo: THREE.SphereGeometry | null = null;
+  private npcBulbMat: THREE.MeshBasicMaterial | null = null;
+  private npcTailGeo: THREE.BoxGeometry | null = null;
+  private npcTailMat: THREE.MeshBasicMaterial | null = null;
+  private roadLampPoolTex: THREE.CanvasTexture | null = null;
+  private roadLampPoolMat: THREE.MeshBasicMaterial | null = null;
+  private roadLampPoolGeoWide: THREE.PlaneGeometry | null = null;
+  private roadLampPoolGeoNarrow: THREE.PlaneGeometry | null = null;
+  private sharedStreetPoleGeo: THREE.CylinderGeometry | null = null;
+  private sharedStreetArmGeo: THREE.BoxGeometry | null = null;
+  private sharedStreetHeadGeo: THREE.BoxGeometry | null = null;
+  private sharedStreetPoleMat: THREE.MeshStandardMaterial | null = null;
+  private nightRoadPoolMeshes: THREE.Object3D[] = [];
+  private nightRoadLampBulbMats: THREE.MeshStandardMaterial[] = [];
+  private staticStreetLampPositions: Array<{ x: number; y: number; z: number }> = [];
+  private streetLampPointLights: THREE.PointLight[] = [];
+  private npcHeadPointLights: THREE.PointLight[] = [];
+  private _lampCandidateScratch: Array<{ x: number; y: number; z: number; distSq: number }> = [];
+  private _npcLightCandidateScratch: Array<{ x: number; y: number; z: number; distSq: number }> = [];
   private isNightMode: boolean = false;
   private isContextLost: boolean = false;
   private isDisposed: boolean = false;
+  private readonly onWebglContextLost = (ev: Event) => {
+    ev.preventDefault();
+    this.isContextLost = true;
+  };
+  private readonly onWebglContextRestored = () => {
+    this.isContextLost = false;
+  };
   private isSoftwareGl: boolean = false;
   private isAndroid: boolean = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
   private _tmpVecA: THREE.Vector3 = new THREE.Vector3();
@@ -380,10 +415,6 @@ export class ThreeDrivingEngine {
     }
   > = new Map();
   private remotePlayersList: MultiplayerPlayerState[] = [];
-  private npcBeamGeo: THREE.CylinderGeometry | null = null;
-  private npcBeamMat: THREE.MeshBasicMaterial | null = null;
-  private npcPoolGeo: THREE.PlaneGeometry | null = null;
-  private npcPoolMat: THREE.MeshBasicMaterial | null = null;
   private rivalBoardingEvents: Array<{ stopUid: string; stopName: string; driverName: string; slogan: string; count: number }> = [];
   // 🏛️ Commercial Bank Walk-In Branch & 💳 Junction POS Umbrella Ladies
   private bankBranchZone: { id: string; name: string; box: THREE.Box3; bankX: number; bankZ: number } | null = null;
@@ -541,13 +572,8 @@ export class ThreeDrivingEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.86;
     this.renderer.shadowMap.enabled = false;
-    this.renderer.domElement.addEventListener('webglcontextlost', (ev) => {
-      ev.preventDefault();
-      this.isContextLost = true;
-    });
-    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
-      this.isContextLost = false;
-    });
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored);
     container.appendChild(this.renderer.domElement);
 
     // 4. Lighting
@@ -2111,6 +2137,103 @@ export class ThreeDrivingEngine {
     model.position.y = -finalBox.min.y;
   }
 
+  private ensureSharedRoadLightingResources() {
+    if (!this.roadLampPoolTex) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        const g = ctx.createRadialGradient(64, 64, 3, 64, 64, 62);
+        g.addColorStop(0, 'rgba(254, 240, 138, 0.94)');
+        g.addColorStop(0.36, 'rgba(251, 191, 36, 0.5)');
+        g.addColorStop(0.74, 'rgba(245, 158, 11, 0.16)');
+        g.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 128, 128);
+      }
+      this.roadLampPoolTex = new THREE.CanvasTexture(c);
+    }
+    if (!this.roadLampPoolMat) {
+      this.roadLampPoolMat = new THREE.MeshBasicMaterial({
+        map: this.roadLampPoolTex,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+    }
+    if (!this.roadLampPoolGeoWide) {
+      this.roadLampPoolGeoWide = new THREE.PlaneGeometry(14.5, 16.5);
+      this.roadLampPoolGeoWide.rotateX(-Math.PI / 2);
+    }
+    if (!this.roadLampPoolGeoNarrow) {
+      this.roadLampPoolGeoNarrow = new THREE.PlaneGeometry(9.5, 12.0);
+      this.roadLampPoolGeoNarrow.rotateX(-Math.PI / 2);
+    }
+    if (!this.sharedStreetPoleGeo) {
+      this.sharedStreetPoleGeo = new THREE.CylinderGeometry(0.075, 0.105, 6.2, 8);
+    }
+    if (!this.sharedStreetArmGeo) {
+      this.sharedStreetArmGeo = new THREE.BoxGeometry(1.45, 0.08, 0.1);
+    }
+    if (!this.sharedStreetHeadGeo) {
+      this.sharedStreetHeadGeo = new THREE.BoxGeometry(0.56, 0.14, 0.3);
+    }
+    if (!this.sharedStreetPoleMat) {
+      this.sharedStreetPoleMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.42,
+        metalness: 0.78,
+      });
+    }
+    if (this.nightRoadLampBulbMats.length === 0) {
+      this.nightRoadLampBulbMats.push(
+        new THREE.MeshStandardMaterial({
+          color: 0xfef3c7,
+          emissive: 0xfbbf24,
+          emissiveIntensity: this.isNightMode ? 3.2 : 0.25,
+          roughness: 0.2,
+        })
+      );
+    }
+  }
+
+  private addStreetLampFixture(
+    parent: THREE.Object3D,
+    localX: number,
+    baseY: number,
+    localZ: number,
+    armDirX: number,
+    poolX: number,
+    poolZ: number,
+    widePool: boolean = false,
+    registerWorldPos?: { x: number; y: number; z: number }
+  ) {
+    this.ensureSharedRoadLightingResources();
+    const bulbMat = this.nightRoadLampBulbMats[0];
+    const pole = new THREE.Mesh(this.sharedStreetPoleGeo!, this.sharedStreetPoleMat!);
+    pole.position.set(localX, baseY + 3.1, localZ);
+    const arm = new THREE.Mesh(this.sharedStreetArmGeo!, this.sharedStreetPoleMat!);
+    arm.position.set(localX + armDirX * 0.65, baseY + 6.12, localZ);
+    const head = new THREE.Mesh(this.sharedStreetHeadGeo!, bulbMat);
+    head.position.set(localX + armDirX * 1.25, baseY + 6.02, localZ);
+    parent.add(pole, arm, head);
+
+    const pool = new THREE.Mesh(
+      widePool ? this.roadLampPoolGeoWide! : this.roadLampPoolGeoNarrow!,
+      this.roadLampPoolMat!
+    );
+    pool.position.set(poolX, baseY + 0.048, poolZ);
+    pool.visible = this.isNightMode;
+    parent.add(pool);
+    this.nightRoadPoolMeshes.push(pool);
+
+    if (registerWorldPos) {
+      this.staticStreetLampPositions.push(registerWorldPos);
+    }
+  }
+
   private setupLighting() {
     this.ambientLight = new THREE.AmbientLight(0xfef3c7, 0.72);
     this.scene.add(this.ambientLight);
@@ -2122,6 +2245,23 @@ export class ThreeDrivingEngine {
 
     this.skyLight = new THREE.HemisphereLight(0x38bdf8, 0x78350f, 0.52);
     this.scene.add(this.skyLight);
+
+    // Pooled dynamic PointLights for real-time night road streetlamps & oncoming/nearby NPC headlights
+    // Fixed small GPU light budget (6 streetlamps + 3 NPC headlights) snapped dynamically to closest sources
+    this.streetLampPointLights = [];
+    for (let i = 0; i < 6; i++) {
+      const sl = new THREE.PointLight(0xfbbf24, 0, 34, 1.35);
+      sl.position.set(0, 6.2, 0);
+      this.scene.add(sl);
+      this.streetLampPointLights.push(sl);
+    }
+    this.npcHeadPointLights = [];
+    for (let i = 0; i < 3; i++) {
+      const nl = new THREE.PointLight(0xfff4c2, 0, 32, 1.35);
+      nl.position.set(0, 1.1, 0);
+      this.scene.add(nl);
+      this.npcHeadPointLights.push(nl);
+    }
 
     if (!this.isSoftwareGl && !this.isAndroid) {
       try {
@@ -2143,13 +2283,16 @@ export class ThreeDrivingEngine {
   public setNightMode(isNight: boolean) {
     if (this.isNightMode === isNight) return;
     this.isNightMode = isNight;
+    if (this.roadManager) {
+      this.roadManager.setNightMode(isNight);
+    }
 
     if (isNight) {
       this.scene.background = new THREE.Color(0x040714);
       this.scene.fog = new THREE.FogExp2(0x060b1b, this.isAndroid ? 0.013 : 0.011);
       if (this.ambientLight) {
         this.ambientLight.color.setHex(0x64748b);
-        this.ambientLight.intensity = 0.24;
+        this.ambientLight.intensity = 0.26;
       }
       if (this.sunLight) {
         this.sunLight.color.setHex(0x93c5fd);
@@ -2158,7 +2301,7 @@ export class ThreeDrivingEngine {
       if (this.skyLight) {
         this.skyLight.color.setHex(0x1e293b);
         this.skyLight.groundColor.setHex(0x0f172a);
-        this.skyLight.intensity = 0.22;
+        this.skyLight.intensity = 0.24;
       }
       this.headLights.forEach((spot) => {
         spot.intensity = 95;
@@ -2173,7 +2316,7 @@ export class ThreeDrivingEngine {
       });
       if (this.headLightPoolMesh) {
         const pMat = this.headLightPoolMesh.material as THREE.MeshBasicMaterial;
-        pMat.opacity = 0.16;
+        pMat.opacity = 0.18;
         this.headLightPoolMesh.visible = true;
       }
       this.trafficNightGroups.forEach((g) => {
@@ -2191,10 +2334,16 @@ export class ThreeDrivingEngine {
         }
       });
       if (this.bridgeMedianLightBulbMat) {
-        this.bridgeMedianLightBulbMat.emissiveIntensity = 2.5;
+        this.bridgeMedianLightBulbMat.emissiveIntensity = 3.2;
       }
       if (this.makokoLanternMat) {
-        this.makokoLanternMat.emissiveIntensity = 2.2;
+        this.makokoLanternMat.emissiveIntensity = 2.4;
+      }
+      for (let i = 0; i < this.nightRoadLampBulbMats.length; i++) {
+        this.nightRoadLampBulbMats[i].emissiveIntensity = 3.2;
+      }
+      for (let i = 0; i < this.nightRoadPoolMeshes.length; i++) {
+        this.nightRoadPoolMeshes[i].visible = true;
       }
     } else {
       this.scene.background = new THREE.Color(0x1e1510);
@@ -2247,6 +2396,18 @@ export class ThreeDrivingEngine {
       }
       if (this.makokoLanternMat) {
         this.makokoLanternMat.emissiveIntensity = 0.12;
+      }
+      for (let i = 0; i < this.nightRoadLampBulbMats.length; i++) {
+        this.nightRoadLampBulbMats[i].emissiveIntensity = 0.25;
+      }
+      for (let i = 0; i < this.nightRoadPoolMeshes.length; i++) {
+        this.nightRoadPoolMeshes[i].visible = false;
+      }
+      for (let i = 0; i < this.streetLampPointLights.length; i++) {
+        this.streetLampPointLights[i].intensity = 0;
+      }
+      for (let i = 0; i < this.npcHeadPointLights.length; i++) {
+        this.npcHeadPointLights[i].intensity = 0;
       }
     }
   }
@@ -2547,20 +2708,39 @@ export class ThreeDrivingEngine {
           group.userData.roadPropsToCull.push({ obj: towerR, localZ: s, side: 'L', kind: 'BUILDING' });
         }
 
-        // Street lamp post with soft glow bulb & roadside trees
+        // Street lamp post with overhang arm, glowing luminaire head & night tarmac light pool
+        this.ensureSharedRoadLightingResources();
+        if (!Array.isArray(group.userData.expresswayLampSpecs)) {
+          group.userData.expresswayLampSpecs = [] as Array<{ obj: THREE.Object3D; x: number; localZ: number }>;
+        }
         [-15.0, 15.0].forEach((lx) => {
+          const armDir = lx < 0 ? 1 : -1;
           const lampGroup = new THREE.Group();
           const pole = new THREE.Mesh(
             new THREE.CylinderGeometry(0.09, 0.12, 8),
-            new THREE.MeshStandardMaterial({ color: 0x52525b, metalness: 0.7 })
+            this.sharedStreetPoleMat!
           );
           pole.position.set(lx, 4, s);
-          const bulb = new THREE.Mesh(
-            new THREE.SphereGeometry(0.24, 8, 8),
-            new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfef08a, emissiveIntensity: 0.55 })
+          const arm = new THREE.Mesh(
+            new THREE.BoxGeometry(1.8, 0.1, 0.12),
+            this.sharedStreetPoleMat!
           );
-          bulb.position.set(lx, 8.2, s);
-          lampGroup.add(pole, bulb);
+          arm.position.set(lx + armDir * 0.85, 8.0, s);
+          const bulb = new THREE.Mesh(
+            new THREE.BoxGeometry(0.62, 0.16, 0.34),
+            this.nightRoadLampBulbMats[0]
+          );
+          bulb.position.set(lx + armDir * 1.55, 7.9, s);
+          lampGroup.add(pole, arm, bulb);
+
+          const tarmacPool = new THREE.Mesh(
+            this.roadLampPoolGeoWide!,
+            this.roadLampPoolMat!
+          );
+          tarmacPool.position.set(lx + armDir * 4.8, 0.045, s);
+          tarmacPool.visible = this.isNightMode;
+          lampGroup.add(tarmacPool);
+          this.nightRoadPoolMeshes.push(tarmacPool);
 
           if (lx < 0) {
             rightSideProps.add(lampGroup);
@@ -2569,6 +2749,7 @@ export class ThreeDrivingEngine {
             leftSideProps.add(lampGroup);
             group.userData.roadPropsToCull.push({ obj: lampGroup, localZ: s, side: 'L', kind: 'CURB' });
           }
+          group.userData.expresswayLampSpecs.push({ obj: lampGroup, x: lx + armDir * 1.55, localZ: s });
         });
 
         if (seed % 3 === 0) {
@@ -2667,9 +2848,11 @@ export class ThreeDrivingEngine {
     const lampGlowMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
       emissive: 0xfbbf24,
-      emissiveIntensity: 2.0,
+      emissiveIntensity: this.isNightMode ? 3.2 : 0.25,
       roughness: 0.2,
     });
+    this.nightRoadLampBulbMats.push(lampGlowMat);
+    this.ensureSharedRoadLightingResources();
     const barrelMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.62, metalness: 0.72 });
     const emberMat = new THREE.MeshStandardMaterial({
       color: 0xea580c,
@@ -2718,7 +2901,7 @@ export class ThreeDrivingEngine {
 
         if (r.kind !== 'DEAD_END') {
           if (w > len) {
-            // East-West street: add top/bottom sidewalk curbs and dashes
+            // East-West street: add top/bottom sidewalk curbs, dashes & night streetlamps
             for (let x = r.minX + 5; x < r.maxX - 4; x += 9) {
               const dash = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 0.22), yellowLineMat);
               dash.rotation.x = -Math.PI / 2;
@@ -2731,6 +2914,12 @@ export class ThreeDrivingEngine {
                 curb.position.set(cx, 0.08, czEdge);
                 group.add(curb);
               });
+            }
+            if (w >= 16) {
+              for (let lx = r.minX + 10; lx <= r.maxX - 8; lx += 30) {
+                const lampZ = r.minZ - 0.9;
+                this.addStreetLampFixture(group, lx, 0, lampZ, 0, lx, cz, false, { x: lx, y: 5.8, z: lampZ });
+              }
             }
           } else {
             // North-South street: add raised sidewalk strips + streetlamps along corridor
@@ -2749,16 +2938,12 @@ export class ThreeDrivingEngine {
                 group.add(curb, walkway);
               });
 
-              for (let lz = r.minZ + 22; lz <= r.maxZ - 20; lz += 38) {
+              for (let lz = r.minZ + 20; lz <= r.maxZ - 18; lz += 34) {
                 const lampX = r.minX - 0.85;
-                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 4.5, 8), lampPoleMat);
-                pole.position.set(lampX, 2.25, lz);
-                const arm = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.08), lampPoleMat);
-                arm.position.set(lampX + 0.45, 4.45, lz);
-                const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.24), lampGlowMat);
-                head.position.set(lampX + 0.88, 4.38, lz);
-                group.add(pole, arm, head);
+                this.addStreetLampFixture(group, lampX, 0, lz, 1, cx, lz, false, { x: lampX + 1.2, y: 5.8, z: lz });
               }
+            } else if (len >= 12) {
+              this.addStreetLampFixture(group, r.minX - 0.6, 0, cz, 1, cx, cz, false, { x: cx, y: 5.8, z: cz });
             }
           }
         }
@@ -3169,6 +3354,37 @@ export class ThreeDrivingEngine {
         group.add(innerB);
       }
 
+      // 8. Streetlights along entire shortcut corridor + entry/crossroad/exit aprons
+      for (let lz = sc.startZ + 18, lIdx = 0; lz <= sc.endZ - 18; lz += 34, lIdx++) {
+        const edgeSide = lIdx % 2 === 0 ? -1 : 1;
+        const lampX = sc.laneCenterX + edgeSide * 5.6;
+        this.addStreetLampFixture(
+          group,
+          lampX,
+          0,
+          lz,
+          -edgeSide,
+          sc.laneCenterX,
+          lz,
+          false,
+          { x: sc.laneCenterX, y: 5.8, z: lz }
+        );
+      }
+      [sc.startZ, sc.crossroadZ, sc.endZ].forEach((apronZ) => {
+        const apronLampX = sideSign * 20.5;
+        this.addStreetLampFixture(
+          group,
+          apronLampX,
+          0,
+          apronZ - 9.0,
+          0,
+          apronLampX,
+          apronZ,
+          true,
+          { x: apronLampX, y: 5.8, z: apronZ }
+        );
+      });
+
       this.scene.add(group);
     });
   }
@@ -3431,6 +3647,20 @@ export class ThreeDrivingEngine {
         pier.position.set(14 + tm * 60.2, (y0 + y1) * 0.25 - 0.75, 2020 + tm * 140);
         tmb.add(pier);
       }
+      if (s % 3 === 1) {
+        const sideX = s % 2 === 0 ? -12.6 : 12.6;
+        this.addStreetLampFixture(
+          segGroup,
+          sideX,
+          0,
+          0,
+          sideX < 0 ? 1 : -1,
+          sideX < 0 ? -5.0 : 5.0,
+          0,
+          true,
+          { x: (x0 + x1) * 0.5, y: (y0 + y1) * 0.5 + 5.8, z: (z0 + z1) * 0.5 }
+        );
+      }
     }
 
     // 3. MAIN OVER-WATER ELEVATED HIGHWAY DECK (z = 2140..5500, x = 74..102, y = 6.50)
@@ -3560,6 +3790,33 @@ export class ThreeDrivingEngine {
     bulbsInst.instanceMatrix.needsUpdate = true;
     bulbsInst.computeBoundingSphere();
     tmb.add(polesInst, armsInst, bulbsInst);
+
+    // Instanced Night Road Light Pools under all Third Mainland Bridge twin-arm median streetlamps
+    this.ensureSharedRoadLightingResources();
+    const bridgePoolInst = new THREE.InstancedMesh(
+      this.roadLampPoolGeoWide!,
+      this.roadLampPoolMat!,
+      lampZs.length * 2
+    );
+    lampZs.forEach((lz, idx) => {
+      const deckY = lz <= 5500 ? 6.5 : this.getSurfaceHeightAt(88.0, lz);
+      this.staticStreetLampPositions.push({ x: 88.0, y: deckY + 6.5, z: lz });
+
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(82.4, deckY + 0.048, lz);
+      dummy.updateMatrix();
+      bridgePoolInst.setMatrixAt(idx * 2, dummy.matrix);
+
+      dummy.position.set(93.6, deckY + 0.048, lz);
+      dummy.updateMatrix();
+      bridgePoolInst.setMatrixAt(idx * 2 + 1, dummy.matrix);
+    });
+    bridgePoolInst.instanceMatrix.needsUpdate = true;
+    bridgePoolInst.computeBoundingSphere();
+    bridgePoolInst.visible = this.isNightMode;
+    tmb.add(bridgePoolInst);
+    this.nightRoadPoolMeshes.push(bridgePoolInst);
 
     // Overhead Directional Bridge Gantries & 80 KM/H Regulatory Speed Limit Signs
     const bridgeGantries = [
@@ -3753,6 +4010,20 @@ export class ThreeDrivingEngine {
         wall.position.set(0, 0.45, sideZ);
         segGroup.add(wall);
       });
+      if (s % 3 === 1) {
+        const lampSideZ = s % 2 === 0 ? -12.6 : 12.6;
+        this.addStreetLampFixture(
+          segGroup,
+          0,
+          0,
+          lampSideZ,
+          0,
+          0,
+          lampSideZ * 0.4,
+          true,
+          { x: (x0 + x1) * 0.5, y: (y0 + y1) * 0.5 + 5.8, z: 5500 + lampSideZ * 0.4 }
+        );
+      }
       tmb.add(segGroup);
     }
 
@@ -3886,6 +4157,16 @@ export class ThreeDrivingEngine {
       crown.position.set(132.5, 6.6, pz);
       tmb.add(trunk, crown);
     });
+
+    // Obalende Exit Plaza, Victoria Island Boulevard & Return Loop Perimeter Floodlights
+    [5635, 5670, 5705].forEach((oz) => {
+      this.addStreetLampFixture(tmb, 114.5, 0.03, oz, -1, 108.0, oz, true, { x: 108.0, y: 6.0, z: oz });
+    });
+    [5825, 5860, 5895, 5930].forEach((vz) => {
+      this.addStreetLampFixture(tmb, 131.5, 0.03, vz, -1, 122.0, vz, true, { x: 122.0, y: 6.0, z: vz });
+      this.addStreetLampFixture(tmb, 75.2, 0.03, vz, 1, 82.0, vz, true, { x: 82.0, y: 6.0, z: vz });
+    });
+    this.addStreetLampFixture(tmb, 105.0, 0.03, 5952, 0, 105.0, 5935, true, { x: 105.0, y: 6.0, z: 5935 });
 
     this.scene.add(tmb);
     this.thirdMainlandGroup = tmb;
@@ -4140,6 +4421,11 @@ export class ThreeDrivingEngine {
     const curbWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 34), wallMat);
     curbWall.position.set(-15.1, 0.45, -6.5);
     park.add(curbWall);
+
+    // Motor Park Yard Floodlights so Departure Bay & Merge Gate are well lit at night
+    [-12, 8, 28].forEach((pz) => {
+      this.addStreetLampFixture(park, -33.5, 0.06, pz, 1, -24.5, pz, true, { x: -24.5, y: 6.0, z: pz });
+    });
 
     this.scene.add(park);
   }
@@ -4555,6 +4841,11 @@ export class ThreeDrivingEngine {
     miniMapJailPad.layers.set(1);
     jail.add(miniMapJailPad);
 
+    // Kirikiri Station Yard Floodlights
+    [-10, 8, 24].forEach((jz) => {
+      this.addStreetLampFixture(jail, 33.2, 0.06, jz, -1, 23.5, jz, true, { x: 23.5, y: 6.0, z: jz });
+    });
+
     this.jailHouseGroup = jail;
     this.scene.add(jail);
   }
@@ -4727,6 +5018,23 @@ export class ThreeDrivingEngine {
       });
     });
 
+    // 2b. Oshodi Central Market Night Streetlamps along both curbs of the market lane
+    for (let mz = startZ + 18, mIdx = 0; mz <= endZ - 18; mz += 28, mIdx++) {
+      const curbSide = mIdx % 2 === 0 ? -1 : 1;
+      const lampX = streetCenterX + curbSide * 4.55;
+      this.addStreetLampFixture(
+        market,
+        lampX,
+        0.02,
+        mz,
+        -curbSide,
+        streetCenterX,
+        mz,
+        false,
+        { x: streetCenterX, y: 5.8, z: mz }
+      );
+    }
+
     // 3. Dense Market Stalls on BOTH SIDES of the Middle Road
     // Left stalls: x = -27.5 (facing +X into the street)
     // Right stalls: x = -17.5 (facing -X into the street)
@@ -4789,10 +5097,13 @@ export class ThreeDrivingEngine {
       let model: THREE.Group;
       if (mv.type === 'DANFO') {
         model = this.createProceduralDanfo(0xfacc15, mv.slogan || 'LAGOS HUSTLER');
+        this.attachNightHeadlights(mGroup, 2.55, 0.82, 1.05, false);
       } else if (mv.type === 'KEKE') {
         model = this.createProceduralKeke(mv.slogan || 'GOD DEY');
+        this.attachNightHeadlights(mGroup, 1.25, 0.72, 0.68, true);
       } else {
         model = this.createProceduralLuxuryCar(mv.color || 0x1e3a8a);
+        this.attachNightHeadlights(mGroup, 2.25, 0.68, 0.95, false);
       }
       mGroup.add(model);
       market.add(mGroup);
@@ -5060,12 +5371,23 @@ export class ThreeDrivingEngine {
     const median = new THREE.Mesh(new THREE.BoxGeometry(62, 0.28, 7.6), curbMat);
     median.position.set(-55, 0.14, 1645);
     airportGroup.add(median);
+    this.ensureSharedRoadLightingResources();
     for (let lx = -82; lx <= -28; lx += 13.5) {
       const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 6.4, 8), steelMat);
       lampPost.position.set(lx, 3.2, 1645);
-      const lampHead = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.45), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      const lampHead = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.16, 0.65), this.nightRoadLampBulbMats[0]);
       lampHead.position.set(lx, 6.45, 1645);
       airportGroup.add(lampPost, lampHead);
+
+      // Night light pools across both Inbound & Outbound Airport Spur carriageways
+      [1622, 1668].forEach((cz) => {
+        const spurPool = new THREE.Mesh(this.roadLampPoolGeoWide!, this.roadLampPoolMat!);
+        spurPool.position.set(lx, 0.048, cz);
+        spurPool.visible = this.isNightMode;
+        airportGroup.add(spurPool);
+        this.nightRoadPoolMeshes.push(spurPool);
+      });
+      this.staticStreetLampPositions.push({ x: lx, y: 6.4, z: 1645 });
     }
 
     // North & South Spur Side Curbs + Airport Entrance Arch at x = -22
@@ -5122,6 +5444,12 @@ export class ThreeDrivingEngine {
       tPillar.position.set(-139.2, 2.9, pz);
       airportGroup.add(tPillar);
     }
+
+    // Airport Terminal Forecourt Floodlights
+    [1586, 1618, 1650, 1682].forEach((fz) => {
+      this.addStreetLampFixture(airportGroup, -138.0, 0.028, fz, 1, -130.0, fz, true, { x: -130.0, y: 6.2, z: fz });
+      this.addStreetLampFixture(airportGroup, -98.0, 0.028, fz, -1, -106.0, fz, true, { x: -106.0, y: 6.2, z: fz });
+    });
 
     const fasciaTex = createAirportGantrySignTexture(
       'MMIA LAGOS • INTL DEPARTURES',
@@ -11224,52 +11552,143 @@ export class ThreeDrivingEngine {
     isSingleLamp: boolean = false
   ) {
     if (!this.npcBeamGeo) {
-      this.npcBeamGeo = new THREE.CylinderGeometry(0.14, 1.45, 11.5, 8, 1, true);
+      this.npcBeamGeo = new THREE.CylinderGeometry(0.16, 1.85, 15.0, 10, 1, true);
       this.npcBeamGeo.rotateX(Math.PI / 2);
-      this.npcBeamGeo.translate(0, 0, 5.75);
+      this.npcBeamGeo.translate(0, 0, 7.5);
     }
     if (!this.npcBeamMat) {
       this.npcBeamMat = new THREE.MeshBasicMaterial({
-        color: 0xfef3c7,
+        color: 0xfef9c3,
         transparent: true,
-        opacity: 0.085,
+        opacity: 0.24,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
       });
     }
+    if (!this.npcHeadPoolTex) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        const g = ctx.createRadialGradient(64, 96, 4, 64, 64, 62);
+        g.addColorStop(0, 'rgba(255, 252, 232, 0.96)');
+        g.addColorStop(0.42, 'rgba(254, 240, 138, 0.52)');
+        g.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 128, 128);
+      }
+      this.npcHeadPoolTex = new THREE.CanvasTexture(c);
+    }
     if (!this.npcPoolGeo) {
-      this.npcPoolGeo = new THREE.PlaneGeometry(3.2, 8.5);
+      this.npcPoolGeo = new THREE.PlaneGeometry(5.2, 14.5);
       this.npcPoolGeo.rotateX(-Math.PI / 2);
-      this.npcPoolGeo.translate(0, 0.05, 5.2);
+      this.npcPoolGeo.translate(0, 0.06, 7.6);
     }
     if (!this.npcPoolMat) {
       this.npcPoolMat = new THREE.MeshBasicMaterial({
-        color: 0xfef08a,
+        map: this.npcHeadPoolTex,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.65,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
+    }
+    if (!this.npcHeadGlareTex) {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+        g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+        g.addColorStop(0.32, 'rgba(254, 249, 195, 0.85)');
+        g.addColorStop(0.7, 'rgba(253, 224, 71, 0.26)');
+        g.addColorStop(1, 'rgba(253, 224, 71, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 64, 64);
+      }
+      this.npcHeadGlareTex = new THREE.CanvasTexture(c);
+    }
+    if (!this.npcHeadGlareMat) {
+      this.npcHeadGlareMat = new THREE.SpriteMaterial({
+        map: this.npcHeadGlareTex,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+    }
+    if (!this.npcTailGlareTex) {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+        g.addColorStop(0, 'rgba(255, 210, 210, 0.96)');
+        g.addColorStop(0.35, 'rgba(239, 68, 68, 0.78)');
+        g.addColorStop(1, 'rgba(220, 38, 38, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 64, 64);
+      }
+      this.npcTailGlareTex = new THREE.CanvasTexture(c);
+    }
+    if (!this.npcTailGlareMat) {
+      this.npcTailGlareMat = new THREE.SpriteMaterial({
+        map: this.npcTailGlareTex,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+    }
+    if (!this.npcBulbGeo) {
+      this.npcBulbGeo = new THREE.SphereGeometry(0.16, 8, 8);
+    }
+    if (!this.npcBulbMat) {
+      this.npcBulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    }
+    if (!this.npcTailGeo) {
+      this.npcTailGeo = new THREE.BoxGeometry(0.24, 0.14, 0.08);
+    }
+    if (!this.npcTailMat) {
+      this.npcTailMat = new THREE.MeshBasicMaterial({ color: 0xff2222 });
     }
 
     const nightGroup = new THREE.Group();
-    nightGroup.position.set(0, 0, zFront);
+    nightGroup.position.set(0, 0, 0);
 
     const offsets = isSingleLamp ? [0] : [-widthHalf * 0.72, widthHalf * 0.72];
-    const bulbGeo = new THREE.SphereGeometry(0.11, 6, 6);
-    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
 
     offsets.forEach((ox) => {
-      const bulb = new THREE.Mesh(bulbGeo, bulbMat);
-      bulb.position.set(ox, yHeight, 0.05);
+      const bulb = new THREE.Mesh(this.npcBulbGeo!, this.npcBulbMat!);
+      bulb.position.set(ox, yHeight, zFront + 0.05);
       nightGroup.add(bulb);
 
+      const glare = new THREE.Sprite(this.npcHeadGlareMat!);
+      glare.position.set(ox, yHeight, zFront + 0.14);
+      glare.scale.set(isSingleLamp ? 1.55 : 1.75, isSingleLamp ? 1.35 : 1.45, 1);
+      nightGroup.add(glare);
+
       const beam = new THREE.Mesh(this.npcBeamGeo!, this.npcBeamMat!);
-      beam.position.set(ox, yHeight - 0.12, 0.08);
+      beam.position.set(ox, yHeight - 0.1, zFront + 0.1);
+      beam.rotation.x = 0.04;
       nightGroup.add(beam);
+
+      const tail = new THREE.Mesh(this.npcTailGeo!, this.npcTailMat!);
+      tail.position.set(ox, yHeight, -zFront - 0.05);
+      nightGroup.add(tail);
+
+      const tailGlare = new THREE.Sprite(this.npcTailGlareMat!);
+      tailGlare.position.set(ox, yHeight, -zFront - 0.12);
+      tailGlare.scale.set(1.25, 1.0, 1);
+      nightGroup.add(tailGlare);
     });
 
     const pool = new THREE.Mesh(this.npcPoolGeo, this.npcPoolMat);
-    pool.position.set(0, 0, 0);
+    pool.position.set(0, 0, zFront);
     nightGroup.add(pool);
 
     nightGroup.visible = this.isNightMode;
@@ -11396,7 +11815,7 @@ export class ThreeDrivingEngine {
       const trafficGroup = new THREE.Group();
       const baseRotY = veh.dir === -1 ? Math.PI : 0;
       const isPoliceTraffic = veh.type === 'POLICE';
-      const nightActive = isPoliceTraffic ? true : veh.isBridgeTraffic ? idx % 2 === 0 : veh.isRivalBus ? idx % 2 === 0 : idx % 5 === 0;
+      const nightActive = isPoliceTraffic ? true : veh.isBridgeTraffic ? true : veh.isRivalBus ? true : idx % 4 !== 3;
 
       trafficGroup.userData = {
         type: veh.type,
@@ -13448,6 +13867,97 @@ export class ThreeDrivingEngine {
           this.lastCollisionWasHard = speedMps > 7.5;
           soundEngine.playPotholeThud();
           this.pendingCollisionMessage = '💥 GBOSA! Bumper contact with traffic! Keep your lane clear!';
+        }
+      }
+    }
+
+    // 15c. Dynamic Night PointLight Pool Update (6 nearest streetlamps + 3 nearest NPC headlights)
+    if (this.isNightMode) {
+      const focusX = this.camera ? this.camera.position.x : this.busRoot.position.x;
+      const focusZ = this.camera ? this.camera.position.z : busZ;
+      const maxLampDistSq = 95 * 95;
+      this._lampCandidateScratch.length = 0;
+
+      for (let i = 0; i < this.staticStreetLampPositions.length; i++) {
+        const lp = this.staticStreetLampPositions[i];
+        const dx = lp.x - focusX;
+        const dz = lp.z - focusZ;
+        const d2 = dx * dx + dz * dz;
+        if (d2 <= maxLampDistSq) {
+          this._lampCandidateScratch.push({ x: lp.x, y: lp.y, z: lp.z, distSq: d2 });
+        }
+      }
+      if (this.roadManager) {
+        this.roadManager.collectNearbyLampPositions(focusX, focusZ, maxLampDistSq, this._lampCandidateScratch);
+      }
+      for (let i = 0; i < this.roadSegments.length; i++) {
+        const seg = this.roadSegments[i];
+        const specs = seg.userData?.expresswayLampSpecs as Array<{ obj: THREE.Object3D; x: number; localZ: number }> | undefined;
+        if (!specs) continue;
+        const segZ = seg.position.z;
+        if (Math.abs(segZ - focusZ) > 160) continue;
+        for (let j = 0; j < specs.length; j++) {
+          const sp = specs[j];
+          if (!sp.obj.visible) continue;
+          const wz = segZ + sp.localZ;
+          const dx = sp.x - focusX;
+          const dz = wz - focusZ;
+          const d2 = dx * dx + dz * dz;
+          if (d2 <= maxLampDistSq) {
+            this._lampCandidateScratch.push({ x: sp.x, y: 7.4, z: wz, distSq: d2 });
+          }
+        }
+      }
+      this._lampCandidateScratch.sort((a, b) => a.distSq - b.distSq);
+      for (let i = 0; i < this.streetLampPointLights.length; i++) {
+        const pl = this.streetLampPointLights[i];
+        const cand = this._lampCandidateScratch[i];
+        if (cand) {
+          pl.position.set(cand.x, cand.y, cand.z);
+          pl.intensity = 22;
+        } else {
+          pl.intensity = 0;
+        }
+      }
+
+      this._npcLightCandidateScratch.length = 0;
+      const maxNpcDistSq = 110 * 110;
+      for (let i = 0; i < this.trafficMeshes.length; i++) {
+        const v = this.trafficMeshes[i];
+        if (!v.visible) continue;
+        const u = v.userData;
+        const dirSign = u?.dir === -1 ? -1 : 1;
+        const halfL = u?.halfL || 2.4;
+        const hx = v.position.x;
+        const hz = v.position.z + dirSign * (halfL + 3.2);
+        const hy = v.position.y + 1.1;
+        const dx = hx - focusX;
+        const dz = hz - focusZ;
+        const d2 = dx * dx + dz * dz;
+        if (d2 <= maxNpcDistSq) {
+          this._npcLightCandidateScratch.push({ x: hx, y: hy, z: hz, distSq: d2 });
+        }
+      }
+      for (let i = 0; i < this.oshodiMarketTraffic.length; i++) {
+        const mv = this.oshodiMarketTraffic[i].group;
+        const hx = mv.position.x;
+        const hz = mv.position.z + 4.8;
+        const dx = hx - focusX;
+        const dz = hz - focusZ;
+        const d2 = dx * dx + dz * dz;
+        if (d2 <= maxNpcDistSq) {
+          this._npcLightCandidateScratch.push({ x: hx, y: 1.0, z: hz, distSq: d2 });
+        }
+      }
+      this._npcLightCandidateScratch.sort((a, b) => a.distSq - b.distSq);
+      for (let i = 0; i < this.npcHeadPointLights.length; i++) {
+        const nl = this.npcHeadPointLights[i];
+        const cand = this._npcLightCandidateScratch[i];
+        if (cand) {
+          nl.position.set(cand.x, cand.y, cand.z);
+          nl.intensity = 18;
+        } else {
+          nl.intensity = 0;
         }
       }
     }
@@ -16205,6 +16715,10 @@ export class ThreeDrivingEngine {
     if (this.isDisposed) return;
     this.isDisposed = true;
     window.removeEventListener('resize', this.onResize);
+    if (this.renderer?.domElement) {
+      this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglContextLost);
+      this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebglContextRestored);
+    }
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
@@ -16240,6 +16754,40 @@ export class ThreeDrivingEngine {
       });
       this.scene.clear();
     } catch {}
+    try {
+      this.npcHeadPoolTex?.dispose();
+      this.npcHeadGlareTex?.dispose();
+      this.npcTailGlareTex?.dispose();
+      this.roadLampPoolTex?.dispose();
+    } catch {}
+    this.npcHeadPoolTex = null;
+    this.npcHeadGlareTex = null;
+    this.npcTailGlareTex = null;
+    this.roadLampPoolTex = null;
+    this.npcHeadGlareMat = null;
+    this.npcTailGlareMat = null;
+    this.npcBeamGeo = null;
+    this.npcBeamMat = null;
+    this.npcPoolGeo = null;
+    this.npcPoolMat = null;
+    this.npcBulbGeo = null;
+    this.npcBulbMat = null;
+    this.npcTailGeo = null;
+    this.npcTailMat = null;
+    this.roadLampPoolMat = null;
+    this.roadLampPoolGeoWide = null;
+    this.roadLampPoolGeoNarrow = null;
+    this.sharedStreetPoleGeo = null;
+    this.sharedStreetArmGeo = null;
+    this.sharedStreetHeadGeo = null;
+    this.sharedStreetPoleMat = null;
+    this.nightRoadPoolMeshes = [];
+    this.nightRoadLampBulbMats = [];
+    this.staticStreetLampPositions = [];
+    this.streetLampPointLights = [];
+    this.npcHeadPointLights = [];
+    this._lampCandidateScratch = [];
+    this._npcLightCandidateScratch = [];
     this.trafficMeshes = [];
     this.trafficNightGroups = [];
     this.junctionMeshes = [];

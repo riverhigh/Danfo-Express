@@ -46,6 +46,8 @@ export interface RoadTileRecord {
     box: THREE.Box3;
   }>;
   inMirrorBuffer: boolean;
+  nightPools: THREE.Object3D[];
+  lampPositions: Array<{ x: number; y: number; z: number }>;
 }
 
 export interface StreetNavigationTelemetry {
@@ -97,6 +99,14 @@ export class RoadManager {
   private sharedGrillMetalMat: THREE.MeshStandardMaterial;
   private sharedLampPoleMat: THREE.MeshStandardMaterial;
   private sharedLampGlowMat: THREE.MeshStandardMaterial;
+  private sharedLampPoolTex: THREE.CanvasTexture;
+  private sharedLampPoolMat: THREE.MeshBasicMaterial;
+  private sharedLampPoolGeo: THREE.PlaneGeometry;
+  private sharedSideLampPoolGeo: THREE.PlaneGeometry;
+  private sharedLampPoleGeo: THREE.CylinderGeometry;
+  private sharedLampArmGeo: THREE.BoxGeometry;
+  private sharedLampBulbGeo: THREE.BoxGeometry;
+  private isNightMode: boolean = false;
 
   private currentCorridor: StreetCorridor = 'MAIN_EXPRESSWAY';
   private despawnedTilesTotal: number = 0;
@@ -191,25 +201,97 @@ export class RoadManager {
     this.sharedLampGlowMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
       emissive: 0xfbbf24,
-      emissiveIntensity: 2.0,
-      roughness: 0.25,
+      emissiveIntensity: 0.25,
+      roughness: 0.2,
     });
+
+    const poolCanvas = document.createElement('canvas');
+    poolCanvas.width = 128;
+    poolCanvas.height = 128;
+    const pCtx = poolCanvas.getContext('2d');
+    if (pCtx) {
+      const grad = pCtx.createRadialGradient(64, 64, 3, 64, 64, 62);
+      grad.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
+      grad.addColorStop(0.38, 'rgba(251, 191, 36, 0.48)');
+      grad.addColorStop(0.75, 'rgba(245, 158, 11, 0.16)');
+      grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      pCtx.fillStyle = grad;
+      pCtx.fillRect(0, 0, 128, 128);
+    }
+    this.sharedLampPoolTex = new THREE.CanvasTexture(poolCanvas);
+    this.sharedLampPoolMat = new THREE.MeshBasicMaterial({
+      map: this.sharedLampPoolTex,
+      transparent: true,
+      opacity: 0.46,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.sharedLampPoolGeo = new THREE.PlaneGeometry(14.5, 16.5);
+    this.sharedLampPoolGeo.rotateX(-Math.PI / 2);
+    this.sharedSideLampPoolGeo = new THREE.PlaneGeometry(10.0, 12.5);
+    this.sharedSideLampPoolGeo.rotateX(-Math.PI / 2);
+    this.sharedLampPoleGeo = new THREE.CylinderGeometry(0.06, 0.085, 4.8, 8);
+    this.sharedLampArmGeo = new THREE.BoxGeometry(1.15, 0.07, 0.09);
+    this.sharedLampBulbGeo = new THREE.BoxGeometry(0.44, 0.13, 0.25);
 
     // Initial pre-warm of tiles around starting point (including -150m mirror buffer behind z=0)
     this.update(0, 0);
+  }
+
+  public setNightMode(isNight: boolean) {
+    if (this.isNightMode === isNight) return;
+    this.isNightMode = isNight;
+    this.sharedLampGlowMat.emissiveIntensity = isNight ? 3.2 : 0.25;
+    this.sharedEmberMat.emissiveIntensity = isNight ? 2.4 : 1.1;
+    this.tiles.forEach((tile) => {
+      for (let i = 0; i < tile.nightPools.length; i++) {
+        tile.nightPools[i].visible = isNight;
+      }
+    });
+  }
+
+  public collectNearbyLampPositions(
+    px: number,
+    pz: number,
+    maxDistSq: number,
+    out: Array<{ x: number; y: number; z: number; distSq: number }>
+  ) {
+    this.tiles.forEach((tile) => {
+      for (let i = 0; i < tile.lampPositions.length; i++) {
+        const lp = tile.lampPositions[i];
+        const dx = lp.x - px;
+        const dz = lp.z - pz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 <= maxDistSq) {
+          out.push({ x: lp.x, y: lp.y, z: lp.z, distSq: d2 });
+        }
+      }
+    });
   }
 
   private getCachedTexture(key: string, factory: () => THREE.CanvasTexture): THREE.CanvasTexture {
     const existing = this.textureCache.get(key);
     if (existing) return existing;
     const tex = factory();
-    if (this.textureCache.size >= 80) {
-      const oldestKey = this.textureCache.keys().next().value;
-      if (oldestKey !== undefined) {
-        const oldTex = this.textureCache.get(oldestKey);
-        this.textureCache.delete(oldestKey);
-        if (oldTex && !isSharedCachedTexture(oldTex)) {
-          oldTex.dispose();
+    if (this.textureCache.size >= 200) {
+      const activeTextures = new Set<THREE.Texture>();
+      this.tiles.forEach((tile) => {
+        tile.group.traverse((obj: any) => {
+          if (obj.isMesh && obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m?.map) activeTextures.add(m.map);
+              if (m?.emissiveMap) activeTextures.add(m.emissiveMap);
+            }
+          }
+        });
+      });
+      for (const k of this.textureCache.keys()) {
+        if (this.textureCache.size < 200) break;
+        const candidate = this.textureCache.get(k);
+        if (candidate && !activeTextures.has(candidate) && !isSharedCachedTexture(candidate)) {
+          this.textureCache.delete(k);
+          candidate.dispose();
         }
       }
     }
@@ -632,8 +714,42 @@ export class RoadManager {
     group.position.set(worldX, 0, worldZ);
 
     const turnoffBoxes: RoadTileRecord['turnoffBoxes'] = [];
+    const nightPools: THREE.Object3D[] = [];
+    const lampPositions: Array<{ x: number; y: number; z: number }> = [];
     const tileLen = RoadManager.TILE_SIZE;
     const seed = Math.abs(gridZ * 37 + gridX * 13);
+
+    const addTileLamp = (
+      localX: number,
+      baseY: number,
+      localZ: number,
+      armDirX: number,
+      poolX: number,
+      poolZ: number,
+      widePool: boolean = true
+    ) => {
+      const pole = new THREE.Mesh(this.sharedLampPoleGeo, this.sharedLampPoleMat);
+      pole.position.set(localX, baseY + 2.4, localZ);
+      const arm = new THREE.Mesh(this.sharedLampArmGeo, this.sharedLampPoleMat);
+      arm.position.set(localX + armDirX * 0.48, baseY + 4.75, localZ);
+      const bulb = new THREE.Mesh(this.sharedLampBulbGeo, this.sharedLampGlowMat);
+      bulb.position.set(localX + armDirX * 0.9, baseY + 4.66, localZ);
+      group.add(pole, arm, bulb);
+
+      const pool = new THREE.Mesh(
+        widePool ? this.sharedLampPoolGeo : this.sharedSideLampPoolGeo,
+        this.sharedLampPoolMat
+      );
+      pool.position.set(poolX, baseY + 0.055, poolZ);
+      pool.visible = this.isNightMode;
+      group.add(pool);
+      nightPools.push(pool);
+      lampPositions.push({
+        x: worldX + localX + armDirX * 0.9,
+        y: baseY + 4.5,
+        z: worldZ + localZ,
+      });
+    };
 
     // Base raycastable road surface mesh (28m wide two-way expressway)
     const roadWidth = gridX === 0 ? 28.0 : 10.5;
@@ -694,6 +810,15 @@ export class RoadManager {
         });
         // Register with active 3D Traffic Light System
         this.trafficLights.registerJunction(key, streetName, worldZ, 16, 3, 14);
+        // Streetlights on junction corners & turnoff apron
+        [-14.8, 14.8].forEach((lx) => {
+          [-15, 15].forEach((lz) => {
+            const armDir = lx < 0 ? 1 : -1;
+            addTileLamp(lx, 0, lz, armDir, lx + armDir * 4.5, lz, true);
+          });
+        });
+        addTileLamp(dirSign * 17.5, 0, -10.5, -dirSign, dirSign * 16.5, -5.0, false);
+        addTileLamp(dirSign * 17.5, 0, 10.5, -dirSign, dirSign * 16.5, 5.0, false);
       } else if (type === 'FOUR_WAY_INTERSECTION') {
         // Register with active 3D Traffic Light System
         this.trafficLights.registerJunction(key, streetName, worldZ, 14, 3, 14);
@@ -738,6 +863,16 @@ export class RoadManager {
           stripe.position.set(zx, 0.04, -12);
           group.add(stripe);
         }
+        // 4-Way Intersection Corner Lights + Side Arm Lamps
+        [-14.8, 14.8].forEach((lx) => {
+          [-15, 15].forEach((lz) => {
+            const armDir = lx < 0 ? 1 : -1;
+            addTileLamp(lx, 0, lz, armDir, lx + armDir * 5.2, lz, true);
+          });
+        });
+        [-1, 1].forEach((dirSign) => {
+          addTileLamp(dirSign * 18.0, 0, 11.2, -dirSign, dirSign * 17.0, 3.0, false);
+        });
       } else if (type === 'ROUNDABOUT') {
         // ==========================================================
         // 🌀 CHAOTIC LAGOS MARKET ROUNDABOUT PREFAB
@@ -935,6 +1070,13 @@ export class RoadManager {
             ),
           });
         });
+        // 11. Roundabout Perimeter & Island Night Streetlights
+        [-15.2, 15.2].forEach((lx) => {
+          [-16, 0, 16].forEach((lz) => {
+            const armDir = lx < 0 ? 1 : -1;
+            addTileLamp(lx, 0, lz, armDir, lx + armDir * 5.2, lz, true);
+          });
+        });
       } else if (type === 'EXPRESSWAY_INTERCHANGE') {
         // ==========================================================
         // 🌉 MAJOR EXPRESSWAY FLYOVER INTERCHANGE PREFAB
@@ -1079,6 +1221,20 @@ export class RoadManager {
         stopLine.rotation.x = -Math.PI / 2;
         stopLine.position.set(0, 0.045, -13.5);
         group.add(stopLine);
+
+        // 7. Interchange Ground Lamps, Under-Flyover Lighting & Upper Bridge Deck Streetlights
+        [-14.8, 14.8].forEach((lx) => {
+          [-16, 16].forEach((lz) => {
+            const armDir = lx < 0 ? 1 : -1;
+            addTileLamp(lx, 0, lz, armDir, lx + armDir * 5.0, lz, true);
+          });
+        });
+        [-18, -6, 6, 18].forEach((fx) => {
+          addTileLamp(fx, bridgeHeight + 0.56, -5.2, 0, fx, 0, false);
+        });
+        [-1, 1].forEach((dirSign) => {
+          addTileLamp(dirSign * 18.2, 0, -11.5, -dirSign, dirSign * 17.5, 0, false);
+        });
       } else if (type === 'BUS_STOP_BAY') {
         // ==========================================================
         // DEDICATED BUS-STOP PULL-OFF BAY PREFAB (WITH ACCURATE STOP UID BANNER)
@@ -1284,6 +1440,14 @@ export class RoadManager {
         mmBay.position.set(bayCenterX, 0.35, 0);
         mmBay.layers.set(1);
         group.add(mmBay);
+
+        // Bus Bay Streetlamps & Night Pools (lighting curb expressway & indented bay)
+        [-16, 0, 16].forEach((lz) => {
+          addTileLamp(-14.8, 0, lz, 1, -10.0, lz, true);
+        });
+        [-11, 11].forEach((lz) => {
+          addTileLamp(bayCenterX + 2.4, 0, lz, -1, bayCenterX - 0.5, lz, false);
+        });
       }
     } else {
       // ==========================================================
@@ -1345,22 +1509,7 @@ export class RoadManager {
 
       // Streetlamp poles with warm glowing bulbs lighting up the side street
       [-15, 15].forEach((lz) => {
-        const lampPole = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.055, 0.075, 4.4, 8),
-          this.sharedLampPoleMat
-        );
-        lampPole.position.set(outerSide * 5.2, 2.2, lz);
-        const lampArm = new THREE.Mesh(
-          new THREE.BoxGeometry(0.9, 0.06, 0.08),
-          this.sharedLampPoleMat
-        );
-        lampArm.position.set(outerSide * 4.85, 4.35, lz);
-        const lampBulb = new THREE.Mesh(
-          new THREE.BoxGeometry(0.38, 0.12, 0.22),
-          this.sharedLampGlowMat
-        );
-        lampBulb.position.set(outerSide * 4.5, 4.26, lz);
-        group.add(lampPole, lampArm, lampBulb);
+        addTileLamp(outerSide * 5.2, 0, lz, -outerSide, outerSide * 1.4, lz, false);
       });
 
       // 4c. Roadside "Abeg" Kiosk Shops + Suya Barrel Grill Stands with Warm Bulbs
@@ -1487,6 +1636,8 @@ export class RoadManager {
       roadSurfaceMesh,
       turnoffBoxes,
       inMirrorBuffer: false,
+      nightPools,
+      lampPositions,
     };
   }
 
@@ -1501,6 +1652,13 @@ export class RoadManager {
       this.trafficLights.removeJunction(tile.key);
     }
 
+    const sharedGeos = new Set<THREE.BufferGeometry>([
+      this.sharedLampPoolGeo,
+      this.sharedSideLampPoolGeo,
+      this.sharedLampPoleGeo,
+      this.sharedLampArmGeo,
+      this.sharedLampBulbGeo,
+    ]);
     const sharedMats = new Set<THREE.Material>([
       this.sharedAsphaltMat,
       this.sharedSideStreetMat,
@@ -1514,6 +1672,7 @@ export class RoadManager {
       this.sharedGrillMetalMat,
       this.sharedLampPoleMat,
       this.sharedLampGlowMat,
+      this.sharedLampPoolMat,
       ...this.sharedTarpMats,
       ...this.sharedAbegShopMats,
     ]);
@@ -1521,7 +1680,7 @@ export class RoadManager {
 
     tile.group.traverse((obj: any) => {
       if (obj.isMesh) {
-        if (obj.geometry) {
+        if (obj.geometry && !sharedGeos.has(obj.geometry)) {
           obj.geometry.dispose();
         }
         if (obj.material) {
@@ -1550,6 +1709,8 @@ export class RoadManager {
         }
       }
     });
+    tile.nightPools = [];
+    tile.lampPositions = [];
   }
 
   public dispose() {
@@ -1577,6 +1738,13 @@ export class RoadManager {
     this.sharedGrillMetalMat.dispose();
     this.sharedLampPoleMat.dispose();
     this.sharedLampGlowMat.dispose();
+    this.sharedLampPoolTex.dispose();
+    this.sharedLampPoolMat.dispose();
+    this.sharedLampPoolGeo.dispose();
+    this.sharedSideLampPoolGeo.dispose();
+    this.sharedLampPoleGeo.dispose();
+    this.sharedLampArmGeo.dispose();
+    this.sharedLampBulbGeo.dispose();
     this.sharedTarpMats.forEach((m) => m.dispose());
     this.sharedAbegShopMats.forEach((m) => m.dispose());
   }

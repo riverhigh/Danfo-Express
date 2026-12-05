@@ -505,6 +505,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     name: string;
     data?: any;
   } | null>(null);
+  const lastWalkTargetKeyRef = useRef<string>('');
 
   const [isGasModalOpen, setIsGasModalOpen] = useState<boolean>(false);
   const [isMechanicModalOpen, setIsMechanicModalOpen] = useState<boolean>(false);
@@ -3108,111 +3109,101 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const hasFilledCan = (currentGameState.jerrycans || []).some((j) => j.filledLiters > 0.1);
         const hasRefillableCan = (currentGameState.jerrycans || []).some((j) => j.filledLiters < j.capacityLiters - 0.1);
 
+        let nextWalkTarget: typeof walkInteractTargetRef.current = null;
+        let nextWalkKey = '';
+
         if (entities.nearbyVehicleFuelCap && hasFilledCan && sim.fuel < 99.5) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'FUEL_CAP' as const,
             name: 'Vehicle Fuel Cap',
             data: entities.nearbyVehicleFuelCap,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = 'FUEL_CAP';
         } else if (entities.nearbyFuelPump && hasRefillableCan) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'FUEL_PUMP' as const,
             name: entities.nearbyFuelPump.brand,
             data: entities.nearbyFuelPump,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `FUEL_PUMP|${entities.nearbyFuelPump.stationId}|${entities.nearbyFuelPump.brand}`;
         } else if (entities.nearbyBlackMarketFuel) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'BLACK_MARKET_FUEL' as const,
             name: entities.nearbyBlackMarketFuel.name,
             data: entities.nearbyBlackMarketFuel,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `BLACK_MARKET_FUEL|${entities.nearbyBlackMarketFuel.id}`;
         } else if (entities.nearbyBank && (entities.nearbyBank.dist < 8.5 || entities.nearbyBank.insideHall)) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'BANK' as const,
             name: entities.nearbyBank.name,
             data: entities.nearbyBank,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `BANK|${entities.nearbyBank.id}|${Boolean(entities.nearbyBank.insideHall)}`;
         } else if (entities.nearbyPosLady && entities.nearbyPosLady.dist < 4.5) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'POS_LADY' as const,
             name: entities.nearbyPosLady.name,
             data: entities.nearbyPosLady,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `POS_LADY|${entities.nearbyPosLady.id}`;
         } else if (entities.nearbyGasAttendant && entities.nearbyGasAttendant.dist < 3.8) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'GAS' as const,
             name: entities.nearbyGasAttendant.brand,
             data: entities.nearbyGasAttendant,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `GAS|${entities.nearbyGasAttendant.id}|${entities.nearbyGasAttendant.brand}`;
         } else if (entities.nearbyMechanic && entities.nearbyMechanic.dist < 4.0) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'MECHANIC' as const,
             name: entities.nearbyMechanic.name,
             data: entities.nearbyMechanic,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `MECHANIC|${entities.nearbyMechanic.id}`;
         } else if (entities.nearbyMarketVendor && entities.nearbyMarketVendor.dist < 5.2) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'MARKET_VENDOR' as const,
             name: entities.nearbyMarketVendor.name,
             data: entities.nearbyMarketVendor,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `MARKET_VENDOR|${entities.nearbyMarketVendor.id}`;
         } else if (entities.nearbyPoliceStation && (entities.nearbyPoliceStation.dist < 18 || entities.nearbyPoliceStation.insideOffice)) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'POLICE_LASTMA' as const,
             name: 'Police & LASTMA Command Desk',
             data: entities.nearbyPoliceStation,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `POLICE_LASTMA|${entities.nearbyPoliceStation.id}|${Boolean(entities.nearbyPoliceStation.insideOffice)}`;
         } else if (entities.nearbyBoutique && (entities.nearbyBoutique.insideShop || entities.nearbyBoutique.dist < 11.5)) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'BOUTIQUE' as const,
             name: entities.nearbyBoutique.name,
             data: entities.nearbyBoutique,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `BOUTIQUE|${entities.nearbyBoutique.id}|${Boolean(entities.nearbyBoutique.insideShop)}`;
         } else if (entities.nearbyMobileToilet && entities.nearbyMobileToilet.dist < 4.6) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'MOBILE_TOILET' as const,
             name: entities.nearbyMobileToilet.name,
             data: entities.nearbyMobileToilet,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `MOBILE_TOILET|${entities.nearbyMobileToilet.id}`;
         } else if (entities.nearbyLounge && (entities.nearbyLounge.insideLounge || entities.nearbyLounge.dist < 11.5)) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'LOUNGE' as const,
             name: entities.nearbyLounge.name,
             data: entities.nearbyLounge,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `LOUNGE|${entities.nearbyLounge.id}|${Boolean(entities.nearbyLounge.insideLounge)}`;
         } else if (entities.nearbyHousingAgency && (entities.nearbyHousingAgency.insideOffice || entities.nearbyHousingAgency.dist < 11)) {
           const ag = entities.nearbyHousingAgency;
-          const newTarget = {
+          nextWalkTarget = {
             type: 'HOUSING_AGENCY' as const,
             name: ag.name,
             data: ag,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `HOUSING_AGENCY|${ag.id}|${Boolean(ag.insideOffice)}`;
           if (ag.insideOffice && Date.now() > agencyAutoEnterCooldownRef.current) {
             agencyAutoEnterCooldownRef.current = Date.now() + 8000;
             walkJoyRef.current.x = 0;
@@ -3222,13 +3213,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
         } else if (entities.nearbyHouse) {
           const h = entities.nearbyHouse;
-          const newTarget = {
+          nextWalkTarget = {
             type: 'HOUSE' as const,
             name: h.name,
             data: { ...h, isOwned: true },
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
+          nextWalkKey = `HOUSE|${h.houseId}`;
           if (h.dist < 1.85 && Date.now() > houseAutoEnterCooldownRef.current && onGoHome) {
             houseAutoEnterCooldownRef.current = Date.now() + 6000;
             walkJoyRef.current.x = 0;
@@ -3237,18 +3227,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             onGoHome();
           }
         } else if (entities.busDistance < 4.5) {
-          const newTarget = {
+          nextWalkTarget = {
             type: 'BUS' as const,
             name: 'Danfo Bus',
             data: null,
           };
-          walkInteractTargetRef.current = newTarget;
-          setWalkInteractTarget(newTarget);
-        } else if (walkInteractTargetRef.current) {
-          walkInteractTargetRef.current = null;
-          setWalkInteractTarget(null);
+          nextWalkKey = 'BUS';
         }
-      } else if (walkInteractTargetRef.current) {
+
+        if (nextWalkKey !== lastWalkTargetKeyRef.current) {
+          lastWalkTargetKeyRef.current = nextWalkKey;
+          walkInteractTargetRef.current = nextWalkTarget;
+          setWalkInteractTarget(nextWalkTarget);
+        }
+      } else if (walkInteractTargetRef.current || lastWalkTargetKeyRef.current !== '') {
+        lastWalkTargetKeyRef.current = '';
         walkInteractTargetRef.current = null;
         setWalkInteractTarget(null);
       }

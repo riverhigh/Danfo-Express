@@ -40,6 +40,7 @@ export class RapierPhysicsEngine {
   private groundCollider: RAPIER.Collider | null = null;
   private staticColliders: RAPIER.Collider[] = [];
   private staticBodies: RAPIER.RigidBody[] = [];
+  private cachedRay: RAPIER.Ray | null = null;
 
   // Vehicle Parameters (Danfo Bus Specs)
   private readonly mass = 1600; // kg
@@ -255,12 +256,21 @@ export class RapierPhysicsEngine {
       const wheelMountY = trans.y + offset.y;
       const wheelMountZ = trans.z + offset.x * rightZ + offset.z * forwardZ;
 
-      const ray = new RAPIER.Ray(
-        { x: wheelMountX, y: wheelMountY, z: wheelMountZ },
-        { x: 0, y: -1, z: 0 }
-      );
+      if (!this.cachedRay) {
+        this.cachedRay = new RAPIER.Ray(
+          { x: wheelMountX, y: wheelMountY, z: wheelMountZ },
+          { x: 0, y: -1, z: 0 }
+        );
+      } else {
+        this.cachedRay.origin.x = wheelMountX;
+        this.cachedRay.origin.y = wheelMountY;
+        this.cachedRay.origin.z = wheelMountZ;
+        this.cachedRay.dir.x = 0;
+        this.cachedRay.dir.y = -1;
+        this.cachedRay.dir.z = 0;
+      }
       const maxDist = this.suspensionRestLength + this.suspensionMaxTravel;
-      const hit = this.world.castRay(ray, maxDist, true);
+      const hit = this.world.castRay(this.cachedRay, maxDist, true);
 
       if (hit !== null) {
         const contactDist = hit.timeOfImpact;
@@ -457,11 +467,20 @@ export class RapierPhysicsEngine {
     if (!this.world) return { hit: false, dist: maxDist };
     try {
       const len = Math.sqrt(dirX * dirX + dirZ * dirZ) || 1;
-      const ray = new RAPIER.Ray(
-        { x: originX, y: originY, z: originZ },
-        { x: dirX / len, y: 0, z: dirZ / len }
-      );
-      const hit = this.world.castRay(ray, maxDist, true);
+      if (!this.cachedRay) {
+        this.cachedRay = new RAPIER.Ray(
+          { x: originX, y: originY, z: originZ },
+          { x: dirX / len, y: 0, z: dirZ / len }
+        );
+      } else {
+        this.cachedRay.origin.x = originX;
+        this.cachedRay.origin.y = originY;
+        this.cachedRay.origin.z = originZ;
+        this.cachedRay.dir.x = dirX / len;
+        this.cachedRay.dir.y = 0;
+        this.cachedRay.dir.z = dirZ / len;
+      }
+      const hit = this.world.castRay(this.cachedRay, maxDist, true);
       if (hit !== null) {
         return { hit: true, dist: hit.timeOfImpact };
       }

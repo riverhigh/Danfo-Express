@@ -16,6 +16,15 @@ class DanfoSoundEngine {
   private lastEngineUpdateMs: number = 0;
   private lastEngineSpeed: number = -1;
   private lastEngineGear: string = '';
+  private lastSfxTimestamps: Record<string, number> = {};
+
+  private shouldThrottleSfx(key: string, minIntervalMs: number): boolean {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const last = this.lastSfxTimestamps[key] || 0;
+    if (now - last < minIntervalMs) return true;
+    this.lastSfxTimestamps[key] = now;
+    return false;
+  }
 
   private scheduleSafeTimeout(fn: () => void, delayMs: number) {
     if (typeof window === 'undefined') return;
@@ -143,6 +152,7 @@ class DanfoSoundEngine {
         osc.connect(filter);
         filter.connect(gain);
         gain.connect(this.ctx.destination);
+        this.autoDisconnect(osc, filter, gain);
 
         osc.start(noteTime);
         osc.stop(noteTime + 0.20);
@@ -228,6 +238,7 @@ class DanfoSoundEngine {
 
     osc.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, gain);
 
     osc.start(t);
     osc.stop(t + 0.9);
@@ -254,6 +265,7 @@ class DanfoSoundEngine {
 
     osc.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, gain);
 
     osc.start(t);
     osc.stop(t + 0.25);
@@ -263,7 +275,7 @@ class DanfoSoundEngine {
    * Windshield wiper sweep squeak across glass
    */
   public playWiperSweep() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.shouldThrottleSfx('wiper', 280)) return;
     this.initCtx();
     if (!this.ctx) return;
 
@@ -285,6 +297,7 @@ class DanfoSoundEngine {
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, filter, gain);
 
     osc.start(t);
     osc.stop(t + 0.25);
@@ -294,7 +307,7 @@ class DanfoSoundEngine {
    * Pothole heavy thud and suspension rattle ("GBUUUM!")
    */
   public playPotholeThud() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.shouldThrottleSfx('thud', 140)) return;
     this.initCtx();
     if (!this.ctx) return;
 
@@ -311,6 +324,7 @@ class DanfoSoundEngine {
 
     osc.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, gain);
 
     osc.start(t);
     osc.stop(t + 0.3);
@@ -320,7 +334,7 @@ class DanfoSoundEngine {
    * Water puddle splash for flood roads
    */
   public playSplash() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.shouldThrottleSfx('splash', 140)) return;
     this.initCtx();
     if (!this.ctx) return;
 
@@ -342,6 +356,7 @@ class DanfoSoundEngine {
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(noise, filter, gain);
 
     noise.start(t);
     noise.stop(t + 0.22);
@@ -367,6 +382,7 @@ class DanfoSoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, noteTime + 0.25);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
+      this.autoDisconnect(osc, gain);
       osc.start(noteTime);
       osc.stop(noteTime + 0.28);
     });
@@ -558,6 +574,7 @@ class DanfoSoundEngine {
 
     osc.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, gain);
 
     osc.start(t);
     osc.stop(t + 0.15);
@@ -589,6 +606,7 @@ class DanfoSoundEngine {
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, filter, gain);
 
     osc.start(t);
     osc.stop(t + 0.14);
@@ -622,6 +640,7 @@ class DanfoSoundEngine {
 
     osc.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, gain);
 
     osc.start(t);
     osc.stop(t + 0.25);
@@ -631,7 +650,7 @@ class DanfoSoundEngine {
    * Brake screech sound
    */
   public playBrake() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.shouldThrottleSfx('brake', 160)) return;
     this.initCtx();
     if (!this.ctx) return;
 
@@ -648,6 +667,7 @@ class DanfoSoundEngine {
 
     osc.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, gain);
 
     osc.start(t);
     osc.stop(t + 0.22);
@@ -657,7 +677,7 @@ class DanfoSoundEngine {
    * Bump or crash sound on obstacle impact
    */
   public playCrash() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.shouldThrottleSfx('crash', 140)) return;
     this.initCtx();
     if (!this.ctx) return;
 
@@ -674,6 +694,7 @@ class DanfoSoundEngine {
 
     osc.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, gain);
 
     osc.start(t);
     osc.stop(t + 0.3);
@@ -798,6 +819,7 @@ class DanfoSoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, gain);
     osc.start(t);
     osc.stop(t + 0.045);
   }
@@ -823,6 +845,7 @@ class DanfoSoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38 + idx * 0.05);
       osc.connect(gain);
       gain.connect(this.ctx!.destination);
+      this.autoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.42);
     });
@@ -850,6 +873,7 @@ class DanfoSoundEngine {
       clickGain.gain.exponentialRampToValueAtTime(0.001, t + 0.042);
       clickOsc.connect(clickGain);
       clickGain.connect(this.ctx.destination);
+      this.autoDisconnect(clickOsc, clickGain);
       clickOsc.start(t);
       clickOsc.stop(t + 0.05);
 
@@ -867,6 +891,7 @@ class DanfoSoundEngine {
       starterOsc.connect(starterFilter);
       starterFilter.connect(starterGain);
       starterGain.connect(this.ctx.destination);
+      this.autoDisconnect(starterOsc, starterFilter, starterGain);
       starterOsc.start(t + 0.04);
       starterOsc.stop(t + 0.48);
 
@@ -895,6 +920,8 @@ class DanfoSoundEngine {
         sub.connect(filter);
         filter.connect(gain);
         gain.connect(this.ctx.destination);
+        this.autoDisconnect(osc, filter, gain);
+        this.autoDisconnect(sub);
 
         osc.start(ct);
         sub.start(ct);
@@ -931,6 +958,8 @@ class DanfoSoundEngine {
       roarSub.connect(roarFilter);
       roarFilter.connect(roarGain);
       roarGain.connect(this.ctx.destination);
+      this.autoDisconnect(roar, roarFilter, roarGain);
+      this.autoDisconnect(roarSub);
 
       roar.start(catchTime);
       roarSub.start(catchTime);
@@ -961,6 +990,7 @@ class DanfoSoundEngine {
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(this.ctx.destination);
+      this.autoDisconnect(osc, filter, gain);
       osc.start(t);
       osc.stop(t + 0.36);
       this.stopEngine();
@@ -971,7 +1001,7 @@ class DanfoSoundEngine {
    * Walking footstep on asphalt
    */
   public playFootstep() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.shouldThrottleSfx('footstep', 120)) return;
     this.initCtx();
     if (!this.ctx) return;
 
@@ -985,6 +1015,7 @@ class DanfoSoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, gain);
     osc.start(t);
     osc.stop(t + 0.08);
   }
@@ -1007,6 +1038,7 @@ class DanfoSoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, gain);
     osc.start(t);
     osc.stop(t + 0.15);
   }
@@ -1031,6 +1063,7 @@ class DanfoSoundEngine {
     buzzGain.gain.exponentialRampToValueAtTime(0.005, t + 0.32);
     buzzOsc.connect(buzzGain);
     buzzGain.connect(this.ctx.destination);
+    this.autoDisconnect(buzzOsc, buzzGain);
     buzzOsc.start(t);
     buzzOsc.stop(t + 0.34);
 
@@ -1044,6 +1077,7 @@ class DanfoSoundEngine {
     clickGain.gain.exponentialRampToValueAtTime(0.001, t + 0.44);
     clickOsc.connect(clickGain);
     clickGain.connect(this.ctx.destination);
+    this.autoDisconnect(clickOsc, clickGain);
     clickOsc.start(t + 0.34);
     clickOsc.stop(t + 0.45);
 
@@ -1059,6 +1093,7 @@ class DanfoSoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
+      this.autoDisconnect(osc, gain);
       osc.start(start);
       osc.stop(start + 0.36);
     });
@@ -1110,6 +1145,8 @@ class DanfoSoundEngine {
       harmonic.connect(harmGain);
       harmGain.connect(gain);
       gain.connect(this.ctx.destination);
+      this.autoDisconnect(osc, gain);
+      this.autoDisconnect(harmonic, harmGain);
 
       osc.start(start);
       harmonic.start(start);
@@ -1170,6 +1207,7 @@ class DanfoSoundEngine {
       noise.connect(filter);
       filter.connect(gain);
       gain.connect(this.ctx.destination);
+      this.autoDisconnect(noise, filter, gain);
 
       noise.start(noteTime);
       noise.stop(noteTime + 0.018);
@@ -1185,6 +1223,7 @@ class DanfoSoundEngine {
     motorGain.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
     motorOsc.connect(motorGain);
     motorGain.connect(this.ctx.destination);
+    this.autoDisconnect(motorOsc, motorGain);
     motorOsc.start(t);
     motorOsc.stop(t + 0.73);
 
@@ -1198,6 +1237,7 @@ class DanfoSoundEngine {
     beepGain.gain.exponentialRampToValueAtTime(0.001, beepTime + 0.14);
     beepOsc.connect(beepGain);
     beepGain.connect(this.ctx.destination);
+    this.autoDisconnect(beepOsc, beepGain);
     beepOsc.start(beepTime);
     beepOsc.stop(beepTime + 0.15);
   }
@@ -1223,6 +1263,7 @@ class DanfoSoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, st + 0.11);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
+      this.autoDisconnect(osc, gain);
       osc.start(st);
       osc.stop(st + 0.12);
     });
@@ -1250,6 +1291,7 @@ class DanfoSoundEngine {
         gain.gain.exponentialRampToValueAtTime(0.001, bt + 0.075);
         osc.connect(gain);
         gain.connect(this.ctx.destination);
+        this.autoDisconnect(osc, gain);
         osc.start(bt);
         osc.stop(bt + 0.08);
       });
@@ -1265,6 +1307,7 @@ class DanfoSoundEngine {
       feedGain.gain.exponentialRampToValueAtTime(0.001, feedTime + 0.24);
       feedOsc.connect(feedGain);
       feedGain.connect(this.ctx.destination);
+      this.autoDisconnect(feedOsc, feedGain);
       feedOsc.start(feedTime);
       feedOsc.stop(feedTime + 0.25);
     } else {
@@ -1278,6 +1321,7 @@ class DanfoSoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
+      this.autoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.36);
     }
@@ -1287,7 +1331,7 @@ class DanfoSoundEngine {
    * Conductor Megaphone Callout ("OYA-OYA! ENTER WITH YOUR CHANGE!")
    */
   public playConductorShout() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.shouldThrottleSfx('shout', 220)) return;
     this.initCtx();
     if (!this.ctx) return;
 
@@ -1320,6 +1364,7 @@ class DanfoSoundEngine {
       osc.connect(formant);
       formant.connect(gain);
       gain.connect(this.ctx.destination);
+      this.autoDisconnect(osc, formant, gain);
 
       osc.start(st);
       osc.stop(st + syl.dur + 0.02);
