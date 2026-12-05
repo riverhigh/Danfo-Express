@@ -20,6 +20,7 @@ import {
   DrivingControlMode,
   PlayerOutfit,
   FinanceLogEntry,
+  PhoneMessage,
 } from './types/game';
 import {
   BUS_PRESETS,
@@ -161,6 +162,57 @@ function buildHouseFromTierIndex(tierIndex: number, nepaDue: number) {
     description: tier.description,
     comfortRating: tier.comfortRating,
   };
+}
+
+function reconcileBillMessages(
+  messages: PhoneMessage[],
+  opts: {
+    rentDue: number;
+    nepaBillDue: number;
+    nextRentDueDay: number;
+    nextNepaDueDay: number;
+    danfoDealAccepted?: boolean;
+  }
+): PhoneMessage[] {
+  const { rentDue, nepaBillDue, nextRentDueDay, nextNepaDueDay, danfoDealAccepted } = opts;
+  return (messages || []).map((m) => {
+    if (m.actionRequired === 'PAY_RENT' || m.id === 'msg-landlord' || m.id.startsWith('msg-landlord-interest-')) {
+      if (rentDue <= 0) {
+        return {
+          ...m,
+          unread: false,
+          isRead: true,
+          actionRequired: undefined,
+          preview: `Rent Paid ✓ · Next Payment: ${formatGameDate(nextRentDueDay, 'short')}`,
+          fullText: `Your monthly rent is settled. Next Payment Date: ${formatGameDate(nextRentDueDay, 'full')}. Pay on or before the due date to avoid 10% daily landlord late interest.`,
+        };
+      }
+      return {
+        ...m,
+        costNaira: rentDue,
+      };
+    }
+    if (m.actionRequired === 'PAY_NEPA' || m.id === 'msg-nepa') {
+      if (nepaBillDue <= 0) {
+        return {
+          ...m,
+          unread: false,
+          isRead: true,
+          actionRequired: undefined,
+          preview: `NEPA Power Paid ✓ · Next bill: ${formatGameDate(nextNepaDueDay, 'short')}`,
+          fullText: `Your monthly EKEDC / NEPA power bill is settled. Next bill due: ${formatGameDate(nextNepaDueDay, 'full')}.`,
+        };
+      }
+      return {
+        ...m,
+        costNaira: nepaBillDue,
+      };
+    }
+    if (m.actionRequired === 'DANFO_OFFER' && danfoDealAccepted) {
+      return { ...m, unread: false, isRead: true, actionRequired: undefined };
+    }
+    return m;
+  });
 }
 
 export default function App() {
@@ -364,7 +416,13 @@ export default function App() {
         targetMeters: SAFEHOUSE_TUTORIAL_METERS,
         completed: Boolean(saveData.tutorialDriveCompleted),
       },
-      messages: DEFAULT_MESSAGES,
+      messages: reconcileBillMessages(DEFAULT_MESSAGES, {
+        rentDue: saveData.rentDue ?? (HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.rentCost || DEFAULT_HOUSE.rentCost || 10000),
+        nepaBillDue: saveData.nepaBillDue ?? 4500,
+        nextRentDueDay: saveData.nextRentDueDay ?? 1,
+        nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
+        danfoDealAccepted: Boolean(saveData.danfoDealAccepted),
+      }),
       nepaBillDue: saveData.nepaBillDue ?? 4500,
       rentDue: saveData.rentDue ?? (HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.rentCost || DEFAULT_HOUSE.rentCost || 10000),
       nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
@@ -541,10 +599,17 @@ export default function App() {
         totalShiftsCompleted: loaded.totalShiftsCompleted || 0,
         nepaBillDue: loaded.nepaBillDue ?? 4500,
         rentDue: rentInterestEval.rentDue,
-        nextNepaDueDay: loaded.nextRentDueDay ?? 1,
+        nextNepaDueDay: loaded.nextNepaDueDay ?? 1,
         nextRentDueDay: loaded.nextRentDueDay ?? 1,
         lastRentInterestDay: rentInterestEval.lastRentInterestDay,
         rentInterestTotalNaira: rentInterestEval.rentInterestTotalNaira,
+        messages: reconcileBillMessages(DEFAULT_MESSAGES, {
+          rentDue: rentInterestEval.rentDue,
+          nepaBillDue: loaded.nepaBillDue ?? 4500,
+          nextRentDueDay: loaded.nextRentDueDay ?? 1,
+          nextNepaDueDay: loaded.nextNepaDueDay ?? 1,
+          danfoDealAccepted: Boolean(loaded.danfoDealAccepted),
+        }),
         dailyTicketPaid: Boolean(
           loaded.dailyTicketPaid && (loaded.dailyTicketPaidDay ?? loadedDay) === loadedDay
         ),
@@ -736,27 +801,44 @@ export default function App() {
 
   // Keep gameState wallet, bank, tickets, finance logs, and monthly bills in sync with saveData
   useEffect(() => {
-    setGameState((prev) => ({
-      ...prev,
-      walletNaira: saveData.walletNaira,
-      bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
-      dayNumber: saveData.dayNumber || prev.dayNumber,
-      needsEndOfDayDeposit: Boolean(saveData.needsEndOfDayDeposit),
-      nepaBillDue: saveData.nepaBillDue ?? prev.nepaBillDue,
-      rentDue: saveData.rentDue ?? prev.rentDue,
-      nextNepaDueDay: saveData.nextNepaDueDay ?? prev.nextNepaDueDay,
-      nextRentDueDay: saveData.nextRentDueDay ?? prev.nextRentDueDay,
-      lastRentInterestDay: saveData.lastRentInterestDay ?? prev.lastRentInterestDay,
-      rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? prev.rentInterestTotalNaira,
-      dailyTicketPaid: Boolean(
-        saveData.dailyTicketPaid &&
-          (saveData.dailyTicketPaidDay ?? (saveData.dayNumber || prev.dayNumber)) ===
-            (saveData.dayNumber || prev.dayNumber)
-      ),
-      dailyTicketPaidDay: saveData.dailyTicketPaidDay ?? prev.dailyTicketPaidDay,
-      financeLogs: saveData.financeLogs ?? prev.financeLogs,
-      nextFuelPriceChangeDay: saveData.nextFuelPriceChangeDay ?? prev.nextFuelPriceChangeDay,
-    }));
+    setGameState((prev) => {
+      const nextRentDue = saveData.rentDue ?? prev.rentDue;
+      const nextNepaDue = saveData.nepaBillDue ?? prev.nepaBillDue;
+      const nextRentDay = saveData.nextRentDueDay ?? prev.nextRentDueDay ?? 1;
+      const nextNepaDay = saveData.nextNepaDueDay ?? prev.nextNepaDueDay ?? 1;
+      return {
+        ...prev,
+        walletNaira: saveData.walletNaira,
+        bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
+        dayNumber: saveData.dayNumber || prev.dayNumber,
+        needsEndOfDayDeposit: Boolean(saveData.needsEndOfDayDeposit),
+        nepaBillDue: nextNepaDue,
+        rentDue: nextRentDue,
+        nextNepaDueDay: nextNepaDay,
+        nextRentDueDay: nextRentDay,
+        lastRentInterestDay: saveData.lastRentInterestDay ?? prev.lastRentInterestDay,
+        rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? prev.rentInterestTotalNaira,
+        house: {
+          ...prev.house,
+          nepaActive: (saveData.homeTierIndex ?? 0) >= 2 || nextNepaDue === 0,
+        },
+        messages: reconcileBillMessages(prev.messages, {
+          rentDue: nextRentDue,
+          nepaBillDue: nextNepaDue,
+          nextRentDueDay: nextRentDay,
+          nextNepaDueDay: nextNepaDay,
+          danfoDealAccepted: Boolean(saveData.danfoDealAccepted),
+        }),
+        dailyTicketPaid: Boolean(
+          saveData.dailyTicketPaid &&
+            (saveData.dailyTicketPaidDay ?? (saveData.dayNumber || prev.dayNumber)) ===
+              (saveData.dayNumber || prev.dayNumber)
+        ),
+        dailyTicketPaidDay: saveData.dailyTicketPaidDay ?? prev.dailyTicketPaidDay,
+        financeLogs: saveData.financeLogs ?? prev.financeLogs,
+        nextFuelPriceChangeDay: saveData.nextFuelPriceChangeDay ?? prev.nextFuelPriceChangeDay,
+      };
+    });
   }, [
     saveData.walletNaira,
     saveData.bankBalanceNaira,
@@ -768,6 +850,8 @@ export default function App() {
     saveData.nextRentDueDay,
     saveData.lastRentInterestDay,
     saveData.rentInterestTotalNaira,
+    saveData.homeTierIndex,
+    saveData.danfoDealAccepted,
     saveData.dailyTicketPaid,
     saveData.dailyTicketPaidDay,
     saveData.financeLogs,
@@ -962,8 +1046,11 @@ export default function App() {
 
   const handlePayMonthlyBill = useCallback(
     (billType: 'NEPA' | 'RENT', amountNaira: number): boolean => {
-      const due = billType === 'NEPA' ? gameState.nepaBillDue : gameState.rentDue;
-      const charge = Math.max(0, due || amountNaira);
+      const due =
+        billType === 'NEPA'
+          ? (saveData.nepaBillDue ?? gameState.nepaBillDue)
+          : (saveData.rentDue ?? gameState.rentDue);
+      const charge = Math.max(0, due || 0);
       if (charge <= 0) {
         addFeedMessage(`✅ Monthly ${billType === 'NEPA' ? 'NEPA Power' : 'Rent'} bill is already paid for this 30-day cycle!`);
         return false;
@@ -1003,8 +1090,9 @@ export default function App() {
       }
       setGameState((prev) => {
         const cleanedMsgs = prev.messages.map((m) =>
-          (billType === 'NEPA' && m.actionRequired === 'PAY_NEPA') ||
-          (billType === 'RENT' && m.actionRequired === 'PAY_RENT')
+          (billType === 'NEPA' && (m.actionRequired === 'PAY_NEPA' || m.id === 'msg-nepa')) ||
+          (billType === 'RENT' &&
+            (m.actionRequired === 'PAY_RENT' || m.id === 'msg-landlord' || m.id.startsWith('msg-landlord-interest-')))
             ? { ...m, unread: false, isRead: true, actionRequired: undefined }
             : m
         );
@@ -1047,8 +1135,27 @@ export default function App() {
       );
       return true;
     },
-    [bankBalanceNaira, gameState.nepaBillDue, gameState.rentDue, gameState.dayNumber, saveData.dayNumber, updateSave, addFeedMessage]
+    [
+      bankBalanceNaira,
+      saveData.nepaBillDue,
+      saveData.rentDue,
+      saveData.financeLogs,
+      gameState.nepaBillDue,
+      gameState.rentDue,
+      gameState.dayNumber,
+      saveData.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
   );
+
+  const handleMarkSolarNepaPaid = useCallback(() => {
+    const nextDueDay = (saveData.dayNumber || gameState.dayNumber || 1) + MONTHLY_BILL_CYCLE_DAYS;
+    updateSave({
+      nepaBillDue: 0,
+      nextNepaDueDay: nextDueDay,
+    });
+  }, [saveData.dayNumber, gameState.dayNumber, updateSave]);
 
   // Rent another house via Eko Homes & Tenancy Agency (855m, ₦10,000 agency fee)
   const handleRentHouseViaAgency = useCallback(
@@ -2120,6 +2227,8 @@ export default function App() {
           addFeedMessage={addFeedMessage}
           onUpdateBalances={handleUpdateWalletAndBank}
           onPayMonthlyBill={handlePayMonthlyBill}
+          onMarkSolarNepaPaid={handleMarkSolarNepaPaid}
+          onAppendFinanceLog={appendFinanceLog}
           onPeerTip={handlePeerTipFromBank}
           playerName={saveData.playerName || 'Captain'}
           selectedBusId={saveData.selectedBusId || 'KEKE_NAPEP'}
@@ -3431,6 +3540,7 @@ export default function App() {
         addFeedMessage={addFeedMessage}
         onUpdateBalances={handleUpdateWalletAndBank}
         onPayMonthlyBill={handlePayMonthlyBill}
+        onMarkSolarNepaPaid={handleMarkSolarNepaPaid}
         onAppendFinanceLog={appendFinanceLog}
         onPeerTip={handlePeerTipFromBank}
         playerName={saveData.playerName || 'Captain'}

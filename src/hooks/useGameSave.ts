@@ -490,6 +490,14 @@ export interface NewGameSlotPayload {
   starterUpgrade?: keyof BusUpgrades | null;
 }
 
+function persistSlotsNow(nextSlots: SaveSlotsMap) {
+  try {
+    localStorage.setItem(SLOTS_KEY, JSON.stringify(nextSlots));
+  } catch (e) {
+    console.error('Failed to persist save slots', e);
+  }
+}
+
 export function useGameSave() {
   const [slots, setSlots] = useState<SaveSlotsMap>(() => readInitialSlots());
   const [activeSlotId, setActiveSlotId] = useState<SaveSlotId | null>(null);
@@ -497,26 +505,7 @@ export function useGameSave() {
   slotsRef.current = slots;
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem(SLOTS_KEY, JSON.stringify(slotsRef.current));
-      } catch (e) {
-        console.error('Failed to persist save slots', e);
-      }
-    }, 1200);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [slots]);
-
-  useEffect(() => {
-    const flushNow = () => {
-      try {
-        localStorage.setItem(SLOTS_KEY, JSON.stringify(slotsRef.current));
-      } catch (e) {
-        console.error('Failed to flush save slots', e);
-      }
-    };
+    const flushNow = () => persistSlotsNow(slotsRef.current);
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         flushNow();
@@ -538,35 +527,37 @@ export function useGameSave() {
   const updateSave = useCallback(
     (updates: Partial<SaveData>) => {
       if (!activeSlotId) return;
-      setSlots((prev) => {
-        const current = prev[activeSlotId] || DEFAULT_SAVE;
-        return {
-          ...prev,
-          [activeSlotId]: normalizeSave({
-            ...current,
-            ...updates,
-            lastPlayedAt: new Date().toISOString(),
-          }),
-        };
+      const current = slotsRef.current[activeSlotId] || DEFAULT_SAVE;
+      const nextSave = normalizeSave({
+        ...current,
+        ...updates,
+        lastPlayedAt: new Date().toISOString(),
       });
+      const nextSlots: SaveSlotsMap = {
+        ...slotsRef.current,
+        [activeSlotId]: nextSave,
+      };
+      slotsRef.current = nextSlots;
+      persistSlotsNow(nextSlots);
+      setSlots(nextSlots);
     },
     [activeSlotId]
   );
 
-  const loadSlot = useCallback(
-    (slotId: SaveSlotId): SaveData | null => {
-      const target = slots[slotId];
-      if (!target) return null;
-      const normalized = normalizeSave(target);
-      setActiveSlotId(slotId);
-      setSlots((prev) => ({
-        ...prev,
-        [slotId]: { ...normalized, lastPlayedAt: new Date().toISOString() },
-      }));
-      return normalized;
-    },
-    [slots]
-  );
+  const loadSlot = useCallback((slotId: SaveSlotId): SaveData | null => {
+    const target = slotsRef.current[slotId] ?? readInitialSlots()[slotId];
+    if (!target) return null;
+    const normalized = normalizeSave(target);
+    const nextSlots: SaveSlotsMap = {
+      ...slotsRef.current,
+      [slotId]: { ...normalized, lastPlayedAt: new Date().toISOString() },
+    };
+    slotsRef.current = nextSlots;
+    persistSlotsNow(nextSlots);
+    setActiveSlotId(slotId);
+    setSlots(nextSlots);
+    return normalized;
+  }, []);
 
   const startNewSlot = useCallback(
     (slotId: SaveSlotId, payload: NewGameSlotPayload): SaveData => {
@@ -619,10 +610,13 @@ export function useGameSave() {
         lastPlayedAt: new Date().toISOString(),
       });
 
-      setSlots((prev) => ({
-        ...prev,
+      const nextSlots: SaveSlotsMap = {
+        ...slotsRef.current,
         [slotId]: freshSave,
-      }));
+      };
+      slotsRef.current = nextSlots;
+      persistSlotsNow(nextSlots);
+      setSlots(nextSlots);
       setActiveSlotId(slotId);
       return freshSave;
     },
@@ -631,10 +625,13 @@ export function useGameSave() {
 
   const deleteSlot = useCallback(
     (slotId: SaveSlotId) => {
-      setSlots((prev) => ({
-        ...prev,
+      const nextSlots: SaveSlotsMap = {
+        ...slotsRef.current,
         [slotId]: null,
-      }));
+      };
+      slotsRef.current = nextSlots;
+      persistSlotsNow(nextSlots);
+      setSlots(nextSlots);
       if (activeSlotId === slotId) {
         setActiveSlotId(null);
       }
@@ -643,15 +640,19 @@ export function useGameSave() {
   );
 
   const exitToSlotMenu = useCallback(() => {
+    persistSlotsNow(slotsRef.current);
     setActiveSlotId(null);
   }, []);
 
   const wipeSave = useCallback(() => {
     if (!activeSlotId) return;
-    setSlots((prev) => ({
-      ...prev,
+    const nextSlots: SaveSlotsMap = {
+      ...slotsRef.current,
       [activeSlotId]: null,
-    }));
+    };
+    slotsRef.current = nextSlots;
+    persistSlotsNow(nextSlots);
+    setSlots(nextSlots);
     setActiveSlotId(null);
   }, [activeSlotId]);
 

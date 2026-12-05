@@ -74,6 +74,7 @@ interface PhoneModalProps {
   onStartShift?: () => void;
   onUpdateBalances?: (newWallet: number, newBank: number, logMessage: string) => void;
   onPayMonthlyBill?: (billType: 'NEPA' | 'RENT', amountNaira: number) => boolean;
+  onMarkSolarNepaPaid?: () => void;
   onAppendFinanceLog?: (
     entry: Omit<FinanceLogEntry, 'id' | 'time' | 'dayNumber'> & { time?: string; dayNumber?: number }
   ) => void;
@@ -114,6 +115,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onStartShift,
   onUpdateBalances,
   onPayMonthlyBill,
+  onMarkSolarNepaPaid,
   onAppendFinanceLog,
   onPeerTip,
   playerName = 'Captain',
@@ -2260,6 +2262,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 nextBank,
                 `☀️ SOLARFIRST INSTALLED: ${pkg.name} activated for your home (₦${dueNow.toLocaleString()} paid)! 24/7 power active.`
               );
+              onMarkSolarNepaPaid?.();
               setGameState((prev) => ({
                 ...prev,
                 walletNaira: nextWallet,

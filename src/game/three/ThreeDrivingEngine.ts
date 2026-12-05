@@ -306,6 +306,8 @@ export class ThreeDrivingEngine {
   private ambientLight!: THREE.AmbientLight;
   private sunLight!: THREE.DirectionalLight;
   private skyLight!: THREE.HemisphereLight;
+  private skyDomeMesh: THREE.Mesh | null = null;
+  private skyDomeMat: THREE.ShaderMaterial | null = null;
   private npcBeamGeo: THREE.CylinderGeometry | null = null;
   private npcBeamMat: THREE.MeshBasicMaterial | null = null;
   private npcPoolGeo: THREE.PlaneGeometry | null = null;
@@ -542,10 +544,10 @@ export class ThreeDrivingEngine {
     const width = container.clientWidth || 800;
     const height = container.clientHeight || 500;
 
-    // 1. Scene & Warm Lagos Golden Hour Atmosphere
+    // 1. Scene & Bright Tropical Lagos Blue-Sky Daytime Atmosphere
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x1e1510);
-    this.scene.fog = new THREE.FogExp2(0x322014, this.isAndroid ? 0.0115 : 0.009);
+    this.scene.background = new THREE.Color(0x38bdf8);
+    this.scene.fog = new THREE.FogExp2(0xbae6fd, this.isAndroid ? 0.0046 : 0.0034);
 
     // 2. Camera (Wide-Angle Cockpit View Looking Forward Out Windshield)
     this.camera = new THREE.PerspectiveCamera(70, width / height, 0.45, this.isAndroid ? 280 : 480);
@@ -586,7 +588,7 @@ export class ThreeDrivingEngine {
       this.isSoftwareGl || this.isAndroid ? 1 : Math.min(window.devicePixelRatio || 1, 1.25)
     );
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.86;
+    this.renderer.toneMappingExposure = 1.16;
     this.renderer.shadowMap.enabled = false;
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored);
@@ -2253,16 +2255,63 @@ export class ThreeDrivingEngine {
   }
 
   private setupLighting() {
-    this.ambientLight = new THREE.AmbientLight(0xfef3c7, 0.72);
+    this.ambientLight = new THREE.AmbientLight(0xf0f9ff, 0.92);
     this.scene.add(this.ambientLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xf59e0b, 1.48);
-    this.sunLight.position.set(35, 45, 25);
+    this.sunLight = new THREE.DirectionalLight(0xfffbeb, 2.05);
+    this.sunLight.position.set(42, 68, 28);
     this.sunLight.castShadow = false;
     this.scene.add(this.sunLight);
 
-    this.skyLight = new THREE.HemisphereLight(0x38bdf8, 0x78350f, 0.52);
+    this.skyLight = new THREE.HemisphereLight(0x7dd3fc, 0x78716c, 0.95);
     this.scene.add(this.skyLight);
+
+    // Lightweight Sky Dome (Blue sky gradient + sun disc in daytime; deep night sky after dusk)
+    const skyRadius = this.isAndroid ? 235 : 410;
+    const skyGeo = new THREE.SphereGeometry(skyRadius, 18, 12);
+    this.skyDomeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uZenithColor: { value: new THREE.Color(0x0284c7) },
+        uMidColor: { value: new THREE.Color(0x38bdf8) },
+        uHorizonColor: { value: new THREE.Color(0xbae6fd) },
+        uSunDir: { value: new THREE.Vector3(42, 68, 28).normalize() },
+        uSunColor: { value: new THREE.Color(0xfffbeb) },
+        uSunStrength: { value: 1.0 },
+      },
+      vertexShader: `
+        varying vec3 vLocalDir;
+        void main() {
+          vLocalDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uZenithColor;
+        uniform vec3 uMidColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        uniform float uSunStrength;
+        varying vec3 vLocalDir;
+        void main() {
+          float h = clamp(vLocalDir.y, 0.0, 1.0);
+          vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.28, h));
+          col = mix(col, uZenithColor, smoothstep(0.22, 0.88, h));
+          float sunAmt = max(dot(normalize(vLocalDir), uSunDir), 0.0);
+          float halo = pow(sunAmt, 14.0) * 0.28 * uSunStrength;
+          float disc = smoothstep(0.9965, 0.9992, sunAmt) * 0.95 * uSunStrength;
+          col += uSunColor * (halo + disc);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.skyDomeMesh = new THREE.Mesh(skyGeo, this.skyDomeMat);
+    this.skyDomeMesh.frustumCulled = false;
+    this.skyDomeMesh.renderOrder = -10;
+    this.scene.add(this.skyDomeMesh);
 
     // Pooled dynamic PointLights for real-time night road streetlamps & oncoming/nearby NPC headlights
     // Tight GPU light budget (2 streetlamps + 1 NPC headlight + 1 player road fill = 4 PointLights total)
@@ -2290,7 +2339,7 @@ export class ThreeDrivingEngine {
         const envRT = pmrem.fromScene(envRoom, 0.04);
         this.envMapTarget = envRT;
         this.scene.environment = envRT.texture;
-        this.scene.environmentIntensity = 0.62;
+        this.scene.environmentIntensity = 0.85;
         envRoom.dispose();
         pmrem.dispose();
       } catch {
@@ -2351,18 +2400,31 @@ export class ThreeDrivingEngine {
     if (isNight) {
       this.scene.background = new THREE.Color(0x040714);
       this.scene.fog = new THREE.FogExp2(0x060b1b, this.isAndroid ? 0.013 : 0.011);
+      if (this.renderer) {
+        this.renderer.toneMappingExposure = 0.92;
+      }
+      if (this.scene.environment) {
+        this.scene.environmentIntensity = 0.28;
+      }
+      if (this.skyDomeMat) {
+        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x020617);
+        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x071026);
+        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x0f172a);
+        this.skyDomeMat.uniforms.uSunColor.value.setHex(0x93c5fd);
+        this.skyDomeMat.uniforms.uSunStrength.value = 0.22;
+      }
       if (this.ambientLight) {
         this.ambientLight.color.setHex(0x64748b);
-        this.ambientLight.intensity = 0.26;
+        this.ambientLight.intensity = 0.28;
       }
       if (this.sunLight) {
         this.sunLight.color.setHex(0x93c5fd);
-        this.sunLight.intensity = 0.34;
+        this.sunLight.intensity = 0.36;
       }
       if (this.skyLight) {
         this.skyLight.color.setHex(0x1e293b);
         this.skyLight.groundColor.setHex(0x0f172a);
-        this.skyLight.intensity = 0.24;
+        this.skyLight.intensity = 0.26;
       }
       this.headLights.forEach((spot) => {
         spot.intensity = 95;
@@ -2397,20 +2459,33 @@ export class ThreeDrivingEngine {
         this.nightRoadPoolMeshes[i].visible = true;
       }
     } else {
-      this.scene.background = new THREE.Color(0x1e1510);
-      this.scene.fog = new THREE.FogExp2(0x322014, this.isAndroid ? 0.0115 : 0.009);
+      this.scene.background = new THREE.Color(0x38bdf8);
+      this.scene.fog = new THREE.FogExp2(0xbae6fd, this.isAndroid ? 0.0046 : 0.0034);
+      if (this.renderer) {
+        this.renderer.toneMappingExposure = 1.16;
+      }
+      if (this.scene.environment) {
+        this.scene.environmentIntensity = 0.85;
+      }
+      if (this.skyDomeMat) {
+        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x0284c7);
+        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x38bdf8);
+        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0xbae6fd);
+        this.skyDomeMat.uniforms.uSunColor.value.setHex(0xfffbeb);
+        this.skyDomeMat.uniforms.uSunStrength.value = 1.0;
+      }
       if (this.ambientLight) {
-        this.ambientLight.color.setHex(0xfef3c7);
-        this.ambientLight.intensity = 0.72;
+        this.ambientLight.color.setHex(0xf0f9ff);
+        this.ambientLight.intensity = 0.92;
       }
       if (this.sunLight) {
-        this.sunLight.color.setHex(0xf59e0b);
-        this.sunLight.intensity = 1.45;
+        this.sunLight.color.setHex(0xfffbeb);
+        this.sunLight.intensity = 2.05;
       }
       if (this.skyLight) {
-        this.skyLight.color.setHex(0x38bdf8);
-        this.skyLight.groundColor.setHex(0x78350f);
-        this.skyLight.intensity = 0.5;
+        this.skyLight.color.setHex(0x7dd3fc);
+        this.skyLight.groundColor.setHex(0x78716c);
+        this.skyLight.intensity = 0.95;
       }
       this.headLights.forEach((spot) => {
         spot.intensity = 0;
@@ -12270,6 +12345,9 @@ export class ThreeDrivingEngine {
 
     // Sync Day/Night Atmosphere & Headlights
     this.setNightMode(!!params.isNightTrip);
+    if (this.skyDomeMesh && this.busRoot) {
+      this.skyDomeMesh.position.set(this.busRoot.position.x, 0, this.busRoot.position.z);
+    }
 
     // Animate Police Station & Night Checkpoint Flashing Patrol Bars
     const strobeOn = Math.floor(Date.now() / 220) % 2 === 0;
@@ -16956,6 +17034,8 @@ export class ThreeDrivingEngine {
     this.sharedStreetArmGeo = null;
     this.sharedStreetHeadGeo = null;
     this.sharedStreetPoleMat = null;
+    this.skyDomeMesh = null;
+    this.skyDomeMat = null;
     this.nightRoadPoolMeshes = [];
     this.nightRoadLampBulbMats = [];
     this.staticStreetLampPositions = [];
