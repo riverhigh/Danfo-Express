@@ -74,6 +74,7 @@ export interface SceneUpdateParams {
   hazardLights: boolean;
   wipersActive: boolean;
   isEngineRunning: boolean;
+  isCranking?: boolean;
   upgrades: BusUpgrades;
   isNightTrip?: boolean;
   roadDistanceTraveled: number;
@@ -12310,7 +12311,7 @@ export class ThreeDrivingEngine {
     const accelRatio = isEngineRunning ? (throttle > 0 ? Math.min(1.0, 0.25 + throttle * 0.75) : 0.04) : 0;
     this.accelNeedle.rotation.z = -Math.PI * 0.75 + accelRatio * (Math.PI * 1.4);
 
-    // Smooth Collision Impulse Damping (No random invisible highway bumps!)
+    // Smooth Collision Impulse Damping + Idle/Crank/Rev Engine Vibration (Visual feedback for silent iOS/mobile)
     if (this.bumpImpulse > 0.01) {
       this.bumpTimer += dt * 14;
       const decay = Math.exp(-this.bumpTimer * 0.55);
@@ -12323,6 +12324,27 @@ export class ThreeDrivingEngine {
       this.busBody.rotation.z = rollWobble;
 
       this.bumpImpulse *= Math.pow(0.08, dt);
+    } else if (isEngineRunning || params.isCranking) {
+      const nowSec = performance.now() * 0.001;
+      const cranking = Boolean(params.isCranking);
+      const vibFreq = cranking
+        ? (isKekeVehicle ? 26 : 17)
+        : isKekeVehicle
+        ? 44 + speedKmH * 0.35 + (throttle > 0 ? 18 : 0)
+        : 26 + speedKmH * 0.22 + (throttle > 0 ? 11 : 0);
+      const vibAmpY = cranking
+        ? (isKekeVehicle ? 0.014 : 0.011)
+        : isKekeVehicle
+        ? (throttle > 0 ? 0.011 : 0.0065)
+        : (throttle > 0 ? 0.0065 : 0.0038);
+      const vibAmpRoll = cranking
+        ? 0.0075
+        : isKekeVehicle
+        ? (throttle > 0 ? 0.0065 : 0.0035)
+        : (throttle > 0 ? 0.0032 : 0.0018);
+      this.busBody.position.y = -0.85 + Math.sin(nowSec * vibFreq) * vibAmpY;
+      this.busBody.rotation.x = Math.cos(nowSec * vibFreq * 0.5) * (vibAmpY * 0.35);
+      this.busBody.rotation.z = Math.sin(nowSec * vibFreq * 0.85) * vibAmpRoll;
     } else {
       this.busBody.position.y = -0.85;
       this.busBody.rotation.x = 0;
@@ -13962,25 +13984,29 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 16. Dynamic Lagos Danfo Exhaust Particles
-    if (isEngineRunning) {
+    // 16. Dynamic Lagos Danfo & Keke Exhaust Puffs (Visible crank/idle/rev feedback on all devices)
+    if (isEngineRunning || params.isCranking) {
       this.exhaustParticles.visible = true;
-      const smokeFlow = (speedMps * 0.45 + (throttle > 0 ? 3.5 : 0.8)) * dt;
+      const exhaustMat = this.exhaustParticles.material as THREE.PointsMaterial;
+      exhaustMat.opacity = params.isCranking || throttle > 0 ? 0.72 : 0.48;
+      const maxTrailMeters = throttle > 0 || params.isCranking ? 6.5 : 4.0;
+      const smokeFlow = (speedMps * 0.45 + (params.isCranking ? 2.6 : throttle > 0 ? 3.8 : 1.35)) * dt;
+      this._tmpVecA
+        .set(isKekeVehicle ? -0.36 : -0.95, isKekeVehicle ? -0.62 : 0.38, isKekeVehicle ? -1.24 : -2.6)
+        .applyQuaternion(this.busRoot.quaternion)
+        .add(this.busRoot.position);
+      const sinH = Math.sin(this.busRoot.rotation.y);
+      const cosH = Math.cos(this.busRoot.rotation.y);
       for (let i = 0; i < this.exhaustPositions.length; i += 3) {
-        this.exhaustPositions[i + 2] -= smokeFlow;
-        this.exhaustPositions[i] += (Math.random() - 0.5) * 0.04;
-        this.exhaustPositions[i + 1] += dt * 0.22;
-        if (this.exhaustPositions[i + 2] < busZ - 15 || this.exhaustPositions[i + 2] > busZ + 15) {
-          this.exhaustPositions[i] =
-            this.busRoot.position.x +
-            (isKekeVehicle ? -0.32 : -0.95) +
-            (Math.random() - 0.5) * 0.22;
-          this.exhaustPositions[i + 1] =
-            this.busRoot.position.y +
-            (isKekeVehicle ? -0.45 : 0.38) +
-            Math.random() * 0.18;
-          this.exhaustPositions[i + 2] =
-            this.busRoot.position.z - (isKekeVehicle ? 1.25 : 2.6);
+        this.exhaustPositions[i] -= sinH * smokeFlow + (Math.random() - 0.5) * 0.035;
+        this.exhaustPositions[i + 2] -= cosH * smokeFlow;
+        this.exhaustPositions[i + 1] += dt * (throttle > 0 || params.isCranking ? 0.58 : 0.34);
+        const dxPipe = this.exhaustPositions[i] - this._tmpVecA.x;
+        const dzPipe = this.exhaustPositions[i + 2] - this._tmpVecA.z;
+        if (dxPipe * dxPipe + dzPipe * dzPipe > maxTrailMeters * maxTrailMeters) {
+          this.exhaustPositions[i] = this._tmpVecA.x + (Math.random() - 0.5) * 0.16;
+          this.exhaustPositions[i + 1] = this._tmpVecA.y + Math.random() * 0.12;
+          this.exhaustPositions[i + 2] = this._tmpVecA.z + (Math.random() - 0.5) * 0.16;
         }
       }
       this.exhaustParticles.geometry.attributes.position.needsUpdate = true;

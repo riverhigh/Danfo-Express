@@ -325,6 +325,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const rushHourModeRef = useRef<RushHourMode>(computeRushHourMode(gameState.worldMinutes ?? 480));
   const kekeBridgeFineCooldownRef = useRef<number>(0);
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(() => soundEngine.getIsMuted());
+  const crankUntilRef = useRef<number>(0);
+
+  useEffect(() => {
+    setIsAudioMuted(soundEngine.getIsMuted());
+    return soundEngine.subscribeMute((muted) => {
+      setIsAudioMuted(muted);
+    });
+  }, []);
 
   useEffect(() => {
     isDashHiddenRef.current = isDashHidden;
@@ -1034,32 +1042,47 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   }, [addFeedMessage, setGameState]);
 
   const toggleEngine = useCallback(() => {
+    soundEngine.unlockAudio();
+    const vehicleId = gameStateRef.current.bus.id;
+    const fuelPercent = simRef.current.fuel;
+    const healthPercent = simRef.current.health;
     const nextState = !inputsRef.current.isEngineRunning;
-    if (nextState && simRef.current.fuel <= 0) {
+    if (nextState && fuelPercent <= 0) {
       inputsRef.current.isEngineRunning = false;
       setIsEngineRunning(false);
-      soundEngine.playEngineIgnition(false);
-      addFeedMessage('⛽ OUT OF FUEL! Tank is empty (0%). Walk to a Fuel Station to refuel before starting!');
+      crankUntilRef.current = performance.now() + 960;
+      soundEngine.playEngineIgnition(true, { vehicleId, fuelPercent: 0, healthPercent });
+      addFeedMessage('⛽ OUT OF FUEL! Starter cranking with dry tank (0%) — refuel at a Gas Station!');
       return;
     }
-    if (nextState && simRef.current.health <= 0) {
+    if (nextState && healthPercent <= 0) {
       inputsRef.current.isEngineRunning = false;
       setIsEngineRunning(false);
-      soundEngine.playEngineIgnition(false);
+      soundEngine.playStarterDeadClick();
       addFeedMessage('🔧 ENGINE DAMAGED (0% HEALTH)! Tow or walk to a Mechanic Yard to overhaul engine before starting!');
       return;
     }
     setIsEngineRunning(nextState);
     inputsRef.current.isEngineRunning = nextState;
-    soundEngine.playEngineIgnition(nextState);
     if (nextState) {
+      const crankMs = healthPercent < 30 ? 1080 : 680;
+      crankUntilRef.current = performance.now() + crankMs;
+      soundEngine.playEngineIgnition(true, { vehicleId, fuelPercent, healthPercent });
       setIsRefueling(false);
       if (inputsRef.current.gear === 'N' || inputsRef.current.gear === 'P') {
         setGear('D');
         inputsRef.current.gear = 'D';
       }
-      addFeedMessage('🔑 ENGINE STARTED: Diesel engine cranked and idling smoothly!');
+      addFeedMessage(
+        healthPercent < 30
+          ? '⚠️ ENGINE WEAK (<30%): Extended crank before catching — visit a Mechanic soon!'
+          : vehicleId === 'KEKE_NAPEP'
+          ? '🔑 ENGINE STARTED: Keke Napep single-cylinder idling smoothly!'
+          : '🔑 ENGINE STARTED: Danfo diesel engine cranked and idling smoothly!'
+      );
     } else {
+      crankUntilRef.current = 0;
+      soundEngine.playEngineIgnition(false, { vehicleId });
       simRef.current.speed = 0;
       addFeedMessage('🛑 ENGINE OFF: Ignition cut. Vehicle locked until you crank the starter again.');
     }
@@ -2314,10 +2337,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   };
 
   const handleHorn = useCallback(() => {
+    soundEngine.unlockAudio();
+    const vehicleId = gameStateRef.current.bus.id;
     const isMusical = gameState.bus.upgrades.musicalHorn;
-    soundEngine.playHorn(isMusical);
+    soundEngine.playHorn(isMusical, vehicleId);
     engineRef.current?.triggerHornPanic();
-    addFeedMessage(isMusical ? '🎶 3-TONE FANFARE: Pon-Pon-Pon!' : '📯 HORN: PON-PON!');
+    addFeedMessage(
+      isMusical
+        ? '🎶 3-TONE FANFARE: Pon-Pon-Pon!'
+        : vehicleId === 'KEKE_NAPEP'
+        ? '🛵 KEKE HORN: Peep-Peep!'
+        : '📯 HORN: PON-PON!'
+    );
   }, [gameState.bus.upgrades.musicalHorn, addFeedMessage]);
 
   const toggleHazards = () => {
@@ -2562,7 +2593,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         if (!inputsRef.current.isEngineRunning) {
           inputsRef.current.gas = false;
           setIsGasPressed(false);
-          soundEngine.playEngineIgnition(false);
+          soundEngine.playStarterDeadClick();
           addFeedMessage('🔑 ENGINE IS OFF! Tap START ENGINE (or press K) first before pressing Gas!');
           return;
         }
@@ -3361,9 +3392,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         reverseBeepTimer = 0;
       }
 
-      // Continuous dynamic engine audio loop: forward revs in D/L, smooth mechanical whine in R, resting idle in N/P
+      // Continuous dynamic engine audio loop: updates pitch/volume smoothly only when RPM/speed/gear/rev changes
       if (inp.isEngineRunning && !sim.isSteppedDown) {
-        soundEngine.updateEngine(sim.speed, inp.gear);
+        soundEngine.updateEngine(sim.speed, inp.gear, currentGameState.bus.id, Boolean(inp.gas));
+      } else if (sim.isSteppedDown && inp.isEngineRunning) {
+        soundEngine.updateEngine(0, 'P', currentGameState.bus.id, false);
       }
 
       // NPC honk when player is blocking their lane
@@ -4428,6 +4461,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               hazardLights: inp.hazardLights,
               wipersActive: inp.wipersActive,
               isEngineRunning: inp.isEngineRunning,
+              isCranking: performance.now() < crankUntilRef.current,
               upgrades: sim.busUpgrades,
               isNightTrip: currentGameState.isNightTrip,
               roadDistanceTraveled: sim.distanceTraveled,
@@ -4817,6 +4851,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   };
 
   const toggleAudioMute = useCallback(() => {
+    soundEngine.unlockAudio();
     const nextMuted = !isAudioMuted;
     setIsAudioMuted(nextMuted);
     soundEngine.setMuted(nextMuted);
@@ -4854,6 +4889,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       <div
         ref={mountRef}
         onPointerDown={(e) => {
+          soundEngine.unlockAudio();
           lookRef.current.isDragging = true;
           lookRef.current.startX = e.clientX;
           lookRef.current.startY = e.clientY;
@@ -6588,6 +6624,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <span className="text-[7px] font-bold leading-none mt-0.5">Shout</span>
                   </button>
 
+                  {/* 3b. Vehicle Horn (Peep-peep for Keke, Air Horn for Danfo) */}
+                  <button
+                    type="button"
+                    onClick={handleHorn}
+                    className="w-8 h-8 rounded-xl text-amber-300 hover:bg-amber-400/20 active:bg-amber-400 active:text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                    title={isKekeRide ? 'Keke Horn (Space)' : 'Danfo Air Horn (Space)'}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
+                      <path d="M3 10v4a1 1 0 0 0 1 1h3l7 4V5L7 9H4a1 1 0 0 0-1 1z" />
+                      <path d="M17.5 8.5a5 5 0 0 1 0 7" />
+                      <path d="M20 6a8.5 8.5 0 0 1 0 12" />
+                    </svg>
+                    <span className="text-[7px] font-bold leading-none mt-0.5">Horn</span>
+                  </button>
+
                   {/* 4. Highlighted Lavender Dispatch / Phone Button */}
                   <button
                     type="button"
@@ -6760,17 +6811,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     type="button"
                     onPointerDown={(e) => {
                       e.stopPropagation();
+                      soundEngine.unlockAudio();
                       try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
                       if (simRef.current.fuel <= 0) {
+                        soundEngine.playStarterDeadClick();
                         addFeedMessage('⛽ OUT OF FUEL! Tank is empty (0%). Walk to a Fuel Station to refuel!');
                         return;
                       }
                       if (simRef.current.health <= 0) {
+                        soundEngine.playStarterDeadClick();
                         addFeedMessage('🔧 ENGINE DEAD (0% Health)! Visit a Mechanic Yard to repair!');
                         return;
                       }
                       if (!inputsRef.current.isEngineRunning) {
-                        soundEngine.playEngineIgnition(false);
+                        soundEngine.playStarterDeadClick();
                         addFeedMessage('🔑 ENGINE IS OFF! Tap START ENGINE (or press K) first!');
                         return;
                       }

@@ -6,24 +6,48 @@
 class AfrobeatRadioEngine {
   private ctx: AudioContext | null = null;
   private isPlaying: boolean = false;
+  private isMuted: boolean = false;
   private currentStation: 'WAZOBIA_95' | 'EKO_FUJI' | 'HIGHLIFE' = 'WAZOBIA_95';
   private timerId: number | null = null;
   private masterGain: GainNode | null = null;
   private step: number = 0;
   private volume: number = 0.25;
   private cachedShakerBuffer: AudioBuffer | null = null;
+  private visibilityListenerBound: boolean = false;
+
+  private bindVisibilityListener() {
+    if (this.visibilityListenerBound || typeof document === 'undefined') return;
+    this.visibilityListenerBound = true;
+    try {
+      document.addEventListener('visibilitychange', () => {
+        try {
+          if (!this.ctx || this.ctx.state === 'closed') return;
+          if (document.visibilityState === 'hidden') {
+            if (this.ctx.state === 'running') {
+              this.ctx.suspend().catch(() => {});
+            }
+          } else if (document.visibilityState === 'visible' && this.isPlaying && !this.isMuted) {
+            if (this.ctx.state === 'suspended') {
+              this.ctx.resume().catch(() => {});
+            }
+          }
+        } catch {}
+      });
+    } catch {}
+  }
 
   private initCtx() {
     try {
+      this.bindVisibilityListener();
       if (!this.ctx && typeof window !== 'undefined') {
         const AudioCtxClass = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (typeof AudioCtxClass !== 'function') return;
         this.ctx = new AudioCtxClass();
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
+        this.masterGain.gain.setValueAtTime(this.isMuted ? 0 : this.volume, this.ctx.currentTime);
         this.masterGain.connect(this.ctx.destination);
       }
-      if (this.ctx && this.ctx.state === 'suspended') {
+      if (this.ctx && this.ctx.state === 'suspended' && !this.isMuted) {
         this.ctx.resume().catch(() => {});
       }
     } catch {
@@ -31,11 +55,22 @@ class AfrobeatRadioEngine {
     }
   }
 
+  public setMuted(muted: boolean) {
+    this.isMuted = muted;
+    try {
+      if (this.masterGain && this.ctx && this.ctx.state !== 'closed') {
+        this.masterGain.gain.setTargetAtTime(muted ? 0 : this.volume, this.ctx.currentTime, 0.03);
+      }
+    } catch {}
+  }
+
   public setVolume(vol: number) {
     this.volume = Math.max(0, Math.min(1, vol));
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.05);
-    }
+    try {
+      if (this.masterGain && this.ctx && this.ctx.state !== 'closed') {
+        this.masterGain.gain.setTargetAtTime(this.isMuted ? 0 : this.volume, this.ctx.currentTime, 0.05);
+      }
+    } catch {}
   }
 
   public setStation(station: 'WAZOBIA_95' | 'EKO_FUJI' | 'HIGHLIFE') {
@@ -95,7 +130,7 @@ class AfrobeatRadioEngine {
       this.stop();
       return;
     }
-    if (this.ctx.state !== 'running') return;
+    if (this.isMuted || this.ctx.state !== 'running') return;
     try {
       const t = this.ctx.currentTime;
       const stepInBar = this.step % 16;

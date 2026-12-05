@@ -44,6 +44,8 @@ import {
   SAFEHOUSE_TUTORIAL_METERS,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
+import { howlerAudio } from './audio/howlerAudio';
+import { afrobeatRadio } from './audio/afrobeatRadio';
 import { useDanfoStore } from './game/store/useDanfoStore';
 import { ThreeDrivingSimulator, ShiftLedgerSummary } from './components/ThreeDrivingSimulator';
 import { MissionSelector } from './components/MissionSelector';
@@ -709,9 +711,20 @@ export default function App() {
     saveData.rentInterestTotalNaira,
   ]);
 
-  // Audio toggle
+  useEffect(() => {
+    setIsMuted(soundEngine.getIsMuted());
+    return soundEngine.subscribeMute((muted) => {
+      setIsMuted(muted);
+      howlerAudio.setMuted(muted);
+      afrobeatRadio.setMuted(muted);
+    });
+  }, []);
+
+  // Audio toggle (synced across Web Audio engine, Howler, Afrobeat radio, and driving HUD)
   const toggleAudio = () => {
     const muted = soundEngine.toggleMute();
+    howlerAudio.setMuted(muted);
+    afrobeatRadio.setMuted(muted);
     setIsMuted(muted);
   };
 
@@ -1397,7 +1410,7 @@ export default function App() {
     addFeedMessage(
       `🎯 MISSION STARTED: ${mission.title} (${tripCfg.title})! Take off for ${mission.location}!`
     );
-    soundEngine.playHorn(bus.upgrades.musicalHorn);
+    soundEngine.playHorn(bus.upgrades.musicalHorn, bus.id);
   };
 
   // Start Career Trip or Multiplayer Server Run from current in-game time
@@ -1484,7 +1497,7 @@ export default function App() {
         ? `🌙 NIGHT SHIFT (${currentClock}): Headlights & +60% fares active! Start engine to move.`
         : `☀️ DAY SHIFT (${currentClock}): Parked at Oshodi Motor Park! Start your engine and pull out onto the road.`
     );
-    soundEngine.playHorn(bus.upgrades.musicalHorn);
+    soundEngine.playHorn(bus.upgrades.musicalHorn, bus.id);
   };
 
   // Finish Day / Route — 100% Exact Ledger (Wallet already updated in real time; requires Bank Deposit at End of Day!)
@@ -2030,6 +2043,7 @@ export default function App() {
         <div className="flex items-center gap-2 shrink-0 order-2 sm:order-3">
           <button
             onClick={() => {
+              soundEngine.stopEngine();
               setGameState((prev) => ({ ...prev, screen: 'MENU' }));
               setStartMenuScreen('LOAD_SLOTS');
               exitToSlotMenu();
@@ -3041,6 +3055,7 @@ export default function App() {
             onOpenPhone={() => setIsPhoneOpen(true)}
             onOpenPosOrBank={openPosOrBank}
             onBackToMenu={() => {
+              soundEngine.stopEngine();
               setIsHome2DOpen(false);
               setGameState((prev) => ({ ...prev, screen: 'MENU' }));
             }}
