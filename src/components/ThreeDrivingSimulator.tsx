@@ -7,6 +7,7 @@ import { GameState, CameraViewMode, WalkCameraMode, GearPosition, DoorState, Jun
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
 import { useDanfoStore } from '../game/store/useDanfoStore';
+import { computeLagosRoutePath } from '../game/worldMapData';
 import { LAGOS_NPCS, LagosNpc } from '../game/npcData';
 import { NpcInteractionModal } from './NpcInteractionModal';
 import { GasStationServiceModal } from './GasStationServiceModal';
@@ -4793,6 +4794,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               isPouringJerrycan: isPouringJerrycanRef.current,
               isStoryMode: Boolean(currentGameState.tutorialSafehouse?.active),
               rushHourMode: computeRushHourMode(worldMinutesRef.current),
+              activeGpsTarget: useDanfoStore.getState().activeGpsTarget,
             },
             dt
           );
@@ -5141,9 +5143,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           engineHeat: rHeat,
           comfortMeter: rComfort,
           distanceTraveledMeters: rDist,
+          playerX: Number(sim.laneOffset.toFixed(2)),
+          playerZ: Number(sim.distanceTraveled.toFixed(2)),
+          playerHeadingYaw: sim.headingYaw,
           passengersCount: passengersCountRef.current,
           currentStreetName: livePlaceForStore,
         });
+
+        // Auto-clear locked GPS route on arrival within 35m
+        const lockedGps = useDanfoStore.getState().activeGpsTarget;
+        if (lockedGps) {
+          const distToLocked = Math.hypot(sim.laneOffset - lockedGps.x, sim.distanceTraveled - lockedGps.z);
+          if (distToLocked <= 35) {
+            useDanfoStore.getState().clearActiveGpsTarget();
+            soundEngine.playCoin();
+            triggerCashToast(0, `🎯 Arrived: ${lockedGps.name}`);
+            addFeedMessageRef.current(`🎯 GPS ARRIVED: You have reached ${lockedGps.name}!`);
+          }
+        }
 
         if (engineRef.current) {
           const streetKey = nextStreetTel
@@ -5521,55 +5538,112 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         p.destinationUid ? p.destinationUid === nearJ.uid : p.destination === nearJ.destinationTag
                       ).length
                     : 0;
+                  const activeGps = useDanfoStore((s) => s.activeGpsTarget);
+                  const clearActiveGps = useDanfoStore((s) => s.clearActiveGpsTarget);
+                  const gpsRouteInfo = activeGps
+                    ? computeLagosRoutePath(currentX, currentDist, activeGps.x, activeGps.z)
+                    : null;
+                  const gpsDistMeters = gpsRouteInfo ? gpsRouteInfo.routeDistanceMeters : 0;
+                  const gpsDistText =
+                    gpsDistMeters >= 1000
+                      ? `${(gpsDistMeters / 1000).toFixed(1)} km`
+                      : `${Math.max(0, gpsDistMeters)} m`;
+                  const gpsEtaMin = Math.max(1, Math.round(Math.max(0, gpsDistMeters) / 450));
+
                   return (
                     <div className="w-full rounded-2xl bg-stone-950/92 border border-emerald-400/35 shadow-xl overflow-hidden">
-                      <button
-                        onClick={onOpenMap}
-                        className="w-full px-2.5 py-2 flex items-start gap-2 text-left hover:bg-white/5 active:scale-[0.99] transition-all"
-                        title="Open Lagos Corridor Map"
-                      >
-                        <div className="w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0 mt-0.5">
-                          <Navigation className="w-3.5 h-3.5 text-emerald-400" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-1.5">
-                            <span className="text-[11px] font-bold text-white leading-tight line-clamp-2">
-                              {currentJunction ? currentJunction.name : 'CMS Marina Terminal'}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-[9px] font-mono font-bold text-emerald-300 tabular-nums whitespace-nowrap shrink-0">
-                              {currentJunction ? distDisplay : '0 m'} · {etaMinutes}m
-                            </span>
+                      <div className="flex items-stretch">
+                        <button
+                          onClick={onOpenMap}
+                          className="flex-1 min-w-0 px-2.5 py-2 flex items-start gap-2 text-left hover:bg-white/5 active:scale-[0.99] transition-all cursor-pointer"
+                          title="Open Lagos Life Map"
+                        >
+                          <div className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${
+                            activeGps
+                              ? 'bg-cyan-500/20 border-cyan-400/60'
+                              : 'bg-emerald-500/20 border-emerald-400/40'
+                          }`}>
+                            <Navigation className={`w-3.5 h-3.5 ${activeGps ? 'text-cyan-300' : 'text-emerald-400'}`} />
                           </div>
-                          <div className="text-[10px] text-emerald-200/85 leading-tight mt-0.5 line-clamp-2">
-                            {(() => {
-                              const px = simRef.current.laneOffset;
-                              if (px > 22 && currentDist >= 2000 && currentDist < 2165) {
-                                return '🌉 Climbing Oworonshoki Ramp ➔ Merge onto Third Mainland Bridge';
-                              }
-                              if (px > 22 && currentDist >= 2165 && currentDist < 5400) {
-                                return '🌉 Third Mainland Bridge (80 km/h) · Makoko Waterfront on Right';
-                              }
-                              if (px > 22 && currentDist >= 5400 && currentDist < 5535) {
-                                return '↘ Exit Right for Adeniji Adele / CMS • Keep Left for Obalende & VI';
-                              }
-                              if (px > 22 && currentDist >= 5535 && currentDist < 5720) {
-                                return '🏛️ Obalende Island Plaza • Ahead: Falomo Bridge ➔ Victoria Island';
-                              }
-                              if (px > 22 && currentDist >= 5720 && currentDist <= 5960) {
-                                return '🏢 Victoria Island (Falomo / Eko Hotel) • U-Turn Loop ahead for Mainland';
-                              }
-                              if (
-                                streetTelemetry &&
-                                streetTelemetry.upcomingTurnDirection !== 'STRAIGHT' &&
-                                streetTelemetry.upcomingTurnDistanceM <= 140
-                              ) {
-                                return `${streetTelemetry.upcomingTurnLabel} (${streetTelemetry.upcomingTurnDistanceM}m)`;
-                              }
-                              return `Next stop ahead · ${distDisplay} (${etaMinutes} min)`;
-                            })()}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-1.5">
+                              <span className="text-[11px] font-bold text-white leading-tight line-clamp-2">
+                                {activeGps
+                                  ? `GPS: ${activeGps.name}`
+                                  : currentJunction
+                                    ? currentJunction.name
+                                    : 'CMS Marina Terminal'}
+                              </span>
+                              <span className={`px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-bold tabular-nums whitespace-nowrap shrink-0 ${
+                                activeGps
+                                  ? 'bg-cyan-500/15 border-cyan-400/40 text-cyan-200'
+                                  : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                              }`}>
+                                {activeGps
+                                  ? `${gpsDistText} · ${gpsEtaMin}m`
+                                  : currentJunction
+                                    ? `${distDisplay} · ${etaMinutes}m`
+                                    : '0 m'}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-emerald-200/85 leading-tight mt-0.5 line-clamp-2">
+                              {(() => {
+                                const px = simRef.current.laneOffset;
+                                if (activeGps) {
+                                  if (activeGps.x > 30 && activeGps.z >= 2000 && px <= 30) {
+                                    const toRamp = Math.round(2020 - currentDist);
+                                    return toRamp > 0
+                                      ? `🌉 Head ${toRamp}m to Oworonshoki Ramp (Left) ➔ 3rd Mainland Bridge`
+                                      : '🌉 Turn Left (+X) onto Oworonshoki Ramp ➔ Third Mainland Bridge';
+                                  }
+                                  if (activeGps.x < -35 && Math.abs(activeGps.z - 1645) < 120 && px >= -35) {
+                                    return `✈️ Head to Opebi Link (1645m) & turn Right (-X) onto Airport Spur`;
+                                  }
+                                  const dz = Math.round(activeGps.z - currentDist);
+                                  if (dz < -40) {
+                                    return `↩ ${activeGps.district} · ${Math.abs(dz)}m behind (Use Reverse/Loop)`;
+                                  }
+                                  return `📍 ${activeGps.district} · ${gpsDistText} via Lagos Corridor`;
+                                }
+                                if (px > 22 && currentDist >= 2000 && currentDist < 2165) {
+                                  return '🌉 Climbing Oworonshoki Ramp ➔ Merge onto Third Mainland Bridge';
+                                }
+                                if (px > 22 && currentDist >= 2165 && currentDist < 5400) {
+                                  return '🌉 Third Mainland Bridge (80 km/h) · Makoko Waterfront on Right';
+                                }
+                                if (px > 22 && currentDist >= 5400 && currentDist < 5535) {
+                                  return '↘ Exit Right for Adeniji Adele / CMS • Keep Left for Obalende & VI';
+                                }
+                                if (px > 22 && currentDist >= 5535 && currentDist < 5720) {
+                                  return '🏛️ Obalende Island Plaza • Ahead: Falomo Bridge ➔ Victoria Island';
+                                }
+                                if (px > 22 && currentDist >= 5720 && currentDist <= 5960) {
+                                  return '🏢 Victoria Island (Falomo / Eko Hotel) • U-Turn Loop ahead for Mainland';
+                                }
+                                if (
+                                  streetTelemetry &&
+                                  streetTelemetry.upcomingTurnDirection !== 'STRAIGHT' &&
+                                  streetTelemetry.upcomingTurnDistanceM <= 140
+                                ) {
+                                  return `${streetTelemetry.upcomingTurnLabel} (${streetTelemetry.upcomingTurnDistanceM}m)`;
+                                }
+                                return `Next stop ahead · ${distDisplay} (${etaMinutes} min)`;
+                              })()}
+                            </div>
                           </div>
-                        </div>
-                      </button>
+                        </button>
+                        {activeGps && (
+                          <button
+                            type="button"
+                            onClick={clearActiveGps}
+                            className="px-2 border-l border-white/10 text-stone-400 hover:text-white hover:bg-white/5 flex items-center justify-center shrink-0 cursor-pointer"
+                            title="Clear Locked GPS Route"
+                            aria-label="Clear GPS Route"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
 
                       {/* Inline Side-Street / Dead-End Strip */}
                       {isOnShortcut && !activeGasStation && (

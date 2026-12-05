@@ -1,0 +1,699 @@
+import { GasStationBay, JunctionStop } from '../types/game';
+import {
+  BOUTIQUE_LOCATION_METERS,
+  DEFAULT_GAS_STATIONS,
+  DEFAULT_JUNCTIONS,
+  HOUSING_AGENCY_LOCATION,
+  LOUNGE_LOCATION_METERS,
+  MOBILE_TOILET_SPOTS,
+  NURTW_MAJOR_PARK_UIDS,
+  PLAYER_HOUSE_LOCATIONS,
+} from './config';
+import { SMALL_STREET_DISTRICTS, SMALL_STREET_SHOP_SPOTS } from './three/smallStreets';
+
+export type MapPinCategory =
+  | 'PARK'
+  | 'BUS_STOP'
+  | 'FUEL'
+  | 'MECHANIC'
+  | 'SAFEHOUSE'
+  | 'LANDMARK';
+
+export type MapFilterCategory =
+  | 'ALL'
+  | 'PARK'
+  | 'BUS_STOP'
+  | 'FUEL'
+  | 'MECHANIC'
+  | 'SAFEHOUSE';
+
+export interface LagosMapPin {
+  id: string;
+  uid?: string;
+  name: string;
+  shortLabel: string;
+  district: string;
+  areaGroup: 'MAINLAND' | 'AIRPORT' | 'BRIDGE' | 'ISLAND';
+  category: MapPinCategory;
+  x: number;
+  z: number;
+  icon: string;
+  description: string;
+  fareNaira?: number;
+  fuelPricePerLiter?: number;
+  waitingPassengers?: number;
+  priority: number; // Higher = shown earlier in decluttered view
+  landmarkTag?: string;
+}
+
+export interface RoadPolyline {
+  id: string;
+  name: string;
+  kind: 'EXPRESSWAY' | 'BRIDGE' | 'RAMP' | 'SPUR' | 'ISLAND_ROAD' | 'MARKET_CORRIDOR';
+  widthMeters: number;
+  points: Array<{ x: number; z: number }>;
+}
+
+export interface TrafficSegment {
+  id: string;
+  label: string;
+  points: Array<{ x: number; z: number }>;
+  level: 'CLEAR' | 'MODERATE' | 'HEAVY';
+}
+
+export const WORLD_GAS_STATION_COORDS: Record<string, { x: number; z: number; brand: string }> = {
+  'gas-0': { x: -18.5, z: 210, brand: 'CONOIL' },
+  'gas-1': { x: 18.5, z: 520, brand: 'TOTAL' },
+  'gas-2': { x: 18.5, z: 1750, brand: 'OANDO' },
+};
+
+export const WORLD_MECHANIC_COMPOUNDS = [
+  {
+    id: 'mech-0',
+    name: 'Baba Suwe Drive-In Mechanic Compound',
+    shortLabel: 'Baba Suwe Mechanic',
+    mechanicName: 'Baba Suwe',
+    district: 'Ikeja / Oshodi Outbound',
+    specialty: 'Engine Overhaul · Radiator · Bull-Bar & Sound System',
+    x: 20.5,
+    z: 95,
+  },
+  {
+    id: 'mech-1',
+    name: 'Ladipo Auto Parts & Mechanic Village',
+    shortLabel: 'Ladipo Mechanic Village',
+    mechanicName: 'Baba Kazeem',
+    district: 'Ladipo / Mushin',
+    specialty: 'Complete Chassis Repair · Turbo · Custom Upgrades',
+    x: -20.5,
+    z: 1160,
+  },
+  {
+    id: 'mech-2',
+    name: 'Surulere / Costain Express Mechanic Yard',
+    shortLabel: 'Costain Mechanic Yard',
+    mechanicName: 'Master Kabiru',
+    district: 'Surulere / Costain',
+    specialty: 'Heavy Duty Shocks · Brake Servicing · Body Work',
+    x: -20.5,
+    z: 2295,
+  },
+  {
+    id: 'custom-car-alaba',
+    name: 'Alaba Custom Danfo & Signwriter',
+    shortLabel: 'Alaba Custom Shop',
+    mechanicName: 'Bro Shola',
+    district: 'Allen / Ikeja Corridor',
+    specialty: 'Custom Spray Paint · Body Kits · Slogans · Horns',
+    x: 20.5,
+    z: 1460,
+  },
+] as const;
+
+export const WORLD_BRT_TERMINALS = [
+  {
+    id: 'oshodi-brt-1',
+    name: 'Oshodi BRT Terminal 1 (LAMATA Hub)',
+    shortLabel: 'Oshodi BRT 1',
+    district: 'Ikeja / Oshodi Gate',
+    x: -17.5,
+    z: 96,
+    description: 'Dedicated blue BRT lane hub near Motor Park exit. Poach waiting commuters!',
+  },
+  {
+    id: 'oshodi-brt-2',
+    name: 'Oshodi Transport Interchange (BRT 2)',
+    shortLabel: 'Oshodi BRT 2',
+    district: 'Oshodi Interchange',
+    x: -17.5,
+    z: 1830,
+    description: 'High-capacity LAMATA blue bus interchange at Oshodi.',
+  },
+] as const;
+
+export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
+  {
+    id: 'main-expressway',
+    name: 'Agege Motor Rd / Ikorodu / Western Ave Expressway',
+    kind: 'EXPRESSWAY',
+    widthMeters: 28,
+    points: [
+      { x: 0, z: -40 },
+      { x: 0, z: 5380 },
+    ],
+  },
+  {
+    id: 'airport-spur',
+    name: 'MMIA International Airport Express Spur',
+    kind: 'SPUR',
+    widthMeters: 16,
+    points: [
+      { x: -12, z: 1645 },
+      { x: -146, z: 1645 },
+    ],
+  },
+  {
+    id: 'oworonshoki-ramp',
+    name: 'Oworonshoki Interchange Ramp',
+    kind: 'RAMP',
+    widthMeters: 18,
+    points: [
+      { x: 12, z: 2020 },
+      { x: 52, z: 2092 },
+      { x: 88, z: 2150 },
+    ],
+  },
+  {
+    id: 'third-mainland-bridge',
+    name: 'Third Mainland Bridge',
+    kind: 'BRIDGE',
+    widthMeters: 28,
+    points: [
+      { x: 88, z: 2140 },
+      { x: 88, z: 5500 },
+    ],
+  },
+  {
+    id: 'island-adeniji-cms',
+    name: 'Adeniji Adele – CMS Marina Waterfront',
+    kind: 'ISLAND_ROAD',
+    widthMeters: 22,
+    points: [
+      { x: 96, z: 5500 },
+      { x: 128, z: 5625 },
+      { x: 142, z: 5765 },
+      { x: 120, z: 5860 },
+    ],
+  },
+  {
+    id: 'island-obalende-vi',
+    name: 'Obalende – Falomo Bridge – Victoria Island Loop',
+    kind: 'ISLAND_ROAD',
+    widthMeters: 22,
+    points: [
+      { x: 88, z: 5500 },
+      { x: 98.5, z: 5660 },
+      { x: 88, z: 5760 },
+      { x: 115.5, z: 5860 },
+      { x: 96, z: 5918 },
+      { x: 84, z: 5820 },
+      { x: 88, z: 5500 },
+    ],
+  },
+  {
+    id: 'market-corridor-oshodi',
+    name: 'Oshodi Central Market Passage',
+    kind: 'MARKET_CORRIDOR',
+    widthMeters: 10.5,
+    points: [
+      { x: -13.5, z: 1720 },
+      { x: -22.5, z: 1720 },
+      { x: -22.5, z: 2140 },
+      { x: -13.5, z: 2140 },
+    ],
+  },
+  {
+    id: 'market-corridor-yaba',
+    name: 'Yaba / Tejuosho Market Backstreet',
+    kind: 'MARKET_CORRIDOR',
+    widthMeters: 10.5,
+    points: [
+      { x: -13.5, z: 2960 },
+      { x: -22.5, z: 2960 },
+      { x: -22.5, z: 3460 },
+      { x: -13.5, z: 3460 },
+    ],
+  },
+];
+
+export function getDistrictForJunction(j: JunctionStop): {
+  district: string;
+  areaGroup: LagosMapPin['areaGroup'];
+} {
+  const z = j.distanceMarkerMeters;
+  if (j.uid.includes('airport')) {
+    return { district: 'MMIA Airport • Ikeja', areaGroup: 'AIRPORT' };
+  }
+  if (z >= 5500) {
+    return { district: 'Lagos Island', areaGroup: 'ISLAND' };
+  }
+  if (z < 1100) {
+    return { district: 'Ikeja • Mainland', areaGroup: 'MAINLAND' };
+  }
+  if (z < 2000) {
+    return { district: 'Oshodi • Mainland', areaGroup: 'MAINLAND' };
+  }
+  if (z < 2900) {
+    return { district: 'Maryland / Anthony • Mainland', areaGroup: 'MAINLAND' };
+  }
+  if (z < 3800) {
+    return { district: 'Ketu / Mushin • Mainland', areaGroup: 'MAINLAND' };
+  }
+  if (z < 4600) {
+    return { district: 'Yaba / Surulere • Mainland', areaGroup: 'MAINLAND' };
+  }
+  return { district: 'Ojuelegba / Costain • Mainland', areaGroup: 'MAINLAND' };
+}
+
+function makeShortStopLabel(name: string): string {
+  return name
+    .replace(' (Bay 02)', '')
+    .replace(' (Computer Village)', '')
+    .replace(' (Independence Tunnel)', '')
+    .replace(' (Western Ave)', '')
+    .replace(' (3rd Mainland Island Foot)', '')
+    .replace(' (3rd Mainland Exit)', '')
+    .replace(' (Falomo / Eko Hotel)', ' (VI)')
+    .replace(' Waterfront Terminal', '')
+    .replace(' Bus Stop', '')
+    .replace(' International Terminal (Ikeja)', ' Intl Airport');
+}
+
+export function buildLagosMapPins(params?: {
+  junctions?: JunctionStop[];
+  gasStations?: GasStationBay[];
+  homeTierIndex?: number;
+}): LagosMapPin[] {
+  const junctions = params?.junctions?.length ? params.junctions : DEFAULT_JUNCTIONS;
+  const gasStations = params?.gasStations?.length ? params.gasStations : DEFAULT_GAS_STATIONS;
+  const activeHomeTier = typeof params?.homeTierIndex === 'number' ? params.homeTierIndex : 0;
+
+  const pins: LagosMapPin[] = [];
+
+  // 1. All Bus Stops & Motor Parks from active world registry
+  junctions.forEach((j, index) => {
+    const isPark = NURTW_MAJOR_PARK_UIDS.has(j.uid);
+    const isAirport = j.uid.includes('airport');
+    const curbX = j.side === 'LEFT' ? 14.8 : -14.8;
+    const x = typeof j.xOffsetMeters === 'number' ? j.xOffsetMeters : curbX;
+    const z = j.distanceMarkerMeters;
+    const { district, areaGroup } = getDistrictForJunction(j);
+
+    pins.push({
+      id: `stop-${j.uid}`,
+      uid: j.uid,
+      name: j.name,
+      shortLabel: makeShortStopLabel(j.name),
+      district,
+      areaGroup,
+      category: isPark ? 'PARK' : 'BUS_STOP',
+      x,
+      z,
+      icon: isAirport ? '✈️' : isPark ? '🚍' : z >= 5500 ? '🏝️' : '🚏',
+      description: j.landmark,
+      fareNaira: j.averageFare,
+      waitingPassengers: j.waitingPassengersCount,
+      priority: isPark ? 95 : isAirport || z >= 5500 ? 84 : index % 2 === 0 ? 64 : 52,
+    });
+  });
+
+  // 2. Petrol Stations (Live pump prices!)
+  gasStations.forEach((st) => {
+    const coords = WORLD_GAS_STATION_COORDS[st.id] || {
+      x: -18.5,
+      z: st.distanceMarkerMeters,
+      brand: st.brand,
+    };
+    pins.push({
+      id: `fuel-${st.id}`,
+      name: st.name,
+      shortLabel: `${st.brand} Fuel`,
+      district: st.distanceMarkerMeters < 1000 ? 'Ikeja • Mainland' : 'Oshodi • Mainland',
+      areaGroup: 'MAINLAND',
+      category: 'FUEL',
+      x: coords.x,
+      z: st.distanceMarkerMeters,
+      icon: '⛽',
+      description: `Refuel tank or fill spare jerrycans · Live pump price ₦${st.fuelPricePerLiter.toLocaleString()}/L`,
+      fuelPricePerLiter: st.fuelPricePerLiter,
+      priority: 82,
+    });
+  });
+
+  // 3. Mechanic Yards & Custom Shop
+  WORLD_MECHANIC_COMPOUNDS.forEach((mc) => {
+    pins.push({
+      id: `mech-${mc.id}`,
+      name: mc.name,
+      shortLabel: mc.shortLabel,
+      district: `${mc.district} • Mainland`,
+      areaGroup: 'MAINLAND',
+      category: 'MECHANIC',
+      x: mc.x,
+      z: mc.z,
+      icon: mc.id === 'custom-car-alaba' ? '🎨' : '🔧',
+      description: `${mc.mechanicName}: ${mc.specialty}`,
+      priority: 80,
+    });
+  });
+
+  // 4. Active Player Safehouse (+ show other residential tiers as landmarks if desired, keeping active as SAFEHOUSE)
+  PLAYER_HOUSE_LOCATIONS.forEach((house) => {
+    const isActive = house.tierIndex === activeHomeTier;
+    if (!isActive) return;
+    pins.push({
+      id: `safehouse-${house.houseId}`,
+      name: `${house.name} (Safehouse)`,
+      shortLabel: 'Safehouse',
+      district: `${house.locationName} • Mainland`,
+      areaGroup: 'MAINLAND',
+      category: 'SAFEHOUSE',
+      x: house.houseCenterX,
+      z: house.z,
+      icon: '🏠',
+      description: `Your active residence (${house.title}). Sleep, cook, shower, and save progress.`,
+      priority: 100,
+    });
+  });
+
+  // 5. Key World Landmarks (Bridge Entry, BRT Terminals, Bank, Dealership/Agency, Lounge, Boutique, Police)
+  pins.push(
+    {
+      id: 'landmark-oworonshoki-tmb',
+      name: 'Third Mainland Bridge (Oworonshoki Ramp)',
+      shortLabel: '3rd Mainland Bridge',
+      district: 'Oworonshoki • Lagoon Crossing',
+      areaGroup: 'BRIDGE',
+      category: 'LANDMARK',
+      x: 52,
+      z: 2092,
+      icon: '🌉',
+      description: 'Oworonshoki flyover ramp onto the 80 km/h elevated Lagos Lagoon highway to Island (Keke banned).',
+      priority: 88,
+      landmarkTag: 'BRIDGE',
+    },
+    {
+      id: 'landmark-tmb-lagoon-span',
+      name: 'Third Mainland Bridge Mid-Lagoon Span',
+      shortLabel: 'Makoko / Lagoon Span',
+      district: 'Lagos Lagoon • Bridge',
+      areaGroup: 'BRIDGE',
+      category: 'LANDMARK',
+      x: 88,
+      z: 3800,
+      icon: '🌊',
+      description: 'Elevated bridge stretch over Lagos Lagoon overlooking Makoko waterfront.',
+      priority: 62,
+      landmarkTag: 'BRIDGE',
+    },
+    {
+      id: 'landmark-zenith-bank',
+      name: 'Eko Zenith Bank Corporate Hub',
+      shortLabel: 'Eko Zenith Bank',
+      district: 'Alausa / Ikeja • Mainland',
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: 19,
+      z: 950,
+      icon: '🏛️',
+      description: 'Deposit cash, withdraw Naira, and manage bank transfers safely.',
+      priority: 68,
+      landmarkTag: 'BANK',
+    },
+    {
+      id: 'landmark-housing-agency',
+      name: HOUSING_AGENCY_LOCATION.name,
+      shortLabel: 'Eko Homes Agency',
+      district: `${HOUSING_AGENCY_LOCATION.locationName} • Mainland`,
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: HOUSING_AGENCY_LOCATION.centerX,
+      z: HOUSING_AGENCY_LOCATION.z,
+      icon: '🏢',
+      description: 'Rent upgraded apartments or waterfront duplexes across Lagos.',
+      priority: 60,
+      landmarkTag: 'AGENCY',
+    },
+    {
+      id: 'landmark-boutique',
+      name: 'Eko Drip 3D Boutique',
+      shortLabel: 'Eko Drip Boutique',
+      district: 'Ikeja Corridor • Mainland',
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: 21.5,
+      z: BOUTIQUE_LOCATION_METERS,
+      icon: '👕',
+      description: 'Walk-in fashion store for Agbada, tailored suits, and Lagos streetwear.',
+      priority: 56,
+      landmarkTag: 'BOUTIQUE',
+    },
+    {
+      id: 'landmark-lounge',
+      name: "Oba's Palm Wine & Beer Lounge",
+      shortLabel: "Oba's Lounge",
+      district: 'Ikeja Corridor • Mainland',
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: 21.8,
+      z: LOUNGE_LOCATION_METERS,
+      icon: '🌴',
+      description: 'Outdoor palm wine, chilled drinks & grill deck to boost fun and social needs.',
+      priority: 54,
+      landmarkTag: 'LOUNGE',
+    },
+    {
+      id: 'landmark-police-lastma',
+      name: 'Zone 2 Police & LASTMA Command',
+      shortLabel: 'LASTMA / Police HQ',
+      district: 'Onikan / Ikeja Corridor • Mainland',
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: 21,
+      z: 620,
+      icon: '🚔',
+      description: 'Joint enforcement yard & vehicle impound bay. Watch your speed & tickets!',
+      priority: 55,
+      landmarkTag: 'POLICE',
+    },
+    {
+      id: 'landmark-dealership',
+      name: 'Ladipo Auto Dealership',
+      shortLabel: 'Vehicle Dealership',
+      district: 'Ladipo • Mainland',
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: -24,
+      z: 1210,
+      icon: '🚗',
+      description: 'Buy new Danfo vans, Keke EVs, SUVs, and executive rides.',
+      priority: 66,
+      landmarkTag: 'DEALERSHIP',
+    }
+  );
+
+  WORLD_BRT_TERMINALS.forEach((brt) => {
+    pins.push({
+      id: `landmark-${brt.id}`,
+      name: brt.name,
+      shortLabel: brt.shortLabel,
+      district: `${brt.district} • Mainland`,
+      areaGroup: 'MAINLAND',
+      category: 'PARK',
+      x: brt.x,
+      z: brt.z,
+      icon: '🚌',
+      description: brt.description,
+      fareNaira: 350,
+      priority: 72,
+    });
+  });
+
+  MOBILE_TOILET_SPOTS.forEach((wc) => {
+    pins.push({
+      id: `wc-${wc.id}`,
+      name: wc.name,
+      shortLabel: 'Mobile WC',
+      district: `${wc.locationName} • Mainland`,
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: wc.x,
+      z: wc.distanceMarkerMeters,
+      icon: '🚽',
+      description: `Clean roadside toilet & handwash bay (₦${wc.feeNaira}).`,
+      priority: 30,
+      landmarkTag: 'WC',
+    });
+  });
+
+  SMALL_STREET_SHOP_SPOTS.forEach((spot) => {
+    pins.push({
+      id: `spot-${spot.id}`,
+      name: spot.name,
+      shortLabel: spot.name.split(' ')[0] + ' ' + spot.kind,
+      district: 'Inner Backstreets • Mainland',
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: spot.x,
+      z: spot.z,
+      icon: spot.kind === 'SUYA' ? '🥩' : spot.kind === 'BUKKA' ? '🍲' : spot.kind === 'SPARES' ? '⚙️' : '🥤',
+      description: `${spot.vendorName} — ${spot.subtitle}`,
+      priority: 34,
+      landmarkTag: 'SHOP',
+    });
+  });
+
+  return pins;
+}
+
+/**
+ * Computes a realistic road-network path from the player's current (x, z) to any target (tx, tz),
+ * routing via Oworonshoki Interchange when crossing between Mainland and Lagos Island / 3rd Mainland Bridge,
+ * or via Opebi Link when heading to MMIA Airport.
+ */
+export function computeLagosRoutePath(
+  startX: number,
+  startZ: number,
+  targetX: number,
+  targetZ: number
+): { points: Array<{ x: number; z: number }>; routeDistanceMeters: number } {
+  const pts: Array<{ x: number; z: number }> = [{ x: startX, z: startZ }];
+
+  const startOnIslandOrBridge = startX > 30 && startZ >= 2000;
+  const targetOnIslandOrBridge = targetX > 30 && targetZ >= 2000;
+  const startOnAirportSpur = startX < -35 && Math.abs(startZ - 1645) < 120;
+  const targetOnAirportSpur = targetX < -35 && Math.abs(targetZ - 1645) < 120;
+
+  if (startOnAirportSpur && !targetOnAirportSpur) {
+    pts.push({ x: -8, z: 1645 });
+  }
+
+  if (!startOnIslandOrBridge && targetOnIslandOrBridge) {
+    // Mainland -> Oworonshoki Ramp -> Third Mainland Bridge -> Island target
+    if (Math.abs(startX) > 14) {
+      pts.push({ x: startX > 0 ? 6 : -6, z: startZ });
+    }
+    pts.push({ x: 8, z: 2020 });
+    pts.push({ x: 52, z: 2092 });
+    pts.push({ x: 88, z: 2150 });
+    if (targetZ > 2200) {
+      const bridgeExitZ = Math.min(targetZ, 5500);
+      pts.push({ x: 88, z: bridgeExitZ });
+    }
+    if (targetZ > 5500) {
+      if (targetX >= 120) {
+        pts.push({ x: 128, z: 5625 });
+      } else {
+        pts.push({ x: 98.5, z: 5660 });
+      }
+    }
+  } else if (startOnIslandOrBridge && !targetOnIslandOrBridge) {
+    // Island/Bridge -> Northbound TMB -> Oworonshoki -> Expressway -> Mainland target
+    if (startZ > 5500) {
+      pts.push({ x: 94, z: 5500 });
+    }
+    pts.push({ x: 92, z: 2150 });
+    pts.push({ x: 52, z: 2092 });
+    pts.push({ x: 8, z: 2020 });
+  } else if (startOnIslandOrBridge && targetOnIslandOrBridge) {
+    // Both on Bridge / Island corridor
+    if (startZ < 5500 && targetZ > 5500) {
+      pts.push({ x: 88, z: 5500 });
+    } else if (startZ > 5500 && targetZ < 5500) {
+      pts.push({ x: 92, z: 5500 });
+    }
+  } else {
+    // Both on Mainland
+    if (Math.abs(startX) > 14 && Math.abs(targetZ - startZ) > 35) {
+      pts.push({ x: startX > 0 ? 5 : -5, z: startZ });
+    }
+    if (targetOnAirportSpur && !startOnAirportSpur) {
+      pts.push({ x: -8, z: 1645 });
+    } else if (Math.abs(targetX) > 14 && Math.abs(targetZ - startZ) > 35) {
+      pts.push({ x: targetX > 0 ? 5 : -5, z: targetZ });
+    }
+  }
+
+  pts.push({ x: targetX, z: targetZ });
+
+  // Deduplicate adjacent identical points and sum exact road-network distance
+  const clean: Array<{ x: number; z: number }> = [];
+  let totalDist = 0;
+  for (const p of pts) {
+    const prev = clean[clean.length - 1];
+    if (prev) {
+      const seg = Math.hypot(p.x - prev.x, p.z - prev.z);
+      if (seg < 1) continue;
+      totalDist += seg;
+    }
+    clean.push(p);
+  }
+
+  return {
+    points: clean,
+    routeDistanceMeters: Math.round(totalDist),
+  };
+}
+
+/**
+ * Generates live Lagos traffic color segments (green = clear, yellow = slow, red = heavy hold-up)
+ * dynamically informed by time of day / rush hour.
+ */
+export function buildLiveTrafficSegments(isNightTrip?: boolean, worldMinutes?: number): TrafficSegment[] {
+  const mins = typeof worldMinutes === 'number' ? worldMinutes : isNightTrip ? 1320 : 540;
+  const isMorningRush = mins >= 390 && mins <= 630;
+  const isEveningRush = mins >= 990 && mins <= 1230;
+  const isLateNight = mins >= 1290 || mins < 330;
+
+  if (isLateNight) {
+    return [
+      { id: 'tr-1', label: 'Agege Motor Rd', points: [{ x: 0, z: 0 }, { x: 0, z: 1700 }], level: 'CLEAR' },
+      { id: 'tr-2', label: 'Oshodi Bottleneck', points: [{ x: 0, z: 1700 }, { x: 0, z: 2050 }], level: 'MODERATE' },
+      { id: 'tr-3', label: 'Ikorodu / Yaba', points: [{ x: 0, z: 2050 }, { x: 0, z: 4500 }], level: 'CLEAR' },
+      { id: 'tr-4', label: 'Ojuelegba – Costain', points: [{ x: 0, z: 4500 }, { x: 0, z: 5380 }], level: 'CLEAR' },
+      { id: 'tr-5', label: 'Third Mainland Bridge', points: [{ x: 88, z: 2150 }, { x: 88, z: 5500 }], level: 'CLEAR' },
+    ];
+  }
+
+  return [
+    { id: 'tr-ikeja-start', label: 'Ikeja Park – Mangoro', points: [{ x: 0, z: 0 }, { x: 0, z: 620 }], level: 'CLEAR' },
+    {
+      id: 'tr-ikeja-along',
+      label: 'Ikeja Along – Underbridge',
+      points: [{ x: 0, z: 620 }, { x: 0, z: 1180 }],
+      level: isMorningRush ? 'HEAVY' : 'MODERATE',
+    },
+    { id: 'tr-allen-opebi', label: 'Allen – Opebi Link', points: [{ x: 0, z: 1180 }, { x: 0, z: 1720 }], level: 'CLEAR' },
+    {
+      id: 'tr-oshodi',
+      label: 'Oshodi Interchange Hold-Up',
+      points: [{ x: 0, z: 1720 }, { x: 0, z: 2060 }],
+      level: 'HEAVY',
+    },
+    { id: 'tr-anthony', label: 'Ilupeju – Anthony', points: [{ x: 0, z: 2060 }, { x: 0, z: 2640 }], level: 'CLEAR' },
+    {
+      id: 'tr-maryland',
+      label: 'Maryland Tunnel Slowdown',
+      points: [{ x: 0, z: 2640 }, { x: 0, z: 3080 }],
+      level: 'MODERATE',
+    },
+    { id: 'tr-palmgrove-yaba', label: 'Palmgrove – Yaba Tech', points: [{ x: 0, z: 3080 }, { x: 0, z: 4450 }], level: 'CLEAR' },
+    {
+      id: 'tr-ojuelegba',
+      label: 'Ojuelegba – Costain Hold-Up',
+      points: [{ x: 0, z: 4450 }, { x: 0, z: 5080 }],
+      level: isMorningRush || isEveningRush ? 'HEAVY' : 'MODERATE',
+    },
+    { id: 'tr-mile2', label: 'Costain – Mile 2', points: [{ x: 0, z: 5080 }, { x: 0, z: 5380 }], level: 'CLEAR' },
+    {
+      id: 'tr-tmb-north',
+      label: 'Third Mainland (Oworonshoki – Makoko)',
+      points: [{ x: 88, z: 2150 }, { x: 88, z: 3800 }],
+      level: isMorningRush ? 'MODERATE' : 'CLEAR',
+    },
+    {
+      id: 'tr-tmb-south',
+      label: 'Third Mainland (Lagoon – Adeniji)',
+      points: [{ x: 88, z: 3800 }, { x: 88, z: 5500 }],
+      level: isEveningRush ? 'HEAVY' : isMorningRush ? 'MODERATE' : 'CLEAR',
+    },
+    {
+      id: 'tr-island',
+      label: 'Obalende – VI Loop',
+      points: [{ x: 98.5, z: 5660 }, { x: 115.5, z: 5860 }],
+      level: isMorningRush || isEveningRush ? 'MODERATE' : 'CLEAR',
+    },
+  ];
+}
+
+export { SMALL_STREET_DISTRICTS };

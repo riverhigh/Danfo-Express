@@ -91,6 +91,18 @@ import {
   TundaPostStatus,
   TundaComment,
 } from '../tundaFeed';
+import type { MapPinCategory } from '../worldMapData';
+
+export interface ActiveGpsRoute {
+  id: string;
+  uid?: string;
+  name: string;
+  district: string;
+  category: MapPinCategory;
+  x: number;
+  z: number;
+  estimatedFare?: number;
+}
 
 export interface PushTundaPostInput {
   eventKey?: string;
@@ -125,6 +137,9 @@ export interface DanfoStoreState {
   engineHeat: number;
   comfortMeter: number;
   distanceTraveledMeters: number;
+  playerX: number;
+  playerZ: number;
+  playerHeadingYaw: number;
   passengersCount: number;
   currentStreetName: string;
   capacity: number;
@@ -133,6 +148,7 @@ export interface DanfoStoreState {
   isBoosting: boolean;
   activeCameraMode: CameraViewMode;
   toastMessage: { text: string; amount?: number; timestamp: number } | null;
+  activeGpsTarget: ActiveGpsRoute | null;
 
   // Actions
   buyBoostCanisters: (count?: number, pricePerCanister?: number) => boolean;
@@ -147,6 +163,8 @@ export interface DanfoStoreState {
   setIsBoosting: (boosting: boolean) => void;
   setCameraMode: (mode: CameraViewMode) => void;
   showToast: (text: string, amount?: number) => void;
+  setActiveGpsTarget: (target: ActiveGpsRoute | null) => void;
+  clearActiveGpsTarget: () => void;
   pushTundaPost: (input: PushTundaPostInput, cooldownMs?: number) => boolean;
   toggleTundaLike: (postId: string, fallbackBaseLikes: number) => void;
   clearTundaUnread: () => void;
@@ -156,6 +174,9 @@ export interface DanfoStoreState {
     engineHeat?: number;
     comfortMeter?: number;
     distanceTraveledMeters?: number;
+    playerX?: number;
+    playerZ?: number;
+    playerHeadingYaw?: number;
     passengersCount?: number;
     currentStreetName?: string;
   }) => void;
@@ -181,6 +202,9 @@ export const useDanfoStore = create<DanfoStoreState>()(
       engineHeat: 20,
       comfortMeter: 100,
       distanceTraveledMeters: 0,
+      playerX: 0,
+      playerZ: 0,
+      playerHeadingYaw: 0,
       passengersCount: 0,
       currentStreetName: 'Oshodi Motor Park',
       capacity: 14,
@@ -189,6 +213,7 @@ export const useDanfoStore = create<DanfoStoreState>()(
       isBoosting: false,
       activeCameraMode: 'THIRD_PERSON',
       toastMessage: null,
+      activeGpsTarget: null,
 
       buyBoostCanisters: (count = 1, pricePerCanister = 500) => {
         const totalCost = count * pricePerCanister;
@@ -238,6 +263,14 @@ export const useDanfoStore = create<DanfoStoreState>()(
 
       showToast: (text: string, amount?: number) => {
         set({ toastMessage: { text, amount, timestamp: Date.now() } });
+      },
+
+      setActiveGpsTarget: (activeGpsTarget) => {
+        set({ activeGpsTarget });
+      },
+
+      clearActiveGpsTarget: () => {
+        set({ activeGpsTarget: null });
       },
 
       pushTundaPost: (input, cooldownMs = 45000) => {
@@ -300,6 +333,9 @@ export const useDanfoStore = create<DanfoStoreState>()(
           ...(data.engineHeat !== undefined ? { engineHeat: data.engineHeat } : {}),
           ...(data.comfortMeter !== undefined ? { comfortMeter: data.comfortMeter } : {}),
           ...(data.distanceTraveledMeters !== undefined ? { distanceTraveledMeters: data.distanceTraveledMeters } : {}),
+          ...(data.playerX !== undefined ? { playerX: data.playerX } : {}),
+          ...(data.playerZ !== undefined ? { playerZ: data.playerZ } : {}),
+          ...(data.playerHeadingYaw !== undefined ? { playerHeadingYaw: data.playerHeadingYaw } : {}),
           ...(data.passengersCount !== undefined ? { passengersCount: data.passengersCount } : {}),
           ...(data.currentStreetName !== undefined ? { currentStreetName: data.currentStreetName } : {}),
         }));

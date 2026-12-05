@@ -1,181 +1,1224 @@
-import React, { useState } from 'react';
-import { X, Navigation } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Crosshair,
+  List,
+  MapPin,
+  Minus,
+  Navigation,
+  Plus,
+  Search,
+  TrafficCone,
+  X,
+} from 'lucide-react';
+import { GasStationBay, JunctionStop } from '../types/game';
+import { useDanfoStore } from '../game/store/useDanfoStore';
+import {
+  buildLagosMapPins,
+  buildLiveTrafficSegments,
+  computeLagosRoutePath,
+  LAGOS_ROAD_POLYLINES,
+  LagosMapPin,
+  MapFilterCategory,
+  MapPinCategory,
+  SMALL_STREET_DISTRICTS,
+} from '../game/worldMapData';
 
-export type MapLocation = {
-  id: string;
-  name: string;
-  label: string;
-  icon: string;
-  x: number; // % from left
-  y: number; // % from top
-  type: 'JUNCTION' | 'GARAGE' | 'DEALERSHIP' | 'MARKET' | 'GAS_STATION' | 'HOME' | 'PARK' | 'BOUTIQUE' | 'LOUNGE' | 'TOILET';
-  description: string;
-  color: string;
-};
-
-const LAGOS_LOCATIONS: MapLocation[] = [
-  { id: 'home-mushin', name: 'Mushin Home', label: 'HOME', icon: '🏠', x: 22, y: 60, type: 'HOME', description: 'Your base. Sleep, cook, and save game here.', color: 'bg-emerald-400' },
-  { id: 'park-oshodi', name: 'Oshodi Motor Park', label: 'PARK', icon: '🚍', x: 35, y: 52, type: 'PARK', description: 'Pick up passengers. Start your daily Danfo shift.', color: 'bg-amber-400' },
-  { id: 'wc-cleanway', name: 'Roadside Mobile WC Bays', label: 'WC', icon: '🚽', x: 32, y: 49, type: 'TOILET', description: 'Clean portable street toilets at 155m, 640m, 1040m & 2230m. Relieve bladder & wash hands away from home!', color: 'bg-sky-400' },
-  { id: 'boutique-eko-drip', name: 'Eko Drip 3D Boutique', label: 'BOUTIQUE', icon: '👕', x: 34, y: 44, type: 'BOUTIQUE', description: 'Walk-in 3D fashion store at 360m. Try & buy suits, streetwear, Agbada & Ankara!', color: 'bg-teal-400' },
-  { id: 'lounge-palmwine', name: "Oba's Palm Wine & Beer Lounge", label: 'LOUNGE', icon: '🌴', x: 39, y: 40, type: 'LOUNGE', description: '3D outdoor palm wine, chilled beer & pepper soup deck at 435m (+X Left side). Hang out & boost vibes!', color: 'bg-amber-500' },
-  { id: 'junction-ikeja', name: 'Ikeja Along', label: 'JUNCTION', icon: '📍', x: 28, y: 38, type: 'JUNCTION', description: 'Busy junction. Pick up Ikeja commuters.', color: 'bg-sky-400' },
-  { id: 'dealership-ladipo', name: "Ladipo Car Dealership", label: 'DEALERSHIP', icon: '🚗', x: 48, y: 45, type: 'DEALERSHIP', description: 'Buy new Danfos, electric scooters, and private cars.', color: 'bg-purple-400' },
-  { id: 'market-oshodi', name: 'Oshodi Market', label: 'MARKET', icon: '🛒', x: 38, y: 58, type: 'MARKET', description: 'Buy Kolo pot, groceries and spare parts here.', color: 'bg-rose-400' },
-  { id: 'gas-total', name: 'Total Fuel Station', label: 'FUEL', icon: '⛽', x: 55, y: 40, type: 'GAS_STATION', description: 'Refuel your Danfo. Diesel ₦950/litre.', color: 'bg-orange-400' },
-  { id: 'junction-maryland', name: 'Maryland Junction', label: 'JUNCTION', icon: '📍', x: 45, y: 32, type: 'JUNCTION', description: 'Route to Ikeja or Third Mainland.', color: 'bg-sky-400' },
-  { id: 'park-cms', name: 'CMS Marina Terminal', label: 'PARK', icon: '🚌', x: 64, y: 74, type: 'PARK', description: 'Lagos Island terminus across Third Mainland Bridge (2020m Left). Premium Island fares.', color: 'bg-amber-400' },
-  { id: 'garage-anthony', name: 'Anthony Auto Garage', label: 'GARAGE', icon: '🔧', x: 42, y: 24, type: 'GARAGE', description: 'Mechanics row. Repair, upgrade and tune your bus.', color: 'bg-stone-400' },
-  { id: 'junction-ojuelegba', name: 'Ojuelegba', label: 'JUNCTION', icon: '📍', x: 52, y: 60, type: 'JUNCTION', description: 'The heart of Lagos streets. Busy crossroads.', color: 'bg-sky-400' },
-  { id: 'junction-yaba', name: 'Yaba', label: 'JUNCTION', icon: '📍', x: 55, y: 55, type: 'JUNCTION', description: 'Tech hub area. Students and workers commute here.', color: 'bg-sky-400' },
-  { id: 'gas-oando', name: 'Oando Filling Station', label: 'FUEL', icon: '⛽', x: 30, y: 48, type: 'GAS_STATION', description: 'Cheaper diesel. Sometimes has long queues.', color: 'bg-orange-400' },
-  { id: 'junction-bridge', name: 'Third Mainland Bridge', label: 'JUNCTION', icon: '🌉', x: 65, y: 48, type: 'JUNCTION', description: 'Open via Oworonshoki ramp (2020m)! 80 km/h elevated Lagoon highway past Makoko to Island. Keke Napep banned.', color: 'bg-sky-400' },
-  { id: 'junction-obalende', name: 'Obalende (3rd Mainland Exit)', label: 'JUNCTION', icon: '🏛️', x: 68, y: 60, type: 'JUNCTION', description: 'Island interchange & bus terminal (5660m) right below Third Mainland Bridge.', color: 'bg-emerald-400' },
-  { id: 'junction-vi', name: 'Victoria Island', label: 'JUNCTION', icon: '🏢', x: 74, y: 69, type: 'JUNCTION', description: 'Falomo Bridge & Eko Hotel terminus (5860m) with return loop back to Mainland. Premium Island fares!', color: 'bg-sky-400' },
-];
-
-interface MainMapProps {
+export interface MainMapProps {
   isOpen?: boolean;
   onClose: () => void;
-  onNavigateTo: (loc: any) => void;
+  onNavigateTo: (loc: LagosMapPin) => void;
   walletNaira: number;
+  junctions?: JunctionStop[];
+  gasStations?: GasStationBay[];
+  homeTierIndex?: number;
+  currentDistanceMeters?: number;
+  isNightTrip?: boolean;
+  worldMinutes?: number;
 }
 
-export const MainMap: React.FC<MainMapProps> = ({ isOpen, onClose, onNavigateTo, walletNaira }) => {
-  const [selectedLoc, setSelectedLoc] = useState<MapLocation | null>(null);
+const FILTER_OPTIONS: Array<{ id: MapFilterCategory; label: string; icon: string }> = [
+  { id: 'ALL', label: 'All', icon: '🗺️' },
+  { id: 'PARK', label: 'Parks', icon: '🚍' },
+  { id: 'BUS_STOP', label: 'Bus Stops', icon: '🚏' },
+  { id: 'FUEL', label: 'Fuel', icon: '⛽' },
+  { id: 'MECHANIC', label: 'Mechanic', icon: '🔧' },
+  { id: 'SAFEHOUSE', label: 'Safehouse', icon: '🏠' },
+];
+
+const CATEGORY_BADGE_META: Record<
+  MapPinCategory,
+  { label: string; pinBg: string; pinBorder: string; badgeClass: string }
+> = {
+  PARK: {
+    label: 'Motor Park',
+    pinBg: 'bg-amber-400 text-stone-950',
+    pinBorder: 'border-amber-200',
+    badgeClass: 'bg-amber-400/20 text-amber-300 border-amber-400/40',
+  },
+  BUS_STOP: {
+    label: 'Bus Stop',
+    pinBg: 'bg-sky-400 text-stone-950',
+    pinBorder: 'border-sky-200',
+    badgeClass: 'bg-sky-400/20 text-sky-300 border-sky-400/40',
+  },
+  FUEL: {
+    label: 'Petrol Station',
+    pinBg: 'bg-orange-400 text-stone-950',
+    pinBorder: 'border-orange-200',
+    badgeClass: 'bg-orange-400/20 text-orange-300 border-orange-400/40',
+  },
+  MECHANIC: {
+    label: 'Mechanic',
+    pinBg: 'bg-violet-400 text-stone-950',
+    pinBorder: 'border-violet-200',
+    badgeClass: 'bg-violet-400/20 text-violet-300 border-violet-400/40',
+  },
+  SAFEHOUSE: {
+    label: 'Safehouse',
+    pinBg: 'bg-emerald-400 text-stone-950',
+    pinBorder: 'border-emerald-200',
+    badgeClass: 'bg-emerald-400/20 text-emerald-300 border-emerald-400/40',
+  },
+  LANDMARK: {
+    label: 'Landmark',
+    pinBg: 'bg-slate-300 text-stone-950',
+    pinBorder: 'border-slate-100',
+    badgeClass: 'bg-slate-400/20 text-slate-200 border-slate-400/40',
+  },
+};
+
+// Lateral scale multiplier makes cross-streets, Airport Spur (-146m), Lagoon & 3rd Mainland Bridge (+164m)
+// cleanly legible alongside the 6,000m North-South corridor while preserving exact (x, z) coordinates.
+const X_ASPECT_BOOST = 3.2;
+const MIN_ZOOM = 0.08;
+const MAX_ZOOM = 2.6;
+
+function formatDistanceLabel(meters: number): string {
+  if (meters >= 1000) return `${(meters / 1000).toFixed(1)} km`;
+  return `${Math.round(meters)} m`;
+}
+
+export const MainMap: React.FC<MainMapProps> = ({
+  isOpen,
+  onClose,
+  onNavigateTo,
+  walletNaira,
+  junctions,
+  gasStations,
+  homeTierIndex,
+  currentDistanceMeters,
+  isNightTrip,
+  worldMinutes,
+}) => {
+  const storePlayerX = useDanfoStore((s) => s.playerX);
+  const storePlayerZ = useDanfoStore((s) => s.playerZ);
+  const storeDist = useDanfoStore((s) => s.distanceTraveledMeters);
+  const storeHeadingYaw = useDanfoStore((s) => s.playerHeadingYaw);
+  const activeGpsTarget = useDanfoStore((s) => s.activeGpsTarget);
+  const setActiveGpsTarget = useDanfoStore((s) => s.setActiveGpsTarget);
+  const clearActiveGpsTarget = useDanfoStore((s) => s.clearActiveGpsTarget);
+
+  const playerX = Number.isFinite(storePlayerX) ? storePlayerX : 0;
+  const playerZ =
+    storePlayerZ > 0
+      ? storePlayerZ
+      : typeof currentDistanceMeters === 'number' && currentDistanceMeters > 0
+        ? currentDistanceMeters
+        : storeDist || 0;
+
+  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+  const [activeFilter, setActiveFilter] = useState<MapFilterCategory>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showListDrawer, setShowListDrawer] = useState(false);
+  const [showTraffic, setShowTraffic] = useState(true);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [viewportSize, setViewportSize] = useState({ width: 800, height: 600 });
+
+  // Camera state: (centerX, centerZ) in world meters, zoom = pixels per world-Z meter
+  const [camera, setCamera] = useState<{ centerX: number; centerZ: number; zoom: number }>({
+    centerX: 10,
+    centerZ: 1200,
+    zoom: 0.28,
+  });
+
+  // Track pointer gestures for pan & pinch-zoom
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const dragStartRef = useRef<{ x: number; y: number; centerX: number; centerZ: number; moved: boolean } | null>(null);
+
+  const allPins = useMemo(
+    () =>
+      buildLagosMapPins({
+        junctions,
+        gasStations,
+        homeTierIndex,
+      }),
+    [junctions, gasStations, homeTierIndex]
+  );
+
+  const trafficSegments = useMemo(
+    () => buildLiveTrafficSegments(isNightTrip, worldMinutes),
+    [isNightTrip, worldMinutes]
+  );
+
+  const selectedPin = useMemo(
+    () => allPins.find((p) => p.id === selectedPinId) || null,
+    [allPins, selectedPinId]
+  );
+
+  // Sync camera to player when map opens
+  useEffect(() => {
+    if (!isOpen) return;
+    if (activeGpsTarget) {
+      setSelectedPinId(activeGpsTarget.id);
+    }
+    setCamera({
+      centerX: playerX + 12,
+      centerZ: Math.max(250, Math.min(5450, playerZ + 380)),
+      zoom: 0.28,
+    });
+  }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Measure viewport container dynamically
+  useEffect(() => {
+    if (!isOpen) return;
+    const el = viewportRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setViewportSize({ width: rect.width, height: rect.height });
+      }
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isOpen]);
+
+  const worldToScreen = useCallback(
+    (wx: number, wz: number) => {
+      const sx = viewportSize.width * 0.5 + (wx - camera.centerX) * camera.zoom * X_ASPECT_BOOST;
+      const sy = viewportSize.height * 0.5 + (wz - camera.centerZ) * camera.zoom;
+      return { sx, sy };
+    },
+    [camera, viewportSize]
+  );
+
+  const filteredPins = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allPins.filter((pin) => {
+      if (activeFilter !== 'ALL' && pin.category !== activeFilter) return false;
+      if (q) {
+        const hay = `${pin.name} ${pin.shortLabel} ${pin.district} ${pin.description}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allPins, activeFilter, searchQuery]);
+
+  // Compute route polyline for currently previewed pin (or active locked GPS route)
+  const previewTarget = useMemo(() => {
+    if (selectedPin) return { x: selectedPin.x, z: selectedPin.z, id: selectedPin.id };
+    if (activeGpsTarget) return { x: activeGpsTarget.x, z: activeGpsTarget.z, id: activeGpsTarget.id };
+    return null;
+  }, [selectedPin, activeGpsTarget]);
+
+  const activeRoute = useMemo(() => {
+    if (!previewTarget) return null;
+    return computeLagosRoutePath(playerX, playerZ, previewTarget.x, previewTarget.z);
+  }, [previewTarget, playerX, playerZ]);
+
+  // Precompute distances for search list sorted by proximity / corridor order
+  const listPins = useMemo(() => {
+    return filteredPins
+      .map((pin) => {
+        const route = computeLagosRoutePath(playerX, playerZ, pin.x, pin.z);
+        return { pin, distMeters: route.routeDistanceMeters };
+      })
+      .sort((a, b) => {
+        if (searchQuery.trim()) return a.distMeters - b.distMeters;
+        return a.pin.z - b.pin.z;
+      });
+  }, [filteredPins, playerX, playerZ, searchQuery]);
+
+  // Smart screen-space decluttering for pin pills
+  const visiblePinsWithLayout = useMemo(() => {
+    const { width, height } = viewportSize;
+    const occupiedLabelBoxes: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+
+    const sorted = [...filteredPins].sort((a, b) => {
+      const aBoost =
+        a.id === selectedPinId ? 1000 : activeGpsTarget?.id === a.id ? 900 : 0;
+      const bBoost =
+        b.id === selectedPinId ? 1000 : activeGpsTarget?.id === b.id ? 900 : 0;
+      return b.priority + bBoost - (a.priority + aBoost);
+    });
+
+    return sorted
+      .map((pin) => {
+        const { sx, sy } = worldToScreen(pin.x, pin.z);
+        const onScreen = sx >= -60 && sx <= width + 60 && sy >= -60 && sy <= height + 60;
+        if (!onScreen) return null;
+
+        const isSelected = pin.id === selectedPinId;
+        const isLockedGps = activeGpsTarget?.id === pin.id;
+        const isFilteredMode = activeFilter !== 'ALL' || searchQuery.trim().length > 0;
+
+        // Determine whether this pin should try to show a pill label at current zoom
+        const minZoomForPin =
+          pin.priority >= 88
+            ? 0.08
+            : pin.priority >= 78
+              ? 0.14
+              : pin.priority >= 60
+                ? 0.24
+                : 0.42;
+        const wantsLabel = isSelected || isLockedGps || isFilteredMode || camera.zoom >= minZoomForPin;
+
+        let showLabel = false;
+        if (wantsLabel) {
+          const approxW = Math.min(176, pin.shortLabel.length * 6.6 + 26);
+          const approxH = 22;
+          const box = {
+            left: sx + 14,
+            top: sy - approxH * 0.5,
+            right: sx + 14 + approxW,
+            bottom: sy + approxH * 0.5,
+          };
+          const overlaps = occupiedLabelBoxes.some(
+            (b) =>
+              !(
+                box.right + 6 < b.left ||
+                box.left - 6 > b.right ||
+                box.bottom + 4 < b.top ||
+                box.top - 4 > b.bottom
+              )
+          );
+          if (!overlaps || isSelected || isLockedGps) {
+            showLabel = true;
+            occupiedLabelBoxes.push(box);
+          }
+        }
+
+        // Hide very low-priority roadside icons when zoomed far out unless filtered
+        if (
+          !isSelected &&
+          !isLockedGps &&
+          !isFilteredMode &&
+          pin.priority < 40 &&
+          camera.zoom < 0.34
+        ) {
+          return null;
+        }
+
+        return {
+          pin,
+          sx,
+          sy,
+          isSelected,
+          isLockedGps,
+          showLabel,
+        };
+      })
+      .filter((v): v is NonNullable<typeof v> => v !== null);
+  }, [
+    filteredPins,
+    viewportSize,
+    worldToScreen,
+    selectedPinId,
+    activeGpsTarget,
+    activeFilter,
+    searchQuery,
+    camera.zoom,
+  ]);
+
+  // Draw the dark-mode 2D Lagos map canvas (Lagoon, city blocks, roads, traffic, route, player arrow)
+  useEffect(() => {
+    if (!isOpen) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let animFrame = 0;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.floor(viewportSize.width));
+    const h = Math.max(1, Math.floor(viewportSize.height));
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+    }
+
+    const toScreen = (wx: number, wz: number) => ({
+      x: w * 0.5 + (wx - camera.centerX) * camera.zoom * X_ASPECT_BOOST,
+      y: h * 0.5 + (wz - camera.centerZ) * camera.zoom,
+    });
+
+    const renderFrame = (timeMs: number) => {
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      // 1. Obsidian / Charcoal Map Background
+      ctx.fillStyle = '#0E1117';
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle map coordinate grid
+      const gridStepZ = camera.zoom < 0.2 ? 500 : camera.zoom < 0.5 ? 250 : 100;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
+      ctx.lineWidth = 1;
+      const minVisZ = Math.floor((camera.centerZ - h / (2 * camera.zoom)) / gridStepZ) * gridStepZ;
+      const maxVisZ = Math.ceil((camera.centerZ + h / (2 * camera.zoom)) / gridStepZ) * gridStepZ;
+      for (let gz = minVisZ; gz <= maxVisZ; gz += gridStepZ) {
+        const y = toScreen(0, gz).y;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+      const gridStepX = 50;
+      const minVisX = Math.floor((camera.centerX - w / (2 * camera.zoom * X_ASPECT_BOOST)) / gridStepX) * gridStepX;
+      const maxVisX = Math.ceil((camera.centerX + w / (2 * camera.zoom * X_ASPECT_BOOST)) / gridStepX) * gridStepX;
+      for (let gx = minVisX; gx <= maxVisX; gx += gridStepX) {
+        const x = toScreen(gx, 0).x;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+
+      // 2. Mainland & Island Dark-Slate Urban Landmass + City Blocks
+      const mainlandTL = toScreen(-280, -250);
+      const mainlandBR = toScreen(32, 5440);
+      ctx.fillStyle = '#141923';
+      ctx.fillRect(
+        mainlandTL.x,
+        mainlandTL.y,
+        mainlandBR.x - mainlandTL.x,
+        mainlandBR.y - mainlandTL.y
+      );
+      // North of Lagoon (z < 1980 extends east too)
+      const northEastTL = toScreen(32, -250);
+      const northEastBR = toScreen(280, 1980);
+      ctx.fillStyle = '#141923';
+      ctx.fillRect(
+        northEastTL.x,
+        northEastTL.y,
+        northEastBR.x - northEastTL.x,
+        northEastBR.y - northEastTL.y
+      );
+
+      // Procedural Crisp Dark-Slate City Blocks on Mainland (visible at moderate/close zoom)
+      const blockW = 28 * camera.zoom * X_ASPECT_BOOST;
+      const blockH = 74 * camera.zoom;
+      if (blockH > 6) {
+        ctx.fillStyle = '#1A2230';
+        ctx.strokeStyle = '#222C3D';
+        ctx.lineWidth = 1;
+        const startBZ = Math.max(-100, Math.floor((camera.centerZ - h / (2 * camera.zoom)) / 95) * 95);
+        const endBZ = Math.min(5350, Math.ceil((camera.centerZ + h / (2 * camera.zoom)) / 95) * 95);
+        for (let bz = startBZ; bz <= endBZ; bz += 95) {
+          // West blocks (-X)
+          [-52, -92, -132].forEach((bx, idx) => {
+            if (Math.abs(bz - 1645) < 95 && bx < -35) return; // Airport runway clearing
+            const p = toScreen(bx, bz);
+            const bh = blockH * (idx % 2 === 0 ? 0.92 : 0.78);
+            ctx.fillRect(p.x - blockW * 0.45, p.y, blockW * 0.9, bh);
+            ctx.strokeRect(p.x - blockW * 0.45, p.y, blockW * 0.9, bh);
+          });
+          // East blocks (+X, only north of Lagoon z < 1920)
+          if (bz < 1920) {
+            [42, 80, 118].forEach((bx, idx) => {
+              const p = toScreen(bx, bz);
+              const bh = blockH * (idx % 2 === 0 ? 0.85 : 0.95);
+              ctx.fillRect(p.x - blockW * 0.45, p.y, blockW * 0.9, bh);
+              ctx.strokeRect(p.x - blockW * 0.45, p.y, blockW * 0.9, bh);
+            });
+          }
+        }
+      }
+
+      // 3. Deep Blue Lagos Lagoon (#0B2545) + Shoreline + Makoko + Lagos Island Landmass
+      const lagTL = toScreen(24, 1980);
+      const lagBR = toScreen(480, 6350);
+      ctx.fillStyle = '#0B2545';
+      ctx.fillRect(lagTL.x, lagTL.y, lagBR.x - lagTL.x, lagBR.y - lagTL.y);
+
+      // Southern Lagos Creek / Harbour water south of Mainland
+      const southSeaTL = toScreen(-280, 5440);
+      const southSeaBR = toScreen(480, 6350);
+      ctx.fillStyle = '#0B2545';
+      ctx.fillRect(
+        southSeaTL.x,
+        southSeaTL.y,
+        southSeaBR.x - southSeaTL.x,
+        southSeaBR.y - southSeaTL.y
+      );
+
+      // Subtle shoreline border along Lagoon edge
+      ctx.strokeStyle = '#1D4ED8';
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const sh1 = toScreen(24, -200);
+      const sh2 = toScreen(24, 1980);
+      const sh3 = toScreen(280, 1980);
+      ctx.moveTo(sh2.x, sh2.y);
+      ctx.lineTo(sh3.x, sh3.y);
+      ctx.moveTo(sh2.x, sh2.y);
+      const sh4 = toScreen(24, 5440);
+      const sh5 = toScreen(-280, 5440);
+      ctx.lineTo(sh4.x, sh4.y);
+      ctx.lineTo(sh5.x, sh5.y);
+      ctx.stroke();
+      void sh1;
+      ctx.globalAlpha = 1;
+
+      // Water label "LAGOS LAGOON"
+      const lagLabel = toScreen(148, 3600);
+      if (lagLabel.x > 0 && lagLabel.x < w && lagLabel.y > 0 && lagLabel.y < h) {
+        ctx.fillStyle = 'rgba(147, 197, 253, 0.22)';
+        ctx.font = '800 13px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('LAGOS LAGOON', lagLabel.x, lagLabel.y);
+      }
+
+      // Makoko Stilt Waterfront Village on Lagoon edge
+      const mkTL = toScreen(36, 3350);
+      const mkBR = toScreen(68, 4500);
+      ctx.fillStyle = 'rgba(180, 83, 9, 0.28)';
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.fillRect(mkTL.x, mkTL.y, mkBR.x - mkTL.x, mkBR.y - mkTL.y);
+      ctx.strokeRect(mkTL.x, mkTL.y, mkBR.x - mkTL.x, mkBR.y - mkTL.y);
+
+      // Lagos Island Polygon (Adeniji Adele, CMS Marina, Obalende, VI)
+      const islTL = toScreen(68, 5480);
+      const islBR = toScreen(175, 5975);
+      ctx.fillStyle = '#182232';
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(islTL.x, islTL.y, islBR.x - islTL.x, islBR.y - islTL.y, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      // MMIA Airport Runway Apron (West -X)
+      const rwTL = toScreen(-162, 1500);
+      const rwBR = toScreen(-122, 1790);
+      ctx.fillStyle = '#1E293B';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(rwTL.x, rwTL.y, rwBR.x - rwTL.x, rwBR.y - rwTL.y);
+      ctx.strokeRect(rwTL.x, rwTL.y, rwBR.x - rwTL.x, rwBR.y - rwTL.y);
+
+      // Kirikiri Yard (near z=0)
+      const kkTL = toScreen(16, -20);
+      const kkBR = toScreen(34, 38);
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.2)';
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.5)';
+      ctx.fillRect(kkTL.x, kkTL.y, kkBR.x - kkTL.x, kkBR.y - kkTL.y);
+      ctx.strokeRect(kkTL.x, kkTL.y, kkBR.x - kkTL.x, kkBR.y - kkTL.y);
+
+      // 4. Small Street Districts (Grey Urban Backstreets from smallStreets.ts)
+      SMALL_STREET_DISTRICTS.forEach((d) => {
+        d.rects.forEach((r) => {
+          const p1 = toScreen(r.minX, r.minZ);
+          const p2 = toScreen(r.maxX, r.maxZ);
+          ctx.fillStyle =
+            r.kind === 'DEAD_END'
+              ? 'rgba(239, 68, 68, 0.28)'
+              : r.kind === 'EXIT'
+                ? 'rgba(16, 185, 129, 0.25)'
+                : '#2E394B';
+          ctx.fillRect(p1.x, p1.y, Math.max(2, p2.x - p1.x), Math.max(2, p2.y - p1.y));
+          ctx.strokeStyle = r.kind === 'DEAD_END' ? 'rgba(248, 113, 113, 0.45)' : '#475569';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(p1.x, p1.y, Math.max(2, p2.x - p1.x), Math.max(2, p2.y - p1.y));
+        });
+      });
+
+      // 5. Actual Game Road Network (Expressways in Amber/Gold, Major Roads in Clean Grey, Bridges over Water)
+      LAGOS_ROAD_POLYLINES.forEach((road) => {
+        if (road.points.length < 2) return;
+        const pxWidth = Math.max(
+          road.kind === 'MARKET_CORRIDOR' ? 3 : 6,
+          road.widthMeters * camera.zoom * (road.kind === 'EXPRESSWAY' ? 0.65 : 0.45)
+        );
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Road Casing / Glow
+        ctx.beginPath();
+        road.points.forEach((pt, i) => {
+          const sp = toScreen(pt.x, pt.z);
+          if (i === 0) ctx.moveTo(sp.x, sp.y);
+          else ctx.lineTo(sp.x, sp.y);
+        });
+        if (road.kind === 'EXPRESSWAY' || road.kind === 'BRIDGE' || road.kind === 'RAMP') {
+          ctx.strokeStyle = road.kind === 'BRIDGE' ? 'rgba(251, 191, 36, 0.35)' : 'rgba(245, 158, 11, 0.28)';
+          ctx.lineWidth = pxWidth + 4;
+          ctx.stroke();
+
+          // Dark asphalt core
+          ctx.strokeStyle = road.kind === 'BRIDGE' ? '#253145' : '#1E2634';
+          ctx.lineWidth = pxWidth;
+          ctx.stroke();
+
+          // Crisp amber/gold expressway spine
+          ctx.strokeStyle = road.kind === 'BRIDGE' ? '#FBBF24' : '#F59E0B';
+          ctx.lineWidth = Math.max(1.8, pxWidth * 0.24);
+          ctx.stroke();
+        } else {
+          // Major roads & spurs in clean grey lines
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = pxWidth + 2;
+          ctx.stroke();
+          ctx.strokeStyle = road.kind === 'SPUR' ? '#94A3B8' : '#64748B';
+          ctx.lineWidth = Math.max(1.6, pxWidth * 0.36);
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+
+      // 6. Live Traffic Color Overlay (Green = clear, Yellow = slow, Red = heavy hold-up)
+      if (showTraffic) {
+        trafficSegments.forEach((seg) => {
+          if (seg.points.length < 2) return;
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          seg.points.forEach((pt, i) => {
+            const sp = toScreen(pt.x + (seg.points[0].x === 0 ? 5.5 : 0), pt.z);
+            if (i === 0) ctx.moveTo(sp.x, sp.y);
+            else ctx.lineTo(sp.x, sp.y);
+          });
+          ctx.strokeStyle =
+            seg.level === 'HEAVY'
+              ? '#EF4444'
+              : seg.level === 'MODERATE'
+                ? '#FACC15'
+                : '#22C55E';
+          ctx.globalAlpha = seg.level === 'HEAVY' ? 0.9 : 0.72;
+          ctx.lineWidth = Math.max(2.5, Math.min(5, camera.zoom * 11));
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
+      // 7. District Watermark Labels (Mainland / Ikeja / Oshodi / Yaba / Island)
+      const districtLabels = [
+        { x: -75, z: 420, text: 'IKEJA / AGEGE' },
+        { x: -75, z: 1850, text: 'OSHODI HUB' },
+        { x: -75, z: 3650, text: 'YABA / SURULERE' },
+        { x: 118, z: 5740, text: 'LAGOS ISLAND' },
+      ];
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.28)';
+      ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      districtLabels.forEach((dl) => {
+        const sp = toScreen(dl.x, dl.z);
+        if (sp.x > -80 && sp.x < w + 80 && sp.y > -40 && sp.y < h + 40) {
+          ctx.fillText(dl.text, sp.x, sp.y);
+        }
+      });
+
+      // 8. Active Emerald/Cyan GPS Route Line from Player to Selected/Locked Pin
+      if (activeRoute && activeRoute.points.length >= 2) {
+        const dashOffset = -(timeMs * 0.03) % 24;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Outer neon emerald glow
+        ctx.beginPath();
+        activeRoute.points.forEach((pt, idx) => {
+          const sp = toScreen(pt.x, pt.z);
+          if (idx === 0) ctx.moveTo(sp.x, sp.y);
+          else ctx.lineTo(sp.x, sp.y);
+        });
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.42)';
+        ctx.lineWidth = 10;
+        ctx.stroke();
+
+        // Bright cyan-emerald core line
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, '#10B981');
+        grad.addColorStop(1, '#22D3EE');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 4.5;
+        ctx.stroke();
+
+        // Animated flow chevrons / dashes
+        ctx.setLineDash([8, 16]);
+        ctx.lineDashOffset = dashOffset;
+        ctx.strokeStyle = '#ECFEFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 9. Player Current GPS Position (Pulsing Navigation Arrow)
+      const pScreen = toScreen(playerX, playerZ);
+      const pulse = (Math.sin(timeMs * 0.005) + 1) * 0.5;
+      ctx.save();
+      ctx.translate(pScreen.x, pScreen.y);
+
+      // Pulsing GPS Halo
+      ctx.beginPath();
+      ctx.arc(0, 0, 12 + pulse * 10, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(34, 211, 238, ${0.32 - pulse * 0.24})`;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
+      ctx.strokeStyle = '#22D3EE';
+      ctx.lineWidth = 2;
+      ctx.fill();
+      ctx.stroke();
+
+      // Navigation Arrow rotated by heading (default heading=0 points South/+Z down the map)
+      ctx.rotate(-storeHeadingYaw);
+      ctx.beginPath();
+      ctx.moveTo(0, 9);
+      ctx.lineTo(7, -7);
+      ctx.lineTo(0, -3);
+      ctx.lineTo(-7, -7);
+      ctx.closePath();
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = '#09090B';
+      ctx.lineWidth = 1.8;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
+      animFrame = requestAnimationFrame(renderFrame);
+    };
+
+    animFrame = requestAnimationFrame(renderFrame);
+    return () => cancelAnimationFrame(animFrame);
+  }, [
+    isOpen,
+    viewportSize,
+    camera,
+    showTraffic,
+    trafficSegments,
+    activeRoute,
+    playerX,
+    playerZ,
+    storeHeadingYaw,
+  ]);
 
   if (!isOpen) return null;
 
-  const handleRoute = () => {
-    if (selectedLoc) {
-      onNavigateTo(selectedLoc);
-      onClose();
+  const adjustZoom = (factor: number, anchorScreenX?: number, anchorScreenY?: number) => {
+    setCamera((prev) => {
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev.zoom * factor));
+      if (anchorScreenX === undefined || anchorScreenY === undefined) {
+        return { ...prev, zoom: nextZoom };
+      }
+      const dx = anchorScreenX - viewportSize.width * 0.5;
+      const dy = anchorScreenY - viewportSize.height * 0.5;
+      const worldAtAnchorX = prev.centerX + dx / (prev.zoom * X_ASPECT_BOOST);
+      const worldAtAnchorZ = prev.centerZ + dy / prev.zoom;
+      return {
+        zoom: nextZoom,
+        centerX: worldAtAnchorX - dx / (nextZoom * X_ASPECT_BOOST),
+        centerZ: worldAtAnchorZ - dy / nextZoom,
+      };
+    });
+  };
+
+  const handleRecenter = () => {
+    setCamera({
+      centerX: playerX + 12,
+      centerZ: Math.max(200, Math.min(5500, playerZ + 220)),
+      zoom: 0.36,
+    });
+  };
+
+  const focusPin = (pin: LagosMapPin) => {
+    setSelectedPinId(pin.id);
+    setShowListDrawer(false);
+    setCamera((prev) => ({
+      centerX: (playerX + pin.x) * 0.5,
+      centerZ: pin.z,
+      zoom: Math.max(prev.zoom, 0.35),
+    }));
+  };
+
+  const handleSetGpsRoute = () => {
+    if (!selectedPin) return;
+    const badgeMeta = CATEGORY_BADGE_META[selectedPin.category];
+    setActiveGpsTarget({
+      id: selectedPin.id,
+      uid: selectedPin.uid,
+      name: selectedPin.name,
+      district: selectedPin.district,
+      category: selectedPin.category,
+      x: selectedPin.x,
+      z: selectedPin.z,
+      estimatedFare: selectedPin.fareNaira,
+    });
+    void badgeMeta;
+    onNavigateTo(selectedPin);
+    onClose();
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const factor = e.deltaY < 0 ? 1.18 : 0.85;
+    adjustZoom(factor, e.clientX - rect.left, e.clientY - rect.top);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      pinchStartRef.current = { dist, zoom: camera.zoom };
+      dragStartRef.current = null;
+      return;
+    }
+
+    dragStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      centerX: camera.centerX,
+      centerZ: camera.centerZ,
+      moved: false,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinchStartRef.current.dist > 10) {
+        const nextZoom = Math.max(
+          MIN_ZOOM,
+          Math.min(MAX_ZOOM, pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist))
+        );
+        setCamera((prev) => ({ ...prev, zoom: nextZoom }));
+      }
+      return;
+    }
+
+    const start = dragStartRef.current;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.hypot(dx, dy) > 4) {
+      start.moved = true;
+    }
+    setCamera((prev) => ({
+      ...prev,
+      centerX: Math.max(-240, Math.min(280, start.centerX - dx / (prev.zoom * X_ASPECT_BOOST))),
+      centerZ: Math.max(-180, Math.min(6150, start.centerZ - dy / prev.zoom)),
+    }));
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+    if (activePointersRef.current.size === 0) {
+      dragStartRef.current = null;
     }
   };
 
+  const selectedRouteDist = selectedPin
+    ? computeLagosRoutePath(playerX, playerZ, selectedPin.x, selectedPin.z).routeDistanceMeters
+    : 0;
+  const selectedEtaMin = Math.max(1, Math.round(selectedRouteDist / 450));
+  const selectedMeta = selectedPin ? CATEGORY_BADGE_META[selectedPin.category] : null;
+  const isSelectedAlreadyActive = Boolean(selectedPin && activeGpsTarget?.id === selectedPin.id);
+
   return (
-    <div className="fixed inset-0 z-[80] bg-stone-950/90 flex items-center justify-center p-4">
-      {/* Container holding the map UI */}
-      <div className="relative w-full max-w-6xl h-[85vh] bg-sky-300 rounded-3xl overflow-hidden shadow-2xl border border-stone-800 flex flex-col">
-        {/* Header */}
-        <div className="min-h-14 py-2 sm:py-0 sm:h-16 bg-stone-900 flex items-center justify-between px-3 sm:px-6 gap-2 shrink-0 border-b border-stone-800 z-20">
-          <div className="min-w-0">
-            <h2 className="text-base sm:text-xl font-black font-['Bungee'] text-white truncate">Lagos Life Map</h2>
-            <div className="text-[11px] sm:text-xs font-mono text-stone-400 truncate">Select destination to navigate</div>
+    <div className="fixed inset-0 z-[90] bg-[#0E1117] text-stone-100 flex flex-col overflow-hidden select-none">
+      {/* Top Bar: Title, Traffic Toggle, Wallet & Close */}
+      <div className="bg-[#111620]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0 z-30">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
+            <Navigation className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-            <div className="px-3 sm:px-4 py-1.5 bg-stone-800 rounded-full font-black text-emerald-400 text-xs sm:text-sm font-mono shadow-inner border border-stone-700 tabular-nums">
-              ₦{walletNaira.toLocaleString()}
-            </div>
-            <button onClick={onClose} className="w-9 h-9 sm:w-10 sm:h-10 bg-rose-500 hover:bg-rose-600 rounded-full flex items-center justify-center text-white transition-colors">
-              <X className="w-5 h-5" />
-            </button>
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-lg font-black font-['Bungee'] text-white tracking-wide truncate leading-none">
+              Lagos Life Map
+            </h2>
+            <p className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
+              {activeGpsTarget
+                ? `GPS Locked: ${activeGpsTarget.name}`
+                : 'Tap any bus stop, park, fuel or mechanic to route'}
+            </p>
           </div>
         </div>
 
-        {/* 3D Isometric Map Area */}
-        <div className="flex-1 relative overflow-hidden bg-[#73c2fb] cursor-grab active:cursor-grabbing flex items-center justify-center">
-          
-          {/* Isometric Wrapper */}
-          <div
-            className="w-[1200px] h-[800px] shrink-0 relative transition-transform duration-700 ease-out scale-[0.34] sm:scale-[0.55] md:scale-[0.8]"
-            style={{
-              transform: 'perspective(1200px) rotateX(55deg) rotateZ(-35deg)',
-              transformStyle: 'preserve-3d',
-              boxShadow: '0 40px 100px rgba(0,0,0,0.5)'
-            }}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowTraffic((v) => !v)}
+            className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+              showTraffic
+                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                : 'bg-slate-800/80 border-slate-700 text-slate-400'
+            }`}
+            title="Toggle Live Lagos Traffic Overlay"
           >
-            {/* The Map Ground Surface */}
-            <div className="absolute inset-0 bg-[#a1d99b] rounded-lg border-8 border-stone-700 overflow-hidden" style={{ transformStyle: 'preserve-3d' }}>
-              {/* Fake Roads Background */}
-              <svg className="w-full h-full opacity-60" viewBox="0 0 100 100" preserveAspectRatio="none">
-                <path d="M 0 40 L 100 40 M 0 45 L 100 45 M 0 60 L 100 60" stroke="#333" strokeWidth="2" fill="none" />
-                <path d="M 40 0 L 40 100 M 50 0 L 50 100 M 70 0 L 70 100" stroke="#333" strokeWidth="2" fill="none" />
-                <rect x="10" y="10" width="20" height="20" fill="#74c476" />
-                <rect x="60" y="15" width="30" height="20" fill="#74c476" />
-                <rect x="15" y="70" width="20" height="20" fill="#74c476" />
-              </svg>
+            <TrafficCone className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Traffic</span>
+          </button>
 
-              {LAGOS_LOCATIONS.map((loc) => (
-                <div
-                  key={loc.id}
-                  className="absolute group transition-transform hover:scale-110 z-10"
-                  style={{ 
-                    left: `${loc.x}%`, 
-                    top: `${loc.y}%`,
-                    transformStyle: 'preserve-3d',
-                  }}
-                  onPointerDown={() => setSelectedLoc(loc)}
-                >
-                  {/* Pin standing up vertically from the isometric plane */}
-                  <div 
-                    className={`w-10 h-10 rounded-full flex items-center justify-center text-xl shadow-2xl border-2 border-stone-900 cursor-pointer ${loc.color} ${selectedLoc?.id === loc.id ? 'ring-4 ring-white animate-bounce' : ''}`}
-                    style={{
-                      transform: 'rotateZ(35deg) rotateX(-55deg) translateZ(20px) translateY(-20px)',
-                      boxShadow: 'inset 0 -3px 0 rgba(0,0,0,0.3), 0 15px 15px rgba(0,0,0,0.6)'
-                    }}
-                  >
-                    {loc.icon}
-                  </div>
-                  
-                  {/* Floor Shadow */}
-                  <div className="absolute top-1/2 left-1/2 w-8 h-3 bg-black/40 rounded-full blur-sm -translate-x-1/2 -translate-y-1/2" />
-                </div>
-              ))}
-
-              {/* 3D Billboards */}
-              {[
-                { x: 30, y: 20, brand: "MTN", color: "bg-yellow-400" },
-                { x: 65, y: 40, brand: "GLO", color: "bg-green-500" },
-                { x: 25, y: 70, brand: "AIRTEL", color: "bg-red-500" },
-                { x: 75, y: 75, brand: "LAGOS EXPRESS", color: "bg-stone-900" }
-              ].map((board, i) => (
-                <div key={i} className="absolute" style={{ left: `${board.x}%`, top: `${board.y}%`, transformStyle: 'preserve-3d' }}>
-                  <div 
-                    className={`w-24 h-12 ${board.color} border-4 border-stone-800 flex items-center justify-center text-white font-black shadow-2xl`}
-                    style={{
-                      transform: 'rotateZ(35deg) rotateX(-55deg) translateZ(15px) translateY(-25px)',
-                    }}
-                  >
-                    {board.brand}
-                  </div>
-                  {/* Billboard Legs */}
-                  <div className="absolute w-1 h-6 bg-stone-800 left-4" style={{ transform: 'rotateZ(35deg) rotateX(-55deg) translateZ(0) translateY(-5px)' }} />
-                  <div className="absolute w-1 h-6 bg-stone-800 right-4" style={{ transform: 'rotateZ(35deg) rotateX(-55deg) translateZ(0) translateY(-5px)' }} />
-                </div>
-              ))}
-            </div>
+          <div className="px-2.5 sm:px-3.5 py-1.5 bg-slate-900 rounded-full font-black text-emerald-400 text-xs sm:text-sm font-mono border border-slate-700/80 tabular-nums">
+            ₦{walletNaira.toLocaleString()}
           </div>
 
-          {/* Selected Location Details Panel */}
-          {selectedLoc && (
-            <div className="absolute bottom-3 sm:bottom-6 inset-x-3 sm:inset-x-6 bg-stone-900/95 rounded-2xl border border-stone-700 p-3.5 sm:p-5 shadow-2xl z-30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in slide-in-from-bottom-8">
-              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-                <div className={`w-11 h-11 sm:w-14 sm:h-14 shrink-0 rounded-2xl flex items-center justify-center text-2xl sm:text-3xl shadow-inner border border-stone-800 ${selectedLoc.color}`}>
-                  {selectedLoc.icon}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <h3 className="text-base sm:text-xl font-black text-white truncate">{selectedLoc.name}</h3>
-                    <span className="px-2 py-0.5 bg-stone-800 rounded-md text-[10px] font-mono font-bold text-stone-400">
-                      {selectedLoc.label}
-                    </span>
-                  </div>
-                  <p className="text-stone-400 text-xs sm:text-sm mt-0.5 line-clamp-2">{selectedLoc.description}</p>
-                </div>
-              </div>
-              
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 bg-rose-500/90 hover:bg-rose-500 rounded-full flex items-center justify-center text-white transition-colors cursor-pointer shadow-lg"
+            aria-label="Close Lagos Life Map"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Quick Search & Category Filter Strip */}
+      <div className="bg-[#141923]/95 backdrop-blur-md border-b border-slate-800/80 px-3 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center gap-2 shrink-0 z-30">
+        <div className="flex items-center gap-2 flex-1 max-w-md">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                if (e.target.value.trim()) setShowListDrawer(true);
+              }}
+              placeholder="Search Oshodi, Ikeja, VI, Fuel, Mechanic..."
+              className="w-full bg-[#0E1117] border border-slate-700/90 focus:border-emerald-400 rounded-xl pl-9 pr-8 py-1.5 text-xs sm:text-sm text-white placeholder:text-slate-500 outline-none"
+            />
+            {searchQuery && (
               <button
-                onClick={handleRoute}
-                className="w-full sm:w-auto px-5 sm:px-6 py-2.5 sm:py-3 bg-amber-400 hover:bg-amber-500 text-stone-950 font-black font-['Bungee'] text-xs sm:text-sm rounded-xl shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-2 shrink-0"
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
               >
-                <Navigation className="w-4 h-4 sm:w-5 sm:h-5" />
-                DRIVE HERE
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowListDrawer((v) => !v)}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
+              showListDrawer
+                ? 'bg-amber-400 text-stone-950 border-amber-300'
+                : 'bg-[#0E1117] text-slate-200 border-slate-700 hover:border-slate-500'
+            }`}
+          >
+            <List className="w-3.5 h-3.5" />
+            <span>Stops ({listPins.length})</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
+          {FILTER_OPTIONS.map((opt) => {
+            const active = activeFilter === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setActiveFilter(opt.id)}
+                className={`px-2.5 py-1 rounded-full text-xs font-bold border whitespace-nowrap flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
+                  active
+                    ? 'bg-emerald-400 text-stone-950 border-emerald-300 shadow'
+                    : 'bg-[#0E1117] text-slate-300 border-slate-700/80 hover:border-slate-500'
+                }`}
+              >
+                <span>{opt.icon}</span>
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main Interactive Full-Bleed Map Viewport */}
+      <div
+        ref={viewportRef}
+        onWheel={handleWheel}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        className="flex-1 relative overflow-hidden bg-[#0E1117] cursor-grab active:cursor-grabbing touch-none"
+      >
+        <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />
+
+        {/* Dynamic World Pins + Smart Decluttered Pill Labels */}
+        <div className="absolute inset-0 pointer-events-none z-10">
+          {visiblePinsWithLayout.map(({ pin, sx, sy, isSelected, isLockedGps, showLabel }) => {
+            const meta = CATEGORY_BADGE_META[pin.category];
+            const sizeClass = isSelected || isLockedGps ? 'w-9 h-9 text-base' : 'w-7 h-7 text-xs';
+            return (
+              <div
+                key={pin.id}
+                style={{ left: `${sx}px`, top: `${sy}px` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 pointer-events-auto ${
+                  isSelected ? 'z-30' : isLockedGps ? 'z-25' : 'z-10'
+                }`}
+              >
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedPinId(pin.id);
+                    setShowListDrawer(false);
+                  }}
+                  className="group relative flex items-center cursor-pointer focus:outline-none"
+                >
+                  <span
+                    className={`${sizeClass} rounded-full flex items-center justify-center border-2 shadow-lg transition-transform group-hover:scale-110 ${
+                      meta.pinBg
+                    } ${meta.pinBorder} ${
+                      isSelected
+                        ? 'ring-4 ring-emerald-400 scale-110'
+                        : isLockedGps
+                          ? 'ring-4 ring-cyan-400'
+                          : ''
+                    }`}
+                  >
+                    {pin.icon}
+                  </span>
+
+                  {showLabel && (
+                    <span
+                      className={`ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap shadow-md border backdrop-blur-sm transition-colors ${
+                        isSelected
+                          ? 'bg-emerald-500 text-stone-950 border-emerald-200'
+                          : isLockedGps
+                            ? 'bg-cyan-400 text-stone-950 border-cyan-100'
+                            : 'bg-[#0E1117]/92 text-slate-100 border-slate-700/90 group-hover:border-slate-400'
+                      }`}
+                    >
+                      {pin.shortLabel}
+                    </span>
+                  )}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Traffic Legend Pill (Top-Left inside canvas) */}
+        {showTraffic && (
+          <div className="absolute top-3 left-3 z-20 pointer-events-none bg-[#0E1117]/88 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-1.5 flex items-center gap-2.5 text-[10px] font-mono text-slate-300 shadow-lg">
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> Clear
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-yellow-400 inline-block" /> Slow
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Hold-Up
+            </span>
+          </div>
+        )}
+
+        {/* Right-Side Zoom & Recenter Controls */}
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute right-3 top-3 z-20 flex flex-col gap-1.5"
+        >
+          <button
+            type="button"
+            onClick={() => adjustZoom(1.35)}
+            className="w-10 h-10 rounded-xl bg-[#141923]/95 hover:bg-slate-800 border border-slate-700 text-white flex items-center justify-center shadow-lg cursor-pointer active:scale-95"
+            title="Zoom In"
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => adjustZoom(0.74)}
+            className="w-10 h-10 rounded-xl bg-[#141923]/95 hover:bg-slate-800 border border-slate-700 text-white flex items-center justify-center shadow-lg cursor-pointer active:scale-95"
+            title="Zoom Out"
+          >
+            <Minus className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleRecenter}
+            className="w-10 h-10 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-300 flex items-center justify-center shadow-lg cursor-pointer active:scale-95"
+            title="Recenter on Player GPS"
+          >
+            <Crosshair className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Search / Filter Quick-Pick List Drawer */}
+        {showListDrawer && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-3 right-16 sm:right-auto sm:w-96 max-h-[60vh] z-30 bg-[#141923]/96 backdrop-blur-md border border-slate-700/90 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between">
+              <span className="text-xs font-black uppercase tracking-wider text-slate-300">
+                Lagos Stops & Landmarks ({listPins.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowListDrawer(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
-          )}
-        </div>
+            <div className="overflow-y-auto divide-y divide-slate-800/80">
+              {listPins.length === 0 ? (
+                <div className="p-4 text-xs text-slate-400 text-center">
+                  No matching stops or landmarks found.
+                </div>
+              ) : (
+                listPins.map(({ pin, distMeters }) => {
+                  const meta = CATEGORY_BADGE_META[pin.category];
+                  return (
+                    <button
+                      key={pin.id}
+                      type="button"
+                      onClick={() => focusPin(pin)}
+                      className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2.5 hover:bg-slate-800/70 transition-colors cursor-pointer ${
+                        selectedPinId === pin.id ? 'bg-emerald-500/15' : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-8 h-8 rounded-full flex items-center justify-center text-sm shrink-0 border ${meta.pinBg} ${meta.pinBorder}`}
+                        >
+                          {pin.icon}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{pin.name}</div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {pin.district}
+                            {pin.fareNaira ? ` · ₦${pin.fareNaira} fare` : ''}
+                            {pin.fuelPricePerLiter ? ` · ₦${pin.fuelPricePerLiter}/L` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-mono font-bold text-emerald-300 shrink-0 tabular-nums">
+                        {formatDistanceLabel(distMeters)}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Selected Destination Bottom Sheet */}
+        {selectedPin && selectedMeta && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute bottom-3 sm:bottom-5 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-2xl z-30 bg-[#141923]/96 backdrop-blur-md rounded-2xl border border-slate-700/90 p-3.5 sm:p-4 shadow-2xl flex flex-col gap-3"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div
+                  className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center text-2xl border-2 shrink-0 ${selectedMeta.pinBg} ${selectedMeta.pinBorder}`}
+                >
+                  {selectedPin.icon}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border uppercase tracking-wide ${selectedMeta.badgeClass}`}
+                    >
+                      {selectedMeta.label}
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-400">
+                      {selectedPin.district}
+                    </span>
+                  </div>
+                  <h3 className="text-sm sm:text-lg font-black text-white leading-tight mt-1">
+                    {selectedPin.name}
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">
+                    {selectedPin.description}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedPinId(null)}
+                className="p-1.5 rounded-lg bg-slate-800/80 text-slate-400 hover:text-white shrink-0 cursor-pointer"
+                aria-label="Dismiss destination card"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-800/90">
+              <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+                <div className="flex items-center gap-1 text-emerald-300 font-bold">
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>{formatDistanceLabel(selectedRouteDist)}</span>
+                  <span className="text-slate-500">· ~{selectedEtaMin} min</span>
+                </div>
+                {selectedPin.fareNaira ? (
+                  <div className="text-amber-300 font-bold">
+                    Est. Fare: ₦{selectedPin.fareNaira.toLocaleString()}
+                  </div>
+                ) : selectedPin.fuelPricePerLiter ? (
+                  <div className="text-orange-300 font-bold">
+                    Fuel: ₦{selectedPin.fuelPricePerLiter.toLocaleString()}/L
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                {isSelectedAlreadyActive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearActiveGpsTarget();
+                      setSelectedPinId(null);
+                    }}
+                    className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-600 cursor-pointer"
+                  >
+                    Clear Route
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSetGpsRoute}
+                  className="flex-1 sm:flex-initial px-5 py-2.5 bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-stone-950 font-black font-['Bungee'] text-xs sm:text-sm rounded-xl shadow-lg active:scale-95 transition-transform flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Navigation className="w-4 h-4" />
+                  <span>{isSelectedAlreadyActive ? 'Resume GPS Route' : 'Set GPS Route'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
-}
+};

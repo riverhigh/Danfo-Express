@@ -103,6 +103,7 @@ export interface SceneUpdateParams {
   isPouringJerrycan?: boolean;
   isStoryMode?: boolean;
   rushHourMode?: 'MORNING_ISLAND' | 'EVENING_MAINLAND' | 'NONE';
+  activeGpsTarget?: { id: string; name: string; x: number; z: number } | null;
 }
 
 export class ThreeDrivingEngine {
@@ -15296,7 +15297,8 @@ export class ThreeDrivingEngine {
         params.isStoryMode,
         isSteppedDown,
         params.homeTierIndex ?? this.activeHomeTierIndex,
-        params.unlockedHouses
+        params.unlockedHouses,
+        params.activeGpsTarget
       );
     }
 
@@ -15327,7 +15329,8 @@ export class ThreeDrivingEngine {
     isStoryMode?: boolean,
     isSteppedDown?: boolean,
     homeTierIndex?: number,
-    unlockedHouses?: string[]
+    unlockedHouses?: string[],
+    activeGpsTarget?: { id: string; name: string; x: number; z: number } | null
   ) {
     if (!this.miniMapCanvas || !this.busRoot) return;
     const ctx = this.miniMapCanvas.getContext('2d');
@@ -15846,6 +15849,59 @@ export class ThreeDrivingEngine {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText((rp.name || 'P').slice(0, 1).toUpperCase(), rx, ry + 0.5);
+      }
+    }
+
+    // Locked GPS Route Guidance Line & Destination Beacon from Lagos Life Map
+    if (activeGpsTarget) {
+      const gx = cx - (activeGpsTarget.x - mapX) * pxPerMeter;
+      const gy = cy - (activeGpsTarget.z - mapZ) * pxPerMeter;
+      const clampedX = Math.min(w - 10, Math.max(10, gx));
+      const clampedY = Math.min(h - 10, Math.max(10, gy));
+
+      ctx.save();
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(clampedX, clampedY);
+      ctx.stroke();
+      ctx.restore();
+
+      const dzGps = activeGpsTarget.z - mapZ;
+      if (dzGps > 120) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(clampedX, 4);
+        ctx.lineTo(clampedX - 6, 14);
+        ctx.lineTo(clampedX + 6, 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (dzGps < -42) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(clampedX, h - 4);
+        ctx.lineTo(clampedX - 6, h - 14);
+        ctx.lineTo(clampedX + 6, h - 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(clampedX, clampedY, 8.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#22d3ee';
+        ctx.beginPath();
+        ctx.arc(clampedX, clampedY, 4.5, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 

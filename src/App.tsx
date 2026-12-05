@@ -2315,17 +2315,16 @@ export default function App() {
           isOpen={isMapOpen}
           onClose={() => setIsMapOpen(false)}
           walletNaira={walletNaira}
+          junctions={gameState.junctions}
+          gasStations={gameState.gasStations}
+          homeTierIndex={saveData.homeTierIndex ?? 0}
+          currentDistanceMeters={gameState.distanceTraveledMeters}
+          isNightTrip={gameState.isNightTrip}
+          worldMinutes={gameState.worldMinutes}
           onNavigateTo={(loc) => {
-            if (loc.type === 'DEALERSHIP') {
-              setIsDealershipOpen(true);
-              return;
-            }
-            if (loc.type === 'HOME') {
-              return;
-            }
             setIsHome2DOpen(false);
             handleStartShift(false);
-            addFeedMessage(`📍 Heading toward ${loc.name}`);
+            addFeedMessage(`📍 GPS Route Locked: ${loc.name} (${loc.district})`);
           }}
         />
         <Dealership
@@ -3844,38 +3843,17 @@ export default function App() {
         isOpen={isMapOpen}
         onClose={() => setIsMapOpen(false)}
         walletNaira={walletNaira}
+        junctions={gameState.junctions}
+        gasStations={gameState.gasStations}
+        homeTierIndex={saveData.homeTierIndex ?? 0}
+        currentDistanceMeters={gameState.distanceTraveledMeters}
+        isNightTrip={gameState.isNightTrip}
+        worldMinutes={gameState.worldMinutes}
         onNavigateTo={(loc) => {
-          if (loc.type === 'MARKET') {
-            setIsKoloOpen(true);
-          } else if (loc.type === 'DEALERSHIP') {
-            setIsDealershipOpen(true);
-            return;
-          } else if (loc.type === 'GARAGE') {
-            addFeedMessage('🔧 GPS NOTE: Pull into any Mechanic Yard along the expressway curb (wrench icon on MiniMap) to repair or tune your ride!');
-            return;
-          } else if (loc.type === 'BOUTIQUE') {
-            addFeedMessage('👕 GPS NOTE: Eko Drip 3D Boutique is at 360m on the Left (+X) expressway curb — park, step out & walk inside!');
-            return;
-          } else if (loc.type === 'LOUNGE') {
-            addFeedMessage("🌴 GPS NOTE: Oba's Palm Wine & Beer Lounge is at 435m on the Left (+X) curb — pull in for fresh palm wine, beer & grill!");
-            return;
-          } else if (loc.type === 'TOILET') {
-            addFeedMessage('🚽 GPS NOTE: Clean Roadside Mobile Toilets are stationed at 155m, 640m, 1040m & 2230m on the Right (-X) curb!');
-            return;
-          } else if (loc.id === 'junction-bridge') {
-            addFeedMessage('🌉 GPS ROUTE: Drive north to Oworonshoki Interchange (2020m) and turn Left (+X) onto Third Mainland Bridge (80 km/h — no Keke!).');
-            return;
-          } else if (loc.id === 'junction-obalende') {
-            addFeedMessage('🏛️ GPS ROUTE: Merge onto Third Mainland Bridge at 2020m, cruise 3.3 km over Lagos Lagoon, and keep Left past Adeniji Adele for Obalende (5660m)!');
-            return;
-          } else if (loc.id === 'junction-vi') {
-            addFeedMessage('🏢 GPS ROUTE: Take Third Mainland Bridge (2020m) south past Obalende & over Falomo Bridge to Victoria Island / Eko Hotel (5860m)!');
-            return;
-          } else if (loc.id === 'park-cms') {
-            addFeedMessage('🚌 GPS ROUTE: Merge onto Third Mainland Bridge at Oworonshoki (2020m, Left), cross the Lagoon past Adeniji Adele (5625m) to CMS Marina Terminal on Lagos Island!');
-            return;
+          if (gameState.screen !== 'SHIFT_ACTIVE') {
+            handleStartShift(false);
           }
-          addFeedMessage(`📍 Selected ${loc.name}`);
+          addFeedMessage(`📍 GPS Route Locked: ${loc.name} (${loc.district})`);
         }}
       />
 
