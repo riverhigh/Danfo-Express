@@ -520,6 +520,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     name: string;
     brand?: string;
     specialty?: string;
+    mechanicName?: string;
   } | null>(null);
   const parkedBayRef = useRef<{
     type: 'GAS' | 'MECHANIC';
@@ -527,6 +528,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     name: string;
     brand?: string;
     specialty?: string;
+    mechanicName?: string;
   } | null>(null);
 
   const [walkInteractTarget, setWalkInteractTarget] = useState<{
@@ -761,6 +763,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     id: string;
     name: string;
     specialty: string;
+    mechanicName?: string;
     compoundZ: number;
   } | null>(null);
   const [activeShop, setActiveShop] = useState<RoadsideShop | null>(null);
@@ -777,6 +780,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     id: string;
     name: string;
     specialty: string;
+    mechanicName?: string;
     compoundZ: number;
   } | null>(null);
   const [activeBrtStation, setActiveBrtStation] = useState<{
@@ -2888,7 +2892,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         return;
       }
       const rawDt = (currTime - lastTime) / 1000;
-      const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.1) : 0.016;
+      const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.05) : 0.016;
       lastTime = currTime;
       telemetryAcc += dt;
       if (collisionDamageCooldownRef.current > 0) {
@@ -2916,18 +2920,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (!Number.isFinite(sim.fuel)) sim.fuel = 0;
       if (!Number.isFinite(sim.health)) sim.health = 100;
 
-      // 1. Progressive Steering Input & Smooth Return-to-Center Spring ([-100, 100])
-      const steerRate = sim.speed > 55 ? 155 : sim.speed > 25 ? 195 : 230;
+      // 1. Snappy Steering Input & Responsive Return-to-Center Spring ([-100, 100])
+      const steerRate = sim.speed > 55 ? 190 : sim.speed > 25 ? 235 : 270;
       if (inp.steerLeft) {
         sim.steeringAngle = Math.max(-100, sim.steeringAngle - steerRate * dt);
       } else if (inp.steerRight) {
         sim.steeringAngle = Math.min(100, sim.steeringAngle + steerRate * dt);
       } else {
-        sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, 9.2, dt);
+        sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, 11.5, dt);
         if (Math.abs(sim.steeringAngle) < 0.25) sim.steeringAngle = 0;
       }
       const rawSteer = sim.steeringAngle / 100;
-      const steerFactor = Math.sign(rawSteer) * Math.pow(Math.abs(rawSteer), 1.32);
+      const steerFactor = Math.sign(rawSteer) * Math.pow(Math.abs(rawSteer), 1.15);
 
       // 2. Acceleration, Overtake Boost & Strict Engine-Off / Fuel / Health Lockout Physics
       if (boostTimerRef.current > 0) {
@@ -3004,7 +3008,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           sim.comfort = Math.max(20, sim.comfort - 4 * dt);
         } else if (inp.gear === 'D') {
           if (inp.gas || boostTimerRef.current > 0) {
-            const lowEndTorque = sim.speed < 24 ? 1.5 : 1.0;
+            const lowEndTorque = sim.speed < 28 ? 1.6 : 1.0;
             sim.speed = Math.min(
               effectiveMaxForwardSpeed,
               sim.speed + busBaseAccel * lowEndTorque * boostAccelMult * dt
@@ -3100,9 +3104,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           sim.laneOffset -= Math.sin(sim.headingYaw) * speedMps * dt;
           sim.distanceTraveled = Math.max(0, sim.distanceTraveled - Math.cos(sim.headingYaw) * speedMps * dt);
         } else {
-          // Progressive Ackermann steer: tight low-speed turn radius tapering smoothly at highway speed
+          // Progressive Ackermann steer: tight low-speed turn radius with responsive highway lane change
           const speedRatio = Math.min(1.0, sim.speed / 85);
-          const maxSteerAngle = THREE.MathUtils.lerp(0.64, 0.14, Math.pow(speedRatio, 0.85));
+          const maxSteerAngle = THREE.MathUtils.lerp(0.66, 0.18, Math.pow(speedRatio, 0.78));
           const steerAngleRad = steerFactor * maxSteerAngle;
           const yawRate = sim.speed > 0.35 ? -(speedMps / wheelbase) * Math.tan(steerAngleRad) * 1.18 * handlingMult : 0;
           sim.headingYaw += yawRate * dt;
@@ -3256,10 +3260,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             id: boxMechZone.id,
             name: boxMechZone.name,
             specialty: boxMechZone.specialty,
+            mechanicName: boxMechZone.mechanicName,
           };
           parkedBayRef.current = newBay;
           setParkedBay(newBay);
-          addFeedMessage(`🔧 PARKED AT ${boxMechZone.name.toUpperCase()}: Step out in Walk Mode (F / E) to talk to the mechanic!`);
+          addFeedMessage(
+            `🔧 PARKED AT ${boxMechZone.name.toUpperCase()}: Step out (F / E) to talk to ${boxMechZone.mechanicName || 'the Mechanic'} at the kiosk!`
+          );
         }
       } else if (parkedBayRef.current && (!isCompletelyParked || (!boxGasZone && !boxMechZone))) {
         parkedBayRef.current = null;
@@ -3317,7 +3324,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyGasAttendant,
           };
           nextWalkKey = `GAS|${entities.nearbyGasAttendant.id}|${entities.nearbyGasAttendant.brand}`;
-        } else if (entities.nearbyMechanic && entities.nearbyMechanic.dist < 4.0) {
+        } else if (entities.nearbyMechanic && entities.nearbyMechanic.dist < 4.5) {
           nextWalkTarget = {
             type: 'MECHANIC' as const,
             name: entities.nearbyMechanic.name,
@@ -4824,19 +4831,41 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const isCollidingNow = engineRef.current.isColliding();
           const isHardCollision = engineRef.current.isHardCollision ? engineRef.current.isHardCollision() : false;
           const collisionMsg = engineRef.current.consumeCollisionMessage();
-          const preImpactSpeed = sim.speed;
+          const impactSpeedKmH = engineRef.current.getLastCollisionImpactSpeedKmH
+            ? engineRef.current.getLastCollisionImpactSpeedKmH()
+            : sim.speed;
+          const collisionKind = engineRef.current.getLastCollisionKind
+            ? engineRef.current.getLastCollisionKind()
+            : 'NONE';
+          const preImpactSpeed = Math.max(sim.speed, impactSpeedKmH);
           if (isCollidingNow) {
-            if (isHardCollision) {
-              sim.speed = 0;
+            // Speed-proportional speed deflection instead of jarring full stop on light scrapes
+            if (isHardCollision && collisionKind === 'TRAFFIC' && impactSpeedKmH >= 38) {
+              sim.speed = Math.max(0, sim.speed * 0.25);
+            } else if (impactSpeedKmH >= 32) {
+              sim.speed = Math.max(0, sim.speed * 0.65);
+            } else if (impactSpeedKmH >= 16) {
+              sim.speed = Math.max(0, sim.speed * 0.84);
             } else {
-              // Gentle curb/wall deflection instead of frustrating full stop
-              sim.speed = Math.max(0, sim.speed * 0.9);
+              sim.speed = Math.max(0, sim.speed * 0.93);
             }
-            if (collisionDamageCooldownRef.current <= 0) {
-              collisionDamageCooldownRef.current = 0.9;
+
+            if (impactSpeedKmH >= 8 && collisionDamageCooldownRef.current <= 0) {
+              collisionDamageCooldownRef.current = 0.85;
               const bullBarMult = sim.busUpgrades.heavyBullBar ? 0.45 : 1.0;
-              const healthDmg = (isHardCollision ? 10 : 3) * bullBarMult;
-              const patienceDrop = isHardCollision ? 12 : 5;
+              const kindMult = collisionKind === 'CURB' ? 0.55 : 1.0;
+              let baseHealthDmg = 0;
+              if (impactSpeedKmH < 20) {
+                baseHealthDmg = 0.4 + ((impactSpeedKmH - 8) / 12) * 1.1;
+              } else if (impactSpeedKmH < 50) {
+                baseHealthDmg = 1.5 + ((impactSpeedKmH - 20) / 30) * 5.0;
+              } else {
+                baseHealthDmg = Math.min(16, 6.5 + (impactSpeedKmH - 50) * 0.25);
+              }
+              const healthDmg = Math.max(0.2, Number((baseHealthDmg * kindMult * bullBarMult).toFixed(2)));
+              const patienceDrop =
+                impactSpeedKmH < 12 ? 0 : Math.min(12, Math.max(1, Math.round((impactSpeedKmH - 8) * 0.18)));
+
               sim.health = Math.max(0, sim.health - healthDmg);
               const nextRoundedHealth = Math.round(sim.health);
               setHudHealth(nextRoundedHealth);
@@ -4897,8 +4926,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 );
               }
             }
-            if (collisionMsg) {
-              sim.comfort = Math.max(10, sim.comfort - (isHardCollision ? 8 : 2));
+            if (collisionMsg && impactSpeedKmH >= 8) {
+              const comfortLoss = impactSpeedKmH >= 35 ? 6 : impactSpeedKmH >= 15 ? 2 : 0.5;
+              sim.comfort = Math.max(10, sim.comfort - comfortLoss);
               addFeedMessage(collisionMsg);
             }
           }
@@ -5267,7 +5297,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         >
           <div className="max-w-[520px] mx-auto w-full flex flex-col gap-2">
             {/* 1. Single Clean Top Status Bar */}
-            <div className="pointer-events-auto h-10 px-1.5 rounded-2xl bg-stone-950/90 backdrop-blur-md border border-white/15 shadow-xl flex items-center justify-between gap-1">
+            <div className="pointer-events-auto h-10 px-1.5 rounded-2xl bg-stone-950/92 border border-white/15 shadow-xl flex items-center justify-between gap-1">
               <div className="flex items-center gap-1 min-w-0">
                 {onGoHome && (
                   <button
@@ -5350,7 +5380,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
             {/* Expandable Street Alerts & Feed Drawer */}
             {showAlertsDrawer && (
-              <div className="pointer-events-auto bg-stone-950/95 backdrop-blur-md border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2 animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="pointer-events-auto bg-stone-950/95 border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2 animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="flex items-center justify-between text-[11px] font-bold text-stone-300 gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="truncate">{formatGameDate(gameState.dayNumber || 1, 'short')} · {Math.round(currentDist)}m</span>
@@ -5411,7 +5441,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
             {/* Expandable Driver Needs & Mid-Shift Snacks Drawer */}
             {showNeedsDrawer && (
-              <div className="pointer-events-auto bg-stone-950/95 backdrop-blur-md border border-amber-400/50 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-xs animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="pointer-events-auto bg-stone-950/95 border border-amber-400/50 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-xs animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-mono font-black text-amber-300 uppercase">
                     Driver Needs & Snacks
@@ -5472,7 +5502,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       ).length
                     : 0;
                   return (
-                    <div className="w-full rounded-2xl bg-stone-950/88 backdrop-blur-md border border-emerald-400/35 shadow-xl overflow-hidden">
+                    <div className="w-full rounded-2xl bg-stone-950/92 border border-emerald-400/35 shadow-xl overflow-hidden">
                       <button
                         onClick={onOpenMap}
                         className="w-full px-2.5 py-2 flex items-start gap-2 text-left hover:bg-white/5 active:scale-[0.99] transition-all"
@@ -5696,7 +5726,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                 {/* Compact Active Waybill Delivery Row (Wrapped cleanly, never cuts off mid-word) */}
                 {gameState.activeDelivery && (
-                  <div className="w-full bg-stone-950/90 backdrop-blur-md border border-emerald-400/40 rounded-xl px-2.5 py-1 shadow-lg flex items-center justify-between gap-2">
+                  <div className="w-full bg-stone-950/92 border border-emerald-400/40 rounded-xl px-2.5 py-1 shadow-lg flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0 flex-1">
                       <span className="text-xs shrink-0">{gameState.activeDelivery.itemIcon || '📦'}</span>
                       <div className="text-[10px] font-semibold text-white leading-tight line-clamp-2">
@@ -5738,7 +5768,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
             {/* Expandable Passengers & Conductor Quick Sheet */}
             {showPassengersDrawer && !gameState.tutorialSafehouse?.active && (
-              <div className="pointer-events-auto bg-stone-950/95 backdrop-blur-md border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-sm animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="pointer-events-auto bg-stone-950/95 border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-sm animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
@@ -6224,7 +6254,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     🅿️ PARKED • {parkedBay.name}
                   </div>
                   <div className="text-[11px] text-white font-bold truncate">
-                    {parkedBay.type === 'GAS' ? 'Ask Fuel Attendant or Step Out' : 'Step out to see the Mechanic'}
+                    {parkedBay.type === 'GAS'
+                      ? 'Ask Fuel Attendant or Step Out'
+                      : `Step out to talk to ${parkedBay.mechanicName || 'the Mechanic'} at the kiosk`}
                   </div>
                 </div>
               </div>
@@ -6522,7 +6554,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               onClick={() => setIsMechanicModalOpen(true)}
               className="px-5 py-2.5 bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(14,165,233,0.5)] border-2 border-sky-300 flex items-center gap-2 animate-bounce"
             >
-              <span>🔧 TALK TO MECHANIC BABA KAZEEM</span>
+              <span>🔧 TALK TO {(walkInteractTarget.data?.mechanicName || 'MECHANIC').toUpperCase()} (KIOSK)</span>
               <span className="px-1.5 py-0.5 rounded bg-black/30 text-[9px] font-mono text-white">[E]</span>
             </button>
           )}
@@ -6768,8 +6800,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       <MechanicServiceModal
         workshop={{
           id: parkedBay?.id || activeMechanicCompound?.id || 'mechanic-workshop',
-          name: parkedBay?.name || activeMechanicCompound?.name || 'Baba Suwe Mechanic Yard',
-          specialty: parkedBay?.specialty || activeMechanicCompound?.specialty || 'Engine Overhaul & Custom Bodywork',
+          name:
+            (walkInteractTarget?.type === 'MECHANIC' ? walkInteractTarget.name : undefined) ||
+            parkedBay?.name ||
+            activeMechanicCompound?.name ||
+            'Baba Suwe Mechanic Yard',
+          specialty:
+            (walkInteractTarget?.type === 'MECHANIC' ? walkInteractTarget.data?.specialty : undefined) ||
+            parkedBay?.specialty ||
+            activeMechanicCompound?.specialty ||
+            'Engine Overhaul & Custom Bodywork',
+          mechanicName:
+            (walkInteractTarget?.type === 'MECHANIC' ? walkInteractTarget.data?.mechanicName : undefined) ||
+            parkedBay?.mechanicName ||
+            activeMechanicCompound?.mechanicName,
         }}
         busId={gameState.bus.id}
         busName={gameState.bus.name}
@@ -6944,7 +6988,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {!isDashHidden && (
               <div className="flex flex-col items-end gap-2 min-h-0 flex-1 justify-end">
                 {/* Vertical Action Rail (Aligned neatly right above telemetry with zero gap/overlap) */}
-                <div className="pointer-events-auto w-11 rounded-2xl bg-stone-950/90 backdrop-blur-md border border-white/15 shadow-2xl py-1.5 flex flex-col items-center gap-1 min-h-0 overflow-y-auto">
+                <div className="pointer-events-auto w-11 rounded-2xl bg-stone-950/92 border border-white/15 shadow-2xl py-1.5 flex flex-col items-center gap-1 min-h-0 overflow-y-auto">
                   {/* 0. Engine Ignition Toggle */}
                   <button
                     type="button"
@@ -7096,7 +7140,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 )}
 
                 {/* Crisp Dark Telemetry Card: Speed · Street Name · Fuel & Condition */}
-                <div className="pointer-events-auto rounded-2xl bg-stone-950/88 backdrop-blur-md border border-white/15 px-2.5 py-1.5 shadow-xl flex flex-col items-end shrink-0 max-w-[175px]">
+                <div className="pointer-events-auto rounded-2xl bg-stone-950/92 border border-white/15 px-2.5 py-1.5 shadow-xl flex flex-col items-end shrink-0 max-w-[175px]">
                   <div className="flex items-baseline gap-1">
                     <span className="text-xl sm:text-2xl font-black text-white tabular-nums leading-none">
                       {hudSpeed}

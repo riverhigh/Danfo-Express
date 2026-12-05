@@ -75,6 +75,11 @@ export class RoadManager {
   public static readonly MIRROR_BUFFER_DISTANCE = 150; // Keep 150m behind bus alive for Side Mirrors!
 
   private scene: THREE.Scene;
+  private isAndroid: boolean = false;
+  private frontSpawnDist: number = RoadManager.FRONT_SPAWN_DISTANCE;
+  private mirrorBufferDist: number = RoadManager.MIRROR_BUFFER_DISTANCE;
+  private updateTick: number = 0;
+  private lastRaycastHit: boolean = true;
   private tiles: Map<string, RoadTileRecord> = new Map();
   private raycaster: THREE.Raycaster = new THREE.Raycaster();
   private downVector: THREE.Vector3 = new THREE.Vector3(0, -1, 0);
@@ -153,8 +158,11 @@ export class RoadManager {
     trafficLightAhead: null,
   };
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, isAndroid: boolean = false) {
     this.scene = scene;
+    this.isAndroid = Boolean(isAndroid);
+    this.frontSpawnDist = this.isAndroid ? 175 : RoadManager.FRONT_SPAWN_DISTANCE;
+    this.mirrorBufferDist = this.isAndroid ? 95 : RoadManager.MIRROR_BUFFER_DISTANCE;
     this.trafficLights = new TrafficLightSystem(this.scene);
     this.waypointGraph = new WaypointGraph();
     const asphaltTex = createAsphaltTexture();
@@ -498,12 +506,13 @@ export class RoadManager {
     const trafficLightAhead = this.trafficLights.getPlayerTelemetry(playerZ);
 
     const currentGridZ = Math.round(playerZ / RoadManager.TILE_SIZE);
+    this.updateTick++;
 
-    // Calculate grid Z range: keep [-3 tiles (-150m mirror buffer) .. +5 tiles (+250m front spawner)]
-    const minGridZ = Math.floor((playerZ - RoadManager.MIRROR_BUFFER_DISTANCE) / RoadManager.TILE_SIZE);
-    const maxGridZ = Math.ceil((playerZ + RoadManager.FRONT_SPAWN_DISTANCE) / RoadManager.TILE_SIZE);
+    // Calculate grid Z range: keep mirror buffer behind .. front spawner ahead (tighter on Android)
+    const minGridZ = Math.floor((playerZ - this.mirrorBufferDist) / RoadManager.TILE_SIZE);
+    const maxGridZ = Math.ceil((playerZ + this.frontSpawnDist) / RoadManager.TILE_SIZE);
 
-    // 1. Spawn tiles ahead & within the 150m mirror buffer (Mainland Expressway terminates cleanly at 5380m before Lagoon)
+    // 1. Spawn tiles ahead & within the mirror buffer (Mainland Expressway terminates cleanly at 5380m before Lagoon)
     for (let gz = minGridZ; gz <= maxGridZ; gz++) {
       const centerZ = gz * RoadManager.TILE_SIZE;
       if (centerZ > 5380) continue;
@@ -574,13 +583,16 @@ export class RoadManager {
     const activeKey = `${activeGridX}:${currentGridZ}`;
     const activeTile = this.tiles.get(activeKey) || this.tiles.get(`0:${currentGridZ}`);
 
-    // Downward Raycast check from vehicle chassis to active tile road surface
-    let raycastHit = false;
+    // Downward Raycast check from vehicle chassis to active tile road surface (throttled on Android)
+    let raycastHit = this.lastRaycastHit;
     if (activeTile) {
-      this.rayOrigin.set(playerX, 4.0, playerZ);
-      this.raycaster.set(this.rayOrigin, this.downVector);
-      const hits = this.raycaster.intersectObject(activeTile.roadSurfaceMesh, false);
-      raycastHit = hits.length > 0;
+      if (!this.isAndroid || this.updateTick % 6 === 0) {
+        this.rayOrigin.set(playerX, 4.0, playerZ);
+        this.raycaster.set(this.rayOrigin, this.downVector);
+        const hits = this.raycaster.intersectObject(activeTile.roadSurfaceMesh, false);
+        raycastHit = hits.length > 0;
+        this.lastRaycastHit = raycastHit;
+      }
 
       // Check bounding-box turnoff triggers on current tile
       this.tmpPlayerPoint.set(playerX, 0.5, playerZ);
@@ -592,7 +604,7 @@ export class RoadManager {
       }
     }
 
-    // 3. 150-Meter Mirror Buffer Tagging & 4. Safe Despawn Beyond 150m Rear Threshold
+    // 3. Mirror Buffer Tagging & 4. Safe Despawn Beyond Rear Threshold
     let mirrorBufferCount = 0;
     const keysToDelete: string[] = [];
 
@@ -600,8 +612,8 @@ export class RoadManager {
       const tileFrontEdgeZ = tile.worldZ + RoadManager.TILE_SIZE * 0.5;
       const distBehindPlayer = playerZ - tileFrontEdgeZ;
 
-      if (distBehindPlayer > RoadManager.MIRROR_BUFFER_DISTANCE + 10) {
-        // Passed the 150m Rear Mirror Buffer! Safe to despawn and free RAM.
+      if (distBehindPlayer > this.mirrorBufferDist + 10) {
+        // Passed the Rear Mirror Buffer! Safe to despawn and free RAM.
         keysToDelete.push(key);
       } else if (tile.worldZ < playerZ) {
         tile.inMirrorBuffer = true;

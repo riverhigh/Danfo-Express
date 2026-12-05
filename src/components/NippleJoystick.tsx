@@ -59,7 +59,7 @@ export const NippleJoystick: React.FC<NippleJoystickProps> = ({
       <div
         ref={containerRef}
         style={{ width: `${size + 24}px`, height: `${size + 24}px` }}
-        className="relative rounded-full bg-stone-950/70 border-2 border-amber-400/50 shadow-[0_4px_16px_rgba(0,0,0,0.8)] backdrop-blur-sm"
+        className="relative rounded-full bg-stone-950/85 border-2 border-amber-400/50 shadow-[0_4px_16px_rgba(0,0,0,0.8)]"
       />
       {label && (
         <span className="mt-1 text-[8px] font-mono font-black text-amber-400 tracking-wider">

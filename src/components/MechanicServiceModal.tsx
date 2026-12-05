@@ -18,6 +18,7 @@ interface MechanicServiceModalProps {
     id: string;
     name: string;
     specialty: string;
+    mechanicName?: string;
   };
   busId?: string;
   busName?: string;
@@ -172,7 +173,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 {workshop.name}
               </h3>
               <p className="text-[10px] font-mono text-stone-400 truncate">
-                {workshop.specialty}
+                {workshop.mechanicName ? `${workshop.mechanicName} · ${workshop.specialty}` : workshop.specialty}
               </p>
             </div>
           </div>
@@ -306,7 +307,9 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
           <div className="mt-1.5 pt-2 border-t border-stone-800/80 flex items-center gap-2.5 text-[11px]">
             <span className="text-lg shrink-0">👨🏾‍🔧</span>
             <p className="text-stone-300 leading-snug">
-              <strong className="text-sky-300 font-mono">Baba Kazeem: </strong>
+              <strong className="text-sky-300 font-mono">
+                {workshop.mechanicName || 'Chief Mechanic'}:{' '}
+              </strong>
               {activeMessage || '“Engine tune, respray, bull-bar or neon underglow — we run am clean!”'}
             </p>
           </div>

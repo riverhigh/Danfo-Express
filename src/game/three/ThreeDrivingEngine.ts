@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RapierPhysicsEngine } from '../physics/RapierPhysicsEngine';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -216,6 +215,7 @@ export class ThreeDrivingEngine {
   private mechanicCompoundZones: Array<{
     id: string;
     name: string;
+    mechanicName: string;
     specialty: string;
     box: THREE.Box3;
     compoundZ: number;
@@ -261,9 +261,6 @@ export class ThreeDrivingEngine {
   private makokoLanternMat: THREE.MeshStandardMaterial | null = null;
   private renderer: THREE.WebGLRenderer;
 
-  // High-Performance Rapier.js (WASM) Physics Engine & Vehicle Controller
-  private rapierPhysics!: RapierPhysicsEngine;
-
   // 3D Player Bus
   private busRoot: THREE.Group;
   private busBody: THREE.Group;
@@ -279,6 +276,7 @@ export class ThreeDrivingEngine {
   private bootLuggageGroup: THREE.Group;
   private bootInteriorLight: THREE.PointLight | null = null;
   private conductorMesh: THREE.Group;
+  private conductorSeatedMesh: THREE.Group | null = null;
   private playerDriverMesh: THREE.Group | null = null;
   private playerSeatedMount: { parent: THREE.Object3D; pos: THREE.Vector3; scale: number } | null = null;
   private cabinPassengerMeshes: THREE.Group[] = [];
@@ -381,7 +379,9 @@ export class ThreeDrivingEngine {
   private nurtwEncounterState: { active: boolean; targetZ: number } = { active: false, targetZ: 0 };
   private isVehicleCollidingWithObstacle: boolean = false;
   private lastCollisionWasHard: boolean = false;
-  private playerBodyMat: THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial | null = null;
+  private lastCollisionImpactSpeedKmH: number = 0;
+  private lastCollisionKind: 'NONE' | 'CURB' | 'WALL' | 'TRAFFIC' = 'NONE';
+  private playerBodyMat: THREE.MeshStandardMaterial | null = null;
   private playerStripeMat: THREE.MeshStandardMaterial | null = null;
   private hornPanicTimer: number = 0;
   private shoutAttractTimer: number = 0;
@@ -413,6 +413,7 @@ export class ThreeDrivingEngine {
 
   private roadSegments: THREE.Group[] = [];
   private junctionMeshes: { group: THREE.Group; junction: JunctionStop; passengers: THREE.Group[] }[] = [];
+  private junctionMeshMap: Map<string, { group: THREE.Group; junction: JunctionStop; passengers: THREE.Group[] }> = new Map();
   private gasStationMeshes: THREE.Group[] = [];
   private billboardMeshes: { group: THREE.Group; ad: BillboardAd }[] = [];
   private shopMeshes: THREE.Group[] = [];
@@ -601,9 +602,6 @@ export class ThreeDrivingEngine {
     // 5. Road & City Environment (Main Highway + Branching Shortcuts)
     this.setupRoadAndCity();
 
-    // 5b. Cannon-es Physics World & RaycastVehicle (including Shortcut & Gas Bay ground planes)
-    this.setupPhysics();
-
     // 6. Danfo Bus Cockpit & Passenger Cabin with 3D Driver Hands & Dual Mirrors
     const busComponents = this.createDanfoBus(this.currentBusId);
     this.busRoot = busComponents.busRoot;
@@ -619,6 +617,7 @@ export class ThreeDrivingEngine {
     this.bootDoorGroup = busComponents.bootDoor;
     this.bootLuggageGroup = busComponents.bootLuggage;
     this.conductorMesh = busComponents.conductor as any;
+    this.conductorSeatedMesh = (busComponents as any).conductorSeated || null;
     this.leftFrontWheel = busComponents.lfWheel as any;
     this.rightFrontWheel = busComponents.rfWheel as any;
     this.rearWheels = busComponents.rearWheels as any;
@@ -690,14 +689,16 @@ export class ThreeDrivingEngine {
     const hlZ = isKekeInit ? 1.02 : isCompactInit ? 2.28 : 3.05;
 
     hlXs.forEach((hx) => {
-      const spot = new THREE.SpotLight(0xfff8e1, 0, 185, 0.56, 0.7, 0.65);
-      spot.position.set(hx, hlY, hlZ);
-      const target = new THREE.Object3D();
-      target.position.set(hx * 0.65, -0.35, 48);
-      this.busRoot.add(target);
-      spot.target = target;
-      this.busRoot.add(spot);
-      this.headLights.push(spot);
+      if (!this.isAndroid && !this.isSoftwareGl) {
+        const spot = new THREE.SpotLight(0xfff8e1, 0, 185, 0.56, 0.7, 0.65);
+        spot.position.set(hx, hlY, hlZ);
+        const target = new THREE.Object3D();
+        target.position.set(hx * 0.65, -0.35, 48);
+        this.busRoot.add(target);
+        spot.target = target;
+        this.busRoot.add(spot);
+        this.headLights.push(spot);
+      }
 
       const beamMesh = new THREE.Mesh(beamGeo, beamMat);
       beamMesh.position.set(hx, hlY - 0.16, hlZ + 0.1);
@@ -747,7 +748,7 @@ export class ThreeDrivingEngine {
     this.scene.add(this.driverCharacterGroup);
 
     // 7. Gas Stations, Mechanic Compounds, Oshodi NPC BRT Terminals & 4-Part Modular RoadManager
-    this.roadManager = new RoadManager(this.scene);
+    this.roadManager = new RoadManager(this.scene, this.isAndroid || this.isSoftwareGl);
     this.setupGasStations();
     this.setupMechanicCompounds();
     this.setupBlackMarketAndSafehouseProps();
@@ -1198,9 +1199,6 @@ export class ThreeDrivingEngine {
       this.busHeadingYaw = startYaw;
       this.lastBusPosX = startX;
       this.lastBusPosZ = startZ;
-      if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-        this.rapierPhysics.teleport(startX, groundY, startZ, startYaw);
-      }
       const walkY = this.getWalkSurfaceHeightAt(startX - 2.0, startZ);
       this.driverWalkPos.set(startX - 2.0, walkY, startZ);
       if (this.roadManager) {
@@ -1215,9 +1213,6 @@ export class ThreeDrivingEngine {
       this.busHeadingYaw = 0;
       this.lastBusPosX = startX;
       this.lastBusPosZ = startZ;
-      if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-        this.rapierPhysics.teleport(startX, groundY, startZ, 0);
-      }
       const walkY = this.getWalkSurfaceHeightAt(startX - 2.0, startZ);
       this.driverWalkPos.set(startX - 2.0, walkY, startZ);
       if (this.roadManager) {
@@ -1237,9 +1232,6 @@ export class ThreeDrivingEngine {
     this.busHeadingYaw = safeYaw;
     this.lastBusPosX = safeX;
     this.lastBusPosZ = safeZ;
-    if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-      this.rapierPhysics.teleport(safeX, groundY, safeZ, safeYaw);
-    }
     const walkY = this.getWalkSurfaceHeightAt(safeX - 2.0, safeZ);
     this.driverWalkPos.set(safeX - 2.0, walkY, safeZ);
     if (this.driverCharacterGroup) {
@@ -1460,6 +1452,14 @@ export class ThreeDrivingEngine {
 
   public isHardCollision(): boolean {
     return this.lastCollisionWasHard;
+  }
+
+  public getLastCollisionImpactSpeedKmH(): number {
+    return this.lastCollisionImpactSpeedKmH;
+  }
+
+  public getLastCollisionKind(): 'NONE' | 'CURB' | 'WALL' | 'TRAFFIC' {
+    return this.lastCollisionKind;
   }
 
   public triggerHornPanic(): void {
@@ -1790,6 +1790,14 @@ export class ThreeDrivingEngine {
     this.lastBusPosZ = newZ;
     this.isVehicleCollidingWithObstacle = collided;
     this.lastCollisionWasHard = collided && isHardHit;
+    if (collided) {
+      const lateralImpactScale = isHardHit ? 1.0 : 0.6;
+      this.lastCollisionImpactSpeedKmH = Math.max(0, Math.abs(speedMps) * lateralImpactScale * 3.6);
+      this.lastCollisionKind = isHardHit ? 'WALL' : 'CURB';
+    } else {
+      this.lastCollisionImpactSpeedKmH = 0;
+      this.lastCollisionKind = 'NONE';
+    }
     return { x: newX, z: newZ, collided, message: collisionMsg };
   }
 
@@ -1829,6 +1837,7 @@ export class ThreeDrivingEngine {
   public getIntersectingMechanicCompoundZone(): {
     id: string;
     name: string;
+    mechanicName: string;
     specialty: string;
     compoundZ: number;
   } | null {
@@ -1839,6 +1848,7 @@ export class ThreeDrivingEngine {
         return {
           id: zone.id,
           name: zone.name,
+          mechanicName: zone.mechanicName,
           specialty: zone.specialty,
           compoundZ: zone.compoundZ,
         };
@@ -2115,31 +2125,6 @@ export class ThreeDrivingEngine {
     return targetYaw - this.walkBaseYaw;
   }
 
-  /**
-   * Rapier.js (WASM) physics setup for realistic Lagos Danfo driving dynamics
-   */
-  private setupPhysics() {
-    RapierPhysicsEngine.getInstance().then((engine) => {
-      if (this.isDisposed) return;
-      this.rapierPhysics = engine;
-      engine.clearStaticColliders();
-      const shortcutGroundCoords: Array<[number, number, number, number]> = [
-        [-18.5, 3210, 16, 540],
-        [-14.5, 210, 14, 60],
-        [14.5, 520, 14, 60],
-        [14.5, 1750, 14, 60],
-      ];
-      shortcutGroundCoords.forEach(([gx, gz, widthX, lengthZ]) => {
-        this.rapierPhysics.addStaticBoxCollider(gx, -0.25, gz, widthX / 2, 0.25, lengthZ / 2);
-      });
-      // Outer safety barriers pushed wide so 2D small-street districts and Lagos Island spurs remain unobstructed
-      this.rapierPhysics.addStaticBoxCollider(-195, 2.0, 0, 1.2, 2.5, 25000);
-      this.rapierPhysics.addStaticBoxCollider(195, 2.0, 0, 1.2, 2.5, 25000);
-    }).catch((err) => {
-      console.warn('Rapier physics setup warning:', err);
-    });
-  }
-
   private normalizeVehicleModel(model: THREE.Group, _path: string) {
     // 1. Clean out ground shadow pedestals / turntables
     model.traverse((child: any) => {
@@ -2356,14 +2341,16 @@ export class ThreeDrivingEngine {
 
     // Pooled dynamic PointLights for real-time night road streetlamps & oncoming/nearby NPC headlights
     this.streetLampPointLights = [];
-    for (let i = 0; i < 8; i++) {
+    const lampPoolCount = this.isAndroid || this.isSoftwareGl ? 3 : 8;
+    for (let i = 0; i < lampPoolCount; i++) {
       const sl = new THREE.PointLight(0xffe8b8, 0, 76, 0.68);
       sl.position.set(0, 10.6, 0);
       this.scene.add(sl);
       this.streetLampPointLights.push(sl);
     }
     this.npcHeadPointLights = [];
-    for (let i = 0; i < 2; i++) {
+    const npcLightCount = this.isAndroid || this.isSoftwareGl ? 0 : 2;
+    for (let i = 0; i < npcLightCount; i++) {
       const nl = new THREE.PointLight(0xfff4c2, 0, 25, 1.15);
       nl.position.set(0, 1.1, 0);
       this.scene.add(nl);
@@ -5856,7 +5843,7 @@ export class ThreeDrivingEngine {
       const pitchNode = new THREE.Group();
       outer.add(pitchNode);
 
-      const fuseMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.22, metalness: 0.2, clearcoat: 0.65 });
+      const fuseMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.22, metalness: 0.2 });
       const liveryMat = new THREE.MeshStandardMaterial({ color: liveryHex, roughness: 0.28, metalness: 0.2 });
       const wingMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.35 });
       const engineMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.25 });
@@ -6667,6 +6654,142 @@ export class ThreeDrivingEngine {
     this.jerrycanPourMesh = pourMesh;
   }
 
+  private createBrokenDownVehicle(
+    kind: 'SEDAN' | 'SUV' | 'DANFO',
+    colorHex: number,
+    missingWheelSide: 1 | -1 = -1,
+    hoodOpen: boolean = true
+  ): THREE.Group {
+    const g = new THREE.Group();
+    const paintMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.62, metalness: 0.25 });
+    const rustMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.92 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
+    const blockMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.95 });
+    const standMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45, metalness: 0.35 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, transparent: true, opacity: 0.7 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.7 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+    const oilMat = new THREE.MeshBasicMaterial({ color: 0x09090b, transparent: true, opacity: 0.72 });
+
+    const chassis = new THREE.Group();
+    const isDanfo = kind === 'DANFO';
+    const isSuv = kind === 'SUV';
+    const w = isDanfo ? 2.1 : isSuv ? 2.0 : 1.88;
+    const l = isDanfo ? 4.8 : 4.55;
+    const h = isDanfo ? 1.02 : isSuv ? 0.68 : 0.48;
+    const wheelR = isDanfo ? 0.36 : isSuv ? 0.40 : 0.33;
+
+    // Slight tilt because one front wheel is removed and propped on cinder blocks / jack stands
+    chassis.position.y = 0.14;
+    chassis.rotation.z = missingWheelSide * 0.065;
+    chassis.rotation.x = hoodOpen ? -0.025 : 0.02;
+    g.add(chassis);
+
+    // Main rusted/damaged body
+    const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(w, h, l * (hoodOpen && !isDanfo ? 0.72 : 1.0)), paintMat);
+    lowerBody.position.set(0, wheelR + h / 2, hoodOpen && !isDanfo ? -l * 0.14 : 0);
+    chassis.add(lowerBody);
+
+    // Cabin / roof
+    const cab = new THREE.Mesh(
+      new THREE.BoxGeometry(w * (isDanfo ? 0.96 : 0.84), isDanfo ? 0.82 : isSuv ? 0.7 : 0.5, l * (isDanfo ? 0.9 : 0.52)),
+      paintMat
+    );
+    cab.position.set(0, wheelR + h + (isDanfo ? 0.4 : isSuv ? 0.34 : 0.24), isDanfo ? -0.1 : -0.32);
+    const cabGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(w * (isDanfo ? 0.98 : 0.86), isDanfo ? 0.54 : 0.42, l * (isDanfo ? 0.82 : 0.44)),
+      glassMat
+    );
+    cabGlass.position.copy(cab.position);
+    chassis.add(cab, cabGlass);
+
+    if (isDanfo) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(w + 0.03, 0.18, l * 0.96), darkMat);
+      stripe.position.set(0, wheelR + h * 0.72, 0);
+      chassis.add(stripe);
+    }
+
+    // Popped-open engine bay & propped hood on sedans / SUVs
+    if (!isDanfo) {
+      const bayWalls = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, h * 0.8, l * 0.28), paintMat);
+      bayWalls.position.set(0, wheelR + h * 0.4, l * 0.36);
+      const engineBlock = new THREE.Mesh(new THREE.BoxGeometry(w * 0.54, h * 0.72, l * 0.2), darkMat);
+      engineBlock.position.set(0, wheelR + h * 0.48, l * 0.36);
+      const radiator = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, h * 0.55, 0.08), rustMat);
+      radiator.position.set(0, wheelR + h * 0.42, l * 0.48);
+      chassis.add(bayWalls, engineBlock, radiator);
+
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.06, l * 0.28), paintMat);
+      hood.position.set(0, wheelR + h + (hoodOpen ? 0.42 : 0.02), l * (hoodOpen ? 0.28 : 0.36));
+      if (hoodOpen) hood.rotation.x = -0.68;
+      chassis.add(hood);
+    }
+
+    // Front & rear bumpers (front bumper slightly hanging askew)
+    const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.16, 0.2), darkMat);
+    frontBumper.position.set(0.04, wheelR + 0.04, l / 2 + 0.06);
+    frontBumper.rotation.z = 0.08;
+    const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.16, 0.18), darkMat);
+    rearBumper.position.set(0, wheelR + 0.08, -l / 2 - 0.04);
+    chassis.add(frontBumper, rearBumper);
+
+    // 3 mounted wheels + 1 MISSING wheel propped on red jack stand & grey cinder blocks
+    const wheelGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.24, 14);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(wheelR * 0.55, wheelR * 0.55, 0.26, 12);
+    rimGeo.rotateZ(Math.PI / 2);
+
+    const missingPos: [number, number] = [missingWheelSide * (w / 2), 1.32];
+    const wheelCoords: Array<[number, number]> = [
+      [w / 2, 1.32],
+      [-w / 2, 1.32],
+      [w / 2, -1.32],
+      [-w / 2, -1.32],
+    ];
+    wheelCoords.forEach(([wx, wz]) => {
+      if (wx === missingPos[0] && wz === missingPos[1]) {
+        // Empty brake hub + cinder blocks & red jack stand under frame rail
+        const hubRotor = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.08, 12), rustMat);
+        hubRotor.rotation.z = Math.PI / 2;
+        hubRotor.position.set(wx * 0.88, wheelR, wz);
+        chassis.add(hubRotor);
+
+        const cinderBlock = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.24), blockMat);
+        cinderBlock.position.set(wx * 0.72, 0.12, wz - 0.18);
+        const jackStand = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.16, 0.34, 6), standMat);
+        jackStand.position.set(wx * 0.72, 0.17, wz + 0.2);
+        g.add(cinderBlock, jackStand);
+      } else {
+        const wMesh = new THREE.Mesh(wheelGeo, tireMat);
+        wMesh.position.set(wx, wheelR, wz);
+        wMesh.add(new THREE.Mesh(rimGeo, chromeMat));
+        chassis.add(wMesh);
+      }
+    });
+
+    // Detached spare tyre lying flat beside the broken car
+    const detachedTire = new THREE.Mesh(wheelGeo, tireMat);
+    detachedTire.rotation.z = Math.PI / 2;
+    detachedTire.position.set(missingWheelSide * (w / 2 + 0.72), 0.13, 0.85);
+    detachedTire.add(new THREE.Mesh(rimGeo, chromeMat));
+    g.add(detachedTire);
+
+    // Dark oil spill puddle underneath engine bay & 2 orange mechanic safety cones
+    const oilPuddle = new THREE.Mesh(new THREE.CircleGeometry(0.85, 14), oilMat);
+    oilPuddle.rotation.x = -Math.PI / 2;
+    oilPuddle.position.set(0, 0.015, 1.15);
+    g.add(oilPuddle);
+
+    [-1.1, 1.1].forEach((cx) => {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.48, 8), coneMat);
+      cone.position.set(cx, 0.24, l / 2 + 0.65);
+      g.add(cone);
+    });
+
+    return g;
+  }
+
   /**
    * Builds 3D Walled Mechanic Drive-In Compounds along the highway where players can pull off
    * the road through an entrance gate archway onto a hydraulic service ramp for instant repairs & upgrades!
@@ -6676,6 +6799,7 @@ export class ThreeDrivingEngine {
     const compoundSpecs = [
       {
         id: 'mech-0',
+        mechanicName: 'Baba Suwe',
         name: 'Baba Suwe Drive-In Mechanic Compound',
         specialty: 'Engine Overhaul • Radiator • Bull-Bar & Sound System',
         z: 95,
@@ -6683,6 +6807,7 @@ export class ThreeDrivingEngine {
       },
       {
         id: 'mech-1',
+        mechanicName: 'Baba Kazeem',
         name: 'Ladipo Auto Parts & Mechanic Village',
         specialty: 'Complete Chassis Repair • Turbo • Custom Upgrades',
         z: 1160,
@@ -6690,6 +6815,7 @@ export class ThreeDrivingEngine {
       },
       {
         id: 'mech-2',
+        mechanicName: 'Master Kabiru',
         name: 'Surulere / Costain Express Mechanic Yard',
         specialty: 'Heavy Duty Shocks • Brake Servicing • Body Work',
         z: 2295,
@@ -6703,6 +6829,9 @@ export class ThreeDrivingEngine {
     const rampSteelMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.6, roughness: 0.35 });
     const roofTinMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.6 });
     const tyreMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+    const kioskWallMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+    const kioskTrimMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 });
+    const kioskCounterMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45 });
 
     compoundSpecs.forEach((mc) => {
       const group = new THREE.Group();
@@ -6839,21 +6968,21 @@ export class ThreeDrivingEngine {
         group.add(drum);
       });
 
-      // Rolling Yellow Engine Hoist Crane
+      // Rolling Yellow Engine Hoist Crane (shifted past kiosk)
       const hoistBase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 1.4), liftGoldMat);
-      hoistBase.position.set(-roadEdgeSign * 4.5, 0.08, 7.2);
+      hoistBase.position.set(-roadEdgeSign * 5.2, 0.08, 10.4);
       const hoistMast = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.0, 0.14), liftGoldMat);
-      hoistMast.position.set(-roadEdgeSign * 4.9, 1.05, 7.2);
+      hoistMast.position.set(-roadEdgeSign * 5.6, 1.05, 10.4);
       const hoistBoom = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.12), liftGoldMat);
-      hoistBoom.position.set(-roadEdgeSign * 4.2, 2.02, 7.2);
+      hoistBoom.position.set(-roadEdgeSign * 4.9, 2.02, 10.4);
       hoistBoom.rotation.z = roadEdgeSign * 0.18;
       group.add(hoistBase, hoistMast, hoistBoom);
 
-      // Stacked Spare Tyres & Red Tool Chests inside the Compound
-      [-8, -4, 5, 9].forEach((tz, idx) => {
+      // Stacked Spare Tyres & Red Tool Chests inside the Compound (clear of kiosk)
+      [-10.2, -7.8, 9.6, 11.8].forEach((tz, idx) => {
         for (let h = 0; h < 3; h++) {
           const tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.28, 12), tyreMat);
-          tyre.position.set(-roadEdgeSign * 5.8, 0.16 + h * 0.29, tz);
+          tyre.position.set(-roadEdgeSign * 6.4, 0.16 + h * 0.29, tz);
           group.add(tyre);
         }
         if (idx % 2 === 0) {
@@ -6861,18 +6990,91 @@ export class ThreeDrivingEngine {
             new THREE.BoxGeometry(1.1, 1.1, 1.8),
             new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.4 })
           );
-          toolBox.position.set(-roadEdgeSign * 6.2, 0.55, tz + 2);
+          toolBox.position.set(-roadEdgeSign * 6.8, 0.55, tz + 1.4);
           group.add(toolBox);
         }
       });
 
-      // Parked Danfo Under Repair inside back corner of compound
-      const projectBus = this.createProceduralDanfo(0xfacc15, 'WORK IN PROGRESS');
-      projectBus.position.set(-roadEdgeSign * 4.2, 0.08, 13.5);
-      projectBus.rotation.y = roadEdgeSign * 0.35;
-      group.add(projectBus);
+      // Broken-Down Vehicles Under Repair parked off the central lift bay (no lane obstruction)
+      const brokenSedan = this.createBrokenDownVehicle('SEDAN', 0x991b1b, isLeft ? -1 : 1, true);
+      brokenSedan.position.set(-roadEdgeSign * 3.8, 0.025, -14.8);
+      brokenSedan.rotation.y = roadEdgeSign * 0.28;
+      group.add(brokenSedan);
 
-      // Lead Mechanic NPC in Blue Coveralls & Hardhat Cap waving the player onto the lift
+      const brokenDanfo = this.createBrokenDownVehicle('DANFO', 0xeab308, isLeft ? 1 : -1, false);
+      brokenDanfo.position.set(-roadEdgeSign * 4.2, 0.025, 15.2);
+      brokenDanfo.rotation.y = roadEdgeSign * 0.35;
+      group.add(brokenDanfo);
+
+      const brokenSuv = this.createBrokenDownVehicle('SUV', 0x1e3a8a, isLeft ? -1 : 1, true);
+      brokenSuv.position.set(-roadEdgeSign * 5.0, 0.025, -4.6);
+      brokenSuv.rotation.y = roadEdgeSign * 0.12;
+      group.add(brokenSuv);
+
+      // Clearly Signed Mechanic Reception Kiosk (+Z in local space points toward highway service lane)
+      const kioskGroup = new THREE.Group();
+      kioskGroup.position.set(-roadEdgeSign * 4.2, 0.025, 5.8);
+      kioskGroup.rotation.y = roadEdgeSign * (Math.PI / 2);
+
+      const kBase = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.08, 2.2), darkTrimMat);
+      kBase.position.set(0, 0.04, 0);
+      const kBack = new THREE.Mesh(new THREE.BoxGeometry(3.3, 2.4, 0.14), kioskWallMat);
+      kBack.position.set(0, 1.24, -1.0);
+      const kSideL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.4, 2.1), kioskWallMat);
+      kSideL.position.set(-1.58, 1.24, 0);
+      const kSideR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.4, 2.1), kioskWallMat);
+      kSideR.position.set(1.58, 1.24, 0);
+      const kFrontHalf = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.02, 0.18), kioskTrimMat);
+      kFrontHalf.position.set(0, 0.55, 0.96);
+      const kCounterTop = new THREE.Mesh(new THREE.BoxGeometry(3.36, 0.08, 0.52), kioskCounterMat);
+      kCounterTop.position.set(0, 1.08, 0.98);
+      const kRoof = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.16, 2.85), kioskTrimMat);
+      kRoof.position.set(0, 2.52, 0.22);
+      kRoof.rotation.x = 0.08;
+      const kLightStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 0.06, 0.18),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      kLightStrip.position.set(0, 2.34, 0.72);
+      const kLaptop = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 0.3), darkTrimMat);
+      kLaptop.position.set(-0.6, 1.14, 0.96);
+      kioskGroup.add(kBase, kBack, kSideL, kSideR, kFrontHalf, kCounterTop, kRoof, kLightStrip, kLaptop);
+
+      const kioskSignTex = createSignboardTexture(
+        `🔧 ${mc.mechanicName.toUpperCase()} KIOSK`,
+        'WALK UP & TALK TO MECHANIC • REPAIRS & UPGRADES',
+        '#0284c7'
+      );
+      const kioskSign = new THREE.Mesh(
+        new THREE.BoxGeometry(3.45, 0.68, 0.14),
+        new THREE.MeshStandardMaterial({
+          map: kioskSignTex,
+          emissive: 0xffffff,
+          emissiveMap: kioskSignTex,
+          emissiveIntensity: 0.22,
+          roughness: 0.25,
+        })
+      );
+      kioskSign.position.set(0, 2.88, 1.38);
+      kioskGroup.add(kioskSign);
+      group.add(kioskGroup);
+
+      // Glowing Cyan/Gold Customer Interaction Pad in front of the Kiosk Window
+      const talkPadRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.92, 1.15, 24),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+      );
+      talkPadRing.rotation.x = -Math.PI / 2;
+      talkPadRing.position.set(-roadEdgeSign * 2.2, 0.055, 5.8);
+      const talkPadFill = new THREE.Mesh(
+        new THREE.CircleGeometry(0.92, 24),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.28 })
+      );
+      talkPadFill.rotation.x = -Math.PI / 2;
+      talkPadFill.position.set(-roadEdgeSign * 2.2, 0.05, 5.8);
+      group.add(talkPadRing, talkPadFill);
+
+      // Lead Mechanic NPC standing inside the Reception Kiosk behind the service counter waving at the driver
       const mechNpc = buildStylizedHuman({
         topColor: 0x0284c7,
         accentColor: 0xfacc15,
@@ -6881,10 +7083,10 @@ export class ThreeDrivingEngine {
         hairColor: 0xfacc15,
         skinColor: 0x4a2c18,
         waving: true,
-        scale: 1.02,
+        scale: 1.0,
       });
-      mechNpc.position.set(-roadEdgeSign * 2.2, 0.025, 5.5);
-      mechNpc.rotation.y = roadEdgeSign * Math.PI * 0.45;
+      mechNpc.position.set(-roadEdgeSign * 4.15, 0.105, 5.8);
+      mechNpc.rotation.y = roadEdgeSign * Math.PI * 0.5;
       group.add(mechNpc);
 
       this.scene.add(group);
@@ -6899,6 +7101,7 @@ export class ThreeDrivingEngine {
       this.mechanicCompoundZones.push({
         id: mc.id,
         name: mc.name,
+        mechanicName: mc.mechanicName,
         specialty: mc.specialty,
         box: zoneBox,
         compoundZ: mc.z,
@@ -8279,20 +8482,16 @@ export class ThreeDrivingEngine {
     danfoGroup.scale.set(1, heightScale, lengthScale);
     busBody.add(danfoGroup);
 
-    // --- Showcase-Grade Lagos Commercial Vehicle Materials (PBR Clearcoat) ---
-    const yellowMat = new THREE.MeshPhysicalMaterial({
+    // --- Showcase-Grade Lagos Commercial Vehicle Materials ---
+    const yellowMat = new THREE.MeshStandardMaterial({
       color: bodyColorHex,
       roughness: 0.18,
-      metalness: 0.18,
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.14,
+      metalness: 0.22,
     });
-    const warmAmberMat = new THREE.MeshPhysicalMaterial({
+    const warmAmberMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
-      roughness: 0.22,
-      metalness: 0.18,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.18,
+      roughness: 0.24,
+      metalness: 0.2,
     });
     const blackStripeMat = new THREE.MeshStandardMaterial({
       color: 0x111317,
@@ -8868,7 +9067,7 @@ export class ThreeDrivingEngine {
     slidingDoor.add(doorPanel, doorGlass, doorStripe1, doorStripe2, doorHandle);
     danfoGroup.add(slidingDoor);
 
-    // 17. Conductor Character (Slim stylized Lagos conductor standing on RIGHT (-X) step-well or curbside)
+    // 17. Conductor Character (Slim stylized Lagos conductor hanging on RIGHT/-X step-well when open, or seated inside when closed)
     const conductor = buildStylizedHuman({
       topColor: 0x16a34a,
       accentColor: 0xfacc15,
@@ -8876,12 +9075,35 @@ export class ThreeDrivingEngine {
       hairStyle: 'CAP',
       hairColor: 0xfacc15,
       skinColor: 0x3e2723,
-      scale: 0.94,
+      scale: 0.90,
       lightweight: true,
     });
-    conductor.position.set(-1.25, 0.04, 0.42);
+    conductor.position.set(-1.04, 0.77, 0.56);
     conductor.visible = false;
     danfoGroup.add(conductor);
+
+    // Padded curbside jump seat & seated conductor pose when sliding door is closed
+    const condSeatCushion = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.44), darkMat);
+    condSeatCushion.position.set(-0.78, 0.96, 1.02);
+    const condSeatBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.08), darkMat);
+    condSeatBack.position.set(-0.78, 1.24, 0.8);
+    danfoGroup.add(condSeatCushion, condSeatBack);
+
+    const conductorSeated = buildStylizedHuman({
+      topColor: 0x16a34a,
+      accentColor: 0xfacc15,
+      pantsColor: 0x1f2937,
+      hairStyle: 'CAP',
+      hairColor: 0xfacc15,
+      skinColor: 0x3e2723,
+      seated: true,
+      scale: 0.88,
+      lightweight: true,
+    });
+    conductorSeated.position.set(-0.78, 0.72, 1.05);
+    conductorSeated.rotation.y = Math.PI * 0.06;
+    conductorSeated.visible = false;
+    danfoGroup.add(conductorSeated);
 
     // 18. Heavy Steel Front Bull Bar upgrade
     const bullBar = new THREE.Group();
@@ -9191,6 +9413,7 @@ export class ThreeDrivingEngine {
       bootDoor,
       bootLuggage,
       conductor,
+      conductorSeated,
       lfWheel,
       rfWheel,
       rearWheels,
@@ -9229,12 +9452,10 @@ export class ThreeDrivingEngine {
     const keke = new THREE.Group();
     busBody.add(keke);
 
-    const yellowMat = new THREE.MeshPhysicalMaterial({
+    const yellowMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
       roughness: 0.22,
-      metalness: 0.18,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.18,
+      metalness: 0.22,
     });
     const blackStripeMat = new THREE.MeshStandardMaterial({
       color: 0x141416,
@@ -9775,12 +9996,10 @@ export class ThreeDrivingEngine {
     const isJeep = busId === 'ARMY_JEEP';
     const paintHex = isPolice ? 0xf8fafc : isJeep ? 0x3f4f2f : 0xdc2626;
     const stripeHex = isPolice ? 0x1d4ed8 : isJeep ? 0x1c1917 : 0x111827;
-    const paintMat = new THREE.MeshPhysicalMaterial({
+    const paintMat = new THREE.MeshStandardMaterial({
       color: paintHex,
-      roughness: isJeep ? 0.52 : 0.14,
-      metalness: isJeep ? 0.18 : 0.55,
-      clearcoat: isJeep ? 0.12 : 0.86,
-      clearcoatRoughness: 0.12,
+      roughness: isJeep ? 0.52 : 0.16,
+      metalness: isJeep ? 0.18 : 0.58,
     });
     const stripeMat = new THREE.MeshStandardMaterial({ color: stripeHex, roughness: 0.3 });
     this.playerBodyMat = paintMat;
@@ -10512,11 +10731,12 @@ export class ThreeDrivingEngine {
       group.add(waybillBeacon);
 
       this.scene.add(group);
-      this.junctionMeshes.push({ group, junction: junc, passengers, waybillBeacon: waybillBeacon as any } as any);
+      const jMeshEntry = { group, junction: junc, passengers, waybillBeacon: waybillBeacon as any } as any;
+      this.junctionMeshes.push(jMeshEntry);
+      this.junctionMeshMap.set(junc.uid, jMeshEntry);
     });
   }
 
-  /**
   /**
    * PROCEDURAL VEHICLE FACTORY FUNCTIONS FOR HYPER-REALISTIC LAGOS TRAFFIC
    * Spawns Keke Maruwa, Blue BRT Long Buses, Luxury SUVs, Executive Luxury Sedans,
@@ -10528,19 +10748,15 @@ export class ThreeDrivingEngine {
     const keke = new THREE.Group();
 
     // Stylized PBR Materials matching player Danfo & Lagos environment
-    const yellowMat = new THREE.MeshPhysicalMaterial({
+    const yellowMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
       roughness: 0.22,
-      metalness: 0.18,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.18,
+      metalness: 0.22,
     });
-    const yellowNoseMat = new THREE.MeshPhysicalMaterial({
+    const yellowNoseMat = new THREE.MeshStandardMaterial({
       color: 0xfbbf24,
       roughness: 0.2,
-      metalness: 0.18,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.18,
+      metalness: 0.22,
     });
     const blackStripeMat = new THREE.MeshStandardMaterial({
       color: 0x141416,
@@ -10879,9 +11095,9 @@ export class ThreeDrivingEngine {
     doorsOpen: boolean = false
   ): THREE.Group {
     const bus = new THREE.Group();
-    const brtBlueMat = new THREE.MeshPhysicalMaterial({ color: 0x0284c7, roughness: 0.18, metalness: 0.24, clearcoat: 0.75, clearcoatRoughness: 0.16 });
+    const brtBlueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.2, metalness: 0.28 });
     const deepBlueSkirtMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.3, metalness: 0.25 });
-    const whiteRoofMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.12, clearcoat: 0.55 });
+    const whiteRoofMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.26, metalness: 0.15 });
     const redStripeMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
     const yellowSafetyMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 });
     const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
@@ -11086,7 +11302,7 @@ export class ThreeDrivingEngine {
   // 3. LUXURY SUV (PRADO / G-WAGON / LAND CRUISER)
   public createProceduralLuxurySUV(colorHex: number = 0x09090b): THREE.Group {
     const suv = new THREE.Group();
-    const paintMat = new THREE.MeshPhysicalMaterial({ color: colorHex, roughness: 0.12, metalness: 0.65, clearcoat: 0.9, clearcoatRoughness: 0.1 });
+    const paintMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.15, metalness: 0.68 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x050508, roughness: 0.05, transparent: true, opacity: 0.8 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.1, metalness: 0.95 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x1f2124, roughness: 0.85 });
@@ -11234,7 +11450,7 @@ export class ThreeDrivingEngine {
   // 4. EXECUTIVE LUXURY SEDAN / COUPE (MERCEDES / LEXUS / KIA FORTE)
   public createProceduralLuxuryCar(colorHex: number = 0x1e3a8a): THREE.Group {
     const car = new THREE.Group();
-    const paintMat = new THREE.MeshPhysicalMaterial({ color: colorHex, roughness: 0.1, metalness: 0.72, clearcoat: 0.92, clearcoatRoughness: 0.08 });
+    const paintMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.14, metalness: 0.74 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x050812, roughness: 0.05, transparent: true, opacity: 0.78 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.1, metalness: 0.95 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45 });
@@ -11352,10 +11568,10 @@ export class ThreeDrivingEngine {
   // 5. DISPATCH BIKE (OKADA / COURIER RIDER WITH ARTICULATED HUMAN + VISOR HELMET + BRANDED BOX)
   public createProceduralDispatchBike(boxColor: number = 0xea580c, brand: string = 'CHOWDECK'): THREE.Group {
     const bike = new THREE.Group();
-    const frameMat = new THREE.MeshPhysicalMaterial({ color: 0x1e293b, roughness: 0.32, clearcoat: 0.5 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.34, metalness: 0.2 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.1, metalness: 0.95 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.8 });
-    const boxMat = new THREE.MeshPhysicalMaterial({ color: boxColor, roughness: 0.22, clearcoat: 0.45 });
+    const boxMat = new THREE.MeshStandardMaterial({ color: boxColor, roughness: 0.24, metalness: 0.15 });
     const headlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const taillightMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
 
@@ -11433,7 +11649,7 @@ export class ThreeDrivingEngine {
     // Helmet Outer Shell + Tinted Visor over Rider's Head
     const helmetShell = new THREE.Mesh(
       new THREE.SphereGeometry(0.175, 14, 14),
-      new THREE.MeshPhysicalMaterial({ color: 0xfacc15, roughness: 0.16, clearcoat: 0.85 })
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.18, metalness: 0.25 })
     );
     helmetShell.position.set(0, wheelR + 1.15, 0.14);
     const visor = new THREE.Mesh(
@@ -11467,7 +11683,7 @@ export class ThreeDrivingEngine {
   // 6. POLICE PATROL CAR (LAGOS RAPID RESPONSE SQUAD - RRS)
   public createProceduralPoliceCar(): THREE.Group {
     const police = new THREE.Group();
-    const whiteMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.14, metalness: 0.35, clearcoat: 0.85, clearcoatRoughness: 0.12 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.16, metalness: 0.4 });
     const blueStripeMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.3 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x050812, roughness: 0.05, transparent: true, opacity: 0.74 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.1, metalness: 0.95 });
@@ -11588,7 +11804,7 @@ export class ThreeDrivingEngine {
   // 7b. LASTMA HEAVY-DUTY TOW TRUCK (WINE & CREAM WITH REAR TOW CRANE BOOM)
   public createLastmaTowTruck(): THREE.Group {
     const truck = new THREE.Group();
-    const wineMat = new THREE.MeshPhysicalMaterial({ color: 0x881337, roughness: 0.28, metalness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.2 });
+    const wineMat = new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.28, metalness: 0.28 });
     const creamMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.4 });
     const darkFrameMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.8 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.85, roughness: 0.2 });
@@ -11687,7 +11903,7 @@ export class ThreeDrivingEngine {
   // 8. PROCEDURAL DANFO BUS (RIVAL TRANSPORTER)
   public createProceduralDanfo(colorHex: number = 0xfacc15, slogan: string = 'No King as God'): THREE.Group {
     const bus = new THREE.Group();
-    const yellowMat = new THREE.MeshPhysicalMaterial({ color: colorHex, roughness: 0.18, metalness: 0.2, clearcoat: 0.7, clearcoatRoughness: 0.16 });
+    const yellowMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.2, metalness: 0.22 });
     const blackStripeMat = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.35 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x0c192c, roughness: 0.05, transparent: true, opacity: 0.62 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.85 });
@@ -12419,7 +12635,7 @@ export class ThreeDrivingEngine {
   }
 
   private setupRain() {
-    const rainCount = 450;
+    const rainCount = this.isAndroid || this.isSoftwareGl ? 150 : 450;
     const rainGeo = new THREE.BufferGeometry();
     const rainPos = new Float32Array(rainCount * 3);
 
@@ -12447,7 +12663,8 @@ export class ThreeDrivingEngine {
    */
   public update(params: SceneUpdateParams, rawDt: number) {
     if (this.isDisposed || this.isContextLost) return;
-    const dt = Math.min(0.1, Math.max(0.001, Number.isFinite(rawDt) ? rawDt : 0.016));
+    const dt = Math.min(0.05, Math.max(0.001, Number.isFinite(rawDt) ? rawDt : 0.016));
+    const expAlpha = (k: number) => 1 - Math.exp(-k * dt);
     const speedKmH = Number.isFinite(params.speedKmH) ? params.speedKmH : 0;
     const steeringWheelAngleDeg = Number.isFinite(params.steeringWheelAngleDeg) ? params.steeringWheelAngleDeg : 0;
     const laneOffsetMeters = Number.isFinite(params.laneOffsetMeters) ? params.laneOffsetMeters : 0;
@@ -12536,21 +12753,21 @@ export class ThreeDrivingEngine {
     this.smoothedSteerNorm = THREE.MathUtils.lerp(
       this.smoothedSteerNorm,
       steerNorm,
-      Math.min(1.0, dt * 22.0)
+      expAlpha(26.0)
     );
 
     if (params.headingYaw !== undefined && Number.isFinite(params.headingYaw)) {
       const twoPi = Math.PI * 2;
       const yawDiff = (((params.headingYaw - this.busHeadingYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
-      this.busHeadingYaw = (((this.busHeadingYaw + yawDiff * Math.min(1.0, dt * 28.0) + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+      this.busHeadingYaw = (((this.busHeadingYaw + yawDiff * expAlpha(30.0) + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
     }
 
     const speedRatioRoll = Math.min(1.0, speedMps / 22);
     const targetBodyRoll = -this.smoothedSteerNorm * speedRatioRoll * (gear === 'R' ? -0.025 : 0.048);
     const targetBodyPitch = isBraking ? 0.03 : throttle > 0.1 ? (gear === 'R' ? 0.018 : -0.022) : 0;
 
-    this.smoothedBodyRoll = THREE.MathUtils.lerp(this.smoothedBodyRoll, targetBodyRoll, Math.min(1.0, dt * 14.0));
-    this.smoothedBodyPitch = THREE.MathUtils.lerp(this.smoothedBodyPitch, targetBodyPitch, Math.min(1.0, dt * 14.0));
+    this.smoothedBodyRoll = THREE.MathUtils.lerp(this.smoothedBodyRoll, targetBodyRoll, expAlpha(16.0));
+    this.smoothedBodyPitch = THREE.MathUtils.lerp(this.smoothedBodyPitch, targetBodyPitch, expAlpha(16.0));
 
     this.busRoot.rotation.order = 'YXZ';
     this.busRoot.rotation.y = this.busHeadingYaw;
@@ -12771,10 +12988,23 @@ export class ThreeDrivingEngine {
       this.setPlayerOutfit(params.equippedOutfitId);
     }
 
-    // 7. Conductor Character Positioning (Stands cleanly outside open RIGHT/-X curbside sliding door step-well)
+    // 7. Conductor Character Positioning:
+    // - On foot when player steps out;
+    // - Mounted firmly on the RIGHT (-X) step-well holding the yellow grab pole whenever door is open;
+    // - Seated inside on curbside jump seat whenever sliding door is closed!
+    const condArmL = this.conductorMesh.userData?.leftArm as THREE.Object3D | undefined;
     const condArmR = this.conductorMesh.userData?.rightArm as THREE.Object3D | undefined;
+    const condElbowL = this.conductorMesh.userData?.leftElbow as THREE.Object3D | undefined;
+    const condElbowR = this.conductorMesh.userData?.rightElbow as THREE.Object3D | undefined;
+
+    if (condArmL) condArmL.rotation.set(0, 0, 0.045);
+    if (condArmR) condArmR.rotation.set(0, 0, -0.045);
+    if (condElbowL) condElbowL.rotation.set(0, 0, 0);
+    if (condElbowR) condElbowR.rotation.set(0, 0, 0);
+
     if (hasConductor) {
       if (isSteppedDown) {
+        if (this.conductorSeatedMesh) this.conductorSeatedMesh.visible = false;
         this.conductorMesh.visible = true;
         const cosYaw = Math.cos(this.busHeadingYaw);
         const sinYaw = Math.sin(this.busHeadingYaw);
@@ -12783,7 +13013,7 @@ export class ThreeDrivingEngine {
         const condWorldY = this.getWalkSurfaceHeightAt(condWorldX, condWorldZ, params.tutorialSafehouseZ);
         const busFloorWorldY = this.busRoot.position.y - 0.85;
         this.conductorMesh.position.set(-2.05, Math.max(0.02, condWorldY - busFloorWorldY), 0.45);
-        this.conductorMesh.rotation.y = -Math.PI * 0.25;
+        this.conductorMesh.rotation.set(0, -Math.PI * 0.25, 0);
         this.conductorClapTimer += dt * 5;
         const waveSwing = Math.sin(this.conductorClapTimer) * 0.35;
         if (condArmR) {
@@ -12792,21 +13022,49 @@ export class ThreeDrivingEngine {
           this.conductorMesh.children[4].rotation.z = waveSwing;
         }
       } else if (this.doorSlidePos > 0.25) {
+        if (this.conductorSeatedMesh) this.conductorSeatedMesh.visible = false;
         this.conductorMesh.visible = true;
-        this.conductorMesh.position.set(-1.46, 0.14, 0.42);
-        this.conductorMesh.rotation.y = -Math.PI * 0.15;
-        this.conductorClapTimer += dt * 6;
-        const slapSwing = Math.sin(this.conductorClapTimer) * 0.3;
+        // Feet planted firmly on stepPlate (-1.06, 0.77, 0.38); leans slightly out holding grabPole (-1.09, 1.48, 0.98)
+        this.conductorMesh.position.set(-1.04, 0.77, 0.56);
+        this.conductorMesh.rotation.set(0, -Math.PI * 0.22, 0.08);
+        this.conductorClapTimer += dt * (speedKmH > 12 ? 4.5 : 6.2);
+
+        // Right arm (bus-side) always holds the yellow grab pole securely
         if (condArmR) {
-          condArmR.rotation.z = -1.4 + slapSwing;
-        } else if (this.conductorMesh.children.length >= 5) {
-          this.conductorMesh.children[4].rotation.z = slapSwing;
+          condArmR.rotation.set(-1.25, 0, -0.24);
+        }
+        if (condElbowR) {
+          condElbowR.rotation.x = -0.62;
+        }
+
+        // Left arm (curb-side) calls/slaps bus side when slow, or braces upper door frame at speed
+        if (speedKmH < 18) {
+          const slapSwing = Math.sin(this.conductorClapTimer) * 0.32;
+          if (condArmL) {
+            condArmL.rotation.set(-0.32, 0, -1.15 + slapSwing);
+          }
+          if (condElbowL) {
+            condElbowL.rotation.x = -0.35;
+          }
+        } else {
+          if (condArmL) {
+            condArmL.rotation.set(-0.95, 0, -0.2);
+          }
+          if (condElbowL) {
+            condElbowL.rotation.x = -0.48;
+          }
         }
       } else {
         this.conductorMesh.visible = false;
+        if (this.conductorSeatedMesh) {
+          this.conductorSeatedMesh.visible = true;
+        }
       }
     } else {
       this.conductorMesh.visible = false;
+      if (this.conductorSeatedMesh) {
+        this.conductorSeatedMesh.visible = false;
+      }
     }
 
     // 8. Dangling Rosary Physics Swing
@@ -13117,7 +13375,7 @@ export class ThreeDrivingEngine {
         if (modeJustChanged) {
           this.camera.position.copy(this._tmpVecA);
         } else {
-          this.camera.position.lerp(this._tmpVecA, 0.25);
+          this.camera.position.lerp(this._tmpVecA, expAlpha(12.0));
         }
         this._tmpVecB.set(targetX, this.busRoot.position.y + 0.8, targetZ + 2.0);
         this.camera.up.set(0, 0, 1);
@@ -13130,7 +13388,7 @@ export class ThreeDrivingEngine {
         const speedRatio = Math.min(1.0, speedKmH / 95);
 
         const targetFov = THREE.MathUtils.lerp(62, 71, speedRatio) + portraitFovBoost;
-        this.dynamicFov = THREE.MathUtils.lerp(this.dynamicFov, targetFov, Math.min(1.0, dt * 6.0));
+        this.dynamicFov = THREE.MathUtils.lerp(this.dynamicFov, targetFov, expAlpha(8.0));
         this.camera.fov = this.dynamicFov;
 
         const accelOffsetZ = throttle > 0.1 ? throttle * 0.55 : 0;
@@ -13155,12 +13413,12 @@ export class ThreeDrivingEngine {
         } else {
           const twoPi = Math.PI * 2;
           const camDiff = (((desiredCamAngle - this.smoothedCamYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
-          this.smoothedCamYaw += camDiff * Math.min(1.0, dt * 6.8);
+          this.smoothedCamYaw += camDiff * expAlpha(9.5);
           const lookDiff = (((this.busHeadingYaw - this.smoothedLookYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
-          this.smoothedLookYaw += lookDiff * Math.min(1.0, dt * 8.5);
-          this.smoothedCamX = THREE.MathUtils.lerp(this.smoothedCamX, this.busRoot.position.x, Math.min(1.0, dt * 11.5));
-          this.smoothedCamZ = THREE.MathUtils.lerp(this.smoothedCamZ, this.busRoot.position.z, Math.min(1.0, dt * 14.0));
-          this.smoothedFollowDist = THREE.MathUtils.lerp(this.smoothedFollowDist, desiredFollowDist, Math.min(1.0, dt * 7.5));
+          this.smoothedLookYaw += lookDiff * expAlpha(11.0);
+          this.smoothedCamX = THREE.MathUtils.lerp(this.smoothedCamX, this.busRoot.position.x, expAlpha(15.0));
+          this.smoothedCamZ = THREE.MathUtils.lerp(this.smoothedCamZ, this.busRoot.position.z, expAlpha(18.0));
+          this.smoothedFollowDist = THREE.MathUtils.lerp(this.smoothedFollowDist, desiredFollowDist, expAlpha(10.0));
         }
 
         this.camera.position.set(
@@ -13218,9 +13476,9 @@ export class ThreeDrivingEngine {
         const targetCy = isKekeVehicle ? 0.62 : isCompactVehicle ? 0.78 : (params.isDashHidden ? 2.08 : 2.02);
         const targetFov = (params.isDashHidden ? 74 : 68) + portraitFovBoost * 0.75;
 
-        this.smoothedFirstPersonZ = THREE.MathUtils.lerp(this.smoothedFirstPersonZ, targetCz, Math.min(1.0, dt * 7.0));
-        this.smoothedFirstPersonY = THREE.MathUtils.lerp(this.smoothedFirstPersonY, targetCy, Math.min(1.0, dt * 7.0));
-        this.smoothedFirstPersonFov = THREE.MathUtils.lerp(this.smoothedFirstPersonFov, targetFov, Math.min(1.0, dt * 7.0));
+        this.smoothedFirstPersonZ = THREE.MathUtils.lerp(this.smoothedFirstPersonZ, targetCz, expAlpha(10.0));
+        this.smoothedFirstPersonY = THREE.MathUtils.lerp(this.smoothedFirstPersonY, targetCy, expAlpha(10.0));
+        this.smoothedFirstPersonFov = THREE.MathUtils.lerp(this.smoothedFirstPersonFov, targetFov, expAlpha(10.0));
 
         this._tmpVecA.set(cx, this.smoothedFirstPersonY + headBob, this.smoothedFirstPersonZ).applyQuaternion(this.busRoot.quaternion).add(this.busRoot.position);
         this.camera.position.copy(this._tmpVecA);
@@ -13458,14 +13716,6 @@ export class ThreeDrivingEngine {
           if (Math.abs(dx) < 2.2 && Math.abs(dz) < minSafeZ) {
             if (dz < 0) {
               this.busRoot.position.z = veh.group.position.z - minSafeZ;
-              if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-                this.rapierPhysics.setVehicleTransform(
-                  this.busRoot.position.x,
-                  0.85 + this.getSurfaceHeightAt(this.busRoot.position.x, this.busRoot.position.z),
-                  this.busRoot.position.z,
-                  this.busHeadingYaw
-                );
-              }
             } else {
               veh.group.position.z = this.busRoot.position.z - minSafeZ;
             }
@@ -13854,6 +14104,29 @@ export class ThreeDrivingEngine {
       const lanes = isBridgeVeh
         ? (dir === 1 ? bridgeSouthLanes : bridgeNorthLanes)
         : (dir === 1 ? outboundLanes : oncomingLanes);
+
+      if ((this.isAndroid || this.isSoftwareGl) && !isBridgeVeh && Math.abs(t.position.z - streamZ) > 250) {
+        t.visible = false;
+        if (dir === 1) {
+          if (t.position.z > 5340 || t.position.z < streamZ - 155 || t.position.z > streamZ + 480) {
+            const spawnZ = Math.min(5260, Math.max(55, streamZ + 200 + (i % 6) * 28));
+            t.position.z = spawnZ;
+            t.position.x = lanes[i % lanes.length];
+            u.targetLaneX = t.position.x;
+            u.currentSpeed = u.baseSpeed || 10.5;
+          }
+        } else {
+          if (t.position.z > 5340 || t.position.z < streamZ - 155 || t.position.z > streamZ + 520) {
+            const spawnZ = Math.min(5330, Math.max(120, streamZ + 225 + (i % 6) * 32));
+            t.position.z = spawnZ;
+            t.position.x = lanes[i % lanes.length];
+            u.targetLaneX = t.position.x;
+            u.currentSpeed = u.baseSpeed || 12.0;
+          }
+        }
+        continue;
+      }
+
       const halfW = u.halfW || 1.15;
       const halfL = u.halfL || 2.4;
 
@@ -13899,7 +14172,7 @@ export class ThreeDrivingEngine {
                     slogan: u.slogan || '',
                     count: taken,
                   });
-                  const jMesh = this.junctionMeshes.find((jm) => jm.junction.uid === junc.uid);
+                  const jMesh = this.junctionMeshMap.get(junc.uid);
                   if (jMesh) {
                     let hidden = 0;
                     for (let p = 0; p < jMesh.passengers.length && hidden < taken; p++) {
@@ -14124,6 +14397,8 @@ export class ThreeDrivingEngine {
       for (let j = i + 1; j < this.trafficMeshes.length; j++) {
         const b = this.trafficMeshes[j];
         if (!b.visible) continue;
+        const dz = a.position.z - b.position.z;
+        if (Math.abs(dz) > 12) continue;
         const ub = b.userData;
         const bHalfW = ub?.halfW || 1.15;
         const bHalfL = ub?.halfL || 2.4;
@@ -14131,7 +14406,6 @@ export class ThreeDrivingEngine {
         const minX = aHalfW + bHalfW + 0.35;
         const minZ = aHalfL + bHalfL + 1.2;
         const dx = a.position.x - b.position.x;
-        const dz = a.position.z - b.position.z;
 
         if (Math.abs(dx) < minX && Math.abs(dz) < minZ) {
           const dirA = ua?.dir === -1 ? -1 : 1;
@@ -14154,7 +14428,7 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 15c. Solid Player-vs-NPC Anti-Phasing Collision Resolution
+    // 15c. Solid Player-vs-NPC Anti-Phasing Collision Resolution (with true relative impact speed)
     for (let i = 0; i < this.trafficMeshes.length; i++) {
       const npc = this.trafficMeshes[i];
       if (!npc.visible) continue;
@@ -14181,14 +14455,6 @@ export class ThreeDrivingEngine {
             playerBounds.minX,
             Math.min(playerBounds.maxX, this.busRoot.position.x + playerPushX)
           );
-          if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-            this.rapierPhysics.setVehicleTransform(
-              this.busRoot.position.x,
-              0.85 + this.getSurfaceHeightAt(this.busRoot.position.x, this.busRoot.position.z),
-              this.busRoot.position.z,
-              this.busHeadingYaw
-            );
-          }
           if (un?.isBridgeTraffic) {
             const bMin = un.dir === 1 ? 75.5 : 89.8;
             const bMax = un.dir === 1 ? 86.4 : 100.4;
@@ -14199,42 +14465,46 @@ export class ThreeDrivingEngine {
         } else {
           if (dz < 0) {
             this.busRoot.position.z = npc.position.z - minZ;
-            if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-              this.rapierPhysics.setVehicleTransform(
-                this.busRoot.position.x,
-                0.85 + this.getSurfaceHeightAt(this.busRoot.position.x, this.busRoot.position.z),
-                this.busRoot.position.z,
-                this.busHeadingYaw
-              );
-            }
             if (un && (un.dir || 1) === 1) {
               un.currentSpeed = Math.max(un.currentSpeed || 8, speedMps * 0.85 + 2.0);
             }
           } else {
             this.busRoot.position.z = npc.position.z + minZ;
-            if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-              this.rapierPhysics.setVehicleTransform(
-                this.busRoot.position.x,
-                0.85 + this.getSurfaceHeightAt(this.busRoot.position.x, this.busRoot.position.z),
-                this.busRoot.position.z,
-                this.busHeadingYaw
-              );
-            }
             if (un && (un.dir || 1) === -1) {
               un.currentSpeed = Math.max(un.currentSpeed || 8, speedMps * 0.85 + 2.0);
             }
           }
         }
 
+        const playerFwdZ = Math.cos(this.busHeadingYaw) >= 0 ? 1 : -1;
+        const playerVz = playerFwdZ * speedMps * (gear === 'R' ? -1 : 1);
+        const npcVz = (un?.dir === -1 ? -1 : 1) * (un?.currentSpeed || 0);
+        const isSideRub = overlapX < overlapZ * 0.85;
+        const closingMps = Math.max(
+          Math.abs(playerVz - npcVz) * (isSideRub ? 0.45 : 1.0),
+          Math.abs(speedMps) * (isSideRub ? 0.4 : 0.75)
+        );
+        const impactKmH = closingMps * 3.6;
+
+        this.isVehicleCollidingWithObstacle = true;
+        this.lastCollisionWasHard = closingMps > 7.5;
+        this.lastCollisionImpactSpeedKmH = Math.max(this.lastCollisionImpactSpeedKmH, impactKmH);
+        this.lastCollisionKind = 'TRAFFIC';
+
         const now = performance.now();
-        if (now - this.lastCollisionAlertTime > 1400) {
+        if (now - this.lastCollisionAlertTime > 1200) {
           this.lastCollisionAlertTime = now;
-          this.bumpImpulse = 0.75;
+          this.bumpImpulse = THREE.MathUtils.clamp(closingMps / 15, 0.14, 0.82);
           this.bumpTimer = 0;
-          this.isVehicleCollidingWithObstacle = true;
-          this.lastCollisionWasHard = speedMps > 7.5;
-          soundEngine.playPotholeThud();
-          this.pendingCollisionMessage = '💥 GBOSA! Bumper contact with traffic! Keep your lane clear!';
+          if (closingMps > 7.5) {
+            soundEngine.playCrash();
+            this.pendingCollisionMessage = `💥 GBOSA! Heavy traffic crash at ${Math.round(impactKmH)} km/h!`;
+          } else {
+            soundEngine.playPotholeThud();
+            this.pendingCollisionMessage = impactKmH >= 8
+              ? '💥 Traffic bumper tap! Keep your lane clear!'
+              : '';
+          }
         }
       }
     }
@@ -14519,10 +14789,9 @@ export class ThreeDrivingEngine {
     this.miniMapCamera.lookAt(this.busRoot.position.x, 0, this.busRoot.position.z);
 
     // 17. THROTTLED REAR MIRRORS & SATELLITE HUD PASS
-    const mirrorMod = this.isAndroid ? 45 : 30;
+    const mirrorMod = 30;
     this.mirrorRenderTick = (this.mirrorRenderTick + 1) % mirrorMod;
-    const renderMirrorsOnThisFrame =
-      !this.isAndroid || params.cameraMode === 'FIRST_PERSON' || params.cameraMode === 'CABIN_VIEW';
+    const renderMirrorsOnThisFrame = !this.isAndroid && !this.isSoftwareGl;
 
     if (
       !this.isDisposed &&
@@ -15405,7 +15674,7 @@ export class ThreeDrivingEngine {
     nearbyFuelPump: { stationId: string; stationName: string; brand: string; pricePerLiter: number; dist: number } | null;
     nearbyBlackMarketFuel: { id: string; name: string; locationName: string; dist: number } | null;
     nearbyVehicleFuelCap: { dist: number; capX: number; capZ: number } | null;
-    nearbyMechanic: { id: string; name: string; specialty: string; x: number; z: number; dist: number } | null;
+    nearbyMechanic: { id: string; name: string; mechanicName: string; specialty: string; x: number; z: number; dist: number } | null;
     nearbyBank: { id: string; name: string; branch: string; x: number; z: number; dist: number; insideHall: boolean } | null;
     nearbyPosLady: { id: string; name: string; junctionName: string; x: number; z: number; dist: number } | null;
     nearbyCustomCarShop: { id: string; name: string; x: number; z: number; dist: number } | null;
@@ -15479,20 +15748,28 @@ export class ThreeDrivingEngine {
       }
     }
 
-    let nearbyMech: { id: string; name: string; specialty: string; x: number; z: number; dist: number } | null = null;
+    let nearbyMech: { id: string; name: string; mechanicName: string; specialty: string; x: number; z: number; dist: number } | null = null;
     const mechanicCompounds = [
-      { id: 'mech-0', name: 'Baba Suwe Drive-In Mechanic Compound', specialty: 'Engine Overhaul & Radiator', z: 95, x: 20.5 },
-      { id: 'mech-1', name: 'Ladipo Auto Parts & Mechanic Village', specialty: 'Chassis & Suspension Repair', z: 1160, x: -20.5 },
-      { id: 'mech-2', name: 'Surulere / Costain Express Mechanic Yard', specialty: 'Heavy Duty Shocks & Body Work', z: 2295, x: -20.5 },
+      { id: 'mech-0', mechanicName: 'Baba Suwe', name: 'Baba Suwe Drive-In Mechanic Compound', specialty: 'Engine Overhaul & Radiator', z: 95, x: 20.5 },
+      { id: 'mech-1', mechanicName: 'Baba Kazeem', name: 'Ladipo Auto Parts & Mechanic Village', specialty: 'Chassis & Suspension Repair', z: 1160, x: -20.5 },
+      { id: 'mech-2', mechanicName: 'Master Kabiru', name: 'Surulere / Costain Express Mechanic Yard', specialty: 'Heavy Duty Shocks & Body Work', z: 2295, x: -20.5 },
     ];
     for (const mc of mechanicCompounds) {
       const isLeft = mc.x > 0;
       const roadEdgeSign = isLeft ? -1 : 1;
       const mechX = mc.x - roadEdgeSign * 2.2;
-      const mechZ = mc.z + 5.5;
+      const mechZ = mc.z + 5.8;
       const dist = Math.hypot(p.x - mechX, p.z - mechZ);
       if (dist < 30) {
-        nearbyMech = { id: mc.id, name: mc.name, specialty: mc.specialty, x: mechX, z: mechZ, dist };
+        nearbyMech = {
+          id: mc.id,
+          name: mc.name,
+          mechanicName: mc.mechanicName,
+          specialty: mc.specialty,
+          x: mechX,
+          z: mechZ,
+          dist,
+        };
         break;
       }
     }
@@ -16048,11 +16325,10 @@ export class ThreeDrivingEngine {
     const bambooMat = new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.68 });
     const canopyRoofMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.88 });
     const stringBulbMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
-    const greenBottleMat = new THREE.MeshPhysicalMaterial({
+    const greenBottleMat = new THREE.MeshStandardMaterial({
       color: 0x15803d,
-      roughness: 0.12,
-      metalness: 0.15,
-      clearcoat: 0.85,
+      roughness: 0.14,
+      metalness: 0.2,
     });
     const calabashMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.72 });
     const foamMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.45 });
@@ -16275,11 +16551,10 @@ export class ThreeDrivingEngine {
     const wcSignTex = createMobileToiletSignTexture();
 
     const padMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
-    const cabinBlueMat = new THREE.MeshPhysicalMaterial({
+    const cabinBlueMat = new THREE.MeshStandardMaterial({
       color: 0x0284c7,
-      roughness: 0.32,
-      metalness: 0.08,
-      clearcoat: 0.35,
+      roughness: 0.34,
+      metalness: 0.12,
     });
     const whiteRoofMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
     const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
@@ -16831,10 +17106,6 @@ export class ThreeDrivingEngine {
     this.busRoot.position.set(bayX, bayY, bayZ);
     this.busRoot.rotation.set(0, -Math.PI / 2, 0);
 
-    if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-      this.rapierPhysics.teleport(bayX, bayY, bayZ, -Math.PI / 2);
-    }
-
     const walkY = this.getWalkSurfaceHeightAt(bayX - 2.0, bayZ);
     this.driverWalkPos.set(bayX - 2.0, walkY, bayZ);
     if (this.driverCharacterGroup) {
@@ -16908,9 +17179,6 @@ export class ThreeDrivingEngine {
     this.busHeadingYaw = 0;
     this.lastBusPosX = targetX;
     this.lastBusPosZ = targetZ;
-    if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-      this.rapierPhysics.teleport(targetX, groundY, targetZ, 0);
-    }
     const walkY = this.getWalkSurfaceHeightAt(targetX - 2.0, targetZ);
     this.driverWalkPos.set(targetX - 2.0, walkY, targetZ);
     if (this.driverCharacterGroup) {
@@ -17235,6 +17503,8 @@ export class ThreeDrivingEngine {
     this.trafficMeshes = [];
     this.trafficNightGroups = [];
     this.junctionMeshes = [];
+    this.junctionMeshMap.clear();
+    this.conductorSeatedMesh = null;
     this.gasStationMeshes = [];
     this.billboardMeshes = [];
     this.shopMeshes = [];
