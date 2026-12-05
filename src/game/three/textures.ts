@@ -15,6 +15,7 @@ const bankSignTextureCache = new Map<string, THREE.CanvasTexture>();
 const highwayGantryTextureCache = new Map<string, THREE.CanvasTexture>();
 const roundaboutSignTextureCache = new Map<string, THREE.CanvasTexture>();
 const boutiqueSignTextureCache = new Map<string, THREE.CanvasTexture>();
+const policeLastmaSignTextureCache = new Map<string, THREE.CanvasTexture>();
 let cachedHardwoodFloorTex: THREE.CanvasTexture | null = null;
 let cachedBoutiqueRugTex: THREE.CanvasTexture | null = null;
 const sharedTextureSet = new Set<THREE.Texture>();
@@ -604,6 +605,10 @@ export function createPoliceLastmaSignTexture(
   stationTitle: string = 'NIGERIA POLICE FORCE & LASTMA JOINT ENFORCEMENT COMMAND',
   subText: string = 'ZONE 2 AREA HEADQUARTERS • TRAFFIC COMPLIANCE & IMPOUND YARD'
 ): THREE.CanvasTexture {
+  const key = `policeLastma:${stationTitle}:${subText}`;
+  const cached = policeLastmaSignTextureCache.get(key);
+  if (cached) return cached;
+
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 192;
@@ -632,7 +637,7 @@ export function createPoliceLastmaSignTexture(
   // Main text
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 22px sans-serif';
+  ctx.font = '900 20px sans-serif';
   ctx.fillText('🇳🇬 ' + stationTitle, 256, 58);
 
   // Subheaders
@@ -648,7 +653,11 @@ export function createPoliceLastmaSignTexture(
   ctx.font = '800 11px sans-serif';
   ctx.fillText('ONE-WAY & OBSTRUCTION OFFENDERS WILL BE TOWED • FINES ENFORCED', 256, 172);
 
-  return new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  registerSharedTexture(tex);
+  policeLastmaSignTextureCache.set(key, tex);
+  return tex;
 }
 
 export function createHighwayGantrySignTexture(

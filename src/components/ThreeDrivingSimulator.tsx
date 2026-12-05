@@ -104,17 +104,29 @@ export interface ShiftLedgerSummary {
 const getVehicleTankCapacityLiters = (busId?: string): number => {
   switch (busId) {
     case 'RUSTIC_VAN':
+    case 'SHARP_DANFO':
       return 50;
     case 'TOYOTA_TOWNACE':
       return 55;
     case 'TURBO_SPRINTER':
       return 65;
     case 'HIGH_RISER_COASTER':
+    case 'OSHODI_BEAST':
       return 80;
     case 'KEKE_NAPEP':
+    case 'KEKE_EV':
+    case 'BOLT_RIDE':
       return 15;
     case 'HONDA_CIVIC':
       return 45;
+    case 'TOKUNBO_CRV':
+      return 58;
+    case 'BENZ_E':
+      return 66;
+    case 'TOYOTA_FORTUNER':
+      return 74;
+    case 'KIA_CARNIVAL':
+      return 72;
     case 'POLICE_CAR':
       return 60;
     case 'ARMY_JEEP':
@@ -2640,6 +2652,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setActiveBlackMarketVendor(target.data);
             return;
           } else if (target?.type === 'POLICE_LASTMA') {
+            inputsRef.current.gas = false;
+            inputsRef.current.brake = false;
+            inputsRef.current.steerLeft = false;
+            inputsRef.current.steerRight = false;
+            setIsGasPressed(false);
+            setIsBrakePressed(false);
             setIsPoliceModalOpen(true);
             return;
           } else if (target?.type === 'BOUTIQUE') {
@@ -2777,7 +2795,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setIsBrakePressed(true);
           inputsRef.current.gas = false;
           setIsGasPressed(false);
-          soundEngine.playAirBrakeHiss();
+          if (!e.repeat && simRef.current.speed > 5) {
+            soundEngine.playAirBrakeHiss();
+          }
         }
       }
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
@@ -6294,8 +6314,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </div>
               </div>
               <button
-                onClick={() => setIsPoliceModalOpen(true)}
-                className="px-2.5 py-1 bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-mono font-black text-[9px] rounded-xl shadow active:scale-95 shrink-0"
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  inputsRef.current.gas = false;
+                  inputsRef.current.brake = false;
+                  inputsRef.current.steerLeft = false;
+                  inputsRef.current.steerRight = false;
+                  setIsGasPressed(false);
+                  setIsBrakePressed(false);
+                  setIsPoliceModalOpen(true);
+                }}
+                className="px-2.5 py-1 bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-mono font-black text-[9px] rounded-xl shadow active:scale-95 shrink-0 cursor-pointer"
               >
                 ENTER OFFICE
               </button>
@@ -6588,8 +6618,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           )}
           {walkInteractTarget.type === 'POLICE_LASTMA' && (
             <button
-              onClick={() => setIsPoliceModalOpen(true)}
-              className="px-6 py-3 bg-gradient-to-r from-rose-700 via-stone-900 to-blue-800 hover:from-rose-600 hover:to-blue-700 active:scale-95 text-white font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(225,29,72,0.7)] border-2 border-amber-300 flex items-center gap-2.5 animate-bounce tracking-wide"
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                inputsRef.current.gas = false;
+                inputsRef.current.brake = false;
+                inputsRef.current.steerLeft = false;
+                inputsRef.current.steerRight = false;
+                setIsGasPressed(false);
+                setIsBrakePressed(false);
+                setIsPoliceModalOpen(true);
+              }}
+              className="px-6 py-3 bg-gradient-to-r from-rose-700 via-stone-900 to-blue-800 hover:from-rose-600 hover:to-blue-700 active:scale-95 text-white font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(225,29,72,0.7)] border-2 border-amber-300 flex items-center gap-2.5 animate-bounce tracking-wide cursor-pointer"
             >
               <span>🚨 ENTER POLICE &amp; LASTMA DESK (OFFICER ADEBAYO &amp; MARSHAL BALOGUN)</span>
               <span className="px-2 py-0.5 rounded bg-black/40 text-[10px] font-mono text-amber-300">[E]</span>
@@ -7913,10 +7953,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (!engineRef.current) return;
           const res = engineRef.current.towPlayerVehicleToStation('ILLEGAL PARKING OUTSIDE EXTENDED BUS STOP', 12000);
           if (res.success) {
-            soundEngine.playSiren(false);
+            if (typeof res.bayX === 'number') {
+              simRef.current.laneOffset = res.bayX;
+            }
+            if (typeof res.bayZ === 'number') {
+              simRef.current.distanceTraveled = res.bayZ;
+            }
+            simRef.current.headingYaw = res.headingYaw ?? 0;
+            simRef.current.speed = 0;
+            inputsRef.current.gas = false;
+            inputsRef.current.brake = false;
+            inputsRef.current.steerLeft = false;
+            inputsRef.current.steerRight = false;
+            setIsGasPressed(false);
+            setIsBrakePressed(false);
+            window.setTimeout(() => {
+              soundEngine.playSiren(false);
+            }, 1200);
             setImpoundFineDue(res.fineNaira);
             setImpoundReason('OBSTRUCTION & ILLEGAL CURB PARKING');
-            addFeedMessage('🚨 LASTMA HEAVY TOW TRUCK DISPATCHED: Your Danfo was towed to Zone 2 Impound Yard! Pay fine to release.');
+            addFeedMessage('🚨 LASTMA HEAVY TOW TRUCK DISPATCHED: Your vehicle was towed to Zone 2 Impound Yard! Pay fine to release.');
             setIsPoliceModalOpen(true);
             useDanfoStore.getState().pushTundaPost(
               {

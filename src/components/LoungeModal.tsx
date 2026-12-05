@@ -136,7 +136,7 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[95] bg-stone-950/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
+      className="fixed inset-0 z-[95] bg-stone-950/92 flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
     >
       <div className="w-full max-w-md bg-stone-900 border-2 border-amber-500/70 rounded-3xl p-4 sm:p-5 shadow-2xl space-y-3.5 max-h-[90vh] flex flex-col">
         {/* Header */}

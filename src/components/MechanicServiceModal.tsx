@@ -116,8 +116,15 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isKeke = busId === 'KEKE_NAPEP';
-  const isCar = busId === 'HONDA_CIVIC' || busId === 'POLICE_CAR' || busId === 'ARMY_JEEP';
+  const isKeke = busId === 'KEKE_NAPEP' || busId === 'KEKE_EV' || busId === 'BOLT_RIDE';
+  const isCar =
+    busId === 'HONDA_CIVIC' ||
+    busId === 'POLICE_CAR' ||
+    busId === 'ARMY_JEEP' ||
+    busId === 'TOKUNBO_CRV' ||
+    busId === 'BENZ_E' ||
+    busId === 'TOYOTA_FORTUNER' ||
+    busId === 'KIA_CARNIVAL';
   const bodyColorChanged = draftBodyColor.toLowerCase() !== (bodyColorHex || '#facc15').toLowerCase();
   const stripeColorChanged = draftStripeColor.toLowerCase() !== (stripeColorHex || '#111317').toLowerCase();
 

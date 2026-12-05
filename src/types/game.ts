@@ -179,7 +179,23 @@ export interface MissionGoal {
   type: 'PARK_OUT' | 'LANE_DISCIPLINE' | 'SMOOTH_STOP' | 'FUEL_SAVER' | 'NARROW_SQUEEZE';
 }
 
-export type BusModelId = 'RUSTIC_VAN' | 'TURBO_SPRINTER' | 'HIGH_RISER_COASTER' | 'KEKE_NAPEP' | 'HONDA_CIVIC' | 'TOYOTA_TOWNACE' | 'KIA_CARNIVAL' | 'TOYOTA_FORTUNER' | 'POLICE_CAR' | 'ARMY_JEEP';
+export type BusModelId =
+  | 'RUSTIC_VAN'
+  | 'TURBO_SPRINTER'
+  | 'HIGH_RISER_COASTER'
+  | 'KEKE_NAPEP'
+  | 'HONDA_CIVIC'
+  | 'TOYOTA_TOWNACE'
+  | 'KIA_CARNIVAL'
+  | 'TOYOTA_FORTUNER'
+  | 'POLICE_CAR'
+  | 'ARMY_JEEP'
+  | 'TOKUNBO_CRV'
+  | 'BENZ_E'
+  | 'SHARP_DANFO'
+  | 'OSHODI_BEAST'
+  | 'KEKE_EV'
+  | 'BOLT_RIDE';
 
 export interface DeliveryJob {
   id: string;

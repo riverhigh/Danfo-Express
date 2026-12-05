@@ -358,7 +358,10 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
   const peopleAheadCount = hasTicket ? Math.max(0, INITIAL_QUEUE_AHEAD.length - queueIndex) : 3;
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[95] bg-stone-950/92 flex items-center justify-center p-3 sm:p-5 overflow-y-auto pointer-events-auto"
+    >
       <div className="w-full max-w-3xl bg-stone-900 border-2 border-amber-400/70 rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.95)] overflow-hidden flex flex-col max-h-[94vh]">
         {/* TOP HEADER: WALLET VS BANK BALANCE & MODE SWITCHER */}
         <div className="bg-stone-950 border-b border-stone-800 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 shrink-0">

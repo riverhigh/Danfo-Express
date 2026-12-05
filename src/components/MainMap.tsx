@@ -54,7 +54,7 @@ export const MainMap: React.FC<MainMapProps> = ({ isOpen, onClose, onNavigateTo,
   };
 
   return (
-    <div className="absolute inset-0 z-50 bg-stone-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="absolute inset-0 z-50 bg-stone-950/90 flex items-center justify-center p-4">
       {/* Container holding the map UI */}
       <div className="relative w-full max-w-6xl h-[85vh] bg-sky-300 rounded-3xl overflow-hidden shadow-2xl border border-stone-800 flex flex-col">
         {/* Header */}
@@ -149,7 +149,7 @@ export const MainMap: React.FC<MainMapProps> = ({ isOpen, onClose, onNavigateTo,
 
           {/* Selected Location Details Panel */}
           {selectedLoc && (
-            <div className="absolute bottom-3 sm:bottom-6 inset-x-3 sm:inset-x-6 bg-stone-900/95 backdrop-blur-md rounded-2xl border border-stone-700 p-3.5 sm:p-5 shadow-2xl z-30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in slide-in-from-bottom-8">
+            <div className="absolute bottom-3 sm:bottom-6 inset-x-3 sm:inset-x-6 bg-stone-900/95 rounded-2xl border border-stone-700 p-3.5 sm:p-5 shadow-2xl z-30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in slide-in-from-bottom-8">
               <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                 <div className={`w-11 h-11 sm:w-14 sm:h-14 shrink-0 rounded-2xl flex items-center justify-center text-2xl sm:text-3xl shadow-inner border border-stone-800 ${selectedLoc.color}`}>
                   {selectedLoc.icon}

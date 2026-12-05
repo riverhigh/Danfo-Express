@@ -657,33 +657,70 @@ class DanfoSoundEngine {
   }
 
   public playAirBrakeHiss() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.shouldThrottleSfx('airBrake', 260)) return;
     try {
       this.unlockAudio();
       const out = this.getOutputNode();
       if (!this.hasActiveCtx() || !this.ctx || !out) return;
 
       const t = this.ctx.currentTime;
-      const buffer = this.getNoiseBuffer('airBrake', 0.35, (i, sr) => (Math.random() * 2 - 1) * Math.exp(-i / (sr * 0.15)));
-      if (!buffer) return;
-      const noise = this.ctx.createBufferSource();
-      noise.buffer = buffer;
+      // Soft damped brake-pad / hydraulic hush (zero high-frequency snare snap)
+      const buffer = this.getNoiseBuffer(
+        'hydraulicBrake',
+        0.28,
+        (i, sr) => (Math.random() * 2 - 1) * Math.sin(Math.min(1, i / (sr * 0.28)) * Math.PI)
+      );
+      if (buffer) {
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
 
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'highpass';
-      filter.frequency.setValueAtTime(1800, t);
+        const band = this.ctx.createBiquadFilter();
+        band.type = 'bandpass';
+        band.frequency.setValueAtTime(340, t);
+        band.frequency.exponentialRampToValueAtTime(145, t + 0.24);
+        band.Q.setValueAtTime(0.95, t);
 
-      const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.2, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+        const ceiling = this.ctx.createBiquadFilter();
+        ceiling.type = 'lowpass';
+        ceiling.frequency.setValueAtTime(480, t);
 
-      noise.connect(filter);
-      filter.connect(gain);
-      gain.connect(out);
-      this.autoDisconnect(noise, filter, gain);
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, t);
+        nGain.gain.linearRampToValueAtTime(0.075, t + 0.035);
+        nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
 
-      noise.start(t);
-      noise.stop(t + 0.35);
+        noise.connect(band);
+        band.connect(ceiling);
+        ceiling.connect(nGain);
+        nGain.connect(out);
+        this.autoDisconnect(noise, band, ceiling, nGain);
+
+        noise.start(t);
+        noise.stop(t + 0.27);
+      }
+
+      // Subtle low hydraulic caliper settle
+      const thud = this.ctx.createOscillator();
+      const thudFilter = this.ctx.createBiquadFilter();
+      const thudGain = this.ctx.createGain();
+      thud.type = 'triangle';
+      thud.frequency.setValueAtTime(92, t);
+      thud.frequency.exponentialRampToValueAtTime(52, t + 0.11);
+
+      thudFilter.type = 'lowpass';
+      thudFilter.frequency.setValueAtTime(180, t);
+
+      thudGain.gain.setValueAtTime(0.001, t);
+      thudGain.gain.linearRampToValueAtTime(0.065, t + 0.015);
+      thudGain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+
+      thud.connect(thudFilter);
+      thudFilter.connect(thudGain);
+      thudGain.connect(out);
+      this.autoDisconnect(thud, thudFilter, thudGain);
+
+      thud.start(t);
+      thud.stop(t + 0.13);
     } catch {}
   }
 
@@ -792,7 +829,7 @@ class DanfoSoundEngine {
   }
 
   public playBrake() {
-    if (this.isMuted || this.shouldThrottleSfx('brake', 160)) return;
+    if (this.isMuted || this.shouldThrottleSfx('brake', 220)) return;
     try {
       this.unlockAudio();
       const out = this.getOutputNode();
@@ -800,21 +837,27 @@ class DanfoSoundEngine {
 
       const t = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
 
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(1400, t);
-      osc.frequency.exponentialRampToValueAtTime(800, t + 0.2);
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(98, t);
+      osc.frequency.exponentialRampToValueAtTime(54, t + 0.12);
 
-      gain.gain.setValueAtTime(0.08, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(200, t);
 
-      osc.connect(gain);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.07, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+
+      osc.connect(filter);
+      filter.connect(gain);
       gain.connect(out);
-      this.autoDisconnect(osc, gain);
+      this.autoDisconnect(osc, filter, gain);
 
       osc.start(t);
-      osc.stop(t + 0.22);
+      osc.stop(t + 0.15);
     } catch {}
   }
 
@@ -902,6 +945,13 @@ class DanfoSoundEngine {
     try {
       this.activeVehicleId = vehicleId;
       const isKeke = vehicleId === 'KEKE_NAPEP';
+      const isElectric = vehicleId === 'KEKE_EV' || vehicleId === 'BOLT_RIDE';
+      const isLuxury =
+        vehicleId === 'BENZ_E' ||
+        vehicleId === 'TOKUNBO_CRV' ||
+        vehicleId === 'TOYOTA_FORTUNER' ||
+        vehicleId === 'KIA_CARNIVAL' ||
+        vehicleId === 'HONDA_CIVIC';
       const t = this.ctx.currentTime;
 
       this.engineOsc = this.ctx.createOscillator();
@@ -912,24 +962,30 @@ class DanfoSoundEngine {
       this.engineFilter = this.ctx.createBiquadFilter();
       this.engineGain = this.ctx.createGain();
 
-      // Keke Napep: single-cylinder putt-putt (~48–55 Hz base + filter pulse LFO)
-      // Danfo Bus: deeper diesel rumble (~28–35 Hz sub-bass + midrange rattle)
-      this.engineOsc.type = 'sawtooth';
+      // Keke Napep: single-cylinder putt-putt
+      // Luxury Cars: smooth refined V6/inline-6 twin harmonic purr (no diesel rattle)
+      // EV: subtle futuristic inverter hum
+      // Danfo Bus: deeper diesel rumble
+      this.engineOsc.type = isElectric ? 'sine' : isLuxury ? 'triangle' : 'sawtooth';
       this.engineSubOsc.type = 'sine';
       this.engineLfoOsc.type = 'sine';
 
-      this.engineOsc.frequency.setValueAtTime(isKeke ? 50 : 62, t);
-      this.engineSubOsc.frequency.setValueAtTime(isKeke ? 25 : 31, t);
-      this.engineLfoOsc.frequency.setValueAtTime(isKeke ? 16 : 11, t);
-      this.engineLfoGain.gain.setValueAtTime(isKeke ? 75 : 42, t);
+      this.engineOsc.frequency.setValueAtTime(isKeke ? 50 : isElectric ? 140 : isLuxury ? 76 : 62, t);
+      this.engineSubOsc.frequency.setValueAtTime(isKeke ? 25 : isElectric ? 70 : isLuxury ? 38 : 31, t);
+      this.engineLfoOsc.frequency.setValueAtTime(isKeke ? 16 : isElectric ? 6 : isLuxury ? 4 : 11, t);
+      this.engineLfoGain.gain.setValueAtTime(isKeke ? 75 : isElectric ? 8 : isLuxury ? 12 : 42, t);
 
       this.engineFilter.type = 'lowpass';
-      this.engineFilter.frequency.setValueAtTime(isKeke ? 210 : 165, t);
-      this.engineFilter.Q.setValueAtTime(isKeke ? 1.4 : 0.9, t);
+      this.engineFilter.frequency.setValueAtTime(isKeke ? 210 : isElectric ? 320 : isLuxury ? 240 : 165, t);
+      this.engineFilter.Q.setValueAtTime(isKeke ? 1.4 : isLuxury ? 0.7 : 0.9, t);
 
-      this.engineSubGain.gain.setValueAtTime(isKeke ? 0.45 : 0.85, t);
+      this.engineSubGain.gain.setValueAtTime(isKeke ? 0.45 : isElectric ? 0.35 : isLuxury ? 0.72 : 0.85, t);
       this.engineGain.gain.setValueAtTime(0.001, t);
-      this.engineGain.gain.setTargetAtTime(this.isMuted ? 0 : isKeke ? 0.055 : 0.068, t, 0.06);
+      this.engineGain.gain.setTargetAtTime(
+        this.isMuted ? 0 : isKeke ? 0.055 : isElectric ? 0.028 : isLuxury ? 0.052 : 0.068,
+        t,
+        0.06
+      );
 
       this.engineOsc.connect(this.engineFilter);
       this.engineSubOsc.connect(this.engineSubGain);
@@ -998,11 +1054,47 @@ class DanfoSoundEngine {
       this.lastEngineVehicleId = vehicleId;
 
       const t = this.ctx.currentTime;
-      const normSpeed = Math.max(0, Math.min(130, speedKmH));
+      const normSpeed = Math.max(0, Math.min(220, speedKmH));
       const isKeke = vehicleId === 'KEKE_NAPEP';
+      const isElectric = vehicleId === 'KEKE_EV' || vehicleId === 'BOLT_RIDE';
+      const isLuxury =
+        vehicleId === 'BENZ_E' ||
+        vehicleId === 'TOKUNBO_CRV' ||
+        vehicleId === 'TOYOTA_FORTUNER' ||
+        vehicleId === 'KIA_CARNIVAL' ||
+        vehicleId === 'HONDA_CIVIC';
       const revLift = isRevving ? 1 : 0;
 
-      if (isKeke) {
+      if (isElectric) {
+        const evRatio = Math.max(0, Math.min(1, normSpeed / 85));
+        const targetOsc = 135 + evRatio * 240 + revLift * 45;
+        this.engineOsc.frequency.setTargetAtTime(targetOsc, t, 0.05);
+        this.engineSubOsc.frequency.setTargetAtTime(targetOsc * 0.5, t, 0.05);
+        this.engineLfoOsc.frequency.setTargetAtTime(6 + evRatio * 8, t, 0.05);
+        this.engineLfoGain.gain.setTargetAtTime(6, t, 0.05);
+        this.engineFilter.frequency.setTargetAtTime(300 + evRatio * 340, t, 0.05);
+        this.engineGain.gain.setTargetAtTime(0.02 + evRatio * 0.026 + revLift * 0.01, t, 0.05);
+      } else if (isLuxury) {
+        // Silky multi-speed luxury V6 / Twin-Turbo purr (Benz E-Class / CR-V / Fortuner / Civic)
+        const isSportBenz = vehicleId === 'BENZ_E' || vehicleId === 'HONDA_CIVIC';
+        const rpmRatio =
+          gear === 'N' || gear === 'P'
+            ? revLift * 0.45
+            : gear === 'R'
+            ? Math.min(1, normSpeed / 30) * 0.4 + revLift * 0.15
+            : Math.min(1, ((normSpeed % 48) / 48) * 0.65 + (normSpeed / 210) * 0.45 + revLift * 0.18);
+        const subFreq = (isSportBenz ? 36 : 34) + rpmRatio * 26 + revLift * 6;
+        const midFreq = subFreq * 2.0;
+        const cutoff = 210 + rpmRatio * 240 + revLift * 75;
+        const targetVol = 0.044 + rpmRatio * 0.028 + revLift * 0.016;
+
+        this.engineOsc.frequency.setTargetAtTime(midFreq, t, 0.05);
+        this.engineSubOsc.frequency.setTargetAtTime(subFreq, t, 0.05);
+        this.engineLfoOsc.frequency.setTargetAtTime(4 + rpmRatio * 6, t, 0.05);
+        this.engineLfoGain.gain.setTargetAtTime(10 + rpmRatio * 14, t, 0.05);
+        this.engineFilter.frequency.setTargetAtTime(cutoff, t, 0.05);
+        this.engineGain.gain.setTargetAtTime(targetVol, t, 0.05);
+      } else if (isKeke) {
         // Keke Napep: lightweight high-pitched single-cylinder putt-putt (48-55 Hz idle -> smooth climb on REV & km/h)
         if (gear === 'R') {
           const revRatio = Math.max(0, Math.min(1, normSpeed / 25));

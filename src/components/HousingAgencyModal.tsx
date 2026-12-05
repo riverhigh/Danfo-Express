@@ -38,7 +38,7 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[95] bg-stone-950/90 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto"
+      className="fixed inset-0 z-[95] bg-stone-950/92 flex items-center justify-center p-4 pointer-events-auto"
     >
       <div className="w-full max-w-md bg-stone-900 border-2 border-amber-400/80 rounded-3xl p-5 shadow-2xl space-y-4 max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}

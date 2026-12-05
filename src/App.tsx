@@ -66,6 +66,7 @@ import { BankBuilding2D, BankingHallMode } from './components/BankBuilding2D';
 import { StoryIntroCutscene, StoryCutsceneMode } from './components/StoryIntroCutscene';
 import { IncomingCallModal } from './components/IncomingCallModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { Dealership } from './components/Dealership';
 import {
   Trophy,
   Volume2,
@@ -282,6 +283,7 @@ export default function App() {
   const [isAjoOpen, setIsAjoOpen] = useState<boolean>(false);
   const [isHome2DOpen, setIsHome2DOpen] = useState<boolean>(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState<boolean>(false);
+  const [isDealershipOpen, setIsDealershipOpen] = useState<boolean>(false);
 
   // 2D Banking Hall & POS Stand
   const [isBankModalOpen, setIsBankModalOpen] = useState<boolean>(false);
@@ -1592,7 +1594,7 @@ export default function App() {
       nextBus.upgrades = { ...nextBus.upgrades, ...(saveData.busUpgrades || {}) };
       nextBus.durability = saveData.busDurability ?? 100;
       nextBus.passengers = [];
-      const isKeke = vId === 'KEKE_NAPEP';
+      const isKeke = vId === 'KEKE_NAPEP' || vId === 'KEKE_EV' || vId === 'BOLT_RIDE';
 
       updateSave({ selectedBusId: vId });
       setGameState((prev) => ({
@@ -1609,6 +1611,47 @@ export default function App() {
       addFeedMessage(`🚘 GARAGE: Switched active ride to ${nextBus.name} (${nextBus.capacity} seats).`);
     },
     [isDanfoOverdue, saveData.busUpgrades, saveData.busDurability, updateSave, addFeedMessage]
+  );
+
+  const handlePurchaseVehicle = useCallback(
+    (vehicle: { id: string; name: string; price: number }) => {
+      if (walletNaira < vehicle.price) {
+        addFeedMessage(`⚠️ Insufficient wallet cash for ${vehicle.name}.`);
+        return;
+      }
+      const nextWallet = Math.max(0, walletNaira - vehicle.price);
+      const nextOwned = Array.from(
+        new Set([...(saveData.ownedVehicles || ['KEKE_NAPEP']), vehicle.id])
+      ) as BusModelId[];
+      const targetId = (BUS_PRESETS[vehicle.id] ? vehicle.id : 'HONDA_CIVIC') as BusModelId;
+      const baseBus = BUS_PRESETS[targetId] || BUS_PRESETS.HONDA_CIVIC;
+      const nextBus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
+      nextBus.id = targetId;
+      nextBus.upgrades = { ...nextBus.upgrades, ...(saveData.busUpgrades || {}) };
+      nextBus.durability = 100;
+      nextBus.passengers = [];
+      const isKeke = targetId === 'KEKE_NAPEP' || targetId === 'KEKE_EV' || targetId === 'BOLT_RIDE';
+
+      updateSave({
+        walletNaira: nextWallet,
+        ownedVehicles: nextOwned,
+        selectedBusId: targetId,
+        busDurability: 100,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bus: nextBus,
+        conductor: {
+          ...prev.conductor,
+          hasConductor: !isKeke,
+          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
+          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
+        },
+      }));
+      addFeedMessage(`🚘 LADIPO AUTO SALES: Bought & equipped ${vehicle.name}!`);
+    },
+    [walletNaira, saveData.ownedVehicles, saveData.busUpgrades, updateSave, addFeedMessage]
   );
 
   // Start 3D Mission (Locked until Story Mode completes)
@@ -2384,7 +2427,19 @@ export default function App() {
                 <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b border-stone-800/80 pb-4 sm:pb-5">
                   <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                     <div className="w-12 h-12 sm:w-16 sm:h-16 shrink-0 rounded-2xl bg-amber-400 border-2 border-amber-200 flex items-center justify-center text-2xl sm:text-3xl shadow-lg">
-                      {selectedBusId === 'KEKE_NAPEP' ? '🛺' : '🚌'}
+                      {selectedBusId === 'KEKE_NAPEP' || selectedBusId === 'KEKE_EV'
+                        ? '🛺'
+                        : selectedBusId === 'BOLT_RIDE'
+                        ? '🛵'
+                        : selectedBusId === 'BENZ_E'
+                        ? '🚘'
+                        : selectedBusId === 'TOKUNBO_CRV' || selectedBusId === 'TOYOTA_FORTUNER' || selectedBusId === 'KIA_CARNIVAL' || selectedBusId === 'ARMY_JEEP'
+                        ? '🚙'
+                        : selectedBusId === 'HONDA_CIVIC'
+                        ? '🚗'
+                        : selectedBusId === 'POLICE_CAR'
+                        ? '🚔'
+                        : '🚌'}
                     </div>
                     <div className="min-w-0">
                       <div className="text-[10px] sm:text-xs font-mono font-bold text-amber-400 tracking-wide">
@@ -2400,6 +2455,14 @@ export default function App() {
                   </div>
 
                   <div className="flex items-center gap-2.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setIsDealershipOpen(true)}
+                      className="px-3.5 py-2.5 rounded-2xl bg-stone-950 hover:bg-stone-800 border border-emerald-400/50 text-emerald-300 font-mono font-black text-xs flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <span>🚘</span>
+                      <span>SHOWROOM</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setIsLeaderboardOpen(true)}
@@ -2507,7 +2570,21 @@ export default function App() {
                           >
                             <div className="min-w-0">
                               <div className="font-bold text-xs flex items-center gap-1.5 truncate">
-                                <span>{vId === 'KEKE_NAPEP' ? '🛺' : '🚌'}</span>
+                                <span>
+                                  {vId === 'KEKE_NAPEP' || vId === 'KEKE_EV'
+                                    ? '🛺'
+                                    : vId === 'BOLT_RIDE'
+                                    ? '🛵'
+                                    : vId === 'BENZ_E'
+                                    ? '🚘'
+                                    : vId === 'TOKUNBO_CRV' || vId === 'TOYOTA_FORTUNER' || vId === 'KIA_CARNIVAL' || vId === 'ARMY_JEEP'
+                                    ? '🚙'
+                                    : vId === 'HONDA_CIVIC'
+                                    ? '🚗'
+                                    : vId === 'POLICE_CAR'
+                                    ? '🚔'
+                                    : '🚌'}
+                                </span>
                                 <span className="truncate">{preset.name}</span>
                               </div>
                               <div className="text-[11px] font-mono text-stone-400 mt-0.5">
@@ -3743,6 +3820,9 @@ export default function App() {
         onNavigateTo={(loc) => {
           if (loc.type === 'MARKET') {
             setIsKoloOpen(true);
+          } else if (loc.type === 'DEALERSHIP') {
+            setIsDealershipOpen(true);
+            return;
           } else if (loc.type === 'GARAGE') {
             addFeedMessage('🔧 GPS NOTE: Pull into any Mechanic Yard along the expressway curb (wrench icon on MiniMap) to repair or tune your ride!');
             return;
@@ -3770,6 +3850,15 @@ export default function App() {
           }
           addFeedMessage(`📍 Selected ${loc.name}`);
         }}
+      />
+
+      <Dealership
+        isOpen={isDealershipOpen}
+        onClose={() => setIsDealershipOpen(false)}
+        walletNaira={walletNaira}
+        streetCred={streetCred}
+        ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+        onPurchase={handlePurchaseVehicle}
       />
 
       {/* KOLO POT */}

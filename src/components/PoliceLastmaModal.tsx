@@ -27,15 +27,27 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
   onTriggerTestTow,
   addFeedMessage,
 }) => {
+  const safeWallet = Number.isFinite(Number(walletNaira)) ? Math.max(0, Number(walletNaira)) : 0;
+  const safeFine = Number.isFinite(Number(impoundFineDue)) ? Math.max(0, Number(impoundFineDue)) : 0;
   const [activeTab, setActiveTab] = useState<'DESK' | 'IMPOUND' | 'CLEARANCE'>('DESK');
   const [officerDialogue, setOfficerDialogue] = useState<string>(
-    'Marshal Balogun: "Oga driver! Park your Danfo properly. If you block the road outside the extended bus stops, our heavy tow truck will bring you here!"'
+    'Marshal Balogun: "Oga driver! Park your vehicle properly. If you block the expressway outside designated stops, our heavy tow truck will bring you here!"'
   );
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setActiveTab(safeFine > 0 ? 'IMPOUND' : 'DESK');
+    }
+  }, [isOpen, safeFine]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[95] flex items-center justify-center p-3 bg-black/90 pointer-events-auto"
+    >
       <div className="relative w-full max-w-lg bg-stone-950 border-2 border-stone-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Top Header: Police Navy (Left) & LASTMA Wine (Right) */}
         <div className="bg-gradient-to-r from-blue-950 via-stone-900 to-rose-950 p-4 border-b border-stone-800 flex items-center justify-between shrink-0">
@@ -57,22 +69,23 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
             </div>
           </div>
           <button
-            onClick={onClose}
-            className="p-2 rounded-xl bg-stone-900/80 border border-stone-700 hover:bg-stone-800 text-stone-300 hover:text-white transition-colors"
+            type="button"
+            onClick={() => onClose?.()}
+            className="p-2 rounded-xl bg-stone-900/80 border border-stone-700 hover:bg-stone-800 text-stone-300 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Officer Uniform Visual Badges */}
-        <div className="bg-stone-900/90 px-4 py-2 border-b border-stone-800 flex items-center justify-between text-[10.5px]">
-          <div className="flex items-center gap-2">
+        <div className="bg-stone-900/90 px-4 py-2 border-b border-stone-800 flex items-center justify-between gap-2 flex-wrap text-[10.5px]">
+          <div className="flex items-center gap-2 flex-wrap">
             {/* LASTMA Officer badge (Cream & Wine) */}
             <div className="flex items-center gap-1.5 bg-rose-950/70 border border-rose-500/50 rounded-lg px-2 py-1">
               <span className="w-3 h-3 rounded-full bg-[#fef08a] border border-[#881337] flex items-center justify-center text-[7px] font-black text-[#881337]">
                 L
               </span>
-              <span className="text-rose-200 font-bold">Marshal Balogun (Cream & Wine Lines)</span>
+              <span className="text-rose-200 font-bold">Marshal Balogun (LASTMA)</span>
             </div>
 
             {/* Police Officer badge */}
@@ -80,20 +93,21 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
               <span className="w-3 h-3 rounded-full bg-blue-600 border border-blue-300 text-[7px] text-white font-bold flex items-center justify-center">
                 P
               </span>
-              <span className="text-sky-200 font-bold">Officer Adebayo (NPF Patrol)</span>
+              <span className="text-sky-200 font-bold">Officer Adebayo (NPF)</span>
             </div>
           </div>
 
           <div className="text-[10px] font-mono text-emerald-400 font-bold">
-            💰 ₦{walletNaira.toLocaleString()}
+            💰 ₦{safeWallet.toLocaleString()}
           </div>
         </div>
 
         {/* Navigation Tabs */}
         <div className="grid grid-cols-3 bg-stone-950 border-b border-stone-800 text-[11px] font-['Bungee'] shrink-0">
           <button
+            type="button"
             onClick={() => setActiveTab('DESK')}
-            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1.5 ${
+            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'DESK'
                 ? 'border-amber-400 text-amber-400 bg-stone-900/50'
                 : 'border-transparent text-stone-400 hover:text-white'
@@ -102,21 +116,23 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
             <span>👮 COUNTER</span>
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('IMPOUND')}
-            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1.5 relative ${
+            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1.5 relative cursor-pointer ${
               activeTab === 'IMPOUND'
                 ? 'border-rose-500 text-rose-400 bg-stone-900/50'
                 : 'border-transparent text-stone-400 hover:text-white'
             }`}
           >
             <span>🏗️ IMPOUND YARD</span>
-            {impoundFineDue > 0 && (
+            {safeFine > 0 && (
               <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping absolute top-2 right-2" />
             )}
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('CLEARANCE')}
-            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1.5 ${
+            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'CLEARANCE'
                 ? 'border-emerald-400 text-emerald-400 bg-stone-900/50'
                 : 'border-transparent text-stone-400 hover:text-white'
@@ -134,7 +150,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
             <div className="flex-1">
               <div className="text-[9px] font-mono uppercase text-amber-400 font-black">STATION INTERCOM</div>
               <p className="text-xs text-stone-200 italic leading-snug mt-0.5 font-medium">
-                "{officerDialogue}"
+                &ldquo;{officerDialogue}&rdquo;
               </p>
             </div>
           </div>
@@ -153,7 +169,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                   </span>
                 </div>
                 <p className="text-[10.5px] text-stone-300 leading-relaxed">
-                  The Joint Nigeria Police Force & LASTMA Task Force enforces expressway order:
+                  The Joint Nigeria Police Force &amp; LASTMA Task Force enforces expressway order:
                   <br />• <strong>Bus Stop Rules:</strong> Always pull cleanly into the newly extended 22m bus stop curbs. Picking passengers in outer expressway lanes attracts instant towing.
                   <br />• <strong>Pedestrian Safety:</strong> Hitting pedestrians crossing near roundabouts triggers immediate impoundment to this yard!
                   <br />• <strong>One-Way Driving:</strong> Driving against traffic flow is strictly prohibited.
@@ -163,14 +179,15 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
               {/* Action Buttons */}
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <button
+                  type="button"
                   onClick={() => {
-                    soundEngine.playCoin();
+                    try { soundEngine.playCoin(); } catch {}
                     setOfficerDialogue(
                       'Marshal Balogun: "Well done driver. Make sure your brake fluid is filled. Our LASTMA officers in wine stripes are watching every junction!"'
                     );
-                    addFeedMessage('👮 Officer Adebayo inspected your Danfo vehicle registration: Verified OK!');
+                    addFeedMessage?.('👮 Officer Adebayo inspected your vehicle particulars: Verified OK!');
                   }}
-                  className="p-3 bg-stone-900 hover:bg-stone-800 border border-stone-700 rounded-xl text-left transition-all active:scale-95 flex flex-col gap-1"
+                  className="p-3 bg-stone-900 hover:bg-stone-800 border border-stone-700 rounded-xl text-left transition-all active:scale-95 flex flex-col gap-1 cursor-pointer"
                 >
                   <div className="flex items-center gap-1.5 text-xs font-bold text-sky-300">
                     <CheckCircle2 className="w-3.5 h-3.5" />
@@ -180,20 +197,21 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => {
-                    soundEngine.playSiren();
                     setOfficerDialogue(
                       'Officer Adebayo: "Attention all patrol units! LASTMA Tow Truck Unit 04 dispatched on highway drill!"'
                     );
-                    onTriggerTestTow();
+                    onTriggerTestTow?.();
+                    setActiveTab('IMPOUND');
                   }}
-                  className="p-3 bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/50 rounded-xl text-left transition-all active:scale-95 flex flex-col gap-1"
+                  className="p-3 bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/50 rounded-xl text-left transition-all active:scale-95 flex flex-col gap-1 cursor-pointer"
                 >
                   <div className="flex items-center gap-1.5 text-xs font-bold text-rose-300">
                     <Truck className="w-3.5 h-3.5" />
                     <span>Test LASTMA Towing</span>
                   </div>
-                  <p className="text-[9.5px] text-stone-400">Simulate vehicle impoundment & tow drill</p>
+                  <p className="text-[9.5px] text-stone-400">Simulate vehicle impoundment &amp; tow drill</p>
                 </button>
               </div>
             </div>
@@ -202,7 +220,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
           {/* TAB 2: IMPOUND YARD & TOW DESK */}
           {activeTab === 'IMPOUND' && (
             <div className="space-y-3">
-              {impoundFineDue > 0 ? (
+              {safeFine > 0 ? (
                 <div className="bg-rose-950/70 border-2 border-rose-500 rounded-2xl p-4 shadow-xl flex flex-col gap-3">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center text-xl shrink-0">
@@ -221,29 +239,30 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                   <div className="bg-stone-950/80 p-3 rounded-xl border border-stone-800 flex items-center justify-between text-xs font-mono">
                     <span className="text-stone-300">Official Release Bail Fine:</span>
                     <span className="text-rose-400 font-black text-base">
-                      ₦{impoundFineDue.toLocaleString()}
+                      ₦{safeFine.toLocaleString()}
                     </span>
                   </div>
 
                   <button
+                    type="button"
                     onClick={() => {
-                      if (walletNaira < impoundFineDue) {
-                        addFeedMessage(`⚠️ Insufficient funds! You need ₦${impoundFineDue.toLocaleString()} to release your Danfo.`);
+                      if (safeWallet < safeFine) {
+                        addFeedMessage?.(`⚠️ Insufficient funds! You need ₦${safeFine.toLocaleString()} to release your vehicle.`);
                         return;
                       }
-                      onPayImpoundFine(impoundFineDue);
+                      onPayImpoundFine?.(safeFine);
                       setOfficerDialogue(
-                        'Marshal Balogun: "Fine settled! Your Danfo steering keys are released from Bay 4. Drive carefully and avoid repeat offenses!"'
+                        'Marshal Balogun: "Fine settled! Your keys are released from Bay 4. Drive carefully and avoid repeat offenses!"'
                       );
                     }}
-                    disabled={walletNaira < impoundFineDue}
+                    disabled={safeWallet < safeFine}
                     className={`w-full py-3 rounded-xl font-['Bungee'] text-xs transition-all shadow-lg flex items-center justify-center gap-2 ${
-                      walletNaira >= impoundFineDue
-                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-stone-950 active:scale-95'
+                      safeWallet >= safeFine
+                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-stone-950 active:scale-95 cursor-pointer'
                         : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                     }`}
                   >
-                    <span>💳 PAY ₦{impoundFineDue.toLocaleString()} FINE & RELEASE VEHICLE</span>
+                    <span>💳 PAY ₦{safeFine.toLocaleString()} FINE &amp; RELEASE VEHICLE</span>
                   </button>
                 </div>
               ) : (
@@ -253,7 +272,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                   </div>
                   <h4 className="text-sm font-bold text-white">No Vehicles Currently Impounded</h4>
                   <p className="text-[11px] text-stone-300 max-w-sm">
-                    Your Danfo bus is clean and free of pending impound citations. Keep obeying traffic rules and stopping only at designated extended bus shelters!
+                    Your vehicle is clean and free of pending impound citations. Keep obeying traffic rules and stopping only at designated bus shelters!
                   </p>
                 </div>
               )}
@@ -294,7 +313,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                       OFFICIAL LAGOS STATE ENFORCEMENT CERTIFICATE
                     </span>
                     <h4 className="text-sm font-bold text-white">
-                      LASTMA & Police Road Clearance Pass
+                      LASTMA &amp; Police Road Clearance Pass
                     </h4>
                   </div>
                 </div>
@@ -314,24 +333,25 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                 {hasRoadClearancePass ? (
                   <div className="p-3 rounded-xl bg-emerald-950/80 border border-emerald-400 text-center text-emerald-300 text-xs font-['Bungee'] flex items-center justify-center gap-2">
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>OFFICIAL PASS ACTIVE ON DANFO WINDSHIELD (✓ VALID)</span>
+                    <span>OFFICIAL PASS ACTIVE ON WINDSHIELD (✓ VALID)</span>
                   </div>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => {
-                      if (walletNaira < 5000) {
-                        addFeedMessage('⚠️ Need ₦5,000 to purchase official LASTMA Road Clearance Pass.');
+                      if (safeWallet < 5000) {
+                        addFeedMessage?.('⚠️ Need ₦5,000 to purchase official LASTMA Road Clearance Pass.');
                         return;
                       }
-                      onBuyRoadClearancePass();
+                      onBuyRoadClearancePass?.();
                       setOfficerDialogue(
-                        'Marshal Balogun: "Pass issued! Your Danfo has been stamped with official Lagos State traffic clearance. Drive safely!"'
+                        'Marshal Balogun: "Pass issued! Your vehicle has been stamped with official Lagos State traffic clearance. Drive safely!"'
                       );
                     }}
-                    disabled={walletNaira < 5000}
+                    disabled={safeWallet < 5000}
                     className={`w-full py-3 rounded-xl font-['Bungee'] text-xs transition-all shadow-lg flex items-center justify-center gap-2 ${
-                      walletNaira >= 5000
-                        ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950 active:scale-95'
+                      safeWallet >= 5000
+                        ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950 active:scale-95 cursor-pointer'
                         : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                     }`}
                   >
@@ -347,8 +367,9 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
         <div className="bg-stone-900/90 p-3 border-t border-stone-800 flex items-center justify-between shrink-0 text-[10px] font-mono text-stone-400">
           <span>ZONE 2 ENFORCEMENT COMMAND • EXPRESSWAY MILE 620</span>
           <button
-            onClick={onClose}
-            className="px-3 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-white font-bold transition-all"
+            type="button"
+            onClick={() => onClose?.()}
+            className="px-3 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-white font-bold transition-all cursor-pointer"
           >
             EXIT STATION
           </button>
