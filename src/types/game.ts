@@ -1,5 +1,5 @@
 /**
- * Core Game Entities & State Machine Types for Danfo Express
+ * Core Game Entities & State Machine Types for LagosExpress
  */
 
 export type ScreenState = 'MENU' | 'SHIFT_ACTIVE' | 'SHIFT_RESULTS';
@@ -24,27 +24,67 @@ export type PassengerArchetype =
 
 export type LagosDestination = 
   | 'Ikeja Motor Park'
+  | 'Capitol Road Agege'
+  | 'Pen Cinema Agege'
   | 'Mangoro / Cement'
+  | 'Dopemu Underbridge'
+  | 'Ile-Zik'
+  | 'PWD / Ikeja'
   | 'Ikeja Along'
+  | 'Railway Crossing Ikeja'
+  | 'Ladipo Market'
+  | 'Shogunle'
   | 'Ikeja Underbridge'
+  | 'Alade Market'
+  | 'Awolowo House'
+  | 'Anifowoshe'
   | 'Allen Roundabout'
   | 'Opebi / Sheraton'
-  | 'Maryland Mall'
-  | 'Idiroko Maryland'
-  | 'Anthony Village'
-  | 'Gbagada Phase 1'
+  | 'Opebi Link'
+  | 'MMIA Airport Terminal'
+  | 'Bolade Oshodi'
+  | 'Oshodi Oke'
   | 'Oshodi Interchange'
-  | 'Mushin Olosa Market'
+  | 'Charity Oshodi'
+  | 'Cappa Oshodi'
+  | 'Ilupeju Bypass'
+  | 'Town Planning Way'
+  | 'Anthony Village'
+  | 'Idiroko Maryland'
+  | 'Maryland Mall'
+  | 'Mende Maryland'
+  | 'Ojota New Garage'
+  | 'Mile 12 Market'
+  | 'Ketu Bus Stop'
+  | 'Alapere / Gbagada'
+  | 'Gbagada Phase 1'
+  | 'Berger Expressway'
   | 'Obanikoro'
   | 'Palmgrove'
   | 'Onipanu'
   | 'Fadeyi'
+  | 'Mushin Olosa Market'
+  | 'Idi-Oro'
   | 'Jibowu / Yaba'
   | 'Yaba Tech / Sabo'
-  | 'Ojuelegba Underbridge'
+  | 'Empire / Moshalashi'
+  | 'Barracks Bus Stop'
   | 'Stadium Surulere'
+  | 'Bode Thomas'
+  | 'Adeniran Ogunsanya'
+  | 'Tejuosho Market'
+  | 'Ojuelegba Underbridge'
+  | 'Lawanson Junction'
+  | 'Iponri / Alaka'
   | 'Costain Roundabout'
+  | 'National Theatre Iganmu'
+  | 'Eric Moore Junction'
+  | 'Mile 2 Expressway'
+  | 'Festac First Gate'
+  | 'Adeniji Adele'
+  | 'Idumota Market'
   | 'Third Mainland Bridge / Obalende'
+  | 'Obalende Underbridge'
   | 'Lekki Phase 1 Toll Gate'
   | 'CMS Marina Terminal';
 
@@ -170,6 +210,8 @@ export interface JunctionStop {
   stopReached: boolean;
   cleared: boolean;
   side?: 'LEFT' | 'RIGHT' | 'BOTH';
+  xOffsetMeters?: number;
+  isOffCorridor?: boolean;
 }
 
 export interface ConductorProfile {

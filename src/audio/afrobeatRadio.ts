@@ -1,5 +1,5 @@
 /**
- * Procedural Web Audio Afrobeat Radio Engine for Danfo Express
+ * Procedural Web Audio Afrobeat Radio Engine for LagosExpress
  * Plays synthesized Lagos radio stations: Wazobia FM, Eko Fuji Wave, and Highlife Groove.
  */
 

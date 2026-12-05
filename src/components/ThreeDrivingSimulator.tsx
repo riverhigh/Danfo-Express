@@ -782,7 +782,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   useEffect(() => {
     const storyActive = Boolean(gameState.tutorialSafehouse?.active);
-    simRef.current.targetDistance = gameState.targetDistanceMeters || 15000;
+    simRef.current.targetDistance = gameState.targetDistanceMeters || 5800;
     simRef.current.distanceTraveled = gameState.distanceTraveledMeters || (storyActive ? 2.0 : 0);
     if ((gameState.distanceTraveledMeters || 0) < 10) {
       simRef.current.laneOffset = storyActive ? 21.5 : -19.5;
@@ -1215,9 +1215,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     }
 
     const juncs = snap.junctions || [];
-    const nearStop = juncs.find((j) => Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= 65);
+    const matchesStopXZ = (j: JunctionStop, maxDist: number) => {
+      if (j.isOffCorridor) {
+        return Math.hypot(sim.laneOffset - (j.xOffsetMeters || 0), j.distanceMarkerMeters - sim.distanceTraveled) <= maxDist;
+      }
+      return Math.abs(sim.laneOffset) <= 28 && Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= maxDist;
+    };
+    const nearStop = juncs.find((j) => matchesStopXZ(j, 65));
     const upcomingStop =
-      juncs.find((j) => j.distanceMarkerMeters > sim.distanceTraveled - 16) ||
+      juncs.find((j) =>
+        j.isOffCorridor
+          ? sim.laneOffset < -22 && Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= 130
+          : j.distanceMarkerMeters > sim.distanceTraveled - 16
+      ) ||
       juncs[sim.activeJunctionIndex] ||
       juncs[juncs.length - 1];
     const targetStop = nearStop || upcomingStop;
@@ -1330,7 +1340,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
     } else {
       // Case B: Between stops -> luck-based roadside hail when rolling slowly (<35 km/h)
-      const downstreamStops = juncs.filter((j) => j.distanceMarkerMeters > sim.distanceTraveled + 90);
+      const downstreamStops = juncs.filter((j) => !j.isOffCorridor && j.distanceMarkerMeters > sim.distanceTraveled + 90);
       const canHailRoadsideNow =
         sim.speed <= 35 &&
         downstreamStops.length > 0 &&
@@ -1340,7 +1350,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       if (luckyHail) {
         shoutHailCooldownRef.current = now;
-        const destStop = downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))];
+        const destStop = downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))];
         const hailFare = Math.max(
           300,
           Math.round(((activeShortcutMetaRef.current ? 400 : 300) * onlineFareMult) / 50) * 50
@@ -1682,8 +1692,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       lookRef.current.pitch = -0.04;
 
       const currentDist = simRef.current.distanceTraveled;
-      const nearJunction = gameState.junctions.find(
-        (j) => Math.abs(j.distanceMarkerMeters - currentDist) <= 18
+      const currentX = simRef.current.laneOffset;
+      const nearJunction = gameState.junctions.find((j) =>
+        j.isOffCorridor
+          ? Math.hypot(currentX - (j.xOffsetMeters || 0), j.distanceMarkerMeters - currentDist) <= 22
+          : Math.abs(currentX) <= 28 && Math.abs(j.distanceMarkerMeters - currentDist) <= 18
       );
       const nearGas = (gameState.gasStations || []).find(
         (g) => Math.abs(g.distanceMarkerMeters - currentDist) <= 22
@@ -1789,8 +1802,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     soundEngine.playBootDoorSound(nextBoot === 'OPEN');
     if (nextBoot === 'OPEN') {
       const currentDist = simRef.current.distanceTraveled;
+      const currentX = simRef.current.laneOffset;
       const snap = gameStateRef.current;
-      const nearJ = snap.junctions.find((j) => Math.abs(j.distanceMarkerMeters - currentDist) <= 28);
+      const nearJ = snap.junctions.find((j) =>
+        j.isOffCorridor
+          ? Math.hypot(currentX - (j.xOffsetMeters || 0), j.distanceMarkerMeters - currentDist) <= 32
+          : Math.abs(currentX) <= 28 && Math.abs(j.distanceMarkerMeters - currentDist) <= 28
+      );
       if (nearJ && !luggageClaimedStopsRef.current[nearJ.uid] && (snap.bus.passengers?.length || 0) > 0) {
         luggageClaimedStopsRef.current[nearJ.uid] = true;
         const luggageFee = 300;
@@ -2966,11 +2984,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           ) {
             streetHailCooldownRef.current = 11;
             const downstreamStops = (currentGameState.junctions || []).filter(
-              (j) => j.distanceMarkerMeters > sim.distanceTraveled + 120
+              (j) => !j.isOffCorridor && j.distanceMarkerMeters > sim.distanceTraveled + 120
             );
             const targetStop =
               downstreamStops.length > 0
-                ? downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))]
+                ? downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))]
                 : currentGameState.junctions[currentGameState.junctions.length - 1];
             if (targetStop) {
               const mpNowHail = useMultiplayerStore.getState();
@@ -3360,14 +3378,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       let nearJunc: JunctionStop | undefined = undefined;
       let closestAbsDist = Infinity;
       for (const j of juncs) {
-        const d = Math.abs(j.distanceMarkerMeters - sim.distanceTraveled);
-        if (d <= 55 && d < closestAbsDist) {
-          closestAbsDist = d;
-          nearJunc = j;
+        if (j.isOffCorridor) {
+          const d = Math.hypot(sim.laneOffset - (j.xOffsetMeters || 0), j.distanceMarkerMeters - sim.distanceTraveled);
+          if (d <= 55 && d < closestAbsDist) {
+            closestAbsDist = d;
+            nearJunc = j;
+          }
+        } else if (Math.abs(sim.laneOffset) <= 28) {
+          const d = Math.abs(j.distanceMarkerMeters - sim.distanceTraveled);
+          if (d <= 55 && d < closestAbsDist) {
+            closestAbsDist = d;
+            nearJunc = j;
+          }
         }
       }
 
-      const upcomingIdx = juncs.findIndex((j) => j.distanceMarkerMeters > sim.distanceTraveled - 16);
+      const upcomingIdx = juncs.findIndex((j) =>
+        j.isOffCorridor
+          ? sim.laneOffset < -22 && Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= 130
+          : j.distanceMarkerMeters > sim.distanceTraveled - 16
+      );
       if (upcomingIdx !== -1 && upcomingIdx !== sim.activeJunctionIndex) {
         sim.activeJunctionIndex = upcomingIdx;
       }
@@ -3387,7 +3417,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 (p.destination && j.name.toLowerCase().includes(p.destination.toLowerCase()))
           );
           if (!destJ) continue;
-          const distToStop = Math.abs(destJ.distanceMarkerMeters - sim.distanceTraveled);
+          const distToStop = destJ.isOffCorridor
+            ? Math.hypot(sim.laneOffset - (destJ.xOffsetMeters || 0), destJ.distanceMarkerMeters - sim.distanceTraveled)
+            : Math.abs(sim.laneOffset) <= 32
+            ? Math.abs(destJ.distanceMarkerMeters - sim.distanceTraveled)
+            : Infinity;
           if (distToStop <= 55 && (sim.speed <= 48 || sim.doorState === 'OPEN' || sim.isSteppedDown)) {
             matchedDrops.push({ p, stop: destJ });
           }
@@ -3472,7 +3506,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
 
       if (nearJunc && !isStoryDriveActive) {
-        const distToJunc = nearJunc.distanceMarkerMeters - sim.distanceTraveled;
+        const distToJunc = nearJunc.isOffCorridor
+          ? Math.hypot(sim.laneOffset - (nearJunc.xOffsetMeters || 0), nearJunc.distanceMarkerMeters - sim.distanceTraveled)
+          : nearJunc.distanceMarkerMeters - sim.distanceTraveled;
         const isAtStop = Math.abs(distToJunc) <= 45 && sim.speed <= 24;
         const currIndexInList = juncs.findIndex((j) => j.uid === nearJunc!.uid);
         const hasDownstreamStops = currIndexInList >= 0 && currIndexInList < juncs.length - 1;
@@ -3639,7 +3675,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               const seatsUsed = remainingPassengers.length;
               let remainingWaiting = activeJ.waitingPassengersCount;
               const currJIdx = currentGameState.junctions.findIndex((j) => j.uid === activeJ.uid);
-              const downstreamStops = currentGameState.junctions.slice(currJIdx + 1);
+              const downstreamStops = currentGameState.junctions
+                .slice(currJIdx + 1)
+                .filter((j) => !j.isOffCorridor);
               let blockedForBoot = false;
               let newlyBoarded: Passenger | null = null;
 
@@ -3712,7 +3750,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     setBootCargoPrompt(null);
                   }
 
-                  const targetStop = downstreamStops[Math.floor(Math.random() * Math.min(3, downstreamStops.length))];
+                  const targetStop = downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))];
                   const stopBaseFare = Math.max(300, activeJ.averageFare || 300);
                   const tripFareMult = currentGameState.activeShift.fareMultiplier || 1.0;
                   const bargainMult = fareBargainModeRef.current === 'SURGE_BARGAIN' ? 1.2 : 1.0;
@@ -3904,6 +3942,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 (p.destination && j.name.toLowerCase().includes(p.destination.toLowerCase()))
           );
           if (!destJ) return false;
+          if (destJ.isOffCorridor) return false;
           if ((sim.doorState === 'OPEN' || sim.speed <= 48 || sim.isSteppedDown) && Math.abs(sim.distanceTraveled - destJ.distanceMarkerMeters) <= 70) {
             return false;
           }
@@ -4905,9 +4944,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <div className="flex flex-col items-start gap-1.5 min-w-0 flex-1 max-w-[calc(100%-108px)] sm:max-w-[300px] pointer-events-auto">
                 {/* Unified Compact Navigation Card: Destination · Turn/Side-St · At-Stop */}
                 {(() => {
+                  const currentX = simRef.current.laneOffset;
                   const nearJ =
                     !gameState.tutorialSafehouse?.active && !activeGasStation && !activeShop && !isSteppedDown
-                      ? gameState.junctions.find((j) => Math.abs(j.distanceMarkerMeters - currentDist) <= 28)
+                      ? gameState.junctions.find((j) =>
+                          j.isOffCorridor
+                            ? Math.hypot(currentX - (j.xOffsetMeters || 0), j.distanceMarkerMeters - currentDist) <= 32
+                            : Math.abs(currentX) <= 28 && Math.abs(j.distanceMarkerMeters - currentDist) <= 28
+                        )
                       : undefined;
                   const dropOffsCount = nearJ
                     ? (gameState.bus.passengers || []).filter((p) =>
@@ -6217,7 +6261,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* On-Foot Interaction Prompt (Positioned cleanly above Walk Action Bar, never overlapping Top HUD/Waybill) */}
       {!hideDrivingHud && isSteppedDown && !activeNpc && !walkInteractTarget && (() => {
-        const nearJ = gameState.junctions.find((j) => Math.abs(j.distanceMarkerMeters - currentDist) <= 18);
+        const currentX = simRef.current.laneOffset;
+        const nearJ = gameState.junctions.find((j) =>
+          j.isOffCorridor
+            ? Math.hypot(currentX - (j.xOffsetMeters || 0), j.distanceMarkerMeters - currentDist) <= 22
+            : Math.abs(currentX) <= 28 && Math.abs(j.distanceMarkerMeters - currentDist) <= 18
+        );
         const nearG = (gameState.gasStations || []).find((g) => Math.abs(g.distanceMarkerMeters - currentDist) <= 22);
         if (nearJ) {
           return (

@@ -28,7 +28,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, Error
     if (this.state.hasError) {
       return (
         <div style={{ padding: '20px', background: '#1c1917', color: '#f5f5f4', minHeight: '100vh', fontFamily: 'monospace', overflow: 'auto' }}>
-          <h2 style={{ color: '#facc15' }}>Danfo Express encountered an error</h2>
+          <h2 style={{ color: '#facc15' }}>LagosExpress encountered an error</h2>
           <button
             type="button"
             onClick={() => window.location.reload()}

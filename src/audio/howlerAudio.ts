@@ -1,7 +1,7 @@
 import { Howl, Howler } from 'howler';
 
 /**
- * HowlerAudioEngine — Enterprise Multi-Channel & Spatial Sound Architecture for Danfo Express
+ * HowlerAudioEngine — Enterprise Multi-Channel & Spatial Sound Architecture for LagosExpress
  * Powered by Howler.js:
  * - High-throughput sound effect pooling without clipping on mobile iOS/Android browsers
  * - 3D/Spatial audio positioning for street hawkers, oncoming trucks, and passing Okada bikes

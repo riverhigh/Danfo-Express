@@ -209,7 +209,7 @@ export const MultiplayerLiveHud: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => startRace(server.raceTargetMeters || 3800, effectiveView)}
+                  onClick={() => startRace(server.raceTargetMeters || 5800, effectiveView)}
                   className="w-full py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-mono text-[10px] uppercase cursor-pointer"
                 >
                   🚦 Start Fresh Race Round ({server.raceTargetMeters}m)

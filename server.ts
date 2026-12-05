@@ -42,7 +42,7 @@ function resolveListenPort(): number {
 const PORT = resolveListenPort();
 const MAX_PLAYERS_PER_SERVER = 30;
 const TOTAL_SERVERS = 10;
-const DEFAULT_RACE_TARGET_METERS = 3800;
+const DEFAULT_RACE_TARGET_METERS = 5800;
 
 interface ServerDefinition {
   id: string;
@@ -152,15 +152,65 @@ interface RoomState {
 
 const CANONICAL_STOPS: Array<{ uid: string; name: string; initialCount: number }> = [
   { uid: 'bustop-00-motor-park-terminal', name: 'Ikeja Central Motor Park (Bay 02)', initialCount: 8 },
+  { uid: 'bustop-01-capitol-road', name: 'Capitol Road Agege', initialCount: 5 },
+  { uid: 'bustop-02-pen-cinema', name: 'Pen Cinema Agege', initialCount: 7 },
   { uid: 'bustop-01-mangoro-cement', name: 'Mangoro / Cement Bus Stop', initialCount: 6 },
+  { uid: 'bustop-04-dopemu', name: 'Dopemu Underbridge', initialCount: 6 },
+  { uid: 'bustop-05-ile-zik', name: 'Ile-Zik Bus Stop', initialCount: 5 },
+  { uid: 'bustop-06-pwd', name: 'PWD / Police Barracks Ikeja', initialCount: 6 },
   { uid: 'bustop-02-ikeja-along', name: 'Ikeja Along Bus Stop', initialCount: 7 },
+  { uid: 'bustop-08-railway-ikeja', name: 'Railway Crossing Ikeja', initialCount: 5 },
+  { uid: 'bustop-09-ladipo-market', name: 'Ladipo Auto Market', initialCount: 7 },
+  { uid: 'bustop-10-shogunle', name: 'Shogunle Bus Stop', initialCount: 6 },
   { uid: 'bustop-03-ikeja-underbridge', name: 'Ikeja Underbridge (Computer Village)', initialCount: 8 },
+  { uid: 'bustop-12-alade-market', name: 'Alade Market (Allen)', initialCount: 6 },
+  { uid: 'bustop-13-awolowo-house', name: 'Awolowo House (Ikeja)', initialCount: 6 },
+  { uid: 'bustop-14-anifowoshe', name: 'Anifowoshe Bus Stop', initialCount: 5 },
   { uid: 'bustop-04-allen-roundabout', name: 'Allen Avenue Roundabout', initialCount: 7 },
-  { uid: 'bustop-06-maryland', name: 'Maryland Bus Stop (Independence Tunnel)', initialCount: 8 },
-  { uid: 'bustop-08-anthony', name: 'Anthony Oke Interchange', initialCount: 7 },
+  { uid: 'bustop-16-opebi-link', name: 'Opebi Link / MMIA Turnoff', initialCount: 7 },
+  { uid: 'bustop-airport-mmia', name: 'MMIA International Terminal (Ikeja)', initialCount: 8 },
+  { uid: 'bustop-17-bolade-oshodi', name: 'Bolade Oshodi', initialCount: 7 },
+  { uid: 'bustop-18-oshodi-oke', name: 'Oshodi Oke', initialCount: 8 },
   { uid: 'bustop-10-oshodi', name: 'Oshodi Underbridge Terminal', initialCount: 9 },
+  { uid: 'bustop-20-charity-oshodi', name: 'Charity Oshodi', initialCount: 7 },
+  { uid: 'bustop-21-cappa-oshodi', name: 'Cappa Oshodi', initialCount: 6 },
+  { uid: 'bustop-22-ilupeju', name: 'Ilupeju Bypass', initialCount: 6 },
+  { uid: 'bustop-23-town-planning', name: 'Town Planning Way', initialCount: 6 },
+  { uid: 'bustop-08-anthony', name: 'Anthony Oke Interchange', initialCount: 7 },
+  { uid: 'bustop-25-idiroko-maryland', name: 'Idiroko Maryland', initialCount: 6 },
+  { uid: 'bustop-06-maryland', name: 'Maryland Bus Stop (Independence Tunnel)', initialCount: 8 },
+  { uid: 'bustop-27-mende-maryland', name: 'Mende Maryland', initialCount: 6 },
+  { uid: 'bustop-28-ojota-garage', name: 'Ojota New Garage', initialCount: 8 },
+  { uid: 'bustop-29-mile-12', name: 'Mile 12 Food Market', initialCount: 9 },
+  { uid: 'bustop-30-ketu', name: 'Ketu Bus Stop', initialCount: 8 },
+  { uid: 'bustop-31-alapere-gbagada', name: 'Alapere / Gbagada', initialCount: 7 },
+  { uid: 'bustop-32-berger-yard', name: 'Berger Yard Expressway', initialCount: 7 },
+  { uid: 'bustop-33-obanikoro', name: 'Obanikoro Bus Stop', initialCount: 6 },
+  { uid: 'bustop-34-palmgrove', name: 'Palmgrove Bus Stop', initialCount: 7 },
+  { uid: 'bustop-35-onipanu', name: 'Onipanu Bus Stop', initialCount: 7 },
+  { uid: 'bustop-36-fadeyi', name: 'Fadeyi Bus Stop', initialCount: 7 },
+  { uid: 'bustop-37-mushin-olosa', name: 'Mushin Olosa Market', initialCount: 8 },
+  { uid: 'bustop-38-idi-oro', name: 'Idi-Oro Bus Stop', initialCount: 7 },
+  { uid: 'bustop-39-jibowu', name: 'Jibowu Terminal', initialCount: 8 },
+  { uid: 'bustop-40-yaba-sabo', name: 'Yaba Tech / Sabo', initialCount: 9 },
+  { uid: 'bustop-41-empire-moshalashi', name: 'Empire / Moshalashi', initialCount: 6 },
+  { uid: 'bustop-42-barracks', name: 'Barracks Bus Stop (Western Ave)', initialCount: 6 },
+  { uid: 'bustop-43-stadium-surulere', name: 'National Stadium Surulere', initialCount: 8 },
+  { uid: 'bustop-44-bode-thomas', name: 'Bode Thomas Surulere', initialCount: 7 },
+  { uid: 'bustop-45-adeniran-ogunsanya', name: 'Adeniran Ogunsanya Mall', initialCount: 7 },
+  { uid: 'bustop-46-tejuosho', name: 'Tejuosho Ultramodern Market', initialCount: 8 },
   { uid: 'bustop-18-ojuelegba', name: 'Ojuelegba Underbridge (Western Ave)', initialCount: 8 },
-  { uid: 'bustop-20-costain-cms', name: 'Costain / CMS Marina Terminal', initialCount: 9 },
+  { uid: 'bustop-48-lawanson', name: 'Lawanson Junction', initialCount: 6 },
+  { uid: 'bustop-49-iponri-alaka', name: 'Iponri / Alaka Estate', initialCount: 6 },
+  { uid: 'bustop-50-costain', name: 'Costain Roundabout', initialCount: 8 },
+  { uid: 'bustop-51-national-theatre', name: 'National Theatre Iganmu', initialCount: 7 },
+  { uid: 'bustop-52-eric-moore', name: 'Eric Moore Junction', initialCount: 6 },
+  { uid: 'bustop-53-mile-2', name: 'Mile 2 Expressway', initialCount: 8 },
+  { uid: 'bustop-54-festac-first-gate', name: 'Festac First Gate', initialCount: 7 },
+  { uid: 'bustop-55-adeniji-adele', name: 'Adeniji Adele (Third Mainland Foot)', initialCount: 7 },
+  { uid: 'bustop-56-idumota', name: 'Idumota Market', initialCount: 9 },
+  { uid: 'bustop-57-obalende', name: 'Obalende Underbridge', initialCount: 9 },
+  { uid: 'bustop-20-costain-cms', name: 'CMS Marina Waterfront Terminal', initialCount: 9 },
 ];
 
 function createRoomStopsMap(): Map<string, MultiplayerStopState> {
@@ -877,7 +927,7 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Danfo Express server listening on http://0.0.0.0:${PORT} (${isDev ? 'dev' : 'prod'})`);
+    console.log(`LagosExpress server listening on http://0.0.0.0:${PORT} (${isDev ? 'dev' : 'prod'})`);
   });
 
   const shutdown = async () => {
@@ -898,6 +948,6 @@ async function startServer() {
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start Danfo Express server:', err);
+  console.error('Failed to start LagosExpress server:', err);
   process.exit(1);
 });

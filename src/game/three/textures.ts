@@ -971,4 +971,122 @@ export function createMobileToiletSignTexture(): THREE.CanvasTexture {
   return cachedMobileWcTex;
 }
 
+const licensePlateTextureCache = new Map<string, THREE.CanvasTexture>();
+
+export function createLicensePlateTexture(
+  plateText: string = 'KTU-419XY',
+  variant: 'COMMERCIAL' | 'PRIVATE' | 'POLICE' | 'ARMY' = 'COMMERCIAL'
+): THREE.CanvasTexture {
+  const key = `${plateText}::${variant}`;
+  const existing = licensePlateTextureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+
+  const bgHex =
+    variant === 'COMMERCIAL'
+      ? '#fef08a'
+      : variant === 'POLICE'
+        ? '#0f172a'
+        : variant === 'ARMY'
+          ? '#14532d'
+          : '#f8fafc';
+  const mainTextHex =
+    variant === 'COMMERCIAL'
+      ? '#09090b'
+      : variant === 'POLICE'
+        ? '#facc15'
+        : variant === 'ARMY'
+          ? '#fef08a'
+          : '#1e3a8a';
+
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, 256, 96);
+
+  // Stamped metal border
+  ctx.strokeStyle = variant === 'COMMERCIAL' ? '#18181b' : '#334155';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 248, 88);
+
+  // Top Lagos State header band
+  ctx.fillStyle = variant === 'COMMERCIAL' ? '#15803d' : variant === 'POLICE' ? '#1d4ed8' : '#166534';
+  ctx.fillRect(6, 6, 244, 22);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('LAGOS • CENTRE OF EXCELLENCE', 128, 21);
+
+  // Registration characters
+  ctx.fillStyle = mainTextHex;
+  ctx.font = '900 34px monospace';
+  ctx.fillText(plateText, 128, 68);
+
+  // Mounting bolts
+  ctx.fillStyle = '#94a3b8';
+  ctx.beginPath();
+  ctx.arc(18, 48, 3.5, 0, Math.PI * 2);
+  ctx.arc(238, 48, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  registerSharedTexture(tex);
+  licensePlateTextureCache.set(key, tex);
+  return tex;
+}
+
+const airportSignTextureCache = new Map<string, THREE.CanvasTexture>();
+
+export function createAirportGantrySignTexture(
+  title: string = 'MURTALA MUHAMMED INT’L AIRPORT (MMIA)',
+  sub: string = 'IKEJA TERMINALS • DEPARTURES & ARRIVALS'
+): THREE.CanvasTexture {
+  const key = `${title}::${sub}`;
+  const existing = airportSignTextureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 1024, 0);
+  grad.addColorStop(0, '#0c4a6e');
+  grad.addColorStop(0.5, '#0369a1');
+  grad.addColorStop(1, '#0c4a6e');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 256);
+
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 1004, 236);
+
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(16, 186, 992, 50);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 40px sans-serif';
+  ctx.fillText(`✈ ${title}`, 512, 92, 960);
+
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText(sub, 512, 148, 960);
+
+  ctx.fillStyle = '#09090b';
+  ctx.font = '900 22px sans-serif';
+  ctx.fillText('RIGHT EXIT ➔ AIRPORT SPUR BOULEVARD (1645M) • MAX SPEED 40 KM/H', 512, 219, 960);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  registerSharedTexture(tex);
+  airportSignTextureCache.set(key, tex);
+  return tex;
+}
+
+
 

@@ -127,7 +127,7 @@ export const MainMap: React.FC<MainMapProps> = ({ isOpen, onClose, onNavigateTo,
                 { x: 30, y: 20, brand: "MTN", color: "bg-yellow-400" },
                 { x: 65, y: 40, brand: "GLO", color: "bg-green-500" },
                 { x: 25, y: 70, brand: "AIRTEL", color: "bg-red-500" },
-                { x: 75, y: 75, brand: "DANFO EXPRESS", color: "bg-stone-900" }
+                { x: 75, y: 75, brand: "LAGOSEXPRESS", color: "bg-stone-900" }
               ].map((board, i) => (
                 <div key={i} className="absolute" style={{ left: `${board.x}%`, top: `${board.y}%`, transformStyle: 'preserve-3d' }}>
                   <div 

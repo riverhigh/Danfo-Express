@@ -1087,6 +1087,7 @@ export class RoadManager {
         let nearestJ = DEFAULT_JUNCTIONS[0];
         let bestDist = Infinity;
         for (const j of DEFAULT_JUNCTIONS) {
+          if (j.isOffCorridor) continue;
           const d = Math.abs(j.distanceMarkerMeters - worldZ);
           if (d < bestDist) {
             bestDist = d;

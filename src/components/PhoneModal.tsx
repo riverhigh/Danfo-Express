@@ -1107,7 +1107,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <button
                               onClick={() => {
                                 soundEngine.playHorn(false);
-                                startRace(activeServer?.raceTargetMeters || 3800, activeServer?.mode || 'RACE');
+                                startRace(activeServer?.raceTargetMeters || 5800, activeServer?.mode || 'RACE');
                                 setScNotice({ text: 'Started fresh competition round!', kind: 'ok' });
                               }}
                               className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-mono text-xs flex items-center justify-center gap-1.5 cursor-pointer"

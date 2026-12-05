@@ -341,7 +341,7 @@ export default function App() {
       comboMultiplier: 1,
       comboStreak: 0,
       distanceTraveledMeters: 0,
-      targetDistanceMeters: 3800,
+      targetDistanceMeters: 5800,
       junctions: junctions,
       activeJunctionIndex: 0,
       activeDelivery: null,
@@ -443,7 +443,7 @@ export default function App() {
           completed: false,
         },
         distanceTraveledMeters: 0,
-        targetDistanceMeters: 3800,
+        targetDistanceMeters: 5800,
         junctions,
         activeJunctionIndex: 0,
         activeDelivery: null,
@@ -1468,7 +1468,7 @@ export default function App() {
         ? { active: false, targetMeters: SAFEHOUSE_TUTORIAL_METERS, completed: true }
         : prev.tutorialSafehouse,
       distanceTraveledMeters: 0,
-      targetDistanceMeters: 3800,
+      targetDistanceMeters: 5800,
       junctions: junctions,
       activeJunctionIndex: 0,
       activeDelivery: null,
@@ -1984,7 +1984,7 @@ export default function App() {
           </div>
           <div>
             <h1 className="font-black text-sm sm:text-lg tracking-wide text-amber-400 font-['Bungee'] leading-none whitespace-nowrap">
-              DANFO EXPRESS
+              LAGOSEXPRESS
             </h1>
             <div className="text-[10px] sm:text-[11px] font-mono text-stone-400 mt-0.5 tabular-nums">
               {saveData.playerName || 'Captain'} · {streetCred} Cred
@@ -2859,7 +2859,7 @@ export default function App() {
                     {/* Install App (Android / iOS) */}
                     <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                       <div>
-                        <div className="text-xs font-bold text-white">Install Danfo Express Web App</div>
+                        <div className="text-xs font-bold text-white">Install LagosExpress Web App</div>
                         <div className="text-[11px] text-stone-400">
                           Full-screen offline support for Android &amp; iPhone (Share ➔ Add to Home Screen)
                         </div>

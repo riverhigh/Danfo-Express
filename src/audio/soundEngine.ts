@@ -1,5 +1,5 @@
 /**
- * Web Audio API Procedural Sound Engine for Danfo Express
+ * Web Audio API Procedural Sound Engine for LagosExpress
  * Synthesizes Danfo air horn, engine revs, conductor door slap, coins, and sirens.
  */
 

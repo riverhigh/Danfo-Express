@@ -24,6 +24,8 @@ import {
   createBoutiqueSignTexture,
   createLoungeSignTexture,
   createMobileToiletSignTexture,
+  createLicensePlateTexture,
+  createAirportGantrySignTexture,
   isSharedCachedTexture
 } from './textures';
 import { getCustomBillboards, createBillboardTexture, BillboardAd } from '../billboards';
@@ -234,6 +236,18 @@ export class ThreeDrivingEngine {
     baseX: number;
     baseZ: number;
     phase: number;
+  }> = [];
+  private airportSpurGroup: THREE.Group | null = null;
+  private airportTowerRadar: THREE.Object3D | null = null;
+  private airportBeaconLight: THREE.Mesh | null = null;
+  private airportPlanes: Array<{
+    group: THREE.Group;
+    pitchNode: THREE.Group;
+    mode: 'TAKEOFF' | 'LANDING';
+    cycleLen: number;
+    phaseOffset: number;
+    runwayX: number;
+    strobeMats: THREE.MeshBasicMaterial[];
   }> = [];
   private renderer: THREE.WebGLRenderer;
 
@@ -865,7 +879,11 @@ export class ThreeDrivingEngine {
     if (findSmallStreetDistrictAt(x, z)) {
       return 0.028;
     }
-    // 5b. Parallel Market Shortcut Corridors (Oshodi Market & Yaba Backstreet)
+    // 5b. MMIA Airport Express Spur & Terminal Forecourt (-X side, z = 1565..1700)
+    if (x <= -13.5 && x >= -146 && z >= 1565 && z <= 1700) {
+      return 0.028;
+    }
+    // 5b2. Parallel Market Shortcut Corridors (Oshodi Market & Yaba Backstreet)
     if (
       x <= -13.5 &&
       ((z >= 1707 && z <= 2153) || (z >= 2947 && z <= 3473))
@@ -948,16 +966,23 @@ export class ThreeDrivingEngine {
     if (x <= -16.8 && x >= -27.4 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 12.5) {
       return 0.04;
     }
-    // 6. Junction Bus Stop Shelters raised boarding platforms (|x| = 14.0..18.4, top Y = 0.22)
-    if (absX >= 13.95 && absX <= 18.45) {
+    // 5d. MMIA Airport Terminal covered departures curb (-153.5 <= x <= -141.5, 1577 <= z <= 1695)
+    if (x <= -141.5 && x >= -153.5 && z >= 1577 && z <= 1695) {
+      return 0.22;
+    }
+    // 6. Junction Bus Stop Shelters raised boarding platforms (|x - xOffset| = 14.0..18.4, top Y = 0.22)
+    {
       const activeJuncs = this.junctionMeshes.length > 0
         ? this.junctionMeshes.map((jm) => jm.junction)
         : DEFAULT_JUNCTIONS;
       for (const j of activeJuncs) {
         if (Math.abs(z - j.distanceMarkerMeters) <= 11.2) {
-          const jSide = j.side || 'BOTH';
-          if (jSide === 'BOTH' || (jSide === 'LEFT' && x > 0) || (jSide === 'RIGHT' && x < 0)) {
-            return 0.22;
+          const localX = x - (j.xOffsetMeters || 0);
+          if (Math.abs(localX) >= 13.95 && Math.abs(localX) <= 18.45) {
+            const jSide = j.side || 'BOTH';
+            if (jSide === 'BOTH' || (jSide === 'LEFT' && localX > 0) || (jSide === 'RIGHT' && localX < 0)) {
+              return 0.22;
+            }
           }
         }
       }
@@ -1009,6 +1034,7 @@ export class ThreeDrivingEngine {
         (side === 'R' && (Math.abs(z - 96) <= 46 || Math.abs(z - 1830) <= 46)) ||
         (side === 'L' && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 22) ||
         (side === 'L' && Math.abs(z - LOUNGE_LOCATION_METERS) <= 21) ||
+        (side === 'R' && z >= 1588 && z <= 1702) ||
         (side === 'R' && z >= 1712 && z <= 2148) ||
         (side === 'R' && z >= 2948 && z <= 3472) ||
         (side === 'R' && Math.abs(z - 600) <= 16) ||
@@ -1231,6 +1257,10 @@ export class ThreeDrivingEngine {
     if (z >= 484 && z <= 556) {
       maxX = Math.max(maxX, 20.8);
     }
+    // 6a. MMIA Airport Express Spur & Terminal Forecourt (z = 1565..1700 on Right -X side)
+    if (z >= 1565 && z <= 1700) {
+      minX = Math.min(minX, -141.5);
+    }
     // 6b. Oshodi Central Market Shortcut Corridor (z = 1710..2150 on Right -X side, laneCenterX = -22.5)
     if (z >= 1710 && z <= 2150) {
       minX = Math.min(minX, -27.5);
@@ -1443,6 +1473,51 @@ export class ThreeDrivingEngine {
           collisionMsg = res2d.msg;
         }
       } else {
+        // 2.6 MMIA Airport Spur & Departures Terminal Forecourt Containment (z = 1565..1702, x < -13.2)
+      const inAirportZone =
+        (targetX < -13.2 && targetZ >= 1565 && targetZ <= 1702) ||
+        (this.lastBusPosX < -13.2 && this.lastBusPosZ >= 1565 && this.lastBusPosZ <= 1702);
+
+      if (inAirportZone) {
+        if (newX > -94) {
+          // Spur Boulevard Throat connecting expressway (-13.5) to Terminal Loop (-94)
+          if (newZ < 1602) {
+            newZ = 1602;
+            collided = true;
+            collisionMsg = '🛫 Airport Spur curb! Stay on the MMIA Airport Boulevard!';
+          } else if (newZ > 1688) {
+            newZ = 1688;
+            collided = true;
+            collisionMsg = '🛫 Airport Spur curb! Stay on the MMIA Airport Boulevard!';
+          }
+          // Center landscaped palm median (x = -86..-24, z = 1641..1649)
+          if (newX < -24 && newX > -86 && newZ > 1641 && newZ < 1649) {
+            if (Math.abs(this.lastBusPosZ - 1645) >= 3.5) {
+              newZ = this.lastBusPosZ >= 1645 ? 1649 : 1641;
+            } else {
+              newX = this.lastBusPosX >= -55 ? -24 : -86;
+            }
+            collided = true;
+            collisionMsg = '🌴 Airport Boulevard median curb!';
+          }
+        } else {
+          // Terminal Forecourt Plaza (-141.5 <= x <= -94, 1572 <= z <= 1696)
+          if (newX < -141.5) {
+            newX = -141.5;
+            collided = true;
+            collisionMsg = '✈️ MMIA International Terminal Forecourt curb!';
+          }
+          if (newZ < 1572) {
+            newZ = 1572;
+            collided = true;
+            collisionMsg = '🛫 Airport Terminal South Runway Security Fence!';
+          } else if (newZ > 1696) {
+            newZ = 1696;
+            collided = true;
+            collisionMsg = '🛫 Airport Terminal North Apron Fence!';
+          }
+        }
+      } else {
         // 3. Dynamic Corridor Bounds (handles 28m Expressway, Gas Stations, Mechanics & Oshodi Market)
         const bounds = this.getAllowedRoadBounds(targetZ);
 
@@ -1508,6 +1583,7 @@ export class ThreeDrivingEngine {
           }
         }
       }
+    }
     }
 
     this.lastBusPosX = newX;
@@ -1658,6 +1734,22 @@ export class ThreeDrivingEngine {
     const x = this.busRoot.position.x;
     const z = this.busRoot.position.z;
     if (Math.abs(x) <= 14.2) return null;
+
+    if (x < -14.2 && z >= 1565 && z <= 1705) {
+      return {
+        active: true,
+        id: 'airport-spur',
+        name: 'MMIA Airport Express Spur',
+        streetName: 'Murtala Muhammed Intl Airport Rd (Ikeja)',
+        isDeadEnd: false,
+        corridorType: 'EXPRESS_BYPASS',
+        speedMultiplier: 1.25,
+        bonusNaira: 600,
+        bypassesCheckpoint: false,
+        remainingMeters: Math.max(0, Math.round(Math.abs(-108 - x))),
+        side: 'RIGHT',
+      };
+    }
 
     const smallStatus = getSmallStreetStatus(x, z);
     if (smallStatus) {
@@ -2326,6 +2418,7 @@ export class ThreeDrivingEngine {
     this.buildOshodiArea();
     this.buildOshodiMarketShortcut();
     this.buildSurulereArea();
+    this.buildAirportCorridorAndPlanes();
   }
 
   /**
@@ -4099,6 +4192,344 @@ export class ThreeDrivingEngine {
     });
 
     this.scene.add(group);
+  }
+
+  /**
+   * MMIA IKEJA AIRPORT EXPRESS SPUR, TERMINAL FORECOURT & ANIMATED RUNWAY PLANES
+   * Branches cleanly off the Right (-X) side at z = 1595..1695 between Ladipo and Oshodi,
+   * with Runway 18R/36L + ATC Control Tower + 3 animated commercial airliners taking off & landing!
+   */
+  private buildAirportCorridorAndPlanes() {
+    this.airportPlanes = [];
+    const airportGroup = new THREE.Group();
+    this.airportSpurGroup = airportGroup;
+
+    const asphaltTex = createAsphaltTexture();
+    const curbTex = createCurbTexture();
+    const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.84, metalness: 0.06 });
+    const runwayMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88, metalness: 0.08 });
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.78 });
+    const whitePaintMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const yellowPaintMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const greenGuideMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.35 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      metalness: 0.35,
+      roughness: 0.08,
+      transparent: true,
+      opacity: 0.68,
+    });
+    const terminalWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 });
+    const roofCanopyMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.55, roughness: 0.3 });
+
+    // 1. Expressway Overhead Gantry Sign just ahead of Airport Exit (z = 1582)
+    const gantryTex = createAirportGantrySignTexture(
+      'MMIA AIRPORT SPUR ➔ RIGHT EXIT',
+      'Murtala Muhammed Intl Airport (Ikeja) · Departures & Arrivals · Spur Loop'
+    );
+    const gantrySign = new THREE.Mesh(
+      new THREE.BoxGeometry(16.5, 2.7, 0.38),
+      new THREE.MeshStandardMaterial({ map: gantryTex, roughness: 0.25 })
+    );
+    gantrySign.position.set(0, 12.2, 1582);
+    const gantryBar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 31.4, 10), steelMat);
+    gantryBar.rotation.z = Math.PI / 2;
+    gantryBar.position.set(0, 12.2, 1582);
+    airportGroup.add(gantrySign, gantryBar);
+    [-15.4, 15.4].forEach((px) => {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 12.6, 10), steelMat);
+      col.position.set(px, 6.3, 1582);
+      airportGroup.add(col);
+    });
+
+    // 2. Airport Boulevard Spur Throat (-13.5 >= x >= -96, 1600 <= z <= 1690)
+    const spurRoad = new THREE.Mesh(new THREE.PlaneGeometry(84, 92), roadMat);
+    spurRoad.rotation.x = -Math.PI / 2;
+    spurRoad.position.set(-55, 0.028, 1645);
+    airportGroup.add(spurRoad);
+
+    // Painted directional lane dashes + approach yellow lines along spur
+    for (let x = -22; x >= -88; x -= 8) {
+      const dashN = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.2), whitePaintMat);
+      dashN.rotation.x = -Math.PI / 2;
+      dashN.position.set(x, 0.036, 1668);
+      const dashS = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.2), whitePaintMat);
+      dashS.rotation.x = -Math.PI / 2;
+      dashS.position.set(x, 0.036, 1622);
+      airportGroup.add(dashN, dashS);
+    }
+
+    // Center landscaped median with palm lights (x = -86..-24, z = 1641..1649)
+    const median = new THREE.Mesh(new THREE.BoxGeometry(62, 0.28, 7.6), curbMat);
+    median.position.set(-55, 0.14, 1645);
+    airportGroup.add(median);
+    for (let lx = -82; lx <= -28; lx += 13.5) {
+      const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 6.4, 8), steelMat);
+      lampPost.position.set(lx, 3.2, 1645);
+      const lampHead = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.45), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      lampHead.position.set(lx, 6.45, 1645);
+      airportGroup.add(lampPost, lampHead);
+    }
+
+    // North & South Spur Side Curbs + Airport Entrance Arch at x = -22
+    [1600.2, 1689.8].forEach((cz) => {
+      const spurCurb = new THREE.Mesh(new THREE.BoxGeometry(82, 0.34, 1.4), curbMat);
+      spurCurb.position.set(-55, 0.17, cz);
+      airportGroup.add(spurCurb);
+    });
+
+    const gateArchTex = createAirportGantrySignTexture(
+      'FAAN • MURTALA MUHAMMED INTL AIRPORT',
+      'IKEJA LAGOS · TERMINAL FORECOURT & CARGO ZONE'
+    );
+    const gateSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 2.4, 24),
+      new THREE.MeshStandardMaterial({ map: gateArchTex, roughness: 0.25 })
+    );
+    gateSign.position.set(-22, 8.6, 1645);
+    airportGroup.add(gateSign);
+    [1602, 1645, 1688].forEach((gz) => {
+      const gp = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 8.8, 10), steelMat);
+      gp.position.set(-22, 4.4, gz);
+      airportGroup.add(gp);
+    });
+
+    // Green illuminated turnoff beacons along expressway curb throat
+    [1602, 1688].forEach((bz) => {
+      const gDot = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 10), greenGuideMat);
+      gDot.position.set(-14.6, 1.4, bz);
+      airportGroup.add(gDot);
+    });
+
+    // 3. Western Terminal Forecourt Loop (-144 <= x <= -94, 1568 <= z <= 1700)
+    const forecourt = new THREE.Mesh(new THREE.PlaneGeometry(54, 134), roadMat);
+    forecourt.rotation.x = -Math.PI / 2;
+    forecourt.position.set(-119, 0.028, 1634);
+    airportGroup.add(forecourt);
+
+    // Terminal Curb Sidewalk & Departures Canopy + Concourse Building (x = -142..-164)
+    const termSidewalk = new THREE.Mesh(new THREE.BoxGeometry(12, 0.22, 118), curbMat);
+    termSidewalk.position.set(-147.5, 0.11, 1636);
+    airportGroup.add(termSidewalk);
+
+    const termConcourse = new THREE.Mesh(new THREE.BoxGeometry(16, 12.5, 112), terminalWallMat);
+    termConcourse.position.set(-158, 6.25, 1636);
+    const termGlassFacade = new THREE.Mesh(new THREE.BoxGeometry(0.35, 9.2, 104), glassMat);
+    termGlassFacade.position.set(-149.9, 5.2, 1636);
+    const termCanopy = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.45, 96), roofCanopyMat);
+    termCanopy.position.set(-143.5, 5.9, 1636);
+    airportGroup.add(termConcourse, termGlassFacade, termCanopy);
+
+    for (let pz = 1594; pz <= 1678; pz += 14) {
+      const tPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 5.8, 10), steelMat);
+      tPillar.position.set(-139.2, 2.9, pz);
+      airportGroup.add(tPillar);
+    }
+
+    const fasciaTex = createAirportGantrySignTexture(
+      'MMIA LAGOS • INTL DEPARTURES',
+      'CHECK-IN HALLS 1-4 · ARRIVALS LOUNGE · IKJ AIRPORT'
+    );
+    const termFascia = new THREE.Mesh(
+      new THREE.BoxGeometry(0.35, 1.8, 34),
+      new THREE.MeshStandardMaterial({ map: fasciaTex, roughness: 0.22 })
+    );
+    termFascia.position.set(-137.7, 6.35, 1645);
+    airportGroup.add(termFascia);
+
+    // 4. MMIA Runway 18R / 36L (x = -225, z = 250..2200) — Visible across Ikeja–Oshodi horizon!
+    const runwayLen = 1950;
+    const runwayCenterZ = 1225;
+    const runwayDeck = new THREE.Mesh(new THREE.PlaneGeometry(42, runwayLen), runwayMat);
+    runwayDeck.rotation.x = -Math.PI / 2;
+    runwayDeck.position.set(-225, 0.04, runwayCenterZ);
+    airportGroup.add(runwayDeck);
+
+    const apronDeck = new THREE.Mesh(new THREE.PlaneGeometry(52, 1380), apronMat);
+    apronDeck.rotation.x = -Math.PI / 2;
+    apronDeck.position.set(-182, 0.032, 1180);
+    airportGroup.add(apronDeck);
+
+    // Runway Centerline & Threshold Piano Keys
+    for (let rz = 320; rz <= 2130; rz += 28) {
+      const rDash = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 14), whitePaintMat);
+      rDash.rotation.x = -Math.PI / 2;
+      rDash.position.set(-225, 0.06, rz);
+      airportGroup.add(rDash);
+    }
+    [290, 2160].forEach((tz) => {
+      for (let kx = -15; kx <= 15; kx += 5) {
+        const key = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 18), whitePaintMat);
+        key.rotation.x = -Math.PI / 2;
+        key.position.set(-225 + kx, 0.06, tz);
+        airportGroup.add(key);
+      }
+    });
+    // Runway edge lights
+    for (let lz = 280; lz <= 2170; lz += 60) {
+      [-205, -245].forEach((lx) => {
+        const eLight = new THREE.Mesh(
+          new THREE.BoxGeometry(0.65, 0.35, 0.65),
+          lz < 420 || lz > 2030 ? yellowPaintMat : whitePaintMat
+        );
+        eLight.position.set(lx, 0.18, lz);
+        airportGroup.add(eLight);
+      });
+    }
+
+    // 5. Air Traffic Control (ATC) Tower at (-178, z = 1480)
+    const towerGroup = new THREE.Group();
+    towerGroup.position.set(-178, 0, 1480);
+    const towerShaft = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.4, 34, 10), terminalWallMat);
+    towerShaft.position.y = 17;
+    const towerCollar = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 3.6, 3.4, 10), steelMat);
+    towerCollar.position.y = 35.5;
+    const towerCab = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 6.6, 4.4, 10), glassMat);
+    towerCab.position.y = 39.2;
+    const towerRoof = new THREE.Mesh(new THREE.CylinderGeometry(7.6, 7.6, 1.2, 10), roofCanopyMat);
+    towerRoof.position.y = 42.0;
+    towerGroup.add(towerShaft, towerCollar, towerCab, towerRoof);
+
+    const radarMount = new THREE.Group();
+    radarMount.position.set(0, 44.2, 0);
+    const radarDish = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.4, 0.45), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.4 }));
+    radarMount.add(radarDish);
+    towerGroup.add(radarMount);
+    this.airportTowerRadar = radarMount;
+
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+    const beaconMesh = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 10), beaconMat);
+    beaconMesh.position.set(0, 46.2, 0);
+    towerGroup.add(beaconMesh);
+    this.airportBeaconLight = beaconMesh;
+    airportGroup.add(towerGroup);
+
+    // 6. Airport Hangars & Static Parked Jets on Apron (x = -182)
+    [820, 1220].forEach((hz) => {
+      const hangar = new THREE.Mesh(
+        new THREE.BoxGeometry(22, 11, 34),
+        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55 })
+      );
+      hangar.position.set(-178, 5.5, hz);
+      const hangarRoof = new THREE.Mesh(
+        new THREE.BoxGeometry(23, 1.4, 35),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 })
+      );
+      hangarRoof.position.set(-178, 11.4, hz);
+      airportGroup.add(hangar, hangarRoof);
+    });
+
+    // Helper to build a sleek 3D Commercial Jetliner (nose pointing +Z)
+    const buildJetliner = (liveryHex: number) => {
+      const outer = new THREE.Group();
+      const pitchNode = new THREE.Group();
+      outer.add(pitchNode);
+
+      const fuseMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.22, metalness: 0.2, clearcoat: 0.65 });
+      const liveryMat = new THREE.MeshStandardMaterial({ color: liveryHex, roughness: 0.28, metalness: 0.2 });
+      const wingMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.35 });
+      const engineMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.25 });
+      const cockpitMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1 });
+
+      // Fuselage Cylinder + Nose Cone + Tail Taper (aligned along Z)
+      const bodyGeo = new THREE.CylinderGeometry(1.75, 1.75, 22, 16);
+      bodyGeo.rotateX(Math.PI / 2);
+      const body = new THREE.Mesh(bodyGeo, fuseMat);
+      body.position.set(0, 2.2, 0);
+
+      const noseGeo = new THREE.ConeGeometry(1.75, 5.4, 16);
+      noseGeo.rotateX(Math.PI / 2);
+      const nose = new THREE.Mesh(noseGeo, fuseMat);
+      nose.position.set(0, 2.0, 13.5);
+
+      const cockpit = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.75, 1.8), cockpitMat);
+      cockpit.position.set(0, 2.95, 11.8);
+
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.56, 0.55, 20.5), liveryMat);
+      stripe.position.set(0, 2.2, 0);
+
+      // Swept Main Wings
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(13.5, 0.32, 3.8), wingMat);
+      wingL.position.set(7.2, 1.7, 0.5);
+      wingL.rotation.y = -0.34;
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(13.5, 0.32, 3.8), wingMat);
+      wingR.position.set(-7.2, 1.7, 0.5);
+      wingR.rotation.y = 0.34;
+
+      // Twin Underwing Turbofans
+      [-5.2, 5.2].forEach((ex) => {
+        const nacGeo = new THREE.CylinderGeometry(0.75, 0.68, 3.2, 14);
+        nacGeo.rotateX(Math.PI / 2);
+        const nac = new THREE.Mesh(nacGeo, liveryMat);
+        nac.position.set(ex, 0.95, 1.4);
+        const intake = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.08, 8, 16), engineMat);
+        intake.position.set(ex, 0.95, 3.0);
+        pitchNode.add(nac, intake);
+      });
+
+      // Vertical Tail Fin + Horizontal Stabilizers
+      const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.32, 5.2, 3.8), liveryMat);
+      tailFin.position.set(0, 5.0, -9.8);
+      tailFin.rotation.x = -0.32;
+      const hStab = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.24, 2.2), wingMat);
+      hStab.position.set(0, 2.5, -10.2);
+
+      // Landing lights & wingtip nav strobes
+      const landLight = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfffbeb }));
+      landLight.position.set(0, 0.95, 11.4);
+
+      const portStrobeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      const stbdStrobeMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+      const portTip = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 8), portStrobeMat);
+      portTip.position.set(13.3, 1.75, -1.6);
+      const stbdTip = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 8), stbdStrobeMat);
+      stbdTip.position.set(-13.3, 1.75, -1.6);
+
+      // Landing gear struts
+      [-1.8, 1.8].forEach((gx) => {
+        const gear = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.4, 8), engineMat);
+        gear.position.set(gx, 0.7, -0.5);
+        pitchNode.add(gear);
+      });
+      const noseGear = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.3, 8), engineMat);
+      noseGear.position.set(0, 0.65, 10.5);
+
+      pitchNode.add(body, nose, cockpit, stripe, wingL, wingR, tailFin, hStab, landLight, portTip, stbdTip, noseGear);
+      return { outer, pitchNode, strobeMats: [portStrobeMat, stbdStrobeMat] };
+    };
+
+    // Static parked jets on apron
+    [1020, 1340].forEach((pz, idx) => {
+      const parked = buildJetliner(idx === 0 ? 0x16a34a : 0x0284c7);
+      parked.outer.position.set(-182, 0, pz);
+      parked.outer.rotation.y = Math.PI * 0.45;
+      airportGroup.add(parked.outer);
+    });
+
+    // 3 Animated Flying Commercial Airliners (Takeoffs & Landings over Ikeja-Oshodi)
+    const activeJetConfigs: Array<{ mode: 'TAKEOFF' | 'LANDING'; cycleLen: number; phaseOffset: number; livery: number }> = [
+      { mode: 'TAKEOFF', cycleLen: 34, phaseOffset: 2, livery: 0x0284c7 },
+      { mode: 'LANDING', cycleLen: 36, phaseOffset: 15, livery: 0x16a34a },
+      { mode: 'TAKEOFF', cycleLen: 40, phaseOffset: 24, livery: 0xdc2626 },
+    ];
+    activeJetConfigs.forEach((cfg) => {
+      const jet = buildJetliner(cfg.livery);
+      jet.outer.position.set(-225, 0.05, 420);
+      airportGroup.add(jet.outer);
+      this.airportPlanes.push({
+        group: jet.outer,
+        pitchNode: jet.pitchNode,
+        mode: cfg.mode,
+        cycleLen: cfg.cycleLen,
+        phaseOffset: cfg.phaseOffset,
+        runwayX: -225,
+        strobeMats: jet.strobeMats,
+      });
+    });
+
+    this.scene.add(airportGroup);
   }
 
 
@@ -6476,16 +6907,16 @@ export class ThreeDrivingEngine {
     danfoGroup.add(rockerSkirt);
 
     // 2. Sculpted Hollow Cabin Body Panels (Hollow Interior so Cabin & Seated Passengers are 100% visible!)
-    // Left exterior side wall panel
+    // Left exterior side wall panel (+X = Driver / Oncoming Side)
     const leftSideWall = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.88, 5.26), yellowMat);
-    leftSideWall.position.set(-1.10, 1.15, 0.18);
+    leftSideWall.position.set(1.10, 1.15, 0.18);
     danfoGroup.add(leftSideWall);
 
-    // Right exterior side wall panel (split to leave sliding door entrance cavity open)
+    // Right exterior side wall panel (-X = Curbside Passenger Door Side, split around sliding door entrance cavity)
     const rightSideWallFront = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.88, 1.8), yellowMat);
-    rightSideWallFront.position.set(1.10, 1.15, 1.91);
+    rightSideWallFront.position.set(-1.10, 1.15, 1.91);
     const rightSideWallRear = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.88, 2.16), yellowMat);
-    rightSideWallRear.position.set(1.10, 1.15, -1.37);
+    rightSideWallRear.position.set(-1.10, 1.15, -1.37);
     danfoGroup.add(rightSideWallFront, rightSideWallRear);
 
     // Front firewall & dashboard bulkhead
@@ -6509,13 +6940,13 @@ export class ThreeDrivingEngine {
     aisleRunner.position.set(0, 0.77, 0.1);
     danfoGroup.add(cabinFloor, aisleRunner);
 
-    // Beltline molding on exterior perimeter (split around +X passenger doorway)
+    // Beltline molding on exterior perimeter (split around -X right-side passenger doorway)
     const beltL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 5.32), warmAmberMat);
-    beltL.position.set(-1.16, 1.56, 0.18);
+    beltL.position.set(1.16, 1.56, 0.18);
     const beltRFront = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 1.83), warmAmberMat);
-    beltRFront.position.set(1.16, 1.56, 1.925);
+    beltRFront.position.set(-1.16, 1.56, 1.925);
     const beltRRear = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 2.19), warmAmberMat);
-    beltRRear.position.set(1.16, 1.56, -1.385);
+    beltRRear.position.set(-1.16, 1.56, -1.385);
     const beltF = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.07, 0.06), warmAmberMat);
     beltF.position.set(0, 1.56, 2.82);
     danfoGroup.add(beltL, beltRFront, beltRRear, beltF);
@@ -6534,14 +6965,14 @@ export class ThreeDrivingEngine {
       danfoGroup.add(arch);
     });
 
-    // 4. Dual Iconic Matte-Black Lagos Danfo Waistline Stripes (Exterior perimeter strips so cabin, doorway & rear boot stay genuinely hollow!)
+    // 4. Dual Iconic Matte-Black Lagos Danfo Waistline Stripes (split around -X right-side passenger doorway)
     [1.02, 1.32].forEach((sy) => {
       const sLeft = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.13, 5.30), blackStripeMat);
-      sLeft.position.set(-1.175, sy, 0.18);
+      sLeft.position.set(1.175, sy, 0.18);
       const sRightFront = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.13, 1.80), blackStripeMat);
-      sRightFront.position.set(1.175, sy, 1.91);
+      sRightFront.position.set(-1.175, sy, 1.91);
       const sRightRear = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.13, 2.16), blackStripeMat);
-      sRightRear.position.set(1.175, sy, -1.37);
+      sRightRear.position.set(-1.175, sy, -1.37);
       const sFront = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.13, 0.04), blackStripeMat);
       sFront.position.set(0, sy, 3.21);
       const sRearL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.13, 0.04), blackStripeMat);
@@ -6572,16 +7003,20 @@ export class ThreeDrivingEngine {
 
     const frontBumperChrome = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.05, 0.3), chromeMat);
     frontBumperChrome.position.set(0, 0.78, 3.22);
-    danfoGroup.add(frontBumperChrome);
+    const frontValance = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.12, 0.2), darkMat);
+    frontValance.position.set(0, 0.56, 3.26);
+    danfoGroup.add(frontBumperChrome, frontValance);
 
-    // Yellow warning fog lights in front bumper
+    // Yellow warning fog lights & chrome tow hooks in front bumper
     [-0.86, 0.86].forEach((fx) => {
       const fog = new THREE.Mesh(
         new THREE.BoxGeometry(0.22, 0.09, 0.05),
         new THREE.MeshBasicMaterial({ color: 0xfacc15 })
       );
       fog.position.set(fx, 0.68, 3.36);
-      danfoGroup.add(fog);
+      const towHook = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.014, 8, 12), chromeMat);
+      towHook.position.set(fx * 0.65, 0.54, 3.35);
+      danfoGroup.add(fog, towHook);
     });
 
     // 6. Classic VW T3 Recessed Radiator Grille with Chrome Louver Bars & Center Emblem
@@ -6600,43 +7035,72 @@ export class ThreeDrivingEngine {
     centerEmblem.position.set(0, 1.16, 3.24);
     danfoGroup.add(centerEmblem);
 
-    // 7. Dual Crystal Round Headlights with Chrome Bezels & Warm Beams
+    // 7. Dual Crystal Projector Headlights with Chrome Bezels, Inner Bulbs & LED DRL Strips
     const createHeadlightUnit = (hx: number) => {
-      const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.07, 24), chromeMat);
+      const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.07, 24), chromeMat);
       bezel.rotation.x = Math.PI / 2;
       bezel.position.set(hx, 1.16, 3.2);
       danfoGroup.add(bezel);
 
+      const housingInner = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.08, 24), darkMat);
+      housingInner.rotation.x = Math.PI / 2;
+      housingInner.position.set(hx, 1.16, 3.205);
+      danfoGroup.add(housingInner);
+
       const lens = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.155, 0.155, 0.09, 24),
-        new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfef08a, emissiveIntensity: 1.1 })
+        new THREE.CylinderGeometry(0.14, 0.14, 0.095, 24),
+        new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfef08a, emissiveIntensity: 1.25 })
       );
       lens.rotation.x = Math.PI / 2;
       lens.position.set(hx, 1.16, 3.21);
-      danfoGroup.add(lens);
+      const drlBar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.03, 0.04),
+        new THREE.MeshBasicMaterial({ color: 0xfef9c3 })
+      );
+      drlBar.position.set(hx, 0.96, 3.25);
+      danfoGroup.add(lens, drlBar);
       return lens;
     };
     createHeadlightUnit(-0.74);
     createHeadlightUnit(0.74);
 
-    // 8. Wrap-Around Amber Turn Signal Blinkers
+    // Roofline Amber & Red Marker Lights
+    [-0.95, 0, 0.95].forEach((mx) => {
+      const fMarker = new THREE.Mesh(
+        new THREE.BoxGeometry(0.1, 0.045, 0.04),
+        new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+      );
+      fMarker.position.set(mx, 2.55, 2.66);
+      const rMarker = new THREE.Mesh(
+        new THREE.BoxGeometry(0.1, 0.045, 0.04),
+        new THREE.MeshBasicMaterial({ color: 0xef4444 })
+      );
+      rMarker.position.set(mx, 2.55, -2.47);
+      danfoGroup.add(fMarker, rMarker);
+    });
+
+    // 8. Wrap-Around Amber Turn Signal Blinkers (Left = +X, Right = -X)
     const lBlinker = new THREE.Mesh(
       new THREE.BoxGeometry(0.2, 0.13, 0.12),
       new THREE.MeshBasicMaterial({ color: 0xd97706 })
     );
-    lBlinker.position.set(-1.08, 1.16, 3.17);
+    lBlinker.position.set(1.08, 1.16, 3.17);
     danfoGroup.add(lBlinker);
 
     const rBlinker = new THREE.Mesh(
       new THREE.BoxGeometry(0.2, 0.13, 0.12),
       new THREE.MeshBasicMaterial({ color: 0xd97706 })
     );
-    rBlinker.position.set(1.08, 1.16, 3.17);
+    rBlinker.position.set(-1.08, 1.16, 3.17);
     danfoGroup.add(rBlinker);
 
-    // 9. Nigerian Commercial Number Plates (Front & Rear)
-    const plateGeo = new THREE.BoxGeometry(0.76, 0.21, 0.04);
-    const plateMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.25 });
+    // 9. Stamped Nigerian Commercial Number Plates (Front & Rear)
+    const danfoPlateTex = createLicensePlateTexture(
+      isCoaster ? 'LAG-802LX' : isSprinter ? 'APP-514LX' : isTownace ? 'EKY-219LX' : 'KTU-419LX',
+      'COMMERCIAL'
+    );
+    const plateGeo = new THREE.BoxGeometry(0.76, 0.22, 0.04);
+    const plateMat = new THREE.MeshStandardMaterial({ map: danfoPlateTex, roughness: 0.25, metalness: 0.15 });
     const frontPlate = new THREE.Mesh(plateGeo, plateMat);
     frontPlate.position.set(0, 0.72, 3.36);
     danfoGroup.add(frontPlate);
@@ -6822,19 +7286,19 @@ export class ThreeDrivingEngine {
     });
     danfoGroup.add(wipersGroup);
 
-    // 14. Panoramic Side Windows (split cleanly around +X sliding doorway opening)
+    // 14. Panoramic Side Windows (split cleanly around -X RIGHT-SIDE sliding doorway opening)
     const sideGlassPassengerFront = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 0.84), glassMat);
-    sideGlassPassengerFront.position.set(1.15, 1.96, 1.735);
-    sideGlassPassengerFront.rotation.y = Math.PI / 2;
+    sideGlassPassengerFront.position.set(-1.15, 1.96, 1.735);
+    sideGlassPassengerFront.rotation.y = -Math.PI / 2;
     const sideGlassPassengerRear = new THREE.Mesh(new THREE.PlaneGeometry(2.01, 0.84), glassMat);
-    sideGlassPassengerRear.position.set(1.15, 1.96, -1.295);
-    sideGlassPassengerRear.rotation.y = Math.PI / 2;
+    sideGlassPassengerRear.position.set(-1.15, 1.96, -1.295);
+    sideGlassPassengerRear.rotation.y = -Math.PI / 2;
     danfoGroup.add(sideGlassPassengerFront, sideGlassPassengerRear);
 
-    const sideGlassR = new THREE.Mesh(new THREE.PlaneGeometry(4.75, 0.84), glassMat);
-    sideGlassR.position.set(-1.15, 1.96, 0.08);
-    sideGlassR.rotation.y = -Math.PI / 2;
-    danfoGroup.add(sideGlassR);
+    const sideGlassL = new THREE.Mesh(new THREE.PlaneGeometry(4.75, 0.84), glassMat);
+    sideGlassL.position.set(1.15, 1.96, 0.08);
+    sideGlassL.rotation.y = Math.PI / 2;
+    danfoGroup.add(sideGlassL);
 
     // 15. Sculpted Rear Tailgate, Multi-Lens Taillights, Exhaust Tip & Bumper
     const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.24, 0.28), darkMat);
@@ -6953,27 +7417,27 @@ export class ThreeDrivingEngine {
     bootLuggage.visible = false;
     danfoGroup.add(bootLuggage);
 
-    // 16. Genuine Hollow Open Passenger Doorway, Step-Well, Grab Rail & Sliding Door (+X side)
+    // 16. Genuine Hollow Open Passenger Doorway, Step-Well, Grab Rail & Sliding Door (RIGHT = -X curbside!)
     const stepPlate = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 1.24), chromeMat);
-    stepPlate.position.set(1.06, 0.73, 0.38);
+    stepPlate.position.set(-1.06, 0.73, 0.38);
     danfoGroup.add(stepPlate);
 
     const grabPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.55, 10), yellowMat);
-    grabPole.position.set(1.09, 1.48, 0.98);
+    grabPole.position.set(-1.09, 1.48, 0.98);
     danfoGroup.add(grabPole);
 
     const slideTrack = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 2.65), darkMat);
-    slideTrack.position.set(1.16, 1.56, -0.22);
+    slideTrack.position.set(-1.16, 1.56, -0.22);
     danfoGroup.add(slideTrack);
 
     // Warm interior step-well light that illuminates the open cabin benches & step plate when sliding door opens
     this.doorStepLight = new THREE.PointLight(0xfacc15, 0.6, 5.5);
-    this.doorStepLight.position.set(0.85, 1.75, 0.42);
+    this.doorStepLight.position.set(-0.85, 1.75, 0.42);
     danfoGroup.add(this.doorStepLight);
 
-    // Passenger Sliding Door (Pops out on track and slides rearward to expose the well-lit open cabin doorway!)
+    // Passenger Sliding Door on RIGHT (-X) side (Pops out on track and slides rearward to expose the well-lit open cabin doorway!)
     const slidingDoor = new THREE.Group();
-    slidingDoor.position.set(1.18, 0, 0);
+    slidingDoor.position.set(-1.18, 0, 0);
     const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.64, 1.32), yellowMat);
     doorPanel.position.set(0, 1.48, 0.42);
     const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.68, 1.12), glassMat);
@@ -6983,11 +7447,11 @@ export class ThreeDrivingEngine {
     const doorStripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 1.34), blackStripeMat);
     doorStripe2.position.set(0, 1.02, 0.42);
     const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.06, 0.22), chromeMat);
-    doorHandle.position.set(0.05, 1.46, 0.92);
+    doorHandle.position.set(-0.05, 1.46, 0.92);
     slidingDoor.add(doorPanel, doorGlass, doorStripe1, doorStripe2, doorHandle);
     danfoGroup.add(slidingDoor);
 
-    // 17. Conductor Character (Slim stylized Lagos conductor standing on step-well or street)
+    // 17. Conductor Character (Slim stylized Lagos conductor standing on RIGHT (-X) step-well or curbside)
     const conductor = buildStylizedHuman({
       topColor: 0x16a34a,
       accentColor: 0xfacc15,
@@ -6998,7 +7462,7 @@ export class ThreeDrivingEngine {
       scale: 0.94,
       lightweight: true,
     });
-    conductor.position.set(1.25, 0.04, 0.42);
+    conductor.position.set(-1.25, 0.04, 0.42);
     conductor.visible = false;
     danfoGroup.add(conductor);
 
@@ -7035,44 +7499,59 @@ export class ThreeDrivingEngine {
     underglowMeshGroup.visible = false;
     danfoGroup.add(underglowMeshGroup);
 
-    // 20. Cockpit Dashboard & Working Needles
-    const dashboard = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.45, 0.55), darkMat);
-    dashboard.position.set(0, 1.45, 2.45);
+    // 20. Cockpit Dashboard, Glowing Gauge Cluster & Working Needles (LEFT = +X Left-Hand Drive!)
+    const dashboard = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.45, 0.46), darkMat);
+    dashboard.position.set(0, 1.45, 2.52);
     danfoGroup.add(dashboard);
+
+    const binnacleHood = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.36, 0.14), darkMat);
+    binnacleHood.position.set(0.55, 1.54, 2.28);
+    danfoGroup.add(binnacleHood);
+
+    const dashClusterTex = createDashboardClusterTexture();
+    const dashClusterPanel = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.76, 0.30),
+      new THREE.MeshBasicMaterial({ map: dashClusterTex })
+    );
+    dashClusterPanel.position.set(0.55, 1.50, 2.265);
+    dashClusterPanel.rotation.y = Math.PI;
+    danfoGroup.add(dashClusterPanel);
 
     const makeNeedle = (nx: number, ny: number) => {
       const group = new THREE.Group();
-      group.position.set(nx, ny, 2.25);
+      group.position.set(nx, ny, 2.252);
       const needle = new THREE.Mesh(
-        new THREE.BoxGeometry(0.012, 0.08, 0.01),
+        new THREE.BoxGeometry(0.012, 0.068, 0.01),
         new THREE.MeshBasicMaterial({ color: 0xef4444 })
       );
-      needle.position.y = 0.035;
+      needle.position.y = 0.03;
       group.add(needle);
       danfoGroup.add(group);
       return group as any;
     };
 
-    const speedNeedle = makeNeedle(-0.6, 1.5);
-    const tachNeedle = makeNeedle(-0.4, 1.5);
-    const fuelNeedle = makeNeedle(-0.25, 1.5);
-    const accelNeedle = makeNeedle(-0.75, 1.5);
+    const tachNeedle = makeNeedle(0.78, 1.49);
+    const fuelNeedle = makeNeedle(0.626, 1.48);
+    const accelNeedle = makeNeedle(0.474, 1.48);
+    const speedNeedle = makeNeedle(0.318, 1.49);
 
     const dashLeftBlinker = new THREE.Mesh(
-      new THREE.CircleGeometry(0.02, 12),
+      new THREE.CircleGeometry(0.018, 12),
       new THREE.MeshBasicMaterial({ color: 0x14532d })
     );
-    dashLeftBlinker.position.set(-0.68, 1.56, 2.24);
+    dashLeftBlinker.position.set(0.68, 1.58, 2.252);
+    dashLeftBlinker.rotation.y = Math.PI;
     danfoGroup.add(dashLeftBlinker);
 
     const dashRightBlinker = new THREE.Mesh(
-      new THREE.CircleGeometry(0.02, 12),
+      new THREE.CircleGeometry(0.018, 12),
       new THREE.MeshBasicMaterial({ color: 0x14532d })
     );
-    dashRightBlinker.position.set(-0.32, 1.56, 2.24);
+    dashRightBlinker.position.set(0.42, 1.58, 2.252);
+    dashRightBlinker.rotation.y = Math.PI;
     danfoGroup.add(dashRightBlinker);
 
-    // 21. 3-Spoke Bus Steering Wheel with Woodgrain Top Rim & Exterior Side Mirrors
+    // 21. 3-Spoke Bus Steering Wheel with Woodgrain Top Rim & Exterior Side Mirrors (LEFT = +X)
     const steeringWheel = new THREE.Group();
     const rimLeatherMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.45, metalness: 0.2 });
     const woodArcMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.22, metalness: 0.3 });
@@ -7090,7 +7569,7 @@ export class ThreeDrivingEngine {
     const spokeB = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.17, 0.02), chromeMat);
     spokeB.position.set(0, -0.12, 0);
     steeringWheel.add(rim, woodArc, spokeL, spokeR, spokeB, hub);
-    steeringWheel.position.set(-0.55, 1.5, 2.15);
+    steeringWheel.position.set(0.55, 1.5, 2.10);
     steeringWheel.rotation.x = -Math.PI * 0.28;
     danfoGroup.add(steeringWheel);
 
@@ -7145,13 +7624,15 @@ export class ThreeDrivingEngine {
       });
     });
 
-    // Driver Seat & 3D Driver Model (Lifted cleanly above cushion with articulated legs & shoes)
+    // Driver Seat & 3D Driver Model (LEFT = +X Left-Hand Drive!)
     const driverSeat = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.15, 0.65), darkMat);
-    driverSeat.position.set(-0.55, 0.95, 1.7);
-    danfoGroup.add(driverSeat);
+    driverSeat.position.set(0.55, 0.95, 1.7);
+    const driverSeatBack = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.12), darkMat);
+    driverSeatBack.position.set(0.55, 1.24, 1.42);
+    danfoGroup.add(driverSeat, driverSeatBack);
 
     const activeOutfit = PLAYER_OUTFITS.find((o) => o.id === this.equippedOutfitId) || PLAYER_OUTFITS[0];
-    const driverMountPos = new THREE.Vector3(-0.55, 0.68, 1.72);
+    const driverMountPos = new THREE.Vector3(0.55, 0.68, 1.72);
     const driverGroup = buildStylizedHuman({
       outfit: activeOutfit,
       gender: this.playerGender,
@@ -7199,7 +7680,7 @@ export class ThreeDrivingEngine {
 
       // Create dynamic 3D seated passenger figures up to seatCap
       [-0.64, -0.18, 0.28, 0.68].forEach((px, cIdx) => {
-        if (rIdx === 0 && cIdx < 2) return; // Leave front driver seat & steering area open
+        if (rIdx === 0 && cIdx >= 2) return; // Leave front LEFT (+X) driver seat & steering area open
         if (paxGlobalIdx >= seatCap) return;
 
         const preset = paxStylePresets[paxGlobalIdx % paxStylePresets.length];
@@ -7476,29 +7957,29 @@ export class ThreeDrivingEngine {
     const midBulkhead = new THREE.Mesh(new THREE.BoxGeometry(1.20, 0.24, 0.06), yellowMat);
     midBulkhead.position.set(0, 0.40, -0.02);
     const rightStepSill = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.58), chromeMat);
-    rightStepSill.position.set(0.60, 0.30, -0.20);
+    rightStepSill.position.set(-0.60, 0.30, -0.20);
     keke.add(rearFloor, frontFloor, rearLowerBody, midBulkhead, rightStepSill);
 
-    // Left full side wall & right rear wall with open passenger step bay down to floor
+    // Left (+X, oncoming) full side wall & right (-X, curbside) rear wall with open passenger step bay down to floor
     const leftSideWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.58, 1.25), yellowMat);
-    leftSideWall.position.set(-0.62, 0.57, -0.52);
+    leftSideWall.position.set(0.62, 0.57, -0.52);
     keke.add(leftSideWall);
     const lStripe1 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 1.25), blackStripeMat);
-    lStripe1.position.set(-0.646, 0.74, -0.52);
+    lStripe1.position.set(0.646, 0.74, -0.52);
     const lStripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 1.25), blackStripeMat);
-    lStripe2.position.set(-0.646, 0.62, -0.52);
+    lStripe2.position.set(0.646, 0.62, -0.52);
     const leftRail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.24, 8), chromeMat);
     leftRail.rotation.x = Math.PI / 2;
-    leftRail.position.set(-0.62, 0.88, -0.52);
+    leftRail.position.set(0.62, 0.88, -0.52);
     keke.add(lStripe1, lStripe2, leftRail);
 
-    // Right rear quarter panel behind entry bay
+    // Right (-X, curbside) rear quarter panel behind entry bay
     const rightRearWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.58, 0.65), yellowMat);
-    rightRearWall.position.set(0.62, 0.57, -0.82);
+    rightRearWall.position.set(-0.62, 0.57, -0.82);
     const rStripe1 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 0.65), blackStripeMat);
-    rStripe1.position.set(0.646, 0.74, -0.82);
+    rStripe1.position.set(-0.646, 0.74, -0.82);
     const rStripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 0.65), blackStripeMat);
-    rStripe2.position.set(0.646, 0.62, -0.82);
+    rStripe2.position.set(-0.646, 0.62, -0.82);
     keke.add(rightRearWall, rStripe1, rStripe2);
 
     // Open-sided Keke passenger bay (no doors)
@@ -7561,16 +8042,24 @@ export class ThreeDrivingEngine {
     steeringWheel.add(stem);
     keke.add(steeringWheel);
 
-    // Dashboard Pod + Working Needles & Blinkers
-    const dashPod = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.1), darkMat);
+    // Dashboard Pod + Glowing Gauge Face + Working Needles & Blinkers
+    const dashPod = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.10, 0.1), darkMat);
     dashPod.position.set(0, 0.87, 0.82);
     keke.add(dashPod);
 
+    const kekeDashFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.30, 0.08),
+      new THREE.MeshBasicMaterial({ map: createDashboardClusterTexture() })
+    );
+    kekeDashFace.position.set(0, 0.88, 0.768);
+    kekeDashFace.rotation.y = Math.PI;
+    keke.add(kekeDashFace);
+
     const makeKekeNeedle = (nx: number, ny: number) => {
       const g = new THREE.Group();
-      g.position.set(nx, ny, 0.77);
-      const n = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.04, 0.008), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-      n.position.y = 0.018;
+      g.position.set(nx, ny, 0.762);
+      const n = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.036, 0.006), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      n.position.y = 0.016;
       g.add(n);
       keke.add(g);
       return g as any;
@@ -7579,22 +8068,24 @@ export class ThreeDrivingEngine {
     const tachNeedle = makeKekeNeedle(0.0, 0.88);
     const fuelNeedle = makeKekeNeedle(0.07, 0.88);
     const accelNeedle = makeKekeNeedle(0.12, 0.88);
-    const dashLeftBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.014, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
-    dashLeftBlinker.position.set(-0.12, 0.89, 0.768);
+    const dashLeftBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.012, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
+    dashLeftBlinker.position.set(0.115, 0.90, 0.762);
     dashLeftBlinker.rotation.y = Math.PI;
-    const dashRightBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.014, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
-    dashRightBlinker.position.set(0.12, 0.89, 0.768);
+    const dashRightBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.012, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
+    dashRightBlinker.position.set(-0.115, 0.90, 0.762);
     dashRightBlinker.rotation.y = Math.PI;
     keke.add(dashLeftBlinker, dashRightBlinker);
 
-    // Rear Bench & Exact 3 Seated Passengers (Lifted cleanly above cushion with full thighs, shins & shoes)
+    // Rear Bench & Bolstered Cushion + Exact 3 Seated Passengers
     const benchPedestal = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.22, 0.34), yellowMat);
     benchPedestal.position.set(0, 0.41, -0.80);
     const passengerBench = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.12, 0.42), vinylSeatMat);
     passengerBench.position.set(0, 0.56, -0.75);
     const passengerBackrest = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.38, 0.09), vinylSeatMat);
     passengerBackrest.position.set(0, 0.89, -0.97);
-    keke.add(benchPedestal, passengerBench, passengerBackrest);
+    const benchTrim = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.04, 0.43), yellowMat);
+    benchTrim.position.set(0, 0.51, -0.75);
+    keke.add(benchPedestal, passengerBench, passengerBackrest, benchTrim);
 
     const paxColors = [
       { shirt: 0xdc2626, skin: 0x3e2723, head: 0xfacc15, woman: false },
@@ -7684,7 +8175,7 @@ export class ThreeDrivingEngine {
     bootLuggage.visible = false;
     keke.add(bootLuggage);
 
-    // Headlamp, Indicators, Brake & Reverse Lamps
+    // Headlamp, Twin LED Brow Bars, Indicators, Brake, Reverse Lamps & Stamped Plate
     const headlamp = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 14), headlampMatForKeke(headlightMat));
     headlamp.rotateX(Math.PI / 2);
     headlamp.position.set(0, 0.72, 1.16);
@@ -7693,20 +8184,38 @@ export class ThreeDrivingEngine {
     headlampRim.position.set(0, 0.72, 1.14);
     keke.add(headlamp, headlampRim);
 
+    const kekePlateMat = new THREE.MeshStandardMaterial({
+      map: createLicensePlateTexture('KKE-208LX', 'COMMERCIAL'),
+      roughness: 0.35,
+      metalness: 0.2,
+    });
+    const kekeFrontPlate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.018), kekePlateMat);
+    kekeFrontPlate.position.set(0, 0.37, 1.16);
+    const kekeRearPlate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.018), kekePlateMat);
+    kekeRearPlate.position.set(0, 0.33, -1.16);
+    kekeRearPlate.rotation.y = Math.PI;
+    keke.add(kekeFrontPlate, kekeRearPlate);
+
+    [-0.18, 0.18].forEach((bx) => {
+      const ledBrow = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.025, 0.03), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+      ledBrow.position.set(bx, 0.74, 1.15);
+      keke.add(ledBrow);
+    });
+
     const lBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.065, 0.04), new THREE.MeshBasicMaterial({ color: 0x291804 }));
-    lBlinker.position.set(-0.32, 0.72, 1.12);
+    lBlinker.position.set(0.32, 0.72, 1.12);
     const rBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.065, 0.04), new THREE.MeshBasicMaterial({ color: 0x291804 }));
-    rBlinker.position.set(0.32, 0.72, 1.12);
+    rBlinker.position.set(-0.32, 0.72, 1.12);
     keke.add(lBlinker, rBlinker);
 
     const lBrake = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.04), new THREE.MeshBasicMaterial({ color: 0x500707 }));
-    lBrake.position.set(-0.5, 0.64, -1.16);
+    lBrake.position.set(0.5, 0.64, -1.16);
     const rBrake = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.04), new THREE.MeshBasicMaterial({ color: 0x500707 }));
-    rBrake.position.set(0.5, 0.64, -1.16);
+    rBrake.position.set(-0.5, 0.64, -1.16);
     const lReverse = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.04), new THREE.MeshStandardMaterial({ color: 0x27272a }));
-    lReverse.position.set(-0.5, 0.53, -1.16);
+    lReverse.position.set(0.5, 0.53, -1.16);
     const rReverse = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.04), new THREE.MeshStandardMaterial({ color: 0x27272a }));
-    rReverse.position.set(0.5, 0.53, -1.16);
+    rReverse.position.set(-0.5, 0.53, -1.16);
     keke.add(lBrake, rBrake, lReverse, rReverse);
 
     // Rear Bumper, Chrome Muffler Exhaust & Story Slogan Plate
@@ -7738,12 +8247,12 @@ export class ThreeDrivingEngine {
       new THREE.BoxGeometry(0.72, 0.18, 0.02),
       new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(sloganCanvas), roughness: 0.7 })
     );
-    sloganPlate.position.set(0, 0.44, -1.16);
+    sloganPlate.position.set(0, 0.48, -1.16);
     keke.add(sloganPlate);
 
-    // Required rig lights, upgrades & rosary/conductor placeholders
+    // Required rig lights, upgrades & rosary/conductor placeholders (curbside -X)
     this.doorStepLight = new THREE.PointLight(0xfacc15, 0.4, 3.5);
-    this.doorStepLight.position.set(0.55, 0.95, -0.2);
+    this.doorStepLight.position.set(-0.55, 0.95, -0.2);
     keke.add(this.doorStepLight);
 
     this.bootInteriorLight = new THREE.PointLight(0xfef08a, 0.2, 3.0);
@@ -8019,40 +8528,68 @@ export class ThreeDrivingEngine {
     const rfWheel = makeCarWheel(-carW / 2 - 0.02, 1.35);
     const rearWheels = [makeCarWheel(carW / 2 + 0.02, -1.35), makeCarWheel(-carW / 2 - 0.02, -1.35)];
 
-    // Steering wheel & needles
+    // Nigerian LHD Steering wheel (+X) & Glowing Instrument Cluster
+    const carDashBoard = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.78, 0.24, 0.34), darkMat);
+    carDashBoard.position.set(0, tireR + bodyH + 0.12, 1.07);
+    const carBinnacle = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.19, 0.22), darkMat);
+    carBinnacle.position.set(0.42, tireR + bodyH + 0.21, 1.0);
+    const carDashFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.54, 0.15),
+      new THREE.MeshBasicMaterial({ map: createDashboardClusterTexture() })
+    );
+    carDashFace.position.set(0.42, tireR + bodyH + 0.21, 0.886);
+    carDashFace.rotation.y = Math.PI;
+    car.add(carDashBoard, carBinnacle, carDashFace);
+
     const steeringWheel = new THREE.Group();
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.024, 12, 24), darkMat);
     const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.03, 0.02), chromeMat);
-    steeringWheel.add(rim, spoke);
-    steeringWheel.position.set(-0.42, tireR + bodyH + 0.18, 0.72);
+    const hubBoss = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 12), darkMat);
+    hubBoss.rotation.x = Math.PI / 2;
+    steeringWheel.add(rim, spoke, hubBoss);
+    steeringWheel.position.set(0.42, tireR + bodyH + 0.18, 0.72);
     steeringWheel.rotation.x = -0.35;
     car.add(steeringWheel);
 
     const makeNeedle = (nx: number, ny: number) => {
       const g = new THREE.Group();
-      g.position.set(nx, ny, 0.88);
-      const n = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.06, 0.01), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-      n.position.y = 0.028;
+      g.position.set(nx, ny, 0.878);
+      const n = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.052, 0.008), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      n.position.y = 0.024;
       g.add(n);
       car.add(g);
       return g as any;
     };
-    const speedNeedle = makeNeedle(-0.48, tireR + bodyH + 0.2);
-    const tachNeedle = makeNeedle(-0.34, tireR + bodyH + 0.2);
-    const fuelNeedle = makeNeedle(-0.22, tireR + bodyH + 0.2);
-    const accelNeedle = makeNeedle(-0.6, tireR + bodyH + 0.2);
-    const dashLeftBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.016, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
-    dashLeftBlinker.position.set(-0.54, tireR + bodyH + 0.24, 0.87);
-    const dashRightBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.016, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
-    dashRightBlinker.position.set(-0.28, tireR + bodyH + 0.24, 0.87);
+    const speedNeedle = makeNeedle(0.34, tireR + bodyH + 0.205);
+    const tachNeedle = makeNeedle(0.48, tireR + bodyH + 0.205);
+    const fuelNeedle = makeNeedle(0.59, tireR + bodyH + 0.205);
+    const accelNeedle = makeNeedle(0.24, tireR + bodyH + 0.205);
+    const dashLeftBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.015, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
+    dashLeftBlinker.position.set(0.54, tireR + bodyH + 0.25, 0.875);
+    dashLeftBlinker.rotation.y = Math.PI;
+    const dashRightBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.015, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
+    dashRightBlinker.position.set(0.28, tireR + bodyH + 0.25, 0.875);
+    dashRightBlinker.rotation.y = Math.PI;
     car.add(dashLeftBlinker, dashRightBlinker);
 
-    // Doors, boot & passengers
+    // Interior front & rear seat backrests & headrests for cabin polish
+    const frontSeatMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72 });
+    [-0.42, 0.42].forEach((sx) => {
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.1), frontSeatMat);
+      back.position.set(sx, tireR + bodyH + 0.14, 0.16);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.08), frontSeatMat);
+      head.position.set(sx, tireR + bodyH + 0.44, 0.15);
+      car.add(back, head);
+    });
+
+    // Curbside (-X) Passenger Door, Boot & Passengers
     const slidingDoor = new THREE.Group();
-    slidingDoor.position.set(carW / 2 + 0.02, 0, 0);
+    slidingDoor.position.set(-carW / 2 - 0.02, 0, 0);
     const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.06, bodyH * 0.9, 1.15), paintMat);
     doorMesh.position.set(0, tireR + bodyH / 2 + 0.08, 0.1);
-    slidingDoor.add(doorMesh);
+    const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.16), chromeMat);
+    doorHandle.position.set(-0.03, tireR + bodyH * 0.85, -0.2);
+    slidingDoor.add(doorMesh, doorHandle);
     car.add(slidingDoor);
 
     const bootDoor = new THREE.Group();
@@ -8069,9 +8606,9 @@ export class ThreeDrivingEngine {
     bootLuggage.visible = false;
     car.add(bootLuggage);
 
-    // Seated Driver in Car/Jeep
+    // Seated Driver in Car/Jeep (+X, Nigerian LHD)
     const activeOutfitCar = PLAYER_OUTFITS.find((o) => o.id === this.equippedOutfitId) || PLAYER_OUTFITS[0];
-    const carDriverMountPos = new THREE.Vector3(-0.42, tireR + bodyH - 0.32, 0.32);
+    const carDriverMountPos = new THREE.Vector3(0.42, tireR + bodyH - 0.32, 0.32);
     const carDriverGroup = buildStylizedHuman({
       outfit: activeOutfitCar,
       gender: this.playerGender,
@@ -8082,11 +8619,11 @@ export class ThreeDrivingEngine {
     carDriverGroup.position.copy(carDriverMountPos);
     car.add(carDriverGroup);
 
-    // Seated passengers up to seatCap (lifted slightly above cushion height)
+    // Seated passengers up to seatCap (front passenger sits at curbside -0.42)
     this.cabinPassengerMeshes = [];
     const carSeatCoords: Array<[number, number]> = isJeep
       ? [
-          [0.42, 0.45],
+          [-0.42, 0.45],
           [-0.45, -0.28],
           [0.0, -0.28],
           [0.45, -0.28],
@@ -8094,7 +8631,7 @@ export class ThreeDrivingEngine {
           [0.4, -1.05],
         ]
       : [
-          [0.42, 0.42],
+          [-0.42, 0.42],
           [-0.45, -0.35],
           [0.0, -0.35],
           [0.45, -0.35],
@@ -8117,34 +8654,50 @@ export class ThreeDrivingEngine {
       this.cabinPassengerMeshes.push(pax);
     }
 
-    // Headlights, blinkers, brakes, reverse
+    // Stamped Nigerian License Plates + Multi-Element LED Headlights, DRLs, Blinkers, Brakes & Reverse
+    const carPlateTex = createLicensePlateTexture(
+      isPolice ? 'NPF-204HQ' : isJeep ? 'NA-718HQ' : 'LND-904LX',
+      isPolice ? 'POLICE' : isJeep ? 'ARMY' : 'PRIVATE'
+    );
+    const carPlateMat = new THREE.MeshStandardMaterial({ map: carPlateTex, roughness: 0.32, metalness: 0.25 });
+    const carFrontPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.025), carPlateMat);
+    carFrontPlate.position.set(0, tireR + 0.18, carL / 2 + 0.115);
+    const carRearPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.025), carPlateMat);
+    carRearPlate.position.set(0, tireR + bodyH * 0.42, -carL / 2 - 0.02);
+    carRearPlate.rotation.y = Math.PI;
+    car.add(carFrontPlate, carRearPlate);
+
     [-0.68, 0.68].forEach((lx) => {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.11, 0.05), new THREE.MeshBasicMaterial({ color: 0xfffbeb }));
-      hl.position.set(lx, tireR + bodyH * 0.68, carL / 2 + 0.02);
-      car.add(hl);
+      const hlHousing = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.13, 0.04), darkMat);
+      hlHousing.position.set(lx, tireR + bodyH * 0.68, carL / 2 + 0.01);
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.05), new THREE.MeshBasicMaterial({ color: 0xfffbeb }));
+      hl.position.set(lx, tireR + bodyH * 0.69, carL / 2 + 0.022);
+      const drl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.022, 0.05), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+      drl.position.set(lx, tireR + bodyH * 0.61, carL / 2 + 0.024);
+      car.add(hlHousing, hl, drl);
     });
     const lBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.06), new THREE.MeshBasicMaterial({ color: 0x291804 }));
-    lBlinker.position.set(-0.88, tireR + bodyH * 0.68, carL / 2 + 0.01);
+    lBlinker.position.set(0.88, tireR + bodyH * 0.68, carL / 2 + 0.01);
     const rBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.06), new THREE.MeshBasicMaterial({ color: 0x291804 }));
-    rBlinker.position.set(0.88, tireR + bodyH * 0.68, carL / 2 + 0.01);
-    const lBrake = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.06), new THREE.MeshBasicMaterial({ color: 0x500707 }));
-    lBrake.position.set(-0.72, tireR + bodyH * 0.68, -carL / 2 - 0.02);
-    const rBrake = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.06), new THREE.MeshBasicMaterial({ color: 0x500707 }));
-    rBrake.position.set(0.72, tireR + bodyH * 0.68, -carL / 2 - 0.02);
+    rBlinker.position.set(-0.88, tireR + bodyH * 0.68, carL / 2 + 0.01);
+    const lBrake = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.06), new THREE.MeshBasicMaterial({ color: 0x500707 }));
+    lBrake.position.set(0.72, tireR + bodyH * 0.68, -carL / 2 - 0.02);
+    const rBrake = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.06), new THREE.MeshBasicMaterial({ color: 0x500707 }));
+    rBrake.position.set(-0.72, tireR + bodyH * 0.68, -carL / 2 - 0.02);
     const lReverse = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.06), new THREE.MeshStandardMaterial({ color: 0x27272a }));
-    lReverse.position.set(-0.72, tireR + bodyH * 0.45, -carL / 2 - 0.02);
+    lReverse.position.set(0.72, tireR + bodyH * 0.45, -carL / 2 - 0.02);
     const rReverse = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.06), new THREE.MeshStandardMaterial({ color: 0x27272a }));
-    rReverse.position.set(0.72, tireR + bodyH * 0.45, -carL / 2 - 0.02);
+    rReverse.position.set(-0.72, tireR + bodyH * 0.45, -carL / 2 - 0.02);
     car.add(lBlinker, rBlinker, lBrake, rBrake, lReverse, rReverse);
 
     const wipers = new THREE.Group();
     const wArm = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.38, 0.02), darkMat);
-    wArm.position.set(0, tireR + bodyH + 0.12, carL * 0.27);
+    wArm.position.set(0.18, tireR + bodyH + 0.12, carL * 0.27);
     wipers.add(wArm);
     car.add(wipers);
 
     this.doorStepLight = new THREE.PointLight(0xfacc15, 0.4, 4.0);
-    this.doorStepLight.position.set(0.95, tireR + 0.8, 0.1);
+    this.doorStepLight.position.set(-0.95, tireR + 0.8, 0.1);
     car.add(this.doorStepLight);
     this.bootInteriorLight = new THREE.PointLight(0xfef08a, 0.2, 4.0);
     this.bootInteriorLight.position.set(0, tireR + 0.8, -carL / 2 + 0.3);
@@ -8317,7 +8870,7 @@ export class ThreeDrivingEngine {
 
     junctions.forEach((junc, jIdx) => {
       const group = new THREE.Group();
-      group.position.set(0, 0, junc.distanceMarkerMeters);
+      group.position.set(junc.xOffsetMeters || 0, 0, junc.distanceMarkerMeters);
 
       const effectiveSide = junc.side || (jIdx % 2 === 0 ? 'RIGHT' : 'LEFT');
       const sidesToBuild: Array<'LEFT' | 'RIGHT'> =
@@ -8706,27 +9259,27 @@ export class ThreeDrivingEngine {
     const midBulkhead = new THREE.Mesh(new THREE.BoxGeometry(1.20, 0.24, 0.06), yellowMat);
     midBulkhead.position.set(0, 0.40, -0.02);
     const rightStepSill = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.58), chromeMat);
-    rightStepSill.position.set(0.60, 0.30, -0.20);
+    rightStepSill.position.set(-0.60, 0.30, -0.20);
     keke.add(rearFloor, frontFloor, rearLowerBody, midBulkhead, rightStepSill);
 
-    // Left full side wall & right rear quarter panel with open boarding bay + twin Lagos black stripes
+    // Left (+X, oncoming) full side wall & right (-X, curbside) rear quarter panel with open boarding bay + twin Lagos black stripes
     const leftSideWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.58, 1.25), yellowMat);
-    leftSideWall.position.set(-0.62, 0.57, -0.52);
+    leftSideWall.position.set(0.62, 0.57, -0.52);
     const lStripe1 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 1.25), blackStripeMat);
-    lStripe1.position.set(-0.646, 0.74, -0.52);
+    lStripe1.position.set(0.646, 0.74, -0.52);
     const lStripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 1.25), blackStripeMat);
-    lStripe2.position.set(-0.646, 0.62, -0.52);
+    lStripe2.position.set(0.646, 0.62, -0.52);
     const leftRail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.24, 8), chromeMat);
     leftRail.rotation.x = Math.PI / 2;
-    leftRail.position.set(-0.62, 0.88, -0.52);
+    leftRail.position.set(0.62, 0.88, -0.52);
     keke.add(leftSideWall, lStripe1, lStripe2, leftRail);
 
     const rightRearWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.58, 0.65), yellowMat);
-    rightRearWall.position.set(0.62, 0.57, -0.82);
+    rightRearWall.position.set(-0.62, 0.57, -0.82);
     const rStripe1 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 0.65), blackStripeMat);
-    rStripe1.position.set(0.646, 0.74, -0.82);
+    rStripe1.position.set(-0.646, 0.74, -0.82);
     const rStripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 0.65), blackStripeMat);
-    rStripe2.position.set(0.646, 0.62, -0.82);
+    rStripe2.position.set(-0.646, 0.62, -0.82);
     keke.add(rightRearWall, rStripe1, rStripe2);
 
     // Sloping Front Nosecone / Apron + Stripes + Chrome Crash Guard
@@ -8800,7 +9353,7 @@ export class ThreeDrivingEngine {
         scale: 0.78,
         lightweight: true,
       });
-      npcPax.position.set(-0.28, 0.31, -0.78);
+      npcPax.position.set(0.28, 0.31, -0.78);
       keke.add(npcPax);
     }
 
@@ -8860,20 +9413,26 @@ export class ThreeDrivingEngine {
     headlampRim.rotateX(Math.PI / 2);
     headlampRim.position.set(0, 0.72, 1.14);
     const lBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.065, 0.04), indicatorMat);
-    lBlinker.position.set(-0.32, 0.72, 1.12);
+    lBlinker.position.set(0.32, 0.72, 1.12);
     const rBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.065, 0.04), indicatorMat);
-    rBlinker.position.set(0.32, 0.72, 1.12);
+    rBlinker.position.set(-0.32, 0.72, 1.12);
     const lBrake = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.04), taillightMat);
-    lBrake.position.set(-0.50, 0.64, -1.16);
+    lBrake.position.set(0.50, 0.64, -1.16);
     const rBrake = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.04), taillightMat);
-    rBrake.position.set(0.50, 0.64, -1.16);
+    rBrake.position.set(-0.50, 0.64, -1.16);
     const rearBumper = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.24, 10), chromeMat);
     rearBumper.rotation.z = Math.PI / 2;
     rearBumper.position.set(0, 0.28, -1.18);
     const kekeMuffler = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.34, 10), chromeMat);
     kekeMuffler.rotation.x = Math.PI / 2;
     kekeMuffler.position.set(-0.36, 0.20, -1.08);
-    keke.add(headlamp, headlampRim, lBlinker, rBlinker, lBrake, rBrake, rearBumper, kekeMuffler);
+    const kekeProcPlateMat = new THREE.MeshStandardMaterial({
+      map: createLicensePlateTexture('IKJ-441KQ', 'COMMERCIAL'),
+      roughness: 0.35,
+    });
+    const kekeProcFrontPlate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.018), kekeProcPlateMat);
+    kekeProcFrontPlate.position.set(0, 0.37, 1.16);
+    keke.add(headlamp, headlampRim, lBlinker, rBlinker, lBrake, rBrake, rearBumper, kekeMuffler, kekeProcFrontPlate);
 
     const sloganTex = createSignboardTexture((slogan || 'GOD DEY').toUpperCase(), 'LAGOS KEKE', '#09090b');
     const sloganPlate = new THREE.Mesh(
@@ -9046,9 +9605,14 @@ export class ThreeDrivingEngine {
     frontGrille.position.set(0, tireR + 0.56, busL / 2 + 0.03);
     bus.add(frontGrille);
 
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.04), yellowSafetyMat);
+    const brtPlateTex = createLicensePlateTexture('BRT-101LA', 'COMMERCIAL');
+    const brtPlateMat = new THREE.MeshStandardMaterial({ map: brtPlateTex, roughness: 0.3 });
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.04), brtPlateMat);
     plate.position.set(0, tireR + 0.24, busL / 2 + 0.04);
-    bus.add(plate);
+    const rearBrtPlate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.04), brtPlateMat);
+    rearBrtPlate.position.set(0, tireR + 0.32, -busL / 2 - 0.03);
+    rearBrtPlate.rotation.y = Math.PI;
+    bus.add(plate, rearBrtPlate);
 
     // 7. 6 Heavy-Duty Coach Tires with Chrome Multi-Lug Hubs (Front Steer + Dual Rear Tandem Axles)
     const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.34, 18);
@@ -9072,11 +9636,13 @@ export class ThreeDrivingEngine {
       });
     });
 
-    // 8. Quad LED Projector Headlights, Amber Hazards & Vertical Rear LED Taillight Towers
+    // 8. Quad LED Projector Headlights + DRL Bars, Amber Hazards & Vertical Rear LED Taillight Towers
     [-0.98, 0.98].forEach((lx) => {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.06), headlightMat);
       hl.position.set(lx, tireR + 0.48, busL / 2 + 0.04);
-      bus.add(hl);
+      const drl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.035, 0.065), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+      drl.position.set(lx, tireR + 0.36, busL / 2 + 0.045);
+      bus.add(hl, drl);
 
       const blink = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.06), amberBlinkMat);
       blink.position.set(lx * 1.14, tireR + 0.68, busL / 2 + 0.04);
@@ -9211,11 +9777,24 @@ export class ThreeDrivingEngine {
       suv.add(exPipe);
     });
 
-    // Modern LED Headlights & Taillights
+    // Nigerian Stamped Plates + Modern LED Headlights & Taillights
+    const suvPlateMat = new THREE.MeshStandardMaterial({
+      map: createLicensePlateTexture('EKY-772JG', 'PRIVATE'),
+      roughness: 0.3,
+    });
+    const suvFPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.025), suvPlateMat);
+    suvFPlate.position.set(0, tireR + 0.24, suvL / 2 + 0.04);
+    const suvRPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.025), suvPlateMat);
+    suvRPlate.position.set(0, tireR + 0.24, -suvL / 2 - 0.03);
+    suvRPlate.rotation.y = Math.PI;
+    suv.add(suvFPlate, suvRPlate);
+
     [-0.75, 0.75].forEach((lx) => {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.06), headlightMat);
       hl.position.set(lx, tireR + 0.58, suvL / 2 + 0.03);
-      suv.add(hl);
+      const drl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.025, 0.065), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+      drl.position.set(lx, tireR + 0.49, suvL / 2 + 0.035);
+      suv.add(hl, drl);
 
       const tl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.35, 0.06), taillightMat);
       tl.position.set(lx, tireR + 0.68, -suvL / 2 - 0.02);
@@ -9307,11 +9886,24 @@ export class ThreeDrivingEngine {
       car.add(wheel);
     });
 
-    // Headlights & Tail Light Bar
+    // Stamped Plates + Headlights & Tail Light Bar
+    const sedPlateMat = new THREE.MeshStandardMaterial({
+      map: createLicensePlateTexture('AAA-819FX', 'PRIVATE'),
+      roughness: 0.3,
+    });
+    const sedFPlate = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.11, 0.025), sedPlateMat);
+    sedFPlate.position.set(0, tireR + 0.16, carL / 2 + 0.03);
+    const sedRPlate = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.11, 0.025), sedPlateMat);
+    sedRPlate.position.set(0, tireR + 0.24, -carL / 2 - 0.03);
+    sedRPlate.rotation.y = Math.PI;
+    car.add(sedFPlate, sedRPlate);
+
     [-0.72, 0.72].forEach((lx) => {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.05), headlightMat);
       hl.position.set(lx, tireR + 0.38, carL / 2 + 0.02);
-      car.add(hl);
+      const drl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.022, 0.055), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+      drl.position.set(lx, tireR + 0.31, carL / 2 + 0.025);
+      car.add(hl, drl);
     });
 
     // Sleek continuous LED taillight bar
@@ -9533,7 +10125,18 @@ export class ThreeDrivingEngine {
       police.add(wheelGroup);
     });
 
-    // Lights
+    // NPF Police Plates & Lights
+    const polPlateMat = new THREE.MeshStandardMaterial({
+      map: createLicensePlateTexture('NPF-492LS', 'POLICE'),
+      roughness: 0.3,
+    });
+    const polFPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.025), polPlateMat);
+    polFPlate.position.set(0, tireR + 0.17, carL / 2 + 0.035);
+    const polRPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.025), polPlateMat);
+    polRPlate.position.set(0, tireR + 0.25, -carL / 2 - 0.03);
+    polRPlate.rotation.y = Math.PI;
+    police.add(polFPlate, polRPlate);
+
     [-0.7, 0.7].forEach((lx) => {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.05), headlightMat);
       hl.position.set(lx, tireR + 0.4, carL / 2 + 0.02);
@@ -9767,7 +10370,18 @@ export class ThreeDrivingEngine {
       bus.add(wheel);
     });
 
-    // Round Headlights & Rear Taillights
+    // Stamped Lagos Commercial Plates, Round Headlights & Rear Taillights
+    const procDanfoPlateMat = new THREE.MeshStandardMaterial({
+      map: createLicensePlateTexture('LSD-528XA', 'COMMERCIAL'),
+      roughness: 0.3,
+    });
+    const procDanfoFPlate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.025), procDanfoPlateMat);
+    procDanfoFPlate.position.set(0, tireR + 0.24, bodyL / 2 + 0.18);
+    const procDanfoRPlate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.025), procDanfoPlateMat);
+    procDanfoRPlate.position.set(0, tireR + 0.24, -bodyL / 2 - 0.18);
+    procDanfoRPlate.rotation.y = Math.PI;
+    bus.add(procDanfoFPlate, procDanfoRPlate);
+
     [-0.76, 0.76].forEach((lx) => {
       const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 16), headlightMat);
       hl.rotation.x = Math.PI / 2;
@@ -10539,11 +11153,11 @@ export class ThreeDrivingEngine {
       this.doorSlidePos = THREE.MathUtils.lerp(this.doorSlidePos, targetDoorPos, dt * 8.5);
       if (isCompactVehicle) {
         const baseDoorX = this.currentBusId === 'ARMY_JEEP' ? 1.06 : 0.98;
-        this.slidingDoorGroup.position.x = baseDoorX + this.doorSlidePos * 0.18;
+        this.slidingDoorGroup.position.x = -baseDoorX - this.doorSlidePos * 0.18;
         this.slidingDoorGroup.position.z = -this.doorSlidePos * 0.72;
       } else {
         this.slidingDoorGroup.position.z = -this.doorSlidePos * 1.35;
-        this.slidingDoorGroup.position.x = 1.18 + Math.sin(this.doorSlidePos * Math.PI * 0.5) * 0.14;
+        this.slidingDoorGroup.position.x = -1.18 - Math.sin(this.doorSlidePos * Math.PI * 0.5) * 0.14;
       }
       if (this.doorStepLight) {
         this.doorStepLight.intensity = this.doorSlidePos * 2.8;
@@ -10583,19 +11197,19 @@ export class ThreeDrivingEngine {
       this.setPlayerOutfit(params.equippedOutfitId);
     }
 
-    // 7. Conductor Character Positioning (Stands cleanly outside open sliding door step-well, never inside bus body)
+    // 7. Conductor Character Positioning (Stands cleanly outside open RIGHT/-X curbside sliding door step-well)
     const condArmR = this.conductorMesh.userData?.rightArm as THREE.Object3D | undefined;
     if (hasConductor) {
       if (isSteppedDown) {
         this.conductorMesh.visible = true;
         const cosYaw = Math.cos(this.busHeadingYaw);
         const sinYaw = Math.sin(this.busHeadingYaw);
-        const condWorldX = this.busRoot.position.x + 2.05 * cosYaw + 0.45 * sinYaw;
-        const condWorldZ = this.busRoot.position.z - 2.05 * sinYaw + 0.45 * cosYaw;
+        const condWorldX = this.busRoot.position.x - 2.05 * cosYaw + 0.45 * sinYaw;
+        const condWorldZ = this.busRoot.position.z + 2.05 * sinYaw + 0.45 * cosYaw;
         const condWorldY = this.getWalkSurfaceHeightAt(condWorldX, condWorldZ, params.tutorialSafehouseZ);
         const busFloorWorldY = this.busRoot.position.y - 0.85;
-        this.conductorMesh.position.set(2.05, Math.max(0.02, condWorldY - busFloorWorldY), 0.45);
-        this.conductorMesh.rotation.y = Math.PI * 0.25;
+        this.conductorMesh.position.set(-2.05, Math.max(0.02, condWorldY - busFloorWorldY), 0.45);
+        this.conductorMesh.rotation.y = -Math.PI * 0.25;
         this.conductorClapTimer += dt * 5;
         const waveSwing = Math.sin(this.conductorClapTimer) * 0.35;
         if (condArmR) {
@@ -10605,8 +11219,8 @@ export class ThreeDrivingEngine {
         }
       } else if (this.doorSlidePos > 0.25) {
         this.conductorMesh.visible = true;
-        this.conductorMesh.position.set(1.46, 0.14, 0.42);
-        this.conductorMesh.rotation.y = Math.PI * 0.15;
+        this.conductorMesh.position.set(-1.46, 0.14, 0.42);
+        this.conductorMesh.rotation.y = -Math.PI * 0.15;
         this.conductorClapTimer += dt * 6;
         const slapSwing = Math.sin(this.conductorClapTimer) * 0.3;
         if (condArmR) {
@@ -10764,9 +11378,9 @@ export class ThreeDrivingEngine {
         }
       }
 
-      // Unrestricted Lagos-wide free roam bounds (entire 3.9km corridor + side districts + compounds)
-      this.driverWalkPos.x = Math.max(-112, Math.min(112, this.driverWalkPos.x));
-      this.driverWalkPos.z = Math.max(-22, Math.min(3880, this.driverWalkPos.z));
+      // Unrestricted Lagos-wide free roam bounds (entire 5.8km corridor + Airport Spur + side districts + compounds)
+      this.driverWalkPos.x = Math.max(-155, Math.min(112, this.driverWalkPos.x));
+      this.driverWalkPos.z = Math.max(-22, Math.min(5950, this.driverWalkPos.z));
 
       const actualDx = this.driverWalkPos.x - prevWalkX;
       const actualDz = this.driverWalkPos.z - prevWalkZ;
@@ -10985,9 +11599,10 @@ export class ThreeDrivingEngine {
       } else if (params.cameraMode === 'CABIN_VIEW' || (params.cameraMode as any) === 'CABIN_1ST') {
         this.camera.up.set(0, 1, 0);
         const headBob = speedKmH > 10 ? Math.sin(Date.now() * 0.02) * 0.005 : 0;
-        const cabY = isKekeVehicle ? 0.56 : isCompactVehicle ? 0.65 : 1.8;
-        const cabZ = isKekeVehicle ? -0.02 : isCompactVehicle ? 0.1 : 2.15;
-        this._tmpVecA.set(0.0, cabY + headBob, cabZ).applyQuaternion(this.busRoot.quaternion).add(this.busRoot.position);
+        const cabX = isKekeVehicle ? 0.0 : isCompactVehicle ? 0.38 : 0.48;
+        const cabY = isKekeVehicle ? 0.56 : isCompactVehicle ? 0.65 : 1.72;
+        const cabZ = isKekeVehicle ? -0.02 : isCompactVehicle ? 0.1 : 1.85;
+        this._tmpVecA.set(cabX, cabY + headBob, cabZ).applyQuaternion(this.busRoot.quaternion).add(this.busRoot.position);
         this.camera.position.copy(this._tmpVecA);
 
         const userYaw = params.cameraLookYaw || 0;
@@ -11096,6 +11711,9 @@ export class ThreeDrivingEngine {
               (item.side === 'R' && wz >= 170 && wz <= 250) ||
               (item.side === 'L' && ((wz >= 480 && wz <= 560) || (wz >= 1710 && wz <= 1790)));
             const blockedByMarket = item.side === 'R' && wz >= 1712 && wz <= 2148;
+            const blockedByAirportSpur =
+              item.side === 'R' &&
+              (item.kind === 'BUILDING' ? (wz >= 1550 && wz <= 1715) : (wz >= 1588 && wz <= 1702));
             const blockedByYabaShortcut = item.side === 'R' && wz >= 2948 && wz <= 3472;
             const blockedByPark = item.side === 'R' && wz >= -35 && wz <= 55;
             const blockedByJail = item.side === 'L' && wz >= -28 && wz <= 44;
@@ -11138,6 +11756,7 @@ export class ThreeDrivingEngine {
             const blockedByJunctionCurb =
               item.kind === 'CURB' &&
               activeJuncs.some((j) => {
+                if (j.isOffCorridor) return false;
                 const jSide = j.side || 'BOTH';
                 const sideMatch =
                   jSide === 'BOTH' ||
@@ -11180,6 +11799,7 @@ export class ThreeDrivingEngine {
               blockedByPlayerHouses ||
               blockedBySafehouse ||
               blockedByMarket ||
+              blockedByAirportSpur ||
               blockedByYabaShortcut ||
               blockedByRoadTile;
 
@@ -11245,16 +11865,107 @@ export class ThreeDrivingEngine {
       });
     }
 
-    // 13. Junction Bus Stops Positioning & Fearful / Boarding Commuter Animation (Curb-Only + Waybill Beacon)
+    // 12d. Animate MMIA Ikeja Airport Radar, Aviation Beacon & Background Takeoff/Landing Planes
+    if (this.airportSpurGroup) {
+      const nearIkejaOshodiAirport = (busZ >= -100 && busZ <= 2450) || this.busRoot.position.x < -20;
+      this.airportSpurGroup.visible = nearIkejaOshodiAirport;
+      if (nearIkejaOshodiAirport) {
+        if (this.airportTowerRadar) {
+          this.airportTowerRadar.rotation.y += dt * 1.35;
+        }
+        const tSec = Date.now() * 0.001;
+        if (this.airportBeaconLight) {
+          const mat = this.airportBeaconLight.material as THREE.MeshBasicMaterial;
+          mat.color.setHex(Math.sin(tSec * 4.5) > 0 ? 0x4ade80 : 0x065f46);
+        }
+        const strobeFlash = Math.floor(tSec * 2.4) % 3 === 0;
+        this.airportPlanes.forEach((plane) => {
+          const cycleT = ((tSec + plane.phaseOffset) % plane.cycleLen) / plane.cycleLen;
+          plane.strobeMats[0].color.setHex(strobeFlash ? 0xff4444 : 0x450a0a);
+          plane.strobeMats[1].color.setHex(strobeFlash ? 0x4ade80 : 0x052e16);
+
+          if (plane.mode === 'TAKEOFF') {
+            plane.group.rotation.y = 0; // Northbound (+Z) takeoff climb over Ikeja
+            if (cycleT < 0.30) {
+              // Ground acceleration roll along Runway 18R
+              const u = cycleT / 0.30;
+              const eased = u * u;
+              plane.group.position.set(plane.runwayX, 0.05, 360 + eased * 780);
+              plane.pitchNode.rotation.x = 0;
+              plane.group.rotation.z = 0;
+              plane.group.visible = true;
+            } else if (cycleT < 0.44) {
+              // Nose rotation & liftoff
+              const u = (cycleT - 0.30) / 0.14;
+              plane.group.position.set(plane.runwayX - u * 4, 0.05 + u * u * 34, 1140 + u * 440);
+              plane.pitchNode.rotation.x = -0.22 * u;
+              plane.group.rotation.z = 0.04 * u;
+              plane.group.visible = true;
+            } else if (cycleT < 0.90) {
+              // Steep climb-out over Oshodi/Ikeja skyline & banking slightly west
+              const u = (cycleT - 0.44) / 0.46;
+              plane.group.position.set(plane.runwayX - 4 - u * 115, 34.05 + u * 230, 1580 + u * 1350);
+              plane.pitchNode.rotation.x = -0.20 * (1 - u * 0.25);
+              plane.group.rotation.z = 0.14 * Math.sin(u * Math.PI);
+              plane.group.visible = true;
+            } else {
+              plane.group.visible = false;
+            }
+          } else {
+            // LANDING Southbound (-Z) onto Runway 36L
+            plane.group.rotation.y = Math.PI;
+            if (cycleT < 0.42) {
+              // Final 3-degree glideslope approach from Ikeja north
+              const u = cycleT / 0.42;
+              plane.group.position.set(plane.runwayX, 235 * (1 - u) + 18 * u, 2720 - u * 1140);
+              plane.pitchNode.rotation.x = 0.075;
+              plane.group.rotation.z = Math.sin(tSec * 1.4) * 0.025;
+              plane.group.visible = true;
+            } else if (cycleT < 0.54) {
+              // Flare & touchdown onto runway
+              const u = (cycleT - 0.42) / 0.12;
+              plane.group.position.set(plane.runwayX, 18 * (1 - u) * (1 - u) + 0.05, 1580 - u * 320);
+              plane.pitchNode.rotation.x = -0.06 * Math.sin(u * Math.PI);
+              plane.group.rotation.z = 0;
+              plane.group.visible = true;
+            } else if (cycleT < 0.84) {
+              // Rollout deceleration & taxi toward apron
+              const u = (cycleT - 0.54) / 0.30;
+              const decel = 1 - (1 - u) * (1 - u);
+              plane.group.position.set(plane.runwayX + Math.max(0, u - 0.55) * 44, 0.05, 1260 - decel * 620);
+              plane.pitchNode.rotation.x = 0;
+              plane.group.rotation.z = 0;
+              plane.group.visible = true;
+            } else {
+              plane.group.visible = false;
+            }
+          }
+        });
+      }
+    }
+
+    // 13. Junction Bus Stops Positioning & Fearful / Boarding Commuter Animation (Curb-Only + Waybill Beacon + 60-Stop Distance Culling)
     this.junctionMeshes.forEach((jMesh) => {
       const liveJunc = junctions?.find((j) => j.uid === jMesh.junction.uid);
       if (liveJunc) {
         jMesh.junction = liveJunc;
       }
-      jMesh.group.position.z = jMesh.junction.distanceMarkerMeters;
+      const jXOffset = jMesh.junction.xOffsetMeters || 0;
+      jMesh.group.position.set(jXOffset, 0, jMesh.junction.distanceMarkerMeters);
       const relZ = jMesh.junction.distanceMarkerMeters - busZ;
+      const dist2D = Math.hypot(this.busRoot.position.x - jXOffset, relZ);
 
-      const isAtThisStop = Math.abs(relZ) <= 45;
+      // Cull distant shelters beyond 240m to keep FPS locked at 60 with 60 real-life Lagos stops
+      const isVisibleStop = Math.abs(relZ) <= 240 || Boolean(
+        params.activeDelivery && (
+          params.activeDelivery.destinationJunctionUid === jMesh.junction.uid ||
+          params.activeDelivery.destinationName.toLowerCase().includes(jMesh.junction.name.toLowerCase())
+        )
+      );
+      jMesh.group.visible = isVisibleStop;
+      if (!isVisibleStop) return;
+
+      const isAtThisStop = jMesh.junction.isOffCorridor ? dist2D <= 45 : Math.abs(relZ) <= 45 && Math.abs(this.busRoot.position.x) <= 28;
       const waitingCount = Math.max(0, jMesh.junction.waitingPassengersCount || 0);
       const isCleared = jMesh.junction.cleared || waitingCount <= 0;
 
@@ -11288,12 +11999,12 @@ export class ThreeDrivingEngine {
           }
           p.visible = true;
           // Target whichever side of the vehicle faces the waiting commuter so commuters never clip across traffic
-          const relWorldX = p.position.x - this.busRoot.position.x;
+          const relWorldX = jXOffset + p.position.x - this.busRoot.position.x;
           const relWorldZ = jMesh.junction.distanceMarkerMeters + p.position.z - this.busRoot.position.z;
           const localSideX = relWorldX * cosY - relWorldZ * sinY;
           const doorLocalX = (localSideX >= 0 ? 1 : -1) * doorAbsX;
 
-          const doorWorldX = this.busRoot.position.x + doorLocalX * cosY + doorLocalZOffset * sinY;
+          const doorWorldX = this.busRoot.position.x + doorLocalX * cosY + doorLocalZOffset * sinY - jXOffset;
           const doorLocalZ =
             this.busRoot.position.z -
             jMesh.junction.distanceMarkerMeters -
@@ -11314,7 +12025,7 @@ export class ThreeDrivingEngine {
             p.position.z += (dz / dist) * step;
             // Smooth curb step-down and final step-up onto vehicle floor without clipping
             const baseGroundY = this.getWalkSurfaceHeightAt(
-              p.position.x,
+              jXOffset + p.position.x,
               jMesh.junction.distanceMarkerMeters + p.position.z
             );
             const stepUp = dist < 1.85 ? THREE.MathUtils.clamp((1.85 - dist) / 0.9, 0, 1) * 0.34 : 0;
@@ -11351,7 +12062,7 @@ export class ThreeDrivingEngine {
               p.userData.boarded = false;
               const ox = p.userData.origX ?? -14.8;
               const oz = p.userData.origZ ?? 0;
-              p.position.set(ox, this.getWalkSurfaceHeightAt(ox, jMesh.junction.distanceMarkerMeters + oz), oz);
+              p.position.set(ox, this.getWalkSurfaceHeightAt(jXOffset + ox, jMesh.junction.distanceMarkerMeters + oz), oz);
               unboardedNow++;
             }
           }
@@ -11375,7 +12086,7 @@ export class ThreeDrivingEngine {
             p.position.x = THREE.MathUtils.lerp(p.position.x, safeTargetX, Math.min(1, dt * 6.5));
             p.position.z = THREE.MathUtils.lerp(p.position.z, p.userData.origZ ?? 0, Math.min(1, dt * 5.0));
             const standGroundY = this.getWalkSurfaceHeightAt(
-              p.position.x,
+              jXOffset + p.position.x,
               jMesh.junction.distanceMarkerMeters + p.position.z
             );
             p.position.y = standGroundY + (isStopAngsty || isShoutAttracted ? Math.abs(Math.sin(angstNow + idx * 1.3)) * 0.06 : 0);
@@ -12316,12 +13027,37 @@ export class ThreeDrivingEngine {
       ctx.strokeRect(jx1, jy1, Math.max(8, jx2 - jx1), Math.max(10, jy2 - jy1));
     }
 
+    // MMIA Ikeja Airport Spur & Runway on Mini-Map (z = 1520..1760)
+    if (mapZ >= 1430 && mapZ <= 1830) {
+      const spX1 = cx - (-14 - mapX) * pxPerMeter;
+      const spX2 = cx - (-144 - mapX) * pxPerMeter;
+      const spYTop = cy - (1695 - mapZ) * pxPerMeter;
+      const spYBot = cy - (1595 - mapZ) * pxPerMeter;
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.32)';
+      ctx.fillRect(spX1, spYTop, Math.max(12, spX2 - spX1), Math.max(8, spYBot - spYTop));
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(spX1, spYTop, Math.max(12, spX2 - spX1), Math.max(8, spYBot - spYTop));
+
+      const termX = cx - (-146 - mapX) * pxPerMeter;
+      const termY = cy - (1645 - mapZ) * pxPerMeter;
+      ctx.fillStyle = '#0284c7';
+      ctx.beginPath();
+      ctx.arc(termX, termY, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 8px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✈', termX, termY);
+    }
+
     // Bus Stop Markers with Numbered Badges (Hidden in Story Mode so no passengers/stops distract)
-    const stopCurbX = cx - (-14.8 - mapX) * pxPerMeter;
     const destSet = new Set(activePassengerDestUids || []);
     if (!isStoryMode) {
       junctions.forEach((j, idx) => {
         const dz = j.distanceMarkerMeters - mapZ;
+        const jStopX = cx - (((j.xOffsetMeters || 0) - 14.8) - mapX) * pxPerMeter;
         const isPaxDropDest = destSet.has(j.uid);
         const isDelivDest =
           activeDelivery &&
@@ -12330,7 +13066,7 @@ export class ThreeDrivingEngine {
 
         if (dz < -45 || dz > 125) {
           if ((isPaxDropDest || isDelivDest) && dz > 125) {
-            const pinX = Math.min(w - 14, Math.max(14, stopCurbX));
+            const pinX = Math.min(w - 14, Math.max(14, jStopX));
             ctx.fillStyle = isPaxDropDest ? '#10b981' : '#a855f7';
             ctx.beginPath();
             ctx.moveTo(pinX, 4);
@@ -12343,7 +13079,7 @@ export class ThreeDrivingEngine {
         }
 
         const sy = cy - dz * pxPerMeter;
-        const pinX = Math.min(w - 8, Math.max(8, stopCurbX));
+        const pinX = Math.min(w - 8, Math.max(8, jStopX));
         if (isPaxDropDest) {
           ctx.strokeStyle = '#10b981';
           ctx.lineWidth = 2.2;
@@ -12351,7 +13087,7 @@ export class ThreeDrivingEngine {
           ctx.arc(pinX, sy, 8.5, 0, Math.PI * 2);
           ctx.stroke();
         }
-        ctx.fillStyle = isPaxDropDest ? '#10b981' : isDelivDest ? '#a855f7' : j.cleared ? '#22c55e' : '#facc15';
+        ctx.fillStyle = isPaxDropDest ? '#10b981' : isDelivDest ? '#a855f7' : j.isOffCorridor ? '#0ea5e9' : j.cleared ? '#22c55e' : '#facc15';
         ctx.strokeStyle = '#09090b';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
@@ -12359,11 +13095,11 @@ export class ThreeDrivingEngine {
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = isPaxDropDest || isDelivDest ? '#ffffff' : '#09090b';
+        ctx.fillStyle = isPaxDropDest || isDelivDest || j.isOffCorridor ? '#ffffff' : '#09090b';
         ctx.font = 'bold 7px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(isPaxDropDest ? '★' : j.cleared ? '✓' : String(idx + 1), pinX, sy + 0.5);
+        ctx.fillText(isPaxDropDest ? '★' : j.isOffCorridor ? '✈' : j.cleared ? '✓' : String(idx + 1), pinX, sy + 0.5);
       });
     }
 
@@ -12664,7 +13400,14 @@ export class ThreeDrivingEngine {
 
   public getStreetTelemetry() {
     if (!this.roadManager) return null;
-    return this.roadManager.getTelemetry();
+    const base = this.roadManager.getTelemetry();
+    if (this.busRoot && this.busRoot.position.x < -14.5 && this.busRoot.position.z >= 1560 && this.busRoot.position.z <= 1705) {
+      return {
+        ...base,
+        currentStreetName: 'MMIA Airport Road (Ikeja)',
+      };
+    }
+    return base;
   }
 
   public getBusPosition(): { x: number; y: number; z: number } {

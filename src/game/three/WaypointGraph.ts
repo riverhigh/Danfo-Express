@@ -22,7 +22,7 @@ export interface WaypointNode {
 
 /**
  * WaypointGraph
- * Graph-based navigation system for Danfo Express.
+ * Graph-based navigation system for LagosExpress.
  * Provides lane tracking, junction routing, roundabout circulation, and bus-stop pull-off waypoints.
  */
 export class WaypointGraph {

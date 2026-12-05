@@ -1,5 +1,5 @@
-// Danfo Express PWA Service Worker
-const CACHE_NAME = 'danfo-express-v2.4.0';
+// LagosExpress PWA Service Worker
+const CACHE_NAME = 'lagos-express-v2.5.0';
 const STATIC_ASSETS = ['/', '/index.html'];
 
 self.addEventListener('install', (event) => {
