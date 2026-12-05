@@ -139,6 +139,8 @@ export default function App() {
   const mpConnecting = useMultiplayerStore((s) => s.connecting);
   const mpConnectionError = useMultiplayerStore((s) => s.connectionError);
   const mpServers = useMultiplayerStore((s) => s.servers);
+  const mpServersLoading = useMultiplayerStore((s) => s.serversLoading);
+  const mpServersError = useMultiplayerStore((s) => s.serversError);
   const mpActiveServerId = useMultiplayerStore((s) => s.activeServerId);
   const mpRoomSnapshot = useMultiplayerStore((s) => s.roomSnapshot);
   const mpChatMessages = useMultiplayerStore((s) => s.chatMessages);
@@ -2150,9 +2152,9 @@ export default function App() {
                         })}
                       </div>
 
-                      {(mpConnectionError || mpJoinError) && (
+                      {(mpConnectionError || mpJoinError || mpServersError) && (
                         <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs font-mono text-rose-200">
-                          {mpJoinError || mpConnectionError}
+                          {mpJoinError || mpConnectionError || mpServersError}
                         </div>
                       )}
 
@@ -2165,8 +2167,12 @@ export default function App() {
 
                         <div className="max-h-[320px] overflow-y-auto space-y-2 pr-1">
                           {mpServers.length === 0 ? (
-                            <div className="p-4 rounded-2xl bg-stone-950 border border-stone-800 text-xs font-mono text-stone-400 text-center">
-                              Loading 10 Lagos multiplayer servers...
+                            <div className="p-4 rounded-2xl bg-stone-950 border border-stone-800 text-xs font-mono text-stone-400 text-center space-y-2">
+                              <div>
+                                {mpServersLoading || mpConnecting
+                                  ? 'Loading 10 Lagos multiplayer servers...'
+                                  : mpServersError || mpConnectionError || 'No Lagos multiplayer servers loaded.'}
+                              </div>
                             </div>
                           ) : (
                             mpServers.map((srv) => {

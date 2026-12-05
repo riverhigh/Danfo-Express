@@ -16,7 +16,28 @@ import type {
   PlayerTelemetryPayload,
 } from './src/types/multiplayer.js';
 
-const PORT = Number(process.env.PORT) || 3000;
+function resolveListenPort(): number {
+  const portArgIdx = process.argv.indexOf('--port');
+  if (portArgIdx >= 0 && process.argv[portArgIdx + 1]) {
+    const parsedArg = Number(process.argv[portArgIdx + 1]);
+    if (Number.isFinite(parsedArg) && parsedArg > 0) return parsedArg;
+  }
+  const envPort = Number(process.env.PORT);
+  const nginxPort = Number(process.env.NGINX_PORT);
+  const defaultAppPort = Number(process.env.DEFAULT_APP_PORT);
+  if (
+    Number.isFinite(nginxPort) &&
+    nginxPort > 0 &&
+    envPort === nginxPort &&
+    Number.isFinite(defaultAppPort) &&
+    defaultAppPort > 0
+  ) {
+    return defaultAppPort;
+  }
+  return (Number.isFinite(envPort) && envPort > 0 ? envPort : 0) || defaultAppPort || 3000;
+}
+
+const PORT = resolveListenPort();
 const MAX_PLAYERS_PER_SERVER = 30;
 const TOTAL_SERVERS = 10;
 const DEFAULT_RACE_TARGET_METERS = 3800;
@@ -273,12 +294,29 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '16kb' }));
 
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+    }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, totalServers: TOTAL_SERVERS, maxPlayersPerServer: MAX_PLAYERS_PER_SERVER });
   });
 
   app.get('/api/multiplayer/servers', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.json({
       totalServers: TOTAL_SERVERS,
       maxPlayersPerServer: MAX_PLAYERS_PER_SERVER,
@@ -291,11 +329,15 @@ async function startServer() {
     path: '/socket.io',
     cors: {
       origin: true,
-      methods: ['GET', 'POST'],
+      methods: ['GET', 'POST', 'OPTIONS'],
       credentials: true,
     },
     allowEIO3: true,
-    transports: ['websocket', 'polling'],
+    transports: ['polling', 'websocket'],
+    perMessageDeflate: false,
+    httpCompression: false,
+    cookie: false,
+    allowRequest: (_req, callback) => callback(null, true),
     pingInterval: 15000,
     pingTimeout: 25000,
   });
@@ -742,7 +784,11 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/socket.io')) {
+        next();
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

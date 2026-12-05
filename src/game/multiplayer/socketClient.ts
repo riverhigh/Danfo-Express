@@ -17,6 +17,8 @@ interface MultiplayerStoreState {
   connecting: boolean;
   connectionError: string | null;
   servers: MultiplayerServerSummary[];
+  serversLoading: boolean;
+  serversError: string | null;
   activeServerId: string | null;
   localPlayerId: string | null;
   roomSnapshot: MultiplayerRoomSnapshot | null;
@@ -62,29 +64,50 @@ function mergeChatIdempotent(
   return out.slice(-50);
 }
 
+function formatSocketConnectError(err: unknown): string {
+  const rawMsg =
+    err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
+      ? (err as { message: string }).message.trim()
+      : '';
+  if (!rawMsg) {
+    return 'Unable to reach Lagos multiplayer server.';
+  }
+  if (rawMsg.toLowerCase() === 'server error') {
+    return 'Multiplayer server is warming up or unavailable on this route. Tap Retry.';
+  }
+  return rawMsg;
+}
+
 export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
   const ensureSocket = (forceReconnect = false): Socket => {
     if (socketInstance) {
-      if (!socketInstance.connected) {
-        if (forceReconnect) {
-          set({ connecting: true, connectionError: null });
+      if (socketInstance.connected) {
+        return socketInstance;
+      }
+      if (forceReconnect) {
+        try {
+          socketInstance.removeAllListeners();
           socketInstance.disconnect();
-          socketInstance.connect();
-        } else if (!socketInstance.active) {
+        } catch {
+          // ignore cleanup errors
+        }
+        socketInstance = null;
+      } else {
+        if (!socketInstance.active || get().connectionError) {
           set({ connecting: true, connectionError: null });
           socketInstance.connect();
         }
+        return socketInstance;
       }
-      return socketInstance;
     }
 
     set({ connecting: true, connectionError: null });
     const socket = io({
       path: '/socket.io',
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
       tryAllTransports: true,
       upgrade: true,
-      rememberUpgrade: true,
+      rememberUpgrade: false,
       withCredentials: true,
       timeout: 15000,
       reconnection: true,
@@ -99,6 +122,7 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
         connected: true,
         connecting: false,
         connectionError: null,
+        serversError: null,
         localPlayerId: socket.id || null,
       });
       socket.emit('servers:refresh');
@@ -132,13 +156,21 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
       set({
         connected: false,
         connecting: false,
-        connectionError: err?.message || 'Unable to reach multiplayer server.',
+        connectionError: formatSocketConnectError(err),
       });
+      if (get().servers.length === 0) {
+        void get().refreshServers();
+      }
     });
 
     socket.on('servers:list', (list: MultiplayerServerSummary[]) => {
       if (Array.isArray(list)) {
-        set({ servers: list, connectionError: null });
+        set({
+          servers: list,
+          serversLoading: false,
+          serversError: null,
+          connectionError: null,
+        });
       }
     });
 
@@ -177,6 +209,8 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
     connecting: false,
     connectionError: null,
     servers: [],
+    serversLoading: false,
+    serversError: null,
     activeServerId: null,
     localPlayerId: null,
     roomSnapshot: null,
@@ -188,29 +222,53 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
     connect: (force?: boolean) => ensureSocket(Boolean(force)),
 
     refreshServers: async () => {
+      set({ serversLoading: true });
+      let httpError: string | null = null;
       try {
         const res = await fetch('/api/multiplayer/servers', {
-          credentials: 'same-origin',
+          credentials: 'include',
           cache: 'no-store',
         });
         const contentType = res.headers.get('content-type') || '';
         if (res.ok && contentType.includes('application/json')) {
           const data = await res.json();
           if (Array.isArray(data?.servers)) {
-            set({ servers: data.servers });
+            set({
+              servers: data.servers,
+              serversLoading: false,
+              serversError: null,
+            });
+            if (socketInstance?.connected) {
+              socketInstance.emit('servers:refresh');
+            }
+            return;
           }
+          httpError = 'Unexpected server directory format.';
+        } else if (contentType.includes('text/html')) {
+          httpError =
+            'Live multiplayer backend did not respond (received HTML page instead of server list). Tap Retry or reload.';
+        } else {
+          httpError = `Unable to reach Lagos servers (HTTP ${res.status}). Tap Retry.`;
         }
       } catch {
-        // Fallback to socket refresh if connected
+        httpError = 'Network error while fetching Lagos servers. Check connection and tap Retry.';
       }
+
       if (socketInstance?.connected) {
         socketInstance.emit('servers:refresh');
+        set({ serversLoading: false });
+        return;
       }
+
+      set((prev) => ({
+        serversLoading: false,
+        serversError: prev.servers.length === 0 ? httpError : null,
+      }));
     },
 
     joinServer: (payload: JoinServerPayload) => {
       return new Promise<JoinServerAck>((resolve) => {
-        const socket = ensureSocket(false);
+        let socket = ensureSocket(false);
         lastJoinPayload = payload;
         lastTelemetrySentAt = 0;
         set({ lastJoinError: null });
@@ -222,14 +280,14 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
           resolve(ack);
         };
 
-        const emitJoin = () => {
+        const emitJoin = (activeSocket: Socket) => {
           const ackTimeout = window.setTimeout(() => {
             const errMsg = 'Multiplayer server did not respond in time. Tap Retry to reconnect.';
             set({ lastJoinError: errMsg, connecting: false });
             finish({ ok: false, error: errMsg });
           }, 10000);
 
-          socket.emit('server:join', payload, (ack: JoinServerAck) => {
+          activeSocket.emit('server:join', payload, (ack: JoinServerAck) => {
             window.clearTimeout(ackTimeout);
             if (!ack || !ack.ok || !ack.snapshot) {
               const errMsg = ack?.error || 'Could not join server.';
@@ -242,8 +300,9 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
               connected: true,
               connecting: false,
               connectionError: null,
+              serversError: null,
               activeServerId: ack.snapshot.server.id,
-              localPlayerId: ack.playerId || socket.id || null,
+              localPlayerId: ack.playerId || activeSocket.id || null,
               roomSnapshot: ack.snapshot,
               chatMessages: ack.snapshot.chat || [],
               lastJoinError: null,
@@ -253,21 +312,19 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
         };
 
         if (socket.connected) {
-          emitJoin();
+          emitJoin(socket);
         } else {
-          set({ connecting: true, connectionError: null });
-          socket.disconnect();
-          socket.connect();
+          socket = ensureSocket(true);
 
           const onConnectOnce = () => {
             window.clearTimeout(timeout);
-            emitJoin();
+            emitJoin(socket);
           };
           const timeout = window.setTimeout(() => {
             socket.off('connect', onConnectOnce);
             const lastErr = get().connectionError;
             const errMsg = lastErr
-              ? `Unable to connect to Lagos multiplayer server (${lastErr}). Tap Retry.`
+              ? `Unable to connect to Lagos multiplayer server (${lastErr}).`
               : 'Timed out connecting to Lagos multiplayer server. Tap Retry or check connection.';
             set({ lastJoinError: errMsg, connecting: false });
             finish({ ok: false, error: errMsg });

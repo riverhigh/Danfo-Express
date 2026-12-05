@@ -139,6 +139,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const mpConnecting = useMultiplayerStore((s) => s.connecting);
   const mpConnectionError = useMultiplayerStore((s) => s.connectionError);
   const mpServers = useMultiplayerStore((s) => s.servers);
+  const mpServersLoading = useMultiplayerStore((s) => s.serversLoading);
+  const mpServersError = useMultiplayerStore((s) => s.serversError);
   const mpActiveServerId = useMultiplayerStore((s) => s.activeServerId);
   const mpLocalPlayerId = useMultiplayerStore((s) => s.localPlayerId);
   const mpRoomSnapshot = useMultiplayerStore((s) => s.roomSnapshot);
@@ -158,6 +160,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     if (isOpen && activeApp === 'SERVER_CONNECT') {
       mpConnect();
       void refreshServers();
+      const iv = window.setInterval(() => {
+        void refreshServers();
+      }, 4500);
+      return () => window.clearInterval(iv);
     }
   }, [isOpen, activeApp, mpConnect, refreshServers]);
 
@@ -725,12 +731,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                 {!mpActiveServerId ? (
                   <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
-                    {(mpLastJoinError || mpConnectionError) && (
+                    {(mpLastJoinError || mpConnectionError || mpServersError) && (
                       <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono flex items-center justify-between gap-2">
-                        <span className="min-w-0 break-words">{mpLastJoinError || mpConnectionError}</span>
+                        <span className="min-w-0 break-words">
+                          {mpLastJoinError || mpConnectionError || mpServersError}
+                        </span>
                         <button
                           type="button"
                           onClick={() => {
+                            setScNotice(null);
                             mpConnect(true);
                             void refreshServers();
                           }}
@@ -749,12 +758,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </span>
                         <button
                           onClick={() => {
+                            setScNotice(null);
                             mpConnect(true);
                             void refreshServers();
                           }}
                           className="text-[10px] font-mono text-cyan-300 hover:text-cyan-200 flex items-center gap-1 cursor-pointer"
                         >
-                          <RotateCw className="w-3 h-3" />
+                          <RotateCw className={`w-3 h-3 ${mpServersLoading ? 'animate-spin' : ''}`} />
                           <span>Refresh</span>
                         </button>
                       </div>
@@ -785,8 +795,23 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         Lagos Live Servers ({mpServers.length})
                       </div>
                       {mpServers.length === 0 ? (
-                        <div className="p-4 rounded-2xl bg-stone-900 border border-stone-800 text-center text-xs text-stone-400 font-mono">
-                          Loading Lagos servers...
+                        <div className="p-4 rounded-2xl bg-stone-900 border border-stone-800 text-center text-xs text-stone-400 font-mono space-y-2.5">
+                          <div>
+                            {mpServersLoading || mpConnecting
+                              ? 'Loading Lagos servers...'
+                              : mpServersError || mpConnectionError || 'No Lagos servers available yet.'}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setScNotice(null);
+                              mpConnect(true);
+                              void refreshServers();
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[11px] cursor-pointer"
+                          >
+                            Reload Servers
+                          </button>
                         </div>
                       ) : (
                         mpServers.map((srv) => {
