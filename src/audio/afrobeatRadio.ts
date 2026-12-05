@@ -81,101 +81,121 @@ class AfrobeatRadioEngine {
     }
   }
 
+  private autoDisconnect(source: AudioScheduledSourceNode, ...nodes: AudioNode[]) {
+    source.onended = () => {
+      try {
+        source.disconnect();
+        for (const n of nodes) n.disconnect();
+      } catch {}
+    };
+  }
+
   private tick() {
-    if (!this.ctx || !this.masterGain) return;
-    const t = this.ctx.currentTime;
-    const stepInBar = this.step % 16;
-
-    // 1. Bassline (Syncopated Afrobeat bass)
-    if (stepInBar === 0 || stepInBar === 3 || stepInBar === 6 || stepInBar === 10 || stepInBar === 12) {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-
-      const freqs = this.currentStation === 'WAZOBIA_95' 
-        ? [65.41, 73.42, 87.31, 98.0] // C2, D2, F2, G2
-        : this.currentStation === 'EKO_FUJI'
-        ? [55.0, 65.41, 82.41, 73.42] // A1, C2, E2, D2
-        : [58.27, 65.41, 77.78, 87.31]; // Bb1, C2, Eb2, F2
-
-      const f = freqs[Math.floor(this.step / 4) % freqs.length];
-      osc.frequency.setValueAtTime(f, t);
-
-      gain.gain.setValueAtTime(0.3, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(t);
-      osc.stop(t + 0.2);
+    if (!this.ctx || !this.masterGain || this.ctx.state === 'closed') {
+      this.stop();
+      return;
     }
+    if (this.ctx.state !== 'running') return;
+    try {
+      const t = this.ctx.currentTime;
+      const stepInBar = this.step % 16;
 
-    // 2. Afrobeat Clave / Rimshot / Talking Drum hit
-    if (stepInBar === 0 || stepInBar === 4 || stepInBar === 7 || stepInBar === 10 || stepInBar === 14) {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(320, t);
-      osc.frequency.exponentialRampToValueAtTime(140, t + 0.08);
+      // 1. Bassline (Syncopated Afrobeat bass)
+      if (stepInBar === 0 || stepInBar === 3 || stepInBar === 6 || stepInBar === 10 || stepInBar === 12) {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
 
-      gain.gain.setValueAtTime(0.2, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+        const freqs = this.currentStation === 'WAZOBIA_95'
+          ? [65.41, 73.42, 87.31, 98.0] // C2, D2, F2, G2
+          : this.currentStation === 'EKO_FUJI'
+          ? [55.0, 65.41, 82.41, 73.42] // A1, C2, E2, D2
+          : [58.27, 65.41, 77.78, 87.31]; // Bb1, C2, Eb2, F2
 
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(t);
-      osc.stop(t + 0.1);
-    }
+        const f = freqs[Math.floor(this.step / 4) % freqs.length];
+        osc.frequency.setValueAtTime(f, t);
 
-    // 3. Shaker / Shekere rhythm (continuous high frequency sizzle)
-    if (this.step % 2 === 0) {
-      if (!this.cachedShakerBuffer || this.cachedShakerBuffer.sampleRate !== this.ctx.sampleRate) {
-        const len = Math.max(1, Math.floor(this.ctx.sampleRate * 0.04));
-        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < buf.length; i++) {
-          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.01));
-        }
-        this.cachedShakerBuffer = buf;
+        gain.gain.setValueAtTime(0.3, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        this.autoDisconnect(osc, gain);
+        osc.start(t);
+        osc.stop(t + 0.2);
       }
-      const noise = this.ctx.createBufferSource();
-      noise.buffer = this.cachedShakerBuffer;
-      const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.08, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
 
-      noise.connect(gain);
-      gain.connect(this.masterGain);
-      noise.start(t);
-      noise.stop(t + 0.05);
-    }
+      // 2. Afrobeat Clave / Rimshot / Talking Drum hit
+      if (stepInBar === 0 || stepInBar === 4 || stepInBar === 7 || stepInBar === 10 || stepInBar === 14) {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(320, t);
+        osc.frequency.exponentialRampToValueAtTime(140, t + 0.08);
 
-    // 4. Brass / Horn Stabs (Iconic Fela/Burna style brass riff)
-    if (stepInBar === 6 || stepInBar === 14) {
-      const osc1 = this.ctx.createOscillator();
-      const osc2 = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc1.type = 'sawtooth';
-      osc2.type = 'sawtooth';
+        gain.gain.setValueAtTime(0.2, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
 
-      const root = this.currentStation === 'WAZOBIA_95' ? 261.63 : 220.0;
-      osc1.frequency.setValueAtTime(root, t);
-      osc2.frequency.setValueAtTime(root * 1.25, t);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        this.autoDisconnect(osc, gain);
+        osc.start(t);
+        osc.stop(t + 0.1);
+      }
 
-      gain.gain.setValueAtTime(0.12, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      // 3. Shaker / Shekere rhythm (continuous high frequency sizzle)
+      if (this.step % 2 === 0) {
+        if (!this.cachedShakerBuffer || this.cachedShakerBuffer.sampleRate !== this.ctx.sampleRate) {
+          const len = Math.max(1, Math.floor(this.ctx.sampleRate * 0.04));
+          const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < buf.length; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.01));
+          }
+          this.cachedShakerBuffer = buf;
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.cachedShakerBuffer;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.08, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
 
-      osc1.connect(gain);
-      osc2.connect(gain);
-      gain.connect(this.masterGain);
+        noise.connect(gain);
+        gain.connect(this.masterGain);
+        this.autoDisconnect(noise, gain);
+        noise.start(t);
+        noise.stop(t + 0.05);
+      }
 
-      osc1.start(t);
-      osc2.start(t);
-      osc1.stop(t + 0.25);
-      osc2.stop(t + 0.25);
-    }
+      // 4. Brass / Horn Stabs (Iconic Fela/Burna style brass riff)
+      if (stepInBar === 6 || stepInBar === 14) {
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc1.type = 'sawtooth';
+        osc2.type = 'sawtooth';
 
-    this.step++;
+        const root = this.currentStation === 'WAZOBIA_95' ? 261.63 : 220.0;
+        osc1.frequency.setValueAtTime(root, t);
+        osc2.frequency.setValueAtTime(root * 1.25, t);
+
+        gain.gain.setValueAtTime(0.12, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+
+        osc1.connect(gain);
+        osc2.connect(gain);
+        gain.connect(this.masterGain);
+        this.autoDisconnect(osc1, gain);
+        this.autoDisconnect(osc2);
+
+        osc1.start(t);
+        osc2.start(t);
+        osc1.stop(t + 0.25);
+        osc2.stop(t + 0.25);
+      }
+
+      this.step = (this.step + 1) % 65536;
+    } catch {}
   }
 }
 

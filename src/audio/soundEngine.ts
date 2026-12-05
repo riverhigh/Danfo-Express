@@ -7,13 +7,52 @@ class DanfoSoundEngine {
   private ctx: AudioContext | null = null;
   private engineOsc: OscillatorNode | null = null;
   private engineSubOsc: OscillatorNode | null = null;
+  private engineSubGain: GainNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
   private isMuted: boolean = false;
   private noiseBufferCache: Map<string, AudioBuffer> = new Map();
+  private pendingTimers: Set<number> = new Set();
+  private lastEngineUpdateMs: number = 0;
+  private lastEngineSpeed: number = -1;
+  private lastEngineGear: string = '';
+
+  private scheduleSafeTimeout(fn: () => void, delayMs: number) {
+    if (typeof window === 'undefined') return;
+    const id = window.setTimeout(() => {
+      this.pendingTimers.delete(id);
+      if (!this.ctx || this.ctx.state === 'closed') return;
+      try {
+        fn();
+      } catch {}
+    }, delayMs);
+    this.pendingTimers.add(id);
+  }
+
+  private clearPendingTimers() {
+    for (const id of this.pendingTimers) {
+      clearTimeout(id);
+    }
+    this.pendingTimers.clear();
+  }
+
+  private autoDisconnect(source: AudioScheduledSourceNode, ...nodes: AudioNode[]) {
+    source.onended = () => {
+      try {
+        source.disconnect();
+        for (const n of nodes) {
+          n.disconnect();
+        }
+      } catch {}
+    };
+  }
+
+  private hasActiveCtx(): boolean {
+    return Boolean(this.ctx && this.ctx.state !== 'closed');
+  }
 
   private getNoiseBuffer(key: string, durationSec: number, shapeFn: (i: number, sr: number, len: number) => number): AudioBuffer | null {
-    if (!this.ctx) return null;
+    if (!this.hasActiveCtx() || !this.ctx) return null;
     const cacheKey = `${key}:${this.ctx.sampleRate}`;
     const existing = this.noiseBufferCache.get(cacheKey);
     if (existing) return existing;
@@ -29,6 +68,15 @@ class DanfoSoundEngine {
 
   private initCtx() {
     try {
+      if (this.ctx && this.ctx.state === 'closed') {
+        this.ctx = null;
+        this.engineOsc = null;
+        this.engineSubOsc = null;
+        this.engineSubGain = null;
+        this.engineFilter = null;
+        this.engineGain = null;
+        this.noiseBufferCache.clear();
+      }
       if (!this.ctx && typeof window !== 'undefined') {
         const AudioCtxClass = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (typeof AudioCtxClass !== 'function') return;
@@ -44,8 +92,13 @@ class DanfoSoundEngine {
 
   public setMuted(muted: boolean) {
     this.isMuted = muted;
-    if (muted && this.engineGain) {
-      this.engineGain.gain.setValueAtTime(0, this.ctx?.currentTime || 0);
+    if (muted) {
+      this.clearPendingTimers();
+      if (this.engineGain && this.hasActiveCtx() && this.ctx) {
+        try {
+          this.engineGain.gain.setValueAtTime(0, this.ctx.currentTime);
+        } catch {}
+      }
     }
   }
 
@@ -127,6 +180,9 @@ class DanfoSoundEngine {
       osc3.connect(filter);
       filter.connect(gain);
       gain.connect(this.ctx.destination);
+      this.autoDisconnect(osc1, filter, gain);
+      this.autoDisconnect(osc2);
+      this.autoDisconnect(osc3);
 
       osc1.start(startTime);
       osc2.start(startTime);
@@ -141,8 +197,8 @@ class DanfoSoundEngine {
     playAirHornBurst(t, 0.22);
 
     // Follow-up second blast ("PON-PON!")
-    setTimeout(() => {
-      if (!this.ctx || this.isMuted) return;
+    this.scheduleSafeTimeout(() => {
+      if (!this.hasActiveCtx() || !this.ctx || this.isMuted) return;
       playAirHornBurst(this.ctx.currentTime, 0.26);
     }, 160);
   }
@@ -342,6 +398,8 @@ class DanfoSoundEngine {
     osc.connect(gain);
     noise.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(osc, gain);
+    this.autoDisconnect(noise);
 
     osc.start(t);
     noise.start(t);
@@ -349,8 +407,8 @@ class DanfoSoundEngine {
     noise.stop(t + 0.12);
 
     // Double slap for authentic Lagos rhythm
-    setTimeout(() => {
-      if (!this.ctx || this.isMuted) return;
+    this.scheduleSafeTimeout(() => {
+      if (!this.hasActiveCtx() || !this.ctx || this.isMuted) return;
       const t2 = this.ctx.currentTime;
       const osc2 = this.ctx.createOscillator();
       const noise2 = this.ctx.createBufferSource();
@@ -369,6 +427,8 @@ class DanfoSoundEngine {
       osc2.connect(gain2);
       noise2.connect(gain2);
       gain2.connect(this.ctx.destination);
+      this.autoDisconnect(osc2, gain2);
+      this.autoDisconnect(noise2);
 
       osc2.start(t2);
       noise2.start(t2);
@@ -383,7 +443,7 @@ class DanfoSoundEngine {
   public playDoorSlide(isOpen: boolean) {
     if (this.isMuted) return;
     this.initCtx();
-    if (!this.ctx) return;
+    if (!this.hasActiveCtx() || !this.ctx) return;
 
     const t = this.ctx.currentTime;
     
@@ -405,12 +465,13 @@ class DanfoSoundEngine {
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(noise, filter, gain);
     noise.start(t);
     noise.stop(t + 0.28);
 
     // 2. Heavy metal latch clunk
-    setTimeout(() => {
-      if (!this.ctx || this.isMuted) return;
+    this.scheduleSafeTimeout(() => {
+      if (!this.hasActiveCtx() || !this.ctx || this.isMuted) return;
       const tLatch = this.ctx.currentTime;
       const clunkOsc = this.ctx.createOscillator();
       const clunkGain = this.ctx.createGain();
@@ -423,6 +484,7 @@ class DanfoSoundEngine {
 
       clunkOsc.connect(clunkGain);
       clunkGain.connect(this.ctx.destination);
+      this.autoDisconnect(clunkOsc, clunkGain);
       clunkOsc.start(tLatch);
       clunkOsc.stop(tLatch + 0.1);
     }, 180);
@@ -434,7 +496,7 @@ class DanfoSoundEngine {
   public playAirBrakeHiss() {
     if (this.isMuted) return;
     this.initCtx();
-    if (!this.ctx) return;
+    if (!this.hasActiveCtx() || !this.ctx) return;
 
     const t = this.ctx.currentTime;
     const buffer = this.getNoiseBuffer('airBrake', 0.35, (i, sr) => (Math.random() * 2 - 1) * Math.exp(-i / (sr * 0.15)));
@@ -453,6 +515,7 @@ class DanfoSoundEngine {
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(this.ctx.destination);
+    this.autoDisconnect(noise, filter, gain);
 
     noise.start(t);
     noise.stop(t + 0.35);
@@ -464,11 +527,11 @@ class DanfoSoundEngine {
   public playPassengerBoarding() {
     if (this.isMuted) return;
     this.initCtx();
-    if (!this.ctx) return;
+    if (!this.hasActiveCtx() || !this.ctx) return;
 
     this.playFootstep();
-    setTimeout(() => {
-      this.playCoin();
+    this.scheduleSafeTimeout(() => {
+      if (!this.isMuted) this.playCoin();
     }, 120);
   }
 
@@ -624,78 +687,97 @@ class DanfoSoundEngine {
    */
   public updateEngine(speedKmH: number, gear: string = 'D') {
     if (this.isMuted || !this.isEngineRunningState) {
-      if (this.engineGain && this.ctx) {
-        this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      if (this.engineGain && this.hasActiveCtx() && this.ctx) {
+        try {
+          this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+        } catch {}
       }
       return;
     }
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const roundedSpeed = Math.round(speedKmH);
+    if (
+      nowMs - this.lastEngineUpdateMs < 65 &&
+      gear === this.lastEngineGear &&
+      Math.abs(roundedSpeed - this.lastEngineSpeed) < 2 &&
+      this.engineOsc
+    ) {
+      return;
+    }
+    this.lastEngineUpdateMs = nowMs;
+    this.lastEngineSpeed = roundedSpeed;
+    this.lastEngineGear = gear;
+
     this.initCtx();
-    if (!this.ctx) return;
+    if (!this.hasActiveCtx() || !this.ctx || this.ctx.state !== 'running') return;
 
-    if (!this.engineOsc || !this.engineFilter || !this.engineGain) {
-      this.engineOsc = this.ctx.createOscillator();
-      this.engineSubOsc = this.ctx.createOscillator();
-      this.engineFilter = this.ctx.createBiquadFilter();
-      this.engineGain = this.ctx.createGain();
-      const subGain = this.ctx.createGain();
+    try {
+      if (!this.engineOsc || !this.engineFilter || !this.engineGain) {
+        this.engineOsc = this.ctx.createOscillator();
+        this.engineSubOsc = this.ctx.createOscillator();
+        this.engineFilter = this.ctx.createBiquadFilter();
+        this.engineGain = this.ctx.createGain();
+        this.engineSubGain = this.ctx.createGain();
 
-      this.engineOsc.type = 'triangle';
-      this.engineSubOsc.type = 'sine';
-      this.engineOsc.frequency.setValueAtTime(46, this.ctx.currentTime);
-      this.engineSubOsc.frequency.setValueAtTime(28, this.ctx.currentTime);
+        this.engineOsc.type = 'triangle';
+        this.engineSubOsc.type = 'sine';
+        this.engineOsc.frequency.setValueAtTime(46, this.ctx.currentTime);
+        this.engineSubOsc.frequency.setValueAtTime(28, this.ctx.currentTime);
 
-      this.engineFilter.type = 'lowpass';
-      this.engineFilter.frequency.setValueAtTime(160, this.ctx.currentTime);
-      this.engineFilter.Q.value = 0.7;
+        this.engineFilter.type = 'lowpass';
+        this.engineFilter.frequency.setValueAtTime(160, this.ctx.currentTime);
+        this.engineFilter.Q.value = 0.7;
 
-      subGain.gain.setValueAtTime(0.65, this.ctx.currentTime);
-      this.engineGain.gain.setValueAtTime(0.012, this.ctx.currentTime);
+        this.engineSubGain.gain.setValueAtTime(0.65, this.ctx.currentTime);
+        this.engineGain.gain.setValueAtTime(0.012, this.ctx.currentTime);
 
-      this.engineOsc.connect(this.engineFilter);
-      this.engineSubOsc.connect(subGain);
-      subGain.connect(this.engineFilter);
-      this.engineFilter.connect(this.engineGain);
-      this.engineGain.connect(this.ctx.destination);
+        this.engineOsc.connect(this.engineFilter);
+        this.engineSubOsc.connect(this.engineSubGain);
+        this.engineSubGain.connect(this.engineFilter);
+        this.engineFilter.connect(this.engineGain);
+        this.engineGain.connect(this.ctx.destination);
 
-      this.engineOsc.start();
-      this.engineSubOsc.start();
-    }
-
-    if (this.engineOsc && this.engineSubOsc && this.engineFilter && this.engineGain) {
-      const t = this.ctx.currentTime;
-      // Simulated 4-speed automatic shift curve so pitch resets smoothly across gears instead of droning high
-      const normSpeed = Math.max(0, Math.min(130, speedKmH));
-      if (gear === 'R') {
-        const reverseFreq = 44 + Math.min(20, (normSpeed / 25) * 18);
-        const reverseVol = 0.018 + Math.min(0.016, (normSpeed / 25) * 0.014);
-        this.engineOsc.frequency.setTargetAtTime(reverseFreq, t, 0.08);
-        this.engineSubOsc.frequency.setTargetAtTime(reverseFreq * 0.52, t, 0.08);
-        this.engineFilter.frequency.setTargetAtTime(150 + normSpeed * 1.5, t, 0.08);
-        this.engineGain.gain.setTargetAtTime(reverseVol, t, 0.08);
-      } else if (gear === 'N' || gear === 'P') {
-        this.engineOsc.frequency.setTargetAtTime(42, t, 0.1);
-        this.engineSubOsc.frequency.setTargetAtTime(24, t, 0.1);
-        this.engineFilter.frequency.setTargetAtTime(135, t, 0.1);
-        this.engineGain.gain.setTargetAtTime(0.012, t, 0.1);
-      } else {
-        // Virtual gear saw-reset keeps pitch mellow and warm (44 Hz -> 96 Hz max)
-        const gearBand = normSpeed < 24 ? normSpeed / 24 : normSpeed < 52 ? (normSpeed - 20) / 32 : normSpeed < 84 ? (normSpeed - 48) / 36 : (normSpeed - 78) / 52;
-        const rpmRatio = Math.max(0, Math.min(1, gearBand));
-        const targetFreq = 44 + rpmRatio * 46 + (normSpeed / 130) * 12;
-        const targetCutoff = 145 + rpmRatio * 115 + (normSpeed / 130) * 40;
-        const targetVol = 0.014 + rpmRatio * 0.018 + (normSpeed / 130) * 0.01;
-        this.engineOsc.frequency.setTargetAtTime(targetFreq, t, 0.07);
-        this.engineSubOsc.frequency.setTargetAtTime(targetFreq * 0.5, t, 0.07);
-        this.engineFilter.frequency.setTargetAtTime(targetCutoff, t, 0.07);
-        this.engineGain.gain.setTargetAtTime(targetVol, t, 0.07);
+        this.engineOsc.start();
+        this.engineSubOsc.start();
       }
-    }
+
+      if (this.engineOsc && this.engineSubOsc && this.engineFilter && this.engineGain) {
+        const t = this.ctx.currentTime;
+        const normSpeed = Math.max(0, Math.min(130, speedKmH));
+        if (gear === 'R') {
+          const reverseFreq = 44 + Math.min(20, (normSpeed / 25) * 18);
+          const reverseVol = 0.018 + Math.min(0.016, (normSpeed / 25) * 0.014);
+          this.engineOsc.frequency.setTargetAtTime(reverseFreq, t, 0.08);
+          this.engineSubOsc.frequency.setTargetAtTime(reverseFreq * 0.52, t, 0.08);
+          this.engineFilter.frequency.setTargetAtTime(150 + normSpeed * 1.5, t, 0.08);
+          this.engineGain.gain.setTargetAtTime(reverseVol, t, 0.08);
+        } else if (gear === 'N' || gear === 'P') {
+          this.engineOsc.frequency.setTargetAtTime(42, t, 0.1);
+          this.engineSubOsc.frequency.setTargetAtTime(24, t, 0.1);
+          this.engineFilter.frequency.setTargetAtTime(135, t, 0.1);
+          this.engineGain.gain.setTargetAtTime(0.012, t, 0.1);
+        } else {
+          const gearBand = normSpeed < 24 ? normSpeed / 24 : normSpeed < 52 ? (normSpeed - 20) / 32 : normSpeed < 84 ? (normSpeed - 48) / 36 : (normSpeed - 78) / 52;
+          const rpmRatio = Math.max(0, Math.min(1, gearBand));
+          const targetFreq = 44 + rpmRatio * 46 + (normSpeed / 130) * 12;
+          const targetCutoff = 145 + rpmRatio * 115 + (normSpeed / 130) * 40;
+          const targetVol = 0.014 + rpmRatio * 0.018 + (normSpeed / 130) * 0.01;
+          this.engineOsc.frequency.setTargetAtTime(targetFreq, t, 0.07);
+          this.engineSubOsc.frequency.setTargetAtTime(targetFreq * 0.5, t, 0.07);
+          this.engineFilter.frequency.setTargetAtTime(targetCutoff, t, 0.07);
+          this.engineGain.gain.setTargetAtTime(targetVol, t, 0.07);
+        }
+      }
+    } catch {}
   }
 
   public stopEngine() {
     this.isEngineRunningState = false;
-    if (this.engineGain && this.ctx) {
-      this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+    this.clearPendingTimers();
+    if (this.engineGain && this.hasActiveCtx() && this.ctx) {
+      try {
+        this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+      } catch {}
     }
   }
 
@@ -856,7 +938,7 @@ class DanfoSoundEngine {
       roarSub.stop(catchTime + 0.72);
 
       // Start continuous idling engine sound right after
-      setTimeout(() => {
+      this.scheduleSafeTimeout(() => {
         if (!this.isMuted && this.isEngineRunningState) {
           this.updateEngine(0);
         }
@@ -1037,7 +1119,7 @@ class DanfoSoundEngine {
 
     // Optional automated QMS voice callout right after the 3-tone bell chime
     if (speakVoice && ticketCode && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      setTimeout(() => {
+      this.scheduleSafeTimeout(() => {
         if (this.isMuted) return;
         try {
           window.speechSynthesis.cancel();
