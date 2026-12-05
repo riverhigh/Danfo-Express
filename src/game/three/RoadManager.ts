@@ -324,6 +324,15 @@ export class RoadManager {
     });
   }
 
+  public setRainWetness(intensity: number) {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    // Wet tarmac gets noticeably smoother & more reflective during Lagos showers
+    this.sharedAsphaltMat.roughness = 0.82 - clamped * 0.56;
+    this.sharedAsphaltMat.metalness = 0.08 + clamped * 0.22;
+    this.sharedSideStreetMat.roughness = 0.92 - clamped * 0.52;
+    this.sharedSideStreetMat.metalness = 0.04 + clamped * 0.18;
+  }
+
   public collectNearbyLampPositions(
     px: number,
     pz: number,

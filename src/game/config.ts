@@ -1196,12 +1196,12 @@ export const TRIP_CONFIGS: Record<TripTimeMode, ShiftConfig> = {
   NIGHT: {
     id: 'NIGHT',
     title: 'Night Trip',
-    subtitle: '+60% higher fares under streetlamps · Police checkpoints (50-50 bribe risk)',
+    subtitle: '+20% higher fares under streetlamps · Police checkpoints (50-50 bribe risk)',
     startTime: '09:30 PM',
     endTime: '04:30 AM',
     durationSeconds: 180,
     isNight: true,
-    fareMultiplier: 1.6,
+    fareMultiplier: 1.2,
     baseTrafficDensity: 0.18,
     potholeFrequency: 0.55,
     floodRisk: false,
@@ -2134,3 +2134,56 @@ export function evaluateFuelPricesForDay(
     avgPrice,
   };
 }
+
+export interface LagosWeatherState {
+  isRainyDay: boolean;
+  isRaining: boolean;
+  rainIntensity: number;
+  label: 'CLEAR' | 'LIGHT RAIN' | 'TROPICAL DOWNPOUR';
+}
+
+export function isRainyDayInMonth(dayNumber: number): boolean {
+  const safeDay = Math.max(1, Math.floor(dayNumber || 1));
+  const monthIdx = Math.floor((safeDay - 1) / 30);
+  const dayOfMonth = ((safeDay - 1) % 30) + 1;
+  // Occasional rainy days: 4 to 6 times per 30-day month (within 3-7/month)
+  const targetRainDays = 4 + ((monthIdx * 7 + 1) % 3);
+  const picked = new Set<number>();
+  for (let slot = 0; slot < targetRainDays; slot++) {
+    const slotBase = Math.floor((slot * 30) / targetRainDays) + 1;
+    const slotSpan = Math.max(2, Math.floor(30 / targetRainDays) - 1);
+    const offset = (monthIdx * 13 + slot * 17 + 5) % slotSpan;
+    picked.add(Math.min(30, slotBase + offset));
+  }
+  return picked.has(dayOfMonth);
+}
+
+export function getLagosWeather(dayNumber: number, worldMinutes: number): LagosWeatherState {
+  const safeDay = Math.max(1, Math.floor(dayNumber || 1));
+  if (!isRainyDayInMonth(safeDay)) {
+    return { isRainyDay: false, isRaining: false, rainIntensity: 0, label: 'CLEAR' };
+  }
+  const mins = ((worldMinutes % 1440) + 1440) % 1440;
+  const seed = (safeDay * 37 + 11) % 90;
+  const windows = [
+    { start: 440 + (seed % 50), dur: 70, peak: 0.75 },
+    { start: 780 + ((seed * 3) % 70), dur: 85, peak: 1.0 },
+    { start: 1120 + ((seed * 5) % 80), dur: 75, peak: 0.85 },
+  ];
+  let maxIntensity = 0;
+  for (const w of windows) {
+    if (mins >= w.start && mins <= w.start + w.dur) {
+      const t = (mins - w.start) / w.dur;
+      const ramp = t < 0.2 ? t / 0.2 : t > 0.8 ? (1 - t) / 0.2 : 1;
+      maxIntensity = Math.max(maxIntensity, w.peak * ramp);
+    }
+  }
+  const isRaining = maxIntensity >= 0.08;
+  return {
+    isRainyDay: true,
+    isRaining,
+    rainIntensity: Number(maxIntensity.toFixed(2)),
+    label: !isRaining ? 'CLEAR' : maxIntensity >= 0.7 ? 'TROPICAL DOWNPOUR' : 'LIGHT RAIN',
+  };
+}
+

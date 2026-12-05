@@ -1836,7 +1836,7 @@ export default function App() {
       isMultiplayerConvoy
         ? `🌐 LIVE SERVER (${roomLabel}): Compete in real time for Race Rank, Highest Fares & Total Trips!`
         : currentIsNight
-        ? `🌙 NIGHT SHIFT (${currentClock}): Headlights & +60% fares active! Start engine to move.`
+        ? `🌙 NIGHT SHIFT (${currentClock}): Headlights & +20% fares active! Start engine to move.`
         : `☀️ DAY SHIFT (${currentClock}): Parked at Oshodi Motor Park! Start your engine and pull out onto the road.`
     );
     soundEngine.playHorn(bus.upgrades.musicalHorn, bus.id);
@@ -2681,7 +2681,7 @@ export default function App() {
                                 {cfg.startTime}
                               </span>
                               <span className={cfg.isNight ? 'text-emerald-400' : 'text-stone-300'}>
-                                {cfg.isNight ? '+60% Fares · Police 50/50' : 'Standard Fares'}
+                                {cfg.isNight ? '+20% Fares · Police 50/50' : 'Standard Fares'}
                               </span>
                             </div>
                             <div className="font-black text-base text-white mt-1.5">{cfg.title}</div>

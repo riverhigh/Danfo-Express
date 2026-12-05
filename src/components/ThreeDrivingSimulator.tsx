@@ -44,6 +44,8 @@ import {
   getAssociationStopFare,
   getParkBayLoadingFee,
   evaluateFuelPricesForDay,
+  getLagosWeather,
+  LagosWeatherState,
 } from '../game/config';
 import { 
   Fuel, 
@@ -343,6 +345,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   );
   const rushHourModeRef = useRef<RushHourMode>(computeRushHourMode(gameState.worldMinutes ?? 480));
   const kekeBridgeFineCooldownRef = useRef<number>(0);
+  const [isKekeBridgeWarning, setIsKekeBridgeWarning] = useState<boolean>(false);
+  const lastKekeBridgeWarnRef = useRef<boolean>(false);
+  const [weatherState, setWeatherState] = useState<LagosWeatherState>(() =>
+    getLagosWeather(gameState.dayNumber || 1, gameState.worldMinutes ?? 480)
+  );
+  const weatherStateRef = useRef<LagosWeatherState>(weatherState);
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(() => soundEngine.getIsMuted());
   const crankUntilRef = useRef<number>(0);
 
@@ -2050,7 +2058,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const destStop = fallbackStops[Math.floor(Math.random() * Math.min(8, fallbackStops.length))];
         const stdFare = getAssociationStopFare(parkStop, destStop);
         const rushMult = rushHourModeRef.current !== 'NONE' ? 1.35 : 1.0;
-        const nightMult = snap.isNightTrip ? 1.6 : 1.0;
+        const nightMult = snap.isNightTrip ? 1.2 : 1.0;
         const fare = Math.max(200, Math.round((stdFare * rushMult * nightMult) / 50) * 50);
         const name = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
         addedPassengers.push({
@@ -2935,6 +2943,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const sim = simRef.current;
       const inp = inputsRef.current;
       const currentGameState = gameStateRef.current;
+      const liveWeather = getLagosWeather(currentGameState.dayNumber || 1, worldMinutesRef.current);
+      if (
+        liveWeather.isRaining !== weatherStateRef.current.isRaining ||
+        liveWeather.label !== weatherStateRef.current.label
+      ) {
+        const wasRaining = weatherStateRef.current.isRaining;
+        weatherStateRef.current = liveWeather;
+        setWeatherState(liveWeather);
+        if (liveWeather.isRaining && !wasRaining) {
+          addFeedMessageRef.current(
+            liveWeather.label === 'TROPICAL DOWNPOUR'
+              ? '⛈️ TROPICAL DOWNPOUR: Heavy rain over Lagos — switch on wipers & allow longer braking distance!'
+              : '🌧️ LAGOS SHOWER: Light rain falling — roads are getting slick, mind your braking distance.'
+          );
+        } else if (!liveWeather.isRaining && wasRaining) {
+          addFeedMessageRef.current('🌤️ RAIN CLEARED: Showers stopped and Lagos roads are drying out.');
+        }
+      } else {
+        weatherStateRef.current = liveWeather;
+      }
+      const activeRainIntensity = liveWeather.isRaining ? liveWeather.rainIntensity : 0;
 
       // NaN safety guards to prevent physics blowups or crashes over long sessions
       if (!Number.isFinite(sim.speed)) sim.speed = 0;
@@ -3026,8 +3055,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         sim.fuel = Math.max(0, sim.fuel - 0.035 * dt);
 
         if (inp.brake) {
-          // Responsive braking brings bus to an immediate, clean stop without sliding or flipping gear
-          sim.speed = Math.max(0, sim.speed - 125 * dt);
+          // Responsive braking (slightly longer stopping distance on wet rainy asphalt)
+          const wetBrakeMult = 1 - 0.25 * activeRainIntensity;
+          sim.speed = Math.max(0, sim.speed - 125 * wetBrakeMult * dt);
           if (sim.speed < 0.2) sim.speed = 0;
           sim.comfort = Math.max(20, sim.comfort - 4 * dt);
         } else if (inp.gear === 'D') {
@@ -4090,7 +4120,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     ? Math.round((500 + distGapMeters * 0.22) / 50) * 50
                     : associationBase;
                   const stopBaseFare = Math.max(associationBase, longHaulBase);
-                  const tripFareMult = currentGameState.activeShift.fareMultiplier || 1.0;
+                  const tripFareMult = currentGameState.isNightTrip ? 1.2 : (currentGameState.activeShift.fareMultiplier || 1.0);
                   const bargainMult = fareBargainModeRef.current === 'SURGE_BARGAIN' ? 1.2 : 1.0;
                   const rushHourMult = rushHourModeRef.current !== 'NONE' ? 1.35 : 1.0;
                   const mpNowStop = useMultiplayerStore.getState();
@@ -4798,6 +4828,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               isStoryMode: Boolean(currentGameState.tutorialSafehouse?.active),
               rushHourMode: computeRushHourMode(worldMinutesRef.current),
               activeGpsTarget: useDanfoStore.getState().activeGpsTarget,
+              isRaining: weatherStateRef.current.isRaining,
+              rainIntensity: weatherStateRef.current.rainIntensity,
             },
             dt
           );
@@ -5030,6 +5062,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           lastHudRef.current.boarding = sim.isBoarding;
           setIsBoarding(sim.isBoarding);
         }
+        const kekeBridgeWarnNow =
+          currentGameState.bus.id === 'KEKE_NAPEP' &&
+          !sim.isSteppedDown &&
+          ((sim.laneOffset >= 16 && sim.distanceTraveled >= 1985 && sim.distanceTraveled <= 5860) ||
+            (sim.laneOffset > 6 && sim.distanceTraveled >= 1980 && sim.distanceTraveled <= 2120));
+        if (kekeBridgeWarnNow !== lastKekeBridgeWarnRef.current) {
+          lastKekeBridgeWarnRef.current = kekeBridgeWarnNow;
+          setIsKekeBridgeWarning(kekeBridgeWarnNow);
+        }
 
         // Sync live world clock (throttled to 5-in-game-min intervals so React & localStorage never thrash at 60fps)
         const wrappedMin = ((Math.floor(worldMinutesRef.current) % 1440) + 1440) % 1440;
@@ -5125,7 +5166,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             if (nextIsNight !== prevIsNight) {
               addFeedMessageRef.current(
                 nextIsNight
-                  ? `🌙 DUSK IN LAGOS (${nextClock}): Nightfall! Headlights active, +60% Night Shift fares & watch for night patrols!`
+                  ? `🌙 DUSK IN LAGOS (${nextClock}): Nightfall! Headlights active, +20% Night Shift fares & watch for night patrols!`
                   : `☀️ DAWN OVER LAGOS (${nextClock}): Morning light is out — night police patrols have cleared off the expressway!`
               );
             }
@@ -5521,9 +5562,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             )}
 
-            {/* 2. Compact Left Navigation & Active Run Cluster (Zero overlap with right Mini-Map) */}
-            <div className="flex items-start justify-between gap-2.5">
-              <div className="flex flex-col items-start gap-1.5 min-w-0 flex-1 max-w-[calc(100%-108px)] sm:max-w-[300px] pointer-events-auto">
+            {/* 2. Compact Top-Left Navigation & Active Run Cluster (max-w 58%, zero overlap with Mini-Map or Shout Banner) */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-col items-start gap-1 min-w-0 flex-1 max-w-[58%] sm:max-w-[270px] pointer-events-auto">
                 {/* Unified Compact Navigation Card: Destination · Turn/Side-St · At-Stop */}
                 {(() => {
                   const currentX = simRef.current.laneOffset;
@@ -5553,30 +5594,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const gpsEtaMin = Math.max(1, Math.round(Math.max(0, gpsDistMeters) / 450));
 
                   return (
-                    <div className="w-full rounded-2xl bg-stone-950/92 border border-emerald-400/35 shadow-xl overflow-hidden">
+                    <div className="w-full rounded-xl bg-stone-950/92 border border-emerald-400/35 shadow-lg overflow-hidden">
                       <div className="flex items-stretch">
                         <button
                           onClick={onOpenMap}
-                          className="flex-1 min-w-0 px-2.5 py-2 flex items-start gap-2 text-left hover:bg-white/5 active:scale-[0.99] transition-all cursor-pointer"
+                          className="flex-1 min-w-0 px-2 py-1.5 flex items-start gap-1.5 text-left hover:bg-white/5 active:scale-[0.99] transition-all cursor-pointer"
                           title="Open Lagos Life Map"
                         >
-                          <div className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${
+                          <div className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5 ${
                             activeGps
                               ? 'bg-cyan-500/20 border-cyan-400/60'
                               : 'bg-emerald-500/20 border-emerald-400/40'
                           }`}>
-                            <Navigation className={`w-3.5 h-3.5 ${activeGps ? 'text-cyan-300' : 'text-emerald-400'}`} />
+                            <Navigation className={`w-3 h-3 ${activeGps ? 'text-cyan-300' : 'text-emerald-400'}`} />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-start justify-between gap-1.5">
-                              <span className="text-[11px] font-bold text-white leading-tight line-clamp-2">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[11px] sm:text-[12px] font-bold text-white leading-tight truncate">
                                 {activeGps
                                   ? `GPS: ${activeGps.name}`
                                   : currentJunction
                                     ? currentJunction.name
                                     : 'CMS Marina Terminal'}
                               </span>
-                              <span className={`px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-bold tabular-nums whitespace-nowrap shrink-0 ${
+                              <span className={`px-1 py-0.5 rounded border text-[9px] font-mono font-bold tabular-nums whitespace-nowrap shrink-0 ${
                                 activeGps
                                   ? 'bg-cyan-500/15 border-cyan-400/40 text-cyan-200'
                                   : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
@@ -5588,39 +5629,39 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                                     : '0 m'}
                               </span>
                             </div>
-                            <div className="text-[10px] text-emerald-200/85 leading-tight mt-0.5 line-clamp-2">
+                            <div className="text-[10px] text-emerald-200/85 leading-tight mt-0.5 truncate">
                               {(() => {
                                 const px = simRef.current.laneOffset;
                                 if (activeGps) {
                                   if (activeGps.x > 30 && activeGps.z >= 2000 && px <= 30) {
                                     const toRamp = Math.round(2020 - currentDist);
                                     return toRamp > 0
-                                      ? `🌉 Head ${toRamp}m to Oworonshoki Ramp (Left) ➔ 3rd Mainland Bridge`
-                                      : '🌉 Turn Left (+X) onto Oworonshoki Ramp ➔ Third Mainland Bridge';
+                                      ? `🌉 ${toRamp}m to Oworonshoki Ramp ➔ 3MB`
+                                      : '🌉 Turn Left onto Oworonshoki Ramp ➔ 3MB';
                                   }
                                   if (activeGps.x < -35 && Math.abs(activeGps.z - 1645) < 120 && px >= -35) {
-                                    return `✈️ Head to Opebi Link (1645m) & turn Right (-X) onto Airport Spur`;
+                                    return `✈️ Opebi Link (1645m) ➔ Airport Spur`;
                                   }
                                   const dz = Math.round(activeGps.z - currentDist);
                                   if (dz < -40) {
-                                    return `↩ ${activeGps.district} · ${Math.abs(dz)}m behind (Use Reverse/Loop)`;
+                                    return `↩ ${activeGps.district} · ${Math.abs(dz)}m behind`;
                                   }
-                                  return `📍 ${activeGps.district} · ${gpsDistText} via Lagos Corridor`;
+                                  return `📍 ${activeGps.district} · ${gpsDistText}`;
                                 }
                                 if (px > 22 && currentDist >= 2000 && currentDist < 2165) {
-                                  return '🌉 Climbing Oworonshoki Ramp ➔ Merge onto Third Mainland Bridge';
+                                  return '🌉 Oworonshoki Ramp ➔ 3rd Mainland Bridge';
                                 }
                                 if (px > 22 && currentDist >= 2165 && currentDist < 5400) {
-                                  return '🌉 Third Mainland Bridge (80 km/h) · Makoko Waterfront on Right';
+                                  return '🌉 Third Mainland Bridge (80 km/h)';
                                 }
                                 if (px > 22 && currentDist >= 5400 && currentDist < 5535) {
-                                  return '↘ Exit Right for Adeniji Adele / CMS • Keep Left for Obalende & VI';
+                                  return '↘ Exit Right: Adeniji/CMS · Left: VI';
                                 }
                                 if (px > 22 && currentDist >= 5535 && currentDist < 5720) {
-                                  return '🏛️ Obalende Island Plaza • Ahead: Falomo Bridge ➔ Victoria Island';
+                                  return '🏛️ Obalende Plaza ➔ Falomo Bridge';
                                 }
                                 if (px > 22 && currentDist >= 5720 && currentDist <= 5960) {
-                                  return '🏢 Victoria Island (Falomo / Eko Hotel) • U-Turn Loop ahead for Mainland';
+                                  return '🏢 Victoria Island · U-Turn Loop ahead';
                                 }
                                 if (
                                   streetTelemetry &&
@@ -5629,7 +5670,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                                 ) {
                                   return `${streetTelemetry.upcomingTurnLabel} (${streetTelemetry.upcomingTurnDistanceM}m)`;
                                 }
-                                return `Next stop ahead · ${distDisplay} (${etaMinutes} min)`;
+                                return `Next: ${currentJunction?.nextStopName || 'Lagos Corridor'} · ${distDisplay}`;
                               })()}
                             </div>
                           </div>
@@ -5638,11 +5679,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           <button
                             type="button"
                             onClick={clearActiveGps}
-                            className="px-2 border-l border-white/10 text-stone-400 hover:text-white hover:bg-white/5 flex items-center justify-center shrink-0 cursor-pointer"
+                            className="px-1.5 border-l border-white/10 text-stone-400 hover:text-white hover:bg-white/5 flex items-center justify-center shrink-0 cursor-pointer"
                             title="Clear Locked GPS Route"
                             aria-label="Clear GPS Route"
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <X className="w-3 h-3" />
                           </button>
                         )}
                       </div>
@@ -5650,7 +5691,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       {/* Inline Side-Street / Dead-End Strip */}
                       {isOnShortcut && !activeGasStation && (
                         <div
-                          className={`px-2.5 py-1 border-t flex items-center justify-between gap-1.5 text-[10px] font-mono font-bold ${
+                          className={`px-2 py-0.5 border-t flex items-center justify-between gap-1 text-[9.5px] font-mono font-bold ${
                             activeShortcutMeta?.isDeadEnd
                               ? 'bg-rose-950/75 border-rose-400/35 text-rose-200'
                               : 'bg-emerald-950/60 border-emerald-400/25 text-emerald-200'
@@ -5663,7 +5704,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           </span>
                           {!activeShortcutMeta?.isDeadEnd && (
                             <span className="text-emerald-300 shrink-0 tabular-nums">
-                              Exit {activeShortcutMeta?.remainingMeters ?? 0}m
+                              {activeShortcutMeta?.remainingMeters ?? 0}m
                             </span>
                           )}
                         </div>
@@ -5671,13 +5712,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                       {/* Inline At-Bus-Stop Bay Info + Quick Actions */}
                       {nearJ && (
-                        <div className="px-2.5 py-1.5 bg-amber-950/45 border-t border-amber-400/30 flex items-center justify-between gap-1.5">
+                        <div className="px-2 py-1 bg-amber-950/45 border-t border-amber-400/30 flex items-center justify-between gap-1.5">
                           <div className="min-w-0 flex-1">
                             <div className="text-[10px] font-bold text-amber-300 leading-tight truncate">
                               🚏 {nearJ.name} <span className="text-emerald-300 font-mono">({nearJ.waitingPassengersCount})</span>
                             </div>
-                            <div className="text-[9px] text-stone-300 leading-tight truncate">
-                              Next: {nearJ.nextStopName}{dropOffsCount > 0 ? ` · 🎯 ${dropOffsCount} drop` : ''}
+                            <div className="text-[9.5px] text-stone-300 leading-tight truncate">
+                              Next: {nearJ.nextStopName}{dropOffsCount > 0 ? ` · 🎯${dropOffsCount}` : ''}
                             </div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
@@ -5686,16 +5727,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                               passengersList.length < busCapacity && (
                                 <button
                                   onClick={() => handleParkBayLoadAndPay(nearJ)}
-                                  className="px-1.5 py-1 font-black text-[8px] font-['Bungee'] rounded-lg active:scale-95 bg-emerald-400 hover:bg-emerald-300 text-stone-950 whitespace-nowrap"
+                                  className="px-1.5 py-0.5 font-black text-[8px] font-['Bungee'] rounded-md active:scale-95 bg-emerald-400 hover:bg-emerald-300 text-stone-950 whitespace-nowrap"
                                   title={`NURTW Load & Pay: Pay ₦${getParkBayLoadingFee(nearJ, gameState.bus.id)} bay fee to board full bus instantly!`}
                                 >
-                                  🟩 LOAD ₦{getParkBayLoadingFee(nearJ, gameState.bus.id)}
+                                  🟩 ₦{getParkBayLoadingFee(nearJ, gameState.bus.id)}
                                 </button>
                               )}
                             {['bustop-02-ikeja-along', 'bustop-06-maryland', 'bustop-10-oshodi', 'bustop-18-ojuelegba'].includes(nearJ.uid) && (
                               <button
                                 onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
-                                className="px-1.5 py-1 font-black text-[8px] font-['Bungee'] rounded-lg active:scale-95 bg-emerald-500 hover:bg-emerald-400 text-stone-950"
+                                className="px-1.5 py-0.5 font-black text-[8px] font-['Bungee'] rounded-md active:scale-95 bg-emerald-500 hover:bg-emerald-400 text-stone-950"
                                 title="Aunty POS Agent (Max ₦100,000)"
                               >
                                 💳 POS
@@ -5704,7 +5745,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             {!isKekeRide && (
                               <button
                                 onClick={toggleDoor}
-                                className={`px-2 py-1 font-black text-[8px] font-['Bungee'] rounded-lg active:scale-95 ${
+                                className={`px-1.5 py-0.5 font-black text-[8px] font-['Bungee'] rounded-md active:scale-95 ${
                                   doorState === 'CLOSED'
                                     ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
                                     : 'bg-rose-500 text-white'
@@ -5720,44 +5761,54 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   );
                 })()}
 
-                {/* Compact Inline Chips Row: Passengers & Boost */}
-                <div className="flex items-center flex-wrap gap-1.5">
-                  {rushHourMode !== 'NONE' && (
-                    <div
-                      className={`h-6 px-2.5 rounded-full border shadow flex items-center gap-1 text-[10px] font-black ${
-                        rushHourMode === 'MORNING_ISLAND'
-                          ? 'bg-amber-950/95 border-amber-400/70 text-amber-300'
-                          : 'bg-orange-950/95 border-orange-400/70 text-orange-300'
-                      }`}
-                      title="Third Mainland Bridge Rush Hour Surge: +35% passenger fares & heavier directional highway traffic!"
-                    >
-                      <span>
-                        {rushHourMode === 'MORNING_ISLAND'
-                          ? '🌅 RUSH ➔ ISLAND · +35%'
-                          : '🌆 RUSH ➔ MAINLAND · +35%'}
-                      </span>
-                    </div>
-                  )}
-                  {isKekeRide && currentDist >= 1900 && currentDist <= 5960 && (
-                    <div
-                      className="h-6 px-2.5 rounded-full bg-rose-950/95 border border-rose-400/80 shadow flex items-center gap-1 text-[10px] font-black text-rose-200"
-                      title="LASTMA strictly bans Keke Napep on Third Mainland Bridge (₦3,500 fine)"
-                    >
-                      <span>🚫 KEKE BANNED ON BRIDGE</span>
-                    </div>
-                  )}
-                  {mpConnected && mpActiveServerId && (
-                    <div
-                      className="h-6 px-2.5 rounded-full bg-emerald-950/95 border border-emerald-400/60 shadow flex items-center gap-1 text-[10px] font-black text-emerald-300"
-                      title="Connected Online: All passenger fares are +15% higher & bus stops are shared with rival drivers!"
-                    >
-                      <span>🌐 ONLINE · +15% FARES</span>
-                    </div>
-                  )}
+                {/* Compact Modifier Badges Row */}
+                {(rushHourMode !== 'NONE' || isKekeBridgeWarning || (mpConnected && mpActiveServerId) || weatherState.isRaining) && (
+                  <div className="flex items-center flex-wrap gap-1">
+                    {rushHourMode !== 'NONE' && (
+                      <div
+                        className={`h-[19px] px-1.5 rounded-md border shadow-sm flex items-center text-[9px] font-black leading-none whitespace-nowrap ${
+                          rushHourMode === 'MORNING_ISLAND'
+                            ? 'bg-amber-950/95 border-amber-400/65 text-amber-300'
+                            : 'bg-orange-950/95 border-orange-400/65 text-orange-300'
+                        }`}
+                        title="Third Mainland Bridge Rush Hour Surge: +35% passenger fares & heavier directional highway traffic!"
+                      >
+                        {rushHourMode === 'MORNING_ISLAND' ? '🌅 RUSH ➔ ISLAND +35%' : '🌆 RUSH ➔ MAINLAND +35%'}
+                      </div>
+                    )}
+                    {isKekeBridgeWarning && (
+                      <div
+                        className="h-[19px] px-1.5 rounded-md bg-rose-950/95 border border-rose-400/75 shadow-sm flex items-center text-[9px] font-black leading-none text-rose-200 whitespace-nowrap"
+                        title="LASTMA strictly bans Keke Napep on Third Mainland Bridge (₦3,500 fine)"
+                      >
+                        🚫 KEKE BANNED ON BRIDGE
+                      </div>
+                    )}
+                    {mpConnected && mpActiveServerId && (
+                      <div
+                        className="h-[19px] px-1.5 rounded-md bg-emerald-950/95 border border-emerald-400/60 shadow-sm flex items-center text-[9px] font-black leading-none text-emerald-300 whitespace-nowrap"
+                        title="Connected Online: +15% fares & shared stops!"
+                      >
+                        🌐 ONLINE +15%
+                      </div>
+                    )}
+                    {weatherState.isRaining && (
+                      <div
+                        className="h-[19px] px-1.5 rounded-md bg-sky-950/95 border border-sky-400/65 shadow-sm flex items-center text-[9px] font-black leading-none text-sky-200 whitespace-nowrap"
+                        title="Lagos Rain Shower active — slick tarmac & longer braking distance"
+                      >
+                        🌧️ {weatherState.label === 'TROPICAL DOWNPOUR' ? 'DOWNPOUR' : 'RAIN'}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Compact Quick Action / Load Chips */}
+                <div className="flex items-center flex-wrap gap-1">
                   {gameState.tutorialSafehouse?.active ? (
-                    <div className="h-6 px-2.5 rounded-full bg-stone-950/90 border border-amber-400/35 shadow flex items-center gap-1 text-[10px] font-semibold text-amber-300">
-                      <Car className="w-3 h-3 text-amber-400 shrink-0" />
-                      <span>Story Drive · 0 Pax</span>
+                    <div className="h-[22px] px-2 rounded-lg bg-stone-950/90 border border-amber-400/35 shadow-sm flex items-center gap-1 text-[10px] font-semibold text-amber-300 leading-none whitespace-nowrap">
+                      <Car className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                      <span>Story · 0 Pax</span>
                     </div>
                   ) : (() => {
                     const hasFurious = passengersList.some((p) => p.angstLevel === 'FURIOUS');
@@ -5765,7 +5816,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     return (
                       <button
                         onClick={() => setShowPassengersDrawer((v) => !v)}
-                        className={`h-6 px-2.5 rounded-full border shadow flex items-center gap-1 text-[10px] font-semibold hover:bg-stone-900 active:scale-95 transition-transform ${
+                        className={`h-[22px] px-2 rounded-lg border shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap hover:bg-stone-900 active:scale-95 transition-transform ${
                           hasFurious
                             ? 'bg-rose-950/95 border-rose-400 text-rose-200'
                             : hasAngsty
@@ -5773,7 +5824,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             : 'bg-stone-950/90 border-white/15 text-white'
                         }`}
                       >
-                        <Car className={`w-3 h-3 shrink-0 ${hasFurious ? 'text-rose-400' : hasAngsty ? 'text-amber-400' : 'text-emerald-400'}`} />
+                        <Car className={`w-2.5 h-2.5 shrink-0 ${hasFurious ? 'text-rose-400' : hasAngsty ? 'text-amber-400' : 'text-emerald-400'}`} />
                         <span className="tabular-nums">
                           Passengers ({passengersList.length}/{busCapacity})
                           {hasFurious ? ' 🤬' : hasAngsty ? ' 😤' : ''}
@@ -5786,20 +5837,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <>
                       <button
                         onClick={triggerOvertakeBoost}
-                        className={`h-6 px-2.5 rounded-full border shadow flex items-center gap-1 text-[10px] font-semibold active:scale-95 transition-transform ${
+                        className={`h-[22px] px-2 rounded-lg border shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap active:scale-95 transition-transform ${
                           isBoosting
                             ? 'bg-emerald-500 text-stone-950 border-emerald-300 animate-pulse'
                             : 'bg-stone-950/90 border-white/15 text-white hover:bg-stone-900'
                         }`}
                         title="Fire Nitro Boost (Shift)"
                       >
-                        <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <Zap className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
                         <span className="tabular-nums">Boost ({gameState.boostCanisters ?? 0})</span>
                       </button>
                       {(gameState.boostCanisters ?? 0) === 0 && (
                         <button
                           onClick={() => handleBuyBoost(1)}
-                          className="h-6 px-2 rounded-full bg-amber-400 text-stone-950 text-[10px] font-black shadow active:scale-95"
+                          className="h-[22px] px-1.5 rounded-lg bg-amber-400 text-stone-950 text-[9.5px] font-black leading-none shadow-sm active:scale-95 whitespace-nowrap"
                         >
                           +₦500
                         </button>
@@ -5811,7 +5862,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <button
                       type="button"
                       onClick={handleUseRepairKit}
-                      className="h-6 px-2.5 rounded-full border border-sky-400/60 bg-sky-950/90 hover:bg-sky-900 text-sky-200 shadow flex items-center gap-1 text-[10px] font-semibold active:scale-95 transition-transform cursor-pointer"
+                      className="h-[22px] px-2 rounded-lg border border-sky-400/60 bg-sky-950/90 hover:bg-sky-900 text-sky-200 shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
                       title={`Use 1 Roadside Repair Kit (+${REPAIR_KIT_REPAIR_PERCENT}% Vehicle Health)`}
                     >
                       <span>🧰</span>
@@ -5820,11 +5871,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   )}
                 </div>
 
-                {/* Compact Active Waybill Delivery Row (Wrapped cleanly, never cuts off mid-word) */}
+                {/* Compact Active Waybill Delivery Row (Fitted cleanly inside narrower left column) */}
                 {gameState.activeDelivery && (
-                  <div className="w-full bg-stone-950/92 border border-emerald-400/40 rounded-xl px-2.5 py-1 shadow-lg flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                      <span className="text-xs shrink-0">{gameState.activeDelivery.itemIcon || '📦'}</span>
+                  <div className="w-full bg-stone-950/92 border border-emerald-400/40 rounded-lg px-2 py-1 shadow-md flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1 min-w-0 flex-1">
+                      <span className="text-[11px] shrink-0">{gameState.activeDelivery.itemIcon || '📦'}</span>
                       <div className="text-[10px] font-semibold text-white leading-tight line-clamp-2">
                         {gameState.activeDelivery.itemName}{' '}
                         <span className="text-amber-300">→ {gameState.activeDelivery.destinationName}</span>
@@ -5833,6 +5884,33 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <span className="text-[10px] font-mono font-black text-emerald-300 shrink-0 tabular-nums">
                       {Math.max(0, Math.round(gameState.activeDelivery.destinationMarkerMeters - currentDist))}m
                     </span>
+                  </div>
+                )}
+
+                {/* Conductor Shout Call-out Toast cleanly anchored directly below Top-Left HUD Stack (Zero Overlap!) */}
+                {conductorShoutText && !activeGasStation && (
+                  <div className="w-full bg-amber-400 text-stone-950 border border-amber-200 rounded-lg px-2 py-1 shadow-xl space-y-0.5 animate-in fade-in zoom-in-95 duration-150">
+                    <div className="font-mono font-black text-[10px] leading-tight">
+                      {conductorShoutText}
+                    </div>
+                    {conductorShoutEffect && (
+                      <div className="font-mono font-bold text-[9.5px] text-emerald-950 leading-tight">
+                        {conductorShoutEffect}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {cashToast && (
+                  <div
+                    key={cashToast.id}
+                    className={`px-2 py-0.5 rounded-lg bg-stone-950/92 border shadow-lg text-[10px] font-bold tracking-tight leading-tight animate-in fade-in zoom-in-95 ${
+                      cashToast.amount >= 0
+                        ? 'border-emerald-400/70 text-emerald-300'
+                        : 'border-amber-400/70 text-amber-300'
+                    }`}
+                  >
+                    {cashToast.text}
                   </div>
                 )}
               </div>
@@ -6049,11 +6127,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
-      {/* ═══════ CONTEXTUAL ALERTS & ACTION PROMPTS (CLEAR OF RIGHT RAIL & NAVIGATION CARD) ═══════ */}
+      {/* ═══════ CONTEXTUAL ALERTS & ACTION PROMPTS (CLEAR OF RIGHT RAIL & TOP-LEFT STACK) ═══════ */}
       {!hideDrivingHud && (
         <div
-          className="absolute left-2.5 right-[62px] sm:left-1/2 sm:-translate-x-1/2 sm:right-auto z-50 pointer-events-none flex flex-col items-start sm:items-center gap-1.5 sm:w-[340px]"
-          style={{ top: showTopHUD && !isDashHidden ? 210 : 12 }}
+          className="absolute left-2.5 right-[110px] sm:left-1/2 sm:-translate-x-1/2 sm:right-auto z-50 pointer-events-none flex flex-col items-start sm:items-center gap-1.5 sm:w-[320px]"
+          style={{ top: showTopHUD && !isDashHidden ? 'clamp(224px, 34dvh, 280px)' : 12 }}
         >
           {/* Tutorial Safehouse GPS Objective Banner */}
           {gameState.tutorialSafehouse?.active && (() => {
@@ -6082,7 +6160,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           })()}
 
-          {cashToast && (
+          {/* Fallback Toast/Shout placement only when Top HUD is hidden */}
+          {(!showTopHUD || isDashHidden) && cashToast && (
             <div
               key={cashToast.id}
               className={`px-3 py-1 rounded-full bg-stone-950/92 border shadow-xl text-[11px] font-bold tracking-tight animate-in fade-in zoom-in-95 ${
@@ -6095,14 +6174,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Conductor Shout Banner */}
-          {conductorShoutText && !activeGasStation && (
-            <div className="w-full bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-3 py-2 shadow-2xl text-center space-y-0.5 animate-in fade-in zoom-in-95 duration-150">
-              <div className="font-mono font-black text-[11px] text-amber-300 leading-tight">
+          {(!showTopHUD || isDashHidden) && conductorShoutText && !activeGasStation && (
+            <div className="w-full bg-amber-400 text-stone-950 border border-amber-200 rounded-xl px-3 py-1.5 shadow-2xl text-center space-y-0.5 animate-in fade-in zoom-in-95 duration-150">
+              <div className="font-mono font-black text-[11px] leading-tight">
                 {conductorShoutText}
               </div>
               {conductorShoutEffect && (
-                <div className="font-mono font-bold text-[10px] text-emerald-300 leading-tight">
+                <div className="font-mono font-bold text-[10px] text-emerald-950 leading-tight">
                   {conductorShoutEffect}
                 </div>
               )}
@@ -6438,9 +6516,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     const poachedCount = Math.min(3, seatsLeft);
                     if (poachedCount <= 0) return;
                     const onlineBrtMult = mpConnected && mpActiveServerId ? 1.15 : 1.0;
+                    const brtNightMult = gameState.isNightTrip ? 1.2 : (gameState.activeShift.fareMultiplier || 1.0);
                     const brtFare = Math.max(
                       300,
-                      Math.round((350 * (gameState.activeShift.fareMultiplier || 1.0) * onlineBrtMult) / 50) * 50
+                      Math.round((350 * brtNightMult * onlineBrtMult) / 50) * 50
                     );
                     const newPax: Passenger[] = Array.from({ length: poachedCount }, (_, idx) => ({
                       id: `brt-poach-${Date.now()}-${idx}`,
@@ -7474,6 +7553,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     className={`w-9 h-9 rounded-full border shadow-lg flex items-center justify-center active:scale-90 transition-all ${
                       wipersActive
                         ? 'bg-sky-400 text-stone-950 border-sky-200'
+                        : weatherState.isRaining
+                        ? 'bg-sky-950/95 border-sky-400 text-sky-300 animate-pulse'
                         : 'bg-stone-950/90 border-white/15 text-stone-300 hover:text-white'
                     }`}
                     title="Toggle Wipers"
@@ -7484,7 +7565,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
 
               {!isDashHidden && (
-                <div className="relative w-[180px] min-[400px]:w-[206px] sm:w-[238px] h-[86px] sm:h-[96px] rounded-2xl bg-stone-950/90 border border-white/18 shadow-2xl flex items-center justify-between gap-2 p-2 select-none touch-none">
+                <div className="relative w-[196px] min-[400px]:w-[222px] sm:w-[254px] h-[86px] sm:h-[96px] rounded-2xl bg-stone-950/90 border border-white/18 shadow-2xl flex items-center justify-between gap-4 p-2 select-none touch-none">
                   {/* Steer Left Button */}
                   <button
                     type="button"

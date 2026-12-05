@@ -104,6 +104,8 @@ export interface SceneUpdateParams {
   isStoryMode?: boolean;
   rushHourMode?: 'MORNING_ISLAND' | 'EVENING_MAINLAND' | 'NONE';
   activeGpsTarget?: { id: string; name: string; x: number; z: number } | null;
+  isRaining?: boolean;
+  rainIntensity?: number;
 }
 
 export class ThreeDrivingEngine {
@@ -498,7 +500,11 @@ export class ThreeDrivingEngine {
   private engineSmokeSeeds: Array<{ age: number; life: number; vx: number; vy: number; vz: number }> = [];
   private engineSmokeGeo: THREE.SphereGeometry | null = null;
   private engineSmokeMat: THREE.MeshBasicMaterial | null = null;
-  private rainParticles: THREE.Points | null = null;
+  private rainParticles: THREE.LineSegments | null = null;
+  private rainPositions: Float32Array | null = null;
+  private rainSpeeds: Float32Array | null = null;
+  private currentRainIntensity: number = 0;
+  private lastAtmosphereRain: number = -1;
   // 🛍️ Oshodi Central Market Shortcut Vendors & Slow-Moving Market Traffic
   private oshodiMarketVendors: Array<{
     id: string;
@@ -2462,34 +2468,7 @@ export class ThreeDrivingEngine {
     }
 
     if (isNight) {
-      this.scene.background = new THREE.Color(0x111c36);
-      this.scene.fog = new THREE.FogExp2(0x162544, this.isAndroid ? 0.004 : 0.0031);
-      if (this.renderer) {
-        this.renderer.toneMappingExposure = 1.14;
-      }
-      if (this.scene.environment) {
-        this.scene.environmentIntensity = 0.6;
-      }
-      if (this.skyDomeMat) {
-        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x040b1e);
-        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x0b1a3a);
-        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x1b2e56);
-        this.skyDomeMat.uniforms.uSunColor.value.setHex(0xdbeafe);
-        this.skyDomeMat.uniforms.uSunStrength.value = 0.34;
-      }
-      if (this.ambientLight) {
-        this.ambientLight.color.setHex(0x94a3b8);
-        this.ambientLight.intensity = 0.68;
-      }
-      if (this.sunLight) {
-        this.sunLight.color.setHex(0xdbeafe);
-        this.sunLight.intensity = 0.9;
-      }
-      if (this.skyLight) {
-        this.skyLight.color.setHex(0x64748b);
-        this.skyLight.groundColor.setHex(0x1e293b);
-        this.skyLight.intensity = 0.65;
-      }
+      this.applyAtmosphereColors(true, this.currentRainIntensity);
       this.headLights.forEach((spot) => {
         spot.intensity = 44;
       });
@@ -2523,34 +2502,7 @@ export class ThreeDrivingEngine {
         this.nightRoadPoolMeshes[i].visible = true;
       }
     } else {
-      this.scene.background = new THREE.Color(0x0ea5e9);
-      this.scene.fog = new THREE.FogExp2(0x7dd3fc, this.isAndroid ? 0.0024 : 0.0018);
-      if (this.renderer) {
-        this.renderer.toneMappingExposure = 1.18;
-      }
-      if (this.scene.environment) {
-        this.scene.environmentIntensity = 0.9;
-      }
-      if (this.skyDomeMat) {
-        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x0284c7);
-        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x0ea5e9);
-        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x7dd3fc);
-        this.skyDomeMat.uniforms.uSunColor.value.setHex(0xfffbeb);
-        this.skyDomeMat.uniforms.uSunStrength.value = 1.0;
-      }
-      if (this.ambientLight) {
-        this.ambientLight.color.setHex(0xf0f9ff);
-        this.ambientLight.intensity = 1.05;
-      }
-      if (this.sunLight) {
-        this.sunLight.color.setHex(0xfffbeb);
-        this.sunLight.intensity = 2.25;
-      }
-      if (this.skyLight) {
-        this.skyLight.color.setHex(0x38bdf8);
-        this.skyLight.groundColor.setHex(0x78716c);
-        this.skyLight.intensity = 1.05;
-      }
+      this.applyAtmosphereColors(false, this.currentRainIntensity);
       this.headLights.forEach((spot) => {
         spot.intensity = 0;
       });
@@ -2588,6 +2540,73 @@ export class ThreeDrivingEngine {
       }
       for (let i = 0; i < this.npcHeadPointLights.length; i++) {
         this.npcHeadPointLights[i].intensity = 0;
+      }
+    }
+  }
+
+  private applyAtmosphereColors(isNight: boolean, rainIntensity: number) {
+    const r = Math.max(0, Math.min(1, rainIntensity));
+    if (isNight) {
+      const bg = new THREE.Color(0x111c36).lerp(new THREE.Color(0x091022), r * 0.65);
+      const fogCol = new THREE.Color(0x162544).lerp(new THREE.Color(0x0c1528), r * 0.7);
+      this.scene.background = bg;
+      this.scene.fog = new THREE.FogExp2(fogCol.getHex(), (this.isAndroid ? 0.004 : 0.0031) + r * 0.0022);
+      if (this.renderer) {
+        this.renderer.toneMappingExposure = 1.14 - r * 0.08;
+      }
+      if (this.scene.environment) {
+        this.scene.environmentIntensity = 0.6 - r * 0.15;
+      }
+      if (this.skyDomeMat) {
+        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x040b1e).lerp(new THREE.Color(0x030712), r);
+        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x0b1a3a).lerp(new THREE.Color(0x091124), r);
+        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x1b2e56).lerp(new THREE.Color(0x111c34), r);
+        this.skyDomeMat.uniforms.uSunColor.value.setHex(0xdbeafe);
+        this.skyDomeMat.uniforms.uSunStrength.value = 0.34 * (1 - r * 0.75);
+      }
+      if (this.ambientLight) {
+        this.ambientLight.color.setHex(0x94a3b8);
+        this.ambientLight.intensity = 0.68 - r * 0.12;
+      }
+      if (this.sunLight) {
+        this.sunLight.color.setHex(0xdbeafe);
+        this.sunLight.intensity = 0.9 - r * 0.35;
+      }
+      if (this.skyLight) {
+        this.skyLight.color.setHex(0x64748b);
+        this.skyLight.groundColor.setHex(0x1e293b);
+        this.skyLight.intensity = 0.65 - r * 0.12;
+      }
+    } else {
+      const bg = new THREE.Color(0x0ea5e9).lerp(new THREE.Color(0x475569), r * 0.85);
+      const fogCol = new THREE.Color(0x7dd3fc).lerp(new THREE.Color(0x64748b), r * 0.88);
+      this.scene.background = bg;
+      this.scene.fog = new THREE.FogExp2(fogCol.getHex(), (this.isAndroid ? 0.0024 : 0.0018) + r * 0.0034);
+      if (this.renderer) {
+        this.renderer.toneMappingExposure = 1.18 - r * 0.16;
+      }
+      if (this.scene.environment) {
+        this.scene.environmentIntensity = 0.9 - r * 0.35;
+      }
+      if (this.skyDomeMat) {
+        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x0284c7).lerp(new THREE.Color(0x1e293b), r * 0.85);
+        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x0ea5e9).lerp(new THREE.Color(0x334155), r * 0.88);
+        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x7dd3fc).lerp(new THREE.Color(0x64748b), r * 0.88);
+        this.skyDomeMat.uniforms.uSunColor.value.setHex(0xfffbeb).lerp(new THREE.Color(0xcbd5e1), r);
+        this.skyDomeMat.uniforms.uSunStrength.value = 1.0 * (1 - r * 0.82);
+      }
+      if (this.ambientLight) {
+        this.ambientLight.color.setHex(0xf0f9ff).lerp(new THREE.Color(0x94a3b8), r * 0.75);
+        this.ambientLight.intensity = 1.05 - r * 0.28;
+      }
+      if (this.sunLight) {
+        this.sunLight.color.setHex(0xfffbeb).lerp(new THREE.Color(0xcbd5e1), r);
+        this.sunLight.intensity = 2.25 - r * 1.25;
+      }
+      if (this.skyLight) {
+        this.skyLight.color.setHex(0x38bdf8).lerp(new THREE.Color(0x64748b), r * 0.8);
+        this.skyLight.groundColor.setHex(0x78716c).lerp(new THREE.Color(0x334155), r * 0.65);
+        this.skyLight.intensity = 1.05 - r * 0.25;
       }
     }
   }
@@ -11327,6 +11346,7 @@ export class ThreeDrivingEngine {
     sloganPlate.position.set(0, 0.44, -1.15);
     keke.add(sloganPlate);
 
+    keke.scale.set(1.14, 1.14, 1.14);
     return keke;
   }
 
@@ -12428,7 +12448,7 @@ export class ThreeDrivingEngine {
       case 'POLICE':
         return { halfW: 1.0, halfL: 2.4 };
       case 'KEKE':
-        return { halfW: 0.72, halfL: 1.25 };
+        return { halfW: 0.82, halfL: 1.44 };
       case 'DISPATCH_BIKE':
         return { halfW: 0.42, halfL: 1.05 };
       default:
@@ -12721,7 +12741,8 @@ export class ThreeDrivingEngine {
         baseSpeed: veh.speed,
         halfW: dims.halfW,
         halfL: dims.halfL,
-        laneChangeCooldown: Math.random() * 2.5 + 1.5,
+        lateralVelX: 0,
+        laneChangeCooldown: Math.random() * 3.0 + 2.0,
         nightActive,
         isPoliceTraffic,
         isRivalBus: Boolean(veh.isRivalBus),
@@ -12885,24 +12906,36 @@ export class ThreeDrivingEngine {
         }
       }
 
-      // Horn blasts within 34m scare pedestrians back immediately
-      const hornScare = this.hornPanicTimer > 0 && distPlayer < 34;
-      const onRoadAsphalt = Math.abs(pos.x) < 14.2;
-      const nearCurbEdge = Math.abs(pos.x) < 15.2;
-      const dangerRadius = onRoadAsphalt ? 36 : 16;
+      // Horn blasts within 18m scare pedestrians back; sidewalk walkers ignore distant lanes
+      const hornScare = this.hornPanicTimer > 0 && distPlayer < 18;
+      const onRoadAsphalt = Math.abs(pos.x) < 14.3;
+      const threatNearSidewalk = Math.abs(pos.x - threatX) < 4.5 && closestThreatDist < 9.2 && threatSpeed > 3.5;
 
-      if (hornScare || isVehicleApproachingFast || (closestThreatDist < dangerRadius && (onRoadAsphalt || nearCurbEdge || threatSpeed > 4))) {
-        ped.panicTimer = Math.max(ped.panicTimer, 1.4);
+      if (hornScare || isVehicleApproachingFast || onRoadAsphalt || threatNearSidewalk) {
+        ped.panicTimer = Math.max(ped.panicTimer, onRoadAsphalt ? 1.4 : 0.9);
         ped.isCrossing = false;
       }
+
+      const prevPedX = pos.x;
+      const prevPedZ = pos.z;
 
       if (ped.panicTimer > 0) {
         ped.panicTimer = Math.max(0, ped.panicTimer - dt);
         const escapeSign = pos.x !== 0 ? Math.sign(pos.x) : ped.sideSign;
-        const safeSidewalkX = escapeSign * 16.6;
+        const safeSidewalkX = escapeSign * 16.4;
         const dxToSafe = safeSidewalkX - pos.x;
-        const escapeStep = Math.sign(dxToSafe) * Math.min(Math.abs(dxToSafe), 6.2 * dt);
-        pos.x += escapeStep;
+        if (Math.abs(dxToSafe) > 0.08) {
+          const escapeStep = Math.sign(dxToSafe) * Math.min(Math.abs(dxToSafe), 5.6 * dt);
+          pos.x += escapeStep;
+          ped.group.rotation.y = escapeSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+        } else {
+          // Once safely on sidewalk, briskly keep moving along sidewalk instead of running in place
+          pos.z += ped.walkDirZ * (ped.baseSpeed * 1.4) * dt;
+          ped.group.rotation.y = ped.walkDirZ > 0 ? 0 : Math.PI;
+          if (!hornScare && !threatNearSidewalk) {
+            ped.panicTimer = 0;
+          }
+        }
 
         // Instant emergency leap onto curb if vehicle is dangerously close (< 3.8m)
         if (closestThreatDist < 3.8 && Math.abs(pos.x - threatX) < 3.4) {
@@ -12910,15 +12943,22 @@ export class ThreeDrivingEngine {
         }
         pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
 
-        ped.group.rotation.y = escapeSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
-        ped.phase += dt * 15;
-        const sprintSwing = Math.sin(ped.phase) * 0.65;
-        ped.legL.rotation.x = sprintSwing;
-        ped.legR.rotation.x = -sprintSwing;
-        ped.armL.rotation.x = -2.1 + Math.sin(ped.phase * 1.4) * 0.22;
-        ped.armR.rotation.x = -2.1 - Math.sin(ped.phase * 1.4) * 0.22;
-        ped.armL.rotation.z = 0.28;
-        ped.armR.rotation.z = -0.28;
+        const stepDist = Math.hypot(pos.x - prevPedX, pos.z - prevPedZ);
+        if (stepDist > 0.002) {
+          ped.phase += stepDist * 3.6;
+          const sprintSwing = Math.sin(ped.phase) * 0.58;
+          ped.legL.rotation.x = sprintSwing;
+          ped.legR.rotation.x = -sprintSwing;
+          ped.armL.rotation.x = -sprintSwing * 0.75;
+          ped.armR.rotation.x = sprintSwing * 0.75;
+        } else {
+          ped.legL.rotation.x = THREE.MathUtils.lerp(ped.legL.rotation.x, 0, Math.min(1, dt * 12));
+          ped.legR.rotation.x = THREE.MathUtils.lerp(ped.legR.rotation.x, 0, Math.min(1, dt * 12));
+          ped.armL.rotation.x = THREE.MathUtils.lerp(ped.armL.rotation.x, 0, Math.min(1, dt * 12));
+          ped.armR.rotation.x = THREE.MathUtils.lerp(ped.armR.rotation.x, 0, Math.min(1, dt * 12));
+        }
+        ped.armL.rotation.z = 0.08;
+        ped.armR.rotation.z = -0.08;
       } else {
         if (!ped.isCrossing && i % 7 === 0 && closestThreatDist > 48 && Math.abs(pos.z - vehicleZ) > 35 && Math.abs(pos.z % 180) < 6) {
           ped.isCrossing = true;
@@ -12944,12 +12984,20 @@ export class ThreeDrivingEngine {
           ped.group.rotation.y = ped.walkDirZ > 0 ? 0 : Math.PI;
         }
 
-        ped.phase += dt * ped.baseSpeed * 4.5;
-        const walkSwing = Math.sin(ped.phase) * 0.42;
-        ped.legL.rotation.x = walkSwing;
-        ped.legR.rotation.x = -walkSwing;
-        ped.armL.rotation.x = -walkSwing * 0.7;
-        ped.armR.rotation.x = walkSwing * 0.7;
+        const stepDist = Math.hypot(pos.x - prevPedX, pos.z - prevPedZ);
+        if (stepDist > 0.002) {
+          ped.phase += stepDist * 3.1;
+          const walkSwing = Math.sin(ped.phase) * 0.42;
+          ped.legL.rotation.x = walkSwing;
+          ped.legR.rotation.x = -walkSwing;
+          ped.armL.rotation.x = -walkSwing * 0.7;
+          ped.armR.rotation.x = walkSwing * 0.7;
+        } else {
+          ped.legL.rotation.x = THREE.MathUtils.lerp(ped.legL.rotation.x, 0, Math.min(1, dt * 10));
+          ped.legR.rotation.x = THREE.MathUtils.lerp(ped.legR.rotation.x, 0, Math.min(1, dt * 10));
+          ped.armL.rotation.x = THREE.MathUtils.lerp(ped.armL.rotation.x, 0, Math.min(1, dt * 10));
+          ped.armR.rotation.x = THREE.MathUtils.lerp(ped.armR.rotation.x, 0, Math.min(1, dt * 10));
+        }
         ped.armL.rotation.z = 0;
         ped.armR.rotation.z = 0;
       }
@@ -13007,25 +13055,39 @@ export class ThreeDrivingEngine {
   }
 
   private setupRain() {
-    const rainCount = this.isAndroid || this.isSoftwareGl ? 150 : 450;
+    const rainCount = this.isAndroid || this.isSoftwareGl ? 220 : 560;
     const rainGeo = new THREE.BufferGeometry();
-    const rainPos = new Float32Array(rainCount * 3);
+    // 2 vertices per falling rain streak (top and bottom of diagonal drop)
+    const rainPos = new Float32Array(rainCount * 6);
+    const rainSpeeds = new Float32Array(rainCount);
 
-    for (let i = 0; i < rainCount * 3; i += 3) {
-      rainPos[i] = (Math.random() - 0.5) * 40;
-      rainPos[i + 1] = Math.random() * 25;
-      rainPos[i + 2] = (Math.random() - 0.5) * 60;
+    for (let i = 0; i < rainCount; i++) {
+      const rx = (Math.random() - 0.5) * 44;
+      const ry = Math.random() * 24;
+      const rz = (Math.random() - 0.5) * 58;
+      const streakLen = 0.7 + Math.random() * 0.45;
+      const base = i * 6;
+      rainPos[base] = rx;
+      rainPos[base + 1] = ry + streakLen;
+      rainPos[base + 2] = rz;
+      rainPos[base + 3] = rx - 0.08;
+      rainPos[base + 4] = ry;
+      rainPos[base + 5] = rz + 0.04;
+      rainSpeeds[i] = 24 + Math.random() * 11;
     }
 
     rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
-    const rainMat = new THREE.PointsMaterial({
-      color: 0x93c5fd,
-      size: 0.15,
+    const rainMat = new THREE.LineBasicMaterial({
+      color: 0xcbd5e1,
       transparent: true,
-      opacity: 0.4,
+      opacity: 0.42,
+      depthWrite: false,
     });
 
-    this.rainParticles = new THREE.Points(rainGeo, rainMat);
+    this.rainPositions = rainPos;
+    this.rainSpeeds = rainSpeeds;
+    this.rainParticles = new THREE.LineSegments(rainGeo, rainMat);
+    this.rainParticles.frustumCulled = false;
     this.rainParticles.visible = false;
     this.scene.add(this.rainParticles);
   }
@@ -13062,6 +13124,61 @@ export class ThreeDrivingEngine {
 
     // Sync Day/Night Atmosphere & Headlights
     this.setNightMode(!!params.isNightTrip);
+
+    // Occasional Lagos Rain Atmosphere & Wet Asphalt Sheen
+    const targetRain = params.isRaining ? Math.max(0.15, Math.min(1, params.rainIntensity ?? 0.85)) : 0;
+    this.currentRainIntensity = THREE.MathUtils.lerp(this.currentRainIntensity, targetRain, Math.min(1, dt * 1.8));
+    if (this.currentRainIntensity < 0.01 && targetRain === 0) {
+      this.currentRainIntensity = 0;
+    }
+    if (Math.abs(this.currentRainIntensity - this.lastAtmosphereRain) > 0.015) {
+      this.lastAtmosphereRain = this.currentRainIntensity;
+      this.applyAtmosphereColors(this.isNightMode, this.currentRainIntensity);
+      if (this.roadManager) {
+        this.roadManager.setRainWetness(this.currentRainIntensity);
+      }
+    }
+    if (this.rainParticles && this.rainPositions && this.rainSpeeds) {
+      const showRain = this.currentRainIntensity > 0.03;
+      this.rainParticles.visible = showRain;
+      if (showRain) {
+        const focusX = isSteppedDown ? this.driverWalkPos.x : this.busRoot.position.x;
+        const focusZ = isSteppedDown ? this.driverWalkPos.z : this.busRoot.position.z;
+        const focusGroundY = this.getSurfaceHeightAt(focusX, focusZ);
+        this.rainParticles.position.set(focusX, focusGroundY, focusZ + (isSteppedDown ? 0 : 8));
+        const rMat = this.rainParticles.material as THREE.LineBasicMaterial;
+        rMat.opacity = 0.12 + this.currentRainIntensity * 0.42;
+        const totalDrops = this.rainSpeeds.length;
+        const activeDrops = Math.max(40, Math.floor(totalDrops * (0.35 + this.currentRainIntensity * 0.65)));
+        const posAttr = this.rainParticles.geometry.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < totalDrops; i++) {
+          const base = i * 6;
+          if (i >= activeDrops) {
+            this.rainPositions[base + 1] = -20;
+            this.rainPositions[base + 4] = -20;
+            continue;
+          }
+          const fall = this.rainSpeeds[i] * dt;
+          const windX = -2.2 * dt;
+          let yBot = this.rainPositions[base + 4] - fall;
+          let xBot = this.rainPositions[base + 3] + windX;
+          let zBot = this.rainPositions[base + 5];
+          if (yBot < -0.5) {
+            yBot = 20 + Math.random() * 5;
+            xBot = (Math.random() - 0.5) * 44;
+            zBot = (Math.random() - 0.5) * 58;
+          }
+          const streakLen = 0.65 + this.currentRainIntensity * 0.5;
+          this.rainPositions[base + 3] = xBot;
+          this.rainPositions[base + 4] = yBot;
+          this.rainPositions[base + 5] = zBot;
+          this.rainPositions[base] = xBot + 0.09;
+          this.rainPositions[base + 1] = yBot + streakLen;
+          this.rainPositions[base + 2] = zBot - 0.04;
+        }
+        posAttr.needsUpdate = true;
+      }
+    }
 
     // Animate Police Station & Night Checkpoint Flashing Patrol Bars
     const strobeOn = Math.floor(Date.now() / 220) % 2 === 0;
@@ -14334,26 +14451,36 @@ export class ThreeDrivingEngine {
             const sideSign = p.userData.sideMult ?? (p.userData.isLeft ? 1 : -1);
             const baseX = p.userData.origX ?? 14.8 * sideSign;
             const safeTargetX = baseX + sideSign * recoil;
+            const prevPx = p.position.x;
+            const prevPz = p.position.z;
             p.position.x = THREE.MathUtils.lerp(p.position.x, safeTargetX, Math.min(1, dt * 6.5));
             p.position.z = THREE.MathUtils.lerp(p.position.z, p.userData.origZ ?? 0, Math.min(1, dt * 5.0));
+            const waitStep = Math.hypot(p.position.x - prevPx, p.position.z - prevPz);
             const standGroundY = this.getWalkSurfaceHeightAt(
               jXOffset + p.position.x,
               jMesh.junction.distanceMarkerMeters + p.position.z
             );
-            p.position.y = standGroundY + (isStopAngsty || isShoutAttracted ? Math.abs(Math.sin(angstNow + idx * 1.3)) * 0.06 : 0);
+            p.position.y = standGroundY;
             p.rotation.y = sideSign < 0 ? Math.PI / 2 : -Math.PI / 2;
-            if (p.userData.legL) p.userData.legL.rotation.x = isStopAngsty || isShoutAttracted ? Math.sin(angstNow + idx) * 0.16 : 0;
-            if (p.userData.legR) p.userData.legR.rotation.x = isStopAngsty || isShoutAttracted ? -Math.sin(angstNow + idx) * 0.16 : 0;
+            if (waitStep > 0.004) {
+              p.userData.waitPhase = (p.userData.waitPhase || 0) + waitStep * 3.4;
+              const waitSwing = Math.sin(p.userData.waitPhase) * 0.28;
+              if (p.userData.legL) p.userData.legL.rotation.x = waitSwing;
+              if (p.userData.legR) p.userData.legR.rotation.x = -waitSwing;
+            } else {
+              if (p.userData.legL) p.userData.legL.rotation.x = THREE.MathUtils.lerp(p.userData.legL.rotation.x, 0, Math.min(1, dt * 10));
+              if (p.userData.legR) p.userData.legR.rotation.x = THREE.MathUtils.lerp(p.userData.legR.rotation.x, 0, Math.min(1, dt * 10));
+            }
             if (p.userData.armL) {
               p.userData.armL.rotation.x = isShoutAttracted
-                ? -1.6 + Math.sin(angstNow * 1.6 + idx) * 0.5
+                ? -1.6 + Math.sin(angstNow * 1.4 + idx) * 0.45
                 : isStopAngsty
-                  ? -1.45 + Math.sin(angstNow * 1.4 + idx) * 0.45
+                  ? -1.45 + Math.sin(angstNow * 1.2 + idx) * 0.38
                   : 0;
             }
             if (p.userData.armR) {
               if (isShoutAttracted || isStopAngsty) {
-                p.userData.armR.rotation.x = -1.7 + Math.cos(angstNow * 1.5 + idx) * 0.5;
+                p.userData.armR.rotation.x = -1.7 + Math.cos(angstNow * 1.3 + idx) * 0.45;
                 p.userData.armR.rotation.z = -0.35;
               } else if (idx % 2 === 0) {
                 p.userData.armR.rotation.x = -0.3;
@@ -14504,6 +14631,8 @@ export class ThreeDrivingEngine {
             t.position.z = spawnZ;
             t.position.x = lanes[i % lanes.length];
             u.targetLaneX = t.position.x;
+            u.lateralVelX = 0;
+            t.rotation.y = u.baseRotY || 0;
             u.currentSpeed = u.baseSpeed || 10.5;
           }
         } else {
@@ -14512,6 +14641,8 @@ export class ThreeDrivingEngine {
             t.position.z = spawnZ;
             t.position.x = lanes[i % lanes.length];
             u.targetLaneX = t.position.x;
+            u.lateralVelX = 0;
+            t.rotation.y = u.baseRotY || 0;
             u.currentSpeed = u.baseSpeed || 12.0;
           }
         }
@@ -14618,13 +14749,13 @@ export class ThreeDrivingEngine {
       const minSafePlayerGap = halfL + playerHalfL + 3.2;
 
       if (latDistToPlayer < halfW + playerHalfW + 0.5 && distToPlayerAhead > 0 && distToPlayerAhead < 30) {
-        if (u.laneChangeCooldown <= 0 && distToPlayerAhead > minSafePlayerGap + 2) {
+        if (u.laneChangeCooldown <= 0 && (u.currentSpeed || 0) >= 3.2 && !u.isWaitingAtRedLight && distToPlayerAhead > minSafePlayerGap + 3.5) {
           const currLaneIdx = lanes.reduce((best, l, idx) => (Math.abs(l - u.targetLaneX) < Math.abs(lanes[best] - u.targetLaneX) ? idx : best), 0);
           const candidateIndices = [currLaneIdx - 1, currLaneIdx + 1].filter((idx) => idx >= 0 && idx < lanes.length);
           for (const cIdx of candidateIndices) {
-            if (isLaneSpotClear(lanes[cIdx], t.position.z + dir * 4, i, 16)) {
+            if (isLaneSpotClear(lanes[cIdx], t.position.z + dir * 2, i, 18)) {
               u.targetLaneX = lanes[cIdx];
-              u.laneChangeCooldown = 3.0;
+              u.laneChangeCooldown = 5.0 + (i % 3) * 0.6;
               break;
             }
           }
@@ -14674,13 +14805,18 @@ export class ThreeDrivingEngine {
           }
         } else {
           u.isWaitingAtRedLight = false;
-          if (u.laneChangeCooldown <= 0 && closestLeaderDz > minSafeGap + 2.0 && !(u.isRivalBus && (u.waitTimer || 0) > 0)) {
+          if (
+            u.laneChangeCooldown <= 0 &&
+            (u.currentSpeed || 0) >= 3.2 &&
+            closestLeaderDz > minSafeGap + 3.5 &&
+            !(u.isRivalBus && (u.waitTimer || 0) > 0)
+          ) {
             const currLaneIdx = lanes.reduce((best, l, idx) => (Math.abs(l - u.targetLaneX) < Math.abs(lanes[best] - u.targetLaneX) ? idx : best), 0);
             const candidateIndices = [currLaneIdx - 1, currLaneIdx + 1].filter((idx) => idx >= 0 && idx < lanes.length);
             for (const cIdx of candidateIndices) {
-              if (isLaneSpotClear(lanes[cIdx], t.position.z + dir * 3, i, 16)) {
+              if (isLaneSpotClear(lanes[cIdx], t.position.z + dir * 2, i, 18)) {
                 u.targetLaneX = lanes[cIdx];
-                u.laneChangeCooldown = 3.2;
+                u.laneChangeCooldown = 5.2 + (i % 3) * 0.7;
                 break;
               }
             }
@@ -14704,13 +14840,30 @@ export class ThreeDrivingEngine {
         u.currentSpeed = 0;
       }
 
-      // Smooth Lane Steer
+      // Natural Speed-Coupled Lane Change (Smooth lateral velocity ramp & accurate forward steering yaw)
       const targetLaneX = u.targetLaneX !== undefined ? u.targetLaneX : t.position.x;
       const laneDiff = targetLaneX - t.position.x;
-      if (Math.abs(laneDiff) > 0.05) {
-        t.position.x += laneDiff * Math.min(1.0, dt * 3.0);
+      if (Math.abs(laneDiff) > 0.04) {
+        const fwdRef = Math.max(0.4, u.currentSpeed);
+        const maxLatSpeed = Math.min(2.35, fwdRef * 0.24);
+        const desiredLatVel = THREE.MathUtils.clamp(laneDiff * 1.45, -maxLatSpeed, maxLatSpeed);
+        u.lateralVelX = THREE.MathUtils.lerp(u.lateralVelX || 0, desiredLatVel, Math.min(1.0, dt * 4.5));
+        t.position.x += u.lateralVelX * dt;
+        if (Math.sign(targetLaneX - t.position.x) !== Math.sign(laneDiff) || Math.abs(targetLaneX - t.position.x) < 0.04) {
+          t.position.x = targetLaneX;
+        }
+      } else {
+        t.position.x = targetLaneX;
+        u.lateralVelX = THREE.MathUtils.lerp(u.lateralVelX || 0, 0, Math.min(1.0, dt * 8.0));
       }
-      t.rotation.y = (u.baseRotY || 0) + Math.max(-0.16, Math.min(0.16, -dir * laneDiff * 0.12));
+
+      const latVel = u.lateralVelX || 0;
+      const steerYaw = Math.abs(latVel) > 0.03
+        ? Math.atan2(latVel, dir * Math.max(5.5, u.currentSpeed))
+        : (u.baseRotY || 0);
+      const twoPiYaw = Math.PI * 2;
+      const yawDiff = (((steerYaw - t.rotation.y + Math.PI) % twoPiYaw + twoPiYaw) % twoPiYaw) - Math.PI;
+      t.rotation.y += THREE.MathUtils.clamp(yawDiff, -0.22, 0.22) * Math.min(1.0, dt * 7.5);
 
       // Advance vehicle in its corridor direction (+Z outbound or -Z oncoming)
       t.position.z += dir * u.currentSpeed * dt;
@@ -14752,8 +14905,10 @@ export class ThreeDrivingEngine {
           t.position.z = spawnZ;
           t.position.x = chosenLane;
           u.targetLaneX = chosenLane;
+          u.lateralVelX = 0;
+          t.rotation.y = u.baseRotY || 0;
           u.currentSpeed = u.baseSpeed || 10.5;
-          u.laneChangeCooldown = 2.5;
+          u.laneChangeCooldown = 3.5;
         }
       } else {
         if (t.position.z > 5340 || t.position.z < streamZ - 155 || t.position.z > streamZ + 520) {
@@ -14771,8 +14926,10 @@ export class ThreeDrivingEngine {
           t.position.z = spawnZ;
           t.position.x = chosenLane;
           u.targetLaneX = chosenLane;
+          u.lateralVelX = 0;
+          t.rotation.y = u.baseRotY || 0;
           u.currentSpeed = u.baseSpeed || 12.0;
-          u.laneChangeCooldown = 2.5;
+          u.laneChangeCooldown = 3.5;
         }
       }
     }
