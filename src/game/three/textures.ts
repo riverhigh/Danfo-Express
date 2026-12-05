@@ -43,21 +43,21 @@ export function createAsphaltTexture(): THREE.CanvasTexture {
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  // Base dark asphalt
-  ctx.fillStyle = '#1c1917';
+  // Base worn Lagos asphalt (avoids crushing into pure black under tone mapping)
+  ctx.fillStyle = '#2b2927';
   ctx.fillRect(0, 0, 256, 256);
 
   // Fast grain and gravel speckles
   for (let i = 0; i < 3200; i++) {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
-    const brightness = Math.floor(Math.random() * 45) + 20;
+    const brightness = Math.floor(Math.random() * 48) + 34;
     ctx.fillStyle = `rgb(${brightness}, ${brightness}, ${brightness})`;
     ctx.fillRect(x, y, 2, 2);
   }
 
   // Subtle tire skid mark streaks
-  ctx.strokeStyle = 'rgba(10, 10, 10, 0.4)';
+  ctx.strokeStyle = 'rgba(18, 18, 18, 0.35)';
   ctx.lineWidth = 8;
   ctx.beginPath();
   ctx.moveTo(70, 0);

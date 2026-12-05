@@ -4,11 +4,9 @@ import {
   createSignboardTexture,
   createHighwayGantrySignTexture,
   createRoundaboutSignTexture,
-  createBusStopSignTexture,
   createCurbTexture,
   isSharedCachedTexture,
 } from './textures';
-import { DEFAULT_JUNCTIONS } from '../config';
 import { TrafficLightSystem, TrafficLightTelemetry } from './TrafficLightSystem';
 import { WaypointGraph } from './WaypointGraph';
 import {
@@ -224,7 +222,7 @@ export class RoadManager {
       metalness: 0.75,
     });
     this.sharedLampGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xfef08a,
+      color: 0xfef9c3,
       emissive: 0xfbbf24,
       emissiveIntensity: 0.25,
       roughness: 0.2,
@@ -236,9 +234,9 @@ export class RoadManager {
     const pCtx = poolCanvas.getContext('2d');
     if (pCtx) {
       const grad = pCtx.createRadialGradient(64, 64, 3, 64, 64, 62);
-      grad.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
-      grad.addColorStop(0.38, 'rgba(251, 191, 36, 0.48)');
-      grad.addColorStop(0.75, 'rgba(245, 158, 11, 0.16)');
+      grad.addColorStop(0, 'rgba(254, 249, 195, 0.96)');
+      grad.addColorStop(0.4, 'rgba(251, 191, 36, 0.62)');
+      grad.addColorStop(0.78, 'rgba(245, 158, 11, 0.22)');
       grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
       pCtx.fillStyle = grad;
       pCtx.fillRect(0, 0, 128, 128);
@@ -247,17 +245,17 @@ export class RoadManager {
     this.sharedLampPoolMat = new THREE.MeshBasicMaterial({
       map: this.sharedLampPoolTex,
       transparent: true,
-      opacity: 0.46,
+      opacity: 0.78,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    this.sharedLampPoolGeo = new THREE.PlaneGeometry(14.5, 16.5);
+    this.sharedLampPoolGeo = new THREE.PlaneGeometry(16.5, 18.5);
     this.sharedLampPoolGeo.rotateX(-Math.PI / 2);
-    this.sharedSideLampPoolGeo = new THREE.PlaneGeometry(10.0, 12.5);
+    this.sharedSideLampPoolGeo = new THREE.PlaneGeometry(11.5, 13.5);
     this.sharedSideLampPoolGeo.rotateX(-Math.PI / 2);
     this.sharedLampPoleGeo = new THREE.CylinderGeometry(0.06, 0.085, 4.8, 8);
     this.sharedLampArmGeo = new THREE.BoxGeometry(1.15, 0.07, 0.09);
-    this.sharedLampBulbGeo = new THREE.BoxGeometry(0.44, 0.13, 0.25);
+    this.sharedLampBulbGeo = new THREE.BoxGeometry(0.48, 0.16, 0.28);
 
     this.sharedYellowBasicMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     this.sharedWhiteBasicMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
@@ -305,8 +303,8 @@ export class RoadManager {
   public setNightMode(isNight: boolean) {
     if (this.isNightMode === isNight) return;
     this.isNightMode = isNight;
-    this.sharedLampGlowMat.emissiveIntensity = isNight ? 3.2 : 0.25;
-    this.sharedEmberMat.emissiveIntensity = isNight ? 2.4 : 1.1;
+    this.sharedLampGlowMat.emissiveIntensity = isNight ? 5.2 : 0.25;
+    this.sharedEmberMat.emissiveIntensity = isNight ? 2.6 : 1.1;
     this.tiles.forEach((tile) => {
       for (let i = 0; i < tile.nightPools.length; i++) {
         tile.nightPools[i].visible = isNight;
@@ -398,16 +396,17 @@ export class RoadManager {
       return { type: 'MARKET_SIDE_STREET', streetName: 'Lagos Inner Abeg Market Street (Left)' };
     }
 
-    // Dedicated Bus Stop Pull-Off Bays with indented side-lane geometry & passenger platforms
-    if (gridZ === 5 || gridZ === 15 || gridZ === 25 || gridZ === 37 || gridZ === 45 || gridZ === 55 || gridZ === 65) {
+    // Dedicated Bus Stop Pull-Off Bays aligned strictly with spaced DEFAULT_JUNCTIONS stops
+    if (gridZ === 6 || gridZ === 14 || gridZ === 21 || gridZ === 27 || gridZ === 48 || gridZ === 54 || gridZ === 67 || gridZ === 80) {
       const bayNames: Record<number, string> = {
-        5: 'Cement / Mangoro Bus Stop Bay',
-        15: 'Maryland Terminal Bus Stop Bay',
-        25: 'Anthony Village Bus Stop Bay',
-        37: 'Oshodi Interchange Bus Stop Bay',
-        45: 'Palmgrove Bus Stop Bay',
-        55: 'Yaba Tech Bus Stop Bay',
-        65: 'Costain Commercial Bus Stop Bay',
+        6: 'Mangoro / Cement Bus Stop Bay',
+        14: 'Ikeja Along Bus Stop Bay',
+        21: 'Ikeja Underbridge Bus Stop Bay',
+        27: 'Allen Roundabout Bus Stop Bay',
+        48: 'Anthony Oke Bus Stop Bay',
+        54: 'Maryland Bus Stop Bay',
+        67: 'Palmgrove Bus Stop Bay',
+        80: 'Yaba Tech / Sabo Bus Stop Bay',
       };
       return {
         type: 'BUS_STOP_BAY',
@@ -808,6 +807,23 @@ export class RoadManager {
       pool.visible = this.isNightMode;
       group.add(pool);
       nightPools.push(pool);
+
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(widePool ? 2.5 : 1.9, 4.4, 10, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0xfde68a,
+          transparent: true,
+          opacity: 0.14,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      cone.position.set(localX + armDirX * 0.9, baseY + 2.4, localZ);
+      cone.visible = this.isNightMode;
+      group.add(cone);
+      nightPools.push(cone);
+
       lampPositions.push({
         x: worldX + localX + armDirX * 0.9,
         y: baseY + 4.5,
@@ -1300,29 +1316,9 @@ export class RoadManager {
         });
       } else if (type === 'BUS_STOP_BAY') {
         // ==========================================================
-        // DEDICATED BUS-STOP PULL-OFF BAY PREFAB (WITH ACCURATE STOP UID BANNER)
+        // DEDICATED BUS-STOP PULL-OFF BAY PREFAB
         // ==========================================================
-        const bayWidth = 5.2;
-        const bayLength = 34.0;
         const bayCenterX = 16.4;
-
-        // Match nearest junction stop UID and name for accurate shelter banners
-        let nearestJ = DEFAULT_JUNCTIONS[0];
-        let bestDist = Infinity;
-        for (const j of DEFAULT_JUNCTIONS) {
-          if (j.isOffCorridor) continue;
-          const d = Math.abs(j.distanceMarkerMeters - worldZ);
-          if (d < bestDist) {
-            bestDist = d;
-            nearestJ = j;
-          }
-        }
-        const stopTitle = bestDist <= 140 ? nearestJ.name : streetName;
-        const nextTitle = bestDist <= 140 ? (nearestJ.nextStopName || nearestJ.destinationTag) : 'CMS MARINA';
-        const stopUid = bestDist <= 140 ? nearestJ.uid : `BAY-${gridZ}`;
-        const stopBannerTex = this.getCachedTexture(`bus-stop-sign:${stopUid}:${stopTitle}`, () =>
-          createBusStopSignTexture(stopTitle, nextTitle, stopUid, false)
-        );
 
         // 1. Indented Bus Bay Asphalt Slab
         const baySlab = new THREE.Mesh(
@@ -1365,124 +1361,7 @@ export class RoadManager {
           group.add(hatch);
         }
 
-        // 5. Modern LAMATA / BRT Sheltered Commuter Terminal
-        const shelterGroup = new THREE.Group();
-        shelterGroup.position.set(19.8, 0, 0);
-
-        const platform = new THREE.Mesh(
-          new THREE.BoxGeometry(3.6, 0.3, 21.0),
-          this.sharedWeatheredWallMat
-        );
-        platform.position.set(0.2, 0.15, 0);
-        shelterGroup.add(platform);
-
-        const tactileStrip = new THREE.Mesh(
-          new THREE.PlaneGeometry(0.28, 21.0),
-          this.sharedYellowBasicMat
-        );
-        tactileStrip.rotation.x = -Math.PI / 2;
-        tactileStrip.position.set(-1.42, 0.305, 0);
-        shelterGroup.add(tactileStrip);
-
-        const steelMat = this.sharedDarkSteelMat;
-        const bollardBandMat = this.sharedYellowBasicMat;
-        [-8.5, -5.1, -1.7, 1.7, 5.1, 8.5].forEach((bz) => {
-          const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.85, 8), steelMat);
-          bollard.position.set(-1.3, 0.72, bz);
-          const band = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.14, 8), bollardBandMat);
-          band.position.set(-1.3, 1.0, bz);
-          shelterGroup.add(bollard, band);
-        });
-
-        const canopyFrame = new THREE.Mesh(
-          new THREE.BoxGeometry(3.4, 0.16, 18.0),
-          this.sharedDarkSteelMat
-        );
-        canopyFrame.position.set(0.1, 3.35, 0);
-        canopyFrame.rotation.z = -0.04;
-        shelterGroup.add(canopyFrame);
-
-        const canopyGlass = new THREE.Mesh(
-          new THREE.BoxGeometry(2.8, 0.07, 16.5),
-          this.sharedCanopyGlassMat
-        );
-        canopyGlass.position.set(-0.05, 3.4, 0);
-        canopyGlass.rotation.z = -0.04;
-        shelterGroup.add(canopyGlass);
-
-        const fascia = new THREE.Mesh(
-          new THREE.BoxGeometry(0.15, 0.18, 18.0),
-          this.sharedYellowAccentMat
-        );
-        fascia.position.set(-1.55, 3.3, 0);
-        shelterGroup.add(fascia);
-
-        const ledSoffit = new THREE.Mesh(
-          new THREE.BoxGeometry(0.14, 0.05, 16.5),
-          this.sharedClockGlowMat
-        );
-        ledSoffit.position.set(-0.85, 3.24, 0);
-        shelterGroup.add(ledSoffit);
-
-        [-7.5, -2.5, 2.5, 7.5].forEach((pz) => {
-          const pillar = new THREE.Mesh(
-            new THREE.BoxGeometry(0.16, 3.2, 0.2),
-            steelMat
-          );
-          pillar.position.set(1.5, 1.7, pz);
-          shelterGroup.add(pillar);
-        });
-
-        const backWindscreen = new THREE.Mesh(
-          new THREE.BoxGeometry(0.08, 2.1, 15.0),
-          this.sharedWindscreenGlassMat
-        );
-        backWindscreen.position.set(1.5, 1.45, 0);
-        shelterGroup.add(backWindscreen);
-
-        const routeBoard = new THREE.Mesh(
-          new THREE.BoxGeometry(0.12, 1.45, 3.2),
-          new THREE.MeshStandardMaterial({
-            map: stopBannerTex,
-            emissive: 0xffffff,
-            emissiveMap: stopBannerTex,
-            emissiveIntensity: 0.22,
-            roughness: 0.35,
-          })
-        );
-        routeBoard.position.set(1.42, 1.65, 0);
-        shelterGroup.add(routeBoard);
-
-        [-4.2, 4.2].forEach((bz) => {
-          const bench = new THREE.Mesh(
-            new THREE.BoxGeometry(0.6, 0.45, 4.2),
-            this.sharedWoodTableMat
-          );
-          bench.position.set(0.55, 0.52, bz);
-          shelterGroup.add(bench);
-        });
-
-        const busStopPole = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.075, 0.085, 3.8, 10),
-          steelMat
-        );
-        busStopPole.position.set(-1.25, 1.9, -9.2);
-        const busSign = new THREE.Mesh(
-          new THREE.BoxGeometry(0.1, 1.45, 2.4),
-          new THREE.MeshStandardMaterial({
-            map: stopBannerTex,
-            emissive: 0xffffff,
-            emissiveMap: stopBannerTex,
-            emissiveIntensity: 0.22,
-            roughness: 0.35,
-          })
-        );
-        busSign.position.set(-1.25, 3.25, -9.2);
-        shelterGroup.add(busStopPole, busSign);
-
-        group.add(shelterGroup);
-
-        // Mini-map layer-1 beacon
+        // 5. Mini-map layer-1 beacon (shelter itself is rendered by syncJunctionShelters to avoid duplicate overlapping bus stops)
         const mmBay = new THREE.Mesh(
           this.sharedBaySlabGeo,
           this.sharedGreenMMMat
