@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { GameState, PhoneMessage, InventoryItem } from '../types/game';
+import { GameState, PhoneMessage, InventoryItem, FinanceLogEntry } from '../types/game';
 import { formatGameDate } from '../hooks/useGameSave';
 import { CHOWDECK_MENU } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
@@ -74,6 +74,9 @@ interface PhoneModalProps {
   onStartShift?: () => void;
   onUpdateBalances?: (newWallet: number, newBank: number, logMessage: string) => void;
   onPayMonthlyBill?: (billType: 'NEPA' | 'RENT', amountNaira: number) => boolean;
+  onAppendFinanceLog?: (
+    entry: Omit<FinanceLogEntry, 'id' | 'time' | 'dayNumber'> & { time?: string; dayNumber?: number }
+  ) => void;
   onPeerTip?: (amountNaira: number, targetName: string) => boolean;
   playerName?: string;
   selectedBusId?: string;
@@ -111,6 +114,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onStartShift,
   onUpdateBalances,
   onPayMonthlyBill,
+  onAppendFinanceLog,
   onPeerTip,
   playerName = 'Captain',
   selectedBusId = 'KEKE_NAPEP',
@@ -221,6 +225,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
     soundEngine.playCoin();
     onUpdateBalances?.(nextWallet, nextBank, `✅ BANK DEBIT: ₦${cost.toLocaleString()} paid for ${type}!`);
+    onAppendFinanceLog?.({
+      title: type === 'LEVY' ? 'Park Chairman Union Levy' : `Bill Payment: ${type}`,
+      amount: cost,
+      kind: 'DEBIT',
+      category: type === 'LEVY' ? 'NURTW' : 'BILL',
+      time: liveClock,
+    });
     setBankLogs((prev) => [
       { id: `tx-${Date.now()}`, title: `Bill Payment: ${type}`, amount: cost, kind: 'DEBIT', time: liveClock },
       ...prev.slice(0, 9),
@@ -278,6 +289,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       nextBank,
       `💸 BANK TRANSFER: Sent ₦${cleanAmt.toLocaleString()} to ${transferRecipient}!`
     );
+    onAppendFinanceLog?.({
+      title: `Transfer to ${transferRecipient}`,
+      amount: cleanAmt,
+      kind: 'DEBIT',
+      category: 'BANK',
+      time: liveClock,
+    });
     setGameState((prev) => ({
       ...prev,
       bankBalanceNaira: nextBank,
@@ -340,6 +358,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         },
         hustleMeter: Math.min(100, prev.hustleMeter + 20),
       };
+    });
+    onAppendFinanceLog?.({
+      title: `Online Buy: ${item.name}`,
+      amount: item.price,
+      kind: 'DEBIT',
+      category: item.kind === 'FUEL' ? 'FUEL' : 'BILL',
+      time: liveClock,
     });
     setBankLogs((prev) => [
       { id: `tx-${Date.now()}`, title: `Shop: ${item.name}`, amount: item.price, kind: 'DEBIT', time: liveClock },
@@ -1820,27 +1845,61 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </div>
                 )}
 
-                {/* Live Bank Statement History */}
+                {/* Live Bank & NURTW Expense Ledger */}
                 <div className="space-y-1.5 pt-1">
-                  <div className="text-[10px] font-mono text-stone-400 uppercase tracking-wider">
-                    Recent Bank Activity
-                  </div>
-                  {bankLogs.slice(0, 5).map((log) => (
-                    <div
-                      key={log.id}
-                      className="px-2.5 py-2 bg-stone-900/70 border border-stone-800/80 rounded-xl flex items-center justify-between text-[11px] font-mono"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-stone-200 truncate">{log.title}</div>
-                        <div className="text-[9px] text-stone-500">{log.time}</div>
-                      </div>
-                      {log.amount > 0 && (
-                        <span className={log.kind === 'CREDIT' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                          {log.kind === 'CREDIT' ? '+' : '-'}₦{log.amount.toLocaleString()}
-                        </span>
-                      )}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[10px] font-mono text-stone-400 uppercase tracking-wider">
+                      Recent Bank &amp; Union Activity
                     </div>
-                  ))}
+                    {(() => {
+                      const curDay = gameState.dayNumber || 1;
+                      const ticketPaid = Boolean(
+                        gameState.dailyTicketPaid &&
+                          (gameState.dailyTicketPaidDay ?? curDay) === curDay
+                      );
+                      return (
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[9px] font-mono font-black ${
+                            ticketPaid
+                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                              : 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+                          }`}
+                        >
+                          {ticketPaid ? 'TICKET: PAID' : 'TICKET: UNPAID'}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  {(() => {
+                    const persisted = (gameState.financeLogs || []).map((entry) => ({
+                      id: entry.id,
+                      title: entry.title,
+                      amount: entry.amount,
+                      kind: entry.kind,
+                      time: `Day ${entry.dayNumber} · ${entry.time}`,
+                    }));
+                    const merged = persisted.length > 0 ? persisted : bankLogs;
+                    return merged.slice(0, 10).map((log) => (
+                      <div
+                        key={log.id}
+                        className="px-2.5 py-2 bg-stone-900/70 border border-stone-800/80 rounded-xl flex items-center justify-between text-[11px] font-mono gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-stone-200 truncate">{log.title}</div>
+                          <div className="text-[9px] text-stone-500">{log.time}</div>
+                        </div>
+                        {log.amount > 0 && (
+                          <span
+                            className={`shrink-0 ${
+                              log.kind === 'CREDIT' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'
+                            }`}
+                          >
+                            {log.kind === 'CREDIT' ? '+' : '-'}₦{log.amount.toLocaleString()}
+                          </span>
+                        )}
+                      </div>
+                    ));
+                  })()}
                 </div>
               </div>
             </div>

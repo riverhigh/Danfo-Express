@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { ThreeDrivingEngine } from '../game/three/ThreeDrivingEngine';
 import { StreetNavigationTelemetry } from '../game/three/RoadManager';
 import { SmallStreetSpotKind } from '../game/three/smallStreets';
-import { GameState, CameraViewMode, WalkCameraMode, GearPosition, DoorState, JunctionStop, GasStationBay, RoadsideShop, Passenger, PassengerArchetype, DeliveryJob, PlayerOutfit } from '../types/game';
+import { GameState, CameraViewMode, WalkCameraMode, GearPosition, DoorState, JunctionStop, GasStationBay, RoadsideShop, Passenger, PassengerArchetype, DeliveryJob, PlayerOutfit, FinanceLogEntry } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
 import { useDanfoStore } from '../game/store/useDanfoStore';
@@ -37,6 +37,12 @@ import {
   REPAIR_KIT_ITEM_ID,
   REPAIR_KIT_REPAIR_PERCENT,
   REPAIR_KIT_INVENTORY_TEMPLATE,
+  NURTW_MAJOR_PARK_UIDS,
+  NURTW_ENFORCER_STOP_Z_LIST,
+  getDailyNurtwTicketCost,
+  getAssociationStopFare,
+  getParkBayLoadingFee,
+  evaluateFuelPricesForDay,
 } from '../game/config';
 import { 
   Fuel, 
@@ -366,6 +372,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   } | null>(null);
   const activeCheckpointBribeRef = useRef<boolean>(false);
   const triggeredCheckpointsRef = useRef<Set<string>>(new Set());
+  const [activeNurtwEncounter, setActiveNurtwEncounter] = useState<{
+    stopName: string;
+    stopZ: number;
+    dailyCost: number;
+    isKeke: boolean;
+  } | null>(null);
+  const activeNurtwEncounterRef = useRef<boolean>(false);
+  const nurtwCooldownUntilRef = useRef<number>(0);
+  const roadsideDwellSecRef = useRef<number>(0);
+  const parkTicketPromptedStopsRef = useRef<Set<string>>(new Set());
+  const stopLevyChargedUidsRef = useRef<Set<string>>(new Set());
   const overrunProcessedRef = useRef<Set<string>>(new Set());
   const alightedProcessedIdsRef = useRef<Set<string>>(new Set());
   const credDropBufferRef = useRef<number>(0);
@@ -432,6 +449,47 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       cashToastTimerRef.current = null;
     }, 2800);
   }, []);
+
+  const appendFinanceLog = useCallback(
+    (entry: Omit<FinanceLogEntry, 'id' | 'time' | 'dayNumber'> & { time?: string; dayNumber?: number }) => {
+      const snap = gameStateRef.current;
+      const newEntry: FinanceLogEntry = {
+        id: `fin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: entry.title,
+        amount: Math.max(0, Math.round(entry.amount)),
+        kind: entry.kind,
+        category: entry.category,
+        time: entry.time || snap.shiftClockDisplay || formatWorldClock(worldMinutesRef.current),
+        dayNumber: entry.dayNumber ?? (snap.dayNumber || 1),
+      };
+      const nextLogs = [newEntry, ...(snap.financeLogs || [])].slice(0, 40);
+      gameStateRef.current = { ...snap, financeLogs: nextLogs };
+      onUpdateSave?.({ financeLogs: nextLogs });
+      setGameState((prev) => ({
+        ...prev,
+        financeLogs: [newEntry, ...(prev.financeLogs || [])].slice(0, 40),
+      }));
+    },
+    [onUpdateSave, setGameState]
+  );
+
+  const onFinishShiftRef = useRef(onFinishShift);
+  const getShiftSummaryRef = useRef(getShiftSummary);
+  const setGameStateRef = useRef(setGameState);
+  const addFeedMessageRef = useRef(addFeedMessage);
+  const onUpdateSaveRef = useRef(onUpdateSave);
+  const triggerCashToastRef = useRef(triggerCashToast);
+  const appendFinanceLogRef = useRef(appendFinanceLog);
+
+  useEffect(() => {
+    onFinishShiftRef.current = onFinishShift;
+    getShiftSummaryRef.current = getShiftSummary;
+    setGameStateRef.current = setGameState;
+    addFeedMessageRef.current = addFeedMessage;
+    onUpdateSaveRef.current = onUpdateSave;
+    triggerCashToastRef.current = triggerCashToast;
+    appendFinanceLogRef.current = appendFinanceLog;
+  }, [onFinishShift, getShiftSummary, setGameState, addFeedMessage, onUpdateSave, triggerCashToast, appendFinanceLog]);
 
   useEffect(() => {
     return () => {
@@ -823,6 +881,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       fuelAndRepairsCostRef.current = 0;
       bribesSettledRef.current = 0;
       triggeredCheckpointsRef.current.clear();
+      parkTicketPromptedStopsRef.current.clear();
+      stopLevyChargedUidsRef.current.clear();
+      roadsideDwellSecRef.current = 0;
+      activeNurtwEncounterRef.current = false;
+      setActiveNurtwEncounter(null);
+      engineRef.current?.setNurtwEncounterActive(false);
       waybillOfferedStopsRef.current.clear();
       overrunProcessedRef.current.clear();
       alightedProcessedIdsRef.current.clear();
@@ -973,73 +1037,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     }
   }, [cameraMode, isSteppedDown]);
 
-  // Dynamic Fluctuating Lagos Fuel Price Market (₦900 base, bounces ₦900–₦1,200, scarcity surges up to ₦3,000/L)
-  useEffect(() => {
-    const fuelIv = window.setInterval(() => {
-      const currentStations = gameStateRef.current.gasStations || [];
-      if (currentStations.length === 0) return;
-
-      const prevAvg =
-        currentStations.reduce((acc, st) => acc + (st.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER), 0) /
-        currentStations.length;
-      const wasScarcity = prevAvg > NORMAL_MAX_FUEL_PRICE_PER_LITER;
-
-      let targetBasePrice: number;
-      if (wasScarcity) {
-        if (Math.random() < 0.58) {
-          // Ease back into normal ₦900 - ₦1,200 range
-          targetBasePrice =
-            Math.round(
-              (MIN_FUEL_PRICE_PER_LITER +
-                Math.random() * (NORMAL_MAX_FUEL_PRICE_PER_LITER - MIN_FUEL_PRICE_PER_LITER)) /
-                10
-            ) * 10;
-        } else {
-          // Hold or surge higher toward ₦3,000/L max
-          targetBasePrice =
-            Math.round((1500 + Math.random() * (SCARCITY_MAX_FUEL_PRICE_PER_LITER - 1500)) / 50) * 50;
-        }
-      } else if (Math.random() < 0.2) {
-        // Fuel queue / scarcity spike up to ₦3,000/L
-        targetBasePrice =
-          Math.round((1450 + Math.random() * (SCARCITY_MAX_FUEL_PRICE_PER_LITER - 1450)) / 50) * 50;
-      } else {
-        // Normal Lagos pump bounce between ₦900 and ₦1,200/L
-        targetBasePrice =
-          Math.round(
-            (MIN_FUEL_PRICE_PER_LITER +
-              Math.random() * (NORMAL_MAX_FUEL_PRICE_PER_LITER - MIN_FUEL_PRICE_PER_LITER)) /
-              10
-          ) * 10;
-      }
-
-      const pricesById: Record<string, number> = {};
-      const nextStations = currentStations.map((st, idx) => {
-        const stationVariance = idx === 0 ? 0 : idx === 1 ? 20 : -20;
-        const price = Math.max(
-          MIN_FUEL_PRICE_PER_LITER,
-          Math.min(SCARCITY_MAX_FUEL_PRICE_PER_LITER, targetBasePrice + stationVariance)
-        );
-        pricesById[st.id] = price;
-        return { ...st, fuelPricePerLiter: price };
-      });
-
-      engineRef.current?.updateFuelStationPrices(pricesById);
-      setGameState((prev) => ({
-        ...prev,
-        gasStations: nextStations,
-      }));
-
-      const nowScarcity = targetBasePrice > NORMAL_MAX_FUEL_PRICE_PER_LITER;
-      if (!wasScarcity && nowScarcity) {
-        addFeedMessage(`⛽ FUEL SCARCITY SURGE! Station pumps jumped to ₦${targetBasePrice.toLocaleString()}/L!`);
-      } else if (wasScarcity && !nowScarcity) {
-        addFeedMessage(`⛽ FUEL SUPPLY STABILIZED: Pump rates dropped back to ₦${targetBasePrice.toLocaleString()}/L!`);
-      }
-    }, 16000);
-
-    return () => window.clearInterval(fuelIv);
-  }, [addFeedMessage, setGameState]);
+  // Fuel prices change on in-game day cadence (1, 2, or 5-7 days) handled at day rollover & shift start
 
   const toggleEngine = useCallback(() => {
     soundEngine.unlockAudio();
@@ -1993,6 +1991,139 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     );
   }, [onUpdateSave, addFeedMessage, triggerCashToast, setGameState]);
 
+  // Major Motor Park "Load & Pay": Pay 1-passenger park loading fee to instantly fill seats from the bay
+  const handleParkBayLoadAndPay = useCallback(
+    (parkStop: JunctionStop) => {
+      const snap = gameStateRef.current;
+      const isKeke = snap.bus.id === 'KEKE_NAPEP';
+      const cap = snap.bus.capacity || (isKeke ? 3 : 14);
+      const currentPax = snap.bus.passengers || [];
+      const openSeats = Math.max(0, cap - currentPax.length);
+      if (openSeats <= 0) {
+        addFeedMessage(`🚌 Vehicle already full (${currentPax.length}/${cap})!`);
+        return;
+      }
+      if (parkStop.waitingPassengersCount <= 0) {
+        addFeedMessage(`🚏 No commuters queued in ${parkStop.name} bay right now.`);
+        return;
+      }
+      const bayFee = getParkBayLoadingFee(parkStop, snap.bus.id);
+      if (snap.walletNaira < bayFee) {
+        addFeedMessage(`⚠️ Need ₦${bayFee.toLocaleString()} cash to pay NURTW Load & Pay bay fee!`);
+        return;
+      }
+
+      const currIdx = snap.junctions.findIndex((j) => j.uid === parkStop.uid);
+      const downstreamStops = snap.junctions
+        .slice(Math.max(0, currIdx + 1))
+        .filter((j) => !j.isOffCorridor);
+      const fallbackStops = downstreamStops.length > 0
+        ? downstreamStops
+        : snap.junctions.filter((j) => !j.isOffCorridor && j.uid !== parkStop.uid);
+      if (fallbackStops.length === 0) return;
+
+      const boardCount = Math.min(openSeats, Math.max(1, parkStop.waitingPassengersCount));
+      const addedPassengers: Passenger[] = [];
+      let totalFaresEarned = 0;
+
+      for (let i = 0; i < boardCount; i++) {
+        const destStop = fallbackStops[Math.floor(Math.random() * Math.min(8, fallbackStops.length))];
+        const stdFare = getAssociationStopFare(parkStop, destStop);
+        const rushMult = rushHourModeRef.current !== 'NONE' ? 1.35 : 1.0;
+        const nightMult = snap.isNightTrip ? 1.6 : 1.0;
+        const fare = Math.max(200, Math.round((stdFare * rushMult * nightMult) / 50) * 50);
+        const name = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
+        addedPassengers.push({
+          id: `p-bay-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+          name,
+          archetype: i % 2 === 0 ? 'CORPORATE' : 'MARKET_WOMAN',
+          archetypeLabel: i % 2 === 0 ? '💼 Bay Commuter' : '🧺 Park Passenger',
+          destination: destStop.destinationTag,
+          destinationUid: destStop.uid,
+          fare,
+          amountTendered: fare,
+          changeNeeded: 0,
+          changeGiven: 0,
+          seatsTaken: 1,
+          paid: true,
+          patience: 96,
+          maxPatience: 100,
+          hasBigBill: false,
+          hasBootCargo: false,
+          cargoFee: 0,
+          seatedAt: currentPax.length + i,
+          satisfaction: 'HAPPY',
+        });
+        totalFaresEarned += fare;
+      }
+
+      const nextPaxList = [...currentPax, ...addedPassengers];
+      const nextWaiting = Math.max(0, parkStop.waitingPassengersCount - boardCount);
+      const nextWallet = snap.walletNaira - bayFee + totalFaresEarned;
+      const curDay = snap.dayNumber || 1;
+
+      if (!isKeke && simRef.current.doorState === 'CLOSED') {
+        simRef.current.doorState = 'OPEN';
+        setDoorState('OPEN');
+      }
+      soundEngine.playPassengerBoarding();
+      soundEngine.playCoin();
+
+      faresCollectedRef.current += totalFaresEarned;
+      bribesSettledRef.current += bayFee;
+      passengersCountRef.current = nextPaxList.length;
+
+      const updatedJuncs = snap.junctions.map((j) =>
+        j.uid === parkStop.uid
+          ? { ...j, waitingPassengersCount: nextWaiting, cleared: nextWaiting === 0, stopReached: true }
+          : j
+      );
+
+      gameStateRef.current = {
+        ...snap,
+        walletNaira: nextWallet,
+        dailyTicketPaid: true,
+        dailyTicketPaidDay: curDay,
+        bus: { ...snap.bus, passengers: nextPaxList },
+        junctions: updatedJuncs,
+      };
+
+      onUpdateSave?.({
+        walletNaira: nextWallet,
+        dailyTicketPaid: true,
+        dailyTicketPaidDay: curDay,
+      });
+
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        dailyTicketPaid: true,
+        dailyTicketPaidDay: curDay,
+        bus: { ...prev.bus, passengers: nextPaxList },
+        conductor: {
+          ...prev.conductor,
+          collectedCash: prev.conductor.collectedCash + totalFaresEarned,
+        },
+        junctions: updatedJuncs,
+      }));
+
+      appendFinanceLog({
+        title: `Load & Pay Bay Fee (${parkStop.name})`,
+        amount: bayFee,
+        kind: 'DEBIT',
+        category: 'NURTW',
+      });
+      triggerCashToast(
+        totalFaresEarned - bayFee,
+        `🟩 Load & Pay (-₦${bayFee} fee): +${boardCount} Pax (+₦${totalFaresEarned.toLocaleString()})`
+      );
+      addFeedMessage(
+        `🟩 PARK LOAD & PAY (${parkStop.name}): Paid ₦${bayFee.toLocaleString()} bay fee ➔ Boarded ${boardCount} passengers (+₦${totalFaresEarned.toLocaleString()} fares)!`
+      );
+    },
+    [onUpdateSave, setGameState, appendFinanceLog, triggerCashToast, addFeedMessage]
+  );
+
   const getLiveFuelPricePerLiter = useCallback((stationId?: string): number => {
     const stations = gameStateRef.current.gasStations || [];
     const target =
@@ -2037,6 +2168,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       },
     }));
 
+    appendFinanceLog({
+      title: `Petrol Refill (${litersNeeded}L @ Pump)`,
+      amount: totalCost,
+      kind: 'DEBIT',
+      category: 'FUEL',
+    });
     addFeedMessage(`⛽ PUMP DISPENSED: +${litersNeeded}L petrol filled! Paid ₦${totalCost.toLocaleString()}.`);
     setActiveGasStation(null);
   };
@@ -2777,17 +2914,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (!Number.isFinite(sim.fuel)) sim.fuel = 0;
       if (!Number.isFinite(sim.health)) sim.health = 100;
 
-      // 1. Crisp Steering Input & Fast Self-Centering Spring ([-100, 100])
-      const steerSpeed = sim.speed > 55 ? 175 : 240;
+      // 1. Progressive Steering Input & Smooth Return-to-Center Spring ([-100, 100])
+      const steerRate = sim.speed > 55 ? 155 : sim.speed > 25 ? 195 : 230;
       if (inp.steerLeft) {
-        sim.steeringAngle = Math.max(-100, sim.steeringAngle - steerSpeed * dt);
+        sim.steeringAngle = Math.max(-100, sim.steeringAngle - steerRate * dt);
       } else if (inp.steerRight) {
-        sim.steeringAngle = Math.min(100, sim.steeringAngle + steerSpeed * dt);
+        sim.steeringAngle = Math.min(100, sim.steeringAngle + steerRate * dt);
       } else {
-        sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, 10.5, dt);
-        if (Math.abs(sim.steeringAngle) < 0.35) sim.steeringAngle = 0;
+        sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, 9.2, dt);
+        if (Math.abs(sim.steeringAngle) < 0.25) sim.steeringAngle = 0;
       }
-      const steerFactor = sim.steeringAngle / 100;
+      const rawSteer = sim.steeringAngle / 100;
+      const steerFactor = Math.sign(rawSteer) * Math.pow(Math.abs(rawSteer), 1.32);
 
       // 2. Acceleration, Overtake Boost & Strict Engine-Off / Fuel / Health Lockout Physics
       if (boostTimerRef.current > 0) {
@@ -2807,7 +2945,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const busBaseAccel = Math.max(20, (currentGameState.bus.acceleration || 18) * 1.45);
       const effectiveMaxForwardSpeed = inOshodiMarket ? 26 : (busTopSpeed + boostAddSpeed);
 
-      if (!inp.isEngineRunning || sim.fuel <= 0 || sim.health <= 0 || sim.isSteppedDown || activeCheckpointBribeRef.current) {
+      if (!inp.isEngineRunning || sim.fuel <= 0 || sim.health <= 0 || sim.isSteppedDown || activeCheckpointBribeRef.current || activeNurtwEncounterRef.current) {
         // STRICT ENGINE-OFF / ZERO-FUEL / DEAD-ENGINE / CHECKPOINT / STEPPED-DOWN LOCKOUT
         if (sim.fuel <= 0 && inp.isEngineRunning) {
           sim.fuel = 0;
@@ -2935,19 +3073,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         sim.heat = Math.max(10, sim.heat - 4.5 * fanMult * dt);
       }
 
-      // Crisp Driving & Reverse Kinematics (Tight 90-degree cornering + N-S / E-W street straight tracking)
+      // Smooth Ackermann Driving & Reverse Kinematics (Zero artificial spin floors or yaw snapping)
       if (sim.isSteppedDown) {
         sim.speed = 0;
       } else if (sim.speed > 0.05) {
         const speedMps = (sim.speed * 1000) / 3600;
         const isReversing = inp.gear === 'R';
-        const wheelbase = 2.65;
-        const handlingMult = 0.92 + (currentGameState.bus.handling || 0.65) * 0.45;
+        const wheelbase =
+          currentGameState.bus.id === 'KEKE_NAPEP'
+            ? 1.85
+            : currentGameState.bus.id === 'HIGH_RISER_COASTER'
+            ? 3.25
+            : 2.72;
+        const handlingMult = 0.90 + (currentGameState.bus.handling || 0.65) * 0.35;
 
         if (isReversing) {
-          const steerAngleRad = steerFactor * 0.58;
-          const effSpeedMps = Math.max(speedMps, Math.abs(steerFactor) > 0.15 && sim.speed > 1.0 ? 3.5 : speedMps);
-          const yawRate = (effSpeedMps / wheelbase) * Math.sin(steerAngleRad) * 1.35 * handlingMult;
+          const steerAngleRad = steerFactor * 0.56;
+          const yawRate = sim.speed > 0.35 ? (speedMps / wheelbase) * Math.tan(steerAngleRad) * 1.15 * handlingMult : 0;
           sim.headingYaw += yawRate * dt;
 
           const twoPi = Math.PI * 2;
@@ -2956,25 +3098,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           sim.laneOffset -= Math.sin(sim.headingYaw) * speedMps * dt;
           sim.distanceTraveled = Math.max(0, sim.distanceTraveled - Math.cos(sim.headingYaw) * speedMps * dt);
         } else {
-          // Crisp low-speed turn-in (0.72 rad) for clean 90-degree small-street entry & composed highway lane changes
-          const speedRatio = Math.min(1.0, sim.speed / 75);
-          const maxSteerAngle = THREE.MathUtils.lerp(0.72, 0.15, speedRatio);
+          // Progressive Ackermann steer: tight low-speed turn radius tapering smoothly at highway speed
+          const speedRatio = Math.min(1.0, sim.speed / 85);
+          const maxSteerAngle = THREE.MathUtils.lerp(0.64, 0.14, Math.pow(speedRatio, 0.85));
           const steerAngleRad = steerFactor * maxSteerAngle;
-          const effSpeedMps = Math.max(speedMps, Math.abs(steerFactor) > 0.15 && sim.speed > 1.5 ? 4.2 : speedMps);
-          const yawRate = -(effSpeedMps / wheelbase) * Math.sin(steerAngleRad) * 1.45 * handlingMult;
+          const yawRate = sim.speed > 0.35 ? -(speedMps / wheelbase) * Math.tan(steerAngleRad) * 1.18 * handlingMult : 0;
           sim.headingYaw += yawRate * dt;
 
-          // Subtle straight tracking toward nearest cardinal road heading (N, S, E, W) when not steering
-          if (!inp.steerLeft && !inp.steerRight && Math.abs(steerFactor) < 0.04 && sim.speed > 18) {
-            const cardinals = [0, Math.PI / 2, -Math.PI / 2, Math.PI, -Math.PI];
-            for (const c of cardinals) {
-              if (Math.abs(c - sim.headingYaw) < 0.085) {
-                sim.headingYaw = THREE.MathUtils.damp(sim.headingYaw, c, 1.6, dt);
-                if (Math.abs(c - sim.headingYaw) < 0.002) sim.headingYaw = c;
-                break;
-              }
-            }
-          }
           const twoPi = Math.PI * 2;
           sim.headingYaw = (((sim.headingYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
 
@@ -3588,6 +3718,88 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
 
         const doorReady = isKekeVehicle || sim.doorState === 'OPEN';
+        const activeDayNum = currentGameState.dayNumber || 1;
+        const hasValidDailyTicket = Boolean(
+          currentGameState.dailyTicketPaid &&
+            (currentGameState.dailyTicketPaidDay ?? activeDayNum) === activeDayNum
+        );
+
+        // NURTW Daily Park Ticket auto-issue when entering a Major Motor Park (Ikeja Bay 02, Oshodi, Obalende)
+        if (isAtStop && NURTW_MAJOR_PARK_UIDS.has(nearJunc.uid) && !hasValidDailyTicket) {
+          const promptKey = `${nearJunc.uid}-day-${activeDayNum}`;
+          if (!parkTicketPromptedStopsRef.current.has(promptKey)) {
+            parkTicketPromptedStopsRef.current.add(promptKey);
+            const ticketFee = getDailyNurtwTicketCost(currentGameState.bus.id);
+            if (currentGameState.walletNaira >= ticketFee) {
+              const nextWallet = currentGameState.walletNaira - ticketFee;
+              bribesSettledRef.current += ticketFee;
+              currentGameState.walletNaira = nextWallet;
+              currentGameState.dailyTicketPaid = true;
+              currentGameState.dailyTicketPaidDay = activeDayNum;
+              onUpdateSaveRef.current?.({
+                walletNaira: nextWallet,
+                dailyTicketPaid: true,
+                dailyTicketPaidDay: activeDayNum,
+              });
+              setGameStateRef.current((prev) => ({
+                ...prev,
+                walletNaira: Math.max(0, prev.walletNaira - ticketFee),
+                dailyTicketPaid: true,
+                dailyTicketPaidDay: activeDayNum,
+              }));
+              appendFinanceLogRef.current({
+                title: `NURTW Daily Park Ticket (${nearJunc.name})`,
+                amount: ticketFee,
+                kind: 'DEBIT',
+                category: 'NURTW',
+              });
+              soundEngine.playCoin();
+              triggerCashToastRef.current(-ticketFee, `-₦${ticketFee} NURTW Daily Ticket Paid`);
+              addFeedMessageRef.current(
+                `🟩 NURTW PARK TICKET PAID (${nearJunc.name}): ₦${ticketFee.toLocaleString()} daily union ticket valid until midnight!`
+              );
+            } else {
+              addFeedMessageRef.current(
+                `⚠️ NURTW UNPAID (${nearJunc.name}): Need ₦${ticketFee.toLocaleString()} cash for today's park ticket — watch out for Agberos!`
+              );
+            }
+          }
+        }
+
+        // Occasional Bus-Stop NURTW Union Dispatch Levy at busy roadside stops
+        if (
+          isAtStop &&
+          doorReady &&
+          !nearJunc.cleared &&
+          !NURTW_MAJOR_PARK_UIDS.has(nearJunc.uid) &&
+          !stopLevyChargedUidsRef.current.has(nearJunc.uid)
+        ) {
+          stopLevyChargedUidsRef.current.add(nearJunc.uid);
+          if (Math.random() < (hasValidDailyTicket ? 0.22 : 0.36)) {
+            const levyAmt = isKekeVehicle ? 100 : 200;
+            if (currentGameState.walletNaira >= levyAmt) {
+              const nextWallet = currentGameState.walletNaira - levyAmt;
+              bribesSettledRef.current += levyAmt;
+              currentGameState.walletNaira = nextWallet;
+              onUpdateSaveRef.current?.({ walletNaira: nextWallet });
+              setGameStateRef.current((prev) => ({
+                ...prev,
+                walletNaira: Math.max(0, prev.walletNaira - levyAmt),
+              }));
+              appendFinanceLogRef.current({
+                title: `Bus Stop Dispatch Levy (${nearJunc.name})`,
+                amount: levyAmt,
+                kind: 'DEBIT',
+                category: 'NURTW',
+              });
+              soundEngine.playCoin();
+              triggerCashToastRef.current(-levyAmt, `-₦${levyAmt} Park Agbero Stop Levy`);
+              addFeedMessageRef.current(
+                `🟩 UNION STOP LEVY (${nearJunc.name}): Dropped ₦${levyAmt} dispatch ticket to local NURTW boys.`
+              );
+            }
+          }
+        }
 
         // Bus-Stop-Only Waybill Offers (strictly offered at stops, never mid-highway!)
         if (
@@ -3838,10 +4050,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     (['bustop-55-adeniji-adele', 'bustop-20-costain-cms'].includes(targetStop.uid) &&
                       activeJ.distanceMarkerMeters <= 2200);
                   const distGapMeters = Math.abs(targetStop.distanceMarkerMeters - activeJ.distanceMarkerMeters);
+                  const associationBase = getAssociationStopFare(activeJ, targetStop);
                   const longHaulBase = isCrossBridgeRoute
                     ? Math.round((500 + distGapMeters * 0.22) / 50) * 50
-                    : 300;
-                  const stopBaseFare = Math.max(300, activeJ.averageFare || 300, longHaulBase);
+                    : associationBase;
+                  const stopBaseFare = Math.max(associationBase, longHaulBase);
                   const tripFareMult = currentGameState.activeShift.fareMultiplier || 1.0;
                   const bargainMult = fareBargainModeRef.current === 'SURGE_BARGAIN' ? 1.2 : 1.0;
                   const rushHourMult = rushHourModeRef.current !== 'NONE' ? 1.35 : 1.0;
@@ -3855,7 +4068,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   else if (chosenArch === 'PREACHER') archMult = 1.15;
 
                   const seatFare = Math.max(
-                    300,
+                    200,
                     Math.round((stopBaseFare * tripFareMult * bargainMult * rushHourMult * archMult * onlineFareMult) / 50) * 50
                   );
                   const fareToCharge = seatFare + cargoFee;
@@ -4319,26 +4532,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // 5B. Police Checkpoint Rules: 50/50 inspection both Day & Night, avoidable by cutting corners into parallel side streets
-      if (!sim.isSteppedDown && !activeCheckpointBribeRef.current && engineRef.current) {
+      // 5B. Police Checkpoint Rules: STRICTLY NIGHT-ONLY with 50/50 night spawn presence, avoidable via side streets
+      if (
+        !sim.isSteppedDown &&
+        !activeCheckpointBribeRef.current &&
+        currentGameState.isNightTrip &&
+        engineRef.current
+      ) {
         const nearbyCp = engineRef.current.getNearbyPoliceCheckpoint(sim.distanceTraveled);
         if (nearbyCp && !triggeredCheckpointsRef.current.has(nearbyCp.id)) {
           triggeredCheckpointsRef.current.add(nearbyCp.id);
           const evadedViaSideStreet = engineRef.current.isOnShortcutBranch();
 
           if (evadedViaSideStreet) {
-            addFeedMessage(
-              `🕵️ CHECKPOINT EVADED: Bypassed ${nearbyCp.locationName} by cutting through a side street — zero delay!`
+            addFeedMessageRef.current(
+              `🕵️ NIGHT PATROL EVADED: Bypassed ${nearbyCp.locationName} by cutting through a side street — zero delay!`
             );
           } else if (hasRoadClearancePassRef.current) {
-            addFeedMessage(
-              `🛡️ PRIORITY CLEARANCE PASS (${nearbyCp.locationName}): Officers spotted your official sticker & waved you past!`
+            addFeedMessageRef.current(
+              `🛡️ PRIORITY CLEARANCE PASS (${nearbyCp.locationName}): Night patrol spotted your official sticker & waved you past!`
             );
           } else {
             const demandsBribe = Math.random() < 0.5;
             if (!demandsBribe) {
-              addFeedMessage(
-                `🚔 CHECKPOINT CLEAR (${nearbyCp.locationName}): 50/50 check passed — officers inspected your papers & waved you go!`
+              addFeedMessageRef.current(
+                `🚔 NIGHT PATROL CLEAR (${nearbyCp.locationName}): Officers inspected your papers & waved you go!`
               );
             } else {
               const bribeChoices = [1500, 2000, 2500];
@@ -4355,12 +4573,64 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 bribeAmount,
               });
               soundEngine.playSiren(false);
-              addFeedMessage(
-                `🚨 POLICE CHECKPOINT STOP (${nearbyCp.locationName}): Officers demanding ₦${bribeAmount.toLocaleString()} settlement!`
+              addFeedMessageRef.current(
+                `🚨 NIGHT POLICE CHECKPOINT (${nearbyCp.locationName}): Officers demanding ₦${bribeAmount.toLocaleString()} settlement!`
               );
             }
           }
         }
+      }
+
+      // 5B-2. NURTW Agbero Enforcer Roadside Pickup Check (triggers when dwelling near stops/enforcer zones with UNPAID daily ticket)
+      const ticketDayNow = currentGameState.dayNumber || 1;
+      const ticketValidNow = Boolean(
+        currentGameState.dailyTicketPaid &&
+          (currentGameState.dailyTicketPaidDay ?? ticketDayNow) === ticketDayNow
+      );
+      if (
+        !isStoryDriveActive &&
+        !sim.isSteppedDown &&
+        !activeCheckpointBribeRef.current &&
+        !activeNurtwEncounterRef.current &&
+        !ticketValidNow &&
+        Date.now() > nurtwCooldownUntilRef.current &&
+        sim.speed < 6 &&
+        Math.abs(sim.laneOffset) <= 28
+      ) {
+        const nearEnforcerZ = NURTW_ENFORCER_STOP_Z_LIST.find(
+          (z) => Math.abs(sim.distanceTraveled - z) <= 38
+        );
+        const insideMajorBay = Boolean(nearJunc && NURTW_MAJOR_PARK_UIDS.has(nearJunc.uid));
+        if (nearEnforcerZ !== undefined && !insideMajorBay) {
+          roadsideDwellSecRef.current += dt;
+          if (roadsideDwellSecRef.current >= 4.5) {
+            roadsideDwellSecRef.current = 0;
+            nurtwCooldownUntilRef.current = Date.now() + 65000;
+            sim.speed = 0;
+            inputsRef.current.gas = false;
+            inputsRef.current.brake = false;
+            setIsGasPressed(false);
+            setIsBrakePressed(false);
+            activeNurtwEncounterRef.current = true;
+            engineRef.current?.setNurtwEncounterActive(true, nearEnforcerZ);
+            const dailyCost = getDailyNurtwTicketCost(currentGameState.bus.id);
+            const stopLabel = nearJunc?.name || `Km ${(nearEnforcerZ / 1000).toFixed(1)} Enforcer Zone`;
+            setActiveNurtwEncounter({
+              stopName: stopLabel,
+              stopZ: nearEnforcerZ,
+              dailyCost,
+              isKeke: currentGameState.bus.id === 'KEKE_NAPEP',
+            });
+            soundEngine.playHorn(false);
+            addFeedMessageRef.current(
+              `🟩 NURTW AGBERO ENFORCER (${stopLabel}): No daily ticket! Pay ₦${dailyCost.toLocaleString()} or speed off at your own risk!`
+            );
+          }
+        } else {
+          roadsideDwellSecRef.current = Math.max(0, roadsideDwellSecRef.current - dt);
+        }
+      } else {
+        roadsideDwellSecRef.current = 0;
       }
 
       // 5C. Third Mainland Bridge Keke Napep Restriction (LASTMA Checkpoint Enforcement)
@@ -4713,25 +4983,70 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (wrappedMin % 5 === 0 || rolledDay || nextIsNight !== prevIsNight) {
             lastSyncedMinuteRef.current = wrappedMin;
             const nextClock = formatWorldClock(wrappedMin);
+            const nextDayNum = (currentGameState.dayNumber || 1) + (rolledDay ? 1 : 0);
 
-            setGameState((prev) => ({
-              ...prev,
-              worldMinutes: wrappedMin,
-              shiftClockDisplay: nextClock,
-              isNightTrip: nextIsNight,
-              dayNumber: prev.dayNumber + (rolledDay ? 1 : 0),
-            }));
+            if (rolledDay) {
+              parkTicketPromptedStopsRef.current.clear();
+              stopLevyChargedUidsRef.current.clear();
+              triggeredCheckpointsRef.current.clear();
 
-            if (
-              Math.abs(wrappedMin - lastSavedClockMinuteRef.current) >= 15 ||
-              rolledDay ||
-              nextIsNight !== prevIsNight
-            ) {
-              lastSavedClockMinuteRef.current = wrappedMin;
-              onUpdateSave?.({
-                worldMinutes: wrappedMin,
-                ...(rolledDay ? { dayNumber: currentGameState.dayNumber + 1 } : {}),
+              const fuelEval = evaluateFuelPricesForDay(
+                nextDayNum,
+                currentGameState.gasStations || [],
+                currentGameState.nextFuelPriceChangeDay
+              );
+              const priceMap: Record<string, number> = {};
+              fuelEval.stations.forEach((st) => {
+                priceMap[st.id] = st.fuelPricePerLiter;
               });
+              if (fuelEval.changed) {
+                engineRef.current?.updateFuelStationPrices(priceMap);
+                addFeedMessageRef.current(
+                  fuelEval.isScarcity
+                    ? `⛽ FUEL SCARCITY ALERT (Day ${nextDayNum}): Pump prices jumped to ~₦${fuelEval.avgPrice.toLocaleString()}/L! Next review in ${fuelEval.nextChangeDay - nextDayNum} day(s).`
+                    : `⛽ FUEL PRICE UPDATE (Day ${nextDayNum}): Station pumps adjusted to ~₦${fuelEval.avgPrice.toLocaleString()}/L.`
+                );
+              }
+              addFeedMessageRef.current(
+                `🌅 NEW DAY (${formatGameDate(nextDayNum, 'short')}): Daily NURTW Park Ticket reset — grab a fresh ticket at any motor park!`
+              );
+              setGameStateRef.current((prev) => ({
+                ...prev,
+                worldMinutes: wrappedMin,
+                shiftClockDisplay: nextClock,
+                isNightTrip: nextIsNight,
+                dayNumber: nextDayNum,
+                dailyTicketPaid: false,
+                dailyTicketPaidDay: 0,
+                gasStations: fuelEval.stations,
+                nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+              }));
+              lastSavedClockMinuteRef.current = wrappedMin;
+              onUpdateSaveRef.current?.({
+                worldMinutes: wrappedMin,
+                dayNumber: nextDayNum,
+                dailyTicketPaid: false,
+                dailyTicketPaidDay: 0,
+                fuelStationPrices: priceMap,
+                nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+              });
+            } else {
+              setGameStateRef.current((prev) => ({
+                ...prev,
+                worldMinutes: wrappedMin,
+                shiftClockDisplay: nextClock,
+                isNightTrip: nextIsNight,
+              }));
+
+              if (
+                Math.abs(wrappedMin - lastSavedClockMinuteRef.current) >= 15 ||
+                nextIsNight !== prevIsNight
+              ) {
+                lastSavedClockMinuteRef.current = wrappedMin;
+                onUpdateSaveRef.current?.({
+                  worldMinutes: wrappedMin,
+                });
+              }
             }
 
             const nextRush = computeRushHourMode(wrappedMin);
@@ -4740,19 +5055,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               rushHourModeRef.current = nextRush;
               setRushHourMode(nextRush);
               if (nextRush === 'MORNING_ISLAND') {
-                addFeedMessage('🌅 MORNING RUSH HOUR (06:30–10:30): Heavy Island-bound traffic on Third Mainland Bridge & +35% passenger fares!');
+                addFeedMessageRef.current('🌅 MORNING RUSH HOUR (06:30–10:30): Heavy Island-bound traffic on Third Mainland Bridge & +35% passenger fares!');
               } else if (nextRush === 'EVENING_MAINLAND') {
-                addFeedMessage('🌆 EVENING RUSH HOUR (16:30–20:30): Heavy Mainland-bound traffic on Third Mainland Bridge & +35% passenger fares!');
+                addFeedMessageRef.current('🌆 EVENING RUSH HOUR (16:30–20:30): Heavy Mainland-bound traffic on Third Mainland Bridge & +35% passenger fares!');
               } else {
-                addFeedMessage('🚦 RUSH HOUR EASED: Third Mainland Bridge highway lanes flowing smoothly again.');
+                addFeedMessageRef.current('🚦 RUSH HOUR EASED: Third Mainland Bridge highway lanes flowing smoothly again.');
               }
             }
 
             if (nextIsNight !== prevIsNight) {
-              addFeedMessage(
+              addFeedMessageRef.current(
                 nextIsNight
-                  ? `🌙 DUSK IN LAGOS (${nextClock}): Nightfall! Headlights active & +60% Night Shift fares enabled!`
-                  : `☀️ DAWN OVER LAGOS (${nextClock}): Morning light is out — watch out for rush hour commuters!`
+                  ? `🌙 DUSK IN LAGOS (${nextClock}): Nightfall! Headlights active, +60% Night Shift fares & watch for night patrols!`
+                  : `☀️ DAWN OVER LAGOS (${nextClock}): Morning light is out — night police patrols have cleared off the expressway!`
               );
             }
           }
@@ -4816,7 +5131,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
     animId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(animId);
-  }, [onFinishShift, getShiftSummary, setGameState, addFeedMessage, onUpdateSave, triggerCashToast]);
+  }, []);
 
   const currentJunction = gameState.junctions[activeJuncIndex];
   const distToJunc = currentJunction ? Math.round(currentJunction.distanceMarkerMeters - currentDist) : 0;
@@ -5027,9 +5342,33 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {/* Expandable Street Alerts & Feed Drawer */}
             {showAlertsDrawer && (
               <div className="pointer-events-auto bg-stone-950/95 backdrop-blur-md border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2 animate-in fade-in slide-in-from-top-2 duration-150">
-                <div className="flex items-center justify-between text-[11px] font-bold text-stone-300">
-                  <span>{formatGameDate(gameState.dayNumber || 1, 'short')} · {Math.round(currentDist)}m driven</span>
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-stone-300 gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="truncate">{formatGameDate(gameState.dayNumber || 1, 'short')} · {Math.round(currentDist)}m</span>
+                    {(() => {
+                      const ticketPaid = Boolean(
+                        gameState.dailyTicketPaid &&
+                          (gameState.dailyTicketPaidDay ?? (gameState.dayNumber || 1)) === (gameState.dayNumber || 1)
+                      );
+                      return (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-black tracking-tight shrink-0 ${
+                            ticketPaid
+                              ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                              : 'bg-amber-500/20 border-amber-400/60 text-amber-300'
+                          }`}
+                          title={
+                            ticketPaid
+                              ? 'NURTW Daily Park Ticket paid for today'
+                              : 'No Daily Park Ticket yet — buy at Ikeja/Oshodi/Obalende Motor Park'
+                          }
+                        >
+                          {ticketPaid ? 'TICKET: PAID' : 'TICKET: UNPAID'}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={onOpenInventory}
                       className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[10px] font-semibold"
@@ -5207,6 +5546,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             </div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
+                            {NURTW_MAJOR_PARK_UIDS.has(nearJ.uid) &&
+                              nearJ.waitingPassengersCount > 0 &&
+                              passengersList.length < busCapacity && (
+                                <button
+                                  onClick={() => handleParkBayLoadAndPay(nearJ)}
+                                  className="px-1.5 py-1 font-black text-[8px] font-['Bungee'] rounded-lg active:scale-95 bg-emerald-400 hover:bg-emerald-300 text-stone-950 whitespace-nowrap"
+                                  title={`NURTW Load & Pay: Pay ₦${getParkBayLoadingFee(nearJ, gameState.bus.id)} bay fee to board full bus instantly!`}
+                                >
+                                  🟩 LOAD ₦{getParkBayLoadingFee(nearJ, gameState.bus.id)}
+                                </button>
+                              )}
                             {['bustop-02-ikeja-along', 'bustop-06-maryland', 'bustop-10-oshodi', 'bustop-18-ojuelegba'].includes(nearJ.uid) && (
                               <button
                                 onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
@@ -5380,10 +5730,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {/* Expandable Passengers & Conductor Quick Sheet */}
             {showPassengersDrawer && !gameState.tutorialSafehouse?.active && (
               <div className="pointer-events-auto bg-stone-950/95 backdrop-blur-md border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-sm animate-in fade-in slide-in-from-top-2 duration-150">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-bold text-white">
-                      Onboard Cabin · {passengersList.length}/{busCapacity} Seats
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
+                      <span>Onboard Cabin · {passengersList.length}/{busCapacity} Seats</span>
+                      {(() => {
+                        const ticketPaid = Boolean(
+                          gameState.dailyTicketPaid &&
+                            (gameState.dailyTicketPaidDay ?? (gameState.dayNumber || 1)) === (gameState.dayNumber || 1)
+                        );
+                        return (
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-black ${
+                              ticketPaid
+                                ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                                : 'bg-amber-500/20 border-amber-400/60 text-amber-300'
+                            }`}
+                          >
+                            {ticketPaid ? 'TICKET: PAID' : 'TICKET: UNPAID'}
+                          </span>
+                        );
+                      })()}
                     </div>
                     <div className="text-[11px] text-emerald-400">
                       Conductor: {gameState.conductor.hasConductor ? gameState.conductor.name : 'Solo Driver'} · Collected ₦{gameState.conductor.collectedCash.toLocaleString()}
@@ -5391,7 +5758,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </div>
                   <button
                     onClick={() => setShowPassengersDrawer(false)}
-                    className="p-1.5 rounded-lg bg-stone-800 text-stone-300 hover:text-white"
+                    className="p-1.5 rounded-lg bg-stone-800 text-stone-300 hover:text-white shrink-0"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -6376,6 +6743,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 },
               }));
               triggerCashToast(-cost, `-₦${cost.toLocaleString()} Refueled ${liters.toFixed(1)}L`);
+              appendFinanceLog({
+                title: `Petrol Fill (${liters.toFixed(1)}L @ ${liveStation?.brand || 'Station'})`,
+                amount: cost,
+                kind: 'DEBIT',
+                category: 'FUEL',
+              });
               addFeedMessage(`⛽ REFUEL COMPLETE: Added +${liters.toFixed(1)}L of fuel for ₦${cost.toLocaleString()}!`);
             }}
           />
@@ -7525,7 +7898,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
               <div>
                 <div className="text-[10px] font-mono font-black text-blue-300 uppercase tracking-wider">
-                  {gameState.isNightTrip ? '🌙 Night Patrol Checkpoint' : '☀️ Highway Patrol Stop'}
+                  🌙 Night Patrol Checkpoint
                 </div>
                 <h3 className="text-base font-black font-['Bungee'] text-white leading-tight">
                   {activeCheckpointBribe.locationName}
@@ -7634,6 +8007,135 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 className="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-mono font-bold text-xs transition-colors cursor-pointer"
               >
                 REFUSE BRIBE (RISK ₦2,500 FINE)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🟩 NURTW AGBERO ENFORCER ROADSIDE ENCOUNTER MODAL */}
+      {activeNurtwEncounter && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[90] bg-stone-950/90 flex items-center justify-center p-4 pointer-events-auto"
+        >
+          <div className="w-full max-w-sm bg-stone-900 border-2 border-emerald-500/80 rounded-3xl p-5 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-950 border border-emerald-400 flex items-center justify-center text-2xl shrink-0">
+                🟩
+              </div>
+              <div>
+                <div className="text-[10px] font-mono font-black text-emerald-300 uppercase tracking-wider">
+                  NURTW Park Union Enforcer
+                </div>
+                <h3 className="text-base font-black font-['Bungee'] text-white leading-tight">
+                  {activeNurtwEncounter.stopName}
+                </h3>
+              </div>
+            </div>
+
+            <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 text-xs text-stone-200 leading-relaxed">
+              &ldquo;Oga {activeNurtwEncounter.isKeke ? 'Keke rider' : 'Danfo pilot'}! You dey load roadside without today&apos;s NURTW daily ticket. Drop <strong className="text-emerald-300">₦{activeNurtwEncounter.dailyCost.toLocaleString()}</strong> collect your official ticket now — or try speed off make boys settle your mirror!&rdquo;
+            </div>
+
+            <div className="flex items-center justify-between text-xs font-mono bg-stone-950/70 px-3 py-2 rounded-xl border border-stone-800">
+              <span className="text-stone-400">Pocket Cash</span>
+              <span className="font-bold text-emerald-400">₦{gameState.walletNaira.toLocaleString()}</span>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={gameState.walletNaira < activeNurtwEncounter.dailyCost}
+                onClick={() => {
+                  const fee = activeNurtwEncounter.dailyCost;
+                  if (gameStateRef.current.walletNaira < fee) return;
+                  const nextWallet = Math.max(0, gameStateRef.current.walletNaira - fee);
+                  const curDay = gameStateRef.current.dayNumber || 1;
+                  gameStateRef.current = {
+                    ...gameStateRef.current,
+                    walletNaira: nextWallet,
+                    dailyTicketPaid: true,
+                    dailyTicketPaidDay: curDay,
+                  };
+                  bribesSettledRef.current += fee;
+                  soundEngine.playCoin();
+                  triggerCashToast(-fee, `-₦${fee.toLocaleString()} Daily Ticket Paid`);
+                  onUpdateSave?.({
+                    walletNaira: nextWallet,
+                    dailyTicketPaid: true,
+                    dailyTicketPaidDay: curDay,
+                  });
+                  setGameState((prev) => ({
+                    ...prev,
+                    walletNaira: Math.max(0, prev.walletNaira - fee),
+                    dailyTicketPaid: true,
+                    dailyTicketPaidDay: curDay,
+                  }));
+                  appendFinanceLog({
+                    title: `NURTW Daily Ticket (${activeNurtwEncounter.stopName})`,
+                    amount: fee,
+                    kind: 'DEBIT',
+                    category: 'NURTW',
+                  });
+                  addFeedMessage(
+                    `🟩 DAILY TICKET SETTLED: Paid ₦${fee.toLocaleString()} at ${activeNurtwEncounter.stopName}. Agberos cleared the way!`
+                  );
+                  activeNurtwEncounterRef.current = false;
+                  setActiveNurtwEncounter(null);
+                  engineRef.current?.setNurtwEncounterActive(false);
+                }}
+                className={`w-full py-3 rounded-xl font-black font-['Bungee'] text-xs transition-all cursor-pointer ${
+                  gameState.walletNaira >= activeNurtwEncounter.dailyCost
+                    ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950 shadow-lg active:scale-95'
+                    : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                }`}
+              >
+                PAY DAILY TICKET (₦{activeNurtwEncounter.dailyCost.toLocaleString()})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const damage = 5 + Math.floor(Math.random() * 6); // 5% to 10%
+                  const nextHealth = Math.max(5, Math.round(simRef.current.health - damage));
+                  simRef.current.health = nextHealth;
+                  setHudHealth(nextHealth);
+                  smokeWarnedRef.current = nextHealth <= 30;
+                  soundEngine.playCrash();
+                  soundEngine.playHorn(false);
+                  onUpdateSave?.({ busDurability: nextHealth });
+                  setGameState((prev) => ({
+                    ...prev,
+                    bus: { ...prev.bus, durability: nextHealth },
+                  }));
+                  triggerCashToast(0, `💥 Side Mirror Smashed! -${damage}% Health`);
+                  addFeedMessage(
+                    `💨 DODGED AGBEROS AT ${activeNurtwEncounter.stopName.toUpperCase()}: Enforcer slammed your side mirror (-${damage}% Condition)!`
+                  );
+                  useDanfoStore.getState().pushTundaPost(
+                    {
+                      eventKey: 'nurtw-agbero-dodge',
+                      category: 'CRIME & TRAFFIC',
+                      statusBadge: 'BREAKING • LIVE',
+                      location: activeNurtwEncounter.stopName,
+                      title: `Drama at ${activeNurtwEncounter.stopName} as ${gameState.bus.name} speeds off to dodge Agbero union ticket!`,
+                      content: `Passengers ducked inside the ${gameState.bus.name} when an enraged NURTW enforcer swung at the side mirror (-${damage}% body condition) as the driver floored the gas without a paid daily ticket.`,
+                      comments: [
+                        { user: '@oshodi_watch', text: 'Next time buy ₦' + activeNurtwEncounter.dailyCost + ' daily ticket for park before boys comot your side glass!' },
+                        { user: '@danfo_pilot_01', text: 'Speed off no easy for Oshodi-Ikeja axis o 😂' },
+                      ],
+                      baseLikes: 2490,
+                    },
+                    60000
+                  );
+                  activeNurtwEncounterRef.current = false;
+                  setActiveNurtwEncounter(null);
+                  engineRef.current?.setNurtwEncounterActive(false);
+                }}
+                className="w-full py-2.5 rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-500/50 text-rose-200 font-mono font-bold text-xs transition-colors cursor-pointer"
+              >
+                SPEED OFF (DODGE — RISK -5% TO -10% MIRROR HIT)
               </button>
             </div>
           </div>

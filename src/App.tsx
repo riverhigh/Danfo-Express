@@ -19,6 +19,7 @@ import {
   SaveSlotId,
   DrivingControlMode,
   PlayerOutfit,
+  FinanceLogEntry,
 } from './types/game';
 import {
   BUS_PRESETS,
@@ -42,6 +43,7 @@ import {
   REPAIR_KIT_INVENTORY_TEMPLATE,
   REPAIR_KIT_ITEM_ID,
   SAFEHOUSE_TUTORIAL_METERS,
+  evaluateFuelPricesForDay,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
 import { howlerAudio } from './audio/howlerAudio';
@@ -369,7 +371,19 @@ export default function App() {
       nextRentDueDay: saveData.nextRentDueDay ?? 1,
       lastRentInterestDay: saveData.lastRentInterestDay ?? 1,
       rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? 0,
-      gasStations: DEFAULT_GAS_STATIONS,
+      dailyTicketPaid: Boolean(
+        saveData.dailyTicketPaid &&
+          (saveData.dailyTicketPaidDay ?? (saveData.dayNumber || 1)) === (saveData.dayNumber || 1)
+      ),
+      dailyTicketPaidDay: saveData.dailyTicketPaidDay ?? 0,
+      financeLogs: saveData.financeLogs || [],
+      nextFuelPriceChangeDay: saveData.nextFuelPriceChangeDay ?? ((saveData.dayNumber || 1) + 2),
+      gasStations: evaluateFuelPricesForDay(
+        saveData.dayNumber || 1,
+        DEFAULT_GAS_STATIONS,
+        saveData.nextFuelPriceChangeDay,
+        saveData.fuelStationPrices
+      ).stations,
       roadsideShops: DEFAULT_ROADSIDE_SHOPS,
       isGasStationBayActive: false,
       activeShopId: null,
@@ -483,6 +497,12 @@ export default function App() {
         rentInterestTotalNaira: loaded.rentInterestTotalNaira ?? 0,
         dayNumber: loadedDay,
       });
+      const fuelEval = evaluateFuelPricesForDay(
+        loadedDay,
+        DEFAULT_GAS_STATIONS,
+        loaded.nextFuelPriceChangeDay,
+        loaded.fuelStationPrices
+      );
 
       setGameState((prev) => ({
         ...prev,
@@ -525,6 +545,13 @@ export default function App() {
         nextRentDueDay: loaded.nextRentDueDay ?? 1,
         lastRentInterestDay: rentInterestEval.lastRentInterestDay,
         rentInterestTotalNaira: rentInterestEval.rentInterestTotalNaira,
+        dailyTicketPaid: Boolean(
+          loaded.dailyTicketPaid && (loaded.dailyTicketPaidDay ?? loadedDay) === loadedDay
+        ),
+        dailyTicketPaidDay: loaded.dailyTicketPaidDay ?? 0,
+        financeLogs: loaded.financeLogs || [],
+        gasStations: fuelEval.stations,
+        nextFuelPriceChangeDay: fuelEval.nextChangeDay,
       }));
 
       if (!loaded.storyIntroCompleted) {
@@ -545,8 +572,9 @@ export default function App() {
       const currentMins = gameState.worldMinutes ?? saveData.worldMinutes ?? 480;
       let nextMins = isAbsoluteTarget ? deltaOrTargetMinutes : currentMins + deltaOrTargetMinutes;
       const wrappedDay = !isAbsoluteTarget && nextMins >= 1440;
+      const didRollDay = advanceDay || wrappedDay;
       nextMins = ((Math.floor(nextMins) % 1440) + 1440) % 1440;
-      const nextDayNumber = (saveData.dayNumber || gameState.dayNumber || 1) + (advanceDay || wrappedDay ? 1 : 0);
+      const nextDayNumber = (saveData.dayNumber || gameState.dayNumber || 1) + (didRollDay ? 1 : 0);
       const nextIsNight = isNightWorldMinutes(nextMins);
       const nextClock = formatWorldClock(nextMins);
 
@@ -565,6 +593,16 @@ export default function App() {
         rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? 0,
         dayNumber: nextDayNumber,
       });
+      const fuelEval = evaluateFuelPricesForDay(
+        nextDayNumber,
+        gameState.gasStations || DEFAULT_GAS_STATIONS,
+        saveData.nextFuelPriceChangeDay,
+        saveData.fuelStationPrices
+      );
+      const priceMap: Record<string, number> = {};
+      fuelEval.stations.forEach((st) => {
+        priceMap[st.id] = st.fuelPricePerLiter;
+      });
 
       setSelectedTripMode(nextIsNight ? 'NIGHT' : 'DAY');
       updateSave({
@@ -574,6 +612,9 @@ export default function App() {
         rentDue: interestResult.rentDue,
         lastRentInterestDay: interestResult.lastRentInterestDay,
         rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
+        fuelStationPrices: priceMap,
+        nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+        ...(didRollDay ? { dailyTicketPaid: false, dailyTicketPaidDay: 0 } : {}),
       });
       setGameState((prev) => ({
         ...prev,
@@ -585,7 +626,17 @@ export default function App() {
         rentDue: interestResult.rentDue,
         lastRentInterestDay: interestResult.lastRentInterestDay,
         rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
+        gasStations: fuelEval.stations,
+        nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+        ...(didRollDay ? { dailyTicketPaid: false, dailyTicketPaidDay: 0 } : {}),
       }));
+      if (fuelEval.changed) {
+        addFeedMessage(
+          fuelEval.isScarcity
+            ? `⛽ FUEL SCARCITY (Day ${nextDayNumber}): Station pumps surged to ~₦${fuelEval.avgPrice.toLocaleString()}/L!`
+            : `⛽ FUEL RATE UPDATE (Day ${nextDayNumber}): Station pumps settled at ~₦${fuelEval.avgPrice.toLocaleString()}/L.`
+        );
+      }
       if (interestResult.addedInterest > 0) {
         addFeedMessage(
           `🏠⚠️ LANDLORD LATE INTEREST: Rent overdue past ${formatGameDate(saveData.nextRentDueDay ?? 1, 'short')}! Landlord added +₦${interestResult.addedInterest.toLocaleString()} interest (Total due: ₦${interestResult.rentDue.toLocaleString()}).`
@@ -683,7 +734,7 @@ export default function App() {
     addFeedMessage,
   ]);
 
-  // Keep gameState wallet, bank, and monthly bills in sync with saveData
+  // Keep gameState wallet, bank, tickets, finance logs, and monthly bills in sync with saveData
   useEffect(() => {
     setGameState((prev) => ({
       ...prev,
@@ -697,6 +748,14 @@ export default function App() {
       nextRentDueDay: saveData.nextRentDueDay ?? prev.nextRentDueDay,
       lastRentInterestDay: saveData.lastRentInterestDay ?? prev.lastRentInterestDay,
       rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? prev.rentInterestTotalNaira,
+      dailyTicketPaid: Boolean(
+        saveData.dailyTicketPaid &&
+          (saveData.dailyTicketPaidDay ?? (saveData.dayNumber || prev.dayNumber)) ===
+            (saveData.dayNumber || prev.dayNumber)
+      ),
+      dailyTicketPaidDay: saveData.dailyTicketPaidDay ?? prev.dailyTicketPaidDay,
+      financeLogs: saveData.financeLogs ?? prev.financeLogs,
+      nextFuelPriceChangeDay: saveData.nextFuelPriceChangeDay ?? prev.nextFuelPriceChangeDay,
     }));
   }, [
     saveData.walletNaira,
@@ -709,6 +768,10 @@ export default function App() {
     saveData.nextRentDueDay,
     saveData.lastRentInterestDay,
     saveData.rentInterestTotalNaira,
+    saveData.dailyTicketPaid,
+    saveData.dailyTicketPaidDay,
+    saveData.financeLogs,
+    saveData.nextFuelPriceChangeDay,
   ]);
 
   useEffect(() => {
@@ -727,6 +790,28 @@ export default function App() {
     afrobeatRadio.setMuted(muted);
     setIsMuted(muted);
   };
+
+  const appendFinanceLog = useCallback(
+    (entry: Omit<FinanceLogEntry, 'id' | 'time' | 'dayNumber'> & { time?: string; dayNumber?: number }) => {
+      const snap = gameStateRef.current;
+      const newEntry: FinanceLogEntry = {
+        id: `fin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: entry.title,
+        amount: Math.max(0, Math.round(entry.amount)),
+        kind: entry.kind,
+        category: entry.category,
+        time: entry.time || snap.shiftClockDisplay || '08:00 AM',
+        dayNumber: entry.dayNumber ?? (saveData.dayNumber || snap.dayNumber || 1),
+      };
+      const nextLogs = [newEntry, ...(saveData.financeLogs || snap.financeLogs || [])].slice(0, 40);
+      updateSave({ financeLogs: nextLogs });
+      setGameState((prev) => ({
+        ...prev,
+        financeLogs: [newEntry, ...(prev.financeLogs || [])].slice(0, 40),
+      }));
+    },
+    [saveData.dayNumber, saveData.financeLogs, updateSave]
+  );
 
   // Update both Wallet and Bank balances from POS or Bank Hall Teller
   const handleUpdateWalletAndBank = useCallback(
@@ -777,6 +862,31 @@ export default function App() {
       rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? 0,
       dayNumber: nextDay,
     });
+    const fuelEval = evaluateFuelPricesForDay(
+      nextDay,
+      gameState.gasStations || DEFAULT_GAS_STATIONS,
+      saveData.nextFuelPriceChangeDay,
+      saveData.fuelStationPrices
+    );
+    const priceMap: Record<string, number> = {};
+    fuelEval.stations.forEach((st) => {
+      priceMap[st.id] = st.fuelPricePerLiter;
+    });
+
+    const nextLogs: FinanceLogEntry[] = depositAmount > 0
+      ? [
+          {
+            id: `fin-eod-${Date.now()}`,
+            title: 'End-of-Day Bank Deposit',
+            amount: depositAmount,
+            kind: 'CREDIT' as const,
+            category: 'BANK' as const,
+            time: gameState.shiftClockDisplay || '08:00 AM',
+            dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+          },
+          ...(saveData.financeLogs || gameState.financeLogs || []),
+        ].slice(0, 40)
+      : saveData.financeLogs || gameState.financeLogs || [];
 
     soundEngine.playBankTellerStamp();
     soundEngine.playCoin();
@@ -787,10 +897,15 @@ export default function App() {
       needsEndOfDayDeposit: false,
       hasDepositedToBank: Boolean(saveData.hasDepositedToBank) || depositAmount > 0,
       dayNumber: nextDay,
+      dailyTicketPaid: false,
+      dailyTicketPaidDay: 0,
+      financeLogs: nextLogs,
       nepaBillDue: dueNepa,
       rentDue: interestEval.rentDue,
       lastRentInterestDay: interestEval.lastRentInterestDay,
       rentInterestTotalNaira: interestEval.rentInterestTotalNaira,
+      fuelStationPrices: priceMap,
+      nextFuelPriceChangeDay: fuelEval.nextChangeDay,
     });
     setGameState((prev) => ({
       ...prev,
@@ -798,16 +913,28 @@ export default function App() {
       bankBalanceNaira: nextBank,
       needsEndOfDayDeposit: false,
       dayNumber: nextDay,
+      dailyTicketPaid: false,
+      dailyTicketPaidDay: 0,
+      financeLogs: nextLogs,
       nepaBillDue: dueNepa,
       rentDue: interestEval.rentDue,
       lastRentInterestDay: interestEval.lastRentInterestDay,
       rentInterestTotalNaira: interestEval.rentInterestTotalNaira,
+      gasStations: fuelEval.stations,
+      nextFuelPriceChangeDay: fuelEval.nextChangeDay,
     }));
     addFeedMessage(
       depositAmount > 0
         ? `🏛️ END-OF-DAY DEPOSIT: Banked ₦${depositAmount.toLocaleString()} (kept ₦5,000 change float)! Ready for ${formatGameDate(nextDay, 'full')}.`
         : `✅ END-OF-DAY CLEARANCE: Pocket float balanced. Ready for ${formatGameDate(nextDay, 'full')}.`
     );
+    if (fuelEval.changed) {
+      addFeedMessage(
+        fuelEval.isScarcity
+          ? `⛽ FUEL SCARCITY (Day ${nextDay}): Station pumps jumped to ~₦${fuelEval.avgPrice.toLocaleString()}/L!`
+          : `⛽ FUEL RATE UPDATE (Day ${nextDay}): Station pumps adjusted to ~₦${fuelEval.avgPrice.toLocaleString()}/L.`
+      );
+    }
   }, [
     walletNaira,
     bankBalanceNaira,
@@ -819,10 +946,16 @@ export default function App() {
     saveData.rentInterestTotalNaira,
     saveData.nepaBillDue,
     saveData.rentDue,
+    saveData.nextFuelPriceChangeDay,
+    saveData.fuelStationPrices,
+    saveData.financeLogs,
     gameState.dayNumber,
     gameState.nepaBillDue,
     gameState.rentDue,
     gameState.house.rentCost,
+    gameState.gasStations,
+    gameState.financeLogs,
+    gameState.shiftClockDisplay,
     updateSave,
     addFeedMessage,
   ]);
@@ -841,11 +974,22 @@ export default function App() {
       }
       const nextBank = bankBalanceNaira - charge;
       const nextDueDay = (saveData.dayNumber || gameState.dayNumber || 1) + MONTHLY_BILL_CYCLE_DAYS;
+      const billLog: FinanceLogEntry = {
+        id: `fin-bill-${Date.now()}`,
+        title: billType === 'NEPA' ? 'Monthly EKEDC / NEPA Power' : 'Monthly Landlord Rent',
+        amount: charge,
+        kind: 'DEBIT',
+        category: 'BILL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+      };
+      const nextLogs = [billLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
       if (billType === 'NEPA') {
         updateSave({
           bankBalanceNaira: nextBank,
           nepaBillDue: 0,
           nextNepaDueDay: nextDueDay,
+          financeLogs: nextLogs,
         });
       } else {
         updateSave({
@@ -854,6 +998,7 @@ export default function App() {
           rentInterestTotalNaira: 0,
           lastRentInterestDay: nextDueDay,
           nextRentDueDay: nextDueDay,
+          financeLogs: nextLogs,
         });
       }
       setGameState((prev) => {
@@ -890,6 +1035,7 @@ export default function App() {
           nextRentDueDay: billType === 'RENT' ? nextDueDay : prev.nextRentDueDay,
           house: billType === 'NEPA' ? { ...prev.house, nepaActive: true } : prev.house,
           messages: receiptMsg,
+          financeLogs: nextLogs,
         };
       });
       soundEngine.playBankTellerStamp();
@@ -1266,6 +1412,17 @@ export default function App() {
         ? Math.max((saveData.danfoNextPaymentDay || currentDay) + 7, currentDay + 7)
         : saveData.danfoNextPaymentDay || currentDay + 7;
 
+      const loanLog: FinanceLogEntry = {
+        id: `fin-loan-${Date.now()}`,
+        title: 'Rustic Danfo Loan Payment',
+        amount: due,
+        kind: 'DEBIT',
+        category: 'LOAN',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [loanLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
       updateSave({
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
@@ -1273,12 +1430,14 @@ export default function App() {
         danfoWeeksPaid: computedWeeks,
         danfoNextPaymentDay: nextPayDay,
         danfoPaidOff: isPaidOff,
+        financeLogs: nextLogs,
       });
 
       setGameState((prev) => ({
         ...prev,
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
         messages: (prev.messages || []).map((m) =>
           m.actionRequired === 'DANFO_WEEKLY_PAY' && coversWeeklyInstallment
             ? { ...m, unread: false, isRead: true, actionRequired: undefined }
@@ -1377,6 +1536,21 @@ export default function App() {
     const isKeke = bus.id === 'KEKE_NAPEP';
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
 
+    const activeDay = saveData.dayNumber || gameState.dayNumber || 1;
+    const fuelEval = evaluateFuelPricesForDay(
+      activeDay,
+      gameState.gasStations || DEFAULT_GAS_STATIONS,
+      saveData.nextFuelPriceChangeDay,
+      saveData.fuelStationPrices
+    );
+    if (fuelEval.changed) {
+      const priceMap: Record<string, number> = {};
+      fuelEval.stations.forEach((st) => {
+        priceMap[st.id] = st.fuelPricePerLiter;
+      });
+      updateSave({ fuelStationPrices: priceMap, nextFuelPriceChangeDay: fuelEval.nextChangeDay });
+    }
+
     setGameState((prev) => ({
       ...prev,
       screen: 'SHIFT_ACTIVE',
@@ -1389,6 +1563,8 @@ export default function App() {
       isNightTrip: tripCfg.isNight,
       shiftTimeRemaining: mission.timeLimitSec,
       shiftClockDisplay: tripCfg.startTime,
+      gasStations: fuelEval.stations,
+      nextFuelPriceChangeDay: fuelEval.nextChangeDay,
       bus: bus,
       conductor: {
         ...prev.conductor,
@@ -1420,7 +1596,7 @@ export default function App() {
     joinedServerName?: string
   ) => {
     if (!isMultiplayerConvoy && !saveData.tutorialDriveCompleted) {
-      addFeedMessage('🔑 STORY MODE: Complete your drive from Kirikiri Jail Yard to your Mushin room first!');
+      addFeedMessage('🔑 STORY MODE: Complete your Story Drive from Kirikiri Jail Yard to your Mushin room first!');
       if (!saveData.storyIntroCompleted) {
         setStoryCutsceneMode('INTRO');
       } else {
@@ -1453,6 +1629,20 @@ export default function App() {
     const isKeke = bus.id === 'KEKE_NAPEP';
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
     const roomLabel = joinedServerCode || selectedServerId.toUpperCase();
+    const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+    const fuelEval = evaluateFuelPricesForDay(
+      currentDay,
+      gameState.gasStations || DEFAULT_GAS_STATIONS,
+      saveData.nextFuelPriceChangeDay,
+      saveData.fuelStationPrices
+    );
+    if (fuelEval.changed) {
+      const priceMap: Record<string, number> = {};
+      fuelEval.stations.forEach((st) => {
+        priceMap[st.id] = st.fuelPricePerLiter;
+      });
+      updateSave({ fuelStationPrices: priceMap, nextFuelPriceChangeDay: fuelEval.nextChangeDay });
+    }
 
     setGameState((prev) => ({
       ...prev,
@@ -1469,6 +1659,8 @@ export default function App() {
       shiftTimeRemaining: shift.durationSeconds,
       shiftClockDisplay: currentClock,
       worldMinutes: currentMinutes,
+      gasStations: fuelEval.stations,
+      nextFuelPriceChangeDay: fuelEval.nextChangeDay,
       bus: bus,
       conductor: {
         ...prev.conductor,
@@ -3216,7 +3408,18 @@ export default function App() {
         walletNaira={walletNaira}
         bankBalanceNaira={bankBalanceNaira}
         playerName={saveData.playerName || 'Captain'}
-        onUpdateBalances={handleUpdateWalletAndBank}
+        onUpdateBalances={(newW, newB, msg) => {
+          const bankDiff = Math.round(newB - bankBalanceNaira);
+          if (bankDiff !== 0) {
+            appendFinanceLog({
+              title: bankDiff > 0 ? 'Cash Deposit to Bank' : 'POS / Bank Withdrawal',
+              amount: Math.abs(bankDiff),
+              kind: bankDiff > 0 ? 'CREDIT' : 'DEBIT',
+              category: 'BANK',
+            });
+          }
+          handleUpdateWalletAndBank(newW, newB, msg);
+        }}
       />
 
       {/* DRIVER SMARTPHONE MODAL */}
@@ -3228,6 +3431,7 @@ export default function App() {
         addFeedMessage={addFeedMessage}
         onUpdateBalances={handleUpdateWalletAndBank}
         onPayMonthlyBill={handlePayMonthlyBill}
+        onAppendFinanceLog={appendFinanceLog}
         onPeerTip={handlePeerTipFromBank}
         playerName={saveData.playerName || 'Captain'}
         selectedBusId={saveData.selectedBusId || 'KEKE_NAPEP'}

@@ -25,6 +25,7 @@ export interface StylizedHumanOptions {
   hasBriefcase?: boolean;
   hasGhanaMustGo?: boolean;
   hasSuyaTray?: boolean;
+  hasTicketBooklet?: boolean;
   waving?: boolean;
   seated?: boolean;
   scale?: number;
@@ -806,6 +807,34 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     trayGroup.add(onionRing);
     trayGroup.position.set(0.06, 0.96, 0.26);
     root.add(trayGroup);
+  }
+  if (opts.hasTicketBooklet) {
+    const bookletGroup = new THREE.Group();
+    const cover = new THREE.Mesh(
+      cachedGeo('nurtw_ticket_cover', () => new THREE.BoxGeometry(0.14, 0.024, 0.2)),
+      getMat(0x15803d, 0.55, 0.08)
+    );
+    const pad = new THREE.Mesh(
+      cachedGeo('nurtw_ticket_pad', () => new THREE.BoxGeometry(0.12, 0.018, 0.175)),
+      getMat(0xf8fafc, 0.75, 0.0)
+    );
+    pad.position.set(0, 0.014, 0.005);
+    const clip = new THREE.Mesh(
+      cachedGeo('nurtw_ticket_clip', () => new THREE.BoxGeometry(0.06, 0.014, 0.025)),
+      getMat(0xfacc15, 0.3, 0.75)
+    );
+    clip.position.set(0, 0.026, -0.078);
+    const pen = new THREE.Mesh(
+      cachedGeo('nurtw_ticket_pen', () => new THREE.CylinderGeometry(0.008, 0.008, 0.14, 6)),
+      getMat(0x0f172a, 0.35, 0.4)
+    );
+    pen.rotation.x = Math.PI / 2;
+    pen.rotation.z = 0.22;
+    pen.position.set(0.055, 0.025, 0.01);
+    bookletGroup.add(cover, pad, clip, pen);
+    bookletGroup.position.set(0.22, seated ? 0.65 : 0.9, 0.16);
+    bookletGroup.rotation.set(0.28, -0.25, -0.15);
+    root.add(bookletGroup);
   }
 
   if (opts.withSelectionRing) {

@@ -3,6 +3,46 @@ import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { GearPosition, DoorState, CameraViewMode } from '../../types/game';
 
 const memoryStorage = new Map<string, string>();
+const pendingStorageTimers = new Map<string, number>();
+
+function flushPendingStorage(name?: string) {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (name) {
+      const timer = pendingStorageTimers.get(name);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        pendingStorageTimers.delete(name);
+      }
+      const val = memoryStorage.get(name);
+      if (val !== undefined) {
+        window.localStorage.setItem(name, val);
+      }
+      return;
+    }
+    pendingStorageTimers.forEach((timer, key) => {
+      window.clearTimeout(timer);
+      const val = memoryStorage.get(key);
+      if (val !== undefined) {
+        window.localStorage.setItem(key, val);
+      }
+    });
+    pendingStorageTimers.clear();
+  } catch {}
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => flushPendingStorage());
+  window.addEventListener('pagehide', () => flushPendingStorage());
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingStorage();
+      }
+    });
+  }
+}
+
 const safeStorage: StateStorage = {
   getItem: (name: string) => {
     try {
@@ -17,12 +57,27 @@ const safeStorage: StateStorage = {
     memoryStorage.set(name, value);
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(name, value);
+        const prevTimer = pendingStorageTimers.get(name);
+        if (prevTimer !== undefined) {
+          window.clearTimeout(prevTimer);
+        }
+        const timer = window.setTimeout(() => {
+          pendingStorageTimers.delete(name);
+          try {
+            window.localStorage.setItem(name, value);
+          } catch {}
+        }, 1000);
+        pendingStorageTimers.set(name, timer);
       }
     } catch {}
   },
   removeItem: (name: string) => {
     memoryStorage.delete(name);
+    const prevTimer = pendingStorageTimers.get(name);
+    if (prevTimer !== undefined && typeof window !== 'undefined') {
+      window.clearTimeout(prevTimer);
+      pendingStorageTimers.delete(name);
+    }
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem(name);

@@ -136,6 +136,8 @@ export class ThreeDrivingEngine {
   private smoothedBodyPitch: number = 0;
   private smoothedCamYaw: number = 0;
   private smoothedCamX: number = 0;
+  private smoothedCamZ: number = 0;
+  private smoothedLookYaw: number = 0;
   private smoothedFollowDist: number = 8.8;
   private smoothedFirstPersonZ: number = 2.35;
   private smoothedFirstPersonY: number = 2.02;
@@ -275,12 +277,12 @@ export class ThreeDrivingEngine {
   private slidingDoorGroup: THREE.Group;
   private bootDoorGroup: THREE.Group;
   private bootLuggageGroup: THREE.Group;
-  private bootInteriorLight!: THREE.PointLight;
+  private bootInteriorLight: THREE.PointLight | null = null;
   private conductorMesh: THREE.Group;
   private playerDriverMesh: THREE.Group | null = null;
   private playerSeatedMount: { parent: THREE.Object3D; pos: THREE.Vector3; scale: number } | null = null;
   private cabinPassengerMeshes: THREE.Group[] = [];
-  private doorStepLight!: THREE.PointLight;
+  private doorStepLight: THREE.PointLight | null = null;
   private leftFrontWheel: THREE.Group;
   private rightFrontWheel: THREE.Group;
   private rearWheels: THREE.Group[] = [];
@@ -290,12 +292,12 @@ export class ThreeDrivingEngine {
   private rightBrakeLight: THREE.Mesh;
   private leftReverseLight: THREE.Mesh;
   private rightReverseLight: THREE.Mesh;
-  private cabinDomeLight!: THREE.PointLight;
+  private cabinDomeLight: THREE.PointLight | null = null;
   private wipersGroup: THREE.Group;
   private danglingRosary: THREE.Group;
   private bullBarMesh: THREE.Group;
   private roofSpeakersMesh: THREE.Group;
-  private underglowLight: THREE.PointLight;
+  private underglowLight: THREE.PointLight | null = null;
   private underglowMeshGroup: THREE.Group | null = null;
   private headLights: THREE.SpotLight[] = [];
   private headLightRoadFill: THREE.PointLight | null = null;
@@ -359,8 +361,21 @@ export class ThreeDrivingEngine {
     lightBarL: THREE.Mesh;
     lightBarR: THREE.Mesh;
     group: THREE.Group;
+    activeThisNight?: boolean;
   }> = [];
   private policeGuardMeshes: THREE.Object3D[] = [];
+  private nightPoliceActive: boolean = false;
+  private nurtwEnforcers: Array<{
+    group: THREE.Group;
+    baseX: number;
+    baseY: number;
+    baseZ: number;
+    baseRotY: number;
+    isParkSupervisor: boolean;
+    stopZ: number;
+    phase: number;
+  }> = [];
+  private nurtwEncounterState: { active: boolean; targetZ: number } = { active: false, targetZ: 0 };
   private isVehicleCollidingWithObstacle: boolean = false;
   private lastCollisionWasHard: boolean = false;
   private playerBodyMat: THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial | null = null;
@@ -610,12 +625,12 @@ export class ThreeDrivingEngine {
     this.rightBrakeLight = busComponents.rBrake;
     this.leftReverseLight = busComponents.lReverse;
     this.rightReverseLight = busComponents.rReverse;
-    this.cabinDomeLight = busComponents.cabinDomeLight;
+    this.cabinDomeLight = busComponents.cabinDomeLight || null;
     this.wipersGroup = busComponents.wipers;
     this.danglingRosary = busComponents.rosary as any;
     this.bullBarMesh = busComponents.bullBar as any;
     this.roofSpeakersMesh = busComponents.speakers as any;
-    this.underglowLight = busComponents.underglow;
+    this.underglowLight = busComponents.underglow || null;
     this.underglowMeshGroup = busComponents.underglowMeshGroup || null;
     this.playerDriverMesh = busComponents.driverMesh || null;
     this.playerSeatedMount = busComponents.driverMount || null;
@@ -739,6 +754,7 @@ export class ThreeDrivingEngine {
     this.setupCustomCarShop();
     this.setupPoliceLastmaCompound();
     this.setupPoliceCheckpoints();
+    this.setupNurtwEnforcers();
     this.setupClothingBoutique();
     this.setupRoadsideLounge();
     this.setupRoadsideMobileToilets();
@@ -1159,6 +1175,7 @@ export class ThreeDrivingEngine {
 
   public resetPlayerSpawn(isStoryMode: boolean) {
     this.isStoryModeActive = isStoryMode;
+    this.rollNightPolicePresence();
     if (!this.busRoot) return;
     if (isStoryMode) {
       const startX = 21.5;
@@ -2248,23 +2265,24 @@ export class ThreeDrivingEngine {
     this.scene.add(this.skyLight);
 
     // Pooled dynamic PointLights for real-time night road streetlamps & oncoming/nearby NPC headlights
-    // Fixed small GPU light budget (6 streetlamps + 3 NPC headlights) snapped dynamically to closest sources
+    // Tight GPU light budget (2 streetlamps + 1 NPC headlight + 1 player road fill = 4 PointLights total)
     this.streetLampPointLights = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 2; i++) {
       const sl = new THREE.PointLight(0xfbbf24, 0, 34, 1.35);
       sl.position.set(0, 6.2, 0);
       this.scene.add(sl);
       this.streetLampPointLights.push(sl);
     }
     this.npcHeadPointLights = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 1; i++) {
       const nl = new THREE.PointLight(0xfff4c2, 0, 32, 1.35);
       nl.position.set(0, 1.1, 0);
       this.scene.add(nl);
       this.npcHeadPointLights.push(nl);
     }
 
-    if (!this.isSoftwareGl && !this.isAndroid) {
+    const viewportWidth = this.container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
+    if (!this.isSoftwareGl && !this.isAndroid && viewportWidth >= 640) {
       try {
         const pmrem = new THREE.PMREMGenerator(this.renderer);
         pmrem.compileEquirectangularShader();
@@ -2281,11 +2299,53 @@ export class ThreeDrivingEngine {
     }
   }
 
+  public rollNightPolicePresence() {
+    this.nightPoliceActive = Math.random() < 0.5;
+    let activatedAny = false;
+    for (let i = 0; i < this.policeCheckpoints.length; i++) {
+      const cp = this.policeCheckpoints[i];
+      const active = this.nightPoliceActive && Math.random() < 0.7;
+      cp.activeThisNight = active;
+      if (active) activatedAny = true;
+    }
+    if (this.nightPoliceActive && !activatedAny && this.policeCheckpoints.length > 0) {
+      const pickIdx = Math.floor(Math.random() * this.policeCheckpoints.length);
+      this.policeCheckpoints[pickIdx].activeThisNight = true;
+    }
+    this.applyPoliceVisibility();
+  }
+
+  private applyPoliceVisibility() {
+    const allowPolice = this.isNightMode && this.nightPoliceActive;
+    for (let i = 0; i < this.policeCheckpoints.length; i++) {
+      const cp = this.policeCheckpoints[i];
+      cp.group.visible = allowPolice && Boolean(cp.activeThisNight);
+    }
+    for (let i = 0; i < this.policeGuardMeshes.length; i++) {
+      this.policeGuardMeshes[i].visible = allowPolice;
+    }
+    for (let i = 0; i < this.trafficMeshes.length; i++) {
+      const t = this.trafficMeshes[i];
+      if (t.userData?.isPoliceTraffic) {
+        t.visible = allowPolice;
+      }
+    }
+  }
+
+  public isNightPoliceActive(): boolean {
+    return this.isNightMode && this.nightPoliceActive;
+  }
+
   public setNightMode(isNight: boolean) {
     if (this.isNightMode === isNight) return;
+    const enteringNight = isNight && !this.isNightMode;
     this.isNightMode = isNight;
     if (this.roadManager) {
       this.roadManager.setNightMode(isNight);
+    }
+
+    if (enteringNight) {
+      this.rollNightPolicePresence();
     }
 
     if (isNight) {
@@ -2323,17 +2383,7 @@ export class ThreeDrivingEngine {
       this.trafficNightGroups.forEach((g) => {
         g.visible = true;
       });
-      this.policeCheckpoints.forEach((cp) => {
-        cp.group.visible = true;
-      });
-      this.policeGuardMeshes.forEach((g) => {
-        g.visible = true;
-      });
-      this.trafficMeshes.forEach((t) => {
-        if (t.userData?.isPoliceTraffic) {
-          t.visible = true;
-        }
-      });
+      this.applyPoliceVisibility();
       if (this.bridgeMedianLightBulbMat) {
         this.bridgeMedianLightBulbMat.emissiveIntensity = 3.2;
       }
@@ -2381,17 +2431,7 @@ export class ThreeDrivingEngine {
       this.trafficNightGroups.forEach((g) => {
         g.visible = false;
       });
-      this.policeCheckpoints.forEach((cp) => {
-        cp.group.visible = true;
-      });
-      this.policeGuardMeshes.forEach((g) => {
-        g.visible = true;
-      });
-      this.trafficMeshes.forEach((t) => {
-        if (t.userData?.isPoliceTraffic) {
-          t.visible = true;
-        }
-      });
+      this.applyPoliceVisibility();
       if (this.bridgeMedianLightBulbMat) {
         this.bridgeMedianLightBulbMat.emissiveIntensity = 0.25;
       }
@@ -2468,7 +2508,7 @@ export class ThreeDrivingEngine {
       officer.rotation.y = Math.PI * 0.15;
       group.add(officer);
 
-      group.visible = true;
+      group.visible = false;
       this.scene.add(group);
       this.policeCheckpoints.push({
         id: cp.id,
@@ -2477,17 +2517,79 @@ export class ThreeDrivingEngine {
         lightBarL,
         lightBarR,
         group,
+        activeThisNight: false,
       });
     });
+    this.rollNightPolicePresence();
   }
 
   public getNearbyPoliceCheckpoint(busZ: number): { id: string; locationName: string; z: number } | null {
+    if (!this.isNightMode || !this.nightPoliceActive) return null;
     for (const cp of this.policeCheckpoints) {
+      if (!cp.group.visible || !cp.activeThisNight) continue;
       if (Math.abs(cp.z - busZ) <= 13) {
         return { id: cp.id, locationName: cp.locationName, z: cp.z };
       }
     }
     return null;
+  }
+
+  private setupNurtwEnforcers() {
+    this.nurtwEnforcers = [];
+    const specs: Array<{
+      x: number;
+      y: number;
+      z: number;
+      rotY: number;
+      isParkSupervisor: boolean;
+      stopZ: number;
+    }> = [
+      // Major Motor Parks: Ikeja Bay 02, Oshodi Terminal, Obalende Underbridge & Obalende Island Plaza
+      { x: -17.1, y: 0.22, z: 3.8, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 0 },
+      { x: -15.4, y: 0.22, z: 1902.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 1900 },
+      { x: -15.4, y: 0.22, z: 5698.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5700 },
+      { x: 113.5, y: 0.05, z: 5662.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5660 },
+      // Roadside Enforcer Zones (distinct white shirt + emerald green collar/pants + union ticket booklet)
+      { x: -15.2, y: 0.22, z: 702.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 700 },
+      { x: -15.2, y: 0.22, z: 1102.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 1100 },
+      { x: -15.2, y: 0.22, z: 1502.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 1500 },
+      { x: -15.2, y: 0.22, z: 2402.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 2400 },
+      { x: -15.2, y: 0.22, z: 3902.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 3900 },
+      { x: -15.2, y: 0.22, z: 4702.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 4700 },
+    ];
+
+    specs.forEach((sp, idx) => {
+      const enforcer = buildStylizedHuman({
+        topColor: 0xf8fafc,      // Crisp white NURTW collared uniform shirt
+        accentColor: 0x15803d,   // Emerald green collar, chest trim & pocket badge
+        pantsColor: 0x15803d,    // Emerald green union trousers
+        shoeColor: 0x111827,
+        hairStyle: 'BERET',
+        hairColor: 0x14532d,
+        skinColor: idx % 2 === 0 ? 0x3e2723 : 0x4a2c18,
+        hasTicketBooklet: true,
+        waving: sp.isParkSupervisor,
+        scale: 1.0,
+        lightweight: true,
+      });
+      enforcer.position.set(sp.x, sp.y, sp.z);
+      enforcer.rotation.y = sp.rotY;
+      this.scene.add(enforcer);
+      this.nurtwEnforcers.push({
+        group: enforcer,
+        baseX: sp.x,
+        baseY: sp.y,
+        baseZ: sp.z,
+        baseRotY: sp.rotY,
+        isParkSupervisor: sp.isParkSupervisor,
+        stopZ: sp.stopZ,
+        phase: idx * 0.9,
+      });
+    });
+  }
+
+  public setNurtwEncounterActive(active: boolean, targetZ: number = 0) {
+    this.nurtwEncounterState = { active, targetZ };
   }
 
   private setupRoadAndCity() {
@@ -2498,21 +2600,89 @@ export class ThreeDrivingEngine {
     const roadLength = 120;
     const segmentCount = 8; // 8 segments = 960m continuous urban horizon with full 150m+ rear mirror buffer!
 
+    // Hoisted shared geometries and materials across all 8 segments to prevent redundant GPU shader/buffer bloat
+    const sharedRoadGeo = new THREE.PlaneGeometry(28, roadLength);
+    const sharedRoadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.82, metalness: 0.08 });
+    const sharedCenterLineGeo = new THREE.PlaneGeometry(0.18, roadLength);
+    const sharedCenterLineMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+    const sharedDashGeo = new THREE.PlaneGeometry(0.16, 5);
+    const sharedDashMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+    const sharedChunkLen = 15;
+    const sharedCurbGeo = new THREE.BoxGeometry(1.4, 0.3, sharedChunkLen);
+    const sharedWalkGeo = new THREE.BoxGeometry(9, 0.22, sharedChunkLen);
+    const sharedCurbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.7 });
+    const sharedWalkMat = new THREE.MeshStandardMaterial({ color: 0x3a3732, roughness: 0.95 });
+    const sharedBridgePillarMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.8 });
+    const sharedBridgeSpanMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, metalness: 0.4, roughness: 0.6 });
+    const sharedBridgePillarGeo = new THREE.BoxGeometry(1.4, 7.2, 1.4);
+    const sharedBridgeSpanGeo = new THREE.BoxGeometry(33, 0.9, 2.8);
+    const sharedBalconyMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.75 });
+    const sharedTankMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 });
+    const sharedWaterTankGeo = new THREE.CylinderGeometry(0.9, 0.9, 2.2, 10);
+    const sharedTreeGeo = new THREE.ConeGeometry(1.8, 5.2, 8);
+    const sharedTrunkGeo = new THREE.CylinderGeometry(0.32, 0.38, 2.0);
+    const sharedLeafMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.9 });
+    const sharedTrunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+    const awningColors = [0xfacc15, 0xef4444, 0x10b981, 0x3b82f6, 0xf97316, 0x8b5cf6];
+    const sharedAwningMats = awningColors.map(
+      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 })
+    );
+    const sharedLampPoleGeo = new THREE.CylinderGeometry(0.09, 0.12, 8);
+    const sharedLampArmGeo = new THREE.BoxGeometry(1.8, 0.1, 0.12);
+    const sharedLampBulbGeo = new THREE.BoxGeometry(0.62, 0.16, 0.34);
+    const sharedBumpGeo = new THREE.CylinderGeometry(0.5, 0.5, 25, 12, 1, false, 0, Math.PI);
+    const sharedBumpMat = new THREE.MeshStandardMaterial({
+      color: 0x332a20,
+      roughness: 0.9,
+      metalness: 0.1,
+    });
+    const sharedGantryMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65 });
+    const sharedGantryCrossbarGeo = new THREE.CylinderGeometry(0.16, 0.16, 31.4, 10);
+    const sharedGantryPillarGeo = new THREE.CylinderGeometry(0.24, 0.28, 13.8, 10);
+    const sharedGantrySignGeo = new THREE.BoxGeometry(22, 3.0, 0.35);
+    const sharedGantrySignTex = createSignboardTexture(
+      'LAGOS–IBADAN EXPRESSWAY',
+      'IKEJA → OSHODI → YABA → CMS',
+      '#047857'
+    );
+    const sharedGantrySignMat = new THREE.MeshStandardMaterial({ map: sharedGantrySignTex, roughness: 0.35 });
+    const buildingBoxCache = new Map<string, THREE.BoxGeometry>();
+    const getBoxGeo = (w: number, h: number, d: number) => {
+      const k = `${w}x${h}x${d}`;
+      let g = buildingBoxCache.get(k);
+      if (!g) {
+        g = new THREE.BoxGeometry(w, h, d);
+        buildingBoxCache.set(k, g);
+      }
+      return g;
+    };
+    const facadeMatCache = new Map<string, THREE.MeshStandardMaterial>();
+    const getFacadeMat = (label: string, accent: string, roughness: number) => {
+      const k = `${label}:${accent}:${roughness}`;
+      let m = facadeMatCache.get(k);
+      if (!m) {
+        const tex = createBuildingFacadeTexture(label, accent);
+        m = new THREE.MeshStandardMaterial({ map: tex, roughness });
+        facadeMatCache.set(k, m);
+      }
+      return m;
+    };
+
+    this.ensureSharedRoadLightingResources();
+
     for (let i = 0; i < segmentCount; i++) {
       const group = new THREE.Group();
       group.position.z = (i - 1) * roadLength; // Starts at -120m so rear mirror buffer is populated immediately at z=0!
 
       // 1. Asphalt Roadway (wider — 28m 6-lane Lagos two-way expressway)
-      const roadGeo = new THREE.PlaneGeometry(28, roadLength);
-      const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.82, metalness: 0.08 });
-      const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+      const roadMesh = new THREE.Mesh(sharedRoadGeo, sharedRoadMat);
       roadMesh.rotation.x = -Math.PI / 2;
       roadMesh.receiveShadow = true;
       group.add(roadMesh);
 
       // Yellow double center line dividing outbound (-X) & oncoming (+X) expressway
       [-0.22, 0.22].forEach((cx) => {
-        const cl = new THREE.Mesh(new THREE.PlaneGeometry(0.18, roadLength), new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
+        const cl = new THREE.Mesh(sharedCenterLineGeo, sharedCenterLineMat);
         cl.rotation.x = -Math.PI / 2;
         cl.position.set(cx, 0.01, 0);
         group.add(cl);
@@ -2521,7 +2691,7 @@ export class ThreeDrivingEngine {
       // White lane dashes (3 lanes each direction: ±3.5, ±7.0, ±10.5)
       [-10.5, -7.0, -3.5, 3.5, 7.0, 10.5].forEach((laneX) => {
         for (let s = -roadLength / 2; s < roadLength / 2; s += 10) {
-          const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 5), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
+          const dash = new THREE.Mesh(sharedDashGeo, sharedDashMat);
           dash.rotation.x = -Math.PI / 2;
           dash.position.set(laneX, 0.01, s);
           group.add(dash);
@@ -2544,16 +2714,13 @@ export class ThreeDrivingEngine {
         kind: 'CURB' | 'SIDEWALK' | 'BUILDING';
       }>;
 
-      const chunkCurbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.7 });
-      const chunkWalkMat = new THREE.MeshStandardMaterial({ color: 0x3a3732, roughness: 0.95 });
-      const chunkLen = 15;
-      for (let cz = -roadLength / 2 + chunkLen / 2; cz < roadLength / 2; cz += chunkLen) {
+      for (let cz = -roadLength / 2 + sharedChunkLen / 2; cz < roadLength / 2; cz += sharedChunkLen) {
         [-14.7, 14.7].forEach((curbX, idx) => {
           const sideChar: 'R' | 'L' = idx === 0 ? 'R' : 'L';
-          const curb = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, chunkLen), chunkCurbMat);
+          const curb = new THREE.Mesh(sharedCurbGeo, sharedCurbMat);
           curb.position.set(curbX, 0.15, cz);
           curb.receiveShadow = true;
-          const walk = new THREE.Mesh(new THREE.BoxGeometry(9, 0.22, chunkLen), chunkWalkMat);
+          const walk = new THREE.Mesh(sharedWalkGeo, sharedWalkMat);
           walk.position.set(idx === 0 ? -19.9 : 19.9, 0.11, cz);
           if (idx === 0) {
             rightSideProps.add(curb, walk);
@@ -2571,16 +2738,14 @@ export class ThreeDrivingEngine {
       if (i % 2 === 1) {
         const bridgeGroup = new THREE.Group();
         bridgeGroup.position.z = 28;
-        const bridgePillarMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.8 });
-        const bridgeSpanMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, metalness: 0.4, roughness: 0.6 });
 
         [-15.6, 15.6].forEach((px) => {
-          const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.2, 1.4), bridgePillarMat);
+          const pillar = new THREE.Mesh(sharedBridgePillarGeo, sharedBridgePillarMat);
           pillar.position.set(px, 3.6, 0);
           bridgeGroup.add(pillar);
         });
 
-        const span = new THREE.Mesh(new THREE.BoxGeometry(33, 0.9, 2.8), bridgeSpanMat);
+        const span = new THREE.Mesh(sharedBridgeSpanGeo, sharedBridgeSpanMat);
         span.position.set(0, 7.6, 0);
         bridgeGroup.add(span);
 
@@ -2603,14 +2768,6 @@ export class ThreeDrivingEngine {
         ['OANDO ENERGY & LUBRICANTS', '#0f766e', 14, 16],
       ];
 
-      const awningColors = [0xfacc15, 0xef4444, 0x10b981, 0x3b82f6, 0xf97316, 0x8b5cf6];
-      const balconyMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.75 });
-      const tankMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 });
-      const treeGeo = new THREE.ConeGeometry(1.8, 5.2, 8);
-      const trunkGeo = new THREE.CylinderGeometry(0.32, 0.38, 2.0);
-      const leafMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.9 });
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
-
       // Place Front-Row Street Buildings every 18m on BOTH sides (-X and +X)
       for (let s = -roadLength / 2 + 9; s < roadLength / 2; s += 18) {
         const seed = Math.abs(Math.round(i * 130 + s));
@@ -2618,33 +2775,33 @@ export class ThreeDrivingEngine {
         const shopR = shopVariants[(seed + 5) % shopVariants.length];
 
         // --- RIGHT SIDE (-X) FRONT-ROW BUILDING (Placed at x = -23.5 so side lanes/shortcuts pass cleanly!) ---
-        const bTexL = createBuildingFacadeTexture(shopL[0], shopL[1]);
         const hL = shopL[2];
         const bGroupL = new THREE.Group();
         const bMeshL = new THREE.Mesh(
-          new THREE.BoxGeometry(11, hL, shopL[3]),
-          new THREE.MeshStandardMaterial({ map: bTexL, roughness: 0.82 })
+          getBoxGeo(11, hL, shopL[3]),
+          getFacadeMat(shopL[0], shopL[1], 0.82)
         );
         bMeshL.position.set(0, hL / 2, 0);
         bGroupL.add(bMeshL);
 
         // Ground-floor colorful shopfront awning facing street (+X)
         const awningL = new THREE.Mesh(
-          new THREE.BoxGeometry(1.8, 0.22, shopL[3] - 1.5),
-          new THREE.MeshStandardMaterial({ color: awningColors[seed % awningColors.length], roughness: 0.5 })
+          getBoxGeo(1.8, 0.22, shopL[3] - 1.5),
+          sharedAwningMats[seed % sharedAwningMats.length]
         );
         awningL.position.set(6.0, 3.4, 0);
         bGroupL.add(awningL);
 
         // Upper-floor cantilevered Lagos balconies
+        const balcGeoL = getBoxGeo(1.4, 0.35, shopL[3] * 0.7);
         for (let by = 6.5; by < hL - 2; by += 4.2) {
-          const balc = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.35, shopL[3] * 0.7), balconyMat);
+          const balc = new THREE.Mesh(balcGeoL, sharedBalconyMat);
           balc.position.set(5.9, by, 0);
           bGroupL.add(balc);
         }
 
         // Rooftop Black GP Water Tank
-        const waterTankL = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 2.2, 10), tankMat);
+        const waterTankL = new THREE.Mesh(sharedWaterTankGeo, sharedTankMat);
         waterTankL.position.set(0, hL + 1.1, -2);
         bGroupL.add(waterTankL);
 
@@ -2653,30 +2810,30 @@ export class ThreeDrivingEngine {
         group.userData.roadPropsToCull.push({ obj: bGroupL, localZ: s, side: 'R', kind: 'BUILDING' });
 
         // --- LEFT SIDE (+X) FRONT-ROW BUILDING ---
-        const bTexR = createBuildingFacadeTexture(shopR[0], shopR[1]);
         const hR = shopR[2];
         const bGroupR = new THREE.Group();
         const bMeshR = new THREE.Mesh(
-          new THREE.BoxGeometry(11, hR, shopR[3]),
-          new THREE.MeshStandardMaterial({ map: bTexR, roughness: 0.82 })
+          getBoxGeo(11, hR, shopR[3]),
+          getFacadeMat(shopR[0], shopR[1], 0.82)
         );
         bMeshR.position.set(0, hR / 2, 0);
         bGroupR.add(bMeshR);
 
         const awningR = new THREE.Mesh(
-          new THREE.BoxGeometry(1.8, 0.22, shopR[3] - 1.5),
-          new THREE.MeshStandardMaterial({ color: awningColors[(seed + 2) % awningColors.length], roughness: 0.5 })
+          getBoxGeo(1.8, 0.22, shopR[3] - 1.5),
+          sharedAwningMats[(seed + 2) % sharedAwningMats.length]
         );
         awningR.position.set(-6.0, 3.4, 0);
         bGroupR.add(awningR);
 
+        const balcGeoR = getBoxGeo(1.4, 0.35, shopR[3] * 0.7);
         for (let by = 6.5; by < hR - 2; by += 4.2) {
-          const balc = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.35, shopR[3] * 0.7), balconyMat);
+          const balc = new THREE.Mesh(balcGeoR, sharedBalconyMat);
           balc.position.set(-5.9, by, 0);
           bGroupR.add(balc);
         }
 
-        const waterTankR = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 2.2, 10), tankMat);
+        const waterTankR = new THREE.Mesh(sharedWaterTankGeo, sharedTankMat);
         waterTankR.position.set(0, hR + 1.1, 2);
         bGroupR.add(waterTankR);
 
@@ -2687,22 +2844,20 @@ export class ThreeDrivingEngine {
         // --- SECOND-ROW TALL SKYLINE HIGH-RISE TOWERS (x = -47 and x = +47) ---
         if (seed % 2 === 0) {
           const towerInfoL = shopVariants[(seed + 3) % shopVariants.length];
-          const towerTexL = createBuildingFacadeTexture(towerInfoL[0], towerInfoL[1]);
           const towerHL = 28 + (seed % 16);
           const towerL = new THREE.Mesh(
-            new THREE.BoxGeometry(14, towerHL, 20),
-            new THREE.MeshStandardMaterial({ map: towerTexL, roughness: 0.75 })
+            getBoxGeo(14, towerHL, 20),
+            getFacadeMat(towerInfoL[0], towerInfoL[1], 0.75)
           );
           towerL.position.set(-47, towerHL / 2, s);
           rightSideProps.add(towerL);
           group.userData.roadPropsToCull.push({ obj: towerL, localZ: s, side: 'R', kind: 'BUILDING' });
 
           const towerInfoR = shopVariants[(seed + 7) % shopVariants.length];
-          const towerTexR = createBuildingFacadeTexture(towerInfoR[0], towerInfoR[1]);
           const towerHR = 26 + ((seed + 5) % 18);
           const towerR = new THREE.Mesh(
-            new THREE.BoxGeometry(14, towerHR, 20),
-            new THREE.MeshStandardMaterial({ map: towerTexR, roughness: 0.75 })
+            getBoxGeo(14, towerHR, 20),
+            getFacadeMat(towerInfoR[0], towerInfoR[1], 0.75)
           );
           towerR.position.set(47, towerHR / 2, s);
           leftSideProps.add(towerR);
@@ -2710,27 +2865,17 @@ export class ThreeDrivingEngine {
         }
 
         // Street lamp post with overhang arm, glowing luminaire head & night tarmac light pool
-        this.ensureSharedRoadLightingResources();
         if (!Array.isArray(group.userData.expresswayLampSpecs)) {
           group.userData.expresswayLampSpecs = [] as Array<{ obj: THREE.Object3D; x: number; localZ: number }>;
         }
         [-15.0, 15.0].forEach((lx) => {
           const armDir = lx < 0 ? 1 : -1;
           const lampGroup = new THREE.Group();
-          const pole = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.09, 0.12, 8),
-            this.sharedStreetPoleMat!
-          );
+          const pole = new THREE.Mesh(sharedLampPoleGeo, this.sharedStreetPoleMat!);
           pole.position.set(lx, 4, s);
-          const arm = new THREE.Mesh(
-            new THREE.BoxGeometry(1.8, 0.1, 0.12),
-            this.sharedStreetPoleMat!
-          );
+          const arm = new THREE.Mesh(sharedLampArmGeo, this.sharedStreetPoleMat!);
           arm.position.set(lx + armDir * 0.85, 8.0, s);
-          const bulb = new THREE.Mesh(
-            new THREE.BoxGeometry(0.62, 0.16, 0.34),
-            this.nightRoadLampBulbMats[0]
-          );
+          const bulb = new THREE.Mesh(sharedLampBulbGeo, this.nightRoadLampBulbMats[0]);
           bulb.position.set(lx + armDir * 1.55, 7.9, s);
           lampGroup.add(pole, arm, bulb);
 
@@ -2756,9 +2901,9 @@ export class ThreeDrivingEngine {
         if (seed % 3 === 0) {
           [-16.2, 16.2].forEach((tx) => {
             const tree = new THREE.Group();
-            const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+            const trunk = new THREE.Mesh(sharedTrunkGeo, sharedTrunkMat);
             trunk.position.y = 1;
-            const leaves = new THREE.Mesh(treeGeo, leafMat);
+            const leaves = new THREE.Mesh(sharedTreeGeo, sharedLeafMat);
             leaves.position.y = 3.8;
             tree.add(trunk, leaves);
             tree.position.set(tx, 0, s + 6);
@@ -2775,13 +2920,7 @@ export class ThreeDrivingEngine {
 
       // 3D Road Speed Bump / Asphalt Ridge across lanes
       if (i % 2 === 0 && i > 0) {
-        const bumpGeo = new THREE.CylinderGeometry(0.5, 0.5, 25, 12, 1, false, 0, Math.PI);
-        const bumpMat = new THREE.MeshStandardMaterial({
-          color: 0x332a20,
-          roughness: 0.9,
-          metalness: 0.1,
-        });
-        const bumpMesh = new THREE.Mesh(bumpGeo, bumpMat);
+        const bumpMesh = new THREE.Mesh(sharedBumpGeo, sharedBumpMat);
         bumpMesh.rotation.z = Math.PI / 2;
         bumpMesh.position.set(0, 0.06, 25);
         bumpMesh.scale.set(0.12, 1.0, 1.6);
@@ -2790,19 +2929,17 @@ export class ThreeDrivingEngine {
 
       // Overhead gantry signs on every other segment (poles on curb ±15.4m, sign raised to y=12.2m above traffic lights)
       if (i % 2 === 1) {
-        const gantryMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65 });
-        const signTex = createSignboardTexture('LAGOS–IBADAN EXPRESSWAY', 'IKEJA → OSHODI → YABA → CMS', '#047857');
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(22, 3.0, 0.35), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.35 }));
+        const sign = new THREE.Mesh(sharedGantrySignGeo, sharedGantrySignMat);
         sign.position.set(0, 12.2, -24);
         group.add(sign);
 
-        const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 31.4, 10), gantryMat);
+        const crossbar = new THREE.Mesh(sharedGantryCrossbarGeo, sharedGantryMat);
         crossbar.rotation.z = Math.PI / 2;
         crossbar.position.set(0, 13.7, -24);
         group.add(crossbar);
 
         [-15.4, 15.4].forEach((px) => {
-          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 13.8, 10), gantryMat);
+          const pillar = new THREE.Mesh(sharedGantryPillarGeo, sharedGantryMat);
           pillar.position.set(px, 6.9, -24);
           group.add(pillar);
         });
@@ -5912,10 +6049,6 @@ export class ThreeDrivingEngine {
         });
       });
 
-      const canopyGlow = new THREE.PointLight(0xfef3c7, 1.5, 26, 1.4);
-      canopyGlow.position.set(canopyCenterX, 4.75, 0);
-      group.add(canopyGlow);
-
       // 3. Station Brand Fascia Signboard (Front, Back & Expressway Side — Live-updatable canvas!)
       const signCanvas = document.createElement('canvas');
       signCanvas.width = 768;
@@ -8499,11 +8632,7 @@ export class ThreeDrivingEngine {
     const trunkInnerDivider = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.42, 0.05), trunkBayMat);
     trunkInnerDivider.position.set(0, 1.03, -1.64);
     danfoGroup.add(trunkFloor, trunkWallL, trunkWallR, trunkInnerDivider);
-
-    // Interior Trunk Light illuminates empty bay OR loaded parcels when boot is opened
-    this.bootInteriorLight = new THREE.PointLight(0xfef08a, 0.4, 5.0);
-    this.bootInteriorLight.position.set(0, 2.05, -2.02);
-    danfoGroup.add(this.bootInteriorLight);
+    this.bootInteriorLight = null;
 
     // Rear boot door (Hinged at top y = 2.32, swings OUTWARDS & UPWARDS when opened!)
     const bootDoor = new THREE.Group();
@@ -8553,11 +8682,7 @@ export class ThreeDrivingEngine {
     const slideTrack = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 2.65), darkMat);
     slideTrack.position.set(-1.16, 1.56, -0.22);
     danfoGroup.add(slideTrack);
-
-    // Warm interior step-well light that illuminates the open cabin benches & step plate when sliding door opens
-    this.doorStepLight = new THREE.PointLight(0xfacc15, 0.6, 5.5);
-    this.doorStepLight.position.set(-0.85, 1.75, 0.42);
-    danfoGroup.add(this.doorStepLight);
+    this.doorStepLight = null;
 
     // Passenger Sliding Door on RIGHT (-X) side (Pops out on track and slides rearward to expose the well-lit open cabin doorway!)
     const slidingDoor = new THREE.Group();
@@ -8603,10 +8728,8 @@ export class ThreeDrivingEngine {
     bullBar.visible = false;
     danfoGroup.add(bullBar);
 
-    // 19. Custom Underglow light + Visible 3D Neon Tubes
-    const underglow = new THREE.PointLight(0xf59e0b, 0, 8);
-    underglow.position.set(0, 0.25, 0);
-    danfoGroup.add(underglow);
+    // 19. Custom Underglow 3D Neon Tubes (Shader-friendly emissive tubes, no extra PointLight)
+    const underglow = null;
 
     const underglowMeshGroup = new THREE.Group();
     const neonMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
@@ -8726,11 +8849,7 @@ export class ThreeDrivingEngine {
     rosaryCross.position.y = -0.24;
     rosary.add(rosaryString, rosaryCross);
     danfoGroup.add(rosary);
-
-    // Warm Interior Cabin Dome Ceiling Light (casts soft warm glow on all passengers without over-exposing night view)
-    const cabinDomeLight = new THREE.PointLight(0xfef08a, 1.8, 7.5);
-    cabinDomeLight.position.set(0, 2.38, 0.2);
-    danfoGroup.add(cabinDomeLight);
+    const cabinDomeLight = null;
 
     // Overhead Yellow Handrails & Hanging Passenger Grab Straps
     const handrailGeo = new THREE.CylinderGeometry(0.02, 0.02, 4.2, 10);
@@ -9374,18 +9493,10 @@ export class ThreeDrivingEngine {
     sloganPlate.position.set(0, 0.48, -1.16);
     keke.add(sloganPlate);
 
-    // Required rig lights, upgrades & rosary/conductor placeholders (curbside -X)
-    this.doorStepLight = new THREE.PointLight(0xfacc15, 0.4, 3.5);
-    this.doorStepLight.position.set(-0.55, 0.95, -0.2);
-    keke.add(this.doorStepLight);
-
-    this.bootInteriorLight = new THREE.PointLight(0xfef08a, 0.2, 3.0);
-    this.bootInteriorLight.position.set(0, 1.1, -0.95);
-    keke.add(this.bootInteriorLight);
-
-    const cabinDomeLight = new THREE.PointLight(0xfef08a, 1.1, 4.5);
-    cabinDomeLight.position.set(0, 1.52, -0.2);
-    keke.add(cabinDomeLight);
+    // Required rig upgrade & rosary/conductor placeholders (curbside -X)
+    this.doorStepLight = null;
+    this.bootInteriorLight = null;
+    const cabinDomeLight = null;
 
     const rosary = new THREE.Group();
     rosary.position.set(0, 1.55, 0.85);
@@ -9421,9 +9532,7 @@ export class ThreeDrivingEngine {
     speakers.visible = false;
     keke.add(speakers);
 
-    const underglow = new THREE.PointLight(0xf59e0b, 0, 5.5);
-    underglow.position.set(0, 0.18, 0);
-    keke.add(underglow);
+    const underglow = null;
 
     const underglowMeshGroup = new THREE.Group();
     const kekeNeonMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
@@ -9820,16 +9929,9 @@ export class ThreeDrivingEngine {
     wipers.add(wArm);
     car.add(wipers);
 
-    this.doorStepLight = new THREE.PointLight(0xfacc15, 0.4, 4.0);
-    this.doorStepLight.position.set(-0.95, tireR + 0.8, 0.1);
-    car.add(this.doorStepLight);
-    this.bootInteriorLight = new THREE.PointLight(0xfef08a, 0.2, 4.0);
-    this.bootInteriorLight.position.set(0, tireR + 0.8, -carL / 2 + 0.3);
-    car.add(this.bootInteriorLight);
-
-    const cabinDomeLight = new THREE.PointLight(0xfef08a, 1.2, 5.0);
-    cabinDomeLight.position.set(0, tireR + bodyH + cabinH - 0.08, 0);
-    car.add(cabinDomeLight);
+    this.doorStepLight = null;
+    this.bootInteriorLight = null;
+    const cabinDomeLight = null;
 
     const rosary = new THREE.Group();
     rosary.position.set(0, tireR + bodyH + cabinH - 0.1, 0.6);
@@ -9853,9 +9955,7 @@ export class ThreeDrivingEngine {
     speakers.visible = false;
     car.add(speakers);
 
-    const underglow = new THREE.PointLight(0xf59e0b, 0, 6.5);
-    underglow.position.set(0, 0.2, 0);
-    car.add(underglow);
+    const underglow = null;
 
     const underglowMeshGroup = new THREE.Group();
     const carNeonMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
@@ -12527,7 +12627,9 @@ export class ThreeDrivingEngine {
     // 10. Upgrades Visibility
     this.bullBarMesh.visible = upgrades.heavyBullBar;
     this.roofSpeakersMesh.visible = upgrades.roofMegaSpeakers;
-    this.underglowLight.intensity = upgrades.customUnderglow ? 3.5 : 0;
+    if (this.underglowLight) {
+      this.underglowLight.intensity = upgrades.customUnderglow ? 3.5 : 0;
+    }
     if (this.underglowMeshGroup) {
       this.underglowMeshGroup.visible = upgrades.customUnderglow;
     }
@@ -12843,28 +12945,33 @@ export class ThreeDrivingEngine {
 
         if (modeJustChanged) {
           this.smoothedCamYaw = desiredCamAngle;
+          this.smoothedLookYaw = this.busHeadingYaw;
           this.smoothedCamX = this.busRoot.position.x;
+          this.smoothedCamZ = this.busRoot.position.z;
           this.smoothedFollowDist = desiredFollowDist;
         } else {
           const twoPi = Math.PI * 2;
           const camDiff = (((desiredCamAngle - this.smoothedCamYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
-          this.smoothedCamYaw += camDiff * Math.min(1.0, dt * 8.5);
-          this.smoothedCamX = THREE.MathUtils.lerp(this.smoothedCamX, this.busRoot.position.x, Math.min(1.0, dt * 14.0));
-          this.smoothedFollowDist = THREE.MathUtils.lerp(this.smoothedFollowDist, desiredFollowDist, Math.min(1.0, dt * 9.0));
+          this.smoothedCamYaw += camDiff * Math.min(1.0, dt * 6.8);
+          const lookDiff = (((this.busHeadingYaw - this.smoothedLookYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+          this.smoothedLookYaw += lookDiff * Math.min(1.0, dt * 8.5);
+          this.smoothedCamX = THREE.MathUtils.lerp(this.smoothedCamX, this.busRoot.position.x, Math.min(1.0, dt * 11.5));
+          this.smoothedCamZ = THREE.MathUtils.lerp(this.smoothedCamZ, this.busRoot.position.z, Math.min(1.0, dt * 14.0));
+          this.smoothedFollowDist = THREE.MathUtils.lerp(this.smoothedFollowDist, desiredFollowDist, Math.min(1.0, dt * 7.5));
         }
 
         this.camera.position.set(
           this.smoothedCamX - Math.sin(this.smoothedCamYaw) * this.smoothedFollowDist,
           Math.max(1.2, this.busRoot.position.y + baseHeightY + userPitch * 3.0),
-          this.busRoot.position.z - Math.cos(this.smoothedCamYaw) * this.smoothedFollowDist
+          this.smoothedCamZ - Math.cos(this.smoothedCamYaw) * this.smoothedFollowDist
         );
 
         const lookAheadDist = isReversing ? -1.4 : ((isPortrait ? 7.2 : 5.5) + speedRatio * 4.0);
         const lookAheadY = isKekeVehicle ? 0.65 : isReversing ? 1.05 : (isPortrait ? 0.95 : 1.45);
         this.camera.lookAt(
-          this.smoothedCamX + Math.sin(this.busHeadingYaw) * lookAheadDist,
+          this.smoothedCamX + Math.sin(this.smoothedLookYaw) * lookAheadDist,
           this.busRoot.position.y + lookAheadY - (isBraking ? 0.1 : 0),
-          this.busRoot.position.z + Math.cos(this.busHeadingYaw) * lookAheadDist
+          this.smoothedCamZ + Math.cos(this.smoothedLookYaw) * lookAheadDist
         );
         this.updateCameraProjectionIfNeeded();
       } else if (params.cameraMode === 'CABIN_VIEW' || (params.cameraMode as any) === 'CABIN_1ST') {
@@ -13512,9 +13619,9 @@ export class ThreeDrivingEngine {
       const u = t.userData;
       if (!u) continue;
 
-      // Police cars only patrol at night; light night traffic enforcement
+      // Police cars only patrol at night during 50-50 active patrol nights
       const showVehicle = u.isPoliceTraffic
-        ? this.isNightMode
+        ? this.isNightMode && this.nightPoliceActive
         : !this.isNightMode || Boolean(u.nightActive);
       t.visible = showVehicle;
       if (!showVehicle) continue;
@@ -13980,6 +14087,55 @@ export class ThreeDrivingEngine {
           nl.intensity = 18;
         } else {
           nl.intensity = 0;
+        }
+      }
+    }
+
+    // 15d. Uniformed NURTW Union Enforcer Animation (Jogs up to driver window during active encounter)
+    if (this.nurtwEnforcers.length > 0 && this.busRoot) {
+      let chasingIdx = -1;
+      if (this.nurtwEncounterState.active) {
+        let bestDist = Infinity;
+        for (let i = 0; i < this.nurtwEnforcers.length; i++) {
+          const e = this.nurtwEnforcers[i];
+          if (e.isParkSupervisor) continue;
+          const d = Math.abs(e.baseZ - this.busRoot.position.z);
+          if (d < bestDist) {
+            bestDist = d;
+            chasingIdx = i;
+          }
+        }
+      }
+      const busPosX = this.busRoot.position.x;
+      const busPosZ = this.busRoot.position.z;
+      for (let i = 0; i < this.nurtwEnforcers.length; i++) {
+        const e = this.nurtwEnforcers[i];
+        const isChasing = i === chasingIdx;
+        const targetX = isChasing ? Math.min(-4.0, busPosX + (busPosX < 0 ? -1.85 : 1.85)) : e.baseX;
+        const targetZ = isChasing ? busPosZ + 0.45 : e.baseZ;
+        const dx = targetX - e.group.position.x;
+        const dz = targetZ - e.group.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.12) {
+          const moveSpeed = isChasing ? Math.min(dist / Math.max(dt, 0.008), 5.2) : Math.min(dist / Math.max(dt, 0.008), 3.4);
+          e.group.position.x += (dx / dist) * moveSpeed * dt;
+          e.group.position.z += (dz / dist) * moveSpeed * dt;
+          e.group.rotation.y = Math.atan2(dx, dz);
+          e.phase += dt * 11;
+          const legSwing = Math.sin(e.phase) * 0.48;
+          const ud = e.group.userData as { leftLeg?: THREE.Object3D; rightLeg?: THREE.Object3D; leftArm?: THREE.Object3D; rightArm?: THREE.Object3D };
+          if (ud.leftLeg) ud.leftLeg.rotation.x = legSwing;
+          if (ud.rightLeg) ud.rightLeg.rotation.x = -legSwing;
+          if (ud.leftArm) ud.leftArm.rotation.x = -legSwing * 0.65;
+          if (ud.rightArm) ud.rightArm.rotation.x = legSwing * 0.65;
+        } else {
+          const faceYaw = isChasing ? Math.atan2(busPosX - e.group.position.x, busPosZ - e.group.position.z) : e.baseRotY;
+          e.group.rotation.y = faceYaw;
+          e.phase += dt * 4.5;
+          const ud = e.group.userData as { leftLeg?: THREE.Object3D; rightLeg?: THREE.Object3D; leftArm?: THREE.Object3D; rightArm?: THREE.Object3D };
+          if (ud.leftLeg) ud.leftLeg.rotation.x = 0;
+          if (ud.rightLeg) ud.rightLeg.rotation.x = 0;
+          if (ud.rightArm) ud.rightArm.rotation.z = isChasing || e.isParkSupervisor ? -1.45 + Math.sin(e.phase) * 0.25 : 0;
         }
       }
     }
@@ -14697,16 +14853,19 @@ export class ThreeDrivingEngine {
       ctx.fillText('WC', wx, wy + 0.5);
     });
 
-    // Police Checkpoints (Visible Day & Night — Evade via Parallel Side Streets!)
-    this.policeCheckpoints.forEach((cp) => {
-      const dz = cp.z - mapZ;
-      if (dz < -45 || dz > 125) return;
-      const sy = cy - dz * pxPerMeter;
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(routeScreenX - 5, sy - 2, 5, 4);
-      ctx.fillStyle = '#3b82f6';
-      ctx.fillRect(routeScreenX, sy - 2, 5, 4);
-    });
+    // Police Checkpoints (Visible strictly on active 50-50 night patrol shifts)
+    if (isNight && this.nightPoliceActive) {
+      this.policeCheckpoints.forEach((cp) => {
+        if (!cp.activeThisNight || !cp.group.visible) return;
+        const dz = cp.z - mapZ;
+        if (dz < -45 || dz > 125) return;
+        const sy = cy - dz * pxPerMeter;
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(routeScreenX - 5, sy - 2, 5, 4);
+        ctx.fillStyle = '#3b82f6';
+        ctx.fillRect(routeScreenX, sy - 2, 5, 4);
+      });
+    }
 
     // Visible Traffic Vehicles & Rival NPC Buses
     this.trafficMeshes.forEach((tMesh) => {
@@ -15480,10 +15639,6 @@ export class ThreeDrivingEngine {
     roof.position.set(0.8, 5.25, 0);
     group.add(roof);
 
-    const interiorLight = new THREE.PointLight(0xfff1d6, 2.4, 24);
-    interiorLight.position.set(0.5, 4.4, 0);
-    group.add(interiorLight);
-
     // Threshold Zebra Welcome Strips & Interior Back Doorway Arch (matches IMG_7392_d22a862c.png)
     const archGlass = new THREE.Mesh(
       new THREE.PlaneGeometry(3.2, 3.6),
@@ -15702,10 +15857,6 @@ export class ThreeDrivingEngine {
         group.add(bulb);
       });
     }
-
-    const loungeGlow = new THREE.PointLight(0xfbbf24, 2.8, 26);
-    loungeGlow.position.set(0.2, 3.8, 0);
-    group.add(loungeGlow);
 
     // 3. L-Shaped Palm Wine & Beer Bar Counter + Bartender NPC + Gourds & Crates
     const barCounter = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.15, 7.6), warmWoodMat);
@@ -16322,16 +16473,14 @@ export class ThreeDrivingEngine {
     agentNpc.rotation.y = Math.PI / 2;
     group.add(agentNpc);
 
-    // Interior Lighting + Glowing Door Threshold Pad
-    const lobbyLight = new THREE.PointLight(0xe0e7ff, 2.2, 22);
-    lobbyLight.position.set(0.5, 4.1, 0);
+    // Glowing Door Threshold Pad
     const doorPad = new THREE.Mesh(
       new THREE.PlaneGeometry(2.2, 3.4),
       new THREE.MeshBasicMaterial({ color: 0x6366f1, transparent: true, opacity: 0.65 })
     );
     doorPad.rotation.x = -Math.PI / 2;
     doorPad.position.set(4.5, 0.048, 0);
-    group.add(lobbyLight, doorPad);
+    group.add(doorPad);
 
     // Layer-1 Mini-Map Beacon
     const miniPad = new THREE.Mesh(
@@ -16828,6 +16977,7 @@ export class ThreeDrivingEngine {
     this.cabinPassengerMeshes = [];
     this.policeCheckpoints = [];
     this.policeGuardMeshes = [];
+    this.nurtwEnforcers = [];
     this.bankQueueCustomers = [];
     this.mobileToiletZones = [];
     this.loungeZone = null;

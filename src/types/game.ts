@@ -377,6 +377,16 @@ export interface RoadsideShop {
   items: RoadsideShopItem[];
 }
 
+export interface FinanceLogEntry {
+  id: string;
+  title: string;
+  amount: number;
+  kind: 'CREDIT' | 'DEBIT';
+  time: string;
+  dayNumber: number;
+  category?: 'NURTW' | 'BANK' | 'BILL' | 'LOAN' | 'FUEL';
+}
+
 export interface GameState {
   screen: ScreenState;
   activeShift: ShiftConfig;
@@ -451,6 +461,10 @@ export interface GameState {
   isNightTrip: boolean;
   needsEndOfDayDeposit: boolean;
   isPaused: boolean;
+  dailyTicketPaid?: boolean;
+  dailyTicketPaidDay?: number;
+  financeLogs?: FinanceLogEntry[];
+  nextFuelPriceChangeDay?: number;
 }
 
 export type CabinEventType = 

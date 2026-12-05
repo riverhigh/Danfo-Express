@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   HouseTierId,
   BusModelId,
@@ -6,6 +6,7 @@ import {
   SaveSlotId,
   DrivingControlMode,
   JerrycanSlot,
+  FinanceLogEntry,
 } from '../types/game';
 
 export interface SaveData {
@@ -62,6 +63,11 @@ export interface SaveData {
   nextRentDueDay?: number;
   lastRentInterestDay?: number;
   rentInterestTotalNaira?: number;
+  dailyTicketPaid?: boolean;
+  dailyTicketPaidDay?: number;
+  financeLogs?: FinanceLogEntry[];
+  fuelStationPrices?: Record<string, number>;
+  nextFuelPriceChangeDay?: number;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -191,6 +197,11 @@ export const DEFAULT_SAVE: SaveData = {
   nextRentDueDay: 1,
   lastRentInterestDay: 1,
   rentInterestTotalNaira: 0,
+  dailyTicketPaid: false,
+  dailyTicketPaidDay: 0,
+  financeLogs: [],
+  fuelStationPrices: {},
+  nextFuelPriceChangeDay: 2,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -390,6 +401,50 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.rentInterestTotalNaira === 'number' && Number.isFinite(parsed.rentInterestTotalNaira)
         ? Math.max(0, Math.round(parsed.rentInterestTotalNaira))
         : 0,
+    dailyTicketPaidDay:
+      typeof parsed.dailyTicketPaidDay === 'number' && Number.isFinite(parsed.dailyTicketPaidDay)
+        ? Math.max(0, Math.round(parsed.dailyTicketPaidDay))
+        : 0,
+    dailyTicketPaid: (() => {
+      const safeDay =
+        typeof parsed.dayNumber === 'number' && Number.isFinite(parsed.dayNumber) && parsed.dayNumber >= 1
+          ? Math.round(parsed.dayNumber)
+          : 1;
+      const ticketDay =
+        typeof parsed.dailyTicketPaidDay === 'number' && Number.isFinite(parsed.dailyTicketPaidDay)
+          ? Math.round(parsed.dailyTicketPaidDay)
+          : 0;
+      return Boolean(parsed.dailyTicketPaid) && ticketDay === safeDay;
+    })(),
+    financeLogs: Array.isArray(parsed.financeLogs)
+      ? parsed.financeLogs
+          .filter((entry: any) => entry && typeof entry.title === 'string' && typeof entry.amount === 'number')
+          .slice(0, 40)
+          .map((entry: any, idx: number): FinanceLogEntry => ({
+            id: typeof entry.id === 'string' && entry.id ? entry.id : `log-${idx}-${Date.now()}`,
+            title: String(entry.title).slice(0, 90),
+            amount: Math.max(0, Math.round(entry.amount)),
+            kind: entry.kind === 'CREDIT' ? 'CREDIT' : 'DEBIT',
+            time: typeof entry.time === 'string' && entry.time ? entry.time : '08:00 AM',
+            dayNumber:
+              typeof entry.dayNumber === 'number' && Number.isFinite(entry.dayNumber)
+                ? Math.max(1, Math.round(entry.dayNumber))
+                : 1,
+            category: entry.category,
+          }))
+      : [],
+    fuelStationPrices:
+      parsed.fuelStationPrices && typeof parsed.fuelStationPrices === 'object'
+        ? Object.fromEntries(
+            Object.entries(parsed.fuelStationPrices)
+              .filter(([, val]) => typeof val === 'number' && Number.isFinite(val) && val > 0)
+              .map(([k, val]) => [k, Math.round(val as number)])
+          )
+        : {},
+    nextFuelPriceChangeDay:
+      typeof parsed.nextFuelPriceChangeDay === 'number' && Number.isFinite(parsed.nextFuelPriceChangeDay)
+        ? Math.max(1, Math.round(parsed.nextFuelPriceChangeDay))
+        : 2,
   };
 }
 
@@ -438,14 +493,45 @@ export interface NewGameSlotPayload {
 export function useGameSave() {
   const [slots, setSlots] = useState<SaveSlotsMap>(() => readInitialSlots());
   const [activeSlotId, setActiveSlotId] = useState<SaveSlotId | null>(null);
+  const slotsRef = useRef<SaveSlotsMap>(slots);
+  slotsRef.current = slots;
 
   useEffect(() => {
-    try {
-      localStorage.setItem(SLOTS_KEY, JSON.stringify(slots));
-    } catch (e) {
-      console.error('Failed to persist save slots', e);
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(SLOTS_KEY, JSON.stringify(slotsRef.current));
+      } catch (e) {
+        console.error('Failed to persist save slots', e);
+      }
+    }, 1200);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [slots]);
+
+  useEffect(() => {
+    const flushNow = () => {
+      try {
+        localStorage.setItem(SLOTS_KEY, JSON.stringify(slotsRef.current));
+      } catch (e) {
+        console.error('Failed to flush save slots', e);
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushNow();
+      }
+    };
+    window.addEventListener('beforeunload', flushNow);
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      flushNow();
+      window.removeEventListener('beforeunload', flushNow);
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
 
   const saveData: SaveData = (activeSlotId && slots[activeSlotId]) || DEFAULT_SAVE;
 

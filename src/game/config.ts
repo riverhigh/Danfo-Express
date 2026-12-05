@@ -2425,4 +2425,114 @@ export const PLAYER_OUTFITS: import('../types/game').PlayerOutfit[] = [
   },
 ];
 
+// ==========================================
+// NURTW / MOTOR PARK UNION & ASSOCIATION FARES
+// ==========================================
+export const NURTW_MAJOR_PARK_UIDS = new Set<string>([
+  'bustop-00-motor-park-terminal', // Ikeja Central Motor Park (Bay 02)
+  'bustop-10-oshodi',             // Oshodi Underbridge Terminal
+  'bustop-57-obalende',           // Obalende Underbridge
+  'bustop-tmb-obalende',          // Obalende (3rd Mainland Exit)
+]);
 
+export const NURTW_ENFORCER_STOP_Z_LIST = [700, 1100, 1500, 1900, 2400, 3900, 4700, 5700];
+
+export function getDailyNurtwTicketCost(busId: string): number {
+  return busId === 'KEKE_NAPEP' ? 300 : 800;
+}
+
+export function getAssociationStopFare(
+  stop: import('../types/game').JunctionStop,
+  destStop?: import('../types/game').JunctionStop | null
+): number {
+  const baseFare = Math.max(150, Math.round((stop.averageFare || 300) / 50) * 50);
+  if (!destStop) return baseFare;
+  const distMeters = Math.abs((destStop.distanceMarkerMeters || 0) - (stop.distanceMarkerMeters || 0));
+  if (distMeters >= 2000) return Math.min(1200, Math.round((baseFare + 250) / 50) * 50);
+  if (distMeters >= 1000) return Math.min(1000, Math.round((baseFare + 150) / 50) * 50);
+  if (distMeters >= 450) return Math.min(800, Math.round((baseFare + 50) / 50) * 50);
+  return baseFare;
+}
+
+export function getParkBayLoadingFee(
+  stop: import('../types/game').JunctionStop,
+  busId: string
+): number {
+  const stdFare = getAssociationStopFare(stop);
+  return busId === 'KEKE_NAPEP'
+    ? Math.max(200, Math.min(400, stdFare))
+    : Math.max(300, Math.min(600, stdFare));
+}
+
+const FUEL_CADENCE_GAPS = [1, 1, 2, 2, 5, 6, 7];
+
+export function evaluateFuelPricesForDay(
+  dayNumber: number,
+  stations: import('../types/game').GasStationBay[],
+  nextChangeDay?: number,
+  savedPrices?: Record<string, number>
+): {
+  stations: import('../types/game').GasStationBay[];
+  nextChangeDay: number;
+  changed: boolean;
+  isScarcity: boolean;
+  avgPrice: number;
+} {
+  const safeDay = Math.max(1, Math.floor(dayNumber || 1));
+  const baselineStations = stations.map((st) => {
+    const saved = savedPrices && typeof savedPrices[st.id] === 'number' ? savedPrices[st.id] : undefined;
+    return saved && saved > 0 ? { ...st, fuelPricePerLiter: saved } : { ...st };
+  });
+
+  const effectiveNext =
+    typeof nextChangeDay === 'number' && Number.isFinite(nextChangeDay) && nextChangeDay >= 1
+      ? Math.round(nextChangeDay)
+      : safeDay + 2;
+
+  if (safeDay < effectiveNext) {
+    const avg = Math.round(
+      baselineStations.reduce((sum, st) => sum + st.fuelPricePerLiter, 0) /
+        Math.max(1, baselineStations.length)
+    );
+    return {
+      stations: baselineStations,
+      nextChangeDay: effectiveNext,
+      changed: false,
+      isScarcity: avg > NORMAL_MAX_FUEL_PRICE_PER_LITER,
+      avgPrice: avg,
+    };
+  }
+
+  // Trigger a realistic pump price adjustment once every 1, 2, or 5-7 in-game days
+  const isScarcity = Math.random() < 0.24;
+  const bandMin = isScarcity ? 1450 : MIN_FUEL_PRICE_PER_LITER;
+  const bandMax = isScarcity ? SCARCITY_MAX_FUEL_PRICE_PER_LITER : NORMAL_MAX_FUEL_PRICE_PER_LITER;
+  const marketAnchor = Math.round((bandMin + Math.random() * (bandMax - bandMin)) / 50) * 50;
+
+  const updatedStations = baselineStations.map((st, idx) => {
+    const brandOffset = (idx - 1) * (isScarcity ? 100 : 50);
+    const jitter = Math.round(((Math.random() - 0.5) * (isScarcity ? 200 : 100)) / 50) * 50;
+    const price = Math.max(
+      MIN_FUEL_PRICE_PER_LITER,
+      Math.min(SCARCITY_MAX_FUEL_PRICE_PER_LITER, marketAnchor + brandOffset + jitter)
+    );
+    return {
+      ...st,
+      fuelPricePerLiter: price,
+    };
+  });
+
+  const nextGap = FUEL_CADENCE_GAPS[Math.floor(Math.random() * FUEL_CADENCE_GAPS.length)];
+  const avgPrice = Math.round(
+    updatedStations.reduce((sum, st) => sum + st.fuelPricePerLiter, 0) /
+      Math.max(1, updatedStations.length)
+  );
+
+  return {
+    stations: updatedStations,
+    nextChangeDay: safeDay + nextGap,
+    changed: true,
+    isScarcity,
+    avgPrice,
+  };
+}

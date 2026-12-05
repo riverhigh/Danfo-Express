@@ -106,6 +106,31 @@ export class RoadManager {
   private sharedLampPoleGeo: THREE.CylinderGeometry;
   private sharedLampArmGeo: THREE.BoxGeometry;
   private sharedLampBulbGeo: THREE.BoxGeometry;
+  private sharedYellowBasicMat: THREE.MeshBasicMaterial;
+  private sharedWhiteBasicMat: THREE.MeshBasicMaterial;
+  private sharedGreenMMMat: THREE.MeshBasicMaterial;
+  private sharedCyanMMMat: THREE.MeshBasicMaterial;
+  private sharedClockGlowMat: THREE.MeshBasicMaterial;
+  private sharedDarkSteelMat: THREE.MeshStandardMaterial;
+  private sharedCanopyGlassMat: THREE.MeshStandardMaterial;
+  private sharedWindscreenGlassMat: THREE.MeshStandardMaterial;
+  private sharedYellowAccentMat: THREE.MeshStandardMaterial;
+  private sharedGrassIslandMat: THREE.MeshStandardMaterial;
+  private sharedClockTowerMat: THREE.MeshStandardMaterial;
+  private sharedSpireGoldMat: THREE.MeshStandardMaterial;
+  private sharedFlagGreenMat: THREE.MeshStandardMaterial;
+  private sharedRedTruckMat: THREE.MeshStandardMaterial;
+  private sharedTrailerMat: THREE.MeshStandardMaterial;
+  private sharedBlueCarMat: THREE.MeshStandardMaterial;
+  private sharedSkinBrownMat: THREE.MeshStandardMaterial;
+  private sharedExpresswayPlaneGeo: THREE.PlaneGeometry;
+  private sharedSideStreetPlaneGeo: THREE.PlaneGeometry;
+  private sharedCrossApronGeo: THREE.PlaneGeometry;
+  private sharedRampApronGeo: THREE.PlaneGeometry;
+  private sharedZebraGeo: THREE.PlaneGeometry;
+  private sharedBayHatchGeo: THREE.PlaneGeometry;
+  private sharedBaySlabGeo: THREE.PlaneGeometry;
+  private sharedBayTaperGeo: THREE.PlaneGeometry;
   private isNightMode: boolean = false;
 
   private currentCorridor: StreetCorridor = 'MAIN_EXPRESSWAY';
@@ -233,6 +258,45 @@ export class RoadManager {
     this.sharedLampPoleGeo = new THREE.CylinderGeometry(0.06, 0.085, 4.8, 8);
     this.sharedLampArmGeo = new THREE.BoxGeometry(1.15, 0.07, 0.09);
     this.sharedLampBulbGeo = new THREE.BoxGeometry(0.44, 0.13, 0.25);
+
+    this.sharedYellowBasicMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    this.sharedWhiteBasicMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    this.sharedGreenMMMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+    this.sharedCyanMMMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    this.sharedClockGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    this.sharedDarkSteelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
+    this.sharedCanopyGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      metalness: 0.25,
+      roughness: 0.1,
+      transparent: true,
+      opacity: 0.45,
+    });
+    this.sharedWindscreenGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      roughness: 0.08,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.28,
+    });
+    this.sharedYellowAccentMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+    this.sharedGrassIslandMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 });
+    this.sharedClockTowerMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
+    this.sharedSpireGoldMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.6 });
+    this.sharedFlagGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.5 });
+    this.sharedRedTruckMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 });
+    this.sharedTrailerMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 });
+    this.sharedBlueCarMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 });
+    this.sharedSkinBrownMat = new THREE.MeshStandardMaterial({ color: 0x451a03 });
+
+    this.sharedExpresswayPlaneGeo = new THREE.PlaneGeometry(28.0, RoadManager.TILE_SIZE);
+    this.sharedSideStreetPlaneGeo = new THREE.PlaneGeometry(10.5, RoadManager.TILE_SIZE);
+    this.sharedCrossApronGeo = new THREE.PlaneGeometry(20, 24);
+    this.sharedRampApronGeo = new THREE.PlaneGeometry(18.5, 26.0);
+    this.sharedZebraGeo = new THREE.PlaneGeometry(0.85, 3.2);
+    this.sharedBayHatchGeo = new THREE.PlaneGeometry(0.35, 4.2);
+    this.sharedBaySlabGeo = new THREE.PlaneGeometry(5.2, 34.0);
+    this.sharedBayTaperGeo = new THREE.PlaneGeometry(5.2, 10.0);
 
     // Initial pre-warm of tiles around starting point (including -150m mirror buffer behind z=0)
     this.update(0, 0);
@@ -752,9 +816,8 @@ export class RoadManager {
     };
 
     // Base raycastable road surface mesh (28m wide two-way expressway)
-    const roadWidth = gridX === 0 ? 28.0 : 10.5;
     const roadSurfaceMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(roadWidth, tileLen),
+      gridX === 0 ? this.sharedExpresswayPlaneGeo : this.sharedSideStreetPlaneGeo,
       gridX === 0 ? this.sharedAsphaltMat : this.sharedSideStreetMat
     );
     roadSurfaceMesh.rotation.x = -Math.PI / 2;
@@ -781,7 +844,7 @@ export class RoadManager {
         // Satellite Mini-Map Layer-1 Turnoff Strip
         const mmConnector = new THREE.Mesh(
           new THREE.PlaneGeometry(18, 6),
-          new THREE.MeshBasicMaterial({ color: 0x22c55e })
+          this.sharedGreenMMMat
         );
         mmConnector.rotation.x = -Math.PI / 2;
         mmConnector.position.set(dirSign * 16.5, 0.28, 0);
@@ -791,7 +854,7 @@ export class RoadManager {
         // Glowing Turn Arrows on road
         const arrowMesh = new THREE.Mesh(
           new THREE.ConeGeometry(0.85, 2.2, 3),
-          new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+          this.sharedYellowBasicMat
         );
         arrowMesh.rotation.x = Math.PI / 2;
         arrowMesh.rotation.z = -dirSign * (Math.PI / 3);
@@ -826,7 +889,7 @@ export class RoadManager {
         // 4-Way Crossroad Aprons on BOTH Left (+X) and Right (-X)
         [-1, 1].forEach((dirSign) => {
           const crossArm = new THREE.Mesh(
-            new THREE.PlaneGeometry(20, 24),
+            this.sharedCrossApronGeo,
             this.sharedSideStreetMat
           );
           crossArm.rotation.x = -Math.PI / 2;
@@ -835,7 +898,7 @@ export class RoadManager {
 
           const mmCross = new THREE.Mesh(
             new THREE.PlaneGeometry(18, 6.5),
-            new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+            this.sharedCyanMMMat
           );
           mmCross.rotation.x = -Math.PI / 2;
           mmCross.position.set(dirSign * 17.5, 0.28, 0);
@@ -856,8 +919,8 @@ export class RoadManager {
         // White Zebra Crossing Stripes across 28m intersection
         for (let zx = -12; zx <= 12; zx += 1.8) {
           const stripe = new THREE.Mesh(
-            new THREE.PlaneGeometry(0.85, 3.2),
-            new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+            this.sharedZebraGeo,
+            this.sharedWhiteBasicMat
           );
           stripe.rotation.x = -Math.PI / 2;
           stripe.position.set(zx, 0.04, -12);
@@ -895,7 +958,7 @@ export class RoadManager {
         const islandRadius = 3.1;
         const grassIsland = new THREE.Mesh(
           new THREE.CylinderGeometry(islandRadius, islandRadius + 0.2, 0.34, 24),
-          new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 })
+          this.sharedGrassIslandMat
         );
         grassIsland.position.set(0, 0.17, 0);
         group.add(grassIsland);
@@ -923,13 +986,13 @@ export class RoadManager {
 
         const clockTower = new THREE.Mesh(
           new THREE.BoxGeometry(1.3, 2.8, 1.3),
-          new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 })
+          this.sharedClockTowerMat
         );
         clockTower.position.set(0, 2.2, 0);
         group.add(clockTower);
 
         // Clock Faces on 4 sides
-        const clockMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        const clockMat = this.sharedClockGlowMat;
         [-0.67, 0.67].forEach((cx) => {
           const face = new THREE.Mesh(new THREE.CircleGeometry(0.36, 14), clockMat);
           face.position.set(cx, 2.9, 0);
@@ -946,14 +1009,14 @@ export class RoadManager {
         // Golden Obelisk Spire & Green-White-Green Nigerian Flag Ribbon
         const spire = new THREE.Mesh(
           new THREE.CylinderGeometry(0.12, 0.5, 2.5, 4),
-          new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.6 })
+          this.sharedSpireGoldMat
         );
         spire.position.set(0, 5.05, 0);
         group.add(spire);
 
         const flagRibbon = new THREE.Mesh(
           new THREE.BoxGeometry(1.4, 0.25, 1.4),
-          new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.5 })
+          this.sharedFlagGreenMat
         );
         flagRibbon.position.set(0, 3.7, 0);
         group.add(flagRibbon);
@@ -1011,7 +1074,7 @@ export class RoadManager {
           // Plantain / fruit crates on table
           const crate = new THREE.Mesh(
             new THREE.BoxGeometry(0.65, 0.35, 0.8),
-            new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.9 })
+            this.sharedYellowAccentMat
           );
           crate.position.set(st.x, 0.95, st.z);
           group.add(crate);
@@ -1023,12 +1086,12 @@ export class RoadManager {
         kekeGroup.rotation.y = -Math.PI / 6;
         const kekeBody = new THREE.Mesh(
           new THREE.BoxGeometry(1.4, 1.3, 2.4),
-          new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 })
+          this.sharedYellowAccentMat
         );
         kekeBody.position.y = 0.85;
         const kekeCanopy = new THREE.Mesh(
           new THREE.BoxGeometry(1.35, 0.2, 2.2),
-          new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.8 })
+          this.sharedGrillMetalMat
         );
         kekeCanopy.position.y = 1.6;
         kekeGroup.add(kekeBody, kekeCanopy);
@@ -1040,18 +1103,18 @@ export class RoadManager {
           hawker.position.set(hx, 0, idx === 0 ? -15 : 15);
           const body = new THREE.Mesh(
             new THREE.CylinderGeometry(0.25, 0.3, 1.4, 8),
-            new THREE.MeshStandardMaterial({ color: idx === 0 ? 0xd97706 : 0x2563eb })
+            idx === 0 ? this.sharedSpireGoldMat : this.sharedBlueCarMat
           );
           body.position.y = 0.7;
           const head = new THREE.Mesh(
             new THREE.SphereGeometry(0.18, 8, 8),
-            new THREE.MeshStandardMaterial({ color: 0x451a03 })
+            this.sharedSkinBrownMat
           );
           head.position.y = 1.5;
           // Gala Sausage roll & drink tray on head
           const tray = new THREE.Mesh(
             new THREE.CylinderGeometry(0.48, 0.48, 0.08, 12),
-            new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.6 })
+            this.sharedSpireGoldMat
           );
           tray.position.y = 1.72;
           hawker.add(body, head, tray);
@@ -1137,12 +1200,12 @@ export class RoadManager {
         truckGroup.position.set(-6.0, bridgeHeight + 0.56, -2.5);
         const truckCab = new THREE.Mesh(
           new THREE.BoxGeometry(2.4, 2.2, 2.0),
-          new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 })
+          this.sharedRedTruckMat
         );
         truckCab.position.set(-2.0, 1.1, 0);
         const truckTrailer = new THREE.Mesh(
           new THREE.BoxGeometry(6.5, 2.8, 2.2),
-          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 })
+          this.sharedTrailerMat
         );
         truckTrailer.position.set(2.8, 1.4, 0);
         truckGroup.add(truckCab, truckTrailer);
@@ -1150,7 +1213,7 @@ export class RoadManager {
 
         const carMesh = new THREE.Mesh(
           new THREE.BoxGeometry(3.6, 1.2, 1.6),
-          new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 })
+          this.sharedBlueCarMat
         );
         carMesh.position.set(8.5, bridgeHeight + 1.2, 2.2);
         group.add(carMesh);
@@ -1158,7 +1221,7 @@ export class RoadManager {
         // 4. Ground-Level Curving On-Ramps and Off-Ramps (Connecting to service lanes)
         [-1, 1].forEach((dirSign) => {
           const rampApron = new THREE.Mesh(
-            new THREE.PlaneGeometry(18.5, 26.0),
+            this.sharedRampApronGeo,
             this.sharedSideStreetMat
           );
           rampApron.rotation.x = -Math.PI / 2;
@@ -1216,7 +1279,7 @@ export class RoadManager {
         // 6. White Stop Line across the 28m tarmac
         const stopLine = new THREE.Mesh(
           new THREE.PlaneGeometry(27.0, 0.8),
-          new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+          this.sharedWhiteBasicMat
         );
         stopLine.rotation.x = -Math.PI / 2;
         stopLine.position.set(0, 0.045, -13.5);
@@ -1263,7 +1326,7 @@ export class RoadManager {
 
         // 1. Indented Bus Bay Asphalt Slab
         const baySlab = new THREE.Mesh(
-          new THREE.PlaneGeometry(bayWidth, bayLength),
+          this.sharedBaySlabGeo,
           this.sharedAsphaltMat
         );
         baySlab.rotation.x = -Math.PI / 2;
@@ -1272,7 +1335,7 @@ export class RoadManager {
 
         // 2. Deceleration Entry Taper (tapering from 14m to bay)
         const entryTaper = new THREE.Mesh(
-          new THREE.PlaneGeometry(bayWidth, 10.0),
+          this.sharedBayTaperGeo,
           this.sharedAsphaltMat
         );
         entryTaper.rotation.x = -Math.PI / 2;
@@ -1282,7 +1345,7 @@ export class RoadManager {
 
         // 3. Acceleration Merge Exit Taper
         const exitTaper = new THREE.Mesh(
-          new THREE.PlaneGeometry(bayWidth, 10.0),
+          this.sharedBayTaperGeo,
           this.sharedAsphaltMat
         );
         exitTaper.rotation.x = -Math.PI / 2;
@@ -1293,8 +1356,8 @@ export class RoadManager {
         // 4. Yellow Diagonal Hazard Hatch Markings on Bay Tarmac
         for (let hz = -12; hz <= 12; hz += 4.5) {
           const hatch = new THREE.Mesh(
-            new THREE.PlaneGeometry(0.35, 4.2),
-            new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+            this.sharedBayHatchGeo,
+            this.sharedYellowBasicMat
           );
           hatch.rotation.x = -Math.PI / 2;
           hatch.rotation.z = 0.65;
@@ -1315,14 +1378,14 @@ export class RoadManager {
 
         const tactileStrip = new THREE.Mesh(
           new THREE.PlaneGeometry(0.28, 21.0),
-          new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+          this.sharedYellowBasicMat
         );
         tactileStrip.rotation.x = -Math.PI / 2;
         tactileStrip.position.set(-1.42, 0.305, 0);
         shelterGroup.add(tactileStrip);
 
-        const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
-        const bollardBandMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+        const steelMat = this.sharedDarkSteelMat;
+        const bollardBandMat = this.sharedYellowBasicMat;
         [-8.5, -5.1, -1.7, 1.7, 5.1, 8.5].forEach((bz) => {
           const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.85, 8), steelMat);
           bollard.position.set(-1.3, 0.72, bz);
@@ -1333,7 +1396,7 @@ export class RoadManager {
 
         const canopyFrame = new THREE.Mesh(
           new THREE.BoxGeometry(3.4, 0.16, 18.0),
-          new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.65, roughness: 0.3 })
+          this.sharedDarkSteelMat
         );
         canopyFrame.position.set(0.1, 3.35, 0);
         canopyFrame.rotation.z = -0.04;
@@ -1341,13 +1404,7 @@ export class RoadManager {
 
         const canopyGlass = new THREE.Mesh(
           new THREE.BoxGeometry(2.8, 0.07, 16.5),
-          new THREE.MeshStandardMaterial({
-            color: 0x38bdf8,
-            metalness: 0.25,
-            roughness: 0.1,
-            transparent: true,
-            opacity: 0.45,
-          })
+          this.sharedCanopyGlassMat
         );
         canopyGlass.position.set(-0.05, 3.4, 0);
         canopyGlass.rotation.z = -0.04;
@@ -1355,14 +1412,14 @@ export class RoadManager {
 
         const fascia = new THREE.Mesh(
           new THREE.BoxGeometry(0.15, 0.18, 18.0),
-          new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 })
+          this.sharedYellowAccentMat
         );
         fascia.position.set(-1.55, 3.3, 0);
         shelterGroup.add(fascia);
 
         const ledSoffit = new THREE.Mesh(
           new THREE.BoxGeometry(0.14, 0.05, 16.5),
-          new THREE.MeshBasicMaterial({ color: 0xfef08a })
+          this.sharedClockGlowMat
         );
         ledSoffit.position.set(-0.85, 3.24, 0);
         shelterGroup.add(ledSoffit);
@@ -1378,13 +1435,7 @@ export class RoadManager {
 
         const backWindscreen = new THREE.Mesh(
           new THREE.BoxGeometry(0.08, 2.1, 15.0),
-          new THREE.MeshStandardMaterial({
-            color: 0x7dd3fc,
-            roughness: 0.08,
-            metalness: 0.2,
-            transparent: true,
-            opacity: 0.28,
-          })
+          this.sharedWindscreenGlassMat
         );
         backWindscreen.position.set(1.5, 1.45, 0);
         shelterGroup.add(backWindscreen);
@@ -1433,8 +1484,8 @@ export class RoadManager {
 
         // Mini-map layer-1 beacon
         const mmBay = new THREE.Mesh(
-          new THREE.PlaneGeometry(bayWidth, bayLength),
-          new THREE.MeshBasicMaterial({ color: 0x22c55e })
+          this.sharedBaySlabGeo,
+          this.sharedGreenMMMat
         );
         mmBay.rotation.x = -Math.PI / 2;
         mmBay.position.set(bayCenterX, 0.35, 0);
@@ -1658,6 +1709,14 @@ export class RoadManager {
       this.sharedLampPoleGeo,
       this.sharedLampArmGeo,
       this.sharedLampBulbGeo,
+      this.sharedExpresswayPlaneGeo,
+      this.sharedSideStreetPlaneGeo,
+      this.sharedCrossApronGeo,
+      this.sharedRampApronGeo,
+      this.sharedZebraGeo,
+      this.sharedBayHatchGeo,
+      this.sharedBaySlabGeo,
+      this.sharedBayTaperGeo,
     ]);
     const sharedMats = new Set<THREE.Material>([
       this.sharedAsphaltMat,
@@ -1673,6 +1732,23 @@ export class RoadManager {
       this.sharedLampPoleMat,
       this.sharedLampGlowMat,
       this.sharedLampPoolMat,
+      this.sharedYellowBasicMat,
+      this.sharedWhiteBasicMat,
+      this.sharedGreenMMMat,
+      this.sharedCyanMMMat,
+      this.sharedClockGlowMat,
+      this.sharedDarkSteelMat,
+      this.sharedCanopyGlassMat,
+      this.sharedWindscreenGlassMat,
+      this.sharedYellowAccentMat,
+      this.sharedGrassIslandMat,
+      this.sharedClockTowerMat,
+      this.sharedSpireGoldMat,
+      this.sharedFlagGreenMat,
+      this.sharedRedTruckMat,
+      this.sharedTrailerMat,
+      this.sharedBlueCarMat,
+      this.sharedSkinBrownMat,
       ...this.sharedTarpMats,
       ...this.sharedAbegShopMats,
     ]);
@@ -1745,6 +1821,31 @@ export class RoadManager {
     this.sharedLampPoleGeo.dispose();
     this.sharedLampArmGeo.dispose();
     this.sharedLampBulbGeo.dispose();
+    this.sharedExpresswayPlaneGeo.dispose();
+    this.sharedSideStreetPlaneGeo.dispose();
+    this.sharedCrossApronGeo.dispose();
+    this.sharedRampApronGeo.dispose();
+    this.sharedZebraGeo.dispose();
+    this.sharedBayHatchGeo.dispose();
+    this.sharedBaySlabGeo.dispose();
+    this.sharedBayTaperGeo.dispose();
+    this.sharedYellowBasicMat.dispose();
+    this.sharedWhiteBasicMat.dispose();
+    this.sharedGreenMMMat.dispose();
+    this.sharedCyanMMMat.dispose();
+    this.sharedClockGlowMat.dispose();
+    this.sharedDarkSteelMat.dispose();
+    this.sharedCanopyGlassMat.dispose();
+    this.sharedWindscreenGlassMat.dispose();
+    this.sharedYellowAccentMat.dispose();
+    this.sharedGrassIslandMat.dispose();
+    this.sharedClockTowerMat.dispose();
+    this.sharedSpireGoldMat.dispose();
+    this.sharedFlagGreenMat.dispose();
+    this.sharedRedTruckMat.dispose();
+    this.sharedTrailerMat.dispose();
+    this.sharedBlueCarMat.dispose();
+    this.sharedSkinBrownMat.dispose();
     this.sharedTarpMats.forEach((m) => m.dispose());
     this.sharedAbegShopMats.forEach((m) => m.dispose());
   }
