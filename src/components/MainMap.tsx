@@ -29,8 +29,9 @@ const LAGOS_LOCATIONS: MapLocation[] = [
   { id: 'junction-ojuelegba', name: 'Ojuelegba', label: 'JUNCTION', icon: '📍', x: 52, y: 60, type: 'JUNCTION', description: 'The heart of Lagos streets. Busy crossroads.', color: 'bg-sky-400' },
   { id: 'junction-yaba', name: 'Yaba', label: 'JUNCTION', icon: '📍', x: 55, y: 55, type: 'JUNCTION', description: 'Tech hub area. Students and workers commute here.', color: 'bg-sky-400' },
   { id: 'gas-oando', name: 'Oando Filling Station', label: 'FUEL', icon: '⛽', x: 30, y: 48, type: 'GAS_STATION', description: 'Cheaper diesel. Sometimes has long queues.', color: 'bg-orange-400' },
-  { id: 'junction-bridge', name: 'Third Mainland Bridge', label: 'JUNCTION', icon: '🌉', x: 65, y: 48, type: 'JUNCTION', description: 'Lagos longest bridge. 80km/h. High speed route to Island.', color: 'bg-sky-400' },
-  { id: 'junction-vi', name: 'Victoria Island', label: 'JUNCTION', icon: '🏢', x: 72, y: 68, type: 'JUNCTION', description: 'Business district. Premium fares, but strict LASTMA.', color: 'bg-sky-400' },
+  { id: 'junction-bridge', name: 'Third Mainland Bridge', label: 'JUNCTION', icon: '🌉', x: 65, y: 48, type: 'JUNCTION', description: 'Open via Oworonshoki ramp (2020m)! 80 km/h elevated Lagoon highway past Makoko to Island. Keke Napep banned.', color: 'bg-sky-400' },
+  { id: 'junction-obalende', name: 'Obalende (3rd Mainland Exit)', label: 'JUNCTION', icon: '🏛️', x: 68, y: 60, type: 'JUNCTION', description: 'Island interchange & bus terminal (5660m) right below Third Mainland Bridge.', color: 'bg-emerald-400' },
+  { id: 'junction-vi', name: 'Victoria Island', label: 'JUNCTION', icon: '🏢', x: 74, y: 69, type: 'JUNCTION', description: 'Falomo Bridge & Eko Hotel terminus (5860m) with return loop back to Mainland. Premium Island fares!', color: 'bg-sky-400' },
 ];
 
 interface MainMapProps {

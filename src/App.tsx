@@ -3426,6 +3426,18 @@ export default function App() {
           } else if (loc.type === 'TOILET') {
             addFeedMessage('🚽 GPS NOTE: Clean Roadside Mobile Toilets are stationed at 155m, 640m, 1040m & 2230m on the Right (-X) curb!');
             return;
+          } else if (loc.id === 'junction-bridge') {
+            addFeedMessage('🌉 GPS ROUTE: Drive north to Oworonshoki Interchange (2020m) and turn Left (+X) onto Third Mainland Bridge (80 km/h — no Keke!).');
+            return;
+          } else if (loc.id === 'junction-obalende') {
+            addFeedMessage('🏛️ GPS ROUTE: Merge onto Third Mainland Bridge at 2020m, cruise 3.3 km over Lagos Lagoon, and keep Left past Adeniji Adele for Obalende (5660m)!');
+            return;
+          } else if (loc.id === 'junction-vi') {
+            addFeedMessage('🏢 GPS ROUTE: Take Third Mainland Bridge (2020m) south past Obalende & over Falomo Bridge to Victoria Island / Eko Hotel (5860m)!');
+            return;
+          } else if (loc.id === 'park-cms') {
+            addFeedMessage('🚌 GPS ROUTE: Continue south along the expressway or exit Third Mainland Bridge right at Adeniji Adele (5500m) toward CMS Marina Terminal!');
+            return;
           }
           addFeedMessage(`📍 Selected ${loc.name}`);
         }}

@@ -26,6 +26,8 @@ import {
   createMobileToiletSignTexture,
   createLicensePlateTexture,
   createAirportGantrySignTexture,
+  createLagoonWaterTexture,
+  createSpeedLimitSignTexture,
   isSharedCachedTexture
 } from './textures';
 import { getCustomBillboards, createBillboardTexture, BillboardAd } from '../billboards';
@@ -100,6 +102,7 @@ export interface SceneUpdateParams {
   unlockedHouses?: string[];
   isPouringJerrycan?: boolean;
   isStoryMode?: boolean;
+  rushHourMode?: 'MORNING_ISLAND' | 'EVENING_MAINLAND' | 'NONE';
 }
 
 export class ThreeDrivingEngine {
@@ -249,6 +252,10 @@ export class ThreeDrivingEngine {
     runwayX: number;
     strobeMats: THREE.MeshBasicMaterial[];
   }> = [];
+  private thirdMainlandGroup: THREE.Group | null = null;
+  private thirdMainlandWaterTex: THREE.CanvasTexture | null = null;
+  private bridgeMedianLightBulbMat: THREE.MeshStandardMaterial | null = null;
+  private makokoLanternMat: THREE.MeshStandardMaterial | null = null;
   private renderer: THREE.WebGLRenderer;
 
   // High-Performance Rapier.js (WASM) Physics Engine & Vehicle Controller
@@ -890,12 +897,46 @@ export class ThreeDrivingEngine {
     ) {
       return x >= -26.8 && x <= -18.2 ? 0.03 : 0.015;
     }
-    // 5c. 3rd Mainland Bridge locked off-ramp aprons
-    if (
-      (x <= -13.0 && Math.abs(z - 600) <= 15) ||
-      (x >= 13.0 && Math.abs(z - 2020) <= 15)
-    ) {
+    // 5c. Gbagada Service Spur apron (z=600 -X) + Open Third Mainland Bridge Corridor (+X / East Lagoon)
+    if (x <= -13.0 && Math.abs(z - 600) <= 15) {
       return 0.03;
+    }
+    if (x >= 13.0 && z >= 1995 && z <= 5960) {
+      // Oworonshoki Mainland Entry/Exit Ramp: (x=14, z=2020, y=0.02) -> (x=74.2, z=2160, y=6.50)
+      if (x <= 74.2 && z >= 1995 && z <= 2190) {
+        const rampCenterZ = 2020 + ((x - 14) / 60.2) * 140;
+        if (Math.abs(z - rampCenterZ) <= 22) {
+          const t = THREE.MathUtils.clamp((x - 14) / 60.2, 0, 1);
+          return 0.02 + (3 * t * t - 2 * t * t * t) * 6.48;
+        }
+      }
+      // Adeniji Adele / CMS Island Exit Ramp: (x=74.2, z=5500, y=6.50) -> (x=14, z=5500, y=0.02)
+      if (x <= 74.2 && z >= 5472 && z <= 5528) {
+        const u = THREE.MathUtils.clamp((x - 14) / 60.2, 0, 1);
+        return 0.02 + (3 * u * u - 2 * u * u * u) * 6.48;
+      }
+      // Over-Water Bridge Elevated Highway Span (y = 6.50m)
+      if (x >= 73.5 && x <= 102.5 && z >= 2140 && z <= 5500) {
+        return 6.50;
+      }
+      // Island Descent down to Obalende Plaza (z = 5500..5620)
+      if (x >= 73.5 && x <= 116.0 && z > 5500 && z <= 5620) {
+        const v = THREE.MathUtils.clamp((z - 5500) / 120, 0, 1);
+        return 0.03 + (1 - (3 * v * v - 2 * v * v * v)) * 6.47;
+      }
+      // Obalende Exit Plaza (z = 5620..5715)
+      if (x >= 73.5 && x <= 118.0 && z > 5620 && z <= 5715) {
+        return 0.03;
+      }
+      // Falomo Canal Arched Bridge (z = 5715..5805)
+      if (x >= 73.5 && x <= 104.0 && z > 5715 && z <= 5805) {
+        const f = THREE.MathUtils.clamp((z - 5715) / 90, 0, 1);
+        return 0.03 + Math.sin(f * Math.PI) * 2.35;
+      }
+      // Victoria Island (Falomo / Eko Hotel) Boulevard & Return Loop Plaza (z = 5805..5960)
+      if (x >= 73.5 && x <= 140.0 && z > 5805 && z <= 5960) {
+        return 0.03;
+      }
     }
     // 5d. Modular RoadManager Bus Stop Bays, Roundabouts & Side Turnoff Aprons
     if (this.roadManager && Math.abs(x) >= 13.0) {
@@ -981,11 +1022,22 @@ export class ThreeDrivingEngine {
           if (Math.abs(localX) >= 13.95 && Math.abs(localX) <= 18.45) {
             const jSide = j.side || 'BOTH';
             if (jSide === 'BOTH' || (jSide === 'LEFT' && localX > 0) || (jSide === 'RIGHT' && localX < 0)) {
-              return 0.22;
+              return j.isOffCorridor && (j.xOffsetMeters || 0) > 50 ? 0.25 : 0.22;
             }
           }
         }
       }
+    }
+    // 6b. Third Mainland Bridge Elevated Deck, Oworonshoki/Adeniji Ramps & Island Boulevards
+    if (x >= 32.0 && z >= 2000 && z <= 5960) {
+      return this.getSurfaceHeightAt(x, z);
+    }
+    if (
+      x >= 13.5 &&
+      x < 32.0 &&
+      ((z >= 1995 && z <= 2070) || (z >= 5472 && z <= 5528))
+    ) {
+      return this.getSurfaceHeightAt(x, z);
     }
     // 7. Modular RoadManager Bus Stop Bay raised shelter platform (x = 18.0..21.9, top Y = 0.30)
     if (this.roadManager && x >= 13.5) {
@@ -1325,6 +1377,15 @@ export class ThreeDrivingEngine {
       minX = Math.min(minX, -17.0);
     }
 
+    // 14g. Third Mainland Bridge Ramps, Elevated Span & Island Exits (+X side)
+    if (
+      (z >= 1995 && z <= 2190) ||
+      (z >= 5472 && z <= 5960) ||
+      (this.busRoot && this.busRoot.position.x >= 32.0 && z >= 2140 && z <= 5960)
+    ) {
+      maxX = Math.max(maxX, 136.0);
+    }
+
     // 15. Modular RoadManager T-Junctions, 4-Way Intersections, Roundabouts & Active Market Side Streets
     if (this.roadManager) {
       const tileBounds = this.roadManager.getCorridorBoundsAtZ(z);
@@ -1437,18 +1498,12 @@ export class ThreeDrivingEngine {
         collisionMsg = '🚧 Kirikiri Prison outer perimeter wall!';
       }
     } else {
-      // 2. 3rd Mainland Bridge Roadblock Barricades
+      // 2. Gbagada Service Spur Roadblock Barricade (z = 600 Right; Oworonshoki z = 2020 is OPEN!)
       if (targetZ >= 586 && targetZ <= 614 && newX <= -12.8) {
         newX = -12.6;
         collided = true;
         isHardHit = true;
-        collisionMsg = '⛔ 3RD MAINLAND BRIDGE ROADBLOCK! Route closed by LASTMA!';
-      }
-      if (targetZ >= 2006 && targetZ <= 2034 && newX >= 12.8) {
-        newX = 12.6;
-        collided = true;
-        isHardHit = true;
-        collisionMsg = '⛔ 3RD MAINLAND BRIDGE ROADBLOCK! Construction barricade!';
+        collisionMsg = '⛔ GBAGADA SERVICE SPUR CLOSED! Take Third Mainland Bridge at Oworonshoki (2020m)!';
       }
 
       // 2.5 Branching 2D Small-Street Neighborhood Containment & Smooth Wall Sliding
@@ -1518,6 +1573,95 @@ export class ThreeDrivingEngine {
           }
         }
       } else {
+        // 2.7 Third Mainland Bridge Corridor, Ramps, Island Exits & Return Loop Containment
+        const inThirdMainlandOworoRamp =
+          (targetX > 13.0 || this.lastBusPosX > 13.0) &&
+          targetX <= 74.2 &&
+          targetZ >= 1995 &&
+          targetZ <= 2190 &&
+          (this.lastBusPosX > 13.0 || (targetZ >= 2002 && targetZ <= 2042));
+        const inThirdMainlandAdenijiRamp =
+          (targetX > 13.0 || this.lastBusPosX > 13.0) &&
+          targetX <= 74.2 &&
+          targetZ >= 5472 &&
+          targetZ <= 5528;
+        const inThirdMainlandMainDeck =
+          (targetX >= 72.5 || this.lastBusPosX >= 72.5) &&
+          targetZ >= 2140 &&
+          targetZ <= 5960;
+
+        if (inThirdMainlandOworoRamp) {
+          const rampCenterZ = 2020 + ((Math.max(14, newX) - 14) / 60.2) * 140;
+          const rampMinZ = rampCenterZ - 14.5;
+          const rampMaxZ = rampCenterZ + 14.5;
+          if (newZ < rampMinZ) {
+            newZ = rampMinZ;
+            collided = true;
+            collisionMsg = '🌉 Third Mainland Oworonshoki Ramp parapet! Keep on the curved bridge approach!';
+          } else if (newZ > rampMaxZ) {
+            newZ = rampMaxZ;
+            collided = true;
+            collisionMsg = '🌉 Third Mainland Oworonshoki Ramp parapet! Keep on the curved bridge approach!';
+          }
+        } else if (inThirdMainlandAdenijiRamp) {
+          if (newZ < 5484) {
+            newZ = 5484;
+            collided = true;
+            collisionMsg = '🌉 Adeniji Adele / CMS Exit Ramp parapet!';
+          } else if (newZ > 5516) {
+            newZ = 5516;
+            collided = true;
+            collisionMsg = '🌉 Adeniji Adele / CMS Exit Ramp parapet!';
+          }
+        } else if (inThirdMainlandMainDeck) {
+          if (newZ < 2142) {
+            newZ = 2142;
+            collided = true;
+            collisionMsg = '🌉 Bridge North Abutment! Take the Oworonshoki ramp on your right!';
+          }
+          if (newZ > 5948) {
+            newZ = 5948;
+            collided = true;
+            collisionMsg = '🌴 Victoria Island Return Loop edge! Swing around toward Northbound lanes!';
+          }
+          // West concrete parapet (skipped at ramp mouths 2140..2180 and 5482..5518)
+          const atOworoDeckMouth = newZ >= 2140 && newZ <= 2180;
+          const atAdenijiDeckMouth = newZ >= 5482 && newZ <= 5518;
+          if (!atOworoDeckMouth && !atAdenijiDeckMouth && newX < 74.8) {
+            newX = 74.8;
+            collided = true;
+            collisionMsg = '🌉 Third Mainland Bridge Lagoon parapet wall!';
+          }
+          // East parapet / Plaza / Eko Hotel curb
+          const eastMaxX =
+            newZ <= 5500
+              ? 101.2
+              : newZ <= 5620
+              ? 101.2 + ((newZ - 5500) / 120) * 11.5
+              : newZ <= 5715
+              ? 112.5
+              : newZ <= 5805
+              ? 101.2
+              : 130.0;
+          if (newX > eastMaxX) {
+            newX = eastMaxX;
+            collided = true;
+            collisionMsg = newZ > 5805 ? '🏨 Eko Hotel & Victoria Island curb!' : '🌉 Bridge concrete outer parapet!';
+          }
+          // Solid Central Concrete Median Divider separating Southbound (+Z) & Northbound (-Z)
+          const hasMedianBarrier =
+            (newZ >= 2200 && newZ <= 5465) ||
+            (newZ >= 5545 && newZ <= 5895);
+          if (hasMedianBarrier && newX > 87.1 && newX < 88.9) {
+            if (this.lastBusPosX <= 88.0) {
+              newX = 87.1;
+            } else {
+              newX = 88.9;
+            }
+            collided = true;
+            collisionMsg = '🚧 Central Concrete Bridge Divider! Stay in your directional lanes!';
+          }
+        } else {
         // 3. Dynamic Corridor Bounds (handles 28m Expressway, Gas Stations, Mechanics & Oshodi Market)
         const bounds = this.getAllowedRoadBounds(targetZ);
 
@@ -1581,6 +1725,7 @@ export class ThreeDrivingEngine {
                 : '💥 Careful! Stay off the expressway outer curb!';
             }
           }
+        }
         }
       }
     }
@@ -1810,12 +1955,79 @@ export class ThreeDrivingEngine {
   }
 
   /**
-   * Returns true if the player is near one of the locked 3rd Mainland Bridge intersections
+   * Returns true if the player is near the closed Gbagada Service Spur barricade (600m)
    */
   public isNearLockedThirdMainlandRamp(): boolean {
     if (!this.busRoot) return false;
     const z = this.busRoot.position.z;
-    return (z >= 555 && z <= 645) || (z >= 1975 && z <= 2065);
+    return z >= 555 && z <= 645 && this.busRoot.position.x < -8;
+  }
+
+  /**
+   * Returns rich Third Mainland Bridge corridor zone telemetry for HUD guidance & Keke LASTMA enforcement.
+   */
+  public getThirdMainlandBridgeZone(): {
+    onBridge: boolean;
+    zone: 'NONE' | 'OWORONSHOKI_RAMP' | 'BRIDGE_SPAN' | 'ADENIJI_EXIT' | 'OBALENDE' | 'FALOMO_BRIDGE' | 'VICTORIA_ISLAND' | 'RETURN_LOOP';
+    isSouthbound: boolean;
+    distToExitM: number;
+  } {
+    if (!this.busRoot) {
+      return { onBridge: false, zone: 'NONE', isSouthbound: true, distToExitM: 0 };
+    }
+    const x = this.busRoot.position.x;
+    const z = this.busRoot.position.z;
+    const isSouthbound = Math.cos(this.busHeadingYaw) >= 0;
+
+    if (x >= 20 && z >= 1998 && z <= 2185 && x < 74.2) {
+      return {
+        onBridge: true,
+        zone: 'OWORONSHOKI_RAMP',
+        isSouthbound,
+        distToExitM: Math.max(0, Math.round(isSouthbound ? 2160 - z : z - 2020)),
+      };
+    }
+    if (x >= 20 && z >= 5472 && z <= 5528 && x < 74.2) {
+      return {
+        onBridge: true,
+        zone: 'ADENIJI_EXIT',
+        isSouthbound: false,
+        distToExitM: Math.max(0, Math.round(x - 14)),
+      };
+    }
+    if (x >= 72.5 && z >= 2140 && z <= 5500) {
+      return {
+        onBridge: true,
+        zone: 'BRIDGE_SPAN',
+        isSouthbound,
+        distToExitM: Math.max(0, Math.round(isSouthbound ? 5500 - z : z - 2160)),
+      };
+    }
+    if (x >= 72.5 && z > 5500 && z <= 5715) {
+      return {
+        onBridge: true,
+        zone: 'OBALENDE',
+        isSouthbound,
+        distToExitM: Math.max(0, Math.round(5660 - z)),
+      };
+    }
+    if (x >= 72.5 && z > 5715 && z <= 5805) {
+      return {
+        onBridge: true,
+        zone: 'FALOMO_BRIDGE',
+        isSouthbound,
+        distToExitM: Math.max(0, Math.round(5860 - z)),
+      };
+    }
+    if (x >= 72.5 && z > 5805 && z <= 5960) {
+      return {
+        onBridge: true,
+        zone: z >= 5895 ? 'RETURN_LOOP' : 'VICTORIA_ISLAND',
+        isSouthbound,
+        distToExitM: Math.max(0, Math.round(5925 - z)),
+      };
+    }
+    return { onBridge: false, zone: 'NONE', isSouthbound, distToExitM: 0 };
   }
 
   public consumeCollisionMessage(): string | null {
@@ -1978,6 +2190,12 @@ export class ThreeDrivingEngine {
           t.visible = true;
         }
       });
+      if (this.bridgeMedianLightBulbMat) {
+        this.bridgeMedianLightBulbMat.emissiveIntensity = 2.5;
+      }
+      if (this.makokoLanternMat) {
+        this.makokoLanternMat.emissiveIntensity = 2.2;
+      }
     } else {
       this.scene.background = new THREE.Color(0x1e1510);
       this.scene.fog = new THREE.FogExp2(0x322014, this.isAndroid ? 0.0115 : 0.009);
@@ -2024,6 +2242,12 @@ export class ThreeDrivingEngine {
           t.visible = true;
         }
       });
+      if (this.bridgeMedianLightBulbMat) {
+        this.bridgeMedianLightBulbMat.emissiveIntensity = 0.25;
+      }
+      if (this.makokoLanternMat) {
+        this.makokoLanternMat.emissiveIntensity = 0.12;
+      }
     }
   }
 
@@ -2414,6 +2638,7 @@ export class ThreeDrivingEngine {
     this.buildSmallStreetDistricts();
     this.buildBranchingShortcuts();
     this.buildThirdMainlandRoadblocks();
+    this.buildThirdMainlandBridgeSystem();
     this.buildIkejaArea();
     this.buildOshodiArea();
     this.buildOshodiMarketShortcut();
@@ -2966,14 +3191,8 @@ export class ThreeDrivingEngine {
       {
         z: 600,
         side: 'RIGHT' as const,
-        title: '🌉 3RD MAINLAND BRIDGE → LAGOS ISLAND / IKOYI',
-        subtitle: '🔒 LOCKED ROUTE • FEDERAL MINISTRY OF WORKS ROADBLOCK AHEAD',
-      },
-      {
-        z: 2020,
-        side: 'LEFT' as const,
-        title: '🌉 3RD MAINLAND BRIDGE (OWORONSHOKI RAMP)',
-        subtitle: '🔒 BRIDGE CLOSED FOR EXPANSION • ROADBLOCK ACTIVE',
+        title: '🚧 GBAGADA SERVICE SPUR (CLOSED)',
+        subtitle: '🔒 ROADWORK ACTIVE • CONTINUE SOUTH TO OWORONSHOKI (2020M) FOR 3RD MAINLAND BRIDGE',
       },
     ];
 
@@ -3019,10 +3238,10 @@ export class ThreeDrivingEngine {
         group.add(col);
       });
 
-      // Dedicated Ramp Entrance "3RD MAINLAND BRIDGE - LOCKED / ROAD CLOSED" Gantry
+      // Dedicated Ramp Entrance "GBAGADA SERVICE SPUR - ROAD CLOSED" Gantry
       const lockedTex = createSignboardTexture(
-        '🚧 3RD MAINLAND BRIDGE (LOCKED)',
-        '⛔ ROADBLOCK ACTIVE • DO NOT ENTER • STAY ON MAINLAND EXPRESS',
+        '🚧 GBAGADA SERVICE SPUR (CLOSED)',
+        '⛔ ROADWORK AHEAD • USE OWORONSHOKI (2020M) FOR 3RD MAINLAND BRIDGE',
         '#b91c1c'
       );
       const rampGantry = new THREE.Mesh(
@@ -3094,6 +3313,582 @@ export class ThreeDrivingEngine {
 
       this.scene.add(group);
     });
+  }
+
+  /**
+   * THIRD MAINLAND BRIDGE ELEVATED HIGHWAY CORRIDOR (Oworonshoki 2020m -> Lagos Lagoon -> Makoko Waterfront -> Adeniji / Obalende / Victoria Island)
+   * Features:
+   * - Open Oworonshoki curved approach ramp rising smoothly from y=0.02 to y=6.50m
+   * - 3.35km multi-lane over-water elevated deck with median concrete barrier, twin-arm streetlights (InstancedMesh), concrete water piers (InstancedMesh), and 80 KM/H speed limit signage
+   * - Shimmering Lagos Lagoon water surface below with Makoko stilt waterfront village on the right (-X) heading south & barges/canoes
+   * - Adeniji Adele / CMS exit ramp (5500m), Obalende Island Exit Plaza (5660m), Falomo Canal Bridge, and Victoria Island (Eko Hotel Suites, 5860m) with Southern Return Loop back onto Northbound lanes!
+   */
+  private buildThirdMainlandBridgeSystem() {
+    const tmb = new THREE.Group();
+    const asphaltTex = createAsphaltTexture();
+    const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.78, metalness: 0.1 });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85, metalness: 0.1 });
+    const darkConcreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+    const whiteLineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.35 });
+
+    // 1. LAGOS LAGOON & FIVE COWRIE CREEK WATER PLANES
+    const waterTex = createLagoonWaterTexture();
+    this.thirdMainlandWaterTex = waterTex;
+    const lagoonMat = new THREE.MeshStandardMaterial({
+      map: waterTex,
+      color: 0x0e7490,
+      roughness: 0.24,
+      metalness: 0.55,
+    });
+    const lagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(420, 4050), lagoonMat);
+    lagoonWater.rotation.x = -Math.PI / 2;
+    lagoonWater.position.set(241, -1.45, 4020);
+    tmb.add(lagoonWater);
+
+    // Five Cowrie Creek channel under Falomo Bridge (z = 5715..5805)
+    const creekWater = new THREE.Mesh(new THREE.PlaneGeometry(240, 88), lagoonMat);
+    creekWater.rotation.x = -Math.PI / 2;
+    creekWater.position.set(110, -1.35, 5760);
+    tmb.add(creekWater);
+
+    // Mainland Waterfront Retaining Embankment Wall along x = +31.5 (keeps Mechanic #3 at 2120m & Lekki Duplex at 3680m dry!)
+    const waterfrontWall = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.2, 3420), darkConcreteMat);
+    waterfrontWall.position.set(31.8, -0.55, 3770);
+    tmb.add(waterfrontWall);
+
+    // 2. OWORONSHOKI MAINLAND APPROACH GANTRY & INCLINED CURVED RAMP (z = 2020 -> 2160, x = 14 -> 74.2)
+    const entryGantryTex = createSignboardTexture(
+      '🌉 THIRD MAINLAND BRIDGE ➔ ISLAND / OBALENDE / VI',
+      'KEEP LEFT AT OWORONSHOKI (2020M) • NO KEKE NAPEP ALLOWED • MAX 80 KM/H',
+      '#047857'
+    );
+    const entryGantrySign = new THREE.Mesh(
+      new THREE.BoxGeometry(22, 3.1, 0.45),
+      new THREE.MeshStandardMaterial({ map: entryGantryTex, roughness: 0.3 })
+    );
+    entryGantrySign.position.set(0, 12.1, 1990);
+    tmb.add(entryGantrySign);
+    const entryBar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 31.4, 10), steelMat);
+    entryBar.rotation.z = Math.PI / 2;
+    entryBar.position.set(0, 13.7, 1990);
+    tmb.add(entryBar);
+    [-15.4, 15.4].forEach((px) => {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 13.8, 10), steelMat);
+      col.position.set(px, 6.9, 1990);
+      tmb.add(col);
+    });
+
+    // Segmented smooth incline connecting Expressway (14, 0.02, 2020) to Bridge Deck (74.2, 6.50, 2160)
+    const rampSteps = 16;
+    for (let s = 0; s < rampSteps; s++) {
+      const t0 = s / rampSteps;
+      const t1 = (s + 1) / rampSteps;
+      const tm = (t0 + t1) * 0.5;
+      const x0 = 14 + t0 * 60.2;
+      const x1 = 14 + t1 * 60.2;
+      const z0 = 2020 + t0 * 140;
+      const z1 = 2020 + t1 * 140;
+      const y0 = 0.02 + (3 * t0 * t0 - 2 * t0 * t0 * t0) * 6.48;
+      const y1 = 0.02 + (3 * t1 * t1 - 2 * t1 * t1 * t1) * 6.48;
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const dy = y1 - y0;
+      const horizLen = Math.hypot(dx, dz);
+      const segLen = Math.hypot(horizLen, dy) + 0.45;
+      const yaw = Math.atan2(dx, dz);
+      const pitch = -Math.atan2(dy, horizLen);
+
+      const segGroup = new THREE.Group();
+      segGroup.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+      segGroup.rotation.order = 'YXZ';
+      segGroup.rotation.y = yaw;
+      segGroup.rotation.x = pitch;
+
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(27.5, 0.85, segLen), roadMat);
+      deck.position.y = -0.425;
+      segGroup.add(deck);
+
+      // Left/Right concrete parapet walls on ramp
+      [-13.5, 13.5].forEach((sideX) => {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.05, segLen), concreteMat);
+        wall.position.set(sideX, 0.48, 0);
+        segGroup.add(wall);
+      });
+
+      // Center yellow stripe
+      const centerMark = new THREE.Mesh(new THREE.PlaneGeometry(0.32, segLen * 0.85), yellowLineMat);
+      centerMark.rotation.x = -Math.PI / 2;
+      centerMark.position.y = 0.03;
+      segGroup.add(centerMark);
+
+      tmb.add(segGroup);
+
+      if (s % 4 === 2) {
+        const pierH = Math.max(0.5, (y0 + y1) * 0.5 + 1.5);
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(2.2, pierH, 2.2), darkConcreteMat);
+        pier.position.set(14 + tm * 60.2, (y0 + y1) * 0.25 - 0.75, 2020 + tm * 140);
+        tmb.add(pier);
+      }
+    }
+
+    // 3. MAIN OVER-WATER ELEVATED HIGHWAY DECK (z = 2140..5500, x = 74..102, y = 6.50)
+    const spanLen = 3360;
+    const spanCenterZ = 2140 + spanLen * 0.5;
+    const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(28.0, 1.2, spanLen), roadMat);
+    bridgeDeck.position.set(88.0, 5.9, spanCenterZ);
+    bridgeDeck.receiveShadow = true;
+    tmb.add(bridgeDeck);
+
+    // Underside concrete box-girder spine
+    const girderSpine = new THREE.Mesh(new THREE.BoxGeometry(20.0, 1.6, spanLen), darkConcreteMat);
+    girderSpine.position.set(88.0, 4.5, spanCenterZ);
+    tmb.add(girderSpine);
+
+    // Outer Parapet Walls (leave openings at Oworonshoki mouth 2140..2180 and Adeniji mouth 5482..5518)
+    const eastParapet = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.15, spanLen), concreteMat);
+    eastParapet.position.set(101.6, 7.05, spanCenterZ);
+    tmb.add(eastParapet);
+
+    const westParapetMain = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.15, 3300), concreteMat);
+    westParapetMain.position.set(74.4, 7.05, 2180 + 1650);
+    tmb.add(westParapetMain);
+
+    // Solid Central Concrete Divider (z = 2200..5465)
+    const medianWall = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, 3265), concreteMat);
+    medianWall.position.set(88.0, 6.95, 2200 + 1632.5);
+    tmb.add(medianWall);
+
+    // Yellow shoulder lines & Instanced white dashed lane markings (4 lanes each way!)
+    [75.1, 87.2, 88.8, 100.9].forEach((yx) => {
+      const yl = new THREE.Mesh(new THREE.PlaneGeometry(0.22, spanLen), yellowLineMat);
+      yl.rotation.x = -Math.PI / 2;
+      yl.position.set(yx, 6.52, spanCenterZ);
+      tmb.add(yl);
+    });
+
+    const dashXs = [78.0, 81.2, 84.4, 91.6, 94.8, 98.0];
+    const dashStepZ = 14;
+    const dashPerLane = Math.floor(spanLen / dashStepZ);
+    const totalDashes = dashXs.length * dashPerLane;
+    const dashGeo = new THREE.PlaneGeometry(0.18, 5.2);
+    const dashInst = new THREE.InstancedMesh(dashGeo, whiteLineMat, totalDashes);
+    const dummy = new THREE.Object3D();
+    let dashIdx = 0;
+    for (const lx of dashXs) {
+      for (let dz = 2148; dz < 5495 && dashIdx < totalDashes; dz += dashStepZ) {
+        dummy.position.set(lx, 6.52, dz);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        dashInst.setMatrixAt(dashIdx++, dummy.matrix);
+      }
+    }
+    dashInst.count = dashIdx;
+    dashInst.instanceMatrix.needsUpdate = true;
+    dashInst.computeBoundingSphere();
+    tmb.add(dashInst);
+
+    // 4. BATCHED CONCRETE LAGOON PIERS & TWIN-ARM HIGHWAY STREETLIGHTS (InstancedMesh)
+    const pierZs: number[] = [];
+    for (let pz = 2175; pz <= 5485; pz += 45) pierZs.push(pz);
+    const pierColGeo = new THREE.CylinderGeometry(0.95, 1.15, 9.2, 10);
+    const pierCapGeo = new THREE.BoxGeometry(24.5, 1.1, 2.2);
+    const pierColsInst = new THREE.InstancedMesh(pierColGeo, darkConcreteMat, pierZs.length * 2);
+    const pierCapsInst = new THREE.InstancedMesh(pierCapGeo, darkConcreteMat, pierZs.length);
+    pierZs.forEach((pz, idx) => {
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(78.5, 0.3, pz);
+      dummy.updateMatrix();
+      pierColsInst.setMatrixAt(idx * 2, dummy.matrix);
+
+      dummy.position.set(97.5, 0.3, pz);
+      dummy.updateMatrix();
+      pierColsInst.setMatrixAt(idx * 2 + 1, dummy.matrix);
+
+      dummy.position.set(88.0, 4.0, pz);
+      dummy.updateMatrix();
+      pierCapsInst.setMatrixAt(idx, dummy.matrix);
+    });
+    pierColsInst.instanceMatrix.needsUpdate = true;
+    pierColsInst.computeBoundingSphere();
+    pierCapsInst.instanceMatrix.needsUpdate = true;
+    pierCapsInst.computeBoundingSphere();
+    tmb.add(pierColsInst, pierCapsInst);
+
+    // Median Twin-Arm Streetlights every 36m
+    const lampZs: number[] = [];
+    for (let lz = 2215; lz <= 5890; lz += 36) lampZs.push(lz);
+    this.bridgeMedianLightBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xfbbf24,
+      emissiveIntensity: this.isNightMode ? 2.5 : 0.25,
+      roughness: 0.2,
+    });
+    const poleGeo = new THREE.CylinderGeometry(0.11, 0.16, 7.6, 8);
+    const armGeo = new THREE.BoxGeometry(5.6, 0.14, 0.16);
+    const bulbGeo = new THREE.BoxGeometry(0.95, 0.18, 0.42);
+    const polesInst = new THREE.InstancedMesh(poleGeo, steelMat, lampZs.length);
+    const armsInst = new THREE.InstancedMesh(armGeo, steelMat, lampZs.length);
+    const bulbsInst = new THREE.InstancedMesh(bulbGeo, this.bridgeMedianLightBulbMat, lampZs.length * 2);
+    lampZs.forEach((lz, idx) => {
+      const deckY = lz <= 5500 ? 6.5 : this.getSurfaceHeightAt(88.0, lz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(88.0, deckY + 4.1, lz);
+      dummy.updateMatrix();
+      polesInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(88.0, deckY + 7.85, lz);
+      dummy.updateMatrix();
+      armsInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(85.4, deckY + 7.72, lz);
+      dummy.updateMatrix();
+      bulbsInst.setMatrixAt(idx * 2, dummy.matrix);
+
+      dummy.position.set(90.6, deckY + 7.72, lz);
+      dummy.updateMatrix();
+      bulbsInst.setMatrixAt(idx * 2 + 1, dummy.matrix);
+    });
+    polesInst.instanceMatrix.needsUpdate = true;
+    polesInst.computeBoundingSphere();
+    armsInst.instanceMatrix.needsUpdate = true;
+    armsInst.computeBoundingSphere();
+    bulbsInst.instanceMatrix.needsUpdate = true;
+    bulbsInst.computeBoundingSphere();
+    tmb.add(polesInst, armsInst, bulbsInst);
+
+    // Overhead Directional Bridge Gantries & 80 KM/H Regulatory Speed Limit Signs
+    const bridgeGantries = [
+      {
+        z: 2245,
+        title: '🌉 THIRD MAINLAND BRIDGE • LAGOS LAGOON',
+        sub: 'SOUTHBOUND TO ADENIJI ADELE / OBALENDE / VICTORIA ISLAND • MAX 80 KM/H',
+        bg: '#047857',
+      },
+      {
+        z: 3650,
+        title: '🏘️ MAKOKO WATERFRONT STILT VILLAGE (RIGHT)',
+        sub: 'LAGOS LAGOON CORRIDOR • MAINTAIN 80 KM/H • NO KEKE NAPEP',
+        bg: '#0f766e',
+      },
+      {
+        z: 5360,
+        title: 'EXIT RIGHT ➔ ADENIJI ADELE / CMS  |  KEEP LEFT ➔ OBALENDE / VI',
+        sub: 'ISLAND INTERCHANGE 140M AHEAD • WATCH EXIT RAMP SPEED',
+        bg: '#1d4ed8',
+      },
+    ];
+    bridgeGantries.forEach((g) => {
+      const tex = createSignboardTexture(g.title, g.sub, g.bg);
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(22.5, 3.0, 0.4),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 })
+      );
+      board.position.set(88.0, 13.8, g.z);
+      tmb.add(board);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 27.6, 10), steelMat);
+      bar.rotation.z = Math.PI / 2;
+      bar.position.set(88.0, 15.4, g.z);
+      tmb.add(bar);
+      [74.4, 101.6].forEach((px) => {
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 9.2, 10), steelMat);
+        pillar.position.set(px, 11.1, g.z);
+        tmb.add(pillar);
+      });
+    });
+
+    const speed80Tex = createSpeedLimitSignTexture('80');
+    const speedSignMat = new THREE.MeshStandardMaterial({ map: speed80Tex, roughness: 0.4 });
+    [2350, 3200, 4300, 5150].forEach((sz) => {
+      [74.6, 101.4].forEach((sx) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 3.2, 8), steelMat);
+        post.position.set(sx, 8.1, sz);
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 0.1), speedSignMat);
+        plate.position.set(sx, 9.3, sz);
+        tmb.add(post, plate);
+      });
+    });
+
+    // 5. SHOULDER BREAKDOWNS & PARKED LASTMA PATROL VANS
+    const breakdownSpots = [
+      { x: 75.7, z: 2780, kind: 'DANFO' },
+      { x: 75.7, z: 4180, kind: 'CAR' },
+      { x: 99.9, z: 4720, kind: 'DANFO' },
+      { x: 99.9, z: 3120, kind: 'CAR' },
+    ];
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 });
+    const triangleMat = new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide });
+    breakdownSpots.forEach((bd, idx) => {
+      const veh = bd.kind === 'DANFO'
+        ? this.createProceduralDanfo(0xeab308, 'ENGINE OVERHEAT')
+        : this.createProceduralLuxuryCar(idx % 2 === 0 ? 0x334155 : 0x7f1d1d);
+      veh.position.set(bd.x, 6.5, bd.z);
+      veh.rotation.y = bd.x < 88 ? 0.04 : Math.PI - 0.04;
+      tmb.add(veh);
+
+      // Warning triangle & cones behind stalled vehicle
+      const triDir = bd.x < 88 ? -1 : 1;
+      const tri = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.55, 3), triangleMat);
+      tri.position.set(bd.x, 6.78, bd.z + triDir * 5.2);
+      const cone1 = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.68, 8), coneMat);
+      cone1.position.set(bd.x + (bd.x < 88 ? 0.9 : -0.9), 6.84, bd.z + triDir * 3.5);
+      tmb.add(tri, cone1);
+    });
+
+    // Parked LASTMA Patrol Vans on Bridge Shoulders (monitoring Keke ban & stalled traffic)
+    [
+      { x: 75.7, z: 2210, yaw: 0 },
+      { x: 75.7, z: 5320, yaw: 0 },
+      { x: 99.9, z: 3860, yaw: Math.PI },
+    ].forEach((pv) => {
+      const van = this.createProceduralPoliceCar();
+      van.position.set(pv.x, 6.5, pv.z);
+      van.rotation.y = pv.yaw;
+      tmb.add(van);
+    });
+
+    // 6. MAKOKO WATERFRONT STILT VILLAGE (z = 3350..4500, x = 36..68 — RIGHT side heading South!)
+    const timberMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
+    const plankWallMat = new THREE.MeshStandardMaterial({ color: 0x785233, roughness: 0.88 });
+    const zincRoofMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.72, metalness: 0.45 });
+    const houseCount = 72;
+    const shackGeo = new THREE.BoxGeometry(5.4, 2.5, 4.8);
+    const roofGeo = new THREE.ConeGeometry(4.2, 1.4, 4);
+    const pilingGeo = new THREE.CylinderGeometry(0.13, 0.15, 3.2, 6);
+    const lanternGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
+    this.makokoLanternMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf97316,
+      emissiveIntensity: this.isNightMode ? 2.2 : 0.12,
+    });
+
+    const shacksInst = new THREE.InstancedMesh(shackGeo, plankWallMat, houseCount);
+    const roofsInst = new THREE.InstancedMesh(roofGeo, zincRoofMat, houseCount);
+    const pilingsInst = new THREE.InstancedMesh(pilingGeo, timberMat, houseCount * 4);
+    const lanternsInst = new THREE.InstancedMesh(lanternGeo, this.makokoLanternMat, houseCount);
+
+    for (let h = 0; h < houseCount; h++) {
+      const hx = 37 + ((h * 19) % 28);
+      const hz = 3365 + h * 15.5 + ((h % 3) - 1) * 3.5;
+      const rotY = ((h % 5) - 2) * 0.14;
+      const scaleW = 0.85 + (h % 4) * 0.12;
+
+      dummy.position.set(hx, 0.95, hz);
+      dummy.rotation.set(0, rotY, 0);
+      dummy.scale.set(scaleW, 1, scaleW);
+      dummy.updateMatrix();
+      shacksInst.setMatrixAt(h, dummy.matrix);
+
+      dummy.position.set(hx, 2.85, hz);
+      dummy.rotation.set(0, rotY + Math.PI * 0.25, 0);
+      dummy.scale.set(scaleW, 1, scaleW);
+      dummy.updateMatrix();
+      roofsInst.setMatrixAt(h, dummy.matrix);
+
+      dummy.position.set(hx + 2.5, 1.15, hz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      lanternsInst.setMatrixAt(h, dummy.matrix);
+
+      const offsets = [[-2.0, -1.8], [2.0, -1.8], [-2.0, 1.8], [2.0, 1.8]];
+      offsets.forEach(([ox, oz], pIdx) => {
+        dummy.position.set(hx + ox, -0.4, hz + oz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        pilingsInst.setMatrixAt(h * 4 + pIdx, dummy.matrix);
+      });
+    }
+    [shacksInst, roofsInst, pilingsInst, lanternsInst].forEach((inst) => {
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      tmb.add(inst);
+    });
+
+    // Lagoon Wooden Fishing Canoes & Cargo Barges visible from bridge
+    const canoeHullMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.85 });
+    const bargeMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.6, metalness: 0.3 });
+    for (let c = 0; c < 18; c++) {
+      const isBarge = c % 5 === 0;
+      const boat = new THREE.Mesh(
+        isBarge ? new THREE.BoxGeometry(5.5, 1.6, 18.0) : new THREE.BoxGeometry(1.3, 0.55, 5.2),
+        isBarge ? bargeMat : canoeHullMat
+      );
+      const bx = isBarge ? 118 + (c % 3) * 26 : 52 + (c % 4) * 5;
+      const bz = 2450 + c * 170;
+      boat.position.set(bx, isBarge ? -0.75 : -1.2, bz);
+      boat.rotation.y = (c % 7) * 0.28;
+      tmb.add(boat);
+    }
+
+    // 7. ADENIJI ADELE / CMS ISLAND EXIT RAMP (x=74.2 -> 14.0 at z=5500)
+    const adenijiSteps = 12;
+    for (let s = 0; s < adenijiSteps; s++) {
+      const u0 = s / adenijiSteps;
+      const u1 = (s + 1) / adenijiSteps;
+      const x0 = 14 + u0 * 60.2;
+      const x1 = 14 + u1 * 60.2;
+      const y0 = 0.02 + (3 * u0 * u0 - 2 * u0 * u0 * u0) * 6.48;
+      const y1 = 0.02 + (3 * u1 * u1 - 2 * u1 * u1 * u1) * 6.48;
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const segLen = Math.hypot(dx, dy) + 0.35;
+      const rollZ = Math.atan2(dy, dx);
+
+      const segGroup = new THREE.Group();
+      segGroup.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, 5500);
+      segGroup.rotation.z = rollZ;
+
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.85, 28), roadMat);
+      deck.position.y = -0.425;
+      segGroup.add(deck);
+
+      [-13.6, 13.6].forEach((sideZ) => {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(segLen, 1.0, 0.75), concreteMat);
+        wall.position.set(0, 0.45, sideZ);
+        segGroup.add(wall);
+      });
+      tmb.add(segGroup);
+    }
+
+    const adenijiSignTex = createSignboardTexture(
+      'ADENIJI ADELE • IDUMOTA • CMS MARINA ➔',
+      'MAIN EXPRESSWAY MERGE AHEAD • WATCH MERGING TRAFFIC',
+      '#047857'
+    );
+    const adenijiSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 2.8, 22),
+      new THREE.MeshStandardMaterial({ map: adenijiSignTex, roughness: 0.35 })
+    );
+    adenijiSign.position.set(22, 6.2, 5500);
+    tmb.add(adenijiSign);
+
+    // 8. ISLAND DESCENT TO OBALENDE PLAZA, FALOMO BRIDGE & VICTORIA ISLAND (EKO HOTEL SUITES) + RETURN LOOP
+    // Descent ramp (z = 5500..5620)
+    const islandSteps = 12;
+    for (let s = 0; s < islandSteps; s++) {
+      const v0 = s / islandSteps;
+      const v1 = (s + 1) / islandSteps;
+      const z0 = 5500 + v0 * 120;
+      const z1 = 5500 + v1 * 120;
+      const y0 = 0.03 + (1 - (3 * v0 * v0 - 2 * v0 * v0 * v0)) * 6.47;
+      const y1 = 0.03 + (1 - (3 * v1 * v1 - 2 * v1 * v1 * v1)) * 6.47;
+      const dz = z1 - z0;
+      const dy = y1 - y0;
+      const w0 = 28 + v0 * 12;
+      const segGroup = new THREE.Group();
+      segGroup.position.set(88 + v0 * 5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+      segGroup.rotation.x = -Math.atan2(dy, dz);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(w0, 0.85, Math.hypot(dz, dy) + 0.4), roadMat);
+      deck.position.y = -0.425;
+      segGroup.add(deck);
+      tmb.add(segGroup);
+    }
+
+    // Obalende Exit Plaza Ground Deck (z = 5620..5715, x = 74..116)
+    const obalendeGround = new THREE.Mesh(new THREE.BoxGeometry(44, 0.6, 98), roadMat);
+    obalendeGround.position.set(96, -0.27, 5668);
+    tmb.add(obalendeGround);
+
+    const obalendeSignTex = createSignboardTexture(
+      'OBALENDE ISLAND PLAZA • IKOYI LINK',
+      'OBALENDE BUS STOP (LEFT) • CONTINUE SOUTH OVER FALOMO BRIDGE TO VICTORIA ISLAND',
+      '#0369a1'
+    );
+    const obalendeGantry = new THREE.Mesh(
+      new THREE.BoxGeometry(26, 2.8, 0.4),
+      new THREE.MeshStandardMaterial({ map: obalendeSignTex, roughness: 0.35 })
+    );
+    obalendeGantry.position.set(92, 7.2, 5630);
+    tmb.add(obalendeGantry);
+
+    // Falomo Canal Arched Bridge (z = 5715..5805, 9 segments following sin curve)
+    const falomoSteps = 10;
+    for (let s = 0; s < falomoSteps; s++) {
+      const f0 = s / falomoSteps;
+      const f1 = (s + 1) / falomoSteps;
+      const z0 = 5715 + f0 * 90;
+      const z1 = 5715 + f1 * 90;
+      const y0 = 0.03 + Math.sin(f0 * Math.PI) * 2.35;
+      const y1 = 0.03 + Math.sin(f1 * Math.PI) * 2.35;
+      const dz = z1 - z0;
+      const dy = y1 - y0;
+      const segGroup = new THREE.Group();
+      segGroup.position.set(88.0, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+      segGroup.rotation.x = -Math.atan2(dy, dz);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(28.0, 0.9, Math.hypot(dz, dy) + 0.3), roadMat);
+      deck.position.y = -0.45;
+      segGroup.add(deck);
+      [-13.6, 13.6].forEach((rx) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.0, dz + 0.3), concreteMat);
+        rail.position.set(rx, 0.48, 0);
+        segGroup.add(rail);
+      });
+      tmb.add(segGroup);
+    }
+
+    // Victoria Island Boulevard & Return Loop Ground Deck (z = 5805..5960, x = 74..136)
+    const viGround = new THREE.Mesh(new THREE.BoxGeometry(64, 0.6, 158), roadMat);
+    viGround.position.set(105, -0.27, 5882);
+    tmb.add(viGround);
+
+    // Return Loop Turnaround Sign & Painted U-Turn Arrows (z = 5920)
+    const returnSignTex = createSignboardTexture(
+      '↩ RETURN LOOP TO THIRD MAINLAND BRIDGE (NORTHBOUND)',
+      'SWING AROUND ISLAND PLAZA TO MERGE NORTHBOUND TOWARD OWORONSHOKI & MAINLAND',
+      '#b45309'
+    );
+    const returnGantry = new THREE.Mesh(
+      new THREE.BoxGeometry(28, 3.0, 0.4),
+      new THREE.MeshStandardMaterial({ map: returnSignTex, roughness: 0.35 })
+    );
+    returnGantry.position.set(102, 7.2, 5944);
+    tmb.add(returnGantry);
+
+    // Central Island Median Curb inside VI Boulevard (ends at z=5915 so Return Loop U-turn is wide open!)
+    const viMedian = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.5, 95), concreteMat);
+    viMedian.position.set(88.0, 0.25, 5862);
+    tmb.add(viMedian);
+
+    // Eko Hotel & Suites Iconic Illuminated Tower on Victoria Island (+X side at x = 144, z = 5860)
+    const ekoTex = createBuildingFacadeTexture('EKO HOTEL & SUITES • VICTORIA ISLAND', '#0f766e');
+    const ekoTower = new THREE.Mesh(
+      new THREE.BoxGeometry(22, 34, 48),
+      new THREE.MeshStandardMaterial({ map: ekoTex, roughness: 0.45 })
+    );
+    ekoTower.position.set(145, 17, 5860);
+    tmb.add(ekoTower);
+
+    const ekoBannerTex = createSignboardTexture(
+      '🏨 EKO HOTEL & SUITES • VICTORIA ISLAND',
+      'FALOMO • ADETOKUNBO ADEMOLA BOULEVARD • ISLAND TERMINAL',
+      '#047857'
+    );
+    const ekoBanner = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 3.2, 24),
+      new THREE.MeshStandardMaterial({ map: ekoBannerTex, roughness: 0.3 })
+    );
+    ekoBanner.position.set(133.7, 7.5, 5860);
+    tmb.add(ekoBanner);
+
+    // Victoria Island Palm Trees along Eko Hotel Curb
+    const palmTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+    const palmLeafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
+    [5820, 5840, 5880, 5900, 5925].forEach((pz) => {
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 6.2, 8), palmTrunkMat);
+      trunk.position.set(132.5, 3.1, pz);
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(2.3, 2.8, 7), palmLeafMat);
+      crown.position.set(132.5, 6.6, pz);
+      tmb.add(trunk, crown);
+    });
+
+    this.scene.add(tmb);
+    this.thirdMainlandGroup = tmb;
   }
 
   /**
@@ -10502,6 +11297,7 @@ export class ThreeDrivingEngine {
       brand?: string;
       isRivalBus?: boolean;
       rivalId?: string;
+      isBridgeTraffic?: boolean;
     }> = [
       // Outbound Lane -10.5 (Outer Commuter & BRT Lane)
       { type: 'BRT', lane: -10.5, z: 72, speed: 10.6, dir: 1, name: 'BRT Oshodi-TBS 01', slogan: 'BRT 101 • OSHODI ➔ TBS / CMS' },
@@ -10562,12 +11358,45 @@ export class ThreeDrivingEngine {
       });
     });
 
+    // Append Third Mainland Bridge Elevated Highway Traffic (Danfo, BRT, Cars, SUVs, Bikes — NO Kekes!)
+    const bridgeTrafficFleet: Array<{
+      type: string;
+      lane: number;
+      z: number;
+      speed: number;
+      dir: 1 | -1;
+      name?: string;
+      slogan?: string;
+      color?: number;
+      boxColor?: number;
+      brand?: string;
+    }> = [
+      { type: 'DANFO', lane: 77.5, z: 2320, speed: 15.8, dir: 1, name: 'Bridge Danfo VI', slogan: 'OBALENDE / VI' },
+      { type: 'BRT', lane: 77.5, z: 2840, speed: 14.5, dir: 1, name: 'BRT Island Express', slogan: 'BRT 201 • OWORONSHOKI ➔ VI' },
+      { type: 'LUXURY_CAR', lane: 81.2, z: 2560, speed: 19.2, dir: 1, color: 0x0f172a, name: 'VI Executive Benz' },
+      { type: 'SUV', lane: 84.8, z: 3180, speed: 20.5, dir: 1, color: 0x1e3a8a, name: 'Ikoyi Prado V8' },
+      { type: 'DANFO', lane: 81.2, z: 3680, speed: 16.4, dir: 1, name: 'CMS Bullet Danfo', slogan: 'CMS DIRECT' },
+      { type: 'DISPATCH_BIKE', lane: 84.8, z: 4120, speed: 19.5, dir: 1, boxColor: 0x16a34a, brand: 'GOKADA' },
+      { type: 'LUXURY_CAR', lane: 77.5, z: 4580, speed: 18.6, dir: 1, color: 0xb91c1c, name: 'Lekki Lexus Sedan' },
+      { type: 'SUV', lane: 81.2, z: 5050, speed: 19.8, dir: 1, color: 0x334155, name: 'Victoria Island Range Rover' },
+      // Northbound (-Z) Mainland-bound lanes
+      { type: 'BRT', lane: 98.2, z: 5250, speed: 14.8, dir: -1, name: 'BRT Return Mainland', slogan: 'BRT 202 • VI ➔ OSHODI' },
+      { type: 'DANFO', lane: 94.8, z: 4760, speed: 16.2, dir: -1, name: 'Mainland Return Danfo', slogan: 'IKEJA / OSHODI' },
+      { type: 'LUXURY_CAR', lane: 91.2, z: 4240, speed: 19.6, dir: -1, color: 0xd4af37, name: 'Northbound Champagne ES' },
+      { type: 'SUV', lane: 94.8, z: 3620, speed: 20.1, dir: -1, color: 0x064e3b, name: 'Northbound Land Cruiser' },
+      { type: 'DANFO', lane: 98.2, z: 3040, speed: 15.6, dir: -1, name: 'Oworonshoki Express', slogan: 'NO TIME' },
+      { type: 'DISPATCH_BIKE', lane: 91.2, z: 2480, speed: 19.0, dir: -1, boxColor: 0xea580c, brand: 'CHOWDECK' },
+    ];
+    bridgeTrafficFleet.forEach((bv) => {
+      trafficFleetConfig.push({ ...bv, isBridgeTraffic: true });
+    });
+
     trafficFleetConfig.forEach((veh, idx) => {
       const dims = this.getVehicleDimensions(veh.type);
       const trafficGroup = new THREE.Group();
       const baseRotY = veh.dir === -1 ? Math.PI : 0;
       const isPoliceTraffic = veh.type === 'POLICE';
-      const nightActive = isPoliceTraffic ? true : veh.isRivalBus ? idx % 2 === 0 : idx % 5 === 0;
+      const nightActive = isPoliceTraffic ? true : veh.isBridgeTraffic ? idx % 2 === 0 : veh.isRivalBus ? idx % 2 === 0 : idx % 5 === 0;
 
       trafficGroup.userData = {
         type: veh.type,
@@ -10585,12 +11414,13 @@ export class ThreeDrivingEngine {
         nightActive,
         isPoliceTraffic,
         isRivalBus: Boolean(veh.isRivalBus),
+        isBridgeTraffic: Boolean(veh.isBridgeTraffic),
         rivalId: veh.rivalId || null,
         waitTimer: 0,
         lastServicedStopUid: '',
       };
 
-      trafficGroup.position.set(veh.lane, 0, veh.z);
+      trafficGroup.position.set(veh.lane, veh.isBridgeTraffic ? 6.5 : 0, veh.z);
       trafficGroup.rotation.y = baseRotY;
       trafficGroup.visible = isPoliceTraffic ? this.isNightMode : true;
       this.scene.add(trafficGroup);
@@ -11378,9 +12208,9 @@ export class ThreeDrivingEngine {
         }
       }
 
-      // Unrestricted Lagos-wide free roam bounds (entire 5.8km corridor + Airport Spur + side districts + compounds)
-      this.driverWalkPos.x = Math.max(-155, Math.min(112, this.driverWalkPos.x));
-      this.driverWalkPos.z = Math.max(-22, Math.min(5950, this.driverWalkPos.z));
+      // Unrestricted Lagos-wide free roam bounds (entire 5.8km corridor + Airport Spur + Third Mainland Bridge + VI + compounds)
+      this.driverWalkPos.x = Math.max(-155, Math.min(148, this.driverWalkPos.x));
+      this.driverWalkPos.z = Math.max(-22, Math.min(5980, this.driverWalkPos.z));
 
       const actualDx = this.driverWalkPos.x - prevWalkX;
       const actualDz = this.driverWalkPos.z - prevWalkZ;
@@ -11728,7 +12558,14 @@ export class ThreeDrivingEngine {
             const blockedByPoliceLastma = item.side === 'L' && Math.abs(wz - 620) <= 33;
             const blockedByBridgeRamp =
               (item.side === 'R' && Math.abs(wz - 600) <= 16) ||
-              (item.side === 'L' && Math.abs(wz - 2020) <= 16);
+              (item.side === 'L' && wz >= 2002 && wz <= 2044) ||
+              (item.side === 'L' && wz >= 5476 && wz <= 5524);
+            const blockedByThirdMainlandLagoon =
+              item.side === 'L' &&
+              item.kind === 'BUILDING' &&
+              wz >= 2005 &&
+              Math.abs(wz - 2120) > 26 &&
+              Math.abs(wz - 3680) > 24;
             const blockedByBoutique =
               item.side === 'L' && Math.abs(wz - BOUTIQUE_LOCATION_METERS) <= 22;
             const blockedByLounge =
@@ -11792,6 +12629,7 @@ export class ThreeDrivingEngine {
               blockedByCustomShop ||
               blockedByPoliceLastma ||
               blockedByBridgeRamp ||
+              blockedByThirdMainlandLagoon ||
               blockedByBoutique ||
               blockedByLounge ||
               blockedByHousingAgency ||
@@ -11951,12 +12789,13 @@ export class ThreeDrivingEngine {
         jMesh.junction = liveJunc;
       }
       const jXOffset = jMesh.junction.xOffsetMeters || 0;
-      jMesh.group.position.set(jXOffset, 0, jMesh.junction.distanceMarkerMeters);
+      const jYOffset = jMesh.junction.isOffCorridor && jXOffset > 50 ? 0.03 : 0;
+      jMesh.group.position.set(jXOffset, jYOffset, jMesh.junction.distanceMarkerMeters);
       const relZ = jMesh.junction.distanceMarkerMeters - busZ;
       const dist2D = Math.hypot(this.busRoot.position.x - jXOffset, relZ);
 
-      // Cull distant shelters beyond 240m to keep FPS locked at 60 with 60 real-life Lagos stops
-      const isVisibleStop = Math.abs(relZ) <= 240 || Boolean(
+      // Cull distant shelters beyond 240m to keep FPS locked at 60 with 62 real-life Lagos stops
+      const isVisibleStop = Math.abs(relZ) <= 240 || dist2D <= 240 || Boolean(
         params.activeDelivery && (
           params.activeDelivery.destinationJunctionUid === jMesh.junction.uid ||
           params.activeDelivery.destinationName.toLowerCase().includes(jMesh.junction.name.toLowerCase())
@@ -12198,10 +13037,17 @@ export class ThreeDrivingEngine {
     });
 
     // ========================================================
-    // 15. SOLID 6-LANE BIDIRECTIONAL TRAFFIC AI, RIVAL DANFOS & NIGHT CULLING
-    // ========================================================
+    // 15. SOLID 6-LANE BIDIRECTIONAL TRAFFIC AI, THIRD MAINLAND BRIDGE TRAFFIC & RUSH HOUR FLOW
+    if (this.thirdMainlandWaterTex) {
+      this.thirdMainlandWaterTex.offset.y = (this.thirdMainlandWaterTex.offset.y + dt * 0.035) % 1;
+      this.thirdMainlandWaterTex.offset.x = Math.sin(Date.now() * 0.0005) * 0.02;
+    }
+
     const outboundLanes = [-10.5, -7.0, -3.5];
     const oncomingLanes = [3.5, 7.0, 10.5];
+    const bridgeSouthLanes = [77.5, 81.2, 84.8];
+    const bridgeNorthLanes = [91.2, 94.8, 98.2];
+    const rushMode = params.rushHourMode || 'NONE';
     const playerHalfW = isKekeVehicle ? 0.72 : isCompactVehicle ? 1.05 : 1.25;
     const playerHalfL = isKekeVehicle ? 1.32 : isCompactVehicle ? 2.35 : 2.95;
 
@@ -12233,15 +13079,23 @@ export class ThreeDrivingEngine {
       if (!showVehicle) continue;
 
       const dir: 1 | -1 = u.dir === -1 ? -1 : 1;
-      const lanes = dir === 1 ? outboundLanes : oncomingLanes;
+      const isBridgeVeh = Boolean(u.isBridgeTraffic);
+      const lanes = isBridgeVeh
+        ? (dir === 1 ? bridgeSouthLanes : bridgeNorthLanes)
+        : (dir === 1 ? outboundLanes : oncomingLanes);
       const halfW = u.halfW || 1.15;
       const halfL = u.halfL || 2.4;
 
       u.laneChangeCooldown = Math.max(0, (u.laneChangeCooldown || 0) - dt);
       let desiredSpeed = u.baseSpeed || 10.5;
+      if (rushMode === 'MORNING_ISLAND' && dir === 1) {
+        desiredSpeed *= 0.68; // Heavy Island-bound morning rush congestion
+      } else if (rushMode === 'EVENING_MAINLAND' && dir === -1) {
+        desiredSpeed *= 0.68; // Heavy Mainland-bound evening rush congestion
+      }
 
       // 0. RIVAL NPC BUS DRIVER POACHING AI (Disabled during Story Mode; pulls into curb -10.5 at uncleared stops)
-      if (!params.isStoryMode && u.isRivalBus && dir === 1 && junctions && junctions.length > 0) {
+      if (!isBridgeVeh && !params.isStoryMode && u.isRivalBus && dir === 1 && junctions && junctions.length > 0) {
         if ((u.waitTimer || 0) > 0) {
           u.waitTimer = Math.max(0, u.waitTimer - dt);
           desiredSpeed = 0;
@@ -12294,8 +13148,8 @@ export class ThreeDrivingEngine {
         }
       }
 
-      // 1. TRAFFIC LIGHT ENFORCEMENT (Directional)
-      if (this.roadManager && !(u.isRivalBus && (u.waitTimer || 0) > 0)) {
+      // 1. TRAFFIC LIGHT ENFORCEMENT (Main Expressway Only — elevated bridge has free-flow highway lanes)
+      if (this.roadManager && !isBridgeVeh && !(u.isRivalBus && (u.waitTimer || 0) > 0)) {
         const lightInstruction = this.roadManager
           .getTrafficLightSystem()
           .getStoppingInstruction(t.position.z, dir === 1);
@@ -12425,6 +13279,7 @@ export class ThreeDrivingEngine {
 
       // Advance vehicle in its corridor direction (+Z outbound or -Z oncoming)
       t.position.z += dir * u.currentSpeed * dt;
+      t.position.y = isBridgeVeh ? 6.5 : 0;
 
       // Hard clamp behind closest leader
       if (closestLeader) {
@@ -12436,8 +13291,16 @@ export class ThreeDrivingEngine {
         }
       }
 
-      // Recycle Ahead / Behind Active Camera Focus cleanly
-      if (dir === 1) {
+      // Recycle Ahead / Behind Active Camera Focus cleanly (Bridge vs Main Expressway)
+      if (isBridgeVeh) {
+        if (t.position.z > 5480) {
+          t.position.z = 2180 + (i % 5) * 35;
+          u.currentSpeed = u.baseSpeed || 16.0;
+        } else if (t.position.z < 2170) {
+          t.position.z = 5460 - (i % 5) * 35;
+          u.currentSpeed = u.baseSpeed || 16.0;
+        }
+      } else if (dir === 1) {
         if (t.position.z < streamZ - 155 || t.position.z > streamZ + 480) {
           let spawnZ = Math.max(55, streamZ + 200 + (i % 6) * 28);
           let chosenLane = lanes[i % lanes.length];
@@ -12523,6 +13386,7 @@ export class ThreeDrivingEngine {
     for (let i = 0; i < this.trafficMeshes.length; i++) {
       const npc = this.trafficMeshes[i];
       if (!npc.visible) continue;
+      if (Math.abs((this.busRoot.position.y - 0.85) - npc.position.y) >= 3.0) continue;
       const un = npc.userData;
       const npcHalfW = un?.halfW || 1.15;
       const npcHalfL = un?.halfL || 2.4;
@@ -12548,7 +13412,13 @@ export class ThreeDrivingEngine {
           if (this.rapierPhysics && this.rapierPhysics.isReady()) {
             this.rapierPhysics.setVehicleTransform(this.busRoot.position.x, 0.85, this.busRoot.position.z, this.busHeadingYaw);
           }
-          npc.position.x = Math.max(-11.8, Math.min(11.8, npc.position.x + npcPushX));
+          if (un?.isBridgeTraffic) {
+            const bMin = un.dir === 1 ? 75.5 : 89.8;
+            const bMax = un.dir === 1 ? 86.4 : 100.4;
+            npc.position.x = Math.max(bMin, Math.min(bMax, npc.position.x + npcPushX));
+          } else {
+            npc.position.x = Math.max(-11.8, Math.min(11.8, npc.position.x + npcPushX));
+          }
         } else {
           if (dz < 0) {
             this.busRoot.position.z = npc.position.z - minZ;
@@ -13052,12 +13922,82 @@ export class ThreeDrivingEngine {
       ctx.fillText('✈', termX, termY);
     }
 
+    // Third Mainland Bridge, Lagos Lagoon, Makoko Waterfront, Obalende & Victoria Island on Mini-Map
+    if (mapZ >= 1900 && mapZ <= 6000) {
+      // Lagos Lagoon Water (+X side, left on screen)
+      const lagRightEdge = cx - (32 - mapX) * pxPerMeter;
+      if (lagRightEdge > 0) {
+        const lagTop = cy - (5960 - mapZ) * pxPerMeter;
+        const lagBot = cy - (2050 - mapZ) * pxPerMeter;
+        ctx.fillStyle = isNight ? '#082f49' : '#0e7490';
+        ctx.fillRect(0, Math.max(0, lagTop), Math.min(w, lagRightEdge), Math.min(h, lagBot) - Math.max(0, lagTop));
+      }
+      // Makoko Stilt Waterfront Village
+      if (mapZ >= 3250 && mapZ <= 4600) {
+        const mkX1 = cx - (68 - mapX) * pxPerMeter;
+        const mkX2 = cx - (36 - mapX) * pxPerMeter;
+        const mkY1 = cy - (4500 - mapZ) * pxPerMeter;
+        const mkY2 = cy - (3350 - mapZ) * pxPerMeter;
+        ctx.fillStyle = 'rgba(217, 119, 6, 0.45)';
+        ctx.fillRect(mkX1, mkY1, Math.max(8, mkX2 - mkX1), Math.max(12, mkY2 - mkY1));
+      }
+      // Oworonshoki Curved Entry Ramp (2020m -> 2160m)
+      if (mapZ >= 1940 && mapZ <= 2280) {
+        const rx1 = cx - (14 - mapX) * pxPerMeter;
+        const ry1 = cy - (2020 - mapZ) * pxPerMeter;
+        const rx2 = cx - (88 - mapX) * pxPerMeter;
+        const ry2 = cy - (2160 - mapZ) * pxPerMeter;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = Math.max(8, 22 * pxPerMeter);
+        ctx.beginPath();
+        ctx.moveTo(rx1, ry1);
+        ctx.lineTo(rx2, ry2);
+        ctx.stroke();
+      }
+      // Elevated Over-Water Bridge Deck (z=2140..5500, x=74..102)
+      const brX1 = cx - (102 - mapX) * pxPerMeter;
+      const brX2 = cx - (74 - mapX) * pxPerMeter;
+      const brYTop = cy - (5500 - mapZ) * pxPerMeter;
+      const brYBot = cy - (2140 - mapZ) * pxPerMeter;
+      if (brYBot > 0 && brYTop < h) {
+        ctx.fillStyle = isNight ? '#334155' : '#475569';
+        ctx.fillRect(brX1, brYTop, Math.max(14, brX2 - brX1), brYBot - brYTop);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo((brX1 + brX2) * 0.5, brYTop);
+        ctx.lineTo((brX1 + brX2) * 0.5, brYBot);
+        ctx.stroke();
+      }
+      // Adeniji Adele / CMS Exit Ramp (z=5500, x=14..74)
+      if (mapZ >= 5380 && mapZ <= 5620) {
+        const adX1 = cx - (74 - mapX) * pxPerMeter;
+        const adX2 = cx - (14 - mapX) * pxPerMeter;
+        const adY = cy - (5500 - mapZ) * pxPerMeter;
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(adX1, adY - 6, Math.max(10, adX2 - adX1), 12);
+      }
+      // Obalende Plaza + Falomo Bridge + Victoria Island & Return Loop (z=5500..5950)
+      if (mapZ >= 5420) {
+        const viX1 = cx - (132 - mapX) * pxPerMeter;
+        const viX2 = cx - (74 - mapX) * pxPerMeter;
+        const viY1 = cy - (5948 - mapZ) * pxPerMeter;
+        const viY2 = cy - (5500 - mapZ) * pxPerMeter;
+        ctx.fillStyle = isNight ? '#1e293b' : '#64748b';
+        ctx.fillRect(viX1, viY1, Math.max(18, viX2 - viX1), Math.max(12, viY2 - viY1));
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(viX1, viY1, Math.max(18, viX2 - viX1), Math.max(12, viY2 - viY1));
+      }
+    }
+
     // Bus Stop Markers with Numbered Badges (Hidden in Story Mode so no passengers/stops distract)
     const destSet = new Set(activePassengerDestUids || []);
     if (!isStoryMode) {
       junctions.forEach((j, idx) => {
         const dz = j.distanceMarkerMeters - mapZ;
-        const jStopX = cx - (((j.xOffsetMeters || 0) - 14.8) - mapX) * pxPerMeter;
+        const curbOffset = j.isOffCorridor && j.side === 'LEFT' ? 14.8 : -14.8;
+        const jStopX = cx - (((j.xOffsetMeters || 0) + curbOffset) - mapX) * pxPerMeter;
         const isPaxDropDest = destSet.has(j.uid);
         const isDelivDest =
           activeDelivery &&
@@ -13099,7 +14039,7 @@ export class ThreeDrivingEngine {
         ctx.font = 'bold 7px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(isPaxDropDest ? '★' : j.isOffCorridor ? '✈' : j.cleared ? '✓' : String(idx + 1), pinX, sy + 0.5);
+        ctx.fillText(isPaxDropDest ? '★' : j.isOffCorridor ? (j.uid.includes('airport') ? '✈' : '🌉') : j.cleared ? '✓' : String(idx + 1), pinX, sy + 0.5);
       });
     }
 
@@ -13401,6 +14341,80 @@ export class ThreeDrivingEngine {
   public getStreetTelemetry() {
     if (!this.roadManager) return null;
     const base = this.roadManager.getTelemetry();
+    const tmbZone = this.getThirdMainlandBridgeZone();
+    if (tmbZone.onBridge) {
+      if (tmbZone.zone === 'OWORONSHOKI_RAMP') {
+        return {
+          ...base,
+          currentStreetName: 'Third Mainland Bridge — Oworonshoki Ramp',
+          upcomingTurnDirection: tmbZone.isSouthbound ? ('STRAIGHT' as const) : ('MERGE_MAIN' as const),
+          upcomingTurnLabel: tmbZone.isSouthbound
+            ? 'Merge onto Third Mainland Bridge • Max 80 km/h'
+            : 'Rejoin Lagos Mainland Expressway (Oworonshoki)',
+          upcomingTurnDistanceM: tmbZone.distToExitM,
+        };
+      }
+      if (tmbZone.zone === 'ADENIJI_EXIT') {
+        return {
+          ...base,
+          currentStreetName: 'Adeniji Adele / CMS Exit Ramp',
+          upcomingTurnDirection: 'MERGE_MAIN' as const,
+          upcomingTurnLabel: 'Merge onto Adeniji Adele / Idumota / CMS Marina',
+          upcomingTurnDistanceM: tmbZone.distToExitM,
+        };
+      }
+      if (tmbZone.zone === 'BRIDGE_SPAN') {
+        const z = this.busRoot?.position.z || 2200;
+        const prompt = tmbZone.isSouthbound
+          ? z < 3500
+            ? 'Third Mainland Bridge Southbound • 8.5 km to Island'
+            : z < 4600
+            ? 'Pass Makoko Waterfront (Right) • Lagos Lagoon Span'
+            : 'Keep Left for Obalende / VI • Exit Right for Adeniji / CMS'
+          : 'Third Mainland Northbound ➔ Oworonshoki / Ikeja Mainland';
+        return {
+          ...base,
+          currentStreetName: 'Third Mainland Bridge (Lagos Lagoon)',
+          upcomingTurnDirection:
+            tmbZone.isSouthbound && z >= 5150
+              ? ('LEFT' as const)
+              : !tmbZone.isSouthbound && z <= 2400
+              ? ('RIGHT' as const)
+              : ('STRAIGHT' as const),
+          upcomingTurnLabel: prompt,
+          upcomingTurnDistanceM: tmbZone.distToExitM,
+        };
+      }
+      if (tmbZone.zone === 'OBALENDE') {
+        return {
+          ...base,
+          currentStreetName: 'Obalende Island Exit Plaza',
+          upcomingTurnDirection: 'LEFT' as const,
+          upcomingTurnLabel: 'Obalende Bus Stop (Left) • Continue over Falomo Bridge to VI',
+          upcomingTurnDistanceM: Math.max(0, tmbZone.distToExitM),
+        };
+      }
+      if (tmbZone.zone === 'FALOMO_BRIDGE') {
+        return {
+          ...base,
+          currentStreetName: 'Falomo Canal Bridge (Ikoyi / VI Link)',
+          upcomingTurnDirection: 'LEFT' as const,
+          upcomingTurnLabel: 'Victoria Island (Falomo / Eko Hotel) Ahead',
+          upcomingTurnDistanceM: Math.max(0, tmbZone.distToExitM),
+        };
+      }
+      return {
+        ...base,
+        currentStreetName: 'Victoria Island (Adetokunbo Ademola / Eko Hotel)',
+        upcomingTurnDirection: tmbZone.zone === 'RETURN_LOOP' ? ('MERGE_MAIN' as const) : ('LEFT' as const),
+        upcomingTurnLabel:
+          tmbZone.zone === 'RETURN_LOOP'
+            ? '↩ Swing Around Return Loop ➔ Northbound Third Mainland'
+            : 'Eko Hotel & Suites Bus Stop (Left) • Return Loop 60m',
+        upcomingTurnDistanceM: Math.max(0, tmbZone.distToExitM),
+      };
+    }
+
     if (this.busRoot && this.busRoot.position.x < -14.5 && this.busRoot.position.z >= 1560 && this.busRoot.position.z <= 1705) {
       return {
         ...base,
@@ -15244,6 +16258,10 @@ export class ThreeDrivingEngine {
     this.mobileToiletZones = [];
     this.loungeZone = null;
     this.housingAgencyZone = null;
+    this.thirdMainlandGroup = null;
+    this.thirdMainlandWaterTex = null;
+    this.bridgeMedianLightBulbMat = null;
+    this.makokoLanternMat = null;
     try {
       if (this.envMapTarget) {
         this.envMapTarget.dispose();

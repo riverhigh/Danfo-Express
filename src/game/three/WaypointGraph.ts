@@ -67,6 +67,110 @@ export class WaypointGraph {
     // Register Major Expressway Interchange flyover ramp waypoints
     this.registerInterchangeWaypoints(1400, 'interchange_anthony');
     this.registerInterchangeWaypoints(3100, 'interchange_ojuelegba');
+
+    // Register Third Mainland Bridge Highway Corridor (Oworonshoki 2020m -> Lagoon Span -> Adeniji / Obalende / VI)
+    this.registerThirdMainlandWaypoints();
+  }
+
+  /**
+   * Registers Third Mainland Bridge Mainland ramp, southbound/northbound over-water lanes,
+   * Adeniji Adele exit ramp, Obalende Plaza, Falomo Bridge, Victoria Island (Eko Hotel), and Return Loop.
+   */
+  public registerThirdMainlandWaypoints() {
+    const oworoEntry: WaypointNode = {
+      id: 'tmb_oworonshoki_entry',
+      x: 14.0,
+      z: 2020,
+      type: 'BUS_STOP_DIVERGE',
+      nextIds: ['tmb_oworonshoki_ramp_mid'],
+      speedLimitMps: 14.0,
+    };
+    const oworoMid: WaypointNode = {
+      id: 'tmb_oworonshoki_ramp_mid',
+      x: 52.0,
+      z: 2092,
+      type: 'JUNCTION_TURN_LEFT',
+      nextIds: ['tmb_south_z2200'],
+      speedLimitMps: 18.0,
+    };
+    this.nodes.set(oworoEntry.id, oworoEntry);
+    this.nodes.set(oworoMid.id, oworoMid);
+
+    // Bridge Southbound (+Z) & Northbound (-Z) lanes over Lagos Lagoon
+    const sbLanes = [76.5, 80.0, 83.5, 86.2];
+    const nbLanes = [90.5, 94.0, 97.5];
+    for (let z = 2200; z <= 5500; z += 150) {
+      sbLanes.forEach((lx, idx) => {
+        const id = `tmb_south_${idx}_z${z}`;
+        const nextZ = z + 150;
+        const nextIds = nextZ <= 5500 ? [`tmb_south_${idx}_z${nextZ}`] : ['tmb_adeniji_exit', 'tmb_obalende_plaza'];
+        this.nodes.set(id, {
+          id,
+          x: lx,
+          z,
+          type: 'EXPRESSWAY_LANE',
+          nextIds,
+          speedLimitMps: 22.2, // 80 km/h highway limit
+          laneIndex: idx,
+        });
+      });
+      nbLanes.forEach((lx, idx) => {
+        const id = `tmb_north_${idx}_z${z}`;
+        const prevZ = z - 150;
+        const nextIds = prevZ >= 2200 ? [`tmb_north_${idx}_z${prevZ}`] : ['tmb_oworonshoki_ramp_mid'];
+        this.nodes.set(id, {
+          id,
+          x: lx,
+          z,
+          type: 'EXPRESSWAY_LANE',
+          nextIds,
+          speedLimitMps: 22.2,
+          laneIndex: idx,
+        });
+      });
+    }
+
+    // Island Exits: Adeniji Adele / CMS Ramp + Obalende + Victoria Island (Falomo / Eko Hotel) + Return Loop
+    this.nodes.set('tmb_adeniji_exit', {
+      id: 'tmb_adeniji_exit',
+      x: 42.0,
+      z: 5500,
+      type: 'JUNCTION_TURN_RIGHT',
+      nextIds: ['lane_3_z5500'],
+      speedLimitMps: 13.0,
+    });
+    this.nodes.set('tmb_obalende_plaza', {
+      id: 'tmb_obalende_plaza',
+      x: 105.0,
+      z: 5660,
+      type: 'BUS_STOP_BAY',
+      nextIds: ['tmb_falomo_bridge'],
+      speedLimitMps: 11.0,
+    });
+    this.nodes.set('tmb_falomo_bridge', {
+      id: 'tmb_falomo_bridge',
+      x: 88.0,
+      z: 5760,
+      type: 'EXPRESSWAY_LANE',
+      nextIds: ['tmb_vi_eko_hotel'],
+      speedLimitMps: 15.0,
+    });
+    this.nodes.set('tmb_vi_eko_hotel', {
+      id: 'tmb_vi_eko_hotel',
+      x: 120.0,
+      z: 5860,
+      type: 'BUS_STOP_BAY',
+      nextIds: ['tmb_vi_return_loop'],
+      speedLimitMps: 10.0,
+    });
+    this.nodes.set('tmb_vi_return_loop', {
+      id: 'tmb_vi_return_loop',
+      x: 96.0,
+      z: 5918,
+      type: 'ROUNDABOUT_CIRCULATION',
+      nextIds: ['tmb_north_1_z5500'],
+      speedLimitMps: 9.0,
+    });
   }
 
   /**

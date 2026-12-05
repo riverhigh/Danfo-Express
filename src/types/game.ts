@@ -85,6 +85,8 @@ export type LagosDestination =
   | 'Idumota Market'
   | 'Third Mainland Bridge / Obalende'
   | 'Obalende Underbridge'
+  | 'Obalende (3rd Mainland Exit)'
+  | 'Victoria Island (Falomo / Eko Hotel)'
   | 'Lekki Phase 1 Toll Gate'
   | 'CMS Marina Terminal';
 

@@ -118,6 +118,14 @@ const getVehicleTankCapacityLiters = (busId?: string): number => {
   }
 };
 
+type RushHourMode = 'MORNING_ISLAND' | 'EVENING_MAINLAND' | 'NONE';
+const computeRushHourMode = (minutes: number): RushHourMode => {
+  const wrapped = ((Math.floor(minutes) % 1440) + 1440) % 1440;
+  if (wrapped >= 390 && wrapped < 630) return 'MORNING_ISLAND';
+  if (wrapped >= 990 && wrapped < 1230) return 'EVENING_MAINLAND';
+  return 'NONE';
+};
+
 interface ThreeDrivingSimulatorProps {
   gameState: GameState;
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
@@ -311,6 +319,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const worldMinutesRef = useRef<number>(gameState.worldMinutes ?? 480);
   const lastSyncedMinuteRef = useRef<number>(Math.floor(gameState.worldMinutes ?? 480));
   const lastSavedClockMinuteRef = useRef<number>(Math.floor(gameState.worldMinutes ?? 480));
+  const [rushHourMode, setRushHourMode] = useState<RushHourMode>(() =>
+    computeRushHourMode(gameState.worldMinutes ?? 480)
+  );
+  const rushHourModeRef = useRef<RushHourMode>(computeRushHourMode(gameState.worldMinutes ?? 480));
+  const kekeBridgeFineCooldownRef = useRef<number>(0);
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(() => soundEngine.getIsMuted());
 
   useEffect(() => {
@@ -3393,11 +3406,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      const upcomingIdx = juncs.findIndex((j) =>
-        j.isOffCorridor
-          ? sim.laneOffset < -22 && Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= 130
-          : j.distanceMarkerMeters > sim.distanceTraveled - 16
-      );
+      const onTmbCorridor = sim.laneOffset > 22 && sim.distanceTraveled >= 2000 && sim.distanceTraveled <= 5960;
+      const upcomingIdx = juncs.findIndex((j) => {
+        if (j.isOffCorridor) {
+          const isBridgeStop = (j.xOffsetMeters || 0) > 22;
+          if (isBridgeStop) {
+            return onTmbCorridor && j.distanceMarkerMeters > sim.distanceTraveled - 20;
+          }
+          return sim.laneOffset < -22 && Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= 130;
+        }
+        return !onTmbCorridor && j.distanceMarkerMeters > sim.distanceTraveled - 16;
+      });
       if (upcomingIdx !== -1 && upcomingIdx !== sim.activeJunctionIndex) {
         sim.activeJunctionIndex = upcomingIdx;
       }
@@ -3511,7 +3530,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           : nearJunc.distanceMarkerMeters - sim.distanceTraveled;
         const isAtStop = Math.abs(distToJunc) <= 45 && sim.speed <= 24;
         const currIndexInList = juncs.findIndex((j) => j.uid === nearJunc!.uid);
-        const hasDownstreamStops = currIndexInList >= 0 && currIndexInList < juncs.length - 1;
+        const hasDownstreamStops = currIndexInList >= 0 && juncs.length > 1;
         const seatsFree = (currentGameState.bus.passengers?.length || 0) < (currentGameState.bus.capacity || 14);
         const waitingBootOpen =
           !isKekeVehicle &&
@@ -3675,9 +3694,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               const seatsUsed = remainingPassengers.length;
               let remainingWaiting = activeJ.waitingPassengersCount;
               const currJIdx = currentGameState.junctions.findIndex((j) => j.uid === activeJ.uid);
-              const downstreamStops = currentGameState.junctions
+              const regularDownstream = currentGameState.junctions
                 .slice(currJIdx + 1)
                 .filter((j) => !j.isOffCorridor);
+              const islandBridgeStops = currentGameState.junctions.filter(
+                (j) =>
+                  j.uid === 'bustop-tmb-obalende' ||
+                  j.uid === 'bustop-tmb-vi-falomo' ||
+                  j.uid === 'bustop-55-adeniji-adele' ||
+                  j.uid === 'bustop-20-costain-cms'
+              );
+              const mainlandReturnStops = currentGameState.junctions.filter(
+                (j) =>
+                  !j.isOffCorridor &&
+                  j.distanceMarkerMeters >= 380 &&
+                  j.distanceMarkerMeters <= 3200
+              );
+              const isIslandStop = activeJ.uid === 'bustop-tmb-obalende' || activeJ.uid === 'bustop-tmb-vi-falomo';
+              const downstreamStops = isIslandStop
+                ? [
+                    ...(activeJ.uid === 'bustop-tmb-obalende'
+                      ? currentGameState.junctions.filter((j) => j.uid === 'bustop-tmb-vi-falomo')
+                      : currentGameState.junctions.filter((j) => j.uid === 'bustop-tmb-obalende')),
+                    ...mainlandReturnStops,
+                  ]
+                : regularDownstream;
               let blockedForBoot = false;
               let newlyBoarded: Passenger | null = null;
 
@@ -3750,10 +3791,34 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     setBootCargoPrompt(null);
                   }
 
-                  const targetStop = downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))];
-                  const stopBaseFare = Math.max(300, activeJ.averageFare || 300);
+                  let targetStop = downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))];
+                  // Mainland parks & stops (north of Oworonshoki 2100m) spawn high-fare Island commuters via Third Mainland Bridge
+                  const islandChance = rushHourModeRef.current === 'MORNING_ISLAND' ? 0.45 : 0.35;
+                  if (
+                    !isKekeNow &&
+                    !isIslandStop &&
+                    activeJ.distanceMarkerMeters <= 2150 &&
+                    islandBridgeStops.length > 0 &&
+                    Math.random() < islandChance
+                  ) {
+                    targetStop = islandBridgeStops[Math.floor(Math.random() * islandBridgeStops.length)];
+                  } else if (isIslandStop) {
+                    targetStop = downstreamStops[Math.floor(Math.random() * downstreamStops.length)];
+                  }
+
+                  const isCrossBridgeRoute =
+                    targetStop.uid.startsWith('bustop-tmb-') ||
+                    isIslandStop ||
+                    (['bustop-55-adeniji-adele', 'bustop-20-costain-cms'].includes(targetStop.uid) &&
+                      activeJ.distanceMarkerMeters <= 2200);
+                  const distGapMeters = Math.abs(targetStop.distanceMarkerMeters - activeJ.distanceMarkerMeters);
+                  const longHaulBase = isCrossBridgeRoute
+                    ? Math.round((500 + distGapMeters * 0.22) / 50) * 50
+                    : 300;
+                  const stopBaseFare = Math.max(300, activeJ.averageFare || 300, longHaulBase);
                   const tripFareMult = currentGameState.activeShift.fareMultiplier || 1.0;
                   const bargainMult = fareBargainModeRef.current === 'SURGE_BARGAIN' ? 1.2 : 1.0;
+                  const rushHourMult = rushHourModeRef.current !== 'NONE' ? 1.35 : 1.0;
                   const mpNowStop = useMultiplayerStore.getState();
                   const onlineFareMult = mpNowStop.connected && mpNowStop.activeServerId ? 1.15 : 1.0;
 
@@ -3765,7 +3830,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                   const seatFare = Math.max(
                     300,
-                    Math.round((stopBaseFare * tripFareMult * bargainMult * archMult * onlineFareMult) / 50) * 50
+                    Math.round((stopBaseFare * tripFareMult * bargainMult * rushHourMult * archMult * onlineFareMult) / 50) * 50
                   );
                   const fareToCharge = seatFare + cargoFee;
 
@@ -3783,13 +3848,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     }
                   } else if (noteRoll >= 0.65 && fareToCharge <= 2000) {
                     amountTendered = 2000;
+                  } else if (noteRoll >= 0.72 && fareToCharge <= 3000) {
+                    amountTendered = Math.ceil(fareToCharge / 500) * 500;
                   }
 
                   const changeNeeded = Math.max(0, amountTendered - fareToCharge);
                   const needsChange = changeNeeded > 0;
+                  const isReturnTripPax = targetStop.distanceMarkerMeters < activeJ.distanceMarkerMeters;
 
                   newlyBoarded = {
-                    id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    id: `${isReturnTripPax ? 'p-ret-' : 'p-'}${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                     name: randomName,
                     archetype: chosenArch,
                     archetypeLabel: archLabel,
@@ -3932,9 +4000,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
 
       // 5A-2. STRICT BUS STOP OVERRUN PENALTY: Carrying a passenger past their assigned stop insults driver & deducts -1 Cred!
-      if (!sim.finished && !sim.isSteppedDown && (currentGameState.bus.passengers || []).length > 0 && telemetryAcc >= 0.2) {
+      if (!sim.finished && !sim.isSteppedDown && sim.laneOffset <= 22 && (currentGameState.bus.passengers || []).length > 0 && telemetryAcc >= 0.2) {
         const missedTargets = (currentGameState.bus.passengers || []).filter((p) => {
-          if (overrunProcessedRef.current.has(p.id) || alightedProcessedIdsRef.current.has(p.id)) return false;
+          if (p.id.startsWith('p-ret-') || overrunProcessedRef.current.has(p.id) || alightedProcessedIdsRef.current.has(p.id)) return false;
           const destJ = juncs.find((j) =>
             p.destinationUid
               ? j.uid === p.destinationUid
@@ -4269,6 +4337,59 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
+      // 5C. Third Mainland Bridge Keke Napep Restriction (LASTMA Checkpoint Enforcement)
+      if (
+        !sim.isSteppedDown &&
+        !isStoryDriveActive &&
+        currentGameState.bus.id === 'KEKE_NAPEP' &&
+        engineRef.current
+      ) {
+        const tmbZone = engineRef.current.getThirdMainlandBridgeZone();
+        if (tmbZone.onBridge && Date.now() > kekeBridgeFineCooldownRef.current) {
+          kekeBridgeFineCooldownRef.current = Date.now() + 45000;
+          if (hasRoadClearancePassRef.current) {
+            addFeedMessage(
+              '⚠️ LASTMA WARNING: Keke Napep is restricted on Third Mainland Bridge — Clearance Pass exempted this patrol.'
+            );
+          } else {
+            const fineAmount = Math.min(currentGameState.walletNaira, 3500);
+            bribesSettledRef.current += fineAmount;
+            const nextWallet = Math.max(0, currentGameState.walletNaira - fineAmount);
+            currentGameState.walletNaira = nextWallet;
+            onUpdateSave?.({ walletNaira: nextWallet });
+            setGameState((prev) => ({
+              ...prev,
+              walletNaira: Math.max(0, prev.walletNaira - fineAmount),
+            }));
+            soundEngine.playSiren(false);
+            triggerCashToast(
+              -fineAmount,
+              fineAmount > 0 ? `-₦${fineAmount.toLocaleString()} LASTMA Keke Ban` : '🚨 LASTMA Bridge Warning!'
+            );
+            addFeedMessage(
+              '🚨 LASTMA THIRD MAINLAND BAN: Keke Napep is banned on Third Mainland Bridge! ₦3,500 fine issued — exit or upgrade to a Danfo bus!'
+            );
+            useDanfoStore.getState().pushTundaPost(
+              {
+                eventKey: 'keke-tmb-ban',
+                category: 'CRIME & TRAFFIC',
+                statusBadge: 'BREAKING • LIVE',
+                location: 'Third Mainland Bridge',
+                title: 'LASTMA officers nab Keke Napep rider attempting to cross Third Mainland Bridge!',
+                content:
+                  'Commuters burst into laughter along the Lagoon expressway as LASTMA patrol vans flagged down a yellow Keke Napep at the Oworonshoki incline for violating the bridge ban.',
+                comments: [
+                  { user: '@eko_commuter', text: 'Which kind boldness make Keke enter 3rd Mainland bridge?! 😂' },
+                  { user: '@lastma_watcher', text: '₦3,500 instant fine! Upgrade to Danfo before dem impound am.' },
+                ],
+                baseLikes: 3180,
+              },
+              90000
+            );
+          }
+        }
+      }
+
       // Terminal check: finish only on dedicated Mission shifts; career route lets you drive Morning-to-Night!
       if (sim.targetDistance && sim.targetDistance > 100 && sim.distanceTraveled >= sim.targetDistance && !sim.finished) {
         if (currentGameState.activeShift.id.startsWith('mission')) {
@@ -4343,6 +4464,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               unlockedHouses: unlockedHousesRef.current,
               isPouringJerrycan: isPouringJerrycanRef.current,
               isStoryMode: Boolean(currentGameState.tutorialSafehouse?.active),
+              rushHourMode: computeRushHourMode(worldMinutesRef.current),
             },
             dt
           );
@@ -4583,6 +4705,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 worldMinutes: wrappedMin,
                 ...(rolledDay ? { dayNumber: currentGameState.dayNumber + 1 } : {}),
               });
+            }
+
+            const nextRush = computeRushHourMode(wrappedMin);
+            const prevRush = rushHourModeRef.current;
+            if (nextRush !== prevRush) {
+              rushHourModeRef.current = nextRush;
+              setRushHourMode(nextRush);
+              if (nextRush === 'MORNING_ISLAND') {
+                addFeedMessage('🌅 MORNING RUSH HOUR (06:30–10:30): Heavy Island-bound traffic on Third Mainland Bridge & +35% passenger fares!');
+              } else if (nextRush === 'EVENING_MAINLAND') {
+                addFeedMessage('🌆 EVENING RUSH HOUR (16:30–20:30): Heavy Mainland-bound traffic on Third Mainland Bridge & +35% passenger fares!');
+              } else {
+                addFeedMessage('🚦 RUSH HOUR EASED: Third Mainland Bridge highway lanes flowing smoothly again.');
+              }
             }
 
             if (nextIsNight !== prevIsNight) {
@@ -4978,11 +5114,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             </span>
                           </div>
                           <div className="text-[10px] text-emerald-200/85 leading-tight mt-0.5 line-clamp-2">
-                            {streetTelemetry &&
-                            streetTelemetry.upcomingTurnDirection !== 'STRAIGHT' &&
-                            streetTelemetry.upcomingTurnDistanceM <= 140
-                              ? `${streetTelemetry.upcomingTurnLabel} (${streetTelemetry.upcomingTurnDistanceM}m)`
-                              : `Next stop ahead · ${distDisplay} (${etaMinutes} min)`}
+                            {(() => {
+                              const px = simRef.current.laneOffset;
+                              if (px > 22 && currentDist >= 2000 && currentDist < 2165) {
+                                return '🌉 Climbing Oworonshoki Ramp ➔ Merge onto Third Mainland Bridge';
+                              }
+                              if (px > 22 && currentDist >= 2165 && currentDist < 5400) {
+                                return '🌉 Third Mainland Bridge (80 km/h) · Makoko Waterfront on Right';
+                              }
+                              if (px > 22 && currentDist >= 5400 && currentDist < 5535) {
+                                return '↘ Exit Right for Adeniji Adele / CMS • Keep Left for Obalende & VI';
+                              }
+                              if (px > 22 && currentDist >= 5535 && currentDist < 5720) {
+                                return '🏛️ Obalende Island Plaza • Ahead: Falomo Bridge ➔ Victoria Island';
+                              }
+                              if (px > 22 && currentDist >= 5720 && currentDist <= 5960) {
+                                return '🏢 Victoria Island (Falomo / Eko Hotel) • U-Turn Loop ahead for Mainland';
+                              }
+                              if (
+                                streetTelemetry &&
+                                streetTelemetry.upcomingTurnDirection !== 'STRAIGHT' &&
+                                streetTelemetry.upcomingTurnDistanceM <= 140
+                              ) {
+                                return `${streetTelemetry.upcomingTurnLabel} (${streetTelemetry.upcomingTurnDistanceM}m)`;
+                              }
+                              return `Next stop ahead · ${distDisplay} (${etaMinutes} min)`;
+                            })()}
                           </div>
                         </div>
                       </button>
@@ -5051,6 +5208,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                 {/* Compact Inline Chips Row: Passengers & Boost */}
                 <div className="flex items-center flex-wrap gap-1.5">
+                  {rushHourMode !== 'NONE' && (
+                    <div
+                      className={`h-6 px-2.5 rounded-full border shadow flex items-center gap-1 text-[10px] font-black ${
+                        rushHourMode === 'MORNING_ISLAND'
+                          ? 'bg-amber-950/95 border-amber-400/70 text-amber-300'
+                          : 'bg-orange-950/95 border-orange-400/70 text-orange-300'
+                      }`}
+                      title="Third Mainland Bridge Rush Hour Surge: +35% passenger fares & heavier directional highway traffic!"
+                    >
+                      <span>
+                        {rushHourMode === 'MORNING_ISLAND'
+                          ? '🌅 RUSH ➔ ISLAND · +35%'
+                          : '🌆 RUSH ➔ MAINLAND · +35%'}
+                      </span>
+                    </div>
+                  )}
+                  {isKekeRide && currentDist >= 1900 && currentDist <= 5960 && (
+                    <div
+                      className="h-6 px-2.5 rounded-full bg-rose-950/95 border border-rose-400/80 shadow flex items-center gap-1 text-[10px] font-black text-rose-200"
+                      title="LASTMA strictly bans Keke Napep on Third Mainland Bridge (₦3,500 fine)"
+                    >
+                      <span>🚫 KEKE BANNED ON BRIDGE</span>
+                    </div>
+                  )}
                   {mpConnected && mpActiveServerId && (
                     <div
                       className="h-6 px-2.5 rounded-full bg-emerald-950/95 border border-emerald-400/60 shadow flex items-center gap-1 text-[10px] font-black text-emerald-300"

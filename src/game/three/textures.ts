@@ -1088,5 +1088,79 @@ export function createAirportGantrySignTexture(
   return tex;
 }
 
+let cachedLagoonWaterTex: THREE.CanvasTexture | null = null;
+
+export function createLagoonWaterTexture(): THREE.CanvasTexture {
+  if (cachedLagoonWaterTex) return cachedLagoonWaterTex;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 512, 512);
+  grad.addColorStop(0, '#0b3b49');
+  grad.addColorStop(0.5, '#0f525e');
+  grad.addColorStop(1, '#083344');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 180; i++) {
+    const x = (Math.sin(i * 19.3) * 0.5 + 0.5) * 512;
+    const y = (Math.cos(i * 43.7) * 0.5 + 0.5) * 512;
+    const w = 18 + (i % 5) * 10;
+    ctx.fillStyle =
+      i % 3 === 0
+        ? 'rgba(56, 189, 248, 0.14)'
+        : i % 2 === 0
+        ? 'rgba(20, 184, 166, 0.16)'
+        : 'rgba(6, 24, 38, 0.22)';
+    ctx.fillRect(x, y, w, 3);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(16, 120);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  registerSharedTexture(tex);
+  cachedLagoonWaterTex = tex;
+  return tex;
+}
+
+const speedSignTextureCache = new Map<string, THREE.CanvasTexture>();
+
+export function createSpeedLimitSignTexture(limitText: string = '80'): THREE.CanvasTexture {
+  const existing = speedSignTextureCache.get(limitText);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 26;
+  ctx.beginPath();
+  ctx.arc(128, 128, 102, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#09090b';
+  ctx.textAlign = 'center';
+  ctx.font = '900 94px sans-serif';
+  ctx.fillText(limitText, 128, 148);
+  ctx.font = 'bold 28px sans-serif';
+  ctx.fillText('KM/H', 128, 186);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  registerSharedTexture(tex);
+  speedSignTextureCache.set(limitText, tex);
+  return tex;
+}
+
 
 

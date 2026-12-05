@@ -484,6 +484,10 @@ export class RoadManager {
           ? 'Merge Left ↩ Rejoin Expressway'
           : 'Merge Right ↪ Rejoin Expressway';
       upcomingTurnDistanceM = Math.max(10, Math.round(RoadManager.TILE_SIZE - (playerZ % RoadManager.TILE_SIZE)));
+    } else if (playerZ >= 1910 && playerZ <= 2035 && Math.abs(playerX) <= 14.5) {
+      upcomingTurnDirection = 'LEFT';
+      upcomingTurnDistanceM = Math.max(0, Math.round(2020 - playerZ));
+      upcomingTurnLabel = '↩ Third Mainland Bridge • Lagos Island / Obalende / VI';
     } else {
       const nextDistrict = SMALL_STREET_DISTRICTS.find(
         (d) => d.entryZ - playerZ >= -10 && d.entryZ - playerZ <= 140

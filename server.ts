@@ -211,6 +211,8 @@ const CANONICAL_STOPS: Array<{ uid: string; name: string; initialCount: number }
   { uid: 'bustop-56-idumota', name: 'Idumota Market', initialCount: 9 },
   { uid: 'bustop-57-obalende', name: 'Obalende Underbridge', initialCount: 9 },
   { uid: 'bustop-20-costain-cms', name: 'CMS Marina Waterfront Terminal', initialCount: 9 },
+  { uid: 'bustop-tmb-obalende', name: 'Obalende (3rd Mainland Exit)', initialCount: 9 },
+  { uid: 'bustop-tmb-vi-falomo', name: 'Victoria Island (Falomo / Eko Hotel)', initialCount: 9 },
 ];
 
 function createRoomStopsMap(): Map<string, MultiplayerStopState> {
