@@ -176,6 +176,7 @@ export class RapierPhysicsEngine {
    */
   public setVehicleTransform(x: number, y: number, z: number, yaw: number) {
     if (!this.chassisBody) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(yaw)) return;
     try {
       this.chassisBody.setTranslation({ x, y: Math.max(0.75, y), z }, true);
       this.chassisBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -224,13 +225,32 @@ export class RapierPhysicsEngine {
     isEngineRunning: boolean,
     dt: number,
     targetLaneOffset?: number,
-    targetZ?: number
+    targetZ?: number,
+    targetSurfaceY?: number
   ) {
     if (!this.world || !this.chassisBody) return;
 
-    const clampedDt = Math.min(0.05, Math.max(0.001, dt));
+    const safeDt = Number.isFinite(dt) ? dt : 0.016;
+    const clampedDt = Math.min(0.05, Math.max(0.001, safeDt));
     const trans = this.chassisBody.translation();
     const linvel = this.chassisBody.linvel();
+    if (
+      !Number.isFinite(trans.x) ||
+      !Number.isFinite(trans.y) ||
+      !Number.isFinite(trans.z) ||
+      !Number.isFinite(linvel.x) ||
+      !Number.isFinite(linvel.y) ||
+      !Number.isFinite(linvel.z)
+    ) {
+      this.setVehicleTransform(
+        Number.isFinite(targetLaneOffset) ? targetLaneOffset! : 0,
+        (Number.isFinite(targetSurfaceY) ? targetSurfaceY! : 0) + 0.85,
+        Number.isFinite(targetZ) ? targetZ! : 0,
+        0
+      );
+      return;
+    }
+    if (!Number.isFinite(this.currentYaw)) this.currentYaw = 0;
 
     // 1. Steering & Ackermann Angle Calculation
     const steerNorm = Math.max(-1.0, Math.min(1.0, (steeringWheelAngleDeg || 0) / 90));
@@ -374,13 +394,22 @@ export class RapierPhysicsEngine {
       this.currentYaw = Math.max(-0.65, Math.min(0.65, this.currentYaw));
     }
 
-    // Direct synchronization with road bounds if provided
-    if (targetLaneOffset !== undefined && targetZ !== undefined) {
+    // Direct synchronization with road bounds & bridge/ramp elevation if provided
+    if (
+      targetLaneOffset !== undefined &&
+      targetZ !== undefined &&
+      Number.isFinite(targetLaneOffset) &&
+      Number.isFinite(targetZ)
+    ) {
       const currentPos = this.chassisBody.translation();
+      const nextY =
+        targetSurfaceY !== undefined && Number.isFinite(targetSurfaceY)
+          ? targetSurfaceY + 0.85
+          : Math.max(0.72, Number.isFinite(currentPos.y) ? currentPos.y : 0.85);
       this.chassisBody.setTranslation(
         {
           x: targetLaneOffset,
-          y: Math.max(0.72, Math.min(1.05, currentPos.y)),
+          y: nextY,
           z: targetZ,
         },
         true
@@ -413,7 +442,8 @@ export class RapierPhysicsEngine {
   public step(dt: number) {
     if (!this.world) return;
     try {
-      this.world.timestep = Math.min(0.033, Math.max(0.005, dt));
+      const safeDt = Number.isFinite(dt) ? dt : 0.016;
+      this.world.timestep = Math.min(0.033, Math.max(0.005, safeDt));
       this.world.step();
     } catch (err) {
       console.warn('Rapier step warning:', err);
@@ -442,19 +472,22 @@ export class RapierPhysicsEngine {
 
     const t = this.chassisBody.translation();
     const v = this.chassisBody.linvel();
-    const speedMps = Math.sqrt(v.x * v.x + v.z * v.z);
-    const speedKmH = Math.round(speedMps * 3.6);
+    const vx = Number.isFinite(v.x) ? v.x : 0;
+    const vy = Number.isFinite(v.y) ? v.y : 0;
+    const vz = Number.isFinite(v.z) ? v.z : 0;
+    const speedMps = Math.sqrt(vx * vx + vz * vz);
+    const speedKmH = Number.isFinite(speedMps) ? Math.round(speedMps * 3.6) : 0;
 
     return {
-      x: isNaN(t.x) ? 0 : t.x,
-      y: isNaN(t.y) ? 0.85 : t.y,
-      z: isNaN(t.z) ? 0 : t.z,
-      yaw: this.currentYaw,
+      x: Number.isFinite(t.x) ? t.x : 0,
+      y: Number.isFinite(t.y) ? t.y : 0.85,
+      z: Number.isFinite(t.z) ? t.z : 0,
+      yaw: Number.isFinite(this.currentYaw) ? this.currentYaw : 0,
       speedKmH,
-      speedMps,
-      velocity: { x: v.x, y: v.y, z: v.z },
-      bodyPitch: this.bodyPitch,
-      bodyRoll: this.bodyRoll,
+      speedMps: Number.isFinite(speedMps) ? speedMps : 0,
+      velocity: { x: vx, y: vy, z: vz },
+      bodyPitch: Number.isFinite(this.bodyPitch) ? this.bodyPitch : 0,
+      bodyRoll: Number.isFinite(this.bodyRoll) ? this.bodyRoll : 0,
       isGrounded: this.wheelStates.some((w) => w.isGrounded),
       wheels: this.wheelStates,
     };

@@ -3765,7 +3765,7 @@ export default function App() {
             addFeedMessage('🏢 GPS ROUTE: Take Third Mainland Bridge (2020m) south past Obalende & over Falomo Bridge to Victoria Island / Eko Hotel (5860m)!');
             return;
           } else if (loc.id === 'park-cms') {
-            addFeedMessage('🚌 GPS ROUTE: Continue south along the expressway or exit Third Mainland Bridge right at Adeniji Adele (5500m) toward CMS Marina Terminal!');
+            addFeedMessage('🚌 GPS ROUTE: Merge onto Third Mainland Bridge at Oworonshoki (2020m, Left), cross the Lagoon past Adeniji Adele (5625m) to CMS Marina Terminal on Lagos Island!');
             return;
           }
           addFeedMessage(`📍 Selected ${loc.name}`);

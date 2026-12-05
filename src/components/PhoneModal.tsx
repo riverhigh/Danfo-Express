@@ -1348,7 +1348,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const mechTargets = [
               { name: 'Baba Suwe Mechanic Compound', z: 95 },
               { name: 'Ladipo Auto Mechanic Village', z: 1160 },
-              { name: 'Surulere / Costain Mechanic Yard', z: 2120 },
+              { name: 'Surulere / Costain Mechanic Yard', z: 2295 },
             ];
             const nearestGas = gasTargets.reduce((best, item) =>
               Math.abs(item.z - curZ) < Math.abs(best.z - curZ) ? item : best

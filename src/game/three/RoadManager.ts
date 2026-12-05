@@ -383,6 +383,9 @@ export class RoadManager {
       if (centerZ > 1720 && centerZ <= 2200) {
         return { type: 'MARKET_SIDE_STREET', streetName: 'Oshodi Central Market Street' };
       }
+      if (centerZ >= 2450 && centerZ <= 2900) {
+        return { type: 'MARKET_SIDE_STREET', streetName: 'Surulere / Bode Thomas Market Street' };
+      }
       if (centerZ >= 2950 && centerZ <= 3500) {
         return { type: 'MARKET_SIDE_STREET', streetName: 'Yaba / Tejuosho Market Backstreet' };
       }
@@ -390,12 +393,9 @@ export class RoadManager {
     }
 
     if (gridX > 0) {
-      // Left-hand parallel market side street (+X)
+      // Left-hand parallel market side street (+X, north of Lagos Lagoon 1980m only)
       if (centerZ >= 600 && centerZ <= 1150) {
         return { type: 'MARKET_SIDE_STREET', streetName: 'Toyin St / Opebi Market Alley' };
-      }
-      if (centerZ >= 2250 && centerZ <= 2950) {
-        return { type: 'MARKET_SIDE_STREET', streetName: 'Surulere / Bode Thomas Market Street' };
       }
       return { type: 'MARKET_SIDE_STREET', streetName: 'Lagos Inner Abeg Market Street (Left)' };
     }
@@ -430,11 +430,10 @@ export class RoadManager {
             : 'Mushin–Oshodi T-Junction (Right Turnoff)',
       };
     }
-    if (gridZ === 13 || gridZ === 22 || gridZ === 46 || gridZ === 57) {
+    if (gridZ === 13 || gridZ === 22) {
       return {
         type: 'T_JUNCTION_LEFT',
-        streetName:
-          gridZ <= 22 ? 'Alausa–Opebi T-Junction (Left Turnoff)' : 'Surulere–Yaba T-Junction (Left Turnoff)',
+        streetName: 'Alausa–Opebi T-Junction (Left Turnoff)',
       };
     }
     if (gridZ === 11 || gridZ === 30 || gridZ === 50 || gridZ === 66) {
@@ -504,15 +503,17 @@ export class RoadManager {
     const minGridZ = Math.floor((playerZ - RoadManager.MIRROR_BUFFER_DISTANCE) / RoadManager.TILE_SIZE);
     const maxGridZ = Math.ceil((playerZ + RoadManager.FRONT_SPAWN_DISTANCE) / RoadManager.TILE_SIZE);
 
-    // 1. Spawn tiles ahead & within the 150m mirror buffer
+    // 1. Spawn tiles ahead & within the 150m mirror buffer (Mainland Expressway terminates cleanly at 5380m before Lagoon)
     for (let gz = minGridZ; gz <= maxGridZ; gz++) {
+      const centerZ = gz * RoadManager.TILE_SIZE;
+      if (centerZ > 5380) continue;
+
       // Always maintain Main Corridor tile (gridX = 0)
       this.ensureTile(0, gz);
 
       // Spawn Right Market Side-Street tiles (-1) and Left Market Side-Street tiles (+1)
-      // where intersections/shortcuts exist or when player is driving on or near side streets!
+      // strictly on land (no +X market tiles into Lagos Lagoon at z >= 1980 or when player is on Bridge/Island)
       const mainSpec = this.getTileSpec(0, gz);
-      const centerZ = gz * RoadManager.TILE_SIZE;
       const inRightDistrict = SMALL_STREET_DISTRICTS.some(
         (d) => d.side === 'RIGHT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
       );
@@ -520,7 +521,9 @@ export class RoadManager {
         (d) => d.side === 'LEFT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
       );
 
+      const nearMainland = Math.abs(playerX) <= 32;
       const onRightCorridor =
+        nearMainland &&
         !inRightDistrict &&
         (playerX < -11.5 ||
           this.currentCorridor === 'RIGHT_MARKET_STREET' ||
@@ -532,6 +535,8 @@ export class RoadManager {
           (centerZ >= 2950 && centerZ <= 3500));
 
       const onLeftCorridor =
+        nearMainland &&
+        centerZ < 1980 &&
         !inLeftDistrict &&
         (playerX > 11.5 ||
           this.currentCorridor === 'LEFT_MARKET_STREET' ||
@@ -729,12 +734,13 @@ export class RoadManager {
       spec.type === 'ROUNDABOUT' ||
       spec.type === 'EXPRESSWAY_INTERCHANGE';
     const hasLeftTile =
-      hasLeftDistrict ||
-      this.tiles.has(`1:${gz}`) ||
-      spec.type === 'T_JUNCTION_LEFT' ||
-      spec.type === 'FOUR_WAY_INTERSECTION' ||
-      spec.type === 'ROUNDABOUT' ||
-      spec.type === 'EXPRESSWAY_INTERCHANGE';
+      z < 1980 &&
+      (hasLeftDistrict ||
+        this.tiles.has(`1:${gz}`) ||
+        spec.type === 'T_JUNCTION_LEFT' ||
+        spec.type === 'FOUR_WAY_INTERSECTION' ||
+        spec.type === 'ROUNDABOUT' ||
+        spec.type === 'EXPRESSWAY_INTERCHANGE');
     return { canTurnRight: hasRightTile, canTurnLeft: hasLeftTile };
   }
 
@@ -894,11 +900,13 @@ export class RoadManager {
         addTileLamp(dirSign * 17.5, 0, -10.5, -dirSign, dirSign * 16.5, -5.0, false);
         addTileLamp(dirSign * 17.5, 0, 10.5, -dirSign, dirSign * 16.5, 5.0, false);
       } else if (type === 'FOUR_WAY_INTERSECTION') {
+        const isLagoonEast = worldZ >= 1980;
         // Register with active 3D Traffic Light System
         this.trafficLights.registerJunction(key, streetName, worldZ, 14, 3, 14);
 
-        // 4-Way Crossroad Aprons on BOTH Left (+X) and Right (-X)
-        [-1, 1].forEach((dirSign) => {
+        // 4-Way Crossroad Aprons (skip +X Lagoon side at z >= 1980)
+        const dirSigns = isLagoonEast ? [-1] : [-1, 1];
+        dirSigns.forEach((dirSign) => {
           const crossArm = new THREE.Mesh(
             this.sharedCrossApronGeo,
             this.sharedSideStreetMat
@@ -939,12 +947,13 @@ export class RoadManager {
         }
         // 4-Way Intersection Corner Lights + Side Arm Lamps
         [-14.8, 14.8].forEach((lx) => {
+          if (isLagoonEast && lx > 0) return;
           [-15, 15].forEach((lz) => {
             const armDir = lx < 0 ? 1 : -1;
             addTileLamp(lx, 0, lz, armDir, lx + armDir * 5.2, lz, true);
           });
         });
-        [-1, 1].forEach((dirSign) => {
+        dirSigns.forEach((dirSign) => {
           addTileLamp(dirSign * 18.0, 0, 11.2, -dirSign, dirSign * 17.0, 3.0, false);
         });
       } else if (type === 'ROUNDABOUT') {
@@ -1044,6 +1053,7 @@ export class RoadManager {
         billboardPanel.rotation.y = Math.PI / 4;
         group.add(billboardPanel);
 
+        const isLagoonEast = worldZ >= 1980;
         // 6. Roundabout Blue Directional Signposts
         const rSignTex = this.getCachedTexture(`roundabout-sign:${streetName}`, () =>
           createRoundaboutSignTexture(streetName)
@@ -1052,10 +1062,10 @@ export class RoadManager {
           new THREE.BoxGeometry(0.1, 1.8, 3.2),
           new THREE.MeshBasicMaterial({ map: rSignTex })
         );
-        rSignMesh.position.set(15.2, 2.2, -18.0);
+        rSignMesh.position.set(isLagoonEast ? -15.2 : 15.2, 2.2, -18.0);
         group.add(rSignMesh);
 
-        // 7. Market Hustle & Chaotic Stalls along Perimeter (Outside 28m road edges)
+        // 7. Market Hustle & Chaotic Stalls along Perimeter (Mainland sides only)
         const stallOffsets = [
           { x: -16.5, z: -12.0, colorIdx: 0 },
           { x: -17.2, z: 8.0, colorIdx: 1 },
@@ -1063,7 +1073,7 @@ export class RoadManager {
           { x: 17.2, z: 12.0, colorIdx: 3 },
           { x: -16.2, z: 18.0, colorIdx: 4 },
           { x: 16.4, z: 19.0, colorIdx: 5 },
-        ];
+        ].filter((st) => !isLagoonEast || st.x < 0);
 
         stallOffsets.forEach((st) => {
           // Table
@@ -1109,7 +1119,7 @@ export class RoadManager {
         group.add(kekeGroup);
 
         // 9. Street Hawkers near pedestrian crossings
-        [-14.8, 14.8].forEach((hx, idx) => {
+        (isLagoonEast ? [-14.8] : [-14.8, 14.8]).forEach((hx, idx) => {
           const hawker = new THREE.Group();
           hawker.position.set(hx, 0, idx === 0 ? -15 : 15);
           const body = new THREE.Mesh(
@@ -1133,7 +1143,7 @@ export class RoadManager {
         });
 
         // 10. Turnoff Triggers linking to Left & Right Market Corridors
-        [-1, 1].forEach((dirSign) => {
+        (isLagoonEast ? [-1] : [-1, 1]).forEach((dirSign) => {
           turnoffBoxes.push({
             targetCorridor: dirSign < 0 ? 'RIGHT_MARKET_STREET' : 'LEFT_MARKET_STREET',
             direction: dirSign < 0 ? 'RIGHT' : 'LEFT',
@@ -1145,7 +1155,7 @@ export class RoadManager {
           });
         });
         // 11. Roundabout Perimeter & Island Night Streetlights
-        [-15.2, 15.2].forEach((lx) => {
+        (isLagoonEast ? [-15.2] : [-15.2, 15.2]).forEach((lx) => {
           [-16, 0, 16].forEach((lz) => {
             const armDir = lx < 0 ? 1 : -1;
             addTileLamp(lx, 0, lz, armDir, lx + armDir * 5.2, lz, true);
@@ -1313,7 +1323,9 @@ export class RoadManager {
         // ==========================================================
         // DEDICATED BUS-STOP PULL-OFF BAY PREFAB
         // ==========================================================
-        const bayCenterX = 16.4;
+        const isLagoonEast = worldZ >= 1980;
+        const baySideSign = isLagoonEast ? -1 : 1;
+        const bayCenterX = baySideSign * 16.4;
 
         // 1. Indented Bus Bay Asphalt Slab
         const baySlab = new THREE.Mesh(
@@ -1330,8 +1342,8 @@ export class RoadManager {
           this.sharedAsphaltMat
         );
         entryTaper.rotation.x = -Math.PI / 2;
-        entryTaper.rotation.z = -0.32;
-        entryTaper.position.set(15.2, 0.014, -20.0);
+        entryTaper.rotation.z = baySideSign * -0.32;
+        entryTaper.position.set(baySideSign * 15.2, 0.014, -20.0);
         group.add(entryTaper);
 
         // 3. Acceleration Merge Exit Taper
@@ -1340,8 +1352,8 @@ export class RoadManager {
           this.sharedAsphaltMat
         );
         exitTaper.rotation.x = -Math.PI / 2;
-        exitTaper.rotation.z = 0.32;
-        exitTaper.position.set(15.2, 0.014, 20.0);
+        exitTaper.rotation.z = baySideSign * 0.32;
+        exitTaper.position.set(baySideSign * 15.2, 0.014, 20.0);
         group.add(exitTaper);
 
         // 4. Yellow Diagonal Hazard Hatch Markings on Bay Tarmac
@@ -1367,11 +1379,13 @@ export class RoadManager {
         group.add(mmBay);
 
         // Bus Bay Streetlamps & Night Pools (lighting curb expressway & indented bay)
-        [-16, 0, 16].forEach((lz) => {
-          addTileLamp(-14.8, 0, lz, 1, -10.0, lz, true);
-        });
+        if (!isLagoonEast) {
+          [-16, 0, 16].forEach((lz) => {
+            addTileLamp(-14.8, 0, lz, 1, -10.0, lz, true);
+          });
+        }
         [-11, 11].forEach((lz) => {
-          addTileLamp(bayCenterX + 2.4, 0, lz, -1, bayCenterX - 0.5, lz, false);
+          addTileLamp(bayCenterX + baySideSign * 2.4, 0, lz, -baySideSign, bayCenterX - baySideSign * 0.5, lz, false);
         });
       }
     } else {

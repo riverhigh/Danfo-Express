@@ -130,14 +130,22 @@ export class WaypointGraph {
       });
     }
 
-    // Island Exits: Adeniji Adele / CMS Ramp + Obalende + Victoria Island (Falomo / Eko Hotel) + Return Loop
+    // Island Exits: Adeniji Adele + CMS Marina Waterfront + Obalende + Victoria Island (Falomo / Eko Hotel) + Return Loop
     this.nodes.set('tmb_adeniji_exit', {
       id: 'tmb_adeniji_exit',
-      x: 42.0,
-      z: 5500,
-      type: 'JUNCTION_TURN_RIGHT',
-      nextIds: ['lane_3_z5500'],
-      speedLimitMps: 13.0,
+      x: 128.0,
+      z: 5625,
+      type: 'BUS_STOP_BAY',
+      nextIds: ['tmb_cms_marina', 'tmb_obalende_plaza'],
+      speedLimitMps: 12.0,
+    });
+    this.nodes.set('tmb_cms_marina', {
+      id: 'tmb_cms_marina',
+      x: 142.0,
+      z: 5765,
+      type: 'BUS_STOP_BAY',
+      nextIds: ['tmb_vi_eko_hotel'],
+      speedLimitMps: 11.0,
     });
     this.nodes.set('tmb_obalende_plaza', {
       id: 'tmb_obalende_plaza',

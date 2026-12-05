@@ -870,7 +870,7 @@ export class ThreeDrivingEngine {
     if (
       (x >= 11.5 && Math.abs(z - 95) <= 25) ||
       (x <= -11.5 && Math.abs(z - 1160) <= 25) ||
-      (x >= 11.5 && Math.abs(z - 2120) <= 25)
+      (x <= -11.5 && Math.abs(z - 2295) <= 25)
     ) {
       return 0.025;
     }
@@ -956,22 +956,25 @@ export class ThreeDrivingEngine {
           return 0.02 + (3 * t * t - 2 * t * t * t) * 6.48;
         }
       }
-      // Adeniji Adele / CMS Island Exit Ramp: (x=74.2, z=5500, y=6.50) -> (x=14, z=5500, y=0.02)
-      if (x <= 74.2 && z >= 5472 && z <= 5528) {
-        const u = THREE.MathUtils.clamp((x - 14) / 60.2, 0, 1);
-        return 0.02 + (3 * u * u - 2 * u * u * u) * 6.48;
-      }
       // Over-Water Bridge Elevated Highway Span (y = 6.50m)
       if (x >= 73.5 && x <= 102.5 && z >= 2140 && z <= 5500) {
         return 6.50;
       }
-      // Island Descent down to Obalende Plaza (z = 5500..5620)
-      if (x >= 73.5 && x <= 116.0 && z > 5500 && z <= 5620) {
+      // Island Descent down to Obalende & Adeniji Adele Interchange Plaza (z = 5500..5620)
+      if (x >= 73.5 && x <= 136.0 && z > 5500 && z <= 5620) {
         const v = THREE.MathUtils.clamp((z - 5500) / 120, 0, 1);
         return 0.03 + (1 - (3 * v * v - 2 * v * v * v)) * 6.47;
       }
+      // Island Adeniji Adele Interchange Plaza (z = 5595..5675, x = 102..156)
+      if (x >= 102.0 && x <= 156.0 && z >= 5595 && z <= 5675) {
+        return 0.03;
+      }
       // Obalende Exit Plaza (z = 5620..5715)
-      if (x >= 73.5 && x <= 118.0 && z > 5620 && z <= 5715) {
+      if (x >= 73.5 && x <= 122.0 && z > 5620 && z <= 5715) {
+        return 0.03;
+      }
+      // CMS Marina Waterfront Spur & Broad Street Link (z = 5670..5835, x = 120..166)
+      if (x >= 120.0 && x <= 166.0 && z >= 5670 && z <= 5835) {
         return 0.03;
       }
       // Falomo Canal Arched Bridge (z = 5715..5805)
@@ -979,8 +982,11 @@ export class ThreeDrivingEngine {
         const f = THREE.MathUtils.clamp((z - 5715) / 90, 0, 1);
         return 0.03 + Math.sin(f * Math.PI) * 2.35;
       }
-      // Victoria Island (Falomo / Eko Hotel) Boulevard & Return Loop Plaza (z = 5805..5960)
-      if (x >= 73.5 && x <= 140.0 && z > 5805 && z <= 5960) {
+      // Victoria Island (Falomo / Eko Hotel) Boulevard, CMS Cross-Link & Return Loop Plaza (z = 5805..5960)
+      if (x >= 73.5 && x <= 166.0 && z > 5805 && z <= 5838) {
+        return 0.03;
+      }
+      if (x >= 73.5 && x <= 140.0 && z > 5838 && z <= 5960) {
         return 0.03;
       }
     }
@@ -988,12 +994,12 @@ export class ThreeDrivingEngine {
     if (this.roadManager && Math.abs(x) >= 13.0) {
       const { type, centerZ } = this.roadManager.getTileTypeAtZ(z);
       const dz = Math.abs(z - centerZ);
-      if (type === 'BUS_STOP_BAY' && x > 0 && dz <= 25) return 0.015;
+      if (type === 'BUS_STOP_BAY' && ((z < 1980 && x > 0) || (z >= 1980 && x < 0)) && dz <= 25) return 0.015;
       if (type === 'T_JUNCTION_RIGHT' && x < 0 && dz <= 12) return 0.035;
-      if (type === 'T_JUNCTION_LEFT' && x > 0 && dz <= 12) return 0.035;
-      if (type === 'FOUR_WAY_INTERSECTION' && dz <= 13) return 0.035;
+      if (type === 'T_JUNCTION_LEFT' && x > 0 && z < 1980 && dz <= 12) return 0.035;
+      if (type === 'FOUR_WAY_INTERSECTION' && (z < 1980 || x < 0) && dz <= 13) return 0.035;
       if (type === 'EXPRESSWAY_INTERCHANGE' && dz <= 14) return 0.035;
-      if (type === 'ROUNDABOUT' && dz <= 19) return 0.012;
+      if (type === 'ROUNDABOUT' && (z < 1980 || x < 0) && dz <= 19) return 0.012;
     }
     // 6. Main Expressway asphalt surface (top Y = 0.008)
     return 0.008;
@@ -1066,7 +1072,10 @@ export class ThreeDrivingEngine {
         if (Math.abs(z - j.distanceMarkerMeters) <= 11.2) {
           const localX = x - (j.xOffsetMeters || 0);
           if (Math.abs(localX) >= 13.95 && Math.abs(localX) <= 18.45) {
-            const jSide = j.side || 'BOTH';
+            const jSide =
+              !j.isOffCorridor && j.distanceMarkerMeters >= 1980
+                ? 'RIGHT'
+                : j.side || 'BOTH';
             if (jSide === 'BOTH' || (jSide === 'LEFT' && localX > 0) || (jSide === 'RIGHT' && localX < 0)) {
               return j.isOffCorridor && (j.xOffsetMeters || 0) > 50 ? 0.25 : 0.22;
             }
@@ -1074,14 +1083,16 @@ export class ThreeDrivingEngine {
         }
       }
     }
-    // 6b. Third Mainland Bridge Elevated Deck, Oworonshoki/Adeniji Ramps & Island Boulevards
+    // 6b. Third Mainland Bridge Elevated Deck, Oworonshoki Ramp & Island Boulevards
     if (x >= 32.0 && z >= 2000 && z <= 5960) {
       return this.getSurfaceHeightAt(x, z);
     }
     if (
       x >= 13.5 &&
       x < 32.0 &&
-      ((z >= 1995 && z <= 2070) || (z >= 5472 && z <= 5528))
+      z >= 1995 &&
+      z <= 2095 &&
+      Math.abs(z - (2020 + ((x - 14) / 60.2) * 140)) <= 22
     ) {
       return this.getSurfaceHeightAt(x, z);
     }
@@ -1111,15 +1122,18 @@ export class ThreeDrivingEngine {
     // 9. Determine whether expressway sidewalk/curb is culled at (x, z)
     if (absX >= 14.0 && absX <= 24.4) {
       const side: 'R' | 'L' = x < 0 ? 'R' : 'L';
+      const isMainlandLagoonSide = side === 'L' && z >= 1995;
       const occ = getDistrictPropsOcclusion(z, side);
       const isCulledCompound =
+        isMainlandLagoonSide ||
+        z >= 5375 ||
         (side === 'R' && z >= -35 && z <= 55) ||
         (side === 'L' && z >= -28 && z <= 44) ||
         (side === 'R' && z >= 170 && z <= 250) ||
         (side === 'L' && ((z >= 480 && z <= 560) || (z >= 1710 && z <= 1790))) ||
         (side === 'L' && Math.abs(z - 95) <= 26) ||
         (side === 'R' && Math.abs(z - 1160) <= 26) ||
-        (side === 'L' && Math.abs(z - 2120) <= 26) ||
+        (side === 'R' && Math.abs(z - 2295) <= 26) ||
         (side === 'L' && Math.abs(z - 950) <= 26) ||
         (side === 'L' && Math.abs(z - 1460) <= 24) ||
         (side === 'L' && Math.abs(z - 620) <= 33) ||
@@ -1151,9 +1165,9 @@ export class ThreeDrivingEngine {
         const { type, centerZ } = this.roadManager.getTileTypeAtZ(z);
         const dz = Math.abs(z - centerZ);
         if (
-          (type === 'BUS_STOP_BAY' && side === 'L' && dz <= 25) ||
+          (type === 'BUS_STOP_BAY' && side === (z >= 1980 ? 'R' : 'L') && dz <= 25) ||
           (type === 'T_JUNCTION_RIGHT' && side === 'R' && dz <= 13) ||
-          (type === 'T_JUNCTION_LEFT' && side === 'L' && dz <= 13) ||
+          (type === 'T_JUNCTION_LEFT' && side === 'L' && z < 1980 && dz <= 13) ||
           (type === 'FOUR_WAY_INTERSECTION' && dz <= 13) ||
           (type === 'EXPRESSWAY_INTERCHANGE' && dz <= 14) ||
           (type === 'ROUNDABOUT' && dz <= 19)
@@ -1185,7 +1199,7 @@ export class ThreeDrivingEngine {
       this.lastBusPosX = startX;
       this.lastBusPosZ = startZ;
       if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-        this.rapierPhysics.teleport(startX, 0.85, startZ, startYaw);
+        this.rapierPhysics.teleport(startX, groundY, startZ, startYaw);
       }
       const walkY = this.getWalkSurfaceHeightAt(startX - 2.0, startZ);
       this.driverWalkPos.set(startX - 2.0, walkY, startZ);
@@ -1202,7 +1216,7 @@ export class ThreeDrivingEngine {
       this.lastBusPosX = startX;
       this.lastBusPosZ = startZ;
       if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-        this.rapierPhysics.teleport(startX, 0.85, startZ, 0);
+        this.rapierPhysics.teleport(startX, groundY, startZ, 0);
       }
       const walkY = this.getWalkSurfaceHeightAt(startX - 2.0, startZ);
       this.driverWalkPos.set(startX - 2.0, walkY, startZ);
@@ -1224,7 +1238,7 @@ export class ThreeDrivingEngine {
     this.lastBusPosX = safeX;
     this.lastBusPosZ = safeZ;
     if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-      this.rapierPhysics.teleport(safeX, 0.85, safeZ, safeYaw);
+      this.rapierPhysics.teleport(safeX, groundY, safeZ, safeYaw);
     }
     const walkY = this.getWalkSurfaceHeightAt(safeX - 2.0, safeZ);
     this.driverWalkPos.set(safeX - 2.0, walkY, safeZ);
@@ -1374,9 +1388,9 @@ export class ThreeDrivingEngine {
     if (z >= 1135 && z <= 1185) {
       minX = Math.min(minX, -25.5);
     }
-    // 11. Mechanic Drive-In Compound #3 (Costain / Surulere Mechanic Compound at z = 2120 on Left +X side)
-    if (z >= 2095 && z <= 2145) {
-      maxX = Math.max(maxX, 25.5);
+    // 11. Mechanic Drive-In Compound #3 (Surulere / Costain Express Mechanic Yard at z = 2295 on Right -X side)
+    if (z >= 2270 && z <= 2320) {
+      minX = Math.min(minX, -25.5);
     }
     // 12. Eko Zenith Commercial Bank Customer Parking Bay (z = 920..980 on Left +X side)
     if (z >= 920 && z <= 980) {
@@ -1418,13 +1432,12 @@ export class ThreeDrivingEngine {
       minX = Math.min(minX, -17.0);
     }
 
-    // 14g. Third Mainland Bridge Ramps, Elevated Span & Island Exits (+X side)
+    // 14g. Third Mainland Bridge Ramps, Elevated Span & Lagos Island Terminals (+X side)
     if (
       (z >= 1995 && z <= 2190) ||
-      (z >= 5472 && z <= 5960) ||
       (this.busRoot && this.busRoot.position.x >= 32.0 && z >= 2140 && z <= 5960)
     ) {
-      maxX = Math.max(maxX, 136.0);
+      maxX = Math.max(maxX, z >= 5595 ? 164.0 : 102.5);
     }
 
     // 15. Modular RoadManager T-Junctions, 4-Way Intersections, Roundabouts & Active Market Side Streets
@@ -1433,7 +1446,7 @@ export class ThreeDrivingEngine {
       if (tileBounds.canTurnRight) {
         minX = Math.min(minX, -25.5);
       }
-      if (tileBounds.canTurnLeft) {
+      if (tileBounds.canTurnLeft && z < 1980) {
         maxX = Math.max(maxX, 25.5);
       }
     }
@@ -1614,18 +1627,13 @@ export class ThreeDrivingEngine {
           }
         }
       } else {
-        // 2.7 Third Mainland Bridge Corridor, Ramps, Island Exits & Return Loop Containment
+        // 2.7 Third Mainland Bridge Corridor, Ramps, Lagos Island Terminals & Return Loop Containment
         const inThirdMainlandOworoRamp =
           (targetX > 13.0 || this.lastBusPosX > 13.0) &&
           targetX <= 74.2 &&
           targetZ >= 1995 &&
           targetZ <= 2190 &&
           (this.lastBusPosX > 13.0 || (targetZ >= 2002 && targetZ <= 2042));
-        const inThirdMainlandAdenijiRamp =
-          (targetX > 13.0 || this.lastBusPosX > 13.0) &&
-          targetX <= 74.2 &&
-          targetZ >= 5472 &&
-          targetZ <= 5528;
         const inThirdMainlandMainDeck =
           (targetX >= 72.5 || this.lastBusPosX >= 72.5) &&
           targetZ >= 2140 &&
@@ -1644,16 +1652,6 @@ export class ThreeDrivingEngine {
             collided = true;
             collisionMsg = '🌉 Third Mainland Oworonshoki Ramp parapet! Keep on the curved bridge approach!';
           }
-        } else if (inThirdMainlandAdenijiRamp) {
-          if (newZ < 5484) {
-            newZ = 5484;
-            collided = true;
-            collisionMsg = '🌉 Adeniji Adele / CMS Exit Ramp parapet!';
-          } else if (newZ > 5516) {
-            newZ = 5516;
-            collided = true;
-            collisionMsg = '🌉 Adeniji Adele / CMS Exit Ramp parapet!';
-          }
         } else if (inThirdMainlandMainDeck) {
           if (newZ < 2142) {
             newZ = 2142;
@@ -1665,29 +1663,37 @@ export class ThreeDrivingEngine {
             collided = true;
             collisionMsg = '🌴 Victoria Island Return Loop edge! Swing around toward Northbound lanes!';
           }
-          // West concrete parapet (skipped at ramp mouths 2140..2180 and 5482..5518)
+          const inCmsMarinaSpur = newZ >= 5715 && newZ <= 5805 && (this.lastBusPosX >= 114 || targetX >= 114);
+          const westMinX = inCmsMarinaSpur ? 121.0 : 74.8;
+          // West concrete parapet (only open at Oworonshoki Mainland ramp mouth 2140..2180)
           const atOworoDeckMouth = newZ >= 2140 && newZ <= 2180;
-          const atAdenijiDeckMouth = newZ >= 5482 && newZ <= 5518;
-          if (!atOworoDeckMouth && !atAdenijiDeckMouth && newX < 74.8) {
-            newX = 74.8;
+          if (!atOworoDeckMouth && newX < westMinX) {
+            newX = westMinX;
             collided = true;
-            collisionMsg = '🌉 Third Mainland Bridge Lagoon parapet wall!';
+            collisionMsg = inCmsMarinaSpur
+              ? '🌊 CMS Marina Lagoon Spur curb!'
+              : '🌉 Third Mainland Bridge Lagoon parapet wall!';
           }
-          // East parapet / Plaza / Eko Hotel curb
+          // East parapet / Island Adeniji & CMS Plaza / Eko Hotel curb
           const eastMaxX =
             newZ <= 5500
               ? 101.2
-              : newZ <= 5620
-              ? 101.2 + ((newZ - 5500) / 120) * 11.5
-              : newZ <= 5715
-              ? 112.5
-              : newZ <= 5805
-              ? 101.2
-              : 130.0;
+              : newZ <= 5595
+              ? 101.2 + ((newZ - 5500) / 95) * 44.8
+              : newZ <= 5675
+              ? 154.0
+              : newZ <= 5835
+              ? 164.0
+              : 132.0;
           if (newX > eastMaxX) {
             newX = eastMaxX;
             collided = true;
-            collisionMsg = newZ > 5805 ? '🏨 Eko Hotel & Victoria Island curb!' : '🌉 Bridge concrete outer parapet!';
+            collisionMsg =
+              newZ >= 5675 && newZ <= 5835
+                ? '⚓ CMS Marina Jetty Waterfront seawall!'
+                : newZ > 5835
+                ? '🏨 Eko Hotel & Victoria Island curb!'
+                : '🌉 Bridge concrete outer parapet!';
           }
           // Solid Central Concrete Median Divider separating Southbound (+Z) & Northbound (-Z)
           const hasMedianBarrier =
@@ -1766,6 +1772,14 @@ export class ThreeDrivingEngine {
                 : '💥 Careful! Stay off the expressway outer curb!';
             }
           }
+        }
+
+        // Mainland Expressway Terminus Turnaround Barrier (z = 5375): Adeniji & CMS Marina are Island-only!
+        if (newZ > 5375 && Math.abs(newX) <= 26) {
+          newZ = 5375;
+          collided = true;
+          isHardHit = speedMps > 7.0;
+          collisionMsg = '⛔ Mainland Expressway Terminus! Take Third Mainland Bridge at Oworonshoki (2020m Left) for Adeniji, CMS & VI!';
         }
         }
       }
@@ -2009,7 +2023,7 @@ export class ThreeDrivingEngine {
    */
   public getThirdMainlandBridgeZone(): {
     onBridge: boolean;
-    zone: 'NONE' | 'OWORONSHOKI_RAMP' | 'BRIDGE_SPAN' | 'ADENIJI_EXIT' | 'OBALENDE' | 'FALOMO_BRIDGE' | 'VICTORIA_ISLAND' | 'RETURN_LOOP';
+    zone: 'NONE' | 'OWORONSHOKI_RAMP' | 'BRIDGE_SPAN' | 'ADENIJI_EXIT' | 'CMS_MARINA' | 'OBALENDE' | 'FALOMO_BRIDGE' | 'VICTORIA_ISLAND' | 'RETURN_LOOP';
     isSouthbound: boolean;
     distToExitM: number;
   } {
@@ -2028,20 +2042,28 @@ export class ThreeDrivingEngine {
         distToExitM: Math.max(0, Math.round(isSouthbound ? 2160 - z : z - 2020)),
       };
     }
-    if (x >= 20 && z >= 5472 && z <= 5528 && x < 74.2) {
-      return {
-        onBridge: true,
-        zone: 'ADENIJI_EXIT',
-        isSouthbound: false,
-        distToExitM: Math.max(0, Math.round(x - 14)),
-      };
-    }
     if (x >= 72.5 && z >= 2140 && z <= 5500) {
       return {
         onBridge: true,
         zone: 'BRIDGE_SPAN',
         isSouthbound,
         distToExitM: Math.max(0, Math.round(isSouthbound ? 5500 - z : z - 2160)),
+      };
+    }
+    if (x >= 112.0 && z >= 5585 && z <= 5675) {
+      return {
+        onBridge: true,
+        zone: 'ADENIJI_EXIT',
+        isSouthbound,
+        distToExitM: Math.max(0, Math.round(5765 - z)),
+      };
+    }
+    if (x >= 118.0 && z > 5675 && z <= 5835) {
+      return {
+        onBridge: true,
+        zone: 'CMS_MARINA',
+        isSouthbound,
+        distToExitM: Math.max(0, Math.round(5765 - z)),
       };
     }
     if (x >= 72.5 && z > 5500 && z <= 5715) {
@@ -2110,9 +2132,9 @@ export class ThreeDrivingEngine {
       shortcutGroundCoords.forEach(([gx, gz, widthX, lengthZ]) => {
         this.rapierPhysics.addStaticBoxCollider(gx, -0.25, gz, widthX / 2, 0.25, lengthZ / 2);
       });
-      // Outer safety barriers pushed wide so 2D small-street districts remain unobstructed
-      this.rapierPhysics.addStaticBoxCollider(-145, 2.0, 0, 1.2, 2.5, 25000);
-      this.rapierPhysics.addStaticBoxCollider(145, 2.0, 0, 1.2, 2.5, 25000);
+      // Outer safety barriers pushed wide so 2D small-street districts and Lagos Island spurs remain unobstructed
+      this.rapierPhysics.addStaticBoxCollider(-195, 2.0, 0, 1.2, 2.5, 25000);
+      this.rapierPhysics.addStaticBoxCollider(195, 2.0, 0, 1.2, 2.5, 25000);
     }).catch((err) => {
       console.warn('Rapier physics setup warning:', err);
     });
@@ -2342,7 +2364,7 @@ export class ThreeDrivingEngine {
     }
     this.npcHeadPointLights = [];
     for (let i = 0; i < 2; i++) {
-      const nl = new THREE.PointLight(0xfff4c2, 0, 42, 0.9);
+      const nl = new THREE.PointLight(0xfff4c2, 0, 25, 1.15);
       nl.position.set(0, 1.1, 0);
       this.scene.add(nl);
       this.npcHeadPointLights.push(nl);
@@ -2445,19 +2467,19 @@ export class ThreeDrivingEngine {
         this.skyLight.intensity = 0.65;
       }
       this.headLights.forEach((spot) => {
-        spot.intensity = 72;
+        spot.intensity = 44;
       });
       if (this.headLightRoadFill) {
-        this.headLightRoadFill.intensity = 18;
+        this.headLightRoadFill.intensity = 10;
       }
       this.headLightBeams.forEach((beam) => {
         const mat = beam.material as THREE.MeshBasicMaterial;
-        mat.opacity = 0.032;
+        mat.opacity = 0.020;
         beam.visible = true;
       });
       if (this.headLightPoolMesh) {
         const pMat = this.headLightPoolMesh.material as THREE.MeshBasicMaterial;
-        pMat.opacity = 0.14;
+        pMat.opacity = 0.08;
         this.headLightPoolMesh.visible = true;
       }
       this.trafficNightGroups.forEach((g) => {
@@ -2640,7 +2662,7 @@ export class ThreeDrivingEngine {
       // Major Motor Parks: Ikeja Bay 02, Oshodi Terminal, Adeniji Adele & Obalende Island Plaza
       { x: -17.1, y: 0.22, z: 3.8, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 0 },
       { x: -15.4, y: 0.22, z: 1902.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 1900 },
-      { x: -15.4, y: 0.22, z: 5498.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5500 },
+      { x: 144.5, y: 0.25, z: 5625.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5625 },
       { x: 113.5, y: 0.05, z: 5662.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5660 },
       // Roadside Enforcer Zones (distinct white shirt + emerald green collar/pants + union ticket booklet)
       { x: -15.2, y: 0.22, z: 702.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 700 },
@@ -2843,6 +2865,7 @@ export class ThreeDrivingEngine {
         bridgeGroup.add(span);
 
         group.add(bridgeGroup);
+        group.userData.pedBridge = bridgeGroup;
       }
 
       // 3. DENSE MULTI-STORY LAGOS BUILDINGS, BALCONIES, SHOP AWNINGS & SECOND-ROW SKYLINE TOWERS
@@ -3031,20 +3054,23 @@ export class ThreeDrivingEngine {
 
       // Overhead gantry signs on every other segment (poles on curb ±15.4m, sign raised to y=12.2m above traffic lights)
       if (i % 2 === 1) {
+        const gantryGroup = new THREE.Group();
         const sign = new THREE.Mesh(sharedGantrySignGeo, sharedGantrySignMat);
         sign.position.set(0, 12.2, -24);
-        group.add(sign);
+        gantryGroup.add(sign);
 
         const crossbar = new THREE.Mesh(sharedGantryCrossbarGeo, sharedGantryMat);
         crossbar.rotation.z = Math.PI / 2;
         crossbar.position.set(0, 13.7, -24);
-        group.add(crossbar);
+        gantryGroup.add(crossbar);
 
         [-15.4, 15.4].forEach((px) => {
           const pillar = new THREE.Mesh(sharedGantryPillarGeo, sharedGantryMat);
           pillar.position.set(px, 6.9, -24);
-          group.add(pillar);
+          gantryGroup.add(pillar);
         });
+        group.add(gantryGroup);
+        group.userData.gantryGroup = gantryGroup;
       }
 
       this.scene.add(group);
@@ -3785,11 +3811,19 @@ export class ThreeDrivingEngine {
     const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.78, metalness: 0.1 });
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85, metalness: 0.1 });
     const darkConcreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
-    const whiteLineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-    const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const whiteLineMat = new THREE.MeshBasicMaterial({
+      color: 0xf8fafc,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const yellowLineMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.35 });
 
-    // 1. LAGOS LAGOON & FIVE COWRIE CREEK WATER PLANES
+    // 1. LAGOS LAGOON & FIVE COWRIE CREEK WATER PLANES (Zero coplanar Z-fighting!)
     const waterTex = createLagoonWaterTexture();
     this.thirdMainlandWaterTex = waterTex;
     const lagoonMat = new THREE.MeshStandardMaterial({
@@ -3798,20 +3832,26 @@ export class ThreeDrivingEngine {
       roughness: 0.24,
       metalness: 0.55,
     });
-    const lagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(420, 4050), lagoonMat);
+    const lagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(420, 3690), lagoonMat);
     lagoonWater.rotation.x = -Math.PI / 2;
-    lagoonWater.position.set(241, -1.45, 4020);
+    lagoonWater.position.set(241, -1.45, 3850);
     tmb.add(lagoonWater);
 
-    // Five Cowrie Creek channel under Falomo Bridge (z = 5715..5805)
-    const creekWater = new THREE.Mesh(new THREE.PlaneGeometry(240, 88), lagoonMat);
+    // East Marina Jetty Lagoon water (east of CMS Marina seawall x >= 165)
+    const marinaLagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(140, 290), lagoonMat);
+    marinaLagoonWater.rotation.x = -Math.PI / 2;
+    marinaLagoonWater.position.set(235, -1.45, 5770);
+    tmb.add(marinaLagoonWater);
+
+    // Five Cowrie Creek channel strictly under Falomo Bridge (x = 48..120, z = 5716..5804)
+    const creekWater = new THREE.Mesh(new THREE.PlaneGeometry(72, 88), lagoonMat);
     creekWater.rotation.x = -Math.PI / 2;
-    creekWater.position.set(110, -1.35, 5760);
+    creekWater.position.set(84, -1.35, 5760);
     tmb.add(creekWater);
 
-    // Mainland Waterfront Retaining Embankment Wall along x = +31.5 (keeps Mechanic #3 at 2120m & Lekki Duplex at 3680m dry!)
-    const waterfrontWall = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.2, 3420), darkConcreteMat);
-    waterfrontWall.position.set(31.8, -0.55, 3770);
+    // Mainland Waterfront Retaining Embankment Wall along x = +31.8 (z = 2175..5405, clears Oworonshoki ramp!)
+    const waterfrontWall = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.2, 3230), darkConcreteMat);
+    waterfrontWall.position.set(31.8, -0.55, 3790);
     tmb.add(waterfrontWall);
 
     // 2. OWORONSHOKI MAINLAND APPROACH GANTRY & INCLINED CURVED RAMP (z = 2020 -> 2160, x = 14 -> 74.2)
@@ -3876,7 +3916,7 @@ export class ThreeDrivingEngine {
       // Center yellow stripe
       const centerMark = new THREE.Mesh(new THREE.PlaneGeometry(0.32, segLen * 0.85), yellowLineMat);
       centerMark.rotation.x = -Math.PI / 2;
-      centerMark.position.y = 0.03;
+      centerMark.position.y = 0.045;
       segGroup.add(centerMark);
 
       tmb.add(segGroup);
@@ -3916,13 +3956,13 @@ export class ThreeDrivingEngine {
     girderSpine.position.set(88.0, 4.5, spanCenterZ);
     tmb.add(girderSpine);
 
-    // Outer Parapet Walls (leave openings at Oworonshoki mouth 2140..2180 and Adeniji mouth 5482..5518)
+    // Outer Parapet Walls (leave opening only at Oworonshoki Mainland ramp mouth 2140..2180)
     const eastParapet = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.15, spanLen), concreteMat);
     eastParapet.position.set(101.6, 7.05, spanCenterZ);
     tmb.add(eastParapet);
 
-    const westParapetMain = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.15, 3300), concreteMat);
-    westParapetMain.position.set(74.4, 7.05, 2180 + 1650);
+    const westParapetMain = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.15, 3320), concreteMat);
+    westParapetMain.position.set(74.4, 7.05, 2180 + 1660);
     tmb.add(westParapetMain);
 
     // Solid Central Concrete Divider (z = 2200..5465)
@@ -4074,8 +4114,8 @@ export class ThreeDrivingEngine {
       },
       {
         z: 5360,
-        title: 'EXIT RIGHT ➔ ADENIJI ADELE / CMS  |  KEEP LEFT ➔ OBALENDE / VI',
-        sub: 'ISLAND INTERCHANGE 140M AHEAD • WATCH EXIT RAMP SPEED',
+        title: 'LAGOS ISLAND FOOT ➔ ADENIJI ADELE / CMS MARINA / OBALENDE / VI',
+        sub: 'ISLAND DESCENT AHEAD • BRANCH LEFT FOR ADENIJI ADELE & CMS MARINA',
         bg: '#1d4ed8',
       },
     ];
@@ -4223,64 +4263,32 @@ export class ThreeDrivingEngine {
       tmb.add(boat);
     }
 
-    // 7. ADENIJI ADELE / CMS ISLAND EXIT RAMP (x=74.2 -> 14.0 at z=5500)
-    const adenijiSteps = 12;
-    for (let s = 0; s < adenijiSteps; s++) {
-      const u0 = s / adenijiSteps;
-      const u1 = (s + 1) / adenijiSteps;
-      const x0 = 14 + u0 * 60.2;
-      const x1 = 14 + u1 * 60.2;
-      const y0 = 0.02 + (3 * u0 * u0 - 2 * u0 * u0 * u0) * 6.48;
-      const y1 = 0.02 + (3 * u1 * u1 - 2 * u1 * u1 * u1) * 6.48;
-      const dx = x1 - x0;
-      const dy = y1 - y0;
-      const segLen = Math.hypot(dx, dy) + 0.35;
-      const rollZ = Math.atan2(dy, dx);
+    // 7. MAINLAND EXPRESSWAY TERMINUS PLAZA (z = 5375..5405, x = -14.5..14.5)
+    const terminusApron = new THREE.Mesh(new THREE.BoxGeometry(30, 0.2, 32), darkConcreteMat);
+    terminusApron.position.set(0, 0.08, 5390);
+    tmb.add(terminusApron);
 
-      const segGroup = new THREE.Group();
-      segGroup.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, 5500);
-      segGroup.rotation.z = rollZ;
-
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.85, 28), roadMat);
-      deck.position.y = -0.425;
-      segGroup.add(deck);
-
-      [-13.6, 13.6].forEach((sideZ) => {
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(segLen, 1.0, 0.75), concreteMat);
-        wall.position.set(0, 0.45, sideZ);
-        segGroup.add(wall);
-      });
-      if (s % 3 === 1) {
-        const lampSideZ = s % 2 === 0 ? -12.6 : 12.6;
-        this.addStreetLampFixture(
-          segGroup,
-          0,
-          0,
-          lampSideZ,
-          0,
-          0,
-          lampSideZ * 0.4,
-          true,
-          { x: (x0 + x1) * 0.5, y: (y0 + y1) * 0.5 + 9.8, z: 5500 + lampSideZ * 0.4 }
-        );
-      }
-      tmb.add(segGroup);
-    }
-
-    const adenijiSignTex = createSignboardTexture(
-      'ADENIJI ADELE • IDUMOTA • CMS MARINA ➔',
-      'MAIN EXPRESSWAY MERGE AHEAD • WATCH MERGING TRAFFIC',
-      '#047857'
+    const terminusBarrier = new THREE.Mesh(
+      new THREE.BoxGeometry(28.5, 1.4, 1.4),
+      new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.55 })
     );
-    const adenijiSign = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 2.8, 22),
-      new THREE.MeshStandardMaterial({ map: adenijiSignTex, roughness: 0.35 })
-    );
-    adenijiSign.position.set(22, 6.2, 5500);
-    tmb.add(adenijiSign);
+    terminusBarrier.position.set(0, 0.72, 5378);
+    tmb.add(terminusBarrier);
 
-    // 8. ISLAND DESCENT TO OBALENDE PLAZA, FALOMO BRIDGE & VICTORIA ISLAND (EKO HOTEL SUITES) + RETURN LOOP
-    // Descent ramp (z = 5500..5620)
+    const terminusSignTex = createSignboardTexture(
+      '⛔ MAINLAND TERMINUS — ISLAND VIA 3RD MAINLAND BRIDGE',
+      'ADENIJI ADELE, CMS MARINA, OBALENDE & VI ARE ON LAGOS ISLAND (OWORONSHOKI 2020M LEFT)',
+      '#b91c1c'
+    );
+    const terminusSign = new THREE.Mesh(
+      new THREE.BoxGeometry(23, 3.2, 0.45),
+      new THREE.MeshStandardMaterial({ map: terminusSignTex, roughness: 0.35 })
+    );
+    terminusSign.position.set(0, 5.2, 5378);
+    tmb.add(terminusSign);
+
+    // 8. ISLAND DESCENT TO ADENIJI ADELE PLAZA, CMS MARINA WATERFRONT, OBALENDE, FALOMO & VICTORIA ISLAND + RETURN LOOP
+    // Widened Island descent ramp (z = 5500..5620) fanning from bridge deck (x=74..102) to x=74..146 at Island foot
     const islandSteps = 12;
     for (let s = 0; s < islandSteps; s++) {
       const v0 = s / islandSteps;
@@ -4291,15 +4299,73 @@ export class ThreeDrivingEngine {
       const y1 = 0.03 + (1 - (3 * v1 * v1 - 2 * v1 * v1 * v1)) * 6.47;
       const dz = z1 - z0;
       const dy = y1 - y0;
-      const w0 = 28 + v0 * 12;
+      const w0 = 28 + v0 * 44;
       const segGroup = new THREE.Group();
-      segGroup.position.set(88 + v0 * 5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+      segGroup.position.set(88 + v0 * 22, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
       segGroup.rotation.x = -Math.atan2(dy, dz);
       const deck = new THREE.Mesh(new THREE.BoxGeometry(w0, 0.85, Math.hypot(dz, dy) + 0.4), roadMat);
       deck.position.y = -0.425;
       segGroup.add(deck);
       tmb.add(segGroup);
     }
+
+    // Lagos Island Adeniji Adele Interchange Plaza (z = 5595..5675, x = 102..156)
+    const adenijiPlaza = new THREE.Mesh(new THREE.BoxGeometry(56, 0.6, 82), roadMat);
+    adenijiPlaza.position.set(129, -0.27, 5635);
+    tmb.add(adenijiPlaza);
+
+    const adenijiIslandGantryTex = createSignboardTexture(
+      'ADENIJI ADELE (LAGOS ISLAND) ➔ CMS MARINA JETTY',
+      'ADENIJI STOP (LEFT) • CONTINUE SOUTH ALONG MARINA WATERFRONT FOR CMS & BROAD STREET',
+      '#047857'
+    );
+    const adenijiIslandGantry = new THREE.Mesh(
+      new THREE.BoxGeometry(26, 2.8, 0.4),
+      new THREE.MeshStandardMaterial({ map: adenijiIslandGantryTex, roughness: 0.35 })
+    );
+    adenijiIslandGantry.position.set(128, 7.2, 5610);
+    tmb.add(adenijiIslandGantry);
+
+    // CMS Marina Waterfront Spur & Broad Street Connector (z = 5670..5835, x = 120..166)
+    const cmsMarinaRoad = new THREE.Mesh(new THREE.BoxGeometry(46, 0.6, 166), roadMat);
+    cmsMarinaRoad.position.set(143, -0.27, 5753);
+    tmb.add(cmsMarinaRoad);
+
+    // VI <-> CMS Cross-Link Plaza (z = 5805..5838, x = 102..166)
+    const cmsViCrossLink = new THREE.Mesh(new THREE.BoxGeometry(64, 0.6, 34), roadMat);
+    cmsViCrossLink.position.set(134, -0.27, 5821);
+    tmb.add(cmsViCrossLink);
+
+    // Broad Street & CMS Financial District Skyscrapers along East Marina Skyline (x = 176..196)
+    const cmsTowers = [
+      { z: 5625, x: 174, w: 18, h: 36, d: 30, name: 'ADENIJI EXCHANGE HOUSE', accent: '#047857' },
+      { z: 5710, x: 182, w: 20, h: 48, d: 32, name: 'UBA HOUSE • MARINA BROAD ST', accent: '#b91c1c' },
+      { z: 5755, x: 184, w: 22, h: 54, d: 34, name: 'CMS MARINA TOWER • LAGOS', accent: '#1d4ed8' },
+      { z: 5805, x: 180, w: 20, h: 42, d: 30, name: 'MARINA CENTRAL PLAZA', accent: '#b45309' },
+    ];
+    cmsTowers.forEach((tw) => {
+      const fTex = createBuildingFacadeTexture(tw.name, tw.accent);
+      const b = new THREE.Mesh(
+        new THREE.BoxGeometry(tw.w, tw.h, tw.d),
+        new THREE.MeshStandardMaterial({ map: fTex, roughness: 0.45 })
+      );
+      b.position.set(tw.x, tw.h * 0.5, tw.z);
+      tmb.add(b);
+    });
+
+    // CMS Marina Lagoon Ferry Jetty & Boats beside Seawall (x = 166..182, z = 5740..5790)
+    const jettyDeck = new THREE.Mesh(new THREE.BoxGeometry(12, 0.35, 36), concreteMat);
+    jettyDeck.position.set(170, 0.15, 5765);
+    tmb.add(jettyDeck);
+    [5750, 5782].forEach((fz) => {
+      const ferry = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.4, 13.0), bargeMat);
+      ferry.position.set(179, -0.75, fz);
+      tmb.add(ferry);
+    });
+
+    [5620, 5665, 5715, 5765, 5810].forEach((mz) => {
+      this.addStreetLampFixture(tmb, 163.5, 0.03, mz, -1, 152.0, mz, true, { x: 152.0, y: 10.0, z: mz });
+    });
 
     // Obalende Exit Plaza Ground Deck (z = 5620..5715, x = 74..116)
     const obalendeGround = new THREE.Mesh(new THREE.BoxGeometry(44, 0.6, 98), roadMat);
@@ -6626,8 +6692,8 @@ export class ThreeDrivingEngine {
         id: 'mech-2',
         name: 'Surulere / Costain Express Mechanic Yard',
         specialty: 'Heavy Duty Shocks • Brake Servicing • Body Work',
-        z: 2120,
-        x: 20.5, // Left side (+X)
+        z: 2295,
+        x: -20.5, // Right side (-X) Mainland corridor cleanly clear of Third Mainland Bridge
       },
     ];
 
@@ -9359,7 +9425,7 @@ export class ThreeDrivingEngine {
     keke.add(driverSeat, driverSeatPost);
 
     const activeOutfitKeke = PLAYER_OUTFITS.find((o) => o.id === this.equippedOutfitId) || PLAYER_OUTFITS[0];
-    const kekeDriverMountPos = new THREE.Vector3(0, 0.31, 0.14);
+    const kekeDriverMountPos = new THREE.Vector3(0, 0.345, 0.14);
     const riderGroup = buildStylizedHuman({
       outfit: activeOutfitKeke,
       gender: this.playerGender,
@@ -9452,7 +9518,7 @@ export class ThreeDrivingEngine {
         scale: 0.82,
         lightweight: true,
       });
-      pax.position.set(px, 0.31, -0.78);
+      pax.position.set(px, 0.345, -0.78);
       pax.visible = false;
       keke.add(pax);
       this.cabinPassengerMeshes.push(pax);
@@ -9790,17 +9856,43 @@ export class ThreeDrivingEngine {
       });
     }
 
-    const cabinH = isJeep ? 0.72 : 0.56;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.84, cabinH, carL * 0.54), isJeep ? new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.85 }) : paintMat);
-    cabin.position.set(0, tireR + bodyH + cabinH / 2, -0.15);
-    car.add(cabin);
+    const cabinH = isJeep ? 0.86 : 0.82;
+    const cabinW = carW * 0.86;
+    const cabinL = carL * 0.56;
+    const cabinBaseY = tireR + bodyH;
+    const cabinRoofY = cabinBaseY + cabinH;
+    const roofColorMat = isJeep
+      ? new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.85 })
+      : paintMat;
+    // Open-window car cabin: roof panel + A/B/C pillars so seated driver & passengers are clearly visible!
+    const cabinRoof = new THREE.Mesh(new THREE.BoxGeometry(cabinW, 0.08, cabinL), roofColorMat);
+    cabinRoof.position.set(0, cabinRoofY - 0.04, -0.18);
+    car.add(cabinRoof);
 
-    const ws = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.78, cabinH * 0.9, 0.04), glassMat);
-    ws.position.set(0, tireR + bodyH + cabinH * 0.45, carL * 0.25);
+    const pillarPositions: Array<[number, number, number]> = [
+      [-cabinW * 0.46, 0.72, isJeep ? -0.08 : -0.32],
+      [cabinW * 0.46, 0.72, isJeep ? -0.08 : -0.32],
+      [-cabinW * 0.46, -0.15, 0],
+      [cabinW * 0.46, -0.15, 0],
+      [-cabinW * 0.46, -1.06, isJeep ? 0.05 : 0.28],
+      [cabinW * 0.46, -1.06, isJeep ? 0.05 : 0.28],
+    ];
+    pillarPositions.forEach(([px, pz, tiltX]) => {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.08, cabinH, 0.09), roofColorMat);
+      p.position.set(px, cabinBaseY + cabinH * 0.5, pz);
+      p.rotation.x = tiltX;
+      car.add(p);
+    });
+
+    const ws = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.78, cabinH * 0.88, 0.04), glassMat);
+    ws.position.set(0, cabinBaseY + cabinH * 0.46, carL * 0.22);
     ws.rotation.x = isJeep ? -0.1 : -0.36;
-    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.86, cabinH * 0.68, carL * 0.44), glassMat);
-    sideGlass.position.set(0, tireR + bodyH + cabinH * 0.52, -0.15);
-    car.add(ws, sideGlass);
+    const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.76, cabinH * 0.82, 0.04), glassMat);
+    rearGlass.position.set(0, cabinBaseY + cabinH * 0.46, -1.24);
+    rearGlass.rotation.x = isJeep ? 0.06 : 0.34;
+    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(cabinW + 0.01, cabinH * 0.74, cabinL * 0.76), glassMat);
+    sideGlass.position.set(0, cabinBaseY + cabinH * 0.48, -0.18);
+    car.add(ws, rearGlass, sideGlass);
 
     // Wing Mirrors
     [-carW / 2 - 0.06, carW / 2 + 0.06].forEach((mx) => {
@@ -9907,15 +9999,20 @@ export class ThreeDrivingEngine {
     dashRightBlinker.rotation.y = Math.PI;
     car.add(dashLeftBlinker, dashRightBlinker);
 
-    // Interior front & rear seat backrests & headrests for cabin polish
+    // Interior front & rear seat cushions, backrests & headrests
     const frontSeatMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72 });
     [-0.42, 0.42].forEach((sx) => {
+      const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.42), frontSeatMat);
+      cushion.position.set(sx, tireR + bodyH + 0.06, 0.32);
       const back = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.1), frontSeatMat);
-      back.position.set(sx, tireR + bodyH + 0.14, 0.16);
+      back.position.set(sx, tireR + bodyH + 0.28, 0.14);
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.08), frontSeatMat);
-      head.position.set(sx, tireR + bodyH + 0.44, 0.15);
-      car.add(back, head);
+      head.position.set(sx, tireR + bodyH + 0.56, 0.13);
+      car.add(cushion, back, head);
     });
+    const rearBenchSeat = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.76, 0.1, 0.44), frontSeatMat);
+    rearBenchSeat.position.set(0, tireR + bodyH + 0.06, -0.35);
+    car.add(rearBenchSeat);
 
     // Curbside (-X) Passenger Door, Boot & Passengers
     const slidingDoor = new THREE.Group();
@@ -9941,14 +10038,14 @@ export class ThreeDrivingEngine {
     bootLuggage.visible = false;
     car.add(bootLuggage);
 
-    // Seated Driver in Car/Jeep (+X, Nigerian LHD)
+    // Seated Driver in Car/Jeep (+X, Nigerian LHD) positioned cleanly on cushion below roof
     const activeOutfitCar = PLAYER_OUTFITS.find((o) => o.id === this.equippedOutfitId) || PLAYER_OUTFITS[0];
-    const carDriverMountPos = new THREE.Vector3(0.42, tireR + bodyH - 0.32, 0.32);
+    const carDriverMountPos = new THREE.Vector3(0.42, tireR + bodyH - 0.16, 0.32);
     const carDriverGroup = buildStylizedHuman({
       outfit: activeOutfitCar,
       gender: this.playerGender,
       seated: true,
-      scale: 0.84,
+      scale: 0.72,
       lightweight: true,
     });
     carDriverGroup.position.copy(carDriverMountPos);
@@ -9980,10 +10077,10 @@ export class ThreeDrivingEngine {
         hairStyle: i % 2 === 1 ? 'GELE' : 'SHORT_FADE',
         isWoman: i % 2 === 1,
         seated: true,
-        scale: 0.82,
+        scale: 0.72,
         lightweight: true,
       });
-      pax.position.set(px, tireR + bodyH - 0.32, pz);
+      pax.position.set(px, tireR + bodyH - 0.16, pz);
       pax.visible = false;
       car.add(pax);
       this.cabinPassengerMeshes.push(pax);
@@ -10104,7 +10201,7 @@ export class ThreeDrivingEngine {
       underglow,
       underglowMeshGroup,
       driverMesh: carDriverGroup,
-      driverMount: { parent: car, pos: carDriverMountPos, scale: 0.84 },
+      driverMount: { parent: car, pos: carDriverMountPos, scale: 0.72 },
     } as any;
   }
 
@@ -10198,7 +10295,11 @@ export class ThreeDrivingEngine {
       const group = new THREE.Group();
       group.position.set(junc.xOffsetMeters || 0, 0, junc.distanceMarkerMeters);
 
-      const effectiveSide = junc.side || (jIdx % 2 === 0 ? 'RIGHT' : 'LEFT');
+      const rawSide = junc.side || (jIdx % 2 === 0 ? 'RIGHT' : 'LEFT');
+      const effectiveSide =
+        !junc.isOffCorridor && junc.distanceMarkerMeters >= 1980
+          ? 'RIGHT'
+          : rawSide;
       const sidesToBuild: Array<'LEFT' | 'RIGHT'> =
         effectiveSide === 'BOTH' ? ['LEFT', 'RIGHT'] : [effectiveSide];
 
@@ -10655,7 +10756,7 @@ export class ThreeDrivingEngine {
       scale: 0.82,
       lightweight: true,
     });
-    kekeDriver.position.set(0, 0.31, 0.14);
+    kekeDriver.position.set(0, 0.345, 0.14);
     keke.add(kekeDriver);
 
     // Rear Passenger Bench + Backrest + 1-2 Seated Commuters tucked under the canopy!
@@ -10679,7 +10780,7 @@ export class ThreeDrivingEngine {
         scale: 0.78,
         lightweight: true,
       });
-      npcPax.position.set(0.28, 0.31, -0.78);
+      npcPax.position.set(0.28, 0.345, -0.78);
       keke.add(npcPax);
     }
 
@@ -11325,7 +11426,7 @@ export class ThreeDrivingEngine {
       scale: 0.78,
       lightweight: true,
     });
-    courierRider.position.set(0, wheelR + 0.08, 0.02);
+    courierRider.position.set(0, wheelR + 0.16, 0.02);
     courierRider.rotation.x = 0.14;
     bike.add(courierRider);
 
@@ -11334,12 +11435,12 @@ export class ThreeDrivingEngine {
       new THREE.SphereGeometry(0.175, 14, 14),
       new THREE.MeshPhysicalMaterial({ color: 0xfacc15, roughness: 0.16, clearcoat: 0.85 })
     );
-    helmetShell.position.set(0, wheelR + 1.08, 0.14);
+    helmetShell.position.set(0, wheelR + 1.15, 0.14);
     const visor = new THREE.Mesh(
       new THREE.BoxGeometry(0.22, 0.09, 0.08),
       new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.08, metalness: 0.6 })
     );
-    visor.position.set(0, wheelR + 1.07, 0.27);
+    visor.position.set(0, wheelR + 1.14, 0.27);
     bike.add(helmetShell, visor);
 
     // Large Insulated Branded Delivery Courier Box on Rear Luggage Rack
@@ -11763,7 +11864,7 @@ export class ThreeDrivingEngine {
       this.npcBeamMat = new THREE.MeshBasicMaterial({
         color: 0xfef9c3,
         transparent: true,
-        opacity: 0.065,
+        opacity: 0.022,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
@@ -11793,7 +11894,7 @@ export class ThreeDrivingEngine {
       this.npcPoolMat = new THREE.MeshBasicMaterial({
         map: this.npcHeadPoolTex,
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.09,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -11818,7 +11919,7 @@ export class ThreeDrivingEngine {
       this.npcHeadGlareMat = new THREE.SpriteMaterial({
         map: this.npcHeadGlareTex,
         transparent: true,
-        opacity: 0.68,
+        opacity: 0.24,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -11848,10 +11949,10 @@ export class ThreeDrivingEngine {
       });
     }
     if (!this.npcBulbGeo) {
-      this.npcBulbGeo = new THREE.SphereGeometry(0.16, 8, 8);
+      this.npcBulbGeo = new THREE.SphereGeometry(0.11, 8, 8);
     }
     if (!this.npcBulbMat) {
-      this.npcBulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      this.npcBulbMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
     }
     if (!this.npcTailGeo) {
       this.npcTailGeo = new THREE.BoxGeometry(0.24, 0.14, 0.08);
@@ -11872,7 +11973,7 @@ export class ThreeDrivingEngine {
 
       const glare = new THREE.Sprite(this.npcHeadGlareMat!);
       glare.position.set(ox, yHeight, zFront + 0.14);
-      glare.scale.set(isSingleLamp ? 1.15 : 1.25, isSingleLamp ? 1.0 : 1.05, 1);
+      glare.scale.set(0.65, 0.55, 1);
       nightGroup.add(glare);
 
       const beam = new THREE.Mesh(this.npcBeamGeo!, this.npcBeamMat!);
@@ -13161,6 +13262,25 @@ export class ThreeDrivingEngine {
           seg.position.z -= steps * 960;
         }
       const sz = seg.position.z;
+      seg.visible = sz <= 5410;
+      if (seg.userData?.pedBridge) {
+        const pedWorldZ = sz + 28;
+        const nearFlyover =
+          Math.abs(pedWorldZ - 600) <= 45 ||
+          Math.abs(pedWorldZ - 1400) <= 45 ||
+          Math.abs(pedWorldZ - 2020) <= 55 ||
+          Math.abs(pedWorldZ - 3100) <= 45 ||
+          pedWorldZ >= 5300;
+        seg.userData.pedBridge.visible = !nearFlyover;
+      }
+      if (seg.userData?.gantryGroup) {
+        const gantryWorldZ = sz - 24;
+        const nearCustomGantry =
+          Math.abs(gantryWorldZ - 584) <= 42 ||
+          Math.abs(gantryWorldZ - 1990) <= 45 ||
+          gantryWorldZ >= 5300;
+        seg.userData.gantryGroup.visible = !nearCustomGantry;
+      }
       if (seg.userData && seg.userData.rightSideProps) {
         seg.userData.rightSideProps.visible = true;
       }
@@ -13202,20 +13322,15 @@ export class ThreeDrivingEngine {
             const blockedByMechanic =
               (item.side === 'L' && Math.abs(wz - 95) <= 26) ||
               (item.side === 'R' && Math.abs(wz - 1160) <= 26) ||
-              (item.side === 'L' && Math.abs(wz - 2120) <= 26);
+              (item.side === 'R' && Math.abs(wz - 2295) <= 26);
             const blockedByBank = item.side === 'L' && Math.abs(wz - 950) <= 26;
             const blockedByCustomShop = item.side === 'L' && Math.abs(wz - 1460) <= 24;
             const blockedByPoliceLastma = item.side === 'L' && Math.abs(wz - 620) <= 33;
             const blockedByBridgeRamp =
               (item.side === 'R' && Math.abs(wz - 600) <= 16) ||
-              (item.side === 'L' && wz >= 2002 && wz <= 2044) ||
-              (item.side === 'L' && wz >= 5476 && wz <= 5524);
-            const blockedByThirdMainlandLagoon =
-              item.side === 'L' &&
-              item.kind === 'BUILDING' &&
-              wz >= 2005 &&
-              Math.abs(wz - 2120) > 26 &&
-              Math.abs(wz - 3680) > 24;
+              (item.side === 'L' && wz >= 2002 && wz <= 2044);
+            const blockedByThirdMainlandLagoon = item.side === 'L' && wz >= 1995;
+            const blockedByMainlandTerminus = wz >= 5375;
             const blockedByBoutique =
               item.side === 'L' && Math.abs(wz - BOUTIQUE_LOCATION_METERS) <= 22;
             const blockedByLounge =
@@ -13244,7 +13359,7 @@ export class ThreeDrivingEngine {
               item.kind === 'CURB' &&
               activeJuncs.some((j) => {
                 if (j.isOffCorridor) return false;
-                const jSide = j.side || 'BOTH';
+                const jSide = j.distanceMarkerMeters >= 1980 ? 'RIGHT' : (j.side || 'BOTH');
                 const sideMatch =
                   jSide === 'BOTH' ||
                   (jSide === 'LEFT' && item.side === 'L') ||
@@ -13256,11 +13371,11 @@ export class ThreeDrivingEngine {
             if (this.roadManager) {
               const { type, centerZ } = this.roadManager.getTileTypeAtZ(wz);
               const dz = Math.abs(wz - centerZ);
-              if (item.kind !== 'BUILDING' && type === 'BUS_STOP_BAY' && item.side === 'L' && dz <= 25) {
+              if (item.kind !== 'BUILDING' && type === 'BUS_STOP_BAY' && item.side === (wz >= 1980 ? 'R' : 'L') && dz <= 25) {
                 blockedByRoadTile = true;
               } else if (
                 (type === 'T_JUNCTION_RIGHT' && item.side === 'R' && dz <= 13) ||
-                (type === 'T_JUNCTION_LEFT' && item.side === 'L' && dz <= 13) ||
+                (type === 'T_JUNCTION_LEFT' && item.side === 'L' && wz < 1980 && dz <= 13) ||
                 (type === 'FOUR_WAY_INTERSECTION' && dz <= 13) ||
                 (type === 'EXPRESSWAY_INTERCHANGE' && dz <= 14) ||
                 (type === 'ROUNDABOUT' && dz <= 19)
@@ -13280,6 +13395,7 @@ export class ThreeDrivingEngine {
               blockedByPoliceLastma ||
               blockedByBridgeRamp ||
               blockedByThirdMainlandLagoon ||
+              blockedByMainlandTerminus ||
               blockedByBoutique ||
               blockedByLounge ||
               blockedByHousingAgency ||
@@ -13343,7 +13459,12 @@ export class ThreeDrivingEngine {
             if (dz < 0) {
               this.busRoot.position.z = veh.group.position.z - minSafeZ;
               if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-                this.rapierPhysics.setVehicleTransform(this.busRoot.position.x, 0.85, this.busRoot.position.z, this.busHeadingYaw);
+                this.rapierPhysics.setVehicleTransform(
+                  this.busRoot.position.x,
+                  0.85 + this.getSurfaceHeightAt(this.busRoot.position.x, this.busRoot.position.z),
+                  this.busRoot.position.z,
+                  this.busHeadingYaw
+                );
               }
             } else {
               veh.group.position.z = this.busRoot.position.z - minSafeZ;
@@ -13951,12 +14072,13 @@ export class ThreeDrivingEngine {
           u.currentSpeed = u.baseSpeed || 16.0;
         }
       } else if (dir === 1) {
-        if (t.position.z < streamZ - 155 || t.position.z > streamZ + 480) {
-          let spawnZ = Math.max(55, streamZ + 200 + (i % 6) * 28);
+        if (t.position.z > 5340 || t.position.z < streamZ - 155 || t.position.z > streamZ + 480) {
+          const baseZ = Math.min(5260, Math.max(55, streamZ + 200 + (i % 6) * 28));
+          let spawnZ = baseZ > 5320 ? 4950 + (i % 6) * 35 : baseZ;
           let chosenLane = lanes[i % lanes.length];
           for (let attempt = 0; attempt < 6; attempt++) {
             const testLane = lanes[(i + attempt) % lanes.length];
-            const testZ = spawnZ + attempt * 18;
+            const testZ = Math.min(5330, spawnZ + attempt * 18);
             if (isLaneSpotClear(testLane, testZ, i, 18)) {
               chosenLane = testLane;
               spawnZ = testZ;
@@ -13970,12 +14092,12 @@ export class ThreeDrivingEngine {
           u.laneChangeCooldown = 2.5;
         }
       } else {
-        if (t.position.z < streamZ - 155 || t.position.z > streamZ + 520) {
-          let spawnZ = Math.max(120, streamZ + 230 + (i % 6) * 32);
+        if (t.position.z > 5340 || t.position.z < streamZ - 155 || t.position.z > streamZ + 520) {
+          let spawnZ = Math.min(5330, Math.max(120, streamZ + 230 + (i % 6) * 32));
           let chosenLane = lanes[i % lanes.length];
           for (let attempt = 0; attempt < 6; attempt++) {
             const testLane = lanes[(i + attempt) % lanes.length];
-            const testZ = spawnZ + attempt * 20;
+            const testZ = Math.min(5340, spawnZ + attempt * 20);
             if (isLaneSpotClear(testLane, testZ, i, 18)) {
               chosenLane = testLane;
               spawnZ = testZ;
@@ -14060,7 +14182,12 @@ export class ThreeDrivingEngine {
             Math.min(playerBounds.maxX, this.busRoot.position.x + playerPushX)
           );
           if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-            this.rapierPhysics.setVehicleTransform(this.busRoot.position.x, 0.85, this.busRoot.position.z, this.busHeadingYaw);
+            this.rapierPhysics.setVehicleTransform(
+              this.busRoot.position.x,
+              0.85 + this.getSurfaceHeightAt(this.busRoot.position.x, this.busRoot.position.z),
+              this.busRoot.position.z,
+              this.busHeadingYaw
+            );
           }
           if (un?.isBridgeTraffic) {
             const bMin = un.dir === 1 ? 75.5 : 89.8;
@@ -14073,7 +14200,12 @@ export class ThreeDrivingEngine {
           if (dz < 0) {
             this.busRoot.position.z = npc.position.z - minZ;
             if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-              this.rapierPhysics.setVehicleTransform(this.busRoot.position.x, 0.85, this.busRoot.position.z, this.busHeadingYaw);
+              this.rapierPhysics.setVehicleTransform(
+                this.busRoot.position.x,
+                0.85 + this.getSurfaceHeightAt(this.busRoot.position.x, this.busRoot.position.z),
+                this.busRoot.position.z,
+                this.busHeadingYaw
+              );
             }
             if (un && (un.dir || 1) === 1) {
               un.currentSpeed = Math.max(un.currentSpeed || 8, speedMps * 0.85 + 2.0);
@@ -14081,7 +14213,12 @@ export class ThreeDrivingEngine {
           } else {
             this.busRoot.position.z = npc.position.z + minZ;
             if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-              this.rapierPhysics.setVehicleTransform(this.busRoot.position.x, 0.85, this.busRoot.position.z, this.busHeadingYaw);
+              this.rapierPhysics.setVehicleTransform(
+                this.busRoot.position.x,
+                0.85 + this.getSurfaceHeightAt(this.busRoot.position.x, this.busRoot.position.z),
+                this.busRoot.position.z,
+                this.busHeadingYaw
+              );
             }
             if (un && (un.dir || 1) === -1) {
               un.currentSpeed = Math.max(un.currentSpeed || 8, speedMps * 0.85 + 2.0);
@@ -14196,7 +14333,7 @@ export class ThreeDrivingEngine {
         const cand = this._npcLightCandidateScratch[i];
         if (cand) {
           nl.position.set(cand.x, cand.y, cand.z);
-          nl.intensity = 16;
+          nl.intensity = 5.0;
         } else {
           nl.intensity = 0;
         }
@@ -14780,17 +14917,9 @@ export class ThreeDrivingEngine {
         ctx.lineTo((brX1 + brX2) * 0.5, brYBot);
         ctx.stroke();
       }
-      // Adeniji Adele / CMS Exit Ramp (z=5500, x=14..74)
-      if (mapZ >= 5380 && mapZ <= 5620) {
-        const adX1 = cx - (74 - mapX) * pxPerMeter;
-        const adX2 = cx - (14 - mapX) * pxPerMeter;
-        const adY = cy - (5500 - mapZ) * pxPerMeter;
-        ctx.fillStyle = '#38bdf8';
-        ctx.fillRect(adX1, adY - 6, Math.max(10, adX2 - adX1), 12);
-      }
-      // Obalende Plaza + Falomo Bridge + Victoria Island & Return Loop (z=5500..5950)
+      // Lagos Island Adeniji Adele, CMS Marina Waterfront, Obalende Plaza, Falomo Bridge & Victoria Island (z=5500..5950)
       if (mapZ >= 5420) {
-        const viX1 = cx - (132 - mapX) * pxPerMeter;
+        const viX1 = cx - (164 - mapX) * pxPerMeter;
         const viX2 = cx - (74 - mapX) * pxPerMeter;
         const viY1 = cy - (5948 - mapZ) * pxPerMeter;
         const viY2 = cy - (5500 - mapZ) * pxPerMeter;
@@ -14799,6 +14928,14 @@ export class ThreeDrivingEngine {
         ctx.strokeStyle = '#10b981';
         ctx.lineWidth = 1.6;
         ctx.strokeRect(viX1, viY1, Math.max(18, viX2 - viX1), Math.max(12, viY2 - viY1));
+
+        // CMS Marina Waterfront Spur highlight (x = 122..162, z = 5670..5835)
+        const cmsX1 = cx - (162 - mapX) * pxPerMeter;
+        const cmsX2 = cx - (122 - mapX) * pxPerMeter;
+        const cmsY1 = cy - (5835 - mapZ) * pxPerMeter;
+        const cmsY2 = cy - (5620 - mapZ) * pxPerMeter;
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.fillRect(cmsX1, cmsY1, Math.max(10, cmsX2 - cmsX1), Math.max(10, cmsY2 - cmsY1));
       }
     }
 
@@ -15171,9 +15308,18 @@ export class ThreeDrivingEngine {
       if (tmbZone.zone === 'ADENIJI_EXIT') {
         return {
           ...base,
-          currentStreetName: 'Adeniji Adele / CMS Exit Ramp',
-          upcomingTurnDirection: 'MERGE_MAIN' as const,
-          upcomingTurnLabel: 'Merge onto Adeniji Adele / Idumota / CMS Marina',
+          currentStreetName: 'Adeniji Adele Interchange (Lagos Island)',
+          upcomingTurnDirection: 'LEFT' as const,
+          upcomingTurnLabel: 'Continue South to CMS Marina Waterfront Terminal or West to Obalende',
+          upcomingTurnDistanceM: tmbZone.distToExitM,
+        };
+      }
+      if (tmbZone.zone === 'CMS_MARINA') {
+        return {
+          ...base,
+          currentStreetName: 'CMS Marina Waterfront Terminal (Lagos Island)',
+          upcomingTurnDirection: 'LEFT' as const,
+          upcomingTurnLabel: 'CMS Marina Stop (Left) • Connect South to Victoria Island',
           upcomingTurnDistanceM: tmbZone.distToExitM,
         };
       }
@@ -15337,7 +15483,7 @@ export class ThreeDrivingEngine {
     const mechanicCompounds = [
       { id: 'mech-0', name: 'Baba Suwe Drive-In Mechanic Compound', specialty: 'Engine Overhaul & Radiator', z: 95, x: 20.5 },
       { id: 'mech-1', name: 'Ladipo Auto Parts & Mechanic Village', specialty: 'Chassis & Suspension Repair', z: 1160, x: -20.5 },
-      { id: 'mech-2', name: 'Surulere / Costain Express Mechanic Yard', specialty: 'Heavy Duty Shocks & Body Work', z: 2120, x: 20.5 },
+      { id: 'mech-2', name: 'Surulere / Costain Express Mechanic Yard', specialty: 'Heavy Duty Shocks & Body Work', z: 2295, x: -20.5 },
     ];
     for (const mc of mechanicCompounds) {
       const isLeft = mc.x > 0;
@@ -16680,12 +16826,13 @@ export class ThreeDrivingEngine {
 
     const bayX = this.policeLastmaCompoundZone.impoundBayX;
     const bayZ = this.policeLastmaCompoundZone.impoundBayZ - 6.0;
+    const bayY = 0.85 + this.getSurfaceHeightAt(bayX, bayZ);
 
-    this.busRoot.position.set(bayX, 0.89, bayZ);
+    this.busRoot.position.set(bayX, bayY, bayZ);
     this.busRoot.rotation.set(0, -Math.PI / 2, 0);
 
     if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-      this.rapierPhysics.teleport(bayX, 0.85, bayZ, -Math.PI / 2);
+      this.rapierPhysics.teleport(bayX, bayY, bayZ, -Math.PI / 2);
     }
 
     const walkY = this.getWalkSurfaceHeightAt(bayX - 2.0, bayZ);
@@ -16762,7 +16909,7 @@ export class ThreeDrivingEngine {
     this.lastBusPosX = targetX;
     this.lastBusPosZ = targetZ;
     if (this.rapierPhysics && this.rapierPhysics.isReady()) {
-      this.rapierPhysics.teleport(targetX, 0.85, targetZ, 0);
+      this.rapierPhysics.teleport(targetX, groundY, targetZ, 0);
     }
     const walkY = this.getWalkSurfaceHeightAt(targetX - 2.0, targetZ);
     this.driverWalkPos.set(targetX - 2.0, walkY, targetZ);
@@ -16790,7 +16937,7 @@ export class ThreeDrivingEngine {
     const mechTargets = [
       { name: 'Baba Suwe Mechanic Compound', x: 18.8, z: 95 },
       { name: 'Ladipo Auto Mechanic Village', x: -18.8, z: 1160 },
-      { name: 'Surulere / Costain Mechanic Yard', x: 18.8, z: 2120 },
+      { name: 'Surulere / Costain Mechanic Yard', x: -18.8, z: 2295 },
     ];
 
     const list = destType === 'GAS' ? gasTargets : mechTargets;

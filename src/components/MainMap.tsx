@@ -24,7 +24,7 @@ const LAGOS_LOCATIONS: MapLocation[] = [
   { id: 'market-oshodi', name: 'Oshodi Market', label: 'MARKET', icon: '🛒', x: 38, y: 58, type: 'MARKET', description: 'Buy Kolo pot, groceries and spare parts here.', color: 'bg-rose-400' },
   { id: 'gas-total', name: 'Total Fuel Station', label: 'FUEL', icon: '⛽', x: 55, y: 40, type: 'GAS_STATION', description: 'Refuel your Danfo. Diesel ₦950/litre.', color: 'bg-orange-400' },
   { id: 'junction-maryland', name: 'Maryland Junction', label: 'JUNCTION', icon: '📍', x: 45, y: 32, type: 'JUNCTION', description: 'Route to Ikeja or Third Mainland.', color: 'bg-sky-400' },
-  { id: 'park-cms', name: 'CMS Marina Terminal', label: 'PARK', icon: '🚌', x: 62, y: 72, type: 'PARK', description: 'Island terminus. Premium fares. High police presence.', color: 'bg-amber-400' },
+  { id: 'park-cms', name: 'CMS Marina Terminal', label: 'PARK', icon: '🚌', x: 64, y: 74, type: 'PARK', description: 'Lagos Island terminus across Third Mainland Bridge (2020m Left). Premium Island fares.', color: 'bg-amber-400' },
   { id: 'garage-anthony', name: 'Anthony Auto Garage', label: 'GARAGE', icon: '🔧', x: 42, y: 24, type: 'GARAGE', description: 'Mechanics row. Repair, upgrade and tune your bus.', color: 'bg-stone-400' },
   { id: 'junction-ojuelegba', name: 'Ojuelegba', label: 'JUNCTION', icon: '📍', x: 52, y: 60, type: 'JUNCTION', description: 'The heart of Lagos streets. Busy crossroads.', color: 'bg-sky-400' },
   { id: 'junction-yaba', name: 'Yaba', label: 'JUNCTION', icon: '📍', x: 55, y: 55, type: 'JUNCTION', description: 'Tech hub area. Students and workers commute here.', color: 'bg-sky-400' },

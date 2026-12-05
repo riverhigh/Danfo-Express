@@ -2873,6 +2873,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   // Main 60 FPS RequestAnimationFrame Physics Loop
   useEffect(() => {
     let animId: number;
+    let isUnmounted = false;
     let lastTime = performance.now();
     let telemetryAcc = 0;
     let boardingTimer = 0;
@@ -2880,6 +2881,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const isAndroidDevice = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 
     const loop = (currTime: number) => {
+      if (isUnmounted) return;
       if (hideDrivingHudRef.current) {
         lastTime = currTime;
         animId = requestAnimationFrame(loop);
@@ -3948,12 +3950,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   j.distanceMarkerMeters >= 380 &&
                   j.distanceMarkerMeters <= 3200
               );
-              const isIslandStop = activeJ.uid === 'bustop-tmb-obalende' || activeJ.uid === 'bustop-tmb-vi-falomo';
+              const isIslandStop =
+                activeJ.uid === 'bustop-tmb-obalende' ||
+                activeJ.uid === 'bustop-tmb-vi-falomo' ||
+                activeJ.uid === 'bustop-55-adeniji-adele' ||
+                activeJ.uid === 'bustop-20-costain-cms';
               const downstreamStops = isIslandStop
                 ? [
-                    ...(activeJ.uid === 'bustop-tmb-obalende'
-                      ? currentGameState.junctions.filter((j) => j.uid === 'bustop-tmb-vi-falomo')
-                      : currentGameState.junctions.filter((j) => j.uid === 'bustop-tmb-obalende')),
+                    ...islandBridgeStops.filter((j) => j.uid !== activeJ.uid),
                     ...mainlandReturnStops,
                   ]
                 : regularDownstream;
@@ -4030,12 +4034,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   }
 
                   let targetStop = downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))];
-                  // Mainland parks & stops (north of Oworonshoki 2100m) spawn high-fare Island commuters via Third Mainland Bridge
+                  // Mainland stops spawn high-fare Island commuters bound across Third Mainland Bridge
                   const islandChance = rushHourModeRef.current === 'MORNING_ISLAND' ? 0.45 : 0.35;
                   if (
                     !isKekeNow &&
                     !isIslandStop &&
-                    activeJ.distanceMarkerMeters <= 2150 &&
+                    activeJ.distanceMarkerMeters <= 5250 &&
                     islandBridgeStops.length > 0 &&
                     Math.random() < islandChance
                   ) {
@@ -4047,8 +4051,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const isCrossBridgeRoute =
                     targetStop.uid.startsWith('bustop-tmb-') ||
                     isIslandStop ||
-                    (['bustop-55-adeniji-adele', 'bustop-20-costain-cms'].includes(targetStop.uid) &&
-                      activeJ.distanceMarkerMeters <= 2200);
+                    targetStop.uid === 'bustop-55-adeniji-adele' ||
+                    targetStop.uid === 'bustop-20-costain-cms';
                   const distGapMeters = Math.abs(targetStop.distanceMarkerMeters - activeJ.distanceMarkerMeters);
                   const associationBase = getAssociationStopFare(activeJ, targetStop);
                   const longHaulBase = isCrossBridgeRoute
@@ -5126,11 +5130,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      animId = requestAnimationFrame(loop);
+      if (!isUnmounted) {
+        animId = requestAnimationFrame(loop);
+      }
     };
 
     animId = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(animId);
+    return () => {
+      isUnmounted = true;
+      cancelAnimationFrame(animId);
+    };
   }, []);
 
   const currentJunction = gameState.junctions[activeJuncIndex];
