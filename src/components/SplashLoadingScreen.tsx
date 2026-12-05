@@ -66,7 +66,7 @@ export const SplashLoadingScreen: React.FC<SplashLoadingScreenProps> = ({ onFini
         {/* Game Title */}
         <div className="space-y-1.5">
           <h1 className="text-3xl sm:text-6xl font-black font-['Bungee'] tracking-wider text-amber-400 drop-shadow-[0_4px_20px_rgba(250,204,21,0.35)]">
-            LAGOSEXPRESS
+            LAGOS EXPRESS
           </h1>
           <div className="inline-block bg-stone-900 border-2 border-stone-700 px-3 sm:px-4 py-1 rounded-lg max-w-full">
             <span className="text-[10px] sm:text-sm font-mono font-black tracking-wider sm:tracking-widest text-emerald-400 uppercase">

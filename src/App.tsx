@@ -2341,7 +2341,7 @@ export default function App() {
           </div>
           <div>
             <h1 className="font-black text-sm sm:text-lg tracking-wide text-amber-400 font-['Bungee'] leading-none whitespace-nowrap">
-              LAGOSEXPRESS
+              LAGOS EXPRESS
             </h1>
             <div className="text-[10px] sm:text-[11px] font-mono text-stone-400 mt-0.5 tabular-nums">
               {saveData.playerName || 'Captain'} · {streetCred} Cred
@@ -3251,7 +3251,7 @@ export default function App() {
                     {/* Install App (Android / iOS) */}
                     <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                       <div>
-                        <div className="text-xs font-bold text-white">Install LagosExpress Web App</div>
+                        <div className="text-xs font-bold text-white">Install Lagos Express Web App</div>
                         <div className="text-[11px] text-stone-400">
                           Full-screen offline support for Android &amp; iPhone (Share ➔ Add to Home Screen)
                         </div>

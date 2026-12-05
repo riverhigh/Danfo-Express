@@ -93,7 +93,7 @@ export const PwaInstallBanner: React.FC<PwaInstallBannerProps> = ({ forceShow = 
                 IMPORTANT FOR DRIVERS
               </span>
               <span className="text-xs sm:text-sm font-black font-['Bungee'] text-amber-400 tracking-wide">
-                INSTALL LAGOSEXPRESS APP (PWA)
+                INSTALL LAGOS EXPRESS APP (PWA)
               </span>
             </div>
             <p className="text-xs text-stone-300 leading-snug">

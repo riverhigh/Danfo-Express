@@ -278,7 +278,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                 '0 5px 0 #1c1917, 0 9px 18px rgba(0, 0, 0, 0.75), -2px -2px 0 #1c1917, 2px -2px 0 #1c1917, -2px 2px 0 #1c1917, 2px 2px 0 #1c1917',
             }}
           >
-            LAGOSEXPRESS
+            LAGOS EXPRESS
           </h1>
           <p className="mt-2.5 text-xs sm:text-sm font-mono font-bold tracking-widest text-teal-100/80 uppercase">
             Lagos Street Driving &amp; Survival
@@ -434,7 +434,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
               <div className="h-px bg-stone-800 w-3/4 mx-auto" />
 
               <div className="space-y-1.5 text-xs sm:text-sm text-stone-300">
-                <p className="font-bold text-amber-300">LagosExpress</p>
+                <p className="font-bold text-amber-300">Lagos Express</p>
                 <p className="text-stone-400">
                   Lagos 3D Commercial Driving, Conductor Management &amp; Street Survival Simulator
                 </p>
