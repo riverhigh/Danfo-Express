@@ -12,6 +12,11 @@ import {
   OwnedBusinessRecord,
   RentedCommercialProperty,
   DrugItemId,
+  CrimePathChoice,
+  SupplierErrandState,
+  SupplierDropPin,
+  DarkwebCustomerOrder,
+  HiredStreetDealer,
   ImportOrderRecord,
   BookedHotelRecord,
   OwnedExportBusinessRecord,
@@ -95,6 +100,18 @@ export interface SaveData {
   rentedCommercial?: RentedCommercialProperty[];
   drugInventory?: Partial<Record<DrugItemId, number>>;
   streetHeat?: number;
+  crimeChoice?: CrimePathChoice;
+  muiloxBartenderMet?: boolean;
+  supplierUnlocked?: boolean;
+  supplierTrust?: number;
+  supplierErrand?: SupplierErrandState | null;
+  activeSupplierDrop?: SupplierDropPin | null;
+  vehicleHiddenStorage?: Record<string, Partial<Record<DrugItemId, number>>>;
+  darkwebUnlocked?: boolean;
+  darkwebDownloaded?: boolean;
+  darkwebDeliveriesCompleted?: number;
+  darkwebOrders?: DarkwebCustomerOrder[];
+  hiredDealers?: HiredStreetDealer[];
   importOrders?: ImportOrderRecord[];
   bookedHotel?: BookedHotelRecord | null;
   ownedExportBusinesses?: OwnedExportBusinessRecord[];
@@ -255,6 +272,18 @@ export const DEFAULT_SAVE: SaveData = {
   rentedCommercial: [],
   drugInventory: {},
   streetHeat: 0,
+  crimeChoice: 'UNDECIDED',
+  muiloxBartenderMet: false,
+  supplierUnlocked: false,
+  supplierTrust: 0,
+  supplierErrand: null,
+  activeSupplierDrop: null,
+  vehicleHiddenStorage: {},
+  darkwebUnlocked: false,
+  darkwebDownloaded: false,
+  darkwebDeliveriesCompleted: 0,
+  darkwebOrders: [],
+  hiredDealers: [],
   importOrders: [],
   bookedHotel: null,
   ownedExportBusinesses: [],
@@ -519,6 +548,36 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.streetHeat === 'number' && Number.isFinite(parsed.streetHeat)
         ? Math.max(0, Math.min(100, Math.round(parsed.streetHeat)))
         : 0,
+    crimeChoice:
+      parsed.crimeChoice === 'LAW_ABIDING' || parsed.crimeChoice === 'CRIMINAL'
+        ? parsed.crimeChoice
+        : 'UNDECIDED',
+    muiloxBartenderMet: Boolean(parsed.muiloxBartenderMet),
+    supplierUnlocked: Boolean(parsed.supplierUnlocked),
+    supplierTrust:
+      typeof parsed.supplierTrust === 'number' && Number.isFinite(parsed.supplierTrust)
+        ? Math.max(0, Math.min(100, Math.round(parsed.supplierTrust)))
+        : 0,
+    supplierErrand:
+      parsed.supplierErrand && typeof parsed.supplierErrand === 'object' && typeof parsed.supplierErrand.stopName === 'string'
+        ? parsed.supplierErrand
+        : null,
+    activeSupplierDrop:
+      parsed.activeSupplierDrop && typeof parsed.activeSupplierDrop === 'object' && typeof parsed.activeSupplierDrop.id === 'string'
+        ? parsed.activeSupplierDrop
+        : null,
+    vehicleHiddenStorage:
+      parsed.vehicleHiddenStorage && typeof parsed.vehicleHiddenStorage === 'object'
+        ? parsed.vehicleHiddenStorage
+        : {},
+    darkwebUnlocked: Boolean(parsed.darkwebUnlocked),
+    darkwebDownloaded: Boolean(parsed.darkwebDownloaded),
+    darkwebDeliveriesCompleted:
+      typeof parsed.darkwebDeliveriesCompleted === 'number' && Number.isFinite(parsed.darkwebDeliveriesCompleted)
+        ? Math.max(0, Math.round(parsed.darkwebDeliveriesCompleted))
+        : 0,
+    darkwebOrders: Array.isArray(parsed.darkwebOrders) ? parsed.darkwebOrders : [],
+    hiredDealers: Array.isArray(parsed.hiredDealers) ? parsed.hiredDealers : [],
     importOrders: Array.isArray(parsed.importOrders) ? parsed.importOrders : [],
     bookedHotel:
       parsed.bookedHotel && typeof parsed.bookedHotel === 'object' && typeof parsed.bookedHotel.hotelId === 'string'

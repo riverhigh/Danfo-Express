@@ -1,9 +1,10 @@
 import React from 'react';
-import { GameState, InventoryItem } from '../types/game';
+import { DrugItemId, GameState, InventoryItem } from '../types/game';
 import { SaveData } from '../hooks/useGameSave';
 import { REPAIR_KIT_ITEM_ID, REPAIR_KIT_REPAIR_PERCENT } from '../game/config';
+import { DRUG_MAP } from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
-import { X, Package, CookingPot, Sparkles, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { X, Package } from 'lucide-react';
 
 interface InventoryModalProps {
   isOpen: boolean;
@@ -12,6 +13,8 @@ interface InventoryModalProps {
   setGameState: React.Dispatch<React.SetStateAction<GameState>>;
   onUpdateSave?: (updates: Partial<SaveData>) => void;
   addFeedMessage: (msg: string) => void;
+  onPourJerrycan?: (jerrycanId: string) => boolean;
+  hiddenStorage?: Partial<Record<DrugItemId, number>>;
 }
 
 export const InventoryModal: React.FC<InventoryModalProps> = ({
@@ -21,6 +24,8 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   setGameState,
   onUpdateSave,
   addFeedMessage,
+  onPourJerrycan,
+  hiddenStorage = {},
 }) => {
   const [selectedPieces, setSelectedPieces] = React.useState<Record<string, number>>({});
 
@@ -139,41 +144,92 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
           <div className="p-3 bg-stone-950 border border-amber-400/35 rounded-2xl space-y-2">
             <div className="flex items-center justify-between text-xs font-black text-amber-300">
               <span>🛢️ TRUNK JERRYCANS ({(gameState.jerrycans || []).length}/2)</span>
-              <span className="text-[10px] font-mono text-stone-400">Stand by fuel cap to pour</span>
+              <span className="text-[10px] font-mono text-stone-400">
+                Tank: {Math.round(gameState.bus.fuelPercent ?? 100)}%
+              </span>
             </div>
             {(gameState.jerrycans || []).length === 0 ? (
               <div className="text-[11px] text-stone-400">
                 No jerrycans carried. Buy one inside any Petrol Station Fuel Mart or from a roadside black-market fuel hawker.
               </div>
             ) : (
-              (gameState.jerrycans || []).map((jc) => (
-                <div
-                  key={jc.id}
-                  className="flex items-center justify-between gap-2 bg-stone-900 px-3 py-2 rounded-xl border border-stone-800 text-xs"
-                >
-                  <div>
-                    <div className="font-bold text-white">{jc.label}</div>
-                    <div className="text-[10px] font-mono text-emerald-400">
-                      {jc.filledLiters.toFixed(1)}L / {jc.capacityLiters}L PMS
+              (gameState.jerrycans || []).map((jc) => {
+                const canPour = jc.filledLiters > 0.1 && (gameState.bus.fuelPercent ?? 100) < 99.5;
+                return (
+                  <div
+                    key={jc.id}
+                    className="flex items-center justify-between gap-2 bg-stone-900 px-3 py-2 rounded-xl border border-stone-800 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-white truncate">{jc.label}</div>
+                      <div className="text-[10px] font-mono text-emerald-400">
+                        {jc.filledLiters.toFixed(1)}L / {jc.capacityLiters}L PMS
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onPourJerrycan && jc.filledLiters > 0.1 && (
+                        <button
+                          type="button"
+                          disabled={!canPour}
+                          onClick={() => {
+                            const ok = onPourJerrycan(jc.id);
+                            if (ok) onClose();
+                          }}
+                          className={`px-2.5 py-1 rounded-lg font-mono text-[10px] font-black cursor-pointer ${
+                            canPour
+                              ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          ⛽ POUR FUEL
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGameState((prev) => ({ ...prev, selectedJerrycanId: jc.id }));
+                          addFeedMessage(`🛢️ Selected ${jc.label} (${jc.filledLiters.toFixed(1)}L). Walk near vehicle or tap Pour Fuel.`);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg font-mono text-[10px] font-black cursor-pointer ${
+                          gameState.selectedJerrycanId === jc.id
+                            ? 'bg-emerald-500 text-stone-950'
+                            : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
+                        }`}
+                      >
+                        {gameState.selectedJerrycanId === jc.id ? 'EQUIPPED' : 'SELECT'}
+                      </button>
                     </div>
                   </div>
-                  <button
-                    onClick={() => {
-                      setGameState((prev) => ({ ...prev, selectedJerrycanId: jc.id }));
-                      addFeedMessage(`🛢️ Selected ${jc.label} (${jc.filledLiters.toFixed(1)}L). Walk to your vehicle's fuel cap to pour.`);
-                    }}
-                    className={`px-2.5 py-1 rounded-lg font-mono text-[10px] font-black cursor-pointer ${
-                      gameState.selectedJerrycanId === jc.id
-                        ? 'bg-emerald-500 text-stone-950'
-                        : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
-                    }`}
-                  >
-                    {gameState.selectedJerrycanId === jc.id ? 'EQUIPPED' : 'SELECT'}
-                  </button>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
+
+          {/* Active Vehicle Hidden Storage Compartment (if any items stored) */}
+          {Object.entries(hiddenStorage).some(([, qty]) => (qty || 0) > 0) && (
+            <div className="p-3 bg-rose-950/35 border border-rose-500/45 rounded-2xl space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-black text-rose-300">
+                <span>🕶️ {gameState.bus.name.toUpperCase()} · HIDDEN STORAGE</span>
+                <span className="text-[10px] font-mono text-rose-200">
+                  {Object.values(hiddenStorage).reduce((s, n) => s + (n || 0), 0)} units
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(hiddenStorage).map(([id, qty]) => {
+                  if (!qty || qty <= 0) return null;
+                  const spec = DRUG_MAP[id as DrugItemId];
+                  return (
+                    <span
+                      key={id}
+                      className="px-2 py-1 rounded-lg bg-stone-950 border border-rose-500/30 text-[10px] font-mono text-stone-200"
+                    >
+                      {spec?.icon || '📦'} {spec?.streetAlias || id} ×{qty}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {gameState.inventory.length === 0 ? (
             <div className="p-8 text-center text-stone-500 font-mono text-xs">

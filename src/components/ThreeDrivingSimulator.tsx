@@ -29,6 +29,10 @@ import {
   ExportBusinessCatalogItem,
   OwnedExportBusinessRecord,
   ExportShipmentRecord,
+  CrimePathChoice,
+  SupplierErrandState,
+  SupplierDropPin,
+  DarkwebCustomerOrder,
 } from '../types/game';
 import { LagosGarageSpec } from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
@@ -307,6 +311,22 @@ interface ThreeDrivingSimulatorProps {
     storedVehicleId: BusModelId,
     swapCurrentVehicleId: BusModelId | null
   ) => boolean;
+  crimeChoice?: CrimePathChoice;
+  supplierUnlocked?: boolean;
+  supplierTrust?: number;
+  supplierErrand?: SupplierErrandState | null;
+  activeSupplierDrop?: SupplierDropPin | null;
+  vehicleHiddenStorage?: Record<string, Partial<Record<DrugItemId, number>>>;
+  darkwebUnlocked?: boolean;
+  darkwebDownloaded?: boolean;
+  activeDarkwebOrder?: DarkwebCustomerOrder | null;
+  onChooseLawAbiding?: () => void;
+  onAskBartenderForSupplier?: () => void;
+  onDownloadDarkweb?: () => void;
+  onCompleteSupplierErrand?: () => void;
+  onRetrieveSupplierDrop?: (busId: BusModelId | string) => boolean;
+  onCompleteDarkwebDelivery?: (orderId: string, busId: BusModelId | string) => boolean;
+  pourJerrycanSignal?: { id: string; nonce: number } | null;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -385,6 +405,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onBuyGarage,
   onParkVehicleInGarage,
   onRetrieveGarageVehicle,
+  crimeChoice = 'UNDECIDED',
+  supplierUnlocked = false,
+  supplierTrust = 0,
+  supplierErrand = null,
+  activeSupplierDrop = null,
+  vehicleHiddenStorage = {},
+  darkwebUnlocked = false,
+  darkwebDownloaded = false,
+  activeDarkwebOrder = null,
+  onChooseLawAbiding,
+  onAskBartenderForSupplier,
+  onDownloadDarkweb,
+  onCompleteSupplierErrand,
+  onRetrieveSupplierDrop,
+  onCompleteDarkwebDelivery,
+  pourJerrycanSignal = null,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -760,6 +796,53 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const onDegradeEngineHealthRef = useRef(onDegradeEngineHealth);
   const engineWearAccumRef = useRef<number>(0);
 
+  const vehicleHiddenStorageRef = useRef(vehicleHiddenStorage);
+  const onCompleteSupplierErrandRef = useRef(onCompleteSupplierErrand);
+  const onRetrieveSupplierDropRef = useRef(onRetrieveSupplierDrop);
+  const onCompleteDarkwebDeliveryRef = useRef(onCompleteDarkwebDelivery);
+  const activeCrimeTarget: {
+    id: string;
+    kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER';
+    label: string;
+    x: number;
+    z: number;
+  } | null =
+    activeSupplierDrop && !activeSupplierDrop.retrieved
+      ? {
+          id: activeSupplierDrop.id,
+          kind: 'SUPPLIER_DROP',
+          label: `Dead Drop · ${activeSupplierDrop.locationName}`,
+          x: activeSupplierDrop.x,
+          z: activeSupplierDrop.z,
+        }
+      : activeDarkwebOrder && !activeDarkwebOrder.completed
+      ? {
+          id: activeDarkwebOrder.id,
+          kind: 'DARKWEB_CUSTOMER',
+          label: `${activeDarkwebOrder.customerAlias} · ${activeDarkwebOrder.stopName}`,
+          x: activeDarkwebOrder.x,
+          z: activeDarkwebOrder.z,
+        }
+      : supplierErrand && supplierErrand.active && !supplierErrand.completed
+      ? {
+          id: supplierErrand.stopUid || 'errand-drop',
+          kind: 'ERRAND',
+          label: `Supplier Errand · ${supplierErrand.stopName}`,
+          x: supplierErrand.x,
+          z: supplierErrand.z,
+        }
+      : null;
+  const activeCrimeTargetRef = useRef(activeCrimeTarget);
+  const [nearbyDrivingCrimeDrop, setNearbyDrivingCrimeDrop] = useState<{
+    id: string;
+    kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER';
+    label: string;
+    x: number;
+    z: number;
+  } | null>(null);
+  const nearbyDrivingCrimeDropKeyRef = useRef<string>('');
+  const lastPourSignalNonceRef = useRef<number>(0);
+
   useEffect(() => {
     onFinishShiftRef.current = onFinishShift;
     onGoHomeRef.current = onGoHome;
@@ -778,6 +861,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     activeOutDriveJobRef.current = activeOutDriveJob;
     onCompleteOutDriveJobRef.current = onCompleteOutDriveJob;
     onDegradeEngineHealthRef.current = onDegradeEngineHealth;
+    vehicleHiddenStorageRef.current = vehicleHiddenStorage;
+    onCompleteSupplierErrandRef.current = onCompleteSupplierErrand;
+    onRetrieveSupplierDropRef.current = onRetrieveSupplierDrop;
+    onCompleteDarkwebDeliveryRef.current = onCompleteDarkwebDelivery;
+    activeCrimeTargetRef.current = activeCrimeTarget;
+    engineRef.current?.setActiveCrimeDropBeacon(activeCrimeTarget);
   }, [
     onFinishShift,
     onGoHome,
@@ -796,6 +885,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     activeOutDriveJob,
     onCompleteOutDriveJob,
     onDegradeEngineHealth,
+    vehicleHiddenStorage,
+    onCompleteSupplierErrand,
+    onRetrieveSupplierDrop,
+    onCompleteDarkwebDelivery,
+    activeCrimeTarget?.id,
+    activeCrimeTarget?.kind,
+    activeCrimeTarget?.x,
+    activeCrimeTarget?.z,
   ]);
 
   useEffect(() => {
@@ -869,7 +966,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'APAPA_PORT'
       | 'NACHO_EXPORT'
       | 'HOTEL'
-      | 'GARAGE';
+      | 'GARAGE'
+      | 'CRIME_DROP';
     name: string;
     data?: any;
   } | null>(null);
@@ -898,7 +996,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'APAPA_PORT'
       | 'NACHO_EXPORT'
       | 'HOTEL'
-      | 'GARAGE';
+      | 'GARAGE'
+      | 'CRIME_DROP';
     name: string;
     data?: any;
   } | null>(null);
@@ -1355,6 +1454,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       engine.setVehicleAppearance(busColorHex, busStripeColorHex);
       engine.setPlayerOutfit(previewOutfitId || equippedOutfitId);
       engine.setGaragesState(ownedGarageIdsRef.current, garageStoredVehiclesRef.current);
+      engine.setActiveCrimeDropBeacon(activeCrimeTargetRef.current);
       if (pendingGarageSpawnRef.current) {
         const gSpawn = pendingGarageSpawnRef.current;
         pendingGarageSpawnRef.current = null;
@@ -2921,6 +3021,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]
   );
 
+  useEffect(() => {
+    if (!pourJerrycanSignal || pourJerrycanSignal.nonce <= 0) return;
+    if (lastPourSignalNonceRef.current === pourJerrycanSignal.nonce) return;
+    lastPourSignalNonceRef.current = pourJerrycanSignal.nonce;
+    handleStartPourJerrycan(pourJerrycanSignal.id);
+  }, [pourJerrycanSignal, handleStartPourJerrycan]);
+
+  const executeCrimeDropAction = useCallback(
+    (drop: { id: string; kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER'; label: string }) => {
+      const activeBusId = gameStateRef.current.bus.id;
+      if (drop.kind === 'ERRAND') {
+        onCompleteSupplierErrandRef.current?.();
+        soundEngine.playCoin();
+      } else if (drop.kind === 'SUPPLIER_DROP') {
+        const ok = onRetrieveSupplierDropRef.current?.(activeBusId);
+        if (ok) soundEngine.playUpgradeChime();
+      } else if (drop.kind === 'DARKWEB_CUSTOMER') {
+        const ok = onCompleteDarkwebDeliveryRef.current?.(drop.id, activeBusId);
+        if (ok) soundEngine.playCoin();
+      }
+    },
+    []
+  );
+
   // Roadside Tow Service Execution
   useEffect(() => {
     if (!towRequest) return;
@@ -3364,6 +3488,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             return;
           } else if (target?.type === 'HOUSING_AGENCY') {
             setIsHousingAgencyOpen(true);
+            return;
+          } else if (target?.type === 'CRIME_DROP' && target.data) {
+            executeCrimeDropAction(target.data);
             return;
           } else if (target?.type === 'BUS') {
             toggleStepDown();
@@ -4249,6 +4376,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyGarage.garage,
           };
           nextWalkKey = `GARAGE|${entities.nearbyGarage.garage.id}`;
+        } else if (entities.nearbyCrimeDrop) {
+          nextWalkTarget = {
+            type: 'CRIME_DROP' as const,
+            name: entities.nearbyCrimeDrop.label,
+            data: entities.nearbyCrimeDrop,
+          };
+          nextWalkKey = `CRIME_DROP|${entities.nearbyCrimeDrop.kind}|${entities.nearbyCrimeDrop.id}`;
         } else if (entities.busDistance < 4.5) {
           nextWalkTarget = {
             type: 'BUS' as const,
@@ -4450,6 +4584,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           }
         }
+      }
+
+      // 3B-9. Active Crime Drop / Supplier Errand / Darkweb Buyer Proximity while Driving/Parked
+      const ct = activeCrimeTargetRef.current;
+      const hitCrimeDrop =
+        ct && !sim.isSteppedDown && sim.speed < 15 && Math.hypot(sim.laneOffset - ct.x, sim.distanceTraveled - ct.z) < 22
+          ? ct
+          : null;
+      const nextCrimeKey = hitCrimeDrop ? `${hitCrimeDrop.kind}|${hitCrimeDrop.id}` : '';
+      if (nextCrimeKey !== nearbyDrivingCrimeDropKeyRef.current) {
+        nearbyDrivingCrimeDropKeyRef.current = nextCrimeKey;
+        setNearbyDrivingCrimeDrop(hitCrimeDrop);
       }
 
       // 3C. OSHODI NPC BRT STATION DETECTION (THREE.Box3 Zone Intersection)
@@ -5726,10 +5872,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               `🛡️ PRIORITY CLEARANCE PASS (${nearbyCp.locationName}): Night patrol spotted your official sticker & waved you past!`
             );
           } else {
-            const carriedDrugCount = Object.values(drugInventoryRef.current || {}).reduce(
-              (s, n) => s + (n || 0),
-              0
-            );
+            const activeBusStash = vehicleHiddenStorageRef.current?.[currentGameState.bus.id] || {};
+            const carriedDrugCount =
+              Object.values(drugInventoryRef.current || {}).reduce((s, n) => s + (n || 0), 0) +
+              Object.values(activeBusStash).reduce((s, n) => s + (n || 0), 0);
             const curHeat = streetHeatRef.current || 0;
             const patrolStopChance =
               carriedDrugCount > 0 || curHeat > 0
@@ -7906,6 +8052,43 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           })()}
 
+          {/* Active Supplier Errand / Dead Drop Pin / Darkweb Delivery Prompt */}
+          {nearbyDrivingCrimeDrop && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-purple-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-400/50 flex items-center justify-center text-base shrink-0">
+                  {nearbyDrivingCrimeDrop.kind === 'ERRAND'
+                    ? '📦'
+                    : nearbyDrivingCrimeDrop.kind === 'SUPPLIER_DROP'
+                    ? '🕶️'
+                    : '📲'}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-purple-300 uppercase truncate">
+                    {nearbyDrivingCrimeDrop.kind === 'ERRAND'
+                      ? 'SUPPLIER TRUST ERRAND'
+                      : nearbyDrivingCrimeDrop.kind === 'SUPPLIER_DROP'
+                      ? 'ALHAJI MUSA DEAD DROP PIN'
+                      : 'DARKWEB BUYER AT DROP ZONE'}
+                  </div>
+                  <div className="text-[11px] text-white font-bold truncate">
+                    {nearbyDrivingCrimeDrop.label}
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => executeCrimeDropAction(nearbyDrivingCrimeDrop)}
+                className="px-2.5 py-1.5 bg-purple-400 hover:bg-purple-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+              >
+                {nearbyDrivingCrimeDrop.kind === 'ERRAND'
+                  ? 'COMPLETE DROP'
+                  : nearbyDrivingCrimeDrop.kind === 'SUPPLIER_DROP'
+                  ? 'STASH IN BOOT'
+                  : 'DELIVER ORDER'}
+              </button>
+            </div>
+          )}
+
           {/* Parked outside Lagos Hotel Prompt */}
           {parkedHotelZone && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/95 border border-fuchsia-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
@@ -8589,6 +8772,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
+          {walkInteractTarget.type === 'CRIME_DROP' && walkInteractTarget.data && (
+            <button
+              onClick={() => executeCrimeDropAction(walkInteractTarget.data)}
+              className="px-6 py-3 bg-gradient-to-r from-purple-500 via-fuchsia-500 to-purple-400 hover:from-purple-400 hover:to-fuchsia-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(168,85,247,0.75)] border-2 border-white flex items-center gap-2.5 animate-bounce cursor-pointer"
+            >
+              <span>
+                {walkInteractTarget.data.kind === 'ERRAND'
+                  ? '📦 DELIVER TRUST ERRAND'
+                  : walkInteractTarget.data.kind === 'SUPPLIER_DROP'
+                  ? '🕶️ RETRIEVE STASH TO VEHICLE'
+                  : '📲 DELIVER TO DARKWEB BUYER'}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
           {walkInteractTarget.type === 'BUS' && (
             <button
               onClick={toggleStepDown}
@@ -9082,6 +9280,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <span>🧰 REPAIR +{REPAIR_KIT_REPAIR_PERCENT}% ({repairKitCount})</span>
                   </button>
                 )}
+
+                {hudSpeed < 2 &&
+                  hudFuel < 99.5 &&
+                  (gameState.jerrycans || []).some((j) => j.filledLiters > 0.1) && (
+                    <button
+                      type="button"
+                      onClick={() => handleStartPourJerrycan()}
+                      className="pointer-events-auto h-8 px-3 rounded-full bg-emerald-400 hover:bg-emerald-300 border border-emerald-200 text-stone-950 text-[10px] font-black font-['Bungee'] shadow-xl flex items-center gap-1 active:scale-95 transition-transform cursor-pointer shrink-0"
+                      title="Pour fuel from your filled Jerrycan directly into vehicle tank"
+                    >
+                      <span>🛢️ POUR JERRYCAN</span>
+                    </button>
+                  )}
 
                 {/* Crisp Dark Telemetry Card: Speed · Street Name · Fuel & Condition */}
                 <div className="pointer-events-auto rounded-2xl bg-stone-950/92 border border-white/15 px-2.5 py-1.5 shadow-xl flex flex-col items-end shrink-0 max-w-[175px]">
@@ -9615,6 +9826,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
           onHangoutFree={handleLoungeHangoutFree}
           onClose={closeAllVenueModals}
+          crimeChoice={crimeChoice}
+          supplierUnlocked={supplierUnlocked}
+          supplierTrust={supplierTrust}
+          supplierErrand={supplierErrand}
+          darkwebUnlocked={darkwebUnlocked}
+          darkwebDownloaded={darkwebDownloaded}
+          onChooseLawAbiding={onChooseLawAbiding}
+          onAskBartenderForSupplier={onAskBartenderForSupplier}
+          onDownloadDarkweb={onDownloadDarkweb}
         />
       </ErrorBoundary>
 
@@ -10448,7 +10668,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         impoundReason={impoundReason || 'BLOCKING EXTENDED BUS STOP CURB'}
         hasRoadClearancePass={hasRoadClearancePass}
         streetHeat={streetHeat}
-        drugCount={Object.values(drugInventory).reduce((s, n) => s + (n || 0), 0)}
+        drugCount={
+          Object.values(drugInventory).reduce((s, n) => s + (n || 0), 0) +
+          Object.values(vehicleHiddenStorage[gameState.bus.id] || {}).reduce((s, n) => s + (n || 0), 0)
+        }
         onConfiscateAndSettle={onConfiscateAndSettle}
         onPayImpoundFine={(amount) => {
           const snap = gameStateRef.current;

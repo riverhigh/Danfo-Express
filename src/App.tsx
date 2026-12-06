@@ -33,6 +33,11 @@ import {
   ExportBusinessCatalogItem,
   OwnedExportBusinessRecord,
   ExportShipmentRecord,
+  CrimePathChoice,
+  SupplierErrandState,
+  SupplierDropPin,
+  DarkwebCustomerOrder,
+  HiredStreetDealer,
 } from './types/game';
 import {
   BUS_PRESETS,
@@ -86,6 +91,10 @@ import {
   DRUG_MAP,
   LAGOS_GARAGES,
   LagosGarageSpec,
+  SUPPLIER_TRUST_ERRAND_TARGETS,
+  SUPPLIER_DROP_LOCATIONS,
+  DARKWEB_CUSTOMER_PROFILES,
+  StreetDealerCandidate,
 } from './game/economyData';
 import {
   Trophy,
@@ -357,6 +366,7 @@ export default function App() {
     fareNaira: number;
     tier: OutDriveTier;
   } | null>(null);
+  const [pourJerrycanSignal, setPourJerrycanSignal] = useState<{ id: string; nonce: number } | null>(null);
 
   const totalSavingsNaira = walletNaira + bankBalanceNaira;
   const bankAndSavingsNaira =
@@ -808,6 +818,9 @@ export default function App() {
       let updatedCommercial = saveData.rentedCommercial || [];
       let nextBookedHotel = saveData.bookedHotel ?? null;
       let nextStreetHeat = saveData.streetHeat ?? 0;
+      let updatedVehicleStash: Record<string, Partial<Record<DrugItemId, number>>> | null = null;
+      let dealerSalesTotalNaira = 0;
+      let dealerUnitsSoldTotal = 0;
       const arrivingShips: ImportOrderRecord[] = [];
 
       const arrivingExports: ExportShipmentRecord[] = [];
@@ -830,6 +843,54 @@ export default function App() {
             time: nextClock,
             dayNumber: nextDayNumber,
           });
+        }
+        // Passive daily sales from Hired Street Dealers pulling from Vehicle Hidden Storage
+        const activeDealers = (saveData.hiredDealers || []).filter((d) => d.active);
+        if (activeDealers.length > 0 && saveData.vehicleHiddenStorage) {
+          const stashCopy: Record<string, Partial<Record<DrugItemId, number>>> = {};
+          Object.entries(saveData.vehicleHiddenStorage).forEach(([vId, map]) => {
+            if (map) stashCopy[vId] = { ...map };
+          });
+          activeDealers.forEach((dealer) => {
+            let remainingCap = Math.max(0, dealer.dailyCapacity || 0);
+            let dealerNet = 0;
+            for (const vId of Object.keys(stashCopy)) {
+              if (remainingCap <= 0) break;
+              const vMap = stashCopy[vId];
+              for (const dKey of Object.keys(vMap) as DrugItemId[]) {
+                if (remainingCap <= 0) break;
+                const avail = vMap[dKey] || 0;
+                const spec = DRUG_MAP[dKey];
+                if (avail > 0 && spec) {
+                  const sold = Math.min(avail, remainingCap);
+                  const gross = spec.sellPriceNaira * sold;
+                  const net = Math.round(gross * (1 - (dealer.cutPercent || 15) / 100));
+                  vMap[dKey] = avail - sold;
+                  if ((vMap[dKey] || 0) <= 0) delete vMap[dKey];
+                  remainingCap -= sold;
+                  dealerNet += net;
+                  dealerUnitsSoldTotal += sold;
+                }
+              }
+            }
+            if (dealerNet > 0) {
+              dealerSalesTotalNaira += dealerNet;
+            }
+          });
+          if (dealerSalesTotalNaira > 0) {
+            updatedVehicleStash = stashCopy;
+            rolloverBank += dealerSalesTotalNaira;
+            nextStreetHeat = Math.min(100, nextStreetHeat + Math.min(20, dealerUnitsSoldTotal * 2));
+            rolloverLogs.push({
+              id: `fin-dealers-${Date.now()}`,
+              title: `Hired Street Dealers (${dealerUnitsSoldTotal} units net)`,
+              amount: dealerSalesTotalNaira,
+              kind: 'CREDIT',
+              category: 'ILLEGAL',
+              time: nextClock,
+              dayNumber: nextDayNumber,
+            });
+          }
         }
         updatedCommercial = updatedCommercial.map((prop) => {
           if (nextDayNumber >= prop.nextRentDueDay && rolloverBank >= prop.monthlyRentNaira) {
@@ -887,6 +948,7 @@ export default function App() {
               rentedCommercial: updatedCommercial,
               bookedHotel: nextBookedHotel,
               streetHeat: nextStreetHeat,
+              ...(updatedVehicleStash ? { vehicleHiddenStorage: updatedVehicleStash } : {}),
               ...(nextFinanceLogs ? { financeLogs: nextFinanceLogs } : {}),
             }
           : {}),
@@ -914,6 +976,11 @@ export default function App() {
       }));
       if (passiveDailyIncome > 0) {
         addFeedMessage(`🏢 PASSIVE INCOME: +₦${passiveDailyIncome.toLocaleString()} credited to Bank from your businesses & shops/offices!`);
+      }
+      if (dealerSalesTotalNaira > 0) {
+        addFeedMessage(
+          `🕶️ DEALER RUNS SETTLED: Street dealers cleared ${dealerUnitsSoldTotal} hidden units for +₦${dealerSalesTotalNaira.toLocaleString()} net!`
+        );
       }
       if (rentCharged > 0) {
         addFeedMessage(`🧾 COMMERCIAL RENT: -₦${rentCharged.toLocaleString()} auto-debited for monthly shop/office leases.`);
@@ -3757,10 +3824,14 @@ export default function App() {
         dayNumber: currentDay,
       };
       const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const activeBusId = saveData.selectedBusId || 'KEKE_NAPEP';
+      const nextVehicleStash = { ...(saveData.vehicleHiddenStorage || {}) };
+      delete nextVehicleStash[activeBusId];
       updateSave({
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         drugInventory: {},
+        vehicleHiddenStorage: nextVehicleStash,
         streetHeat: 0,
         financeLogs: nextLogs,
       });
@@ -3771,9 +3842,473 @@ export default function App() {
         financeLogs: nextLogs,
       }));
       soundEngine.playBankTellerStamp();
-      addFeedMessage(`🚔 POLICE BAIL SETTLED (-₦${(fromWallet + fromBank).toLocaleString()}): Contraband confiscated & Heat cleared to 0.`);
+      addFeedMessage(`🚔 POLICE BAIL SETTLED (-₦${(fromWallet + fromBank).toLocaleString()}): Contraband & hidden vehicle stash confiscated, Heat cleared to 0.`);
     },
-    [walletNaira, bankBalanceNaira, saveData.dayNumber, saveData.financeLogs, gameState.dayNumber, updateSave, addFeedMessage]
+    [walletNaira, bankBalanceNaira, saveData.dayNumber, saveData.financeLogs, saveData.selectedBusId, saveData.vehicleHiddenStorage, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const buildDarkwebOrdersBatch = useCallback((count = 3): DarkwebCustomerOrder[] => {
+    const drugKeys = Object.keys(DRUG_MAP) as DrugItemId[];
+    const profiles = [...DARKWEB_CUSTOMER_PROFILES].sort(() => Math.random() - 0.5);
+    const out: DarkwebCustomerOrder[] = [];
+    for (let i = 0; i < Math.min(count, profiles.length); i++) {
+      const p = profiles[i];
+      const drugId = drugKeys[Math.floor(Math.random() * drugKeys.length)];
+      const spec = DRUG_MAP[drugId];
+      const qty = Math.floor(Math.random() * 3) + 1;
+      const payoutNaira = Math.round(spec.sellPriceNaira * qty * 1.15);
+      out.push({
+        id: `dw-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+        customerAlias: p.handle,
+        drugId,
+        qty,
+        stopUid: p.stopUid,
+        stopName: p.stopName,
+        x: p.x,
+        z: p.z,
+        payoutNaira,
+        accepted: false,
+        completed: false,
+      });
+    }
+    return out;
+  }, []);
+
+  const handleChooseLawAbiding = useCallback(() => {
+    const nextCred = (saveData.streetCred || 0) + 5;
+    updateSave({
+      crimeChoice: 'LAW_ABIDING',
+      muiloxBartenderMet: true,
+      supplierUnlocked: false,
+      supplierErrand: null,
+      activeSupplierDrop: null,
+      darkwebUnlocked: false,
+      streetCred: nextCred,
+    });
+    setGameState((prev) => ({ ...prev, streetCred: nextCred }));
+    addFeedMessage('⚖️ CLEAN HUSTLE CHOSEN: Turned down Rico’s underworld offer (+5 Street Cred).');
+  }, [saveData.streetCred, updateSave, addFeedMessage]);
+
+  const handleAskBartenderForSupplier = useCallback(() => {
+    if (saveData.supplierUnlocked && saveData.supplierErrand) {
+      const err = saveData.supplierErrand;
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: 'crime-supplier-errand',
+        uid: err.stopUid,
+        name: `Errand: ${err.stopName}`,
+        district: 'Alhaji Musa Trust Errand',
+        category: 'LANDMARK',
+        x: err.x,
+        z: err.z,
+      });
+      addFeedMessage(`📦 ERRAND REMINDER: Deliver parcel to ${err.stopName} (${err.z}m) to earn Alhaji Musa's trust!`);
+      return;
+    }
+    const target = SUPPLIER_TRUST_ERRAND_TARGETS[Math.floor(Math.random() * SUPPLIER_TRUST_ERRAND_TARGETS.length)];
+    const errand: SupplierErrandState = {
+      active: true,
+      completed: false,
+      pickupName: 'Club Muilox VIP Bar',
+      stopUid: target.dropStopUid,
+      stopName: target.dropStopName,
+      x: target.dropX,
+      z: target.dropZ,
+      rewardNaira: target.rewardNaira,
+    };
+    updateSave({
+      crimeChoice: 'CRIMINAL',
+      muiloxBartenderMet: true,
+      supplierUnlocked: true,
+      supplierErrand: errand,
+    });
+    useDanfoStore.getState().setActiveGpsTarget({
+      id: 'crime-supplier-errand',
+      uid: errand.stopUid,
+      name: `Errand: ${errand.stopName}`,
+      district: 'Alhaji Musa Trust Task',
+      category: 'LANDMARK',
+      x: errand.x,
+      z: errand.z,
+    });
+    addFeedMessage(
+      `🍸 BARTENDER RICO: "I added Alhaji Musa to your Phone Contacts. Deliver his test parcel to ${errand.stopName} (${errand.z}m) to earn his trust!"`
+    );
+  }, [saveData.supplierUnlocked, saveData.supplierErrand, updateSave, addFeedMessage]);
+
+  const handleCompleteSupplierErrand = useCallback(() => {
+    const err = saveData.supplierErrand;
+    if (!err || err.completed) return;
+    const reward = err.rewardNaira || 45_000;
+    const nextWallet = walletNaira + reward;
+    const nextTrust = Math.max(saveData.supplierTrust ?? 0, 60);
+    const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+    const logEntry: FinanceLogEntry = {
+      id: `fin-errand-${Date.now()}`,
+      title: `Supplier Errand Delivered (${err.stopName})`,
+      amount: reward,
+      kind: 'CREDIT',
+      category: 'ILLEGAL',
+      time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+      dayNumber: currentDay,
+    };
+    const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+    updateSave({
+      walletNaira: nextWallet,
+      supplierTrust: nextTrust,
+      supplierErrand: { ...err, active: false, completed: true },
+      darkwebUnlocked: true,
+      financeLogs: nextLogs,
+    });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      financeLogs: nextLogs,
+    }));
+    const curGps = useDanfoStore.getState().activeGpsTarget;
+    if (curGps?.id === 'crime-supplier-errand') {
+      useDanfoStore.getState().clearActiveGpsTarget();
+    }
+    addFeedMessage(
+      `📦 ERRAND COMPLETE (+₦${reward.toLocaleString()})! Alhaji Musa now trusts you (${nextTrust}%). Text your cart in Phone Contacts & ask Rico at Muilox for the EkoDarkNet app!`
+    );
+  }, [saveData.supplierErrand, saveData.supplierTrust, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]);
+
+  const handleOrderSupplierCart = useCallback(
+    (items: Partial<Record<DrugItemId, number>>): boolean => {
+      if ((saveData.supplierTrust ?? 0) < 50) {
+        addFeedMessage('⚠️ Complete Alhaji Musa’s bus stop errand first so he trusts you!');
+        return false;
+      }
+      if (saveData.activeSupplierDrop && !saveData.activeSupplierDrop.retrieved) {
+        addFeedMessage(`⚠️ Retrieve your pending drop at ${saveData.activeSupplierDrop.locationName} first!`);
+        return false;
+      }
+      let totalCost = 0;
+      let totalUnits = 0;
+      (Object.entries(items) as Array<[DrugItemId, number]>).forEach(([id, qty]) => {
+        const spec = DRUG_MAP[id];
+        if (spec && qty > 0) {
+          totalCost += spec.buyPriceNaira * qty;
+          totalUnits += qty;
+        }
+      });
+      if (totalUnits <= 0) {
+        addFeedMessage('⚠️ Select at least 1 item in your cart before texting Alhaji Musa.');
+        return false;
+      }
+      if (walletNaira < totalCost) {
+        addFeedMessage(`⚠️ Need ₦${totalCost.toLocaleString()} pocket cash to pay Alhaji Musa for this drop!`);
+        return false;
+      }
+      const spot = SUPPLIER_DROP_LOCATIONS[Math.floor(Math.random() * SUPPLIER_DROP_LOCATIONS.length)];
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const drop: SupplierDropPin = {
+        id: `drop-${Date.now()}`,
+        locationName: spot.name,
+        x: spot.x,
+        z: spot.z,
+        items,
+        totalPaidNaira: totalCost,
+        createdDay: currentDay,
+        retrieved: false,
+      };
+      const nextWallet = walletNaira - totalCost;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-dropbuy-${Date.now()}`,
+        title: `Alhaji Musa Cart Drop (${totalUnits} units)`,
+        amount: totalCost,
+        kind: 'DEBIT',
+        category: 'ILLEGAL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        activeSupplierDrop: drop,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      }));
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: `crime-drop-${drop.id}`,
+        name: `Secret Drop: ${drop.locationName}`,
+        district: 'Alhaji Musa Dead Drop',
+        category: 'LANDMARK',
+        x: drop.x,
+        z: drop.z,
+      });
+      addFeedMessage(`🕶️ ALHAJI MUSA SMS: "Goods hidden at ${drop.locationName} (${drop.z}m). Retrieve & lock in your vehicle's Hidden Storage!"`);
+      return true;
+    },
+    [saveData.supplierTrust, saveData.activeSupplierDrop, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleRetrieveSupplierDrop = useCallback(
+    (busId: BusModelId | string): boolean => {
+      const drop = saveData.activeSupplierDrop;
+      if (!drop || drop.retrieved) return false;
+      const allStash = { ...(saveData.vehicleHiddenStorage || {}) };
+      const vStash = { ...(allStash[busId] || {}) };
+      let addedCount = 0;
+      (Object.entries(drop.items || {}) as Array<[DrugItemId, number]>).forEach(([id, qty]) => {
+        if (qty && qty > 0) {
+          vStash[id] = (vStash[id] || 0) + qty;
+          addedCount += qty;
+        }
+      });
+      allStash[busId] = vStash;
+      const nextHeat = Math.min(100, (saveData.streetHeat ?? 0) + 5);
+      updateSave({
+        activeSupplierDrop: null,
+        vehicleHiddenStorage: allStash,
+        streetHeat: nextHeat,
+      });
+      const curGps = useDanfoStore.getState().activeGpsTarget;
+      if (curGps?.id === `crime-drop-${drop.id}`) {
+        useDanfoStore.getState().clearActiveGpsTarget();
+      }
+      const busName = BUS_PRESETS[busId as BusModelId]?.name || busId;
+      addFeedMessage(`🕶️ STASH RETRIEVED: Hidden ${addedCount} units inside ${busName}'s secret compartment!`);
+      return true;
+    },
+    [saveData.activeSupplierDrop, saveData.vehicleHiddenStorage, saveData.streetHeat, updateSave, addFeedMessage]
+  );
+
+  const handleDownloadDarkweb = useCallback(() => {
+    const existing = (saveData.darkwebOrders || []).filter((o) => !o.completed);
+    const orders = existing.length > 0 ? existing : buildDarkwebOrdersBatch(3);
+    updateSave({
+      darkwebUnlocked: true,
+      darkwebDownloaded: true,
+      darkwebOrders: orders,
+    });
+    addFeedMessage('📲 EKODARKNET INSTALLED: Open the Darkweb app on your Phone to accept buyer deliveries!');
+  }, [saveData.darkwebOrders, buildDarkwebOrdersBatch, updateSave, addFeedMessage]);
+
+  const handleRefreshDarkwebOrders = useCallback(() => {
+    const kept = (saveData.darkwebOrders || []).filter((o) => o.accepted && !o.completed);
+    const needed = Math.max(1, 3 - kept.length);
+    const nextOrders = [...kept, ...buildDarkwebOrdersBatch(needed)];
+    updateSave({ darkwebOrders: nextOrders });
+    addFeedMessage('📲 DARKWEB FEED REFRESHED: New anonymous Lagos buyers online!');
+  }, [saveData.darkwebOrders, buildDarkwebOrdersBatch, updateSave, addFeedMessage]);
+
+  const handleAcceptDarkwebOrder = useCallback(
+    (orderId: string) => {
+      const list = saveData.darkwebOrders || [];
+      const target = list.find((o) => o.id === orderId);
+      if (!target) return;
+      const updated = list.map((o) => (o.id === orderId ? { ...o, accepted: true } : o));
+      updateSave({ darkwebOrders: updated });
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: `crime-dw-${target.id}`,
+        uid: target.stopUid,
+        name: `Darkweb Buyer: ${target.customerAlias}`,
+        district: target.stopName,
+        category: 'LANDMARK',
+        x: target.x,
+        z: target.z,
+      });
+      addFeedMessage(
+        `📲 BUYER LOCKED: Deliver ${target.qty}× ${DRUG_MAP[target.drugId]?.streetAlias || target.drugId} to ${target.customerAlias} at ${target.stopName} (${target.z}m)!`
+      );
+    },
+    [saveData.darkwebOrders, updateSave, addFeedMessage]
+  );
+
+  const handleCompleteDarkwebDelivery = useCallback(
+    (orderId: string, busId: BusModelId | string): boolean => {
+      const orders = saveData.darkwebOrders || [];
+      const ord = orders.find((o) => o.id === orderId && !o.completed);
+      if (!ord) return false;
+      const allStash = { ...(saveData.vehicleHiddenStorage || {}) };
+      const vStash = { ...(allStash[busId] || {}) };
+      const held = vStash[ord.drugId] || 0;
+      const spec = DRUG_MAP[ord.drugId];
+      if (held < ord.qty) {
+        addFeedMessage(
+          `⚠️ Need ${ord.qty}× ${spec?.streetAlias || ord.drugId} inside this vehicle's Hidden Storage (currently ${held})!`
+        );
+        return false;
+      }
+      const rem = held - ord.qty;
+      if (rem <= 0) delete vStash[ord.drugId];
+      else vStash[ord.drugId] = rem;
+      allStash[busId] = vStash;
+
+      const nextDeliveries = (saveData.darkwebDeliveriesCompleted ?? 0) + 1;
+      const nextWallet = walletNaira + ord.payoutNaira;
+      const nextHeat = Math.min(100, (saveData.streetHeat ?? 0) + (spec?.heatPerUnit || 4) * ord.qty);
+      const remainingOrders = orders.filter((o) => o.id !== orderId && !o.completed);
+      const nextOrders =
+        remainingOrders.length === 0 ? buildDarkwebOrdersBatch(3) : remainingOrders;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-dw-${Date.now()}`,
+        title: `Darkweb Drop (${ord.qty}× ${spec?.streetAlias || ord.drugId} → ${ord.customerAlias})`,
+        amount: ord.payoutNaira,
+        kind: 'CREDIT',
+        category: 'ILLEGAL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      updateSave({
+        walletNaira: nextWallet,
+        vehicleHiddenStorage: allStash,
+        darkwebDeliveriesCompleted: nextDeliveries,
+        darkwebOrders: nextOrders,
+        streetHeat: nextHeat,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      }));
+      const curGps = useDanfoStore.getState().activeGpsTarget;
+      if (curGps?.id === `crime-dw-${ord.id}`) {
+        useDanfoStore.getState().clearActiveGpsTarget();
+      }
+      addFeedMessage(
+        nextDeliveries === 2
+          ? `💸 DARKWEB SALE (+₦${ord.payoutNaira.toLocaleString()})! 🔓 Street Dealers are now UNLOCKED in your EkoDarkNet app!`
+          : `💸 DARKWEB DROP PAID (+₦${ord.payoutNaira.toLocaleString()}) · ${ord.customerAlias} satisfied!`
+      );
+      return true;
+    },
+    [
+      saveData.darkwebOrders,
+      saveData.vehicleHiddenStorage,
+      saveData.darkwebDeliveriesCompleted,
+      saveData.streetHeat,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      walletNaira,
+      gameState.dayNumber,
+      buildDarkwebOrdersBatch,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleHireStreetDealer = useCallback(
+    (candidate: StreetDealerCandidate): boolean => {
+      if ((saveData.darkwebDeliveriesCompleted ?? 0) < 2) {
+        addFeedMessage('⚠️ Complete 2 Darkweb buyer deliveries first to unlock hiring dealers!');
+        return false;
+      }
+      const existing = saveData.hiredDealers || [];
+      if (existing.some((d) => d.id === candidate.id)) {
+        addFeedMessage(`⚠️ ${candidate.name} is already working on your turf!`);
+        return false;
+      }
+      if (walletNaira < candidate.hireFeeNaira) {
+        addFeedMessage(`⚠️ Need ₦${candidate.hireFeeNaira.toLocaleString()} pocket cash to hire ${candidate.name}!`);
+        return false;
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const newDealer: HiredStreetDealer = {
+        id: candidate.id,
+        name: candidate.name,
+        district: candidate.district,
+        cutPercent: candidate.cutPercent,
+        dailyCapacity: candidate.dailyCapacity,
+        hiredDay: currentDay,
+        active: true,
+      };
+      const nextWallet = walletNaira - candidate.hireFeeNaira;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-dealerhire-${Date.now()}`,
+        title: `Hired Street Dealer: ${candidate.name}`,
+        amount: candidate.hireFeeNaira,
+        kind: 'DEBIT',
+        category: 'ILLEGAL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        hiredDealers: [...existing, newDealer],
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      }));
+      addFeedMessage(`🧑‍🤝‍🧑 DEALER HIRED: ${candidate.name} now moves up to ${candidate.dailyCapacity} units/day from your hidden storage!`);
+      return true;
+    },
+    [saveData.darkwebDeliveriesCompleted, saveData.hiredDealers, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handlePinWorldCoords = useCallback(
+    (pin: { id: string; name: string; district: string; x: number; z: number; category?: string }) => {
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: pin.id,
+        name: pin.name,
+        district: pin.district,
+        category: (pin.category as any) || 'LANDMARK',
+        x: pin.x,
+        z: pin.z,
+      });
+      setIsPhoneOpen(false);
+      addFeedMessage(`📍 GPS LOCKED: ${pin.name} (${pin.z}m)`);
+    },
+    [addFeedMessage]
+  );
+
+  const handlePourJerrycanFromInventory = useCallback(
+    (jerrycanId: string): boolean => {
+      const cans = saveData.jerrycans || gameState.jerrycans || [];
+      const chosen = cans.find((j) => j.id === jerrycanId && j.filledLiters > 0.1);
+      if (!chosen) {
+        addFeedMessage('⚠️ This Jerrycan is empty! Fill it at a petrol pump or black-market fuel hawker.');
+        return false;
+      }
+      if (gameState.screen === 'SHIFT_ACTIVE') {
+        setPourJerrycanSignal({ id: jerrycanId, nonce: Date.now() });
+        setIsInventoryOpen(false);
+        return true;
+      }
+      const busId = saveData.selectedBusId || gameState.bus.id || 'KEKE_NAPEP';
+      const tankCap =
+        busId === 'KEKE_NAPEP' || busId === 'KEKE_EV' || busId === 'BOLT_RIDE'
+          ? 15
+          : busId === 'OSHODI_BEAST' || busId === 'HIGH_RISER_COASTER'
+          ? 80
+          : 55;
+      const curFuel = gameState.bus.fuelPercent ?? 100;
+      const spaceLiters = Math.max(0, tankCap - (Math.max(0, Math.min(100, curFuel)) / 100) * tankCap);
+      if (spaceLiters <= 0.2) {
+        addFeedMessage('⛽ Fuel tank is already full!');
+        return false;
+      }
+      const pourLiters = Math.min(chosen.filledLiters, spaceLiters);
+      const nextFuel = Math.min(100, curFuel + (pourLiters / tankCap) * 100);
+      const nextJcs = cans.map((jc) =>
+        jc.id === chosen.id
+          ? { ...jc, filledLiters: Math.max(0, Number((jc.filledLiters - pourLiters).toFixed(1))) }
+          : jc
+      );
+      updateSave({ jerrycans: nextJcs });
+      setGameState((prev) => ({
+        ...prev,
+        jerrycans: nextJcs,
+        bus: { ...prev.bus, fuelPercent: Math.round(nextFuel) },
+      }));
+      soundEngine.playCoin();
+      addFeedMessage(`⛽ POURED FROM JERRYCAN: Added +${pourLiters.toFixed(1)}L into ${gameState.bus.name}!`);
+      return true;
+    },
+    [saveData.jerrycans, saveData.selectedBusId, gameState.jerrycans, gameState.screen, gameState.bus.id, gameState.bus.fuelPercent, gameState.bus.name, updateSave, addFeedMessage]
   );
 
   const handleRepairAccidentPart = useCallback(
@@ -4498,6 +5033,23 @@ export default function App() {
           activeOutDriveJob={activeOutDriveJob}
           ownedBusinesses={saveData.ownedBusinesses || []}
           rentedCommercial={saveData.rentedCommercial || []}
+          crimeChoice={saveData.crimeChoice || 'UNDECIDED'}
+          supplierUnlocked={Boolean(saveData.supplierUnlocked)}
+          supplierTrust={saveData.supplierTrust ?? 0}
+          supplierErrand={saveData.supplierErrand ?? null}
+          activeSupplierDrop={saveData.activeSupplierDrop ?? null}
+          vehicleHiddenStorage={saveData.vehicleHiddenStorage || {}}
+          darkwebUnlocked={Boolean(saveData.darkwebUnlocked)}
+          darkwebDownloaded={Boolean(saveData.darkwebDownloaded)}
+          darkwebDeliveriesCompleted={saveData.darkwebDeliveriesCompleted ?? 0}
+          darkwebOrders={saveData.darkwebOrders || []}
+          hiredDealers={saveData.hiredDealers || []}
+          onPinWorldCoords={handlePinWorldCoords}
+          onOrderSupplierCart={handleOrderSupplierCart}
+          onDownloadDarkweb={handleDownloadDarkweb}
+          onAcceptDarkwebOrder={handleAcceptDarkwebOrder}
+          onRefreshDarkwebOrders={handleRefreshDarkwebOrders}
+          onHireStreetDealer={handleHireStreetDealer}
         />
         <BankBuilding2D
           isOpen={isBankModalOpen}
@@ -4530,6 +5082,9 @@ export default function App() {
           worldMinutes={gameState.worldMinutes}
           ownedGarageIds={saveData.ownedGarageIds || []}
           garageStoredVehicles={saveData.garageStoredVehicles || {}}
+          supplierErrand={saveData.supplierErrand ?? null}
+          activeSupplierDrop={saveData.activeSupplierDrop ?? null}
+          darkwebOrders={saveData.darkwebOrders || []}
           onNavigateTo={(loc) => {
             setIsHome2DOpen(false);
             handleStartShift(false);
@@ -5650,6 +6205,24 @@ export default function App() {
             onBuyGarage={handleBuyGarage}
             onParkVehicleInGarage={handleParkVehicleInGarage}
             onRetrieveGarageVehicle={handleRetrieveGarageVehicle}
+            crimeChoice={saveData.crimeChoice || 'UNDECIDED'}
+            supplierUnlocked={Boolean(saveData.supplierUnlocked)}
+            supplierTrust={saveData.supplierTrust ?? 0}
+            supplierErrand={saveData.supplierErrand ?? null}
+            activeSupplierDrop={saveData.activeSupplierDrop ?? null}
+            vehicleHiddenStorage={saveData.vehicleHiddenStorage || {}}
+            darkwebUnlocked={Boolean(saveData.darkwebUnlocked)}
+            darkwebDownloaded={Boolean(saveData.darkwebDownloaded)}
+            activeDarkwebOrder={
+              (saveData.darkwebOrders || []).find((o) => o.accepted && !o.completed) || null
+            }
+            onChooseLawAbiding={handleChooseLawAbiding}
+            onAskBartenderForSupplier={handleAskBartenderForSupplier}
+            onDownloadDarkweb={handleDownloadDarkweb}
+            onCompleteSupplierErrand={handleCompleteSupplierErrand}
+            onRetrieveSupplierDrop={handleRetrieveSupplierDrop}
+            onCompleteDarkwebDelivery={handleCompleteDarkwebDelivery}
+            pourJerrycanSignal={pourJerrycanSignal}
           />
         )}
 
@@ -5998,6 +6571,23 @@ export default function App() {
         activeOutDriveJob={activeOutDriveJob}
         ownedBusinesses={saveData.ownedBusinesses || []}
         rentedCommercial={saveData.rentedCommercial || []}
+        crimeChoice={saveData.crimeChoice || 'UNDECIDED'}
+        supplierUnlocked={Boolean(saveData.supplierUnlocked)}
+        supplierTrust={saveData.supplierTrust ?? 0}
+        supplierErrand={saveData.supplierErrand ?? null}
+        activeSupplierDrop={saveData.activeSupplierDrop ?? null}
+        vehicleHiddenStorage={saveData.vehicleHiddenStorage || {}}
+        darkwebUnlocked={Boolean(saveData.darkwebUnlocked)}
+        darkwebDownloaded={Boolean(saveData.darkwebDownloaded)}
+        darkwebDeliveriesCompleted={saveData.darkwebDeliveriesCompleted ?? 0}
+        darkwebOrders={saveData.darkwebOrders || []}
+        hiredDealers={saveData.hiredDealers || []}
+        onPinWorldCoords={handlePinWorldCoords}
+        onOrderSupplierCart={handleOrderSupplierCart}
+        onDownloadDarkweb={handleDownloadDarkweb}
+        onAcceptDarkwebOrder={handleAcceptDarkwebOrder}
+        onRefreshDarkwebOrders={handleRefreshDarkwebOrders}
+        onHireStreetDealer={handleHireStreetDealer}
       />
 
       {/* LAGOS RICH LIST LEADERBOARD */}
@@ -6099,6 +6689,8 @@ export default function App() {
         setGameState={setGameState}
         onUpdateSave={updateSave}
         addFeedMessage={addFeedMessage}
+        onPourJerrycan={handlePourJerrycanFromInventory}
+        hiddenStorage={(saveData.vehicleHiddenStorage || {})[saveData.selectedBusId || gameState.bus.id] || {}}
       />
 
       {/* CONDUCTOR HIRING MODAL */}
@@ -6186,6 +6778,9 @@ export default function App() {
         worldMinutes={gameState.worldMinutes}
         ownedGarageIds={saveData.ownedGarageIds || []}
         garageStoredVehicles={saveData.garageStoredVehicles || {}}
+        supplierErrand={saveData.supplierErrand ?? null}
+        activeSupplierDrop={saveData.activeSupplierDrop ?? null}
+        darkwebOrders={saveData.darkwebOrders || []}
         onNavigateTo={(loc) => {
           setIsHome2DOpen(false);
           if (gameState.screen !== 'SHIFT_ACTIVE') {

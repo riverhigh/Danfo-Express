@@ -190,6 +190,126 @@ export const DRUG_MAP: Record<DrugItemId, DrugCatalogItem> = Object.fromEntries(
   DRUG_CATALOG.map((d) => [d.id, d])
 ) as Record<DrugItemId, DrugCatalogItem>;
 
+export interface SupplierDropLocationSpec {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  hint: string;
+}
+
+export const SUPPLIER_TRUST_ERRAND_TARGETS = [
+  {
+    dropStopUid: 'stop-adeniji-adele',
+    dropStopName: 'Adeniji Adele (3rd Mainland Island Foot)',
+    dropX: 102,
+    dropZ: 5560,
+    rewardNaira: 45_000,
+  },
+  {
+    dropStopUid: 'stop-obalende',
+    dropStopName: 'Obalende Underbridge',
+    dropX: 98,
+    dropZ: 5665,
+    rewardNaira: 50_000,
+  },
+  {
+    dropStopUid: 'stop-yaba-sabo',
+    dropStopName: 'Yaba Tech / Sabo',
+    dropX: 14,
+    dropZ: 3250,
+    rewardNaira: 60_000,
+  },
+] as const;
+
+export const SUPPLIER_DROP_LOCATIONS: SupplierDropLocationSpec[] = [
+  {
+    id: 'drop-cms-underpass',
+    name: 'CMS Marina Concrete Culvert',
+    x: 143,
+    z: 5980,
+    hint: 'Hidden beside the Marina waterfront shipping barrier behind CMS.',
+  },
+  {
+    id: 'drop-ikoyi-bridge-pier',
+    name: 'Ikoyi Falomo Waterfront Drain',
+    x: 108,
+    z: 6620,
+    hint: 'Stashed under the palm shrubs off Ikoyi / Bourdillon shoulder.',
+  },
+  {
+    id: 'drop-oshodi-culvert',
+    name: 'Oshodi Market Alley Dumpster',
+    x: -22,
+    z: 1940,
+    hint: 'Tucked in the Oshodi market backstreet lane behind the stalls.',
+  },
+  {
+    id: 'drop-costain-dock',
+    name: 'Apapa / Costain Container Yard',
+    x: -24,
+    z: 4860,
+    hint: 'Dropped inside the rusted container stack along the Apapa spur.',
+  },
+  {
+    id: 'drop-lekki-jetty',
+    name: 'Elegushi Backroad Coconut Grove',
+    x: 112,
+    z: 8040,
+    hint: 'Buried by the driftwood fence behind Elegushi beach strip.',
+  },
+];
+
+export const DARKWEB_CUSTOMER_PROFILES = [
+  { handle: '@LekkiPlug_01', stopUid: 'stop-lekki-phase1', stopName: 'Lekki Phase 1 Gate', x: 98, z: 7650 },
+  { handle: '@VIGoldVault', stopUid: 'stop-vi-falomo', stopName: 'Victoria Island (Falomo / Eko Hotel)', x: 96, z: 5960 },
+  { handle: '@Ikoyi_NightOwl', stopUid: 'stop-ikoyi-awolowo', stopName: 'Ikoyi / Awolowo Road', x: 102, z: 6520 },
+  { handle: '@YabaCampus_VIP', stopUid: 'stop-yaba-sabo', stopName: 'Yaba Tech / Sabo', x: 14, z: 3250 },
+  { handle: '@SurulereShotta', stopUid: 'stop-bode-thomas', stopName: 'Bode Thomas', x: -14, z: 4460 },
+  { handle: '@AllenAvenue_G', stopUid: 'stop-allen-roundabout', stopName: 'Allen Roundabout', x: -14, z: 920 },
+  { handle: '@MarinaShark', stopUid: 'stop-cms-marina', stopName: 'CMS Marina Terminal', x: 143, z: 6150 },
+] as const;
+
+export interface StreetDealerCandidate {
+  id: string;
+  name: string;
+  district: string;
+  hireFeeNaira: number;
+  cutPercent: number;
+  dailyCapacity: number;
+  bio: string;
+}
+
+export const STREET_DEALER_CANDIDATES: StreetDealerCandidate[] = [
+  {
+    id: 'dealer-mushin-taye',
+    name: 'Taye "Sharp Wire" Ojo',
+    district: 'Mushin / Oshodi',
+    hireFeeNaira: 120_000,
+    cutPercent: 22,
+    dailyCapacity: 5,
+    bio: 'Fast Mainland runner who clears small wraps & strips discreetly around Oshodi backstreets.',
+  },
+  {
+    id: 'dealer-yaba-chuks',
+    name: 'Chuks "Campus Link" Eze',
+    district: 'Yaba / Surulere',
+    hireFeeNaira: 220_000,
+    cutPercent: 18,
+    dailyCapacity: 8,
+    bio: 'Handles mid-tier Loud & Tramadol deliveries for Mainland nightlife clients.',
+  },
+  {
+    id: 'dealer-lekki-bella',
+    name: 'Bella "Midnight" Martins',
+    district: 'Victoria Island / Lekki',
+    hireFeeNaira: 450_000,
+    cutPercent: 15,
+    dailyCapacity: 12,
+    bio: 'VIP Island club runner moving top-shelf Colos, Ice & White parcels for premium payouts.',
+  },
+];
+
 export interface RepairPartDef {
   id: string;
   name: string;

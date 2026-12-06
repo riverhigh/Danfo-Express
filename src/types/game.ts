@@ -603,6 +603,54 @@ export type DrugItemId =
   | 'ICE_CRYS_PACK'
   | 'COKE_BRICK';
 
+export type CrimePathChoice = 'UNDECIDED' | 'LAW_ABIDING' | 'CRIMINAL';
+
+export interface SupplierErrandState {
+  active: boolean;
+  completed: boolean;
+  pickupName: string;
+  stopUid: string;
+  stopName: string;
+  x: number;
+  z: number;
+  rewardNaira: number;
+}
+
+export interface SupplierDropPin {
+  id: string;
+  locationName: string;
+  x: number;
+  z: number;
+  items: Partial<Record<DrugItemId, number>>;
+  totalPaidNaira: number;
+  createdDay: number;
+  retrieved?: boolean;
+}
+
+export interface DarkwebCustomerOrder {
+  id: string;
+  customerAlias: string;
+  drugId: DrugItemId;
+  qty: number;
+  stopUid: string;
+  stopName: string;
+  x: number;
+  z: number;
+  payoutNaira: number;
+  accepted: boolean;
+  completed?: boolean;
+}
+
+export interface HiredStreetDealer {
+  id: string;
+  name: string;
+  district: string;
+  cutPercent: number;
+  dailyCapacity: number;
+  hiredDay: number;
+  active: boolean;
+}
+
 export interface ImportOrderRecord {
   id: string;
   kind: 'VEHICLE' | 'GOODS' | 'ENGINE';

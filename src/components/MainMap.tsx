@@ -11,7 +11,7 @@ import {
   TrafficCone,
   X,
 } from 'lucide-react';
-import { GasStationBay, JunctionStop } from '../types/game';
+import { DarkwebCustomerOrder, GasStationBay, JunctionStop, SupplierDropPin, SupplierErrandState } from '../types/game';
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import {
   buildLagosMapPins,
@@ -37,6 +37,9 @@ export interface MainMapProps {
   worldMinutes?: number;
   ownedGarageIds?: string[];
   garageStoredVehicles?: Record<string, string | null>;
+  supplierErrand?: SupplierErrandState | null;
+  activeSupplierDrop?: SupplierDropPin | null;
+  darkwebOrders?: DarkwebCustomerOrder[];
 }
 
 const FILTER_OPTIONS: Array<{ id: MapFilterCategory; label: string; icon: string }> = [
@@ -156,6 +159,9 @@ export const MainMap: React.FC<MainMapProps> = ({
   worldMinutes,
   ownedGarageIds,
   garageStoredVehicles,
+  supplierErrand,
+  activeSupplierDrop,
+  darkwebOrders,
 }) => {
   const storePlayerX = useDanfoStore((s) => s.playerX);
   const storePlayerZ = useDanfoStore((s) => s.playerZ);
@@ -203,17 +209,66 @@ export const MainMap: React.FC<MainMapProps> = ({
   const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; centerX: number; centerZ: number; moved: boolean } | null>(null);
 
-  const allPins = useMemo(
-    () =>
-      buildLagosMapPins({
-        junctions,
-        gasStations,
-        homeTierIndex,
-        ownedGarageIds,
-        garageStoredVehicles,
-      }),
-    [junctions, gasStations, homeTierIndex, ownedGarageIds, garageStoredVehicles]
-  );
+  const allPins = useMemo(() => {
+    const basePins = buildLagosMapPins({
+      junctions,
+      gasStations,
+      homeTierIndex,
+      ownedGarageIds,
+      garageStoredVehicles,
+    });
+    const extraPins: LagosMapPin[] = [];
+    if (supplierErrand && !supplierErrand.completed) {
+      extraPins.push({
+        id: 'crime-supplier-errand',
+        uid: supplierErrand.stopUid,
+        name: `Supplier Errand: ${supplierErrand.stopName}`,
+        shortLabel: 'Errand Drop',
+        district: 'Alhaji Musa Trust Task',
+        areaGroup: supplierErrand.z >= 5500 ? 'ISLAND' : 'MAINLAND',
+        category: 'LANDMARK',
+        x: supplierErrand.x,
+        z: supplierErrand.z,
+        icon: '📦',
+        description: `Deliver Musa's test package at ${supplierErrand.stopName} (+50% Trust & +₦${supplierErrand.rewardNaira.toLocaleString()}).`,
+        priority: 99,
+      });
+    }
+    if (activeSupplierDrop && !activeSupplierDrop.retrieved) {
+      extraPins.push({
+        id: `crime-drop-${activeSupplierDrop.id}`,
+        name: `Secret Drop Pin: ${activeSupplierDrop.locationName}`,
+        shortLabel: 'Dead Drop Pin',
+        district: 'Alhaji Musa Hidden Stash',
+        areaGroup: activeSupplierDrop.z >= 5500 ? 'ISLAND' : 'MAINLAND',
+        category: 'LANDMARK',
+        x: activeSupplierDrop.x,
+        z: activeSupplierDrop.z,
+        icon: '🕶️',
+        description: 'Drive or walk here to retrieve your hidden goods into your vehicle secret compartment.',
+        priority: 99,
+      });
+    }
+    (darkwebOrders || []).forEach((ord) => {
+      if (ord.completed || !ord.accepted) return;
+      extraPins.push({
+        id: `crime-dw-${ord.id}`,
+        uid: ord.stopUid,
+        name: `Darkweb Buyer: ${ord.customerAlias}`,
+        shortLabel: `${ord.customerAlias} (${ord.stopName.split(' ')[0]})`,
+        district: ord.stopName,
+        areaGroup: ord.z >= 5500 ? 'ISLAND' : 'MAINLAND',
+        category: 'LANDMARK',
+        x: ord.x,
+        z: ord.z,
+        icon: '📲',
+        description: `Deliver ${ord.qty}x ${ord.drugId} from Vehicle Hidden Storage for ₦${ord.payoutNaira.toLocaleString()}.`,
+        fareNaira: ord.payoutNaira,
+        priority: 99,
+      });
+    });
+    return [...extraPins, ...basePins];
+  }, [junctions, gasStations, homeTierIndex, ownedGarageIds, garageStoredVehicles, supplierErrand, activeSupplierDrop, darkwebOrders]);
 
   const trafficSegments = useMemo(
     () => buildLiveTrafficSegments(isNightTrip, worldMinutes),

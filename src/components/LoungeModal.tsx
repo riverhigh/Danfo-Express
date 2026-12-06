@@ -1,6 +1,6 @@
 import React from 'react';
-import { X, Sparkles, Music, Beer, Utensils, Bath, Users } from 'lucide-react';
-import { GameState } from '../types/game';
+import { X, Sparkles, Music, Beer, Utensils, Bath, Users, ShieldCheck, Flame, Download, CheckCircle2 } from 'lucide-react';
+import { CrimePathChoice, GameState, SupplierErrandState } from '../types/game';
 
 export interface LoungeMenuItem {
   id: string;
@@ -103,6 +103,15 @@ interface LoungeModalProps {
   onUseRestroom: () => void;
   onHangoutFree: () => void;
   onClose: () => void;
+  crimeChoice?: CrimePathChoice;
+  supplierUnlocked?: boolean;
+  supplierTrust?: number;
+  supplierErrand?: SupplierErrandState | null;
+  darkwebUnlocked?: boolean;
+  darkwebDownloaded?: boolean;
+  onChooseLawAbiding?: () => void;
+  onAskBartenderForSupplier?: () => void;
+  onDownloadDarkweb?: () => void;
 }
 
 export const LoungeModal: React.FC<LoungeModalProps> = ({
@@ -114,6 +123,15 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
   onUseRestroom,
   onHangoutFree,
   onClose,
+  crimeChoice = 'UNDECIDED',
+  supplierUnlocked = false,
+  supplierTrust = 0,
+  supplierErrand = null,
+  darkwebUnlocked = false,
+  darkwebDownloaded = false,
+  onChooseLawAbiding,
+  onAskBartenderForSupplier,
+  onDownloadDarkweb,
 }) => {
   if (!isOpen) return null;
 
@@ -236,8 +254,117 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
           </button>
         </div>
 
-        {/* Bar & Grill Menu */}
+        {/* Bar & Grill Menu (+ Bartender Rico inside Club Muilox) */}
         <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5">
+          {isMuilox && (
+            <div className="p-3.5 rounded-2xl bg-gradient-to-br from-fuchsia-950/75 via-stone-950 to-stone-950 border-2 border-fuchsia-400/55 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-2xl shrink-0">🍸</span>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono font-black text-fuchsia-300 uppercase">
+                      VIP Bartender · Rico
+                    </div>
+                    <div className="text-xs font-black text-white truncate">
+                      Club Muilox Backroom Connection
+                    </div>
+                  </div>
+                </div>
+                {crimeChoice === 'LAW_ABIDING' && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-mono font-black text-emerald-300 shrink-0">
+                    LAW-ABIDING
+                  </span>
+                )}
+                {crimeChoice === 'CRIMINAL' && (
+                  <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-[9px] font-mono font-black text-rose-300 shrink-0">
+                    TRUST {supplierTrust}%
+                  </span>
+                )}
+              </div>
+
+              {crimeChoice === 'UNDECIDED' && (
+                <>
+                  <p className="text-[11px] text-stone-200 leading-snug">
+                    Rico leans over the counter: &ldquo;Boss, you look sharp. You can stay strictly clean on the road — OR if you want quiet street runs, I got a trusted supplier friend and a darkweb client list. Your choice.&rdquo;
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={onChooseLawAbiding}
+                      className="px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>Live By The Law</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onAskBartenderForSupplier}
+                      className="px-3 py-2 rounded-xl bg-rose-600/80 hover:bg-rose-500 border border-rose-300/60 text-white font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Flame className="w-3.5 h-3.5 shrink-0" />
+                      <span>Meet Drug Supplier</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {crimeChoice === 'LAW_ABIDING' && (
+                <div className="space-y-2">
+                  <p className="text-[11px] text-emerald-200/90 leading-snug">
+                    Rico nods: &ldquo;Respect, Captain. Clean hustle pays peace of mind. Enjoy the VIP drinks and Afrobeats!&rdquo;
+                  </p>
+                  {onAskBartenderForSupplier && (
+                    <button
+                      type="button"
+                      onClick={onAskBartenderForSupplier}
+                      className="px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[10px] font-mono text-stone-400 hover:text-rose-300 cursor-pointer"
+                    >
+                      Changed mind? Ask Rico about the Supplier
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {crimeChoice === 'CRIMINAL' && (
+                <div className="space-y-2">
+                  {supplierUnlocked && supplierTrust < 50 && (
+                    <div className="p-2.5 rounded-xl bg-amber-950/50 border border-amber-400/40 text-[11px] text-amber-100 leading-snug">
+                      <div className="font-black text-amber-300 mb-0.5">
+                        📦 Errand Mission Active · {supplierErrand?.stopName || 'Check Phone Contacts'}
+                      </div>
+                      Rico: &ldquo;I sent Alhaji Musa&apos;s number to your Phone Contacts. Deliver that package to{' '}
+                      <strong>{supplierErrand?.stopName || 'the assigned bus stop'}</strong> first so he trusts you!&rdquo;
+                    </div>
+                  )}
+
+                  {supplierTrust >= 50 && !darkwebDownloaded && (
+                    <div className="p-2.5 rounded-xl bg-fuchsia-900/40 border border-fuchsia-400/60 space-y-2">
+                      <p className="text-[11px] text-fuchsia-100 leading-snug">
+                        Rico smiles: &ldquo;Musa told me you delivered clean! Here is the private invite link to the <strong>EkoDarkNet</strong> buyer app — download it to see live customers, and text Musa in Contacts to order stock.&rdquo;
+                      </p>
+                      {darkwebUnlocked && onDownloadDarkweb && (
+                        <button
+                          type="button"
+                          onClick={onDownloadDarkweb}
+                          className="w-full py-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-rose-500 hover:from-fuchsia-400 hover:to-rose-400 text-white font-black text-[11px] font-['Bungee'] flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>DOWNLOAD DARKWEB APP ON PHONE</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {darkwebDownloaded && (
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-300">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Supplier Contact &amp; Darkweb App active on your Phone!</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {LOUNGE_MENU_ITEMS.map((item) => {
             const canAfford = walletNaira >= item.priceNaira;
             const categoryBadge =

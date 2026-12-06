@@ -19,6 +19,8 @@ import {
   saveCustomBillboards,
   getTollGateBillboards,
   saveTollGateBillboards,
+  getBridgeWaterBillboards,
+  saveBridgeWaterBillboards,
   resetAllBillboardsToDefault,
 } from '../game/billboards';
 
@@ -79,8 +81,9 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   onClose,
   onSavedNotice,
 }) => {
-  const [activeTab, setActiveTab] = useState<'TOLL_GATE' | 'HIGHWAY'>('TOLL_GATE');
+  const [activeTab, setActiveTab] = useState<'TOLL_GATE' | 'BRIDGE_WATER' | 'HIGHWAY'>('TOLL_GATE');
   const [tollAds, setTollAds] = useState<BillboardAd[]>(() => getTollGateBillboards());
+  const [bridgeWaterAds, setBridgeWaterAds] = useState<BillboardAd[]>(() => getBridgeWaterBillboards());
   const [highwayAds, setHighwayAds] = useState<BillboardAd[]>(() => getCustomBillboards());
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -88,13 +91,20 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
 
   if (!isOpen) return null;
 
-  const activeList = activeTab === 'TOLL_GATE' ? tollAds : highwayAds;
+  const activeList =
+    activeTab === 'TOLL_GATE'
+      ? tollAds
+      : activeTab === 'BRIDGE_WATER'
+      ? bridgeWaterAds
+      : highwayAds;
   const safeIdx = Math.min(selectedIdx, Math.max(0, activeList.length - 1));
   const currentAd = activeList[safeIdx] || null;
 
   const setActiveList = (updater: (prev: BillboardAd[]) => BillboardAd[]) => {
     if (activeTab === 'TOLL_GATE') {
       setTollAds((prev) => updater(prev));
+    } else if (activeTab === 'BRIDGE_WATER') {
+      setBridgeWaterAds((prev) => updater(prev));
     } else {
       setHighwayAds((prev) => updater(prev));
     }
@@ -130,6 +140,18 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
             textColor: '#ffffff',
             accentColor: '#facc15',
             distanceMarkerMeters: 7350,
+            showLights: true,
+          }
+        : activeTab === 'BRIDGE_WATER'
+        ? {
+            id: `bw-ad-${Date.now()}`,
+            slot: 'BRIDGE_WATER',
+            brandName: 'MY LAGOS BRAND',
+            tagline: '3rd Mainland Lagoon Water Pillar Billboard',
+            bgColor: '#0f172a',
+            textColor: '#ffffff',
+            accentColor: '#38bdf8',
+            distanceMarkerMeters: Math.min(5410, 2235 + bridgeWaterAds.length * 105),
             showLights: true,
           }
         : {
@@ -170,8 +192,9 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
 
   const handleSaveAll = () => {
     saveTollGateBillboards(tollAds);
+    saveBridgeWaterBillboards(bridgeWaterAds);
     saveCustomBillboards(highwayAds);
-    const msg = 'Billboards saved! Lekki Toll Gate LED Pillar & Highway Gantries updated live.';
+    const msg = 'My Ads saved! Toll Gate, 30 Bridge Water Billboards & Highway Gantries updated live.';
     setStatusMsg(msg);
     onSavedNotice?.(msg);
   };
@@ -179,9 +202,10 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   const handleResetDefaults = () => {
     resetAllBillboardsToDefault();
     setTollAds(getTollGateBillboards());
+    setBridgeWaterAds(getBridgeWaterBillboards());
     setHighwayAds(getCustomBillboards());
     setSelectedIdx(0);
-    setStatusMsg('Reset all Toll Gate & Highway billboards to Lagos Express defaults.');
+    setStatusMsg('Reset all Toll Gate, 3rd Mainland Water & Highway billboards to Lagos Express defaults.');
     onSavedNotice?.('Billboards reset to defaults.');
   };
 
@@ -199,10 +223,10 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-[10px] font-mono font-bold text-amber-400 uppercase tracking-wider">
-                Admin · Billboard &amp; LED Media Control
+                My Ads App · Lagos Billboard Studio
               </div>
               <h2 className="text-base sm:text-lg font-black font-['Bungee'] text-white truncate">
-                Toll Gate Pillar &amp; Highway Ads
+                Place Ads on Billboards
               </h2>
             </div>
           </div>
@@ -210,14 +234,14 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white cursor-pointer shrink-0"
-            aria-label="Close Billboard Admin"
+            aria-label="Close My Ads"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Slot Tabs */}
-        <div className="grid grid-cols-2 gap-2 shrink-0">
+        <div className="grid grid-cols-3 gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -225,18 +249,40 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
               setSelectedIdx(0);
               setStatusMsg(null);
             }}
-            className={`px-3 py-2.5 rounded-2xl border text-left transition cursor-pointer ${
+            className={`px-2.5 py-2 rounded-2xl border text-left transition cursor-pointer ${
               activeTab === 'TOLL_GATE'
                 ? 'bg-fuchsia-500/20 border-fuchsia-400 text-white'
                 : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-white'
             }`}
           >
-            <div className="text-xs font-black flex items-center gap-1.5">
-              <Lightbulb className="w-3.5 h-3.5 text-fuchsia-300" />
-              <span>Lekki Toll Gate LED Pillar</span>
+            <div className="text-[11px] font-black flex items-center gap-1">
+              <Lightbulb className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+              <span className="truncate">Toll Gate</span>
             </div>
-            <div className="text-[10px] font-mono text-stone-400 mt-0.5">
-              7,350m · Illuminated Dual-Sided Slides ({tollAds.length})
+            <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
+              7,350m Span ({tollAds.length})
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('BRIDGE_WATER');
+              setSelectedIdx(0);
+              setStatusMsg(null);
+            }}
+            className={`px-2.5 py-2 rounded-2xl border text-left transition cursor-pointer ${
+              activeTab === 'BRIDGE_WATER'
+                ? 'bg-sky-500/20 border-sky-400 text-white'
+                : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-white'
+            }`}
+          >
+            <div className="text-[11px] font-black flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              <span className="truncate">3MB Lagoon</span>
+            </div>
+            <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
+              30 Water Pillars ({bridgeWaterAds.length})
             </div>
           </button>
 
@@ -247,18 +293,18 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
               setSelectedIdx(0);
               setStatusMsg(null);
             }}
-            className={`px-3 py-2.5 rounded-2xl border text-left transition cursor-pointer ${
+            className={`px-2.5 py-2 rounded-2xl border text-left transition cursor-pointer ${
               activeTab === 'HIGHWAY'
                 ? 'bg-amber-400/20 border-amber-400 text-white'
                 : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-white'
             }`}
           >
-            <div className="text-xs font-black flex items-center gap-1.5">
-              <ImageIcon className="w-3.5 h-3.5 text-amber-300" />
-              <span>Expressway Gantries</span>
+            <div className="text-[11px] font-black flex items-center gap-1">
+              <ImageIcon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="truncate">Highway</span>
             </div>
-            <div className="text-[10px] font-mono text-stone-400 mt-0.5">
-              Mainland Overhead Boards ({highwayAds.length})
+            <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
+              Mainland ({highwayAds.length})
             </div>
           </button>
         </div>

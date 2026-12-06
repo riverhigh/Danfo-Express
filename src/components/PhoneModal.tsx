@@ -14,6 +14,11 @@ import {
   OutDriveTier,
   OwnedBusinessRecord,
   RentedCommercialProperty,
+  CrimePathChoice,
+  SupplierErrandState,
+  SupplierDropPin,
+  DarkwebCustomerOrder,
+  HiredStreetDealer,
 } from '../types/game';
 import { formatGameDate } from '../hooks/useGameSave';
 import { BUS_PRESETS, CHOWDECK_MENU, DEFAULT_JUNCTIONS } from '../game/config';
@@ -38,9 +43,12 @@ import {
 } from '../game/dealershipData';
 import {
   DRUG_CATALOG,
+  DRUG_MAP,
   IMPORT_GOODS_PACKAGES,
   LAGOS_HOTELS,
   REPAIR_PART_MAP,
+  STREET_DEALER_CANDIDATES,
+  StreetDealerCandidate,
 } from '../game/economyData';
 import { 
   X, 
@@ -92,6 +100,7 @@ import {
   Snowflake,
   Waves,
   Package,
+  Download,
 } from 'lucide-react';
 
 interface DanfoLoanPhoneState {
@@ -175,6 +184,23 @@ interface PhoneModalProps {
   activeOutDriveJob?: { stopUid: string; stopName: string; fareNaira: number; tier: OutDriveTier } | null;
   ownedBusinesses?: OwnedBusinessRecord[];
   rentedCommercial?: RentedCommercialProperty[];
+  crimeChoice?: CrimePathChoice;
+  supplierUnlocked?: boolean;
+  supplierTrust?: number;
+  supplierErrand?: SupplierErrandState | null;
+  activeSupplierDrop?: SupplierDropPin | null;
+  vehicleHiddenStorage?: Record<string, Partial<Record<DrugItemId, number>>>;
+  darkwebUnlocked?: boolean;
+  darkwebDownloaded?: boolean;
+  darkwebDeliveriesCompleted?: number;
+  darkwebOrders?: DarkwebCustomerOrder[];
+  hiredDealers?: HiredStreetDealer[];
+  onPinWorldCoords?: (pin: { id: string; name: string; district: string; x: number; z: number; category?: string }) => void;
+  onOrderSupplierCart?: (items: Partial<Record<DrugItemId, number>>) => boolean;
+  onDownloadDarkweb?: () => void;
+  onAcceptDarkwebOrder?: (orderId: string) => void;
+  onRefreshDarkwebOrders?: () => void;
+  onHireStreetDealer?: (candidate: StreetDealerCandidate) => boolean;
 }
 
 type PhoneApp = 
@@ -194,7 +220,8 @@ type PhoneApp =
   | 'TUNDAHEADBUTT'
   | 'CAR_IMPORT'
   | 'SHORT_LET'
-  | 'STREET_PLUG';
+  | 'STREET_PLUG'
+  | 'DARKWEB';
 
 export const PhoneModal: React.FC<PhoneModalProps> = ({
   isOpen,
@@ -252,12 +279,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   activeOutDriveJob = null,
   ownedBusinesses = [],
   rentedCommercial = [],
+  crimeChoice = 'UNDECIDED',
+  supplierUnlocked = false,
+  supplierTrust = 0,
+  supplierErrand = null,
+  activeSupplierDrop = null,
+  vehicleHiddenStorage = {},
+  darkwebUnlocked = false,
+  darkwebDownloaded = false,
+  darkwebDeliveriesCompleted = 0,
+  darkwebOrders = [],
+  hiredDealers = [],
+  onPinWorldCoords,
+  onOrderSupplierCart,
+  onDownloadDarkweb,
+  onAcceptDarkwebOrder,
+  onRefreshDarkwebOrders,
+  onHireStreetDealer,
 }) => {
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
   const [contactsTab, setContactsTab] = useState<'ALL' | 'FRIENDS'>('ALL');
   const [contactSearch, setContactSearch] = useState<string>('');
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
+  const [supplierCart, setSupplierCart] = useState<Partial<Record<DrugItemId, number>>>({});
+  const [darkwebTab, setDarkwebTab] = useState<'CUSTOMERS' | 'DEALERS'>('CUSTOMERS');
   const [selectedTowDest, setSelectedTowDest] = useState<'GAS' | 'MECHANIC'>('GAS');
   const [outDriveTab, setOutDriveTab] = useState<'RIDE' | 'UBER' | 'HIRE_BUS'>('RIDE');
   const [selectedRideStopUid, setSelectedRideStopUid] = useState<string>('bustop-30-ketu');
@@ -837,26 +883,38 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Short-Let</span>
                 </button>
 
-                {/* 13. Street Plug (Underground Contraband) */}
-                <button
-                  onClick={() => {
-                    soundEngine.playCoin();
-                    setActiveApp('STREET_PLUG');
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-700 via-red-900 to-stone-950 border border-rose-400/50 flex items-center justify-center shadow-lg shadow-rose-950/60">
-                    <Flame className="w-7 h-7 text-rose-300" />
-                  </div>
-                  {streetHeat > 0 && (
-                    <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
-                      {streetHeat}
+                {/* 13. EkoDarkNet (Unlocked only via Muilox Bartender after Supplier Trust) */}
+                {crimeChoice === 'CRIMINAL' && darkwebUnlocked && (
+                  <button
+                    onClick={() => {
+                      soundEngine.playCoin();
+                      setActiveApp('DARKWEB');
+                    }}
+                    className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
+                  >
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-700 via-purple-900 to-stone-950 border border-fuchsia-400/60 flex items-center justify-center shadow-lg shadow-rose-950/60">
+                      {darkwebDownloaded ? (
+                        <Flame className="w-7 h-7 text-rose-300" />
+                      ) : (
+                        <Download className="w-7 h-7 text-fuchsia-300" />
+                      )}
+                    </div>
+                    {!darkwebDownloaded ? (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-fuchsia-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow">
+                        APK
+                      </span>
+                    ) : darkwebOrders.filter((o) => !o.completed).length > 0 ? (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                        {darkwebOrders.filter((o) => !o.completed).length}
+                      </span>
+                    ) : null}
+                    <span className="text-[11px] font-semibold text-fuchsia-200 truncate max-w-[76px]">
+                      {darkwebDownloaded ? 'EkoDarkNet' : 'Get Darkweb'}
                     </span>
-                  )}
-                  <span className="text-[11px] font-semibold text-rose-200 truncate max-w-[76px]">Street Plug</span>
-                </button>
+                  </button>
+                )}
 
-                {/* 14. Admin Ads (Toll Gate LED Pillar & Highway Billboards) */}
+                {/* 14. My Ads (Toll Gate, 30 Bridge Water Billboards & Highway Gantries) */}
                 <button
                   onClick={() => {
                     soundEngine.playCoin();
@@ -867,7 +925,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-600 via-purple-700 to-amber-500 border border-fuchsia-300/60 flex items-center justify-center shadow-lg shadow-fuchsia-950/50">
                     <Megaphone className="w-7 h-7 text-white" />
                   </div>
-                  <span className="text-[11px] font-semibold text-fuchsia-200 truncate max-w-[76px]">Admin Ads</span>
+                  <span className="text-[11px] font-semibold text-amber-200 truncate max-w-[76px]">My Ads</span>
                 </button>
               </div>
 
@@ -3423,8 +3481,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               if (!q) return true;
               return `${n.name} ${n.role} ${n.district}`.toLowerCase().includes(q);
             });
-            const selectedContact =
-              NAMED_MAP_NPCS.find((n) => n.id === selectedContactId) || null;
+            const isSupplierSelected = selectedContactId === 'npc-drug-supplier' && supplierUnlocked;
+            const selectedContact = isSupplierSelected
+              ? null
+              : NAMED_MAP_NPCS.find((n) => n.id === selectedContactId) || null;
+            const cartTotalCost = DRUG_CATALOG.reduce(
+              (sum, d) => sum + (supplierCart[d.id] || 0) * d.buyPriceNaira,
+              0
+            );
+            const cartTotalUnits = DRUG_CATALOG.reduce(
+              (sum, d) => sum + (supplierCart[d.id] || 0),
+              0
+            );
 
             return (
               <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
@@ -3432,7 +3500,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <div className="flex items-center gap-2.5">
                     <button
                       onClick={() => {
-                        if (selectedContact) setSelectedContactId(null);
+                        if (selectedContact || isSupplierSelected) setSelectedContactId(null);
                         else setActiveApp('HOME');
                       }}
                       className="cursor-pointer"
@@ -3442,13 +3510,202 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <div>
                       <h2 className="font-black text-sm text-teal-300">Contacts &amp; Friends</h2>
                       <div className="text-[9px] font-mono text-stone-400">
-                        {encounteredList.length}/{NAMED_MAP_NPCS.length} Saved · {friendsList.length} Friends
+                        {encounteredList.length + (supplierUnlocked ? 1 : 0)}/{NAMED_MAP_NPCS.length + (supplierUnlocked ? 1 : 0)} Saved · {friendsList.length} Friends
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {selectedContact ? (() => {
+                {isSupplierSelected ? (
+                  <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                    <div className="p-3.5 bg-gradient-to-br from-rose-950/70 to-stone-900 border border-rose-500/50 rounded-2xl flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-400/50 flex items-center justify-center text-3xl shrink-0">
+                        🕶️
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-black text-white text-sm">Alhaji Musa (Supplier)</span>
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[9px] font-mono font-black">
+                            MUILOX CONNECT
+                          </span>
+                        </div>
+                        <div className="text-[10px] font-mono text-stone-400">+234-809-GHOST · Encrypted SMS</div>
+                      </div>
+                    </div>
+
+                    <div className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-1.5">
+                      <div className="flex justify-between text-xs font-mono">
+                        <span className="text-stone-400">Supplier Trust</span>
+                        <span className="font-black text-amber-300">{supplierTrust}/100</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-stone-950 overflow-hidden border border-stone-800">
+                        <div
+                          className={`h-full transition-all ${supplierTrust >= 50 ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                          style={{ width: `${Math.min(100, supplierTrust)}%` }}
+                        />
+                      </div>
+                      {supplierTrust < 50 ? (
+                        <p className="text-[11px] text-amber-200 leading-snug pt-1">
+                          &ldquo;Rico told me you&apos;re coming. Run the test errand to{' '}
+                          <strong>{supplierErrand?.stopName || 'the assigned bus stop'}</strong> first before I text you drop pins.&rdquo;
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-emerald-300 leading-snug pt-1">
+                          &ldquo;You move clean! Text me your cart of items below and I&apos;ll send a hidden Drop Pin location.&rdquo;
+                        </p>
+                      )}
+                    </div>
+
+                    {supplierTrust < 50 && supplierErrand && !supplierErrand.completed && (
+                      <div className="p-3 bg-amber-950/40 border border-amber-400/50 rounded-2xl space-y-2">
+                        <div className="text-xs font-black text-amber-300">
+                          📦 Active Errand · {supplierErrand.stopName}
+                        </div>
+                        <p className="text-[11px] text-stone-300">
+                          Drive or walk to <strong>{supplierErrand.stopName}</strong> ({supplierErrand.z}m) and drop off the parcel to earn Alhaji Musa&apos;s trust + ₦{supplierErrand.rewardNaira.toLocaleString()}.
+                        </p>
+                        {onPinWorldCoords && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onPinWorldCoords({
+                                id: 'crime-supplier-errand',
+                                name: `Supplier Errand: ${supplierErrand.stopName}`,
+                                district: 'Alhaji Musa Trust Task',
+                                x: supplierErrand.x,
+                                z: supplierErrand.z,
+                              });
+                              onClose();
+                            }}
+                            className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Navigation className="w-3.5 h-3.5" />
+                            <span>PIN ERRAND BUS STOP ON GPS</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {activeSupplierDrop && !activeSupplierDrop.retrieved && (
+                      <div className="p-3 bg-emerald-950/45 border border-emerald-400/55 rounded-2xl space-y-2">
+                        <div className="flex items-center justify-between text-xs font-black text-emerald-300">
+                          <span>📍 DROP PIN RECEIVED</span>
+                          <span className="font-mono text-[10px]">{activeSupplierDrop.z}m</span>
+                        </div>
+                        <div className="text-xs font-bold text-white">{activeSupplierDrop.locationName}</div>
+                        <p className="text-[11px] text-emerald-100/90">
+                          Go to the hidden crate at {activeSupplierDrop.locationName} and press [E] / Retrieve to stash the goods inside your vehicle&apos;s Hidden Storage!
+                        </p>
+                        {onPinWorldCoords && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onPinWorldCoords({
+                                id: `crime-drop-${activeSupplierDrop.id}`,
+                                name: `Secret Drop: ${activeSupplierDrop.locationName}`,
+                                district: 'Alhaji Musa Dead Drop',
+                                x: activeSupplierDrop.x,
+                                z: activeSupplierDrop.z,
+                              });
+                              onClose();
+                            }}
+                            className="w-full py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <MapPin className="w-3.5 h-3.5" />
+                            <span>ROUTE TO HIDDEN DROP PIN</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {supplierTrust >= 50 && (
+                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black text-white">💬 Text Cart Order</span>
+                          <span className="text-[10px] font-mono text-emerald-400 font-bold">
+                            Cash: ₦{gameState.walletNaira.toLocaleString()}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          {DRUG_CATALOG.map((drug) => {
+                            const count = supplierCart[drug.id] || 0;
+                            return (
+                              <div
+                                key={drug.id}
+                                className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-stone-950 border border-stone-800"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-bold text-white truncate">
+                                    {drug.icon} {drug.streetAlias}
+                                  </div>
+                                  <div className="text-[9.5px] font-mono text-stone-400">
+                                    ₦{drug.buyPriceNaira.toLocaleString()} / unit
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSupplierCart((prev) => ({
+                                        ...prev,
+                                        [drug.id]: Math.max(0, (prev[drug.id] || 0) - 1),
+                                      }))
+                                    }
+                                    className="w-6 h-6 rounded bg-stone-800 hover:bg-stone-700 text-white font-bold text-xs cursor-pointer"
+                                  >
+                                    -
+                                  </button>
+                                  <span className="w-5 text-center font-mono text-xs font-black text-amber-300 tabular-nums">
+                                    {count}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSupplierCart((prev) => ({
+                                        ...prev,
+                                        [drug.id]: Math.min(20, (prev[drug.id] || 0) + 1),
+                                      }))
+                                    }
+                                    className="w-6 h-6 rounded bg-stone-800 hover:bg-stone-700 text-white font-bold text-xs cursor-pointer"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={
+                            cartTotalUnits <= 0 ||
+                            gameState.walletNaira < cartTotalCost ||
+                            Boolean(activeSupplierDrop && !activeSupplierDrop.retrieved) ||
+                            !onOrderSupplierCart
+                          }
+                          onClick={() => {
+                            if (!onOrderSupplierCart) return;
+                            const ok = onOrderSupplierCart(supplierCart);
+                            if (ok) {
+                              soundEngine.playCoin();
+                              setSupplierCart({});
+                            }
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] font-['Bungee'] flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>
+                            {activeSupplierDrop && !activeSupplierDrop.retrieved
+                              ? 'COLLECT ACTIVE DROP PIN FIRST'
+                              : `TEXT ORDER (${cartTotalUnits}) · ₦${cartTotalCost.toLocaleString()}`}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : selectedContact ? (() => {
                   const rapport = npcRapport[selectedContact.id] ?? 10;
                   const isFriend = rapport >= 40;
                   const taskDone = completedNpcTaskIds.includes(selectedContact.task.id);
@@ -3547,7 +3804,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             contactsTab === 'ALL' ? 'bg-teal-400 text-stone-950' : 'text-stone-400'
                           }`}
                         >
-                          Saved Contacts ({encounteredList.length})
+                          Saved Contacts ({encounteredList.length + (supplierUnlocked ? 1 : 0)})
                         </button>
                         <button
                           onClick={() => setContactsTab('FRIENDS')}
@@ -3571,7 +3828,35 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
 
                     <div className="flex-1 overflow-y-auto divide-y divide-stone-900">
-                      {activeList.length === 0 ? (
+                      {supplierUnlocked && contactsTab === 'ALL' && (!q || 'alhaji musa supplier drug plug'.includes(q)) && (
+                        <button
+                          onClick={() => setSelectedContactId('npc-drug-supplier')}
+                          className="w-full p-3 text-left flex items-center gap-3 bg-rose-950/25 hover:bg-rose-950/45 transition-colors cursor-pointer"
+                        >
+                          <span className="w-10 h-10 rounded-full bg-rose-950 border border-rose-500/60 flex items-center justify-center text-xl shrink-0">
+                            🕶️
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-black text-white truncate">Alhaji Musa</span>
+                              <span className="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-200 text-[9px] font-black shrink-0">
+                                SUPPLIER
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-stone-400 truncate">
+                              {supplierTrust >= 50
+                                ? 'Text Cart & Dead Drop Pins · Muilox Connect'
+                                : `Errand Pending: ${supplierErrand?.stopName || 'Deliver parcel'}`}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0 font-mono">
+                            <div className="text-[11px] font-black text-amber-300">{supplierTrust}%</div>
+                            <div className="text-[9px] text-stone-500">Trust</div>
+                          </div>
+                        </button>
+                      )}
+
+                      {activeList.length === 0 && !supplierUnlocked ? (
                         <div className="p-6 text-center text-xs text-stone-400 space-y-1.5">
                           <div className="text-2xl">🤝</div>
                           <div>
@@ -4056,24 +4341,27 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           })()}
 
           {/* ======================================================== */}
-          {/* APP: STREET PLUG (ILLEGAL SUBSTANCES & HEAT RISK)         */}
+          {/* APP: EKODARKNET (DARKWEB BUYERS & HIRE STREET DEALERS)    */}
           {/* ======================================================== */}
-          {activeApp === 'STREET_PLUG' && (() => {
-            const totalPacks = Object.values(drugInventory).reduce((s, n) => s + (n || 0), 0);
-            const totalStockValue = DRUG_CATALOG.reduce(
-              (s, d) => s + (drugInventory[d.id] || 0) * d.sellPriceNaira,
-              0
-            );
+          {(activeApp === 'DARKWEB' || activeApp === 'STREET_PLUG') && (() => {
+            const activeVehicleStash = vehicleHiddenStorage[selectedBusId] || {};
+            const totalVehicleUnits = Object.values(activeVehicleStash).reduce((s, n) => s + (n || 0), 0);
+            const activeOrders = darkwebOrders.filter((o) => !o.completed);
+            const dealersUnlocked = darkwebDeliveriesCompleted >= 2;
+            const hiredIds = new Set((hiredDealers || []).map((d) => d.id));
+
             return (
               <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-rose-950/80 to-stone-950">
+                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-fuchsia-950/80 via-rose-950/60 to-stone-950">
                   <div className="flex items-center gap-2.5">
                     <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
                       <ArrowLeft className="w-5 h-5 text-stone-300" />
                     </button>
                     <div>
-                      <h2 className="font-black text-sm text-rose-400">Street Plug (Illegal)</h2>
-                      <div className="text-[9px] font-mono text-stone-400">High Profit · High Police Heat Risk</div>
+                      <h2 className="font-black text-sm text-fuchsia-300">EkoDarkNet Market</h2>
+                      <div className="text-[9px] font-mono text-stone-400">
+                        {darkwebDownloaded ? 'Encrypted Buyer Feed · Vehicle Hidden Storage' : 'Bartender Rico Invite'}
+                      </div>
                     </div>
                   </div>
                   <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-[10px] font-mono font-black text-rose-300">
@@ -4081,80 +4369,226 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-                  <div className="p-3 bg-rose-950/35 border border-rose-500/40 rounded-xl space-y-2">
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <span className="text-rose-200">Stash: {totalPacks} packs (₦{totalStockValue.toLocaleString()})</span>
-                      <span className="text-emerald-400 font-bold">Cash: ₦{gameState.walletNaira.toLocaleString()}</span>
+                {!darkwebDownloaded ? (
+                  <div className="flex-1 p-5 flex flex-col items-center justify-center text-center space-y-4">
+                    <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-fuchsia-600 to-rose-700 border-2 border-fuchsia-300/60 flex items-center justify-center shadow-2xl">
+                      <Download className="w-8 h-8 text-white" />
                     </div>
-                    <p className="text-[10px] text-stone-300">
-                      Each drug adds different Police Heat. Selling raises heat further &amp; triggers night NDLEA/Police stops!
-                    </p>
-                    {totalPacks > 0 && onSellDrug && (
+                    <div className="space-y-1.5 max-w-xs">
+                      <h3 className="text-base font-black text-white font-['Bungee']">Install EkoDarkNet.apk</h3>
+                      <p className="text-xs text-stone-300 leading-relaxed">
+                        Club Muilox&apos;s bartender sent your encrypted invite. Download the app to view live darkweb buyers, deliver directly from your vehicle&apos;s hidden storage, and unlock hiring street dealers.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUpgradeChime();
+                        onDownloadDarkweb?.();
+                      }}
+                      className="w-full max-w-xs py-3 rounded-2xl bg-gradient-to-r from-fuchsia-500 to-rose-500 hover:from-fuchsia-400 hover:to-rose-400 text-white font-black text-xs font-['Bungee'] flex items-center justify-center gap-2 shadow-xl cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>DOWNLOAD &amp; INSTALL NOW</span>
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-1 p-1.5 bg-stone-900 border-b border-stone-800 text-[10px] font-black shrink-0">
                       <button
                         type="button"
-                        onClick={() => {
-                          soundEngine.playCoin();
-                          onSellDrug('ALL');
-                        }}
-                        className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                        onClick={() => setDarkwebTab('CUSTOMERS')}
+                        className={`py-1.5 rounded-lg cursor-pointer ${
+                          darkwebTab === 'CUSTOMERS' ? 'bg-fuchsia-500 text-white' : 'text-stone-400'
+                        }`}
                       >
-                        💰 SELL ALL DRUGS (+₦{totalStockValue.toLocaleString()})
+                        📲 Buyers ({activeOrders.length})
                       </button>
-                    )}
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => setDarkwebTab('DEALERS')}
+                        className={`py-1.5 rounded-lg cursor-pointer ${
+                          darkwebTab === 'DEALERS' ? 'bg-amber-400 text-stone-950' : 'text-stone-400'
+                        }`}
+                      >
+                        🧑‍🤝‍🧑 Dealers ({hiredDealers.length})
+                      </button>
+                    </div>
 
-                  {DRUG_CATALOG.map((drug) => {
-                    const qty = drugInventory[drug.id] || 0;
-                    const canBuy = gameState.walletNaira >= drug.buyPriceNaira;
-                    return (
-                      <div key={drug.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-xl shrink-0">{drug.icon}</span>
-                            <div className="min-w-0">
-                              <div className="text-xs font-black text-white truncate">{drug.name}</div>
-                              <div className="text-[10px] font-mono text-rose-300">{drug.riskTag}</div>
-                            </div>
-                          </div>
-                          <span className="px-2 py-0.5 rounded bg-stone-950 border border-stone-700 text-[10px] font-mono font-bold text-amber-300 shrink-0">
-                            Held: {qty}
+                    <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                      {/* Active Vehicle Hidden Storage */}
+                      <div className="p-2.5 bg-stone-900 border border-rose-500/40 rounded-xl space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-mono">
+                          <span className="text-rose-200 font-bold">
+                            🕶️ Hidden Storage ({totalVehicleUnits} units)
                           </span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
                           <button
                             type="button"
-                            disabled={!canBuy || !onBuyDrug}
                             onClick={() => {
-                              if (onBuyDrug?.(drug.id, 1)) soundEngine.playCoin();
+                              setSelectedContactId('npc-drug-supplier');
+                              setActiveApp('CONTACTS');
                             }}
-                            className={`py-1.5 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
-                              canBuy
-                                ? 'bg-stone-800 hover:bg-stone-700 text-white border border-stone-600'
-                                : 'bg-stone-950 text-stone-600 cursor-not-allowed'
-                            }`}
+                            className="text-[10px] text-amber-300 hover:underline font-bold cursor-pointer"
                           >
-                            BUY ₦{drug.buyPriceNaira.toLocaleString()}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={qty <= 0 || !onSellDrug}
-                            onClick={() => {
-                              if (onSellDrug?.(drug.id)) soundEngine.playCoin();
-                            }}
-                            className={`py-1.5 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
-                              qty > 0
-                                ? 'bg-rose-500 hover:bg-rose-400 text-white'
-                                : 'bg-stone-950 text-stone-600 cursor-not-allowed'
-                            }`}
-                          >
-                            SELL ₦{drug.sellPriceNaira.toLocaleString()}
+                            Text Supplier ➔
                           </button>
                         </div>
+                        {totalVehicleUnits === 0 ? (
+                          <div className="text-[10px] text-stone-400">
+                            No stock in this vehicle&apos;s secret compartment yet. Text Alhaji Musa in Contacts, collect the Drop Pin, and store it here.
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1">
+                            {Object.entries(activeVehicleStash).map(([dId, qty]) => {
+                              if (!qty || qty <= 0) return null;
+                              const spec = DRUG_MAP[dId as DrugItemId];
+                              return (
+                                <span
+                                  key={dId}
+                                  className="px-2 py-0.5 rounded bg-stone-950 border border-stone-700 text-[9.5px] font-mono text-stone-200"
+                                >
+                                  {spec?.icon} {spec?.streetAlias || dId} ×{qty}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                    );
-                  })}
-                </div>
+
+                      {darkwebTab === 'CUSTOMERS' ? (
+                        <>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-mono text-stone-400">
+                              Direct Deliveries Done: {darkwebDeliveriesCompleted}
+                            </span>
+                            {onRefreshDarkwebOrders && (
+                              <button
+                                type="button"
+                                onClick={onRefreshDarkwebOrders}
+                                className="px-2 py-1 rounded bg-stone-800 hover:bg-stone-700 text-[10px] font-mono text-fuchsia-300 cursor-pointer"
+                              >
+                                ↻ Refresh Buyers
+                              </button>
+                            )}
+                          </div>
+
+                          {activeOrders.length === 0 ? (
+                            <div className="p-6 text-center text-xs text-stone-400 space-y-2">
+                              <div>No active darkweb buyers right now.</div>
+                              {onRefreshDarkwebOrders && (
+                                <button
+                                  type="button"
+                                  onClick={onRefreshDarkwebOrders}
+                                  className="px-3 py-1.5 rounded-xl bg-fuchsia-500 text-white font-black text-[11px] cursor-pointer"
+                                >
+                                  Scan Darkweb Feed
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            activeOrders.map((ord) => {
+                              const spec = DRUG_MAP[ord.drugId];
+                              const storedQty = activeVehicleStash[ord.drugId] || 0;
+                              const hasStock = storedQty >= ord.qty;
+                              return (
+                                <div
+                                  key={ord.id}
+                                  className={`p-3 rounded-xl border space-y-2 ${
+                                    ord.accepted
+                                      ? 'bg-fuchsia-950/35 border-fuchsia-400'
+                                      : 'bg-stone-900 border-stone-800'
+                                  }`}
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-black text-white truncate">
+                                        {spec?.icon || '📦'} {ord.customerAlias} · Wants {ord.qty}× {spec?.streetAlias || ord.drugId}
+                                      </div>
+                                      <div className="text-[10px] font-mono text-stone-400 truncate">
+                                        📍 {ord.stopName} ({ord.z}m)
+                                      </div>
+                                    </div>
+                                    <div className="text-right shrink-0">
+                                      <div className="text-xs font-black font-mono text-emerald-400">
+                                        +₦{ord.payoutNaira.toLocaleString()}
+                                      </div>
+                                      <div className={`text-[9px] font-mono ${hasStock ? 'text-emerald-300' : 'text-rose-400'}`}>
+                                        Stored: {storedQty}/{ord.qty}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      soundEngine.playCoin();
+                                      onAcceptDarkwebOrder?.(ord.id);
+                                      onClose();
+                                    }}
+                                    className={`w-full py-2 rounded-xl font-black text-[10px] font-['Bungee'] flex items-center justify-center gap-1.5 cursor-pointer ${
+                                      ord.accepted
+                                        ? 'bg-emerald-400 text-stone-950'
+                                        : 'bg-fuchsia-500 hover:bg-fuchsia-400 text-white'
+                                    }`}
+                                  >
+                                    <Navigation className="w-3.5 h-3.5" />
+                                    <span>{ord.accepted ? 'GPS LOCKED · DRIVE TO BUYER' : 'ACCEPT & PIN BUYER LOCATION'}</span>
+                                  </button>
+                                </div>
+                              );
+                            })
+                          )}
+                        </>
+                      ) : !dealersUnlocked ? (
+                        <div className="p-5 bg-stone-900 border border-stone-800 rounded-2xl text-center space-y-2">
+                          <Lock className="w-7 h-7 text-amber-400 mx-auto" />
+                          <div className="text-xs font-black text-white">Street Dealers Locked</div>
+                          <p className="text-[11px] text-stone-300 leading-snug">
+                            Deliver at least <strong>2 Darkweb Buyer orders yourself</strong> first so street runners trust your supply chain ({darkwebDeliveriesCompleted}/2 completed).
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <p className="text-[10px] text-stone-300">
+                            Hired dealers automatically move units from your vehicle Hidden Storage every Lagos day and wire cash minus their cut!
+                          </p>
+                          {STREET_DEALER_CANDIDATES.map((cand) => {
+                            const isHired = hiredIds.has(cand.id);
+                            const canAfford = gameState.walletNaira >= cand.hireFeeNaira;
+                            return (
+                              <div key={cand.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <div className="text-xs font-black text-white">{cand.name}</div>
+                                    <div className="text-[10px] text-amber-300 font-mono">
+                                      {cand.district} · Moves {cand.dailyCapacity} units/day · {cand.cutPercent}% cut
+                                    </div>
+                                    <div className="text-[10px] text-stone-400 mt-0.5">{cand.bio}</div>
+                                  </div>
+                                </div>
+                                {isHired ? (
+                                  <div className="py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-center text-[10px] font-black text-emerald-300 font-mono">
+                                    ✓ HIRED &amp; ACTIVE ON TURF
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={!canAfford || !onHireStreetDealer}
+                                    onClick={() => {
+                                      if (onHireStreetDealer?.(cand)) soundEngine.playUpgradeChime();
+                                    }}
+                                    className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                                  >
+                                    HIRE DEALER · ₦{cand.hireFeeNaira.toLocaleString()}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
             );
           })()}
