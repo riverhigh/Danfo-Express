@@ -44,7 +44,6 @@ interface PlayerHome2DProps {
   onOpenPhone: () => void;
   onOpenMap?: () => void;
   onBackToMenu: () => void;
-  onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL', allowBankHall?: boolean) => void;
   onAdvanceTime?: (deltaOrTargetMinutes: number, isAbsoluteTarget?: boolean, advanceDay?: boolean) => void;
   onConsumeNoodles?: (pieces: number) => void;
   onUpdateNeeds?: (updates: Partial<GameState['needs']>) => void;
@@ -326,7 +325,6 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onOpenPhone,
   onOpenMap,
   onBackToMenu,
-  onOpenPosOrBank,
   onAdvanceTime,
   onConsumeNoodles,
   onUpdateNeeds,
@@ -1907,10 +1905,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
+                onClick={() => {
+                  setShowTopStatsDropdown((v) => !v);
+                  setDrawerTab('NONE');
+                }}
                 className="w-7 h-7 rounded-full bg-emerald-400 hover:bg-emerald-300 text-stone-950 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
-                title="Open POS / Cash & Bank Transfer"
-                aria-label="Open POS or Bank transfer"
+                title="View Wallet, Bank & Energy Stats"
+                aria-label="View Wallet, Bank & Energy Stats"
               >
                 <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.75]" />
               </button>
@@ -1957,19 +1958,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
               <div className="h-px bg-white/10" />
 
-              <button
-                type="button"
-                onClick={() => {
-                  setShowTopStatsDropdown(false);
-                  onOpenPosOrBank?.('BANK_HALL', true);
-                }}
-                className="w-full flex items-center justify-between text-xs py-1.5 px-2.5 rounded-xl bg-[#1E2958] hover:bg-[#25336B] border border-white/10 text-left cursor-pointer transition-colors"
-              >
+              <div className="w-full flex items-center justify-between text-xs py-1.5 px-2.5 rounded-xl bg-[#1E2958] border border-white/10">
                 <span className="text-sky-200 font-medium">Bank Balance</span>
                 <span className="font-mono font-bold text-sky-300 tabular-nums">
                   ₦{bankBalanceNaira.toLocaleString()}
                 </span>
-              </button>
+              </div>
 
               <div className="rounded-xl bg-[#111836] border border-white/10 p-2.5 space-y-1 text-[11px]">
                 <div className="flex items-center justify-between gap-2">

@@ -771,6 +771,7 @@ export default function App() {
         launchTutorialDrive(loaded);
       } else {
         setStoryCutsceneMode(null);
+        setIsBankModalOpen(false);
         setIsHome2DOpen(true);
       }
     },
@@ -2720,10 +2721,8 @@ export default function App() {
       );
       return;
     }
-    if (saveData.needsEndOfDayDeposit && walletNaira > 5000) {
-      addFeedMessage('🏛️ END-OF-DAY RULE: Deposit your excess day cash into the bank before starting a new trip!');
-      openPosOrBank('BANK_HALL');
-      return;
+    if (saveData.needsEndOfDayDeposit) {
+      updateSave({ needsEndOfDayDeposit: false });
     }
 
     const tripCfg = TRIP_CONFIGS[selectedTripMode];
@@ -2816,10 +2815,8 @@ export default function App() {
       );
       return;
     }
-    if (!isMultiplayerConvoy && saveData.needsEndOfDayDeposit && walletNaira > 5000) {
-      addFeedMessage('🏛️ END-OF-DAY RULE: Deposit your excess day cash at the bank before starting tomorrow!');
-      openPosOrBank('BANK_HALL');
-      return;
+    if (saveData.needsEndOfDayDeposit) {
+      updateSave({ needsEndOfDayDeposit: false });
     }
 
     const currentMinutes = gameState.worldMinutes ?? saveData.worldMinutes ?? 480;
@@ -3068,6 +3065,8 @@ export default function App() {
   const handleGoHomeFromDrive = useCallback(
     (summary?: ShiftLedgerSummary) => {
       handleFinishShift(true, summary);
+      updateSave({ needsEndOfDayDeposit: false });
+      setIsBankModalOpen(false);
       setIsHome2DOpen(true);
 
       if (saveData.danfoPendingHomeSpawn) {
@@ -4967,6 +4966,7 @@ export default function App() {
         completed: true,
       },
     }));
+    setIsBankModalOpen(false);
     setIsHome2DOpen(true);
     addFeedMessage(
       '🏠 SAFEHOUSE UNLOCKED: Welcome to your Mushin face-me-I-face-you room! Sleep to save, hustle your Keke, and reach ₦200,000.'
@@ -5086,7 +5086,6 @@ export default function App() {
           danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
           onOpenPhone={() => setIsPhoneOpen(true)}
           onOpenMap={() => setIsMapOpen(true)}
-          onOpenPosOrBank={openPosOrBank}
           onBackToMenu={() => {
             setIsHome2DOpen(false);
             setGameState((prev) => ({ ...prev, screen: 'MENU' }));
@@ -6455,7 +6454,6 @@ export default function App() {
             danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
             onOpenPhone={() => setIsPhoneOpen(true)}
             onOpenMap={() => setIsMapOpen(true)}
-            onOpenPosOrBank={openPosOrBank}
             onBackToMenu={() => {
               soundEngine.stopEngine();
               setIsHome2DOpen(false);
