@@ -1012,7 +1012,80 @@ async function startServer() {
     }
   }, 85);
 
-  // SSRF-safe image proxy so external http(s) billboard URLs draw onto WebGL CanvasTextures without CORS taint
+  // SSRF-safe image proxy so external http(s) billboard URLs & webpage links draw onto WebGL CanvasTextures without CORS taint
+  const isBlockedProxyHost = (hostname: string): boolean => {
+    const host = hostname.toLowerCase();
+    return (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^169\.254\./.test(host)
+    );
+  };
+
+  const sniffImageMime = (buf: Buffer, headerCt: string): string | null => {
+    const ct = headerCt.toLowerCase().split(';')[0].trim();
+    if (ct.startsWith('image/')) return ct;
+    if (buf.length >= 4) {
+      if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+      if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+      if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif';
+      if (
+        buf.length >= 12 &&
+        buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buf.subarray(8, 12).toString('ascii') === 'WEBP'
+      ) {
+        return 'image/webp';
+      }
+      const headText = buf.subarray(0, 256).toString('utf8').trimStart();
+      if (headText.startsWith('<svg') || headText.startsWith('<?xml')) {
+        return 'image/svg+xml';
+      }
+    }
+    return null;
+  };
+
+  const extractImageUrlFromHtml = (html: string, baseUrl: string): string | null => {
+    const metaMatches = html.match(/<(?:meta|link)\b[^>]*>/gi) || [];
+    const candidates: Array<{ priority: number; raw: string }> = [];
+    for (const tag of metaMatches) {
+      const propMatch = tag.match(/(?:property|name|itemprop)\s*=\s*["']([^"']+)["']/i);
+      const relMatch = tag.match(/rel\s*=\s*["']([^"']+)["']/i);
+      const contentMatch = tag.match(/(?:content|href)\s*=\s*["']([^"']+)["']/i);
+      if (!contentMatch) continue;
+      const val = contentMatch[1].trim();
+      if (!val || val.startsWith('data:')) continue;
+      const key = (propMatch?.[1] || relMatch?.[1] || '').toLowerCase();
+      if (key === 'og:image' || key === 'og:image:secure_url' || key === 'og:image:url') {
+        candidates.push({ priority: 1, raw: val });
+      } else if (key === 'twitter:image' || key === 'twitter:image:src') {
+        candidates.push({ priority: 2, raw: val });
+      } else if (key === 'image_src' || key === 'image') {
+        candidates.push({ priority: 3, raw: val });
+      } else if (key.includes('apple-touch-icon') || key === 'icon' || key === 'shortcut icon') {
+        candidates.push({ priority: 4, raw: val });
+      }
+    }
+    candidates.sort((a, b) => a.priority - b.priority);
+    for (const c of candidates) {
+      try {
+        const resolved = new URL(c.raw, baseUrl);
+        if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
+          return resolved.toString();
+        }
+      } catch {
+        // ignore invalid candidate
+      }
+    }
+    return null;
+  };
+
   app.get('/api/proxy-image', async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
     if (!rawUrl || rawUrl.length > 2048) {
@@ -1030,52 +1103,84 @@ async function startServer() {
       res.status(400).json({ error: 'Only http and https URLs are supported' });
       return;
     }
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host === '::1' ||
-      host === '0.0.0.0' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      /^10\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-      /^169\.254\./.test(host)
-    ) {
+    if (isBlockedProxyHost(parsed.hostname)) {
       res.status(403).json({ error: 'Private network hosts are blocked' });
       return;
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), 9500);
     try {
-      const upstream = await fetch(parsed.toString(), {
+      const fetchHeaders = {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'image/avif,image/webp,image/apng,image/*,text/html;q=0.9,*/*;q=0.8',
+      };
+      let upstream = await fetch(parsed.toString(), {
         signal: controller.signal,
-        headers: {
-          'User-Agent': 'LagosExpress-BillboardProxy/1.0',
-          Accept: 'image/*,*/*;q=0.8',
-        },
+        redirect: 'follow',
+        headers: fetchHeaders,
       });
       if (!upstream.ok) {
         res.status(502).json({ error: `Upstream returned ${upstream.status}` });
         return;
       }
-      const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
-      if (!contentType.toLowerCase().startsWith('image/')) {
-        res.status(415).json({ error: 'Upstream resource is not an image' });
-        return;
+      try {
+        const finalUrl = new URL(upstream.url || parsed.toString());
+        if (isBlockedProxyHost(finalUrl.hostname)) {
+          res.status(403).json({ error: 'Redirect to private network blocked' });
+          return;
+        }
+      } catch {
+        // ignore
       }
+      let contentType = upstream.headers.get('content-type') || 'application/octet-stream';
       const lenHeader = Number(upstream.headers.get('content-length') || '0');
       if (lenHeader > 6 * 1024 * 1024) {
         res.status(413).json({ error: 'Image too large' });
         return;
       }
-      const buf = Buffer.from(await upstream.arrayBuffer());
+      let buf = Buffer.from(await upstream.arrayBuffer());
       if (buf.byteLength > 6 * 1024 * 1024) {
         res.status(413).json({ error: 'Image too large' });
         return;
       }
-      res.setHeader('Content-Type', contentType);
+
+      // If user pasted a webpage link (e.g., product page, social link, website), resolve its og:image/logo
+      if (contentType.toLowerCase().includes('text/html') || contentType.toLowerCase().includes('application/xhtml')) {
+        const htmlSnippet = buf.subarray(0, 262144).toString('utf8');
+        const extracted = extractImageUrlFromHtml(htmlSnippet, upstream.url || parsed.toString());
+        if (!extracted) {
+          res.status(415).json({ error: 'No preview image found on linked webpage' });
+          return;
+        }
+        const imgUrl = new URL(extracted);
+        if (isBlockedProxyHost(imgUrl.hostname)) {
+          res.status(403).json({ error: 'Private network hosts are blocked' });
+          return;
+        }
+        upstream = await fetch(imgUrl.toString(), {
+          signal: controller.signal,
+          redirect: 'follow',
+          headers: fetchHeaders,
+        });
+        if (!upstream.ok) {
+          res.status(502).json({ error: `Extracted image returned ${upstream.status}` });
+          return;
+        }
+        contentType = upstream.headers.get('content-type') || 'application/octet-stream';
+        buf = Buffer.from(await upstream.arrayBuffer());
+        if (buf.byteLength > 6 * 1024 * 1024) {
+          res.status(413).json({ error: 'Image too large' });
+          return;
+        }
+      }
+
+      const detectedMime = sniffImageMime(buf, contentType);
+      if (!detectedMime) {
+        res.status(415).json({ error: 'Upstream resource is not an image' });
+        return;
+      }
+      res.setHeader('Content-Type', detectedMime);
       res.setHeader('Cache-Control', 'public, max-age=3600');
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.send(buf);

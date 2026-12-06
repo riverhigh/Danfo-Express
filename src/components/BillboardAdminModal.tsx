@@ -24,6 +24,8 @@ import {
   resetAllBillboardsToDefault,
   saveAdImageToIdb,
   resolveBillboardImageSrc,
+  getAdProxiedImageSrc,
+  normalizeAdUrl,
   subscribeBillboardCacheReady,
 } from '../game/billboards';
 
@@ -93,6 +95,17 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   const [, setCacheVersion] = useState<number>(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [previewUseProxy, setPreviewUseProxy] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setTollAds(getTollGateBillboards());
+      setBridgeWaterAds(getBridgeWaterBillboards());
+      setHighwayAds(getCustomBillboards());
+      setPreviewUseProxy(false);
+    }
+  }, [isOpen]);
+
   useEffect(() => {
     return subscribeBillboardCacheReady(() => {
       setCacheVersion((v) => v + 1);
@@ -112,7 +125,12 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       : highwayAds;
   const safeIdx = Math.min(selectedIdx, Math.max(0, activeList.length - 1));
   const currentAd = activeList[safeIdx] || null;
-  const currentResolvedImage = resolveBillboardImageSrc(currentAd?.imageUrl) || currentAd?.imageUrl || '';
+  const currentResolvedImage =
+    (previewUseProxy
+      ? getAdProxiedImageSrc(currentAd?.imageUrl)
+      : resolveBillboardImageSrc(currentAd?.imageUrl)) ||
+    currentAd?.imageUrl ||
+    '';
 
   const setActiveList = (updater: (prev: BillboardAd[]) => BillboardAd[]) => {
     if (activeTab === 'TOLL_GATE') {
@@ -206,10 +224,19 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   };
 
   const handleSaveAll = () => {
-    saveTollGateBillboards(tollAds);
-    saveBridgeWaterBillboards(bridgeWaterAds);
-    saveCustomBillboards(highwayAds);
-    const msg = 'My Ads saved! Toll Gate, 30 Bridge Water Billboards & Highway Gantries updated live.';
+    const norm = (list: BillboardAd[]) =>
+      list.map((ad) => (ad.imageUrl ? { ...ad, imageUrl: normalizeAdUrl(ad.imageUrl) } : ad));
+    const nToll = norm(tollAds);
+    const nBridge = norm(bridgeWaterAds);
+    const nHighway = norm(highwayAds);
+    setTollAds(nToll);
+    setBridgeWaterAds(nBridge);
+    setHighwayAds(nHighway);
+    saveTollGateBillboards(nToll);
+    saveBridgeWaterBillboards(nBridge);
+    saveCustomBillboards(nHighway);
+    const msg =
+      'My Ads saved! Toll Gate, 30 Lagoon Pillars, Highway Gantries, BRT Buses, Shelters & Roadside Boards updated live.';
     setStatusMsg(msg);
     onSavedNotice?.(msg);
   };
@@ -422,6 +449,11 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                     <img
                       src={currentResolvedImage}
                       alt={currentAd.brandName}
+                      onError={() => {
+                        if (!previewUseProxy) {
+                          setPreviewUseProxy(true);
+                        }
+                      }}
                       className="absolute inset-0 w-full h-full object-cover"
                     />
                     {currentAd.brandName?.trim() && (
@@ -490,10 +522,10 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                 <div>
                   <label className="text-[10px] font-mono text-stone-400 uppercase flex items-center gap-1 mb-1">
                     <Link2 className="w-3 h-3" />
-                    <span>Or Image URL (https://...)</span>
+                    <span>Or Image / Website Link (https://...)</span>
                   </label>
                   <input
-                    type="url"
+                    type="text"
                     value={
                       currentAd.imageUrl?.startsWith('data:') || currentAd.imageUrl?.startsWith('idb:')
                         ? ''
@@ -501,10 +533,13 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                     }
                     placeholder={
                       currentAd.imageUrl?.startsWith('data:') || currentAd.imageUrl?.startsWith('idb:')
-                        ? 'Uploaded local image active (paste URL to replace)'
-                        : 'https://example.com/my-billboard-banner.jpg'
+                        ? 'Uploaded local image active (paste link to replace)'
+                        : 'https://example.com/banner.jpg or website URL'
                     }
-                    onChange={(e) => updateCurrentAd({ imageUrl: e.target.value })}
+                    onChange={(e) => {
+                      setPreviewUseProxy(false);
+                      updateCurrentAd({ imageUrl: e.target.value });
+                    }}
                     className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-amber-400"
                   />
                 </div>

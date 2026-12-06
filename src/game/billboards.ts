@@ -186,14 +186,71 @@ export async function saveAdImageToIdb(key: string, dataUrl: string): Promise<st
   }
 }
 
+const latestSavedAdsByKey = new Map<string, BillboardAd[]>();
+
+export function normalizeAdUrl(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('idb:') ||
+    trimmed.startsWith('/')
+  ) {
+    return trimmed;
+  }
+  let url = trimmed;
+  if (!/^https?:\/\//i.test(url)) {
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+([/:?#].*)?$/i.test(url)) {
+      url = `https://${url}`;
+    }
+  }
+  // Google Drive share link -> direct image view link
+  const gdriveMatch = url.match(/https?:\/\/drive\.google\.com\/file\/d\/([^/]+)\//i);
+  if (gdriveMatch && gdriveMatch[1]) {
+    return `https://drive.google.com/uc?export=view&id=${gdriveMatch[1]}`;
+  }
+  const gdriveOpenMatch = url.match(/https?:\/\/drive\.google\.com\/open\?id=([^&]+)/i);
+  if (gdriveOpenMatch && gdriveOpenMatch[1]) {
+    return `https://drive.google.com/uc?export=view&id=${gdriveOpenMatch[1]}`;
+  }
+  // Dropbox share link -> raw image
+  if (/^https?:\/\/(www\.)?dropbox\.com\//i.test(url)) {
+    url = url.replace(/[?&]dl=0\b/, (m) => `${m[0]}raw=1`);
+    if (!/[?&]raw=1\b/i.test(url) && !/[?&]dl=1\b/i.test(url)) {
+      url += (url.includes('?') ? '&' : '?') + 'raw=1';
+    }
+  }
+  return url;
+}
+
 export function resolveBillboardImageSrc(imageUrl?: string): string | undefined {
   if (!imageUrl) return undefined;
-  const trimmed = imageUrl.trim();
+  const trimmed = normalizeAdUrl(imageUrl);
   if (!trimmed) return undefined;
   if (trimmed.startsWith('idb:')) {
     return adImageMemoryCache.get(trimmed.slice(4));
   }
   return trimmed;
+}
+
+export function getAdPreviewImageSrc(imageUrl?: string): string | undefined {
+  const resolved = resolveBillboardImageSrc(imageUrl);
+  if (!resolved) return undefined;
+  if (/^https?:\/\//i.test(resolved)) {
+    return resolved;
+  }
+  return resolved;
+}
+
+export function getAdProxiedImageSrc(imageUrl?: string): string | undefined {
+  const resolved = resolveBillboardImageSrc(imageUrl);
+  if (!resolved) return undefined;
+  if (/^https?:\/\//i.test(resolved)) {
+    return `/api/proxy-image?url=${encodeURIComponent(resolved)}`;
+  }
+  return resolved;
 }
 
 function dispatchCacheReadyEvent() {
@@ -282,9 +339,11 @@ export function subscribeBillboardCacheReady(listener: () => void): () => void {
   return () => window.removeEventListener(BILLBOARD_CACHE_READY_EVENT, handler);
 }
 
-export function getCustomBillboards(): BillboardAd[] {
+function readAdsList(storageKey: string, defaults: BillboardAd[]): BillboardAd[] {
+  const cached = latestSavedAdsByKey.get(storageKey);
+  if (cached && cached.length > 0) return cached;
   try {
-    const raw = localStorage.getItem(BILLBOARD_STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
@@ -292,7 +351,11 @@ export function getCustomBillboards(): BillboardAd[] {
   } catch {
     // fallback
   }
-  return DEFAULT_BILLBOARDS;
+  return defaults;
+}
+
+export function getCustomBillboards(): BillboardAd[] {
+  return readAdsList(BILLBOARD_STORAGE_KEY, DEFAULT_BILLBOARDS);
 }
 
 async function compactAdsForLocalStorage(ads: BillboardAd[]): Promise<BillboardAd[]> {
@@ -302,27 +365,38 @@ async function compactAdsForLocalStorage(ads: BillboardAd[]): Promise<BillboardA
         const ref = await saveAdImageToIdb(`${ad.id || idx}-${Date.now()}`, ad.imageUrl);
         return { ...ad, imageUrl: ref };
       }
-      return ad;
+      return ad.imageUrl ? { ...ad, imageUrl: normalizeAdUrl(ad.imageUrl) } : ad;
     })
   );
 }
 
 function saveAdsList(storageKey: string, ads: BillboardAd[]): void {
-  const hasInlineDataUrl = ads.some((a) => typeof a.imageUrl === 'string' && a.imageUrl.startsWith('data:'));
+  const normalizedAds = ads.map((ad) =>
+    ad.imageUrl ? { ...ad, imageUrl: normalizeAdUrl(ad.imageUrl) } : ad
+  );
+  latestSavedAdsByKey.set(storageKey, normalizedAds);
+
+  const hasInlineDataUrl = normalizedAds.some(
+    (a) => typeof a.imageUrl === 'string' && a.imageUrl.startsWith('data:')
+  );
   if (!hasInlineDataUrl) {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(ads));
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
-      }
+      localStorage.setItem(storageKey, JSON.stringify(normalizedAds));
     } catch {
-      // ignore storage quota errors
+      // ignore storage quota errors; in-memory latestSavedAdsByKey still holds them
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
     }
     return;
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
+  }
   void (async () => {
     try {
-      const compact = await compactAdsForLocalStorage(ads);
+      const compact = await compactAdsForLocalStorage(normalizedAds);
+      latestSavedAdsByKey.set(storageKey, compact);
       localStorage.setItem(storageKey, JSON.stringify(compact));
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
@@ -338,16 +412,7 @@ export function saveCustomBillboards(ads: BillboardAd[]): void {
 }
 
 export function getTollGateBillboards(): BillboardAd[] {
-  try {
-    const raw = localStorage.getItem(TOLL_BILLBOARD_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch {
-    // fallback
-  }
-  return DEFAULT_TOLL_GATE_ADS;
+  return readAdsList(TOLL_BILLBOARD_STORAGE_KEY, DEFAULT_TOLL_GATE_ADS);
 }
 
 export function saveTollGateBillboards(ads: BillboardAd[]): void {
@@ -355,16 +420,7 @@ export function saveTollGateBillboards(ads: BillboardAd[]): void {
 }
 
 export function getBridgeWaterBillboards(): BillboardAd[] {
-  try {
-    const raw = localStorage.getItem(BRIDGE_WATER_BILLBOARD_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length >= 30) return parsed;
-    }
-  } catch {
-    // fallback
-  }
-  return DEFAULT_BRIDGE_WATER_ADS;
+  return readAdsList(BRIDGE_WATER_BILLBOARD_STORAGE_KEY, DEFAULT_BRIDGE_WATER_ADS);
 }
 
 export function saveBridgeWaterBillboards(ads: BillboardAd[]): void {
@@ -373,6 +429,7 @@ export function saveBridgeWaterBillboards(ads: BillboardAd[]): void {
 
 export function resetAllBillboardsToDefault(): void {
   try {
+    latestSavedAdsByKey.clear();
     localStorage.removeItem(BILLBOARD_STORAGE_KEY);
     localStorage.removeItem(TOLL_BILLBOARD_STORAGE_KEY);
     localStorage.removeItem(BRIDGE_WATER_BILLBOARD_STORAGE_KEY);
@@ -396,7 +453,7 @@ export function resetAllBillboardsToDefault(): void {
 
 /**
  * Returns a combined ordered list of all ad slides across Toll Gate, Highway, and 3rd Mainland Lagoon
- * for the BRT Bus Body Carousel, prioritizing slides that have custom images set.
+ * for the BRT Bus Body Carousel, Bus Shelters, and Roadside Displays, prioritizing slides with custom images/links.
  */
 export function getAllAdCarouselSlides(): BillboardAd[] {
   const combined = [
@@ -529,27 +586,39 @@ export function drawAdSlideOntoCanvas(
 
       onImageDrawn?.();
     } catch {
-      // Ignore canvas taint fallback cleanly
+      // Fallback to proxy if direct image tainted canvas
+      if (/^https?:\/\//i.test(resolvedSrc)) {
+        loadViaProxy();
+      }
     }
   };
 
-  const img = new Image();
   let triedProxy = false;
-  const isLocal = resolvedSrc.startsWith('data:') || resolvedSrc.startsWith('blob:') || resolvedSrc.startsWith('/');
-  if (!isLocal) {
-    img.crossOrigin = 'anonymous';
-  }
-  img.onload = () => paintImg(img);
-  img.onerror = () => {
-    if (!triedProxy && /^https?:\/\//i.test(resolvedSrc)) {
-      triedProxy = true;
-      const proxyImg = new Image();
-      proxyImg.crossOrigin = 'anonymous';
-      proxyImg.onload = () => paintImg(proxyImg);
-      proxyImg.src = `/api/proxy-image?url=${encodeURIComponent(resolvedSrc)}`;
-    }
+  const loadViaProxy = () => {
+    if (triedProxy || !/^https?:\/\//i.test(resolvedSrc)) return;
+    triedProxy = true;
+    const proxyImg = new Image();
+    proxyImg.crossOrigin = 'anonymous';
+    proxyImg.onload = () => paintImg(proxyImg);
+    proxyImg.src = `/api/proxy-image?url=${encodeURIComponent(resolvedSrc)}`;
   };
-  img.src = resolvedSrc;
+
+  const isLocal =
+    resolvedSrc.startsWith('data:') ||
+    resolvedSrc.startsWith('blob:') ||
+    resolvedSrc.startsWith('/');
+  if (!isLocal && /^https?:\/\//i.test(resolvedSrc)) {
+    // Try direct CORS load first; if blocked or webpage link, fall back to /api/proxy-image automatically
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => paintImg(img);
+    img.onerror = () => loadViaProxy();
+    img.src = resolvedSrc;
+  } else {
+    const img = new Image();
+    img.onload = () => paintImg(img);
+    img.src = resolvedSrc;
+  }
 }
 
 export function createBillboardTexture(

@@ -1000,7 +1000,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'NACHO_EXPORT'
       | 'HOTEL'
       | 'GARAGE'
-      | 'CRIME_DROP';
+      | 'CRIME_DROP'
+      | 'BEACH_HORSE';
     name: string;
     data?: any;
   } | null>(null);
@@ -1031,7 +1032,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'NACHO_EXPORT'
       | 'HOTEL'
       | 'GARAGE'
-      | 'CRIME_DROP';
+      | 'CRIME_DROP'
+      | 'BEACH_HORSE';
     name: string;
     data?: any;
   } | null>(null);
@@ -1052,7 +1054,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     insideOffice: boolean;
   } | null>(null);
   const [impoundFineDue, setImpoundFineDue] = useState<number>(0);
+  const impoundFineDueRef = useRef<number>(0);
+  useEffect(() => {
+    impoundFineDueRef.current = impoundFineDue;
+  }, [impoundFineDue]);
   const [impoundReason, setImpoundReason] = useState<string>('');
+  const [ridingHorseInfo, setRidingHorseInfo] = useState<{ id: string; name: string; beachName: string } | null>(null);
+  const ridingHorseInfoRef = useRef<{ id: string; name: string; beachName: string } | null>(null);
   const [hasRoadClearancePass, setHasRoadClearancePass] = useState<boolean>(false);
   const hasRoadClearancePassRef = useRef<boolean>(false);
   useEffect(() => {
@@ -1623,6 +1631,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const fuelPercent = simRef.current.fuel;
     const healthPercent = simRef.current.health;
     const nextState = !inputsRef.current.isEngineRunning;
+    if (nextState && impoundFineDueRef.current > 0) {
+      inputsRef.current.isEngineRunning = false;
+      setIsEngineRunning(false);
+      soundEngine.playStarterDeadClick();
+      addFeedMessage(
+        `🔒 VEHICLE CLAMPED IN ZONE 2 IMPOUND: Pay ₦${impoundFineDueRef.current.toLocaleString()} LASTMA bail to release your vehicle!`
+      );
+      setIsPoliceModalOpen(true);
+      return;
+    }
     if (nextState && fuelPercent <= 0) {
       inputsRef.current.isEngineRunning = false;
       setIsEngineRunning(false);
@@ -2403,9 +2421,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   }, [addFeedMessage]);
 
   const toggleStepDown = useCallback(() => {
+    if (simRef.current.isSteppedDown && impoundFineDueRef.current > 0) {
+      soundEngine.playHorn(false);
+      addFeedMessage(
+        `🔒 VEHICLE IMPOUNDED: Pay ₦${impoundFineDueRef.current.toLocaleString()} bail at the Zone 2 LASTMA Desk before driving!`
+      );
+      setIsPoliceModalOpen(true);
+      return;
+    }
     if (simRef.current.isSteppedDown && isActiveVehicleParkedInGarageRef.current) {
       addFeedMessage('🏠 Your vehicle is parked inside a garage! Walk up to the garage door to drive it out.');
       return;
+    }
+    if (simRef.current.isSteppedDown && engineRef.current?.isRidingBeachHorse()) {
+      engineRef.current.dismountBeachHorse();
+      ridingHorseInfoRef.current = null;
+      setRidingHorseInfo(null);
     }
     const isKeke = gameStateRef.current.bus.id === 'KEKE_NAPEP';
     if (!simRef.current.isSteppedDown && simRef.current.speed > 14) {
@@ -2424,6 +2455,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     if (!nextStep) {
       setIsBoutiqueOpen(false);
       setPreviewOutfitId(null);
+      ridingHorseInfoRef.current = null;
+      setRidingHorseInfo(null);
     }
     if (!isKeke) {
       soundEngine.playDoorOpenClose();
@@ -3595,6 +3628,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           } else if (target?.type === 'CRIME_DROP' && target.data) {
             executeCrimeDropAction(target.data);
             return;
+          } else if (engineRef.current?.isRidingBeachHorse()) {
+            engineRef.current.dismountBeachHorse();
+            ridingHorseInfoRef.current = null;
+            setRidingHorseInfo(null);
+            addFeedMessage('🐎 Dismounted horse on the beach sand.');
+            return;
+          } else if (target?.type === 'BEACH_HORSE' && target.data) {
+            const mounted = engineRef.current?.mountBeachHorse(target.data.id);
+            if (mounted) {
+              const info = { id: target.data.id, name: target.name, beachName: target.data.beachName };
+              ridingHorseInfoRef.current = info;
+              setRidingHorseInfo(info);
+              addFeedMessage(
+                `🐎 Mounted ${target.name} at ${target.data.beachName}! Use WASD/Joystick + Shift/Sprint to gallop — press [E] or [F] to dismount.`
+              );
+            }
+            return;
           } else if (target?.type === 'BUS') {
             toggleStepDown();
             return;
@@ -3611,6 +3661,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         return;
       }
       if (e.key === 'f' || e.key === 'F') {
+        if (simRef.current.isSteppedDown && engineRef.current?.isRidingBeachHorse()) {
+          engineRef.current.dismountBeachHorse();
+          ridingHorseInfoRef.current = null;
+          setRidingHorseInfo(null);
+          addFeedMessage('🐎 Dismounted horse on the beach sand.');
+          return;
+        }
         toggleStepDown();
         return;
       }
@@ -3960,7 +4017,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           : 1.0;
       const fuelConsumeMult = (lPer100 / 11) * acFuelMult;
 
-      if (!inp.isEngineRunning || sim.fuel <= 0 || sim.health <= 0 || engineKnockedNow || sim.isSteppedDown || activeCheckpointBribeRef.current || activeNurtwEncounterRef.current) {
+      if (!inp.isEngineRunning || sim.fuel <= 0 || sim.health <= 0 || engineKnockedNow || sim.isSteppedDown || impoundFineDueRef.current > 0 || activeCheckpointBribeRef.current || activeNurtwEncounterRef.current) {
         // STRICT ENGINE-OFF / ZERO-FUEL / DEAD-ENGINE / KNOCKED-ENGINE / CHECKPOINT / STEPPED-DOWN LOCKOUT
         if (engineKnockedNow && inp.isEngineRunning) {
           inp.isEngineRunning = false;
@@ -4316,6 +4373,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       // Proximity check in Walk Mode for Fuel Cap, Pump, Black Market, Bank, POS, Gas, Mechanic and parked vehicle
       if (sim.isSteppedDown && engineRef.current) {
+        const activeHorse = engineRef.current.getActiveBeachHorseInfo();
+        if (activeHorse?.id !== ridingHorseInfoRef.current?.id) {
+          ridingHorseInfoRef.current = activeHorse;
+          setRidingHorseInfo(activeHorse);
+        }
         const entities = engineRef.current.getNearbyServiceEntities();
         const hasFilledCan = (currentGameState.jerrycans || []).some((j) => j.filledLiters > 0.1);
         const hasRefillableCan = (currentGameState.jerrycans || []).some((j) => j.filledLiters < j.capacityLiters - 0.1);
@@ -4521,6 +4583,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyCrimeDrop,
           };
           nextWalkKey = `CRIME_DROP|${entities.nearbyCrimeDrop.kind}|${entities.nearbyCrimeDrop.id}`;
+        } else if (entities.nearbyBeachHorse) {
+          nextWalkTarget = {
+            type: 'BEACH_HORSE' as const,
+            name: entities.nearbyBeachHorse.name,
+            data: entities.nearbyBeachHorse,
+          };
+          nextWalkKey = `BEACH_HORSE|${entities.nearbyBeachHorse.id}`;
         } else if (entities.busDistance < 4.5) {
           nextWalkTarget = {
             type: 'BUS' as const,
@@ -4535,10 +4604,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           walkInteractTargetRef.current = nextWalkTarget;
           setWalkInteractTarget(nextWalkTarget);
         }
-      } else if (walkInteractTargetRef.current || lastWalkTargetKeyRef.current !== '') {
-        lastWalkTargetKeyRef.current = '';
-        walkInteractTargetRef.current = null;
-        setWalkInteractTarget(null);
+      } else {
+        if (ridingHorseInfoRef.current) {
+          ridingHorseInfoRef.current = null;
+          setRidingHorseInfo(null);
+        }
+        if (walkInteractTargetRef.current || lastWalkTargetKeyRef.current !== '') {
+          lastWalkTargetKeyRef.current = '';
+          walkInteractTargetRef.current = null;
+          setWalkInteractTarget(null);
+        }
       }
 
       // 3B. Eko Drip 3D Boutique Apron Pull-Up Detection (z ≈ 360m)
@@ -6271,6 +6346,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               }
               simRef.current.headingYaw = res.headingYaw ?? 0;
               simRef.current.speed = 0;
+              setHudSpeed(0);
+              simRef.current.isSteppedDown = true;
+              setIsSteppedDown(true);
+              inputsRef.current.isEngineRunning = false;
+              setIsEngineRunning(false);
               inputsRef.current.gas = false;
               inputsRef.current.brake = false;
               inputsRef.current.steerLeft = false;
@@ -6278,11 +6358,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               setIsGasPressed(false);
               setIsBrakePressed(false);
               soundEngine.playSiren(false);
+              impoundFineDueRef.current = bail;
               setImpoundFineDue(bail);
               setImpoundReason(`CAUGHT BY LASTMA: RED LIGHT OFFENSE AT ${jName.toUpperCase()}`);
               setIsPoliceModalOpen(true);
               addFeedMessage(
-                `🚔 VEHICLE SEIZED BY LASTMA: Caught after running red light at ${jName}! Pay ₦${bail.toLocaleString()} bail at Zone 2 Yard.`
+                `🚔 VEHICLE TOWED TO ZONE 2 IMPOUND: Caught after running red light at ${jName}! Pay ₦${bail.toLocaleString()} bail to release.`
               );
             }
           }
@@ -9042,15 +9123,70 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
+          {walkInteractTarget.type === 'BEACH_HORSE' && walkInteractTarget.data && (
+            <button
+              onClick={() => {
+                const mounted = engineRef.current?.mountBeachHorse(walkInteractTarget.data.id);
+                if (mounted) {
+                  const info = {
+                    id: walkInteractTarget.data.id,
+                    name: walkInteractTarget.name,
+                    beachName: walkInteractTarget.data.beachName,
+                  };
+                  ridingHorseInfoRef.current = info;
+                  setRidingHorseInfo(info);
+                  addFeedMessage(
+                    `🐎 Mounted ${walkInteractTarget.name} at ${walkInteractTarget.data.beachName}! Ride along the Atlantic beach — tap Dismount or press [E] / [F].`
+                  );
+                }
+              }}
+              className="px-6 py-3 bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-300 hover:from-amber-400 hover:to-yellow-200 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(245,158,11,0.75)] border-2 border-white flex items-center gap-2.5 animate-bounce cursor-pointer"
+            >
+              <span>🐎 RIDE {walkInteractTarget.name.toUpperCase()}</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
           {walkInteractTarget.type === 'BUS' && (
             <button
               onClick={toggleStepDown}
-              className="px-5 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(245,158,11,0.5)] border-2 border-amber-300 flex items-center gap-2 animate-bounce"
+              className={`px-5 py-2.5 active:scale-95 font-black text-xs font-['Bungee'] rounded-2xl border-2 flex items-center gap-2 ${
+                impoundFineDue > 0
+                  ? 'bg-gradient-to-r from-rose-700 to-red-600 text-white border-amber-300 shadow-[0_8px_25px_rgba(225,29,72,0.6)]'
+                  : 'bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-stone-950 border-amber-300 shadow-[0_8px_25px_rgba(245,158,11,0.5)] animate-bounce'
+              }`}
             >
-              <span>{isKekeRide ? '🛺 GET ON KEKE' : '🚌 GET IN DANFO BUS'}</span>
-              <span className="px-1.5 py-0.5 rounded bg-black/30 text-[9px] font-mono text-stone-900">[E / F]</span>
+              <span>
+                {impoundFineDue > 0
+                  ? `🔒 IMPOUNDED (₦${impoundFineDue.toLocaleString()} BAIL)`
+                  : isKekeRide
+                  ? '🛺 GET ON KEKE'
+                  : '🚌 GET IN DANFO BUS'}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-black/30 text-[9px] font-mono text-stone-100">[E / F]</span>
             </button>
           )}
+        </div>
+      )}
+
+      {/* 🐎 BEACH HORSE RIDING STATUS & DISMOUNT PROMPT */}
+      {!hideDrivingHud && !isBoutiqueOpen && isSteppedDown && ridingHorseInfo && (
+        <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex flex-col items-center gap-1.5">
+          <div className="px-3 py-1 rounded-full bg-stone-950/90 border border-amber-400/70 text-[10px] font-mono font-bold text-amber-300 shadow-lg">
+            🐎 RIDING {ridingHorseInfo.name.toUpperCase()} • {ridingHorseInfo.beachName.toUpperCase()}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              engineRef.current?.dismountBeachHorse();
+              ridingHorseInfoRef.current = null;
+              setRidingHorseInfo(null);
+              addFeedMessage('🐎 Dismounted horse on the beach sand.');
+            }}
+            className="px-5 py-2 bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-xl border-2 border-white flex items-center gap-2 cursor-pointer"
+          >
+            <span>🚶 DISMOUNT HORSE</span>
+            <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">[E / F]</span>
+          </button>
         </div>
       )}
 
@@ -9869,15 +10005,40 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </button>
                 </div>
 
-                {/* Single Primary Enter Vehicle Action */}
-                <button
-                  type="button"
-                  onClick={toggleStepDown}
-                  className="pointer-events-auto h-11 px-3.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] font-['Bungee'] rounded-2xl shadow-2xl border border-amber-200 active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <span>{isKekeRide ? '🛺' : '🚌'}</span>
-                  <span>{isKekeRide ? 'GET ON KEKE' : 'GET IN BUS'}</span>
-                </button>
+                {/* Single Primary Enter Vehicle / Dismount Horse / Pay Impound Action */}
+                {ridingHorseInfo ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      engineRef.current?.dismountBeachHorse();
+                      ridingHorseInfoRef.current = null;
+                      setRidingHorseInfo(null);
+                      addFeedMessage('🐎 Dismounted horse on the beach sand.');
+                    }}
+                    className="pointer-events-auto h-11 px-3.5 bg-orange-400 hover:bg-orange-300 text-stone-950 font-black text-[11px] font-['Bungee'] rounded-2xl shadow-2xl border border-amber-100 active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <span>🐎</span>
+                    <span>DISMOUNT</span>
+                  </button>
+                ) : impoundFineDue > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsPoliceModalOpen(true)}
+                    className="pointer-events-auto h-11 px-3.5 bg-rose-600 hover:bg-rose-500 text-white font-black text-[10.5px] font-['Bungee'] rounded-2xl shadow-2xl border border-amber-300 active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0 animate-pulse"
+                  >
+                    <span>🔒</span>
+                    <span>PAY ₦{impoundFineDue.toLocaleString()} BAIL</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={toggleStepDown}
+                    className="pointer-events-auto h-11 px-3.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] font-['Bungee'] rounded-2xl shadow-2xl border border-amber-200 active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <span>{isKekeRide ? '🛺' : '🚌'}</span>
+                    <span>{isKekeRide ? 'GET ON KEKE' : 'GET IN BUS'}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -11017,9 +11178,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             kind: 'DEBIT',
             category: 'FINE',
           });
+          impoundFineDueRef.current = 0;
           setImpoundFineDue(0);
           setImpoundReason('');
-          addFeedMessage(`✅ IMPOUND RELEASED: Paid ₦${amount.toLocaleString()} bail to LASTMA! Vehicle cleared.`);
+          setIsPoliceModalOpen(false);
+          addFeedMessage(`✅ IMPOUND RELEASED: Paid ₦${amount.toLocaleString()} bail to LASTMA! You may now drive your vehicle.`);
           useDanfoStore.getState().pushTundaPost(
             {
               eventKey: 'lastma-bail-paid',
@@ -11059,9 +11222,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             }
             if (typeof res.bayZ === 'number') {
               simRef.current.distanceTraveled = res.bayZ;
+              prevZForLightsRef.current = res.bayZ;
             }
             simRef.current.headingYaw = res.headingYaw ?? 0;
             simRef.current.speed = 0;
+            setHudSpeed(0);
+            simRef.current.isSteppedDown = true;
+            setIsSteppedDown(true);
+            inputsRef.current.isEngineRunning = false;
+            setIsEngineRunning(false);
             inputsRef.current.gas = false;
             inputsRef.current.brake = false;
             inputsRef.current.steerLeft = false;
@@ -11071,9 +11240,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             window.setTimeout(() => {
               soundEngine.playSiren(false);
             }, 1200);
+            impoundFineDueRef.current = res.fineNaira;
             setImpoundFineDue(res.fineNaira);
             setImpoundReason('OBSTRUCTION & ILLEGAL CURB PARKING');
-            addFeedMessage('🚨 LASTMA HEAVY TOW TRUCK DISPATCHED: Your vehicle was towed to Zone 2 Impound Yard! Pay fine to release.');
+            addFeedMessage('🚨 LASTMA HEAVY TOW TRUCK DISPATCHED: Your vehicle was towed to Zone 2 Impound Yard! Pay bail to release.');
             setIsPoliceModalOpen(true);
             useDanfoStore.getState().pushTundaPost(
               {
