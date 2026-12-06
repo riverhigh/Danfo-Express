@@ -202,9 +202,9 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     ],
     signs: [
       { x: -16.5, z: 332, rotY: 0, title: '↪ ALLEN BACKSTREETS', subtitle: 'CUT OFF EXPRESSWAY · INNER WAY', color: '#15803d' },
-      { x: -49, z: 352, rotY: Math.PI / 2, title: '← SIMBIAT RD (EXIT PATH)', subtitle: 'DEAD END STRAIGHT AHEAD', color: '#0284c7' },
-      { x: -41.2, z: 431.2, rotY: 0, title: '↪ TURN INTO OPEBI ALLEY', subtitle: 'FOLLOW LANE TO OLOWU EXIT', color: '#d97706' },
-      { x: -87, z: 542, rotY: -Math.PI / 2, title: '↩ OLOWU EXIT ROAD', subtitle: 'REJOIN LAGOS EXPRESSWAY', color: '#15803d' },
+      { x: -40.6, z: 352, rotY: Math.PI / 2, title: '← SIMBIAT RD (EXIT PATH)', subtitle: 'DEAD END STRAIGHT AHEAD', color: '#0284c7' },
+      { x: -40.8, z: 430.8, rotY: 0, title: '↪ TURN INTO OPEBI ALLEY', subtitle: 'FOLLOW LANE TO OLOWU EXIT', color: '#d97706' },
+      { x: -78.4, z: 541.5, rotY: -Math.PI / 2, title: '↩ OLOWU EXIT ROAD', subtitle: 'REJOIN LAGOS EXPRESSWAY', color: '#15803d' },
     ],
     deadEnds: [
       { x: -93.2, z: 342, axis: 'X', dirSign: 1, label: '⛔ NO THROUGH ROAD — TURN BACK' },
@@ -237,9 +237,9 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     ],
     signs: [
       { x: 16.5, z: 676, rotY: 0, title: '↩ ALAUSA INNER STREETS', subtitle: 'CUT OFF EXPRESSWAY · BYPASS ROUTE', color: '#15803d' },
-      { x: 53, z: 697, rotY: -Math.PI / 2, title: '→ KUDIRAT BACKSTREET', subtitle: 'GATE CLOSED STRAIGHT AHEAD', color: '#0284c7' },
-      { x: 45.2, z: 779.2, rotY: 0, title: '↩ TURN LEFT: OREGUN ST', subtitle: 'COMPOUND DEAD END AHEAD', color: '#d97706' },
-      { x: 89, z: 880, rotY: Math.PI / 2, title: '↪ AGIDINGBI EXIT RD', subtitle: 'BACK TO LAGOS EXPRESSWAY', color: '#15803d' },
+      { x: 44.6, z: 697, rotY: -Math.PI / 2, title: '→ KUDIRAT BACKSTREET', subtitle: 'GATE CLOSED STRAIGHT AHEAD', color: '#0284c7' },
+      { x: 44.8, z: 778.8, rotY: 0, title: '↩ TURN LEFT: OREGUN ST', subtitle: 'COMPOUND DEAD END AHEAD', color: '#d97706' },
+      { x: 80.4, z: 881.5, rotY: Math.PI / 2, title: '↪ AGIDINGBI EXIT RD', subtitle: 'BACK TO LAGOS EXPRESSWAY', color: '#15803d' },
     ],
     deadEnds: [
       { x: 95.2, z: 686, axis: 'X', dirSign: -1, label: '⛔ SECRETARIAT GATE LOCKED' },
@@ -274,9 +274,9 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     ],
     signs: [
       { x: -16.5, z: 1216, rotY: 0, title: '↪ LADIPO / MUSHIN STREETS', subtitle: 'CUT OFF EXPRESSWAY · INNER MARKET', color: '#d97706' },
-      { x: -53, z: 1238, rotY: Math.PI / 2, title: '← SPARE PARTS ALLEY', subtitle: 'DEAD END STRAIGHT AHEAD', color: '#0284c7' },
-      { x: -89.2, z: 1433.2, rotY: 0, title: '↩ TURN INTO IDI-ORO LINK', subtitle: 'NO EXIT STRAIGHT AHEAD', color: '#d97706' },
-      { x: -57, z: 1520, rotY: -Math.PI / 2, title: '↩ EXPRESSWAY EXIT', subtitle: 'REJOIN BEFORE ALLEN STOP', color: '#15803d' },
+      { x: -44.6, z: 1238, rotY: Math.PI / 2, title: '← SPARE PARTS ALLEY', subtitle: 'DEAD END STRAIGHT AHEAD', color: '#0284c7' },
+      { x: -88.8, z: 1432.8, rotY: 0, title: '↩ TURN INTO IDI-ORO LINK', subtitle: 'NO EXIT STRAIGHT AHEAD', color: '#d97706' },
+      { x: -48.4, z: 1521.5, rotY: -Math.PI / 2, title: '↩ EXPRESSWAY EXIT', subtitle: 'REJOIN BEFORE ALLEN STOP', color: '#15803d' },
     ],
     deadEnds: [
       { x: -99.2, z: 1226, axis: 'X', dirSign: 1, label: '⛔ MARKET GATE CLOSED' },
@@ -311,9 +311,9 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     ],
     signs: [
       { x: -16.5, z: 2452, rotY: 0, title: '↪ SURULERE INNER STREETS', subtitle: 'CUT OFF EXPRESSWAY · STADIUM ROUTE', color: '#15803d' },
-      { x: -53, z: 2477, rotY: Math.PI / 2, title: '← BODE THOMAS INNER AVE', subtitle: 'ESTATE GATE LOCKED AHEAD', color: '#0284c7' },
-      { x: -89.2, z: 2729.2, rotY: 0, title: '↪ TURN INTO RANDLE AVE', subtitle: 'TO OJUELEGBA EXIT', color: '#d97706' },
-      { x: -55, z: 2863, rotY: -Math.PI / 2, title: '↩ WESTERN AVE EXIT', subtitle: 'REJOIN LAGOS HIGHWAY', color: '#15803d' },
+      { x: -44.6, z: 2477, rotY: Math.PI / 2, title: '← BODE THOMAS INNER AVE', subtitle: 'ESTATE GATE LOCKED AHEAD', color: '#0284c7' },
+      { x: -88.8, z: 2728.8, rotY: 0, title: '↪ TURN INTO RANDLE AVE', subtitle: 'TO OJUELEGBA EXIT', color: '#d97706' },
+      { x: -46.4, z: 2864.5, rotY: -Math.PI / 2, title: '↩ WESTERN AVE EXIT', subtitle: 'REJOIN LAGOS HIGHWAY', color: '#15803d' },
     ],
     deadEnds: [
       { x: -95.2, z: 2465, axis: 'X', dirSign: 1, label: '⛔ ESTATE SECURITY GATE' },

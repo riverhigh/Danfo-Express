@@ -13,6 +13,7 @@ import {
   SMALL_STREET_DISTRICTS,
   findSmallStreetDistrictAt,
   getSmallStreetStatus,
+  isPointInsideRect,
 } from './smallStreets';
 
 export type RoadTileType =
@@ -301,8 +302,8 @@ export class RoadManager {
 
     this.sharedExpresswayPlaneGeo = new THREE.PlaneGeometry(28.0, RoadManager.TILE_SIZE);
     this.sharedSideStreetPlaneGeo = new THREE.PlaneGeometry(10.5, RoadManager.TILE_SIZE);
-    this.sharedCrossApronGeo = new THREE.PlaneGeometry(20, 24);
-    this.sharedRampApronGeo = new THREE.PlaneGeometry(18.5, 26.0);
+    this.sharedCrossApronGeo = new THREE.PlaneGeometry(14.0, 24);
+    this.sharedRampApronGeo = new THREE.PlaneGeometry(14.0, 26.0);
     this.sharedZebraGeo = new THREE.PlaneGeometry(0.85, 3.2);
     this.sharedBayHatchGeo = new THREE.PlaneGeometry(0.35, 4.2);
     this.sharedBaySlabGeo = new THREE.PlaneGeometry(5.2, 34.0);
@@ -382,6 +383,33 @@ export class RoadManager {
     return tex;
   }
 
+  private isSpecialCompoundZ(z: number, side: 'R' | 'L'): boolean {
+    if (side === 'R') {
+      // Ikeja Motor Park, BRT terminals, Gas Station 0, Houses, Agency, Mechanics, Gbagada Ramp, Airport Spur, Oshodi Market, Yaba Shortcut
+      if (z >= -55 && z <= 150) return true; // Motor Park + BRT 0
+      if (z >= 165 && z <= 255) return true; // NNPC Gas Station
+      if (z >= 350 && z <= 415) return true; // House 0
+      if (z >= 575 && z <= 625) return true; // Closed bridge ramp
+      if (z >= 820 && z <= 890) return true; // Housing agency
+      if (z >= 1125 && z <= 1195) return true; // Mechanic 1
+      if (z >= 1560 && z <= 2155) return true; // Airport spur + BRT 1 + Oshodi market
+      if (z >= 2260 && z <= 2390) return true; // Mechanic 2 + House 1
+      if (z >= 2940 && z <= 3480) return true; // Yaba backstreet
+      if (z >= 3570 && z <= 3630) return true; // House 3
+      return false;
+    } else {
+      // Kirikiri Jail, Mechanic 0, Boutique, Lounge, Gas 1, Police HQ, Zenith Bank, Flat House, Custom Shop, Gas 2, Lagos Lagoon
+      if (z >= 1975) return true; // Lagos Lagoon
+      if (z >= -45 && z <= 130) return true; // Kirikiri Jail + Mechanic 0
+      if (z >= 330 && z <= 665) return true; // Boutique + Lounge + Gas 1 + Police/LASTMA
+      if (z >= 915 && z <= 985) return true; // Zenith Bank
+      if (z >= 1315 && z <= 1375) return true; // House 2
+      if (z >= 1425 && z <= 1495) return true; // Alaba custom shop
+      if (z >= 1705 && z <= 1795) return true; // Gas 2
+      return false;
+    }
+  }
+
   /**
    * Determines the deterministic tile type for a given (gridX, gridZ) coordinate
    * so intersections, T-junctions, roundabouts, and market side streets align with our world!
@@ -394,40 +422,62 @@ export class RoadManager {
       if (centerZ >= 300 && centerZ <= 900) {
         return { type: 'MARKET_SIDE_STREET', streetName: 'Allen / Computer Village Market Alley' };
       }
-      if (centerZ >= 1250 && centerZ <= 1720) {
-        return { type: 'MARKET_SIDE_STREET', streetName: 'Ladipo / Mushin Olosa Market Street' };
+      if (centerZ >= 1200 && centerZ <= 1560) {
+        return { type: 'MARKET_SIDE_STREET', streetName: 'Ladipo / Mushin Spare-Parts Street' };
       }
-      if (centerZ > 1720 && centerZ <= 2200) {
+      if (centerZ >= 1700 && centerZ <= 2160) {
         return { type: 'MARKET_SIDE_STREET', streetName: 'Oshodi Central Market Street' };
       }
       if (centerZ >= 2450 && centerZ <= 2900) {
         return { type: 'MARKET_SIDE_STREET', streetName: 'Surulere / Bode Thomas Market Street' };
       }
-      if (centerZ >= 2950 && centerZ <= 3500) {
+      if (centerZ >= 2950 && centerZ <= 3480) {
         return { type: 'MARKET_SIDE_STREET', streetName: 'Yaba / Tejuosho Market Backstreet' };
       }
-      return { type: 'MARKET_SIDE_STREET', streetName: 'Lagos Inner Abeg Market Street (Right)' };
+      return { type: 'MARKET_SIDE_STREET', streetName: 'Lagos Mainland Inner Service Street' };
     }
 
     if (gridX > 0) {
       // Left-hand parallel market side street (+X, north of Lagos Lagoon 1980m only)
-      if (centerZ >= 600 && centerZ <= 1150) {
-        return { type: 'MARKET_SIDE_STREET', streetName: 'Toyin St / Opebi Market Alley' };
+      if (centerZ >= 650 && centerZ <= 920) {
+        return { type: 'MARKET_SIDE_STREET', streetName: 'Alausa / Oregun Service Lane' };
       }
-      return { type: 'MARKET_SIDE_STREET', streetName: 'Lagos Inner Abeg Market Street (Left)' };
+      if (centerZ > 920 && centerZ <= 1300) {
+        return { type: 'MARKET_SIDE_STREET', streetName: 'Opebi / Toyin Inner Service Lane' };
+      }
+      return { type: 'MARKET_SIDE_STREET', streetName: 'Lagos Mainland Left Service Lane' };
     }
 
     // Dedicated Bus Stop Pull-Off Bays aligned strictly with spaced DEFAULT_JUNCTIONS stops
-    if (gridZ === 6 || gridZ === 14 || gridZ === 21 || gridZ === 27 || gridZ === 48 || gridZ === 54 || gridZ === 67 || gridZ === 80) {
+    if (
+      gridZ === 6 ||
+      gridZ === 14 ||
+      gridZ === 21 ||
+      gridZ === 32 ||
+      gridZ === 38 ||
+      gridZ === 43 ||
+      gridZ === 54 ||
+      gridZ === 60 ||
+      gridZ === 67 ||
+      gridZ === 74 ||
+      gridZ === 80 ||
+      gridZ === 94 ||
+      gridZ === 105
+    ) {
       const bayNames: Record<number, string> = {
         6: 'Mangoro / Cement Bus Stop Bay',
         14: 'Ikeja Along Bus Stop Bay',
         21: 'Ikeja Underbridge Bus Stop Bay',
-        27: 'Allen Roundabout Bus Stop Bay',
-        48: 'Anthony Oke Bus Stop Bay',
+        32: 'Opebi Link / MMIA Turnoff Bay',
+        38: 'Oshodi Underbridge Terminal Bay',
+        43: 'Ilupeju Bypass Bus Stop Bay',
         54: 'Maryland Bus Stop Bay',
+        60: 'Obanikoro Bus Stop Bay',
         67: 'Palmgrove Bus Stop Bay',
+        74: 'Onipanu / Fadeyi Bus Stop Bay',
         80: 'Yaba Tech / Sabo Bus Stop Bay',
+        94: 'National Stadium Surulere Bay',
+        105: 'Mile 2 Expressway Bus Stop Bay',
       };
       return {
         type: 'BUS_STOP_BAY',
@@ -436,68 +486,71 @@ export class RoadManager {
     }
 
     // Main Corridor (gridX === 0): Mix of Straight Expressway, T-Junctions, 4-Way Intersections & Roundabouts
-    if (gridZ === 7 || gridZ === 16 || gridZ === 26 || gridZ === 36 || gridZ === 60) {
+    if (gridZ === 7 || gridZ === 25 || gridZ === 50 || gridZ === 62) {
       return {
         type: 'T_JUNCTION_RIGHT',
         streetName:
-          gridZ <= 16
-            ? 'Ikeja–Maryland T-Junction (Right Turnoff)'
-            : gridZ === 60
-            ? 'Yaba–Tejuosho Market T-Junction (Right Turnoff)'
-            : 'Mushin–Oshodi T-Junction (Right Turnoff)',
+          gridZ === 7
+            ? 'Allen / Computer Village T-Junction (Right Turnoff)'
+            : gridZ === 25
+            ? 'Ladipo Market T-Junction (Right Turnoff)'
+            : gridZ === 50
+            ? 'Surulere / Bode Thomas T-Junction (Right Turnoff)'
+            : 'Yaba–Tejuosho Market T-Junction (Right Turnoff)',
       };
     }
-    if (gridZ === 13 || gridZ === 22) {
+    if (gridZ === 15 || gridZ === 23) {
       return {
         type: 'T_JUNCTION_LEFT',
-        streetName: 'Alausa–Opebi T-Junction (Left Turnoff)',
+        streetName:
+          gridZ === 15
+            ? 'Alausa Secretariat T-Junction (Left Turnoff)'
+            : 'Opebi–Toyin Link T-Junction (Left Turnoff)',
       };
     }
-    if (gridZ === 11 || gridZ === 30 || gridZ === 50 || gridZ === 66) {
+    if (gridZ === 24 || gridZ === 56 || gridZ === 66 || gridZ === 76) {
       return {
         type: 'FOUR_WAY_INTERSECTION',
         streetName:
-          gridZ === 11
-            ? 'Allen 4-Way Crossroad Junction'
-            : gridZ === 30
-            ? 'Obanikoro / Palmgrove 4-Way Intersection'
-            : gridZ === 50
-            ? 'Onipanu / Fadeyi 4-Way Crossroad'
-            : 'Ojuelegba 4-Way Crossroad',
+          gridZ === 24
+            ? 'Ladipo / Papa Ajao 4-Way Crossroad'
+            : gridZ === 56
+            ? 'Maryland–Obanikoro 4-Way Crossroad'
+            : gridZ === 66
+            ? 'Palmgrove / Shomolu 4-Way Crossroad'
+            : 'Onipanu / Fadeyi 4-Way Crossroad',
       };
     }
-    if (gridZ === 18 || gridZ === 38 || gridZ === 72) {
+    if (gridZ === 27 || gridZ === 100) {
       return {
         type: 'ROUNDABOUT',
         streetName:
-          gridZ === 18
-            ? 'Maryland Independence Market Roundabout'
-            : gridZ === 38
-            ? 'Oshodi Central Interchange & Market Roundabout'
+          gridZ === 27
+            ? 'Allen Avenue Commercial Roundabout'
             : 'Costain Commercial Roundabout',
       };
     }
-    if (gridZ === 28 || gridZ === 62) {
+    if (gridZ === 48 || gridZ === 87) {
       return {
         type: 'EXPRESSWAY_INTERCHANGE',
         streetName:
-          gridZ === 28
-            ? 'Anthony Village / Gbagada Expressway Flyover Interchange'
-            : 'Ojuelegba / Stadium Major Flyover Interchange',
+          gridZ === 48
+            ? 'Anthony Oke Expressway Flyover Interchange'
+            : 'Ojuelegba Underbridge Flyover Interchange',
       };
     }
 
     // District naming along straight expressway tiles
     const districtName =
-      centerZ < 450
-        ? 'Agege Motor Rd / Ikeja Expressway'
-        : centerZ < 1100
-        ? 'Mobolaji Bank Anthony Way (Maryland)'
-        : centerZ < 1950
-        ? 'Oshodi–Apapa / Ikorodu Expressway'
-        : centerZ < 3100
-        ? 'Ikorodu Road (Palmgrove–Yaba Corridor)'
-        : 'Western Avenue / Costain–CMS Highway';
+      centerZ < 1750
+        ? 'Agege Motor Road • Ikeja Corridor'
+        : centerZ < 2050
+        ? 'Oshodi Expressway Interchange'
+        : centerZ < 3850
+        ? 'Ikorodu Road (Anthony–Maryland–Palmgrove–Onipanu)'
+        : centerZ < 4250
+        ? 'Ikorodu Road • Jibowu–Yaba Corridor'
+        : 'Funsho Williams (Western) Ave • Surulere–Costain';
 
     return { type: 'STRAIGHT_EXPRESSWAY', streetName: districtName };
   }
@@ -530,7 +583,7 @@ export class RoadManager {
       this.ensureTile(0, gz);
 
       // Spawn Right Market Side-Street tiles (-1) and Left Market Side-Street tiles (+1)
-      // strictly on land (no +X market tiles into Lagos Lagoon at z >= 1980 or when player is on Bridge/Island)
+      // strictly on non-compound road land (no side-street tiles inside Motor Park, Gas Stations, Districts, or Lagoon)
       const mainSpec = this.getTileSpec(0, gz);
       const inRightDistrict = SMALL_STREET_DISTRICTS.some(
         (d) => d.side === 'RIGHT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
@@ -538,25 +591,27 @@ export class RoadManager {
       const inLeftDistrict = SMALL_STREET_DISTRICTS.some(
         (d) => d.side === 'LEFT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
       );
+      const blockedRightCompound = this.isSpecialCompoundZ(centerZ, 'R');
+      const blockedLeftCompound = this.isSpecialCompoundZ(centerZ, 'L');
 
       const nearMainland = Math.abs(playerX) <= 32;
       const onRightCorridor =
         nearMainland &&
         !inRightDistrict &&
-        (playerX < -11.5 ||
+        !blockedRightCompound &&
+        ((playerX < -14.2 && !this.isSpecialCompoundZ(playerZ, 'R')) ||
           this.currentCorridor === 'RIGHT_MARKET_STREET' ||
           mainSpec.type === 'T_JUNCTION_RIGHT' ||
           mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
           mainSpec.type === 'ROUNDABOUT' ||
-          mainSpec.type === 'EXPRESSWAY_INTERCHANGE' ||
-          (centerZ >= 1720 && centerZ <= 2200) ||
-          (centerZ >= 2950 && centerZ <= 3500));
+          mainSpec.type === 'EXPRESSWAY_INTERCHANGE');
 
       const onLeftCorridor =
         nearMainland &&
-        centerZ < 1980 &&
+        centerZ < 1975 &&
         !inLeftDistrict &&
-        (playerX > 11.5 ||
+        !blockedLeftCompound &&
+        ((playerX > 14.2 && !this.isSpecialCompoundZ(playerZ, 'L')) ||
           this.currentCorridor === 'LEFT_MARKET_STREET' ||
           mainSpec.type === 'T_JUNCTION_LEFT' ||
           mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
@@ -578,10 +633,10 @@ export class RoadManager {
     if (activeDistrict) {
       activeGridX = activeDistrict.side === 'RIGHT' ? -1 : 1;
       this.currentCorridor = activeDistrict.side === 'RIGHT' ? 'RIGHT_MARKET_STREET' : 'LEFT_MARKET_STREET';
-    } else if (playerX < -14.6) {
+    } else if (playerX < -14.6 && !this.isSpecialCompoundZ(playerZ, 'R')) {
       activeGridX = -1;
       this.currentCorridor = 'RIGHT_MARKET_STREET';
-    } else if (playerX > 14.6) {
+    } else if (playerX > 14.6 && !this.isSpecialCompoundZ(playerZ, 'L')) {
       activeGridX = 1;
       this.currentCorridor = 'LEFT_MARKET_STREET';
     } else {
@@ -813,6 +868,22 @@ export class RoadManager {
     const tileLen = RoadManager.TILE_SIZE;
     const seed = Math.abs(gridZ * 37 + gridX * 13);
 
+    const isBlockedLampPos = (wx: number, wz: number): boolean => {
+      if (SMALL_STREET_DISTRICTS.some((d) => d.rects.some((r) => isPointInsideRect(wx, wz, r, -2.0)))) {
+        return true;
+      }
+      if (wx < -14 && wz >= 1705 && wz <= 2155) {
+        if (Math.abs(wx - -22.5) < 6.5) return true;
+        if (Math.abs(wz - 1720) < 15 || Math.abs(wz - 1900) < 15 || Math.abs(wz - 2140) < 15) return true;
+      }
+      if (wx < -14 && wz >= 2945 && wz <= 3475) {
+        if (Math.abs(wx - -22.5) < 6.5) return true;
+        if (Math.abs(wz - 2960) < 15 || Math.abs(wz - 3300) < 15 || Math.abs(wz - 3460) < 15) return true;
+      }
+      if (wx < -14 && wz >= 1585 && wz <= 1700) return true;
+      return false;
+    };
+
     const addTileLamp = (
       localX: number,
       baseY: number,
@@ -822,6 +893,10 @@ export class RoadManager {
       poolZ: number,
       widePool: boolean = true
     ) => {
+      const wx = worldX + localX;
+      const wz = worldZ + localZ;
+      if (baseY < 1.0 && isBlockedLampPos(wx, wz)) return;
+
       const pole = new THREE.Mesh(this.sharedLampPoleGeo, this.sharedLampPoleMat);
       pole.position.set(localX, baseY + 4.6, localZ);
       const arm = new THREE.Mesh(this.sharedLampArmGeo, this.sharedLampPoleMat);
@@ -853,13 +928,13 @@ export class RoadManager {
       });
     };
 
-    // Base raycastable road surface mesh (28m wide two-way expressway)
+    // Base raycastable road surface mesh (gridX=0 tucked slightly under roadSegments at y=-0.02 to prevent Z-fighting patches!)
     const roadSurfaceMesh = new THREE.Mesh(
       gridX === 0 ? this.sharedExpresswayPlaneGeo : this.sharedSideStreetPlaneGeo,
       gridX === 0 ? this.sharedAsphaltMat : this.sharedSideStreetMat
     );
     roadSurfaceMesh.rotation.x = -Math.PI / 2;
-    roadSurfaceMesh.position.y = gridX === 0 ? 0.008 : 0.032;
+    roadSurfaceMesh.position.y = gridX === 0 ? -0.02 : 0.032;
     group.add(roadSurfaceMesh);
 
     if (gridX === 0) {
@@ -870,22 +945,22 @@ export class RoadManager {
         // Open median: double-yellow lines in road segments allow U-turns and crossing to opposite lane
       } else if (type === 'T_JUNCTION_RIGHT' || type === 'T_JUNCTION_LEFT') {
         const dirSign = type === 'T_JUNCTION_RIGHT' ? -1 : 1;
-        // Intersecting Side-Street Apron Slab
+        // Intersecting Side-Street Apron Slab strictly outside |x| >= 14.0
         const connector = new THREE.Mesh(
-          new THREE.PlaneGeometry(20, 22),
+          new THREE.PlaneGeometry(14, 22),
           this.sharedSideStreetMat
         );
         connector.rotation.x = -Math.PI / 2;
-        connector.position.set(dirSign * 16.5, 0.035, 0);
+        connector.position.set(dirSign * 21.0, 0.032, 0);
         group.add(connector);
 
         // Satellite Mini-Map Layer-1 Turnoff Strip
         const mmConnector = new THREE.Mesh(
-          new THREE.PlaneGeometry(18, 6),
+          new THREE.PlaneGeometry(14, 6),
           this.sharedGreenMMMat
         );
         mmConnector.rotation.x = -Math.PI / 2;
-        mmConnector.position.set(dirSign * 16.5, 0.28, 0);
+        mmConnector.position.set(dirSign * 21.0, 0.28, 0);
         mmConnector.layers.set(1);
         group.add(mmConnector);
 
@@ -925,7 +1000,7 @@ export class RoadManager {
         // Register with active 3D Traffic Light System
         this.trafficLights.registerJunction(key, streetName, worldZ, 14, 3, 14);
 
-        // 4-Way Crossroad Aprons (skip +X Lagoon side at z >= 1980)
+        // 4-Way Crossroad Aprons strictly outside |x| >= 14.0 (skip +X Lagoon side at z >= 1980)
         const dirSigns = isLagoonEast ? [-1] : [-1, 1];
         dirSigns.forEach((dirSign) => {
           const crossArm = new THREE.Mesh(
@@ -933,15 +1008,15 @@ export class RoadManager {
             this.sharedSideStreetMat
           );
           crossArm.rotation.x = -Math.PI / 2;
-          crossArm.position.set(dirSign * 17.5, 0.035, 0);
+          crossArm.position.set(dirSign * 21.0, 0.032, 0);
           group.add(crossArm);
 
           const mmCross = new THREE.Mesh(
-            new THREE.PlaneGeometry(18, 6.5),
+            new THREE.PlaneGeometry(14, 6.5),
             this.sharedCyanMMMat
           );
           mmCross.rotation.x = -Math.PI / 2;
-          mmCross.position.set(dirSign * 17.5, 0.28, 0);
+          mmCross.position.set(dirSign * 21.0, 0.28, 0);
           mmCross.layers.set(1);
           group.add(mmCross);
 
@@ -986,13 +1061,13 @@ export class RoadManager {
         // Keke Marwas — free-flowing roundabout (no phantom traffic light stop!)
         // ==========================================================
 
-        // 1. Roundabout Asphalt Apron Slab proportioned cleanly inside 28m road
+        // 1. Roundabout Asphalt Apron Slab proportioned cleanly inside 28m road (zero overhang)
         const ringApron = new THREE.Mesh(
-          new THREE.PlaneGeometry(32.0, 36.0),
+          new THREE.PlaneGeometry(28.0, 36.0),
           this.sharedAsphaltMat
         );
         ringApron.rotation.x = -Math.PI / 2;
-        ringApron.position.y = 0.012;
+        ringApron.position.y = 0.009;
         group.add(ringApron);
 
         // 2. Proportional Center Green Grass Island (3.1m radius leaves ~11m drivable circulation lane on each side)
@@ -1260,14 +1335,15 @@ export class RoadManager {
         carMesh.position.set(8.5, bridgeHeight + 1.2, 2.2);
         group.add(carMesh);
 
-        // 4. Ground-Level Curving On-Ramps and Off-Ramps (Connecting to service lanes)
+        // 4. Ground-Level Curving On-Ramps and Off-Ramps (Connecting to service lanes cleanly outside |x|>=14)
         [-1, 1].forEach((dirSign) => {
+          if (worldZ >= 1975 && dirSign > 0) return;
           const rampApron = new THREE.Mesh(
             this.sharedRampApronGeo,
             this.sharedSideStreetMat
           );
           rampApron.rotation.x = -Math.PI / 2;
-          rampApron.position.set(dirSign * 17.5, 0.035, 0);
+          rampApron.position.set(dirSign * 21.0, 0.032, 0);
           group.add(rampApron);
 
           turnoffBoxes.push({

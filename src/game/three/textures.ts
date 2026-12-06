@@ -696,7 +696,7 @@ export function createHighwayGantrySignTexture(
   ctx.fillText('↑ ' + mainDest, 512, 110);
   ctx.font = 'bold 22px sans-serif';
   ctx.fillStyle = '#e2e8f0';
-  ctx.fillText('LAGOS–IBADAN EXPRESSWAY CORRIDOR • TOLL FREE', 512, 155);
+  ctx.fillText('LAGOS MAINLAND EXPRESSWAY CORRIDOR • FREEWAY', 512, 155);
 
   // Right Section (Exit right)
   ctx.textAlign = 'right';

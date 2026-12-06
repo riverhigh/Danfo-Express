@@ -247,12 +247,12 @@ export function getDistrictForJunction(j: JunctionStop): {
     return { district: 'Maryland / Anthony • Mainland', areaGroup: 'MAINLAND' };
   }
   if (z < 3800) {
-    return { district: 'Ketu / Mushin • Mainland', areaGroup: 'MAINLAND' };
+    return { district: 'Obanikoro / Palmgrove • Mainland', areaGroup: 'MAINLAND' };
   }
   if (z < 4600) {
-    return { district: 'Yaba / Surulere • Mainland', areaGroup: 'MAINLAND' };
+    return { district: 'Yaba / Ojuelegba • Mainland', areaGroup: 'MAINLAND' };
   }
-  return { district: 'Ojuelegba / Costain • Mainland', areaGroup: 'MAINLAND' };
+  return { district: 'Surulere / Costain • Mainland', areaGroup: 'MAINLAND' };
 }
 
 function makeShortStopLabel(name: string): string {
@@ -667,11 +667,11 @@ export function buildLiveTrafficSegments(isNightTrip?: boolean, worldMinutes?: n
       points: [{ x: 0, z: 2640 }, { x: 0, z: 3080 }],
       level: 'MODERATE',
     },
-    { id: 'tr-palmgrove-yaba', label: 'Palmgrove – Yaba Tech', points: [{ x: 0, z: 3080 }, { x: 0, z: 4450 }], level: 'CLEAR' },
+    { id: 'tr-palmgrove-yaba', label: 'Obanikoro – Palmgrove – Yaba', points: [{ x: 0, z: 3080 }, { x: 0, z: 4250 }], level: 'CLEAR' },
     {
       id: 'tr-ojuelegba',
-      label: 'Ojuelegba – Costain Hold-Up',
-      points: [{ x: 0, z: 4450 }, { x: 0, z: 5080 }],
+      label: 'Ojuelegba – Surulere – Costain',
+      points: [{ x: 0, z: 4250 }, { x: 0, z: 5080 }],
       level: isMorningRush || isEveningRush ? 'HEAVY' : 'MODERATE',
     },
     { id: 'tr-mile2', label: 'Costain – Mile 2', points: [{ x: 0, z: 5080 }, { x: 0, z: 5380 }], level: 'CLEAR' },

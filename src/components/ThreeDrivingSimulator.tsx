@@ -4827,6 +4827,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               isPouringJerrycan: isPouringJerrycanRef.current,
               isStoryMode: Boolean(currentGameState.tutorialSafehouse?.active),
               rushHourMode: computeRushHourMode(worldMinutesRef.current),
+              worldMinutes: worldMinutesRef.current,
               activeGpsTarget: useDanfoStore.getState().activeGpsTarget,
               isRaining: weatherStateRef.current.isRaining,
               rainIntensity: weatherStateRef.current.rainIntensity,

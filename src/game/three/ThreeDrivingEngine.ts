@@ -103,6 +103,7 @@ export interface SceneUpdateParams {
   isPouringJerrycan?: boolean;
   isStoryMode?: boolean;
   rushHourMode?: 'MORNING_ISLAND' | 'EVENING_MAINLAND' | 'NONE';
+  worldMinutes?: number;
   activeGpsTarget?: { id: string; name: string; x: number; z: number } | null;
   isRaining?: boolean;
   rainIntensity?: number;
@@ -309,6 +310,10 @@ export class ThreeDrivingEngine {
   private skyLight!: THREE.HemisphereLight;
   private skyDomeMesh: THREE.Mesh | null = null;
   private skyDomeMat: THREE.ShaderMaterial | null = null;
+  private sunGroup: THREE.Group | null = null;
+  private moonGroup: THREE.Group | null = null;
+  private celestialSunDir: THREE.Vector3 = new THREE.Vector3(0.32, 0.72, 0.61).normalize();
+  private celestialMoonDir: THREE.Vector3 = new THREE.Vector3(-0.32, 0.54, 0.78).normalize();
   private npcBeamGeo: THREE.CylinderGeometry | null = null;
   private npcBeamMat: THREE.MeshBasicMaterial | null = null;
   private npcPoolGeo: THREE.PlaneGeometry | null = null;
@@ -2021,6 +2026,31 @@ export class ThreeDrivingEngine {
       };
     }
 
+    // Keep special roadside compounds cleanly labeled (or null) instead of Market Side Street
+    const isSpecialCompound =
+      (x < -14.2 &&
+        ((z >= -55 && z <= 150) || // Ikeja Motor Park & Oshodi BRT 0
+          (z >= 165 && z <= 255) || // NNPC Gas 0
+          (z >= 350 && z <= 415) || // House 0
+          (z >= 575 && z <= 625) || // Closed bridge ramp
+          (z >= 820 && z <= 890) || // Housing agency
+          (z >= 1125 && z <= 1195) || // Mechanic 1
+          (z >= 1775 && z <= 1890) || // BRT 1
+          (z >= 2260 && z <= 2390) || // Mechanic 2 & House 1
+          (z >= 3570 && z <= 3630))) || // House 3
+      (x > 14.2 &&
+        ((z >= -45 && z <= 130) || // Kirikiri Jail & Mechanic 0
+          (z >= 330 && z <= 665) || // Boutique, Lounge, Gas 1, Police/LASTMA
+          (z >= 915 && z <= 985) || // Zenith Bank
+          (z >= 1315 && z <= 1375) || // House 2
+          (z >= 1425 && z <= 1495) || // Custom car shop
+          (z >= 1705 && z <= 1795) || // Gas 2
+          z >= 1975)); // Third Mainland Bridge & Island
+
+    if (isSpecialCompound) {
+      return null;
+    }
+
     const matched = ThreeDrivingEngine.SHORTCUT_CORRIDORS.find(
       (sc) =>
         z >= sc.startZ - 15 &&
@@ -2382,6 +2412,106 @@ export class ThreeDrivingEngine {
     this.skyDomeMesh.renderOrder = -10;
     this.scene.add(this.skyDomeMesh);
 
+    // 3D Sun & Moon Celestial Bodies (positioned clearly inside skyDome ahead of Lagos horizon)
+    const makeGlowTexture = (innerRgba: string, midRgba: string) => {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+        g.addColorStop(0, innerRgba);
+        g.addColorStop(0.35, midRgba);
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 128, 128);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const makeMoonSurfaceTexture = () => {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillRect(0, 0, 128, 128);
+        const craters: Array<[number, number, number, string]> = [
+          [42, 46, 16, 'rgba(148,163,184,0.45)'],
+          [84, 38, 12, 'rgba(148,163,184,0.38)'],
+          [66, 76, 20, 'rgba(100,116,139,0.34)'],
+          [32, 86, 10, 'rgba(148,163,184,0.4)'],
+          [94, 82, 13, 'rgba(148,163,184,0.42)'],
+        ];
+        craters.forEach(([cx, cy, cr, col]) => {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    this.sunGroup = new THREE.Group();
+    const sunDisc = new THREE.Mesh(
+      new THREE.SphereGeometry(skyRadius * 0.044, 20, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfff8c5, fog: false, toneMapped: false })
+    );
+    sunDisc.frustumCulled = false;
+    sunDisc.renderOrder = -8;
+    const sunHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: makeGlowTexture('rgba(255,248,195,0.88)', 'rgba(253,224,71,0.34)'),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+        toneMapped: false,
+      })
+    );
+    sunHalo.scale.set(skyRadius * 0.24, skyRadius * 0.24, 1);
+    sunHalo.frustumCulled = false;
+    sunHalo.renderOrder = -9;
+    this.sunGroup.add(sunDisc, sunHalo);
+    this.sunGroup.frustumCulled = false;
+    this.scene.add(this.sunGroup);
+
+    this.moonGroup = new THREE.Group();
+    const moonDisc = new THREE.Mesh(
+      new THREE.SphereGeometry(skyRadius * 0.036, 20, 16),
+      new THREE.MeshBasicMaterial({
+        map: makeMoonSurfaceTexture(),
+        color: 0xf8fafc,
+        fog: false,
+        toneMapped: false,
+      })
+    );
+    moonDisc.frustumCulled = false;
+    moonDisc.renderOrder = -8;
+    const moonHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: makeGlowTexture('rgba(226,232,240,0.65)', 'rgba(148,163,184,0.22)'),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+        toneMapped: false,
+      })
+    );
+    moonHalo.scale.set(skyRadius * 0.16, skyRadius * 0.16, 1);
+    moonHalo.frustumCulled = false;
+    moonHalo.renderOrder = -9;
+    this.moonGroup.add(moonDisc, moonHalo);
+    this.moonGroup.visible = false;
+    this.moonGroup.frustumCulled = false;
+    this.scene.add(this.moonGroup);
+
     // Pooled dynamic PointLights for real-time night road streetlamps & oncoming/nearby NPC headlights
     this.streetLampPointLights = [];
     const lampPoolCount = this.isAndroid || this.isSoftwareGl ? 3 : 8;
@@ -2470,19 +2600,19 @@ export class ThreeDrivingEngine {
     if (isNight) {
       this.applyAtmosphereColors(true, this.currentRainIntensity);
       this.headLights.forEach((spot) => {
-        spot.intensity = 44;
+        spot.intensity = 56;
       });
       if (this.headLightRoadFill) {
-        this.headLightRoadFill.intensity = 10;
+        this.headLightRoadFill.intensity = 3.2;
       }
       this.headLightBeams.forEach((beam) => {
         const mat = beam.material as THREE.MeshBasicMaterial;
-        mat.opacity = 0.020;
+        mat.opacity = 0.026;
         beam.visible = true;
       });
       if (this.headLightPoolMesh) {
         const pMat = this.headLightPoolMesh.material as THREE.MeshBasicMaterial;
-        pMat.opacity = 0.08;
+        pMat.opacity = 0.16;
         this.headLightPoolMesh.visible = true;
       }
       this.trafficNightGroups.forEach((g) => {
@@ -2544,38 +2674,93 @@ export class ThreeDrivingEngine {
     }
   }
 
+  private updateSkyCelestials(worldMinutes?: number) {
+    const mins = typeof worldMinutes === 'number' && Number.isFinite(worldMinutes)
+      ? ((worldMinutes % 1440) + 1440) % 1440
+      : this.isNightMode
+      ? 1350
+      : 690;
+
+    // Sun arcs across visible forward Lagos sky during daytime (06:00 -> 18:30)
+    const dayProgress = Math.max(0, Math.min(1, (mins - 360) / 750));
+    const sunAz = (0.5 - dayProgress) * 1.45; // East -> Overhead -> West
+    const sunElev = 0.28 + Math.sin(dayProgress * Math.PI) * 0.56;
+    const sunHoriz = Math.cos(sunElev);
+    this.celestialSunDir
+      .set(Math.sin(sunAz) * sunHoriz, Math.sin(sunElev), Math.cos(sunAz) * sunHoriz * 0.85 + 0.25)
+      .normalize();
+
+    // Moon arcs gracefully across visible forward sky during night (18:30 -> 06:00)
+    const nightMins = mins >= 1080 ? mins - 1080 : mins + 360; // 0..720
+    const nightProgress = Math.max(0, Math.min(1, nightMins / 720));
+    const moonAz = (nightProgress - 0.5) * 1.25;
+    const moonElev = 0.30 + Math.sin(nightProgress * Math.PI) * 0.38;
+    const moonHoriz = Math.cos(moonElev);
+    this.celestialMoonDir
+      .set(Math.sin(moonAz) * moonHoriz, Math.sin(moonElev), Math.cos(moonAz) * moonHoriz * 0.88 + 0.28)
+      .normalize();
+
+    const activeDir = this.isNightMode ? this.celestialMoonDir : this.celestialSunDir;
+    if (this.skyDomeMat) {
+      this.skyDomeMat.uniforms.uSunDir.value.copy(activeDir);
+    }
+    if (this.sunLight) {
+      this.sunLight.position.set(activeDir.x * 80, Math.max(24, activeDir.y * 80), activeDir.z * 80);
+    }
+    const skyRadius = this.isAndroid ? 250 : 420;
+    const orbitDist = skyRadius * 0.88;
+    const baseCam = this.skyDomeMesh ? this.skyDomeMesh.position : this.camera.position;
+
+    if (this.sunGroup) {
+      this.sunGroup.visible = !this.isNightMode && this.currentRainIntensity < 0.72;
+      this.sunGroup.position.set(
+        baseCam.x + this.celestialSunDir.x * orbitDist,
+        baseCam.y + this.celestialSunDir.y * orbitDist,
+        baseCam.z + this.celestialSunDir.z * orbitDist
+      );
+    }
+    if (this.moonGroup) {
+      this.moonGroup.visible = this.isNightMode && this.currentRainIntensity < 0.8;
+      this.moonGroup.position.set(
+        baseCam.x + this.celestialMoonDir.x * orbitDist,
+        baseCam.y + this.celestialMoonDir.y * orbitDist,
+        baseCam.z + this.celestialMoonDir.z * orbitDist
+      );
+    }
+  }
+
   private applyAtmosphereColors(isNight: boolean, rainIntensity: number) {
     const r = Math.max(0, Math.min(1, rainIntensity));
     if (isNight) {
-      const bg = new THREE.Color(0x111c36).lerp(new THREE.Color(0x091022), r * 0.65);
-      const fogCol = new THREE.Color(0x162544).lerp(new THREE.Color(0x0c1528), r * 0.7);
+      const bg = new THREE.Color(0x030712).lerp(new THREE.Color(0x02050c), r * 0.7);
+      const fogCol = new THREE.Color(0x070d1d).lerp(new THREE.Color(0x040812), r * 0.75);
       this.scene.background = bg;
-      this.scene.fog = new THREE.FogExp2(fogCol.getHex(), (this.isAndroid ? 0.004 : 0.0031) + r * 0.0022);
+      this.scene.fog = new THREE.FogExp2(fogCol.getHex(), (this.isAndroid ? 0.0048 : 0.0038) + r * 0.0024);
       if (this.renderer) {
-        this.renderer.toneMappingExposure = 1.14 - r * 0.08;
+        this.renderer.toneMappingExposure = 0.88 - r * 0.08;
       }
       if (this.scene.environment) {
-        this.scene.environmentIntensity = 0.6 - r * 0.15;
+        this.scene.environmentIntensity = 0.09 - r * 0.04;
       }
       if (this.skyDomeMat) {
-        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x040b1e).lerp(new THREE.Color(0x030712), r);
-        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x0b1a3a).lerp(new THREE.Color(0x091124), r);
-        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x1b2e56).lerp(new THREE.Color(0x111c34), r);
-        this.skyDomeMat.uniforms.uSunColor.value.setHex(0xdbeafe);
-        this.skyDomeMat.uniforms.uSunStrength.value = 0.34 * (1 - r * 0.75);
+        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x01040c).lerp(new THREE.Color(0x010207), r);
+        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x040b1d).lerp(new THREE.Color(0x030712), r);
+        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x0d1832).lerp(new THREE.Color(0x080f20), r);
+        this.skyDomeMat.uniforms.uSunColor.value.setHex(0xe2e8f0);
+        this.skyDomeMat.uniforms.uSunStrength.value = 0.22 * (1 - r * 0.75);
       }
       if (this.ambientLight) {
-        this.ambientLight.color.setHex(0x94a3b8);
-        this.ambientLight.intensity = 0.68 - r * 0.12;
+        this.ambientLight.color.setHex(0x334155);
+        this.ambientLight.intensity = 0.16 - r * 0.04;
       }
       if (this.sunLight) {
-        this.sunLight.color.setHex(0xdbeafe);
-        this.sunLight.intensity = 0.9 - r * 0.35;
+        this.sunLight.color.setHex(0x93c5fd);
+        this.sunLight.intensity = 0.26 - r * 0.10;
       }
       if (this.skyLight) {
-        this.skyLight.color.setHex(0x64748b);
-        this.skyLight.groundColor.setHex(0x1e293b);
-        this.skyLight.intensity = 0.65 - r * 0.12;
+        this.skyLight.color.setHex(0x1e3a5f);
+        this.skyLight.groundColor.setHex(0x050811);
+        this.skyLight.intensity = 0.18 - r * 0.04;
       }
     } else {
       const bg = new THREE.Color(0x0ea5e9).lerp(new THREE.Color(0x475569), r * 0.85);
@@ -2713,7 +2898,7 @@ export class ThreeDrivingEngine {
       { x: -15.2, y: 0.22, z: 1602.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 1600 },
       { x: -15.2, y: 0.22, z: 2402.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 2400 },
       { x: -15.2, y: 0.22, z: 4002.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 4000 },
-      { x: -15.2, y: 0.22, z: 4702.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 4700 },
+      { x: -15.2, y: 0.22, z: 4352.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 4350 },
     ];
 
     specs.forEach((sp, idx) => {
@@ -2799,8 +2984,8 @@ export class ThreeDrivingEngine {
     const sharedGantryPillarGeo = new THREE.CylinderGeometry(0.24, 0.28, 13.8, 10);
     const sharedGantrySignGeo = new THREE.BoxGeometry(22, 3.0, 0.35);
     const sharedGantrySignTex = createSignboardTexture(
-      'LAGOS–IBADAN EXPRESSWAY',
-      'IKEJA → OSHODI → YABA → CMS',
+      'LAGOS MAINLAND CORRIDOR',
+      'IKEJA • OSHODI • IKORODU RD • WESTERN AVE',
       '#047857'
     );
     const sharedGantrySignMat = new THREE.MeshStandardMaterial({ map: sharedGantrySignTex, roughness: 0.35 });
@@ -3123,6 +3308,26 @@ export class ThreeDrivingEngine {
     // ================================================
     // STARTING MOTOR PARK, KIRIKIRI JAIL HOUSE, INTERSECTIONS & LANDMARKS
     // ================================================
+    // Continuous Mainland & Island Urban Ground Terrain Slabs (eliminates exposed blue sky voids beside roads/curbs)
+    const urbanGroundMat = new THREE.MeshStandardMaterial({
+      color: 0x28292e,
+      roughness: 0.96,
+      metalness: 0.02,
+    });
+    const westGround = new THREE.Mesh(new THREE.PlaneGeometry(400, 5700), urbanGroundMat);
+    westGround.rotation.x = -Math.PI / 2;
+    westGround.position.set(-214, -0.06, 2700);
+    westGround.receiveShadow = true;
+    const eastNorthGround = new THREE.Mesh(new THREE.PlaneGeometry(300, 2145), urbanGroundMat);
+    eastNorthGround.rotation.x = -Math.PI / 2;
+    eastNorthGround.position.set(164, -0.06, 922);
+    eastNorthGround.receiveShadow = true;
+    const islandGround = new THREE.Mesh(new THREE.PlaneGeometry(200, 500), urbanGroundMat);
+    islandGround.rotation.x = -Math.PI / 2;
+    islandGround.position.set(162, -0.04, 5810);
+    islandGround.receiveShadow = true;
+    this.scene.add(westGround, eastNorthGround, islandGround);
+
     this.buildBusPark();
     this.buildJailHouse();
     this.buildSmallStreetDistricts();
@@ -3191,6 +3396,21 @@ export class ThreeDrivingEngine {
     SMALL_STREET_DISTRICTS.forEach((d) => {
       const group = new THREE.Group();
       const sideSign = d.side === 'RIGHT' ? -1 : 1;
+      const distGroundMat = new THREE.MeshStandardMaterial({ color: 0x242529, roughness: 0.96 });
+
+      // 0. Full Neighborhood Ground Apron (covers sideSign*14 .. sideSign*(outerAbsX+26) so zero sky gaps appear!)
+      const padW = d.outerAbsX + 12;
+      const padLen = d.maxZ - d.minZ + 32;
+      const padCenterX = sideSign * (14 + padW / 2);
+      const padCenterZ = (d.minZ + d.maxZ) / 2;
+      const padSlab = new THREE.Mesh(new THREE.PlaneGeometry(padW, padLen), distGroundMat);
+      padSlab.rotation.x = -Math.PI / 2;
+      padSlab.position.set(padCenterX, 0.008, padCenterZ);
+      padSlab.receiveShadow = true;
+      group.add(padSlab);
+
+      const isBlockedByAnyStreet = (px: number, pz: number, margin: number = -1.7) =>
+        d.rects.some((anyR) => isPointInsideRect(px, pz, anyR, margin));
 
       // 1. Ground Asphalt Rectangles, Painted Curbs, Sidewalks, Streetlamps & Center Lane Dashes
       d.rects.forEach((r) => {
@@ -3210,55 +3430,77 @@ export class ThreeDrivingEngine {
 
         if (r.kind !== 'DEAD_END') {
           if (w > len) {
-            // East-West street: add top/bottom sidewalk curbs, dashes & night streetlamps
+            // East-West street: add center dashes, safe segmented curbs/sidewalks & non-obstructing streetlamps
             for (let x = r.minX + 5; x < r.maxX - 4; x += 9) {
               const dash = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 0.22), yellowLineMat);
               dash.rotation.x = -Math.PI / 2;
               dash.position.set(x, 0.036, cz);
               group.add(dash);
             }
-            if (r.kind !== 'INTERSECTION' && w > 24) {
-              [r.minZ - 0.35, r.maxZ + 0.35].forEach((czEdge) => {
-                const curb = new THREE.Mesh(new THREE.BoxGeometry(Math.max(4, w - 16), 0.16, 0.55), curbMat);
-                curb.position.set(cx, 0.08, czEdge);
-                group.add(curb);
+            for (let sx = r.minX + 3; sx <= r.maxX - 3; sx += 6) {
+              [
+                { edgeZ: r.minZ - 0.35, walkZ: r.minZ - 1.55 },
+                { edgeZ: r.maxZ + 0.35, walkZ: r.maxZ + 1.55 },
+              ].forEach(({ edgeZ, walkZ }) => {
+                if (Math.abs(sx) < 15.0) return;
+                if (isBlockedByAnyStreet(sx, walkZ, -2.5)) return;
+                const curb = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.16, 0.55), curbMat);
+                curb.position.set(sx, 0.08, edgeZ);
+                const walkway = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.11, 1.9), sidewalkMat);
+                walkway.position.set(sx, 0.055, walkZ);
+                group.add(curb, walkway);
               });
             }
             if (w >= 16) {
               for (let lx = r.minX + 10; lx <= r.maxX - 8; lx += 30) {
-                const lampZ = r.minZ - 0.9;
-                this.addStreetLampFixture(group, lx, 0, lampZ, 0, lx, cz, false, { x: lx, y: 9.8, z: lampZ });
+                if (Math.abs(lx) <= 16.0) continue;
+                const candidateZ1 = r.minZ - 0.95;
+                const candidateZ2 = r.maxZ + 0.95;
+                if (!isBlockedByAnyStreet(lx, candidateZ1, -1.8)) {
+                  this.addStreetLampFixture(group, lx, 0, candidateZ1, 0, lx, cz, false, { x: lx, y: 9.8, z: candidateZ1 });
+                } else if (!isBlockedByAnyStreet(lx, candidateZ2, -1.8)) {
+                  this.addStreetLampFixture(group, lx, 0, candidateZ2, 0, lx, cz, false, { x: lx, y: 9.8, z: candidateZ2 });
+                }
               }
             }
           } else {
-            // North-South street: add raised sidewalk strips + streetlamps along corridor
+            // North-South street: add raised sidewalk strips + non-obstructing streetlamps along corridor
             for (let z = r.minZ + 5; z < r.maxZ - 4; z += 9) {
               const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 4.5), yellowLineMat);
               dash.rotation.x = -Math.PI / 2;
               dash.position.set(cx, 0.036, z);
               group.add(dash);
             }
-            if (len > 36) {
-              [r.minX - 0.45, r.maxX + 0.45].forEach((cxEdge, edgeIdx) => {
-                const curb = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.16, len - 18), curbMat);
-                curb.position.set(cxEdge, 0.08, cz);
-                const walkway = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.11, len - 18), sidewalkMat);
-                walkway.position.set(cxEdge + (edgeIdx === 0 ? -1.3 : 1.3), 0.055, cz);
+            for (let sz = r.minZ + 3; sz <= r.maxZ - 3; sz += 6) {
+              [
+                { edgeX: r.minX - 0.4, walkX: r.minX - 1.65 },
+                { edgeX: r.maxX + 0.4, walkX: r.maxX + 1.65 },
+              ].forEach(({ edgeX, walkX }) => {
+                if (Math.abs(walkX) < 14.5) return;
+                if (isBlockedByAnyStreet(walkX, sz, -2.5)) return;
+                const curb = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.16, 5.8), curbMat);
+                curb.position.set(edgeX, 0.08, sz);
+                const walkway = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.11, 5.8), sidewalkMat);
+                walkway.position.set(walkX, 0.055, sz);
                 group.add(curb, walkway);
               });
-
+            }
+            if (len > 30) {
               for (let lz = r.minZ + 20; lz <= r.maxZ - 18; lz += 34) {
-                const lampX = r.minX - 0.85;
-                this.addStreetLampFixture(group, lampX, 0, lz, 1, cx, lz, false, { x: lampX + 1.5, y: 9.8, z: lz });
+                const lampX1 = r.minX - 0.9;
+                const lampX2 = r.maxX + 0.9;
+                if (Math.abs(lampX1) > 15.5 && !isBlockedByAnyStreet(lampX1, lz, -1.8)) {
+                  this.addStreetLampFixture(group, lampX1, 0, lz, 1, cx, lz, false, { x: lampX1 + 1.4, y: 9.8, z: lz });
+                } else if (Math.abs(lampX2) > 15.5 && !isBlockedByAnyStreet(lampX2, lz, -1.8)) {
+                  this.addStreetLampFixture(group, lampX2, 0, lz, -1, cx, lz, false, { x: lampX2 - 1.4, y: 9.8, z: lz });
+                }
               }
-            } else if (len >= 12) {
-              this.addStreetLampFixture(group, r.minX - 0.6, 0, cz, 1, cx, cz, false, { x: cx, y: 9.8, z: cz });
             }
           }
         }
       });
 
-      // 2. Entry & Exit Directional Glowing Chevrons + Festive Entry String Lights
+      // 2. Entry & Exit Directional Glowing Chevrons
       [13.5, 19.5, 25.5].forEach((absX, idx) => {
         const inChev = new THREE.Mesh(
           new THREE.ConeGeometry(0.85, 2.0, 3),
@@ -3279,7 +3521,7 @@ export class ThreeDrivingEngine {
         group.add(outChev);
       });
 
-      // 3. Directional Street Signboards
+      // 3. Directional Street Signboards (posts guaranteed outside all street rects)
       d.signs.forEach((s) => {
         const tex = createSignboardTexture(s.title, s.subtitle, s.color);
         const board = new THREE.Mesh(
@@ -3290,37 +3532,51 @@ export class ThreeDrivingEngine {
         board.rotation.y = s.rotY;
         group.add(board);
 
-        const post = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.14, 0.16, 5.0, 8),
-          wallMat
-        );
-        post.position.set(s.x, 2.5, s.z);
-        group.add(post);
+        if (!isBlockedByAnyStreet(s.x, s.z, -0.4)) {
+          const post = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.14, 0.16, 5.0, 8),
+            wallMat
+          );
+          post.position.set(s.x, 2.5, s.z);
+          group.add(post);
+        }
       });
 
-      // 4. Dead-End Barricades & Warning Signs
+      // 4. Full-Width Dead-End Barricades, Gate Walls & Warning Signs
       d.deadEnds.forEach((de) => {
         const deSignTex = createSignboardTexture(de.label, 'REVERSE OR TURN AROUND', '#b91c1c');
         const deBoard = new THREE.Mesh(
-          new THREE.BoxGeometry(7.5, 1.6, 0.28),
+          new THREE.BoxGeometry(8.8, 1.8, 0.28),
           new THREE.MeshStandardMaterial({ map: deSignTex, roughness: 0.35 })
         );
-        deBoard.position.set(de.x, 2.8, de.z);
+        deBoard.position.set(de.x, 3.0, de.z);
         deBoard.rotation.y = de.axis === 'X' ? Math.PI / 2 : 0;
         group.add(deBoard);
 
-        for (let k = -4.5; k <= 4.5; k += 2.25) {
+        for (let k = -6.0; k <= 6.0; k += 2.0) {
           const block = new THREE.Mesh(
-            new THREE.BoxGeometry(de.axis === 'X' ? 0.9 : 1.9, 1.1, de.axis === 'X' ? 1.9 : 0.9),
+            new THREE.BoxGeometry(de.axis === 'X' ? 0.9 : 1.8, 1.15, de.axis === 'X' ? 1.8 : 0.9),
             Math.abs(Math.round(k)) % 2 === 0 ? barrierRedMat : barrierWhiteMat
           );
           block.position.set(
             de.axis === 'X' ? de.x : de.x + k,
-            0.55,
+            0.58,
             de.axis === 'Z' ? de.z : de.z + k
           );
           group.add(block);
         }
+
+        // Solid compound wall directly behind dead-end barricade so no empty void appears
+        const gateWall = new THREE.Mesh(
+          new THREE.BoxGeometry(de.axis === 'X' ? 0.8 : 14.4, 3.6, de.axis === 'X' ? 14.4 : 0.8),
+          wallMat
+        );
+        gateWall.position.set(
+          de.axis === 'X' ? de.x - de.dirSign * 1.1 : de.x,
+          1.8,
+          de.axis === 'Z' ? de.z - de.dirSign * 1.1 : de.z
+        );
+        group.add(gateWall);
       });
 
       // 5. Roadside Interactive Suya Grill Spots, Bukka Kitchens & Shortcut Shops
@@ -3479,15 +3735,15 @@ export class ThreeDrivingEngine {
         });
       });
 
-      // 6. Inner Neighborhood Buildings & Kiosks placed strictly outside street rects and shop spots
-      const minBlockX = d.side === 'RIGHT' ? -(d.outerAbsX + 12) : 22;
-      const maxBlockX = d.side === 'RIGHT' ? -22 : d.outerAbsX + 12;
-      for (let bx = minBlockX; bx <= maxBlockX; bx += 18) {
-        if (Math.abs(bx) < 20) continue;
-        for (let bz = d.minZ + 6; bz <= d.maxZ - 6; bz += 18) {
-          const overlapsStreet = d.rects.some((r) => isPointInsideRect(bx, bz, r, -6.5));
+      // 6. Complete Neighborhood Buildings, Outer Perimeter Skyline & Courtyard Compound Blocks
+      const minBlockX = d.side === 'RIGHT' ? -(d.outerAbsX + 18) : 20;
+      const maxBlockX = d.side === 'RIGHT' ? -20 : d.outerAbsX + 18;
+      for (let bx = minBlockX; bx <= maxBlockX; bx += 14) {
+        if (Math.abs(bx) < 19.5) continue;
+        for (let bz = d.minZ - 8; bz <= d.maxZ + 8; bz += 14) {
+          const overlapsStreet = d.rects.some((r) => isPointInsideRect(bx, bz, r, -5.0));
           if (overlapsStreet) continue;
-          const overlapsShop = districtSpots.some((sp) => Math.hypot(bx - sp.x, bz - sp.z) < 9.5);
+          const overlapsShop = districtSpots.some((sp) => Math.hypot(bx - sp.x, bz - sp.z) < 8.0);
           if (overlapsShop) continue;
           const overlapsHouse = PLAYER_HOUSE_LOCATIONS.some(
             (h) => h.side === d.side && Math.hypot(bx - h.houseCenterX, bz - h.z) < 16
@@ -3496,18 +3752,19 @@ export class ThreeDrivingEngine {
 
           const seed = Math.abs(Math.round(bx * 17 + bz * 31));
           const mat = facadeMaterials[seed % facadeMaterials.length];
-          const bh = 8 + (seed % 11);
-          const bldg = new THREE.Mesh(new THREE.BoxGeometry(10.5, bh, 11.5), mat);
+          const isOuterRing = Math.abs(bx) > d.outerAbsX - 2 || bz < d.minZ || bz > d.maxZ;
+          const bh = isOuterRing ? 14 + (seed % 14) : 8 + (seed % 11);
+          const bldg = new THREE.Mesh(new THREE.BoxGeometry(8.8, bh, 9.6), mat);
           bldg.position.set(bx, bh / 2, bz);
           group.add(bldg);
 
-          // Low compound fence wall around block
-          const fence = new THREE.Mesh(new THREE.BoxGeometry(11.6, 1.6, 12.6), wallMat);
-          fence.position.set(bx, 0.8, bz);
+          // Low compound fence wall around inner courtyard blocks
+          const fence = new THREE.Mesh(new THREE.BoxGeometry(9.8, 1.5, 10.6), wallMat);
+          fence.position.set(bx, 0.75, bz);
           group.add(fence);
 
           if (seed % 2 === 0) {
-            const roof = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.25, 12.2), kioskRoofMat);
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.25, 10.2), kioskRoofMat);
             roof.position.set(bx, bh + 0.12, bz);
             group.add(roof);
           }
@@ -3524,6 +3781,8 @@ export class ThreeDrivingEngine {
   private buildBranchingShortcuts() {
     const asphaltTex = createAsphaltTexture();
     const shortcutMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.8, metalness: 0.08 });
+    const groundPadMat = new THREE.MeshStandardMaterial({ color: 0x242529, roughness: 0.96 });
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.9 });
     const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     const greenNeonMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
 
@@ -3535,29 +3794,41 @@ export class ThreeDrivingEngine {
       const midZ = (sc.startZ + sc.endZ) / 2;
       const sideSign = sc.side === 'RIGHT' ? -1 : 1;
 
-      // 1. Entry 90-Degree Intersection Road Box at startZ
-      const entryRoad = new THREE.Mesh(new THREE.PlaneGeometry(16, 26), shortcutMat);
+      // 0. Continuous Ground Apron Pad under entire shortcut street & outer block row
+      const padSlab = new THREE.Mesh(new THREE.PlaneGeometry(34, lengthZ + 28), groundPadMat);
+      padSlab.rotation.x = -Math.PI / 2;
+      padSlab.position.set(sideSign * 31.0, 0.008, midZ);
+      padSlab.receiveShadow = true;
+      group.add(padSlab);
+
+      // 1. Entry 90-Degree Intersection Road Box at startZ (strictly outside |x| >= 14.0)
+      const entryRoad = new THREE.Mesh(new THREE.PlaneGeometry(14, 26), shortcutMat);
       entryRoad.rotation.x = -Math.PI / 2;
-      entryRoad.position.set(sideSign * 20.5, 0.03, sc.startZ);
+      entryRoad.position.set(sideSign * 21.0, 0.025, sc.startZ);
       group.add(entryRoad);
 
       // 1b. Mid-Corridor Crossroad Link at crossroadZ linking side street back to main expressway!
-      const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(16, 26), shortcutMat);
+      const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(14, 26), shortcutMat);
       crossRoad.rotation.x = -Math.PI / 2;
-      crossRoad.position.set(sideSign * 20.5, 0.03, sc.crossroadZ);
+      crossRoad.position.set(sideSign * 21.0, 0.025, sc.crossroadZ);
       group.add(crossRoad);
 
       // 2. Main Parallel District Street Box cutting through urban buildings (z = startZ..endZ)
       const bypassRoad = new THREE.Mesh(new THREE.PlaneGeometry(10.5, lengthZ), shortcutMat);
       bypassRoad.rotation.x = -Math.PI / 2;
-      bypassRoad.position.set(sc.laneCenterX, 0.03, midZ);
+      bypassRoad.position.set(sc.laneCenterX, 0.025, midZ);
       group.add(bypassRoad);
 
       // 3. Exit 90-Degree Intersection Road Box looping back onto main expressway at endZ
-      const exitRoad = new THREE.Mesh(new THREE.PlaneGeometry(16, 26), shortcutMat);
+      const exitRoad = new THREE.Mesh(new THREE.PlaneGeometry(14, 26), shortcutMat);
       exitRoad.rotation.x = -Math.PI / 2;
-      exitRoad.position.set(sideSign * 20.5, 0.03, sc.endZ);
+      exitRoad.position.set(sideSign * 21.0, 0.025, sc.endZ);
       group.add(exitRoad);
+
+      // 3b. Continuous Outer Sidewalk Edge along x = -28.6
+      const outerWalk = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.14, lengthZ + 12), sidewalkMat);
+      outerWalk.position.set(sideSign * 28.8, 0.07, midZ);
+      group.add(outerWalk);
 
       // 4. Center Dashed Yellow Line & Layer-1 Satellite Mini-Map Highlight Strip
       for (let z = sc.startZ; z <= sc.endZ; z += 14) {
@@ -3594,7 +3865,7 @@ export class ThreeDrivingEngine {
         new THREE.MeshBasicMaterial({ color: 0x10b981 })
       );
       miniMapEntry.rotation.x = -Math.PI / 2;
-      miniMapEntry.position.set(sideSign * 18.5, 0.25, sc.startZ);
+      miniMapEntry.position.set(sideSign * 21.0, 0.25, sc.startZ);
       miniMapEntry.layers.set(1);
       group.add(miniMapEntry);
 
@@ -3603,7 +3874,7 @@ export class ThreeDrivingEngine {
         new THREE.MeshBasicMaterial({ color: 0x10b981 })
       );
       miniMapExit.rotation.x = -Math.PI / 2;
-      miniMapExit.position.set(sideSign * 18.5, 0.25, sc.endZ);
+      miniMapExit.position.set(sideSign * 21.0, 0.25, sc.endZ);
       miniMapExit.layers.set(1);
       group.add(miniMapExit);
 
@@ -3640,7 +3911,7 @@ export class ThreeDrivingEngine {
       exitSign.position.set(sideSign * 20.5, 10.2, sc.endZ - 6);
       group.add(exitSign);
 
-      // 7. Dense Urban District Buildings along the Shortcut Street (skip crossroadZ gap so players drive straight through!)
+      // 7. Complete Inner & Outer Urban District Buildings flanking the Shortcut Street
       const shortcutBuildings = [
         ['ALLEN ROUNDABOUT PLAZA', '#0f766e'],
         ['BALA SUYA & SHAWARMA SPOT', '#b91c1c'],
@@ -3649,48 +3920,59 @@ export class ThreeDrivingEngine {
         ['LADIPO AUTO SPARES PLAZA', '#4338ca'],
         ['SURULERE SHOPPING ARCADE', '#15803d'],
       ];
-      for (let bz = sc.startZ + 28; bz < sc.endZ - 26; bz += 26) {
-        if (Math.abs(bz - sc.crossroadZ) < 24) continue;
+      for (let bz = sc.startZ + 22; bz < sc.endZ - 20; bz += 22) {
         const bInfo = shortcutBuildings[Math.abs(Math.round(bz)) % shortcutBuildings.length];
         const bTex = createBuildingFacadeTexture(bInfo[0], bInfo[1]);
+        const bMat = new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.85 });
         const bHeight = 14 + (bz % 10);
+
+        // Outer building row enclosing the far side of the street (never blocks crossroads!)
+        const outerB = new THREE.Mesh(new THREE.BoxGeometry(11.5, bHeight + 4, 17), bMat);
+        outerB.position.set(sideSign * 36.0, (bHeight + 4) / 2, bz);
+        group.add(outerB);
+
+        if (Math.abs(bz - sc.crossroadZ) < 22) continue;
         // Inner island building separating shortcut from main highway
-        const innerB = new THREE.Mesh(
-          new THREE.BoxGeometry(2.8, bHeight * 0.75, 16),
-          new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.85 })
-        );
-        innerB.position.set(sideSign * 15.8, (bHeight * 0.75) / 2, bz);
-        group.add(innerB);
+        if (sc.id !== 'sc-oshodi') {
+          const innerB = new THREE.Mesh(new THREE.BoxGeometry(2.8, bHeight * 0.75, 16), bMat);
+          innerB.position.set(sideSign * 15.8, (bHeight * 0.75) / 2, bz);
+          group.add(innerB);
+        }
       }
 
-      // 8. Tall 10.2m Streetlights along entire shortcut corridor + entry/crossroad/exit aprons
-      for (let lz = sc.startZ + 18, lIdx = 0; lz <= sc.endZ - 18; lz += 34, lIdx++) {
-        const edgeSide = lIdx % 2 === 0 ? -1 : 1;
-        const lampX = sc.laneCenterX + edgeSide * 5.6;
-        this.addStreetLampFixture(
-          group,
-          lampX,
-          0,
-          lz,
-          -edgeSide,
-          sc.laneCenterX,
-          lz,
-          false,
-          { x: sc.laneCenterX, y: 9.8, z: lz }
-        );
+      // 8. Safe Streetlights along shortcut edges (NEVER inside cross-cuts or roadway center!)
+      if (sc.id !== 'sc-oshodi') {
+        for (let lz = sc.startZ + 20, lIdx = 0; lz <= sc.endZ - 20; lz += 34, lIdx++) {
+          if (Math.abs(lz - sc.startZ) < 16 || Math.abs(lz - sc.crossroadZ) < 16 || Math.abs(lz - sc.endZ) < 16) {
+            continue;
+          }
+          const edgeSide = lIdx % 2 === 0 ? -1 : 1;
+          const lampX = sc.laneCenterX + edgeSide * 5.8;
+          this.addStreetLampFixture(
+            group,
+            lampX,
+            0,
+            lz,
+            -edgeSide,
+            sc.laneCenterX,
+            lz,
+            false,
+            { x: sc.laneCenterX, y: 9.8, z: lz }
+          );
+        }
       }
       [sc.startZ, sc.crossroadZ, sc.endZ].forEach((apronZ) => {
-        const apronLampX = sideSign * 20.5;
+        const edgeLampX = sideSign * 28.4;
         this.addStreetLampFixture(
           group,
-          apronLampX,
+          edgeLampX,
           0,
-          apronZ - 9.0,
-          0,
-          apronLampX,
+          apronZ - 13.5,
+          -sideSign,
+          sideSign * 22.5,
           apronZ,
-          true,
-          { x: apronLampX, y: 9.8, z: apronZ }
+          false,
+          { x: edgeLampX, y: 9.8, z: apronZ - 13.5 }
         );
       });
 
@@ -4603,19 +4885,17 @@ export class ThreeDrivingEngine {
     gateBeam.position.set(-15.2, 5.8, 25);
     park.add(gateBeam);
 
-    // Second Overhead Signboard directly in front of player's starting bay
+    // Second Overhead Signboard directly in front of player's starting bay (outer left post only; right edge rests cleanly on -15.2 gate pillar)
     const frontExitSignTex = createSignboardTexture('⬅ EXPRESSWAY EXIT GATE', 'STEER LEFT TO MERGE ONTO HIGHWAY', '#ca8a04');
     const frontExitBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(8.5, 1.8, 0.3),
+      new THREE.BoxGeometry(8.4, 1.8, 0.3),
       new THREE.MeshStandardMaterial({ map: frontExitSignTex, roughness: 0.3 })
     );
-    frontExitBoard.position.set(-19.5, 4.8, 36);
+    frontExitBoard.position.set(-19.4, 4.8, 36);
     park.add(frontExitBoard);
-    [-23.2, -15.8].forEach((px) => {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 4.8), pillarMat);
-      post.position.set(px, 2.4, 36);
-      park.add(post);
-    });
+    const frontLeftPost = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 4.8), pillarMat);
+    frontLeftPost.position.set(-23.4, 2.4, 36);
+    park.add(frontLeftPost);
 
     // 4. Parked Fellow Danfo Buses & Keke Napep in Adjacent Terminal Bays
     const parkedDanfo1 = this.createProceduralDanfo(0xfacc15, 'GOD DEY');
@@ -5605,7 +5885,7 @@ export class ThreeDrivingEngine {
   /** SURULERE — Residential + Teslim Balogun stadium area */
   private buildSurulereArea() {
     const group = new THREE.Group();
-    group.position.set(0, 0, 3000); // distanceMarker 3000
+    group.position.set(0, 0, 4700); // National Stadium Surulere distanceMarker 4700m
 
     // SURULERE overhead sign & curb-mounted rods (moved past T-junction mouth to z=+18 and curbs ±15.4m away from road)
     const signTex = createSignboardTexture('SURULERE', 'Balogun Stadium • Ojuelegba • Costain', '#7c3aed');
@@ -14031,20 +14311,35 @@ export class ThreeDrivingEngine {
       seg.visible = sz <= 5410;
       if (seg.userData?.pedBridge) {
         const pedWorldZ = sz + 28;
-        const nearFlyover =
+        const nearCompoundOrJunction =
+          (pedWorldZ >= -35 && pedWorldZ <= 75) || // Never block Motor Park / Kirikiri gates!
+          Math.abs(pedWorldZ - 210) <= 38 ||
+          Math.abs(pedWorldZ - 520) <= 38 ||
           Math.abs(pedWorldZ - 600) <= 45 ||
           Math.abs(pedWorldZ - 1400) <= 45 ||
+          Math.abs(pedWorldZ - 1645) <= 75 ||
+          Math.abs(pedWorldZ - 1750) <= 38 ||
           Math.abs(pedWorldZ - 2020) <= 55 ||
-          Math.abs(pedWorldZ - 3100) <= 45 ||
-          pedWorldZ >= 5300;
-        seg.userData.pedBridge.visible = !nearFlyover;
+          pedWorldZ >= 5300 ||
+          SMALL_STREET_DISTRICTS.some(
+            (d) => Math.abs(pedWorldZ - d.entryZ) <= 20 || Math.abs(pedWorldZ - d.exitZ) <= 20
+          ) ||
+          (this.roadManager ? this.roadManager.getTileTypeAtZ(pedWorldZ).type !== 'STRAIGHT_EXPRESSWAY' : false);
+        seg.userData.pedBridge.visible = !nearCompoundOrJunction;
       }
       if (seg.userData?.gantryGroup) {
         const gantryWorldZ = sz - 24;
         const nearCustomGantry =
+          (gantryWorldZ >= -35 && gantryWorldZ <= 55) ||
           Math.abs(gantryWorldZ - 584) <= 42 ||
+          Math.abs(gantryWorldZ - 1582) <= 38 ||
           Math.abs(gantryWorldZ - 1990) <= 45 ||
-          gantryWorldZ >= 5300;
+          gantryWorldZ >= 5300 ||
+          (this.roadManager
+            ? ['ROUNDABOUT', 'EXPRESSWAY_INTERCHANGE', 'FOUR_WAY_INTERSECTION'].includes(
+                this.roadManager.getTileTypeAtZ(gantryWorldZ).type
+              )
+            : false);
         seg.userData.gantryGroup.visible = !nearCustomGantry;
       }
       if (seg.userData && seg.userData.rightSideProps) {
@@ -14150,6 +14445,16 @@ export class ThreeDrivingEngine {
               }
             }
 
+            const blockedByShortcutMouth =
+              item.side === 'R' &&
+              item.kind === 'CURB' &&
+              ThreeDrivingEngine.SHORTCUT_CORRIDORS.some(
+                (sc) =>
+                  Math.abs(wz - sc.startZ) <= 15 ||
+                  Math.abs(wz - sc.crossroadZ) <= 15 ||
+                  Math.abs(wz - sc.endZ) <= 15
+              );
+
             const blockedByCompound =
               blockedByStation ||
               blockedByPark ||
@@ -14171,6 +14476,7 @@ export class ThreeDrivingEngine {
               blockedByMarket ||
               blockedByAirportSpur ||
               blockedByYabaShortcut ||
+              blockedByShortcutMouth ||
               blockedByRoadTile;
 
             const hidden =
@@ -15110,7 +15416,7 @@ export class ThreeDrivingEngine {
         const cand = this._lampCandidateScratch[i];
         if (cand) {
           pl.position.set(cand.x, cand.y, cand.z);
-          pl.intensity = 34;
+          pl.intensity = 30;
         } else {
           pl.intensity = 0;
         }
@@ -15468,6 +15774,7 @@ export class ThreeDrivingEngine {
         this.camera.position.z
       );
     }
+    this.updateSkyCelestials(params.worldMinutes);
     this.busBody.visible = true;
     try {
       this.renderer.setViewport(0, 0, fullW, fullH);
@@ -18111,6 +18418,8 @@ export class ThreeDrivingEngine {
     this.sharedStreetPoleMat = null;
     this.skyDomeMesh = null;
     this.skyDomeMat = null;
+    this.sunGroup = null;
+    this.moonGroup = null;
     this.nightRoadPoolMeshes = [];
     this.nightRoadLampBulbMats = [];
     this.staticStreetLampPositions = [];
