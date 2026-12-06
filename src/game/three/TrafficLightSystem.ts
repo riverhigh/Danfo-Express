@@ -54,6 +54,17 @@ export class TrafficLightSystem {
   private hoodMat: THREE.MeshStandardMaterial;
   private stopLineMat: THREE.MeshBasicMaterial;
 
+  private lastmaSkinMat: THREE.MeshStandardMaterial;
+  private lastmaCreamMat: THREE.MeshStandardMaterial;
+  private lastmaWineMat: THREE.MeshStandardMaterial;
+  private lastmaShoeMat: THREE.MeshStandardMaterial;
+  private lastmaVestMat: THREE.MeshBasicMaterial;
+  private lastmaBadgeMat: THREE.MeshBasicMaterial;
+  private lastmaBatonMat: THREE.MeshBasicMaterial;
+  private lastmaConeMat: THREE.MeshStandardMaterial;
+  private lastmaBeaconMat: THREE.MeshBasicMaterial;
+  private elapsedSec: number = 0;
+
   constructor(scene: THREE.Scene) {
     this.scene = scene;
 
@@ -79,6 +90,26 @@ export class TrafficLightSystem {
     });
 
     this.stopLineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+
+    this.lastmaSkinMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.72 });
+    this.lastmaCreamMat = new THREE.MeshStandardMaterial({
+      color: 0xfaf0d7,
+      roughness: 0.58,
+      emissive: 0x3f3722,
+      emissiveIntensity: 0.3,
+    });
+    this.lastmaWineMat = new THREE.MeshStandardMaterial({
+      color: 0x8b1d1d,
+      roughness: 0.62,
+      emissive: 0x260808,
+      emissiveIntensity: 0.25,
+    });
+    this.lastmaShoeMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.5 });
+    this.lastmaVestMat = new THREE.MeshBasicMaterial({ color: 0xecff3b, toneMapped: false });
+    this.lastmaBadgeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, toneMapped: false });
+    this.lastmaBatonMat = new THREE.MeshBasicMaterial({ color: 0xff4d1a, toneMapped: false });
+    this.lastmaConeMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45 });
+    this.lastmaBeaconMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, toneMapped: false });
   }
 
   /**
@@ -119,12 +150,14 @@ export class TrafficLightSystem {
       hasLastmaOfficer: Math.random() < 0.3, // 70-30 in favor of player (LASTMA occasionally stationed)
     };
 
-    // Build 3D Traffic Light Overhanging Gantry + optional LASTMA Officer
+    // Build 3D Traffic Light Overhanging Gantry + highly visible roadside LASTMA Officer post
     const gantry = this.buildTrafficLightGantry(junction);
     junction.gantryGroup = gantry;
     const officer = this.buildLastmaOfficerMesh();
-    officer.position.set(-14.6, 0.3, -1.6);
-    officer.rotation.y = Math.PI * 0.65;
+    // Stand clearly on the right-hand curb shoulder right beside the white stop line (clear of -10.5 lane)
+    officer.position.set(-13.35, 0.04, -1.9);
+    officer.rotation.y = Math.PI * 0.86;
+    officer.scale.setScalar(1.22);
     officer.visible = junction.hasLastmaOfficer;
     gantry.add(officer);
     junction.lastmaGroup = officer;
@@ -137,59 +170,80 @@ export class TrafficLightSystem {
   }
 
   /**
-   * Builds a 3D LASTMA Traffic Officer wearing cream top + wine trousers + wine cap
+   * Builds a 3D LASTMA Traffic Officer wearing cream top + high-vis vest + wine trousers + glowing traffic baton + roadside cone
    */
   private buildLastmaOfficerMesh(): THREE.Group {
     const grp = new THREE.Group();
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.72 });
-    const creamTopMat = new THREE.MeshStandardMaterial({ color: 0xf5ecd5, roughness: 0.65 });
-    const wineTrouserMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.68 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.5 });
-    const sashMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
-    const badgeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
 
     // Boots & Wine Trousers
     [-0.11, 0.11].forEach((lx) => {
-      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.12, 0.24), shoeMat);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.12, 0.24), this.lastmaShoeMat);
       boot.position.set(lx, 0.06, 0.03);
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.78, 8), wineTrouserMat);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.78, 8), this.lastmaWineMat);
       leg.position.set(lx, 0.48, 0);
       grp.add(boot, leg);
     });
 
-    // Cream Uniform Shirt + Belt + White Reflective Sash + Gold Chest Badge
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.24), creamTopMat);
+    // Cream Uniform Shirt + Belt + High-Vis Reflective Vest Bands + Gold Chest Badge
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.56, 0.25), this.lastmaCreamMat);
     torso.position.set(0, 1.13, 0);
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.06, 0.25), shoeMat);
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.06, 0.26), this.lastmaShoeMat);
     belt.position.set(0, 0.87, 0);
-    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.56, 0.255), sashMat);
-    sash.position.set(0.05, 1.13, 0);
-    sash.rotation.z = 0.45;
-    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), badgeMat);
-    badge.position.set(-0.1, 1.24, 0.13);
-    grp.add(torso, belt, sash, badge);
+    const vestBandF = new THREE.Mesh(new THREE.BoxGeometry(0.455, 0.09, 0.268), this.lastmaVestMat);
+    vestBandF.position.set(0, 1.06, 0);
+    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.57, 0.268), this.lastmaVestMat);
+    sash.position.set(0.04, 1.13, 0);
+    sash.rotation.z = 0.44;
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), this.lastmaBadgeMat);
+    badge.position.set(-0.11, 1.25, 0.135);
+    grp.add(torso, belt, vestBandF, sash, badge);
 
-    // Cream Short Sleeves + Forearms (Right hand raised in stop/watch gesture)
-    const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.48, 8), creamTopMat);
-    armL.position.set(-0.27, 1.12, 0);
-    const handL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), skinMat);
-    handL.position.set(-0.27, 0.86, 0);
+    // Cream Left Arm
+    const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.48, 8), this.lastmaCreamMat);
+    armL.position.set(-0.28, 1.12, 0);
+    const handL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), this.lastmaSkinMat);
+    handL.position.set(-0.28, 0.86, 0);
+    grp.add(armL, handL);
 
-    const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.48, 8), creamTopMat);
-    armR.position.set(0.28, 1.28, 0.14);
-    armR.rotation.x = -Math.PI * 0.38;
-    const handR = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), skinMat);
-    handR.position.set(0.28, 1.46, 0.31);
-    grp.add(armL, handL, armR, handR);
+    // Pivoting Right Arm holding Glowing Red-Orange LASTMA Traffic Wand
+    const armPivot = new THREE.Group();
+    armPivot.position.set(0.28, 1.34, 0.02);
+    armPivot.rotation.x = -Math.PI * 0.42;
+    const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.46, 8), this.lastmaCreamMat);
+    armR.position.set(0, -0.22, 0);
+    const handR = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), this.lastmaSkinMat);
+    handR.position.set(0, -0.45, 0);
+    const batonHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 8), this.lastmaShoeMat);
+    batonHandle.rotation.x = Math.PI * 0.5;
+    batonHandle.position.set(0, -0.46, 0.07);
+    const batonGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.34, 8), this.lastmaBatonMat);
+    batonGlow.rotation.x = Math.PI * 0.5;
+    batonGlow.position.set(0, -0.46, 0.28);
+    armPivot.add(armR, handR, batonHandle, batonGlow);
+    grp.add(armPivot);
+    grp.userData.armPivot = armPivot;
 
-    // Head & Wine Beret/Cap
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 12), skinMat);
+    // Head & Wine Beret/Cap + Gold Crest
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 12), this.lastmaSkinMat);
     head.position.set(0, 1.56, 0);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.15, 0.09, 12), wineTrouserMat);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.15, 0.1, 12), this.lastmaWineMat);
     cap.position.set(0, 1.67, 0);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.025, 0.12), wineTrouserMat);
+    const capCrest = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.02), this.lastmaBadgeMat);
+    capCrest.position.set(0, 1.68, 0.155);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.025, 0.12), this.lastmaWineMat);
     visor.position.set(0, 1.63, 0.13);
-    grp.add(head, cap, visor);
+    grp.add(head, cap, capCrest, visor);
+
+    // Roadside LASTMA Traffic Cone + Glowing Amber Beacon beside officer for instant recognition day or night
+    const coneBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.42), this.lastmaWineMat);
+    coneBase.position.set(0.62, 0.03, 0.24);
+    const coneBody = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.19, 0.68, 10), this.lastmaConeMat);
+    coneBody.position.set(0.62, 0.38, 0.24);
+    const coneStripe = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.145, 0.18, 10), this.lastmaVestMat);
+    coneStripe.position.set(0.62, 0.4, 0.24);
+    const coneBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), this.lastmaBeaconMat);
+    coneBeacon.position.set(0.62, 0.75, 0.24);
+    grp.add(coneBase, coneBody, coneStripe, coneBeacon);
 
     return grp;
   }
@@ -330,6 +384,7 @@ export class TrafficLightSystem {
    * Updates all traffic light cycles and visuals
    */
   public update(dt: number) {
+    this.elapsedSec += dt;
     this.junctions.forEach((junction) => {
       junction.timer += dt;
       const totalCycle = junction.greenDuration + junction.yellowDuration + junction.redDuration;
@@ -347,6 +402,16 @@ export class TrafficLightSystem {
       if (junction.state !== newState) {
         junction.state = newState;
         this.updateVisuals(junction);
+      }
+
+      if (junction.hasLastmaOfficer && junction.lastmaGroup?.visible) {
+        const armPivot = junction.lastmaGroup.userData?.armPivot as THREE.Object3D | undefined;
+        if (armPivot) {
+          armPivot.rotation.x =
+            junction.state === 'RED'
+              ? -Math.PI * 0.56 + Math.sin(this.elapsedSec * 6.0) * 0.14
+              : -Math.PI * 0.34 + Math.sin(this.elapsedSec * 3.0) * 0.22;
+        }
       }
     });
   }
@@ -478,5 +543,14 @@ export class TrafficLightSystem {
     this.gantryMetalMat.dispose();
     this.hoodMat.dispose();
     this.stopLineMat.dispose();
+    this.lastmaSkinMat.dispose();
+    this.lastmaCreamMat.dispose();
+    this.lastmaWineMat.dispose();
+    this.lastmaShoeMat.dispose();
+    this.lastmaVestMat.dispose();
+    this.lastmaBadgeMat.dispose();
+    this.lastmaBatonMat.dispose();
+    this.lastmaConeMat.dispose();
+    this.lastmaBeaconMat.dispose();
   }
 }

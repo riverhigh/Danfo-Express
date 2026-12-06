@@ -2681,9 +2681,9 @@ export class ThreeDrivingEngine {
       this.streetLampPointLights.push(sl);
     }
     this.npcHeadPointLights = [];
-    const npcLightCount = this.isAndroid || this.isSoftwareGl ? 0 : 2;
+    const npcLightCount = this.isAndroid || this.isSoftwareGl ? 1 : 4;
     for (let i = 0; i < npcLightCount; i++) {
-      const nl = new THREE.PointLight(0xfff4c2, 0, 25, 1.15);
+      const nl = new THREE.PointLight(0xfff6d1, 0, 34, 1.1);
       nl.position.set(0, 1.1, 0);
       this.scene.add(nl);
       this.npcHeadPointLights.push(nl);
@@ -6099,7 +6099,7 @@ export class ThreeDrivingEngine {
 
       this.oshodiMarketTraffic.push({
         group: mGroup,
-        speed: mv.speed + 0.110,
+        speed: mv.speed + 2.11,
         laneX: streetCenterX,
         minZ: startZ + 10,
         maxZ: endZ - 10,
@@ -13443,15 +13443,15 @@ export class ThreeDrivingEngine {
     isSingleLamp: boolean = false
   ) {
     if (!this.npcBeamGeo) {
-      this.npcBeamGeo = new THREE.CylinderGeometry(0.16, 1.85, 15.0, 10, 1, true);
+      this.npcBeamGeo = new THREE.CylinderGeometry(0.18, 2.25, 19.0, 10, 1, true);
       this.npcBeamGeo.rotateX(Math.PI / 2);
-      this.npcBeamGeo.translate(0, 0, 7.5);
+      this.npcBeamGeo.translate(0, 0, 9.5);
     }
     if (!this.npcBeamMat) {
       this.npcBeamMat = new THREE.MeshBasicMaterial({
-        color: 0xfef9c3,
+        color: 0xfff8cc,
         transparent: true,
-        opacity: 0.022,
+        opacity: 0.16,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
@@ -13463,9 +13463,10 @@ export class ThreeDrivingEngine {
       c.height = 128;
       const ctx = c.getContext('2d');
       if (ctx) {
-        const g = ctx.createRadialGradient(64, 96, 4, 64, 64, 62);
-        g.addColorStop(0, 'rgba(255, 252, 232, 0.8)');
-        g.addColorStop(0.45, 'rgba(254, 240, 138, 0.34)');
+        const g = ctx.createRadialGradient(64, 102, 6, 64, 64, 62);
+        g.addColorStop(0, 'rgba(255, 253, 236, 0.96)');
+        g.addColorStop(0.45, 'rgba(254, 240, 138, 0.54)');
+        g.addColorStop(0.8, 'rgba(253, 224, 71, 0.14)');
         g.addColorStop(1, 'rgba(254, 240, 138, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, 128, 128);
@@ -13473,15 +13474,15 @@ export class ThreeDrivingEngine {
       this.npcHeadPoolTex = new THREE.CanvasTexture(c);
     }
     if (!this.npcPoolGeo) {
-      this.npcPoolGeo = new THREE.PlaneGeometry(5.2, 14.5);
+      this.npcPoolGeo = new THREE.PlaneGeometry(5.8, 21.0);
       this.npcPoolGeo.rotateX(-Math.PI / 2);
-      this.npcPoolGeo.translate(0, 0.06, 7.6);
+      this.npcPoolGeo.translate(0, 0.08, 10.6);
     }
     if (!this.npcPoolMat) {
       this.npcPoolMat = new THREE.MeshBasicMaterial({
         map: this.npcHeadPoolTex,
         transparent: true,
-        opacity: 0.09,
+        opacity: 0.44,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -13493,9 +13494,9 @@ export class ThreeDrivingEngine {
       const ctx = c.getContext('2d');
       if (ctx) {
         const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-        g.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-        g.addColorStop(0.32, 'rgba(254, 249, 195, 0.68)');
-        g.addColorStop(0.7, 'rgba(253, 224, 71, 0.18)');
+        g.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+        g.addColorStop(0.32, 'rgba(254, 249, 195, 0.85)');
+        g.addColorStop(0.7, 'rgba(253, 224, 71, 0.34)');
         g.addColorStop(1, 'rgba(253, 224, 71, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, 64, 64);
@@ -13506,7 +13507,7 @@ export class ThreeDrivingEngine {
       this.npcHeadGlareMat = new THREE.SpriteMaterial({
         map: this.npcHeadGlareTex,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.92,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -13536,10 +13537,10 @@ export class ThreeDrivingEngine {
       });
     }
     if (!this.npcBulbGeo) {
-      this.npcBulbGeo = new THREE.SphereGeometry(0.11, 8, 8);
+      this.npcBulbGeo = new THREE.SphereGeometry(0.13, 8, 8);
     }
     if (!this.npcBulbMat) {
-      this.npcBulbMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+      this.npcBulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     }
     if (!this.npcTailGeo) {
       this.npcTailGeo = new THREE.BoxGeometry(0.24, 0.14, 0.08);
@@ -13555,17 +13556,17 @@ export class ThreeDrivingEngine {
 
     offsets.forEach((ox) => {
       const bulb = new THREE.Mesh(this.npcBulbGeo!, this.npcBulbMat!);
-      bulb.position.set(ox, yHeight, zFront + 0.05);
+      bulb.position.set(ox, yHeight, zFront + 0.06);
       nightGroup.add(bulb);
 
       const glare = new THREE.Sprite(this.npcHeadGlareMat!);
-      glare.position.set(ox, yHeight, zFront + 0.14);
-      glare.scale.set(0.65, 0.55, 1);
+      glare.position.set(ox, yHeight, zFront + 0.16);
+      glare.scale.set(isSingleLamp ? 0.95 : 1.28, isSingleLamp ? 0.8 : 1.05, 1);
       nightGroup.add(glare);
 
       const beam = new THREE.Mesh(this.npcBeamGeo!, this.npcBeamMat!);
-      beam.position.set(ox, yHeight - 0.1, zFront + 0.1);
-      beam.rotation.x = 0.04;
+      beam.position.set(ox, yHeight - 0.06, zFront + 0.12);
+      beam.rotation.x = 0.015;
       nightGroup.add(beam);
 
       const tail = new THREE.Mesh(this.npcTailGeo!, this.npcTailMat!);
@@ -13855,7 +13856,7 @@ export class ThreeDrivingEngine {
       const baseRotY = veh.dir === -1 ? Math.PI : 0;
       const isPoliceTraffic = veh.type === 'POLICE';
       const nightActive = isPoliceTraffic ? true : (veh.isBridgeTraffic || veh.isIslandTraffic) ? true : veh.isRivalBus ? true : idx % 4 !== 3;
-      const npcSpeedWithBoost = veh.speed + 0.110;
+      const npcSpeedWithBoost = veh.speed + 2.11;
 
       trafficGroup.userData = {
         type: veh.type,
@@ -16340,24 +16341,26 @@ export class ThreeDrivingEngine {
         const dirSign = u?.dir === -1 ? -1 : 1;
         const halfL = u?.halfL || 2.4;
         const hx = v.position.x;
-        const hz = v.position.z + dirSign * (halfL + 3.2);
+        const hz = v.position.z + dirSign * (halfL + 4.8);
         const hy = v.position.y + 1.1;
         const dx = hx - focusX;
         const dz = hz - focusZ;
         const d2 = dx * dx + dz * dz;
         if (d2 <= maxNpcDistSq) {
-          this._npcLightCandidateScratch.push({ x: hx, y: hy, z: hz, distSq: d2 });
+          const forwardDot = dx * fwdX + dz * fwdZ;
+          const score = forwardDot < -6 ? d2 + 2400 : d2 * 0.82;
+          this._npcLightCandidateScratch.push({ x: hx, y: hy, z: hz, distSq: score });
         }
       }
       for (let i = 0; i < this.oshodiMarketTraffic.length; i++) {
         const mv = this.oshodiMarketTraffic[i].group;
         const hx = mv.position.x;
-        const hz = mv.position.z + 4.8;
+        const hz = mv.position.z + 5.6;
         const dx = hx - focusX;
         const dz = hz - focusZ;
         const d2 = dx * dx + dz * dz;
         if (d2 <= maxNpcDistSq) {
-          this._npcLightCandidateScratch.push({ x: hx, y: 1.0, z: hz, distSq: d2 });
+          this._npcLightCandidateScratch.push({ x: hx, y: 1.05, z: hz, distSq: d2 });
         }
       }
       this._npcLightCandidateScratch.sort((a, b) => a.distSq - b.distSq);
@@ -16366,7 +16369,7 @@ export class ThreeDrivingEngine {
         const cand = this._npcLightCandidateScratch[i];
         if (cand) {
           nl.position.set(cand.x, cand.y, cand.z);
-          nl.intensity = 5.0;
+          nl.intensity = 10.5;
         } else {
           nl.intensity = 0;
         }
