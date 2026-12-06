@@ -11,10 +11,12 @@ export interface TrafficLightJunction {
   yellowDuration: number;
   redDuration: number;
   allRedDuration: number;
-  // Dynamic state
+  // Dynamic state (+Z Southbound = state, -Z Northbound = oppState)
   timer: number;
   state: TrafficLightState;
+  oppState: TrafficLightState;
   stopLineZ: number; // Stop line Z coordinate for vehicles heading in +Z
+  oppStopLineZ: number; // Stop line Z coordinate for vehicles heading in -Z
   hasLastmaOfficer: boolean;
   // 3D Visual Meshes
   gantryGroup?: THREE.Group;
@@ -127,14 +129,16 @@ export class TrafficLightSystem {
       return this.junctions.get(id)!;
     }
 
-    const totalCycle = greenDuration + yellowDuration + redDuration;
-    const initialTimer = (Math.abs(worldZ) * 0.1) % totalCycle;
-    let initialState: TrafficLightState = 'GREEN';
-    if (initialTimer >= greenDuration + yellowDuration) {
-      initialState = 'RED';
-    } else if (initialTimer >= greenDuration) {
-      initialState = 'YELLOW';
-    }
+    const allRedDuration = 0.8;
+    const totalCycle =
+      greenDuration + yellowDuration + allRedDuration + greenDuration + yellowDuration + allRedDuration;
+    const initialTimer = (Math.abs(worldZ) * 0.17) % totalCycle;
+    const { fwdState, oppState } = this.computePhaseStates(
+      initialTimer,
+      greenDuration,
+      yellowDuration,
+      allRedDuration
+    );
 
     const junction: TrafficLightJunction = {
       id,
@@ -142,11 +146,13 @@ export class TrafficLightSystem {
       worldZ,
       greenDuration,
       yellowDuration,
-      redDuration,
-      allRedDuration: 1.5,
+      redDuration: greenDuration + yellowDuration + allRedDuration * 2,
+      allRedDuration,
       timer: initialTimer,
-      state: initialState,
-      stopLineZ: worldZ - 13.5, // 13.5m before junction center
+      state: fwdState,
+      oppState,
+      stopLineZ: worldZ - 13.5, // 13.5m before junction center (+Z Southbound)
+      oppStopLineZ: worldZ + 13.5, // 13.5m before junction center (-Z Northbound)
       hasLastmaOfficer: Math.random() < 0.3, // 70-30 in favor of player (LASTMA occasionally stationed)
     };
 
@@ -301,14 +307,22 @@ export class TrafficLightSystem {
       }
     });
 
-    // 4. White Solid Stop Line across the widened 28m expressway tarmac
-    const stopLine = new THREE.Mesh(
-      new THREE.PlaneGeometry(27.0, 0.8),
+    // 4. White Solid Stop Lines across both carriageways (+Z stop line at worldZ-13.5 & -Z stop line at worldZ+13.5)
+    const stopLineFwd = new THREE.Mesh(
+      new THREE.PlaneGeometry(13.2, 0.8),
       this.stopLineMat
     );
-    stopLine.rotation.x = -Math.PI / 2;
-    stopLine.position.set(0, 0.045, -1.5);
-    group.add(stopLine);
+    stopLineFwd.rotation.x = -Math.PI / 2;
+    stopLineFwd.position.set(-6.9, 0.045, -1.5);
+    group.add(stopLineFwd);
+
+    const stopLineOpp = new THREE.Mesh(
+      new THREE.PlaneGeometry(13.2, 0.8),
+      this.stopLineMat
+    );
+    stopLineOpp.rotation.x = -Math.PI / 2;
+    stopLineOpp.position.set(6.9, 0.045, 25.5);
+    group.add(stopLineOpp);
 
     if (primaryHead) {
       junction.redLens = (primaryHead as any).userData?.redLens;
@@ -380,27 +394,68 @@ export class TrafficLightSystem {
     return head;
   }
 
+  private computePhaseStates(
+    timer: number,
+    greenDuration: number,
+    yellowDuration: number,
+    allRedDuration: number
+  ): {
+    fwdState: TrafficLightState;
+    oppState: TrafficLightState;
+    cycleTime: number;
+    totalCycle: number;
+  } {
+    const p1 = greenDuration;
+    const p2 = p1 + yellowDuration;
+    const p3 = p2 + allRedDuration;
+    const p4 = p3 + greenDuration;
+    const p5 = p4 + yellowDuration;
+    const totalCycle = p5 + allRedDuration;
+    const cycleTime = ((timer % totalCycle) + totalCycle) % totalCycle;
+
+    let fwdState: TrafficLightState = 'RED';
+    let oppState: TrafficLightState = 'RED';
+
+    if (cycleTime < p1) {
+      fwdState = 'GREEN';
+      oppState = 'RED';
+    } else if (cycleTime < p2) {
+      fwdState = 'YELLOW';
+      oppState = 'RED';
+    } else if (cycleTime < p3) {
+      fwdState = 'RED';
+      oppState = 'RED';
+    } else if (cycleTime < p4) {
+      fwdState = 'RED';
+      oppState = 'GREEN';
+    } else if (cycleTime < p5) {
+      fwdState = 'RED';
+      oppState = 'YELLOW';
+    } else {
+      fwdState = 'RED';
+      oppState = 'RED';
+    }
+
+    return { fwdState, oppState, cycleTime, totalCycle };
+  }
+
   /**
-   * Updates all traffic light cycles and visuals
+   * Updates all traffic light cycles and visuals (alternating +Z vs -Z so opposing flows never turn red together)
    */
   public update(dt: number) {
     this.elapsedSec += dt;
     this.junctions.forEach((junction) => {
       junction.timer += dt;
-      const totalCycle = junction.greenDuration + junction.yellowDuration + junction.redDuration;
-      const cycleTime = junction.timer % totalCycle;
+      const { fwdState, oppState } = this.computePhaseStates(
+        junction.timer,
+        junction.greenDuration,
+        junction.yellowDuration,
+        junction.allRedDuration
+      );
 
-      let newState: TrafficLightState = 'GREEN';
-      if (cycleTime < junction.greenDuration) {
-        newState = 'GREEN';
-      } else if (cycleTime < junction.greenDuration + junction.yellowDuration) {
-        newState = 'YELLOW';
-      } else {
-        newState = 'RED';
-      }
-
-      if (junction.state !== newState) {
-        junction.state = newState;
+      if (junction.state !== fwdState || junction.oppState !== oppState) {
+        junction.state = fwdState;
+        junction.oppState = oppState;
         this.updateVisuals(junction);
       }
 
@@ -408,7 +463,7 @@ export class TrafficLightSystem {
         const armPivot = junction.lastmaGroup.userData?.armPivot as THREE.Object3D | undefined;
         if (armPivot) {
           armPivot.rotation.x =
-            junction.state === 'RED'
+            junction.state === 'RED' || junction.oppState === 'RED'
               ? -Math.PI * 0.56 + Math.sin(this.elapsedSec * 6.0) * 0.14
               : -Math.PI * 0.34 + Math.sin(this.elapsedSec * 3.0) * 0.22;
         }
@@ -422,15 +477,14 @@ export class TrafficLightSystem {
     junction.gantryGroup.traverse((child: any) => {
       if (child.userData?.redLens && child.userData?.yellowLens && child.userData?.greenLens) {
         const { redLens, yellowLens, greenLens, redLensBack, yellowLensBack, greenLensBack } = child.userData;
-        const rMat = junction.state === 'RED' ? this.redOnMat : this.redOffMat;
-        const yMat = junction.state === 'YELLOW' ? this.yellowOnMat : this.yellowOffMat;
-        const gMat = junction.state === 'GREEN' ? this.greenOnMat : this.greenOffMat;
-        redLens.material = rMat;
-        yellowLens.material = yMat;
-        greenLens.material = gMat;
-        if (redLensBack) redLensBack.material = rMat;
-        if (yellowLensBack) yellowLensBack.material = yMat;
-        if (greenLensBack) greenLensBack.material = gMat;
+        // Front faces -Z (approaching +Z Southbound vehicles)
+        redLens.material = junction.state === 'RED' ? this.redOnMat : this.redOffMat;
+        yellowLens.material = junction.state === 'YELLOW' ? this.yellowOnMat : this.yellowOffMat;
+        greenLens.material = junction.state === 'GREEN' ? this.greenOnMat : this.greenOffMat;
+        // Rear faces +Z (approaching -Z Northbound vehicles)
+        if (redLensBack) redLensBack.material = junction.oppState === 'RED' ? this.redOnMat : this.redOffMat;
+        if (yellowLensBack) yellowLensBack.material = junction.oppState === 'YELLOW' ? this.yellowOnMat : this.yellowOffMat;
+        if (greenLensBack) greenLensBack.material = junction.oppState === 'GREEN' ? this.greenOnMat : this.greenOffMat;
       }
     });
   }
@@ -456,10 +510,10 @@ export class TrafficLightSystem {
           }
         }
       } else {
-        const oppStopLineZ = junction.worldZ - 10.5;
+        const oppStopLineZ = junction.oppStopLineZ ?? junction.worldZ + 13.5;
         const distToStopLine = vehicleZ - oppStopLineZ;
         if (distToStopLine >= -1.8 && distToStopLine <= 50) {
-          if (junction.state === 'RED' || junction.state === 'YELLOW') {
+          if (junction.oppState === 'RED' || junction.oppState === 'YELLOW') {
             return {
               mustStop: true,
               targetStopZ: oppStopLineZ + 2.0,
@@ -474,14 +528,15 @@ export class TrafficLightSystem {
   }
 
   /**
-   * Retrieves telemetry for HUD display based on player position
+   * Retrieves telemetry for HUD display based on player position & facing direction
    */
-  public getPlayerTelemetry(playerZ: number): TrafficLightTelemetry | null {
+  public getPlayerTelemetry(playerZ: number, playerHeadingFwd = true): TrafficLightTelemetry | null {
     let nearest: TrafficLightJunction | null = null;
     let nearestDist = Infinity;
 
     for (const junction of this.junctions.values()) {
-      const dist = junction.stopLineZ - playerZ;
+      const stopZ = playerHeadingFwd ? junction.stopLineZ : (junction.oppStopLineZ ?? junction.worldZ + 13.5);
+      const dist = playerHeadingFwd ? stopZ - playerZ : playerZ - stopZ;
       if (dist > -8 && dist < 85 && dist < nearestDist) {
         nearestDist = dist;
         nearest = junction;
@@ -490,23 +545,43 @@ export class TrafficLightSystem {
 
     if (!nearest) return null;
 
-    const totalCycle = nearest.greenDuration + nearest.yellowDuration + nearest.redDuration;
-    const cycleTime = nearest.timer % totalCycle;
-    let timeRemaining = 0;
+    const { cycleTime, totalCycle } = this.computePhaseStates(
+      nearest.timer,
+      nearest.greenDuration,
+      nearest.yellowDuration,
+      nearest.allRedDuration
+    );
+    const activeState = playerHeadingFwd ? nearest.state : nearest.oppState;
+    const p1 = nearest.greenDuration;
+    const p2 = p1 + nearest.yellowDuration;
+    const p3 = p2 + nearest.allRedDuration;
+    const p4 = p3 + nearest.greenDuration;
+    const p5 = p4 + nearest.yellowDuration;
 
-    if (nearest.state === 'GREEN') {
-      timeRemaining = Math.max(0, nearest.greenDuration - cycleTime);
-    } else if (nearest.state === 'YELLOW') {
-      timeRemaining = Math.max(0, nearest.greenDuration + nearest.yellowDuration - cycleTime);
+    let timeRemaining = 0;
+    if (playerHeadingFwd) {
+      if (activeState === 'GREEN') {
+        timeRemaining = Math.max(0, p1 - cycleTime);
+      } else if (activeState === 'YELLOW') {
+        timeRemaining = Math.max(0, p2 - cycleTime);
+      } else {
+        timeRemaining = Math.max(0, totalCycle - cycleTime);
+      }
     } else {
-      timeRemaining = Math.max(0, totalCycle - cycleTime);
+      if (activeState === 'GREEN') {
+        timeRemaining = Math.max(0, p4 - cycleTime);
+      } else if (activeState === 'YELLOW') {
+        timeRemaining = Math.max(0, p5 - cycleTime);
+      } else {
+        timeRemaining = cycleTime < p3 ? Math.max(0, p3 - cycleTime) : Math.max(0, totalCycle - cycleTime + p3);
+      }
     }
 
     return {
       hasLightAhead: true,
       junctionId: nearest.id,
       junctionName: nearest.name,
-      state: nearest.state,
+      state: activeState,
       timeRemainingSec: Math.ceil(timeRemaining),
       distanceToStopLineM: Math.round(nearestDist),
       hasLastmaWatching: nearest.hasLastmaOfficer,

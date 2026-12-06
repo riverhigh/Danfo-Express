@@ -165,6 +165,15 @@ export class RoadManager {
     this.frontSpawnDist = this.isAndroid ? 175 : RoadManager.FRONT_SPAWN_DISTANCE;
     this.mirrorBufferDist = this.isAndroid ? 95 : RoadManager.MIRROR_BUFFER_DISTANCE;
     this.trafficLights = new TrafficLightSystem(this.scene);
+    // Persistent signalized junction directly in front of the Oworonshoki / 3rd Mainland Bridge entry ramp
+    this.trafficLights.registerJunction(
+      'tmb-oworo-entry',
+      '3rd Mainland Bridge Entry (Oworonshoki)',
+      1994,
+      16,
+      3,
+      14
+    );
     this.waypointGraph = new WaypointGraph();
     const asphaltTex = createAsphaltTexture();
 
@@ -567,14 +576,19 @@ export class RoadManager {
   /**
    * 1. FRONT SPAWNER & 3. 150-METER REAR MIRROR BUFFER LOOP
    */
-  public update(playerX: number, playerZ: number, dt: number = 0.016): StreetNavigationTelemetry {
+  public update(
+    playerX: number,
+    playerZ: number,
+    dt: number = 0.016,
+    playerHeadingFwd: boolean = true
+  ): StreetNavigationTelemetry {
     if (!Number.isFinite(playerX) || !Number.isFinite(playerZ)) {
       return this.lastTelemetry;
     }
     const safeDt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0.016;
     // 0. Update 3D Traffic Light system & retrieve light telemetry ahead of player
     this.trafficLights.update(safeDt);
-    const trafficLightAhead = this.trafficLights.getPlayerTelemetry(playerZ);
+    const trafficLightAhead = this.trafficLights.getPlayerTelemetry(playerZ, playerHeadingFwd);
 
     const currentGridZ = Math.round(playerZ / RoadManager.TILE_SIZE);
     this.updateTick++;

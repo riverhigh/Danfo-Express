@@ -6179,9 +6179,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
         if (!lastmaChaseRef.current && Math.abs(sim.laneOffset) <= 15 && Date.now() > lastmaChaseCooldownRef.current) {
           const lightJunctions = engineRef.current.getTrafficLightJunctions();
-          const blownLight = lightJunctions.find(
-            (j) => j.state === 'RED' && prevZ <= j.stopLineZ && currZ > j.stopLineZ && sim.speed > 5
-          );
+          const blownLight = lightJunctions.find((j) => {
+            if (sim.speed <= 5) return false;
+            if (currZ > prevZ) {
+              return j.state === 'RED' && prevZ <= j.stopLineZ && currZ > j.stopLineZ;
+            }
+            const oppStop = j.oppStopLineZ ?? j.worldZ + 13.5;
+            return (j.oppState ?? j.state) === 'RED' && prevZ >= oppStop && currZ < oppStop;
+          });
           if (blownLight) {
             if (blownLight.hasLastmaOfficer && !hasRoadClearancePassRef.current) {
               redLightOffenseCountRef.current += 1;
