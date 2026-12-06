@@ -41,6 +41,7 @@ export type LagosDestination =
   | 'Allen Roundabout'
   | 'Opebi / Sheraton'
   | 'Opebi Link'
+  | 'Nacho Bus Stop (NAHCO Cargo)'
   | 'MMIA Airport Terminal'
   | 'Bolade Oshodi'
   | 'Oshodi Oke'
@@ -611,6 +612,45 @@ export interface ImportOrderRecord {
   orderedDay: number;
   arrivalDay: number;
   cleared: boolean;
+}
+
+export interface ExportBusinessCatalogItem {
+  id: string;
+  name: string;
+  productType: string;
+  targetMarket: string;
+  icon: string;
+  setupCostNaira: number;
+  minNetWorthNaira: number;
+  shipmentCostNaira: number;
+  shipmentRevenueNaira: number;
+  dailyPassiveNaira: number;
+  transitDays: number;
+  description: string;
+}
+
+export interface OwnedExportBusinessRecord {
+  businessId: string;
+  name: string;
+  targetMarket: string;
+  setupPaidNaira: number;
+  dailyPassiveNaira: number;
+  startedDay: number;
+  lastPassiveDay: number;
+  totalShipments: number;
+  totalExportRevenueNaira: number;
+}
+
+export interface ExportShipmentRecord {
+  id: string;
+  businessId: string;
+  title: string;
+  targetMarket: string;
+  shippingCostNaira: number;
+  payoutNaira: number;
+  dispatchedDay: number;
+  arrivalDay: number;
+  collected: boolean;
 }
 
 export interface HotelDefinition {

@@ -542,6 +542,29 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fill();
       ctx.stroke();
 
+      // Atlantic Ocean Beachfront Strips (4 Island Beaches along Victoria Island – Lekki coast)
+      [
+        [6660, 6900],
+        [7110, 7330],
+        [7910, 8140],
+        [8410, 8640],
+      ].forEach(([bz0, bz1]) => {
+        const sandBox = toBox(132, bz0, 186, bz1);
+        ctx.fillStyle = 'rgba(245, 208, 128, 0.28)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.lineWidth = 1.1;
+        ctx.fillRect(sandBox.x, sandBox.y, sandBox.w, sandBox.h);
+        ctx.strokeRect(sandBox.x, sandBox.y, sandBox.w, sandBox.h);
+      });
+
+      // Bangote Refinery & Petrochemical Industrial Complex (Epe / Lekki-Epe Corridor)
+      const refBox = toBox(122, 8950, 184, 9210);
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.2)';
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.6)';
+      ctx.lineWidth = 1.3;
+      ctx.fillRect(refBox.x, refBox.y, refBox.w, refBox.h);
+      ctx.strokeRect(refBox.x, refBox.y, refBox.w, refBox.h);
+
       // MMIA Airport Runway Apron (West -X)
       const rwBox = toBox(-162, 1500, -122, 1790);
       ctx.fillStyle = '#1E293B';

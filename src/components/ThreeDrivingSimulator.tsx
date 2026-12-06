@@ -25,6 +25,9 @@ import {
   OutDriveTier,
   OwnedBusinessRecord,
   RentedCommercialProperty,
+  ExportBusinessCatalogItem,
+  OwnedExportBusinessRecord,
+  ExportShipmentRecord,
 } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
@@ -47,6 +50,7 @@ import { BoutiqueWardrobeModal } from './BoutiqueWardrobeModal';
 import { LoungeModal, LoungeMenuItem } from './LoungeModal';
 import { HousingAgencyModal } from './HousingAgencyModal';
 import { ApapaPortModal } from './ApapaPortModal';
+import { NachoExportModal } from './NachoExportModal';
 import { HotelShortLet2D } from './HotelShortLet2D';
 import { MultiplayerLiveHud } from './MultiplayerLiveHud';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
@@ -129,6 +133,8 @@ import {
   Snowflake,
   Anchor,
   Hotel,
+  PlaneTakeoff,
+  Waves,
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
@@ -283,6 +289,12 @@ interface ThreeDrivingSimulatorProps {
   onReplaceEngineLocal?: (costNaira: number) => void;
   onDegradeEngineHealth?: (delta: number, knockOut: boolean) => void;
   onConfiscateAndSettle?: (fineNaira: number) => void;
+  playerNetWorthNaira?: number;
+  ownedExportBusinesses?: OwnedExportBusinessRecord[];
+  exportShipments?: ExportShipmentRecord[];
+  onStartExportBusiness?: (item: ExportBusinessCatalogItem, payFrom: 'WALLET' | 'BANK') => boolean;
+  onDispatchExportShipment?: (businessId: string, payFrom: 'WALLET' | 'BANK') => boolean;
+  onCollectExportPayout?: (shipmentId: string) => boolean;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -350,6 +362,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onReplaceEngineLocal,
   onDegradeEngineHealth,
   onConfiscateAndSettle,
+  playerNetWorthNaira = 0,
+  ownedExportBusinesses = [],
+  exportShipments = [],
+  onStartExportBusiness,
+  onDispatchExportShipment,
+  onCollectExportPayout,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -421,9 +439,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   } | null>(null);
   const [isHousingAgencyOpen, setIsHousingAgencyOpen] = useState<boolean>(false);
   const [isApapaPortOpen, setIsApapaPortOpen] = useState<boolean>(false);
+  const [isNachoExportOpen, setIsNachoExportOpen] = useState<boolean>(false);
   const [activeHotel2DId, setActiveHotel2DId] = useState<string | null>(null);
   const [parkedApapaPort, setParkedApapaPort] = useState<{ id: string; name: string } | null>(null);
   const parkedApapaPortRef = useRef<{ id: string; name: string } | null>(null);
+  const [parkedNachoExport, setParkedNachoExport] = useState<{ id: string; name: string } | null>(null);
+  const parkedNachoExportRef = useRef<{ id: string; name: string } | null>(null);
+  const parkedBangoteRefineryRef = useRef<{ id: string; name: string } | null>(null);
+  const [parkedIslandBeach, setParkedIslandBeach] = useState<{
+    id: string;
+    name: string;
+    shortName: string;
+    theme: 'BAR_BEACH' | 'ONIRU' | 'ELEGUSHI' | 'ATICAN';
+    onSand: boolean;
+  } | null>(null);
+  const parkedIslandBeachRef = useRef<{
+    id: string;
+    name: string;
+    shortName: string;
+    theme: 'BAR_BEACH' | 'ONIRU' | 'ELEGUSHI' | 'ATICAN';
+    onSand: boolean;
+  } | null>(null);
   const [parkedHotelZone, setParkedHotelZone] = useState<{
     id: string;
     name: string;
@@ -789,6 +825,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'SPAWNED_DANFO'
       | 'DEALERSHIP'
       | 'APAPA_PORT'
+      | 'NACHO_EXPORT'
       | 'HOTEL';
     name: string;
     data?: any;
@@ -816,6 +853,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'SPAWNED_DANFO'
       | 'DEALERSHIP'
       | 'APAPA_PORT'
+      | 'NACHO_EXPORT'
       | 'HOTEL';
     name: string;
     data?: any;
@@ -891,6 +929,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isLoungeOpen ||
       isHousingAgencyOpen ||
       isApapaPortOpen ||
+      isNachoExportOpen ||
       Boolean(activeHotel2DId) ||
       selectedShopModal ||
       activeNpc ||
@@ -3143,6 +3182,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsLoungeOpen(false);
     setIsHousingAgencyOpen(false);
     setIsApapaPortOpen(false);
+    setIsNachoExportOpen(false);
     setActiveHotel2DId(null);
     if (isBoutiqueOpenRef.current) {
       setIsBoutiqueOpen(false);
@@ -3194,6 +3234,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             return;
           } else if (target?.type === 'APAPA_PORT') {
             setIsApapaPortOpen(true);
+            return;
+          } else if (target?.type === 'NACHO_EXPORT') {
+            setIsNachoExportOpen(true);
             return;
           } else if (target?.type === 'HOTEL' && target.data?.id) {
             setActiveHotel2DId(target.data.id);
@@ -4106,6 +4149,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyApapaPort,
           };
           nextWalkKey = `APAPA_PORT|${entities.nearbyApapaPort.id}`;
+        } else if (entities.nearbyNachoExport) {
+          nextWalkTarget = {
+            type: 'NACHO_EXPORT' as const,
+            name: entities.nearbyNachoExport.name,
+            data: entities.nearbyNachoExport,
+          };
+          nextWalkKey = `NACHO_EXPORT|${entities.nearbyNachoExport.id}`;
         } else if (entities.nearbyHotel) {
           nextWalkTarget = {
             type: 'HOTEL' as const,
@@ -4209,6 +4259,55 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (parkedApapaPortRef.current && (!portZone || sim.isSteppedDown || sim.speed >= 10)) {
         parkedApapaPortRef.current = null;
         setParkedApapaPort(null);
+      }
+
+      // 3B-6B. Ikeja Nacho Bus Stop (NAHCO Export Cargo Hub, z = 1650m, +X)
+      const nachoZone = engineRef.current ? engineRef.current.getIntersectingNachoExportZone() : null;
+      if (nachoZone && !sim.isSteppedDown && sim.speed < 10) {
+        if (!parkedNachoExportRef.current || parkedNachoExportRef.current.id !== nachoZone.id) {
+          parkedNachoExportRef.current = nachoZone;
+          setParkedNachoExport(nachoZone);
+          addFeedMessage(`✈️ ${nachoZone.name}: Launch international export firms & ship goods abroad!`);
+        }
+      } else if (parkedNachoExportRef.current && (!nachoZone || sim.isSteppedDown || sim.speed >= 10)) {
+        parkedNachoExportRef.current = null;
+        setParkedNachoExport(null);
+      }
+
+      // 3B-6C. Bangote Refinery Complex (Epe / Lekki-Epe Island Corridor, z = 8950..9210m)
+      const refineryZone = engineRef.current ? engineRef.current.getIntersectingBangoteRefineryZone() : null;
+      if (refineryZone && !sim.isSteppedDown) {
+        if (!parkedBangoteRefineryRef.current || parkedBangoteRefineryRef.current.id !== refineryZone.id) {
+          parkedBangoteRefineryRef.current = refineryZone;
+          addFeedMessage(`🏭 ${refineryZone.name.toUpperCase()}: #1 Baliko Bangote Petrochemical Complex • Epe!`);
+        }
+      } else if (parkedBangoteRefineryRef.current && !refineryZone) {
+        parkedBangoteRefineryRef.current = null;
+      }
+
+      // 3B-6D. Lagos Island Beaches (Bar Beach, Oniru, Elegushi, Atican)
+      const beachZone = engineRef.current ? engineRef.current.getIntersectingIslandBeach() : null;
+      if (beachZone && (sim.isSteppedDown || sim.speed < 12)) {
+        if (
+          !parkedIslandBeachRef.current ||
+          parkedIslandBeachRef.current.id !== beachZone.id ||
+          parkedIslandBeachRef.current.onSand !== beachZone.onSand
+        ) {
+          if (!parkedIslandBeachRef.current || parkedIslandBeachRef.current.id !== beachZone.id) {
+            addFeedMessage(
+              `🏖️ ${beachZone.name.toUpperCase()}: ${
+                beachZone.onSand
+                  ? 'Enjoying the Atlantic shoreline!'
+                  : 'Parked in Beach Car Park! Step out & stroll onto the sand.'
+              }`
+            );
+          }
+          parkedIslandBeachRef.current = beachZone;
+          setParkedIslandBeach(beachZone);
+        }
+      } else if (parkedIslandBeachRef.current && (!beachZone || (!sim.isSteppedDown && sim.speed >= 12))) {
+        parkedIslandBeachRef.current = null;
+        setParkedIslandBeach(null);
       }
 
       // 3B-7. Hotel & Short-Let Zone Pull-Up Detection
@@ -7485,6 +7584,60 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
+          {/* Parked outside Ikeja Nacho Bus Stop / NAHCO Export Hub Prompt */}
+          {parkedNachoExport && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+                  <PlaneTakeoff className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-amber-300 uppercase truncate">
+                    ✈️ {parkedNachoExport.name}
+                  </div>
+                  <div className="text-[11px] text-white font-bold truncate">
+                    Start export companies &amp; ship packages abroad
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsNachoExportOpen(true)}
+                className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+              >
+                EXPORT HUB
+              </button>
+            </div>
+          )}
+
+          {/* Island Beach Car Park / Shoreline Banner */}
+          {parkedIslandBeach && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-sky-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shrink-0">
+                  <Waves className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-sky-300 uppercase truncate">
+                    🏖️ {parkedIslandBeach.name}
+                  </div>
+                  <div className="text-[11px] text-white font-bold truncate">
+                    {parkedIslandBeach.onSand
+                      ? 'Atlantic Ocean breeze & coastal boardwalk'
+                      : 'Beach Drive-In Car Park • Step out onto the sand!'}
+                  </div>
+                </div>
+              </div>
+              {!isSteppedDown && (
+                <button
+                  onClick={toggleStepDown}
+                  className="px-2.5 py-1.5 bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+                >
+                  WALK SAND
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Parked outside Lagos Hotel Prompt */}
           {parkedHotelZone && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/95 border border-fuchsia-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
@@ -8104,6 +8257,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               className="px-6 py-3 bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(34,211,238,0.6)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
             >
               <span>⚓ OPEN {walkInteractTarget.name.toUpperCase()}</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'NACHO_EXPORT' && (
+            <button
+              onClick={() => setIsNachoExportOpen(true)}
+              className="px-6 py-3 bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.6)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+            >
+              <span>✈️ OPEN NAHCO EXPORT HUB</span>
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
@@ -9172,6 +9334,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onClearImportOrder ? onClearImportOrder(orderId, payFrom, expedite) : false
         }
       />
+
+      {/* ✈️ IKEJA NACHO BUS STOP — NAHCO EXPORT BUSINESS TERMINAL */}
+      <ErrorBoundary fallbackTitle="NAHCO Export Terminal hiccup" onRecover={closeAllVenueModals}>
+        <NachoExportModal
+          isOpen={isNachoExportOpen}
+          onClose={closeAllVenueModals}
+          dayNumber={gameState.dayNumber || 1}
+          walletNaira={gameState.walletNaira}
+          bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+          playerNetWorthNaira={playerNetWorthNaira}
+          ownedExportBusinesses={ownedExportBusinesses}
+          exportShipments={exportShipments}
+          onStartExportBusiness={(item, payFrom) =>
+            onStartExportBusiness ? onStartExportBusiness(item, payFrom) : false
+          }
+          onDispatchShipment={(businessId, payFrom) =>
+            onDispatchExportShipment ? onDispatchExportShipment(businessId, payFrom) : false
+          }
+          onCollectShipmentPayout={(shipmentId) =>
+            onCollectExportPayout ? onCollectExportPayout(shipmentId) : false
+          }
+        />
+      </ErrorBoundary>
 
       {/* 🏨 2D SHORT-LET HOTEL & ROOFTOP POOL INTERIOR */}
       {activeHotel2DId && (

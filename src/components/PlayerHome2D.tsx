@@ -87,7 +87,7 @@ export interface FurnitureCatalogItem {
   category: 'SLEEP' | 'UTILITY' | 'COMFORT';
 }
 
-const HOME_FURNITURE_CATALOG: FurnitureCatalogItem[] = [
+export const HOME_FURNITURE_CATALOG: FurnitureCatalogItem[] = [
   {
     id: 'mattress_foam',
     name: 'Vitafoam Floor Mattress',

@@ -30,6 +30,9 @@ import {
   BookedHotelRecord,
   LagosHotelSpec,
   OutDriveTier,
+  ExportBusinessCatalogItem,
+  OwnedExportBusinessRecord,
+  ExportShipmentRecord,
 } from './types/game';
 import {
   BUS_PRESETS,
@@ -70,7 +73,7 @@ import { StartMenu } from './components/StartMenu';
 import { AjoApp, KoloSystem } from './components/SavingsSystems';
 import { SplashLoadingScreen } from './components/SplashLoadingScreen';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
-import { PlayerHome2D } from './components/PlayerHome2D';
+import { PlayerHome2D, HOME_FURNITURE_CATALOG } from './components/PlayerHome2D';
 import { BankBuilding2D, BankingHallMode } from './components/BankBuilding2D';
 import { StoryIntroCutscene, StoryCutsceneMode } from './components/StoryIntroCutscene';
 import { IncomingCallModal } from './components/IncomingCallModal';
@@ -354,11 +357,39 @@ export default function App() {
   } | null>(null);
 
   const totalSavingsNaira = walletNaira + bankBalanceNaira;
-  const playerNetWorthNaira =
-    walletNaira +
+  const bankAndSavingsNaira =
     bankBalanceNaira +
     (saveData.koloBalanceNaira || 0) +
     (saveData.ajoContributionsNaira || 0);
+  const vehiclesValueNaira = (saveData.ownedVehicles || []).reduce((sum, vId) => {
+    const dealerPrice = DEALERSHIP_VEHICLE_MAP[vId]?.price;
+    if (typeof dealerPrice === 'number' && dealerPrice > 0) return sum + dealerPrice;
+    if (vId === 'KEKE_NAPEP') return sum + 1_200_000;
+    if (vId === 'SHARP_DANFO' || vId === 'RUSTIC_VAN') return sum + 7_000_000;
+    return sum + 2_500_000;
+  }, 0);
+  const homeTierVal = HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.purchaseCost || 0;
+  const furnitureVal = (saveData.ownedFurniture || []).reduce((sum, fId) => {
+    const item = HOME_FURNITURE_CATALOG.find((f) => f.id === fId);
+    return sum + (item?.priceNaira || 0);
+  }, 0);
+  const homeUpgradesValueNaira = homeTierVal + furnitureVal;
+  const businessesValueNaira =
+    (saveData.ownedBusinesses || []).reduce((sum, b) => sum + (b.purchasePriceNaira || 0), 0) +
+    (saveData.ownedExportBusinesses || []).reduce((sum, b) => sum + (b.setupPaidNaira || 0), 0);
+  const netWorthBreakdown = {
+    cashNaira: walletNaira,
+    bankAndSavingsNaira,
+    vehiclesValueNaira,
+    homeUpgradesValueNaira,
+    businessesValueNaira,
+  };
+  const playerNetWorthNaira =
+    walletNaira +
+    bankAndSavingsNaira +
+    vehiclesValueNaira +
+    homeUpgradesValueNaira +
+    businessesValueNaira;
   const isDanfoOverdue = Boolean(
     saveData.danfoDealAccepted &&
       !saveData.danfoPaidOff &&
@@ -777,15 +808,20 @@ export default function App() {
       let nextStreetHeat = saveData.streetHeat ?? 0;
       const arrivingShips: ImportOrderRecord[] = [];
 
+      const arrivingExports: ExportShipmentRecord[] = [];
       if (didRollDay) {
         const bizIncome = (saveData.ownedBusinesses || []).reduce((sum, b) => sum + (b.dailyIncomeNaira || 0), 0);
         const commIncome = updatedCommercial.reduce((sum, p) => sum + (p.dailyIncomeNaira || 0), 0);
-        passiveDailyIncome = bizIncome + commIncome;
+        const exportPassive = (saveData.ownedExportBusinesses || []).reduce(
+          (sum, b) => sum + (b.dailyPassiveNaira || 0),
+          0
+        );
+        passiveDailyIncome = bizIncome + commIncome + exportPassive;
         if (passiveDailyIncome > 0) {
           rolloverBank += passiveDailyIncome;
           rolloverLogs.push({
             id: `fin-passive-${Date.now()}`,
-            title: 'Business & Commercial Daily Income',
+            title: 'Business, Export & Commercial Daily Income',
             amount: passiveDailyIncome,
             kind: 'CREDIT',
             category: 'RENTAL',
@@ -817,6 +853,11 @@ export default function App() {
         (saveData.importOrders || []).forEach((o) => {
           if (!o.cleared && o.arrivalDay === nextDayNumber) {
             arrivingShips.push(o);
+          }
+        });
+        (saveData.exportShipments || []).forEach((s) => {
+          if (!s.collected && s.arrivalDay === nextDayNumber) {
+            arrivingExports.push(s);
           }
         });
       }
@@ -877,6 +918,9 @@ export default function App() {
       }
       arrivingShips.forEach((ship) => {
         addFeedMessage(`⚓ APAPA PORT ARRIVAL: "${ship.title}" docked at Apapa Wharf (4850m) ready for customs clearing!`);
+      });
+      arrivingExports.forEach((exp) => {
+        addFeedMessage(`🛫 NAHCO EXPORT WIRE READY: "${exp.title}" reached ${exp.targetMarket}! Pull into Nacho Bus Stop (1650m) to collect ₦${exp.payoutNaira.toLocaleString()}.`);
       });
       if (fuelEval.changed) {
         addFeedMessage(
@@ -1262,7 +1306,11 @@ export default function App() {
     const bizIncome = (saveData.ownedBusinesses || []).reduce((sum, b) => sum + (b.dailyIncomeNaira || 0), 0);
     let updatedCommercial = saveData.rentedCommercial || [];
     const commIncome = updatedCommercial.reduce((sum, p) => sum + (p.dailyIncomeNaira || 0), 0);
-    const passiveDailyIncome = bizIncome + commIncome;
+    const exportPassive = (saveData.ownedExportBusinesses || []).reduce(
+      (sum, b) => sum + (b.dailyPassiveNaira || 0),
+      0
+    );
+    const passiveDailyIncome = bizIncome + commIncome + exportPassive;
     let adjustedBank = bankBalanceNaira + depositAmount + passiveDailyIncome;
     let rentCharged = 0;
     const extraLogs: FinanceLogEntry[] = [];
@@ -1270,7 +1318,7 @@ export default function App() {
     if (passiveDailyIncome > 0) {
       extraLogs.push({
         id: `fin-passive-eod-${Date.now()}`,
-        title: 'Business & Commercial Daily Income',
+        title: 'Business, Export & Commercial Daily Income',
         amount: passiveDailyIncome,
         kind: 'CREDIT',
         category: 'RENTAL',
@@ -1371,6 +1419,11 @@ export default function App() {
     arrivingShips.forEach((ship) => {
       addFeedMessage(`⚓ APAPA PORT ARRIVAL: "${ship.title}" docked at Apapa Wharf (4850m) ready for customs clearing!`);
     });
+    (saveData.exportShipments || [])
+      .filter((s) => !s.collected && s.arrivalDay === nextDay)
+      .forEach((exp) => {
+        addFeedMessage(`🛫 NAHCO EXPORT SETTLEMENT: "${exp.title}" reached ${exp.targetMarket}! Collect ₦${exp.payoutNaira.toLocaleString()} at Nacho Bus Stop.`);
+      });
     if (fuelEval.changed) {
       addFeedMessage(
         fuelEval.isScarcity
@@ -3287,6 +3340,216 @@ export default function App() {
     ]
   );
 
+  const handleStartExportBusiness = useCallback(
+    (item: ExportBusinessCatalogItem, payFrom: 'WALLET' | 'BANK'): boolean => {
+      const existing = saveData.ownedExportBusinesses || [];
+      if (existing.some((b) => b.businessId === item.id)) {
+        addFeedMessage(`✅ You already own ${item.name}!`);
+        return false;
+      }
+      if (playerNetWorthNaira < item.minNetWorthNaira) {
+        addFeedMessage(
+          `🔒 NAHCO Export Rejected: Build your Net Worth to ₦${item.minNetWorthNaira.toLocaleString()} before launching ${item.name}.`
+        );
+        return false;
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < item.setupCostNaira) {
+        addFeedMessage(
+          `❌ Need ₦${item.setupCostNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Pocket Cash'} to establish ${item.name}!`
+        );
+        return false;
+      }
+      const nextDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - item.setupCostNaira : bankBalanceNaira;
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - item.setupCostNaira : walletNaira;
+      const record: OwnedExportBusinessRecord = {
+        businessId: item.id,
+        name: item.name,
+        targetMarket: item.targetMarket,
+        setupPaidNaira: item.setupCostNaira,
+        dailyPassiveNaira: item.dailyPassiveNaira,
+        startedDay: nextDay,
+        lastPassiveDay: nextDay,
+        totalShipments: 0,
+        totalExportRevenueNaira: 0,
+      };
+      const finEntry: FinanceLogEntry = {
+        id: `fin-export-setup-${Date.now()}`,
+        title: `NAHCO Export License: ${item.name}`,
+        amount: item.setupCostNaira,
+        kind: 'DEBIT',
+        category: 'BUSINESS',
+        time: gameState.shiftClockDisplay || '08:00 AM',
+        dayNumber: nextDay,
+      };
+      const nextLogs = [finEntry, ...(saveData.financeLogs || gameState.financeLogs || [])].slice(0, 40);
+      updateSave({
+        bankBalanceNaira: nextBank,
+        walletNaira: nextWallet,
+        ownedExportBusinesses: [...existing, record],
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bankBalanceNaira: nextBank,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      }));
+      addFeedMessage(
+        `🛫 EXPORT COMPANY REGISTERED: ${item.name} launched at NAHCO Nacho Bus Stop! Shipments open to ${item.targetMarket}.`
+      );
+      return true;
+    },
+    [
+      saveData.ownedExportBusinesses,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      gameState.dayNumber,
+      gameState.shiftClockDisplay,
+      gameState.financeLogs,
+      playerNetWorthNaira,
+      bankBalanceNaira,
+      walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleDispatchExportShipment = useCallback(
+    (businessId: string, payFrom: 'WALLET' | 'BANK'): boolean => {
+      const ownedList = saveData.ownedExportBusinesses || [];
+      const owned = ownedList.find((b) => b.businessId === businessId);
+      if (!owned) return false;
+      const costs: Record<string, { ship: number; rev: number; days: number; prod: string }> = {
+        'export-adire-london': { ship: 2_200_000, rev: 6_800_000, days: 1, prod: 'Adire & Ankara Luxury Shipment' },
+        'export-agro-eu': { ship: 6_500_000, rev: 18_900_000, days: 2, prod: 'Processed Cocoa & Cashew Air-Pallet' },
+        'export-cosmetics-us': { ship: 12_000_000, rev: 34_500_000, days: 2, prod: 'Naija Botanicals Skincare Batch' },
+        'export-afro-tech': { ship: 24_000_000, rev: 68_000_000, days: 2, prod: 'Afrobeats Studio Hardware Freight' },
+        'export-petro-epe': { ship: 48_000_000, rev: 138_000_000, days: 3, prod: 'Epe Polymer & Petrochemical Cargo' },
+      };
+      const spec = costs[businessId];
+      if (!spec) return false;
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < spec.ship) {
+        addFeedMessage(`❌ Need ₦${spec.ship.toLocaleString()} for NAHCO air-freight charges!`);
+        return false;
+      }
+      const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - spec.ship : bankBalanceNaira;
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - spec.ship : walletNaira;
+      const shipment: ExportShipmentRecord = {
+        id: `exp-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+        businessId,
+        title: spec.prod,
+        targetMarket: owned.targetMarket,
+        shippingCostNaira: spec.ship,
+        payoutNaira: spec.rev,
+        dispatchedDay: curDay,
+        arrivalDay: curDay + spec.days,
+        collected: false,
+      };
+      const finEntry: FinanceLogEntry = {
+        id: `fin-exp-ship-${Date.now()}`,
+        title: `NAHCO Export Freight: ${spec.prod}`,
+        amount: spec.ship,
+        kind: 'DEBIT',
+        category: 'BUSINESS',
+        time: gameState.shiftClockDisplay || '08:00 AM',
+        dayNumber: curDay,
+      };
+      const nextLogs = [finEntry, ...(saveData.financeLogs || gameState.financeLogs || [])].slice(0, 40);
+      const updatedOwned = ownedList.map((b) =>
+        b.businessId === businessId ? { ...b, totalShipments: b.totalShipments + 1 } : b
+      );
+      updateSave({
+        bankBalanceNaira: nextBank,
+        walletNaira: nextWallet,
+        ownedExportBusinesses: updatedOwned,
+        exportShipments: [shipment, ...(saveData.exportShipments || [])],
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bankBalanceNaira: nextBank,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      }));
+      addFeedMessage(
+        `🛫 CARGO DISPATCHED: ${spec.prod} flown out to ${owned.targetMarket}! Wire payout arrives Day ${curDay + spec.days}.`
+      );
+      return true;
+    },
+    [
+      saveData.ownedExportBusinesses,
+      saveData.exportShipments,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      gameState.dayNumber,
+      gameState.shiftClockDisplay,
+      gameState.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleCollectExportPayout = useCallback(
+    (shipmentId: string): boolean => {
+      const shipments = saveData.exportShipments || [];
+      const target = shipments.find((s) => s.id === shipmentId && !s.collected);
+      const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+      if (!target || curDay < target.arrivalDay) return false;
+      const nextBank = bankBalanceNaira + target.payoutNaira;
+      const updatedShipments = shipments.map((s) =>
+        s.id === shipmentId ? { ...s, collected: true } : s
+      );
+      const updatedOwned = (saveData.ownedExportBusinesses || []).map((b) =>
+        b.businessId === target.businessId
+          ? { ...b, totalExportRevenueNaira: b.totalExportRevenueNaira + target.payoutNaira }
+          : b
+      );
+      const finEntry: FinanceLogEntry = {
+        id: `fin-exp-pay-${Date.now()}`,
+        title: `Foreign Export Settlement: ${target.title}`,
+        amount: target.payoutNaira,
+        kind: 'CREDIT',
+        category: 'BUSINESS',
+        time: gameState.shiftClockDisplay || '08:00 AM',
+        dayNumber: curDay,
+      };
+      const nextLogs = [finEntry, ...(saveData.financeLogs || gameState.financeLogs || [])].slice(0, 40);
+      updateSave({
+        bankBalanceNaira: nextBank,
+        exportShipments: updatedShipments,
+        ownedExportBusinesses: updatedOwned,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      addFeedMessage(
+        `💸 EXPORT WIRE CLEARED: +₦${target.payoutNaira.toLocaleString()} from ${target.targetMarket} deposited to Bank!`
+      );
+      return true;
+    },
+    [
+      saveData.exportShipments,
+      saveData.ownedExportBusinesses,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      gameState.dayNumber,
+      gameState.shiftClockDisplay,
+      gameState.financeLogs,
+      bankBalanceNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
   const handleBookHotel = useCallback(
     (hotel: LagosHotelSpec, nights: number, payFrom: 'WALLET' | 'BANK'): boolean => {
       const cleanNights = Math.max(1, Math.min(14, Math.round(nights)));
@@ -4095,6 +4358,7 @@ export default function App() {
           playerNetWorthNaira={playerNetWorthNaira}
           playerVehicleName={activeBusPreset.name}
           playerStreetCred={streetCred}
+          netWorthBreakdown={netWorthBreakdown}
         />
         <MainMap
           isOpen={isMapOpen}
@@ -5197,6 +5461,12 @@ export default function App() {
             onReplaceEngineLocal={handleReplaceEngineLocal}
             onDegradeEngineHealth={handleDegradeEngineHealth}
             onConfiscateAndSettle={handleConfiscateAndSettle}
+            playerNetWorthNaira={playerNetWorthNaira}
+            ownedExportBusinesses={saveData.ownedExportBusinesses || []}
+            exportShipments={saveData.exportShipments || []}
+            onStartExportBusiness={handleStartExportBusiness}
+            onDispatchExportShipment={handleDispatchExportShipment}
+            onCollectExportPayout={handleCollectExportPayout}
           />
         )}
 
@@ -5547,7 +5817,7 @@ export default function App() {
         rentedCommercial={saveData.rentedCommercial || []}
       />
 
-      {/* LAGOS DRIVERS LEADERBOARD */}
+      {/* LAGOS RICH LIST LEADERBOARD */}
       <LeaderboardModal
         isOpen={isLeaderboardOpen}
         onClose={() => setIsLeaderboardOpen(false)}
@@ -5555,6 +5825,7 @@ export default function App() {
         playerNetWorthNaira={playerNetWorthNaira}
         playerVehicleName={activeBusPreset.name}
         playerStreetCred={streetCred}
+        netWorthBreakdown={netWorthBreakdown}
       />
 
       {/* ₦200,000 BANK BALANCE MILESTONE INCOMING GSM CALL */}

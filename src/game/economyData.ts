@@ -1,4 +1,4 @@
-import { DrugItemId, HotelDefinition } from '../types/game';
+import { DrugItemId, ExportBusinessCatalogItem, HotelDefinition } from '../types/game';
 
 export interface AgencyBusinessListing {
   id: string;
@@ -322,5 +322,176 @@ export const IMPORT_GOODS_PACKAGES: ImportGoodsPackage[] = [
     clearingFeeNaira: 950_000,
     expectedProfitNaira: 9_800_000,
     desc: 'Clean-energy import container sold directly to Lekki & Ikeja estates.',
+  },
+];
+
+export const NAHCO_EXPORT_TERMINAL = {
+  id: 'nahco-ikeja-cargo',
+  name: 'NAHCO Air-Cargo & International Export Hub (Nacho Bus Stop)',
+  district: 'Nacho Bus Stop · Ikeja Airport Corridor (z: 1650m, +X)',
+  x: 34,
+  z: 1650,
+  entryX: 14,
+};
+
+export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
+  {
+    id: 'export-adire-london',
+    name: 'Lagos Adire & Ankara Global Fashion Co.',
+    productType: 'Luxury Adire, Aso-Oke & Ready-to-Wear Apparel',
+    targetMarket: 'London · Paris · Atlanta',
+    icon: '👘',
+    setupCostNaira: 15_000_000,
+    minNetWorthNaira: 20_000_000,
+    shipmentCostNaira: 2_200_000,
+    shipmentRevenueNaira: 6_800_000,
+    dailyPassiveNaira: 280_000,
+    transitDays: 1,
+    description: 'High-capital boutique export house air-freighting bespoke Nigerian luxury fashion from Ikeja NAHCO to London & US stockists.',
+  },
+  {
+    id: 'export-agro-eu',
+    name: 'Eko Heritage Cocoa, Cashew & Shea Export',
+    productType: 'Processed Cocoa Butter, Cashew Kernels & Raw Shea',
+    targetMarket: 'Rotterdam · Hamburg · Zurich',
+    icon: '🌰',
+    setupCostNaira: 45_000_000,
+    minNetWorthNaira: 60_000_000,
+    shipmentCostNaira: 6_500_000,
+    shipmentRevenueNaira: 18_900_000,
+    dailyPassiveNaira: 780_000,
+    transitDays: 2,
+    description: 'EU-certified agro-processing & NAHCO cold-chain export license supplying European chocolatiers & cosmetic labs.',
+  },
+  {
+    id: 'export-cosmetics-us',
+    name: 'Naija Botanicals & Afro-Beauty Global',
+    productType: 'Black Soap Serum, Hibiscus Oils & Skincare Lines',
+    targetMarket: 'New York · Toronto · UK',
+    icon: '✨',
+    setupCostNaira: 95_000_000,
+    minNetWorthNaira: 120_000_000,
+    shipmentCostNaira: 12_000_000,
+    shipmentRevenueNaira: 34_500_000,
+    dailyPassiveNaira: 1_550_000,
+    transitDays: 2,
+    description: 'FDA & UK compliant skincare export venture shipping premium Lagos-formulated beauty products across North America & Europe.',
+  },
+  {
+    id: 'export-afro-tech',
+    name: 'Ikeja Pro Audio & Afrobeats Studio Exports',
+    productType: 'Custom Acoustic Panels, Percussion & Live Rigs',
+    targetMarket: 'Los Angeles · Tokyo · Berlin',
+    icon: '🎛️',
+    setupCostNaira: 180_000_000,
+    minNetWorthNaira: 220_000_000,
+    shipmentCostNaira: 24_000_000,
+    shipmentRevenueNaira: 68_000_000,
+    dailyPassiveNaira: 3_100_000,
+    transitDays: 2,
+    description: 'Worldwide air-freight distribution for sound engineers, stage rigs, and Nigerian studio hardware.',
+  },
+  {
+    id: 'export-petro-epe',
+    name: 'Epe Petrochemical & Polymer Air-Freight Syndicate',
+    productType: 'Refined Specialty Polymers, Resins & Industrial Parts',
+    targetMarket: 'Dubai · Singapore · Houston',
+    icon: '🛢️',
+    setupCostNaira: 350_000_000,
+    minNetWorthNaira: 420_000_000,
+    shipmentCostNaira: 48_000_000,
+    shipmentRevenueNaira: 138_000_000,
+    dailyPassiveNaira: 6_500_000,
+    transitDays: 3,
+    description: 'Billionaire-tier industrial export syndicate linking Epe Refinery downstream polymers to global air-cargo buyers.',
+  },
+];
+
+export const BANGOTE_REFINERY_LANDMARK = {
+  id: 'bangote-refinery-epe',
+  name: 'BANGOTE REFINERY & Petrochemical Complex',
+  district: 'Epe / Lekki-Epe Corridor (Island)',
+  x: 165,
+  z: 9080,
+  entryX: 102,
+  description: '650,000 bpd integrated mega-refinery in Epe with cracking towers, storage tank farms, and Bangote tanker loading bays.',
+} as const;
+
+export interface IslandBeachSpec {
+  id: string;
+  name: string;
+  shortName: string;
+  district: string;
+  zStart: number;
+  zEnd: number;
+  parkZ: number;
+  parkX: number;
+  theme: 'BAR_BEACH' | 'ONIRU' | 'ELEGUSHI' | 'ATICAN';
+  sandColor: number;
+  waterColor: number;
+  accentHex: string;
+  description: string;
+}
+
+export const ISLAND_BEACHES: IslandBeachSpec[] = [
+  {
+    id: 'beach-bar-eko',
+    name: 'Bar Beach / Eko Atlantic Oceanfront',
+    shortName: 'Bar Beach (VI)',
+    district: 'Ahmadu Bello Way, Victoria Island',
+    zStart: 6660,
+    zEnd: 6900,
+    parkZ: 6895,
+    parkX: 118,
+    theme: 'BAR_BEACH',
+    sandColor: 0xe7d2a8,
+    waterColor: 0x0369a1,
+    accentHex: '#0284c7',
+    description: 'Iconic Victoria Island Atlantic seawall with concrete tetrapods, promenade palms, lifeguard tower, and rolling ocean surf.',
+  },
+  {
+    id: 'beach-oniru',
+    name: 'Oniru Royal Private Beach',
+    shortName: 'Oniru Beach',
+    district: 'Oniru Estate, Victoria Island',
+    zStart: 7110,
+    zEnd: 7330,
+    parkZ: 7250,
+    parkX: 118,
+    theme: 'ONIRU',
+    sandColor: 0xf3e4c3,
+    waterColor: 0x0ea5e9,
+    accentHex: '#10b981',
+    description: 'Upscale private Island beach with white VIP cabanas, sun loungers, wooden ocean pier, and calm turquoise waves.',
+  },
+  {
+    id: 'beach-elegushi',
+    name: 'Elegushi Royal Beach',
+    shortName: 'Elegushi Beach',
+    district: 'Ikate Elegushi, Lekki',
+    zStart: 7910,
+    zEnd: 8140,
+    parkZ: 7960,
+    parkX: 118,
+    theme: 'ELEGUSHI',
+    sandColor: 0xe9cfa0,
+    waterColor: 0x0284c7,
+    accentHex: '#f59e0b',
+    description: 'Lively Lekki shoreline packed with colorful beach bars, suya shacks, volleyball court, DJ canopy, and string lights.',
+  },
+  {
+    id: 'beach-atican',
+    name: 'Atican / Okun-Ajah Coconut Beach',
+    shortName: 'Atican Beach (Ajah)',
+    district: 'Okun-Ajah / Epe Coast, Island',
+    zStart: 8410,
+    zEnd: 8640,
+    parkZ: 8460,
+    parkX: 118,
+    theme: 'ATICAN',
+    sandColor: 0xedd7ae,
+    waterColor: 0x0d9488,
+    accentHex: '#14b8a6',
+    description: 'Breezy Ajah-Epe coconut grove beach with thatched huts, wooden fishing canoes, and quiet Atlantic shoreline.',
   },
 ];

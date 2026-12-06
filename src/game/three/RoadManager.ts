@@ -386,30 +386,30 @@ export class RoadManager {
 
   private isSpecialCompoundZ(z: number, side: 'R' | 'L'): boolean {
     if (side === 'R') {
-      // Ikeja Motor Park, BRT terminals, Gas Station 0, Houses, Agency, Mechanics, Gbagada Ramp, Airport Spur, Oshodi Market, Yaba Shortcut
+      // Ikeja Motor Park, BRT terminals, Gas Station 0, Bokuaa, Houses, Shops, Agency, Yokoya, Mechanics, Gbagada Ramp, Airport Spur, Oshodi Market, Yaba Shortcut
       if (z >= -55 && z <= 150) return true; // Motor Park + BRT 0
-      if (z >= 165 && z <= 255) return true; // NNPC Gas Station
+      if (z >= 165 && z <= 298) return true; // NNPC Gas Station + Bokuaa 1 (270)
       if (z >= 350 && z <= 415) return true; // House 0
-      if (z >= 575 && z <= 625) return true; // Closed bridge ramp
-      if (z >= 715 && z <= 775) return true; // Yokoya Bukka 1 (Ikeja Underbridge)
+      if (z >= 575 && z <= 672) return true; // Closed bridge ramp + shop-ikeja (640)
+      if (z >= 715 && z <= 775) return true; // Yaba Budget Hotel (740)
       if (z >= 820 && z <= 890) return true; // Housing agency
+      if (z >= 990 && z <= 1052) return true; // Yokoya 1 (1020)
       if (z >= 1125 && z <= 1195) return true; // Mechanic 1
-      if (z >= 1560 && z <= 2155) return true; // Airport spur + BRT 1 + Oshodi market
-      if (z >= 2180 && z <= 2390) return true; // Yokoya Bukka 2 (Ilupeju) + Mechanic 2 + House 1
-      if (z >= 2940 && z <= 3480) return true; // Yaba backstreet
-      if (z >= 3570 && z <= 3630) return true; // House 3
-      if (z >= 4175 && z <= 4235) return true; // Yokoya Bukka 3 (Yaba Sabo)
+      if (z >= 1560 && z <= 2390) return true; // Airport spur + BRT 1 + Oshodi market + shop-oshodi (2175) + Yokoya 2 (2225) + Mechanic 2 + House 1
+      if (z >= 2892 && z <= 3630) return true; // Bokuaa 5 (2920) + Yaba backstreet + Bokuaa 4 (3525) + House 3
+      if (z >= 3790 && z <= 3850) return true; // Bokuaa 6 (3820)
+      if (z >= 4175 && z <= 4235) return true; // Yokoya Bukka 3 (4205)
+      if (z >= 4650 && z <= 4710) return true; // Bokuaa 7 (4680)
       return false;
     } else {
-      // Kirikiri Jail, Mechanic 0, Boutique, Lounge, Gas 1, Police HQ, Zenith Bank, Flat House, Custom Shop, Gas 2, Lagos Lagoon
-      if (z >= 1975) return true; // Lagos Lagoon
+      // Kirikiri Jail, Mechanic 0, Boutique, Lounge, Gas 1, Police HQ, Zenith Bank, Bokuaa 2, Shops, Flat House, Custom Shop, NAHCO, Gas 2, Bokuaa 3, Lagos Lagoon
+      if (z >= 1900) return true; // Bokuaa 3 (1925) + Lagos Lagoon (1975+)
       if (z >= -45 && z <= 130) return true; // Kirikiri Jail + Mechanic 0
       if (z >= 330 && z <= 665) return true; // Boutique + Lounge + Gas 1 + Police/LASTMA
-      if (z >= 915 && z <= 985) return true; // Zenith Bank
+      if (z >= 915 && z <= 1142) return true; // Zenith Bank (950) + Bokuaa 2 (1015) + shop-maryland (1110)
       if (z >= 1315 && z <= 1375) return true; // House 2
-      if (z >= 1425 && z <= 1495) return true; // Alaba custom shop
-      if (z >= 1705 && z <= 1795) return true; // Gas 2
-      if (z >= 1790 && z <= 1885) return true; // Oshodi Transport Interchange (Terminal 2)
+      if (z >= 1425 && z <= 1575) return true; // Alaba custom shop (1460) + shop-anthony (1545)
+      if (z >= 1615 && z <= 1885) return true; // NAHCO Cargo & Nacho Bus Stop (1650) + Gas 2 (1750) + Oshodi Interchange (1790..1885)
       return false;
     }
   }

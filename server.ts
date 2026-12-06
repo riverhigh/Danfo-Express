@@ -170,6 +170,7 @@ const CANONICAL_STOPS: Array<{ uid: string; name: string; initialCount: number }
   { uid: 'bustop-ml-alausa', name: 'Alausa Secretariat Gate', initialCount: 8 },
   { uid: 'bustop-ml-oregun', name: 'Oregun Bus Stop', initialCount: 7 },
   { uid: 'bustop-16-opebi-link', name: 'Opebi Link / MMIA Turnoff', initialCount: 7 },
+  { uid: 'bustop-ikeja-nacho', name: 'Nacho Bus Stop (NAHCO Cargo)', initialCount: 7 },
   { uid: 'bustop-airport-mmia', name: 'MMIA International Terminal (Ikeja)', initialCount: 8 },
   { uid: 'bustop-airport-domestic', name: 'MMIA Domestic Terminal (MMA2)', initialCount: 7 },
   { uid: 'bustop-ml-bolade', name: 'Bolade Oshodi', initialCount: 8 },

@@ -1,6 +1,14 @@
 import React, { useMemo } from 'react';
-import { Trophy, X, Crown, MapPin, Bus } from 'lucide-react';
-import { RIVAL_BUS_DRIVERS } from '../game/config';
+import { Trophy, X, Crown, MapPin, Briefcase, Wallet, Landmark, Car, Home } from 'lucide-react';
+import { NAIJA_RICH_LIST_BILLIONAIRES } from '../game/config';
+
+export interface NetWorthBreakdown {
+  cashNaira: number;
+  bankAndSavingsNaira: number;
+  vehiclesValueNaira: number;
+  homeUpgradesValueNaira: number;
+  businessesValueNaira?: number;
+}
 
 export interface LeaderboardModalProps {
   isOpen: boolean;
@@ -9,18 +17,31 @@ export interface LeaderboardModalProps {
   playerNetWorthNaira: number;
   playerVehicleName: string;
   playerStreetCred: number;
+  netWorthBreakdown?: NetWorthBreakdown;
 }
 
-interface LeaderboardEntry {
+interface RichListEntry {
   id: string;
   name: string;
-  nickname: string;
+  title: string;
   avatar: string;
-  vehicleName: string;
-  routePark: string;
-  slogan: string;
+  sector: string;
+  hqLocation: string;
   netWorthNaira: number;
   isPlayer: boolean;
+}
+
+function formatCompactNaira(amount: number): string {
+  const safe = Math.max(0, Math.round(amount || 0));
+  if (safe >= 1_000_000_000) {
+    const b = safe / 1_000_000_000;
+    return `₦${Number.isInteger(b) ? b : b.toFixed(2).replace(/\.?0+$/, '')}B`;
+  }
+  if (safe >= 1_000_000) {
+    const m = safe / 1_000_000;
+    return `₦${Number.isInteger(m) ? m : m.toFixed(1).replace(/\.?0+$/, '')}M`;
+  }
+  return `₦${safe.toLocaleString()}`;
 }
 
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
@@ -30,54 +51,54 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   playerNetWorthNaira,
   playerVehicleName,
   playerStreetCred,
+  netWorthBreakdown,
 }) => {
+  const cleanPlayerWorth = Math.max(0, Math.round(playerNetWorthNaira || 0));
+
   const rankedEntries = useMemo(() => {
-    const aiEntries: LeaderboardEntry[] = RIVAL_BUS_DRIVERS.map((d) => ({
-      id: d.id,
-      name: d.name,
-      nickname: d.nickname,
-      avatar: d.avatar,
-      vehicleName: d.vehicleName,
-      routePark: d.routePark,
-      slogan: d.slogan,
-      netWorthNaira: d.netWorthNaira,
+    const billionaireEntries: RichListEntry[] = NAIJA_RICH_LIST_BILLIONAIRES.map((b) => ({
+      id: b.id,
+      name: b.name,
+      title: b.title,
+      avatar: b.avatar,
+      sector: b.sector,
+      hqLocation: b.hqLocation,
+      netWorthNaira: b.netWorthNaira,
       isPlayer: false,
     }));
 
-    const cleanPlayerWorth = Math.max(0, Math.round(playerNetWorthNaira || 0));
-    const playerEntry: LeaderboardEntry = {
+    const playerEntry: RichListEntry = {
       id: 'player-self',
       name: playerName?.trim() || 'Captain',
-      nickname: `${playerStreetCred} Street Cred`,
-      avatar: '🛺',
-      vehicleName: playerVehicleName || 'Keke Maruwa',
-      routePark: 'Mushin / Oshodi Corridor',
-      slogan: 'NO SURRENDER',
+      title: `${playerStreetCred} Street Cred`,
+      avatar: '👑',
+      sector: `${playerVehicleName || 'Keke Maruwa'} · Transport & Export Empire`,
+      hqLocation: 'Lagos Mainland & Island',
       netWorthNaira: cleanPlayerWorth,
       isPlayer: true,
     };
 
-    return [...aiEntries, playerEntry].sort((a, b) => {
+    return [...billionaireEntries, playerEntry].sort((a, b) => {
       if (b.netWorthNaira !== a.netWorthNaira) {
         return b.netWorthNaira - a.netWorthNaira;
       }
       return a.isPlayer ? -1 : 1;
     });
-  }, [playerName, playerNetWorthNaira, playerVehicleName, playerStreetCred]);
+  }, [playerName, cleanPlayerWorth, playerVehicleName, playerStreetCred]);
 
   if (!isOpen) return null;
 
   const playerRankIndex = rankedEntries.findIndex((e) => e.isPlayer);
   const playerRank = playerRankIndex >= 0 ? playerRankIndex + 1 : rankedEntries.length;
-  const topDriver = rankedEntries[0];
-  const gapToFirst = Math.max(0, topDriver.netWorthNaira - Math.max(0, Math.round(playerNetWorthNaira || 0)));
+  const topMogul = rankedEntries[0];
+  const gapToFirst = Math.max(0, topMogul.netWorthNaira - cleanPlayerWorth);
 
   return (
     <div
       className="fixed inset-0 z-[130] bg-stone-950/95 flex items-center justify-center p-3 sm:p-5"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="w-full max-w-2xl max-h-[90dvh] bg-stone-900 border-2 border-amber-400/70 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[92dvh] bg-stone-900 border-2 border-amber-400/70 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-4 sm:px-6 py-4 border-b border-stone-800 bg-stone-950 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -86,10 +107,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="font-black text-base sm:text-xl text-amber-400 font-['Bungee'] leading-tight truncate">
-                LAGOS DRIVERS LEADERBOARD
+                NAIJA RICH LIST LEADERBOARD
               </h2>
               <p className="text-[11px] font-mono text-stone-400 truncate">
-                10 Named AI Rival Drivers vs Your Live Net Worth (Top Baron: ₦50,000,000)
+                Lagos Billionaires &amp; Industry Moguls vs Your Total Net Worth (#1: ₦100B)
               </p>
             </div>
           </div>
@@ -104,47 +125,91 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </button>
         </div>
 
-        {/* Summary Strip: Top Driver & Player Standing */}
+        {/* Summary Strip: #1 Mogul & Player Standing */}
         <div className="px-4 sm:px-6 py-3 bg-stone-950/70 border-b border-stone-800 grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
           <div className="p-3 rounded-2xl bg-amber-400/10 border border-amber-400/40 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10px] font-mono font-bold text-amber-300 uppercase flex items-center gap-1">
                 <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>#1 Richest Driver</span>
+                <span>#1 Richest in Naija</span>
               </div>
               <div className="text-xs sm:text-sm font-black text-white truncate mt-0.5">
-                {topDriver.avatar} {topDriver.name}
+                {topMogul.avatar} {topMogul.name}
               </div>
+              <div className="text-[10px] font-mono text-amber-200/80 truncate">{topMogul.sector}</div>
             </div>
             <div className="text-right shrink-0">
               <div className="text-sm sm:text-base font-black font-mono text-amber-400 tabular-nums">
-                ₦{topDriver.netWorthNaira.toLocaleString()}
+                {formatCompactNaira(topMogul.netWorthNaira)}
               </div>
-              <div className="text-[10px] font-mono text-stone-400">{topDriver.nickname}</div>
+              <div className="text-[10px] font-mono text-stone-400 tabular-nums">
+                ₦{topMogul.netWorthNaira.toLocaleString()}
+              </div>
             </div>
           </div>
 
           <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/40 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10px] font-mono font-bold text-emerald-300 uppercase">
-                Your Syndicate Rank
+                Your Live Rich List Rank
               </div>
               <div className="text-xs sm:text-sm font-black text-white truncate mt-0.5">
                 #{playerRank} of {rankedEntries.length} · {playerName || 'Captain'}
               </div>
+              <div className="text-[10px] font-mono text-emerald-200/80 truncate">
+                {gapToFirst === 0 ? 'Top Spot Claimed!' : `${formatCompactNaira(gapToFirst)} behind #1`}
+              </div>
             </div>
             <div className="text-right shrink-0">
               <div className="text-sm sm:text-base font-black font-mono text-emerald-400 tabular-nums">
-                ₦{Math.max(0, Math.round(playerNetWorthNaira || 0)).toLocaleString()}
+                {formatCompactNaira(cleanPlayerWorth)}
               </div>
               <div className="text-[10px] font-mono text-stone-400 tabular-nums">
-                {gapToFirst === 0 ? 'Top Seat Claimed!' : `₦${gapToFirst.toLocaleString()} to #1`}
+                ₦{cleanPlayerWorth.toLocaleString()}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Ranked Driver Rows */}
+        {/* Player Net Worth Asset Breakdown */}
+        {netWorthBreakdown && (
+          <div className="px-4 sm:px-6 py-2.5 bg-stone-900 border-b border-stone-800 grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
+            <div className="px-2.5 py-1.5 rounded-xl bg-stone-950 border border-stone-800">
+              <div className="text-[9px] font-mono text-stone-400 flex items-center gap-1">
+                <Wallet className="w-3 h-3 text-emerald-400" /> Pocket Cash
+              </div>
+              <div className="text-xs font-black font-mono text-white tabular-nums">
+                ₦{netWorthBreakdown.cashNaira.toLocaleString()}
+              </div>
+            </div>
+            <div className="px-2.5 py-1.5 rounded-xl bg-stone-950 border border-stone-800">
+              <div className="text-[9px] font-mono text-stone-400 flex items-center gap-1">
+                <Landmark className="w-3 h-3 text-sky-400" /> Bank &amp; Kolo
+              </div>
+              <div className="text-xs font-black font-mono text-white tabular-nums">
+                ₦{netWorthBreakdown.bankAndSavingsNaira.toLocaleString()}
+              </div>
+            </div>
+            <div className="px-2.5 py-1.5 rounded-xl bg-stone-950 border border-stone-800">
+              <div className="text-[9px] font-mono text-stone-400 flex items-center gap-1">
+                <Car className="w-3 h-3 text-amber-400" /> Vehicles Fleet
+              </div>
+              <div className="text-xs font-black font-mono text-white tabular-nums">
+                ₦{netWorthBreakdown.vehiclesValueNaira.toLocaleString()}
+              </div>
+            </div>
+            <div className="px-2.5 py-1.5 rounded-xl bg-stone-950 border border-stone-800">
+              <div className="text-[9px] font-mono text-stone-400 flex items-center gap-1">
+                <Home className="w-3 h-3 text-purple-400" /> Home &amp; Ventures
+              </div>
+              <div className="text-xs font-black font-mono text-white tabular-nums">
+                ₦{(netWorthBreakdown.homeUpgradesValueNaira + (netWorthBreakdown.businessesValueNaira || 0)).toLocaleString()}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Ranked Billionaire Rows */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-2">
           {rankedEntries.map((entry, idx) => {
             const rank = idx + 1;
@@ -164,7 +229,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   entry.isPlayer
                     ? 'bg-emerald-950/60 border-emerald-400 shadow-lg'
                     : rank === 1
-                    ? 'bg-amber-950/25 border-amber-500/50'
+                    ? 'bg-amber-950/30 border-amber-500/60'
                     : 'bg-stone-950/90 border-stone-800'
                 }`}
               >
@@ -191,18 +256,18 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                             : 'bg-stone-800 text-amber-300'
                         }`}
                       >
-                        {entry.isPlayer ? 'YOU' : entry.nickname}
+                        {entry.isPlayer ? 'YOU' : entry.title}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2 text-[10px] font-mono text-stone-400 mt-0.5 flex-wrap">
+                    <div className="flex items-center gap-2.5 text-[10px] font-mono text-stone-400 mt-0.5 flex-wrap">
                       <span className="inline-flex items-center gap-1 truncate">
-                        <Bus className="w-3 h-3 text-amber-400 shrink-0" />
-                        <span>{entry.vehicleName}</span>
+                        <Briefcase className="w-3 h-3 text-amber-400 shrink-0" />
+                        <span>{entry.sector}</span>
                       </span>
                       <span className="inline-flex items-center gap-1 truncate">
                         <MapPin className="w-3 h-3 text-sky-400 shrink-0" />
-                        <span>{entry.routePark}</span>
+                        <span>{entry.hqLocation}</span>
                       </span>
                     </div>
                   </div>
@@ -220,8 +285,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   >
                     ₦{entry.netWorthNaira.toLocaleString()}
                   </div>
-                  <div className="text-[9px] font-mono text-stone-500 uppercase tracking-wider mt-0.5">
-                    &ldquo;{entry.slogan}&rdquo;
+                  <div className="text-[10px] font-mono font-bold text-stone-400 mt-0.5 tabular-nums">
+                    ({formatCompactNaira(entry.netWorthNaira)})
                   </div>
                 </div>
               </div>
@@ -232,7 +297,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         {/* Footer */}
         <div className="px-4 sm:px-6 py-3 border-t border-stone-800 bg-stone-950 flex items-center justify-between gap-3 shrink-0">
           <p className="text-[11px] font-mono text-stone-400">
-            Net Worth includes Pocket Cash + Bank + Kolo Pot + Ajo Savings.
+            Net Worth = Cash + Bank + Kolo/Ajo + Vehicles + Home Upgrades + Businesses.
           </p>
           <button
             type="button"

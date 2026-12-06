@@ -14,6 +14,8 @@ import {
   DrugItemId,
   ImportOrderRecord,
   BookedHotelRecord,
+  OwnedExportBusinessRecord,
+  ExportShipmentRecord,
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 
@@ -95,6 +97,8 @@ export interface SaveData {
   streetHeat?: number;
   importOrders?: ImportOrderRecord[];
   bookedHotel?: BookedHotelRecord | null;
+  ownedExportBusinesses?: OwnedExportBusinessRecord[];
+  exportShipments?: ExportShipmentRecord[];
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -251,6 +255,8 @@ export const DEFAULT_SAVE: SaveData = {
   streetHeat: 0,
   importOrders: [],
   bookedHotel: null,
+  ownedExportBusinesses: [],
+  exportShipments: [],
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -502,6 +508,8 @@ function normalizeSave(raw: any): SaveData {
       parsed.bookedHotel && typeof parsed.bookedHotel === 'object' && typeof parsed.bookedHotel.hotelId === 'string'
         ? parsed.bookedHotel
         : null,
+    ownedExportBusinesses: Array.isArray(parsed.ownedExportBusinesses) ? parsed.ownedExportBusinesses : [],
+    exportShipments: Array.isArray(parsed.exportShipments) ? parsed.exportShipments : [],
     ...(() => {
       const normalizeContract = (c: any): HiredBusContract | null => {
         if (!c || typeof c !== 'object' || typeof c.vehicleId !== 'string') return null;
