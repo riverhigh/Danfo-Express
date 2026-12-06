@@ -11,9 +11,11 @@ import {
   Radio,
   ArrowRight,
   Award,
+  Megaphone,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { afrobeatRadio } from '../audio/afrobeatRadio';
+import { BillboardAdminModal } from './BillboardAdminModal';
 
 interface StartMenuProps {
   isMuted: boolean;
@@ -136,6 +138,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   );
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   const [showCreditsModal, setShowCreditsModal] = useState<boolean>(false);
+  const [showBillboardAdmin, setShowBillboardAdmin] = useState<boolean>(false);
 
   const handleToggleMusic = () => {
     const next = afrobeatRadio.togglePlay();
@@ -592,6 +595,25 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
+
+              {/* Admin Billboard & Toll Gate Ads */}
+              <div className="flex items-center justify-between gap-3 pt-3 border-t border-stone-800">
+                <div>
+                  <div className="text-sm font-bold text-white">Admin · Toll Gate &amp; Billboard Ads</div>
+                  <div className="text-xs text-stone-400">Set custom ad images for Lekki Toll Gate Pillar</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSettingsModal(false);
+                    setShowBillboardAdmin(true);
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/50 text-fuchsia-200 font-mono text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <Megaphone className="w-3.5 h-3.5" />
+                  <span>Admin Ads</span>
+                </button>
+              </div>
             </div>
 
             <button
@@ -604,6 +626,11 @@ export const StartMenu: React.FC<StartMenuProps> = ({
           </div>
         </div>
       )}
+
+      <BillboardAdminModal
+        isOpen={showBillboardAdmin}
+        onClose={() => setShowBillboardAdmin(false)}
+      />
     </div>
   );
 };

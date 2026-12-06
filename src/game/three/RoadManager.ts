@@ -396,10 +396,13 @@ export class RoadManager {
       if (z >= 990 && z <= 1052) return true; // Yokoya 1 (1020)
       if (z >= 1125 && z <= 1195) return true; // Mechanic 1
       if (z >= 1560 && z <= 2390) return true; // Airport spur + BRT 1 + Oshodi market + shop-oshodi (2175) + Yokoya 2 (2225) + Mechanic 2 + House 1
+      if (z >= 2620 && z <= 2700) return true; // NNPC Mega Station Anthony (2660)
       if (z >= 2892 && z <= 3630) return true; // Bokuaa 5 (2920) + Yaba backstreet + Bokuaa 4 (3525) + House 3
       if (z >= 3790 && z <= 3850) return true; // Bokuaa 6 (3820)
+      if (z >= 3940 && z <= 4020) return true; // Ardova Express Hub Palmgrove (3980)
       if (z >= 4175 && z <= 4235) return true; // Yokoya Bukka 3 (4205)
       if (z >= 4650 && z <= 4710) return true; // Bokuaa 7 (4680)
+      if (z >= 5040 && z <= 5120) return true; // MRS Costain Highway Station (5080)
       return false;
     } else {
       // Kirikiri Jail, Mechanic 0, Boutique, Lounge, Gas 1, Police HQ, Zenith Bank, Bokuaa 2, Shops, Flat House, Custom Shop, NAHCO, Gas 2, Bokuaa 3, Lagos Lagoon

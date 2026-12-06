@@ -29,14 +29,22 @@ import {
   createSpeedLimitSignTexture,
   isSharedCachedTexture
 } from './textures';
-import { getCustomBillboards, createBillboardTexture, BillboardAd } from '../billboards';
+import {
+  getCustomBillboards,
+  getTollGateBillboards,
+  createBillboardTexture,
+  BillboardAd,
+  BILLBOARD_UPDATED_EVENT,
+} from '../billboards';
 import { RoadManager, StreetNavigationTelemetry } from './RoadManager';
 import {
   RIVAL_BUS_DRIVERS,
   PLAYER_OUTFITS,
   BOUTIQUE_LOCATION_METERS,
   LOUNGE_LOCATION_METERS,
+  MUILOX_CLUB_LOCATION,
   MOBILE_TOILET_SPOTS,
+  DEFAULT_GAS_STATIONS,
   DEFAULT_JUNCTIONS,
   DEFAULT_ROADSIDE_SHOPS,
   PLAYER_HOUSE_LOCATIONS,
@@ -463,7 +471,14 @@ export class ThreeDrivingEngine {
   private junctionMeshes: { group: THREE.Group; junction: JunctionStop; passengers: THREE.Group[] }[] = [];
   private junctionMeshMap: Map<string, { group: THREE.Group; junction: JunctionStop; passengers: THREE.Group[] }> = new Map();
   private gasStationMeshes: THREE.Group[] = [];
-  private billboardMeshes: { group: THREE.Group; ad: BillboardAd }[] = [];
+  private billboardMeshes: { group: THREE.Group; ad: BillboardAd; boardMat?: THREE.MeshStandardMaterial }[] = [];
+  private tollGateBillboardMeshes: {
+    screenMats: THREE.MeshStandardMaterial[];
+    neonRimMats: THREE.MeshStandardMaterial[];
+    lightBulbMats: THREE.MeshBasicMaterial[];
+  } | null = null;
+  private tollGateAdSlideIndex: number = 0;
+  private lastTollGateAdCycleMs: number = 0;
   private shopMeshes: THREE.Group[] = [];
   private trafficMeshes: THREE.Group[] = [];
   private trafficNightGroups: THREE.Group[] = [];
@@ -512,15 +527,15 @@ export class ThreeDrivingEngine {
     shopX: number;
     shopZ: number;
   } | null = null;
-  // 🌴 3D Roadside Palm Wine & Beer Chill Lounge
-  private loungeZone: {
+  // 🌴 3D Roadside Palm Wine Lounge & Club Muilox VIP Nightclub
+  private loungeZones: Array<{
     id: string;
     name: string;
     box: THREE.Box3;
     interiorBox: THREE.Box3;
     loungeX: number;
     loungeZ: number;
-  } | null = null;
+  }> = [];
   // 🏢 Eko Homes & Tenancy Agency (Required to rent/move into a different house)
   private housingAgencyZone: {
     id: string;
@@ -991,11 +1006,16 @@ export class ThreeDrivingEngine {
     this.scene.add(this.lastmaPursuitCar);
 
     window.addEventListener('resize', this.onResize);
+    window.addEventListener(BILLBOARD_UPDATED_EVENT, this.onBillboardUpdatedHandler);
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.onResize());
       this.resizeObserver.observe(this.container);
     }
   }
+
+  private onBillboardUpdatedHandler = () => {
+    this.refreshAllBillboardTextures();
+  };
 
   private setupNavigationChevrons() {
     this.navChevronsGroup = new THREE.Group();
@@ -1068,19 +1088,28 @@ export class ThreeDrivingEngine {
     if (z >= -24 && z <= 35 && x >= 14.4) {
       return 0.06;
     }
-    // 3. Gas Station drive-in/drive-out forecourt bays (flush Y = 0.015)
+    // 3. Gas Station drive-in/drive-out forecourt bays (flush Y = 0.015 across Mainland & Island)
     if (
-      (x <= -13.0 && Math.abs(z - 210) <= 34) ||
-      (x >= 13.0 && Math.abs(z - 520) <= 34) ||
-      (x >= 13.0 && Math.abs(z - 1750) <= 34)
+      (x <= -13.0 &&
+        (Math.abs(z - 210) <= 34 ||
+          Math.abs(z - 2660) <= 34 ||
+          Math.abs(z - 3980) <= 34 ||
+          Math.abs(z - 5080) <= 34)) ||
+      (x >= 13.0 && (Math.abs(z - 520) <= 34 || Math.abs(z - 1750) <= 34)) ||
+      (x >= 100.5 && x <= 116.5 && (Math.abs(z - 6220) <= 34 || Math.abs(z - 8260) <= 34)) ||
+      (x >= 59.5 &&
+        x <= 75.5 &&
+        (Math.abs(z - 6680) <= 34 || Math.abs(z - 7580) <= 34 || Math.abs(z - 9080) <= 34))
     ) {
       return 0.015;
     }
-    // 4. Mechanic compound yards (Y = 0.025)
+    // 4. Mechanic compound yards (Y = 0.025 across Mainland & Island)
     if (
       (x >= 11.5 && Math.abs(z - 95) <= 25) ||
       (x <= -11.5 && Math.abs(z - 1160) <= 25) ||
-      (x <= -11.5 && Math.abs(z - 2295) <= 25)
+      (x <= -11.5 && Math.abs(z - 2295) <= 25) ||
+      (x >= 57.5 && x <= 76.0 && Math.abs(z - 6960) <= 25) ||
+      (x >= 100.5 && x <= 118.5 && Math.abs(z - 8760) <= 25)
     ) {
       return 0.025;
     }
@@ -1260,6 +1289,10 @@ export class ThreeDrivingEngine {
       if (x >= 73.5 && x <= 166.0 && z >= 6338 && z <= 6382) {
         return 0.03;
       }
+      // Club Muilox VIP Valet Car Park & Terrace (Lekki Toll Gate z = 7435, +X East)
+      if (x >= 100.5 && x <= 126.5 && Math.abs(z - MUILOX_CLUB_LOCATION.z) <= 24) {
+        return 0.03;
+      }
       // VI -> Ikoyi -> Lekki Phase 1 -> Chevron -> Ajah Main Island Expressway & Return Loop (z = 5940..9480)
       if (x >= 73.5 && x <= 125.0 && z > 5940 && z <= 9480) {
         return 0.03;
@@ -1345,12 +1378,17 @@ export class ThreeDrivingEngine {
     if (x >= 21.7 && x <= 25.2 && Math.abs(z - 620) <= 3.1) {
       return 0.12;
     }
-    // 4. Gas Station pump islands (top Y = 0.18)
-    if (
-      (x >= -23.2 && x <= -21.0 && Math.abs(z - 210) <= 5.8) ||
-      (x >= 21.0 && x <= 23.2 && (Math.abs(z - 520) <= 5.8 || Math.abs(z - 1750) <= 5.8))
-    ) {
-      return 0.18;
+    // 4. Gas Station pump islands (top Y = 0.18 across Mainland & Island)
+    for (const st of DEFAULT_GAS_STATIONS) {
+      if (Math.abs(z - st.distanceMarkerMeters) <= 5.8) {
+        const roadCenterX = st.roadCenterX ?? 0;
+        const stX = st.xOffsetMeters ?? (st.side === 'LEFT' ? roadCenterX + 18.5 : roadCenterX - 18.5);
+        const isRightSide = stX - roadCenterX < 0;
+        const pumpCenterX = stX + (isRightSide ? -3.6 : 3.6);
+        if (Math.abs(x - pumpCenterX) <= 1.1) {
+          return 0.18;
+        }
+      }
     }
     // 5. Roadside Mobile Toilet concrete pads (top Y = 0.08)
     for (const wc of MOBILE_TOILET_SPOTS) {
@@ -1762,9 +1800,16 @@ export class ThreeDrivingEngine {
     if (z >= 1710 && z <= 2150) {
       minX = Math.min(minX, -27.5);
     }
-    // 7. Gas Station #3 Drive-In/Drive-Out Corridor (Oando Mega Petrol at z = 1750 on Left +X side)
+    // 7. Gas Station #3-#6 Drive-In/Drive-Out Corridors (Mainland)
     if (z >= 1714 && z <= 1786) {
       maxX = Math.max(maxX, 20.8);
+    }
+    if (
+      Math.abs(z - 2660) <= 36 ||
+      Math.abs(z - 3980) <= 36 ||
+      Math.abs(z - 5080) <= 36
+    ) {
+      minX = Math.min(minX, -20.8);
     }
     // 8b. Branching Intersection #5: Yaba / Tejuosho Market Backstreet (z = 2950..3470 on Right -X side)
     if (z >= 2950 && z <= 3470) {
@@ -1862,6 +1907,17 @@ export class ThreeDrivingEngine {
         DEFAULT_ROADSIDE_SHOPS.some((s) => s.distanceMarkerMeters > 5400 && Math.abs(z - s.distanceMarkerMeters) <= 14.5);
       const nearIslandBeachPark = ISLAND_BEACHES.some((b) => Math.abs(z - b.parkZ) <= 20);
       const nearBangoteRefinery = z >= 9035 && z <= 9125;
+      const nearEastIslandGas = Math.abs(z - 6220) <= 36 || Math.abs(z - 8260) <= 36;
+      const nearWestIslandGas =
+        Math.abs(z - 6680) <= 36 || Math.abs(z - 7580) <= 36 || Math.abs(z - 9080) <= 36;
+      const nearWestIslandMech = Math.abs(z - 6960) <= 25;
+      const nearEastIslandMech = Math.abs(z - 8760) <= 25;
+      const nearMuiloxClub = Math.abs(z - MUILOX_CLUB_LOCATION.z) <= 22;
+      if (nearWestIslandMech) {
+        minX = Math.min(minX, 60.5);
+      } else if (nearWestIslandGas) {
+        minX = Math.min(minX, 65.8);
+      }
       const islandMaxX =
         z < 5595
           ? rampMaxX
@@ -1871,8 +1927,14 @@ export class ThreeDrivingEngine {
           ? 130.0
           : nearIslandBeachPark
           ? 128.5
+          : nearEastIslandMech
+          ? 115.5
           : nearIslandShopOrBank
           ? 115.2
+          : nearMuiloxClub
+          ? 112.0
+          : nearEastIslandGas
+          ? 110.5
           : z >= 9335
           ? 122.0
           : nearIslandHotel
@@ -2134,8 +2196,15 @@ export class ThreeDrivingEngine {
             newZ >= 5670 &&
             newZ <= 6382 &&
             (this.lastBusPosX >= 114 || targetX >= 114);
+          const atWestIslandGas =
+            Math.abs(newZ - 6680) <= 34 || Math.abs(newZ - 7580) <= 34 || Math.abs(newZ - 9080) <= 34;
+          const atWestIslandMech = Math.abs(newZ - 6960) <= 24;
           const westMinX = inMarinaEastLoop
             ? (newZ <= 5840 || newZ >= 6338 ? 74.8 : 121.0)
+            : atWestIslandMech
+            ? 60.5
+            : atWestIslandGas
+            ? 65.8
             : 74.8;
           // West concrete parapet (only open at Oworonshoki Mainland ramp mouth 2134..2182)
           const atOworoDeckMouth = newZ >= 2134 && newZ <= 2182 && (this.lastBusPosX < 77.5 || targetX < 77.5);
@@ -2144,15 +2213,22 @@ export class ThreeDrivingEngine {
             collided = true;
             collisionMsg = inMarinaEastLoop
               ? '🌊 Marina / TBS Boulevard curb!'
+              : atWestIslandMech
+              ? '🔧 VI Auto Clinic Mechanic Yard boundary wall!'
+              : atWestIslandGas
+              ? '⛽ Island Fuel Station forecourt curb!'
               : '🌉 Island Expressway Lagoon-side parapet wall!';
           }
-          // East parapet / Island Adeniji, Marina-TBS Loop, VI-Lekki-Ajah, Banks, Shops, Beach Car Parks & Bangote Refinery
+          // East parapet / Island Adeniji, Marina-TBS Loop, VI-Lekki-Ajah, Banks, Shops, Fuel, Mechanics, Muilox, Beaches & Bangote Refinery
           const atIslandShopOrBank =
             Math.abs(newZ - 6420) <= 24 ||
             DEFAULT_ROADSIDE_SHOPS.some((s) => s.distanceMarkerMeters > 5400 && Math.abs(newZ - s.distanceMarkerMeters) <= 14.5);
           const atIslandHotel = LAGOS_HOTELS.some((h) => h.corridor === 'ISLAND' && Math.abs(newZ - h.z) <= 20);
           const atIslandBeachPark = ISLAND_BEACHES.some((b) => Math.abs(newZ - b.parkZ) <= 20);
           const atBangoteRefineryApron = newZ >= 9035 && newZ <= 9125;
+          const atEastIslandGas = Math.abs(newZ - 6220) <= 34 || Math.abs(newZ - 8260) <= 34;
+          const atEastIslandMech = Math.abs(newZ - 8760) <= 24;
+          const atMuiloxValet = Math.abs(newZ - MUILOX_CLUB_LOCATION.z) <= 21;
           const eastMaxX =
             newZ <= 5500
               ? 101.2
@@ -2163,13 +2239,19 @@ export class ThreeDrivingEngine {
               : newZ <= 5840
               ? 164.0
               : newZ <= 6382
-              ? (inMarinaEastLoop ? 164.0 : atIslandShopOrBank ? 115.2 : 101.4)
+              ? (inMarinaEastLoop ? 164.0 : atIslandShopOrBank ? 115.2 : atEastIslandGas ? 110.5 : 101.4)
               : atBangoteRefineryApron
               ? 130.0
               : atIslandBeachPark
               ? 128.5
+              : atEastIslandMech
+              ? 115.5
               : atIslandShopOrBank
               ? 115.2
+              : atMuiloxValet
+              ? 111.8
+              : atEastIslandGas
+              ? 110.5
               : newZ >= 9338
               ? 121.5
               : atIslandHotel
@@ -2185,6 +2267,12 @@ export class ThreeDrivingEngine {
                 ? '🏭 Bangote Refinery Perimeter Security Gate!'
                 : atIslandBeachPark
                 ? '🏖️ Beach Car Park boardwalk! Step out on foot to walk onto the ocean sand!'
+                : atMuiloxValet
+                ? '🪩 Club Muilox VIP valet entrance! Step out on foot to enter the club!'
+                : atEastIslandMech
+                ? '🔧 Lekki Autocare Mechanic compound wall!'
+                : atEastIslandGas
+                ? '⛽ Island Fuel Station outer forecourt curb!'
                 : newZ >= 9338
                 ? '🛣️ Ajah Jubilee Bridge Return Loop outer wall!'
                 : '🌴 Victoria Island / Lekki Expressway outer curb!';
@@ -5279,6 +5367,14 @@ export class ThreeDrivingEngine {
       tmb.add(segGroup);
     }
 
+    // Solid Continuous Lagos Island Urban Landmass Slab (x = 42..196, z = 5810..9480)
+    const islandLandmass = new THREE.Mesh(
+      new THREE.BoxGeometry(154, 0.28, 3670),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 })
+    );
+    islandLandmass.position.set(119, -0.5, 7645);
+    tmb.add(islandLandmass);
+
     // Victoria Island Boulevard (z = 5805..5960, x = 74..136)
     const viGround = new THREE.Mesh(new THREE.BoxGeometry(64, 0.6, 158), roadMat);
     viGround.position.set(105, -0.27, 5882);
@@ -5396,10 +5492,10 @@ export class ThreeDrivingEngine {
     islPoolsInst.visible = this.isNightMode;
     this.nightRoadPoolMeshes.push(islPoolsInst);
 
-    // Lekki Phase 1 Toll Plaza Overhead Canopy & Gantry (z = 7350) + District Skyscrapers
+    // Lekki Phase 1 Toll Plaza Overhead Canopy + Illuminated Admin LED Billboard Pillar (z = 7350)
     const lekkiTollTex = createSignboardTexture(
       '🚧 LEKKI PHASE 1 TOLL PLAZA • ADMIRALTY LINK',
-      'VI • ADMIRALTY WAY • IKATE ELEGUSHI • CHEVRON • AJAH EXPRESSWAY',
+      'VI • CLUB MUILOX • ADMIRALTY WAY • IKATE • CHEVRON • AJAH',
       '#0369a1'
     );
     const lekkiCanopy = new THREE.Mesh(
@@ -5408,26 +5504,136 @@ export class ThreeDrivingEngine {
     );
     lekkiCanopy.position.set(88, 7.2, 7350);
     const lekkiTollBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(26, 2.4, 0.4),
+      new THREE.BoxGeometry(26, 2.2, 0.4),
       new THREE.MeshStandardMaterial({ map: lekkiTollTex, roughness: 0.25 })
     );
-    lekkiTollBoard.position.set(88, 7.5, 7346);
+    lekkiTollBoard.position.set(88, 7.45, 7346);
     tmb.add(lekkiCanopy, lekkiTollBoard);
-    [74.4, 88.0, 101.6].forEach((px) => {
+
+    // Side Toll Booth Pillars
+    [74.4, 101.6].forEach((px) => {
       const tp = new THREE.Mesh(new THREE.BoxGeometry(1.1, 7.0, 4.2), concreteMat);
       tp.position.set(px, 3.5, 7350);
       tmb.add(tp);
     });
 
-    // Iconic VI, Lekki & Chevron Commercial Towers flanking the Island Expressway
+    // Monumental Central Toll Pillar Converted into Dual-Sided Illuminated LED Ad Billboard Tower
+    const tollAds = getTollGateBillboards();
+    const firstTollAd = tollAds[0] || {
+      id: 'toll-default',
+      slot: 'TOLL_GATE' as const,
+      brandName: 'LEKKI TOLL PLAZA LED',
+      tagline: 'Configure custom billboard images in Admin Ads',
+      bgColor: '#4c1d95',
+      textColor: '#ffffff',
+      accentColor: '#facc15',
+      distanceMarkerMeters: 7350,
+      showLights: true,
+    };
+    const tollTex = createBillboardTexture(firstTollAd, {
+      width: 1024,
+      height: 512,
+      badgeText: 'LEKKI TOLL LED PILLAR',
+    });
+    const lightsOn = firstTollAd.showLights !== false;
+    const tollCenterPillarBase = new THREE.Mesh(
+      new THREE.BoxGeometry(1.65, 8.2, 6.2),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3, metalness: 0.55 })
+    );
+    tollCenterPillarBase.position.set(88.0, 4.1, 7350);
+    tmb.add(tollCenterPillarBase);
+
+    // Upper LED Billboard Housing perched atop the central toll pillar (clear above tall trucks!)
+    const tollPillarCrown = new THREE.Mesh(
+      new THREE.BoxGeometry(6.6, 3.5, 1.4),
+      new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.28, metalness: 0.6 })
+    );
+    tollPillarCrown.position.set(88.0, 10.1, 7350);
+    tmb.add(tollPillarCrown);
+
+    const screenMats: THREE.MeshStandardMaterial[] = [];
+    const neonRimMats: THREE.MeshStandardMaterial[] = [];
+    const lightBulbMats: THREE.MeshBasicMaterial[] = [];
+    const accentHexColor = new THREE.Color(firstTollAd.accentColor || '#facc15');
+
+    // Dual illuminated LED faces on Upper Crown (-Z Southbound & +Z Northbound) + Side Pillar vertical screens
+    [-0.74, 0.74].forEach((dzFace) => {
+      const sMat = new THREE.MeshStandardMaterial({
+        map: tollTex,
+        emissive: 0xffffff,
+        emissiveMap: tollTex,
+        emissiveIntensity: lightsOn ? 0.72 : 0.08,
+        roughness: 0.18,
+      });
+      screenMats.push(sMat);
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 3.1), sMat);
+      screen.position.set(88.0, 10.1, 7350 + dzFace);
+      if (dzFace < 0) screen.rotation.y = Math.PI;
+      tmb.add(screen);
+    });
+
+    // Side-facing illuminated LED panels along the central pillar trunk at eye level (x = 87.12 & 88.88)
+    [-0.86, 0.86].forEach((dxFace) => {
+      const sideMat = new THREE.MeshStandardMaterial({
+        map: tollTex,
+        emissive: 0xffffff,
+        emissiveMap: tollTex,
+        emissiveIntensity: lightsOn ? 0.65 : 0.08,
+        roughness: 0.18,
+      });
+      screenMats.push(sideMat);
+      const sideScreen = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 2.7), sideMat);
+      sideScreen.position.set(88.0 + dxFace, 3.1, 7350);
+      sideScreen.rotation.y = dxFace > 0 ? Math.PI / 2 : -Math.PI / 2;
+      tmb.add(sideScreen);
+    });
+
+    // Glowing LED Neon Frame + Halogen Floodlight Projectors around the Toll Pillar Billboard
+    const neonRimMat = new THREE.MeshStandardMaterial({
+      color: accentHexColor,
+      emissive: accentHexColor,
+      emissiveIntensity: lightsOn ? 2.4 : 0.1,
+      roughness: 0.2,
+    });
+    neonRimMats.push(neonRimMat);
+    const crownFrameTop = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.18, 1.55), neonRimMat);
+    crownFrameTop.position.set(88.0, 11.92, 7350);
+    const crownFrameBot = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.18, 1.55), neonRimMat);
+    crownFrameBot.position.set(88.0, 8.28, 7350);
+    tmb.add(crownFrameTop, crownFrameBot);
+
+    const bulbMat = new THREE.MeshBasicMaterial({
+      color: lightsOn ? 0xfef08a : 0x334155,
+    });
+    lightBulbMats.push(bulbMat);
+    [-2.2, 0, 2.2].forEach((fx) => {
+      [-1.05, 1.05].forEach((fz) => {
+        const arm = new THREE.Mesh(
+          new THREE.BoxGeometry(0.12, 0.12, 0.75),
+          new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 })
+        );
+        arm.position.set(88.0 + fx, 11.98, 7350 + fz * 0.75);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.26), bulbMat);
+        lamp.position.set(88.0 + fx, 11.9, 7350 + fz);
+        tmb.add(arm, lamp);
+      });
+    });
+
+    this.tollGateBillboardMeshes = {
+      screenMats,
+      neonRimMats,
+      lightBulbMats,
+    };
+
+    // Iconic VI, Lekki & Chevron Commercial Towers flanking East Side of Island Expressway
     const viLekkiBuildings = [
-      { z: 6520, x: 118, w: 22, h: 38, d: 36, name: 'ADEOLA ODEKU TOWER • VI', accent: '#1d4ed8' },
-      { z: 6820, x: 120, w: 24, h: 42, d: 38, name: 'EKO ATLANTIC • BAR BEACH', accent: '#0284c7' },
-      { z: 7160, x: 118, w: 22, h: 30, d: 42, name: 'LANDMARK CENTRE • ONIRU', accent: '#047857' },
-      { z: 7520, x: 120, w: 22, h: 26, d: 40, name: 'ADMIRALTY WAY • LEKKI PH 1', accent: '#b45309' },
-      { z: 8060, x: 120, w: 24, h: 24, d: 44, name: 'SPAR / CHISCO PLAZA • LEKKI', accent: '#dc2626' },
-      { z: 8560, x: 120, w: 22, h: 22, d: 38, name: 'IGBO EFON • AGUNGI MALL', accent: '#7c3aed' },
-      { z: 8820, x: 120, w: 24, h: 28, d: 42, name: 'CHEVRON HQ • CONSERVATION', accent: '#0369a1' },
+      { z: 6520, x: 120, w: 22, h: 38, d: 36, name: 'ADEOLA ODEKU TOWER • VI', accent: '#1d4ed8' },
+      { z: 6820, x: 122, w: 24, h: 42, d: 38, name: 'EKO ATLANTIC • BAR BEACH', accent: '#0284c7' },
+      { z: 7020, x: 124, w: 26, h: 28, d: 44, name: 'LANDMARK CENTRE • ONIRU', accent: '#047857' },
+      { z: 7565, x: 122, w: 22, h: 26, d: 38, name: 'ADMIRALTY WAY • LEKKI PH 1', accent: '#b45309' },
+      { z: 8060, x: 122, w: 24, h: 24, d: 44, name: 'SPAR / CHISCO PLAZA • LEKKI', accent: '#dc2626' },
+      { z: 8560, x: 122, w: 22, h: 22, d: 38, name: 'IGBO EFON • AGUNGI MALL', accent: '#7c3aed' },
+      { z: 8820, x: 124, w: 24, h: 28, d: 40, name: 'CHEVRON HQ • CONSERVATION', accent: '#0369a1' },
       { z: 9280, x: 132, w: 26, h: 24, d: 46, name: 'AJAH JUBILEE TERMINAL PLAZA', accent: '#15803d' },
     ];
     viLekkiBuildings.forEach((vb) => {
@@ -5438,6 +5644,86 @@ export class ThreeDrivingEngine {
       );
       b.position.set(vb.x, vb.h * 0.5, vb.z);
       tmb.add(b);
+    });
+
+    // 🏙️ Real Lagos Island Landmark Complexes along the West & Waterfront Corridor (Civic Centre, Twin Towers, Oriental, Palms, etc.)
+    const glassBlueMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.16, metalness: 0.65 });
+    const whiteStoneMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.42 });
+    const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.72 });
+
+    // 1. Radisson Blu Anchorage Waterfront (z = 5840, x = 56)
+    const radissonTex = createBuildingFacadeTexture('RADISSON BLU ANCHORAGE • VI', '#0284c7');
+    const radissonBldg = new THREE.Mesh(
+      new THREE.BoxGeometry(20, 26, 36),
+      new THREE.MeshStandardMaterial({ map: radissonTex, roughness: 0.4 })
+    );
+    radissonBldg.position.set(55, 13, 5840);
+    tmb.add(radissonBldg);
+
+    // 2. Civic Centre Dome & Civic Towers (z = 5915, x = 57)
+    const civicTowerTex = createBuildingFacadeTexture('CIVIC TOWERS & CIVIC CENTRE • VI', '#0369a1');
+    const civicTower = new THREE.Mesh(
+      new THREE.BoxGeometry(18, 38, 22),
+      new THREE.MeshStandardMaterial({ map: civicTowerTex, roughness: 0.35 })
+    );
+    civicTower.position.set(55, 19, 5905);
+    const civicHallBase = new THREE.Mesh(new THREE.CylinderGeometry(12, 13, 8, 20), whiteStoneMat);
+    civicHallBase.position.set(58, 4, 5930);
+    const civicDome = new THREE.Mesh(
+      new THREE.SphereGeometry(10.5, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      glassBlueMat
+    );
+    civicDome.position.set(58, 8, 5930);
+    const civicSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 2.6, 22),
+      new THREE.MeshStandardMaterial({
+        map: createSignboardTexture('🏛️ CIVIC CENTRE & TOWERS', 'OZUMBA MBADIWE • VICTORIA ISLAND', '#0369a1'),
+      })
+    );
+    civicSign.position.set(69.5, 6.5, 5918);
+    tmb.add(civicTower, civicHallBase, civicDome, civicSign);
+
+    // 3. Victoria Island Twin Towers with Elevated Skybridge (z = 6090, x = 55)
+    const twinTex = createBuildingFacadeTexture('VICTORIA ISLAND TWIN TOWERS', '#1d4ed8');
+    const twinMat = new THREE.MeshStandardMaterial({ map: twinTex, roughness: 0.28, metalness: 0.35 });
+    const twinSouth = new THREE.Mesh(new THREE.BoxGeometry(18, 48, 16), twinMat);
+    twinSouth.position.set(54, 24, 6076);
+    const twinNorth = new THREE.Mesh(new THREE.BoxGeometry(18, 48, 16), twinMat);
+    twinNorth.position.set(54, 24, 6104);
+    const twinBridge = new THREE.Mesh(new THREE.BoxGeometry(12, 4.5, 14), glassBlueMat);
+    twinBridge.position.set(54, 30, 6090);
+    const twinSpireS = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 9, 8), goldTrimMat);
+    twinSpireS.position.set(54, 52.5, 6076);
+    const twinSpireN = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 9, 8), goldTrimMat);
+    twinSpireN.position.set(54, 52.5, 6104);
+    tmb.add(twinSouth, twinNorth, twinBridge, twinSpireS, twinSpireN);
+
+    // 4. Additional West-Side Real Lagos Island Business Towers & Malls
+    const westIslandLandmarks = [
+      { z: 6310, x: 55, w: 20, h: 28, d: 38, name: 'MEGA PLAZA & SILVERBIRD GALLERIA • VI', accent: '#7c3aed' },
+      { z: 6485, x: 55, w: 22, h: 42, d: 36, name: 'ZENITH HEIGHTS & ACCESS TOWER • VI', accent: '#dc2626' },
+      { z: 6820, x: 54, w: 20, h: 46, d: 36, name: 'EKO PEARL TOWERS • VICTORIA ISLAND', accent: '#0284c7' },
+      { z: 7120, x: 54, w: 22, h: 32, d: 42, name: 'ORIENTAL HOTEL & GRAND BALLROOM • VI', accent: '#d97706' },
+      { z: 7250, x: 54, w: 24, h: 20, d: 48, name: 'THE PALMS SHOPPING MALL • SHOPRITE LEKKI', accent: '#b91c1c' },
+      { z: 7960, x: 55, w: 22, h: 22, d: 38, name: 'NIKE ART GALLERY & CULTURAL CENTRE • LEKKI', accent: '#15803d' },
+      { z: 8380, x: 55, w: 22, h: 20, d: 40, name: 'CIRCLE MALL & JAKANDE PLAZA • LEKKI', accent: '#0f766e' },
+      { z: 8780, x: 55, w: 24, h: 22, d: 44, name: 'NOVARE LEKKI MALL & VGC PLAZA', accent: '#1d4ed8' },
+      { z: 8940, x: 55, w: 22, h: 20, d: 36, name: 'LEKKI CONSERVATION CANOPY & NICON TOWN', accent: '#16a34a' },
+    ];
+    westIslandLandmarks.forEach((wl) => {
+      const tex = createBuildingFacadeTexture(wl.name, wl.accent);
+      const b = new THREE.Mesh(
+        new THREE.BoxGeometry(wl.w, wl.h, wl.d),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.42 })
+      );
+      b.position.set(wl.x, wl.h * 0.5, wl.z);
+      tmb.add(b);
+      if (wl.z === 7120) {
+        // Gold ornamental roof tier on Oriental Hotel
+        const tier = new THREE.Mesh(new THREE.BoxGeometry(16, 4.5, 28), goldTrimMat);
+        tier.position.set(wl.x, wl.h + 2.2, wl.z);
+        tmb.add(tier);
+      }
     });
 
     // Return Loop Turnaround Sign & Painted U-Turn Gantry at Ajah (z = 9448)
@@ -5484,14 +5770,25 @@ export class ThreeDrivingEngine {
       const blocksEastCurb =
         Math.abs(pz - 6025) <= 22 ||
         Math.abs(pz - 6120) <= 22 ||
+        Math.abs(pz - 6220) <= 36 ||
         Math.abs(pz - 6420) <= 28 ||
+        Math.abs(pz - MUILOX_CLUB_LOCATION.z) <= 26 ||
         Math.abs(pz - 7680) <= 22 ||
+        Math.abs(pz - 8260) <= 36 ||
+        Math.abs(pz - 8760) <= 28 ||
         (pz >= 8940 && pz <= 9220) ||
         ISLAND_BEACHES.some((b) => Math.abs(pz - b.parkZ) <= 24);
+      const blocksWestCurb =
+        Math.abs(pz - 6680) <= 36 ||
+        Math.abs(pz - 6960) <= 28 ||
+        Math.abs(pz - 7580) <= 36 ||
+        Math.abs(pz - 9080) <= 36;
       if (!blocksEastCurb) {
         palmSpots.push({ x: 103.5, z: pz });
       }
-      palmSpots.push({ x: 72.5, z: pz });
+      if (!blocksWestCurb) {
+        palmSpots.push({ x: 72.5, z: pz });
+      }
     }
     const palmTrunksInst = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmSpots.length);
     const palmCrownsInst = new THREE.InstancedMesh(palmCrownGeo, palmLeafMat, palmSpots.length);
@@ -7635,11 +7932,32 @@ export class ThreeDrivingEngine {
     this.fuelPumpPositions = [];
     this.gasAttendants = [];
     this.gasStationPylons = [];
-    const stationSpecs = [
-      { id: 'gas-0', name: 'Conoil Express Service Bay', brand: 'CONOIL', z: 210, x: -18.5, color: 0x16a34a, accentHex: '#16a34a' },
-      { id: 'gas-1', name: 'Total Energies Express Plaza', brand: 'TOTAL', z: 520, x: 18.5, color: 0xdc2626, accentHex: '#dc2626' },
-      { id: 'gas-2', name: 'Oando Mega Petrol Station', brand: 'OANDO', z: 1750, x: 18.5, color: 0x0284c7, accentHex: '#0284c7' },
-    ];
+    const BRAND_COLORS: Record<string, { color: number; accentHex: string }> = {
+      CONOIL: { color: 0x16a34a, accentHex: '#16a34a' },
+      TOTAL: { color: 0xdc2626, accentHex: '#dc2626' },
+      OANDO: { color: 0x0284c7, accentHex: '#0284c7' },
+      NNPC: { color: 0x15803d, accentHex: '#15803d' },
+      ARDOVA: { color: 0x7c3aed, accentHex: '#7c3aed' },
+      MRS: { color: 0xea580c, accentHex: '#ea580c' },
+      MOBIL: { color: 0x2563eb, accentHex: '#2563eb' },
+      ETERNA: { color: 0x0d9488, accentHex: '#0d9488' },
+    };
+    const stationSpecs = DEFAULT_GAS_STATIONS.map((s) => {
+      const palette = BRAND_COLORS[s.brand] || { color: 0x0284c7, accentHex: '#0284c7' };
+      const roadCenterX = s.roadCenterX ?? 0;
+      const x = s.xOffsetMeters ?? (s.side === 'LEFT' ? roadCenterX + 18.5 : roadCenterX - 18.5);
+      return {
+        id: s.id,
+        name: s.name,
+        brand: s.brand,
+        z: s.distanceMarkerMeters,
+        x,
+        roadCenterX,
+        color: palette.color,
+        accentHex: palette.accentHex,
+        pricePerLiter: s.fuelPricePerLiter,
+      };
+    });
 
     const bollardGeo = new THREE.CylinderGeometry(0.11, 0.12, 0.85, 10);
     const bollardMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
@@ -7725,7 +8043,7 @@ export class ThreeDrivingEngine {
     stationSpecs.forEach((st, stIdx) => {
       const group = new THREE.Group();
       group.position.set(st.x, 0, st.z);
-      const isRightSide = st.x < 0;
+      const isRightSide = st.x - st.roadCenterX < 0;
       const roadFacingSign = isRightSide ? 1 : -1;
 
       // 1. Clean Flush Asphalt Forecourt strictly outside expressway (|x| = 14.0 .. 28.0, top Y = 0.015)
@@ -8134,8 +8452,8 @@ export class ThreeDrivingEngine {
       this.gasStationMeshes.push(group);
 
       // 4. Static 3D Bounding Box representing the drivable Gas Station Forecourt Bay
-      const minX = isRightSide ? -23.5 : 13.5;
-      const maxX = isRightSide ? -13.5 : 23.5;
+      const minX = st.x - 5.0;
+      const maxX = st.x + 5.0;
       const zoneBox = new THREE.Box3(
         new THREE.Vector3(minX, -1.0, st.z - 18),
         new THREE.Vector3(maxX, 6.0, st.z + 18)
@@ -8146,7 +8464,7 @@ export class ThreeDrivingEngine {
         brand: st.brand,
         box: zoneBox,
         stationZ: st.z,
-        pricePerLiter: 900,
+        pricePerLiter: st.pricePerLiter,
       });
     });
   }
@@ -8487,7 +8805,8 @@ export class ThreeDrivingEngine {
         name: 'Baba Suwe Drive-In Mechanic Compound',
         specialty: 'Engine Overhaul • Radiator • Bull-Bar & Sound System',
         z: 95,
-        x: 20.5, // Left side (+X) just after exiting Oshodi Motor Park
+        x: 20.5,
+        roadCenterX: 0,
       },
       {
         id: 'mech-1',
@@ -8495,7 +8814,8 @@ export class ThreeDrivingEngine {
         name: 'Ladipo Auto Parts & Mechanic Village',
         specialty: 'Complete Chassis Repair • Turbo • Custom Upgrades',
         z: 1160,
-        x: -20.5, // Right side (-X) near Mushin / Ladipo
+        x: -20.5,
+        roadCenterX: 0,
       },
       {
         id: 'mech-2',
@@ -8503,7 +8823,26 @@ export class ThreeDrivingEngine {
         name: 'Surulere / Costain Express Mechanic Yard',
         specialty: 'Heavy Duty Shocks • Brake Servicing • Body Work',
         z: 2295,
-        x: -20.5, // Right side (-X) Mainland corridor cleanly clear of Third Mainland Bridge
+        x: -20.5,
+        roadCenterX: 0,
+      },
+      {
+        id: 'mech-isl-1',
+        mechanicName: 'Engr. Tobi',
+        name: 'VI / Ozumba Mbadiwe Auto Clinic & Diagnostics',
+        specialty: 'Hybrid & AC Servicing • Suspension • Express Overhaul',
+        z: 6960,
+        x: 67.5,
+        roadCenterX: 88,
+      },
+      {
+        id: 'mech-isl-2',
+        mechanicName: 'Master Femi',
+        name: 'Lekki / Jakande Express Autocare Village',
+        specialty: 'Heavy Duty Brakes • Gearboxes • Tyre & Radiator Bay',
+        z: 8760,
+        x: 108.5,
+        roadCenterX: 88,
       },
     ];
 
@@ -8520,8 +8859,8 @@ export class ThreeDrivingEngine {
     compoundSpecs.forEach((mc) => {
       const group = new THREE.Group();
       group.position.set(mc.x, 0, mc.z);
-      const isLeft = mc.x > 0; // +X is left of highway, -X is right of highway
-      const roadEdgeSign = isLeft ? -1 : 1; // Direction back toward the main highway
+      const isLeft = mc.x - mc.roadCenterX > 0;
+      const roadEdgeSign = isLeft ? -1 : 1;
 
       // 1. Wide Concrete Compound Yard & Drive-In Apron connecting to the highway
       const yardFloor = new THREE.Mesh(new THREE.PlaneGeometry(18, 48), concreteMat);
@@ -8776,8 +9115,8 @@ export class ThreeDrivingEngine {
       this.scene.add(group);
 
       // 5. Static 3D Bounding Box (THREE.Box3) for Mechanic Drive-In Compound detection
-      const minX = isLeft ? 14.2 : -29.5;
-      const maxX = isLeft ? 29.5 : -14.2;
+      const minX = isLeft ? mc.x - 6.3 : mc.x - 9.0;
+      const maxX = isLeft ? mc.x + 9.0 : mc.x + 6.3;
       const zoneBox = new THREE.Box3(
         new THREE.Vector3(minX, -1.0, mc.z - 15),
         new THREE.Vector3(maxX, 6.0, mc.z + 15)
@@ -10844,6 +11183,9 @@ export class ThreeDrivingEngine {
       const boardGeo = new THREE.BoxGeometry(18, 4.6, 0.25);
       const boardMat = new THREE.MeshStandardMaterial({
         map: billboardTex,
+        emissive: 0xffffff,
+        emissiveMap: billboardTex,
+        emissiveIntensity: 0.28,
         roughness: 0.2,
       });
       const board = new THREE.Mesh(boardGeo, boardMat);
@@ -10851,7 +11193,65 @@ export class ThreeDrivingEngine {
       group.add(board);
 
       this.scene.add(group);
-      this.billboardMeshes.push({ group, ad });
+      this.billboardMeshes.push({ group, ad, boardMat });
+    });
+  }
+
+  private applyTollGateAdSlide(slideIndex: number) {
+    if (!this.tollGateBillboardMeshes) return;
+    const tollAds = getTollGateBillboards();
+    if (!tollAds.length) return;
+    const ad = tollAds[slideIndex % tollAds.length];
+    const tex = createBillboardTexture(ad, {
+      width: 1024,
+      height: 512,
+      badgeText: 'LEKKI TOLL LED PILLAR',
+    });
+    const lightsOn = ad.showLights !== false;
+    const accentColor = new THREE.Color(ad.accentColor || '#facc15');
+    for (const mat of this.tollGateBillboardMeshes.screenMats) {
+      const prevMap = mat.map;
+      mat.map = tex;
+      mat.emissiveMap = tex;
+      mat.emissiveIntensity = lightsOn ? (this.isNightMode ? 1.1 : 0.72) : 0.08;
+      mat.needsUpdate = true;
+      if (prevMap && prevMap !== tex && !isSharedCachedTexture(prevMap)) {
+        try {
+          prevMap.dispose();
+        } catch {}
+      }
+    }
+    for (const rMat of this.tollGateBillboardMeshes.neonRimMats) {
+      rMat.color.copy(accentColor);
+      rMat.emissive.copy(accentColor);
+      rMat.emissiveIntensity = lightsOn ? (this.isNightMode ? 3.2 : 2.2) : 0.1;
+    }
+    for (const bMat of this.tollGateBillboardMeshes.lightBulbMats) {
+      bMat.color.setHex(lightsOn ? 0xfef08a : 0x334155);
+    }
+  }
+
+  public refreshAllBillboardTextures() {
+    this.tollGateAdSlideIndex = 0;
+    this.lastTollGateAdCycleMs = Date.now();
+    this.applyTollGateAdSlide(0);
+
+    const highwayAds = getCustomBillboards();
+    this.billboardMeshes.forEach((bMesh, idx) => {
+      const nextAd = highwayAds[idx];
+      if (!nextAd || !bMesh.boardMat) return;
+      bMesh.ad = nextAd;
+      bMesh.group.position.z = nextAd.distanceMarkerMeters;
+      const nextTex = createBillboardTexture(nextAd);
+      const prevMap = bMesh.boardMat.map;
+      bMesh.boardMat.map = nextTex;
+      bMesh.boardMat.emissiveMap = nextTex;
+      bMesh.boardMat.needsUpdate = true;
+      if (prevMap && prevMap !== nextTex && !isSharedCachedTexture(prevMap)) {
+        try {
+          prevMap.dispose();
+        } catch {}
+      }
     });
   }
 
@@ -18094,7 +18494,7 @@ export class ThreeDrivingEngine {
       const portraitFovBoost = aspect < 1 ? Math.min(16, (1 - aspect) * 24) : 0;
       const insideCozyVenue = Boolean(
         this.boutiqueZone?.interiorBox.containsPoint(this.driverWalkPos) ||
-          this.loungeZone?.interiorBox.containsPoint(this.driverWalkPos) ||
+          this.loungeZones.some((lz) => lz.interiorBox.containsPoint(this.driverWalkPos)) ||
           this.roadsideShopZones.some((sz) => sz.interiorBox.containsPoint(this.driverWalkPos))
       );
 
@@ -18866,10 +19266,23 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 14b. Overhead Highway Billboards Positioning
+    // 14b. Overhead Highway Billboards & Lekki Toll Gate Illuminated Pillar Rotation
     this.billboardMeshes.forEach((bMesh) => {
       bMesh.group.position.z = bMesh.ad.distanceMarkerMeters;
     });
+    if (this.tollGateBillboardMeshes) {
+      const nowMs = Date.now();
+      if (this.lastTollGateAdCycleMs === 0) {
+        this.lastTollGateAdCycleMs = nowMs;
+      } else if (nowMs - this.lastTollGateAdCycleMs >= 9500) {
+        this.lastTollGateAdCycleMs = nowMs;
+        const tollAds = getTollGateBillboards();
+        if (tollAds.length > 1) {
+          this.tollGateAdSlideIndex = (this.tollGateAdSlideIndex + 1) % tollAds.length;
+          this.applyTollGateAdSlide(this.tollGateAdSlideIndex);
+        }
+      }
+    }
 
     // ========================================================
     // 15. SOLID 6-LANE BIDIRECTIONAL TRAFFIC AI, THIRD MAINLAND BRIDGE TRAFFIC & RUSH HOUR FLOW
@@ -20526,14 +20939,15 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // Eko Palm Wine & Chill Lounge GPS Marker
-    if (this.loungeZone) {
-      const dz = this.loungeZone.loungeZ - mapZ;
+    // Eko Palm Wine Lounge & Club Muilox GPS Markers
+    for (const lz of this.loungeZones) {
+      const dz = lz.loungeZ - mapZ;
       if (dz >= -45 && dz <= 125) {
-        const lx = Math.min(w - 14, Math.max(14, cx - (this.loungeZone.loungeX - mapX) * pxPerMeter));
+        const isMuilox = lz.id.includes('muilox');
+        const lx = Math.min(w - 14, Math.max(14, cx - (lz.loungeX - mapX) * pxPerMeter));
         const ly = cy - dz * pxPerMeter;
-        ctx.fillStyle = '#f59e0b';
-        ctx.strokeStyle = '#fef3c7';
+        ctx.fillStyle = isMuilox ? '#d946ef' : '#f59e0b';
+        ctx.strokeStyle = isMuilox ? '#fdf4ff' : '#fef3c7';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(lx, ly, 7, 0, Math.PI * 2);
@@ -20543,7 +20957,7 @@ export class ThreeDrivingEngine {
         ctx.font = 'bold 8px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🌴', lx, ly + 0.5);
+        ctx.fillText(isMuilox ? '🪩' : '🌴', lx, ly + 0.5);
       }
     }
 
@@ -20993,28 +21407,27 @@ export class ThreeDrivingEngine {
     const nearbyVehicleFuelCap = capDist < 2.9 ? { dist: capDist, capX: capWorldX, capZ: capWorldZ } : null;
 
     let nearbyGas: { id: string; name: string; brand: string; x: number; z: number; dist: number } | null = null;
-    const gasStations = [
-      { id: 'gas-0', name: 'Conoil Express Service Bay', brand: 'CONOIL', z: 210, x: -18.5 },
-      { id: 'gas-1', name: 'Total Energies Express Plaza', brand: 'TOTAL', z: 520, x: 18.5 },
-      { id: 'gas-2', name: 'Oando Mega Petrol Station', brand: 'OANDO', z: 1750, x: 18.5 },
-    ];
-    for (const st of gasStations) {
-      // Attendant is at (st.x, 0, st.z + 1.8)
-      const dist = Math.hypot(p.x - st.x, p.z - (st.z + 1.8));
+    for (const st of DEFAULT_GAS_STATIONS) {
+      const roadCenterX = st.roadCenterX ?? 0;
+      const stX = st.xOffsetMeters ?? (st.side === 'LEFT' ? roadCenterX + 18.5 : roadCenterX - 18.5);
+      // Attendant is at (stX, 0, st.distanceMarkerMeters + 1.8)
+      const dist = Math.hypot(p.x - stX, p.z - (st.distanceMarkerMeters + 1.8));
       if (dist < 26) {
-        nearbyGas = { id: st.id, name: st.name, brand: st.brand, x: st.x, z: st.z + 1.8, dist };
+        nearbyGas = { id: st.id, name: st.name, brand: st.brand, x: stX, z: st.distanceMarkerMeters + 1.8, dist };
         break;
       }
     }
 
     let nearbyMech: { id: string; name: string; mechanicName: string; specialty: string; x: number; z: number; dist: number } | null = null;
     const mechanicCompounds = [
-      { id: 'mech-0', mechanicName: 'Baba Suwe', name: 'Baba Suwe Drive-In Mechanic Compound', specialty: 'Engine Overhaul & Radiator', z: 95, x: 20.5 },
-      { id: 'mech-1', mechanicName: 'Baba Kazeem', name: 'Ladipo Auto Parts & Mechanic Village', specialty: 'Chassis & Suspension Repair', z: 1160, x: -20.5 },
-      { id: 'mech-2', mechanicName: 'Master Kabiru', name: 'Surulere / Costain Express Mechanic Yard', specialty: 'Heavy Duty Shocks & Body Work', z: 2295, x: -20.5 },
+      { id: 'mech-0', mechanicName: 'Baba Suwe', name: 'Baba Suwe Drive-In Mechanic Compound', specialty: 'Engine Overhaul & Radiator', z: 95, x: 20.5, roadCenterX: 0 },
+      { id: 'mech-1', mechanicName: 'Baba Kazeem', name: 'Ladipo Auto Parts & Mechanic Village', specialty: 'Chassis & Suspension Repair', z: 1160, x: -20.5, roadCenterX: 0 },
+      { id: 'mech-2', mechanicName: 'Master Kabiru', name: 'Surulere / Costain Express Mechanic Yard', specialty: 'Heavy Duty Shocks & Body Work', z: 2295, x: -20.5, roadCenterX: 0 },
+      { id: 'mech-isl-1', mechanicName: 'Engr. Tobi', name: 'VI / Ozumba Mbadiwe Auto Clinic & Diagnostics', specialty: 'Hybrid & AC Servicing & Overhaul', z: 6960, x: 67.5, roadCenterX: 88 },
+      { id: 'mech-isl-2', mechanicName: 'Master Femi', name: 'Lekki / Jakande Express Autocare Village', specialty: 'Heavy Duty Brakes & Gearboxes', z: 8760, x: 108.5, roadCenterX: 88 },
     ];
     for (const mc of mechanicCompounds) {
-      const isLeft = mc.x > 0;
+      const isLeft = mc.x - mc.roadCenterX > 0;
       const roadEdgeSign = isLeft ? -1 : 1;
       const mechX = mc.x - roadEdgeSign * 2.2;
       const mechZ = mc.z + 5.8;
@@ -21150,22 +21563,23 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 🌴 Eko Palm Wine & Chill 3D Lounge check
+    // 🌴 Eko Palm Wine Lounge & Club Muilox VIP Nightclub check
     let nearbyLounge: { id: string; name: string; x: number; z: number; dist: number; insideLounge: boolean } | null = null;
-    if (this.loungeZone) {
-      const lX = this.loungeZone.loungeX;
-      const lZ = this.loungeZone.loungeZ;
+    for (const lz of this.loungeZones) {
+      const lX = lz.loungeX;
+      const lZ = lz.loungeZ;
       const dist = Math.hypot(p.x - lX, p.z - lZ);
-      const insideLounge = this.loungeZone.interiorBox.containsPoint(p);
+      const insideLounge = lz.interiorBox.containsPoint(p);
       if (dist < 26 || insideLounge) {
         nearbyLounge = {
-          id: this.loungeZone.id,
-          name: this.loungeZone.name,
+          id: lz.id,
+          name: lz.name,
           x: lX,
           z: lZ,
           dist,
           insideLounge,
         };
+        break;
       }
     }
 
@@ -21495,9 +21909,11 @@ export class ThreeDrivingEngine {
   }
 
   public getIntersectingLoungeZone(): { id: string; name: string } | null {
-    if (!this.loungeZone || !this.busRoot) return null;
-    if (this.loungeZone.box.containsPoint(this.busRoot.position)) {
-      return { id: this.loungeZone.id, name: this.loungeZone.name };
+    if (!this.busRoot) return null;
+    for (const lz of this.loungeZones) {
+      if (lz.box.containsPoint(this.busRoot.position)) {
+        return { id: lz.id, name: lz.name };
+      }
     }
     return null;
   }
@@ -21962,20 +22378,168 @@ export class ThreeDrivingEngine {
 
     this.scene.add(group);
 
-    this.loungeZone = {
-      id: 'lounge-oba-palmwine',
-      name: "Oba's Palm Wine & Chill Lounge",
+    this.loungeZones = [
+      {
+        id: 'lounge-oba-palmwine',
+        name: "Oba's Palm Wine & Chill Lounge",
+        box: new THREE.Box3(
+          new THREE.Vector3(13.0, -1.0, loungeZ - 20),
+          new THREE.Vector3(29.0, 6.5, loungeZ + 20)
+        ),
+        interiorBox: new THREE.Box3(
+          new THREE.Vector3(15.6, -1.0, loungeZ - 12.5),
+          new THREE.Vector3(28.8, 6.5, loungeZ + 12.5)
+        ),
+        loungeX,
+        loungeZ,
+      },
+    ];
+    this.setupMuiloxClub();
+  }
+
+  /**
+   * 🪩 Builds CLUB MUILOX VIP Nightclub & Lounge near Lekki Phase 1 Toll Gate (z = 7435, +X East side).
+   * Features a sleek obsidian valet car park, magenta/gold vertical neon columns, illuminated marquee,
+   * red carpet & gold velvet rope stanchions, VIP bouncers, outdoor Afrobeats DJ booth & speaker wall.
+   */
+  private setupMuiloxClub() {
+    const clubZ = MUILOX_CLUB_LOCATION.z;
+    const clubX = MUILOX_CLUB_LOCATION.x;
+    const group = new THREE.Group();
+    group.position.set(clubX, 0, clubZ);
+
+    const valetAsphaltMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.72, metalness: 0.12 });
+    const obsidianMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3, metalness: 0.55 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.8 });
+    const magentaNeonMat = new THREE.MeshStandardMaterial({
+      color: 0xe879f9,
+      emissive: 0xd946ef,
+      emissiveIntensity: 2.2,
+      roughness: 0.15,
+    });
+    const cyanNeonMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.9,
+      roughness: 0.15,
+    });
+    const redCarpetMat = new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.65 });
+
+    // 1. Valet Car Park Apron connecting cleanly to Island Expressway (x = 101.8..112.5)
+    const valetApron = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 42), valetAsphaltMat);
+    valetApron.rotation.x = -Math.PI / 2;
+    valetApron.position.set(-7.5, 0.035, 0);
+    group.add(valetApron);
+
+    [-11, -3.5, 4, 11.5].forEach((vz) => {
+      const bayLine = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.5, 0.18),
+        new THREE.MeshBasicMaterial({ color: 0xe879f9 })
+      );
+      bayLine.rotation.x = -Math.PI / 2;
+      bayLine.position.set(-7.5, 0.042, vz);
+      group.add(bayLine);
+    });
+
+    // 2. Main Club Muilox Obsidian & Gold Multi-Tiered Building
+    const clubBody = new THREE.Mesh(new THREE.BoxGeometry(12.5, 8.2, 26), obsidianMat);
+    clubBody.position.set(5.5, 4.1, 0);
+    const clubCrown = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.65, 26.8), goldMat);
+    clubCrown.position.set(5.5, 8.4, 0);
+    const clubCanopy = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.45, 11.5), obsidianMat);
+    clubCanopy.position.set(-2.5, 4.1, 0);
+    group.add(clubBody, clubCrown, clubCanopy);
+
+    // Glowing Vertical Neon Light Pillars flanking facade & canopy
+    [-11.5, -5.8, 5.8, 11.5].forEach((nz, idx) => {
+      const col = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 8.2, 0.45),
+        idx % 2 === 0 ? magentaNeonMat : cyanNeonMat
+      );
+      col.position.set(-0.95, 4.1, nz);
+      group.add(col);
+    });
+
+    // Giant Illuminated "CLUB MUILOX • VIP NIGHTCLUB" Marquee Signboard facing Lekki Expressway
+    const muiloxSignTex = createSignboardTexture(
+      '🪩 CLUB MUILOX • LEKKI VIP',
+      'AFROBEATS DJ • VIP BOTTLES • CHILL & GRILL RIGHT BY TOLL GATE',
+      '#701a75'
+    );
+    const marquee = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 2.5, 19.5),
+      new THREE.MeshStandardMaterial({
+        map: muiloxSignTex,
+        emissive: 0xffffff,
+        emissiveMap: muiloxSignTex,
+        emissiveIntensity: 0.48,
+        roughness: 0.22,
+      })
+    );
+    marquee.position.set(-1.3, 6.4, 0);
+    group.add(marquee);
+
+    // Red Velvet Carpet + Gold Stanchions leading to Club Entrance
+    const carpet = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.04, 3.8), redCarpetMat);
+    carpet.position.set(-3.2, 0.055, 0);
+    group.add(carpet);
+    [-2.2, 2.2].forEach((sz) => {
+      [-5.2, -2.8].forEach((sx) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 1.0, 10), goldMat);
+        post.position.set(sx, 0.54, sz);
+        group.add(post);
+      });
+    });
+
+    // Two VIP Bouncers in Sharp Dark Suits outside Entrance
+    [-2.7, 2.7].forEach((bz) => {
+      const bouncer = buildStylizedHuman({
+        topColor: 0x09090b,
+        accentColor: 0xe879f9,
+        pantsColor: 0x09090b,
+        hairStyle: 'SHORT_FADE',
+        isWoman: false,
+        scale: 1.08,
+        lightweight: true,
+      });
+      bouncer.position.set(-1.6, 0.04, bz);
+      bouncer.rotation.y = -Math.PI / 2;
+      group.add(bouncer);
+    });
+
+    // Outdoor DJ Console & Subwoofer Stacks on VIP Terrace
+    const djDesk = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.2, 3.6), obsidianMat);
+    djDesk.position.set(-0.2, 0.64, -7.8);
+    const djNeonStrip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 3.4), cyanNeonMat);
+    djNeonStrip.position.set(-0.92, 0.95, -7.8);
+    group.add(djDesk, djNeonStrip);
+
+    // Layer-1 Minimap Magenta VIP Beacon
+    const miniBeacon = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 24),
+      new THREE.MeshBasicMaterial({ color: 0xd946ef })
+    );
+    miniBeacon.rotation.x = -Math.PI / 2;
+    miniBeacon.position.set(0, 6.4, 0);
+    miniBeacon.layers.set(1);
+    group.add(miniBeacon);
+
+    this.scene.add(group);
+
+    this.loungeZones.push({
+      id: MUILOX_CLUB_LOCATION.id,
+      name: MUILOX_CLUB_LOCATION.name,
       box: new THREE.Box3(
-        new THREE.Vector3(13.0, -1.0, loungeZ - 20),
-        new THREE.Vector3(29.0, 6.5, loungeZ + 20)
+        new THREE.Vector3(101.6, -1.0, clubZ - 21),
+        new THREE.Vector3(126.5, 9.0, clubZ + 21)
       ),
       interiorBox: new THREE.Box3(
-        new THREE.Vector3(15.6, -1.0, loungeZ - 12.5),
-        new THREE.Vector3(28.8, 6.5, loungeZ + 12.5)
+        new THREE.Vector3(108.5, -1.0, clubZ - 14),
+        new THREE.Vector3(126.5, 9.0, clubZ + 14)
       ),
-      loungeX,
-      loungeZ,
-    };
+      loungeX: clubX,
+      loungeZ: clubZ,
+    });
   }
 
   /**
@@ -23625,6 +24189,7 @@ export class ThreeDrivingEngine {
     if (this.isDisposed) return;
     this.isDisposed = true;
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener(BILLBOARD_UPDATED_EVENT, this.onBillboardUpdatedHandler);
     if (this.renderer?.domElement) {
       this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglContextLost);
       this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebglContextRestored);
@@ -23716,6 +24281,7 @@ export class ThreeDrivingEngine {
     this.conductorSeatedMesh = null;
     this.gasStationMeshes = [];
     this.billboardMeshes = [];
+    this.tollGateBillboardMeshes = null;
     this.shopMeshes = [];
     this.ambientPedestrians = [];
     this.pedestrianHighBridges = [];
@@ -23739,7 +24305,7 @@ export class ThreeDrivingEngine {
     this.nurtwEnforcers = [];
     this.bankQueueCustomers = [];
     this.mobileToiletZones = [];
-    this.loungeZone = null;
+    this.loungeZones = [];
     this.housingAgencyZone = null;
     this.apapaPortZone = null;
     this.nachoExportZone = null;

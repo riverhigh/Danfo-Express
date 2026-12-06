@@ -397,6 +397,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [parkedBoutique, setParkedBoutique] = useState<{ id: string; name: string } | null>(null);
   const parkedBoutiqueRef = useRef<{ id: string; name: string } | null>(null);
   const [isLoungeOpen, setIsLoungeOpen] = useState<boolean>(false);
+  const [activeLoungeName, setActiveLoungeName] = useState<string>("Oba's Palm Wine & Chill Lounge");
   const [parkedLounge, setParkedLounge] = useState<{ id: string; name: string } | null>(null);
   const parkedLoungeRef = useRef<{ id: string; name: string } | null>(null);
   const [parkedMobileToilet, setParkedMobileToilet] = useState<{
@@ -3275,6 +3276,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setIsBoutiqueOpen(true);
             return;
           } else if (target?.type === 'LOUNGE') {
+            setActiveLoungeName(target.name || "Oba's Palm Wine & Chill Lounge");
             setIsLoungeOpen(true);
             return;
           } else if (target?.type === 'MOBILE_TOILET') {
@@ -4196,13 +4198,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setParkedBoutique(null);
       }
 
-      // 3B-2. 3D Palm Wine & Beer Lounge Pull-Up Detection (z ≈ 435m)
+      // 3B-2. 3D Palm Wine & Beer Lounge + Club Muilox VIP Nightclub Pull-Up Detection
       const loungeZone = engineRef.current ? engineRef.current.getIntersectingLoungeZone() : null;
       if (loungeZone && !sim.isSteppedDown && sim.speed < 8) {
         if (!parkedLoungeRef.current || parkedLoungeRef.current.id !== loungeZone.id) {
           parkedLoungeRef.current = loungeZone;
           setParkedLounge(loungeZone);
-          addFeedMessage(`🌴 ${loungeZone.name.toUpperCase()}: Fresh palm wine & cold beer ready! Step out or tap Enter Lounge!`);
+          setActiveLoungeName(loungeZone.name);
+          const isMuilox = loungeZone.name.toLowerCase().includes('muilox');
+          addFeedMessage(
+            isMuilox
+              ? `🪩 ${loungeZone.name.toUpperCase()}: Valet car park open by Lekki Toll Gate! Step out or tap Enter Club!`
+              : `🌴 ${loungeZone.name.toUpperCase()}: Fresh palm wine & cold beer ready! Step out or tap Enter Lounge!`
+          );
         }
       } else if (parkedLoungeRef.current && (!loungeZone || sim.isSteppedDown || sim.speed >= 8)) {
         parkedLoungeRef.current = null;
@@ -7663,38 +7671,62 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Parked outside 3D Palm Wine & Beer Lounge Prompt */}
-          {parkedLounge && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shrink-0">
-                  🌴
+          {/* Parked outside 3D Palm Wine Lounge or Club Muilox VIP Prompt */}
+          {parkedLounge && !isSteppedDown && (() => {
+            const isMuilox = parkedLounge.name.toLowerCase().includes('muilox');
+            return (
+              <div
+                className={`w-full pointer-events-auto bg-stone-950/95 border rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2 ${
+                  isMuilox ? 'border-fuchsia-400' : 'border-amber-400'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <div
+                    className={`w-8 h-8 rounded-xl border flex items-center justify-center text-lg shrink-0 ${
+                      isMuilox
+                        ? 'bg-fuchsia-500/20 border-fuchsia-400/40'
+                        : 'bg-amber-500/20 border-amber-400/40'
+                    }`}
+                  >
+                    {isMuilox ? '🪩' : '🌴'}
+                  </div>
+                  <div className="min-w-0">
+                    <div
+                      className={`text-[9px] font-mono font-black uppercase tracking-wide truncate ${
+                        isMuilox ? 'text-fuchsia-300' : 'text-amber-400'
+                      }`}
+                    >
+                      {isMuilox ? '🪩' : '🌴'} {parkedLounge.name} ({isMuilox ? 'Lekki Toll Gate · Island' : `${LOUNGE_LOCATION_METERS}m`})
+                    </div>
+                    <div className="text-[11px] text-white font-bold truncate">
+                      {isMuilox ? 'VIP Nightclub, Bottles & Afrobeats Lounge' : 'Cold Palm Wine, Beer & Chill Lounge'}
+                    </div>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-amber-400 uppercase tracking-wide truncate">
-                    🌴 {parkedLounge.name} ({LOUNGE_LOCATION_METERS}m)
-                  </div>
-                  <div className="text-[11px] text-white font-bold truncate">
-                    Cold Palm Wine, Beer &amp; Chill Lounge
-                  </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    onClick={() => {
+                      setActiveLoungeName(parkedLounge.name);
+                      setIsLoungeOpen(true);
+                    }}
+                    className={`px-2.5 py-1.5 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer ${
+                      isMuilox ? 'bg-fuchsia-400 hover:bg-fuchsia-300' : 'bg-amber-400 hover:bg-amber-300'
+                    }`}
+                  >
+                    <span>{isMuilox ? '🪩 ENTER' : '🍺 CHILL'}</span>
+                  </button>
+                  <button
+                    onClick={toggleStepDown}
+                    className={`px-2.5 py-1.5 bg-stone-800 hover:bg-stone-700 active:scale-95 border font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer ${
+                      isMuilox ? 'text-fuchsia-300 border-fuchsia-400/40' : 'text-amber-300 border-amber-400/40'
+                    }`}
+                  >
+                    <span>🚶 WALK</span>
+                  </button>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  onClick={() => setIsLoungeOpen(true)}
-                  className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
-                >
-                  <span>🍺 CHILL</span>
-                </button>
-                <button
-                  onClick={toggleStepDown}
-                  className="px-2.5 py-1.5 bg-stone-800 hover:bg-stone-700 active:scale-95 text-amber-300 border border-amber-400/40 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
-                >
-                  <span>🚶 WALK</span>
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Pulled up beside Roadside Mobile Toilet Prompt */}
           {parkedMobileToilet && !isSteppedDown && (
@@ -8040,15 +8072,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
-          {walkInteractTarget.type === 'LOUNGE' && (
-            <button
-              onClick={() => setIsLoungeOpen(true)}
-              className="px-6 py-3 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-400 hover:from-amber-400 hover:to-yellow-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(245,158,11,0.7)] border-2 border-amber-100 flex items-center gap-2.5 tracking-wide cursor-pointer"
-            >
-              <span>🌴 HANG OUT · PALM WINE &amp; BEER LOUNGE</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
-            </button>
-          )}
+          {walkInteractTarget.type === 'LOUNGE' && (() => {
+            const isMuilox = (walkInteractTarget.name || '').toLowerCase().includes('muilox');
+            return (
+              <button
+                onClick={() => {
+                  setActiveLoungeName(walkInteractTarget.name || "Oba's Palm Wine & Chill Lounge");
+                  setIsLoungeOpen(true);
+                }}
+                className={`px-6 py-3 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl border-2 flex items-center gap-2.5 tracking-wide cursor-pointer ${
+                  isMuilox
+                    ? 'bg-gradient-to-r from-fuchsia-500 via-purple-400 to-amber-400 hover:from-fuchsia-400 hover:to-amber-300 shadow-[0_8px_30px_rgba(217,70,239,0.75)] border-fuchsia-100'
+                    : 'bg-gradient-to-r from-amber-500 via-orange-500 to-amber-400 hover:from-amber-400 hover:to-yellow-300 shadow-[0_8px_30px_rgba(245,158,11,0.7)] border-amber-100'
+                }`}
+              >
+                <span>{isMuilox ? '🪩 ENTER CLUB MUILOX VIP' : '🌴 HANG OUT · PALM WINE & BEER LOUNGE'}</span>
+                <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              </button>
+            );
+          })()}
           {walkInteractTarget.type === 'MOBILE_TOILET' && (
             <button
               onClick={() => handleUseMobileToilet(walkInteractTarget.data)}
@@ -9292,12 +9334,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       <ErrorBoundary fallbackTitle="Lounge view hiccup" onRecover={closeAllVenueModals}>
         <LoungeModal
           isOpen={isLoungeOpen}
-          loungeName="Oba's Palm Wine & Chill Lounge"
+          loungeName={activeLoungeName}
           walletNaira={gameState.walletNaira}
           needs={gameState.needs}
           onOrderItem={handleLoungeOrder}
           onUseRestroom={() =>
-            handleUseMobileToilet({ name: "Oba's Lounge Restroom", feeNaira: 0 }, true)
+            handleUseMobileToilet(
+              { name: `${activeLoungeName} Restroom`, feeNaira: 0 },
+              true
+            )
           }
           onHangoutFree={handleLoungeHangoutFree}
           onClose={closeAllVenueModals}

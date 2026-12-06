@@ -529,7 +529,7 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.strokeRect(mkBox.x, mkBox.y, mkBox.w, mkBox.h);
 
       // Lagos Island, Marina, TBS & Victoria Island – Lekki – Ajah Corridor Landmass
-      const islBox = toBox(60, 5480, 185, 9560);
+      const islBox = toBox(46, 5480, 190, 9560);
       ctx.fillStyle = '#182232';
       ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
       ctx.lineWidth = 1.5;

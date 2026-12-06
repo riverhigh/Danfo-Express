@@ -7,6 +7,7 @@ import {
   HOUSING_AGENCY_LOCATION,
   LOUNGE_LOCATION_METERS,
   MOBILE_TOILET_SPOTS,
+  MUILOX_CLUB_LOCATION,
   NURTW_MAJOR_PARK_UIDS,
   PLAYER_HOUSE_LOCATIONS,
 } from './config';
@@ -85,6 +86,14 @@ export const WORLD_GAS_STATION_COORDS: Record<string, { x: number; z: number; br
   'gas-0': { x: -18.5, z: 210, brand: 'CONOIL' },
   'gas-1': { x: 18.5, z: 520, brand: 'TOTAL' },
   'gas-2': { x: 18.5, z: 1750, brand: 'OANDO' },
+  'gas-3': { x: -18.5, z: 2660, brand: 'NNPC' },
+  'gas-4': { x: -18.5, z: 3980, brand: 'ARDOVA' },
+  'gas-5': { x: -18.5, z: 5080, brand: 'MRS' },
+  'gas-isl-1': { x: 106.5, z: 6220, brand: 'MOBIL' },
+  'gas-isl-2': { x: 69.5, z: 6680, brand: 'TOTAL' },
+  'gas-isl-3': { x: 69.5, z: 7580, brand: 'ETERNA' },
+  'gas-isl-4': { x: 106.5, z: 8260, brand: 'OANDO' },
+  'gas-isl-5': { x: 69.5, z: 9080, brand: 'NNPC' },
 };
 
 export const WORLD_MECHANIC_COMPOUNDS = [
@@ -93,7 +102,7 @@ export const WORLD_MECHANIC_COMPOUNDS = [
     name: 'Baba Suwe Drive-In Mechanic Compound',
     shortLabel: 'Baba Suwe Mechanic',
     mechanicName: 'Baba Suwe',
-    district: 'Ikeja / Oshodi Outbound',
+    district: 'Ikeja / Oshodi Outbound • Mainland',
     specialty: 'Engine Overhaul · Radiator · Bull-Bar & Sound System',
     x: 20.5,
     z: 95,
@@ -103,7 +112,7 @@ export const WORLD_MECHANIC_COMPOUNDS = [
     name: 'Ladipo Auto Parts & Mechanic Village',
     shortLabel: 'Ladipo Mechanic Village',
     mechanicName: 'Baba Kazeem',
-    district: 'Ladipo / Mushin',
+    district: 'Ladipo / Mushin • Mainland',
     specialty: 'Complete Chassis Repair · Turbo · Custom Upgrades',
     x: -20.5,
     z: 1160,
@@ -113,17 +122,37 @@ export const WORLD_MECHANIC_COMPOUNDS = [
     name: 'Surulere / Costain Express Mechanic Yard',
     shortLabel: 'Costain Mechanic Yard',
     mechanicName: 'Master Kabiru',
-    district: 'Surulere / Costain',
+    district: 'Surulere / Costain • Mainland',
     specialty: 'Heavy Duty Shocks · Brake Servicing · Body Work',
     x: -20.5,
     z: 2295,
+  },
+  {
+    id: 'mech-isl-1',
+    name: 'VI / Ozumba Mbadiwe Auto Clinic & Diagnostics',
+    shortLabel: 'VI Auto Clinic',
+    mechanicName: 'Engr. Tobi',
+    district: 'Victoria Island / Ozumba • Island',
+    specialty: 'Hybrid & AC Servicing · Suspension · Express Overhaul',
+    x: 67.5,
+    z: 6960,
+  },
+  {
+    id: 'mech-isl-2',
+    name: 'Lekki / Jakande Express Autocare Village',
+    shortLabel: 'Lekki Autocare',
+    mechanicName: 'Master Femi',
+    district: 'Ikate / Jakande • Island',
+    specialty: 'Heavy Duty Brakes · Gearboxes · Tyre & Radiator Bay',
+    x: 108.5,
+    z: 8760,
   },
   {
     id: 'custom-car-alaba',
     name: 'Alaba Custom Danfo & Signwriter',
     shortLabel: 'Alaba Custom Shop',
     mechanicName: 'Bro Shola',
-    district: 'Allen / Ikeja Corridor',
+    district: 'Allen / Ikeja Corridor • Mainland',
     specialty: 'Custom Spray Paint · Body Kits · Slogans · Horns',
     x: 20.5,
     z: 1460,
@@ -364,22 +393,42 @@ export function buildLagosMapPins(params?: {
     });
   });
 
-  // 2. Petrol Stations (Live pump prices!)
+  // 2. Petrol Stations (Live pump prices across Mainland & Island!)
   gasStations.forEach((st) => {
+    const z = st.distanceMarkerMeters;
+    const isIsland = z >= 5500;
     const coords = WORLD_GAS_STATION_COORDS[st.id] || {
-      x: -18.5,
-      z: st.distanceMarkerMeters,
+      x: st.xOffsetMeters ?? (isIsland ? 69.5 : -18.5),
+      z,
       brand: st.brand,
     };
+    const defaultDistrict =
+      z < 1000
+        ? 'Ikeja • Mainland'
+        : z < 2100
+        ? 'Oshodi • Mainland'
+        : z < 3500
+        ? 'Maryland / Anthony • Mainland'
+        : z < 4500
+        ? 'Palmgrove / Yaba • Mainland'
+        : z < 5500
+        ? 'Costain / Mile 2 • Mainland'
+        : z < 6500
+        ? 'Ikoyi / VI • Island'
+        : z < 7800
+        ? 'VI / Lekki Phase 1 • Island'
+        : z < 8600
+        ? 'Ikate / Chevron • Island'
+        : 'Epe / Ajah Corridor • Island';
     pins.push({
       id: `fuel-${st.id}`,
       name: st.name,
       shortLabel: `${st.brand} Fuel`,
-      district: st.distanceMarkerMeters < 1000 ? 'Ikeja • Mainland' : 'Oshodi • Mainland',
-      areaGroup: 'MAINLAND',
+      district: st.district || defaultDistrict,
+      areaGroup: isIsland ? 'ISLAND' : 'MAINLAND',
       category: 'FUEL',
       x: coords.x,
-      z: st.distanceMarkerMeters,
+      z,
       icon: '⛽',
       description: `Refuel tank or fill spare jerrycans · Live pump price ₦${st.fuelPricePerLiter.toLocaleString()}/L`,
       fuelPricePerLiter: st.fuelPricePerLiter,
@@ -387,14 +436,15 @@ export function buildLagosMapPins(params?: {
     });
   });
 
-  // 3. Mechanic Yards & Custom Shop
+  // 3. Mechanic Yards & Custom Shop (Mainland + Island)
   WORLD_MECHANIC_COMPOUNDS.forEach((mc) => {
+    const isIsland = mc.z >= 5500;
     pins.push({
       id: `mech-${mc.id}`,
       name: mc.name,
       shortLabel: mc.shortLabel,
-      district: `${mc.district} • Mainland`,
-      areaGroup: 'MAINLAND',
+      district: mc.district,
+      areaGroup: isIsland ? 'ISLAND' : 'MAINLAND',
       category: 'MECHANIC',
       x: mc.x,
       z: mc.z,
@@ -564,6 +614,146 @@ export function buildLagosMapPins(params?: {
       description: 'Outdoor palm wine, chilled drinks & grill deck to boost fun and social needs.',
       priority: 54,
       landmarkTag: 'LOUNGE',
+    },
+    {
+      id: 'landmark-muilox-club',
+      name: MUILOX_CLUB_LOCATION.name,
+      shortLabel: MUILOX_CLUB_LOCATION.shortLabel,
+      district: MUILOX_CLUB_LOCATION.district,
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: MUILOX_CLUB_LOCATION.x,
+      z: MUILOX_CLUB_LOCATION.z,
+      icon: '🪩',
+      description: 'Iconic Lekki luxury nightclub & VIP lounge right by the Admiralty Toll Gate illuminated billboard pillar.',
+      priority: 86,
+      landmarkTag: 'CLUB',
+    },
+    {
+      id: 'landmark-civic-centre',
+      name: 'Civic Centre & Civic Towers',
+      shortLabel: 'Civic Centre VI',
+      district: 'Ozumba Mbadiwe • Victoria Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 58,
+      z: 5915,
+      icon: '🏛️',
+      description: 'Waterfront Civic Centre events dome and modern Civic Towers corporate hub on Ozumba Mbadiwe.',
+      priority: 76,
+      landmarkTag: 'ISLAND_HQ',
+    },
+    {
+      id: 'landmark-twin-towers-vi',
+      name: 'Victoria Island Twin Towers (Skybridge)',
+      shortLabel: 'VI Twin Towers',
+      district: 'Ozumba / Adeola Odeku • Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 56,
+      z: 6090,
+      icon: '🏙️',
+      description: 'Dual glass skyscrapers linked by an elevated skybridge overlooking the Lagos Lagoon.',
+      priority: 78,
+      landmarkTag: 'ISLAND_HQ',
+    },
+    {
+      id: 'landmark-silverbird-megaplaza',
+      name: 'Mega Plaza & Silverbird Galleria',
+      shortLabel: 'Silverbird VI',
+      district: 'Idowu Martins • Victoria Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 56,
+      z: 6310,
+      icon: '🎬',
+      description: 'Victoria Island cinema, lifestyle galleria & retail landmark.',
+      priority: 68,
+      landmarkTag: 'MALL',
+    },
+    {
+      id: 'landmark-zenith-access-hq',
+      name: 'Zenith Heights & Access Corporate Tower',
+      shortLabel: 'Zenith & Access HQ',
+      district: 'Ajose Adeogun / Oniru • Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 56,
+      z: 6485,
+      icon: '🏦',
+      description: 'Flagship Nigerian financial headquarters towers on Victoria Island.',
+      priority: 70,
+      landmarkTag: 'ISLAND_HQ',
+    },
+    {
+      id: 'landmark-landmark-centre',
+      name: 'Landmark Centre & Convention Hall',
+      shortLabel: 'Landmark Centre',
+      district: 'Oniru / Water Corporation • Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 124,
+      z: 7020,
+      icon: '🎪',
+      description: 'Premier Oniru waterfront exhibition hall and convention boulevard.',
+      priority: 74,
+      landmarkTag: 'ISLAND_HQ',
+    },
+    {
+      id: 'landmark-oriental-hotel',
+      name: 'Oriental Hotel & Grand Ballroom',
+      shortLabel: 'Oriental Hotel VI',
+      district: 'Lekki-Epe Expressway • VI',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 55,
+      z: 7120,
+      icon: '🏨',
+      description: 'Gold-crowned lagoon-side luxury hotel landmark right before The Palms & Lekki Toll Plaza.',
+      priority: 77,
+      landmarkTag: 'ISLAND_HQ',
+    },
+    {
+      id: 'landmark-palms-mall',
+      name: 'The Palms Shopping Mall (Lekki)',
+      shortLabel: 'The Palms Mall',
+      district: 'Oniru / Lekki Toll Gate • Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 56,
+      z: 7250,
+      icon: '🛍️',
+      description: 'Bustling Lekki shopping mall, cinema & supermarket plaza adjacent to Lekki Toll Gate.',
+      priority: 75,
+      landmarkTag: 'MALL',
+    },
+    {
+      id: 'landmark-nike-art-gallery',
+      name: 'Nike Art Gallery & Cultural Centre',
+      shortLabel: 'Nike Art Gallery',
+      district: 'Elegushi / Lekki • Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 56,
+      z: 7960,
+      icon: '🎨',
+      description: 'Iconic white-walled five-story West African contemporary art gallery in Lekki.',
+      priority: 72,
+      landmarkTag: 'CULTURE',
+    },
+    {
+      id: 'landmark-circle-novare-malls',
+      name: 'Novare Lekki Mall & Circle Mall',
+      shortLabel: 'Novare / Circle Mall',
+      district: 'Jakande / Sangotedo • Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 56,
+      z: 8780,
+      icon: '🏬',
+      description: 'Major Lekki-Ajah commercial malls serving Jakande, Chevron, and VGC.',
+      priority: 69,
+      landmarkTag: 'MALL',
     },
     {
       id: 'landmark-police-lastma',

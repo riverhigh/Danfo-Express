@@ -117,6 +117,8 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
+  const isMuilox = loungeName.toLowerCase().includes('muilox');
+
   const statPill = (label: string, val: number) => {
     const pct = Math.max(0, Math.min(100, Math.round(val)));
     const tone =
@@ -138,22 +140,40 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
       className="fixed inset-0 z-[95] bg-stone-950/92 flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
     >
-      <div className="w-full max-w-md bg-stone-900 border-2 border-amber-500/70 rounded-3xl p-4 sm:p-5 shadow-2xl space-y-3.5 max-h-[90vh] flex flex-col">
+      <div
+        className={`w-full max-w-md bg-stone-900 border-2 rounded-3xl p-4 sm:p-5 shadow-2xl space-y-3.5 max-h-[90vh] flex flex-col ${
+          isMuilox ? 'border-fuchsia-500/80 shadow-fuchsia-950/60' : 'border-amber-500/70'
+        }`}
+      >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-400/60 flex items-center justify-center text-2xl shrink-0">
-              🌴
+            <div
+              className={`w-11 h-11 rounded-2xl border flex items-center justify-center text-2xl shrink-0 ${
+                isMuilox
+                  ? 'bg-fuchsia-500/20 border-fuchsia-400/60'
+                  : 'bg-amber-500/20 border-amber-400/60'
+              }`}
+            >
+              {isMuilox ? '🪩' : '🌴'}
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] font-mono font-bold text-amber-400 uppercase tracking-wider truncate">
-                3D Roadside Palm Wine &amp; Beer Spot
+              <div
+                className={`text-[10px] font-mono font-bold uppercase tracking-wider truncate ${
+                  isMuilox ? 'text-fuchsia-300' : 'text-amber-400'
+                }`}
+              >
+                {isMuilox
+                  ? 'Victoria Island / Lekki Toll Gate VIP Nightclub'
+                  : '3D Roadside Palm Wine & Beer Spot'}
               </div>
               <h3 className="text-base font-black font-['Bungee'] text-white leading-tight truncate">
                 {loungeName}
               </h3>
               <div className="text-[11px] text-stone-400 truncate">
-                Chill out, drink fresh palm wine &amp; recharge vibes
+                {isMuilox
+                  ? 'Afrobeats DJ, VIP bottles, grill & Island nightlife'
+                  : 'Chill out, drink fresh palm wine & recharge vibes'}
               </div>
             </div>
           </div>
@@ -266,8 +286,8 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
         {/* Footer tip */}
         <div className="text-[10px] text-stone-400 font-mono flex items-center justify-between pt-1 border-t border-stone-800 shrink-0">
           <span className="flex items-center gap-1">
-            <Users className="w-3 h-3 text-amber-400" />
-            <span>435m Left Deck · Drive responsibly!</span>
+            <Users className={`w-3 h-3 ${isMuilox ? 'text-fuchsia-400' : 'text-amber-400'}`} />
+            <span>{isMuilox ? 'Lekki Toll Gate (7,435m) · VIP Club' : '435m Left Deck · Drive responsibly!'}</span>
           </span>
           <button
             type="button"

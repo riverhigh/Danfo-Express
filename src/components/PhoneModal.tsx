@@ -20,6 +20,7 @@ import { BUS_PRESETS, CHOWDECK_MENU, DEFAULT_JUNCTIONS } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
+import { BillboardAdminModal } from './BillboardAdminModal';
 import type { MultiplayerCompetitionMode } from '../types/multiplayer';
 import {
   CURATED_LAGOS_GIST,
@@ -277,6 +278,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [joinMode, setJoinMode] = useState<MultiplayerCompetitionMode>('RACE');
   const [scChatInput, setScChatInput] = useState<string>('');
   const [scNotice, setScNotice] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
+  const [showBillboardAdmin, setShowBillboardAdmin] = useState<boolean>(false);
 
   const mpConnected = useMultiplayerStore((s) => s.connected);
   const mpConnecting = useMultiplayerStore((s) => s.connecting);
@@ -852,6 +854,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </span>
                   )}
                   <span className="text-[11px] font-semibold text-rose-200 truncate max-w-[76px]">Street Plug</span>
+                </button>
+
+                {/* 14. Admin Ads (Toll Gate LED Pillar & Highway Billboards) */}
+                <button
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setShowBillboardAdmin(true);
+                  }}
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-600 via-purple-700 to-amber-500 border border-fuchsia-300/60 flex items-center justify-center shadow-lg shadow-fuchsia-950/50">
+                    <Megaphone className="w-7 h-7 text-white" />
+                  </div>
+                  <span className="text-[11px] font-semibold text-fuchsia-200 truncate max-w-[76px]">Admin Ads</span>
                 </button>
               </div>
 
@@ -4153,6 +4169,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           />
         </div>
       </div>
+
+      <BillboardAdminModal
+        isOpen={showBillboardAdmin}
+        onClose={() => setShowBillboardAdmin(false)}
+        onSavedNotice={(msg) => addFeedMessage(`📺 ${msg}`)}
+      />
     </div>
   );
 };

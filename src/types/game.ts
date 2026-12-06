@@ -502,6 +502,10 @@ export interface GasStationBay {
   distanceMarkerMeters: number;
   fuelPricePerLiter: number;
   isInBay: boolean;
+  xOffsetMeters?: number;
+  roadCenterX?: number;
+  side?: 'LEFT' | 'RIGHT';
+  district?: string;
 }
 
 export interface RoadsideShopItem {

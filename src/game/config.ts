@@ -3321,12 +3321,16 @@ export const CHOWDECK_MENU = [
   },
 ];
 
-export const DEFAULT_GAS_STATIONS = [
+export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
   {
     id: 'gas-0',
     name: 'Conoil Express Service Bay',
     brand: 'CONOIL',
     distanceMarkerMeters: 210,
+    xOffsetMeters: -18.5,
+    roadCenterX: 0,
+    side: 'RIGHT',
+    district: 'Agege / Ikeja • Mainland',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
   },
@@ -3335,6 +3339,10 @@ export const DEFAULT_GAS_STATIONS = [
     name: 'Total Energies Express Plaza',
     brand: 'TOTAL',
     distanceMarkerMeters: 520,
+    xOffsetMeters: 18.5,
+    roadCenterX: 0,
+    side: 'LEFT',
+    district: 'Ikeja Along • Mainland',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
   },
@@ -3343,6 +3351,106 @@ export const DEFAULT_GAS_STATIONS = [
     name: 'Oando Mega Petrol Station',
     brand: 'OANDO',
     distanceMarkerMeters: 1750,
+    xOffsetMeters: 18.5,
+    roadCenterX: 0,
+    side: 'LEFT',
+    district: 'Oshodi • Mainland',
+    fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
+    isInBay: false,
+  },
+  {
+    id: 'gas-3',
+    name: 'NNPC Mega Retail Plaza · Anthony',
+    brand: 'NNPC',
+    distanceMarkerMeters: 2660,
+    xOffsetMeters: -18.5,
+    roadCenterX: 0,
+    side: 'RIGHT',
+    district: 'Anthony / Maryland • Mainland',
+    fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
+    isInBay: false,
+  },
+  {
+    id: 'gas-4',
+    name: 'Ardova (AP) Express · Palmgrove',
+    brand: 'ARDOVA',
+    distanceMarkerMeters: 3980,
+    xOffsetMeters: -18.5,
+    roadCenterX: 0,
+    side: 'RIGHT',
+    district: 'Palmgrove / Yaba • Mainland',
+    fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
+    isInBay: false,
+  },
+  {
+    id: 'gas-5',
+    name: 'MRS Oil Mega Depot · Costain',
+    brand: 'MRS',
+    distanceMarkerMeters: 5080,
+    xOffsetMeters: -18.5,
+    roadCenterX: 0,
+    side: 'RIGHT',
+    district: 'Costain / Surulere • Mainland',
+    fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
+    isInBay: false,
+  },
+  {
+    id: 'gas-isl-1',
+    name: '11Plc / Mobil Victoria Island Plaza',
+    brand: 'MOBIL',
+    distanceMarkerMeters: 6220,
+    xOffsetMeters: 106.5,
+    roadCenterX: 88,
+    side: 'LEFT',
+    district: 'Victoria Island / Ikoyi • Island',
+    fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
+    isInBay: false,
+  },
+  {
+    id: 'gas-isl-2',
+    name: 'Total Energies Ozumba / Bar Beach',
+    brand: 'TOTAL',
+    distanceMarkerMeters: 6680,
+    xOffsetMeters: 69.5,
+    roadCenterX: 88,
+    side: 'RIGHT',
+    district: 'Ozumba Mbadiwe / VI • Island',
+    fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
+    isInBay: false,
+  },
+  {
+    id: 'gas-isl-3',
+    name: 'Eterna Oil Lekki Phase 1 Mega Bay',
+    brand: 'ETERNA',
+    distanceMarkerMeters: 7580,
+    xOffsetMeters: 69.5,
+    roadCenterX: 88,
+    side: 'RIGHT',
+    district: 'Lekki Phase 1 • Island',
+    fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
+    isInBay: false,
+  },
+  {
+    id: 'gas-isl-4',
+    name: 'Oando Ikate / Chisco Service Station',
+    brand: 'OANDO',
+    distanceMarkerMeters: 8260,
+    xOffsetMeters: 106.5,
+    roadCenterX: 88,
+    side: 'LEFT',
+    district: 'Ikate / Chisco • Island',
+    fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
+    isInBay: false,
+  },
+  {
+    id: 'gas-isl-5',
+    name: 'NNPC / Bangote Energy Hub · Ajah',
+    brand: 'NNPC',
+    distanceMarkerMeters: 9080,
+    xOffsetMeters: 69.5,
+    roadCenterX: 88,
+    side: 'RIGHT',
+    district: 'Chevron / Epe / Ajah • Island',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
   },
@@ -3593,6 +3701,15 @@ export const DEFAULT_ROADSIDE_SHOPS: import('../types/game').RoadsideShop[] = [
 export const BOUTIQUE_LOCATION_METERS = 360;
 
 export const LOUNGE_LOCATION_METERS = 435;
+export const MUILOX_CLUB_LOCATION = {
+  id: 'club-muilox-lekki',
+  name: 'Club Muilox VIP Nightclub & Lounge',
+  shortLabel: 'Muilox Club',
+  district: 'Lekki Toll Gate / Admiralty • Island',
+  x: 114.5,
+  z: 7435,
+  parkX: 106.5,
+};
 
 export interface MobileToiletSpot {
   id: string;
@@ -3854,9 +3971,12 @@ export function evaluateFuelPricesForDay(
   avgPrice: number;
 } {
   const safeDay = Math.max(1, Math.floor(dayNumber || 1));
-  const baselineStations = stations.map((st) => {
-    const saved = savedPrices && typeof savedPrices[st.id] === 'number' ? savedPrices[st.id] : undefined;
-    return saved && saved > 0 ? { ...st, fuelPricePerLiter: saved } : { ...st };
+  const incomingById = new Map((stations || []).map((st) => [st.id, st]));
+  const baselineStations = DEFAULT_GAS_STATIONS.map((def) => {
+    const existing = incomingById.get(def.id);
+    const saved = savedPrices && typeof savedPrices[def.id] === 'number' ? savedPrices[def.id] : undefined;
+    const merged = existing ? { ...def, ...existing, xOffsetMeters: def.xOffsetMeters, roadCenterX: def.roadCenterX, side: def.side, district: def.district } : { ...def };
+    return saved && saved > 0 ? { ...merged, fuelPricePerLiter: saved } : merged;
   });
 
   const effectiveNext =
