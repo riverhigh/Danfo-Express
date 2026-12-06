@@ -420,7 +420,22 @@ export class ThreeDrivingEngine {
     isCrossing: boolean;
     crossTargetX: number;
     panicTimer: number;
+    bridgeMode?: 'NONE' | 'TO_FOOT' | 'STAIR_UP' | 'DECK_CROSS' | 'STAIR_DOWN';
+    bridgeIdx?: number;
+    bridgeLaneOffsetZ?: number;
+    isDedicatedBridgeCrosser?: boolean;
+    bridgeCooldown?: number;
   }> = [];
+  private pedestrianHighBridges: Array<{
+    id: string;
+    name: string;
+    centerX: number;
+    z: number;
+    stairFootZ: number;
+    deckY: number;
+    sideOffsetX: number;
+  }> = [];
+  private _nearbyBridgeIdxScratch: number[] = [];
 
   // Road & Environment
   private trafficModels: THREE.Group[] = [];
@@ -1273,7 +1288,47 @@ export class ThreeDrivingEngine {
       return this.getSurfaceHeightAt(x, z);
     }
     if (x >= 32.0 && z >= 2000 && z <= 9480) {
+      // Allow walking onto Island Pedestrian High Bridges without snapping from asphalt below
+      for (const hb of this.pedestrianHighBridges) {
+        if (hb.centerX < 44) continue;
+        if (Math.abs(z - (hb.z + 6.0)) <= 7.5 && Math.abs(x - hb.centerX) <= 18.2) {
+          const onSideStair =
+            (Math.abs(x - (hb.centerX - hb.sideOffsetX)) <= 1.25 ||
+              Math.abs(x - (hb.centerX + hb.sideOffsetX)) <= 1.25) &&
+            z >= hb.z + 1.5 &&
+            z <= hb.stairFootZ + 0.5;
+          if (onSideStair) {
+            const stairY = this.getBridgeStairY(hb.z, z, hb.deckY);
+            if (stairY <= 1.65 || this.driverWalkPos.y >= stairY - 1.45) {
+              return stairY;
+            }
+          }
+          if (Math.abs(z - hb.z) <= 1.75 && Math.abs(x - hb.centerX) <= 17.8 && this.driverWalkPos.y >= 5.2) {
+            return hb.deckY;
+          }
+        }
+      }
       return this.getSurfaceHeightAt(x, z);
+    }
+    // 6c. Mainland Pedestrian High Bridge Staircases & Overhead Walkways (only elevate if entered via stairs)
+    for (const hb of this.pedestrianHighBridges) {
+      if (hb.centerX >= 44) continue;
+      if (Math.abs(z - (hb.z + 6.0)) <= 7.5 && Math.abs(x - hb.centerX) <= 18.2) {
+        const onSideStair =
+          (Math.abs(x - (hb.centerX - hb.sideOffsetX)) <= 1.25 ||
+            Math.abs(x - (hb.centerX + hb.sideOffsetX)) <= 1.25) &&
+          z >= hb.z + 1.5 &&
+          z <= hb.stairFootZ + 0.5;
+        if (onSideStair) {
+          const stairY = this.getBridgeStairY(hb.z, z, hb.deckY);
+          if (stairY <= 1.65 || this.driverWalkPos.y >= stairY - 1.45) {
+            return stairY;
+          }
+        }
+        if (Math.abs(z - hb.z) <= 1.75 && Math.abs(x - hb.centerX) <= 17.8 && this.driverWalkPos.y >= 5.2) {
+          return hb.deckY;
+        }
+      }
     }
     // 7. Modular RoadManager Bus Stop Bay apron (shelter handled by syncJunctionShelters above)
     // 8. Small Street district shop aprons (0.14) and raised N-S walkways (0.11)
@@ -3189,10 +3244,6 @@ export class ThreeDrivingEngine {
     const sharedWalkGeo = new THREE.BoxGeometry(16.0, 0.22, sharedChunkLen);
     const sharedCurbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.7 });
     const sharedWalkMat = new THREE.MeshStandardMaterial({ color: 0x3a3732, roughness: 0.95 });
-    const sharedBridgePillarMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.8 });
-    const sharedBridgeSpanMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, metalness: 0.4, roughness: 0.6 });
-    const sharedBridgePillarGeo = new THREE.BoxGeometry(1.4, 7.2, 1.4);
-    const sharedBridgeSpanGeo = new THREE.BoxGeometry(33, 0.9, 2.8);
     const sharedBalconyMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.75 });
     const sharedTankMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 });
     const sharedWaterTankGeo = new THREE.CylinderGeometry(0.9, 0.9, 2.2, 10);
@@ -3309,25 +3360,6 @@ export class ThreeDrivingEngine {
             { obj: walk, localZ: cz, side: sideChar, kind: 'SIDEWALK' }
           );
         });
-      }
-
-      // 2.5 Overhead Pedestrian Bridges (placed at localZ = 28 so never stacked on expressway gantries)
-      if (i % 2 === 1) {
-        const bridgeGroup = new THREE.Group();
-        bridgeGroup.position.z = 28;
-
-        [-15.6, 15.6].forEach((px) => {
-          const pillar = new THREE.Mesh(sharedBridgePillarGeo, sharedBridgePillarMat);
-          pillar.position.set(px, 3.6, 0);
-          bridgeGroup.add(pillar);
-        });
-
-        const span = new THREE.Mesh(sharedBridgeSpanGeo, sharedBridgeSpanMat);
-        span.position.set(0, 7.6, 0);
-        bridgeGroup.add(span);
-
-        group.add(bridgeGroup);
-        group.userData.pedBridge = bridgeGroup;
       }
 
       // 3. DENSE MULTI-STORY LAGOS BUILDINGS, BALCONIES, SHOP AWNINGS & SECOND-ROW SKYLINE TOWERS
@@ -3592,6 +3624,7 @@ export class ThreeDrivingEngine {
     this.buildOshodiMarketShortcut();
     this.buildSurulereArea();
     this.buildAirportCorridorAndPlanes();
+    this.buildPedestrianHighBridges();
   }
 
   /**
@@ -5920,23 +5953,6 @@ export class ThreeDrivingEngine {
     const group = new THREE.Group();
     group.position.set(0, 0, 280); // Matches distanceMarker 280
 
-    // Overhead pedestrian bridge (very Lagos)
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(38, 0.6, 3), new THREE.MeshStandardMaterial({ color: 0x78716c, metalness: 0.5 }));
-    bridge.position.set(0, 5.5, 0);
-    group.add(bridge);
-    // Bridge railings
-    [-18, 18].forEach((bx) => {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.2, 3), new THREE.MeshStandardMaterial({ color: 0xa8a29e }));
-      rail.position.set(bx, 5.8, 0);
-      group.add(rail);
-    });
-    // Bridge columns placed cleanly on curbs away from the road
-    [-16.0, 16.0].forEach((bx) => {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 5.5), new THREE.MeshStandardMaterial({ color: 0x57534e, metalness: 0.5 }));
-      col.position.set(bx, 2.75, 0);
-      group.add(col);
-    });
-
     // IKEJA overhead sign (curb-mounted above traffic lights)
     const signTex = createSignboardTexture('IKEJA ALONG', 'Computer Village • Allen Avenue', '#1e40af');
     const sign = new THREE.Mesh(new THREE.BoxGeometry(15, 2.5, 0.3), new THREE.MeshStandardMaterial({ map: signTex }));
@@ -6727,6 +6743,210 @@ export class ThreeDrivingEngine {
     });
 
     this.scene.add(airportGroup);
+  }
+
+  private getBridgeStairY(bridgeZ: number, z: number, deckY: number = 7.65): number {
+    const topZ = bridgeZ + 1.6;
+    const footZ = bridgeZ + 12.0;
+    if (z <= topZ) return deckY;
+    if (z >= footZ) return 0.22;
+    const t = (footZ - z) / (footZ - topZ);
+    return 0.22 + t * (deckY - 0.22);
+  }
+
+  /**
+   * Builds iconic Lagos Overhead Pedestrian High Bridges (steel truss + canopy roof + night LEDs + twin staircases)
+   * at conflict-free Mainland & Island Expressway locations so NPCs and walking players can cross safely overhead.
+   */
+  private buildPedestrianHighBridges() {
+    this.ensureSharedRoadLightingResources();
+    this.pedestrianHighBridges = [];
+
+    const DECK_Y = 7.65;
+    const SIDE_OFFSET_X = 16.4;
+    const STAIR_TOP_Z = 1.6;
+    const STAIR_FOOT_Z = 12.0;
+    const STAIR_RUN = STAIR_FOOT_Z - STAIR_TOP_Z; // 10.4m
+    const STAIR_RISE = DECK_Y - 0.22; // 7.43m
+    const STAIR_LEN = Math.hypot(STAIR_RUN, STAIR_RISE);
+    const STAIR_PITCH = Math.atan2(STAIR_RISE, STAIR_RUN);
+
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85, metalness: 0.08 });
+    const walkwayMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92, metalness: 0.05 });
+    const greenSteelMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.42, metalness: 0.55 });
+    const yellowTrimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.35 });
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.38, metalness: 0.65 });
+    const handrailMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.78 });
+    const bulbMat = this.nightRoadLampBulbMats[0];
+
+    const deckSlabGeo = new THREE.BoxGeometry(35.0, 0.52, 3.2);
+    const walkwayStripGeo = new THREE.BoxGeometry(34.6, 0.05, 2.75);
+    const mainPillarGeo = new THREE.CylinderGeometry(0.34, 0.42, DECK_Y - 0.25, 10);
+    const pillarPlinthGeo = new THREE.BoxGeometry(1.15, 0.45, 1.15);
+    const topLandingGeo = new THREE.BoxGeometry(2.5, 0.42, 3.2);
+    const footApronGeo = new THREE.BoxGeometry(3.2, 0.28, 3.4);
+    const chordBeamGeo = new THREE.BoxGeometry(34.6, 0.16, 0.16);
+    const midRailGeo = new THREE.BoxGeometry(34.6, 0.09, 0.09);
+    const trussPostGeo = new THREE.BoxGeometry(0.12, 2.2, 0.12);
+    const trussDiagGeo = new THREE.BoxGeometry(0.1, 2.85, 0.1);
+    const roofRibGeo = new THREE.BoxGeometry(0.14, 0.14, 3.7);
+    const roofSlopeGeo = new THREE.BoxGeometry(35.2, 0.08, 2.05);
+    const underLightGeo = new THREE.BoxGeometry(1.6, 0.08, 0.22);
+    const stairStringerGeo = new THREE.BoxGeometry(0.18, 0.32, STAIR_LEN);
+    const stairStepGeo = new THREE.BoxGeometry(2.15, 0.16, 0.62);
+    const stairRailGeo = new THREE.BoxGeometry(0.08, 0.08, STAIR_LEN);
+    const stairPostGeo = new THREE.BoxGeometry(0.07, 1.0, 0.07);
+    const stairMidPierGeo = new THREE.CylinderGeometry(0.24, 0.28, 3.9, 8);
+    const signBoardGeo = new THREE.BoxGeometry(12.2, 1.35, 0.18);
+
+    const bridgeSpecs = [
+      { id: 'ped-bridge-ikeja', name: 'MANGORO • IKEJA ALONG', centerX: 0, z: 135, color: '#15803d' },
+      { id: 'ped-bridge-allen', name: 'ALLEN • ALAUSA LINK', centerX: 0, z: 472, color: '#0369a1' },
+      { id: 'ped-bridge-maryland', name: 'ANTHONY • MARYLAND', centerX: 0, z: 1005, color: '#15803d' },
+      { id: 'ped-bridge-ladipo', name: 'LADIPO • PAPA AJAO', centerX: 0, z: 1415, color: '#b45309' },
+      { id: 'ped-bridge-oshodi', name: 'OSHODI INTERCHANGE', centerX: 0, z: 1955, color: '#dc2626' },
+      { id: 'ped-bridge-palmgrove', name: 'PALMGROVE • FADEYI', centerX: 0, z: 2620, color: '#15803d' },
+      { id: 'ped-bridge-yaba', name: 'JIBOWU • YABA TECH', centerX: 0, z: 3925, color: '#0369a1' },
+      { id: 'ped-bridge-stadium', name: 'SURULERE • STADIUM', centerX: 0, z: 4620, color: '#15803d' },
+      { id: 'ped-bridge-vi', name: 'VI • ADMIRALTY WAY', centerX: 88, z: 6520, color: '#0f766e' },
+      { id: 'ped-bridge-lekki', name: 'LEKKI • IKATE CHEVRON', centerX: 88, z: 7820, color: '#0369a1' },
+    ];
+
+    const root = new THREE.Group();
+
+    bridgeSpecs.forEach((spec) => {
+      const bGroup = new THREE.Group();
+      bGroup.position.set(spec.centerX, 0, spec.z);
+
+      // 1. Main Overhead Deck & Non-Slip Walkway Surface (top Y = DECK_Y = 7.65m)
+      const deckSlab = new THREE.Mesh(deckSlabGeo, concreteMat);
+      deckSlab.position.set(0, DECK_Y - 0.26, 0);
+      const walkwayStrip = new THREE.Mesh(walkwayStripGeo, walkwayMat);
+      walkwayStrip.position.set(0, DECK_Y + 0.015, 0);
+      bGroup.add(deckSlab, walkwayStrip);
+
+      // 2. Concrete Support Columns cleanly outside the road asphalt (±15.6m)
+      [-15.6, 15.6].forEach((px) => {
+        [-1.25, 1.25].forEach((pz) => {
+          const col = new THREE.Mesh(mainPillarGeo, concreteMat);
+          col.position.set(px, (DECK_Y - 0.25) / 2, pz);
+          const plinth = new THREE.Mesh(pillarPlinthGeo, greenSteelMat);
+          plinth.position.set(px, 0.22, pz);
+          bGroup.add(col, plinth);
+        });
+      });
+
+      // 3. Lagos Green & Yellow Steel Truss Sides & Guardrails
+      [-1.54, 1.54].forEach((tz) => {
+        const botChord = new THREE.Mesh(chordBeamGeo, greenSteelMat);
+        botChord.position.set(0, DECK_Y - 0.04, tz);
+        const topChord = new THREE.Mesh(chordBeamGeo, greenSteelMat);
+        topChord.position.set(0, DECK_Y + 2.15, tz);
+        const midGuard = new THREE.Mesh(midRailGeo, yellowTrimMat);
+        midGuard.position.set(0, DECK_Y + 1.05, tz);
+        bGroup.add(botChord, topChord, midGuard);
+
+        for (let stepIdx = 0; stepIdx <= 12; stepIdx++) {
+          const sx = -16.8 + stepIdx * 2.8;
+          const post = new THREE.Mesh(trussPostGeo, greenSteelMat);
+          post.position.set(sx, DECK_Y + 1.08, tz);
+          bGroup.add(post);
+
+          if (stepIdx < 12) {
+            const diag = new THREE.Mesh(trussDiagGeo, yellowTrimMat);
+            diag.position.set(sx + 1.4, DECK_Y + 1.08, tz);
+            diag.rotation.z = stepIdx % 2 === 0 ? 0.68 : -0.68;
+            bGroup.add(diag);
+          }
+        }
+      });
+
+      // 4. Pitched Galvanized Canopy Roof + Ribs + Night Under-Canopy LED Strips
+      [-1.0, 1.0].forEach((rz) => {
+        const roofPanel = new THREE.Mesh(roofSlopeGeo, canopyMat);
+        roofPanel.position.set(0, DECK_Y + 2.52, rz * 0.92);
+        roofPanel.rotation.x = rz < 0 ? 0.16 : -0.16;
+        bGroup.add(roofPanel);
+      });
+      for (let rx = -16.0; rx <= 16.01; rx += 4.0) {
+        const rib = new THREE.Mesh(roofRibGeo, greenSteelMat);
+        rib.position.set(rx, DECK_Y + 2.34, 0);
+        bGroup.add(rib);
+      }
+      [-10.5, -3.5, 3.5, 10.5].forEach((lx) => {
+        const lamp = new THREE.Mesh(underLightGeo, bulbMat);
+        lamp.position.set(lx, DECK_Y + 2.26, 0);
+        bGroup.add(lamp);
+      });
+
+      // 5. Dual-Faced Overpass Signboards facing oncoming & outbound drivers
+      const signTex = createSignboardTexture(
+        `PEDESTRIAN OVERPASS • ${spec.name}`,
+        'USE FOOTBRIDGE • KEEP EXPRESSWAY CLEAR',
+        spec.color
+      );
+      const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.32 });
+      [-1.7, 1.7].forEach((sz) => {
+        const sb = new THREE.Mesh(signBoardGeo, signMat);
+        sb.position.set(0, DECK_Y + 1.15, sz);
+        if (sz < 0) sb.rotation.y = Math.PI;
+        bGroup.add(sb);
+      });
+
+      // 6. Two Full Staircase Flights (-X Right Sidewalk & +X Left Sidewalk)
+      [-SIDE_OFFSET_X, SIDE_OFFSET_X].forEach((sx) => {
+        const landing = new THREE.Mesh(topLandingGeo, concreteMat);
+        landing.position.set(sx, DECK_Y - 0.21, 0);
+        const footApron = new THREE.Mesh(footApronGeo, concreteMat);
+        footApron.position.set(sx, 0.08, STAIR_FOOT_Z + 1.2);
+        const midPier = new THREE.Mesh(stairMidPierGeo, concreteMat);
+        midPier.position.set(sx, 1.95, (STAIR_TOP_Z + STAIR_FOOT_Z) / 2);
+        bGroup.add(landing, footApron, midPier);
+
+        // Twin Steel Stringers + Handrails along the 10.4m run
+        [-1.08, 1.08].forEach((ox) => {
+          const stringer = new THREE.Mesh(stairStringerGeo, greenSteelMat);
+          stringer.position.set(sx + ox, (DECK_Y + 0.22) / 2 - 0.14, (STAIR_TOP_Z + STAIR_FOOT_Z) / 2);
+          stringer.rotation.x = STAIR_PITCH;
+          const rail = new THREE.Mesh(stairRailGeo, handrailMat);
+          rail.position.set(sx + ox, (DECK_Y + 0.22) / 2 + 0.96, (STAIR_TOP_Z + STAIR_FOOT_Z) / 2);
+          rail.rotation.x = STAIR_PITCH;
+          bGroup.add(stringer, rail);
+        });
+
+        // 18 Stepped Stair Treads + Handrail Posts
+        const stepCount = 18;
+        for (let k = 0; k < stepCount; k++) {
+          const f = (k + 0.5) / stepCount;
+          const tz = STAIR_TOP_Z + f * STAIR_RUN;
+          const ty = DECK_Y - f * STAIR_RISE;
+          const tread = new THREE.Mesh(stairStepGeo, walkwayMat);
+          tread.position.set(sx, ty - 0.08, tz);
+          bGroup.add(tread);
+
+          if (k % 4 === 0 || k === stepCount - 1) {
+            [-1.08, 1.08].forEach((ox) => {
+              const post = new THREE.Mesh(stairPostGeo, yellowTrimMat);
+              post.position.set(sx + ox, ty + 0.48, tz);
+              bGroup.add(post);
+            });
+          }
+        }
+      });
+
+      root.add(bGroup);
+      this.pedestrianHighBridges.push({
+        id: spec.id,
+        name: spec.name,
+        centerX: spec.centerX,
+        z: spec.z,
+        stairFootZ: spec.z + STAIR_FOOT_Z,
+        deckY: DECK_Y,
+        sideOffsetX: SIDE_OFFSET_X,
+      });
+    });
+
+    this.scene.add(root);
   }
 
 
@@ -14047,10 +14267,13 @@ export class ThreeDrivingEngine {
     const hairStyles = ['SHORT_FADE', 'DREADS', 'CAP', 'LONG_SLEEK', 'AFRO_PUFF', 'BEANIE', 'BERET'] as const;
     const skinTones = [0x4a2c18, 0x3e2723, 0x5c341e, 0x361e10];
 
-    const totalPeds = this.isAndroid ? 20 : 34;
+    const sidewalkPeds = this.isAndroid ? 20 : 34;
+    const bridgeCrosserPeds = this.isAndroid ? 8 : 14;
+    const totalPeds = sidewalkPeds + bridgeCrosserPeds;
     for (let i = 0; i < totalPeds; i++) {
+      const isDedicatedBridgeCrosser = i >= sidewalkPeds;
       const sideSign = i % 2 === 0 ? -1 : 1; // -1 right sidewalk, +1 left sidewalk
-      const sidewalkX = sideSign * (15.3 + (i % 4) * 0.45);
+      const sidewalkX = sideSign * (isDedicatedBridgeCrosser ? 16.4 : 15.3 + (i % 4) * 0.45);
       const startZ = 65 + i * 28;
       const walkDirZ = i % 3 === 0 ? -1 : 1;
       const isWoman = i % 2 === 1;
@@ -14085,12 +14308,17 @@ export class ThreeDrivingEngine {
         armR,
         sideSign,
         sidewalkX,
-        baseSpeed: 1.3 + (i % 4) * 0.25,
+        baseSpeed: isDedicatedBridgeCrosser ? 1.85 + (i % 3) * 0.22 : 1.3 + (i % 4) * 0.25,
         walkDirZ,
         phase: i * 1.17,
         isCrossing: false,
         crossTargetX: sidewalkX,
         panicTimer: 0,
+        bridgeMode: 'NONE',
+        bridgeIdx: -1,
+        bridgeLaneOffsetZ: ((i % 3) - 1) * 0.44,
+        isDedicatedBridgeCrosser,
+        bridgeCooldown: 0,
       });
     }
   }
@@ -14104,29 +14332,216 @@ export class ThreeDrivingEngine {
     }
 
     const busX = this.busRoot.position.x;
+    const isIslandCorridor = busX >= 44;
+    const corridorCenterX = isIslandCorridor ? 88 : 0;
+    const onOverWaterBridge = isIslandCorridor && streamZ < 5920;
+
+    this._nearbyBridgeIdxScratch.length = 0;
+    for (let bIdx = 0; bIdx < this.pedestrianHighBridges.length; bIdx++) {
+      const hb = this.pedestrianHighBridges[bIdx];
+      if (hb.centerX !== corridorCenterX) continue;
+      if (hb.z >= streamZ - 65 && hb.z <= streamZ + 290) {
+        this._nearbyBridgeIdxScratch.push(bIdx);
+      }
+    }
 
     for (let i = 0; i < this.ambientPedestrians.length; i++) {
       const ped = this.ambientPedestrians[i];
       const pos = ped.group.position;
-
-      // Recycle pedestrian ahead/behind active camera focus (vehicle or walking player) so sidewalks stay populated everywhere
-      if (pos.z < streamZ - 55) {
-        pos.z = Math.max(60, streamZ + 185 + (i % 7) * 18);
-        pos.x = ped.sidewalkX;
-        pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
-        ped.isCrossing = false;
-        ped.panicTimer = 0;
-      } else if (pos.z > streamZ + 260) {
-        pos.z = Math.max(60, streamZ + 50 + (i % 6) * 20);
-        pos.x = ped.sidewalkX;
-        pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
-        ped.isCrossing = false;
-        ped.panicTimer = 0;
+      if (ped.bridgeCooldown && ped.bridgeCooldown > 0) {
+        ped.bridgeCooldown = Math.max(0, ped.bridgeCooldown - dt);
       }
 
-      // Evaluate nearest traffic danger (player bus + all visible NPC vehicles)
+      // Dedicated High-Bridge Crossers: continuously climb stairs, walk across expressway overhead, and descend
+      if (ped.isDedicatedBridgeCrosser) {
+        if (this._nearbyBridgeIdxScratch.length === 0) {
+          ped.group.visible = false;
+          ped.bridgeMode = 'NONE';
+          ped.bridgeIdx = -1;
+          continue;
+        }
+        ped.group.visible = true;
+
+        const hasValidBridge =
+          ped.bridgeIdx !== undefined &&
+          ped.bridgeIdx >= 0 &&
+          this._nearbyBridgeIdxScratch.includes(ped.bridgeIdx);
+
+        if (!hasValidBridge || ped.bridgeMode === 'NONE') {
+          const bIdx = this._nearbyBridgeIdxScratch[i % this._nearbyBridgeIdxScratch.length];
+          const hb = this.pedestrianHighBridges[bIdx];
+          ped.bridgeIdx = bIdx;
+          ped.sideSign = i % 2 === 0 ? -1 : 1;
+          ped.sidewalkX = hb.centerX + ped.sideSign * hb.sideOffsetX;
+          const laneZ = ped.bridgeLaneOffsetZ ?? 0;
+          const stagePick = i % 4;
+          if (stagePick === 0) {
+            ped.bridgeMode = 'STAIR_UP';
+            pos.set(ped.sidewalkX, this.getBridgeStairY(hb.z, hb.z + 7.2, hb.deckY), hb.z + 7.2);
+            ped.group.rotation.y = Math.PI;
+          } else if (stagePick === 1 || stagePick === 2) {
+            ped.bridgeMode = 'DECK_CROSS';
+            const frac = stagePick === 1 ? -0.32 : 0.28;
+            pos.set(hb.centerX + ped.sideSign * (hb.sideOffsetX * frac), hb.deckY, hb.z + laneZ);
+            ped.group.rotation.y = ped.sideSign > 0 ? -Math.PI / 2 : Math.PI / 2;
+          } else {
+            ped.bridgeMode = 'STAIR_DOWN';
+            const exitX = hb.centerX - ped.sideSign * hb.sideOffsetX;
+            pos.set(exitX, this.getBridgeStairY(hb.z, hb.z + 5.8, hb.deckY), hb.z + 5.8);
+            ped.group.rotation.y = 0;
+          }
+          ped.panicTimer = 0;
+        }
+      } else {
+        if (onOverWaterBridge) {
+          ped.group.visible = false;
+          continue;
+        }
+        ped.group.visible = true;
+
+        // Keep sidewalk walkers on active Mainland or Island corridor when NOT mid-bridge
+        const onBridgeStruct =
+          ped.bridgeMode === 'STAIR_UP' ||
+          ped.bridgeMode === 'DECK_CROSS' ||
+          ped.bridgeMode === 'STAIR_DOWN';
+
+        if (!onBridgeStruct) {
+          const expectedSideX = corridorCenterX + ped.sideSign * (15.4 + (i % 4) * 0.42);
+          ped.sidewalkX = expectedSideX;
+          if (Math.abs(pos.x - corridorCenterX) > 36 || pos.z < streamZ - 55) {
+            pos.z = Math.max(60, streamZ + 185 + (i % 7) * 18);
+            pos.x = ped.sidewalkX;
+            pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
+            ped.isCrossing = false;
+            ped.bridgeMode = 'NONE';
+            ped.panicTimer = 0;
+          } else if (pos.z > streamZ + 260) {
+            pos.z = Math.max(60, streamZ + 50 + (i % 6) * 20);
+            pos.x = ped.sidewalkX;
+            pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
+            ped.isCrossing = false;
+            ped.bridgeMode = 'NONE';
+            ped.panicTimer = 0;
+          }
+
+          // Opportunistically route passing sidewalk walkers onto a nearby Pedestrian High Bridge
+          if (
+            ped.bridgeMode === 'NONE' &&
+            (!ped.bridgeCooldown || ped.bridgeCooldown <= 0) &&
+            ped.panicTimer <= 0 &&
+            i % 2 === 0 &&
+            this._nearbyBridgeIdxScratch.length > 0
+          ) {
+            for (let k = 0; k < this._nearbyBridgeIdxScratch.length; k++) {
+              const bIdx = this._nearbyBridgeIdxScratch[k];
+              const hb = this.pedestrianHighBridges[bIdx];
+              if (Math.abs(pos.z - (hb.stairFootZ + 0.8)) < 3.2) {
+                ped.bridgeMode = 'TO_FOOT';
+                ped.bridgeIdx = bIdx;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      const prevPedX = pos.x;
+      const prevPedZ = pos.z;
+
+      // Active Pedestrian High Bridge traversal (TO_FOOT -> STAIR_UP -> DECK_CROSS -> STAIR_DOWN)
+      if (ped.bridgeMode && ped.bridgeMode !== 'NONE' && ped.bridgeIdx !== undefined && ped.bridgeIdx >= 0) {
+        const hb = this.pedestrianHighBridges[ped.bridgeIdx];
+        if (!hb) {
+          ped.bridgeMode = 'NONE';
+          ped.bridgeIdx = -1;
+        } else {
+          const laneZ = ped.bridgeLaneOffsetZ ?? 0;
+          const entryX = hb.centerX + ped.sideSign * hb.sideOffsetX;
+          const exitX = hb.centerX - ped.sideSign * hb.sideOffsetX;
+          const walkSpd = Math.max(1.75, ped.baseSpeed * 1.15);
+
+          if (ped.bridgeMode === 'TO_FOOT') {
+            const targetFootZ = hb.stairFootZ + 0.15;
+            const dxF = entryX - pos.x;
+            const dzF = targetFootZ - pos.z;
+            const dF = Math.hypot(dxF, dzF);
+            if (dF < 0.35) {
+              pos.x = entryX;
+              pos.z = targetFootZ;
+              pos.y = 0.22;
+              ped.bridgeMode = 'STAIR_UP';
+            } else {
+              const step = Math.min(dF, walkSpd * dt);
+              pos.x += (dxF / dF) * step;
+              pos.z += (dzF / dF) * step;
+              pos.y = 0.22;
+              ped.group.rotation.y = Math.atan2(dxF, dzF);
+            }
+          } else if (ped.bridgeMode === 'STAIR_UP') {
+            const targetTopZ = hb.z + laneZ;
+            pos.x = THREE.MathUtils.lerp(pos.x, entryX, Math.min(1, dt * 8));
+            if (pos.z <= targetTopZ + 0.12) {
+              pos.z = targetTopZ;
+              pos.y = hb.deckY;
+              ped.bridgeMode = 'DECK_CROSS';
+            } else {
+              pos.z -= walkSpd * dt;
+              pos.y = this.getBridgeStairY(hb.z, pos.z, hb.deckY);
+              ped.group.rotation.y = Math.PI;
+            }
+          } else if (ped.bridgeMode === 'DECK_CROSS') {
+            pos.z = THREE.MathUtils.lerp(pos.z, hb.z + laneZ, Math.min(1, dt * 8));
+            pos.y = hb.deckY;
+            const dxDeck = exitX - pos.x;
+            if (Math.abs(dxDeck) < 0.22) {
+              pos.x = exitX;
+              ped.bridgeMode = 'STAIR_DOWN';
+            } else {
+              pos.x += Math.sign(dxDeck) * (walkSpd * 1.18) * dt;
+              ped.group.rotation.y = dxDeck > 0 ? Math.PI / 2 : -Math.PI / 2;
+            }
+          } else if (ped.bridgeMode === 'STAIR_DOWN') {
+            const targetFootZ = hb.stairFootZ + 0.4;
+            pos.x = THREE.MathUtils.lerp(pos.x, exitX, Math.min(1, dt * 8));
+            if (pos.z >= targetFootZ - 0.12) {
+              pos.z = targetFootZ;
+              pos.y = 0.22;
+              ped.sideSign = -ped.sideSign;
+              ped.sidewalkX = hb.centerX + ped.sideSign * (ped.isDedicatedBridgeCrosser ? hb.sideOffsetX : 15.4 + (i % 4) * 0.42);
+              ped.crossTargetX = ped.sidewalkX;
+              ped.bridgeCooldown = 14.0;
+              if (ped.isDedicatedBridgeCrosser) {
+                // Loop back smoothly across the bridge from the opposite sidewalk
+                ped.bridgeMode = 'TO_FOOT';
+              } else {
+                ped.bridgeMode = 'NONE';
+                ped.bridgeIdx = -1;
+              }
+            } else {
+              pos.z += walkSpd * dt;
+              pos.y = this.getBridgeStairY(hb.z, pos.z, hb.deckY);
+              ped.group.rotation.y = 0;
+            }
+          }
+
+          const stepDist = Math.hypot(pos.x - prevPedX, pos.z - prevPedZ);
+          if (stepDist > 0.002) {
+            ped.phase += stepDist * 3.2;
+            const walkSwing = Math.sin(ped.phase) * 0.44;
+            ped.legL.rotation.x = walkSwing;
+            ped.legR.rotation.x = -walkSwing;
+            ped.armL.rotation.x = -walkSwing * 0.7;
+            ped.armR.rotation.x = walkSwing * 0.7;
+          }
+          ped.armL.rotation.z = 0;
+          ped.armR.rotation.z = 0;
+          continue;
+        }
+      }
+
+      // Evaluate nearest traffic danger (player bus + all visible NPC vehicles) for ground sidewalk walkers
       let closestThreatDist = Infinity;
-      let threatX = 0;
+      let threatX = corridorCenterX;
       let threatSpeed = 0;
 
       const dzPlayer = pos.z - vehicleZ;
@@ -14158,7 +14573,7 @@ export class ThreeDrivingEngine {
 
       // Horn blasts within 18m scare pedestrians back; sidewalk walkers ignore distant lanes
       const hornScare = this.hornPanicTimer > 0 && distPlayer < 18;
-      const onRoadAsphalt = Math.abs(pos.x) < 14.3;
+      const onRoadAsphalt = Math.abs(pos.x - corridorCenterX) < 14.3;
       const threatNearSidewalk = Math.abs(pos.x - threatX) < 4.5 && closestThreatDist < 9.2 && threatSpeed > 3.5;
 
       if (hornScare || isVehicleApproachingFast || onRoadAsphalt || threatNearSidewalk) {
@@ -14166,20 +14581,17 @@ export class ThreeDrivingEngine {
         ped.isCrossing = false;
       }
 
-      const prevPedX = pos.x;
-      const prevPedZ = pos.z;
-
       if (ped.panicTimer > 0) {
         ped.panicTimer = Math.max(0, ped.panicTimer - dt);
-        const escapeSign = pos.x !== 0 ? Math.sign(pos.x) : ped.sideSign;
-        const safeSidewalkX = escapeSign * 16.4;
+        const relX = pos.x - corridorCenterX;
+        const escapeSign = relX !== 0 ? Math.sign(relX) : ped.sideSign;
+        const safeSidewalkX = corridorCenterX + escapeSign * 16.4;
         const dxToSafe = safeSidewalkX - pos.x;
         if (Math.abs(dxToSafe) > 0.08) {
           const escapeStep = Math.sign(dxToSafe) * Math.min(Math.abs(dxToSafe), 5.6 * dt);
           pos.x += escapeStep;
           ped.group.rotation.y = escapeSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
         } else {
-          // Once safely on sidewalk, briskly keep moving along sidewalk instead of running in place
           pos.z += ped.walkDirZ * (ped.baseSpeed * 1.4) * dt;
           ped.group.rotation.y = ped.walkDirZ > 0 ? 0 : Math.PI;
           if (!hornScare && !threatNearSidewalk) {
@@ -14187,9 +14599,8 @@ export class ThreeDrivingEngine {
           }
         }
 
-        // Instant emergency leap onto curb if vehicle is dangerously close (< 3.8m)
         if (closestThreatDist < 3.8 && Math.abs(pos.x - threatX) < 3.4) {
-          pos.x = escapeSign * 15.8;
+          pos.x = corridorCenterX + escapeSign * 15.8;
         }
         pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
 
@@ -14210,29 +14621,10 @@ export class ThreeDrivingEngine {
         ped.armL.rotation.z = 0.08;
         ped.armR.rotation.z = -0.08;
       } else {
-        if (!ped.isCrossing && i % 7 === 0 && closestThreatDist > 48 && Math.abs(pos.z - vehicleZ) > 35 && Math.abs(pos.z % 180) < 6) {
-          ped.isCrossing = true;
-          ped.sideSign = -ped.sideSign;
-          ped.sidewalkX = ped.sideSign * (15.4 + (i % 3) * 0.45);
-          ped.crossTargetX = ped.sidewalkX;
-        }
-
-        if (ped.isCrossing) {
-          const dxCross = ped.crossTargetX - pos.x;
-          if (Math.abs(dxCross) < 0.25) {
-            pos.x = ped.crossTargetX;
-            ped.isCrossing = false;
-          } else {
-            pos.x += Math.sign(dxCross) * 3.4 * dt;
-            ped.group.rotation.y = dxCross > 0 ? Math.PI / 2 : -Math.PI / 2;
-          }
-          pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
-        } else {
-          pos.x = THREE.MathUtils.lerp(pos.x, ped.sidewalkX, Math.min(1, dt * 4));
-          pos.z += ped.walkDirZ * ped.baseSpeed * dt;
-          pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
-          ped.group.rotation.y = ped.walkDirZ > 0 ? 0 : Math.PI;
-        }
+        pos.x = THREE.MathUtils.lerp(pos.x, ped.sidewalkX, Math.min(1, dt * 4));
+        pos.z += ped.walkDirZ * ped.baseSpeed * dt;
+        pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
+        ped.group.rotation.y = ped.walkDirZ > 0 ? 0 : Math.PI;
 
         const stepDist = Math.hypot(pos.x - prevPedX, pos.z - prevPedZ);
         if (stepDist > 0.002) {
@@ -15320,24 +15712,6 @@ export class ThreeDrivingEngine {
         }
       const sz = seg.position.z;
       seg.visible = sz <= 5410;
-      if (seg.userData?.pedBridge) {
-        const pedWorldZ = sz + 28;
-        const nearCompoundOrJunction =
-          (pedWorldZ >= -35 && pedWorldZ <= 75) || // Never block Motor Park / Kirikiri gates!
-          Math.abs(pedWorldZ - 210) <= 38 ||
-          Math.abs(pedWorldZ - 520) <= 38 ||
-          Math.abs(pedWorldZ - 600) <= 45 ||
-          Math.abs(pedWorldZ - 1400) <= 45 ||
-          Math.abs(pedWorldZ - 1645) <= 75 ||
-          Math.abs(pedWorldZ - 1750) <= 38 ||
-          Math.abs(pedWorldZ - 2020) <= 55 ||
-          pedWorldZ >= 5300 ||
-          SMALL_STREET_DISTRICTS.some(
-            (d) => Math.abs(pedWorldZ - d.entryZ) <= 20 || Math.abs(pedWorldZ - d.exitZ) <= 20
-          ) ||
-          (this.roadManager ? this.roadManager.getTileTypeAtZ(pedWorldZ).type !== 'STRAIGHT_EXPRESSWAY' : false);
-        seg.userData.pedBridge.visible = !nearCompoundOrJunction;
-      }
       if (seg.userData?.gantryGroup) {
         const gantryWorldZ = sz - 24;
         const nearCustomGantry =
@@ -19886,6 +20260,8 @@ export class ThreeDrivingEngine {
     this.billboardMeshes = [];
     this.shopMeshes = [];
     this.ambientPedestrians = [];
+    this.pedestrianHighBridges = [];
+    this._nearbyBridgeIdxScratch = [];
     this.brtStationShuttleBuses = [];
     this.brtStationCommuterSwarms = [];
     this.oshodiMarketTraffic = [];
