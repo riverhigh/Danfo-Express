@@ -81,6 +81,17 @@ export const DEFAULT_TOLL_GATE_ADS: BillboardAd[] = [
     distanceMarkerMeters: 7350,
     showLights: true,
   },
+  {
+    id: 'toll-ad-shpell',
+    slot: 'TOLL_GATE',
+    brandName: 'SHPELL PETROLEUM • V-POWER',
+    tagline: 'Clean Synergy PMS & Diesel Right Past Chevron 2nd Toll Gate!',
+    bgColor: '#991b1b',
+    textColor: '#fef08a',
+    accentColor: '#facc15',
+    distanceMarkerMeters: 9235,
+    showLights: true,
+  },
 ];
 
 const BRIDGE_WATER_BRAND_PRESETS: Array<Omit<BillboardAd, 'id' | 'slot' | 'distanceMarkerMeters'>> = [

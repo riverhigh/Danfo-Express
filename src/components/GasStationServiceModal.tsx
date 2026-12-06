@@ -174,7 +174,9 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
   };
 
   const brandColor =
-    station.brand === 'TOTAL'
+    station.brand === 'SHPELL'
+      ? 'border-yellow-400 text-yellow-300 bg-red-600/25'
+      : station.brand === 'TOTAL'
       ? 'border-rose-500 text-rose-400 bg-rose-500/10'
       : station.brand === 'CONOIL'
       ? 'border-emerald-500 text-emerald-400 bg-emerald-500/10'

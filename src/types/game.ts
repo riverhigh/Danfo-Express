@@ -128,6 +128,7 @@ export type LagosDestination =
   | 'Agungi Express Stop'
   | 'Osapa London Bus Stop'
   | 'Chevron Drive / Conservation'
+  | 'Chevron Business Hub'
   | 'Ajah Jubilee Bridge Terminal'
   | 'Apapa Wharf & Tin Can Port';
 
