@@ -146,7 +146,7 @@ export class ThreeDrivingEngine {
   private smoothedFirstPersonZ: number = 2.35;
   private smoothedFirstPersonY: number = 2.02;
   private smoothedFirstPersonFov: number = 68;
-  private lastBusPosX: number = -18.2;
+  private lastBusPosX: number = -20.4;
   private lastBusPosZ: number = -1.0;
   private mirrorRenderTick: number = 0;
   private container: HTMLElement;
@@ -156,9 +156,17 @@ export class ThreeDrivingEngine {
   private miniMapPlayerBeacon!: THREE.Group;
   private leftMirrorCamera: THREE.PerspectiveCamera;
   private rightMirrorCamera: THREE.PerspectiveCamera;
+  private rearMirrorCamera: THREE.PerspectiveCamera;
   private leftMirrorCanvas: HTMLCanvasElement | null = null;
   private rightMirrorCanvas: HTMLCanvasElement | null = null;
+  private rearMirrorCanvas: HTMLCanvasElement | null = null;
   private miniMapCanvas: HTMLCanvasElement | null = null;
+  private lastmaPursuitCar: THREE.Group | null = null;
+  private lastmaPursuitActive: boolean = false;
+  private lastmaPursuitPosX: number = -7.0;
+  private lastmaPursuitPosZ: number = -20.0;
+  private lastmaPursuitYaw: number = 0;
+  private lastmaPursuitWheelRad: number = 0;
   private gasStationPylons: Array<{
     stationId: string;
     brand: string;
@@ -581,6 +589,8 @@ export class ThreeDrivingEngine {
     this.leftMirrorCamera.layers.disable(1);
     this.rightMirrorCamera = new THREE.PerspectiveCamera(56, 220 / 130, 0.4, this.isAndroid ? 140 : 240);
     this.rightMirrorCamera.layers.disable(1);
+    this.rearMirrorCamera = new THREE.PerspectiveCamera(64, 210 / 74, 0.45, this.isAndroid ? 150 : 240);
+    this.rearMirrorCamera.layers.disable(1);
 
     // 2b. Top-Down Orthographic Mini-Map Camera floating high in the sky (Y = 200)
     this.miniMapCamera = new THREE.OrthographicCamera(-50, 50, 50, -50, 1, 1000);
@@ -731,7 +741,7 @@ export class ThreeDrivingEngine {
     });
 
     // Soft forward road illumination fill light carried ahead of the bumper without creating glare hotspots
-    this.headLightRoadFill = new THREE.PointLight(0xfef3c7, 0, 64, 0.75);
+    this.headLightRoadFill = new THREE.PointLight(0xfef3c7, 0, 42, 1.45);
     this.headLightRoadFill.position.set(0, isKekeInit ? 0.95 : 1.7, isKekeInit ? 12.5 : 16.0);
     this.busRoot.add(this.headLightRoadFill);
 
@@ -809,6 +819,11 @@ export class ThreeDrivingEngine {
     // 12. Glowing Blue Lane Navigation Chevrons (Portrait GPS Road Path)
     this.setupNavigationChevrons();
 
+    // 13. LASTMA Pursuit Interceptor Car (Hidden until Red-Light / Traffic Pursuit Begins)
+    this.lastmaPursuitCar = this.createLastmaPursuitCar();
+    this.lastmaPursuitCar.visible = false;
+    this.scene.add(this.lastmaPursuitCar);
+
     window.addEventListener('resize', this.onResize);
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.onResize());
@@ -860,12 +875,16 @@ export class ThreeDrivingEngine {
   public setMirrorCanvases(
     left: HTMLCanvasElement | null,
     right: HTMLCanvasElement | null,
-    miniMap?: HTMLCanvasElement | null
+    miniMap?: HTMLCanvasElement | null,
+    rearMirror?: HTMLCanvasElement | null
   ) {
     this.leftMirrorCanvas = left;
     this.rightMirrorCanvas = right;
     if (miniMap !== undefined) {
       this.miniMapCanvas = miniMap;
+    }
+    if (rearMirror !== undefined) {
+      this.rearMirrorCanvas = rearMirror;
     }
   }
 
@@ -1296,7 +1315,7 @@ export class ThreeDrivingEngine {
         this.roadManager.update(startX, startZ, 0.016);
       }
     } else {
-      const startX = -18.2;
+      const startX = -20.4;
       const startZ = -1.0;
       const groundY = 0.85 + this.getSurfaceHeightAt(startX, startZ);
       this.busRoot.position.set(startX, groundY, startZ);
@@ -1304,8 +1323,16 @@ export class ThreeDrivingEngine {
       this.busHeadingYaw = 0;
       this.lastBusPosX = startX;
       this.lastBusPosZ = startZ;
-      const walkY = this.getWalkSurfaceHeightAt(startX - 2.0, startZ);
-      this.driverWalkPos.set(startX - 2.0, walkY, startZ);
+      const walkX = -18.1;
+      const walkZ = 0.4;
+      const walkY = this.getWalkSurfaceHeightAt(walkX, walkZ);
+      this.driverWalkPos.set(walkX, walkY, walkZ);
+      this.walkBaseYaw = Math.atan2(walkX - startX, walkZ - startZ);
+      this.driverFacingYaw = this.walkBaseYaw + Math.PI;
+      if (this.driverCharacterGroup) {
+        this.driverCharacterGroup.position.set(walkX, walkY, walkZ);
+        this.driverCharacterGroup.rotation.y = this.driverFacingYaw;
+      }
       if (this.roadManager) {
         this.roadManager.update(startX, startZ, 0.016);
       }
@@ -2372,9 +2399,9 @@ export class ThreeDrivingEngine {
       const ctx = c.getContext('2d');
       if (ctx) {
         const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-        g.addColorStop(0, 'rgba(255, 248, 224, 0.58)');
-        g.addColorStop(0.45, 'rgba(253, 224, 140, 0.26)');
-        g.addColorStop(0.8, 'rgba(245, 180, 60, 0.08)');
+        g.addColorStop(0, 'rgba(255, 244, 214, 0.30)');
+        g.addColorStop(0.45, 'rgba(253, 218, 130, 0.12)');
+        g.addColorStop(0.8, 'rgba(245, 180, 60, 0.03)');
         g.addColorStop(1, 'rgba(245, 158, 11, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, 128, 128);
@@ -2385,7 +2412,7 @@ export class ThreeDrivingEngine {
       this.roadLampPoolMat = new THREE.MeshBasicMaterial({
         map: this.roadLampPoolTex,
         transparent: true,
-        opacity: 0.36,
+        opacity: 0.15,
         depthWrite: false,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
@@ -2424,7 +2451,7 @@ export class ThreeDrivingEngine {
         new THREE.MeshStandardMaterial({
           color: 0xfef9c3,
           emissive: 0xfbbf24,
-          emissiveIntensity: this.isNightMode ? 4.8 : 0.25,
+          emissiveIntensity: this.isNightMode ? 2.8 : 0.25,
           roughness: 0.2,
         })
       );
@@ -2648,7 +2675,7 @@ export class ThreeDrivingEngine {
     this.streetLampPointLights = [];
     const lampPoolCount = this.isAndroid || this.isSoftwareGl ? 3 : 8;
     for (let i = 0; i < lampPoolCount; i++) {
-      const sl = new THREE.PointLight(0xffe8b8, 0, 76, 0.68);
+      const sl = new THREE.PointLight(0xffdfb0, 0, 38, 1.55);
       sl.position.set(0, 10.6, 0);
       this.scene.add(sl);
       this.streetLampPointLights.push(sl);
@@ -2732,19 +2759,19 @@ export class ThreeDrivingEngine {
     if (isNight) {
       this.applyAtmosphereColors(true, this.currentRainIntensity);
       this.headLights.forEach((spot) => {
-        spot.intensity = 56;
+        spot.intensity = 68;
       });
       if (this.headLightRoadFill) {
-        this.headLightRoadFill.intensity = 3.2;
+        this.headLightRoadFill.intensity = 1.35;
       }
       this.headLightBeams.forEach((beam) => {
         const mat = beam.material as THREE.MeshBasicMaterial;
-        mat.opacity = 0.026;
+        mat.opacity = 0.022;
         beam.visible = true;
       });
       if (this.headLightPoolMesh) {
         const pMat = this.headLightPoolMesh.material as THREE.MeshBasicMaterial;
-        pMat.opacity = 0.16;
+        pMat.opacity = 0.10;
         this.headLightPoolMesh.visible = true;
       }
       this.trafficNightGroups.forEach((g) => {
@@ -2752,13 +2779,13 @@ export class ThreeDrivingEngine {
       });
       this.applyPoliceVisibility();
       if (this.bridgeMedianLightBulbMat) {
-        this.bridgeMedianLightBulbMat.emissiveIntensity = 4.4;
+        this.bridgeMedianLightBulbMat.emissiveIntensity = 2.6;
       }
       if (this.makokoLanternMat) {
-        this.makokoLanternMat.emissiveIntensity = 2.8;
+        this.makokoLanternMat.emissiveIntensity = 2.0;
       }
       for (let i = 0; i < this.nightRoadLampBulbMats.length; i++) {
-        this.nightRoadLampBulbMats[i].emissiveIntensity = 4.8;
+        this.nightRoadLampBulbMats[i].emissiveIntensity = 2.8;
       }
       for (let i = 0; i < this.nightRoadPoolMeshes.length; i++) {
         this.nightRoadPoolMeshes[i].visible = true;
@@ -2864,35 +2891,35 @@ export class ThreeDrivingEngine {
   private applyAtmosphereColors(isNight: boolean, rainIntensity: number) {
     const r = Math.max(0, Math.min(1, rainIntensity));
     if (isNight) {
-      const bg = new THREE.Color(0x030712).lerp(new THREE.Color(0x02050c), r * 0.7);
-      const fogCol = new THREE.Color(0x070d1d).lerp(new THREE.Color(0x040812), r * 0.75);
+      const bg = new THREE.Color(0x02050e).lerp(new THREE.Color(0x010308), r * 0.7);
+      const fogCol = new THREE.Color(0x040814).lerp(new THREE.Color(0x02040a), r * 0.75);
       this.scene.background = bg;
-      this.scene.fog = new THREE.FogExp2(fogCol.getHex(), (this.isAndroid ? 0.0048 : 0.0038) + r * 0.0024);
+      this.scene.fog = new THREE.FogExp2(fogCol.getHex(), (this.isAndroid ? 0.0052 : 0.0042) + r * 0.0024);
       if (this.renderer) {
-        this.renderer.toneMappingExposure = 0.88 - r * 0.08;
+        this.renderer.toneMappingExposure = 0.74 - r * 0.08;
       }
       if (this.scene.environment) {
-        this.scene.environmentIntensity = 0.09 - r * 0.04;
+        this.scene.environmentIntensity = 0.025 - r * 0.015;
       }
       if (this.skyDomeMat) {
-        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x01040c).lerp(new THREE.Color(0x010207), r);
-        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x040b1d).lerp(new THREE.Color(0x030712), r);
-        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x0d1832).lerp(new THREE.Color(0x080f20), r);
+        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x010308).lerp(new THREE.Color(0x010205), r);
+        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x030816).lerp(new THREE.Color(0x02050c), r);
+        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x081024).lerp(new THREE.Color(0x050915), r);
         this.skyDomeMat.uniforms.uSunColor.value.setHex(0xe2e8f0);
-        this.skyDomeMat.uniforms.uSunStrength.value = 0.22 * (1 - r * 0.75);
+        this.skyDomeMat.uniforms.uSunStrength.value = 0.16 * (1 - r * 0.75);
       }
       if (this.ambientLight) {
-        this.ambientLight.color.setHex(0x334155);
-        this.ambientLight.intensity = 0.16 - r * 0.04;
+        this.ambientLight.color.setHex(0x1e293b);
+        this.ambientLight.intensity = 0.06 - r * 0.02;
       }
       if (this.sunLight) {
-        this.sunLight.color.setHex(0x93c5fd);
-        this.sunLight.intensity = 0.26 - r * 0.10;
+        this.sunLight.color.setHex(0x64748b);
+        this.sunLight.intensity = 0.11 - r * 0.04;
       }
       if (this.skyLight) {
-        this.skyLight.color.setHex(0x1e3a5f);
-        this.skyLight.groundColor.setHex(0x050811);
-        this.skyLight.intensity = 0.18 - r * 0.04;
+        this.skyLight.color.setHex(0x0f172a);
+        this.skyLight.groundColor.setHex(0x020409);
+        this.skyLight.intensity = 0.07 - r * 0.02;
       }
     } else {
       const bg = new THREE.Color(0x0ea5e9).lerp(new THREE.Color(0x475569), r * 0.85);
@@ -5170,8 +5197,8 @@ export class ThreeDrivingEngine {
       park.add(bayLine);
     });
 
-    // Player Starting Bay Frame (Bay 02 at x = -19.5, z = 0)
-    [-21.2, -17.8].forEach((bx) => {
+    // Player Starting Bay Frame (Bay 02 centered at x = -20.4, z = 0, clear of platform & sign)
+    [-22.1, -18.7].forEach((bx) => {
       const sideStripe = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 7.5), greenGlowMat);
       sideStripe.rotation.x = -Math.PI / 2;
       sideStripe.position.set(bx, 0.07, 0);
@@ -5180,8 +5207,8 @@ export class ThreeDrivingEngine {
 
     // Directional Exit Arrows / Chevrons guiding player forward and LEFT out the Exit Gate onto Expressway
     const chevronWaypoints: [number, number, number][] = [
-      [-19.5, 7, 0],
-      [-19.2, 13, 0.15],
+      [-20.4, 7, 0],
+      [-19.8, 13, 0.15],
       [-18.2, 19, 0.45],
       [-16.6, 24, 0.75],
       [-14.4, 28, 0.95],
@@ -6748,23 +6775,27 @@ export class ThreeDrivingEngine {
       group.add(backApron);
 
       // Smooth painted curb opening dashes at expressway edge (|x| = 14.05, local x = ±4.45)
+      // On -X (isRightSide=true), traffic drives +Z: enter at -Z (-28), exit at +Z (+28).
+      // On +X (isRightSide=false), oncoming traffic drives -Z: enter at +Z (+28), exit at -Z (-28).
+      const entryZSign = isRightSide ? -1 : 1;
       const edgeX = isRightSide ? 4.45 : -4.45;
       [-28, -22, -16, 16, 22, 28].forEach((dz) => {
-        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 3.6), dz < 0 ? lanePaintGreen : lanePaintAmber);
+        const isEntrySide = dz * entryZSign > 0;
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 3.6), isEntrySide ? lanePaintGreen : lanePaintAmber);
         dash.rotation.x = -Math.PI / 2;
         dash.position.set(edgeX, 0.02, dz);
         group.add(dash);
       });
 
-      // Clean Drive-In (z = -24) and Drive-Out (z = +24) Painted Lane Stencils & Guide Lines
+      // Clean Drive-In and Drive-Out Painted Lane Stencils & Guide Lines aligned with actual lane direction
       const laneCenterOffset = isRightSide ? 1.2 : -1.2; // World |x| = 17.3 (clean center of fueling lane)
       const inStencil = new THREE.Mesh(
         new THREE.PlaneGeometry(3.2, 7.6),
         new THREE.MeshBasicMaterial({ map: inStencilTex, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 })
       );
       inStencil.rotation.x = -Math.PI / 2;
-      inStencil.rotation.z = isRightSide ? -0.22 : 0.22;
-      inStencil.position.set(laneCenterOffset + roadFacingSign * 1.1, 0.021, -23.5);
+      inStencil.rotation.z = isRightSide ? Math.PI - 0.22 : -0.22;
+      inStencil.position.set(laneCenterOffset + roadFacingSign * 1.1, 0.021, entryZSign * 23.5);
       group.add(inStencil);
 
       const outStencil = new THREE.Mesh(
@@ -6772,8 +6803,8 @@ export class ThreeDrivingEngine {
         new THREE.MeshBasicMaterial({ map: outStencilTex, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 })
       );
       outStencil.rotation.x = -Math.PI / 2;
-      outStencil.rotation.z = isRightSide ? 0.22 : -0.22;
-      outStencil.position.set(laneCenterOffset + roadFacingSign * 1.1, 0.021, 23.5);
+      outStencil.rotation.z = isRightSide ? Math.PI + 0.22 : 0.22;
+      outStencil.position.set(laneCenterOffset + roadFacingSign * 1.1, 0.021, -entryZSign * 23.5);
       group.add(outStencil);
 
       // Crisp Painted Refueling Stop Bay Outline (clean hollow rectangle border, not solid block)
@@ -6793,12 +6824,13 @@ export class ThreeDrivingEngine {
         endStripe.position.set(laneCenterOffset, 0.021, bz);
         group.add(endStripe);
       });
-      [-14, -10.5, 10.5, 14].forEach((cz, idx) => {
+      [-14, -10.5, 10.5, 14].forEach((cz) => {
+        const isEntryChev = cz * entryZSign > 0;
         const chev = new THREE.Mesh(
           new THREE.ConeGeometry(0.55, 1.3, 3),
-          idx < 2 ? lanePaintGreen : lanePaintAmber
+          isEntryChev ? lanePaintGreen : lanePaintAmber
         );
-        chev.rotation.x = Math.PI / 2;
+        chev.rotation.x = isRightSide ? Math.PI / 2 : -Math.PI / 2;
         chev.position.set(laneCenterOffset, 0.025, cz);
         group.add(chev);
       });
@@ -6815,16 +6847,17 @@ export class ThreeDrivingEngine {
         group.add(ring, lid);
       });
 
-      // Entry "DRIVE IN ➔" and Exit "DRIVE OUT ➔" Roadside Gantry Signposts (planted outside lane)
+      // Entry "DRIVE IN ➔" and Exit "DRIVE OUT ➔" Roadside Gantry Signposts (matched to traffic direction)
       const signPostX = isRightSide ? -4.8 : 4.8;
       const entrySignTex = createSignboardTexture(`${st.brand} DRIVE-IN`, 'ENTER SLOWLY ➔ FUEL PUMPS', '#15803d');
       const entrySign = new THREE.Mesh(
         new THREE.BoxGeometry(4.4, 1.05, 0.2),
         new THREE.MeshStandardMaterial({ map: entrySignTex })
       );
-      entrySign.position.set(signPostX, 2.75, -28.0);
+      entrySign.position.set(signPostX, 2.75, entryZSign * 28.0);
+      entrySign.rotation.y = isRightSide ? 0.12 : -0.12;
       const entryPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.8, 8), steelMat);
-      entryPole.position.set(signPostX, 1.4, -28.0);
+      entryPole.position.set(signPostX, 1.4, entryZSign * 28.0);
       group.add(entrySign, entryPole);
 
       const exitSignTex = createSignboardTexture('DRIVE-OUT MERGE ➔', 'CHECK EXPRESSWAY TRAFFIC', '#b45309');
@@ -6832,9 +6865,10 @@ export class ThreeDrivingEngine {
         new THREE.BoxGeometry(4.4, 1.05, 0.2),
         new THREE.MeshStandardMaterial({ map: exitSignTex })
       );
-      exitSign.position.set(signPostX, 2.75, 28.0);
+      exitSign.position.set(signPostX, 2.75, -entryZSign * 28.0);
+      exitSign.rotation.y = isRightSide ? -0.12 : 0.12;
       const exitPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.8, 8), steelMat);
-      exitPole.position.set(signPostX, 1.4, 28.0);
+      exitPole.position.set(signPostX, 1.4, -entryZSign * 28.0);
       group.add(exitSign, exitPole);
 
       // Subtle Oil Stain Decals inside bay
@@ -6919,7 +6953,7 @@ export class ThreeDrivingEngine {
       roadFascia.position.set(canopyCenterX + roadFacingSign * 5.85, 5.5, 0);
       group.add(roadFascia);
 
-      // 3b. Digital LED Price Board Pylon (Fluctuating ₦900–₦3,000/L live updates)
+      // 3b. Digital LED Price Board Pylon (Fluctuating ₦900–₦3,000/L live updates — pole stops cleanly below board)
       const pylonCanvas = document.createElement('canvas');
       pylonCanvas.width = 256;
       pylonCanvas.height = 384;
@@ -6927,10 +6961,10 @@ export class ThreeDrivingEngine {
       this.drawStationPylonCanvas(pCtx, st.brand, st.accentHex, 900);
       const pylonTex = new THREE.CanvasTexture(pylonCanvas);
       pylonTex.colorSpace = THREE.SRGBColorSpace;
-      const pylonPole = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.2, 0.42), steelMat);
-      pylonPole.position.set(roadFacingSign * 3.7, 2.1, -18.5);
+      const pylonPole = new THREE.Mesh(new THREE.BoxGeometry(0.38, 2.15, 0.38), steelMat);
+      pylonPole.position.set(roadFacingSign * 3.7, 1.075, entryZSign * 18.5);
       const pylonMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(1.6, 3.6, 0.36),
+        new THREE.BoxGeometry(1.7, 3.6, 0.36),
         new THREE.MeshStandardMaterial({
           map: pylonTex,
           emissive: 0xffffff,
@@ -6939,7 +6973,7 @@ export class ThreeDrivingEngine {
           roughness: 0.3,
         })
       );
-      pylonMesh.position.set(roadFacingSign * 3.7, 2.45, -18.5);
+      pylonMesh.position.set(roadFacingSign * 3.7, 3.9, entryZSign * 18.5);
       pylonMesh.rotation.y = isRightSide ? Math.PI * 0.16 : -Math.PI * 0.16;
       group.add(pylonPole, pylonMesh);
 
@@ -12844,6 +12878,129 @@ export class ThreeDrivingEngine {
     return police;
   }
 
+  // 6b. LASTMA PURSUIT INTERCEPTOR VEHICLE (CREAM & WINE WITH FLASHING RED/BLUE SIREN BAR)
+  private createLastmaPursuitCar(): THREE.Group {
+    const car = new THREE.Group();
+    const creamMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.24, metalness: 0.2 });
+    const wineMat = new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.28, metalness: 0.28 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x050812, roughness: 0.05, transparent: true, opacity: 0.78 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.12, metalness: 0.9 });
+    const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55 });
+    const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
+    const taillightMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
+
+    const carW = 2.0;
+    const carL = 4.65;
+    const tireR = 0.38;
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(carW, 0.54, carL), creamMat);
+    body.position.set(0, tireR + 0.32, 0);
+    car.add(body);
+
+    // Hood & Trunk LASTMA Wine accents
+    const hoodStripe = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.96, 0.05, 1.25), wineMat);
+    hoodStripe.position.set(0, tireR + 0.6, carL * 0.31);
+    car.add(hoodStripe);
+
+    [-carW / 2 - 0.015, carW / 2 + 0.015].forEach((sx) => {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, carL * 0.94), wineMat);
+      stripe.position.set(sx, tireR + 0.34, 0);
+      car.add(stripe);
+    });
+
+    const pushBar = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.36, 0.12), darkTrimMat);
+    pushBar.position.set(0, tireR + 0.32, carL / 2 + 0.08);
+    car.add(pushBar);
+
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.84, 0.54, carL * 0.52), wineMat);
+    cabin.position.set(0, tireR + 0.78, -0.15);
+    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.86, 0.38, carL * 0.45), glassMat);
+    sideGlass.position.set(0, tireR + 0.78, -0.15);
+    car.add(cabin, sideGlass);
+
+    const ws = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.78, 0.52, 0.04), glassMat);
+    ws.position.set(0, tireR + 0.74, 0.92);
+    ws.rotation.x = -0.35;
+    car.add(ws);
+
+    // Flashing roof siren lightbar
+    const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.07, 0.24), chromeMat);
+    barBase.position.set(0, tireR + 1.09, -0.15);
+    car.add(barBase);
+
+    const lightBarL = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.14, 0.22),
+      new THREE.MeshBasicMaterial({ color: 0x3b82f6 })
+    );
+    lightBarL.position.set(-0.27, tireR + 1.18, -0.15);
+    const lightBarR = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.14, 0.22),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    );
+    lightBarR.position.set(0.27, tireR + 1.18, -0.15);
+    car.add(lightBarL, lightBarR);
+
+    // 4 spinning wheels
+    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.28, 16);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(tireR * 0.6, tireR * 0.6, 0.3, 14);
+    rimGeo.rotateZ(Math.PI / 2);
+    const wheelRubberMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.78 });
+    const wheels: THREE.Group[] = [];
+    [
+      [-carW / 2 - 0.06, 1.4],
+      [carW / 2 + 0.06, 1.4],
+      [-carW / 2 - 0.06, -1.4],
+      [carW / 2 + 0.06, -1.4],
+    ].forEach(([wx, wz]) => {
+      const wg = new THREE.Group();
+      wg.position.set(wx, tireR, wz);
+      wg.add(new THREE.Mesh(wheelGeo, wheelRubberMat), new THREE.Mesh(rimGeo, chromeMat));
+      car.add(wg);
+      wheels.push(wg);
+    });
+
+    const plateMat = new THREE.MeshStandardMaterial({
+      map: createLicensePlateTexture('LAS-911TM', 'POLICE'),
+      roughness: 0.3,
+    });
+    const fPlate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.13, 0.03), plateMat);
+    fPlate.position.set(0, tireR + 0.16, carL / 2 + 0.03);
+    const rPlate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.13, 0.03), plateMat);
+    rPlate.position.set(0, tireR + 0.26, -carL / 2 - 0.03);
+    rPlate.rotation.y = Math.PI;
+    car.add(fPlate, rPlate);
+
+    [-0.72, 0.72].forEach((lx) => {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.15, 0.06), headlightMat);
+      hl.position.set(lx, tireR + 0.4, carL / 2 + 0.025);
+      car.add(hl);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.06), taillightMat);
+      tl.position.set(lx, tireR + 0.42, -carL / 2 - 0.025);
+      car.add(tl);
+    });
+
+    car.userData.lightBarL = lightBarL;
+    car.userData.lightBarR = lightBarR;
+    car.userData.wheels = wheels;
+    return car;
+  }
+
+  public setLastmaChaseActive(active: boolean) {
+    const next = Boolean(active);
+    if (next && !this.lastmaPursuitActive && this.busRoot) {
+      const bx = Number.isFinite(this.busRoot.position.x) ? this.busRoot.position.x : -7.0;
+      const bz = Number.isFinite(this.busRoot.position.z) ? this.busRoot.position.z : 0;
+      this.lastmaPursuitPosX = THREE.MathUtils.clamp(bx, -12.0, 175.0);
+      this.lastmaPursuitPosZ = bz - 16.5;
+      this.lastmaPursuitYaw = this.busHeadingYaw;
+    }
+    this.lastmaPursuitActive = next;
+    if (this.lastmaPursuitCar) {
+      this.lastmaPursuitCar.visible = next;
+    }
+  }
+
   // 7. CIVILIAN COMMUTER SEDAN
   public createProceduralSedan(colorHex: number = 0x2563eb): THREE.Group {
     return this.createProceduralLuxuryCar(colorHex);
@@ -14174,6 +14331,12 @@ export class ThreeDrivingEngine {
       (cp.lightBarL.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x3b82f6 : 0x1e293b);
       (cp.lightBarR.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x1e293b : 0xef4444);
     }
+    if (this.lastmaPursuitActive && this.lastmaPursuitCar) {
+      const lbL = this.lastmaPursuitCar.userData?.lightBarL as THREE.Mesh | undefined;
+      const lbR = this.lastmaPursuitCar.userData?.lightBarR as THREE.Mesh | undefined;
+      if (lbL) (lbL.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x3b82f6 : 0x1e3a8a);
+      if (lbR) (lbR.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x7f1d1d : 0xef4444);
+    }
 
     // 1. Synchronize Junction Stop Models
     if (junctions && junctions.length > 0) {
@@ -14221,6 +14384,39 @@ export class ThreeDrivingEngine {
     this.busRoot.position.x = safeX;
     this.busRoot.position.z = safeZ;
     this.busRoot.position.y = 0.85 + groundOffsetY;
+
+    // 2b. Animate LASTMA Pursuit Car behind player during active chase
+    if (this.lastmaPursuitActive && this.lastmaPursuitCar) {
+      this.lastmaPursuitCar.visible = true;
+      const followOffset = 11.2 + Math.sin(performance.now() * 0.0024) * 2.0;
+      const targetPursuitZ = safeZ - Math.max(6.8, followOffset);
+      const targetPursuitX =
+        safeZ >= 2000
+          ? safeX
+          : THREE.MathUtils.clamp(safeX, -11.5, 11.5);
+      if (!Number.isFinite(this.lastmaPursuitPosX) || !Number.isFinite(this.lastmaPursuitPosZ)) {
+        this.lastmaPursuitPosX = targetPursuitX;
+        this.lastmaPursuitPosZ = targetPursuitZ;
+      }
+      this.lastmaPursuitPosX = THREE.MathUtils.lerp(this.lastmaPursuitPosX, targetPursuitX, expAlpha(3.6));
+      this.lastmaPursuitPosZ = THREE.MathUtils.lerp(this.lastmaPursuitPosZ, targetPursuitZ, expAlpha(5.2));
+      const pGroundY = this.getSurfaceHeightAt(this.lastmaPursuitPosX, this.lastmaPursuitPosZ);
+      this.lastmaPursuitCar.position.set(
+        this.lastmaPursuitPosX,
+        Number.isFinite(pGroundY) ? pGroundY : 0,
+        this.lastmaPursuitPosZ
+      );
+      const desiredYaw = Math.atan2(safeX - this.lastmaPursuitPosX, Math.max(2.5, safeZ - this.lastmaPursuitPosZ));
+      this.lastmaPursuitYaw = THREE.MathUtils.lerp(this.lastmaPursuitYaw, desiredYaw, expAlpha(6.0));
+      this.lastmaPursuitCar.rotation.set(0, this.lastmaPursuitYaw, 0);
+      this.lastmaPursuitWheelRad = (this.lastmaPursuitWheelRad + Math.max(6, speedMps) * dt * 2.6) % (Math.PI * 200);
+      const pWheels = this.lastmaPursuitCar.userData?.wheels as THREE.Group[] | undefined;
+      if (pWheels) {
+        for (let i = 0; i < pWheels.length; i++) {
+          pWheels[i].rotation.x = this.lastmaPursuitWheelRad;
+        }
+      }
+    }
 
     this.smoothedSteerNorm = THREE.MathUtils.lerp(
       this.smoothedSteerNorm,
@@ -14591,9 +14787,9 @@ export class ThreeDrivingEngine {
       const busZ = this.busRoot.position.z;
 
       if (!this.wasSteppedDown) {
-        const sideSign = busX > 3.5 ? -1 : 1;
-        const spawnX = busX + sideSign * 3.6;
-        const spawnZ = busZ + 1.8;
+        const isInParkBay = busX <= -17.5 && Math.abs(busZ) <= 10;
+        const spawnX = isInParkBay ? busX + 2.3 : busX + (busX > 3.5 ? -1 : 1) * 3.6;
+        const spawnZ = isInParkBay ? busZ + 1.4 : busZ + 1.8;
         this.driverWalkPos.set(
           spawnX,
           this.getWalkSurfaceHeightAt(spawnX, spawnZ, params.tutorialSafehouseZ),
@@ -16129,7 +16325,7 @@ export class ThreeDrivingEngine {
         const cand = this._lampCandidateScratch[i];
         if (cand) {
           pl.position.set(cand.x, cand.y, cand.z);
-          pl.intensity = 30;
+          pl.intensity = 11;
         } else {
           pl.intensity = 0;
         }
@@ -16358,25 +16554,87 @@ export class ThreeDrivingEngine {
     // 17. THROTTLED REAR MIRRORS & SATELLITE HUD PASS
     const mirrorMod = 30;
     this.mirrorRenderTick = (this.mirrorRenderTick + 1) % mirrorMod;
-    const renderMirrorsOnThisFrame = !this.isAndroid && !this.isSoftwareGl;
-
-    if (
+    const renderSideMirrorsOnThisFrame = !this.isAndroid && !this.isSoftwareGl;
+    const canRenderMirrorWebGL =
       !this.isDisposed &&
       !this.isContextLost &&
       !isSteppedDown &&
-      renderMirrorsOnThisFrame &&
-      (this.leftMirrorCanvas || this.rightMirrorCanvas) &&
-      fullW > 240 &&
+      fullW > 200 &&
       fullH > 180 &&
       this.renderer.domElement.width > 0 &&
-      this.renderer.domElement.height > 0
+      this.renderer.domElement.height > 0;
+
+    if (canRenderMirrorWebGL && this.rearMirrorCanvas) {
+      const rearCadence = this.isAndroid || this.isSoftwareGl ? 6 : 2;
+      if (this.mirrorRenderTick % rearCadence === 0) {
+        const rmW = 210;
+        const rmH = 74;
+        const dpr = this.renderer.getPixelRatio();
+        const glW = this.renderer.domElement.width;
+        const glH = this.renderer.domElement.height;
+        const srcW = Math.min(glW, Math.max(1, Math.round(rmW * dpr)));
+        const srcH = Math.min(glH, Math.max(1, Math.round(rmH * dpr)));
+        const srcY = Math.max(0, glH - srcH);
+
+        const rearCamY = isKekeVehicle ? 1.55 : isCompactVehicle ? 1.52 : 2.65;
+        const rearCamZ = isKekeVehicle ? -1.45 : isCompactVehicle ? -2.35 : -3.15;
+        this._tmpVecA
+          .set(0, rearCamY, rearCamZ)
+          .applyQuaternion(this.busRoot.quaternion)
+          .add(this.busRoot.position);
+        this._tmpVecB
+          .set(0, 1.35, -55.0)
+          .applyQuaternion(this.busRoot.quaternion)
+          .add(this.busRoot.position);
+        this.rearMirrorCamera.position.copy(this._tmpVecA);
+        this.rearMirrorCamera.up.set(0, 1, 0);
+        this.rearMirrorCamera.lookAt(this._tmpVecB);
+
+        try {
+          this.renderer.setScissorTest(true);
+          this.renderer.setViewport(0, 0, Math.min(fullW, rmW), Math.min(fullH, rmH));
+          this.renderer.setScissor(0, 0, Math.min(fullW, rmW), Math.min(fullH, rmH));
+          this.renderer.render(this.scene, this.rearMirrorCamera);
+          this.renderer.setScissorTest(false);
+          this.renderer.setViewport(0, 0, fullW, fullH);
+
+          const ctxRear = this.rearMirrorCanvas.getContext('2d');
+          if (ctxRear && this.rearMirrorCanvas.width > 0 && this.rearMirrorCanvas.height > 0) {
+            ctxRear.save();
+            ctxRear.scale(-1, 1);
+            ctxRear.drawImage(
+              this.renderer.domElement,
+              0,
+              srcY,
+              srcW,
+              srcH,
+              -this.rearMirrorCanvas.width,
+              0,
+              this.rearMirrorCanvas.width,
+              this.rearMirrorCanvas.height
+            );
+            ctxRear.restore();
+          }
+        } catch {
+          this.renderer.setScissorTest(false);
+          this.renderer.setViewport(0, 0, fullW, fullH);
+        }
+      }
+    }
+
+    if (
+      canRenderMirrorWebGL &&
+      renderSideMirrorsOnThisFrame &&
+      (this.leftMirrorCanvas || this.rightMirrorCanvas)
     ) {
       const mW = 220;
       const mH = 130;
       const dpr = this.renderer.getPixelRatio();
-      const srcW = Math.round(mW * dpr);
-      const srcH = Math.round(mH * dpr);
-      const srcY = Math.max(0, Math.round(fullH * dpr) - srcH);
+      const glW = this.renderer.domElement.width;
+      const glH = this.renderer.domElement.height;
+      const srcW = Math.min(glW, Math.max(1, Math.round(mW * dpr)));
+      const srcH = Math.min(glH, Math.max(1, Math.round(mH * dpr)));
+      const srcY = Math.max(0, glH - srcH);
 
       const mirrorCamX = isKekeVehicle ? 0.68 : isCompactVehicle ? 1.08 : 1.28;
       const mirrorCamY = isKekeVehicle ? 0.42 : isCompactVehicle ? 0.85 : 2.15;
@@ -16395,15 +16653,16 @@ export class ThreeDrivingEngine {
         this.leftMirrorCamera.up.set(0, 1, 0);
         this.leftMirrorCamera.lookAt(this._tmpVecB);
 
-        this.renderer.setScissorTest(true);
-        this.renderer.setViewport(0, 0, mW, mH);
-        this.renderer.setScissor(0, 0, mW, mH);
-        this.renderer.render(this.scene, this.leftMirrorCamera);
-        this.renderer.setScissorTest(false);
-
         try {
+          this.renderer.setScissorTest(true);
+          this.renderer.setViewport(0, 0, Math.min(fullW, mW), Math.min(fullH, mH));
+          this.renderer.setScissor(0, 0, Math.min(fullW, mW), Math.min(fullH, mH));
+          this.renderer.render(this.scene, this.leftMirrorCamera);
+          this.renderer.setScissorTest(false);
+          this.renderer.setViewport(0, 0, fullW, fullH);
+
           const ctxL = this.leftMirrorCanvas.getContext('2d');
-          if (ctxL) {
+          if (ctxL && this.leftMirrorCanvas.width > 0 && this.leftMirrorCanvas.height > 0) {
             ctxL.save();
             ctxL.scale(-1, 1);
             ctxL.drawImage(
@@ -16419,7 +16678,10 @@ export class ThreeDrivingEngine {
             );
             ctxL.restore();
           }
-        } catch {}
+        } catch {
+          this.renderer.setScissorTest(false);
+          this.renderer.setViewport(0, 0, fullW, fullH);
+        }
       }
 
       const rightTick = this.isAndroid ? 22 : 15;
@@ -16434,15 +16696,16 @@ export class ThreeDrivingEngine {
         this.rightMirrorCamera.up.set(0, 1, 0);
         this.rightMirrorCamera.lookAt(this._tmpVecB);
 
-        this.renderer.setScissorTest(true);
-        this.renderer.setViewport(0, 0, mW, mH);
-        this.renderer.setScissor(0, 0, mW, mH);
-        this.renderer.render(this.scene, this.rightMirrorCamera);
-        this.renderer.setScissorTest(false);
-
         try {
+          this.renderer.setScissorTest(true);
+          this.renderer.setViewport(0, 0, Math.min(fullW, mW), Math.min(fullH, mH));
+          this.renderer.setScissor(0, 0, Math.min(fullW, mW), Math.min(fullH, mH));
+          this.renderer.render(this.scene, this.rightMirrorCamera);
+          this.renderer.setScissorTest(false);
+          this.renderer.setViewport(0, 0, fullW, fullH);
+
           const ctxR = this.rightMirrorCanvas.getContext('2d');
-          if (ctxR) {
+          if (ctxR && this.rightMirrorCanvas.width > 0 && this.rightMirrorCanvas.height > 0) {
             ctxR.save();
             ctxR.scale(-1, 1);
             ctxR.drawImage(
@@ -16458,7 +16721,10 @@ export class ThreeDrivingEngine {
             );
             ctxR.restore();
           }
-        } catch {}
+        } catch {
+          this.renderer.setScissorTest(false);
+          this.renderer.setViewport(0, 0, fullW, fullH);
+        }
       }
     }
 
@@ -19517,6 +19783,19 @@ export class ThreeDrivingEngine {
     this.thirdMainlandWaterTex = null;
     this.bridgeMedianLightBulbMat = null;
     this.makokoLanternMat = null;
+    this.lastmaPursuitCar = null;
+    this.lastmaPursuitActive = false;
+    this.rearMirrorCanvas = null;
+    this.leftMirrorCanvas = null;
+    this.rightMirrorCanvas = null;
+    this.miniMapCanvas = null;
+    for (const p of this.gasStationPylons) {
+      try {
+        p.tex.dispose();
+        p.signTex.dispose();
+      } catch {}
+    }
+    this.gasStationPylons = [];
     try {
       if (this.envMapTarget) {
         this.envMapTarget.dispose();

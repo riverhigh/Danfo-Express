@@ -44,6 +44,7 @@ import {
   getDailyNurtwTicketCost,
   getAssociationStopFare,
   getParkBayLoadingFee,
+  isIslandLocationStop,
   evaluateFuelPricesForDay,
   getLagosWeather,
   LagosWeatherState,
@@ -229,15 +230,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
   const miniMapCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rearMirrorCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [webglInitError, setWebglInitError] = useState<string | null>(null);
   const lookRef = useRef({ yaw: 0, pitch: 0, isDragging: false, startX: 0, startY: 0, startYaw: 0, startPitch: 0 });
+
+  // Start on foot inside Departure Bay 02 Motor Park (Career Mode) or inside vehicle in Story Mode
+  const initialStoryMode = Boolean(gameState.tutorialSafehouse?.active);
+  const startOnFootInPark = !initialStoryMode && (gameState.distanceTraveledMeters || 0) < 10;
 
   // UI Interactive States (Vehicle spawns with engine OFF at Bus Park!)
   const [gear, setGear] = useState<GearPosition>('P');
   const [isEngineRunning, setIsEngineRunning] = useState<boolean>(false);
-  const [doorState, setDoorState] = useState<DoorState>(gameState.bus.doorState || 'CLOSED');
+  const [doorState, setDoorState] = useState<DoorState>(
+    startOnFootInPark && gameState.bus.id !== 'KEKE_NAPEP' ? 'OPEN' : (gameState.bus.doorState || 'CLOSED')
+  );
   const [bootState, setBootState] = useState<'OPEN' | 'CLOSED'>('CLOSED');
-  const [isSteppedDown, setIsSteppedDown] = useState<boolean>(false);
+  const [isSteppedDown, setIsSteppedDown] = useState<boolean>(startOnFootInPark);
   const [walkCameraMode, setWalkCameraMode] = useState<WalkCameraMode>('THIRD_PERSON');
   const walkCameraModeRef = useRef<WalkCameraMode>('THIRD_PERSON');
   const [isBoutiqueOpen, setIsBoutiqueOpen] = useState<boolean>(false);
@@ -558,6 +566,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         window.clearTimeout(curseBubbleTimerRef.current);
         curseBubbleTimerRef.current = null;
       }
+      soundEngine.stopChaseSiren();
       soundEngine.stopEngine();
       afrobeatRadio.stop();
     };
@@ -900,9 +909,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     boarding: false,
   });
 
-  // Start parked inside Kirikiri Jail Yard (21.5, 2.0) in Story Mode or Departure Bay 02 Bus Stop (-18.2, -1.0) in Career Mode
-  const initialStoryMode = Boolean(gameState.tutorialSafehouse?.active);
-  const initialLaneOffset = (gameState.distanceTraveledMeters || 0) < 10 ? (initialStoryMode ? 21.5 : -18.2) : 0;
+  // Start parked inside Kirikiri Jail Yard (21.5, 2.0) in Story Mode or Departure Bay 02 Bus Stop (-20.4, 0) in Career Mode
+  const initialLaneOffset = (gameState.distanceTraveledMeters || 0) < 10 ? (initialStoryMode ? 21.5 : -20.4) : 0;
 
   // Mutable Simulation & Physics References
   const simRef = useRef({
@@ -916,8 +924,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     distanceTraveled: gameState.distanceTraveledMeters || (initialStoryMode ? 2.0 : 0),
     targetDistance: gameState.targetDistanceMeters,
     steeringAngle: 0,
-    doorState: (gameState.bus.doorState || 'CLOSED') as DoorState,
-    isSteppedDown: false,
+    doorState: (startOnFootInPark && gameState.bus.id !== 'KEKE_NAPEP'
+      ? 'OPEN'
+      : (gameState.bus.doorState || 'CLOSED')) as DoorState,
+    isSteppedDown: startOnFootInPark,
     activeJunctionIndex: gameState.activeJunctionIndex || 0,
     isBoarding: false,
     finished: false,
@@ -945,7 +955,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     simRef.current.targetDistance = gameState.targetDistanceMeters || 5800;
     simRef.current.distanceTraveled = gameState.distanceTraveledMeters || (storyActive ? 2.0 : 0);
     if ((gameState.distanceTraveledMeters || 0) < 10) {
-      simRef.current.laneOffset = storyActive ? 21.5 : -18.2;
+      simRef.current.laneOffset = storyActive ? 21.5 : -20.4;
       simRef.current.headingYaw = storyActive ? -0.16 : 0;
       simRef.current.distanceTraveled = storyActive ? 2.0 : 0;
       prevZForLightsRef.current = simRef.current.distanceTraveled;
@@ -982,12 +992,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       setActiveCheckpointBribe(null);
       lastmaChaseRef.current = null;
       setLastmaChase(null);
+      soundEngine.stopChaseSiren();
+      engineRef.current?.setLastmaChaseActive(false);
+
+      const mpState = useMultiplayerStore.getState();
+      const myMpPlayer = mpState.activeServerId
+        ? mpState.roomSnapshot?.players.find((p) => p.playerId === mpState.localPlayerId)
+        : null;
+      const shouldWalkInPark = !storyActive && !myMpPlayer;
+      simRef.current.isSteppedDown = shouldWalkInPark;
+      setIsSteppedDown(shouldWalkInPark);
+      if (shouldWalkInPark && gameStateRef.current.bus.id !== 'KEKE_NAPEP') {
+        simRef.current.doorState = 'OPEN';
+        setDoorState('OPEN');
+      }
+
       if (engineRef.current) {
         engineRef.current.rerollLastmaPresence();
-        const mpState = useMultiplayerStore.getState();
-        const myMpPlayer = mpState.activeServerId
-          ? mpState.roomSnapshot?.players.find((p) => p.playerId === mpState.localPlayerId)
-          : null;
         if (myMpPlayer && !storyActive) {
           simRef.current.laneOffset = myMpPlayer.x;
           simRef.current.distanceTraveled = Math.max(0, myMpPlayer.z);
@@ -1058,7 +1079,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         previewOutfitId || equippedOutfitId
       );
       engineRef.current = engine;
-      engine.setMirrorCanvases(null, null, miniMapCanvasRef.current);
+      engine.setMirrorCanvases(null, null, miniMapCanvasRef.current, rearMirrorCanvasRef.current);
       engine.setVehicleAppearance(busColorHex, busStripeColorHex);
       engine.setPlayerOutfit(previewOutfitId || equippedOutfitId);
       if ((gameStateRef.current.distanceTraveledMeters || 0) < 10) {
@@ -1068,6 +1089,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           ? mpState.roomSnapshot?.players.find((p) => p.playerId === mpState.localPlayerId)
           : null;
         if (myMpPlayer && !storyActive) {
+          simRef.current.isSteppedDown = false;
+          setIsSteppedDown(false);
           simRef.current.laneOffset = myMpPlayer.x;
           simRef.current.distanceTraveled = Math.max(0, myMpPlayer.z);
           simRef.current.headingYaw = myMpPlayer.headingYaw || 0;
@@ -1136,12 +1159,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     }
   }, [previewOutfitId, equippedOutfitId]);
 
-  // Keep mini-map canvas synced if camera mode, step-down, or HUD overlay state changes
+  // Keep mini-map & rear-view mirror canvases synced if camera mode, step-down, or HUD overlay state changes
   useEffect(() => {
     if (engineRef.current) {
-      engineRef.current.setMirrorCanvases(null, null, miniMapCanvasRef.current);
+      engineRef.current.setMirrorCanvases(null, null, miniMapCanvasRef.current, rearMirrorCanvasRef.current);
     }
-  }, [cameraMode, isSteppedDown, hideDrivingHud, isDashHidden, isBoutiqueOpen]);
+  }, [cameraMode, isSteppedDown, hideDrivingHud, isDashHidden, isBoutiqueOpen, showTopHUD]);
+
+  // Sync 3D LASTMA pursuit interceptor car and repeating siren audio with active chase
+  const isLastmaChaseActive = Boolean(lastmaChase) && !isSteppedDown;
+  useEffect(() => {
+    engineRef.current?.setLastmaChaseActive(isLastmaChaseActive);
+    if (isLastmaChaseActive) {
+      soundEngine.startChaseSiren();
+    } else {
+      soundEngine.stopChaseSiren();
+    }
+  }, [isLastmaChaseActive]);
 
   // Fuel prices change on in-game day cadence (1, 2, or 5-7 days) handled at day rollover & shift start
 
@@ -2227,7 +2261,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const stdFare = getAssociationStopFare(parkStop, destStop);
         const rushMult = rushHourModeRef.current !== 'NONE' ? 1.35 : 1.0;
         const nightMult = snap.isNightTrip ? 1.2 : 1.0;
-        const fare = Math.max(200, Math.round((stdFare * rushMult * nightMult) / 50) * 50);
+        const parkOnIsland = isIslandLocationStop(parkStop) || isIslandLocationStop(destStop);
+        const rawBayFare = Math.round((stdFare * rushMult * nightMult) / 50) * 50;
+        const fare = parkOnIsland
+          ? Math.max(700, Math.min(5000, rawBayFare))
+          : Math.max(200, rawBayFare);
         const name = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
         addedPassengers.push({
           id: `p-bay-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
@@ -4473,13 +4511,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     (targetStop.isOffCorridor && (targetStop.xOffsetMeters || 0) > 22) ||
                     targetStop.uid.startsWith('bustop-tmb-') ||
                     isIslandStop ||
-                    targetStop.uid === 'bustop-55-adeniji-adele' ||
-                    targetStop.uid === 'bustop-20-costain-cms'
+                    isIslandLocationStop(activeJ) ||
+                    isIslandLocationStop(targetStop)
                   );
                   const distGapMeters = Math.abs(targetStop.distanceMarkerMeters - activeJ.distanceMarkerMeters);
                   const associationBase = getAssociationStopFare(activeJ, targetStop);
                   const longHaulBase = isCrossBridgeRoute
-                    ? Math.round((500 + distGapMeters * 0.22) / 50) * 50
+                    ? Math.round((700 + distGapMeters * 0.44) / 50) * 50
                     : associationBase;
                   const stopBaseFare = Math.max(associationBase, longHaulBase);
                   const tripFareMult = currentGameState.isNightTrip ? 1.2 : (currentGameState.activeShift.fareMultiplier || 1.0);
@@ -4500,18 +4538,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     archLabel = '🚘 Out Drive VIP';
                   }
 
+                  const rawSeatFare = Math.round((stopBaseFare * tripFareMult * bargainMult * rushHourMult * archMult * onlineFareMult) / 50) * 50;
                   const seatFare = isUberProCorolla
                     ? Math.min(
                         12000,
                         Math.max(
                           4000,
-                          Math.round(((4000 + distGapMeters * 1.8) * tripFareMult * onlineFareMult) / 500) * 500
+                          Math.round(((4000 + distGapMeters * 1.8) * tripFareMult * onlineFareMult) / 500) * 50
                         )
                       )
-                    : Math.max(
-                        200,
-                        Math.round((stopBaseFare * tripFareMult * bargainMult * rushHourMult * archMult * onlineFareMult) / 50) * 50
-                      );
+                    : isCrossBridgeRoute
+                    ? Math.max(700, Math.min(5000, rawSeatFare))
+                    : Math.max(200, rawSeatFare);
                   const fareToCharge = seatFare + cargoFee;
 
                   const noteRoll = Math.random();
@@ -4528,8 +4566,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     }
                   } else if (noteRoll >= 0.65 && fareToCharge <= 2000) {
                     amountTendered = 2000;
-                  } else if (noteRoll >= 0.72 && fareToCharge <= 3000) {
-                    amountTendered = Math.ceil(fareToCharge / 500) * 500;
+                  } else if (noteRoll >= 0.72 && fareToCharge <= 4500) {
+                    amountTendered = Math.min(5000, Math.ceil(fareToCharge / 500) * 500);
                   }
 
                   const changeNeeded = Math.max(0, amountTendered - fareToCharge);
@@ -5156,7 +5194,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               };
               lastmaChaseRef.current = chaseState;
               setLastmaChase(chaseState);
-              soundEngine.playSiren(true);
+              engineRef.current.setLastmaChaseActive(true);
+              soundEngine.startChaseSiren();
               triggerCashToast(0, `🚨 LASTMA PURSUIT! Outrun 190m or face ₦${bailAmount.toLocaleString()} bail!`);
               addFeedMessage(
                 `🚨 LASTMA RED-LIGHT CHASE (${blownLight.name}): Officers spotted your plate! Floor it 190m or duck onto a side street to escape (₦${bailAmount.toLocaleString()} bail risk)!`
@@ -5193,6 +5232,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (currZ >= chase.escapeDistTarget || activeShortcutMetaRef.current !== null) {
             lastmaChaseRef.current = null;
             setLastmaChase(null);
+            engineRef.current.setLastmaChaseActive(false);
+            soundEngine.stopChaseSiren();
             lastmaChaseCooldownRef.current = Date.now() + 25000;
             soundEngine.playCoin();
             triggerCashToast(0, '💨 ESCAPED LASTMA PURSUIT!');
@@ -5204,6 +5245,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const jName = chase.junctionName;
             lastmaChaseRef.current = null;
             setLastmaChase(null);
+            engineRef.current.setLastmaChaseActive(false);
+            soundEngine.stopChaseSiren();
             lastmaChaseCooldownRef.current = Date.now() + 30000;
             const res = engineRef.current.towPlayerVehicleToStation(
               `RED LIGHT VIOLATION AT ${jName.toUpperCase()}`,
@@ -5962,6 +6005,37 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             </div>
 
+            {/* 1B. Top-Middle Rear-View Mirror (Driving Mode: live view behind vehicle & approaching traffic) */}
+            {!isSteppedDown && !isBoutiqueOpen && (
+              <div className="flex justify-center pointer-events-none">
+                <div
+                  className={`relative w-[172px] sm:w-[210px] h-[46px] sm:h-[54px] rounded-xl overflow-hidden bg-stone-950 border-2 shadow-[0_8px_22px_rgba(0,0,0,0.85)] pointer-events-auto ${
+                    lastmaChase
+                      ? 'border-rose-500 shadow-[0_0_16px_rgba(244,63,94,0.85)]'
+                      : 'border-stone-500/80'
+                  }`}
+                  title="Rear-View Mirror (Vehicles & LASTMA behind)"
+                >
+                  <canvas
+                    ref={rearMirrorCanvasRef}
+                    width={320}
+                    height={92}
+                    className="w-full h-full object-cover block"
+                  />
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-1.5 py-0.5 bg-gradient-to-b from-black/75 to-transparent">
+                    <span className="text-[7px] font-mono font-bold tracking-widest text-stone-300 uppercase">
+                      Rear Mirror
+                    </span>
+                    {lastmaChase && (
+                      <span className="text-[7px] font-mono font-black text-rose-400 animate-pulse">
+                        SIREN
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Expandable Street Alerts & Feed Drawer */}
             {showAlertsDrawer && (
               <div className="pointer-events-auto bg-stone-950/95 border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2 animate-in fade-in slide-in-from-top-2 duration-150">
@@ -6508,30 +6582,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </div>
                 )}
               </div>
-
-              {/* Walk-Mode Top-Right Mini-Map (Driving mode renders Mini-Map in unified right rail column) */}
-              {isSteppedDown && (
-                <div
-                  onClick={onOpenMap}
-                  className="relative w-[96px] h-[96px] sm:w-[110px] sm:h-[110px] rounded-2xl overflow-hidden bg-stone-900 border border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.8)] cursor-pointer pointer-events-auto shrink-0 active:scale-95 transition-transform"
-                  title="Live Lagos Mini-Map (Tap for Full Map)"
-                >
-                  <canvas
-                    ref={miniMapCanvasRef}
-                    width={180}
-                    height={180}
-                    className="w-full h-full object-cover block"
-                  />
-                  <div className="absolute bottom-0 inset-x-0 bg-stone-950/85 px-1.5 py-0.5 flex items-center justify-between text-[8px] font-mono text-stone-200 border-t border-white/10">
-                    <span className="text-emerald-300 font-bold">
-                      {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
-                        ? 'SIDE ST'
-                        : 'EXP'}
-                    </span>
-                    <span className="tabular-nums font-bold">{Math.round(currentDist)}m</span>
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* Expandable Passengers & Conductor Quick Sheet */}
@@ -6725,7 +6775,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       {!hideDrivingHud && (
         <div
           className="absolute left-2.5 right-[110px] sm:left-1/2 sm:-translate-x-1/2 sm:right-auto z-50 pointer-events-none flex flex-col items-start sm:items-center gap-1.5 sm:w-[320px]"
-          style={{ top: showTopHUD && !isDashHidden ? 'clamp(224px, 34dvh, 280px)' : 12 }}
+          style={{
+            top:
+              showTopHUD && !isDashHidden
+                ? !isSteppedDown
+                  ? 'clamp(256px, 37dvh, 312px)'
+                  : 'clamp(216px, 32dvh, 268px)'
+                : 12,
+          }}
         >
           {/* LASTMA Red-Light Pursuit Countdown HUD */}
           {lastmaChase && !isSteppedDown && (
@@ -7323,7 +7380,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* 💬 ON-FOOT SERVICE INTERACTION PROMPT */}
       {!hideDrivingHud && !isBoutiqueOpen && isSteppedDown && walkInteractTarget && (
-        <div className="absolute bottom-[206px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-2 w-[90vw] max-w-sm">
+        <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-2 w-[90vw] max-w-sm">
           {walkInteractTarget.type === 'BOUTIQUE' && (
             <button
               onClick={() => {
@@ -7772,7 +7829,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const nearG = (gameState.gasStations || []).find((g) => Math.abs(g.distanceMarkerMeters - currentDist) <= 22);
         if (nearJ) {
           return (
-            <div className="absolute bottom-[206px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">
+            <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">
               <span className="text-xl">🗣️</span>
               <div className="min-w-0">
                 <div className="text-[10px] font-mono font-black text-amber-400 truncate">BUS STOP: {nearJ.name}</div>
@@ -7792,7 +7849,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
         if (nearG) {
           return (
-            <div className="absolute bottom-[206px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-emerald-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">
+            <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-emerald-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">
               <span className="text-xl">⛽</span>
               <div className="min-w-0">
                 <div className="text-[10px] font-mono font-black text-emerald-400 truncate">FILLING STATION: {nearG.name}</div>
@@ -7821,7 +7878,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
-          className="absolute inset-x-0 top-[max(56px,calc(env(safe-area-inset-top,8px)+48px))] bottom-[max(10px,env(safe-area-inset-bottom,10px))] z-50 pointer-events-none px-2.5"
+          className="absolute inset-x-0 top-[max(106px,calc(env(safe-area-inset-top,8px)+98px))] sm:top-[max(114px,calc(env(safe-area-inset-top,8px)+106px))] bottom-[max(10px,env(safe-area-inset-bottom,10px))] z-50 pointer-events-none px-2.5"
         >
           <div className="max-w-[520px] mx-auto w-full h-full flex flex-col items-end justify-between gap-2">
             {/* Top-Right: Crisp Rounded-Square Mini-Map */}
@@ -8161,42 +8218,185 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
-      {/* ═══════ WALK CAMERA MODE SWITCHER (ABOVE / INSIDE / EYES) ═══════ */}
-      {!hideDrivingHud && isSteppedDown && !isBoutiqueOpen && !isDashHidden && (
+      {/* ═══════ UNIFIED WALK MODE RIGHT-HAND COLUMN (MINI-MAP + SLIM ACTION RAIL + GET IN BUTTON) ═══════ */}
+      {!hideDrivingHud && isSteppedDown && !isBoutiqueOpen && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="fixed right-3 top-1/2 -translate-y-1/2 z-[65] pointer-events-auto rounded-2xl bg-stone-950/92 border border-white/15 shadow-2xl p-1.5 flex flex-col items-center gap-1.5"
+          onPointerMove={(e) => e.stopPropagation()}
+          className="absolute inset-x-0 top-[max(56px,calc(env(safe-area-inset-top,8px)+48px))] bottom-[max(10px,env(safe-area-inset-bottom,10px))] z-50 pointer-events-none px-2.5"
         >
-          {([
-            { id: 'ABOVE' as WalkCameraMode, label: 'Above', icon: Home },
-            { id: 'THIRD_PERSON' as WalkCameraMode, label: 'Inside', icon: User },
-            { id: 'EYES' as WalkCameraMode, label: 'Eyes', icon: Eye },
-          ]).map((opt) => {
-            const Icon = opt.icon;
-            const active = walkCameraMode === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  walkCameraModeRef.current = opt.id;
-                  setWalkCameraMode(opt.id);
-                }}
-                className={`w-14 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
-                  active
-                    ? 'bg-violet-300 text-stone-950 font-black shadow-md'
-                    : 'text-stone-200 hover:bg-white/10'
-                }`}
+          <div className="max-w-[520px] mx-auto w-full h-full flex flex-col items-end justify-between gap-2">
+            {/* Top-Right: Crisp Rounded-Square Mini-Map */}
+            {!isDashHidden ? (
+              <div
+                onClick={onOpenMap}
+                className="relative w-[96px] h-[96px] sm:w-[110px] sm:h-[110px] rounded-2xl overflow-hidden bg-stone-900 border border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.85)] cursor-pointer pointer-events-auto shrink-0 active:scale-95 transition-transform"
+                title="Live Lagos Mini-Map (Tap for Full Map)"
               >
-                <Icon className="w-4 h-4" />
-                <span className="text-[10px] font-bold leading-none">{opt.label}</span>
-              </button>
-            );
-          })}
+                <canvas
+                  ref={miniMapCanvasRef}
+                  width={180}
+                  height={180}
+                  className="w-full h-full object-cover block"
+                />
+                <div className="absolute bottom-0 inset-x-0 bg-stone-950/85 px-1.5 py-0.5 flex items-center justify-between text-[8px] font-mono text-stone-200 border-t border-white/10">
+                  <span className="text-emerald-300 font-bold">
+                    {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
+                      ? 'SIDE ST'
+                      : 'EXP'}
+                  </span>
+                  <span className="tabular-nums font-bold">{Math.round(currentDist)}m</span>
+                </div>
+              </div>
+            ) : (
+              <div />
+            )}
+
+            {/* Bottom-Right: Slim Vertical Walk Action Rail + Single Primary GET IN Button */}
+            {!isDashHidden && (
+              <div className="flex flex-col items-end gap-2 min-h-0 flex-1 justify-end">
+                <div className="pointer-events-auto w-11 rounded-2xl bg-stone-950/92 border border-white/15 shadow-2xl py-1.5 flex flex-col items-center gap-1 min-h-0 overflow-y-auto">
+                  {/* Walk Camera Cycle (3rd Person / Above / Eyes) */}
+                  <button
+                    type="button"
+                    onClick={cycleCameraMode}
+                    className="w-8 h-8 rounded-xl text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                    title="Cycle Walk Camera View (V)"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span className="text-[7px] font-bold leading-none mt-0.5">
+                      {walkCameraMode === 'EYES' ? 'Eyes' : walkCameraMode === 'ABOVE' ? 'Top' : 'Cam'}
+                    </span>
+                  </button>
+
+                  {/* Face Vehicle */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (engineRef.current) {
+                        lookRef.current.yaw = engineRef.current.getYawOffsetToBus();
+                        lookRef.current.pitch = -0.04;
+                      } else {
+                        lookRef.current.yaw = 0;
+                        lookRef.current.pitch = -0.04;
+                      }
+                      addFeedMessage(
+                        isKekeRide ? '🎯 Facing your parked Keke!' : '🎯 Facing your parked vehicle!'
+                      );
+                    }}
+                    className="w-8 h-8 rounded-xl text-amber-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                    title={isKekeRide ? 'Face Keke' : 'Face Vehicle'}
+                  >
+                    <Car className="w-3.5 h-3.5" />
+                    <span className="text-[7px] font-bold leading-none mt-0.5">{isKekeRide ? 'Keke' : 'Bus'}</span>
+                  </button>
+
+                  {/* Boutique Wardrobe */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWalkCameraMode('THIRD_PERSON');
+                      walkCameraModeRef.current = 'THIRD_PERSON';
+                      setIsBoutiqueOpen(true);
+                    }}
+                    className="w-8 h-8 rounded-xl text-emerald-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                    title="Open Wardrobe & Outfits"
+                  >
+                    <Shirt className="w-3.5 h-3.5" />
+                    <span className="text-[7px] font-bold leading-none mt-0.5">Drip</span>
+                  </button>
+
+                  {/* Door & Boot Toggles (for Buses/Cars) */}
+                  {!isKekeRide && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={toggleDoor}
+                        className={`w-8 h-8 rounded-xl flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
+                          doorState === 'OPEN'
+                            ? 'bg-amber-400 text-stone-950 shadow-md'
+                            : 'text-stone-200 hover:bg-white/10'
+                        }`}
+                        title="Toggle Door (O)"
+                      >
+                        {doorState === 'OPEN' ? <DoorOpen className="w-3.5 h-3.5" /> : <DoorClosed className="w-3.5 h-3.5" />}
+                        <span className="text-[7px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={toggleBoot}
+                        className={`w-8 h-8 rounded-xl flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
+                          bootState === 'OPEN'
+                            ? 'bg-emerald-400 text-stone-950 shadow-md'
+                            : 'text-stone-200 hover:bg-white/10'
+                        }`}
+                        title="Toggle Boot"
+                      >
+                        <Luggage className="w-3.5 h-3.5" />
+                        <span className="text-[7px] font-bold leading-none mt-0.5">Boot</span>
+                      </button>
+                    </>
+                  )}
+
+                  {/* Talk NPC */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const randomNpc = LAGOS_NPCS[Math.floor(Math.random() * LAGOS_NPCS.length)];
+                      setActiveNpc(randomNpc);
+                    }}
+                    className="w-8 h-8 rounded-xl text-sky-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                    title="Talk to Street NPC"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span className="text-[7px] font-bold leading-none mt-0.5">Talk</span>
+                  </button>
+
+                  {/* Phone Button */}
+                  <button
+                    type="button"
+                    onClick={onOpenPhone}
+                    className="relative w-8 h-8 rounded-xl bg-violet-300 hover:bg-violet-200 text-stone-950 shadow-[0_0_14px_rgba(196,181,253,0.45)] flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                    title="Open Lagos Smartphone & Bank App (P)"
+                  >
+                    <Smartphone className="w-4 h-4 stroke-[2.25]" />
+                    {unreadMessagesCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                        {unreadMessagesCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {/* Audio Mute Toggle */}
+                  <button
+                    type="button"
+                    onClick={toggleAudioMute}
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
+                      isAudioMuted ? 'text-rose-400 bg-rose-950/50' : 'text-stone-200 hover:bg-white/10'
+                    }`}
+                    title={isAudioMuted ? 'Unmute Audio' : 'Mute Audio'}
+                  >
+                    {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+                </div>
+
+                {/* Single Primary Enter Vehicle Action */}
+                <button
+                  type="button"
+                  onClick={toggleStepDown}
+                  className="pointer-events-auto h-11 px-3.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] font-['Bungee'] rounded-2xl shadow-2xl border border-amber-200 active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <span>{isKekeRide ? '🛺' : '🚌'}</span>
+                  <span>{isKekeRide ? 'GET ON KEKE' : 'GET IN BUS'}</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {/* ═══════ PORTRAIT BOTTOM-LEFT CONTROL DOCK (STEERING / WALK JOYSTICK + WALK RIGHT ACTIONS) ═══════ */}
+      {/* ═══════ PORTRAIT BOTTOM-LEFT CONTROL DOCK (STEERING OR WALK JOYSTICK) ═══════ */}
       {!hideDrivingHud && !isBoutiqueOpen && (
       <div
         onPointerDown={(e) => e.stopPropagation()}
@@ -8204,7 +8404,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         className="absolute inset-x-0 bottom-0 z-50 pointer-events-none px-2.5 pb-[max(10px,env(safe-area-inset-bottom,10px))]"
       >
         <div className="max-w-[520px] mx-auto w-full flex items-end justify-between gap-2">
-          {/* ── BOTTOM-LEFT: Eye HUD Toggle, Wipers Pill, Left/Right Steering Buttons ── */}
+          {/* ── BOTTOM-LEFT: Eye HUD Toggle, Wipers Pill, Left/Right Steering Buttons OR Walk Joystick ── */}
           {!isSteppedDown ? (
             <div className="flex flex-col items-start gap-2 pointer-events-auto">
               {/* HUD Hide/Show Eye & Compact Wipers Row */}
@@ -8300,146 +8500,42 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               )}
             </div>
           ) : (
-            /* ── ON-FOOT WALK MODE JOYSTICK (BOTTOM-LEFT) ── */
-            <div className="flex flex-col items-center pointer-events-auto">
-              <div
-                onPointerDown={handleWalkJoyPointerDown}
-                onPointerMove={handleWalkJoyPointerMove}
-                onPointerUp={handleWalkJoyPointerUp}
-                onPointerCancel={handleWalkJoyPointerUp}
-                className="relative w-28 h-28 rounded-full bg-stone-950/90 border-2 border-amber-400/80 shadow-2xl touch-none select-none flex items-center justify-center cursor-grab active:cursor-grabbing"
-              >
-                <div className="absolute top-1 text-[8px] font-black text-amber-400/90 font-mono pointer-events-none">▲ W</div>
-                <div className="absolute bottom-1 text-[8px] font-black text-amber-400/90 font-mono pointer-events-none">▼ S</div>
-                <div className="absolute left-1.5 text-[8px] font-black text-amber-400/90 font-mono pointer-events-none">◀ A</div>
-                <div className="absolute right-1.5 text-[8px] font-black text-amber-400/90 font-mono pointer-events-none">D ▶</div>
-                <div
-                  className="w-12 h-12 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-stone-950 font-black text-[9px] shadow-xl border-2 border-amber-200 flex items-center justify-center pointer-events-none transition-transform duration-75"
-                  style={{
-                    transform: `translate(${walkJoyVisual.x}px, ${walkJoyVisual.y}px)`,
-                  }}
-                >
-                  WALK
-                </div>
-              </div>
-              <div className="mt-1 text-[8px] font-mono font-bold text-amber-400 bg-stone-950/90 px-2 py-0.5 rounded-full border border-amber-500/40">
-                DRAG TO WALK
-              </div>
-            </div>
-          )}
-
-          {/* ── BOTTOM-RIGHT: Walk Mode Buttons (Driving right controls live in unified right column) ── */}
-          {isSteppedDown && (
-            /* ── ON-FOOT WALK MODE BUTTONS (BOTTOM-RIGHT) ── */
-            <div className="flex flex-col gap-2 items-end mb-1 pointer-events-auto">
+            /* ── ON-FOOT WALK MODE JOYSTICK & HUD TOGGLE (BOTTOM-LEFT) ── */
+            <div className="flex flex-col items-start gap-2 pointer-events-auto">
               <button
                 type="button"
-                onClick={onOpenPhone}
-                className="relative px-4 py-2.5 bg-violet-300 hover:bg-violet-200 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-2xl border-2 border-violet-100 active:scale-95 flex items-center gap-2 cursor-pointer"
-                title="Open Smartphone & Bank App"
+                onClick={() => setIsDashHidden((v) => !v)}
+                className="w-9 h-9 rounded-full bg-stone-950/90 border border-white/15 text-stone-300 hover:text-white shadow-lg flex items-center justify-center active:scale-90 transition-all"
+                title={isDashHidden ? 'Show HUD' : 'Minimal View'}
               >
-                <Smartphone className="w-4 h-4" />
-                <span>PHONE</span>
-                {unreadMessagesCount > 0 && (
-                  <span className="w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
-                    {unreadMessagesCount}
-                  </span>
-                )}
+                {isDashHidden ? <Eye className="w-4 h-4 text-amber-300" /> : <EyeOff className="w-4 h-4" />}
               </button>
-              {onGoHome && (
-                <button
-                  onClick={() => onGoHome(getShiftSummary())}
-                  className="px-4 py-2.5 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-2xl border-2 border-emerald-200 active:scale-95 flex items-center gap-2"
+              {!isDashHidden && (
+                <div
+                  onPointerDown={handleWalkJoyPointerDown}
+                  onPointerMove={handleWalkJoyPointerMove}
+                  onPointerUp={handleWalkJoyPointerUp}
+                  onPointerCancel={handleWalkJoyPointerUp}
+                  className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-stone-950/90 border border-white/20 shadow-2xl touch-none select-none flex items-center justify-center cursor-grab active:cursor-grabbing"
                 >
-                  <Home className="w-4 h-4" />
-                  <span>GO HOME</span>
-                </button>
+                  <div className="absolute top-1 text-[8px] font-black text-amber-300/80 font-mono pointer-events-none">▲</div>
+                  <div className="absolute bottom-1 text-[8px] font-black text-amber-300/80 font-mono pointer-events-none">▼</div>
+                  <div className="absolute left-1.5 text-[8px] font-black text-amber-300/80 font-mono pointer-events-none">◀</div>
+                  <div className="absolute right-1.5 text-[8px] font-black text-amber-300/80 font-mono pointer-events-none">▶</div>
+                  <div
+                    className="w-11 h-11 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-stone-950 font-black text-[9px] shadow-xl border border-amber-200 flex items-center justify-center pointer-events-none transition-transform duration-75"
+                    style={{
+                      transform: `translate(${walkJoyVisual.x}px, ${walkJoyVisual.y}px)`,
+                    }}
+                  >
+                    WALK
+                  </div>
+                </div>
               )}
-              <button
-                onClick={toggleStepDown}
-                className="px-4 py-3 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-2xl border-2 border-amber-200 active:scale-95 flex items-center gap-2"
-              >
-                <span>{isKekeRide ? '🛺' : '🚌'}</span>
-                <span>{isKekeRide ? 'GET ON KEKE' : 'GET IN BUS'}</span>
-              </button>
             </div>
           )}
         </div>
       </div>
-      )}
-
-      {/* ═══════ ON-FOOT WALK MODE ACTION BAR (Cleanly positioned above bottom controls, never overlapping Waybill or Top HUD) ═══════ */}
-      {!hideDrivingHud && isSteppedDown && !isBoutiqueOpen && (
-        <div className="absolute bottom-[152px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 bg-stone-950/92 border border-amber-400/70 rounded-2xl px-2.5 py-1.5 shadow-2xl w-[94vw] max-w-md">
-          <button
-            onClick={() => {
-              if (engineRef.current) {
-                lookRef.current.yaw = engineRef.current.getYawOffsetToBus();
-                lookRef.current.pitch = -0.04;
-              } else {
-                lookRef.current.yaw = 0;
-                lookRef.current.pitch = -0.04;
-              }
-              addFeedMessage(
-                isKekeRide ? '🎯 Facing your parked yellow Keke!' : '🎯 Facing your parked yellow Danfo bus!'
-              );
-            }}
-            className="px-2.5 py-1 bg-stone-800 hover:bg-stone-700 text-amber-300 border border-amber-400/50 rounded-full text-[10px] font-mono font-bold active:scale-95 cursor-pointer"
-          >
-            {isKekeRide ? '🎯 FACE KEKE' : '🎯 FACE BUS'}
-          </button>
-          <button
-            onClick={() => {
-              setWalkCameraMode('THIRD_PERSON');
-              walkCameraModeRef.current = 'THIRD_PERSON';
-              setIsBoutiqueOpen(true);
-            }}
-            className="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/50 rounded-full text-[10px] font-mono font-bold active:scale-95 cursor-pointer flex items-center gap-1"
-          >
-            <Shirt className="w-3 h-3" />
-            <span>WARDROBE</span>
-          </button>
-          {!isKekeRide && (
-            <>
-              <button
-                onClick={toggleDoor}
-                className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border active:scale-95 cursor-pointer ${
-                  doorState === 'OPEN'
-                    ? 'bg-amber-400 text-stone-950 border-amber-200'
-                    : 'bg-stone-800 text-stone-200 border-stone-600'
-                }`}
-              >
-                🚪 DOOR: {doorState}
-              </button>
-              <button
-                onClick={toggleBoot}
-                className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border active:scale-95 cursor-pointer ${
-                  bootState === 'OPEN'
-                    ? 'bg-emerald-400 text-stone-950 border-emerald-200'
-                    : 'bg-stone-800 text-stone-200 border-stone-600'
-                }`}
-              >
-                🧳 BOOT: {bootState}
-              </button>
-            </>
-          )}
-          <button
-            onClick={onOpenPhone}
-            className="px-2.5 py-1 bg-violet-400/25 hover:bg-violet-400/35 text-violet-200 border border-violet-400/60 rounded-full text-[10px] font-mono font-bold active:scale-95 cursor-pointer flex items-center gap-1"
-          >
-            <Smartphone className="w-3 h-3" />
-            <span>PHONE</span>
-          </button>
-          <button
-            onClick={() => {
-              const randomNpc = LAGOS_NPCS[Math.floor(Math.random() * LAGOS_NPCS.length)];
-              setActiveNpc(randomNpc);
-            }}
-            className="px-2.5 py-1 bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-400/50 rounded-full text-[10px] font-mono font-bold active:scale-95 cursor-pointer"
-          >
-            🗣️ TALK NPC
-          </button>
-        </div>
       )}
 
       {/* 👕 EKO DRIP 3D BOUTIQUE WARDROBE DOCK (Non-occluding bottom dock so upper 60% spins 3D avatar) */}

@@ -28,6 +28,7 @@ class DanfoSoundEngine {
   private noiseBufferCache: Map<string, AudioBuffer> = new Map();
   private pendingTimers: Set<number> = new Set();
   private engineStopCleanupTimer: number | null = null;
+  private chaseSirenTimer: number | null = null;
   private lastEngineUpdateMs: number = 0;
   private lastEngineSpeed: number = -1;
   private lastEngineGear: string = '';
@@ -392,6 +393,25 @@ class DanfoSoundEngine {
       osc.start(t);
       osc.stop(t + 0.9);
     } catch {}
+  }
+
+  public startChaseSiren() {
+    if (this.chaseSirenTimer !== null || typeof window === 'undefined') return;
+    if (!this.isMuted) {
+      this.playSiren(true);
+    }
+    this.chaseSirenTimer = window.setInterval(() => {
+      if (!this.isMuted) {
+        this.playSiren(true);
+      }
+    }, 980);
+  }
+
+  public stopChaseSiren() {
+    if (this.chaseSirenTimer !== null) {
+      clearInterval(this.chaseSirenTimer);
+      this.chaseSirenTimer = null;
+    }
   }
 
   public playBootDoorSound(isOpen: boolean) {
@@ -1182,6 +1202,7 @@ class DanfoSoundEngine {
   public stopEngine() {
     this.isEngineRunningState = false;
     this.clearPendingTimers();
+    this.stopChaseSiren();
     try {
       if (this.engineStopCleanupTimer !== null) {
         clearTimeout(this.engineStopCleanupTimer);

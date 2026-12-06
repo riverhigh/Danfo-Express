@@ -1142,7 +1142,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 128,
     isOffCorridor: true,
     waitingPassengersCount: 7,
-    averageFare: 800,
+    averageFare: 700,
     destinationTag: 'Adeniji Adele',
     nextStopUid: 'bustop-tmb-obalende',
     nextStopName: 'Obalende (3rd Mainland Exit)',
@@ -1161,7 +1161,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 98.5,
     isOffCorridor: true,
     waitingPassengersCount: 9,
-    averageFare: 850,
+    averageFare: 800,
     destinationTag: 'Obalende (3rd Mainland Exit)',
     nextStopUid: 'bustop-isl-apongbon',
     nextStopName: 'Apongbon / Idumota Marina',
@@ -1180,7 +1180,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 143,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 850,
+    averageFare: 750,
     destinationTag: 'Apongbon Underbridge',
     nextStopUid: 'bustop-20-costain-cms',
     nextStopName: 'CMS Marina Waterfront Terminal',
@@ -1199,7 +1199,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 142,
     isOffCorridor: true,
     waitingPassengersCount: 9,
-    averageFare: 950,
+    averageFare: 850,
     destinationTag: 'CMS Marina Terminal',
     nextStopUid: 'bustop-isl-balogun',
     nextStopName: 'Balogun Market / Tinubu Marina',
@@ -1218,7 +1218,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 143,
     isOffCorridor: true,
     waitingPassengersCount: 9,
-    averageFare: 950,
+    averageFare: 900,
     destinationTag: 'Balogun Market Marina',
     nextStopUid: 'bustop-tmb-vi-falomo',
     nextStopName: 'Victoria Island (Falomo / Eko Hotel)',
@@ -1256,7 +1256,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1000,
+    averageFare: 1050,
     destinationTag: 'Ikoyi / Awolowo Road',
     nextStopUid: 'bustop-isl-tbs',
     nextStopName: 'Tafawa Balewa Square (TBS)',
@@ -1294,7 +1294,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 143,
     isOffCorridor: true,
     waitingPassengersCount: 7,
-    averageFare: 1000,
+    averageFare: 1050,
     destinationTag: 'Onikan Stadium',
     nextStopUid: 'bustop-isl-bourdillon',
     nextStopName: 'Bourdillon Gate Ikoyi',
@@ -1313,7 +1313,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 6,
-    averageFare: 1050,
+    averageFare: 1150,
     destinationTag: 'Bourdillon Gate Ikoyi',
     nextStopUid: 'bustop-isl-sandgrouse',
     nextStopName: 'Sandgrouse Market',
@@ -1332,7 +1332,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 143,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1000,
+    averageFare: 1050,
     destinationTag: 'Sandgrouse Market',
     nextStopUid: 'bustop-isl-glover',
     nextStopName: 'Glover Road / Ikoyi Club',
@@ -1351,7 +1351,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 6,
-    averageFare: 1050,
+    averageFare: 1200,
     destinationTag: 'Glover Road / Ikoyi Club',
     nextStopUid: 'bustop-isl-sura',
     nextStopName: 'Sura / Simpson Bridge',
@@ -1370,7 +1370,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 128,
     isOffCorridor: true,
     waitingPassengersCount: 7,
-    averageFare: 1000,
+    averageFare: 1100,
     destinationTag: 'Sura / Simpson Bridge',
     nextStopUid: 'bustop-isl-adeola-odeku',
     nextStopName: 'Adeola Odeku Junction',
@@ -1389,7 +1389,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 9,
-    averageFare: 1100,
+    averageFare: 1250,
     destinationTag: 'Adeola Odeku Junction',
     nextStopUid: 'bustop-isl-akin-adesola',
     nextStopName: 'Akin Adesola Waterfront',
@@ -1408,7 +1408,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1100,
+    averageFare: 1300,
     destinationTag: 'Akin Adesola Waterfront',
     nextStopUid: 'bustop-isl-ahmadu-bello',
     nextStopName: 'Ahmadu Bello Way / Eko Atlantic',
@@ -1427,7 +1427,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1150,
+    averageFare: 1350,
     destinationTag: 'Ahmadu Bello Way / Eko Atlantic',
     nextStopUid: 'bustop-isl-kuramo',
     nextStopName: 'Kuramo Waters / Bar Beach',
@@ -1446,7 +1446,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 7,
-    averageFare: 1150,
+    averageFare: 1400,
     destinationTag: 'Kuramo Waters / Bar Beach',
     nextStopUid: 'bustop-isl-ligali',
     nextStopName: 'Ligali Ayorinde Boulevard',
@@ -1465,7 +1465,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1150,
+    averageFare: 1450,
     destinationTag: 'Ligali Ayorinde Boulevard',
     nextStopUid: 'bustop-isl-oniru',
     nextStopName: 'Oniru Royal Estate Gate',
@@ -1484,7 +1484,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1200,
+    averageFare: 1500,
     destinationTag: 'Oniru Royal Estate Gate',
     nextStopUid: 'bustop-isl-maroko',
     nextStopName: 'Maroko / Landmark Junction',
@@ -1503,7 +1503,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1200,
+    averageFare: 1550,
     destinationTag: 'Maroko / Landmark Junction',
     nextStopUid: 'bustop-isl-lekki-toll',
     nextStopName: 'Lekki Phase 1 Toll Gate',
@@ -1522,7 +1522,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 9,
-    averageFare: 1250,
+    averageFare: 1650,
     destinationTag: 'Lekki Phase 1 Toll Gate',
     nextStopUid: 'bustop-isl-admiralty',
     nextStopName: 'Admiralty Way Roundabout',
@@ -1541,7 +1541,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1250,
+    averageFare: 1700,
     destinationTag: 'Admiralty Way Roundabout',
     nextStopUid: 'bustop-isl-lekki-gate',
     nextStopName: 'Lekki Phase 1 Gate',
@@ -1560,7 +1560,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1300,
+    averageFare: 1750,
     destinationTag: 'Lekki Phase 1 Gate',
     nextStopUid: 'bustop-isl-ikate',
     nextStopName: 'Ikate Elegushi Junction',
@@ -1579,7 +1579,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1300,
+    averageFare: 1850,
     destinationTag: 'Ikate Elegushi Junction',
     nextStopUid: 'bustop-isl-chisco',
     nextStopName: 'Chisco / Spar Lekki',
@@ -1598,7 +1598,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 7,
-    averageFare: 1300,
+    averageFare: 1900,
     destinationTag: 'Chisco / Spar Lekki',
     nextStopUid: 'bustop-isl-jakande',
     nextStopName: 'Jakande Estate Junction',
@@ -1617,7 +1617,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 9,
-    averageFare: 1350,
+    averageFare: 2000,
     destinationTag: 'Jakande Estate Junction',
     nextStopUid: 'bustop-isl-igbo-efon',
     nextStopName: 'Igbo Efon Bus Stop',
@@ -1636,7 +1636,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1350,
+    averageFare: 2100,
     destinationTag: 'Igbo Efon Bus Stop',
     nextStopUid: 'bustop-isl-agungi',
     nextStopName: 'Agungi Express Stop',
@@ -1655,7 +1655,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 7,
-    averageFare: 1400,
+    averageFare: 2150,
     destinationTag: 'Agungi Express Stop',
     nextStopUid: 'bustop-isl-osapa',
     nextStopName: 'Osapa London Bus Stop',
@@ -1674,7 +1674,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 8,
-    averageFare: 1400,
+    averageFare: 2250,
     destinationTag: 'Osapa London Bus Stop',
     nextStopUid: 'bustop-isl-chevron',
     nextStopName: 'Chevron Drive / Conservation',
@@ -1693,7 +1693,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 9,
-    averageFare: 1450,
+    averageFare: 2350,
     destinationTag: 'Chevron Drive / Conservation',
     nextStopUid: 'bustop-isl-ajah',
     nextStopName: 'Ajah Jubilee Bridge Terminal',
@@ -1712,7 +1712,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     xOffsetMeters: 88,
     isOffCorridor: true,
     waitingPassengersCount: 9,
-    averageFare: 1500,
+    averageFare: 2500,
     destinationTag: 'Ajah Jubilee Bridge Terminal',
     nextStopUid: 'bustop-isl-chevron',
     nextStopName: 'Chevron Drive ➔ Northbound Return to VI & Mainland',
@@ -3072,10 +3072,34 @@ export function getDailyNurtwTicketCost(busId: string): number {
   return busId === 'KEKE_NAPEP' ? 300 : 800;
 }
 
+export function isIslandLocationStop(
+  stop?: import('../types/game').JunctionStop | null
+): boolean {
+  if (!stop) return false;
+  if ((stop.distanceMarkerMeters || 0) >= 5500) return true;
+  const uid = stop.uid || '';
+  return (
+    uid.startsWith('bustop-isl-') ||
+    uid.startsWith('bustop-tmb-') ||
+    uid === 'bustop-55-adeniji-adele' ||
+    uid === 'bustop-20-costain-cms'
+  );
+}
+
 export function getAssociationStopFare(
   stop: import('../types/game').JunctionStop,
   destStop?: import('../types/game').JunctionStop | null
 ): number {
+  const isIslandRoute = isIslandLocationStop(stop) || isIslandLocationStop(destStop);
+  if (isIslandRoute) {
+    const islandBase = Math.max(700, Math.round((stop.averageFare || 850) / 50) * 50);
+    if (!destStop) return Math.min(5000, islandBase);
+    const distMeters = Math.abs((destStop.distanceMarkerMeters || 0) - (stop.distanceMarkerMeters || 0));
+    const crossBridgeBonus = isIslandLocationStop(stop) !== isIslandLocationStop(destStop) ? 450 : 0;
+    const computed = islandBase + Math.round((distMeters * 0.44 + crossBridgeBonus) / 50) * 50;
+    return Math.max(700, Math.min(5000, computed));
+  }
+
   const baseFare = Math.max(150, Math.round((stop.averageFare || 300) / 50) * 50);
   if (!destStop) return baseFare;
   const distMeters = Math.abs((destStop.distanceMarkerMeters || 0) - (stop.distanceMarkerMeters || 0));
@@ -3090,6 +3114,11 @@ export function getParkBayLoadingFee(
   busId: string
 ): number {
   const stdFare = getAssociationStopFare(stop);
+  if (isIslandLocationStop(stop)) {
+    return busId === 'KEKE_NAPEP'
+      ? Math.max(700, Math.min(1800, stdFare))
+      : Math.max(800, Math.min(2500, stdFare));
+  }
   return busId === 'KEKE_NAPEP'
     ? Math.max(200, Math.min(400, stdFare))
     : Math.max(300, Math.min(600, stdFare));

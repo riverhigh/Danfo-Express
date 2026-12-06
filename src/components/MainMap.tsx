@@ -216,8 +216,8 @@ export const MainMap: React.FC<MainMapProps> = ({
 
   const worldToScreen = useCallback(
     (wx: number, wz: number) => {
-      const sx = viewportSize.width * 0.5 + (wx - camera.centerX) * camera.zoom * X_ASPECT_BOOST;
-      const sy = viewportSize.height * 0.5 + (wz - camera.centerZ) * camera.zoom;
+      const sx = viewportSize.width * 0.5 - (wx - camera.centerX) * camera.zoom * X_ASPECT_BOOST;
+      const sy = viewportSize.height * 0.5 - (wz - camera.centerZ) * camera.zoom;
       return { sx, sy };
     },
     [camera, viewportSize]
@@ -369,9 +369,19 @@ export const MainMap: React.FC<MainMapProps> = ({
     }
 
     const toScreen = (wx: number, wz: number) => ({
-      x: w * 0.5 + (wx - camera.centerX) * camera.zoom * X_ASPECT_BOOST,
-      y: h * 0.5 + (wz - camera.centerZ) * camera.zoom,
+      x: w * 0.5 - (wx - camera.centerX) * camera.zoom * X_ASPECT_BOOST,
+      y: h * 0.5 - (wz - camera.centerZ) * camera.zoom,
     });
+    const toBox = (wx1: number, wz1: number, wx2: number, wz2: number, minW = 0, minH = 0) => {
+      const p1 = toScreen(wx1, wz1);
+      const p2 = toScreen(wx2, wz2);
+      return {
+        x: Math.min(p1.x, p2.x),
+        y: Math.min(p1.y, p2.y),
+        w: Math.max(minW, Math.abs(p2.x - p1.x)),
+        h: Math.max(minH, Math.abs(p2.y - p1.y)),
+      };
+    };
 
     const renderFrame = (timeMs: number) => {
       ctx.save();
@@ -406,25 +416,13 @@ export const MainMap: React.FC<MainMapProps> = ({
       }
 
       // 2. Mainland & Island Dark-Slate Urban Landmass + City Blocks
-      const mainlandTL = toScreen(-280, -250);
-      const mainlandBR = toScreen(32, 5440);
+      const mainlandBox = toBox(-280, -250, 32, 5440);
       ctx.fillStyle = '#141923';
-      ctx.fillRect(
-        mainlandTL.x,
-        mainlandTL.y,
-        mainlandBR.x - mainlandTL.x,
-        mainlandBR.y - mainlandTL.y
-      );
+      ctx.fillRect(mainlandBox.x, mainlandBox.y, mainlandBox.w, mainlandBox.h);
       // North of Lagoon (z < 1980 extends east too)
-      const northEastTL = toScreen(32, -250);
-      const northEastBR = toScreen(280, 1980);
+      const northEastBox = toBox(32, -250, 280, 1980);
       ctx.fillStyle = '#141923';
-      ctx.fillRect(
-        northEastTL.x,
-        northEastTL.y,
-        northEastBR.x - northEastTL.x,
-        northEastBR.y - northEastTL.y
-      );
+      ctx.fillRect(northEastBox.x, northEastBox.y, northEastBox.w, northEastBox.h);
 
       // Procedural Crisp Dark-Slate City Blocks on Mainland (visible at moderate/close zoom)
       const blockW = 28 * camera.zoom * X_ASPECT_BOOST;
@@ -441,37 +439,30 @@ export const MainMap: React.FC<MainMapProps> = ({
             if (Math.abs(bz - 1645) < 95 && bx < -35) return; // Airport runway clearing
             const p = toScreen(bx, bz);
             const bh = blockH * (idx % 2 === 0 ? 0.92 : 0.78);
-            ctx.fillRect(p.x - blockW * 0.45, p.y, blockW * 0.9, bh);
-            ctx.strokeRect(p.x - blockW * 0.45, p.y, blockW * 0.9, bh);
+            ctx.fillRect(p.x - blockW * 0.45, p.y - bh, blockW * 0.9, bh);
+            ctx.strokeRect(p.x - blockW * 0.45, p.y - bh, blockW * 0.9, bh);
           });
           // East blocks (+X, only north of Lagoon z < 1920)
           if (bz < 1920) {
             [42, 80, 118].forEach((bx, idx) => {
               const p = toScreen(bx, bz);
               const bh = blockH * (idx % 2 === 0 ? 0.85 : 0.95);
-              ctx.fillRect(p.x - blockW * 0.45, p.y, blockW * 0.9, bh);
-              ctx.strokeRect(p.x - blockW * 0.45, p.y, blockW * 0.9, bh);
+              ctx.fillRect(p.x - blockW * 0.45, p.y - bh, blockW * 0.9, bh);
+              ctx.strokeRect(p.x - blockW * 0.45, p.y - bh, blockW * 0.9, bh);
             });
           }
         }
       }
 
       // 3. Deep Blue Lagos Lagoon (#0B2545) + Atlantic Ocean + Makoko + Expanded Island Peninsula
-      const lagTL = toScreen(24, 1980);
-      const lagBR = toScreen(520, 9950);
+      const lagBox = toBox(24, 1980, 520, 9950);
       ctx.fillStyle = '#0B2545';
-      ctx.fillRect(lagTL.x, lagTL.y, lagBR.x - lagTL.x, lagBR.y - lagTL.y);
+      ctx.fillRect(lagBox.x, lagBox.y, lagBox.w, lagBox.h);
 
       // Southern Lagos Creek / Atlantic Harbour south of Mainland
-      const southSeaTL = toScreen(-320, 5440);
-      const southSeaBR = toScreen(520, 9950);
+      const southSeaBox = toBox(-320, 5440, 520, 9950);
       ctx.fillStyle = '#0B2545';
-      ctx.fillRect(
-        southSeaTL.x,
-        southSeaTL.y,
-        southSeaBR.x - southSeaTL.x,
-        southSeaBR.y - southSeaTL.y
-      );
+      ctx.fillRect(southSeaBox.x, southSeaBox.y, southSeaBox.w, southSeaBox.h);
 
       // Subtle shoreline border along Lagoon edge
       ctx.strokeStyle = '#1D4ED8';
@@ -502,61 +493,56 @@ export const MainMap: React.FC<MainMapProps> = ({
       }
 
       // Makoko Stilt Waterfront Village on Lagoon edge
-      const mkTL = toScreen(36, 3350);
-      const mkBR = toScreen(68, 4500);
+      const mkBox = toBox(36, 3350, 68, 4500);
       ctx.fillStyle = 'rgba(180, 83, 9, 0.28)';
       ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
       ctx.lineWidth = 1;
-      ctx.fillRect(mkTL.x, mkTL.y, mkBR.x - mkTL.x, mkBR.y - mkTL.y);
-      ctx.strokeRect(mkTL.x, mkTL.y, mkBR.x - mkTL.x, mkBR.y - mkTL.y);
+      ctx.fillRect(mkBox.x, mkBox.y, mkBox.w, mkBox.h);
+      ctx.strokeRect(mkBox.x, mkBox.y, mkBox.w, mkBox.h);
 
       // Lagos Island, Marina, TBS & Victoria Island – Lekki – Ajah Corridor Landmass
-      const islTL = toScreen(60, 5480);
-      const islBR = toScreen(185, 9560);
+      const islBox = toBox(60, 5480, 185, 9560);
       ctx.fillStyle = '#182232';
       ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       if (typeof ctx.roundRect === 'function') {
-        ctx.roundRect(islTL.x, islTL.y, islBR.x - islTL.x, islBR.y - islTL.y, 14);
+        ctx.roundRect(islBox.x, islBox.y, islBox.w, islBox.h, 14);
       } else {
-        ctx.rect(islTL.x, islTL.y, islBR.x - islTL.x, islBR.y - islTL.y);
+        ctx.rect(islBox.x, islBox.y, islBox.w, islBox.h);
       }
       ctx.fill();
       ctx.stroke();
 
       // MMIA Airport Runway Apron (West -X)
-      const rwTL = toScreen(-162, 1500);
-      const rwBR = toScreen(-122, 1790);
+      const rwBox = toBox(-162, 1500, -122, 1790);
       ctx.fillStyle = '#1E293B';
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
       ctx.lineWidth = 1.2;
-      ctx.fillRect(rwTL.x, rwTL.y, rwBR.x - rwTL.x, rwBR.y - rwTL.y);
-      ctx.strokeRect(rwTL.x, rwTL.y, rwBR.x - rwTL.x, rwBR.y - rwTL.y);
+      ctx.fillRect(rwBox.x, rwBox.y, rwBox.w, rwBox.h);
+      ctx.strokeRect(rwBox.x, rwBox.y, rwBox.w, rwBox.h);
 
       // Kirikiri Yard (near z=0)
-      const kkTL = toScreen(16, -20);
-      const kkBR = toScreen(34, 38);
+      const kkBox = toBox(16, -20, 34, 38);
       ctx.fillStyle = 'rgba(220, 38, 38, 0.2)';
       ctx.strokeStyle = 'rgba(248, 113, 113, 0.5)';
-      ctx.fillRect(kkTL.x, kkTL.y, kkBR.x - kkTL.x, kkBR.y - kkTL.y);
-      ctx.strokeRect(kkTL.x, kkTL.y, kkBR.x - kkTL.x, kkBR.y - kkTL.y);
+      ctx.fillRect(kkBox.x, kkBox.y, kkBox.w, kkBox.h);
+      ctx.strokeRect(kkBox.x, kkBox.y, kkBox.w, kkBox.h);
 
       // 4. Small Street Districts (Grey Urban Backstreets from smallStreets.ts)
       SMALL_STREET_DISTRICTS.forEach((d) => {
         d.rects.forEach((r) => {
-          const p1 = toScreen(r.minX, r.minZ);
-          const p2 = toScreen(r.maxX, r.maxZ);
+          const sb = toBox(r.minX, r.minZ, r.maxX, r.maxZ, 2, 2);
           ctx.fillStyle =
             r.kind === 'DEAD_END'
               ? 'rgba(239, 68, 68, 0.28)'
               : r.kind === 'EXIT'
                 ? 'rgba(16, 185, 129, 0.25)'
                 : '#2E394B';
-          ctx.fillRect(p1.x, p1.y, Math.max(2, p2.x - p1.x), Math.max(2, p2.y - p1.y));
+          ctx.fillRect(sb.x, sb.y, sb.w, sb.h);
           ctx.strokeStyle = r.kind === 'DEAD_END' ? 'rgba(248, 113, 113, 0.45)' : '#475569';
           ctx.lineWidth = 1;
-          ctx.strokeRect(p1.x, p1.y, Math.max(2, p2.x - p1.x), Math.max(2, p2.y - p1.y));
+          ctx.strokeRect(sb.x, sb.y, sb.w, sb.h);
         });
       });
 
@@ -705,13 +691,13 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      // Navigation Arrow rotated by heading (default heading=0 points South/+Z down the map)
+      // Navigation Arrow rotated by heading (default heading=0 points North/+Z up the map)
       ctx.rotate(-storeHeadingYaw);
       ctx.beginPath();
-      ctx.moveTo(0, 9);
-      ctx.lineTo(7, -7);
-      ctx.lineTo(0, -3);
-      ctx.lineTo(-7, -7);
+      ctx.moveTo(0, -9);
+      ctx.lineTo(7, 7);
+      ctx.lineTo(0, 3);
+      ctx.lineTo(-7, 7);
       ctx.closePath();
       ctx.fillStyle = '#FACC15';
       ctx.strokeStyle = '#09090B';
@@ -748,12 +734,12 @@ export const MainMap: React.FC<MainMapProps> = ({
       }
       const dx = anchorScreenX - viewportSize.width * 0.5;
       const dy = anchorScreenY - viewportSize.height * 0.5;
-      const worldAtAnchorX = prev.centerX + dx / (prev.zoom * X_ASPECT_BOOST);
-      const worldAtAnchorZ = prev.centerZ + dy / prev.zoom;
+      const worldAtAnchorX = prev.centerX - dx / (prev.zoom * X_ASPECT_BOOST);
+      const worldAtAnchorZ = prev.centerZ - dy / prev.zoom;
       return {
         zoom: nextZoom,
-        centerX: worldAtAnchorX - dx / (nextZoom * X_ASPECT_BOOST),
-        centerZ: worldAtAnchorZ - dy / nextZoom,
+        centerX: worldAtAnchorX + dx / (nextZoom * X_ASPECT_BOOST),
+        centerZ: worldAtAnchorZ + dy / nextZoom,
       };
     });
   };
@@ -847,8 +833,8 @@ export const MainMap: React.FC<MainMapProps> = ({
     }
     setCamera((prev) => ({
       ...prev,
-      centerX: Math.max(-240, Math.min(280, start.centerX - dx / (prev.zoom * X_ASPECT_BOOST))),
-      centerZ: Math.max(-180, Math.min(6150, start.centerZ - dy / prev.zoom)),
+      centerX: Math.max(-240, Math.min(280, start.centerX + dx / (prev.zoom * X_ASPECT_BOOST))),
+      centerZ: Math.max(-180, Math.min(9600, start.centerZ + dy / prev.zoom)),
     }));
   };
 
