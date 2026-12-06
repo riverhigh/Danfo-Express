@@ -417,8 +417,10 @@ export interface GasStationBay {
 
 export interface RoadsideShopItem {
   id: string;
+  inventoryItemId?: string;
   name: string;
   price: number;
+  packQuantity?: number;
   icon: string;
   description: string;
   category: 'GROCERY' | 'MEAL' | 'SPARE_PART' | 'GEAR';

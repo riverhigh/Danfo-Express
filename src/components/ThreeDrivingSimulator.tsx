@@ -6,6 +6,7 @@ import { SmallStreetSpotKind } from '../game/three/smallStreets';
 import { GameState, CameraViewMode, WalkCameraMode, GearPosition, DoorState, JunctionStop, GasStationBay, RoadsideShop, Passenger, PassengerArchetype, DeliveryJob, PlayerOutfit, FinanceLogEntry } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
+import { afrobeatRadio } from '../audio/afrobeatRadio';
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import { computeLagosRoutePath } from '../game/worldMapData';
 import { LAGOS_NPCS, LagosNpc } from '../game/npcData';
@@ -90,7 +91,9 @@ import {
   CloudRain,
   Trophy,
   Shirt,
-  User
+  User,
+  Radio,
+  Music
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
@@ -141,6 +144,7 @@ const getVehicleTankCapacityLiters = (busId?: string): number => {
   }
 };
 
+type RadioStationId = 'WAZOBIA_95' | 'EKO_FUJI' | 'HIGHLIFE';
 type RushHourMode = 'MORNING_ISLAND' | 'EVENING_MAINLAND' | 'NONE';
 const computeRushHourMode = (minutes: number): RushHourMode => {
   const wrapped = ((Math.floor(minutes) % 1440) + 1440) % 1440;
@@ -167,7 +171,7 @@ interface ThreeDrivingSimulatorProps {
   onOpenMap?: () => void;
   onGoHome?: (summary?: ShiftLedgerSummary) => void;
   onUpdateSave?: (updates: any) => void;
-  onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL') => void;
+  onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL', allowBankHall?: boolean) => void;
   actionFeed: string[];
   addFeedMessage: (msg: string) => void;
   onCompleteTutorialDrive?: () => void;
@@ -362,12 +366,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   );
   const weatherStateRef = useRef<LagosWeatherState>(weatherState);
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(() => soundEngine.getIsMuted());
+  const [isRadioOn, setIsRadioOn] = useState<boolean>(() => afrobeatRadio.isRadioPlaying());
+  const [radioStation, setRadioStation] = useState<RadioStationId>(() => afrobeatRadio.getStation());
+  const [needsNoodleQty, setNeedsNoodleQty] = useState<number>(1);
+  const funRegenAccRef = useRef<number>(0);
+  const funQuickBoostCooldownRef = useRef<number>(0);
   const crankUntilRef = useRef<number>(0);
 
   useEffect(() => {
-    setIsAudioMuted(soundEngine.getIsMuted());
-    return soundEngine.subscribeMute((muted) => {
-      setIsAudioMuted(muted);
+    const muted = soundEngine.getIsMuted();
+    setIsAudioMuted(muted);
+    afrobeatRadio.setMuted(muted);
+    return soundEngine.subscribeMute((nextMuted) => {
+      setIsAudioMuted(nextMuted);
+      afrobeatRadio.setMuted(nextMuted);
     });
   }, []);
 
@@ -547,6 +559,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         curseBubbleTimerRef.current = null;
       }
       soundEngine.stopEngine();
+      afrobeatRadio.stop();
     };
   }, []);
 
@@ -1180,41 +1193,131 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   }, [addFeedMessage]);
 
   const handleUseInventorySnack = useCallback(
-    (itemId: string) => {
-      const item = gameStateRef.current.inventory.find((i) => i.id === itemId && i.quantity > 0);
+    (itemId: string, requestedPieces: number = 1) => {
+      const snap = gameStateRef.current;
+      const item = snap.inventory.find((i) => i.id === itemId && i.quantity > 0);
       if (!item) return;
+      const pieces = Math.max(1, Math.min(item.quantity, Math.floor(requestedPieces || 1)));
       soundEngine.playCoin();
-      const n = gameStateRef.current.needs;
+      const n = snap.needs;
+      const isIndomie = item.id === 'item-indomie' || item.name.toLowerCase().includes('indomie');
       const isDrink = item.name.toLowerCase().includes('water') || item.name.toLowerCase().includes('drink');
+      const hungerGain = isIndomie ? 12 * pieces : (isDrink ? 12 : 35) * pieces;
+      const energyGain = isIndomie ? 15 * pieces : (isDrink ? 24 : 18) * pieces;
+      const funGain = isIndomie ? 5 * pieces : 10 * pieces;
+      const hygieneGain = isIndomie ? 0 : (isDrink ? 12 : 4) * pieces;
+
       const nextNeeds = {
         ...n,
-        hunger: Math.min(100, n.hunger + (isDrink ? 12 : 35)),
-        energy: Math.min(100, n.energy + (isDrink ? 24 : 18)),
-        fun: Math.min(100, n.fun + 10),
-        hygiene: Math.min(100, n.hygiene + (isDrink ? 12 : 4)),
+        hunger: Math.min(100, n.hunger + hungerGain),
+        energy: Math.min(100, n.energy + energyGain),
+        fun: Math.min(100, n.fun + funGain),
+        hygiene: Math.min(100, n.hygiene + hygieneGain),
       };
+      const updatedInv = snap.inventory
+        .map((i) => (i.id === itemId ? { ...i, quantity: Math.max(0, i.quantity - pieces) } : i))
+        .filter((i) => i.quantity > 0);
+      gameStateRef.current = { ...snap, inventory: updatedInv, needs: nextNeeds };
       onUpdateSave?.({ needs: nextNeeds });
       setGameState((prev) => {
-        const updatedInv = prev.inventory
-          .map((i) => (i.id === itemId ? { ...i, quantity: Math.max(0, i.quantity - 1) } : i))
+        const prevUpdatedInv = prev.inventory
+          .map((i) => (i.id === itemId ? { ...i, quantity: Math.max(0, i.quantity - pieces) } : i))
           .filter((i) => i.quantity > 0);
         const pn = prev.needs;
         return {
           ...prev,
-          inventory: updatedInv,
+          inventory: prevUpdatedInv,
           needs: {
             ...pn,
-            hunger: Math.min(100, pn.hunger + (isDrink ? 12 : 35)),
-            energy: Math.min(100, pn.energy + (isDrink ? 24 : 18)),
-            fun: Math.min(100, pn.fun + 10),
-            hygiene: Math.min(100, pn.hygiene + (isDrink ? 12 : 4)),
+            hunger: Math.min(100, pn.hunger + hungerGain),
+            energy: Math.min(100, pn.energy + energyGain),
+            fun: Math.min(100, pn.fun + funGain),
+            hygiene: Math.min(100, pn.hygiene + hygieneGain),
           },
         };
       });
-      triggerCashToast(0, `${item.icon} Enjoyed ${item.name}!`);
-      addFeedMessage(`${item.icon} CONSUMED ${item.name}: Refreshed Hunger & Energy mid-shift!`);
+      if (isIndomie) {
+        setNeedsNoodleQty(1);
+        triggerCashToast(0, `🍜 Ate ${pieces}pc Indomie (+${energyGain} Energy · +${hungerGain} Hunger)`);
+        addFeedMessage(`🍜 ATE ${pieces} PC${pieces > 1 ? 'S' : ''} INDOMIE: +${energyGain} Energy & +${hungerGain} Hunger (${Math.max(0, item.quantity - pieces)} pcs left).`);
+      } else {
+        triggerCashToast(0, `${item.icon} Enjoyed ${pieces > 1 ? `${pieces}x ` : ''}${item.name}!`);
+        addFeedMessage(`${item.icon} CONSUMED ${pieces > 1 ? `${pieces}x ` : ''}${item.name}: Refreshed Hunger & Energy mid-shift!`);
+      }
     },
     [onUpdateSave, setGameState, triggerCashToast, addFeedMessage]
+  );
+
+  const handleToggleRadio = useCallback(() => {
+    soundEngine.unlockAudio();
+    afrobeatRadio.setMuted(soundEngine.getIsMuted());
+    const nextOn = afrobeatRadio.togglePlay();
+    setIsRadioOn(nextOn);
+    if (nextOn) {
+      const stationLabel =
+        radioStation === 'WAZOBIA_95'
+          ? 'Wazobia 95.1 FM'
+          : radioStation === 'EKO_FUJI'
+          ? 'Eko Fuji Wave'
+          : 'Highlife Groove';
+      triggerCashToast(0, `📻 ${stationLabel} ON (+Fun while cruising)`);
+      addFeedMessage(`📻 AFROBEAT RADIO ON (${stationLabel}): Vibing behind the wheel boosts Fun steadily!`);
+    } else {
+      addFeedMessage('📻 Afrobeat Radio switched off');
+    }
+  }, [radioStation, addFeedMessage, triggerCashToast]);
+
+  const handleCycleRadioStation = useCallback(() => {
+    soundEngine.unlockAudio();
+    const stations: RadioStationId[] = ['WAZOBIA_95', 'EKO_FUJI', 'HIGHLIFE'];
+    const next = stations[(stations.indexOf(radioStation) + 1) % stations.length];
+    afrobeatRadio.setStation(next);
+    setRadioStation(next);
+    if (afrobeatRadio.isRadioPlaying()) {
+      afrobeatRadio.stop();
+      afrobeatRadio.start();
+    }
+    const label = next === 'WAZOBIA_95' ? 'Wazobia 95.1 FM' : next === 'EKO_FUJI' ? 'Eko Fuji Wave' : 'Highlife Groove';
+    triggerCashToast(0, `🎶 Tuned to ${label}`);
+    addFeedMessage(`📻 Tuned Afrobeat FM to ${label}!`);
+  }, [radioStation, addFeedMessage, triggerCashToast]);
+
+  const handleQuickFunBoost = useCallback(
+    (kind: 'VIBE' | 'BANTER') => {
+      const now = Date.now();
+      if (now < funQuickBoostCooldownRef.current) {
+        const waitSec = Math.ceil((funQuickBoostCooldownRef.current - now) / 1000);
+        triggerCashToast(0, `⏳ Catch breath (${waitSec}s)`);
+        return;
+      }
+      funQuickBoostCooldownRef.current = now + 4000;
+      const snap = gameStateRef.current;
+      const funAdd = kind === 'VIBE' ? 14 : 12;
+      const socialAdd = kind === 'BANTER' ? 10 : 4;
+      const nextNeeds = {
+        ...snap.needs,
+        fun: Math.min(100, (snap.needs?.fun ?? 70) + funAdd),
+        social: Math.min(100, (snap.needs?.social ?? 70) + socialAdd),
+      };
+      gameStateRef.current = { ...snap, needs: nextNeeds };
+      onUpdateSave?.({ needs: nextNeeds });
+      setGameState((prev) => ({
+        ...prev,
+        needs: {
+          ...prev.needs,
+          fun: Math.min(100, (prev.needs?.fun ?? 70) + funAdd),
+          social: Math.min(100, (prev.needs?.social ?? 70) + socialAdd),
+        },
+      }));
+      soundEngine.playHorn(kind === 'VIBE', snap.bus.id);
+      const msg =
+        kind === 'VIBE'
+          ? `🎶 Nodding to Lagos beat (+${funAdd} Fun)`
+          : `😂 Street banter with conductor & riders (+${funAdd} Fun · +${socialAdd} Social)`;
+      triggerCashToast(0, msg);
+      addFeedMessage(msg);
+    },
+    [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]
   );
 
   const repairKitCount =
@@ -2525,10 +2628,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     return () => window.clearTimeout(timer);
   }, [towRequest, addFeedMessage, onTowComplete, onUpdateSave, setGameState, triggerCashToast]);
 
-  // Bokuaa, Yokoya Bukka & Roadside Shop Purchase (supports Pocket Cash + Bank Balance fallback, Eat Now or Bag)
+  // Bokuaa, Yokoya Bukka & Roadside Shop Purchase (supports Pocket Cash + Bank Balance fallback, Eat Now or Bag, & Multi-Piece Packs)
   const handleBuyShopItem = (
     item: {
       id: string;
+      inventoryItemId?: string;
+      packQuantity?: number;
       name: string;
       price: number;
       icon: string;
@@ -2552,7 +2657,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const fromBank = item.price - fromWallet;
     const nextWallet = snap.walletNaira - fromWallet;
     const nextBank = bankBal - fromBank;
-    const nextBoosts = item.id === 'item-boost-canister' ? (snap.boostCanisters ?? 0) + 1 : snap.boostCanisters;
+    const targetInvId = item.inventoryItemId || item.id;
+    const unitsAdded = Math.max(1, item.packQuantity ?? 1);
+    const nextBoosts = targetInvId === 'item-boost-canister' ? (snap.boostCanisters ?? 0) + unitsAdded : snap.boostCanisters;
 
     const currNeeds = snap.needs || { hunger: 100, energy: 100, fun: 100, social: 100, hygiene: 100, bladder: 100 };
     const shouldEatNow = consumeImmediately && (item.category === 'MEAL' || item.category === 'GROCERY');
@@ -2568,12 +2675,50 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       : currNeeds;
 
+    const bagQtyToAdd = shouldEatNow ? Math.max(0, unitsAdded - 1) : unitsAdded;
+    const isIndomieTarget = targetInvId === 'item-indomie';
+    const invItemName = isIndomieTarget ? 'Indomie Noodles' : item.name;
+    const invItemIcon = isIndomieTarget ? '🍜' : item.icon;
+    const invItemDesc = isIndomieTarget
+      ? 'Pick how many pieces to eat or cook anytime. 1 piece gives +15 Energy & +12 Hunger.'
+      : item.description;
+    const invItemEffect = isIndomieTarget
+      ? '+15 Energy · +12 Hunger per pc'
+      : item.category === 'MEAL'
+      ? '+42 Hunger · +22 Energy'
+      : item.category === 'GROCERY'
+      ? '+35 Hunger (Eat or Store)'
+      : 'Vehicle part';
+
+    const applyInventoryAdd = (inv: typeof snap.inventory) => {
+      if (bagQtyToAdd <= 0) return inv;
+      const existing = inv.find((i) => i.id === targetInvId);
+      if (existing) {
+        return inv.map((i) => (i.id === targetInvId ? { ...i, quantity: i.quantity + bagQtyToAdd } : i));
+      }
+      return [
+        ...inv,
+        {
+          id: targetInvId,
+          name: invItemName,
+          category: item.category,
+          quantity: bagQtyToAdd,
+          icon: invItemIcon,
+          description: invItemDesc,
+          effect: invItemEffect,
+        },
+      ];
+    };
+
+    const nextInv = applyInventoryAdd(snap.inventory);
+
     gameStateRef.current = {
       ...snap,
       walletNaira: nextWallet,
       bankBalanceNaira: nextBank,
       boostCanisters: nextBoosts,
       needs: nextNeeds,
+      inventory: nextInv,
     };
     soundEngine.playCoin();
     onUpdateSave?.({
@@ -2582,44 +2727,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       boostCanisters: nextBoosts,
       ...(shouldEatNow ? { needs: nextNeeds } : {}),
     });
-    if (item.id === 'item-boost-canister') {
-      useDanfoStore.getState().buyBoostCanisters(1, item.price);
+    if (targetInvId === 'item-boost-canister') {
+      useDanfoStore.getState().buyBoostCanisters(unitsAdded, item.price);
     }
-    setGameState((prev) => {
-      let updatedInv = prev.inventory;
-      if (!shouldEatNow) {
-        const existing = prev.inventory.find((i) => i.id === item.id);
-        if (existing) {
-          updatedInv = prev.inventory.map((i) => (i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i));
-        } else {
-          updatedInv = [
-            ...prev.inventory,
-            {
-              id: item.id,
-              name: item.name,
-              category: item.category,
-              quantity: 1,
-              icon: item.icon,
-              description: item.description,
-              effect:
-                item.category === 'MEAL'
-                  ? '+42 Hunger · +22 Energy'
-                  : item.category === 'GROCERY'
-                  ? '+35 Hunger (Eat or Store)'
-                  : 'Vehicle part',
-            },
-          ];
-        }
-      }
-      return {
-        ...prev,
-        walletNaira: nextWallet,
-        bankBalanceNaira: nextBank,
-        boostCanisters: nextBoosts,
-        needs: nextNeeds,
-        inventory: updatedInv,
-      };
-    });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      boostCanisters: nextBoosts,
+      needs: nextNeeds,
+      inventory: applyInventoryAdd(prev.inventory),
+    }));
     appendFinanceLog({
       title: `Shop Purchase: ${item.name}`,
       amount: item.price,
@@ -2630,12 +2748,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       -item.price,
       shouldEatNow
         ? `${item.icon} Ate ${item.name} (-₦${item.price.toLocaleString()})`
-        : `${item.icon} Bought ${item.name} (-₦${item.price.toLocaleString()})`
+        : `${invItemIcon} +${bagQtyToAdd}pc ${invItemName} (-₦${item.price.toLocaleString()})`
     );
     addFeedMessage(
       shouldEatNow
         ? `🍞 BOUGHT & ATE ${item.name} (-₦${item.price.toLocaleString()}${fromBank > 0 ? ' via POS/Bank' : ''})! Hunger & Energy boosted!`
-        : `🛍️ BOUGHT ${item.name}: ₦${item.price.toLocaleString()} paid${fromBank > 0 ? ' (Cash + Bank POS)' : ''}! Saved in Bag.`
+        : `🛍️ BOUGHT ${item.name} (+${bagQtyToAdd} pcs ${invItemName} in Bag): ₦${item.price.toLocaleString()} paid${fromBank > 0 ? ' (Cash + Bank POS)' : ''}!`
     );
   };
 
@@ -2771,10 +2889,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         if (simRef.current.isSteppedDown) {
           const target = walkInteractTargetRef.current;
           if (target?.type === 'BANK') {
-            onOpenPosOrBank?.('BANK_HALL');
+            onOpenPosOrBank?.('BANK_HALL', true);
             return;
           } else if (target?.type === 'POS_LADY') {
-            onOpenPosOrBank?.('POS_KIOSK');
+            onOpenPosOrBank?.('POS_KIOSK', false);
             return;
           } else if (target?.type === 'GAS') {
             setIsGasModalOpen(true);
@@ -3073,6 +3191,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
       if (shoutAttractBoostRef.current > 0) {
         shoutAttractBoostRef.current = Math.max(0, shoutAttractBoostRef.current - dt);
+      }
+
+      // Passive Fun regeneration while Afrobeat FM Radio is playing and unmuted
+      if (afrobeatRadio.isRadioPlaying() && !soundEngine.getIsMuted()) {
+        funRegenAccRef.current += dt;
+        if (funRegenAccRef.current >= 3.5) {
+          funRegenAccRef.current = 0;
+          const curNeeds = gameStateRef.current.needs;
+          if (curNeeds && curNeeds.fun < 100) {
+            const nextNeeds = { ...curNeeds, fun: Math.min(100, curNeeds.fun + 2) };
+            gameStateRef.current = { ...gameStateRef.current, needs: nextNeeds };
+            onUpdateSaveRef.current?.({ needs: nextNeeds });
+            setGameStateRef.current((prev) => ({
+              ...prev,
+              needs: { ...prev.needs, fun: Math.min(100, prev.needs.fun + 2) },
+            }));
+          }
+        }
+      } else {
+        funRegenAccRef.current = 0;
       }
 
       // Advance live Lagos world clock (~1.5 in-game mins per real second so driver can drive morning till night!)
@@ -3498,13 +3636,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyBlackMarketFuel,
           };
           nextWalkKey = `BLACK_MARKET_FUEL|${entities.nearbyBlackMarketFuel.id}`;
-        } else if (entities.nearbyBank && (entities.nearbyBank.dist < 8.5 || entities.nearbyBank.insideHall)) {
+        } else if (entities.nearbyBank && entities.nearbyBank.insideHall) {
           nextWalkTarget = {
             type: 'BANK' as const,
             name: entities.nearbyBank.name,
             data: entities.nearbyBank,
           };
-          nextWalkKey = `BANK|${entities.nearbyBank.id}|${Boolean(entities.nearbyBank.insideHall)}`;
+          nextWalkKey = `BANK|${entities.nearbyBank.id}|true`;
         } else if (entities.nearbyPosLady && entities.nearbyPosLady.dist < 4.5) {
           nextWalkTarget = {
             type: 'POS_LADY' as const,
@@ -3540,7 +3678,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyPoliceStation,
           };
           nextWalkKey = `POLICE_LASTMA|${entities.nearbyPoliceStation.id}|${Boolean(entities.nearbyPoliceStation.insideOffice)}`;
-        } else if (entities.nearbyShop && (entities.nearbyShop.insideShop || entities.nearbyShop.dist < 8.5)) {
+        } else if (
+          entities.nearbyShop &&
+          (entities.nearbyShop.shop.brand === 'BOKUAA'
+            ? entities.nearbyShop.insideShop
+            : entities.nearbyShop.insideShop || entities.nearbyShop.dist < 8.5)
+        ) {
           nextWalkTarget = {
             type: 'ROADSIDE_SHOP' as const,
             name: entities.nearbyShop.shop.name,
@@ -5637,6 +5780,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsAudioMuted(nextMuted);
     soundEngine.setMuted(nextMuted);
     howlerAudio.setMuted(nextMuted);
+    afrobeatRadio.setMuted(nextMuted);
     addFeedMessage(nextMuted ? '🔇 Audio muted' : '🔊 Audio enabled');
   }, [isAudioMuted, addFeedMessage]);
 
@@ -5790,14 +5934,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   );
                 })()}
 
+                <button
+                  type="button"
+                  onClick={handleToggleRadio}
+                  className={`h-7 w-7 rounded-xl border flex items-center justify-center active:scale-95 transition-transform shrink-0 ${
+                    isRadioOn
+                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                      : 'bg-white/5 border-white/10 text-stone-300 hover:bg-white/10'
+                  }`}
+                  title={isRadioOn ? 'Afrobeat FM Playing (+Fun) · Tap to stop' : 'Play Afrobeat FM Radio (+Fun)'}
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                </button>
+
                 <div className="h-7 pl-2 pr-0.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-1.5 shrink-0">
                   <span className="text-[11px] font-bold text-white tabular-nums whitespace-nowrap">
                     {formatNairaCompact(gameState.walletNaira)}
                   </span>
                   <button
-                    onClick={() => (onOpenPosOrBank ? onOpenPosOrBank('POS_KIOSK') : onOpenPhone())}
+                    onClick={() => (onOpenPosOrBank ? onOpenPosOrBank('POS_KIOSK', false) : onOpenPhone())}
                     className="w-6 h-6 rounded-lg bg-violet-300 hover:bg-violet-200 text-stone-950 flex items-center justify-center shadow active:scale-95 transition-transform"
-                    title="POS / Bank & Wallet"
+                    title="Roadside POS Kiosk (Withdraw or Min ₦20k Deposit)"
                   >
                     <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                   </button>
@@ -5866,12 +6023,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             )}
 
-            {/* Expandable Driver Needs & Mid-Shift Snacks Drawer */}
+            {/* Expandable Driver Needs, Fun Boosts & Mid-Shift Snacks Drawer */}
             {showNeedsDrawer && (
               <div className="pointer-events-auto bg-stone-950/95 border border-amber-400/50 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-xs animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-mono font-black text-amber-300 uppercase">
-                    Driver Needs & Snacks
+                    Driver Needs & Vibes
                   </span>
                   <button
                     onClick={() => setShowNeedsDrawer(false)}
@@ -5881,28 +6038,118 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </button>
                 </div>
                 <NeedsPanel needs={gameState.needs} />
+
+                {/* Afrobeat FM Radio & Fun Boost Actions */}
+                <div className="pt-2 border-t border-white/10 space-y-1.5">
+                  <div className="flex items-center justify-between gap-1.5 bg-stone-900/90 border border-stone-800 rounded-xl p-1.5">
+                    <button
+                      type="button"
+                      onClick={handleToggleRadio}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer active:scale-95 ${
+                        isRadioOn
+                          ? 'bg-emerald-500 text-stone-950'
+                          : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
+                      }`}
+                    >
+                      <Radio className="w-3 h-3" />
+                      <span>{isRadioOn ? 'FM ON' : 'FM OFF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCycleRadioStation}
+                      className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[10px] font-mono font-bold truncate cursor-pointer text-left"
+                      title="Switch Afrobeat Radio Station"
+                    >
+                      <Music className="w-3 h-3 inline mr-1" />
+                      {radioStation === 'WAZOBIA_95'
+                        ? 'Wazobia 95.1'
+                        : radioStation === 'EKO_FUJI'
+                        ? 'Eko Fuji Wave'
+                        : 'Highlife Groove'}
+                    </button>
+                    <span className="text-[9px] font-mono text-emerald-300 shrink-0">+Fun</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleQuickFunBoost('BANTER')}
+                      className="py-1 px-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[10px] font-bold cursor-pointer active:scale-95"
+                    >
+                      😂 Street Banter (+12 Fun)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickFunBoost('VIBE')}
+                      className="py-1 px-2 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-[10px] font-bold cursor-pointer active:scale-95"
+                    >
+                      🎶 Bus Vibe (+14 Fun)
+                    </button>
+                  </div>
+                </div>
+
                 {(() => {
                   const snacks = gameState.inventory.filter(
                     (i) => (i.category === 'MEAL' || i.category === 'GROCERY') && i.quantity > 0
                   );
                   if (snacks.length === 0) {
                     return (
-                      <div className="text-[10px] font-mono text-stone-400">
-                        No snacks in bag — buy Gala/water at roadside shops or rest at Home!
+                      <div className="text-[10px] font-mono text-stone-400 pt-1 border-t border-white/10">
+                        No snacks in bag — step into 3D Bokuaa or roadside shops!
                       </div>
                     );
                   }
                   return (
-                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">
-                      {snacks.slice(0, 4).map((s) => (
-                        <button
-                          key={s.id}
-                          onClick={() => handleUseInventorySnack(s.id)}
-                          className="px-2 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold hover:bg-emerald-500/30 active:scale-95"
-                        >
-                          {s.icon} Use {s.name} ({s.quantity})
-                        </button>
-                      ))}
+                    <div className="space-y-1.5 pt-1.5 border-t border-white/10">
+                      <div className="flex flex-wrap gap-1.5">
+                        {snacks.slice(0, 4).map((s) => {
+                          const isIndomie = s.id === 'item-indomie' || s.name.toLowerCase().includes('indomie');
+                          if (isIndomie) {
+                            const clampedQty = Math.max(1, Math.min(s.quantity, needsNoodleQty));
+                            return (
+                              <div
+                                key={s.id}
+                                className="w-full flex items-center justify-between gap-1.5 p-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40"
+                              >
+                                <div className="flex items-center gap-1 bg-stone-900/90 rounded-lg px-1 py-0.5 border border-stone-700">
+                                  <button
+                                    type="button"
+                                    onClick={() => setNeedsNoodleQty(Math.max(1, clampedQty - 1))}
+                                    className="w-5 h-5 rounded bg-stone-800 hover:bg-stone-700 text-white text-[11px] font-black cursor-pointer"
+                                  >
+                                    -
+                                  </button>
+                                  <span className="text-[10px] font-mono font-bold text-amber-300 px-1 tabular-nums">
+                                    {clampedQty}/{s.quantity}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setNeedsNoodleQty(Math.min(s.quantity, clampedQty + 1))}
+                                    className="w-5 h-5 rounded bg-stone-800 hover:bg-stone-700 text-white text-[11px] font-black cursor-pointer"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUseInventorySnack(s.id, clampedQty)}
+                                  className="flex-1 py-1 px-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-[10px] font-black cursor-pointer active:scale-95"
+                                >
+                                  🍜 Eat {clampedQty}pc (+{clampedQty * 15}⚡)
+                                </button>
+                              </div>
+                            );
+                          }
+                          return (
+                            <button
+                              key={s.id}
+                              onClick={() => handleUseInventorySnack(s.id, 1)}
+                              className="px-2 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold hover:bg-emerald-500/30 active:scale-95"
+                            >
+                              {s.icon} Use {s.name} ({s.quantity})
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   );
                 })()}
@@ -6082,9 +6329,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                               )}
                             {['bustop-02-ikeja-along', 'bustop-06-maryland', 'bustop-10-oshodi', 'bustop-18-ojuelegba'].includes(nearJ.uid) && (
                               <button
-                                onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
+                                onClick={() => onOpenPosOrBank?.('POS_KIOSK', false)}
                                 className="px-1.5 py-0.5 font-black text-[8px] font-['Bungee'] rounded-md active:scale-95 bg-emerald-500 hover:bg-emerald-400 text-stone-950"
-                                title="Aunty POS Agent (Max ₦100,000)"
+                                title="Aunty POS Agent (Withdraw or Min ₦20,000 Deposit)"
                               >
                                 💳 POS
                               </button>
@@ -6996,7 +7243,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           })()}
 
-          {/* Bokuaa Supermarket, Yokoya Bukka & Roadside Shop Pull-over */}
+          {/* Bokuaa Supermarket (3D Walk-In Only), Yokoya Bukka & Roadside Shop Pull-over */}
           {activeShop && (() => {
             const isBokuaaBanner = activeShop.brand === 'BOKUAA';
             const isYokoyaBanner = activeShop.brand === 'YOKOYA' || activeShop.category === 'BUKKA';
@@ -7024,51 +7271,51 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     {isBokuaaBanner ? '🛒 ' : isYokoyaBanner ? '🍲 ' : ''}
                     {activeShop.name}
                   </div>
-                  <div className="flex flex-wrap gap-1 mt-1">
-                    {activeShop.items.slice(0, 3).map((item) => (
-                      <button
-                        key={item.id}
-                        onClick={() => handleBuyShopItem(item, item.category === 'MEAL' || item.category === 'GROCERY')}
-                        className="px-1.5 py-0.5 bg-stone-900/90 hover:bg-stone-800 border border-stone-700 rounded-lg text-[9px] text-white active:scale-95 cursor-pointer"
-                        title={`Buy & Eat ${item.name}`}
-                      >
-                        {item.icon} <span className="text-amber-400">₦{item.price.toLocaleString()}</span>
-                      </button>
-                    ))}
-                  </div>
+                  {isBokuaaBanner ? (
+                    <div className="text-[10px] font-mono text-blue-100 mt-0.5 leading-snug">
+                      Park, step out [F] &amp; walk inside the 3D Bokuaa aisle to shop
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {activeShop.items.slice(0, 3).map((item) => (
+                        <button
+                          key={item.id}
+                          onClick={() => handleBuyShopItem(item, (item.packQuantity ?? 1) <= 1 && (item.category === 'MEAL' || item.category === 'GROCERY'))}
+                          className="px-1.5 py-0.5 bg-stone-900/90 hover:bg-stone-800 border border-stone-700 rounded-lg text-[9px] text-white active:scale-95 cursor-pointer"
+                          title={(item.packQuantity ?? 1) > 1 ? `Buy ${item.name}` : `Buy & Eat ${item.name}`}
+                        >
+                          {item.icon} <span className="text-amber-400">₦{item.price.toLocaleString()}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <button
-                  onClick={() => setSelectedShopModal(activeShop)}
-                  className={`px-2.5 py-1.5 font-black text-[9px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 cursor-pointer ${
-                    isBokuaaBanner
-                      ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950'
-                      : isYokoyaBanner
-                      ? 'bg-orange-400 hover:bg-orange-300 text-stone-950'
-                      : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                  }`}
-                >
-                  {isYokoyaBanner ? 'DINE IN' : 'SHOP'}
-                </button>
+                {!isBokuaaBanner && (
+                  <button
+                    onClick={() => setSelectedShopModal(activeShop)}
+                    className={`px-2.5 py-1.5 font-black text-[9px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 cursor-pointer ${
+                      isYokoyaBanner
+                        ? 'bg-orange-400 hover:bg-orange-300 text-stone-950'
+                        : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                    }`}
+                  >
+                    {isYokoyaBanner ? 'DINE IN' : 'SHOP'}
+                  </button>
+                )}
               </div>
             );
           })()}
 
-          {/* Eko Zenith Bank Notification */}
+          {/* Eko Zenith Bank Notification (Walk-In Hall Only, Min ₦60k Deposit; Use POS in Vehicle) */}
           {Math.abs(currentDist - 950) <= 32 && !isSteppedDown && (
             <div className="w-full bg-stone-950/92 border border-blue-400/80 rounded-2xl px-3 py-1.5 shadow-xl flex items-center gap-2.5 pointer-events-auto">
-              <Building2 className="w-4 h-4 text-blue-400 animate-pulse shrink-0" />
+              <Building2 className="w-4 h-4 text-blue-400 shrink-0" />
               <div className="min-w-0 flex-1">
                 <div className="text-[10px] font-mono font-black text-blue-300 truncate">🏛️ EKO ZENITH BANK</div>
-                <div className="text-[8px] text-stone-300 font-mono truncate">
-                  Customer Danfo Parking · Step out or enter
+                <div className="text-[9px] text-stone-300 font-mono truncate">
+                  Park, step out [F] &amp; walk inside for Banking Hall (min ₦60k dep)
                 </div>
               </div>
-              <button
-                onClick={() => onOpenPosOrBank?.('BANK_HALL')}
-                className="px-2 py-1 font-black text-[8px] font-['Bungee'] rounded-lg transition-transform active:scale-95 shadow shrink-0 bg-blue-600 hover:bg-blue-500 text-white"
-              >
-                ENTER
-              </button>
             </div>
           )}
         </div>
@@ -7113,7 +7360,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           )}
           {walkInteractTarget.type === 'BANK' && (
             <button
-              onClick={() => onOpenPosOrBank?.('BANK_HALL')}
+              onClick={() => onOpenPosOrBank?.('BANK_HALL', true)}
               className="px-6 py-3 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 active:scale-95 text-white font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(37,99,235,0.7)] border-2 border-amber-300 flex items-center gap-2.5 animate-bounce tracking-wide"
             >
               <span>🏛️ ENTER BANKING COUNTER QUEUE (TICKET B-044)</span>
@@ -7122,7 +7369,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           )}
           {walkInteractTarget.type === 'POS_LADY' && (
             <button
-              onClick={() => onOpenPosOrBank?.('POS_KIOSK')}
+              onClick={() => onOpenPosOrBank?.('POS_KIOSK', false)}
               className="px-6 py-3 bg-gradient-to-r from-emerald-500 via-teal-600 to-emerald-600 hover:from-emerald-400 hover:to-teal-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(16,185,129,0.7)] border-2 border-emerald-300 flex items-center gap-2.5 animate-bounce tracking-wide"
             >
               <span>💳 TALK TO {walkInteractTarget.name.toUpperCase()} (POS CASH OUT ₦)</span>
@@ -8552,7 +8799,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <div className="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">
                 {selectedShopModal.items.map((item) => {
                   const canAfford = totalAvail >= item.price;
-                  const isEdible = item.category === 'MEAL' || item.category === 'GROCERY';
+                  const packQty = item.packQuantity ?? 1;
+                  const isMultiPack = packQty > 1;
+                  const isEdible = !isMultiPack && (item.category === 'MEAL' || item.category === 'GROCERY');
                   return (
                     <div
                       key={item.id}
@@ -8595,11 +8844,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           onClick={() => handleBuyShopItem(item, false)}
                           className={`flex-1 py-1.5 px-2.5 rounded-xl font-mono font-bold text-[11px] transition-all cursor-pointer ${
                             canAfford
-                              ? 'bg-stone-800 hover:bg-stone-700 text-white border border-stone-700'
+                              ? isMultiPack && isBokuaa
+                                ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black'
+                                : 'bg-stone-800 hover:bg-stone-700 text-white border border-stone-700'
                               : 'bg-stone-900 text-stone-600 cursor-not-allowed'
                           }`}
                         >
-                          {isYokoya ? 'PACK TAKEAWAY' : 'SAVE TO BAG'}
+                          {isMultiPack
+                            ? `SAVE ${packQty} PCS TO BAG`
+                            : isYokoya
+                            ? 'PACK TAKEAWAY'
+                            : 'SAVE TO BAG'}
                         </button>
                       </div>
                     </div>

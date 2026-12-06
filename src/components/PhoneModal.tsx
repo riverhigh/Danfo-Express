@@ -213,6 +213,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     return [...tundaPosts, ...CURATED_LAGOS_GIST];
   }, [tundaPosts]);
 
+  const tundaFunBoostCooldownRef = React.useRef<number>(0);
+
+  const boostSocialFun = (amount: number, feedText: string) => {
+    const now = Date.now();
+    if (now >= tundaFunBoostCooldownRef.current) {
+      tundaFunBoostCooldownRef.current = now + 1800;
+      setGameState((prev) => ({
+        ...prev,
+        needs: {
+          ...prev.needs,
+          fun: Math.min(100, (prev.needs?.fun ?? 70) + amount),
+          social: Math.min(100, (prev.needs?.social ?? 70) + Math.ceil(amount / 2)),
+        },
+      }));
+    }
+    addFeedMessage(feedText);
+  };
+
   if (!isOpen) return null;
 
   // Settle Bill strictly via Bank Account (no pocket-cash fallback inside mobile Bank App)
@@ -2995,6 +3013,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           onClick={() => {
                             soundEngine.playCoin();
                             toggleTundaLike(post.id, post.baseLikes);
+                            if (!isLiked) {
+                              boostSocialFun(6, '📱 TUNDEHEADBUTT: Street gist reaction boosted +6 Fun!');
+                            }
                           }}
                           className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-all active:scale-95 ${
                             isLiked
@@ -3009,7 +3030,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         <button
                           onClick={() => {
                             soundEngine.playHorn(false);
-                            addFeedMessage(`📢 TUNDEHEADBUTT SHARED: "${post.title}"`);
+                            boostSocialFun(8, `📢 TUNDEHEADBUTT SHARED: "${post.title}" (+8 Fun!)`);
                           }}
                           className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-300 active:scale-95 text-[10px] font-bold transition-colors"
                         >

@@ -19,6 +19,7 @@ export type BankingHallMode = 'POS_KIOSK' | 'BANK_HALL';
 interface BankBuilding2DProps {
   isOpen: boolean;
   initialMode?: BankingHallMode;
+  allowBankHall?: boolean;
   onClose: () => void;
   walletNaira: number;
   bankBalanceNaira: number;
@@ -55,23 +56,28 @@ export function calculatePosFeeNaira(amount: number): number {
   return 1000;
 }
 
+export const MIN_POS_DEPOSIT_NAIRA = 20000;
+export const MIN_BANK_DEPOSIT_NAIRA = 60000;
+
 export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
   isOpen,
   initialMode = 'BANK_HALL',
+  allowBankHall = true,
   onClose,
   walletNaira,
   bankBalanceNaira,
   playerName,
   onUpdateBalances,
 }) => {
-  const [mode, setMode] = useState<BankingHallMode>(initialMode);
+  const effectiveInitialMode: BankingHallMode = allowBankHall ? initialMode : 'POS_KIOSK';
+  const [mode, setMode] = useState<BankingHallMode>(effectiveInitialMode);
   const [activeZone, setActiveZone] = useState<BankZoneId>(
-    initialMode === 'POS_KIOSK' ? 'POS_OUTSIDE' : 'MANTRAP'
+    effectiveInitialMode === 'POS_KIOSK' ? 'POS_OUTSIDE' : 'MANTRAP'
   );
 
   // POS State
   const [posAction, setPosAction] = useState<'DEPOSIT' | 'WITHDRAW'>('DEPOSIT');
-  const [posAmountInput, setPosAmountInput] = useState<string>('5000');
+  const [posAmountInput, setPosAmountInput] = useState<string>('20000');
   const [posError, setPosError] = useState<string | null>(null);
   const [posReceipt, setPosReceipt] = useState<{
     type: 'DEPOSIT' | 'WITHDRAW';
@@ -86,7 +92,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
   const [hasTicket, setHasTicket] = useState<boolean>(false);
   const [queueIndex, setQueueIndex] = useState<number>(0);
   const [tellerAction, setTellerAction] = useState<'DEPOSIT_BULK' | 'WITHDRAW_BULK'>('DEPOSIT_BULK');
-  const [tellerAmountInput, setTellerAmountInput] = useState<string>('5000');
+  const [tellerAmountInput, setTellerAmountInput] = useState<string>('60000');
   const [isCountingCash, setIsCountingCash] = useState<boolean>(false);
   const [tellerError, setTellerError] = useState<string | null>(null);
   const [tellerReceipt, setTellerReceipt] = useState<{
@@ -117,17 +123,26 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
       setIsCountingCash(false);
       return;
     }
-    setMode(initialMode);
-    setActiveZone(initialMode === 'POS_KIOSK' ? 'POS_OUTSIDE' : passedMantrap ? (queueIndex >= QUEUE_AHEAD.length ? 'TELLER_COUNTER' : 'QUEUE_LOUNGE') : 'MANTRAP');
+    const nextMode: BankingHallMode = allowBankHall ? initialMode : 'POS_KIOSK';
+    setMode(nextMode);
+    setActiveZone(
+      nextMode === 'POS_KIOSK'
+        ? 'POS_OUTSIDE'
+        : passedMantrap
+        ? queueIndex >= QUEUE_AHEAD.length
+          ? 'TELLER_COUNTER'
+          : 'QUEUE_LOUNGE'
+        : 'MANTRAP'
+    );
     setPosError(null);
     setTellerError(null);
 
     if (walletNaira > 5000) {
       const excess = Math.max(0, Math.round(walletNaira - 5000));
       setPosAction('DEPOSIT');
-      setPosAmountInput(String(Math.min(100000, excess)));
+      setPosAmountInput(String(Math.min(100000, Math.max(MIN_POS_DEPOSIT_NAIRA, excess))));
       setTellerAction('DEPOSIT_BULK');
-      setTellerAmountInput(String(excess));
+      setTellerAmountInput(String(Math.max(MIN_BANK_DEPOSIT_NAIRA, excess)));
     } else if (bankBalanceNaira > 0) {
       setPosAction('WITHDRAW');
       setPosAmountInput(String(Math.min(10000, bankBalanceNaira)));
@@ -135,11 +150,11 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
       setTellerAmountInput(String(Math.min(50000, bankBalanceNaira)));
     } else {
       setPosAction('DEPOSIT');
-      setPosAmountInput('5000');
+      setPosAmountInput(String(MIN_POS_DEPOSIT_NAIRA));
       setTellerAction('DEPOSIT_BULK');
-      setTellerAmountInput('5000');
+      setTellerAmountInput(String(MIN_BANK_DEPOSIT_NAIRA));
     }
-  }, [isOpen, initialMode, walletNaira, bankBalanceNaira]);
+  }, [isOpen, initialMode, allowBankHall, walletNaira, bankBalanceNaira]);
 
   useEffect(() => {
     if (!isOpen || mode !== 'BANK_HALL' || !hasTicket || queueIndex >= QUEUE_AHEAD.length) {
@@ -173,11 +188,17 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
     : 'B-040';
 
   const handleSelectZone = (zoneId: BankZoneId) => {
-    setActiveZone(zoneId);
     if (zoneId === 'POS_OUTSIDE') {
+      setActiveZone(zoneId);
       setMode('POS_KIOSK');
       return;
     }
+    if (!allowBankHall) {
+      soundEngine.playPosBeep(false);
+      setPosError('Step out of your vehicle and walk inside Eko Zenith Bank to enter the Banking Hall.');
+      return;
+    }
+    setActiveZone(zoneId);
     setMode('BANK_HALL');
     if (zoneId === 'MANTRAP' && !passedMantrap) {
       handleEnterHall();
@@ -223,6 +244,11 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
     if (parsedPosAmount <= 0) {
       soundEngine.playPosBeep(false);
       setPosError('Enter a Naira amount first.');
+      return;
+    }
+    if (posAction === 'DEPOSIT' && parsedPosAmount < MIN_POS_DEPOSIT_NAIRA) {
+      soundEngine.playPosBeep(false);
+      setPosError(`POS minimum cash deposit is ₦${MIN_POS_DEPOSIT_NAIRA.toLocaleString()}.`);
       return;
     }
     if (parsedPosAmount > 100000) {
@@ -286,6 +312,14 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
 
     if (amt <= 0) {
       setTellerError('Enter a valid Naira amount for the teller.');
+      return;
+    }
+
+    if (actionToRun === 'DEPOSIT_BULK' && amt < MIN_BANK_DEPOSIT_NAIRA) {
+      soundEngine.playPosBeep(false);
+      setTellerError(
+        `Bank Hall minimum cash deposit is ₦${MIN_BANK_DEPOSIT_NAIRA.toLocaleString()}. Use POS (min ₦${MIN_POS_DEPOSIT_NAIRA.toLocaleString()}) for smaller deposits.`
+      );
       return;
     }
 
@@ -404,15 +438,24 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
               >
                 POS Stand
               </button>
-              <button
-                type="button"
-                onClick={() => handleSelectZone(passedMantrap ? (isPlayerTurnAtTeller ? 'TELLER_COUNTER' : 'QUEUE_LOUNGE') : 'MANTRAP')}
-                className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-mono font-bold cursor-pointer transition-colors ${
-                  mode === 'BANK_HALL' ? 'bg-rose-500 text-white font-black' : 'text-stone-300 hover:text-white'
-                }`}
-              >
-                Banking Hall
-              </button>
+              {allowBankHall ? (
+                <button
+                  type="button"
+                  onClick={() => handleSelectZone(passedMantrap ? (isPlayerTurnAtTeller ? 'TELLER_COUNTER' : 'QUEUE_LOUNGE') : 'MANTRAP')}
+                  className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-mono font-bold cursor-pointer transition-colors ${
+                    mode === 'BANK_HALL' ? 'bg-rose-500 text-white font-black' : 'text-stone-300 hover:text-white'
+                  }`}
+                >
+                  Banking Hall
+                </button>
+              ) : (
+                <span
+                  className="min-h-[36px] px-2.5 rounded-lg text-[10px] font-mono font-bold text-stone-400 bg-stone-900/70 border border-stone-800 flex items-center"
+                  title="Step out of your vehicle and walk inside Eko Zenith Bank to access the Banking Hall"
+                >
+                  🔒 Walk Inside for Bank
+                </span>
+              )}
             </div>
           </div>
 
@@ -535,8 +578,8 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
           </div>
         </section>
 
-        {/* ONE-TAP END-OF-DAY DEPOSIT BANNER WHENEVER PLAYER HAS EXCESS CASH */}
-        {excessOverFloat > 0 && (
+        {/* ONE-TAP END-OF-DAY DEPOSIT BANNER WHENEVER PLAYER HAS >= ₦60,000 EXCESS CASH INSIDE BANK HALL */}
+        {allowBankHall && excessOverFloat >= MIN_BANK_DEPOSIT_NAIRA && (
           <div className="bg-emerald-950/50 border border-emerald-400/60 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-black text-emerald-300 uppercase font-mono">
@@ -579,7 +622,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
                     AUNTY FOLAKE POS KIOSK
                   </h2>
                   <p className="text-[11px] font-mono text-stone-400">
-                    Fast Cash ≤ ₦100,000 · Lowest POS fee ₦300
+                    Min deposit ₦20,000 · Max ₦100,000 · POS fee from ₦300
                   </p>
                 </div>
               </div>
@@ -621,7 +664,10 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
             </div>
 
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {[5000, 10000, 25000, 50000, 100000].map((amt) => (
+              {(posAction === 'DEPOSIT'
+                ? [20000, 30000, 50000, 75000, 100000]
+                : [5000, 10000, 25000, 50000, 100000]
+              ).map((amt) => (
                 <button
                   key={amt}
                   type="button"
@@ -823,7 +869,10 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
                 </div>
 
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  {[5000, 10000, 25000, 50000, 100000].map((amt) => (
+                  {(tellerAction === 'DEPOSIT_BULK'
+                    ? [60000, 100000, 150000, 250000, 500000]
+                    : [10000, 25000, 60000, 100000, 250000]
+                  ).map((amt) => (
                     <button
                       key={amt}
                       type="button"
@@ -853,19 +902,26 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
                   </button>
                 </div>
 
-                <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-black text-amber-400">
-                    ₦
-                  </span>
-                  <input
-                    type="number"
-                    value={tellerAmountInput}
-                    onChange={(e) => {
-                      setTellerAmountInput(e.target.value);
-                      setTellerError(null);
-                    }}
-                    className="w-full min-h-[46px] pl-8 pr-4 py-2 bg-stone-950 border border-stone-700 rounded-xl font-mono text-base font-bold text-white focus:outline-none focus:border-emerald-400 tabular-nums"
-                  />
+                <div className="space-y-1">
+                  <div className="text-[11px] font-mono text-stone-400">
+                    {tellerAction === 'DEPOSIT_BULK'
+                      ? 'Minimum Bank Hall deposit: ₦60,000 (₦0 teller fee)'
+                      : 'Counter 02 cash withdrawal (₦0 teller fee)'}
+                  </div>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-black text-amber-400">
+                      ₦
+                    </span>
+                    <input
+                      type="number"
+                      value={tellerAmountInput}
+                      onChange={(e) => {
+                        setTellerAmountInput(e.target.value);
+                        setTellerError(null);
+                      }}
+                      className="w-full min-h-[46px] pl-8 pr-4 py-2 bg-stone-950 border border-stone-700 rounded-xl font-mono text-base font-bold text-white focus:outline-none focus:border-emerald-400 tabular-nums"
+                    />
+                  </div>
                 </div>
 
                 {tellerError && (

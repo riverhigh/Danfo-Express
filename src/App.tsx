@@ -289,6 +289,7 @@ export default function App() {
   // 2D Banking Hall & POS Stand
   const [isBankModalOpen, setIsBankModalOpen] = useState<boolean>(false);
   const [bankModalMode, setBankModalMode] = useState<BankingHallMode>('POS_KIOSK');
+  const [bankAllowHall, setBankAllowHall] = useState<boolean>(true);
   const [showDanfoOfferModal, setShowDanfoOfferModal] = useState<boolean>(false);
   const [storyCutsceneMode, setStoryCutsceneMode] = useState<StoryCutsceneMode | null>(null);
   const [showIncoming200kCall, setShowIncoming200kCall] = useState<boolean>(false);
@@ -345,10 +346,51 @@ export default function App() {
     setActionFeed((prev) => [msg, ...prev.slice(0, 4)]);
   }, []);
 
-  const openPosOrBank = useCallback((mode: BankingHallMode) => {
-    setBankModalMode(mode);
+  const openPosOrBank = useCallback((mode: BankingHallMode, allowBankHall: boolean = true) => {
+    setBankAllowHall(allowBankHall);
+    setBankModalMode(allowBankHall ? mode : 'POS_KIOSK');
     setIsBankModalOpen(true);
   }, []);
+
+  const handleUpdateNeeds = useCallback(
+    (updates: Partial<GameState['needs']>) => {
+      setGameState((prev) => {
+        const nextNeeds = { ...prev.needs, ...updates };
+        updateSave({ needs: nextNeeds });
+        return { ...prev, needs: nextNeeds };
+      });
+    },
+    [updateSave]
+  );
+
+  const handleConsumeNoodlesFromHome = useCallback(
+    (pieces: number) => {
+      const cleanPieces = Math.max(1, Math.floor(pieces));
+      setGameState((prev) => {
+        const item = prev.inventory.find(
+          (i) => i.id === 'item-indomie' || i.name.toLowerCase().includes('indomie')
+        );
+        if (!item || item.quantity <= 0) return prev;
+        const used = Math.min(item.quantity, cleanPieces);
+        const nextNeeds = {
+          ...prev.needs,
+          energy: Math.min(100, (prev.needs?.energy ?? 60) + used * 15),
+          hunger: Math.min(100, (prev.needs?.hunger ?? 60) + used * 12),
+          fun: Math.min(100, (prev.needs?.fun ?? 60) + used * 5),
+        };
+        updateSave({ needs: nextNeeds });
+        return {
+          ...prev,
+          inventory: prev.inventory
+            .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - used } : i))
+            .filter((i) => i.quantity > 0),
+          needs: nextNeeds,
+          hustleMeter: Math.min(100, prev.hustleMeter + used * 18),
+        };
+      });
+    },
+    [updateSave]
+  );
 
   // Starter ride begins empty at Motor Park Bay — every passenger boards on the route
   const createInitialPassengers = (): Passenger[] => [];
@@ -2486,6 +2528,8 @@ export default function App() {
             handleStartShift(false);
           }}
           onAdvanceTime={handleAdvanceWorldTime}
+          onConsumeNoodles={handleConsumeNoodlesFromHome}
+          onUpdateNeeds={handleUpdateNeeds}
           ctaLabel="🚗 Work / Drive"
           onOpenPhone={() => setIsPhoneOpen(true)}
           onOpenMap={() => setIsMapOpen(true)}
@@ -2544,6 +2588,7 @@ export default function App() {
         <BankBuilding2D
           isOpen={isBankModalOpen}
           initialMode={bankModalMode}
+          allowBankHall={bankAllowHall}
           onClose={() => setIsBankModalOpen(false)}
           walletNaira={walletNaira}
           bankBalanceNaira={bankBalanceNaira}
@@ -3721,6 +3766,8 @@ export default function App() {
               setIsHome2DOpen(false);
             }}
             onAdvanceTime={handleAdvanceWorldTime}
+            onConsumeNoodles={handleConsumeNoodlesFromHome}
+            onUpdateNeeds={handleUpdateNeeds}
             ctaLabel="🚌 Back to Bus"
             onOpenPhone={() => setIsPhoneOpen(true)}
             onOpenMap={() => setIsMapOpen(true)}
@@ -3883,6 +3930,7 @@ export default function App() {
       <BankBuilding2D
         isOpen={isBankModalOpen}
         initialMode={bankModalMode}
+        allowBankHall={bankAllowHall}
         onClose={() => setIsBankModalOpen(false)}
         walletNaira={walletNaira}
         bankBalanceNaira={bankBalanceNaira}

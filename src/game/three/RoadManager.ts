@@ -1287,9 +1287,9 @@ export class RoadManager {
           group.add(pierCurb);
         });
 
-        // 2. Heavy Flyover Bridge Deck crossing perpendicular across the 28m expressway
+        // 2. Heavy Flyover Bridge Deck crossing perpendicular across the 28m expressway (trimmed cleanly to piers)
         const bridgeWidth = 11.5;
-        const bridgeLength = 52.0;
+        const bridgeLength = 34.0;
         const bridgeHeight = 7.4;
 
         const bridgeSlab = new THREE.Mesh(
@@ -1414,7 +1414,7 @@ export class RoadManager {
             addTileLamp(lx, 0, lz, armDir, lx + armDir * 5.0, lz, true);
           });
         });
-        [-18, -6, 6, 18].forEach((fx) => {
+        [-14.5, -5.0, 5.0, 14.5].forEach((fx) => {
           addTileLamp(fx, bridgeHeight + 0.56, -5.2, 0, fx, 0, false);
         });
         [-1, 1].forEach((dirSign) => {
@@ -1427,6 +1427,15 @@ export class RoadManager {
         const isLagoonEast = worldZ >= 1980;
         const baySideSign = isLagoonEast ? -1 : 1;
         const bayCenterX = baySideSign * 16.4;
+
+        // 0. Flush outer shoulder apron sealing the 50m edge along the bay & tapers
+        const bayShoulderApron = new THREE.Mesh(
+          new THREE.PlaneGeometry(7.2, tileLen),
+          this.sharedSideStreetMat
+        );
+        bayShoulderApron.rotation.x = -Math.PI / 2;
+        bayShoulderApron.position.set(baySideSign * 17.4, 0.008, 0);
+        group.add(bayShoulderApron);
 
         // 1. Indented Bus Bay Asphalt Slab
         const baySlab = new THREE.Mesh(

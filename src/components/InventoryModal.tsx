@@ -22,29 +22,54 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   onUpdateSave,
   addFeedMessage,
 }) => {
+  const [selectedPieces, setSelectedPieces] = React.useState<Record<string, number>>({});
+
   if (!isOpen) return null;
 
+  const getEatCount = (item: InventoryItem): number => {
+    const raw = selectedPieces[item.id] ?? 1;
+    return Math.max(1, Math.min(Math.max(1, item.quantity), raw));
+  };
+
+  const setItemEatCount = (item: InventoryItem, next: number) => {
+    const clamped = Math.max(1, Math.min(Math.max(1, item.quantity), next));
+    setSelectedPieces((prev) => ({ ...prev, [item.id]: clamped }));
+  };
+
   // Use / Consume item
-  const handleUseItem = (item: InventoryItem) => {
+  const handleUseItem = (item: InventoryItem, requestedPieces = 1) => {
     if (item.category === 'MEAL' || item.category === 'GROCERY') {
       soundEngine.playCoin();
-      const hungerGain = item.category === 'MEAL' ? 40 : 25;
-      const energyGain = item.category === 'MEAL' ? 20 : 10;
+      const pieces = Math.max(1, Math.min(item.quantity, requestedPieces));
+      const isIndomie = item.id === 'item-indomie' || item.name.toLowerCase().includes('indomie');
+      const hungerGain = isIndomie ? pieces * 12 : pieces * (item.category === 'MEAL' ? 40 : 25);
+      const energyGain = isIndomie ? pieces * 15 : pieces * (item.category === 'MEAL' ? 20 : 10);
+      const funGain = isIndomie ? pieces * 5 : 0;
       const nextNeeds = {
         ...gameState.needs,
         hunger: Math.min(100, (gameState.needs?.hunger ?? 50) + hungerGain),
         energy: Math.min(100, (gameState.needs?.energy ?? 50) + energyGain),
+        fun: Math.min(100, (gameState.needs?.fun ?? 50) + funGain),
       };
+      const remaining = Math.max(0, item.quantity - pieces);
       setGameState((prev) => ({
         ...prev,
         inventory: prev.inventory
-          .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - 1 } : i))
+          .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - pieces } : i))
           .filter((i) => i.quantity > 0),
         needs: nextNeeds,
-        hustleMeter: Math.min(100, prev.hustleMeter + 35),
+        hustleMeter: Math.min(100, prev.hustleMeter + pieces * 18),
+      }));
+      setSelectedPieces((prev) => ({
+        ...prev,
+        [item.id]: Math.max(1, Math.min(remaining || 1, prev[item.id] ?? 1)),
       }));
       onUpdateSave?.({ needs: nextNeeds });
-      addFeedMessage(`😋 ATE ${item.name}: +${hungerGain} Hunger · +${energyGain} Energy restored!`);
+      addFeedMessage(
+        isIndomie
+          ? `🍜 ATE ${pieces} PC${pieces > 1 ? 'S' : ''} INDOMIE NOODLES: +${energyGain} Energy · +${hungerGain} Hunger · +${funGain} Fun (${remaining} pcs left)`
+          : `😋 ATE ${pieces}x ${item.name}: +${hungerGain} Hunger · +${energyGain} Energy restored!`
+      );
     } else if (item.id === REPAIR_KIT_ITEM_ID || item.id.includes('repair-kit')) {
       const currentHealth = Math.round(gameState.bus.durability ?? 100);
       if (currentHealth >= 100) {
@@ -155,41 +180,94 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               Inventory is empty. Buy bread, meals, groceries, or spare parts from Bokuaa Supermarkets &amp; roadside shops!
             </div>
           ) : (
-            gameState.inventory.map((item) => (
-              <div
-                key={item.id}
-                className="p-3 bg-stone-950 border border-stone-800 rounded-2xl flex items-center justify-between gap-3 shadow-md"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-3xl shrink-0">{item.icon}</span>
-                  <div>
-                    <div className="font-bold text-xs text-white flex items-center gap-1.5">
-                      <span>{item.name}</span>
-                      <span className="text-[10px] text-amber-400 font-mono">x{item.quantity}</span>
-                    </div>
-                    <div className="text-[10px] text-stone-400">{item.description}</div>
-                    {item.effect && (
-                      <div className="text-[10px] font-semibold text-emerald-400 mt-0.5">
-                        {item.effect}
-                      </div>
-                    )}
-                  </div>
-                </div>
+            gameState.inventory.map((item) => {
+              const isEdible = item.category === 'MEAL' || item.category === 'GROCERY';
+              const isIndomie = item.id === 'item-indomie' || item.name.toLowerCase().includes('indomie');
+              const eatCount = getEatCount(item);
+              const neededForFullEnergy = Math.max(
+                1,
+                Math.ceil(Math.max(0, 100 - (gameState.needs?.energy ?? 50)) / 15)
+              );
 
-                <button
-                  onClick={() => handleUseItem(item)}
-                  className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl shadow shrink-0 font-mono cursor-pointer"
+              return (
+                <div
+                  key={item.id}
+                  className="p-3 bg-stone-950 border border-stone-800 rounded-2xl space-y-2 shadow-md"
                 >
-                  {item.category === 'MEAL' || item.category === 'GROCERY'
-                    ? 'EAT'
-                    : item.id === REPAIR_KIT_ITEM_ID
-                    ? `USE (+${REPAIR_KIT_REPAIR_PERCENT}%)`
-                    : item.category === 'SPARE_PART'
-                    ? 'USE'
-                    : 'INSPECT'}
-                </button>
-              </div>
-            ))
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="text-3xl shrink-0">{item.icon}</span>
+                      <div className="min-w-0">
+                        <div className="font-bold text-xs text-white flex items-center gap-1.5">
+                          <span className="truncate">{item.name}</span>
+                          <span className="text-[10px] text-amber-400 font-mono shrink-0">x{item.quantity} pcs</span>
+                        </div>
+                        <div className="text-[10px] text-stone-400">{item.description}</div>
+                        {item.effect && (
+                          <div className="text-[10px] font-semibold text-emerald-400 mt-0.5">
+                            {item.effect}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => handleUseItem(item, eatCount)}
+                      className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl shadow shrink-0 font-mono cursor-pointer whitespace-nowrap"
+                    >
+                      {isEdible
+                        ? isIndomie
+                          ? `EAT ${eatCount} (+${eatCount * 15}⚡)`
+                          : item.quantity > 1
+                          ? `EAT ${eatCount}`
+                          : 'EAT'
+                        : item.id === REPAIR_KIT_ITEM_ID
+                        ? `USE (+${REPAIR_KIT_REPAIR_PERCENT}%)`
+                        : item.category === 'SPARE_PART'
+                        ? 'USE'
+                        : 'INSPECT'}
+                    </button>
+                  </div>
+
+                  {isEdible && item.quantity > 1 && (
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-stone-800/80 text-[10px] font-mono">
+                      <span className="text-stone-400">
+                        {isIndomie
+                          ? `Pick pieces: +${eatCount * 15} Energy · +${eatCount * 12} Hunger`
+                          : `Choose qty (1–${item.quantity}):`}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isIndomie && item.quantity > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setItemEatCount(item, Math.min(item.quantity, neededForFullEnergy))}
+                            className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60 cursor-pointer"
+                            title="Select enough pieces to fill Energy"
+                          >
+                            Fill Energy ({Math.min(item.quantity, neededForFullEnergy)})
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setItemEatCount(item, eatCount - 1)}
+                          className="w-6 h-6 rounded bg-stone-800 hover:bg-stone-700 text-white font-bold cursor-pointer"
+                        >
+                          -
+                        </button>
+                        <span className="w-6 text-center font-bold text-amber-300 tabular-nums">{eatCount}</span>
+                        <button
+                          type="button"
+                          onClick={() => setItemEatCount(item, eatCount + 1)}
+                          className="w-6 h-6 rounded bg-stone-800 hover:bg-stone-700 text-white font-bold cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
 

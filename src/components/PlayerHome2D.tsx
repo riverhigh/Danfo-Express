@@ -44,8 +44,10 @@ interface PlayerHome2DProps {
   onOpenPhone: () => void;
   onOpenMap?: () => void;
   onBackToMenu: () => void;
-  onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL') => void;
+  onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL', allowBankHall?: boolean) => void;
   onAdvanceTime?: (deltaOrTargetMinutes: number, isAbsoluteTarget?: boolean, advanceDay?: boolean) => void;
+  onConsumeNoodles?: (pieces: number) => void;
+  onUpdateNeeds?: (updates: Partial<GameState['needs']>) => void;
   ctaLabel?: string;
 }
 
@@ -325,12 +327,21 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onBackToMenu,
   onOpenPosOrBank,
   onAdvanceTime,
+  onConsumeNoodles,
+  onUpdateNeeds,
   ctaLabel,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
   const energy = gameState.needs?.energy ?? 85;
+  const hunger = gameState.needs?.hunger ?? 85;
+  const fun = gameState.needs?.fun ?? 85;
+  const social = gameState.needs?.social ?? 85;
   const maxEnergy = 100;
+  const indomieItem = (gameState.inventory || []).find(
+    (i) => i.id === 'item-indomie' || i.name.toLowerCase().includes('indomie')
+  );
+  const noodleQty = indomieItem?.quantity ?? 0;
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   // Strictly default to Tier 0 Single Room (Mat only) in new games
@@ -340,6 +351,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE'>('NONE');
   const [showSleepPicker, setShowSleepPicker] = useState<boolean>(false);
   const [showTopStatsDropdown, setShowTopStatsDropdown] = useState<boolean>(false);
+  const [homeNoodleQty, setHomeNoodleQty] = useState<number>(1);
   const [unlockedTierIndex, setUnlockedTierIndex] = useState<number>(homeTierIndex);
   const [furnitureIds, setFurnitureIds] = useState<string[]>(ownedFurniture);
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
@@ -1760,10 +1772,36 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       return;
     }
     jumpToRoom(unlockedTierIndex >= 2 ? 'main_living_recreation_room' : 'bedroom_minor');
+    const nextFun = Math.min(100, fun + 30);
     onUpdateWalletAndCred(0, 0, Math.min(100, energy + 18));
+    onUpdateNeeds?.({ fun: nextFun });
     onAdvanceTime?.(45, false, false);
+    soundEngine.playCoin();
     setStatusToast(
-      unlockedTierIndex >= 2 ? 'Played pool & watched TV (+18 Energy)' : 'Watched TV (+18 Energy)'
+      unlockedTierIndex >= 2
+        ? 'Played pool & watched TV (+30 Fun · +18 Energy)'
+        : 'Watched TV (+30 Fun · +18 Energy)'
+    );
+  };
+
+  const triggerChillFunAction = () => {
+    const nextFun = Math.min(100, fun + 25);
+    const nextSocial = Math.min(100, social + 12);
+    onUpdateNeeds?.({ fun: nextFun, social: nextSocial });
+    onAdvanceTime?.(25, false, false);
+    soundEngine.playCoin();
+    setStatusToast('🎶 Played Afrobeat & Whot cards (+25 Fun · +12 Social)');
+  };
+
+  const triggerCookNoodles = (pieces: number) => {
+    if (noodleQty <= 0) return;
+    const count = Math.max(1, Math.min(noodleQty, pieces));
+    soundEngine.playCoin();
+    onConsumeNoodles?.(count);
+    onAdvanceTime?.(15, false, false);
+    setHomeNoodleQty(Math.max(1, Math.min(Math.max(1, noodleQty - count), count)));
+    setStatusToast(
+      `🍜 Cooked ${count} pc${count > 1 ? 's' : ''} Indomie (+${count * 15} Energy · +${count * 12} Hunger · +${count * 5} Fun)`
     );
   };
 
@@ -1880,17 +1918,39 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           {/* Centered Stats Dropdown anchored to full-width header so it never clips off-screen */}
           {showTopStatsDropdown && (
             <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-full mt-2 w-[min(20rem,100%)] bg-[#161E42]/98 border border-white/15 rounded-2xl p-3.5 shadow-2xl space-y-3 z-50">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-sky-100">Driver Energy</span>
-                <span className="font-mono font-bold text-amber-300 tabular-nums">
-                  {Math.round(energy)}/{maxEnergy}
-                </span>
-              </div>
-              <div className="h-2 rounded-full bg-[#0F1530] overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
-                  style={{ width: `${Math.max(4, Math.min(100, energy))}%` }}
-                />
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-sky-100">Driver Energy</span>
+                  <span className="font-mono font-bold text-amber-300 tabular-nums">
+                    {Math.round(energy)}/{maxEnergy}
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-[#0F1530] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
+                    style={{ width: `${Math.max(4, Math.min(100, energy))}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                  <div>
+                    <div className="flex justify-between text-sky-200/80 mb-0.5">
+                      <span>Hunger</span>
+                      <span className="font-mono font-bold text-emerald-300 tabular-nums">{Math.round(hunger)}%</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[#0F1530] overflow-hidden">
+                      <div className="h-full rounded-full bg-emerald-400" style={{ width: `${Math.max(4, Math.min(100, hunger))}%` }} />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-sky-200/80 mb-0.5">
+                      <span>Fun</span>
+                      <span className="font-mono font-bold text-violet-300 tabular-nums">{Math.round(fun)}%</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[#0F1530] overflow-hidden">
+                      <div className="h-full rounded-full bg-violet-400" style={{ width: `${Math.max(4, Math.min(100, fun))}%` }} />
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="h-px bg-white/10" />
@@ -1899,7 +1959,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 type="button"
                 onClick={() => {
                   setShowTopStatsDropdown(false);
-                  onOpenPosOrBank?.('BANK_HALL');
+                  onOpenPosOrBank?.('BANK_HALL', true);
                 }}
                 className="w-full flex items-center justify-between text-xs py-1.5 px-2.5 rounded-xl bg-[#1E2958] hover:bg-[#25336B] border border-white/10 text-left cursor-pointer transition-colors"
               >
@@ -2353,6 +2413,46 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             >
               <Bed className="w-4 h-4 shrink-0" />
               <span>{sleepActionLabel}</span>
+            </button>
+
+            {noodleQty > 0 && (() => {
+              const cookCount = Math.max(1, Math.min(noodleQty, homeNoodleQty));
+              return (
+                <div className="flex items-center gap-1 bg-amber-950/70 border border-amber-400/50 rounded-xl p-1">
+                  <button
+                    type="button"
+                    onClick={() => setHomeNoodleQty(Math.max(1, cookCount - 1))}
+                    className="w-7 h-7 rounded-lg bg-[#1B244C] text-white text-xs font-bold cursor-pointer"
+                  >
+                    -
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerCookNoodles(cookCount)}
+                    className="min-h-[30px] px-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[11px] font-black whitespace-nowrap cursor-pointer tabular-nums"
+                    title={`Cook ${cookCount} piece(s) from your ${noodleQty} pcs stock (+15 Energy/pc)`}
+                  >
+                    🍜 {cookCount}/{noodleQty}pc (+{cookCount * 15}⚡)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHomeNoodleQty(Math.min(noodleQty, cookCount + 1))}
+                    className="w-7 h-7 rounded-lg bg-[#1B244C] text-white text-xs font-bold cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
+              );
+            })()}
+
+            <button
+              type="button"
+              onClick={triggerChillFunAction}
+              className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
+              title="Play Afrobeat & Whot Cards (+25 Fun · +12 Social)"
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>Chill (+25 Fun)</span>
             </button>
 
             {canCookHere && (

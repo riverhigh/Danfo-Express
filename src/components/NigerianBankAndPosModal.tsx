@@ -24,6 +24,7 @@ export type BankingModalMode = 'POS_KIOSK' | 'BANK_HALL';
 interface NigerianBankAndPosModalProps {
   isOpen: boolean;
   initialMode?: BankingModalMode;
+  allowBankHall?: boolean;
   onClose: () => void;
   walletNaira: number;
   bankBalanceNaira: number;
@@ -59,16 +60,20 @@ const INITIAL_QUEUE_AHEAD: QueueCustomer[] = [
   },
 ];
 
+const MIN_POS_DEPOSIT = 20000;
+const MIN_BANK_DEPOSIT = 60000;
+
 export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = ({
   isOpen,
   initialMode = 'POS_KIOSK',
+  allowBankHall = true,
   onClose,
   walletNaira,
   bankBalanceNaira,
   playerName,
   onUpdateBalances,
 }) => {
-  const [mode, setMode] = useState<BankingModalMode>(initialMode);
+  const [mode, setMode] = useState<BankingModalMode>(allowBankHall ? initialMode : 'POS_KIOSK');
 
   // POS Kiosk States
   const [posAction, setPosAction] = useState<'WITHDRAW' | 'DEPOSIT'>('WITHDRAW');
@@ -121,17 +126,17 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
       setIsCountingCash(false);
       return;
     }
-    setMode(initialMode);
+    setMode(allowBankHall ? initialMode : 'POS_KIOSK');
     setPosError(null);
     setTellerError(null);
     if (walletNaira > 5000) {
       const excess = Math.max(0, Math.round(walletNaira - 5000));
       setPosAction('DEPOSIT');
-      setPosAmountInput(String(Math.min(100000, excess)));
+      setPosAmountInput(String(Math.min(100000, Math.max(MIN_POS_DEPOSIT, excess))));
       setTellerAction('DEPOSIT_BULK');
-      setTellerAmountInput(String(excess));
+      setTellerAmountInput(String(Math.max(MIN_BANK_DEPOSIT, excess)));
     }
-  }, [isOpen, initialMode, walletNaira]);
+  }, [isOpen, initialMode, allowBankHall, walletNaira]);
 
   // Automatic Queue Progression Timer inside Nigerian Banking Hall
   useEffect(() => {
@@ -178,10 +183,18 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
       return;
     }
 
+    if (posAction === 'DEPOSIT' && parsedPosAmount < MIN_POS_DEPOSIT) {
+      soundEngine.playPosBeep(false);
+      setPosError(`POS minimum cash deposit is ₦${MIN_POS_DEPOSIT.toLocaleString()}.`);
+      return;
+    }
+
     if (parsedPosAmount > 100000) {
       soundEngine.playPosBeep(false);
       setPosError(
-        'POS LIMIT EXCEEDED! Roadside POS maximum is ₦100,000. For withdrawals or deposits above ₦100,000, enter the Bank Hall and join the Teller Queue!'
+        allowBankHall
+          ? 'POS LIMIT EXCEEDED! Roadside POS maximum is ₦100,000. For withdrawals or deposits above ₦100,000, enter the Bank Hall and join the Teller Queue!'
+          : 'POS LIMIT EXCEEDED! Maximum POS transaction is ₦100,000. Step out & walk inside Eko Zenith Bank for larger sums.'
       );
       return;
     }
@@ -277,6 +290,14 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
 
     if (parsedTellerAmount <= 0) {
       setTellerError('Please enter a valid Naira amount on your teller slip.');
+      return;
+    }
+
+    if (tellerAction === 'DEPOSIT_BULK' && parsedTellerAmount < MIN_BANK_DEPOSIT) {
+      soundEngine.playPosBeep(false);
+      setTellerError(
+        `Bank Hall minimum cash deposit is ₦${MIN_BANK_DEPOSIT.toLocaleString()}. Use POS (min ₦${MIN_POS_DEPOSIT.toLocaleString()}) for smaller deposits.`
+      );
       return;
     }
 
@@ -434,19 +455,25 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
               }`}
             >
               <CreditCard className="w-3.5 h-3.5" />
-              <span>POS Kiosk (≤₦100k)</span>
+              <span>POS Kiosk (Min ₦20k dep)</span>
             </button>
-            <button
-              onClick={() => setMode('BANK_HALL')}
-              className={`w-full py-2 px-3 rounded-xl font-mono font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
-                mode === 'BANK_HALL'
-                  ? 'bg-rose-500 text-white font-black shadow'
-                  : 'text-stone-400 hover:text-white'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Enter Bank (&gt;₦100k)</span>
-            </button>
+            {allowBankHall ? (
+              <button
+                onClick={() => setMode('BANK_HALL')}
+                className={`w-full py-2 px-3 rounded-xl font-mono font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  mode === 'BANK_HALL'
+                    ? 'bg-rose-500 text-white font-black shadow'
+                    : 'text-stone-400 hover:text-white'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Enter Bank (Min ₦60k dep)</span>
+              </button>
+            ) : (
+              <div className="w-full py-2 px-3 rounded-xl font-mono font-bold text-[10px] text-stone-400 bg-stone-900/70 border border-stone-800 flex items-center justify-center gap-1.5 text-center">
+                <span>🔒 Step Out &amp; Walk Into Bank</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -498,7 +525,10 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                   </div>
 
                   <div className="grid grid-cols-3 gap-2">
-                    {[5000, 10000, 20000, 50000, 100000].map((amt) => (
+                    {(posAction === 'DEPOSIT'
+                      ? [20000, 30000, 50000, 75000, 100000]
+                      : [5000, 10000, 20000, 50000, 100000]
+                    ).map((amt) => (
                       <button
                         key={amt}
                         onClick={() => {
@@ -521,7 +551,9 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                         setPosAmountInput('150000');
                         soundEngine.playPosBeep(false);
                         setPosError(
-                          'Above ₦100,000! POS Agent cannot dispense more than ₦100k. Click "Enter Bank Hall" below to join the teller queue.'
+                          allowBankHall
+                            ? 'Above ₦100,000! POS Agent cannot dispense more than ₦100k. Click "Enter Bank Hall" below to join the teller queue.'
+                            : 'Above ₦100,000! Step out of your vehicle and walk inside Eko Zenith Bank for amounts over ₦100k.'
                         );
                       }}
                       className="py-2.5 px-3 rounded-xl font-mono text-xs font-bold border border-rose-500/50 bg-rose-950/30 text-rose-300 hover:bg-rose-950/60 transition-all cursor-pointer tabular-nums"
@@ -535,7 +567,9 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                 {/* Custom Amount Input */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-mono text-stone-400 block">
-                    Or Enter Custom Amount (₦1,000 – ₦100,000):
+                    {posAction === 'DEPOSIT'
+                      ? 'Or Enter Deposit Amount (Min ₦20,000 – Max ₦100,000):'
+                      : 'Or Enter Custom Amount (₦1,000 – ₦100,000):'}
                   </label>
                   <div className="relative">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-black text-amber-400">
@@ -561,7 +595,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                       <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                       <span>{posError}</span>
                     </div>
-                    {parsedPosAmount > 100000 && (
+                    {allowBankHall && parsedPosAmount > 100000 && (
                       <button
                         onClick={() => setMode('BANK_HALL')}
                         className="w-full py-2.5 px-4 bg-rose-500 hover:bg-rose-400 text-white font-mono font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg cursor-pointer"
@@ -637,13 +671,19 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                   </div>
                 )}
 
-                <button
-                  onClick={() => setMode('BANK_HALL')}
-                  className="w-full py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-mono font-bold text-amber-300 flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Building2 className="w-4 h-4" />
-                  <span>Need &gt;₦100,000? Enter Bank Branch Hall ➔</span>
-                </button>
+                {allowBankHall ? (
+                  <button
+                    onClick={() => setMode('BANK_HALL')}
+                    className="w-full py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-mono font-bold text-amber-300 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Building2 className="w-4 h-4" />
+                    <span>Need &gt;₦100,000? Enter Bank Branch Hall ➔</span>
+                  </button>
+                ) : (
+                  <div className="w-full py-2.5 px-3 rounded-xl bg-stone-900/70 border border-stone-800 text-[11px] font-mono text-stone-400 text-center">
+                    Need Banking Hall (min ₦60k deposit)? Park &amp; walk inside Eko Zenith Bank.
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -889,14 +929,21 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                       </button>
                     </div>
 
-                    {/* Bulk Amount Presets (>₦100,000) */}
+                    {/* Bulk Amount Presets (Min ₦60k Deposit) */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs font-mono">
-                        <span className="text-stone-400">Select Bulk Teller Amount:</span>
+                        <span className="text-stone-400">
+                          {tellerAction === 'DEPOSIT_BULK'
+                            ? 'Bulk Teller Deposit (Min ₦60,000):'
+                            : 'Select Bulk Teller Amount:'}
+                        </span>
                         <span className="text-emerald-400 font-bold">₦0 Teller Fee</span>
                       </div>
                       <div className="grid grid-cols-3 gap-2">
-                        {[5000, 10000, 25000, 50000, 100000].map((amt) => (
+                        {(tellerAction === 'DEPOSIT_BULK'
+                          ? [60000, 100000, 150000, 250000, 500000]
+                          : [10000, 25000, 60000, 100000, 250000]
+                        ).map((amt) => (
                           <button
                             key={amt}
                             onClick={() => {
@@ -929,7 +976,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                     {/* Custom Bulk Slip Input */}
                     <div className="space-y-1">
                       <label className="text-xs font-mono text-stone-400 block">
-                        Amount Written on Bank Teller Slip (₦):
+                        Amount Written on Bank Teller Slip (₦{tellerAction === 'DEPOSIT_BULK' ? ' · Min ₦60,000' : ''}):
                       </label>
                       <div className="relative">
                         <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-black text-amber-400">
