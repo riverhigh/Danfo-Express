@@ -57,7 +57,9 @@ import {
   APAPA_PORT_TERMINAL,
   BANGOTE_REFINERY_LANDMARK,
   ISLAND_BEACHES,
+  LAGOS_GARAGES,
   LAGOS_HOTELS,
+  LagosGarageSpec,
   NAHCO_EXPORT_TERMINAL,
 } from '../economyData';
 import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
@@ -249,6 +251,37 @@ export class ThreeDrivingEngine {
     specialty: string;
     box: THREE.Box3;
     compoundZ: number;
+  }> = [];
+  private garageZones: Array<{
+    garage: LagosGarageSpec;
+    group: THREE.Group;
+    box: THREE.Box3;
+    interiorBox: THREE.Box3;
+    doorMesh: THREE.Mesh;
+    statusBannerMat: THREE.MeshStandardMaterial;
+    storedCarHolder: THREE.Group;
+    lastRenderedVehicleId: string | null;
+  }> = [];
+  private ownedGarageIds: Set<string> = new Set();
+  private garageStoredVehicles: Record<string, string | null> = {};
+  private outDriveDropoffCar: THREE.Group | null = null;
+  private outDriveDropoffAnim: {
+    active: boolean;
+    phase: 'ARRIVING' | 'DROPPING' | 'DEPARTING';
+    timer: number;
+    stopX: number;
+    stopZ: number;
+    carX: number;
+    carZ: number;
+    yaw: number;
+  } | null = null;
+  private airportLoopTraffic: Array<{
+    group: THREE.Group;
+    waypoints: Array<{ x: number; z: number; pauseSec?: number }>;
+    wpIdx: number;
+    waitTimer: number;
+    speed: number;
+    lastYaw: number;
   }> = [];
   private oshodiBrtStationZones: Array<{
     id: string;
@@ -960,6 +993,7 @@ export class ThreeDrivingEngine {
     this.roadManager = new RoadManager(this.scene, this.isAndroid || this.isSoftwareGl);
     this.setupGasStations();
     this.setupMechanicCompounds();
+    this.setupPlayerGarages();
     this.setupBlackMarketAndSafehouseProps();
     this.setupOshodiBRTStations();
     this.setupCommercialBankBranch();
@@ -1217,12 +1251,23 @@ export class ThreeDrivingEngine {
         return x <= 140.0 ? 0.06 : 0.10;
       }
     }
+    // 4l. 6 Purchasable Private Drive-In Garages
+    for (const g of LAGOS_GARAGES) {
+      if (Math.abs(z - g.z) <= 13) {
+        const isLeft = g.side === 'LEFT';
+        const minGX = isLeft ? g.roadCenterX + 13.0 : g.roadCenterX - 27.5;
+        const maxGX = isLeft ? g.roadCenterX + 27.5 : g.roadCenterX - 13.0;
+        if (x >= minGX && x <= maxGX) {
+          return 0.028;
+        }
+      }
+    }
     // 5. Small Street branching districts (Y = 0.028)
     if (findSmallStreetDistrictAt(x, z)) {
       return 0.028;
     }
-    // 5b. MMIA Airport Express Spur & Terminal Forecourt (-X side, z = 1565..1700)
-    if (x <= -13.5 && x >= -146 && z >= 1565 && z <= 1700) {
+    // 5b. MMIA Airport Express Spur, Parking Lots & Terminal Forecourt (-X side, z = 1525..1724)
+    if (x <= -13.5 && x >= -146.5 && z >= 1525 && z <= 1724) {
       return 0.028;
     }
     // 5b2. Parallel Market Shortcut Corridors (Oshodi Market & Yaba Backstreet)
@@ -1413,8 +1458,8 @@ export class ThreeDrivingEngine {
     if (x <= -16.8 && x >= -27.4 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 12.5) {
       return 0.04;
     }
-    // 5d. MMIA Airport Terminal covered departures curb (-153.5 <= x <= -141.5, 1577 <= z <= 1695)
-    if (x <= -141.5 && x >= -153.5 && z >= 1577 && z <= 1695) {
+    // 5d. MMIA Airport Terminal covered departures & domestic curbs (-154 <= x <= -142, 1532 <= z <= 1712)
+    if (x <= -142.0 && x >= -154.0 && z >= 1532 && z <= 1712) {
       return 0.22;
     }
     // 6. Junction Bus Stop Shelters raised boarding platforms (|x - xOffset| = 14.0..18.4, top Y = 0.22)
@@ -1529,7 +1574,13 @@ export class ThreeDrivingEngine {
         (side === 'R' && (Math.abs(z - 96) <= 46 || Math.abs(z - 1830) <= 46)) ||
         (side === 'L' && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 22) ||
         (side === 'L' && Math.abs(z - LOUNGE_LOCATION_METERS) <= 21) ||
-        (side === 'R' && z >= 1588 && z <= 1702) ||
+        (side === 'R' && z >= 1566 && z <= 1714) ||
+        LAGOS_GARAGES.some(
+          (g) =>
+            g.roadCenterX === 0 &&
+            ((g.side === 'RIGHT' && side === 'R') || (g.side === 'LEFT' && side === 'L')) &&
+            Math.abs(z - g.z) <= 13
+        ) ||
         (side === 'R' && z >= 1712 && z <= 2148) ||
         (side === 'R' && z >= 2948 && z <= 3472) ||
         (side === 'R' && Math.abs(z - 600) <= 16) ||
@@ -1629,6 +1680,7 @@ export class ThreeDrivingEngine {
 
   public resetPlayerAt(targetX: number, targetZ: number, headingYaw: number = 0) {
     if (!this.busRoot) return;
+    this.busRoot.visible = true;
     const safeX = Number.isFinite(targetX) ? targetX : -19.5;
     const safeZ = Number.isFinite(targetZ) ? targetZ : 0;
     const safeYaw = Number.isFinite(headingYaw) ? headingYaw : 0;
@@ -1645,6 +1697,12 @@ export class ThreeDrivingEngine {
     }
     if (this.roadManager) {
       this.roadManager.update(safeX, safeZ, 0.016);
+    }
+  }
+
+  public setActiveVehicleParkedInGarage(parked: boolean) {
+    if (this.busRoot) {
+      this.busRoot.visible = !parked;
     }
   }
 
@@ -1792,9 +1850,16 @@ export class ThreeDrivingEngine {
     if (z >= 484 && z <= 556) {
       maxX = Math.max(maxX, 20.8);
     }
-    // 6a. MMIA Airport Express Spur & Terminal Forecourt (z = 1565..1700 on Right -X side)
-    if (z >= 1565 && z <= 1700) {
-      minX = Math.min(minX, -141.5);
+    // 6a. MMIA Airport Express Spur, Parking Lots & Terminal Forecourt (z = 1550..1722 on Right -X side)
+    if (z >= 1550 && z <= 1722) {
+      minX = Math.min(minX, -142.2);
+    }
+    // 6a2. Mainland Purchasable Drive-In Garages
+    for (const g of LAGOS_GARAGES) {
+      if (g.roadCenterX === 0 && Math.abs(z - g.z) <= 13) {
+        if (g.side === 'RIGHT') minX = Math.min(minX, -26.2);
+        else maxX = Math.max(maxX, 26.2);
+      }
     }
     // 6b. Oshodi Central Market Shortcut Corridor (z = 1710..2150 on Right -X side, laneCenterX = -22.5)
     if (z >= 1710 && z <= 2150) {
@@ -1912,9 +1977,13 @@ export class ThreeDrivingEngine {
         Math.abs(z - 6680) <= 36 || Math.abs(z - 7580) <= 36 || Math.abs(z - 9080) <= 36;
       const nearWestIslandMech = Math.abs(z - 6960) <= 25;
       const nearEastIslandMech = Math.abs(z - 8760) <= 25;
+      const nearWestIslandGarage = Math.abs(z - 8900) <= 13;
+      const nearEastIslandGarage = Math.abs(z - 6565) <= 13;
       const nearMuiloxClub = Math.abs(z - MUILOX_CLUB_LOCATION.z) <= 22;
       if (nearWestIslandMech) {
         minX = Math.min(minX, 60.5);
+      } else if (nearWestIslandGarage) {
+        minX = Math.min(minX, 61.5);
       } else if (nearWestIslandGas) {
         minX = Math.min(minX, 65.8);
       }
@@ -1927,7 +1996,7 @@ export class ThreeDrivingEngine {
           ? 130.0
           : nearIslandBeachPark
           ? 128.5
-          : nearEastIslandMech
+          : nearEastIslandMech || nearEastIslandGarage
           ? 115.5
           : nearIslandShopOrBank
           ? 115.2
@@ -2097,48 +2166,59 @@ export class ThreeDrivingEngine {
           collisionMsg = res2d.msg;
         }
       } else {
-        // 2.6 MMIA Airport Spur & Departures Terminal Forecourt Containment (z = 1565..1702, x < -13.2)
+        // 2.6 MMIA Airport Spur, Parking Lots & Departures Terminal Forecourt Containment (z = 1550..1722, x < -13.2)
       const inAirportZone =
-        (targetX < -13.2 && targetZ >= 1565 && targetZ <= 1702) ||
-        (this.lastBusPosX < -13.2 && this.lastBusPosZ >= 1565 && this.lastBusPosZ <= 1702);
+        (targetX < -13.2 && targetZ >= 1550 && targetZ <= 1722) ||
+        (this.lastBusPosX < -13.2 && this.lastBusPosZ >= 1550 && this.lastBusPosZ <= 1722);
 
       if (inAirportZone) {
-        if (newX > -94) {
-          // Spur Boulevard Throat connecting expressway (-13.5) to Terminal Loop (-94)
-          if (newZ < 1602) {
-            newZ = 1602;
+        if (newX > -46) {
+          // Airport Access Road Throat connecting expressway (-13.5) to Terminal Loop (-46)
+          if (newZ < 1580) {
+            newZ = 1580;
             collided = true;
-            collisionMsg = '🛫 Airport Spur curb! Stay on the MMIA Airport Boulevard!';
-          } else if (newZ > 1688) {
-            newZ = 1688;
+            collisionMsg = '🛫 Airport Access Road curb! Stay on the MMIA Airport Loop!';
+          } else if (newZ > 1698) {
+            newZ = 1698;
             collided = true;
-            collisionMsg = '🛫 Airport Spur curb! Stay on the MMIA Airport Boulevard!';
+            collisionMsg = '🛫 Airport Access Road curb! Stay on the MMIA Airport Loop!';
           }
-          // Center landscaped palm median (x = -86..-24, z = 1641..1649)
-          if (newX < -24 && newX > -86 && newZ > 1641 && newZ < 1649) {
-            if (Math.abs(this.lastBusPosZ - 1645) >= 3.5) {
-              newZ = this.lastBusPosZ >= 1645 ? 1649 : 1641;
+          // Center landscaped palm median (x = -44..-24, z = 1628..1650)
+          if (newX < -24 && newX > -44 && newZ > 1628 && newZ < 1650) {
+            if (Math.abs(this.lastBusPosZ - 1639) >= 7.5) {
+              newZ = this.lastBusPosZ >= 1639 ? 1650 : 1628;
             } else {
-              newX = this.lastBusPosX >= -55 ? -24 : -86;
+              newX = this.lastBusPosX >= -34 ? -24 : -44;
             }
             collided = true;
             collisionMsg = '🌴 Airport Boulevard median curb!';
           }
         } else {
-          // Terminal Forecourt Plaza (-141.5 <= x <= -94, 1572 <= z <= 1696)
-          if (newX < -141.5) {
-            newX = -141.5;
+          // Terminal Forecourt Drop-Off Lane & Parking Lots (-141.8 <= x <= -46, 1554 <= z <= 1716)
+          if (newX < -141.8) {
+            newX = -141.8;
             collided = true;
-            collisionMsg = '✈️ MMIA International Terminal Forecourt curb!';
+            collisionMsg = '✈️ MMIA Terminal Drop-Off curb!';
           }
-          if (newZ < 1572) {
-            newZ = 1572;
+          if (newZ < 1554) {
+            newZ = 1554;
             collided = true;
-            collisionMsg = '🛫 Airport Terminal South Runway Security Fence!';
-          } else if (newZ > 1696) {
-            newZ = 1696;
+            collisionMsg = '🛫 Airport South Perimeter Fence!';
+          } else if (newZ > 1716) {
+            newZ = 1716;
             collided = true;
-            collisionMsg = '🛫 Airport Terminal North Apron Fence!';
+            collisionMsg = '🛫 Airport North Perimeter Fence!';
+          }
+          // Central Fountain Plaza Island (circular curb at x = -96, z = 1638, r = 13.5m) — leaves Drop-Off Lane (-141..-115) & Parking Lots wide open!
+          const fDx = newX - (-96);
+          const fDz = newZ - 1638;
+          const fDist = Math.hypot(fDx, fDz);
+          if (fDist < 13.5) {
+            const push = 13.5 / Math.max(0.01, fDist);
+            newX = -96 + fDx * push;
+            newZ = 1638 + fDz * push;
+            collided = true;
+            collisionMsg = '⛲ MMIA Fountain Plaza island curb!';
           }
         }
       } else {
@@ -2491,6 +2571,19 @@ export class ThreeDrivingEngine {
           specialty: zone.specialty,
           compoundZ: zone.compoundZ,
         };
+      }
+    }
+    return null;
+  }
+
+  public getIntersectingGarageZone(): {
+    garage: LagosGarageSpec;
+  } | null {
+    if (!this.busRoot) return null;
+    this._tmpBox3.setFromCenterAndSize(this.busRoot.position, this._tmpBoxSize);
+    for (const gz of this.garageZones) {
+      if (gz.box.intersectsBox(this._tmpBox3)) {
+        return { garage: gz.garage };
       }
     }
     return null;
@@ -7354,25 +7447,36 @@ export class ThreeDrivingEngine {
   }
 
   /**
-   * MMIA IKEJA AIRPORT EXPRESS SPUR, TERMINAL FORECOURT & ANIMATED RUNWAY PLANES
-   * Branches cleanly off the Right (-X) side at z = 1595..1695 between Ladipo and Oshodi,
-   * with Runway 18R/36L + ATC Control Tower + 3 animated commercial airliners taking off & landing!
+   * MMIA IKEJA AIRPORT — DRIVABLE 3D TERMINAL FORECOURT, PARKING LOTS, FOUNTAIN PLAZA & AIRSIDE RUNWAY 09/27
+   * Branches cleanly off the Right (-X) side at z = 1580..1698 with:
+   * - Airport Access Road throat & landscaped palm median + FAAN Gate Arch
+   * - Connected Drop-Off Lane past the green-trimmed wave-roof Terminal ("LAGOS ◆ MURTALA MUHAMMED INTERNATIONAL AIRPORT ◆ LOS")
+   * - Illuminated DEPARTURES / ARRIVALS LED Flight Boards (Port Harcourt PHC, Accra ACC, Kumasi KMS, Tema ACC) & glowing drop-off ring
+   * - Central Circular Blue Fountain Plaza, Nigerian/FAAN flags, palm trees & Left/Right angled Parking Lots
+   * - 5 Jet Bridges/Gates with parked airliners, South Private Jet Apron (P1-P6), North Twin Helipads + Hangar + 3 Fuel Tanks, ATC Tower & Runway 09/27
+   * - 4 Looping AI Airport Vehicles (Taxis, SUV, Shuttle Bus) sharing the terminal drop-off loop!
    */
   private buildAirportCorridorAndPlanes() {
     this.airportPlanes = [];
+    this.airportLoopTraffic = [];
     const airportGroup = new THREE.Group();
     this.airportSpurGroup = airportGroup;
 
     const asphaltTex = createAsphaltTexture();
     const curbTex = createCurbTexture();
     const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.84, metalness: 0.06 });
-    const runwayMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88, metalness: 0.08 });
-    const apronMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const darkAsphaltMat = new THREE.MeshStandardMaterial({ color: 0x161b24, roughness: 0.88, metalness: 0.05 });
+    const runwayMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.88, metalness: 0.08 });
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.84 });
+    const plazaStoneMat = new THREE.MeshStandardMaterial({ color: 0xd6d3c9, roughness: 0.82 });
     const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.78 });
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.92 });
     const whitePaintMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
     const yellowPaintMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const blueBayMat = new THREE.MeshBasicMaterial({ color: 0x1d4ed8 });
     const greenGuideMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.35 });
+    const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.55, roughness: 0.4 });
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       metalness: 0.35,
@@ -7380,8 +7484,111 @@ export class ThreeDrivingEngine {
       transparent: true,
       opacity: 0.68,
     });
-    const terminalWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 });
+    const terminalWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.38 });
+    const roofWaveMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.32, metalness: 0.28 });
+    const roofTrimGreenMat = new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.4, metalness: 0.18 });
     const roofCanopyMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.55, roughness: 0.3 });
+
+    const makeAirportBoardTex = (title: string, badgeBg: string, rows: Array<[string, string, string, string, string]>) => {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#090d16';
+        ctx.fillRect(0, 0, 512, 256);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(4, 4, 504, 248);
+
+        ctx.fillStyle = badgeBg;
+        ctx.fillRect(8, 8, 496, 46);
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(title, 20, 40);
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 22px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText('13:53', 492, 39);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = 'bold 13px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('TIME   FLIGHT       TO                    GATE  REMARKS', 18, 72);
+
+        rows.forEach((r, idx) => {
+          const y = 104 + idx * 36;
+          ctx.fillStyle = idx % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.01)';
+          ctx.fillRect(12, y - 22, 488, 30);
+          ctx.fillStyle = '#facc15';
+          ctx.font = 'bold 18px monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText(r[0], 18, y);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = 'bold 14px monospace';
+          ctx.fillText(r[1], 80, y);
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = 'bold 18px sans-serif';
+          ctx.fillText(r[2], 168, y);
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 18px monospace';
+          ctx.fillText(r[3], 376, y);
+          ctx.fillStyle = r[4].includes('BOARD') || r[4].includes('OPEN') ? '#4ade80' : '#facc15';
+          ctx.font = 'bold 13px sans-serif';
+          ctx.fillText(r[4], 408, y);
+        });
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const makeTerminalBannerTex = () => {
+      const c = document.createElement('canvas');
+      c.width = 1024;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#064e3b';
+        ctx.fillRect(0, 0, 1024, 128);
+        ctx.fillStyle = '#eab308';
+        ctx.fillRect(0, 0, 1024, 8);
+        ctx.fillRect(0, 120, 1024, 8);
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 34px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('LAGOS  ◆', 34, 76);
+        ctx.textAlign = 'right';
+        ctx.fillText('◆  LOS', 990, 76);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 40px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('MURTALA MUHAMMED INTERNATIONAL AIRPORT', 512, 78);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const makeRunwayNumTex = (numStr: string) => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 150px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(numStr, 128, 134);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
 
     // 1. Expressway Overhead Gantry Sign just ahead of Airport Exit (z = 1582)
     const gantryTex = createAirportGantrySignTexture(
@@ -7403,161 +7610,480 @@ export class ThreeDrivingEngine {
       airportGroup.add(col);
     });
 
-    // 2. Airport Boulevard Spur Throat (-13.5 >= x >= -96, 1600 <= z <= 1690)
-    const spurRoad = new THREE.Mesh(new THREE.PlaneGeometry(84, 92), roadMat);
-    spurRoad.rotation.x = -Math.PI / 2;
-    spurRoad.position.set(-55, 0.028, 1645);
-    airportGroup.add(spurRoad);
+    // 2. Drivable Airport Ground Deck (Throat + Forecourt + Parking Lots: x = -142.5..-13.5, z = 1525..1722)
+    const airportThroatRoad = new THREE.Mesh(new THREE.PlaneGeometry(34, 122), roadMat);
+    airportThroatRoad.rotation.x = -Math.PI / 2;
+    airportThroatRoad.position.set(-30, 0.026, 1639);
+    airportGroup.add(airportThroatRoad);
 
-    // Painted directional lane dashes + approach yellow lines along spur
-    for (let x = -22; x >= -88; x -= 8) {
-      const dashN = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.2), whitePaintMat);
-      dashN.rotation.x = -Math.PI / 2;
-      dashN.position.set(x, 0.036, 1668);
-      const dashS = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.2), whitePaintMat);
-      dashS.rotation.x = -Math.PI / 2;
-      dashS.position.set(x, 0.036, 1622);
-      airportGroup.add(dashN, dashS);
-    }
+    const forecourtAsphalt = new THREE.Mesh(new THREE.PlaneGeometry(98, 174), darkAsphaltMat);
+    forecourtAsphalt.rotation.x = -Math.PI / 2;
+    forecourtAsphalt.position.set(-95, 0.027, 1635);
+    airportGroup.add(forecourtAsphalt);
 
-    // Center landscaped median with palm lights (x = -86..-24, z = 1641..1649)
-    const median = new THREE.Mesh(new THREE.BoxGeometry(62, 0.28, 7.6), curbMat);
-    median.position.set(-55, 0.14, 1645);
+    // Outer landscaped grass aprons flanking the throat
+    const southGrass = new THREE.Mesh(new THREE.PlaneGeometry(36, 56), grassMat);
+    southGrass.rotation.x = -Math.PI / 2;
+    southGrass.position.set(-32, 0.018, 1552);
+    const northGrass = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), grassMat);
+    northGrass.rotation.x = -Math.PI / 2;
+    northGrass.position.set(-32, 0.018, 1718);
+    airportGroup.add(southGrass, northGrass);
+
+    // Throat center landscaped palm median (x = -44..-24, z = 1629..1649) matching collision bounds
+    const median = new THREE.Mesh(new THREE.BoxGeometry(20, 0.28, 18), curbMat);
+    median.position.set(-34, 0.14, 1639);
     airportGroup.add(median);
-    this.ensureSharedRoadLightingResources();
-    for (let lx = -82; lx <= -28; lx += 13.5) {
-      const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 10.2, 8), steelMat);
-      lampPost.position.set(lx, 5.1, 1645);
-      const lampHead = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.16, 0.65), this.nightRoadLampBulbMats[0]);
-      lampHead.position.set(lx, 10.25, 1645);
-      airportGroup.add(lampPost, lampHead);
 
-      // Night light pools across both Inbound & Outbound Airport Spur carriageways
-      [1622, 1668].forEach((cz) => {
+    // North & South Access Road Curbs + Airport Entrance Gate Arch (at x = -22, well above tall buses)
+    [1579.2, 1698.8].forEach((cz) => {
+      const spurCurb = new THREE.Mesh(new THREE.BoxGeometry(34, 0.34, 1.4), curbMat);
+      spurCurb.position.set(-30, 0.17, cz);
+      airportGroup.add(spurCurb);
+    });
+    const gateArchTex = createAirportGantrySignTexture(
+      'FAAN • MURTALA MUHAMMED INTL AIRPORT',
+      'DEPARTURES · ARRIVALS · PARKING LOTS · ACCESS LOOP'
+    );
+    const gateSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 2.4, 24),
+      new THREE.MeshStandardMaterial({ map: gateArchTex, roughness: 0.25 })
+    );
+    gateSign.position.set(-22, 9.2, 1639);
+    airportGroup.add(gateSign);
+    [1582, 1639, 1696].forEach((gz) => {
+      const gp = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 9.4, 10), steelMat);
+      gp.position.set(-22, 4.7, gz);
+      airportGroup.add(gp);
+    });
+    [1590, 1688].forEach((bz) => {
+      const gDot = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 10), greenGuideMat);
+      gDot.position.set(-14.6, 1.4, bz);
+      airportGroup.add(gDot);
+    });
+
+    // Shared helper to plant crisp Airport Palm Trees (placed outside driving lanes!)
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 });
+    const frondMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72, side: THREE.DoubleSide });
+    const addAirportPalm = (px: number, pz: number, scale = 1.0) => {
+      const palm = new THREE.Group();
+      palm.position.set(px, 0, pz);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * scale, 0.28 * scale, 5.2 * scale, 7), trunkMat);
+      trunk.position.y = 2.6 * scale;
+      palm.add(trunk);
+      for (let f = 0; f < 6; f++) {
+        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.48 * scale, 2.7 * scale, 4), frondMat);
+        const ang = (f / 6) * Math.PI * 2;
+        frond.position.set(Math.cos(ang) * 1.15 * scale, 5.1 * scale, Math.sin(ang) * 1.15 * scale);
+        frond.rotation.z = -Math.cos(ang) * 1.08;
+        frond.rotation.x = Math.sin(ang) * 1.08;
+        palm.add(frond);
+      }
+      airportGroup.add(palm);
+    };
+
+    this.ensureSharedRoadLightingResources();
+    for (let lx = -41; lx <= -26; lx += 14) {
+      const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 9.8, 8), steelMat);
+      lampPost.position.set(lx, 4.9, 1639);
+      const lampHead = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.16, 0.65), this.nightRoadLampBulbMats[0]);
+      lampHead.position.set(lx, 9.85, 1639);
+      airportGroup.add(lampPost, lampHead);
+      [1606, 1672].forEach((cz) => {
         const spurPool = new THREE.Mesh(this.roadLampPoolGeoWide!, this.roadLampPoolMat!);
         spurPool.position.set(lx, 0.048, cz);
         spurPool.visible = this.isNightMode;
         airportGroup.add(spurPool);
         this.nightRoadPoolMeshes.push(spurPool);
       });
-      this.staticStreetLampPositions.push({ x: lx, y: 10.0, z: 1645 });
+      this.staticStreetLampPositions.push({ x: lx, y: 9.8, z: 1639 });
     }
 
-    // North & South Spur Side Curbs + Airport Entrance Arch at x = -22
-    [1600.2, 1689.8].forEach((cz) => {
-      const spurCurb = new THREE.Mesh(new THREE.BoxGeometry(82, 0.34, 1.4), curbMat);
-      spurCurb.position.set(-55, 0.17, cz);
-      airportGroup.add(spurCurb);
-    });
+    // 3. Central Fountain Plaza (x = -96, z = 1638, radius = 13.4m matching vehicle collision pushout)
+    const plazaDisk = new THREE.Mesh(new THREE.CylinderGeometry(13.3, 13.5, 0.24, 32), plazaStoneMat);
+    plazaDisk.position.set(-96, 0.12, 1638);
+    airportGroup.add(plazaDisk);
 
-    const gateArchTex = createAirportGantrySignTexture(
-      'FAAN • MURTALA MUHAMMED INTL AIRPORT',
-      'IKEJA LAGOS · TERMINAL FORECOURT & CARGO ZONE'
+    const fountainRim = new THREE.Mesh(
+      new THREE.CylinderGeometry(8.3, 8.6, 0.55, 28),
+      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45 })
     );
-    const gateSign = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 2.4, 24),
-      new THREE.MeshStandardMaterial({ map: gateArchTex, roughness: 0.25 })
+    fountainRim.position.set(-96, 0.4, 1638);
+    const fountainWater = new THREE.Mesh(
+      new THREE.CylinderGeometry(7.7, 7.7, 0.62, 28),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.15, metalness: 0.35 })
     );
-    gateSign.position.set(-22, 8.6, 1645);
-    airportGroup.add(gateSign);
-    [1602, 1645, 1688].forEach((gz) => {
-      const gp = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 8.8, 10), steelMat);
-      gp.position.set(-22, 4.4, gz);
-      airportGroup.add(gp);
+    fountainWater.position.set(-96, 0.42, 1638);
+    const fountainInnerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(4.6, 0.14, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
+    );
+    fountainInnerRing.rotation.x = Math.PI / 2;
+    fountainInnerRing.position.set(-96, 0.76, 1638);
+    const fountainCore = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.45, 2.2, 14), terminalWallMat);
+    fountainCore.position.set(-96, 1.35, 1638);
+    const fountainPlume = new THREE.Mesh(
+      new THREE.ConeGeometry(0.55, 1.9, 10),
+      new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.78 })
+    );
+    fountainPlume.rotation.x = Math.PI;
+    fountainPlume.position.set(-96, 2.75, 1638);
+    airportGroup.add(fountainRim, fountainWater, fountainInnerRing, fountainCore, fountainPlume);
+
+    // Colored Plaza Welcome Mats + Nigerian & FAAN Flagpoles (inside plaza radius < 13m)
+    [
+      { x: -106.2, z: 1627.5, color: 0xca8a04 },
+      { x: -106.2, z: 1648.5, color: 0xbe123c },
+      { x: -85.8, z: 1627.5, color: 0xa21caf },
+      { x: -85.8, z: 1648.5, color: 0xca8a04 },
+    ].forEach((matSpec) => {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.2, 7.2),
+        new THREE.MeshStandardMaterial({ color: matSpec.color, roughness: 0.75 })
+      );
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(matSpec.x, 0.25, matSpec.z);
+      airportGroup.add(m);
     });
 
-    // Green illuminated turnoff beacons along expressway curb throat
-    [1602, 1688].forEach((bz) => {
-      const gDot = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 10), greenGuideMat);
-      gDot.position.set(-14.6, 1.4, bz);
-      airportGroup.add(gDot);
+    [-1629, -1638, -1647].forEach((negZ, idx) => {
+      const fz = -negZ;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 7.2, 8), steelMat);
+      pole.position.set(-84.5, 3.6, fz);
+      const flag = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 1.3, 2.3),
+        new THREE.MeshStandardMaterial({ color: idx === 1 ? 0x1e3a8a : 0x15803d, roughness: 0.6 })
+      );
+      flag.position.set(-84.5, 6.45, fz + 1.15);
+      airportGroup.add(pole, flag);
     });
 
-    // 3. Western Terminal Forecourt Loop (-144 <= x <= -94, 1568 <= z <= 1700)
-    const forecourt = new THREE.Mesh(new THREE.PlaneGeometry(54, 134), roadMat);
-    forecourt.rotation.x = -Math.PI / 2;
-    forecourt.position.set(-119, 0.028, 1634);
-    airportGroup.add(forecourt);
+    [
+      [-85, 1631],
+      [-85, 1645],
+      [-107, 1630],
+      [-107, 1646],
+      [-34, 1632],
+      [-34, 1646],
+      [-48, 1558],
+      [-48, 1713],
+    ].forEach(([px, pz]) => addAirportPalm(px, pz, 0.96));
 
-    // Terminal Curb Sidewalk & Departures Canopy + Concourse Building (x = -142..-164)
-    const termSidewalk = new THREE.Mesh(new THREE.BoxGeometry(12, 0.22, 118), curbMat);
-    termSidewalk.position.set(-147.5, 0.11, 1636);
+    // 4. Drop-Off Lane Markings, Crosswalks & Glowing Pink Drop-Off Zone Ring
+    for (let dz = 1564; dz <= 1708; dz += 7.5) {
+      const laneDash = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 3.6), whitePaintMat);
+      laneDash.rotation.x = -Math.PI / 2;
+      laneDash.position.set(-130.5, 0.036, dz);
+      airportGroup.add(laneDash);
+    }
+    [1596, 1638, 1680].forEach((cz) => {
+      for (let ox = -139; ox <= -122; ox += 2.2) {
+        const zebra = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 4.4), whitePaintMat);
+        zebra.rotation.x = -Math.PI / 2;
+        zebra.position.set(ox, 0.037, cz);
+        airportGroup.add(zebra);
+      }
+    });
+    const dropoffRing = new THREE.Mesh(
+      new THREE.RingGeometry(11.0, 12.6, 36),
+      new THREE.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.42, side: THREE.DoubleSide })
+    );
+    dropoffRing.rotation.x = -Math.PI / 2;
+    dropoffRing.position.set(-124, 0.042, 1638);
+    airportGroup.add(dropoffRing);
+
+    // 5. South & North Angled Parking Lots (x = -110..-52, z = 1564..1612 & 1664..1712)
+    // Cars are placed cleanly inside perimeter rows so driving aisles (-82..-54 & z-aisles) stay unobstructed!
+    const buildParkingLot = (centerZ: number) => {
+      const lotFrame = new THREE.Mesh(new THREE.PlaneGeometry(58, 44), darkAsphaltMat);
+      lotFrame.rotation.x = -Math.PI / 2;
+      lotFrame.position.set(-81, 0.03, centerZ);
+      airportGroup.add(lotFrame);
+
+      // Directional driving aisle arrows
+      [-94, -68].forEach((ax) => {
+        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.2, 3), whitePaintMat);
+        arrow.rotation.x = Math.PI / 2;
+        arrow.rotation.z = ax < -80 ? Math.PI : 0;
+        arrow.position.set(ax, 0.038, centerZ);
+        airportGroup.add(arrow);
+      });
+
+      const carColors = [0xdc2626, 0xeab308, 0x2563eb, 0x16a34a, 0xe2e8f0, 0xf97316, 0x334155];
+      let colorIdx = 0;
+      [-16.5, 16.5].forEach((rowDz) => {
+        const rowZ = centerZ + rowDz;
+        for (let sx = -104; sx <= -58; sx += 5.8) {
+          const isVip = sx >= -64;
+          const bayLine = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 5.2), isVip ? blueBayMat : whitePaintMat);
+          bayLine.rotation.x = -Math.PI / 2;
+          bayLine.position.set(sx - 2.6, 0.038, rowZ);
+          airportGroup.add(bayLine);
+          if (isVip) {
+            const vipFill = new THREE.Mesh(
+              new THREE.PlaneGeometry(4.8, 4.8),
+              new THREE.MeshBasicMaterial({ color: 0x1d4ed8, transparent: true, opacity: 0.45 })
+            );
+            vipFill.rotation.x = -Math.PI / 2;
+            vipFill.position.set(sx, 0.035, rowZ);
+            airportGroup.add(vipFill);
+          }
+          // Populate ~70% of bays with clean parked cars
+          if (colorIdx % 3 !== 2) {
+            const parkedCar = this.createProceduralLuxuryCar(carColors[colorIdx % carColors.length]);
+            parkedCar.scale.setScalar(0.84);
+            parkedCar.position.set(sx, 0.04, rowZ);
+            parkedCar.rotation.y = rowDz < 0 ? 0 : Math.PI;
+            airportGroup.add(parkedCar);
+          }
+          colorIdx++;
+        }
+      });
+    };
+    buildParkingLot(1588);
+    buildParkingLot(1688);
+
+    // 6. Main Terminal Concourse, Curved Green-Trim Canopy, Arrivals/Departures Portals & LED Boards
+    const termSidewalk = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.24, 178), curbMat);
+    termSidewalk.position.set(-148.2, 0.12, 1622);
     airportGroup.add(termSidewalk);
 
-    const termConcourse = new THREE.Mesh(new THREE.BoxGeometry(16, 12.5, 112), terminalWallMat);
-    termConcourse.position.set(-158, 6.25, 1636);
-    const termGlassFacade = new THREE.Mesh(new THREE.BoxGeometry(0.35, 9.2, 104), glassMat);
-    termGlassFacade.position.set(-149.9, 5.2, 1636);
-    const termCanopy = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.45, 96), roofCanopyMat);
-    termCanopy.position.set(-143.5, 5.9, 1636);
-    airportGroup.add(termConcourse, termGlassFacade, termCanopy);
+    const termConcourse = new THREE.Mesh(new THREE.BoxGeometry(26, 12.6, 108), terminalWallMat);
+    termConcourse.position.set(-161, 6.3, 1638);
+    const termGlassFacade = new THREE.Mesh(new THREE.BoxGeometry(0.4, 9.6, 102), glassMat);
+    termGlassFacade.position.set(-147.8, 5.0, 1638);
+    airportGroup.add(termConcourse, termGlassFacade);
 
-    for (let pz = 1594; pz <= 1678; pz += 14) {
-      const tPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 5.8, 10), steelMat);
-      tPillar.position.set(-139.2, 2.9, pz);
+    // Curved overhanging airport roof canopy with signature dark green trim fascia
+    const roofCanopyBase = new THREE.Mesh(new THREE.BoxGeometry(36, 0.9, 114), roofWaveMat);
+    roofCanopyBase.position.set(-157, 13.0, 1638);
+    const roofWaveRidge1 = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 114, 12), roofWaveMat);
+    roofWaveRidge1.rotation.x = Math.PI / 2;
+    roofWaveRidge1.position.set(-144, 13.3, 1638);
+    const roofWaveRidge2 = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 114, 12), roofWaveMat);
+    roofWaveRidge2.rotation.x = Math.PI / 2;
+    roofWaveRidge2.position.set(-157, 13.45, 1638);
+    const greenFasciaTrim = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.9, 114), roofTrimGreenMat);
+    greenFasciaTrim.position.set(-139.0, 12.6, 1638);
+    airportGroup.add(roofCanopyBase, roofWaveRidge1, roofWaveRidge2, greenFasciaTrim);
+
+    const terminalBannerTex = makeTerminalBannerTex();
+    const terminalBanner = new THREE.Mesh(
+      new THREE.PlaneGeometry(110, 1.65),
+      new THREE.MeshStandardMaterial({
+        map: terminalBannerTex,
+        emissive: 0xffffff,
+        emissiveMap: terminalBannerTex,
+        emissiveIntensity: 0.42,
+        roughness: 0.25,
+      })
+    );
+    terminalBanner.rotation.y = Math.PI / 2;
+    terminalBanner.position.set(-138.68, 12.6, 1638);
+    airportGroup.add(terminalBanner);
+
+    // Structural V-pillars supporting overhanging terminal canopy (on sidewalk x = -142.8, completely out of road!)
+    for (let pz = 1592; pz <= 1684; pz += 23) {
+      const tPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 12.4, 10), steelMat);
+      tPillar.position.set(-143.0, 6.2, pz);
       airportGroup.add(tPillar);
     }
 
+    // Illuminated ARRIVALS (Blue) & DEPARTURES (Green) Portal Canopies + Huge Flight Information Boards
+    const arrBadgeTex = createSignboardTexture('ARRIVALS', 'Baggage Claim · Taxis', '#1d4ed8');
+    const arrPortal = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 1.35, 11),
+      new THREE.MeshStandardMaterial({ map: arrBadgeTex, roughness: 0.25 })
+    );
+    arrPortal.position.set(-146.5, 4.4, 1612);
+    const depBadgeTex = createSignboardTexture('DEPARTURES', 'International Check-In', '#15803d');
+    const depPortal = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 1.35, 11),
+      new THREE.MeshStandardMaterial({ map: depBadgeTex, roughness: 0.25 })
+    );
+    depPortal.position.set(-146.5, 4.4, 1662);
+    airportGroup.add(arrPortal, depPortal);
+
+    const departuresBoardTex = makeAirportBoardTex('DEPARTURES', '#064e3b', [
+      ['13:00', 'VATAR 582', 'PORT HARCOURT PHC', '2', 'DEPARTED'],
+      ['13:35', 'VATAR 033', 'ACCRA ACC', '5', 'BOARDING'],
+      ['14:10', 'VATAR 408', 'KUMASI KMS', '3', 'GATE OPEN'],
+      ['14:30', 'VATAR 741', 'TEMA ACC', '1', 'ON TIME'],
+    ]);
+    const arrivalsBoardTex = makeAirportBoardTex('ARRIVALS', '#1e3a8a', [
+      ['13:15', 'VATAR 210', 'LONDON LHR', '4', 'LANDED'],
+      ['13:45', 'VATAR 104', 'ABUJA ABV', '1', 'BAGGAGE'],
+      ['14:05', 'VATAR 619', 'ACCRA ACC', '3', 'ON TIME'],
+      ['14:40', 'VATAR 802', 'DOHA DOH', '5', 'APPROACH'],
+    ]);
+    const depBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 5.2, 11.4),
+      new THREE.MeshStandardMaterial({
+        map: departuresBoardTex,
+        emissive: 0xffffff,
+        emissiveMap: departuresBoardTex,
+        emissiveIntensity: 0.55,
+        roughness: 0.2,
+      })
+    );
+    depBoard.position.set(-143.2, 6.0, 1647);
+    const arrBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 5.2, 11.4),
+      new THREE.MeshStandardMaterial({
+        map: arrivalsBoardTex,
+        emissive: 0xffffff,
+        emissiveMap: arrivalsBoardTex,
+        emissiveIntensity: 0.55,
+        roughness: 0.2,
+      })
+    );
+    arrBoard.position.set(-143.2, 6.0, 1624);
+    airportGroup.add(depBoard, arrBoard);
+
+    // Domestic / VIP Wing (South of Main Terminal: z = 1532..1578)
+    const domWing = new THREE.Mesh(new THREE.BoxGeometry(24, 9.2, 42), terminalWallMat);
+    domWing.position.set(-160, 4.6, 1554);
+    const domRoof = new THREE.Mesh(new THREE.BoxGeometry(28, 1.0, 44), roofWaveMat);
+    domRoof.position.set(-158, 9.6, 1554);
+    const domSignTex = createSignboardTexture('DOMESTIC & VIP WING', 'Abuja · Enugu · Port Harcourt', '#0369a1');
+    const domSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 1.4, 24),
+      new THREE.MeshStandardMaterial({ map: domSignTex, roughness: 0.25 })
+    );
+    domSign.position.set(-144.2, 7.8, 1554);
+    airportGroup.add(domWing, domRoof, domSign);
+
     // Airport Terminal Forecourt Floodlights
-    [1586, 1618, 1650, 1682].forEach((fz) => {
-      this.addStreetLampFixture(airportGroup, -138.0, 0.028, fz, 1, -130.0, fz, true, { x: -130.0, y: 10.0, z: fz });
-      this.addStreetLampFixture(airportGroup, -98.0, 0.028, fz, -1, -106.0, fz, true, { x: -106.0, y: 10.0, z: fz });
+    [1578, 1612, 1658, 1694].forEach((fz) => {
+      this.addStreetLampFixture(airportGroup, -141.0, 0.028, fz, 1, -132.0, fz, true, { x: -132.0, y: 10.0, z: fz });
+      this.addStreetLampFixture(airportGroup, -108.0, 0.028, fz, -1, -114.0, fz, true, { x: -114.0, y: 10.0, z: fz });
     });
 
-    const fasciaTex = createAirportGantrySignTexture(
-      'MMIA LAGOS • INTL DEPARTURES',
-      'CHECK-IN HALLS 1-4 · ARRIVALS LOUNGE · IKJ AIRPORT'
-    );
-    const termFascia = new THREE.Mesh(
-      new THREE.BoxGeometry(0.35, 1.8, 34),
-      new THREE.MeshStandardMaterial({ map: fasciaTex, roughness: 0.22 })
-    );
-    termFascia.position.set(-137.7, 6.35, 1645);
-    airportGroup.add(termFascia);
-
-    // 4. MMIA Runway 18R / 36L (x = -225, z = 250..2200) — Visible across Ikeja–Oshodi horizon!
-    const runwayLen = 1950;
-    const runwayCenterZ = 1225;
-    const runwayDeck = new THREE.Mesh(new THREE.PlaneGeometry(42, runwayLen), runwayMat);
-    runwayDeck.rotation.x = -Math.PI / 2;
-    runwayDeck.position.set(-225, 0.04, runwayCenterZ);
-    airportGroup.add(runwayDeck);
-
-    const apronDeck = new THREE.Mesh(new THREE.PlaneGeometry(52, 1380), apronMat);
+    // 7. Airside Apron, 5 Jet Bridges/Airliners, South Private Jet Apron (P1-P6), North Helipads + Hangar + 3 Fuel Tanks
+    const apronDeck = new THREE.Mesh(new THREE.PlaneGeometry(76, 460), apronMat);
     apronDeck.rotation.x = -Math.PI / 2;
-    apronDeck.position.set(-182, 0.032, 1180);
+    apronDeck.position.set(-196, 0.032, 1630);
     airportGroup.add(apronDeck);
 
-    // Runway Centerline & Threshold Piano Keys
-    for (let rz = 320; rz <= 2130; rz += 28) {
-      const rDash = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 14), whitePaintMat);
+    // North Hangar & 3 White Aviation Fuel Tanks (z = 1742..1782)
+    const northHangar = new THREE.Mesh(
+      new THREE.CylinderGeometry(13.5, 13.5, 34, 14, 1, false, 0, Math.PI),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5, metalness: 0.35 })
+    );
+    northHangar.rotation.z = Math.PI / 2;
+    northHangar.rotation.y = Math.PI / 2;
+    northHangar.position.set(-152, 0.05, 1756);
+    airportGroup.add(northHangar);
+
+    [-106, -93, -80].forEach((tx) => {
+      const tank = new THREE.Mesh(
+        new THREE.CylinderGeometry(4.4, 4.4, 5.2, 16),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35 })
+      );
+      tank.position.set(tx, 2.6, 1748);
+      const tankCap = new THREE.Mesh(
+        new THREE.TorusGeometry(4.35, 0.14, 8, 20),
+        darkSteelMat
+      );
+      tankCap.rotation.x = Math.PI / 2;
+      tankCap.position.set(tx, 5.2, 1748);
+      airportGroup.add(tank, tankCap);
+    });
+
+    // North Twin Helipads ('H') + 2 Parked Helicopters
+    [1738, 1776].forEach((hz, idx) => {
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), runwayMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(-192, 0.05, hz);
+      const padRing = new THREE.Mesh(new THREE.RingGeometry(8.5, 9.3, 28), yellowPaintMat);
+      padRing.rotation.x = -Math.PI / 2;
+      padRing.position.set(-192, 0.06, hz);
+      const hBarL = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 7.5), yellowPaintMat);
+      hBarL.rotation.x = -Math.PI / 2;
+      hBarL.position.set(-194.2, 0.065, hz);
+      const hBarR = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 7.5), yellowPaintMat);
+      hBarR.rotation.x = -Math.PI / 2;
+      hBarR.position.set(-189.8, 0.065, hz);
+      const hCross = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 1.1), yellowPaintMat);
+      hCross.rotation.x = -Math.PI / 2;
+      hCross.position.set(-192, 0.065, hz);
+      airportGroup.add(pad, padRing, hBarL, hBarR, hCross);
+
+      const heli = new THREE.Group();
+      heli.position.set(-192, 0.08, hz);
+      heli.rotation.y = idx === 0 ? 0.35 : -0.4;
+      const hFuse = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 2.2, 6.4),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.4 })
+      );
+      hFuse.position.y = 1.6;
+      const hTail = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.65, 5.4), darkSteelMat);
+      hTail.position.set(0, 1.9, -5.2);
+      const hRotor = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.1, 0.32), darkSteelMat);
+      hRotor.position.set(0, 3.05, 0);
+      const hRotor2 = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 10.5), darkSteelMat);
+      hRotor2.position.set(0, 3.05, 0);
+      heli.add(hFuse, hTail, hRotor, hRotor2);
+      airportGroup.add(heli);
+    });
+
+    // 8. Runway 09 / 27 (x = -244, z = 280..2200)
+    const runwayLen = 1920;
+    const runwayCenterZ = 1240;
+    const runwayDeck = new THREE.Mesh(new THREE.PlaneGeometry(42, runwayLen), runwayMat);
+    runwayDeck.rotation.x = -Math.PI / 2;
+    runwayDeck.position.set(-244, 0.04, runwayCenterZ);
+    airportGroup.add(runwayDeck);
+
+    // Taxiways linking Apron (-196) to Runway (-244)
+    [1460, 1638, 1815].forEach((tz) => {
+      const taxiway = new THREE.Mesh(new THREE.PlaneGeometry(54, 14), runwayMat);
+      taxiway.rotation.x = -Math.PI / 2;
+      taxiway.position.set(-216, 0.036, tz);
+      const taxiYellow = new THREE.Mesh(new THREE.PlaneGeometry(44, 0.45), yellowPaintMat);
+      taxiYellow.rotation.x = -Math.PI / 2;
+      taxiYellow.position.set(-216, 0.05, tz);
+      airportGroup.add(taxiway, taxiYellow);
+    });
+
+    for (let rz = 350; rz <= 2120; rz += 28) {
+      const rDash = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 14), whitePaintMat);
       rDash.rotation.x = -Math.PI / 2;
-      rDash.position.set(-225, 0.06, rz);
+      rDash.position.set(-244, 0.06, rz);
       airportGroup.add(rDash);
     }
-    [290, 2160].forEach((tz) => {
+    const num09Tex = makeRunwayNumTex('09');
+    const num27Tex = makeRunwayNumTex('27');
+    [
+      { z: 335, tex: num09Tex, rotZ: 0 },
+      { z: 2145, tex: num27Tex, rotZ: Math.PI },
+    ].forEach((rNum) => {
+      const nPlate = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshBasicMaterial({ map: rNum.tex }));
+      nPlate.rotation.x = -Math.PI / 2;
+      nPlate.rotation.z = rNum.rotZ;
+      nPlate.position.set(-244, 0.065, rNum.z);
+      airportGroup.add(nPlate);
       for (let kx = -15; kx <= 15; kx += 5) {
         const key = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 18), whitePaintMat);
         key.rotation.x = -Math.PI / 2;
-        key.position.set(-225 + kx, 0.06, tz);
+        key.position.set(-244 + kx, 0.06, rNum.z + (rNum.z < 1000 ? -24 : 24));
         airportGroup.add(key);
       }
     });
-    // Runway edge lights
-    for (let lz = 280; lz <= 2170; lz += 60) {
-      [-205, -245].forEach((lx) => {
+    for (let lz = 300; lz <= 2180; lz += 60) {
+      [-224, -264].forEach((lx) => {
         const eLight = new THREE.Mesh(
           new THREE.BoxGeometry(0.65, 0.35, 0.65),
-          lz < 420 || lz > 2030 ? yellowPaintMat : whitePaintMat
+          lz < 440 || lz > 2040 ? yellowPaintMat : whitePaintMat
         );
         eLight.position.set(lx, 0.18, lz);
         airportGroup.add(eLight);
       });
     }
 
-    // 5. Air Traffic Control (ATC) Tower at (-178, z = 1480)
+    // 9. Air Traffic Control (ATC) Tower at (-166, z = 1492)
     const towerGroup = new THREE.Group();
-    towerGroup.position.set(-178, 0, 1480);
+    towerGroup.position.set(-166, 0, 1492);
     const towerShaft = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.4, 34, 10), terminalWallMat);
     towerShaft.position.y = 17;
     const towerCollar = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 3.6, 3.4, 10), steelMat);
@@ -7582,34 +8108,18 @@ export class ThreeDrivingEngine {
     this.airportBeaconLight = beaconMesh;
     airportGroup.add(towerGroup);
 
-    // 6. Airport Hangars & Static Parked Jets on Apron (x = -182)
-    [820, 1220].forEach((hz) => {
-      const hangar = new THREE.Mesh(
-        new THREE.BoxGeometry(22, 11, 34),
-        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55 })
-      );
-      hangar.position.set(-178, 5.5, hz);
-      const hangarRoof = new THREE.Mesh(
-        new THREE.BoxGeometry(23, 1.4, 35),
-        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 })
-      );
-      hangarRoof.position.set(-178, 11.4, hz);
-      airportGroup.add(hangar, hangarRoof);
-    });
-
     // Helper to build a sleek 3D Commercial Jetliner (nose pointing +Z)
-    const buildJetliner = (liveryHex: number) => {
+    const buildJetliner = (liveryHex: number, fuseHex = 0xf8fafc) => {
       const outer = new THREE.Group();
       const pitchNode = new THREE.Group();
       outer.add(pitchNode);
 
-      const fuseMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.22, metalness: 0.2 });
+      const fuseMat = new THREE.MeshStandardMaterial({ color: fuseHex, roughness: 0.22, metalness: 0.2 });
       const liveryMat = new THREE.MeshStandardMaterial({ color: liveryHex, roughness: 0.28, metalness: 0.2 });
-      const wingMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.35 });
+      const wingMat = new THREE.MeshStandardMaterial({ color: fuseHex === 0x0f172a ? 0x1e293b : 0xcbd5e1, roughness: 0.35, metalness: 0.35 });
       const engineMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.25 });
       const cockpitMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1 });
 
-      // Fuselage Cylinder + Nose Cone + Tail Taper (aligned along Z)
       const bodyGeo = new THREE.CylinderGeometry(1.75, 1.75, 22, 16);
       bodyGeo.rotateX(Math.PI / 2);
       const body = new THREE.Mesh(bodyGeo, fuseMat);
@@ -7626,7 +8136,6 @@ export class ThreeDrivingEngine {
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.56, 0.55, 20.5), liveryMat);
       stripe.position.set(0, 2.2, 0);
 
-      // Swept Main Wings
       const wingL = new THREE.Mesh(new THREE.BoxGeometry(13.5, 0.32, 3.8), wingMat);
       wingL.position.set(7.2, 1.7, 0.5);
       wingL.rotation.y = -0.34;
@@ -7634,7 +8143,6 @@ export class ThreeDrivingEngine {
       wingR.position.set(-7.2, 1.7, 0.5);
       wingR.rotation.y = 0.34;
 
-      // Twin Underwing Turbofans
       [-5.2, 5.2].forEach((ex) => {
         const nacGeo = new THREE.CylinderGeometry(0.75, 0.68, 3.2, 14);
         nacGeo.rotateX(Math.PI / 2);
@@ -7645,14 +8153,12 @@ export class ThreeDrivingEngine {
         pitchNode.add(nac, intake);
       });
 
-      // Vertical Tail Fin + Horizontal Stabilizers
       const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.32, 5.2, 3.8), liveryMat);
       tailFin.position.set(0, 5.0, -9.8);
       tailFin.rotation.x = -0.32;
       const hStab = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.24, 2.2), wingMat);
       hStab.position.set(0, 2.5, -10.2);
 
-      // Landing lights & wingtip nav strobes (fog: false so horizon jets stay crisp from Oshodi to Ikeja)
       const landLight = new THREE.Mesh(
         new THREE.SphereGeometry(0.58, 8, 8),
         new THREE.MeshBasicMaterial({ color: 0xfffbeb, fog: false })
@@ -7671,7 +8177,6 @@ export class ThreeDrivingEngine {
       const stbdTip = new THREE.Mesh(new THREE.SphereGeometry(0.46, 8, 8), stbdStrobeMat);
       stbdTip.position.set(-13.3, 1.75, -1.6);
 
-      // Landing gear struts
       [-1.8, 1.8].forEach((gx) => {
         const gear = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.4, 8), engineMat);
         gear.position.set(gx, 0.7, -0.5);
@@ -7684,15 +8189,36 @@ export class ThreeDrivingEngine {
       return { outer, pitchNode, strobeMats: [portStrobeMat, stbdStrobeMat] };
     };
 
-    // Static parked jets on apron
-    [1020, 1340].forEach((pz, idx) => {
-      const parked = buildJetliner(idx === 0 ? 0x16a34a : 0x0284c7);
-      parked.outer.position.set(-182, 0, pz);
-      parked.outer.rotation.y = Math.PI * 0.45;
-      airportGroup.add(parked.outer);
+    // 5 Jet Bridges & 5 Commercial Airliners Docked at Gates 1..5 (z = 1592..1684)
+    [1592, 1615, 1638, 1661, 1684].forEach((gz, idx) => {
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(14, 2.2, 2.4), terminalWallMat);
+      bridge.position.set(-180, 4.6, gz);
+      airportGroup.add(bridge);
+
+      const jet = buildJetliner([0x16a34a, 0x0284c7, 0xdc2626, 0xf59e0b, 0x1d4ed8][idx]);
+      jet.outer.scale.setScalar(0.84);
+      jet.outer.position.set(-196, 0.04, gz);
+      jet.outer.rotation.y = Math.PI * 0.5;
+      airportGroup.add(jet.outer);
     });
 
-    // 4 Animated Flying Commercial Airliners (Frequent Takeoffs & Landings visible across Oshodi-Ikeja sky)
+    // South Private Jet Apron (P1-P6: 6 Executive Jets parked cleanly at z = 1485..1560)
+    [
+      { x: -188, z: 1554, black: true },
+      { x: -188, z: 1532, black: false },
+      { x: -188, z: 1510, black: true },
+      { x: -208, z: 1554, black: false },
+      { x: -208, z: 1532, black: true },
+      { x: -208, z: 1510, black: false },
+    ].forEach((pj) => {
+      const privateJet = buildJetliner(pj.black ? 0xfacc15 : 0x1e3a8a, pj.black ? 0x0f172a : 0xf8fafc);
+      privateJet.outer.scale.setScalar(0.48);
+      privateJet.outer.position.set(pj.x, 0.04, pj.z);
+      privateJet.outer.rotation.y = -Math.PI * 0.5;
+      airportGroup.add(privateJet.outer);
+    });
+
+    // 4 Animated Flying Commercial Airliners along Runway 09/27
     const activeJetConfigs: Array<{ mode: 'TAKEOFF' | 'LANDING'; cycleLen: number; phaseOffset: number; livery: number }> = [
       { mode: 'TAKEOFF', cycleLen: 26, phaseOffset: 0, livery: 0x0284c7 },
       { mode: 'LANDING', cycleLen: 28, phaseOffset: 6.5, livery: 0x16a34a },
@@ -7702,7 +8228,7 @@ export class ThreeDrivingEngine {
     activeJetConfigs.forEach((cfg) => {
       const jet = buildJetliner(cfg.livery);
       jet.outer.scale.setScalar(1.38);
-      jet.outer.position.set(-225, 0.05, 420);
+      jet.outer.position.set(-244, 0.05, 420);
       airportGroup.add(jet.outer);
       this.airportPlanes.push({
         group: jet.outer,
@@ -7710,8 +8236,42 @@ export class ThreeDrivingEngine {
         mode: cfg.mode,
         cycleLen: cfg.cycleLen,
         phaseOffset: cfg.phaseOffset,
-        runwayX: -225,
+        runwayX: -244,
         strobeMats: jet.strobeMats,
+      });
+    });
+
+    // 10. Light AI Airport Traffic Looping Smoothly Along Access Road & Departures Drop-Off Lane
+    const airportLoopWaypoints: Array<{ x: number; z: number; pauseSec?: number }> = [
+      { x: -16, z: 1608 },
+      { x: -56, z: 1618 },
+      { x: -116, z: 1618 },
+      { x: -124, z: 1626 },
+      { x: -124, z: 1638, pauseSec: 2.4 },
+      { x: -124, z: 1666 },
+      { x: -116, z: 1676 },
+      { x: -56, z: 1676 },
+      { x: -16, z: 1676 },
+      { x: -16, z: 1640 },
+    ];
+    const airportAiConfigs: Array<{ busId: string; colorHex: string; label: string; wpIdx: number; speed: number }> = [
+      { busId: 'COROLLA_2007', colorHex: '#eab308', label: 'Airport Taxi', wpIdx: 0, speed: 6.2 },
+      { busId: 'COROLLA_2007', colorHex: '#e2e8f0', label: 'OutDrive Cab', wpIdx: 3, speed: 5.8 },
+      { busId: 'TOYOTA_FORTUNER', colorHex: '#1e293b', label: 'VIP Airport SUV', wpIdx: 5, speed: 6.6 },
+      { busId: 'HIGH_RISER_COASTER', colorHex: '#2563eb', label: 'Airport Shuttle', wpIdx: 7, speed: 5.2 },
+    ];
+    airportAiConfigs.forEach((cfg) => {
+      const mesh = this.buildRemoteVehicleMesh(cfg.busId, cfg.colorHex, cfg.label);
+      const startWp = airportLoopWaypoints[cfg.wpIdx];
+      mesh.position.set(startWp.x, 0.03, startWp.z);
+      airportGroup.add(mesh);
+      this.airportLoopTraffic.push({
+        group: mesh,
+        waypoints: airportLoopWaypoints,
+        wpIdx: (cfg.wpIdx + 1) % airportLoopWaypoints.length,
+        waitTimer: 0,
+        speed: cfg.speed,
+        lastYaw: -Math.PI / 2,
       });
     });
 
@@ -9130,6 +9690,134 @@ export class ThreeDrivingEngine {
         compoundZ: mc.z,
       });
     });
+  }
+
+  /**
+   * Builds 6 Purchasable Private Drive-In Garages across Lagos Mainland & Island.
+   * Each owned garage can store 1 saved car with a live 3D vehicle preview parked inside!
+   */
+  private setupPlayerGarages() {
+    this.garageZones = [];
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.45 });
+    const shutterMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.55 });
+    const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+    LAGOS_GARAGES.forEach((g) => {
+      const group = new THREE.Group();
+      group.position.set(g.x, 0, g.z);
+      const isLeft = g.side === 'LEFT';
+      const roadEdgeSign = isLeft ? -1 : 1; // points toward road
+
+      // Drive-in concrete apron connecting road edge to garage bay
+      const apron = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.056, 22), concreteMat);
+      apron.position.set(roadEdgeSign * 1.4, 0.028, 0);
+      group.add(apron);
+
+      // Yellow bay guidance stripes leading straight into the garage mouth
+      [-2.2, 2.2].forEach((sz) => {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 0.2), yellowLineMat);
+        stripe.rotation.x = -Math.PI / 2;
+        stripe.position.set(roadEdgeSign * 0.6, 0.06, sz);
+        group.add(stripe);
+      });
+
+      // Open-front lockup garage bay structure (open side faces the road)
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.4, 9.6), wallMat);
+      backWall.position.set(-roadEdgeSign * 5.2, 2.2, 0);
+      const sideWallN = new THREE.Mesh(new THREE.BoxGeometry(10.8, 4.4, 0.42), wallMat);
+      sideWallN.position.set(-roadEdgeSign * 0.1, 2.2, 4.65);
+      const sideWallS = new THREE.Mesh(new THREE.BoxGeometry(10.8, 4.4, 0.42), wallMat);
+      sideWallS.position.set(-roadEdgeSign * 0.1, 2.2, -4.65);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.42, 10.4), trimMat);
+      roof.position.set(-roadEdgeSign * 0.1, 4.55, 0);
+      const accentFascia = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.62, 10.4),
+        new THREE.MeshStandardMaterial({ color: g.accentHex, roughness: 0.3 })
+      );
+      accentFascia.position.set(roadEdgeSign * 5.5, 4.35, 0);
+
+      // Roller shutter door (closed at y=2.05 when unowned, rolled up open at y=3.75 when owned)
+      const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.4, 8.6), shutterMat);
+      doorMesh.position.set(roadEdgeSign * 5.15, 1.8, 0);
+
+      // Illuminated Garage Signboard above bay mouth
+      const signTex = createSignboardTexture(
+        g.shortName.toUpperCase(),
+        `PRIVATE GARAGE • ₦${(g.priceNaira / 1000).toLocaleString()}K • 1 CAR SLOT`,
+        g.accentHex
+      );
+      const signMat = new THREE.MeshStandardMaterial({
+        map: signTex,
+        emissive: 0xffffff,
+        emissiveMap: signTex,
+        emissiveIntensity: 0.25,
+        roughness: 0.25,
+      });
+      const signBoard = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.25, 7.6), signMat);
+      signBoard.position.set(roadEdgeSign * 5.65, 5.2, 0);
+
+      // Holder inside bay for displaying the 3D parked car when stored
+      const storedCarHolder = new THREE.Group();
+      storedCarHolder.position.set(-roadEdgeSign * 1.1, 0.06, 0);
+      storedCarHolder.rotation.y = roadEdgeSign * Math.PI * 0.5;
+
+      group.add(backWall, sideWallN, sideWallS, roof, accentFascia, doorMesh, signBoard, storedCarHolder);
+      this.scene.add(group);
+
+      const minX = isLeft ? g.roadCenterX + 13.0 : g.roadCenterX - 27.5;
+      const maxX = isLeft ? g.roadCenterX + 27.5 : g.roadCenterX - 13.0;
+      const box = new THREE.Box3(
+        new THREE.Vector3(minX, -1, g.z - 11),
+        new THREE.Vector3(maxX, 6, g.z + 11)
+      );
+      const interiorBox = new THREE.Box3(
+        new THREE.Vector3(g.x - 5.5, -1, g.z - 4.8),
+        new THREE.Vector3(g.x + 5.5, 5, g.z + 4.8)
+      );
+
+      this.garageZones.push({
+        garage: g,
+        group,
+        box,
+        interiorBox,
+        doorMesh,
+        statusBannerMat: signMat,
+        storedCarHolder,
+        lastRenderedVehicleId: null,
+      });
+    });
+
+    this.setGaragesState(Array.from(this.ownedGarageIds), this.garageStoredVehicles);
+  }
+
+  public setGaragesState(ownedIds: string[], storedVehicles: Record<string, string | null | undefined>) {
+    this.ownedGarageIds = new Set(ownedIds || []);
+    this.garageStoredVehicles = {};
+    for (const [gid, vid] of Object.entries(storedVehicles || {})) {
+      this.garageStoredVehicles[gid] = vid || null;
+    }
+
+    for (const gz of this.garageZones) {
+      const isOwned = this.ownedGarageIds.has(gz.garage.id);
+      const storedId = this.garageStoredVehicles[gz.garage.id] || null;
+      // Roll up shutter when owned so player can drive right inside!
+      gz.doorMesh.position.y = isOwned ? 3.85 : 1.75;
+      gz.doorMesh.scale.y = isOwned ? 0.24 : 1.0;
+
+      if (gz.lastRenderedVehicleId !== storedId) {
+        gz.lastRenderedVehicleId = storedId;
+        while (gz.storedCarHolder.children.length > 0) {
+          gz.storedCarHolder.remove(gz.storedCarHolder.children[0]);
+        }
+        if (storedId) {
+          const preview = this.buildRemoteVehicleMesh(storedId, '#facc15', 'SAVED');
+          preview.scale.setScalar(0.84);
+          gz.storedCarHolder.add(preview);
+        }
+      }
+    }
   }
 
   /**
@@ -18382,8 +19070,8 @@ export class ThreeDrivingEngine {
         }
       }
 
-      // Unrestricted Lagos-wide free roam bounds (Mainland + Airport Spur + TMB + Marina + VI + Lekki + Ajah)
-      this.driverWalkPos.x = Math.max(-155, Math.min(176, this.driverWalkPos.x));
+      // Unrestricted Lagos-wide free roam bounds (Mainland + Airport Terminal + TMB + Marina + VI + Lekki + Ajah)
+      this.driverWalkPos.x = Math.max(-162, Math.min(176, this.driverWalkPos.x));
       this.driverWalkPos.z = Math.max(-22, Math.min(9480, this.driverWalkPos.z));
 
       const actualDx = this.driverWalkPos.x - prevWalkX;
@@ -18743,7 +19431,13 @@ export class ThreeDrivingEngine {
             const blockedByMarket = item.side === 'R' && wz >= 1712 && wz <= 2148;
             const blockedByAirportSpur =
               item.side === 'R' &&
-              (item.kind === 'BUILDING' ? (wz >= 1550 && wz <= 1715) : (wz >= 1588 && wz <= 1702));
+              (item.kind === 'BUILDING' ? (wz >= 1530 && wz <= 1735) : (wz >= 1566 && wz <= 1714));
+            const blockedByGarage = LAGOS_GARAGES.some(
+              (g) =>
+                g.roadCenterX === 0 &&
+                ((g.side === 'RIGHT' && item.side === 'R') || (g.side === 'LEFT' && item.side === 'L')) &&
+                Math.abs(wz - g.z) <= 13
+            );
             const blockedByYabaShortcut = item.side === 'R' && wz >= 2948 && wz <= 3472;
             const blockedByPark = item.side === 'R' && wz >= -35 && wz <= 55;
             const blockedByJail = item.side === 'L' && wz >= -28 && wz <= 44;
@@ -18861,6 +19555,7 @@ export class ThreeDrivingEngine {
               blockedBySafehouse ||
               blockedByMarket ||
               blockedByAirportSpur ||
+              blockedByGarage ||
               blockedByYabaShortcut ||
               blockedByShortcutMouth ||
               blockedByRoadTile;
@@ -18926,7 +19621,11 @@ export class ThreeDrivingEngine {
 
     // 12d. Animate MMIA Ikeja Airport Radar, Aviation Beacon & Background Takeoff/Landing Planes
     if (this.airportSpurGroup) {
-      const nearIkejaOshodiAirport = (busZ >= -140 && busZ <= 2750) || this.busRoot.position.x < -20;
+      const nearIkejaOshodiAirport =
+        (streamZ >= -140 && streamZ <= 2750) ||
+        (busZ >= -140 && busZ <= 2750) ||
+        this.busRoot.position.x < -20 ||
+        (isSteppedDown && this.driverWalkPos.x < -20);
       this.airportSpurGroup.visible = nearIkejaOshodiAirport;
       if (nearIkejaOshodiAirport) {
         if (this.airportTowerRadar) {
@@ -19004,7 +19703,65 @@ export class ThreeDrivingEngine {
             }
           }
         });
+
+        // Animate Light AI Airport Traffic along Terminal Loop
+        for (let ai = 0; ai < this.airportLoopTraffic.length; ai++) {
+          const car = this.airportLoopTraffic[ai];
+          if (car.waitTimer > 0) {
+            car.waitTimer -= dt;
+            continue;
+          }
+          const wp = car.waypoints[car.wpIdx];
+          const dx = wp.x - car.group.position.x;
+          const dz = wp.z - car.group.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 1.2) {
+            if (wp.pauseSec) {
+              car.waitTimer = wp.pauseSec;
+            }
+            car.wpIdx = (car.wpIdx + 1) % car.waypoints.length;
+          } else {
+            const step = Math.min(dist, car.speed * dt);
+            car.group.position.x += (dx / dist) * step;
+            car.group.position.z += (dz / dist) * step;
+            const targetYaw = Math.atan2(dx, dz);
+            const diff = (((targetYaw - car.lastYaw + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+            car.lastYaw += diff * Math.min(1, dt * 7.5);
+            car.group.rotation.y = car.lastYaw;
+          }
+        }
       }
+    }
+
+    // 12e. Animate OutDrive Random Drop-Off Car (Toyota Corolla pulling up & departing)
+    if (this.outDriveDropoffAnim && this.outDriveDropoffAnim.active && this.outDriveDropoffCar) {
+      const anim = this.outDriveDropoffAnim;
+      anim.timer += dt;
+      if (anim.phase === 'ARRIVING') {
+        const u = Math.min(1, anim.timer / 1.35);
+        const ease = 1 - (1 - u) * (1 - u);
+        anim.carX = anim.stopX;
+        anim.carZ = anim.stopZ - 26 + ease * 26;
+        if (u >= 1) {
+          anim.phase = 'DROPPING';
+          anim.timer = 0;
+        }
+      } else if (anim.phase === 'DROPPING') {
+        if (anim.timer >= 1.65) {
+          anim.phase = 'DEPARTING';
+          anim.timer = 0;
+        }
+      } else {
+        const u = anim.timer / 2.2;
+        anim.carZ = anim.stopZ + u * u * 52;
+        if (anim.timer >= 2.2) {
+          anim.active = false;
+          this.outDriveDropoffCar.visible = false;
+        }
+      }
+      const gy = this.getSurfaceHeightAt(anim.carX, anim.carZ);
+      this.outDriveDropoffCar.position.set(anim.carX, gy + 0.04, anim.carZ);
+      this.outDriveDropoffCar.rotation.y = anim.yaw;
     }
 
     // 13. Junction Bus Stops Positioning & Fearful / Boarding Commuter Animation (Curb-Only + Waybill Beacon + 60-Stop Distance Culling)
@@ -20624,20 +21381,20 @@ export class ThreeDrivingEngine {
       ctx.strokeRect(jx1, jy1, Math.max(8, jx2 - jx1), Math.max(10, jy2 - jy1));
     }
 
-    // MMIA Ikeja Airport Spur & Runway on Mini-Map (z = 1520..1760)
+    // MMIA Ikeja Airport Forecourt, Parking & Runway 09/27 on Mini-Map (z = 1480..1800)
     if (mapZ >= 1430 && mapZ <= 1830) {
       const spX1 = cx - (-14 - mapX) * pxPerMeter;
       const spX2 = cx - (-144 - mapX) * pxPerMeter;
-      const spYTop = cy - (1695 - mapZ) * pxPerMeter;
-      const spYBot = cy - (1595 - mapZ) * pxPerMeter;
+      const spYTop = cy - (1716 - mapZ) * pxPerMeter;
+      const spYBot = cy - (1554 - mapZ) * pxPerMeter;
       ctx.fillStyle = 'rgba(14, 165, 233, 0.32)';
       ctx.fillRect(spX1, spYTop, Math.max(12, spX2 - spX1), Math.max(8, spYBot - spYTop));
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 1.4;
       ctx.strokeRect(spX1, spYTop, Math.max(12, spX2 - spX1), Math.max(8, spYBot - spYTop));
 
-      const termX = cx - (-146 - mapX) * pxPerMeter;
-      const termY = cy - (1645 - mapZ) * pxPerMeter;
+      const termX = cx - (-144 - mapX) * pxPerMeter;
+      const termY = cy - (1638 - mapZ) * pxPerMeter;
       ctx.fillStyle = '#0284c7';
       ctx.beginPath();
       ctx.arc(termX, termY, 6, 0, Math.PI * 2);
@@ -20981,6 +21738,26 @@ export class ThreeDrivingEngine {
       ctx.fillText('WC', wx, wy + 0.5);
     });
 
+    // 6 Purchasable Drive-In Garages GPS Markers ("G")
+    this.garageZones.forEach((gz) => {
+      const dz = gz.garage.z - mapZ;
+      if (dz < -50 || dz > 130) return;
+      const gx = Math.min(w - 14, Math.max(14, cx - (gz.garage.x - mapX) * pxPerMeter));
+      const gy = cy - dz * pxPerMeter;
+      const owned = this.ownedGarageIds.has(gz.garage.id);
+      const hasCar = Boolean(this.garageStoredVehicles[gz.garage.id]);
+      ctx.fillStyle = owned ? '#10b981' : '#8b5cf6';
+      ctx.strokeStyle = hasCar ? '#facc15' : '#ffffff';
+      ctx.lineWidth = hasCar ? 2 : 1.4;
+      ctx.fillRect(gx - 6.5, gy - 6.5, 13, 13);
+      ctx.strokeRect(gx - 6.5, gy - 6.5, 13, 13);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 7.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('G', gx, gy + 0.5);
+    });
+
     // Police Checkpoints (Visible strictly on active 50-50 night patrol shifts)
     if (isNight && this.nightPoliceActive) {
       this.policeCheckpoints.forEach((cp) => {
@@ -21310,10 +22087,10 @@ export class ThreeDrivingEngine {
       };
     }
 
-    if (this.busRoot && this.busRoot.position.x < -14.5 && this.busRoot.position.z >= 1560 && this.busRoot.position.z <= 1705) {
+    if (this.busRoot && this.busRoot.position.x < -14.0 && this.busRoot.position.z >= 1550 && this.busRoot.position.z <= 1722) {
       return {
         ...base,
-        currentStreetName: 'MMIA Airport Road (Ikeja)',
+        currentStreetName: 'MMIA Airport Terminal Road (Ikeja)',
       };
     }
     return base;
@@ -21358,11 +22135,13 @@ export class ThreeDrivingEngine {
     nearbyApapaPort: { id: string; name: string; x: number; z: number; dist: number; insideDock: boolean } | null;
     nearbyNachoExport: { id: string; name: string; x: number; z: number; dist: number; insideOffice: boolean } | null;
     nearbyHotel: { id: string; name: string; floors: number; hasRooftopPool: boolean; nightlyRateNaira: number; x: number; z: number; dist: number; insideLobby: boolean } | null;
+    nearbyGarage: { garage: LagosGarageSpec; dist: number; insideBay: boolean } | null;
     busDistance: number;
   } {
     const p = this.driverWalkPos;
+    const isBusVisible = Boolean(this.busRoot && this.busRoot.visible);
     const busPos = this.busRoot ? this.busRoot.position : this._originZero;
-    const busDist = Math.hypot(p.x - busPos.x, p.z - busPos.z);
+    const busDist = isBusVisible ? Math.hypot(p.x - busPos.x, p.z - busPos.z) : 999;
 
     // Check fuel pump nozzle proximity on foot (for filling jerrycans at pump)
     let nearbyFuelPump: { stationId: string; stationName: string; brand: string; pricePerLiter: number; dist: number } | null = null;
@@ -21404,7 +22183,7 @@ export class ThreeDrivingEngine {
     const capWorldX = busPos.x + localCapX * cosY + localCapZ * sinY;
     const capWorldZ = busPos.z - localCapX * sinY + localCapZ * cosY;
     const capDist = Math.hypot(p.x - capWorldX, p.z - capWorldZ);
-    const nearbyVehicleFuelCap = capDist < 2.9 ? { dist: capDist, capX: capWorldX, capZ: capWorldZ } : null;
+    const nearbyVehicleFuelCap = isBusVisible && capDist < 2.9 ? { dist: capDist, capX: capWorldX, capZ: capWorldZ } : null;
 
     let nearbyGas: { id: string; name: string; brand: string; x: number; z: number; dist: number } | null = null;
     for (const st of DEFAULT_GAS_STATIONS) {
@@ -21762,6 +22541,17 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // 🏠 Private Drive-In Garage check (on foot)
+    let nearbyGarage: { garage: LagosGarageSpec; dist: number; insideBay: boolean } | null = null;
+    for (const gz of this.garageZones) {
+      const gDist = Math.hypot(p.x - gz.garage.x, p.z - gz.garage.z);
+      const insideBay = gz.interiorBox.containsPoint(p) || gz.box.containsPoint(p);
+      if (gDist < 16 || insideBay) {
+        nearbyGarage = { garage: gz.garage, dist: gDist, insideBay };
+        break;
+      }
+    }
+
     return {
       nearbyGasAttendant: nearbyGas,
       nearbyFuelPump,
@@ -21785,6 +22575,7 @@ export class ThreeDrivingEngine {
       nearbyApapaPort,
       nearbyNachoExport,
       nearbyHotel,
+      nearbyGarage,
       busDistance: busDist,
     };
   }
@@ -23933,6 +24724,7 @@ export class ThreeDrivingEngine {
 
   public teleportDanfo(targetX: number, targetZ: number) {
     if (!this.busRoot) return;
+    this.busRoot.visible = true;
     const groundY = 0.85 + this.getSurfaceHeightAt(targetX, targetZ);
     this.busRoot.position.set(targetX, groundY, targetZ);
     this.busRoot.rotation.set(0, 0, 0);
@@ -23947,6 +24739,57 @@ export class ThreeDrivingEngine {
     if (this.roadManager) {
       this.roadManager.update(targetX, targetZ, 0.016);
     }
+  }
+
+  /**
+   * OutDrive Drop-Off: Leaves the player's own vehicle parked wherever they left it,
+   * drops the player on foot at the destination bus stop sidewalk, and animates a random-color
+   * Toyota Corolla pulling up to drop them off and driving away!
+   */
+  public dispatchOutDriveDropOff(targetX: number, targetZ: number) {
+    const sidewalkX = targetX > 50 ? targetX + 3.2 : targetX <= -18 ? targetX - 3.2 : targetX - 2.6;
+    const walkY = this.getWalkSurfaceHeightAt(sidewalkX, targetZ);
+    this.wasSteppedDown = true; // Prevent update() from snapping driverWalkPos back to busRoot
+    this.driverWalkPos.set(sidewalkX, walkY, targetZ);
+    this.walkVelX = 0;
+    this.walkVelZ = 0;
+    this.walkGaitBlend = 0;
+    this.driverFacingYaw = sidewalkX < targetX ? Math.PI * 0.5 : -Math.PI * 0.5;
+    this.walkBaseYaw = this.driverFacingYaw;
+    if (this.driverCharacterGroup) {
+      this.driverCharacterGroup.position.set(sidewalkX, walkY, targetZ);
+    }
+    if (this.roadManager) {
+      this.roadManager.update(targetX, targetZ, 0.016);
+    }
+
+    if (this.outDriveDropoffCar) {
+      this.scene.remove(this.outDriveDropoffCar);
+    }
+    const colors = ['#e2e8f0', '#94a3b8', '#1e293b', '#1d4ed8', '#b91c1c', '#ca8a04'];
+    const pick = colors[Math.floor(Math.random() * colors.length)];
+    const car = this.buildRemoteVehicleMesh('COROLLA_2007', pick, 'OUTDRIVE');
+    const signTex = createSignboardTexture('OUTDRIVE', 'COROLLA CAB', '#10b981');
+    const roofSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.62, 0.24, 0.28),
+      new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.4 })
+    );
+    roofSign.position.set(0, 1.72, 0.1);
+    car.add(roofSign);
+    const carLaneX = targetX + (sidewalkX < targetX ? 1.8 : -1.8);
+    car.position.set(carLaneX, this.getSurfaceHeightAt(carLaneX, targetZ - 26) + 0.04, targetZ - 26);
+    this.scene.add(car);
+    this.outDriveDropoffCar = car;
+    this.outDriveDropoffAnim = {
+      active: true,
+      phase: 'ARRIVING',
+      timer: 0,
+      stopX: carLaneX,
+      stopZ: targetZ,
+      carX: carLaneX,
+      carZ: targetZ - 26,
+      yaw: 0,
+    };
   }
 
   public towPlayerVehicleToDestination(destType: 'GAS' | 'MECHANIC'): {

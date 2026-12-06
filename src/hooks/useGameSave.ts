@@ -99,6 +99,8 @@ export interface SaveData {
   bookedHotel?: BookedHotelRecord | null;
   ownedExportBusinesses?: OwnedExportBusinessRecord[];
   exportShipments?: ExportShipmentRecord[];
+  ownedGarageIds?: string[];
+  garageStoredVehicles?: Record<string, BusModelId | null>;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -257,6 +259,8 @@ export const DEFAULT_SAVE: SaveData = {
   bookedHotel: null,
   ownedExportBusinesses: [],
   exportShipments: [],
+  ownedGarageIds: [],
+  garageStoredVehicles: {},
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -456,6 +460,18 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.rentInterestTotalNaira === 'number' && Number.isFinite(parsed.rentInterestTotalNaira)
         ? Math.max(0, Math.round(parsed.rentInterestTotalNaira))
         : 0,
+    ownedGarageIds: Array.isArray(parsed.ownedGarageIds)
+      ? Array.from(new Set(parsed.ownedGarageIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)))
+      : [],
+    garageStoredVehicles:
+      parsed.garageStoredVehicles && typeof parsed.garageStoredVehicles === 'object'
+        ? Object.entries(parsed.garageStoredVehicles).reduce<Record<string, BusModelId | null>>((acc, [gId, vId]) => {
+            if (typeof gId === 'string' && gId.trim().length > 0) {
+              acc[gId] = typeof vId === 'string' && vId.trim().length > 0 ? (vId as BusModelId) : null;
+            }
+            return acc;
+          }, {})
+        : {},
     dailyTicketPaidDay:
       typeof parsed.dailyTicketPaidDay === 'number' && Number.isFinite(parsed.dailyTicketPaidDay)
         ? Math.max(0, Math.round(parsed.dailyTicketPaidDay))

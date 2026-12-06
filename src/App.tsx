@@ -84,6 +84,8 @@ import {
   AGENCY_BUSINESS_LISTINGS,
   AGENCY_RENTAL_LISTINGS,
   DRUG_MAP,
+  LAGOS_GARAGES,
+  LagosGarageSpec,
 } from './game/economyData';
 import {
   Trophy,
@@ -3958,7 +3960,7 @@ export default function App() {
           name: `${tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive'}: ${stopName}`,
           district: targetStop.landmark,
           category: 'BUS_STOP',
-          x: 0,
+          x: targetStop.isOffCorridor ? (targetStop.xOffsetMeters || 0) : 0,
           z: targetStop.distanceMarkerMeters,
         });
       }
@@ -3971,6 +3973,162 @@ export default function App() {
       return true;
     },
     [addFeedMessage]
+  );
+
+  const handleBuyGarage = useCallback(
+    (garage: LagosGarageSpec, payFrom: 'WALLET' | 'BANK'): boolean => {
+      const currentOwned = saveData.ownedGarageIds || [];
+      if (currentOwned.includes(garage.id)) {
+        addFeedMessage(`🏠 You already own ${garage.name}!`);
+        return false;
+      }
+      const balance = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (balance < garage.priceNaira) {
+        addFeedMessage(
+          `⚠️ Need ₦${garage.priceNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Pocket Cash'} to buy ${garage.name}!`
+        );
+        return false;
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - garage.priceNaira : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - garage.priceNaira : bankBalanceNaira;
+      const nextOwned = [...currentOwned, garage.id];
+      const buyLog: FinanceLogEntry = {
+        id: `fin-garage-${garage.id}-${Date.now()}`,
+        title: `Purchased Private Garage: ${garage.name}`,
+        amount: garage.priceNaira,
+        kind: 'DEBIT',
+        category: 'VEHICLE',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: saveData.dayNumber || gameStateRef.current.dayNumber || 1,
+      };
+      const nextLogs = [buyLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        ownedGarageIds: nextOwned,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      addFeedMessage(`🏠 GARAGE PURCHASED: ${garage.name} (${garage.district}) is now yours! Drive inside to store 1 vehicle.`);
+      return true;
+    },
+    [
+      saveData.ownedGarageIds,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      walletNaira,
+      bankBalanceNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleParkVehicleInGarage = useCallback(
+    (garage: LagosGarageSpec, vehicleId: BusModelId): boolean => {
+      const ownedGarages = saveData.ownedGarageIds || [];
+      if (!ownedGarages.includes(garage.id)) {
+        addFeedMessage(`🔒 Buy ${garage.name} first before storing vehicles inside.`);
+        return false;
+      }
+      const currentMap = { ...(saveData.garageStoredVehicles || {}) };
+      if (currentMap[garage.id]) {
+        addFeedMessage(`⚠️ ${garage.name} already holds 1 car! Retrieve or swap it first.`);
+        return false;
+      }
+      currentMap[garage.id] = vehicleId;
+      updateSave({ garageStoredVehicles: currentMap });
+      const carName = BUS_PRESETS[vehicleId]?.name || vehicleId;
+      addFeedMessage(`🏠 PARKED & SAVED: ${carName} stored safely inside ${garage.name}!`);
+      return true;
+    },
+    [saveData.ownedGarageIds, saveData.garageStoredVehicles, updateSave, addFeedMessage]
+  );
+
+  const handleRetrieveGarageVehicle = useCallback(
+    (
+      garage: LagosGarageSpec,
+      storedVehicleId: BusModelId,
+      swapCurrentVehicleId: BusModelId | null
+    ): boolean => {
+      const ownedGarages = saveData.ownedGarageIds || [];
+      if (!ownedGarages.includes(garage.id)) {
+        addFeedMessage(`🔒 You do not own ${garage.name}.`);
+        return false;
+      }
+      const currentMap = { ...(saveData.garageStoredVehicles || {}) };
+      currentMap[garage.id] = swapCurrentVehicleId || null;
+
+      const baseBus = BUS_PRESETS[storedVehicleId] || BUS_PRESETS.KEKE_NAPEP;
+      const nextBus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
+      nextBus.id = storedVehicleId;
+      nextBus.upgrades = { ...nextBus.upgrades, ...(saveData.busUpgrades || {}) };
+      nextBus.durability = saveData.busDurability ?? 100;
+      nextBus.passengers = [];
+      const isKeke =
+        storedVehicleId === 'KEKE_NAPEP' ||
+        storedVehicleId === 'KEKE_EV' ||
+        storedVehicleId === 'BOLT_RIDE' ||
+        nextBus.capacity <= 5;
+      const spec = DEALERSHIP_VEHICLE_MAP[storedVehicleId];
+      const existingMaint = saveData.vehicleMaintenance || {};
+      const hasMaint = Boolean(existingMaint[storedVehicleId]);
+      const nextMaintMap = hasMaint
+        ? existingMaint
+        : {
+            ...existingMaint,
+            [storedVehicleId]: {
+              lastServicedDay: saveData.dayNumber || 1,
+              engineHealth: 100,
+              engineKnocked: false,
+              acWorking: Boolean(spec ? spec.hasAC : nextBus.hasAC),
+              isAccidented: false,
+              damagedParts: [],
+            },
+          };
+
+      const nextOwnedVehicles = Array.from(
+        new Set([...(saveData.ownedVehicles || ['KEKE_NAPEP']), storedVehicleId])
+      ) as BusModelId[];
+
+      updateSave({
+        garageStoredVehicles: currentMap,
+        selectedBusId: storedVehicleId,
+        ownedVehicles: nextOwnedVehicles,
+        ...(!hasMaint ? { vehicleMaintenance: nextMaintMap } : {}),
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bus: nextBus,
+        conductor: {
+          ...prev.conductor,
+          hasConductor: !isKeke,
+          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
+          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
+        },
+      }));
+      addFeedMessage(
+        swapCurrentVehicleId
+          ? `🔑 GARAGE SWAP (${garage.name}): Drove out ${nextBus.name} and parked ${BUS_PRESETS[swapCurrentVehicleId]?.name || swapCurrentVehicleId} inside!`
+          : `🔑 GARAGE RETRIEVED (${garage.name}): Drove out ${nextBus.name}!`
+      );
+      return true;
+    },
+    [
+      saveData.ownedGarageIds,
+      saveData.garageStoredVehicles,
+      saveData.busUpgrades,
+      saveData.busDurability,
+      saveData.vehicleMaintenance,
+      saveData.dayNumber,
+      saveData.ownedVehicles,
+      updateSave,
+      addFeedMessage,
+    ]
   );
 
   const handleCompleteOutDriveJob = useCallback(
@@ -4370,6 +4528,8 @@ export default function App() {
           currentDistanceMeters={gameState.distanceTraveledMeters}
           isNightTrip={gameState.isNightTrip}
           worldMinutes={gameState.worldMinutes}
+          ownedGarageIds={saveData.ownedGarageIds || []}
+          garageStoredVehicles={saveData.garageStoredVehicles || {}}
           onNavigateTo={(loc) => {
             setIsHome2DOpen(false);
             handleStartShift(false);
@@ -4632,6 +4792,12 @@ export default function App() {
                         const lockedByOverdue = vId === 'RUSTIC_VAN' && isDanfoOverdue;
                         const activeRental = hiredContracts.find((c) => c.vehicleId === vId);
                         const isHiredOut = Boolean(activeRental);
+                        const storedEntry = Object.entries(saveData.garageStoredVehicles || {}).find(
+                          ([, storedVid]) => storedVid === vId
+                        );
+                        const storedGarage = storedEntry
+                          ? LAGOS_GARAGES.find((g) => g.id === storedEntry[0])
+                          : null;
                         return (
                           <button
                             key={vId}
@@ -4651,9 +4817,11 @@ export default function App() {
                                 <span>{getVehicleBadgeEmoji(vId)}</span>
                                 <span className="truncate">{preset.name}</span>
                               </div>
-                              <div className="text-[11px] font-mono text-stone-400 mt-0.5">
+                              <div className="text-[11px] font-mono text-stone-400 mt-0.5 truncate">
                                 {activeRental
                                   ? `Rented ₦${activeRental.weeklyRateNaira.toLocaleString()}/wk · ${activeRental.lesseeName}`
+                                  : storedGarage
+                                  ? `Stored in ${storedGarage.name}`
                                   : `${preset.capacity} Seats · ${preset.maxSpeed} km/h`}
                               </div>
                             </div>
@@ -4665,10 +4833,20 @@ export default function App() {
                                   ? 'bg-emerald-500 text-stone-950'
                                   : isEquipped
                                   ? 'bg-amber-400 text-stone-950'
+                                  : storedGarage
+                                  ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/40'
                                   : 'bg-stone-800 text-stone-300'
                               }`}
                             >
-                              {lockedByOverdue ? 'LOCKED' : isHiredOut ? 'RENTED' : isEquipped ? 'ACTIVE' : 'SELECT'}
+                              {lockedByOverdue
+                                ? 'LOCKED'
+                                : isHiredOut
+                                ? 'RENTED'
+                                : isEquipped
+                                ? 'ACTIVE'
+                                : storedGarage
+                                ? 'GARAGE'
+                                : 'SELECT'}
                             </span>
                           </button>
                         );
@@ -5467,6 +5645,11 @@ export default function App() {
             onStartExportBusiness={handleStartExportBusiness}
             onDispatchExportShipment={handleDispatchExportShipment}
             onCollectExportPayout={handleCollectExportPayout}
+            ownedGarageIds={saveData.ownedGarageIds || []}
+            garageStoredVehicles={saveData.garageStoredVehicles || {}}
+            onBuyGarage={handleBuyGarage}
+            onParkVehicleInGarage={handleParkVehicleInGarage}
+            onRetrieveGarageVehicle={handleRetrieveGarageVehicle}
           />
         )}
 
@@ -6001,6 +6184,8 @@ export default function App() {
         currentDistanceMeters={gameState.distanceTraveledMeters}
         isNightTrip={gameState.isNightTrip}
         worldMinutes={gameState.worldMinutes}
+        ownedGarageIds={saveData.ownedGarageIds || []}
+        garageStoredVehicles={saveData.garageStoredVehicles || {}}
         onNavigateTo={(loc) => {
           setIsHome2DOpen(false);
           if (gameState.screen !== 'SHIFT_ACTIVE') {

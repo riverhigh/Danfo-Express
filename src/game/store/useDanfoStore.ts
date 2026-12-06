@@ -140,6 +140,11 @@ export interface DanfoStoreState {
   playerX: number;
   playerZ: number;
   playerHeadingYaw: number;
+  vehicleX: number;
+  vehicleZ: number;
+  vehicleHeadingYaw: number;
+  vehicleId: string;
+  isPlayerOnFoot: boolean;
   passengersCount: number;
   currentStreetName: string;
   capacity: number;
@@ -177,6 +182,11 @@ export interface DanfoStoreState {
     playerX?: number;
     playerZ?: number;
     playerHeadingYaw?: number;
+    vehicleX?: number;
+    vehicleZ?: number;
+    vehicleHeadingYaw?: number;
+    vehicleId?: string;
+    isPlayerOnFoot?: boolean;
     passengersCount?: number;
     currentStreetName?: string;
   }) => void;
@@ -205,6 +215,11 @@ export const useDanfoStore = create<DanfoStoreState>()(
       playerX: 0,
       playerZ: 0,
       playerHeadingYaw: 0,
+      vehicleX: 0,
+      vehicleZ: 0,
+      vehicleHeadingYaw: 0,
+      vehicleId: 'KEKE_NAPEP',
+      isPlayerOnFoot: false,
       passengersCount: 0,
       currentStreetName: 'Oshodi Motor Park',
       capacity: 14,
@@ -336,6 +351,11 @@ export const useDanfoStore = create<DanfoStoreState>()(
           ...(data.playerX !== undefined ? { playerX: data.playerX } : {}),
           ...(data.playerZ !== undefined ? { playerZ: data.playerZ } : {}),
           ...(data.playerHeadingYaw !== undefined ? { playerHeadingYaw: data.playerHeadingYaw } : {}),
+          ...(data.vehicleX !== undefined ? { vehicleX: data.vehicleX } : {}),
+          ...(data.vehicleZ !== undefined ? { vehicleZ: data.vehicleZ } : {}),
+          ...(data.vehicleHeadingYaw !== undefined ? { vehicleHeadingYaw: data.vehicleHeadingYaw } : {}),
+          ...(data.vehicleId !== undefined ? { vehicleId: data.vehicleId } : {}),
+          ...(data.isPlayerOnFoot !== undefined ? { isPlayerOnFoot: data.isPlayerOnFoot } : {}),
           ...(data.passengersCount !== undefined ? { passengersCount: data.passengersCount } : {}),
           ...(data.currentStreetName !== undefined ? { currentStreetName: data.currentStreetName } : {}),
         }));

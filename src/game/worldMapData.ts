@@ -18,6 +18,7 @@ import {
   APAPA_PORT_TERMINAL,
   BANGOTE_REFINERY_LANDMARK,
   ISLAND_BEACHES,
+  LAGOS_GARAGES,
   LAGOS_HOTELS,
   NAHCO_EXPORT_TERMINAL,
 } from './economyData';
@@ -27,6 +28,7 @@ export type MapPinCategory =
   | 'BUS_STOP'
   | 'FUEL'
   | 'MECHANIC'
+  | 'GARAGE'
   | 'SAFEHOUSE'
   | 'SHOP'
   | 'DEALERSHIP'
@@ -39,6 +41,7 @@ export type MapFilterCategory =
   | 'ALL'
   | 'PARK'
   | 'BUS_STOP'
+  | 'GARAGE'
   | 'FUEL'
   | 'MECHANIC'
   | 'SHOP'
@@ -193,12 +196,14 @@ export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
   },
   {
     id: 'airport-spur',
-    name: 'MMIA International Airport Express Spur',
+    name: 'MMIA International Airport Loop',
     kind: 'SPUR',
-    widthMeters: 16,
+    widthMeters: 18,
     points: [
-      { x: -12, z: 1645 },
-      { x: -146, z: 1645 },
+      { x: -12, z: 1612 },
+      { x: -124, z: 1612 },
+      { x: -124, z: 1668 },
+      { x: -12, z: 1668 },
     ],
   },
   {
@@ -359,10 +364,14 @@ export function buildLagosMapPins(params?: {
   junctions?: JunctionStop[];
   gasStations?: GasStationBay[];
   homeTierIndex?: number;
+  ownedGarageIds?: string[];
+  garageStoredVehicles?: Record<string, string | null>;
 }): LagosMapPin[] {
   const junctions = params?.junctions?.length ? params.junctions : DEFAULT_JUNCTIONS;
   const gasStations = params?.gasStations?.length ? params.gasStations : DEFAULT_GAS_STATIONS;
   const activeHomeTier = typeof params?.homeTierIndex === 'number' ? params.homeTierIndex : 0;
+  const ownedGarageSet = new Set(params?.ownedGarageIds || []);
+  const storedVehicleMap = params?.garageStoredVehicles || {};
 
   const pins: LagosMapPin[] = [];
 
@@ -451,6 +460,32 @@ export function buildLagosMapPins(params?: {
       icon: mc.id === 'custom-car-alaba' ? '🎨' : '🔧',
       description: `${mc.mechanicName}: ${mc.specialty}`,
       priority: 80,
+    });
+  });
+
+  // 3b. 6 Purchasable Drive-In Garages (1 Car Slot Each)
+  LAGOS_GARAGES.forEach((g) => {
+    const isIsland = g.roadCenterX > 40;
+    const isOwned = ownedGarageSet.has(g.id);
+    const storedCar = storedVehicleMap[g.id];
+    pins.push({
+      id: `garage-${g.id}`,
+      name: g.name,
+      shortLabel: isOwned ? `${g.shortName} ${storedCar ? '🚗' : '✓'}` : g.shortName,
+      district: g.district,
+      areaGroup: isIsland ? 'ISLAND' : 'MAINLAND',
+      category: 'GARAGE',
+      x: g.x,
+      z: g.z,
+      icon: isOwned ? (storedCar ? '🚗' : '🔓') : '🅿️',
+      description: isOwned
+        ? storedCar
+          ? `Owned Garage • Stored car: ${storedCar.replace(/_/g, ' ')}. Drive in to retrieve or swap!`
+          : 'Owned Garage (Empty 1-car slot). Drive straight in to park & save your vehicle!'
+        : `${g.description} Price: ₦${g.priceNaira.toLocaleString()}`,
+      fareNaira: isOwned ? undefined : g.priceNaira,
+      priority: isOwned ? 90 : 84,
+      landmarkTag: 'GARAGE',
     });
   });
 
@@ -921,11 +956,12 @@ export function computeLagosRoutePath(
 
   const startOnIslandOrBridge = startX > 30 && startZ >= 2000;
   const targetOnIslandOrBridge = targetX > 30 && targetZ >= 2000;
-  const startOnAirportSpur = startX < -35 && Math.abs(startZ - 1645) < 120;
-  const targetOnAirportSpur = targetX < -35 && Math.abs(targetZ - 1645) < 120;
+  const startOnAirportSpur = startX < -22 && startZ >= 1530 && startZ <= 1735;
+  const targetOnAirportSpur = targetX < -22 && targetZ >= 1530 && targetZ <= 1735;
 
   if (startOnAirportSpur && !targetOnAirportSpur) {
-    pts.push({ x: -8, z: 1645 });
+    pts.push({ x: -124, z: 1668 });
+    pts.push({ x: -8, z: 1668 });
   }
 
   if (!startOnIslandOrBridge && targetOnIslandOrBridge) {
@@ -962,6 +998,10 @@ export function computeLagosRoutePath(
     pts.push({ x: 92, z: 2150 });
     pts.push({ x: 52, z: 2092 });
     pts.push({ x: 8, z: 2020 });
+    if (targetOnAirportSpur) {
+      pts.push({ x: -8, z: 1612 });
+      pts.push({ x: -124, z: 1612 });
+    }
   } else if (startOnIslandOrBridge && targetOnIslandOrBridge) {
     // Both on Bridge / Island corridor
     if (startZ < 5500 && targetZ > 5500) {
@@ -983,11 +1023,12 @@ export function computeLagosRoutePath(
     }
   } else {
     // Both on Mainland
-    if (Math.abs(startX) > 14 && Math.abs(targetZ - startZ) > 35) {
+    if (!startOnAirportSpur && Math.abs(startX) > 14 && Math.abs(targetZ - startZ) > 35) {
       pts.push({ x: startX > 0 ? 5 : -5, z: startZ });
     }
     if (targetOnAirportSpur && !startOnAirportSpur) {
-      pts.push({ x: -8, z: 1645 });
+      pts.push({ x: -8, z: 1612 });
+      pts.push({ x: -124, z: 1612 });
     } else if (Math.abs(targetX) > 14 && Math.abs(targetZ - startZ) > 35) {
       pts.push({ x: targetX > 0 ? 5 : -5, z: targetZ });
     }

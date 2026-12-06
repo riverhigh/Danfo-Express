@@ -495,3 +495,99 @@ export const ISLAND_BEACHES: IslandBeachSpec[] = [
     description: 'Breezy Ajah-Epe coconut grove beach with thatched huts, wooden fishing canoes, and quiet Atlantic shoreline.',
   },
 ];
+
+export interface LagosGarageSpec {
+  id: string;
+  name: string;
+  shortName: string;
+  district: string;
+  z: number;
+  x: number;
+  roadCenterX: number;
+  side: 'LEFT' | 'RIGHT';
+  priceNaira: number;
+  accentHex: string;
+  description: string;
+}
+
+export const LAGOS_GARAGES: LagosGarageSpec[] = [
+  {
+    id: 'garage-ikeja-gra',
+    name: 'Ikeja GRA Lockup Garage',
+    shortName: 'Ikeja Garage',
+    district: 'Ikeja GRA / Along • Mainland',
+    z: 260,
+    x: 20.5,
+    roadCenterX: 0,
+    side: 'LEFT',
+    priceNaira: 450_000,
+    accentHex: '#f59e0b',
+    description: 'Private 1-car concrete lockup off Ikeja Express with roller shutter & security floodlights.',
+  },
+  {
+    id: 'garage-allen-opebi',
+    name: 'Allen / Opebi Express Garage',
+    shortName: 'Allen Garage',
+    district: 'Allen / Opebi • Mainland',
+    z: 925,
+    x: -20.5,
+    roadCenterX: 0,
+    side: 'RIGHT',
+    priceNaira: 650_000,
+    accentHex: '#10b981',
+    description: 'Drive-in covered bay near Opebi Link & MMIA Airport approach. Stores 1 saved vehicle.',
+  },
+  {
+    id: 'garage-surulere',
+    name: 'Surulere / Bode Thomas Bay',
+    shortName: 'Surulere Garage',
+    district: 'Surulere • Mainland',
+    z: 4420,
+    x: -20.5,
+    roadCenterX: 0,
+    side: 'RIGHT',
+    priceNaira: 850_000,
+    accentHex: '#06b6d4',
+    description: 'Secure walled Mainland garage along Western Ave / Surulere corridor. Capacity: 1 vehicle.',
+  },
+  {
+    id: 'garage-costain',
+    name: 'Costain / Apapa Link Vault',
+    shortName: 'Costain Garage',
+    district: 'Costain / Apapa • Mainland',
+    z: 5240,
+    x: -20.5,
+    roadCenterX: 0,
+    side: 'RIGHT',
+    priceNaira: 1_100_000,
+    accentHex: '#f97316',
+    description: 'Reinforced heavy-duty Mainland depot built for sedans, Danfos, pickups or trucks (1 slot).',
+  },
+  {
+    id: 'garage-vi-ikoyi',
+    name: 'Victoria Island / Ikoyi Vault',
+    shortName: 'VI / Ikoyi Garage',
+    district: 'Victoria Island • Island',
+    z: 6565,
+    x: 108.5,
+    roadCenterX: 88,
+    side: 'LEFT',
+    priceNaira: 1_850_000,
+    accentHex: '#3b82f6',
+    description: 'Executive Island private garage near Adeola Odeku & Ikoyi Link. Holds 1 luxury ride.',
+  },
+  {
+    id: 'garage-lekki-chevron',
+    name: 'Lekki / Chevron Private Lockup',
+    shortName: 'Lekki Garage',
+    district: 'Chevron / Lekki • Island',
+    z: 8900,
+    x: 67.5,
+    roadCenterX: 88,
+    side: 'RIGHT',
+    priceNaira: 2_500_000,
+    accentHex: '#a855f7',
+    description: 'High-security gated Island lockup off Lekki-Epe Expressway before Ajah. Capacity: 1 vehicle.',
+  },
+];
+

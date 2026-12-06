@@ -2320,7 +2320,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const chosenStop = stopsList.find((s) => s.uid === selectedRideStopUid) || stopsList[1] || stopsList[0];
             const distNow = currentDistanceMeters ?? gameState.distanceTraveledMeters ?? 0;
             const rideDist = Math.abs((chosenStop?.distanceMarkerMeters ?? 0) - distNow);
-            const rideFare = Math.max(1200, Math.min(4500, Math.round((1200 + rideDist * 0.65) / 100) * 100));
+            const rideFare = Math.max(600, Math.min(2500, Math.round((600 + rideDist * 0.25) / 50) * 50));
             const totalSpendable = (gameState.walletNaira || 0) + (gameState.bankBalanceNaira || 0);
             const ownsCorolla = ownedVehicles.includes('COROLLA_2007');
             const activeContracts: HiredBusContract[] =

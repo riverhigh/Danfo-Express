@@ -22,6 +22,7 @@ import {
   ImportOrderRecord,
   BookedHotelRecord,
   LagosHotelSpec,
+  BusModelId,
   OutDriveTier,
   OwnedBusinessRecord,
   RentedCommercialProperty,
@@ -29,6 +30,7 @@ import {
   OwnedExportBusinessRecord,
   ExportShipmentRecord,
 } from '../types/game';
+import { LagosGarageSpec } from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
 import { afrobeatRadio } from '../audio/afrobeatRadio';
@@ -55,6 +57,7 @@ import { HotelShortLet2D } from './HotelShortLet2D';
 import { MultiplayerLiveHud } from './MultiplayerLiveHud';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
 import {
+  BUS_PRESETS,
   PASSENGER_NAMES,
   SAMPLE_DELIVERY_JOBS,
   BASE_FUEL_PRICE_PER_LITER,
@@ -295,6 +298,15 @@ interface ThreeDrivingSimulatorProps {
   onStartExportBusiness?: (item: ExportBusinessCatalogItem, payFrom: 'WALLET' | 'BANK') => boolean;
   onDispatchExportShipment?: (businessId: string, payFrom: 'WALLET' | 'BANK') => boolean;
   onCollectExportPayout?: (shipmentId: string) => boolean;
+  ownedGarageIds?: string[];
+  garageStoredVehicles?: Record<string, BusModelId | null>;
+  onBuyGarage?: (garage: LagosGarageSpec, payFrom: 'WALLET' | 'BANK') => boolean;
+  onParkVehicleInGarage?: (garage: LagosGarageSpec, vehicleId: BusModelId) => boolean;
+  onRetrieveGarageVehicle?: (
+    garage: LagosGarageSpec,
+    storedVehicleId: BusModelId,
+    swapCurrentVehicleId: BusModelId | null
+  ) => boolean;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -368,6 +380,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onStartExportBusiness,
   onDispatchExportShipment,
   onCollectExportPayout,
+  ownedGarageIds = [],
+  garageStoredVehicles = {},
+  onBuyGarage,
+  onParkVehicleInGarage,
+  onRetrieveGarageVehicle,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -475,6 +492,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     hasRooftopPool: boolean;
     nightlyRateNaira: number;
   } | null>(null);
+  const [parkedGarage, setParkedGarage] = useState<LagosGarageSpec | null>(null);
+  const parkedGarageRef = useRef<LagosGarageSpec | null>(null);
+  const [activeGarageModal, setActiveGarageModal] = useState<LagosGarageSpec | null>(null);
+  const [isActiveVehicleParkedInGarage, setIsActiveVehicleParkedInGarage] = useState<boolean>(false);
+  const isActiveVehicleParkedInGarageRef = useRef<boolean>(false);
+  const pendingGarageSpawnRef = useRef<{ x: number; z: number; yaw: number } | null>(null);
+  const ownedGarageIdsRef = useRef<string[]>(ownedGarageIds);
+  const garageStoredVehiclesRef = useRef<Record<string, BusModelId | null>>(garageStoredVehicles);
+  useEffect(() => {
+    ownedGarageIdsRef.current = ownedGarageIds;
+    garageStoredVehiclesRef.current = garageStoredVehicles;
+    engineRef.current?.setGaragesState(ownedGarageIds, garageStoredVehicles);
+  }, [ownedGarageIds, garageStoredVehicles]);
+  const [owaCalloutBanner, setOwaCalloutBanner] = useState<{
+    id: number;
+    stopNames: string[];
+    speakerNames: string[];
+  } | null>(null);
+  const owaCalloutTimerRef = useRef<number | null>(null);
+  const announcedOwaStopsRef = useRef<Set<string>>(new Set());
   const houseAutoEnterCooldownRef = useRef<number>(0);
   const agencyAutoEnterCooldownRef = useRef<number>(0);
   const homeTierIndexRef = useRef<number>(homeTierIndex);
@@ -779,6 +816,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         window.clearTimeout(curseBubbleTimerRef.current);
         curseBubbleTimerRef.current = null;
       }
+      if (owaCalloutTimerRef.current !== null) {
+        window.clearTimeout(owaCalloutTimerRef.current);
+        owaCalloutTimerRef.current = null;
+      }
       soundEngine.stopChaseSiren();
       soundEngine.stopEngine();
       afrobeatRadio.stop();
@@ -827,7 +868,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'DEALERSHIP'
       | 'APAPA_PORT'
       | 'NACHO_EXPORT'
-      | 'HOTEL';
+      | 'HOTEL'
+      | 'GARAGE';
     name: string;
     data?: any;
   } | null>(null);
@@ -855,7 +897,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'DEALERSHIP'
       | 'APAPA_PORT'
       | 'NACHO_EXPORT'
-      | 'HOTEL';
+      | 'HOTEL'
+      | 'GARAGE';
     name: string;
     data?: any;
   } | null>(null);
@@ -1311,7 +1354,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       engine.setMirrorCanvases(null, null, miniMapCanvasRef.current, rearMirrorCanvasRef.current);
       engine.setVehicleAppearance(busColorHex, busStripeColorHex);
       engine.setPlayerOutfit(previewOutfitId || equippedOutfitId);
-      if ((gameStateRef.current.distanceTraveledMeters || 0) < 10) {
+      engine.setGaragesState(ownedGarageIdsRef.current, garageStoredVehiclesRef.current);
+      if (pendingGarageSpawnRef.current) {
+        const gSpawn = pendingGarageSpawnRef.current;
+        pendingGarageSpawnRef.current = null;
+        simRef.current.laneOffset = gSpawn.x;
+        simRef.current.distanceTraveled = gSpawn.z;
+        simRef.current.headingYaw = gSpawn.yaw;
+        simRef.current.speed = 0;
+        simRef.current.isSteppedDown = false;
+        setIsSteppedDown(false);
+        isActiveVehicleParkedInGarageRef.current = false;
+        setIsActiveVehicleParkedInGarage(false);
+        prevZForLightsRef.current = gSpawn.z;
+        setCurrentDist(gSpawn.z);
+        engine.resetPlayerAt(gSpawn.x, gSpawn.z, gSpawn.yaw);
+      } else if ((gameStateRef.current.distanceTraveledMeters || 0) < 10) {
         const storyActive = Boolean(gameStateRef.current.tutorialSafehouse?.active);
         const mpState = useMultiplayerStore.getState();
         const myMpPlayer = mpState.activeServerId
@@ -1327,6 +1385,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         } else {
           engine.resetPlayerSpawn(storyActive);
         }
+      } else {
+        engine.resetPlayerAt(
+          simRef.current.laneOffset,
+          simRef.current.distanceTraveled,
+          simRef.current.headingYaw
+        );
       }
       const initialPrices: Record<string, number> = {};
       (gameStateRef.current.gasStations || []).forEach((st) => {
@@ -1347,7 +1411,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     };
   }, [gameState.bus.id]);
 
-  // Execute Out Drive Ride Teleport to selected Lagos Stop (runs after engine mount)
+  // Execute Out Drive Corolla Drop-Off (leaves player's own vehicle parked where they left it!)
   useEffect(() => {
     if (!pendingOutDriveStop || !engineRef.current) return;
     const stop = (gameStateRef.current.junctions || []).find((j) => j.uid === pendingOutDriveStop.uid);
@@ -1357,15 +1421,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     }
     const targetX = stop.isOffCorridor ? (stop.xOffsetMeters ?? -18) : -9.5;
     const targetZ = Math.max(0, stop.distanceMarkerMeters);
-    engineRef.current.teleportDanfo(targetX, targetZ);
-    simRef.current.laneOffset = targetX;
-    simRef.current.distanceTraveled = targetZ;
-    simRef.current.headingYaw = 0;
+    engineRef.current.dispatchOutDriveDropOff(targetX, targetZ);
     simRef.current.speed = 0;
-    prevZForLightsRef.current = targetZ;
-    setCurrentDist(targetZ);
-    triggerCashToast(0, `🚗 Out Drive arrived at ${stop.name}!`);
-    addFeedMessage(`🚗 OUT DRIVE DROP-OFF: Arrived safely at ${stop.name} (${targetZ}m).`);
+    simRef.current.isSteppedDown = true;
+    setIsSteppedDown(true);
+    inputsRef.current.gas = false;
+    inputsRef.current.brake = false;
+    inputsRef.current.steerLeft = false;
+    inputsRef.current.steerRight = false;
+    setIsGasPressed(false);
+    setIsBrakePressed(false);
+    triggerCashToast(0, `🚘 OutDrive Corolla dropped you at ${stop.name}!`);
+    addFeedMessage(
+      `🚘 OUTDRIVE COROLLA DROP-OFF: Dropped you on foot at ${stop.name} (${targetZ}m). Your own vehicle stays parked where you left it!`
+    );
     onConsumeOutDriveStop?.();
   }, [pendingOutDriveStop, onConsumeOutDriveStop, triggerCashToast, addFeedMessage]);
 
@@ -2153,6 +2222,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   }, [addFeedMessage]);
 
   const toggleStepDown = useCallback(() => {
+    if (simRef.current.isSteppedDown && isActiveVehicleParkedInGarageRef.current) {
+      addFeedMessage('🏠 Your vehicle is parked inside a garage! Walk up to the garage door to drive it out.');
+      return;
+    }
     const isKeke = gameStateRef.current.bus.id === 'KEKE_NAPEP';
     if (!simRef.current.isSteppedDown && simRef.current.speed > 14) {
       addFeedMessage(
@@ -2505,8 +2578,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const parkOnIsland = isIslandLocationStop(parkStop) || isIslandLocationStop(destStop);
         const rawBayFare = Math.round((stdFare * rushMult * nightMult) / 50) * 50;
         const fare = parkOnIsland
-          ? Math.max(700, Math.min(5000, rawBayFare))
-          : Math.max(200, rawBayFare);
+          ? Math.max(600, Math.min(2500, rawBayFare))
+          : Math.max(200, Math.min(2500, rawBayFare));
         const name = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
         addedPassengers.push({
           id: `p-bay-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
@@ -3185,6 +3258,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsApapaPortOpen(false);
     setIsNachoExportOpen(false);
     setActiveHotel2DId(null);
+    setActiveGarageModal(null);
     if (isBoutiqueOpenRef.current) {
       setIsBoutiqueOpen(false);
       setPreviewOutfitId(null);
@@ -3241,6 +3315,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             return;
           } else if (target?.type === 'HOTEL' && target.data?.id) {
             setActiveHotel2DId(target.data.id);
+            return;
+          } else if (target?.type === 'GARAGE' && target.data) {
+            setActiveGarageModal(target.data);
             return;
           } else if (target?.type === 'FUEL_CAP') {
             handleStartPourJerrycan();
@@ -4165,6 +4242,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyHotel,
           };
           nextWalkKey = `HOTEL|${entities.nearbyHotel.id}`;
+        } else if (entities.nearbyGarage) {
+          nextWalkTarget = {
+            type: 'GARAGE' as const,
+            name: entities.nearbyGarage.garage.name,
+            data: entities.nearbyGarage.garage,
+          };
+          nextWalkKey = `GARAGE|${entities.nearbyGarage.garage.id}`;
         } else if (entities.busDistance < 4.5) {
           nextWalkTarget = {
             type: 'BUS' as const,
@@ -4331,6 +4415,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (parkedHotelZoneRef.current && (!hotelZone || sim.isSteppedDown || sim.speed >= 10)) {
         parkedHotelZoneRef.current = null;
         setParkedHotelZone(null);
+      }
+
+      // 3B-7B. Private Drive-In Garage Pull-Up Detection (6 garages across Mainland & Island)
+      const garageZone = engineRef.current ? engineRef.current.getIntersectingGarageZone() : null;
+      if (garageZone && !sim.isSteppedDown && sim.speed < 10) {
+        if (!parkedGarageRef.current || parkedGarageRef.current.id !== garageZone.garage.id) {
+          parkedGarageRef.current = garageZone.garage;
+          setParkedGarage(garageZone.garage);
+          const isOwnedG = ownedGarageIdsRef.current.includes(garageZone.garage.id);
+          addFeedMessage(
+            isOwnedG
+              ? `🏠 ${garageZone.garage.name}: Owned Private Garage! Park & save your vehicle or retrieve a stored car.`
+              : `🏠 ${garageZone.garage.name}: Private 1-Car Garage for sale (₦${garageZone.garage.priceNaira.toLocaleString()}).`
+          );
+        }
+      } else if (parkedGarageRef.current && (!garageZone || sim.isSteppedDown || sim.speed >= 10)) {
+        parkedGarageRef.current = null;
+        setParkedGarage(null);
       }
 
       // 3B-8. OutDrive / OutDrive X Driver Dispatch Drop-Off Detection
@@ -4536,7 +4638,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               onRecordUberTripRef.current?.(p.fare);
             }
             let tipBonus = 0;
-            if (p.patience >= 75 && p.paid) {
+            if (p.archetypeLabel?.includes('Flight Rush') && p.patience >= 45 && p.paid) {
+              tipBonus = 300;
+              alightedLogs.push(`✈️ FLIGHT RUSH TIP: ${p.name} tipped +₦300 for catching their flight on time!`);
+            } else if (p.patience >= 75 && p.paid) {
               tipBonus = p.archetype === 'PREACHER' ? 100 : 50;
               alightedLogs.push(`😊 SATISFACTION TIP: ${p.name} tipped +₦${tipBonus} for a smooth, safe trip!`);
             } else if (p.patience < 30 && p.paid) {
@@ -4592,6 +4697,78 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           });
           void stopNameByPaxId;
         }
+      }
+
+      // 5A-0B. "DRIVER OWA OO!" PASSENGER APPROACH CALLOUT
+      if (!isStoryDriveActive && !sim.finished && !sim.isSteppedDown && sim.speed > 2) {
+        const onboardForOwa = currentGameState.bus.passengers || [];
+        const activeDestUids = new Set<string>();
+        const newlyApproachingStops = new Map<string, { stopName: string; speakers: string[] }>();
+
+        for (const p of onboardForOwa) {
+          if (alightedProcessedIdsRef.current.has(p.id) || overrunProcessedRef.current.has(p.id)) continue;
+          const destJ = juncs.find((j) =>
+            p.destinationUid
+              ? j.uid === p.destinationUid
+              : p.destination === j.destinationTag ||
+                (p.destination && j.name.toLowerCase().includes(p.destination.toLowerCase()))
+          );
+          if (!destJ) continue;
+          activeDestUids.add(destJ.uid);
+          if (announcedOwaStopsRef.current.has(destJ.uid)) continue;
+
+          let isApproachingStop = false;
+          if (destJ.isOffCorridor) {
+            const euclid = Math.hypot(
+              sim.laneOffset - (destJ.xOffsetMeters || 0),
+              destJ.distanceMarkerMeters - sim.distanceTraveled
+            );
+            isApproachingStop = euclid > 56 && euclid <= 190;
+          } else if (Math.abs(sim.laneOffset) <= 32) {
+            const signedAhead = isHeadingNorthboundNow
+              ? sim.distanceTraveled - destJ.distanceMarkerMeters
+              : destJ.distanceMarkerMeters - sim.distanceTraveled;
+            isApproachingStop = signedAhead > 56 && signedAhead <= 185;
+          }
+
+          if (isApproachingStop) {
+            const existing = newlyApproachingStops.get(destJ.uid);
+            if (existing) {
+              existing.speakers.push(p.name);
+            } else {
+              newlyApproachingStops.set(destJ.uid, { stopName: destJ.name, speakers: [p.name] });
+            }
+          }
+        }
+
+        // Clear stops that no longer have onboard passengers
+        Array.from(announcedOwaStopsRef.current).forEach((uid) => {
+          if (!activeDestUids.has(uid)) {
+            announcedOwaStopsRef.current.delete(uid);
+          }
+        });
+
+        if (newlyApproachingStops.size > 0) {
+          const stopNames: string[] = [];
+          const speakerNames: string[] = [];
+          newlyApproachingStops.forEach((info, uid) => {
+            announcedOwaStopsRef.current.add(uid);
+            stopNames.push(info.stopName);
+            speakerNames.push(info.speakers[0]);
+          });
+          setOwaCalloutBanner({ id: Date.now(), stopNames, speakerNames });
+          if (owaCalloutTimerRef.current !== null) window.clearTimeout(owaCalloutTimerRef.current);
+          owaCalloutTimerRef.current = window.setTimeout(() => {
+            setOwaCalloutBanner(null);
+            owaCalloutTimerRef.current = null;
+          }, 5000);
+          soundEngine.playDoorSlap();
+          addFeedMessage(
+            `🗣️ ${speakerNames[0]}: "Driver owa oo! ${stopNames.join(' / ')} bus stop!"`
+          );
+        }
+      } else if (announcedOwaStopsRef.current.size > 0 && (currentGameState.bus.passengers || []).length === 0) {
+        announcedOwaStopsRef.current.clear();
       }
 
       if (nearJunc && !isStoryDriveActive) {
@@ -4819,7 +4996,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     onRecordUberTripRef.current?.(p.fare);
                   }
                   let tipBonus = 0;
-                  if (p.archetype === 'CORPORATE' && p.patience >= 55 && p.paid) {
+                  if (p.archetypeLabel?.includes('Flight Rush') && p.patience >= 45 && p.paid) {
+                    tipBonus = 300;
+                    feedMsgs.push(`✈️ FLIGHT RUSH TIP: ${p.name} tipped +₦300 for catching their flight on time!`);
+                  } else if (p.archetype === 'CORPORATE' && p.patience >= 55 && p.paid) {
                     tipBonus = 50;
                     feedMsgs.push(`💼 FAST DROP TIP: Office Worker ${p.name} tipped +₦50 for arriving on time!`);
                   } else if (p.archetype === 'PREACHER' && sim.comfort >= 70 && p.paid) {
@@ -4921,6 +5101,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 let luggageItem = '';
                 let cargoFee = 0;
 
+                const isAirportStop = activeJ.uid.includes('airport');
+
                 if (pendingCargo) {
                   chosenArch = pendingCargo.archetype;
                   archLabel = pendingCargo.archLabel;
@@ -4929,18 +5111,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   luggageItem = pendingCargo.itemName;
                   cargoFee = pendingCargo.cargoFee;
                 } else {
-                  const archetypes: PassengerArchetype[] = ['CORPORATE', 'MARKET_WOMAN', 'STUDENT', 'AGBERO_TOUT', 'PREACHER'];
+                  const archetypes: PassengerArchetype[] = isAirportStop
+                    ? ['CORPORATE', 'CORPORATE', 'PREACHER']
+                    : ['CORPORATE', 'MARKET_WOMAN', 'STUDENT', 'AGBERO_TOUT', 'PREACHER'];
                   chosenArch = archetypes[Math.floor(Math.random() * archetypes.length)];
                   randomName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
-                  if (chosenArch === 'CORPORATE') archLabel = '💼 Office Worker';
+                  if (isAirportStop) archLabel = '✈️ Flight Rush VIP';
+                  else if (chosenArch === 'CORPORATE') archLabel = '💼 Office Worker';
                   else if (chosenArch === 'MARKET_WOMAN') archLabel = '🧺 Market Woman';
                   else if (chosenArch === 'STUDENT') archLabel = '🎒 Student';
                   else if (chosenArch === 'AGBERO_TOUT') archLabel = '🗣️ Hustler';
                   else if (chosenArch === 'PREACHER') archLabel = '🤰 VIP Mama';
 
-                  const luggageChance = isKekeNow ? 0 : chosenArch === 'MARKET_WOMAN' ? 0.7 : 0.3;
+                  const luggageChance = isKekeNow ? 0 : isAirportStop ? 0.45 : chosenArch === 'MARKET_WOMAN' ? 0.7 : 0.3;
                   if (Math.random() < luggageChance) {
-                    const luggageItems = ['Ghana-Must-Go Bag', 'Sack of Garri', 'Market Yam Basket', 'Carton of Goods', 'Travel Suitcase'];
+                    const luggageItems = isAirportStop
+                      ? ['Flight Carry-On Case', 'International Box', 'Travel Suitcase']
+                      : ['Ghana-Must-Go Bag', 'Sack of Garri', 'Market Yam Basket', 'Carton of Goods', 'Travel Suitcase'];
                     const feeChoices = [250, 300, 350, 400, 500];
                     hasBootCargo = true;
                     luggageItem = luggageItems[Math.floor(Math.random() * luggageItems.length)];
@@ -4980,7 +5167,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   let targetStop = downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))];
                   // Mainland stops spawn high-fare Island commuters bound across Third Mainland Bridge
                   const islandChance = rushHourModeRef.current === 'MORNING_ISLAND' ? 0.45 : 0.32;
-                  if (
+                  if (isAirportStop && islandBridgeStops.length > 0 && Math.random() < 0.6) {
+                    targetStop = islandBridgeStops[Math.floor(Math.random() * islandBridgeStops.length)];
+                  } else if (
                     !isKekeNow &&
                     !isIslandStop &&
                     !isHeadingNorthNow &&
@@ -4993,6 +5182,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     targetStop = downstreamStops[Math.floor(Math.random() * downstreamStops.length)];
                   }
 
+                  if (isAirportStop) {
+                    const flightLines = [
+                      `"Oga hurry, my flight to Accra dey board! Drop me at ${targetStop.name}!"`,
+                      `"Abeg rush me to ${targetStop.name}, my Port Harcourt flight just land!"`,
+                      `"Kumasi / Tema flight check-in closing soon, carry me go ${targetStop.name} sharp!"`,
+                    ];
+                    feedMsgs.push(`✈️ ${randomName}: ${flightLines[Math.floor(Math.random() * flightLines.length)]}`);
+                  }
+
                   const isCrossBridgeRoute = Boolean(
                     (targetStop.isOffCorridor && (targetStop.xOffsetMeters || 0) > 22) ||
                     targetStop.uid.startsWith('bustop-tmb-') ||
@@ -5003,7 +5201,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const distGapMeters = Math.abs(targetStop.distanceMarkerMeters - activeJ.distanceMarkerMeters);
                   const associationBase = getAssociationStopFare(activeJ, targetStop);
                   const longHaulBase = isCrossBridgeRoute
-                    ? Math.round((700 + distGapMeters * 0.44) / 50) * 50
+                    ? Math.min(2500, Math.round((600 + distGapMeters * 0.25) / 50) * 50)
                     : associationBase;
                   const stopBaseFare = Math.max(associationBase, longHaulBase);
                   const tripFareMult = currentGameState.isNightTrip ? 1.2 : (currentGameState.activeShift.fareMultiplier || 1.0);
@@ -5013,7 +5211,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const onlineFareMult = mpNowStop.connected && mpNowStop.activeServerId ? 1.15 : 1.0;
 
                   let archMult = 1.0;
-                  if (chosenArch === 'CORPORATE') archMult = 1.15;
+                  if (isAirportStop) archMult = 1.3;
+                  else if (chosenArch === 'CORPORATE') archMult = 1.15;
                   else if (chosenArch === 'MARKET_WOMAN') archMult = 1.25;
                   else if (chosenArch === 'STUDENT') archMult = 0.85;
                   else if (chosenArch === 'PREACHER') archMult = 1.15;
@@ -5042,9 +5241,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             Math.round(((4500 + distGapMeters * 1.8) * tripFareMult * onlineFareMult) / 500) * 50
                           )
                         )
-                    : isCrossBridgeRoute
-                    ? Math.max(700, Math.min(5000, rawSeatFare))
-                    : Math.max(200, rawSeatFare);
+                    : isAirportStop
+                    ? Math.max(1200, Math.min(2500, rawSeatFare))
+                    : Math.max(600, Math.min(2500, rawSeatFare));
                   const fareToCharge = seatFare + cargoFee;
 
                   const noteRoll = Math.random();
@@ -6224,23 +6423,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           nextStreetTel?.currentStreetName ||
           (activeJForStore ? `Ikorodu / ${activeJForStore.name}` : 'Lagos Expressway');
 
+        const walkPosNow = sim.isSteppedDown && engineRef.current ? engineRef.current.getDriverWalkPos() : null;
+        const livePlayerX = walkPosNow ? walkPosNow.x : sim.laneOffset;
+        const livePlayerZ = walkPosNow ? walkPosNow.z : sim.distanceTraveled;
+
         useDanfoStore.getState().updateTelemetry({
           speedKmH: rSpeed,
           fuelPercent: rFuel,
           engineHeat: rHeat,
           comfortMeter: rComfort,
           distanceTraveledMeters: rDist,
-          playerX: Number(sim.laneOffset.toFixed(2)),
-          playerZ: Number(sim.distanceTraveled.toFixed(2)),
+          playerX: Number(livePlayerX.toFixed(2)),
+          playerZ: Number(livePlayerZ.toFixed(2)),
           playerHeadingYaw: sim.headingYaw,
+          vehicleX: Number(sim.laneOffset.toFixed(2)),
+          vehicleZ: Number(sim.distanceTraveled.toFixed(2)),
+          vehicleHeadingYaw: sim.headingYaw,
+          vehicleId: currentGameState.bus.id,
+          isPlayerOnFoot: sim.isSteppedDown,
           passengersCount: passengersCountRef.current,
           currentStreetName: livePlaceForStore,
         });
 
-        // Auto-clear locked GPS route on arrival within 35m
+        // Auto-clear locked GPS route on arrival within 35m (using active player position)
         const lockedGps = useDanfoStore.getState().activeGpsTarget;
         if (lockedGps) {
-          const distToLocked = Math.hypot(sim.laneOffset - lockedGps.x, sim.distanceTraveled - lockedGps.z);
+          const distToLocked = Math.hypot(livePlayerX - lockedGps.x, livePlayerZ - lockedGps.z);
           if (distToLocked <= 35) {
             useDanfoStore.getState().clearActiveGpsTarget();
             soundEngine.playCoin();
@@ -7458,6 +7666,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
+          {/* "Driver owa oo!" Passenger Approach Callout */}
+          {owaCalloutBanner && !isBoutiqueOpen && !isSteppedDown && (
+            <div
+              key={owaCalloutBanner.id}
+              className="w-full rounded-2xl px-3.5 py-2.5 shadow-2xl border-2 border-emerald-400 bg-emerald-950/96 text-white flex items-center gap-2.5 animate-in fade-in zoom-in-95 duration-150"
+            >
+              <span className="text-xl shrink-0 leading-none">🗣️</span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[10px] font-mono font-black uppercase tracking-wider text-emerald-300 truncate">
+                  {owaCalloutBanner.speakerNames[0]} • APPROACHING BUS STOP
+                </div>
+                <div className="text-xs font-black text-white leading-snug truncate">
+                  &ldquo;Driver owa oo! {owaCalloutBanner.stopNames.join(' / ')}!&rdquo;
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Passenger Delay Curse Bubble */}
           {activeCurseBubble && !isBoutiqueOpen && (
             <div
@@ -7645,6 +7871,40 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               )}
             </div>
           )}
+
+          {/* Pulled into Private Drive-In Garage Prompt */}
+          {parkedGarage && !isSteppedDown && (() => {
+            const isOwned = ownedGarageIds.includes(parkedGarage.id);
+            const storedId = garageStoredVehicles[parkedGarage.id] || null;
+            const storedName = storedId ? (BUS_PRESETS[storedId]?.name || storedId) : null;
+            return (
+              <div className="w-full pointer-events-auto bg-stone-950/95 border border-emerald-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
+                    <Car className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-mono font-black text-emerald-300 uppercase truncate">
+                      🏠 {parkedGarage.name} · {isOwned ? 'OWNED' : `₦${parkedGarage.priceNaira.toLocaleString()}`}
+                    </div>
+                    <div className="text-[11px] text-white font-bold truncate">
+                      {isOwned
+                        ? storedName
+                          ? `Stored: ${storedName} (1/1 Slot)`
+                          : 'Empty 1-Car Garage · Park & save your ride inside'
+                        : `${parkedGarage.district} · 1-Car Private Garage for Sale`}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setActiveGarageModal(parkedGarage)}
+                  className="px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+                >
+                  {isOwned ? 'OPEN GARAGE' : 'BUY / VIEW'}
+                </button>
+              </div>
+            );
+          })()}
 
           {/* Parked outside Lagos Hotel Prompt */}
           {parkedHotelZone && !isSteppedDown && (
@@ -8317,6 +8577,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               className="px-6 py-3 bg-gradient-to-r from-fuchsia-400 to-purple-400 hover:from-fuchsia-300 hover:to-purple-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(217,70,239,0.6)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
             >
               <span>🏨 CHECK IN: {walkInteractTarget.name.toUpperCase()}</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'GARAGE' && (
+            <button
+              onClick={() => setActiveGarageModal(walkInteractTarget.data)}
+              className="px-6 py-3 bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(16,185,129,0.65)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+            >
+              <span>🏠 GARAGE: {walkInteractTarget.name.toUpperCase()}</span>
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
@@ -9402,6 +9671,208 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
         />
       </ErrorBoundary>
+
+      {/* 🏠 PRIVATE DRIVE-IN GARAGE MODAL (1 CAR SLOT PER GARAGE) */}
+      {activeGarageModal && (() => {
+        const g = activeGarageModal;
+        const isOwned = ownedGarageIds.includes(g.id);
+        const storedId = garageStoredVehicles[g.id] || null;
+        const storedPreset = storedId ? (BUS_PRESETS[storedId] || null) : null;
+        const activeId = gameState.bus.id;
+        const activePreset = BUS_PRESETS[activeId] || gameState.bus;
+        const totalAvail = gameState.walletNaira + (gameState.bankBalanceNaira ?? 0);
+        const driveOutX = g.side === 'LEFT' ? g.x - 10.5 : g.x + 10.5;
+        const driveOutYaw = g.side === 'LEFT' ? -Math.PI * 0.5 : Math.PI * 0.5;
+        const hasParkedCarOutside = !isActiveVehicleParkedInGarage;
+
+        return (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closeAllVenueModals();
+            }}
+            className="fixed inset-0 z-[95] bg-stone-950/90 flex items-center justify-center p-4 pointer-events-auto"
+          >
+            <div className="w-full max-w-md bg-stone-900 border-2 border-emerald-400/80 rounded-3xl p-5 shadow-2xl space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400 flex items-center justify-center text-emerald-300 shrink-0">
+                    <Car className="w-6 h-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono font-black text-emerald-300 uppercase tracking-wider">
+                      {isOwned ? 'OWNED PRIVATE GARAGE · 1-CAR SLOT' : 'FOR SALE · PRIVATE GARAGE'}
+                    </div>
+                    <h3 className="text-base font-black font-['Bungee'] text-white leading-tight truncate">
+                      {g.name}
+                    </h3>
+                    <div className="text-[11px] text-stone-400 truncate">
+                      {g.district} ({g.z}m)
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeAllVenueModals}
+                  className="p-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                <div className="bg-stone-950/80 px-3 py-2 rounded-xl border border-stone-800 flex items-center justify-between">
+                  <span className="text-stone-400">Cash</span>
+                  <span className="font-black text-emerald-400">₦{gameState.walletNaira.toLocaleString()}</span>
+                </div>
+                <div className="bg-stone-950/80 px-3 py-2 rounded-xl border border-stone-800 flex items-center justify-between">
+                  <span className="text-stone-400">Bank</span>
+                  <span className="font-black text-sky-400">₦{(gameState.bankBalanceNaira ?? 0).toLocaleString()}</span>
+                </div>
+              </div>
+
+              {!isOwned ? (
+                <div className="space-y-3">
+                  <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 text-xs text-stone-300 leading-relaxed">
+                    Buy this private drive-in garage to store <strong className="text-emerald-300">1 vehicle</strong> safely on the map. Drive straight inside anytime to park or swap rides.
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={gameState.walletNaira < g.priceNaira}
+                      onClick={() => {
+                        if (onBuyGarage?.(g, 'WALLET')) {
+                          soundEngine.playUpgradeChime();
+                          triggerCashToast(-g.priceNaira, `🏠 Bought ${g.name}!`);
+                        }
+                      }}
+                      className={`py-2.5 px-3 rounded-xl font-black font-['Bungee'] text-[11px] cursor-pointer ${
+                        gameState.walletNaira >= g.priceNaira
+                          ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                          : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      BUY CASH (₦{g.priceNaira.toLocaleString()})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={(gameState.bankBalanceNaira ?? 0) < g.priceNaira}
+                      onClick={() => {
+                        if (onBuyGarage?.(g, 'BANK')) {
+                          soundEngine.playUpgradeChime();
+                          triggerCashToast(0, `🏠 Bought ${g.name} via Bank!`);
+                        }
+                      }}
+                      className={`py-2.5 px-3 rounded-xl font-black font-['Bungee'] text-[11px] cursor-pointer ${
+                        (gameState.bankBalanceNaira ?? 0) >= g.priceNaira
+                          ? 'bg-sky-400 hover:bg-sky-300 text-stone-950'
+                          : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      BUY BANK (₦{g.priceNaira.toLocaleString()})
+                    </button>
+                  </div>
+                  {totalAvail < g.priceNaira && (
+                    <div className="text-[11px] font-mono text-amber-300 text-center">
+                      Need ₦{g.priceNaira.toLocaleString()} in Cash or Bank to purchase this garage.
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] font-mono uppercase">
+                      <span className="text-stone-400">Garage Slot (1/1)</span>
+                      <span className={storedId ? 'text-emerald-400 font-black' : 'text-amber-300 font-bold'}>
+                        {storedId ? 'OCCUPIED' : 'EMPTY'}
+                      </span>
+                    </div>
+                    <div className="text-sm font-black text-white">
+                      {storedPreset ? storedPreset.name : 'No vehicle parked inside yet'}
+                    </div>
+                    {hasParkedCarOutside && (
+                      <div className="text-[11px] text-stone-400 font-mono">
+                        Outside / Active Ride: <span className="text-amber-300">{activePreset.name}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {!storedId && hasParkedCarOutside && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onParkVehicleInGarage?.(g, activeId)) {
+                          soundEngine.playDoorSlide(false);
+                          isActiveVehicleParkedInGarageRef.current = true;
+                          setIsActiveVehicleParkedInGarage(true);
+                          engineRef.current?.setActiveVehicleParkedInGarage(true);
+                          simRef.current.speed = 0;
+                          simRef.current.isSteppedDown = true;
+                          setIsSteppedDown(true);
+                          setActiveGarageModal(null);
+                          triggerCashToast(0, `🏠 Saved ${activePreset.name} inside garage!`);
+                        }
+                      }}
+                      className="w-full py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black font-['Bungee'] text-xs cursor-pointer active:scale-95"
+                    >
+                      PARK &amp; SAVE {activePreset.name.toUpperCase()} INSIDE
+                    </button>
+                  )}
+
+                  {storedId && storedPreset && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const swapId = hasParkedCarOutside && activeId !== storedId ? activeId : null;
+                        pendingGarageSpawnRef.current = { x: driveOutX, z: g.z, yaw: driveOutYaw };
+                        const ok = onRetrieveGarageVehicle?.(g, storedId, swapId);
+                        if (ok) {
+                          soundEngine.playHorn(false);
+                          isActiveVehicleParkedInGarageRef.current = false;
+                          setIsActiveVehicleParkedInGarage(false);
+                          if (activeId === storedId) {
+                            pendingGarageSpawnRef.current = null;
+                            simRef.current.laneOffset = driveOutX;
+                            simRef.current.distanceTraveled = g.z;
+                            simRef.current.headingYaw = driveOutYaw;
+                            simRef.current.speed = 0;
+                            simRef.current.isSteppedDown = false;
+                            setIsSteppedDown(false);
+                            engineRef.current?.resetPlayerAt(driveOutX, g.z, driveOutYaw);
+                          }
+                          setActiveGarageModal(null);
+                          triggerCashToast(0, `🔑 Driving out ${storedPreset.name}!`);
+                        } else {
+                          pendingGarageSpawnRef.current = null;
+                        }
+                      }}
+                      className="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-xs cursor-pointer active:scale-95"
+                    >
+                      {hasParkedCarOutside && activeId !== storedId
+                        ? `DRIVE OUT ${storedPreset.name.toUpperCase()} (SWAP WITH ${activePreset.name.toUpperCase()})`
+                        : `DRIVE OUT ${storedPreset.name.toUpperCase()}`}
+                    </button>
+                  )}
+
+                  {!storedId && !hasParkedCarOutside && (
+                    <div className="text-[11px] font-mono text-stone-400 text-center py-1">
+                      Drive any vehicle into this garage bay to park &amp; save it here.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={closeAllVenueModals}
+                className="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-mono font-bold text-xs cursor-pointer"
+              >
+                🚪 Close Garage Menu
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 🏨 2D SHORT-LET HOTEL & ROOFTOP POOL INTERIOR */}
       {activeHotel2DId && (

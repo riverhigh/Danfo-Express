@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Car,
   Crosshair,
   List,
   MapPin,
@@ -34,12 +35,15 @@ export interface MainMapProps {
   currentDistanceMeters?: number;
   isNightTrip?: boolean;
   worldMinutes?: number;
+  ownedGarageIds?: string[];
+  garageStoredVehicles?: Record<string, string | null>;
 }
 
 const FILTER_OPTIONS: Array<{ id: MapFilterCategory; label: string; icon: string }> = [
   { id: 'ALL', label: 'All', icon: '🗺️' },
   { id: 'PARK', label: 'Parks', icon: '🚍' },
   { id: 'BUS_STOP', label: 'Bus Stops', icon: '🚏' },
+  { id: 'GARAGE', label: 'Garages', icon: '🅿️' },
   { id: 'DEALERSHIP', label: 'Dealerships', icon: '🏪' },
   { id: 'HOTEL', label: 'Hotels & Short-Let', icon: '🏨' },
   { id: 'PORT', label: 'Apapa Port', icon: '⚓' },
@@ -65,6 +69,12 @@ const CATEGORY_BADGE_META: Record<
     pinBg: 'bg-sky-400 text-stone-950',
     pinBorder: 'border-sky-200',
     badgeClass: 'bg-sky-400/20 text-sky-300 border-sky-400/40',
+  },
+  GARAGE: {
+    label: 'Private Drive-In Garage',
+    pinBg: 'bg-indigo-400 text-stone-950',
+    pinBorder: 'border-indigo-200',
+    badgeClass: 'bg-indigo-400/20 text-indigo-300 border-indigo-400/40',
   },
   DEALERSHIP: {
     label: 'Auto Dealership',
@@ -144,11 +154,17 @@ export const MainMap: React.FC<MainMapProps> = ({
   currentDistanceMeters,
   isNightTrip,
   worldMinutes,
+  ownedGarageIds,
+  garageStoredVehicles,
 }) => {
   const storePlayerX = useDanfoStore((s) => s.playerX);
   const storePlayerZ = useDanfoStore((s) => s.playerZ);
   const storeDist = useDanfoStore((s) => s.distanceTraveledMeters);
   const storeHeadingYaw = useDanfoStore((s) => s.playerHeadingYaw);
+  const storeVehicleX = useDanfoStore((s) => s.vehicleX);
+  const storeVehicleZ = useDanfoStore((s) => s.vehicleZ);
+  const storeVehicleYaw = useDanfoStore((s) => s.vehicleHeadingYaw);
+  const isPlayerOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
   const activeGpsTarget = useDanfoStore((s) => s.activeGpsTarget);
   const setActiveGpsTarget = useDanfoStore((s) => s.setActiveGpsTarget);
   const clearActiveGpsTarget = useDanfoStore((s) => s.clearActiveGpsTarget);
@@ -160,6 +176,10 @@ export const MainMap: React.FC<MainMapProps> = ({
       : typeof currentDistanceMeters === 'number' && currentDistanceMeters > 0
         ? currentDistanceMeters
         : storeDist || 0;
+  const vehicleX = Number.isFinite(storeVehicleX) ? storeVehicleX : playerX;
+  const vehicleZ = Number.isFinite(storeVehicleZ) && storeVehicleZ >= -30 ? storeVehicleZ : playerZ;
+  const vehicleSeparation = Math.hypot(playerX - vehicleX, playerZ - vehicleZ);
+  const showSeparateVehicleMarker = isPlayerOnFoot || vehicleSeparation > 4;
 
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<MapFilterCategory>('ALL');
@@ -189,8 +209,10 @@ export const MainMap: React.FC<MainMapProps> = ({
         junctions,
         gasStations,
         homeTierIndex,
+        ownedGarageIds,
+        garageStoredVehicles,
       }),
-    [junctions, gasStations, homeTierIndex]
+    [junctions, gasStations, homeTierIndex, ownedGarageIds, garageStoredVehicles]
   );
 
   const trafficSegments = useMemo(
@@ -565,13 +587,26 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fillRect(refBox.x, refBox.y, refBox.w, refBox.h);
       ctx.strokeRect(refBox.x, refBox.y, refBox.w, refBox.h);
 
-      // MMIA Airport Runway Apron (West -X)
-      const rwBox = toBox(-162, 1500, -122, 1790);
-      ctx.fillStyle = '#1E293B';
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+      // MMIA Airport Forecourt, Apron & Runway 09/27 (West -X)
+      const runwayBox = toBox(-265, 280, -223, 2200);
+      ctx.fillStyle = '#0F172A';
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
       ctx.lineWidth = 1.2;
+      ctx.fillRect(runwayBox.x, runwayBox.y, runwayBox.w, runwayBox.h);
+      ctx.strokeRect(runwayBox.x, runwayBox.y, runwayBox.w, runwayBox.h);
+
+      const rwBox = toBox(-220, 1480, -14, 1790);
+      ctx.fillStyle = '#1E293B';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+      ctx.lineWidth = 1.3;
       ctx.fillRect(rwBox.x, rwBox.y, rwBox.w, rwBox.h);
       ctx.strokeRect(rwBox.x, rwBox.y, rwBox.w, rwBox.h);
+
+      const fountainPt = toScreen(-96, 1638);
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.55)';
+      ctx.beginPath();
+      ctx.arc(fountainPt.x, fountainPt.y, Math.max(3, 8.5 * camera.zoom), 0, Math.PI * 2);
+      ctx.fill();
 
       // Kirikiri Yard (near z=0)
       const kkBox = toBox(16, -20, 34, 38);
@@ -730,7 +765,48 @@ export const MainMap: React.FC<MainMapProps> = ({
         ctx.restore();
       }
 
-      // 9. Player Current GPS Position (Pulsing Navigation Arrow)
+      // 9. Distinct Vehicle Marker (always drawn at vehicleX, vehicleZ when parked/separated or driving)
+      if (showSeparateVehicleMarker) {
+        const vScreen = toScreen(vehicleX, vehicleZ);
+        ctx.save();
+        ctx.translate(vScreen.x, vScreen.y);
+
+        // Amber vehicle ring
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 2;
+        ctx.fill();
+        ctx.stroke();
+
+        // Top-down vehicle body silhouette rotated by vehicle yaw
+        ctx.save();
+        ctx.rotate(-storeVehicleYaw);
+        ctx.fillStyle = '#FACC15';
+        ctx.strokeStyle = '#09090B';
+        ctx.lineWidth = 1.6;
+        ctx.fillRect(-5, -8, 10, 16);
+        ctx.strokeRect(-5, -8, 10, 16);
+        ctx.fillStyle = '#09090B';
+        ctx.fillRect(-3.5, -6, 7, 3);
+        ctx.restore();
+
+        // Label badge "VEHICLE"
+        ctx.fillStyle = '#09090B';
+        ctx.fillRect(-24, 14, 48, 13);
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-24, 14, 48, 13);
+        ctx.fillStyle = '#FACC15';
+        ctx.font = 'bold 8.5px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('VEHICLE', 0, 20.5);
+        ctx.restore();
+      }
+
+      // 10. Player Current GPS Position (Pulsing Navigation Arrow / Pedestrian Marker)
       const pScreen = toScreen(playerX, playerZ);
       const pulse = (Math.sin(timeMs * 0.005) + 1) * 0.5;
       ctx.save();
@@ -739,30 +815,60 @@ export const MainMap: React.FC<MainMapProps> = ({
       // Pulsing GPS Halo
       ctx.beginPath();
       ctx.arc(0, 0, 12 + pulse * 10, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(34, 211, 238, ${0.32 - pulse * 0.24})`;
+      ctx.fillStyle = isPlayerOnFoot
+        ? `rgba(16, 185, 129, ${0.34 - pulse * 0.24})`
+        : `rgba(34, 211, 238, ${0.32 - pulse * 0.24})`;
       ctx.fill();
 
       ctx.beginPath();
       ctx.arc(0, 0, 10, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
-      ctx.strokeStyle = '#22D3EE';
+      ctx.fillStyle = isPlayerOnFoot ? 'rgba(16, 185, 129, 0.34)' : 'rgba(16, 185, 129, 0.28)';
+      ctx.strokeStyle = isPlayerOnFoot ? '#34D399' : '#22D3EE';
       ctx.lineWidth = 2;
       ctx.fill();
       ctx.stroke();
 
-      // Navigation Arrow rotated by heading (default heading=0 points North/+Z up the map)
-      ctx.rotate(-storeHeadingYaw);
-      ctx.beginPath();
-      ctx.moveTo(0, -9);
-      ctx.lineTo(7, 7);
-      ctx.lineTo(0, 3);
-      ctx.lineTo(-7, 7);
-      ctx.closePath();
-      ctx.fillStyle = '#FACC15';
-      ctx.strokeStyle = '#09090B';
-      ctx.lineWidth = 1.8;
-      ctx.fill();
-      ctx.stroke();
+      if (isPlayerOnFoot) {
+        // Distinct Emerald Player Person Dot + Arrow
+        ctx.rotate(-storeHeadingYaw);
+        ctx.beginPath();
+        ctx.moveTo(0, -8);
+        ctx.lineTo(6, 6);
+        ctx.lineTo(0, 3);
+        ctx.lineTo(-6, 6);
+        ctx.closePath();
+        ctx.fillStyle = '#34D399';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.6;
+        ctx.fill();
+        ctx.stroke();
+        ctx.rotate(storeHeadingYaw);
+
+        ctx.fillStyle = '#064E3B';
+        ctx.fillRect(-16, -24, 32, 12);
+        ctx.strokeStyle = '#34D399';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-16, -24, 32, 12);
+        ctx.fillStyle = '#ECFDF5';
+        ctx.font = 'bold 8.5px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('YOU', 0, -18);
+      } else {
+        // Driving Arrow (Player inside Vehicle)
+        ctx.rotate(-storeHeadingYaw);
+        ctx.beginPath();
+        ctx.moveTo(0, -9);
+        ctx.lineTo(7, 7);
+        ctx.lineTo(0, 3);
+        ctx.lineTo(-7, 7);
+        ctx.closePath();
+        ctx.fillStyle = '#FACC15';
+        ctx.strokeStyle = '#09090B';
+        ctx.lineWidth = 1.8;
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.restore();
 
       ctx.restore();
@@ -780,6 +886,11 @@ export const MainMap: React.FC<MainMapProps> = ({
     activeRoute,
     playerX,
     playerZ,
+    vehicleX,
+    vehicleZ,
+    storeVehicleYaw,
+    showSeparateVehicleMarker,
+    isPlayerOnFoot,
     storeHeadingYaw,
   ]);
 
@@ -1100,20 +1211,30 @@ export const MainMap: React.FC<MainMapProps> = ({
           })}
         </div>
 
-        {/* Traffic Legend Pill (Top-Left inside canvas) */}
-        {showTraffic && (
-          <div className="absolute top-3 left-3 z-20 pointer-events-none bg-[#0E1117]/88 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-1.5 flex items-center gap-2.5 text-[10px] font-mono text-slate-300 shadow-lg">
+        {/* Traffic + Player/Vehicle Legend Pill (Top-Left inside canvas) */}
+        <div className="absolute top-3 left-3 z-20 pointer-events-none flex flex-col gap-1.5">
+          {showTraffic && (
+            <div className="bg-[#0E1117]/88 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-1.5 flex items-center gap-2.5 text-[10px] font-mono text-slate-300 shadow-lg">
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> Clear
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-yellow-400 inline-block" /> Slow
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Hold-Up
+              </span>
+            </div>
+          )}
+          <div className="bg-[#0E1117]/88 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-1 flex items-center gap-2.5 text-[10px] font-mono text-slate-300 shadow-lg">
             <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> Clear
+              <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" /> You
             </span>
             <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-yellow-400 inline-block" /> Slow
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Hold-Up
+              <span className="w-2.5 h-2 rounded-xs bg-amber-400 inline-block" /> My Vehicle
             </span>
           </div>
-        )}
+        </div>
 
         {/* Right-Side Zoom & Recenter Controls */}
         <div
@@ -1139,11 +1260,27 @@ export const MainMap: React.FC<MainMapProps> = ({
           <button
             type="button"
             onClick={handleRecenter}
-            className="w-10 h-10 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-300 flex items-center justify-center shadow-lg cursor-pointer active:scale-95"
+            className="w-10 h-10 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-300 flex items-center justify-center shadow-lg cursor-pointer active:scale-95"
             title="Recenter on Player GPS"
           >
             <Crosshair className="w-5 h-5" />
           </button>
+          {showSeparateVehicleMarker && (
+            <button
+              type="button"
+              onClick={() =>
+                setCamera({
+                  centerX: vehicleX + 12,
+                  centerZ: Math.max(200, Math.min(9250, vehicleZ + 120)),
+                  zoom: 0.42,
+                })
+              }
+              className="w-10 h-10 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 flex items-center justify-center shadow-lg cursor-pointer active:scale-95"
+              title="Locate Parked Vehicle"
+            >
+              <Car className="w-5 h-5" />
+            </button>
+          )}
         </div>
 
         {/* Search / Filter Quick-Pick List Drawer */}
