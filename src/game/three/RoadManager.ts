@@ -409,6 +409,7 @@ export class RoadManager {
       if (z >= 1315 && z <= 1375) return true; // House 2
       if (z >= 1425 && z <= 1495) return true; // Alaba custom shop
       if (z >= 1705 && z <= 1795) return true; // Gas 2
+      if (z >= 1790 && z <= 1885) return true; // Oshodi Transport Interchange (Terminal 2)
       return false;
     }
   }

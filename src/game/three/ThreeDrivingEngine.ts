@@ -256,6 +256,10 @@ export class ThreeDrivingEngine {
     baseZ: number;
     phase: number;
   }> = [];
+  private oshodiBrtAmberGlassMats: THREE.MeshStandardMaterial[] = [];
+  private oshodiBrtNeonPurpleMats: THREE.MeshStandardMaterial[] = [];
+  private oshodiBrtNightGlowMats: THREE.MeshStandardMaterial[] = [];
+  private oshodiBrtTextures: THREE.CanvasTexture[] = [];
   private airportSpurGroup: THREE.Group | null = null;
   private airportTowerRadar: THREE.Object3D | null = null;
   private airportBeaconLight: THREE.Mesh | null = null;
@@ -1217,11 +1221,13 @@ export class ThreeDrivingEngine {
     if (x >= -17.5 && x <= -15.1 && z >= -12.2 && z <= 10.2) {
       return 0.22;
     }
-    // 2. Oshodi BRT Terminal 1 & 2 raised boarding platforms (top Y = 0.36)
+    // 2. Oshodi BRT Terminal 1 (-X) & Interchange Terminal 2 (+X) / Terminal 3 (-X apron) raised boarding decks (top Y = 0.36)
+    if (x >= -26.4 && x <= -22.4 && Math.abs(z - 96) <= 41.5) {
+      return 0.36;
+    }
     if (
-      x >= -26.4 &&
-      x <= -22.4 &&
-      (Math.abs(z - 96) <= 41.5 || Math.abs(z - 1830) <= 41.5)
+      Math.abs(z - 1830) <= 42 &&
+      ((x >= 17.8 && x <= 21.5) || (x >= -30.5 && x <= -27.2))
     ) {
       return 0.36;
     }
@@ -1581,9 +1587,10 @@ export class ThreeDrivingEngine {
     if (z >= -24 && z <= 36) {
       maxX = Math.max(maxX, 27.5);
     }
-    // 1b. Oshodi Interchange BRT Mega Terminal 2 (z = 1775..1885 on Right -X side)
-    if (z >= 1775 && z <= 1885) {
+    // 1b. Oshodi Transport Interchange (BRT Terminal 2/3, z = 1785..1885 on both sides)
+    if (z >= 1785 && z <= 1885) {
       minX = Math.min(minX, -26.5);
+      maxX = Math.max(maxX, 17.6);
     }
     // 2. Gas Station #1 Drive-In/Drive-Out Corridor (Conoil Express at z = 210 on Right -X side)
     if (z >= 174 && z <= 246) {
@@ -2920,6 +2927,15 @@ export class ThreeDrivingEngine {
       for (let i = 0; i < this.nightRoadPoolMeshes.length; i++) {
         this.nightRoadPoolMeshes[i].visible = true;
       }
+      for (let i = 0; i < this.oshodiBrtAmberGlassMats.length; i++) {
+        this.oshodiBrtAmberGlassMats[i].emissiveIntensity = 2.6;
+      }
+      for (let i = 0; i < this.oshodiBrtNeonPurpleMats.length; i++) {
+        this.oshodiBrtNeonPurpleMats[i].emissiveIntensity = 4.8;
+      }
+      for (let i = 0; i < this.oshodiBrtNightGlowMats.length; i++) {
+        this.oshodiBrtNightGlowMats[i].emissiveIntensity = 2.5;
+      }
     } else {
       this.applyAtmosphereColors(false, this.currentRainIntensity);
       this.headLights.forEach((spot) => {
@@ -2953,6 +2969,15 @@ export class ThreeDrivingEngine {
       }
       for (let i = 0; i < this.nightRoadPoolMeshes.length; i++) {
         this.nightRoadPoolMeshes[i].visible = false;
+      }
+      for (let i = 0; i < this.oshodiBrtAmberGlassMats.length; i++) {
+        this.oshodiBrtAmberGlassMats[i].emissiveIntensity = 0.22;
+      }
+      for (let i = 0; i < this.oshodiBrtNeonPurpleMats.length; i++) {
+        this.oshodiBrtNeonPurpleMats[i].emissiveIntensity = 0.35;
+      }
+      for (let i = 0; i < this.oshodiBrtNightGlowMats.length; i++) {
+        this.oshodiBrtNightGlowMats[i].emissiveIntensity = 0.25;
       }
       for (let i = 0; i < this.streetLampPointLights.length; i++) {
         this.streetLampPointLights[i].intensity = 0;
@@ -5991,48 +6016,36 @@ export class ThreeDrivingEngine {
     this.scene.add(group);
   }
 
-  /** OSHODI — Busy interchange. Market stalls everywhere, commuter chaos */
+  /** OSHODI — Busy interchange approach gantry & adjacent market stalls cleanly outside BRT Interchange */
   private buildOshodiArea() {
     const group = new THREE.Group();
     group.position.set(0, 0, 1800); // distanceMarker 1800
 
-    // Flyover bridge overhead trimmed cleanly to expressway shoulders
-    const flyover = new THREE.Mesh(new THREE.BoxGeometry(33, 1.2, 7.2), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.6 }));
-    flyover.position.set(0, 6.8, 0);
-    group.add(flyover);
+    // OSHODI INTERCHANGE approach gantry mounted cleanly ahead of the twin-terminal skybridge (z = 1780)
+    const signTex = createSignboardTexture('OSHODI TRANSPORT INTERCHANGE', 'BRT Terminals 2 & 3 • Airport Rd • Ikorodu', '#dc2626');
+    const gantryMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35 });
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(16.5, 2.5, 0.32), new THREE.MeshStandardMaterial({ map: signTex }));
+    sign.position.set(0, 12.2, -20);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(31.2, 0.32, 0.32), gantryMat);
+    bar.position.set(0, 12.2, -20);
+    group.add(sign, bar);
     [-15.4, 15.4].forEach((px) => {
-      const fp = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 7), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.4 }));
-      fp.position.set(px, 3.5, 0);
+      const fp = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 12.4, 10), gantryMat);
+      fp.position.set(px, 6.2, -20);
       group.add(fp);
     });
 
-    // OSHODI overhead sign (raised clear above flyover & traffic lights)
-    const signTex = createSignboardTexture('OSHODI INTERCHANGE', 'Airport Road • Mushin • Ikorodu', '#dc2626');
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(16, 2.8, 0.35), new THREE.MeshStandardMaterial({ map: signTex }));
-    sign.position.set(0, 12.4, 0);
-    group.add(sign);
-
-    // Dense market stalls left and right (chaotic Oshodi market)
-    for (let i = 0; i < 8; i++) {
-      const side = i % 2 === 0 ? -20 : 20;
-      const stall = new THREE.Mesh(new THREE.BoxGeometry(4, 2.4, 3.5), new THREE.MeshStandardMaterial({ color: 0x2a1a0d, roughness: 0.9 }));
-      stall.position.set(side + (i > 4 ? 5 : 0), 1.2, i * 5 - 18);
-      group.add(stall);
-      const awningColors = [0xef4444, 0xf59e0b, 0x22c55e, 0x3b82f6];
-      const awning = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.2, 4.5), new THREE.MeshStandardMaterial({ color: awningColors[i % 4] }));
-      awning.position.set(side + (i > 4 ? 5 : 0), 2.5, i * 5 - 18);
-      group.add(awning);
-    }
-
-    // Molue bus terminal on the right (parked buses)
-    for (let j = 0; j < 3; j++) {
-      const molue = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.2, 6), new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6 }));
-      molue.position.set(22 + j * 3, 1.1, j * 8 - 8);
-      group.add(molue);
-      // Black stripe
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.25, 6), new THREE.MeshStandardMaterial({ color: 0x09090b }));
-      stripe.position.set(22 + j * 3, 0.9, j * 8 - 8);
-      group.add(stripe);
+    // Bustling roadside market stalls placed cleanly north of Terminal 2 (+X side, z = 1882..1914)
+    const stallMat = new THREE.MeshStandardMaterial({ color: 0x2a1a0d, roughness: 0.9 });
+    const awningColors = [0xef4444, 0xf59e0b, 0x22c55e, 0x3b82f6];
+    for (let i = 0; i < 5; i++) {
+      const sz = 84 + i * 7.5;
+      const sx = 20.5 + (i % 2) * 3.8;
+      const stall = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.3, 3.4), stallMat);
+      stall.position.set(sx, 1.15, sz);
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.18, 4.2), new THREE.MeshStandardMaterial({ color: awningColors[i % 4] }));
+      awning.position.set(sx, 2.4, sz);
+      group.add(stall, awning);
     }
 
     this.scene.add(group);
@@ -6138,25 +6151,30 @@ export class ThreeDrivingEngine {
       const tLeft = stallTemplates[i % stallTemplates.length];
       const tRight = stallTemplates[(i + 4) % stallTemplates.length];
 
-      // Build Left Stall at x = -27.5 (facing +X, rotY = Math.PI / 2)
-      this.createMarketStallUnit(market, -27.5, zPos, Math.PI / 2, tLeft, umbrellaColors[i % umbrellaColors.length]);
-      this.oshodiMarketVendors.push({
-        id: `vendor-l-${i}`,
-        name: tLeft.name,
-        specialty: tLeft.specialty,
-        x: -27.5,
-        z: zPos,
-      });
+      // Keep market lane clear inside Oshodi Transport Interchange Terminal 3 footprint (z = 1786..1876)
+      const insideInterchangeSpan = zPos >= 1786 && zPos <= 1876;
 
-      // Build Right Stall at x = -17.5 (facing -X, rotY = -Math.PI / 2)
-      this.createMarketStallUnit(market, -17.5, zPos, -Math.PI / 2, tRight, umbrellaColors[(i + 3) % umbrellaColors.length]);
-      this.oshodiMarketVendors.push({
-        id: `vendor-r-${i}`,
-        name: tRight.name,
-        specialty: tRight.specialty,
-        x: -17.5,
-        z: zPos,
-      });
+      // Build Left Stall at x = -27.5 (facing +X, rotY = Math.PI / 2)
+      if (!insideInterchangeSpan) {
+        this.createMarketStallUnit(market, -27.5, zPos, Math.PI / 2, tLeft, umbrellaColors[i % umbrellaColors.length]);
+        this.oshodiMarketVendors.push({
+          id: `vendor-l-${i}`,
+          name: tLeft.name,
+          specialty: tLeft.specialty,
+          x: -27.5,
+          z: zPos,
+        });
+
+        // Build Right Stall at x = -17.5 (facing -X, rotY = -Math.PI / 2)
+        this.createMarketStallUnit(market, -17.5, zPos, -Math.PI / 2, tRight, umbrellaColors[(i + 3) % umbrellaColors.length]);
+        this.oshodiMarketVendors.push({
+          id: `vendor-r-${i}`,
+          name: tRight.name,
+          specialty: tRight.specialty,
+          x: -17.5,
+          z: zPos,
+        });
+      }
     }
 
     // 4. Moving Traffic Inside the Oshodi Market Shortcut (Danfos, Kekes, Cabs & Bikes crawling through crowds)
@@ -8118,50 +8136,714 @@ export class ThreeDrivingEngine {
   }
 
   /**
-   * Builds the 🚌 OSHODI NPC BRT MEGA TERMINALS & STATIONS with Dedicated Blue Bus Rapid Transit Lanes,
-   * Curved LAMATA Steel-and-Glass Terminal Canopies, Cowry Card Electronic Turnstile Gates,
-   * Digital Departure Boards, Queuing NPC Commuters, and MANY Blue Long BRT Buses (both docked & moving)!
+   * Builds the redesigned OSHODI TRANSPORT INTERCHANGE & LAMATA BRT TERMINALS
+   * inspired by the real Oshodi Interchange:
+   * - Twin rounded-end multi-level steel-ribbed Terminal Halls with warm amber-gold gridded glass curtain walls
+   * - Iconic diagonal sloped steel space-frame exoskeleton roofs with glowing "Terminal 3" / "Terminal 2" badges
+   * - Vivid blue curved roof barrel skylights & curved perimeter feeder canopies
+   * - Cable-stayed steel truss skybridge spanning the expressway with lattice pylon towers, radiating stay cables,
+   *   and continuous neon purple/magenta LED strip tubes underneath
+   * - Covered stepped "OSHODI STATION" pedestrian access stairs, Cowry turnstiles, PIDS boards, & active Blue Long BRT buses
    */
   private setupOshodiBRTStations() {
     this.oshodiBrtStationZones = [];
     this.brtStationShuttleBuses = [];
     this.brtStationCommuterSwarms = [];
+    this.oshodiBrtAmberGlassMats = [];
+    this.oshodiBrtNeonPurpleMats = [];
+    this.oshodiBrtNightGlowMats = [];
+    this.oshodiBrtTextures = [];
 
     const brtTerminals = [
       {
         id: 'oshodi-brt-1',
-        name: 'OSHODI BRT TERMINAL 1 (LAMATA BLUE BUS HUB)',
-        subtitle: '8 BLUE LONG BUSES ACTIVE • OSHODI ➔ IKEJA • YABA • TBS / CMS',
-        centerZ: 96, // Right outside Oshodi Starting Park (z = 52..140) on Right (-X) side!
+        name: 'OSHODI BRT TERMINAL 1 (TERMINAL 3 HUB)',
+        subtitle: 'CABLE-STAYED SKYBRIDGE • OSHODI ➔ IKEJA • YABA • TBS / CMS',
+        centerZ: 96,
         lengthZ: 88,
+        isDualTerminalInterchange: false,
       },
       {
         id: 'oshodi-brt-2',
-        name: 'OSHODI TRANSPORT INTERCHANGE (BRT TERMINAL 2)',
-        subtitle: 'HIGH-CAPACITY BLUE BUS TERMINAL • ABULE-EGBA • IKORODU • CMS',
-        centerZ: 1830, // At Oshodi Interchange (z = 1786..1874) on Right (-X) side!
-        lengthZ: 88,
+        name: 'OSHODI TRANSPORT INTERCHANGE (TERMINALS 2 & 3)',
+        subtitle: 'TWIN EXOSKELETON INTERCHANGE • ABULE-EGBA • IKORODU • CMS',
+        centerZ: 1830,
+        lengthZ: 92,
+        isDualTerminalInterchange: true,
       },
     ];
 
+    // Procedural Textures (SRGBColorSpace)
+    const makeAmberGlassTex = (): THREE.CanvasTexture => {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 256;
+      const ctx = c.getContext('2d')!;
+      const bg = ctx.createLinearGradient(0, 0, 512, 256);
+      bg.addColorStop(0.0, '#d97706');
+      bg.addColorStop(0.35, '#fbbf24');
+      bg.addColorStop(0.7, '#f59e0b');
+      bg.addColorStop(1.0, '#92400e');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 512, 256);
+
+      // Subtle architectural interior window bay glow & steel truss reflections
+      const cols = 16;
+      const rows = 8;
+      const cw = 512 / cols;
+      const rh = 256 / rows;
+      for (let r = 0; r < rows; r++) {
+        for (let col = 0; col < cols; col++) {
+          const seed = (r * 19 + col * 11) % 7;
+          ctx.fillStyle =
+            seed === 0
+              ? 'rgba(254, 249, 195, 0.52)'
+              : seed <= 2
+              ? 'rgba(253, 224, 71, 0.28)'
+              : seed === 5
+              ? 'rgba(69, 26, 3, 0.34)'
+              : 'rgba(180, 83, 9, 0.16)';
+          ctx.fillRect(col * cw + 2, r * rh + 2, cw - 4, rh - 4);
+        }
+      }
+
+      // Subtle diagonal truss reflection streak across the curtain wall
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.lineWidth = 7;
+      for (let sx = -120; sx < 560; sx += 95) {
+        ctx.beginPath();
+        ctx.moveTo(sx, 256);
+        ctx.lineTo(sx + 160, 0);
+        ctx.stroke();
+      }
+
+      // Crisp dark curtain-wall steel mullions
+      ctx.fillStyle = '#0f172a';
+      for (let col = 0; col <= cols; col++) {
+        ctx.fillRect(Math.round(col * cw) - 1, 0, 3, 256);
+      }
+      for (let r = 0; r <= rows; r++) {
+        ctx.fillRect(0, Math.round(r * rh) - 1, 512, r % 2 === 0 ? 4 : 2);
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.repeat.set(2, 1);
+      this.oshodiBrtTextures.push(tex);
+      return tex;
+    };
+
+    const makeOshodiStationRedSignTex = (): THREE.CanvasTexture => {
+      const c = document.createElement('canvas');
+      c.width = 1024;
+      c.height = 192;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(0, 0, 1024, 192);
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(0, 0, 1024, 10);
+      ctx.fillRect(0, 182, 1024, 10);
+
+      // Left Lagos crest roundel
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(82, 96, 46, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#15803d';
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('LASG', 82, 98);
+
+      // Right Blue LAMATA roundel
+      ctx.fillStyle = '#0284c7';
+      ctx.beginPath();
+      ctx.arc(942, 96, 44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.fillText('BRT', 942, 98);
+
+      // Bold red "OSHODI STATION" 3D drop-shadow lettering
+      ctx.font = '900 88px sans-serif';
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillText('OSHODI STATION', 516, 104);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillText('OSHODI STATION', 512, 98);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.oshodiBrtTextures.push(tex);
+      return tex;
+    };
+
+    const makeTerminalBadgeTex = (label: string): THREE.CanvasTexture => {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 128;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#1c1917';
+      ctx.fillRect(0, 0, 512, 128);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, 504, 120);
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 68px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 256, 66);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.oshodiBrtTextures.push(tex);
+      return tex;
+    };
+
+    const amberGlassTex = makeAmberGlassTex();
+    const oshodiStationSignTex = makeOshodiStationRedSignTex();
+    const terminal3BadgeTex = makeTerminalBadgeTex('Terminal 3');
+    const terminal2BadgeTex = makeTerminalBadgeTex('Terminal 2');
+
+    // Shared Materials
     const brtLaneBlueMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.72, metalness: 0.08 });
-    const tarmacMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
-    const platformConcreteMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
+    const tarmacMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.86 });
+    const platformConcreteMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78 });
+    const deckConcreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.82 });
     const tactileYellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     const whiteStripeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-    const canopyBlueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3, metalness: 0.45 });
-    const canopyWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.3 });
-    const steelPillarMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.85 });
-    const glassConcourseMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      roughness: 0.1,
-      metalness: 0.3,
-      transparent: true,
-      opacity: 0.42,
+    const exoDarkSteelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.34, metalness: 0.82 });
+    const trussSteelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.38, metalness: 0.76 });
+    const steelPillarMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.28, metalness: 0.82 });
+    const roofSheetMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.42, metalness: 0.58 });
+    const blueSkylightMat = new THREE.MeshStandardMaterial({
+      color: 0x0284c7,
+      roughness: 0.16,
+      metalness: 0.32,
+      emissive: 0x0369a1,
+      emissiveIntensity: 0.25,
       side: THREE.DoubleSide,
+    });
+    const amberGlassMat = new THREE.MeshStandardMaterial({
+      map: amberGlassTex,
+      emissiveMap: amberGlassTex,
+      color: 0xffffff,
+      emissive: 0xf59e0b,
+      emissiveIntensity: this.isNightMode ? 2.6 : 0.22,
+      roughness: 0.18,
+      metalness: 0.42,
+    });
+    const neonPurpleMat = new THREE.MeshStandardMaterial({
+      color: 0xf5d0fe,
+      emissive: 0xd946ef,
+      emissiveIntensity: this.isNightMode ? 4.8 : 0.35,
+      roughness: 0.18,
+    });
+    const soffitGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x92400e,
+      emissive: 0xf59e0b,
+      emissiveIntensity: this.isNightMode ? 1.8 : 0.15,
+      roughness: 0.45,
+      metalness: 0.35,
+    });
+    const terminal3BadgeMat = new THREE.MeshStandardMaterial({
+      map: terminal3BadgeTex,
+      emissiveMap: terminal3BadgeTex,
+      emissive: 0xfde047,
+      emissiveIntensity: this.isNightMode ? 2.4 : 0.25,
+      roughness: 0.25,
+    });
+    const terminal2BadgeMat = new THREE.MeshStandardMaterial({
+      map: terminal2BadgeTex,
+      emissiveMap: terminal2BadgeTex,
+      emissive: 0xfde047,
+      emissiveIntensity: this.isNightMode ? 2.4 : 0.25,
+      roughness: 0.25,
+    });
+    const stationRedSignMat = new THREE.MeshStandardMaterial({
+      map: oshodiStationSignTex,
+      emissiveMap: oshodiStationSignTex,
+      emissive: 0xffffff,
+      emissiveIntensity: this.isNightMode ? 1.45 : 0.15,
+      roughness: 0.28,
     });
     const redCurbMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.6 });
     const whiteCurbMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+    const turnstileMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.2 });
+    const cowryGlowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+
+    this.oshodiBrtAmberGlassMats.push(amberGlassMat);
+    this.oshodiBrtNeonPurpleMats.push(neonPurpleMat);
+    this.oshodiBrtNightGlowMats.push(soffitGlowMat, terminal3BadgeMat, terminal2BadgeMat, stationRedSignMat);
+
+    // Reusable unit cylinder & shared beam helpers (zero redundant allocations)
+    const unitCylGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
+    const UP = new THREE.Vector3(0, 1, 0);
+    const tmpDir = new THREE.Vector3();
+    const tmpMid = new THREE.Vector3();
+    const connectBeam = (
+      parent: THREE.Object3D,
+      p1: THREE.Vector3,
+      p2: THREE.Vector3,
+      radius: number,
+      mat: THREE.Material
+    ) => {
+      tmpDir.subVectors(p2, p1);
+      const len = tmpDir.length();
+      if (len < 0.01) return;
+      tmpMid.copy(p1).addScaledVector(tmpDir, 0.5);
+      const m = new THREE.Mesh(unitCylGeo, mat);
+      m.position.copy(tmpMid);
+      m.scale.set(radius, len, radius);
+      m.quaternion.setFromUnitVectors(UP, tmpDir.normalize());
+      parent.add(m);
+    };
+
+    // Shared terminal core & bullnose geometries (widthX = 16, lengthZ = 64 => straightZ = 48, endR = 8, height = 9.2)
+    const TERM_W = 16.0;
+    const TERM_R = TERM_W / 2; // 8.0m
+    const TERM_STRAIGHT_Z = 46.0;
+    const TERM_H = 9.2;
+    const coreStraightGeo = new THREE.BoxGeometry(TERM_W, TERM_H, TERM_STRAIGHT_Z);
+    const bullnoseNorthGeo = new THREE.CylinderGeometry(TERM_R, TERM_R, TERM_H, 16, 1, false, -Math.PI / 2, Math.PI);
+    const bullnoseSouthGeo = new THREE.CylinderGeometry(TERM_R, TERM_R, TERM_H, 16, 1, false, Math.PI / 2, Math.PI);
+    const floorBandStraightGeo = new THREE.BoxGeometry(TERM_W + 0.36, 0.34, TERM_STRAIGHT_Z + 0.1);
+    const floorBandNorthGeo = new THREE.CylinderGeometry(TERM_R + 0.18, TERM_R + 0.18, 0.34, 16, 1, false, -Math.PI / 2, Math.PI);
+    const floorBandSouthGeo = new THREE.CylinderGeometry(TERM_R + 0.18, TERM_R + 0.18, 0.34, 16, 1, false, Math.PI / 2, Math.PI);
+    const blueBarrelGeo = new THREE.CylinderGeometry(2.45, 2.45, 28, 14, 1, false, -Math.PI / 2, Math.PI);
+    blueBarrelGeo.rotateX(-Math.PI / 2);
+    const barrelRibGeo = new THREE.TorusGeometry(2.52, 0.08, 6, 14, Math.PI);
+    const feederCanopyStraightGeo = new THREE.BoxGeometry(3.2, 0.22, TERM_STRAIGHT_Z);
+    const feederCanopyCurveGeo = new THREE.RingGeometry(TERM_R, TERM_R + 3.0, 14, 1, 0, Math.PI);
+    const exteriorVertRibGeo = new THREE.BoxGeometry(0.28, TERM_H + 0.35, 0.28);
+    const badgeGeo = new THREE.BoxGeometry(0.28, 1.35, 6.2);
+    const pylonTowerCordGeo = new THREE.BoxGeometry(0.22, 25.6, 0.22);
+    const pylonPortalLegGeo = new THREE.BoxGeometry(0.36, 6.4, 0.36);
+
+    /**
+     * Builds one monumental rounded-end multi-level Oshodi Terminal Hall with:
+     * - Amber glowing glass curtain wall & dark steel exterior ribs
+     * - Curved ground feeder canopy & optional vivid blue curved roof barrel skylight
+     * - Iconic diagonal sloped steel space-frame exoskeleton wing towering toward the expressway
+     */
+    const buildTerminalHall = (
+      parent: THREE.Group,
+      centerX: number,
+      centerZ: number,
+      roadDir: 1 | -1, // +1 for -X terminal facing +X highway; -1 for +X terminal facing -X highway
+      badgeMat: THREE.Material,
+      hasBlueSkylight: boolean,
+      peakReachFromCenterX: number
+    ) => {
+      const hall = new THREE.Group();
+      hall.position.set(centerX, 0, centerZ);
+
+      // 1. Multi-level Amber Glass Curtain-Wall Capsule Core
+      const coreBox = new THREE.Mesh(coreStraightGeo, amberGlassMat);
+      coreBox.position.set(0, TERM_H / 2, 0);
+      const bullN = new THREE.Mesh(bullnoseNorthGeo, amberGlassMat);
+      bullN.position.set(0, TERM_H / 2, TERM_STRAIGHT_Z / 2);
+      const bullS = new THREE.Mesh(bullnoseSouthGeo, amberGlassMat);
+      bullS.position.set(0, TERM_H / 2, -TERM_STRAIGHT_Z / 2);
+      hall.add(coreBox, bullN, bullS);
+
+      // Horizontal dark steel spandrel / floor bands wrapping straight + curved ends (3 levels + parapet)
+      [0.25, 3.25, 6.25, 9.2].forEach((bandY) => {
+        const bMid = new THREE.Mesh(floorBandStraightGeo, exoDarkSteelMat);
+        bMid.position.set(0, bandY, 0);
+        const bN = new THREE.Mesh(floorBandNorthGeo, exoDarkSteelMat);
+        bN.position.set(0, bandY, TERM_STRAIGHT_Z / 2);
+        const bS = new THREE.Mesh(floorBandSouthGeo, exoDarkSteelMat);
+        bS.position.set(0, bandY, -TERM_STRAIGHT_Z / 2);
+        hall.add(bMid, bN, bS);
+      });
+
+      // Exposed curved & straight exterior steel rib cage (matching IMG_7430)
+      for (let rz = -TERM_STRAIGHT_Z / 2; rz <= TERM_STRAIGHT_Z / 2; rz += 7.66) {
+        [-TERM_R - 0.14, TERM_R + 0.14].forEach((rx) => {
+          const rib = new THREE.Mesh(exteriorVertRibGeo, trussSteelMat);
+          rib.position.set(rx, TERM_H / 2, rz);
+          hall.add(rib);
+        });
+      }
+      // Curved perimeter vertical ribs & parapet ribs on both bullnose ends
+      for (let i = 1; i <= 5; i++) {
+        const aN = -Math.PI / 2 + (i / 6) * Math.PI;
+        const rxN = (TERM_R + 0.18) * Math.sin(aN);
+        const rzN = TERM_STRAIGHT_Z / 2 + (TERM_R + 0.18) * Math.cos(aN);
+        const ribN = new THREE.Mesh(exteriorVertRibGeo, trussSteelMat);
+        ribN.position.set(rxN, TERM_H / 2, rzN);
+        ribN.rotation.y = aN;
+        hall.add(ribN);
+
+        const aS = Math.PI / 2 + (i / 6) * Math.PI;
+        const rxS = (TERM_R + 0.18) * Math.sin(aS);
+        const rzS = -TERM_STRAIGHT_Z / 2 + (TERM_R + 0.18) * Math.cos(aS);
+        const ribS = new THREE.Mesh(exteriorVertRibGeo, trussSteelMat);
+        ribS.position.set(rxS, TERM_H / 2, rzS);
+        ribS.rotation.y = aS;
+        hall.add(ribS);
+      }
+
+      // Ground-level perimeter curved feeder canopy (y = 3.4m)
+      [-TERM_R - 1.5, TERM_R + 1.5].forEach((cx) => {
+        const fCan = new THREE.Mesh(feederCanopyStraightGeo, exoDarkSteelMat);
+        fCan.position.set(cx, 3.35, 0);
+        hall.add(fCan);
+      });
+      const curveCanN = new THREE.Mesh(feederCanopyCurveGeo, exoDarkSteelMat);
+      curveCanN.rotation.x = -Math.PI / 2;
+      curveCanN.position.set(0, 3.35, TERM_STRAIGHT_Z / 2);
+      const curveCanS = new THREE.Mesh(feederCanopyCurveGeo, exoDarkSteelMat);
+      curveCanS.rotation.x = -Math.PI / 2;
+      curveCanS.rotation.z = Math.PI;
+      curveCanS.position.set(0, 3.35, -TERM_STRAIGHT_Z / 2);
+      hall.add(curveCanN, curveCanS);
+
+      // Vivid Blue Curved Roof Barrel Skylight on the flat roof deck (IMG_7430)
+      if (hasBlueSkylight) {
+        const barrel = new THREE.Mesh(blueBarrelGeo, blueSkylightMat);
+        barrel.position.set(-roadDir * 1.4, TERM_H + 0.25, -4);
+        hall.add(barrel);
+        for (let bz = -16; bz <= 8; bz += 6) {
+          const hoop = new THREE.Mesh(barrelRibGeo, trussSteelMat);
+          hoop.position.set(-roadDir * 1.4, TERM_H + 0.25, bz);
+          hall.add(hoop);
+        }
+      }
+
+      // 2. Iconic Diagonal Sloped Steel Space-Frame Exoskeleton Wing (IMG_7429, IMG_7431, IMG_7430)
+      const wingLenZ = 38.0;
+      const xRear = -roadDir * (TERM_R + 0.4);
+      const xPeak = roadDir * peakReachFromCenterX;
+      const yRear = TERM_H + 0.35; // 9.55m
+      const yPeak = 16.9;
+      const wingRun = Math.abs(xPeak - xRear);
+      const wingRise = yPeak - yRear;
+      const slopeLen = Math.hypot(wingRun, wingRise);
+      const slopePitch = Math.atan2(wingRise, wingRun);
+      const wingMidX = (xRear + xPeak) * 0.5;
+      const wingMidY = (yRear + yPeak) * 0.5;
+
+      const roofShell = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.36, wingLenZ), exoDarkSteelMat);
+      roofShell.position.set(wingMidX, wingMidY, 0);
+      roofShell.rotation.z = roadDir * slopePitch;
+      hall.add(roofShell);
+
+      // Warm golden-amber underside soffit strip reflecting terminal lights (IMG_7429)
+      const soffitPanel = new THREE.Mesh(new THREE.BoxGeometry(slopeLen - 1.2, 0.12, wingLenZ - 1.8), soffitGlowMat);
+      soffitPanel.position.set(wingMidX, wingMidY - 0.32, 0);
+      soffitPanel.rotation.z = roadDir * slopePitch;
+      hall.add(soffitPanel);
+
+      // Deep 3D Space-Frame Diagonal Truss Ribs underneath sloped canopy & Vertical Highway-Side Lattice Portals
+      const trussDrop = 1.45;
+      for (let i = 0; i <= 5; i++) {
+        const tz = -wingLenZ / 2 + 1.0 + i * ((wingLenZ - 2.0) / 5);
+        const topRear = new THREE.Vector3(xRear, yRear, tz);
+        const topPeak = new THREE.Vector3(xPeak, yPeak, tz);
+        const botRear = new THREE.Vector3(xRear, yRear - trussDrop, tz);
+        const botPeak = new THREE.Vector3(xPeak, yPeak - trussDrop, tz);
+
+        connectBeam(hall, botRear, botPeak, 0.11, exoDarkSteelMat);
+        connectBeam(hall, topRear, botRear, 0.1, trussSteelMat);
+        connectBeam(hall, topPeak, botPeak, 0.12, exoDarkSteelMat);
+
+        // Diagonal lattice web zig-zag along sloped chord
+        const segs = 5;
+        for (let s = 0; s < segs; s++) {
+          const t0 = s / segs;
+          const t1 = (s + 1) / segs;
+          const pA = new THREE.Vector3().lerpVectors(topRear, topPeak, t0);
+          const pB = new THREE.Vector3().lerpVectors(botRear, botPeak, t0);
+          const pC = new THREE.Vector3().lerpVectors(topRear, topPeak, t1);
+          const pD = new THREE.Vector3().lerpVectors(botRear, botPeak, t1);
+          connectBeam(hall, pA, pD, 0.065, trussSteelMat);
+          connectBeam(hall, pB, pC, 0.065, trussSteelMat);
+        }
+
+        // Monumental vertical/angled open-lattice corner exoskeleton legs at North & South wing edges (IMG_7429)
+        if (i === 0 || i === 5) {
+          const outerFoot = new THREE.Vector3(xPeak - roadDir * 1.4, 0.0, tz);
+          const innerFoot = new THREE.Vector3(xPeak - roadDir * 3.8, 0.0, tz);
+          const innerMidTop = new THREE.Vector3(xPeak - roadDir * 2.6, yPeak - trussDrop - 0.5, tz);
+          connectBeam(hall, outerFoot, topPeak, 0.22, exoDarkSteelMat);
+          connectBeam(hall, innerFoot, innerMidTop, 0.17, exoDarkSteelMat);
+          // Cross-braced lattice rungs climbing the corner portal
+          for (let lv = 0; lv < 5; lv++) {
+            const k0 = lv / 5;
+            const k1 = (lv + 1) / 5;
+            const lA = new THREE.Vector3().lerpVectors(outerFoot, topPeak, k0);
+            const lB = new THREE.Vector3().lerpVectors(innerFoot, innerMidTop, k0);
+            const lC = new THREE.Vector3().lerpVectors(outerFoot, topPeak, k1);
+            const lD = new THREE.Vector3().lerpVectors(innerFoot, innerMidTop, k1);
+            connectBeam(hall, lA, lB, 0.08, trussSteelMat);
+            connectBeam(hall, lA, lD, 0.06, trussSteelMat);
+            connectBeam(hall, lB, lC, 0.06, trussSteelMat);
+          }
+        }
+      }
+
+      // Longitudinal space-frame purlins tying the 6 ribs together
+      [0.2, 0.45, 0.7, 0.95].forEach((frac) => {
+        const px = THREE.MathUtils.lerp(xRear, xPeak, frac);
+        const py = THREE.MathUtils.lerp(yRear, yPeak, frac) - trussDrop;
+        connectBeam(
+          hall,
+          new THREE.Vector3(px, py, -wingLenZ / 2 + 1.0),
+          new THREE.Vector3(px, py, wingLenZ / 2 - 1.0),
+          0.08,
+          trussSteelMat
+        );
+      });
+
+      // Illuminated Yellow "Terminal 3" / "Terminal 2" Badge mounted on top edge of amber glass curtain wall (IMG_7429)
+      const badge = new THREE.Mesh(badgeGeo, badgeMat);
+      badge.position.set(roadDir * (TERM_R + 0.28), TERM_H + 0.52, -8.0);
+      hall.add(badge);
+
+      parent.add(hall);
+    };
+
+    /**
+     * Builds the Elevated Cable-Stayed Steel-Truss Pedestrian Skybridge with:
+     * - Open-web N-truss deck spanning cleanly across the expressway (y = 8.45m)
+     * - Continuous Neon Purple/Magenta LED strip tubes along both bottom edges (IMG_7429)
+     * - Twin 25.5m-tall Lattice Steel Pylon Towers with fanning diagonal Stay Cables (IMG_7431, IMG_7430)
+     */
+    const buildCableStayedSkybridge = (
+      parent: THREE.Group,
+      zLocal: number,
+      xStart: number,
+      xEnd: number,
+      pylonXs: number[],
+      deckY: number = 8.45
+    ) => {
+      const bridge = new THREE.Group();
+      bridge.position.set(0, 0, zLocal);
+      const span = Math.abs(xEnd - xStart);
+      const midX = (xStart + xEnd) * 0.5;
+      const bridgeW = 3.4;
+      const trussH = 2.35;
+
+      // 1. Pedestrian Deck Slab & Covered Pitched Steel Canopy
+      const deckSlab = new THREE.Mesh(new THREE.BoxGeometry(span, 0.36, bridgeW), deckConcreteMat);
+      deckSlab.position.set(midX, deckY - 0.18, 0);
+      const canopyRoof = new THREE.Mesh(new THREE.BoxGeometry(span + 0.6, 0.16, bridgeW + 0.8), roofSheetMat);
+      canopyRoof.position.set(midX, deckY + trussH + 0.14, 0);
+      bridge.add(deckSlab, canopyRoof);
+
+      // 2. Top & Bottom Longitudinal Chords + Glowing Neon Purple LED Strips along Both Underside Edges (IMG_7429)
+      [-bridgeW / 2, bridgeW / 2].forEach((cz) => {
+        const botChord = new THREE.Mesh(new THREE.BoxGeometry(span, 0.22, 0.22), exoDarkSteelMat);
+        botChord.position.set(midX, deckY - 0.1, cz);
+        const topChord = new THREE.Mesh(new THREE.BoxGeometry(span, 0.2, 0.2), exoDarkSteelMat);
+        topChord.position.set(midX, deckY + trussH, cz);
+        const neonStrip = new THREE.Mesh(new THREE.BoxGeometry(span, 0.11, 0.14), neonPurpleMat);
+        neonStrip.position.set(midX, deckY - 0.26, cz + Math.sign(cz) * 0.06);
+        bridge.add(botChord, topChord, neonStrip);
+      });
+
+      // Subtle purple night light strip glow pool on the tarmac directly below the skybridge
+      const underGlow = new THREE.Mesh(
+        new THREE.PlaneGeometry(28.0, 5.5),
+        new THREE.MeshBasicMaterial({
+          color: 0xd946ef,
+          transparent: true,
+          opacity: 0.14,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      underGlow.rotation.x = -Math.PI / 2;
+      underGlow.position.set(0, 0.046, 0);
+      underGlow.visible = this.isNightMode;
+      bridge.add(underGlow);
+      this.nightRoadPoolMeshes.push(underGlow);
+
+      // 3. Open-Web N-Truss Verticals & Diagonal Web Struts
+      const bayW = 3.2;
+      const bays = Math.max(4, Math.round(span / bayW));
+      const actualBayW = span / bays;
+      for (let b = 0; b <= bays; b++) {
+        const bx = xStart + b * actualBayW;
+        [-bridgeW / 2, bridgeW / 2].forEach((cz) => {
+          connectBeam(
+            bridge,
+            new THREE.Vector3(bx, deckY, cz),
+            new THREE.Vector3(bx, deckY + trussH, cz),
+            0.075,
+            trussSteelMat
+          );
+          if (b < bays) {
+            const nx = bx + actualBayW;
+            const leanForward = b % 2 === 0;
+            connectBeam(
+              bridge,
+              new THREE.Vector3(leanForward ? bx : nx, deckY, cz),
+              new THREE.Vector3(leanForward ? nx : bx, deckY + trussH, cz),
+              0.06,
+              trussSteelMat
+            );
+          }
+        });
+        // Overhead transverse roof tie
+        connectBeam(
+          bridge,
+          new THREE.Vector3(bx, deckY + trussH, -bridgeW / 2 - 0.15),
+          new THREE.Vector3(bx, deckY + trussH, bridgeW / 2 + 0.15),
+          0.07,
+          exoDarkSteelMat
+        );
+      }
+
+      // 4. Tall Steel Lattice Cable-Stayed Pylon Towers & Fanning Stay Cables (IMG_7431, IMG_7430)
+      pylonXs.forEach((px) => {
+        const towerGroup = new THREE.Group();
+        towerGroup.position.set(px, 0, 0);
+        const halfT = 0.72;
+        const portalSpanZ = 2.45; // Straddles cleanly over bridge width or BRT edge
+        const portalClearH = 6.3;
+        const towerTopH = 25.5;
+
+        // Lower 4-leg portal frame (leaves clear passage underneath if straddling BRT lane!)
+        [-halfT, halfT].forEach((lx) => {
+          [-portalSpanZ, portalSpanZ].forEach((lz) => {
+            const leg = new THREE.Mesh(pylonPortalLegGeo, exoDarkSteelMat);
+            leg.position.set(lx, portalClearH / 2, lz);
+            towerGroup.add(leg);
+          });
+        });
+
+        // Upper 4-chord rectangular lattice mast rising from y = 0 to y = 25.5m (just outside skybridge sides z = ±2.45)
+        [-portalSpanZ, portalSpanZ].forEach((mastZ) => {
+          [-halfT, halfT].forEach((lx) => {
+            const mast = new THREE.Mesh(pylonTowerCordGeo, exoDarkSteelMat);
+            mast.position.set(lx, towerTopH / 2, mastZ);
+            towerGroup.add(mast);
+          });
+          // Stacked X-bracing bays from y = 6.5m up to y = 25.2m
+          for (let lv = 0; lv < 7; lv++) {
+            const y0 = 6.5 + lv * 2.65;
+            const y1 = y0 + 2.65;
+            connectBeam(
+              towerGroup,
+              new THREE.Vector3(-halfT, y0, mastZ),
+              new THREE.Vector3(halfT, y0, mastZ),
+              0.075,
+              trussSteelMat
+            );
+            connectBeam(
+              towerGroup,
+              new THREE.Vector3(-halfT, y0, mastZ),
+              new THREE.Vector3(halfT, y1, mastZ),
+              0.055,
+              trussSteelMat
+            );
+            connectBeam(
+              towerGroup,
+              new THREE.Vector3(halfT, y0, mastZ),
+              new THREE.Vector3(-halfT, y1, mastZ),
+              0.055,
+              trussSteelMat
+            );
+          }
+        });
+        // Cross-ties linking the front & back twin pylon masts overhead above the skybridge roof
+        [14.5, 19.5, 24.8].forEach((ty) => {
+          [-halfT, halfT].forEach((lx) => {
+            connectBeam(
+              towerGroup,
+              new THREE.Vector3(lx, ty, -portalSpanZ),
+              new THREE.Vector3(lx, ty, portalSpanZ),
+              0.11,
+              exoDarkSteelMat
+            );
+          });
+        });
+        bridge.add(towerGroup);
+
+        // Fanning Diagonal Steel Stay Cables anchoring skybridge deck to upper pylon tiers (IMG_7431)
+        const cableOffsets = [-15.5, -11.2, -7.2, -3.6, 3.6, 7.2, 11.2, 15.5];
+        cableOffsets.forEach((dx, cIdx) => {
+          const anchorDeckX = px + dx;
+          if (anchorDeckX < xStart + 1.0 || anchorDeckX > xEnd - 1.0) return;
+          const anchorTowerY = cIdx === 0 || cIdx === 7 || cIdx === 1 || cIdx === 6 ? 24.4 : 19.6;
+          [-bridgeW / 2, bridgeW / 2].forEach((cz) => {
+            const mastZ = cz > 0 ? portalSpanZ : -portalSpanZ;
+            connectBeam(
+              bridge,
+              new THREE.Vector3(px, anchorTowerY, mastZ),
+              new THREE.Vector3(anchorDeckX, deckY + trussH - 0.1, cz),
+              0.042,
+              steelPillarMat
+            );
+          });
+        });
+      });
+
+      parent.add(bridge);
+    };
+
+    /**
+     * Builds covered stepped "OSHODI STATION" pedestrian access stairs & fascia banner (IMG_7431)
+     */
+    const buildOshodiStationStair = (
+      parent: THREE.Group,
+      xPos: number,
+      zFoot: number,
+      dirZToTop: 1 | -1,
+      facingSign: 1 | -1
+    ) => {
+      const stair = new THREE.Group();
+      stair.position.set(xPos, 0, zFoot);
+      const runZ = 12.0;
+      const riseY = 5.4;
+      const steps = 15;
+      const stairLen = Math.hypot(runZ, riseY);
+      const pitch = Math.atan2(riseY, runZ);
+
+      for (let s = 0; s < steps; s++) {
+        const frac = (s + 0.5) / steps;
+        const step = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.2, 0.86), deckConcreteMat);
+        step.position.set(0, 0.22 + frac * riseY, dirZToTop * frac * runZ);
+        stair.add(step);
+      }
+
+      // Sloping corrugated steel stairwell canopy roof & structural stringers
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, stairLen), roofSheetMat);
+      canopy.position.set(0, riseY * 0.5 + 2.85, dirZToTop * runZ * 0.5);
+      canopy.rotation.x = -dirZToTop * pitch;
+      stair.add(canopy);
+
+      [-1.15, 1.15].forEach((sx) => {
+        const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, stairLen), exoDarkSteelMat);
+        stringer.position.set(sx, riseY * 0.5 + 0.15, dirZToTop * runZ * 0.5);
+        stringer.rotation.x = -dirZToTop * pitch;
+        stair.add(stringer);
+      });
+
+      // Top landing deck & prominent red "OSHODI STATION" fascia banner (IMG_7431)
+      const landing = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.34, 4.2), deckConcreteMat);
+      landing.position.set(0, riseY + 0.1, dirZToTop * (runZ + 1.8));
+      stair.add(landing);
+
+      const topCols = [-1.3, 1.3];
+      topCols.forEach((cx) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, riseY + 2.8, 8), steelPillarMat);
+        post.position.set(cx, (riseY + 2.8) / 2, dirZToTop * (runZ + 2.8));
+        stair.add(post);
+      });
+
+      const signBoard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.55, 13.5), stationRedSignMat);
+      signBoard.position.set(facingSign * 1.45, riseY + 2.65, dirZToTop * (runZ * 0.55));
+      stair.add(signBoard);
+
+      parent.add(stair);
+    };
 
     const brtRouteAssignments = [
       ['BRT-101 • OSHODI ➔ TBS / CMS', 'LAMATA EXPRESS • BAY 01'],
@@ -8172,200 +8854,283 @@ export class ThreeDrivingEngine {
       ['BRT-106 • OSHODI ➔ YABA / OYINGBO', 'MAINLAND LINK • STAGING'],
     ];
 
+    const shirtPalette = [0x0284c7, 0xfacc15, 0x10b981, 0xef4444, 0x8b5cf6, 0xf97316, 0xec4899, 0x14b8a6];
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.7 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+
+    const spawnCommuter = (
+      parent: THREE.Group,
+      cx: number,
+      cz: number,
+      rotY: number,
+      idx: number
+    ) => {
+      const npc = new THREE.Group();
+      const isMarshal = idx % 6 === 0;
+      const torsoMat = new THREE.MeshStandardMaterial({
+        color: isMarshal ? 0x38bdf8 : shirtPalette[idx % shirtPalette.length],
+        roughness: 0.5,
+      });
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), skinMat);
+      head.position.y = 1.56;
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.24), torsoMat);
+      torso.position.y = 1.14;
+      npc.add(head, torso);
+      [-0.1, 0.1].forEach((lx) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.75, 0.16), pantsMat);
+        leg.position.set(lx, 0.45, 0);
+        npc.add(leg);
+      });
+      npc.position.set(cx, 0.36, cz);
+      npc.rotation.y = rotY;
+      parent.add(npc);
+      this.brtStationCommuterSwarms.push({
+        group: npc,
+        baseX: cx,
+        baseZ: cz,
+        phase: idx * 0.7,
+      });
+    };
+
     brtTerminals.forEach((term, tIdx) => {
       const group = new THREE.Group();
       group.position.set(0, 0, term.centerZ);
       const halfL = term.lengthZ / 2;
 
-      // 1. Dedicated Blue-Painted BRT Busway Corridor & Multi-Bay Terminal Tarmac (x = -13.5 to -35.5)
-      const terminalTarmac = new THREE.Mesh(new THREE.PlaneGeometry(23, term.lengthZ + 8), tarmacMat);
-      terminalTarmac.rotation.x = -Math.PI / 2;
-      terminalTarmac.position.set(-24.5, 0.02, 0);
-      group.add(terminalTarmac);
+      if (!term.isDualTerminalInterchange) {
+        // =========================================================================
+        // TERMINAL 1 (z = 96): TERMINAL 3 EXOSKELETON HALL + CABLE-STAYED SKYBRIDGE
+        // =========================================================================
+        // 1. Dedicated Blue-Painted BRT Busway Corridor & Boarding Tarmac (x = -13.5 to -44.5)
+        const terminalTarmac = new THREE.Mesh(new THREE.PlaneGeometry(31, term.lengthZ + 8), tarmacMat);
+        terminalTarmac.rotation.x = -Math.PI / 2;
+        terminalTarmac.position.set(-29.0, 0.02, 0);
+        group.add(terminalTarmac);
 
-      // Signature LAMATA Blue BRT Dedicated Lane Surface (x = -16.0 and x = -20.2)
-      const brtDedicatedLane1 = new THREE.Mesh(new THREE.PlaneGeometry(3.8, term.lengthZ + 4), brtLaneBlueMat);
-      brtDedicatedLane1.rotation.x = -Math.PI / 2;
-      brtDedicatedLane1.position.set(-16.0, 0.035, 0);
-      group.add(brtDedicatedLane1);
+        const brtDedicatedLane1 = new THREE.Mesh(new THREE.PlaneGeometry(3.8, term.lengthZ + 4), brtLaneBlueMat);
+        brtDedicatedLane1.rotation.x = -Math.PI / 2;
+        brtDedicatedLane1.position.set(-16.0, 0.035, 0);
+        const brtDedicatedLane2 = new THREE.Mesh(new THREE.PlaneGeometry(4.0, term.lengthZ), brtLaneBlueMat);
+        brtDedicatedLane2.rotation.x = -Math.PI / 2;
+        brtDedicatedLane2.position.set(-20.2, 0.035, 0);
+        group.add(brtDedicatedLane1, brtDedicatedLane2);
 
-      const brtDedicatedLane2 = new THREE.Mesh(new THREE.PlaneGeometry(4.0, term.lengthZ), brtLaneBlueMat);
-      brtDedicatedLane2.rotation.x = -Math.PI / 2;
-      brtDedicatedLane2.position.set(-20.2, 0.035, 0);
-      group.add(brtDedicatedLane2);
-
-      // Satellite Mini-Map Layer-1 Bright Cyan-Blue BRT Station Marker
-      const miniMapBrtPad = new THREE.Mesh(
-        new THREE.PlaneGeometry(18, term.lengthZ),
-        new THREE.MeshBasicMaterial({ color: 0x0284c7 })
-      );
-      miniMapBrtPad.rotation.x = -Math.PI / 2;
-      miniMapBrtPad.position.set(-23.5, 6.5, 0);
-      miniMapBrtPad.layers.set(1);
-      group.add(miniMapBrtPad);
-
-      // White Dashed BRT Lane Divider & Yellow Boarding Bay Sawtooth Boxes
-      for (let dz = -halfL + 6; dz <= halfL - 6; dz += 8) {
-        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 4.2), whiteStripeMat);
-        dash.rotation.x = -Math.PI / 2;
-        dash.position.set(-18.1, 0.05, dz);
-        group.add(dash);
-      }
-
-      // Red & White BRT Corridor Segregation Curb Blocks along road edge (x = -13.6, with entry/exit openings!)
-      for (let cz = -halfL + 14; cz <= halfL - 14; cz += 4.5) {
-        const isRed = Math.abs(Math.round(cz)) % 2 === 0;
-        const curbBlock = new THREE.Mesh(
-          new THREE.BoxGeometry(0.45, 0.32, 3.2),
-          isRed ? redCurbMat : whiteCurbMat
+        // Mini-Map Layer-1 Bright Cyan-Blue BRT Marker
+        const miniMapBrtPad = new THREE.Mesh(
+          new THREE.PlaneGeometry(24, term.lengthZ),
+          new THREE.MeshBasicMaterial({ color: 0x0284c7 })
         );
-        curbBlock.position.set(-13.6, 0.16, cz);
-        group.add(curbBlock);
-      }
+        miniMapBrtPad.rotation.x = -Math.PI / 2;
+        miniMapBrtPad.position.set(-27.0, 6.5, 0);
+        miniMapBrtPad.layers.set(1);
+        group.add(miniMapBrtPad);
 
-      // 2. Raised Concrete Passenger Boarding Platform (x = -24.4, width = 3.8m, height = 0.36m)
-      const platform = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.36, term.lengthZ - 6), platformConcreteMat);
-      platform.position.set(-24.4, 0.18, 0);
-      group.add(platform);
+        for (let dz = -halfL + 6; dz <= halfL - 6; dz += 8) {
+          const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 4.2), whiteStripeMat);
+          dash.rotation.x = -Math.PI / 2;
+          dash.position.set(-18.1, 0.05, dz);
+          group.add(dash);
+        }
 
-      // Yellow Tactile Safety Curb Strip along Both Edges of the Boarding Platform
-      [-22.6, -26.2].forEach((tx) => {
-        const tactile = new THREE.Mesh(new THREE.PlaneGeometry(0.28, term.lengthZ - 6), tactileYellowMat);
-        tactile.rotation.x = -Math.PI / 2;
-        tactile.position.set(tx, 0.37, 0);
-        group.add(tactile);
-      });
+        for (let cz = -halfL + 14; cz <= halfL - 14; cz += 4.5) {
+          const isRed = Math.abs(Math.round(cz)) % 2 === 0;
+          const curbBlock = new THREE.Mesh(
+            new THREE.BoxGeometry(0.45, 0.32, 3.2),
+            isRed ? redCurbMat : whiteCurbMat
+          );
+          curbBlock.position.set(-13.6, 0.16, cz);
+          group.add(curbBlock);
+        }
 
-      // Outer Parallel BRT Staging / Layby Lane (x = -29.2) for Extra Long Blue Buses
-      const outerStagingLane = new THREE.Mesh(new THREE.PlaneGeometry(4.2, term.lengthZ - 4), brtLaneBlueMat);
-      outerStagingLane.rotation.x = -Math.PI / 2;
-      outerStagingLane.position.set(-29.2, 0.035, 0);
-      group.add(outerStagingLane);
+        // Raised Concrete Passenger Boarding Platform (x = -24.4, top Y = 0.36)
+        const platform = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.36, term.lengthZ - 6), platformConcreteMat);
+        platform.position.set(-24.4, 0.18, 0);
+        group.add(platform);
 
-      // 3. Iconic High-Arch Blue & White LAMATA Terminal Canopy Roof spanning Platform & Bus Bays
-      const mainCanopy = new THREE.Mesh(new THREE.BoxGeometry(14.5, 0.42, term.lengthZ - 4), canopyBlueMat);
-      mainCanopy.position.set(-23.8, 5.8, 0);
-      group.add(mainCanopy);
-
-      const upperCrownCanopy = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.35, term.lengthZ - 8), canopyWhiteMat);
-      upperCrownCanopy.position.set(-23.8, 6.15, 0);
-      group.add(upperCrownCanopy);
-
-      // Architectural V-Shaped Structural Steel Columns & Glass Waiting Concourse Panels
-      for (let pz = -halfL + 10; pz <= halfL - 10; pz += 13) {
-        const colLeft = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 5.7, 12), steelPillarMat);
-        colLeft.position.set(-23.4, 2.9, pz);
-        colLeft.rotation.z = 0.08;
-        group.add(colLeft);
-
-        const colRight = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 5.7, 12), steelPillarMat);
-        colRight.position.set(-25.2, 2.9, pz);
-        colRight.rotation.z = -0.08;
-        group.add(colRight);
-
-        // Glass Concourse Windscreen Partition
-        const glassWall = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.5, 8.5), glassConcourseMat);
-        glassWall.position.set(-24.4, 1.6, pz);
-        group.add(glassWall);
-      }
-
-      // 4. Giant Illuminated Overhead Terminal Signboards (Highway-Facing & Entrance/Exit Gantries)
-      const mainTerminalSignTex = createSignboardTexture(
-        `🚌 ${term.name}`,
-        term.subtitle,
-        '#0284c7'
-      );
-      const fasciaSign = new THREE.Mesh(
-        new THREE.BoxGeometry(0.35, 1.65, term.lengthZ - 10),
-        new THREE.MeshStandardMaterial({ map: mainTerminalSignTex, roughness: 0.25 })
-      );
-      fasciaSign.position.set(-16.5, 6.1, 0);
-      group.add(fasciaSign);
-
-      // Front & Rear Approach Archway Signs over the Dedicated Blue BRT Lane
-      [-halfL + 3, halfL - 3].forEach((az, aIdx) => {
-        const archTex = createSignboardTexture(
-          aIdx === 0 ? '🚌 ENTERING OSHODI BRT STATION' : '🚌 OSHODI BRT BUSWAY CORRIDOR',
-          'DEDICATED BLUE LONG BUS TERMINAL • COWRY CARD BAYS 01–06',
-          '#0369a1'
-        );
-        const archSign = new THREE.Mesh(
-          new THREE.BoxGeometry(11.5, 2.1, 0.35),
-          new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.25 })
-        );
-        archSign.position.set(-18.5, 5.6, az);
-        group.add(archSign);
-
-        [-23.8, -13.5].forEach((px) => {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 5.8, 12), steelPillarMat);
-          post.position.set(px, 2.9, az);
-          group.add(post);
+        [-22.6, -26.2].forEach((tx) => {
+          const tactile = new THREE.Mesh(new THREE.PlaneGeometry(0.28, term.lengthZ - 6), tactileYellowMat);
+          tactile.rotation.x = -Math.PI / 2;
+          tactile.position.set(tx, 0.37, 0);
+          group.add(tactile);
         });
-      });
 
-      // Digital LED Next-Bus Countdown Boards hanging beneath the Terminal Canopy
-      [-24, 0, 24].forEach((bz, bIdx) => {
-        const pidsTex = createSignboardTexture(
-          `BAY 0${bIdx * 2 + 1}: TBS/CMS (BOARDING)  |  BAY 0${bIdx * 2 + 2}: IKORODU (1 MIN)`,
-          'TAP COWRY CARD AT TURNSTILE • QUEUE BEHIND YELLOW LINE',
-          '#0f172a'
-        );
-        const pidsBoard = new THREE.Mesh(
-          new THREE.BoxGeometry(3.2, 0.95, 0.18),
-          new THREE.MeshStandardMaterial({ map: pidsTex, roughness: 0.2 })
-        );
-        pidsBoard.position.set(-22.8, 4.35, bz);
-        group.add(pidsBoard);
-      });
+        // 2. Monumental Rounded-End Terminal 3 Exoskeleton Hall behind platform (x = -35.8)
+        // Its sloped space-frame wing reaches out to x = -18.3m soaring high above the BRT bays!
+        buildTerminalHall(group, -35.8, -2.0, 1, terminal3BadgeMat, true, 17.5);
 
-      // 5. Cowry Card Electronic Turnstile Gates & LAMATA Ticket Kiosk on the Platform
-      const turnstileMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.2 });
-      const cowryGlowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-      for (let tz = -32; tz <= 32; tz += 16) {
-        [-23.2, -23.8, -24.4].forEach((tx) => {
-          const gateBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.05, 0.95), turnstileMat);
-          gateBox.position.set(tx, 0.88, tz);
-          group.add(gateBox);
+        // 3. Cable-Stayed Skywalk Bridge spanning across Expressway at local z = -37 (world z = 59, cleanly clearing Jail & Baba Suwe Mechanic)
+        buildCableStayedSkybridge(group, -37.0, -30.5, 20.5, [-15.8, 15.8], 8.45);
 
-          const validator = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 12), cowryGlowMat);
-          validator.position.set(tx, 1.44, tz + 0.32);
-          group.add(validator);
+        // Stepped "OSHODI STATION" pedestrian access stairs on both sides (East side sits in z = 47..62 gap cleanly clear of Kirikiri Jail & Baba Suwe Mechanic)
+        buildOshodiStationStair(group, -24.4, -22.0, -1, 1);
+        buildOshodiStationStair(group, 18.2, -49.0, 1, -1);
+
+        // 4. Digital LED Countdown Boards & Cowry Card Turnstiles on the boarding platform
+        [-22, 2, 26].forEach((bz, bIdx) => {
+          const pidsTex = createSignboardTexture(
+            `BAY 0${bIdx * 2 + 1}: TBS/CMS (BOARDING)  |  BAY 0${bIdx * 2 + 2}: IKORODU (1 MIN)`,
+            'TAP COWRY CARD AT TURNSTILE • QUEUE BEHIND YELLOW LINE',
+            '#0f172a'
+          );
+          const pidsBoard = new THREE.Mesh(
+            new THREE.BoxGeometry(3.2, 0.95, 0.18),
+            new THREE.MeshStandardMaterial({ map: pidsTex, roughness: 0.2 })
+          );
+          pidsBoard.position.set(-22.8, 4.35, bz);
+          group.add(pidsBoard);
         });
+
+        for (let tz = -28; tz <= 32; tz += 15) {
+          [-23.2, -23.8, -24.4].forEach((tx) => {
+            const gateBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.05, 0.95), turnstileMat);
+            gateBox.position.set(tx, 0.88, tz);
+            const validator = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 12), cowryGlowMat);
+            validator.position.set(tx, 1.44, tz + 0.32);
+            group.add(gateBox, validator);
+          });
+        }
+
+        // 5. Docked & Moving Blue Long BRT Buses + Commuter Crowds
+        [-30, -10, 10, 30].forEach((bayZ, bIdx) => {
+          const [routeTitle, routeSub] = brtRouteAssignments[bIdx % brtRouteAssignments.length];
+          const brtBus = this.createProceduralBRTLongBus(routeTitle, routeSub, true);
+          brtBus.position.set(-20.2, 0.04, bayZ);
+          brtBus.rotation.y = bIdx % 2 === 0 ? -0.04 : 0.02;
+          group.add(brtBus);
+        });
+
+        for (let c = 0; c < 18; c++) {
+          spawnCommuter(group, -23.0 - (c % 3) * 0.85, -30 + c * 3.6, Math.PI / 2, c);
+        }
+      } else {
+        // =========================================================================
+        // TERMINAL 2 & 3 (z = 1830): TWIN-TERMINAL OSHODI TRANSPORT INTERCHANGE
+        // Straddles BOTH sides of the Expressway like the real Oshodi Interchange!
+        // =========================================================================
+        // West (-X) Dedicated BRT Express Lane (x = -16.0) + Clear Market Shortcut Corridor (x = -22.5)
+        const westBrtLane = new THREE.Mesh(new THREE.PlaneGeometry(4.2, term.lengthZ + 6), brtLaneBlueMat);
+        westBrtLane.rotation.x = -Math.PI / 2;
+        westBrtLane.position.set(-16.0, 0.036, 0);
+        group.add(westBrtLane);
+
+        const westApron = new THREE.Mesh(new THREE.PlaneGeometry(21.0, term.lengthZ + 6), tarmacMat);
+        westApron.rotation.x = -Math.PI / 2;
+        westApron.position.set(-37.5, 0.02, 0);
+        group.add(westApron);
+
+        // West (-X) Outer Concourse Boarding Apron (x = -28.8, clear of -22.5 market road)
+        const westPlatform = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.36, term.lengthZ - 14), platformConcreteMat);
+        westPlatform.position.set(-28.8, 0.18, 0);
+        group.add(westPlatform);
+
+        // East (+X) Dedicated Blue BRT Busway & Multi-Bay Terminal Forecourt (x = +14.0 to +50.0)
+        const eastTarmac = new THREE.Mesh(new THREE.PlaneGeometry(36.0, term.lengthZ + 8), tarmacMat);
+        eastTarmac.rotation.x = -Math.PI / 2;
+        eastTarmac.position.set(32.0, 0.02, 0);
+        group.add(eastTarmac);
+
+        const eastBrtLane = new THREE.Mesh(new THREE.PlaneGeometry(4.2, term.lengthZ + 4), brtLaneBlueMat);
+        eastBrtLane.rotation.x = -Math.PI / 2;
+        eastBrtLane.position.set(16.1, 0.036, 0);
+        const eastOuterFeederLane = new THREE.Mesh(new THREE.PlaneGeometry(5.5, term.lengthZ - 8), brtLaneBlueMat);
+        eastOuterFeederLane.rotation.x = -Math.PI / 2;
+        eastOuterFeederLane.position.set(44.5, 0.032, 0);
+        group.add(eastBrtLane, eastOuterFeederLane);
+
+        // East (+X) Raised Concrete Passenger Boarding Platform (x = +19.6, top Y = 0.36)
+        const eastPlatform = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.36, term.lengthZ - 12), platformConcreteMat);
+        eastPlatform.position.set(19.6, 0.18, 0);
+        group.add(eastPlatform);
+
+        [18.05, 21.15].forEach((tx) => {
+          const tactile = new THREE.Mesh(new THREE.PlaneGeometry(0.28, term.lengthZ - 12), tactileYellowMat);
+          tactile.rotation.x = -Math.PI / 2;
+          tactile.position.set(tx, 0.37, 0);
+          group.add(tactile);
+        });
+
+        for (let cz = -halfL + 16; cz <= halfL - 16; cz += 4.5) {
+          const isRed = Math.abs(Math.round(cz)) % 2 === 0;
+          const curbR = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 3.0), isRed ? redCurbMat : whiteCurbMat);
+          curbR.position.set(-13.7, 0.16, cz);
+          const curbL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 3.0), isRed ? redCurbMat : whiteCurbMat);
+          curbL.position.set(13.7, 0.16, cz);
+          group.add(curbR, curbL);
+        }
+
+        // Satellite Mini-Map Layer-1 Twin-Terminal Cyan Footprint
+        [-36.5, 31.0].forEach((mx) => {
+          const miniMapPad = new THREE.Mesh(
+            new THREE.PlaneGeometry(18, term.lengthZ - 6),
+            new THREE.MeshBasicMaterial({ color: 0x0284c7 })
+          );
+          miniMapPad.rotation.x = -Math.PI / 2;
+          miniMapPad.position.set(mx, 6.5, 0);
+          miniMapPad.layers.set(1);
+          group.add(miniMapPad);
+        });
+
+        // TWIN MONUMENTAL EXOSKELETON TERMINAL HALLS (IMG_7430, IMG_7429, IMG_7431):
+        // West Side (-X): Terminal 3 at x = -38.5 (wing reaches to x = -19.0 high over market road!)
+        buildTerminalHall(group, -38.5, 0, 1, terminal3BadgeMat, false, 19.5);
+        // East Side (+X): Terminal 2 at x = +31.5 with vivid Blue Curved Barrel Roof Skylight!
+        buildTerminalHall(group, 31.5, 0, -1, terminal2BadgeMat, true, 14.0);
+
+        // GRAND DUAL-PYLON CABLE-STAYED SKYWALK BRIDGE SPANNING THE EXPRESSWAY AT z = 1832 (local z = 2.0)
+        buildCableStayedSkybridge(group, 2.0, -31.5, 24.5, [-16.0, 16.0], 8.45);
+
+        // Foreground Stepped Covered "OSHODI STATION" Pedestrian Access Stairs (IMG_7431)
+        buildOshodiStationStair(group, -28.8, 36.0, -1, 1);
+        buildOshodiStationStair(group, 19.6, 40.5, -1, -1);
+
+        // East Platform Cowry Card Turnstiles & Digital PIDS Departure Boards
+        [-20, 0, 20].forEach((bz, bIdx) => {
+          const pidsTex = createSignboardTexture(
+            `BAY 0${bIdx + 1}: IKORODU / CMS  |  TERMINAL 2 BOARDING`,
+            'TAP COWRY CARD • CROSS VIA OVERHEAD CABLE SKYBRIDGE',
+            '#0f172a'
+          );
+          const pidsBoard = new THREE.Mesh(
+            new THREE.BoxGeometry(3.0, 0.9, 0.18),
+            new THREE.MeshStandardMaterial({ map: pidsTex, roughness: 0.2 })
+          );
+          pidsBoard.position.set(18.5, 4.35, bz);
+          group.add(pidsBoard);
+
+          [18.8, 19.5, 20.2].forEach((tx) => {
+            const gateBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.05, 0.95), turnstileMat);
+            gateBox.position.set(tx, 0.88, bz + 6);
+            const validator = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 12), cowryGlowMat);
+            validator.position.set(tx, 1.44, bz + 6.32);
+            group.add(gateBox, validator);
+          });
+        });
+
+        // East (+X) LAMATA Blue Long BRT Buses docked in Terminal 2 Bays & Outer Feeder Apron
+        [-26, -6, 18].forEach((bayZ, bIdx) => {
+          const [routeTitle, routeSub] = brtRouteAssignments[(bIdx + 2) % brtRouteAssignments.length];
+          const brtBus = this.createProceduralBRTLongBus(routeTitle, routeSub, true);
+          brtBus.position.set(16.1, 0.04, bayZ);
+          brtBus.rotation.y = Math.PI; // Facing southbound oncoming lane direction
+          group.add(brtBus);
+        });
+        [-16, 14].forEach((stageZ, sIdx) => {
+          const [routeTitle, routeSub] = brtRouteAssignments[(4 + sIdx) % brtRouteAssignments.length];
+          const outerBus = this.createProceduralBRTLongBus(routeTitle, routeSub, false);
+          outerBus.position.set(44.5, 0.04, stageZ);
+          group.add(outerBus);
+        });
+
+        // Queuing Commuters on both East Terminal 2 platform & West Terminal 3 concourse apron
+        for (let c = 0; c < 14; c++) {
+          spawnCommuter(group, 18.6 + (c % 3) * 0.75, -26 + c * 4.0, -Math.PI / 2, c);
+        }
+        for (let c = 0; c < 8; c++) {
+          spawnCommuter(group, -28.4 - (c % 2) * 0.7, -24 + c * 6.0, Math.PI / 2, c + 14);
+        }
       }
 
-      // LAMATA Customer Service & Cowry Card Top-Up Booth at Rear of Terminal
-      const ticketBooth = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.2, 18), canopyBlueMat);
-      ticketBooth.position.set(-33.2, 1.6, 0);
-      group.add(ticketBooth);
-      const boothSignTex = createSignboardTexture('COWRY CARD TOP-UP & TICKETS', 'LAMATA OSHODI BRT TERMINAL OFFICE', '#0284c7');
-      const boothSign = new THREE.Mesh(
-        new THREE.BoxGeometry(0.2, 1.2, 16),
-        new THREE.MeshStandardMaterial({ map: boothSignTex })
-      );
-      boothSign.position.set(-31.4, 3.5, 0);
-      group.add(boothSign);
-
-      // 6. MANY BLUE LONG BRT BUSES DOCKED IN TERMINAL BAYS & STAGING LANES!
-      // 4 Long Blue BRT Buses docked along Boarding Bays 01–04 (x = -20.2, doors open toward platform!)
-      const dockedBayZs = [-30, -10, 10, 30];
-      dockedBayZs.forEach((bayZ, bIdx) => {
-        const [routeTitle, routeSub] = brtRouteAssignments[(bIdx + tIdx * 2) % brtRouteAssignments.length];
-        const brtBus = this.createProceduralBRTLongBus(routeTitle, routeSub, true);
-        brtBus.position.set(-20.2, 0.04, bayZ);
-        // Slight sawtooth boarding angle for realistic BRT bay docking
-        brtBus.rotation.y = bIdx % 2 === 0 ? -0.04 : 0.02;
-        group.add(brtBus);
-      });
-
-      // 2 Additional Long Blue BRT Buses parked in the Outer Parallel Staging Layby (x = -29.2)
-      [-20, 18].forEach((stageZ, sIdx) => {
-        const [routeTitle, routeSub] = brtRouteAssignments[(4 + sIdx) % brtRouteAssignments.length];
-        const stagedBus = this.createProceduralBRTLongBus(routeTitle, routeSub, false);
-        stagedBus.position.set(-29.2, 0.04, stageZ);
-        group.add(stagedBus);
-      });
-
-      // 7. Animated NPC Shuttle Blue Long BRT Buses actively cruising & docking in the BRT Corridor (x = -16.0)
+      // 6. Animated Live Blue Long BRT Shuttle Buses cruising the Dedicated -X BRT Corridor (x = -16.0)
       const shuttleCount = tIdx === 0 ? 2 : 1;
       for (let s = 0; s < shuttleCount; s++) {
         const shuttleRoute = s === 0
@@ -8386,53 +9151,40 @@ export class ThreeDrivingEngine {
         });
       }
 
-      // 8. Queuing NPC BRT Commuters & Sky-Blue Uniformed LAMATA Officials on the Platform
-      const shirtPalette = [0x0284c7, 0xfacc15, 0x10b981, 0xef4444, 0x8b5cf6, 0xf97316, 0xec4899, 0x14b8a6];
-      const skinMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.7 });
-      const pantsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
-
-      for (let c = 0; c < 18; c++) {
-        const npc = new THREE.Group();
-        const isMarshal = c % 6 === 0;
-        const torsoMat = new THREE.MeshStandardMaterial({
-          color: isMarshal ? 0x38bdf8 : shirtPalette[c % shirtPalette.length],
-          roughness: 0.5,
-        });
-
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), skinMat);
-        head.position.y = 1.56;
-        npc.add(head);
-
-        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.24), torsoMat);
-        torso.position.y = 1.14;
-        npc.add(torso);
-
-        [-0.1, 0.1].forEach((lx) => {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.75, 0.16), pantsMat);
-          leg.position.set(lx, 0.45, 0);
-          npc.add(leg);
-        });
-
-        const cx = -23.0 - (c % 3) * 0.85;
-        const cz = -34 + c * 3.9;
-        npc.position.set(cx, 0.36, cz);
-        npc.rotation.y = Math.PI / 2; // Facing the docked blue long buses!
-        group.add(npc);
-
-        this.brtStationCommuterSwarms.push({
-          group: npc,
-          baseX: cx,
-          baseZ: cz,
-          phase: c * 0.7,
-        });
-      }
+      // Register Streetlamp Poles & Dynamic Night Light Positions along Station Aprons
+      [-28, 28].forEach((lz) => {
+        this.addStreetLampFixture(
+          group,
+          -14.2,
+          0.02,
+          lz,
+          -1,
+          -16.0,
+          lz,
+          true,
+          { x: -16.0, y: 9.8, z: term.centerZ + lz }
+        );
+        if (term.isDualTerminalInterchange) {
+          this.addStreetLampFixture(
+            group,
+            14.2,
+            0.02,
+            lz,
+            1,
+            16.1,
+            lz,
+            true,
+            { x: 16.1, y: 9.8, z: term.centerZ + lz }
+          );
+        }
+      });
 
       this.scene.add(group);
 
-      // 9. Register 3D Bounding Box for Oshodi BRT Station HUD Detection
+      // 7. Register 3D Bounding Box for Oshodi BRT Station HUD Detection
       const stationBox = new THREE.Box3(
         new THREE.Vector3(-34.0, -1.0, term.centerZ - halfL),
-        new THREE.Vector3(-12.5, 7.0, term.centerZ + halfL)
+        new THREE.Vector3(term.isDualTerminalInterchange ? 24.0 : -12.5, 9.0, term.centerZ + halfL)
       );
       this.oshodiBrtStationZones.push({
         id: term.id,
@@ -15764,7 +16516,8 @@ export class ThreeDrivingEngine {
             const blockedByPark = item.side === 'R' && wz >= -35 && wz <= 55;
             const blockedByJail = item.side === 'L' && wz >= -28 && wz <= 44;
             const blockedByBrtTerminal =
-              item.side === 'R' && (Math.abs(wz - 96) <= 46 || Math.abs(wz - 1830) <= 46);
+              (item.side === 'R' && (Math.abs(wz - 96) <= 48 || Math.abs(wz - 1830) <= 50)) ||
+              (item.side === 'L' && (Math.abs(wz - 1830) <= 50 || (wz >= 46 && wz <= 70)));
             const blockedByMechanic =
               (item.side === 'L' && Math.abs(wz - 95) <= 26) ||
               (item.side === 'R' && Math.abs(wz - 1160) <= 26) ||
@@ -20264,6 +21017,15 @@ export class ThreeDrivingEngine {
     this._nearbyBridgeIdxScratch = [];
     this.brtStationShuttleBuses = [];
     this.brtStationCommuterSwarms = [];
+    this.oshodiBrtAmberGlassMats = [];
+    this.oshodiBrtNeonPurpleMats = [];
+    this.oshodiBrtNightGlowMats = [];
+    for (const tex of this.oshodiBrtTextures) {
+      try {
+        tex.dispose();
+      } catch {}
+    }
+    this.oshodiBrtTextures = [];
     this.oshodiMarketTraffic = [];
     this.roadSegments = [];
     this.cabinPassengerMeshes = [];
