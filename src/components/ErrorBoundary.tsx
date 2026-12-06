@@ -41,7 +41,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     if (this.state.hasError) {
       const containerClass = this.props.fullScreen
         ? 'min-h-screen w-full bg-stone-950 text-stone-100 flex items-center justify-center p-6'
-        : 'fixed inset-0 z-[80] bg-stone-950/90 backdrop-blur-sm text-stone-100 flex items-center justify-center p-4';
+        : 'fixed inset-0 z-[80] bg-stone-950/95 text-stone-100 flex items-center justify-center p-4';
 
       return (
         <div className={containerClass}>

@@ -400,7 +400,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       {/* CREDITS MODAL */}
       {showCreditsModal && (
         <div
-          className="fixed inset-0 z-[70] bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-stone-950/92 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="credits-modal-title"
@@ -458,7 +458,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       {/* START MENU SETTINGS MODAL */}
       {showSettingsModal && (
         <div
-          className="fixed inset-0 z-[70] bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-[70] bg-stone-950/92 flex items-center justify-center p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="start-settings-title"

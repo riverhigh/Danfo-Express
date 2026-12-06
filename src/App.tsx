@@ -38,6 +38,9 @@ import {
   SupplierDropPin,
   DarkwebCustomerOrder,
   HiredStreetDealer,
+  CivilRegistryDocType,
+  DocumentValidityYears,
+  CivilRegistryDocument,
 } from './types/game';
 import {
   BUS_PRESETS,
@@ -1707,6 +1710,146 @@ export default function App() {
       bankBalanceNaira,
       walletNaira,
       updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  // Lagos State Civil Registry, Licensing & Passport Office (800m Alausa)
+  const handleRegisterCivilDocument = useCallback(
+    (
+      docType: CivilRegistryDocType,
+      validityYears: DocumentValidityYears | null,
+      feeNaira: number,
+      payFrom: 'WALLET' | 'BANK'
+    ): boolean => {
+      const cleanFee = Math.max(0, Math.round(feeNaira));
+      const available = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (available < cleanFee) {
+        addFeedMessage(
+          `❌ Insufficient ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} balance (need ₦${cleanFee.toLocaleString()})!`
+        );
+        return false;
+      }
+
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const existingRegistry = saveData.civilRegistry || {
+        birthCertificate: null,
+        nin: null,
+        driverLicense: null,
+        internationalPassport: null,
+      };
+
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - cleanFee : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - cleanFee : bankBalanceNaira;
+
+      const randomDigits = (len: number) =>
+        Array.from({ length: len }, () => Math.floor(Math.random() * 10)).join('');
+
+      let nextRegistry = { ...existingRegistry };
+      let docTitle = 'Civil Document';
+      let idNumber = '';
+      let expiresDay: number | null = null;
+
+      if (docType === 'BIRTH_CERTIFICATE') {
+        if (existingRegistry.birthCertificate) {
+          addFeedMessage('📜 Your Birth Certificate is already registered permanently!');
+          return false;
+        }
+        idNumber = `LAG-BC-${randomDigits(7)}`;
+        const doc: CivilRegistryDocument = {
+          idNumber,
+          issuedDay: currentDay,
+          validityYears: null,
+          expiresDay: null,
+        };
+        nextRegistry.birthCertificate = doc;
+        docTitle = 'Birth Certificate';
+      } else if (docType === 'NIN') {
+        if (existingRegistry.nin) {
+          addFeedMessage('🪪 Your NIN is permanent and never needs renewal!');
+          return false;
+        }
+        idNumber = randomDigits(11);
+        const doc: CivilRegistryDocument = {
+          idNumber,
+          issuedDay: currentDay,
+          validityYears: null,
+          expiresDay: null,
+        };
+        nextRegistry.nin = doc;
+        docTitle = 'NIN (Lifetime ID)';
+      } else if (docType === 'DRIVER_LICENSE') {
+        const yrs: DocumentValidityYears = validityYears === 5 ? 5 : 3;
+        const existing = existingRegistry.driverLicense;
+        const baseDay =
+          existing && existing.expiresDay && existing.expiresDay > currentDay
+            ? existing.expiresDay
+            : currentDay;
+        expiresDay = baseDay + yrs * 365;
+        idNumber = existing?.idNumber || `LAG-${randomDigits(5)}-FRSC`;
+        const doc: CivilRegistryDocument = {
+          idNumber,
+          issuedDay: currentDay,
+          validityYears: yrs,
+          expiresDay,
+        };
+        nextRegistry.driverLicense = doc;
+        docTitle = `Driver's License (${yrs} Yrs)`;
+      } else if (docType === 'INTERNATIONAL_PASSPORT') {
+        const yrs: DocumentValidityYears = validityYears === 5 ? 5 : 3;
+        const existing = existingRegistry.internationalPassport;
+        const baseDay =
+          existing && existing.expiresDay && existing.expiresDay > currentDay
+            ? existing.expiresDay
+            : currentDay;
+        expiresDay = baseDay + yrs * 365;
+        idNumber = existing?.idNumber || `A0${randomDigits(7)}`;
+        const doc: CivilRegistryDocument = {
+          idNumber,
+          issuedDay: currentDay,
+          validityYears: yrs,
+          expiresDay,
+        };
+        nextRegistry.internationalPassport = doc;
+        docTitle = `International Passport (${yrs} Yrs)`;
+      }
+
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        civilRegistry: nextRegistry,
+      });
+
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+      }));
+
+      appendFinanceLog({
+        title: `Civil Registry: ${docTitle}`,
+        amount: cleanFee,
+        kind: 'DEBIT',
+        category: 'CIVIL_REGISTRY',
+      });
+
+      soundEngine.playUpgradeChime();
+      soundEngine.playCoin();
+      addFeedMessage(
+        expiresDay === null
+          ? `🪪 ${docTitle.toUpperCase()} ISSUED (${idNumber})! Permanent record — no renewal needed.`
+          : `🪪 ${docTitle.toUpperCase()} ISSUED (${idNumber})! Valid until ${formatGameDate(expiresDay, 'short')}.`
+      );
+      return true;
+    },
+    [
+      bankBalanceNaira,
+      walletNaira,
+      saveData.dayNumber,
+      saveData.civilRegistry,
+      gameState.dayNumber,
+      updateSave,
+      appendFinanceLog,
       addFeedMessage,
     ]
   );
@@ -4762,7 +4905,7 @@ export default function App() {
             onOpenPwaInstall={() => setShowPwaModal(true)}
           />
           {showPwaModal && (
-            <div className="fixed inset-0 z-[100] bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+            <div className="fixed inset-0 z-[100] bg-stone-950/94 flex items-center justify-center p-4 overflow-y-auto">
               <div className="w-full max-w-2xl">
                 <PwaInstallBanner forceShow={true} onClose={() => setShowPwaModal(false)} />
               </div>
@@ -5034,6 +5177,7 @@ export default function App() {
           ownedBusinesses={saveData.ownedBusinesses || []}
           rentedCommercial={saveData.rentedCommercial || []}
           crimeChoice={saveData.crimeChoice || 'UNDECIDED'}
+          civilRegistry={saveData.civilRegistry}
           supplierUnlocked={Boolean(saveData.supplierUnlocked)}
           supplierTrust={saveData.supplierTrust ?? 0}
           supplierErrand={saveData.supplierErrand ?? null}
@@ -6223,6 +6367,8 @@ export default function App() {
             onRetrieveSupplierDrop={handleRetrieveSupplierDrop}
             onCompleteDarkwebDelivery={handleCompleteDarkwebDelivery}
             pourJerrycanSignal={pourJerrycanSignal}
+            civilRegistry={saveData.civilRegistry}
+            onRegisterCivilDocument={handleRegisterCivilDocument}
           />
         )}
 
@@ -6572,6 +6718,7 @@ export default function App() {
         ownedBusinesses={saveData.ownedBusinesses || []}
         rentedCommercial={saveData.rentedCommercial || []}
         crimeChoice={saveData.crimeChoice || 'UNDECIDED'}
+        civilRegistry={saveData.civilRegistry}
         supplierUnlocked={Boolean(saveData.supplierUnlocked)}
         supplierTrust={saveData.supplierTrust ?? 0}
         supplierErrand={saveData.supplierErrand ?? null}
@@ -6869,7 +7016,7 @@ export default function App() {
       )}
       {/* PWA INSTALL GUIDE MODAL */}
       {showPwaModal && (
-        <div className="fixed inset-0 z-[100] bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-[100] bg-stone-950/94 flex items-center justify-center p-4 overflow-y-auto">
           <div className="w-full max-w-2xl">
             <PwaInstallBanner forceShow={true} onClose={() => setShowPwaModal(false)} />
           </div>

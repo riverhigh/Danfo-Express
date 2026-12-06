@@ -14,6 +14,7 @@ export interface BillboardAd {
 }
 
 export const BILLBOARD_UPDATED_EVENT = 'lagos-express-billboards-updated';
+export const BILLBOARD_CACHE_READY_EVENT = 'lagos-express-billboard-cache-ready';
 
 export const DEFAULT_BILLBOARDS: BillboardAd[] = [
   {
@@ -30,7 +31,7 @@ export const DEFAULT_BILLBOARDS: BillboardAd[] = [
     id: 'ad-chowdeck',
     slot: 'HIGHWAY',
     brandName: 'CHOWDECK EXPRESS',
-    tagline: "Hot Smokey Jollof Delivered in 20 Mins Flat!",
+    tagline: 'Hot Smokey Jollof Delivered in 20 Mins Flat!',
     bgColor: '#ea580c',
     textColor: '#ffffff',
     accentColor: '#facc15',
@@ -139,6 +140,148 @@ const BILLBOARD_STORAGE_KEY = 'danfo_custom_billboards';
 const TOLL_BILLBOARD_STORAGE_KEY = 'danfo_toll_gate_billboards';
 const BRIDGE_WATER_BILLBOARD_STORAGE_KEY = 'danfo_bridge_water_billboards';
 
+// IndexedDB stores uploaded billboard images outside the 5MB localStorage limit so quota errors never discard My Ads images
+const ADS_IDB_NAME = 'lagos_express_ads_db';
+const ADS_IDB_STORE = 'images';
+const adImageMemoryCache = new Map<string, string>();
+let idbHydrationPromise: Promise<void> | null = null;
+let idbHydrated = false;
+
+function openAdsDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(ADS_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(ADS_IDB_STORE)) {
+          db.createObjectStore(ADS_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function saveAdImageToIdb(key: string, dataUrl: string): Promise<string> {
+  const cleanKey = key.replace(/^idb:/, '') || `ad-img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  adImageMemoryCache.set(cleanKey, dataUrl);
+  const db = await openAdsDb();
+  if (!db) {
+    return dataUrl;
+  }
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(ADS_IDB_STORE, 'readwrite');
+      tx.objectStore(ADS_IDB_STORE).put(dataUrl, cleanKey);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return `idb:${cleanKey}`;
+  } catch {
+    return dataUrl;
+  }
+}
+
+export function resolveBillboardImageSrc(imageUrl?: string): string | undefined {
+  if (!imageUrl) return undefined;
+  const trimmed = imageUrl.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('idb:')) {
+    return adImageMemoryCache.get(trimmed.slice(4));
+  }
+  return trimmed;
+}
+
+function dispatchCacheReadyEvent() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BILLBOARD_CACHE_READY_EVENT));
+    window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
+  }
+}
+
+export function hydrateBillboardImageCache(): Promise<void> {
+  if (idbHydrationPromise) return idbHydrationPromise;
+  idbHydrationPromise = (async () => {
+    const db = await openAdsDb();
+    if (db) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = db.transaction(ADS_IDB_STORE, 'readonly');
+          const store = tx.objectStore(ADS_IDB_STORE);
+          const cursorReq = store.openCursor();
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result;
+            if (cursor) {
+              if (typeof cursor.key === 'string' && typeof cursor.value === 'string') {
+                adImageMemoryCache.set(cursor.key, cursor.value);
+              }
+              cursor.continue();
+            } else {
+              resolve();
+            }
+          };
+          cursorReq.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+
+    // Automatically migrate any inline data URLs inside localStorage billboards into IndexedDB
+    const migrateStorageKey = async (storageKey: string) => {
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return;
+        let changed = false;
+        for (const item of parsed) {
+          if (item && typeof item.imageUrl === 'string' && item.imageUrl.startsWith('data:')) {
+            const idbRef = await saveAdImageToIdb(
+              `migrated-${item.id || Math.random().toString(36).slice(2, 8)}`,
+              item.imageUrl
+            );
+            if (idbRef.startsWith('idb:')) {
+              item.imageUrl = idbRef;
+              changed = true;
+            }
+          }
+        }
+        if (changed) {
+          localStorage.setItem(storageKey, JSON.stringify(parsed));
+        }
+      } catch {
+        // ignore migration failure
+      }
+    };
+    await migrateStorageKey(BILLBOARD_STORAGE_KEY);
+    await migrateStorageKey(TOLL_BILLBOARD_STORAGE_KEY);
+    await migrateStorageKey(BRIDGE_WATER_BILLBOARD_STORAGE_KEY);
+
+    idbHydrated = true;
+    dispatchCacheReadyEvent();
+  })();
+  return idbHydrationPromise;
+}
+
+if (typeof window !== 'undefined') {
+  void hydrateBillboardImageCache();
+}
+
+export function subscribeBillboardCacheReady(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  if (idbHydrated) {
+    queueMicrotask(listener);
+  }
+  const handler = () => listener();
+  window.addEventListener(BILLBOARD_CACHE_READY_EVENT, handler);
+  return () => window.removeEventListener(BILLBOARD_CACHE_READY_EVENT, handler);
+}
+
 export function getCustomBillboards(): BillboardAd[] {
   try {
     const raw = localStorage.getItem(BILLBOARD_STORAGE_KEY);
@@ -152,15 +295,46 @@ export function getCustomBillboards(): BillboardAd[] {
   return DEFAULT_BILLBOARDS;
 }
 
-export function saveCustomBillboards(ads: BillboardAd[]): void {
-  try {
-    localStorage.setItem(BILLBOARD_STORAGE_KEY, JSON.stringify(ads));
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
+async function compactAdsForLocalStorage(ads: BillboardAd[]): Promise<BillboardAd[]> {
+  return Promise.all(
+    ads.map(async (ad, idx) => {
+      if (ad.imageUrl && ad.imageUrl.startsWith('data:')) {
+        const ref = await saveAdImageToIdb(`${ad.id || idx}-${Date.now()}`, ad.imageUrl);
+        return { ...ad, imageUrl: ref };
+      }
+      return ad;
+    })
+  );
+}
+
+function saveAdsList(storageKey: string, ads: BillboardAd[]): void {
+  const hasInlineDataUrl = ads.some((a) => typeof a.imageUrl === 'string' && a.imageUrl.startsWith('data:'));
+  if (!hasInlineDataUrl) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(ads));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
+      }
+    } catch {
+      // ignore storage quota errors
     }
-  } catch {
-    // ignore storage quota errors
+    return;
   }
+  void (async () => {
+    try {
+      const compact = await compactAdsForLocalStorage(ads);
+      localStorage.setItem(storageKey, JSON.stringify(compact));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  })();
+}
+
+export function saveCustomBillboards(ads: BillboardAd[]): void {
+  saveAdsList(BILLBOARD_STORAGE_KEY, ads);
 }
 
 export function getTollGateBillboards(): BillboardAd[] {
@@ -177,14 +351,7 @@ export function getTollGateBillboards(): BillboardAd[] {
 }
 
 export function saveTollGateBillboards(ads: BillboardAd[]): void {
-  try {
-    localStorage.setItem(TOLL_BILLBOARD_STORAGE_KEY, JSON.stringify(ads));
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
-    }
-  } catch {
-    // ignore
-  }
+  saveAdsList(TOLL_BILLBOARD_STORAGE_KEY, ads);
 }
 
 export function getBridgeWaterBillboards(): BillboardAd[] {
@@ -201,8 +368,24 @@ export function getBridgeWaterBillboards(): BillboardAd[] {
 }
 
 export function saveBridgeWaterBillboards(ads: BillboardAd[]): void {
+  saveAdsList(BRIDGE_WATER_BILLBOARD_STORAGE_KEY, ads);
+}
+
+export function resetAllBillboardsToDefault(): void {
   try {
-    localStorage.setItem(BRIDGE_WATER_BILLBOARD_STORAGE_KEY, JSON.stringify(ads));
+    localStorage.removeItem(BILLBOARD_STORAGE_KEY);
+    localStorage.removeItem(TOLL_BILLBOARD_STORAGE_KEY);
+    localStorage.removeItem(BRIDGE_WATER_BILLBOARD_STORAGE_KEY);
+    adImageMemoryCache.clear();
+    void openAdsDb().then((db) => {
+      if (!db) return;
+      try {
+        const tx = db.transaction(ADS_IDB_STORE, 'readwrite');
+        tx.objectStore(ADS_IDB_STORE).clear();
+      } catch {
+        // ignore
+      }
+    });
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
     }
@@ -211,17 +394,30 @@ export function saveBridgeWaterBillboards(ads: BillboardAd[]): void {
   }
 }
 
-export function resetAllBillboardsToDefault(): void {
-  try {
-    localStorage.removeItem(BILLBOARD_STORAGE_KEY);
-    localStorage.removeItem(TOLL_BILLBOARD_STORAGE_KEY);
-    localStorage.removeItem(BRIDGE_WATER_BILLBOARD_STORAGE_KEY);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
+/**
+ * Returns a combined ordered list of all ad slides across Toll Gate, Highway, and 3rd Mainland Lagoon
+ * for the BRT Bus Body Carousel, prioritizing slides that have custom images set.
+ */
+export function getAllAdCarouselSlides(): BillboardAd[] {
+  const combined = [
+    ...getTollGateBillboards(),
+    ...getCustomBillboards(),
+    ...getBridgeWaterBillboards(),
+  ];
+  const seen = new Set<string>();
+  const withImages: BillboardAd[] = [];
+  const textSlides: BillboardAd[] = [];
+  for (const ad of combined) {
+    if (!ad || seen.has(ad.id)) continue;
+    seen.add(ad.id);
+    if (ad.imageUrl && ad.imageUrl.trim().length > 0) {
+      withImages.push(ad);
+    } else {
+      textSlides.push(ad);
     }
-  } catch {
-    // ignore
   }
+  const merged = [...withImages, ...textSlides];
+  return merged.length > 0 ? merged : DEFAULT_BILLBOARDS;
 }
 
 function drawFallbackBillboard(
@@ -238,8 +434,8 @@ function drawFallbackBillboard(
   ctx.fillRect(0, 0, w, h);
 
   ctx.strokeStyle = ad.accentColor || '#facc15';
-  ctx.lineWidth = Math.max(10, Math.round(w * 0.015));
-  ctx.strokeRect(10, 10, w - 20, h - 20);
+  ctx.lineWidth = Math.max(8, Math.round(w * 0.015));
+  ctx.strokeRect(8, 8, w - 16, h - 16);
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
   for (let i = 0; i < w; i += 64) {
@@ -253,29 +449,107 @@ function drawFallbackBillboard(
   }
 
   ctx.fillStyle = ad.accentColor || '#facc15';
-  ctx.fillRect(36, 32, Math.min(w - 72, 420), 40);
+  ctx.fillRect(30, 26, Math.min(w - 60, Math.round(w * 0.44)), 34);
   ctx.fillStyle = '#09090b';
-  ctx.font = '900 20px "Bungee", sans-serif';
-  ctx.fillText(badgeText, 50, 59);
+  ctx.font = `900 ${Math.max(14, Math.round(h * 0.042))}px "Bungee", sans-serif`;
+  ctx.fillText(badgeText, 42, 49, Math.min(w - 84, Math.round(w * 0.41)));
 
   ctx.fillStyle = ad.textColor || '#ffffff';
-  ctx.font = `900 ${w >= 900 ? 64 : 48}px "Bungee", Impact, sans-serif`;
+  ctx.font = `900 ${Math.max(28, Math.round(h * 0.125))}px "Bungee", Impact, sans-serif`;
   ctx.shadowColor = 'rgba(0,0,0,0.85)';
-  ctx.shadowBlur = 12;
-  ctx.shadowOffsetX = 4;
-  ctx.shadowOffsetY = 4;
-  ctx.fillText(ad.brandName || 'ADVERTISE HERE', 46, Math.round(h * 0.44), w - 92);
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetX = 3;
+  ctx.shadowOffsetY = 3;
+  ctx.fillText(ad.brandName || 'ADVERTISE HERE', 38, Math.round(h * 0.46), w - 76);
 
   ctx.shadowBlur = 0;
   ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = 0;
   ctx.fillStyle = ad.accentColor || '#facc15';
-  ctx.font = `700 ${w >= 900 ? 32 : 26}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText(ad.tagline || 'Set custom ad images in Phone My Ads', 48, Math.round(h * 0.62), w - 96);
+  ctx.font = `700 ${Math.max(16, Math.round(h * 0.064))}px "Plus Jakarta Sans", sans-serif`;
+  ctx.fillText(ad.tagline || 'Set custom ad images in Phone My Ads', 40, Math.round(h * 0.65), w - 80);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '600 20px monospace';
-  ctx.fillText('⚡ MANAGE BILLBOARD IMAGES IN PHONE ➔ MY ADS APP', 48, h - 42, w - 96);
+  ctx.font = `600 ${Math.max(12, Math.round(h * 0.04))}px monospace`;
+  ctx.fillText('⚡ MANAGE BILLBOARD IMAGES IN PHONE ➔ MY ADS APP', 40, h - 32, w - 80);
+}
+
+export function drawAdSlideOntoCanvas(
+  ctx: CanvasRenderingContext2D,
+  ad: BillboardAd,
+  w: number,
+  h: number,
+  badgeText: string,
+  onImageDrawn?: () => void
+): void {
+  drawFallbackBillboard(ctx, ad, w, h, badgeText);
+
+  const rawUrl = ad.imageUrl?.trim();
+  if (!rawUrl || typeof Image === 'undefined') return;
+
+  const resolvedSrc = resolveBillboardImageSrc(rawUrl);
+  if (!resolvedSrc) {
+    // IndexedDB may still be hydrating; caller also listens to subscribeBillboardCacheReady
+    return;
+  }
+
+  const paintImg = (img: HTMLImageElement) => {
+    try {
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(0, 0, w, h);
+
+      const pad = Math.max(8, Math.round(Math.min(w, h) * 0.022));
+      const innerW = w - pad * 2;
+      const innerH = h - pad * 2;
+      const scale = Math.max(innerW / Math.max(1, img.width), innerH / Math.max(1, img.height));
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      const dx = pad + (innerW - dw) * 0.5;
+      const dy = pad + (innerH - dh) * 0.5;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(pad, pad, innerW, innerH);
+      ctx.clip();
+      ctx.drawImage(img, dx, dy, dw, dh);
+      ctx.restore();
+
+      if (ad.brandName?.trim()) {
+        const stripH = Math.max(36, Math.round(h * 0.12));
+        ctx.fillStyle = 'rgba(9, 9, 11, 0.72)';
+        ctx.fillRect(pad, h - pad - stripH, innerW, stripH);
+        ctx.fillStyle = ad.accentColor || '#facc15';
+        ctx.font = `900 ${Math.max(16, Math.round(stripH * 0.5))}px "Bungee", sans-serif`;
+        ctx.fillText(ad.brandName, pad + 14, h - pad - Math.round(stripH * 0.32), innerW - 28);
+      }
+
+      ctx.strokeStyle = ad.accentColor || '#facc15';
+      ctx.lineWidth = Math.max(8, Math.round(Math.min(w, h) * 0.024));
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+
+      onImageDrawn?.();
+    } catch {
+      // Ignore canvas taint fallback cleanly
+    }
+  };
+
+  const img = new Image();
+  let triedProxy = false;
+  const isLocal = resolvedSrc.startsWith('data:') || resolvedSrc.startsWith('blob:') || resolvedSrc.startsWith('/');
+  if (!isLocal) {
+    img.crossOrigin = 'anonymous';
+  }
+  img.onload = () => paintImg(img);
+  img.onerror = () => {
+    if (!triedProxy && /^https?:\/\//i.test(resolvedSrc)) {
+      triedProxy = true;
+      const proxyImg = new Image();
+      proxyImg.crossOrigin = 'anonymous';
+      proxyImg.onload = () => paintImg(proxyImg);
+      proxyImg.src = `/api/proxy-image?url=${encodeURIComponent(resolvedSrc)}`;
+    }
+  };
+  img.src = resolvedSrc;
 }
 
 export function createBillboardTexture(
@@ -297,60 +571,13 @@ export function createBillboardTexture(
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  drawFallbackBillboard(ctx, ad, w, h, badgeText);
-
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
 
-  if (ad.imageUrl && typeof Image !== 'undefined') {
-    const img = new Image();
-    if (!ad.imageUrl.startsWith('data:') && !ad.imageUrl.startsWith('blob:')) {
-      img.crossOrigin = 'anonymous';
-    }
-    img.onload = () => {
-      try {
-        ctx.fillStyle = '#09090b';
-        ctx.fillRect(0, 0, w, h);
-
-        // Cover fit inside illuminated LED frame
-        const pad = 12;
-        const innerW = w - pad * 2;
-        const innerH = h - pad * 2;
-        const scale = Math.max(innerW / Math.max(1, img.width), innerH / Math.max(1, img.height));
-        const dw = img.width * scale;
-        const dh = img.height * scale;
-        const dx = pad + (innerW - dw) * 0.5;
-        const dy = pad + (innerH - dh) * 0.5;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(pad, pad, innerW, innerH);
-        ctx.clip();
-        ctx.drawImage(img, dx, dy, dw, dh);
-        ctx.restore();
-
-        // Subtle caption strip if headline was set alongside image
-        if (ad.brandName?.trim()) {
-          ctx.fillStyle = 'rgba(9, 9, 11, 0.72)';
-          ctx.fillRect(pad, h - 68, innerW, 56);
-          ctx.fillStyle = ad.accentColor || '#facc15';
-          ctx.font = '900 26px "Bungee", sans-serif';
-          ctx.fillText(ad.brandName, 28, h - 32, innerW - 40);
-        }
-
-        // Illuminated outer border
-        ctx.strokeStyle = ad.accentColor || '#facc15';
-        ctx.lineWidth = 14;
-        ctx.strokeRect(7, 7, w - 14, h - 14);
-
-        texture.needsUpdate = true;
-      } catch {
-        // Ignore CORS-tainted draw fallback cleanly
-      }
-    };
-    img.src = ad.imageUrl;
-  }
+  drawAdSlideOntoCanvas(ctx, ad, w, h, badgeText, () => {
+    texture.needsUpdate = true;
+  });
 
   return texture;
 }

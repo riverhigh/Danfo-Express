@@ -34,6 +34,9 @@ import {
   getTollGateBillboards,
   getBridgeWaterBillboards,
   createBillboardTexture,
+  getAllAdCarouselSlides,
+  drawAdSlideOntoCanvas,
+  subscribeBillboardCacheReady,
   BillboardAd,
   BILLBOARD_UPDATED_EVENT,
 } from '../billboards';
@@ -51,6 +54,7 @@ import {
   PLAYER_HOUSE_LOCATIONS,
   PlayerHouseLocation,
   HOUSING_AGENCY_LOCATION,
+  CIVIL_REGISTRY_LOCATION,
 } from '../config';
 import { NAMED_MAP_NPCS, NamedMapNpc } from '../npcData';
 import { DEALERSHIP_SHOWROOMS, DEALERSHIP_VEHICLE_MAP, isElectricVehicleId } from '../dealershipData';
@@ -422,6 +426,10 @@ export class ThreeDrivingEngine {
   };
   private readonly onWebglContextRestored = () => {
     this.isContextLost = false;
+    try {
+      this.refreshAllBillboardTextures();
+      this.refreshBrtAdCarousel(true);
+    } catch {}
   };
   private isSoftwareGl: boolean = false;
   private isAndroid: boolean = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
@@ -536,6 +544,13 @@ export class ThreeDrivingEngine {
   } | null = null;
   private tollGateAdSlideIndex: number = 0;
   private lastTollGateAdCycleMs: number = 0;
+  private brtCarouselCanvas: HTMLCanvasElement | null = null;
+  private brtCarouselCtx: CanvasRenderingContext2D | null = null;
+  private brtCarouselTex: THREE.CanvasTexture | null = null;
+  private brtCarouselMat: THREE.MeshStandardMaterial | null = null;
+  private brtCarouselSlideIdx: number = 0;
+  private lastBrtCarouselMs: number = 0;
+  private unsubscribeBillboardCache: (() => void) | null = null;
   private shopMeshes: THREE.Group[] = [];
   private trafficMeshes: THREE.Group[] = [];
   private trafficNightGroups: THREE.Group[] = [];
@@ -601,6 +616,15 @@ export class ThreeDrivingEngine {
     interiorBox: THREE.Box3;
     agencyX: number;
     agencyZ: number;
+  } | null = null;
+  // 🪪 Lagos Civil Registry, Licensing & Passport Office (z = 800, Right -X side)
+  private civilRegistryZone: {
+    id: string;
+    name: string;
+    box: THREE.Box3;
+    interiorBox: THREE.Box3;
+    officeX: number;
+    officeZ: number;
   } | null = null;
   // ⚓ Apapa Wharf & Tin Can Customs Port (z = 4850, Left -X spur)
   private apapaPortZone: {
@@ -1031,6 +1055,7 @@ export class ThreeDrivingEngine {
     this.setupRoadsideMobileToilets();
     this.setupPlayerHouses();
     this.setupHousingAgency();
+    this.setupCivilRegistryOffice();
     this.setupApapaPortTerminal();
     this.setupNachoExportHub();
     this.setupHotelsAcrossLagos();
@@ -1065,6 +1090,10 @@ export class ThreeDrivingEngine {
 
     window.addEventListener('resize', this.onResize);
     window.addEventListener(BILLBOARD_UPDATED_EVENT, this.onBillboardUpdatedHandler);
+    this.unsubscribeBillboardCache = subscribeBillboardCacheReady(() => {
+      this.refreshAllBillboardTextures();
+      this.refreshBrtAdCarousel(true);
+    });
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.onResize());
       this.resizeObserver.observe(this.container);
@@ -1073,6 +1102,7 @@ export class ThreeDrivingEngine {
 
   private onBillboardUpdatedHandler = () => {
     this.refreshAllBillboardTextures();
+    this.refreshBrtAdCarousel(true);
   };
 
   private setupNavigationChevrons() {
@@ -1164,13 +1194,13 @@ export class ThreeDrivingEngine {
     ) {
       return 0.015;
     }
-    // 4. Mechanic compound yards (Y = 0.025 across Mainland & Island)
+    // 4. Mechanic compound yards & front drive-in car parks (Y = 0.025 across Mainland & Island)
     if (
-      (x >= 11.5 && Math.abs(z - 95) <= 25) ||
-      (x <= -11.5 && Math.abs(z - 1160) <= 25) ||
-      (x <= -11.5 && Math.abs(z - 2295) <= 25) ||
-      (x >= 57.5 && x <= 76.0 && Math.abs(z - 6960) <= 25) ||
-      (x >= 100.5 && x <= 118.5 && Math.abs(z - 8760) <= 25)
+      (x >= 13.0 && x <= 39.5 && Math.abs(z - 95) <= 25) ||
+      (x <= -13.0 && x >= -39.5 && Math.abs(z - 1160) <= 25) ||
+      (x <= -13.0 && x >= -39.5 && Math.abs(z - 2295) <= 25) ||
+      (x >= 48.0 && x <= 76.0 && Math.abs(z - 6960) <= 25) ||
+      (x >= 100.5 && x <= 128.0 && Math.abs(z - 8760) <= 25)
     ) {
       return 0.025;
     }
@@ -1196,38 +1226,38 @@ export class ThreeDrivingEngine {
       if (x >= 28.5 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 19) return 0.04;
       return 0.025;
     }
-    // 4c. Alaba Custom Danfo & Signwriter Compound (Y = 0.025)
-    if (x >= 11.5 && Math.abs(z - 1460) <= 22) {
+    // 4c. Alaba Custom Danfo & Signwriter Compound & Car Park (Y = 0.025)
+    if (x >= 13.0 && x <= 39.5 && Math.abs(z - 1460) <= 22) {
       return 0.025;
     }
-    // 4d. Police & LASTMA Joint Enforcement Compound (ground 0.03, entrance porch 0.12)
-    if (x >= 12.5 && Math.abs(z - 620) <= 31) {
-      if (x >= 21.7 && x <= 25.2 && Math.abs(z - 620) <= 3.1) return 0.12;
+    // 4d. Police & LASTMA Joint Enforcement Compound + Front Visitor Car Park (ground 0.03, entrance porch 0.12)
+    if (x >= 13.0 && x <= 42.0 && Math.abs(z - 620) <= 31) {
+      if (x >= 28.7 && x <= 32.2 && Math.abs(z - 620) <= 3.1) return 0.12;
       return 0.03;
     }
-    // 4e. Eko Drip 3D Boutique hardwood interior & parking apron
-    if (x >= 16.0 && x <= 29.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 15) {
+    // 4e. Eko Drip 3D Boutique hardwood interior (0.04) & front car park (0.025)
+    if (x >= 25.0 && x <= 38.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 15) {
       return 0.04;
     }
-    if (x >= 13.2 && x < 16.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 21) {
+    if (x >= 13.2 && x < 25.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 21) {
       return 0.025;
     }
-    // 4f. Eko Palm Wine & Chill Lounge wooden deck (top = 0.06) & parking apron
-    if (x >= 16.0 && x <= 29.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 13) {
+    // 4f. Eko Palm Wine & Chill Lounge wooden deck (top = 0.06) & front car park (0.025)
+    if (x >= 25.0 && x <= 38.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 13) {
       return 0.06;
     }
-    if (x >= 13.2 && x < 16.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 20) {
+    if (x >= 13.2 && x < 25.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 20) {
       return 0.025;
     }
-    // 4g. Active Player Residential House yard & curbside parking apron
+    // 4g. Active Player Residential House yard (0.06) & front car park apron (0.025)
     for (const h of PLAYER_HOUSE_LOCATIONS) {
       if (h.tierIndex !== this.activeHomeTierIndex) continue;
       if (Math.abs(z - h.z) <= 18) {
         const isRight = h.side === 'RIGHT';
-        if ((isRight && x <= -13.2 && x >= -17.2) || (!isRight && x >= 13.2 && x <= 17.2)) {
+        if ((isRight && x <= -13.2 && x >= -24.5) || (!isRight && x >= 13.2 && x <= 24.5)) {
           return 0.025;
         }
-        if ((isRight && x < -17.2 && x >= -30.5) || (!isRight && x > 17.2 && x <= 31.5)) {
+        if ((isRight && x < -24.5 && x >= -39.5) || (!isRight && x > 24.5 && x <= 39.5)) {
           return 0.06;
         }
       }
@@ -1239,13 +1269,18 @@ export class ThreeDrivingEngine {
     // 4i. Lagos Hotels Forecourts & Rooftop Pool Towers
     for (const h of LAGOS_HOTELS) {
       if (Math.abs(z - h.z) <= 24) {
-        if (h.corridor === 'MAINLAND' && x <= -13.2 && x >= -44.0) return 0.035;
-        if (h.corridor === 'ISLAND' && x >= 100.0 && x <= 134.0) return 0.035;
+        if (h.corridor === 'MAINLAND' && x <= -13.2 && x >= -45.0) return 0.035;
+        if (h.corridor === 'ISLAND' && x >= 100.0 && x <= 136.0) return 0.035;
       }
     }
-    // 4h. Eko Homes & Tenancy Agency interior (0.04) & curbside apron (0.025)
-    if (x <= -13.2 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 20) {
-      if (x <= -16.8 && x >= -27.4 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 12.5) return 0.04;
+    // 4h. Eko Homes & Tenancy Agency interior (0.04) & front car park apron (0.025)
+    if (x <= -13.2 && x >= -39.0 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 20) {
+      if (x <= -26.8 && x >= -38.5 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 12.5) return 0.04;
+      return 0.025;
+    }
+    // 4h2. Lagos Civil Registry, Licensing & Passport Office interior (0.04) & front car park (0.025)
+    if (x <= -13.2 && x >= -40.0 && Math.abs(z - CIVIL_REGISTRY_LOCATION.z) <= 21) {
+      if (x <= -27.2 && x >= -39.5 && Math.abs(z - CIVIL_REGISTRY_LOCATION.z) <= 13) return 0.04;
       return 0.025;
     }
     // 4i. Bokuaa Supermarkets, Yokoya Bukka Canteens & Roadside Shops Drive-In Car Parks & Interiors
@@ -1282,8 +1317,8 @@ export class ThreeDrivingEngine {
     for (const g of LAGOS_GARAGES) {
       if (Math.abs(z - g.z) <= 13) {
         const isLeft = g.side === 'LEFT';
-        const minGX = isLeft ? g.roadCenterX + 13.0 : g.roadCenterX - 27.5;
-        const maxGX = isLeft ? g.roadCenterX + 27.5 : g.roadCenterX - 13.0;
+        const minGX = isLeft ? g.roadCenterX + 13.0 : g.roadCenterX - 36.5;
+        const maxGX = isLeft ? g.roadCenterX + 36.5 : g.roadCenterX - 13.0;
         if (x >= minGX && x <= maxGX) {
           return 0.028;
         }
@@ -1356,7 +1391,11 @@ export class ThreeDrivingEngine {
         return 0.03;
       }
       // Club Muilox VIP Valet Car Park & Terrace (Lekki Toll Gate z = 7435, +X East)
-      if (x >= 100.5 && x <= 126.5 && Math.abs(z - MUILOX_CLUB_LOCATION.z) <= 24) {
+      if (x >= 100.5 && x <= 133.5 && Math.abs(z - MUILOX_CLUB_LOCATION.z) <= 24) {
+        return 0.03;
+      }
+      // Island West Dealership Showrooms & Car Parks (Eko Exotic 5850m & Volt Electric 6500m)
+      if (x >= 49.0 && x < 74.0 && (Math.abs(z - 5850) <= 20 || Math.abs(z - 6500) <= 20)) {
         return 0.03;
       }
       // Chevron Business Hub Commercial Plaza apron inside Chevron Bus Stop (z = 8975..9042, x = 58..73.5)
@@ -1469,7 +1508,7 @@ export class ThreeDrivingEngine {
       return 0.36;
     }
     // 3. Police & LASTMA Compound raised entrance porch (top Y = 0.12)
-    if (x >= 21.7 && x <= 25.2 && Math.abs(z - 620) <= 3.1) {
+    if (x >= 28.7 && x <= 32.2 && Math.abs(z - 620) <= 3.1) {
       return 0.12;
     }
     // 4. Gas Station pump islands (top Y = 0.18 across Mainland & Island)
@@ -1498,13 +1537,17 @@ export class ThreeDrivingEngine {
           return 0.16;
         }
         const isRight = h.side === 'RIGHT';
-        if ((isRight && x <= -15.6 && x >= -29.8) || (!isRight && x >= 15.6 && x <= 30.8)) {
+        if ((isRight && x <= -24.5 && x >= -39.0) || (!isRight && x >= 24.5 && x <= 39.0)) {
           return 0.08;
         }
       }
     }
     // 5c. Eko Homes & Tenancy Agency lobby floor
-    if (x <= -16.8 && x >= -27.4 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 12.5) {
+    if (x <= -26.8 && x >= -38.5 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 12.5) {
+      return 0.04;
+    }
+    // 5c2. Lagos Civil Registry & Passport Office lobby floor
+    if (x <= -27.2 && x >= -39.5 && Math.abs(z - CIVIL_REGISTRY_LOCATION.z) <= 13.0) {
       return 0.04;
     }
     // 5d. MMIA Airport Terminal covered departures & domestic curbs (-154 <= x <= -142, 1532 <= z <= 1712)
@@ -1636,9 +1679,13 @@ export class ThreeDrivingEngine {
         (side === 'L' && Math.abs(z - 2020) <= 22) ||
         (typeof safehouseZ === 'number' && safehouseZ > 0 && side === 'R' && Math.abs(z - safehouseZ) <= 10) ||
         (side === 'R' && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 21) ||
+        (side === 'R' && Math.abs(z - CIVIL_REGISTRY_LOCATION.z) <= 22) ||
         (side === 'R' && Math.abs(z - APAPA_PORT_TERMINAL.z) <= 44) ||
         LAGOS_HOTELS.some(
           (h) => h.corridor === 'MAINLAND' && side === 'R' && Math.abs(z - h.z) <= 24
+        ) ||
+        DEALERSHIP_SHOWROOMS.some(
+          (d) => d.z < 5000 && ((d.x < 0 && side === 'R') || (d.x > 0 && side === 'L')) && Math.abs(z - d.z) <= 18
         ) ||
         DEFAULT_ROADSIDE_SHOPS.some(
           (s) =>
@@ -1906,8 +1953,8 @@ export class ThreeDrivingEngine {
     // 6a2. Mainland Purchasable Drive-In Garages
     for (const g of LAGOS_GARAGES) {
       if (g.roadCenterX === 0 && Math.abs(z - g.z) <= 13) {
-        if (g.side === 'RIGHT') minX = Math.min(minX, -26.2);
-        else maxX = Math.max(maxX, 26.2);
+        if (g.side === 'RIGHT') minX = Math.min(minX, -34.5);
+        else maxX = Math.max(maxX, 34.5);
       }
     }
     // 6b. Oshodi Central Market Shortcut Corridor (z = 1710..2150 on Right -X side, laneCenterX = -22.5)
@@ -1929,17 +1976,17 @@ export class ThreeDrivingEngine {
     if (z >= 2950 && z <= 3470) {
       minX = Math.min(minX, -25.5);
     }
-    // 9. Mechanic Drive-In Compound #1 (Baba Suwe Mechanic Yard at z = 95 on Left +X side)
+    // 9. Mechanic Drive-In Compound #1 & Car Park (Baba Suwe Mechanic Yard at z = 95 on Left +X side)
     if (z >= 70 && z <= 120) {
-      maxX = Math.max(maxX, 25.5);
+      maxX = Math.max(maxX, 33.5);
     }
-    // 10. Mechanic Drive-In Compound #2 (Ladipo Auto Mechanic Village at z = 1160 on Right -X side)
+    // 10. Mechanic Drive-In Compound #2 & Car Park (Ladipo Auto Mechanic Village at z = 1160 on Right -X side)
     if (z >= 1135 && z <= 1185) {
-      minX = Math.min(minX, -25.5);
+      minX = Math.min(minX, -33.5);
     }
-    // 11. Mechanic Drive-In Compound #3 (Surulere / Costain Express Mechanic Yard at z = 2295 on Right -X side)
+    // 11. Mechanic Drive-In Compound #3 & Car Park (Surulere / Costain Express Mechanic Yard at z = 2295 on Right -X side)
     if (z >= 2270 && z <= 2320) {
-      minX = Math.min(minX, -25.5);
+      minX = Math.min(minX, -33.5);
     }
     // 12. Eko Zenith Commercial Bank Customer Drive-In Car Park (z = 920..980 on Left +X side)
     if (z >= 920 && z <= 980) {
@@ -1949,21 +1996,21 @@ export class ThreeDrivingEngine {
     if (z >= NAHCO_EXPORT_TERMINAL.z - 28 && z <= NAHCO_EXPORT_TERMINAL.z + 28) {
       maxX = Math.max(maxX, 27.2);
     }
-    // 13. Alaba Custom Danfo & Slogan Signwriter Drive-In Apron (z = 1430..1490 on Left +X side)
+    // 13. Alaba Custom Danfo & Slogan Signwriter Drive-In Car Park (z = 1430..1490 on Left +X side)
     if (z >= 1430 && z <= 1490) {
-      maxX = Math.max(maxX, 25.5);
+      maxX = Math.max(maxX, 33.5);
     }
-    // 14. Nigeria Police Force & LASTMA Joint Enforcement Command Compound (z = 585..655 on Left +X side)
+    // 14. Nigeria Police Force & LASTMA Joint Enforcement Command Compound & Front Car Park (z = 585..655 on Left +X side)
     if (z >= 585 && z <= 655) {
-      maxX = Math.max(maxX, 32.5);
+      maxX = Math.max(maxX, 39.5);
     }
-    // 14b. Eko Drip 3D Boutique roadside customer parking apron (vehicles park neatly on apron at z = 338..382 on Left +X side)
+    // 14b. Eko Drip 3D Boutique customer drive-in car park (z = 338..382 on Left +X side)
     if (z >= BOUTIQUE_LOCATION_METERS - 22 && z <= BOUTIQUE_LOCATION_METERS + 22) {
-      maxX = Math.max(maxX, 15.8);
+      maxX = Math.max(maxX, 24.8);
     }
-    // 14c. Eko Palm Wine & Chill Lounge parking apron (z = 415..455 on Left +X side)
+    // 14c. Eko Palm Wine & Chill Lounge customer drive-in car park (z = 415..455 on Left +X side)
     if (z >= LOUNGE_LOCATION_METERS - 20 && z <= LOUNGE_LOCATION_METERS + 20) {
-      maxX = Math.max(maxX, 16.2);
+      maxX = Math.max(maxX, 24.8);
     }
     // 14d. Roadside Mobile Toilet pull-over laybys
     for (const wc of MOBILE_TOILET_SPOTS) {
@@ -1972,26 +2019,37 @@ export class ThreeDrivingEngine {
         else maxX = Math.max(maxX, 14.2);
       }
     }
-    // 14e. Active Player Residential House roadside pull-up apron
+    // 14e. Active Player Residential House front drive-in car park
     for (const h of PLAYER_HOUSE_LOCATIONS) {
       if (h.tierIndex !== this.activeHomeTierIndex) continue;
       if (Math.abs(z - h.z) <= 16) {
-        if (h.side === 'RIGHT') minX = Math.min(minX, -16.8);
-        else maxX = Math.max(maxX, 16.8);
+        if (h.side === 'RIGHT') minX = Math.min(minX, -24.5);
+        else maxX = Math.max(maxX, 24.5);
       }
     }
-    // 14f. Eko Homes & Tenancy Agency parking apron (z = 835..875 on Right -X side)
+    // 14f. Eko Homes & Tenancy Agency car park (z = 835..875 on Right -X side)
     if (Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 20) {
-      minX = Math.min(minX, -17.0);
+      minX = Math.min(minX, -26.2);
+    }
+    // 14f0. Lagos Civil Registry, Licensing & Passport Office car park (z = 780..820 on Right -X side)
+    if (Math.abs(z - CIVIL_REGISTRY_LOCATION.z) <= 21) {
+      minX = Math.min(minX, -26.5);
     }
     // 14f1. Apapa Wharf & Tin Can Port Western Quay Spur (z = 4808..4892)
     if (z >= 4808 && z <= 4892) {
       minX = Math.min(minX, -118.0);
     }
-    // 14f1b. Lagos Hotels Mainland & Island Pull-Up Aprons
+    // 14f1b. Lagos Hotels Mainland Pull-Up Car Parks
     for (const h of LAGOS_HOTELS) {
       if (Math.abs(z - h.z) <= 22) {
-        if (h.corridor === 'MAINLAND') minX = Math.min(minX, -21.0);
+        if (h.corridor === 'MAINLAND') minX = Math.min(minX, -26.0);
+      }
+    }
+    // 14f1c. Mainland Vehicle Dealership Showrooms & Car Parks
+    for (const dealer of DEALERSHIP_SHOWROOMS) {
+      if (dealer.z < 5000 && Math.abs(z - dealer.z) <= 18) {
+        if (dealer.x < 0) minX = Math.min(minX, -27.2);
+        else maxX = Math.max(maxX, 27.2);
       }
     }
 
@@ -2030,17 +2088,20 @@ export class ThreeDrivingEngine {
       const nearChevronBusinessHub = z >= 8975 && z <= 9042;
       const nearWestIslandMech = Math.abs(z - 6960) <= 25;
       const nearEastIslandMech = Math.abs(z - 8760) <= 25;
+      const nearWestIslandDealership = Math.abs(z - 5850) <= 18 || Math.abs(z - 6500) <= 18;
       const nearWestIslandGarage = Math.abs(z - 8900) <= 13;
       const nearEastIslandGarage = Math.abs(z - 6565) <= 13;
       const nearMuiloxClub = Math.abs(z - MUILOX_CLUB_LOCATION.z) <= 22;
       if (z <= 5500) {
         minX = Math.min(minX, 68.5);
       } else if (nearWestIslandMech) {
-        minX = Math.min(minX, 60.5);
+        minX = Math.min(minX, 51.5);
+      } else if (nearWestIslandGarage) {
+        minX = Math.min(minX, 53.0);
       } else if (nearChevronBusinessHub) {
         minX = Math.min(minX, 58.5);
-      } else if (nearWestIslandGarage) {
-        minX = Math.min(minX, 61.5);
+      } else if (nearWestIslandDealership) {
+        minX = Math.min(minX, 63.0);
       } else if (nearWestIslandGas) {
         minX = Math.min(minX, 65.8);
       } else if (z >= 9360 && z <= 9615) {
@@ -2056,17 +2117,17 @@ export class ThreeDrivingEngine {
           : nearIslandBeachPark
           ? 128.5
           : nearEastIslandMech || nearEastIslandGarage
-          ? 115.5
+          ? 123.5
+          : nearMuiloxClub
+          ? 116.5
           : nearIslandShopOrBank
           ? 115.2
-          : nearMuiloxClub
+          : nearIslandHotel
           ? 112.0
           : nearEastIslandGas
           ? 110.5
           : z >= 9360 && z <= 9860
           ? 114.0
-          : nearIslandHotel
-          ? 107.5
           : 102.5;
       maxX = Math.max(maxX, islandMaxX);
     }
@@ -2344,6 +2405,7 @@ export class ThreeDrivingEngine {
             Math.abs(newZ - 9295) <= 34;
           const atChevronHub = newZ >= 8975 && newZ <= 9042;
           const atWestIslandMech = Math.abs(newZ - 6960) <= 24;
+          const atWestIslandDealership = Math.abs(newZ - 5850) <= 18 || Math.abs(newZ - 6500) <= 18;
           const westMinX =
             newZ <= 5500
               ? 68.8
@@ -2354,9 +2416,11 @@ export class ThreeDrivingEngine {
               : onMarinaEastLane
               ? 120.8
               : atWestIslandMech
-              ? 60.5
+              ? 51.5
               : atChevronHub
               ? 58.5
+              : atWestIslandDealership
+              ? 63.0
               : atWestIslandGas
               ? 65.8
               : isOnEpeHighBridge
@@ -2375,7 +2439,9 @@ export class ThreeDrivingEngine {
               : atChevronHub
               ? '💼 Chevron Business Hub Plaza curb!'
               : atWestIslandMech
-              ? '🔧 VI Auto Clinic Mechanic Yard boundary wall!'
+              ? '🔧 VI Auto Clinic Mechanic Yard & Car Park boundary!'
+              : atWestIslandDealership
+              ? '🚘 Island Showroom Car Park curb!'
               : atWestIslandGas
               ? '⛽ Island Fuel Station forecourt curb!'
               : isOnEpeHighBridge
@@ -2413,11 +2479,13 @@ export class ThreeDrivingEngine {
               : atIslandBeachPark
               ? 128.5
               : atEastIslandMech
-              ? 115.5
+              ? 123.5
+              : atMuiloxValet
+              ? 116.5
               : atIslandShopOrBank
               ? 115.2
-              : atMuiloxValet
-              ? 111.8
+              : atIslandHotel
+              ? 112.0
               : atEastIslandGas
               ? 110.5
               : isOnEpeHighBridge
@@ -2426,8 +2494,6 @@ export class ThreeDrivingEngine {
               ? 113.5
               : newZ >= 9338
               ? 113.5
-              : atIslandHotel
-              ? 106.8
               : 101.4;
           if (newX > eastMaxX) {
             newX = eastMaxX;
@@ -2484,19 +2550,19 @@ export class ThreeDrivingEngine {
             collisionMsg = '🚧 Central Concrete Expressway Divider! Stay in your directional lanes!';
           }
         } else {
-        // 2.8 Zone 2 Joint Police & LASTMA Compound Containment (z = 589..651, x > 13.0)
+        // 2.8 Zone 2 Joint Police & LASTMA Compound Containment (z = 589..651, compoundX = 30.5, front visitor car park 13.4..19.4)
         const inPoliceZone =
           (targetZ >= 588 && targetZ <= 652 && targetX > 13.0) ||
           (this.lastBusPosZ >= 588 && this.lastBusPosZ <= 652 && this.lastBusPosX > 13.0);
         if (inPoliceZone) {
-          // Front perimeter wall flanking the open drive-in gate (gate open z = 609.5..630.5)
+          // Front perimeter wall at x = 19.7 flanking the 22m drive-in gate (leaves x = 13.4..19.0 open for visitor car park!)
           const inFrontWallZ = newZ < 609.5 || newZ > 630.5;
-          if (inFrontWallZ && newX > 12.3 && newX < 14.3) {
-            newX = this.lastBusPosX >= 13.3 ? 14.3 : 12.3;
+          if (inFrontWallZ && newX > 19.0 && newX < 21.0) {
+            newX = this.lastBusPosX >= 20.0 ? 21.0 : 19.0;
             collided = true;
-            collisionMsg = '🚔 Zone 2 Police & LASTMA perimeter wall! Enter via the central archway gate!';
+            collisionMsg = '🚔 Zone 2 Police & LASTMA perimeter wall! Park outside or enter via the archway gate!';
           }
-          if (this.lastBusPosX >= 13.3 || newX >= 14.0) {
+          if (this.lastBusPosX >= 20.0 || newX >= 20.6) {
             if (newZ < 590.5) {
               newZ = 590.5;
               collided = true;
@@ -2506,14 +2572,14 @@ export class ThreeDrivingEngine {
               collided = true;
               collisionMsg = '🚔 Police & LASTMA Compound north boundary wall!';
             }
-            // Station building facade (x = 25.05..33.55, z = 604..636)
-            if (newZ >= 603.2 && newZ <= 636.8 && newX > 23.8) {
-              newX = 23.8;
+            // Station building facade (x = 32.05..40.55, z = 604..636)
+            if (newZ >= 603.2 && newZ <= 636.8 && newX > 30.8) {
+              newX = 30.8;
               collided = true;
               isHardHit = speedMps > 5.0;
               collisionMsg = '🏛️ Police & LASTMA Station Building! Step out to enter the Reception Desk!';
-            } else if (newX > 32.2) {
-              newX = 32.2;
+            } else if (newX > 39.2) {
+              newX = 39.2;
               collided = true;
               collisionMsg = '🚔 Police & LASTMA Compound rear security wall!';
             }
@@ -3955,7 +4021,7 @@ export class ThreeDrivingEngine {
         waterTankL.position.set(0, hL + 1.1, -2);
         bGroupL.add(waterTankL);
 
-        bGroupL.position.set(-33.5, 0, s);
+        bGroupL.position.set(-38.5, 0, s);
         rightSideProps.add(bGroupL);
         group.userData.roadPropsToCull.push({ obj: bGroupL, localZ: s, side: 'R', kind: 'BUILDING' });
 
@@ -3987,11 +4053,11 @@ export class ThreeDrivingEngine {
         waterTankR.position.set(0, hR + 1.1, 2);
         bGroupR.add(waterTankR);
 
-        bGroupR.position.set(33.5, 0, s);
+        bGroupR.position.set(38.5, 0, s);
         leftSideProps.add(bGroupR);
         group.userData.roadPropsToCull.push({ obj: bGroupR, localZ: s, side: 'L', kind: 'BUILDING' });
 
-        // --- SECOND-ROW TALL SKYLINE HIGH-RISE TOWERS (x = -47 and x = +47) ---
+        // --- SECOND-ROW TALL SKYLINE HIGH-RISE TOWERS (x = -53 and x = +53) ---
         if (seed % 2 === 0) {
           const towerInfoL = shopVariants[(seed + 3) % shopVariants.length];
           const towerHL = 28 + (seed % 16);
@@ -3999,7 +4065,7 @@ export class ThreeDrivingEngine {
             getBoxGeo(14, towerHL, 20),
             getFacadeMat(towerInfoL[0], towerInfoL[1], 0.75)
           );
-          towerL.position.set(-47, towerHL / 2, s);
+          towerL.position.set(-53, towerHL / 2, s);
           rightSideProps.add(towerL);
           group.userData.roadPropsToCull.push({ obj: towerL, localZ: s, side: 'R', kind: 'BUILDING' });
 
@@ -4009,7 +4075,7 @@ export class ThreeDrivingEngine {
             getBoxGeo(14, towerHR, 20),
             getFacadeMat(towerInfoR[0], towerInfoR[1], 0.75)
           );
-          towerR.position.set(47, towerHR / 2, s);
+          towerR.position.set(53, towerHR / 2, s);
           leftSideProps.add(towerR);
           group.userData.roadPropsToCull.push({ obj: towerR, localZ: s, side: 'L', kind: 'BUILDING' });
         }
@@ -9959,7 +10025,7 @@ export class ThreeDrivingEngine {
         name: 'Baba Suwe Drive-In Mechanic Compound',
         specialty: 'Engine Overhaul • Radiator • Bull-Bar & Sound System',
         z: 95,
-        x: 20.5,
+        x: 29.5,
         roadCenterX: 0,
       },
       {
@@ -9968,7 +10034,7 @@ export class ThreeDrivingEngine {
         name: 'Ladipo Auto Parts & Mechanic Village',
         specialty: 'Complete Chassis Repair • Turbo • Custom Upgrades',
         z: 1160,
-        x: -20.5,
+        x: -29.5,
         roadCenterX: 0,
       },
       {
@@ -9977,7 +10043,7 @@ export class ThreeDrivingEngine {
         name: 'Surulere / Costain Express Mechanic Yard',
         specialty: 'Heavy Duty Shocks • Brake Servicing • Body Work',
         z: 2295,
-        x: -20.5,
+        x: -29.5,
         roadCenterX: 0,
       },
       {
@@ -9986,7 +10052,7 @@ export class ThreeDrivingEngine {
         name: 'VI / Ozumba Mbadiwe Auto Clinic & Diagnostics',
         specialty: 'Hybrid & AC Servicing • Suspension • Express Overhaul',
         z: 6960,
-        x: 67.5,
+        x: 58.5,
         roadCenterX: 88,
       },
       {
@@ -9995,7 +10061,7 @@ export class ThreeDrivingEngine {
         name: 'Lekki / Jakande Express Autocare Village',
         specialty: 'Heavy Duty Brakes • Gearboxes • Tyre & Radiator Bay',
         z: 8760,
-        x: 108.5,
+        x: 117.5,
         roadCenterX: 88,
       },
     ];
@@ -10009,6 +10075,8 @@ export class ThreeDrivingEngine {
     const kioskWallMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
     const kioskTrimMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 });
     const kioskCounterMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45 });
+    const mechBayStripeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const mechStopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
 
     compoundSpecs.forEach((mc) => {
       const group = new THREE.Group();
@@ -10016,11 +10084,21 @@ export class ThreeDrivingEngine {
       const isLeft = mc.x - mc.roadCenterX > 0;
       const roadEdgeSign = isLeft ? -1 : 1;
 
-      // 1. Wide Concrete Compound Yard & Drive-In Apron connecting to the highway
-      const yardFloor = new THREE.Mesh(new THREE.PlaneGeometry(18, 48), concreteMat);
+      // 1. Wide Concrete Compound Yard & Front Customer Car Park connecting to the highway
+      const yardFloor = new THREE.Mesh(new THREE.PlaneGeometry(25.5, 48), concreteMat);
       yardFloor.rotation.x = -Math.PI / 2;
-      yardFloor.position.set(0, 0.025, 0);
+      yardFloor.position.set(roadEdgeSign * 3.4, 0.025, 0);
       group.add(yardFloor);
+
+      // Customer Drive-In Parking Stalls along road-facing front apron
+      [-15.5, -7.5, 15.5].forEach((pz) => {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 0.2), mechBayStripeMat);
+        stripe.rotation.x = -Math.PI / 2;
+        stripe.position.set(roadEdgeSign * 11.2, 0.036, pz);
+        const stop = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 2.2), mechStopMat);
+        stop.position.set(roadEdgeSign * 8.8, 0.09, pz);
+        group.add(stripe, stop);
+      });
 
       // Glowing Cyan/Amber Drive-In Service Pit Floor Marker
       const serviceBayPad = new THREE.Mesh(
@@ -10268,9 +10346,9 @@ export class ThreeDrivingEngine {
 
       this.scene.add(group);
 
-      // 5. Static 3D Bounding Box (THREE.Box3) for Mechanic Drive-In Compound detection
-      const minX = isLeft ? mc.x - 6.3 : mc.x - 9.0;
-      const maxX = isLeft ? mc.x + 9.0 : mc.x + 6.3;
+      // 5. Static 3D Bounding Box (THREE.Box3) for Mechanic Drive-In Compound & Front Car Park detection
+      const minX = isLeft ? mc.x - 16.0 : mc.x - 9.0;
+      const maxX = isLeft ? mc.x + 9.0 : mc.x + 16.0;
       const zoneBox = new THREE.Box3(
         new THREE.Vector3(minX, -1.0, mc.z - 15),
         new THREE.Vector3(maxX, 6.0, mc.z + 15)
@@ -10304,16 +10382,16 @@ export class ThreeDrivingEngine {
       const isLeft = g.side === 'LEFT';
       const roadEdgeSign = isLeft ? -1 : 1; // points toward road
 
-      // Drive-in concrete apron connecting road edge to garage bay
-      const apron = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.056, 22), concreteMat);
-      apron.position.set(roadEdgeSign * 1.4, 0.028, 0);
+      // Drive-in concrete car park & apron connecting road edge to garage bay
+      const apron = new THREE.Mesh(new THREE.BoxGeometry(22.0, 0.056, 24), concreteMat);
+      apron.position.set(roadEdgeSign * 4.5, 0.028, 0);
       group.add(apron);
 
-      // Yellow bay guidance stripes leading straight into the garage mouth
-      [-2.2, 2.2].forEach((sz) => {
-        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 0.2), yellowLineMat);
+      // Yellow bay guidance stripes leading into the garage mouth + visitor parking bays
+      [-2.2, 2.2, -7.8, 7.8].forEach((sz) => {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(Math.abs(sz) > 4 ? 5.2 : 12.5, 0.2), yellowLineMat);
         stripe.rotation.x = -Math.PI / 2;
-        stripe.position.set(roadEdgeSign * 0.6, 0.06, sz);
+        stripe.position.set(roadEdgeSign * (Math.abs(sz) > 4 ? 10.5 : 3.2), 0.06, sz);
         group.add(stripe);
       });
 
@@ -10360,11 +10438,11 @@ export class ThreeDrivingEngine {
       group.add(backWall, sideWallN, sideWallS, roof, accentFascia, doorMesh, signBoard, storedCarHolder);
       this.scene.add(group);
 
-      const minX = isLeft ? g.roadCenterX + 13.0 : g.roadCenterX - 27.5;
-      const maxX = isLeft ? g.roadCenterX + 27.5 : g.roadCenterX - 13.0;
+      const minX = isLeft ? g.roadCenterX + 13.0 : g.roadCenterX - 36.0;
+      const maxX = isLeft ? g.roadCenterX + 36.0 : g.roadCenterX - 13.0;
       const box = new THREE.Box3(
-        new THREE.Vector3(minX, -1, g.z - 11),
-        new THREE.Vector3(maxX, 6, g.z + 11)
+        new THREE.Vector3(minX, -1, g.z - 12),
+        new THREE.Vector3(maxX, 6, g.z + 12)
       );
       const interiorBox = new THREE.Box3(
         new THREE.Vector3(g.x - 5.5, -1, g.z - 4.8),
@@ -12089,7 +12167,7 @@ export class ThreeDrivingEngine {
    */
   private setupCustomCarShop() {
     const shopZ = 1460;
-    const shopX = 20.5;
+    const shopX = 29.5;
     const group = new THREE.Group();
     group.position.set(shopX, 0, shopZ);
 
@@ -12097,12 +12175,25 @@ export class ThreeDrivingEngine {
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.7 });
     const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.4 });
     const tinRoofMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.6 });
+    const wheelStopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
 
-    // 1. Concrete Detailing Bay & Driveway Apron
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 44), concreteMat);
+    // 1. Concrete Detailing Bay & Wide Front Customer Car Park
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(25.5, 44), concreteMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, 0.025, 0);
+    floor.position.set(-3.4, 0.025, 0);
     group.add(floor);
+
+    [-12, 0, 12].forEach((cz) => {
+      const bay = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.2, 0.2),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+      );
+      bay.rotation.x = -Math.PI / 2;
+      bay.position.set(-11.2, 0.036, cz);
+      const stop = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 2.2), wheelStopMat);
+      stop.position.set(-8.8, 0.09, cz);
+      group.add(bay, stop);
+    });
 
     // Glowing Amber Custom Workstation Pad
     const pad = new THREE.Mesh(
@@ -12181,8 +12272,8 @@ export class ThreeDrivingEngine {
 
     this.scene.add(group);
 
-    const minX = 14.2;
-    const maxX = 29.5;
+    const minX = 14.0;
+    const maxX = 38.5;
     const zoneBox = new THREE.Box3(
       new THREE.Vector3(minX, -1.0, shopZ - 16),
       new THREE.Vector3(maxX, 6.0, shopZ + 16)
@@ -12198,24 +12289,31 @@ export class ThreeDrivingEngine {
 
   /**
    * 🚔 Builds the NIGERIA POLICE FORCE & LASTMA JOINT ENFORCEMENT COMMAND COMPOUND!
-   * Located at z = 620m on the Left (+X) side of the expressway.
-   * Features a big walled compound with security gates, two-wing charge station and LASTMA office,
-   * LASTMA officers in authentic cream shirts with wine lines and wine trousers,
-   * police officers in navy/black uniforms, parked police patrol cars, LASTMA heavy tow trucks,
-   * and an impound bay where towed vehicles are held!
+   * Located at z = 620m on the Left (+X) side of the expressway, shifted back with front visitor car park.
    */
   private setupPoliceLastmaCompound() {
     const compoundZ = 620;
-    const compoundX = 23.5;
+    const compoundX = 30.5;
     const group = new THREE.Group();
     group.position.set(compoundX, 0, compoundZ);
 
-    // 1. Tarmac Ground & Concrete Parking Bays (22m wide x 62m long)
+    // 1. Tarmac Ground, Impound Yard & Open Front Visitor Car Park (world x = 13.0..41.5)
     const groundMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.85 });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(22, 62), groundMat);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(29.5, 62), groundMat);
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, 0.03, 0);
+    ground.position.set(-3.6, 0.03, 0);
     group.add(ground);
+
+    const visitorStopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
+    const visitorStripeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    [-19.5, -13.5, 13.5, 19.5].forEach((vz) => {
+      const bay = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.2), visitorStripeMat);
+      bay.rotation.x = -Math.PI / 2;
+      bay.position.set(-14.2, 0.038, vz);
+      const stop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 2.0), visitorStopMat);
+      stop.position.set(-11.8, 0.09, vz);
+      group.add(bay, stop);
+    });
 
     // Curb edge marking at compound entrance
     const curbMat = createCurbTexture();
@@ -12409,9 +12507,9 @@ export class ThreeDrivingEngine {
 
     this.scene.add(group);
 
-    // Compound 3D Bounding Box
-    const minX = 14.8;
-    const maxX = 33.5;
+    // Compound 3D Bounding Box (includes front visitor car park 14.0..41.0)
+    const minX = 14.0;
+    const maxX = 41.0;
     const zoneBox = new THREE.Box3(
       new THREE.Vector3(minX, -1.0, compoundZ - 31),
       new THREE.Vector3(maxX, 8.0, compoundZ + 31)
@@ -12576,6 +12674,54 @@ export class ThreeDrivingEngine {
         bm.color.setHex(lightsOn ? 0xffffff : 0x334155);
       });
     });
+  }
+
+  private refreshBrtAdCarousel(resetIndex: boolean = false) {
+    const slides = getAllAdCarouselSlides();
+    if (!slides.length) return;
+    if (resetIndex) {
+      this.brtCarouselSlideIdx = 0;
+      this.lastBrtCarouselMs = Date.now();
+    }
+    if (!this.brtCarouselCanvas || !this.brtCarouselCtx || !this.brtCarouselTex) return;
+    const ad = slides[this.brtCarouselSlideIdx % slides.length];
+    drawAdSlideOntoCanvas(
+      this.brtCarouselCtx,
+      ad,
+      this.brtCarouselCanvas.width,
+      this.brtCarouselCanvas.height,
+      'LAGOS BRT LIVE AD',
+      () => {
+        if (this.brtCarouselTex) {
+          this.brtCarouselTex.needsUpdate = true;
+        }
+      }
+    );
+    this.brtCarouselTex.needsUpdate = true;
+  }
+
+  private getSharedBrtCarouselMaterial(): THREE.MeshStandardMaterial {
+    if (this.brtCarouselMat) return this.brtCarouselMat;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+
+    this.brtCarouselCanvas = canvas;
+    this.brtCarouselCtx = ctx;
+    this.brtCarouselTex = tex;
+    this.brtCarouselMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissive: 0xffffff,
+      emissiveMap: tex,
+      emissiveIntensity: 0.42,
+      roughness: 0.22,
+    });
+    this.refreshBrtAdCarousel(true);
+    return this.brtCarouselMat;
   }
 
   public setActiveCrimeDropBeacon(
@@ -16686,14 +16832,22 @@ export class ThreeDrivingEngine {
       bus.add(acGrille);
     });
 
-    // 3. Illuminated Side Route & LAMATA Branding Boards along Both Sides (below window sill)
+    // 3. Animated Body Ad Carousel Panels (cycles all Highway, Toll Gate, Lagoon & My Ads images) + Slim Route Header
+    const brtCarouselMat = this.getSharedBrtCarouselMaterial();
     const sideBannerTex = createSignboardTexture(routeText, fleetSub, '#0369a1');
-    [-busW / 2 - 0.02, busW / 2 + 0.02].forEach((sx) => {
+    [-busW / 2 - 0.025, busW / 2 + 0.025].forEach((sx) => {
+      const adPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.036, 0.54, 7.6),
+        brtCarouselMat
+      );
+      adPanel.position.set(sx, tireR + 0.58, 0);
+      bus.add(adPanel);
+
       const sideSign = new THREE.Mesh(
-        new THREE.BoxGeometry(0.03, 0.26, 7.6),
+        new THREE.BoxGeometry(0.032, 0.18, 7.6),
         new THREE.MeshStandardMaterial({ map: sideBannerTex, roughness: 0.25 })
       );
-      sideSign.position.set(sx, tireR + 0.8, 0);
+      sideSign.position.set(sx, tireR + 0.96, 0);
       bus.add(sideSign);
     });
 
@@ -16847,6 +17001,14 @@ export class ThreeDrivingEngine {
       tl.position.set(lx, tireR + 0.78, -busL / 2 - 0.03);
       bus.add(tl);
     });
+
+    const rearAdPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(1.66, 0.44, 0.036),
+      brtCarouselMat
+    );
+    rearAdPanel.position.set(0, tireR + 0.78, -busL / 2 - 0.028);
+    rearAdPanel.rotation.y = Math.PI;
+    bus.add(rearAdPanel);
 
     return bus;
   }
@@ -20084,20 +20246,29 @@ export class ThreeDrivingEngine {
       // Eko Housing Agency desk collision inside reception lobby
       if (this.housingAgencyZone) {
         const az = HOUSING_AGENCY_LOCATION.z;
-        if (Math.abs(this.driverWalkPos.z - az) < 13 && this.driverWalkPos.x < -16.8) {
-          this.driverWalkPos.x = Math.max(-26.4, this.driverWalkPos.x);
+        if (Math.abs(this.driverWalkPos.z - az) < 13 && this.driverWalkPos.x < -26.8) {
+          this.driverWalkPos.x = Math.max(-37.0, this.driverWalkPos.x);
           this.driverWalkPos.z = Math.max(az - 11.4, Math.min(az + 11.4, this.driverWalkPos.z));
+        }
+      }
+
+      // Civil Registry, Licensing & Passport Office desk collision inside reception hall
+      if (this.civilRegistryZone) {
+        const cz = CIVIL_REGISTRY_LOCATION.z;
+        if (Math.abs(this.driverWalkPos.z - cz) < 13.5 && this.driverWalkPos.x < -27.2) {
+          this.driverWalkPos.x = Math.max(-38.0, this.driverWalkPos.x);
+          this.driverWalkPos.z = Math.max(cz - 11.8, Math.min(cz + 11.8, this.driverWalkPos.z));
         }
       }
 
       // Zone 2 Police & LASTMA station building & wall collision (porch & reception doorway z=617..623 remain open)
       if (this.policeLastmaCompoundZone) {
         const cz = this.policeLastmaCompoundZone.compoundZ;
-        if (this.driverWalkPos.x > 13.4 && this.driverWalkPos.z >= cz - 31.5 && this.driverWalkPos.z <= cz + 31.5) {
+        if (this.driverWalkPos.x > 20.0 && this.driverWalkPos.z >= cz - 31.5 && this.driverWalkPos.z <= cz + 31.5) {
           this.driverWalkPos.z = Math.max(cz - 30.2, Math.min(cz + 30.2, this.driverWalkPos.z));
-          this.driverWalkPos.x = Math.min(33.2, this.driverWalkPos.x);
+          this.driverWalkPos.x = Math.min(40.2, this.driverWalkPos.x);
           const inPorchDoorway = Math.abs(this.driverWalkPos.z - cz) <= 3.2;
-          const solidWallMinX = inPorchDoorway ? 28.4 : 25.0;
+          const solidWallMinX = inPorchDoorway ? 35.4 : 32.0;
           if (this.driverWalkPos.x > solidWallMinX && this.driverWalkPos.z >= cz - 16.5 && this.driverWalkPos.z <= cz + 16.5) {
             this.driverWalkPos.x = solidWallMinX;
           }
@@ -20512,11 +20683,19 @@ export class ThreeDrivingEngine {
               item.side === 'L' && Math.abs(wz - LOUNGE_LOCATION_METERS) <= 21;
             const blockedByHousingAgency =
               item.side === 'R' && Math.abs(wz - HOUSING_AGENCY_LOCATION.z) <= 22;
+            const blockedByCivilRegistry =
+              item.side === 'R' && Math.abs(wz - CIVIL_REGISTRY_LOCATION.z) <= 22;
             const blockedByApapaPort =
               item.side === 'R' && Math.abs(wz - APAPA_PORT_TERMINAL.z) <= 44;
             const blockedByHotels =
               item.side === 'R' &&
               LAGOS_HOTELS.some((h) => h.corridor === 'MAINLAND' && Math.abs(wz - h.z) <= 24);
+            const blockedByDealerships = DEALERSHIP_SHOWROOMS.some(
+              (d) =>
+                d.z < 5000 &&
+                ((d.x < 0 && item.side === 'R') || (d.x > 0 && item.side === 'L')) &&
+                Math.abs(wz - d.z) <= 20
+            );
             const blockedByRoadsideShop = DEFAULT_ROADSIDE_SHOPS.some(
               (s) =>
                 s.distanceMarkerMeters <= 5400 &&
@@ -20554,6 +20733,7 @@ export class ThreeDrivingEngine {
                   (jSide === 'RIGHT' && item.side === 'R');
                 return sideMatch && Math.abs(wz - j.distanceMarkerMeters) <= 13;
               });
+            const extraCompoundBlocked = blockedByCivilRegistry || blockedByDealerships;
 
             let blockedByRoadTile = false;
             if (this.roadManager) {
@@ -20608,7 +20788,8 @@ export class ThreeDrivingEngine {
               blockedByGarage ||
               blockedByYabaShortcut ||
               blockedByShortcutMouth ||
-              blockedByRoadTile;
+              blockedByRoadTile ||
+              extraCompoundBlocked;
 
             const hidden =
               blockedByCompound ||
@@ -21102,6 +21283,21 @@ export class ThreeDrivingEngine {
         if (tollAds.length > 1) {
           this.tollGateAdSlideIndex = (this.tollGateAdSlideIndex + 1) % tollAds.length;
           this.applyTollGateAdSlide(this.tollGateAdSlideIndex);
+        }
+      }
+    }
+
+    // Cycle BRT Body Ad Carousel across all active ads & My Ads images every 4.5s
+    if (this.brtCarouselTex) {
+      const nowBrtMs = Date.now();
+      if (this.lastBrtCarouselMs === 0) {
+        this.lastBrtCarouselMs = nowBrtMs;
+      } else if (nowBrtMs - this.lastBrtCarouselMs >= 4500) {
+        this.lastBrtCarouselMs = nowBrtMs;
+        const slides = getAllAdCarouselSlides();
+        if (slides.length > 1) {
+          this.brtCarouselSlideIdx = (this.brtCarouselSlideIdx + 1) % slides.length;
+          this.refreshBrtAdCarousel(false);
         }
       }
     }
@@ -23352,6 +23548,7 @@ export class ThreeDrivingEngine {
     nearbyMobileToilet: { id: string; name: string; locationName: string; feeNaira: number; x: number; z: number; dist: number } | null;
     nearbyHouse: { tierIndex: number; houseId: string; name: string; title: string; locationName: string; z: number; dist: number; insideYard: boolean } | null;
     nearbyHousingAgency: { id: string; name: string; locationName: string; x: number; z: number; dist: number; insideOffice: boolean } | null;
+    nearbyCivilRegistry: { id: string; name: string; locationName: string; x: number; z: number; dist: number; insideOffice: boolean } | null;
     nearbyShop: { shop: RoadsideShop; dist: number; insideShop: boolean } | null;
     nearbySpawnedDanfo: { dist: number } | null;
     nearbyNamedNpc: { npc: NamedMapNpc; dist: number } | null;
@@ -23634,7 +23831,7 @@ export class ThreeDrivingEngine {
       const isRight = hz.loc.side === 'RIGHT';
       const insideYard =
         Math.abs(p.z - hz.loc.z) <= 10.5 &&
-        ((isRight && p.x <= -15.6 && p.x >= -29.8) || (!isRight && p.x >= 15.6 && p.x <= 30.8));
+        ((isRight && p.x <= -24.5 && p.x >= -39.0) || (!isRight && p.x >= 24.5 && p.x <= 39.0));
       if (dist < 4.8 || (insideYard && dist < 8.5)) {
         nearbyHouse = {
           tierIndex: hz.loc.tierIndex,
@@ -23672,6 +23869,34 @@ export class ThreeDrivingEngine {
           locationName: HOUSING_AGENCY_LOCATION.locationName,
           x: aX,
           z: aZ,
+          dist,
+          insideOffice,
+        };
+      }
+    }
+
+    // 🪪 Lagos Civil Registry, Licensing & Passport Office walk-in check
+    let nearbyCivilRegistry: {
+      id: string;
+      name: string;
+      locationName: string;
+      x: number;
+      z: number;
+      dist: number;
+      insideOffice: boolean;
+    } | null = null;
+    if (this.civilRegistryZone) {
+      const cX = this.civilRegistryZone.officeX;
+      const cZ = this.civilRegistryZone.officeZ;
+      const dist = Math.hypot(p.x - cX, p.z - cZ);
+      const insideOffice = this.civilRegistryZone.interiorBox.containsPoint(p);
+      if (dist < 14 || insideOffice) {
+        nearbyCivilRegistry = {
+          id: this.civilRegistryZone.id,
+          name: this.civilRegistryZone.name,
+          locationName: CIVIL_REGISTRY_LOCATION.locationName,
+          x: cX,
+          z: cZ,
           dist,
           insideOffice,
         };
@@ -23823,6 +24048,7 @@ export class ThreeDrivingEngine {
       nearbyMobileToilet,
       nearbyHouse,
       nearbyHousingAgency,
+      nearbyCivilRegistry,
       nearbyShop,
       nearbySpawnedDanfo,
       nearbyNamedNpc,
@@ -23872,6 +24098,24 @@ export class ThreeDrivingEngine {
         name: this.housingAgencyZone.name,
         locationName: HOUSING_AGENCY_LOCATION.locationName,
         z: this.housingAgencyZone.agencyZ,
+      };
+    }
+    return null;
+  }
+
+  public getIntersectingCivilRegistryZone(): {
+    id: string;
+    name: string;
+    locationName: string;
+    z: number;
+  } | null {
+    if (!this.civilRegistryZone || !this.busRoot) return null;
+    if (this.civilRegistryZone.box.containsPoint(this.busRoot.position)) {
+      return {
+        id: this.civilRegistryZone.id,
+        name: this.civilRegistryZone.name,
+        locationName: CIVIL_REGISTRY_LOCATION.locationName,
+        z: this.civilRegistryZone.officeZ,
       };
     }
     return null;
@@ -23982,7 +24226,7 @@ export class ThreeDrivingEngine {
    */
   private setupClothingBoutique() {
     const shopZ = BOUTIQUE_LOCATION_METERS;
-    const shopX = 21.5;
+    const shopX = 30.5;
     const group = new THREE.Group();
     group.position.set(shopX, 0, shopZ);
 
@@ -24011,21 +24255,24 @@ export class ThreeDrivingEngine {
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.85 });
     const foliageMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72 });
     const potMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.4 });
+    const stopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
 
-    // 1. Roadside Parking Apron (-7.8 to -5.0 local X => 13.7 to 16.5 world X)
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 40), apronMat);
+    // 1. Wide Customer Drive-In Car Park (-16.8 to -5.0 local X => 13.7 to 25.5 world X)
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 40), apronMat);
     apron.rotation.x = -Math.PI / 2;
-    apron.position.set(-6.6, 0.025, 0);
+    apron.position.set(-10.8, 0.025, 0);
     group.add(apron);
 
-    [-10, 0, 10].forEach((bz) => {
+    [-11, -3.5, 3.5, 11].forEach((bz) => {
       const stripe = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.6, 0.18),
+        new THREE.PlaneGeometry(5.2, 0.18),
         new THREE.MeshBasicMaterial({ color: 0xc084fc })
       );
       stripe.rotation.x = -Math.PI / 2;
-      stripe.position.set(-6.2, 0.032, bz);
-      group.add(stripe);
+      stripe.position.set(-9.6, 0.036, bz);
+      const stop = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 2.2), stopMat);
+      stop.position.set(-7.2, 0.09, bz);
+      group.add(stripe, stop);
     });
 
     // Overhead Roadside Boutique Signboard facing Expressway
@@ -24190,11 +24437,11 @@ export class ThreeDrivingEngine {
       name: 'Eko Drip 3D Boutique',
       box: new THREE.Box3(
         new THREE.Vector3(13.2, -1.0, shopZ - 21),
-        new THREE.Vector3(29.0, 6.5, shopZ + 21)
+        new THREE.Vector3(38.0, 6.5, shopZ + 21)
       ),
       interiorBox: new THREE.Box3(
-        new THREE.Vector3(16.0, -1.0, shopZ - 13.5),
-        new THREE.Vector3(28.8, 6.5, shopZ + 13.5)
+        new THREE.Vector3(25.0, -1.0, shopZ - 13.5),
+        new THREE.Vector3(37.8, 6.5, shopZ + 13.5)
       ),
       shopX,
       shopZ,
@@ -24203,12 +24450,10 @@ export class ThreeDrivingEngine {
 
   /**
    * 🌴 Builds the 3D Eko Palm Wine & Chill Lounge at z = LOUNGE_LOCATION_METERS (435m, +X Left side).
-   * Features an open wooden deck, bamboo/timber pergola canopy with festive string lights, wooden bar counter,
-   * palm wine gourds/calabashes, chilled beer bottle crates, bartender & seated patrons, speaker stacks & parking apron.
    */
   private setupRoadsideLounge() {
     const loungeZ = LOUNGE_LOCATION_METERS;
-    const loungeX = 21.8;
+    const loungeX = 30.5;
     const group = new THREE.Group();
     group.position.set(loungeX, 0, loungeZ);
 
@@ -24234,21 +24479,24 @@ export class ThreeDrivingEngine {
     const redPlasticMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 });
     const potMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.4 });
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 });
+    const stopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
 
-    // 1. Pull-In Roadside Parking Apron
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 36), apronMat);
+    // 1. Pull-In Roadside Drive-In Car Park
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 36), apronMat);
     apron.rotation.x = -Math.PI / 2;
-    apron.position.set(-6.6, 0.025, 0);
+    apron.position.set(-10.8, 0.025, 0);
     group.add(apron);
 
-    [-8, 0, 8].forEach((bz) => {
+    [-10, -3, 3, 10].forEach((bz) => {
       const stripe = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.6, 0.2),
+        new THREE.PlaneGeometry(5.2, 0.2),
         new THREE.MeshBasicMaterial({ color: 0xf59e0b })
       );
       stripe.rotation.x = -Math.PI / 2;
-      stripe.position.set(-6.2, 0.032, bz);
-      group.add(stripe);
+      stripe.position.set(-9.6, 0.036, bz);
+      const stop = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 2.2), stopMat);
+      stop.position.set(-7.2, 0.09, bz);
+      group.add(stripe, stop);
     });
 
     // Illuminated Overhead Gantry Signboard facing Expressway
@@ -24431,11 +24679,11 @@ export class ThreeDrivingEngine {
         name: "Oba's Palm Wine & Chill Lounge",
         box: new THREE.Box3(
           new THREE.Vector3(13.0, -1.0, loungeZ - 20),
-          new THREE.Vector3(29.0, 6.5, loungeZ + 20)
+          new THREE.Vector3(38.0, 6.5, loungeZ + 20)
         ),
         interiorBox: new THREE.Box3(
-          new THREE.Vector3(15.6, -1.0, loungeZ - 12.5),
-          new THREE.Vector3(28.8, 6.5, loungeZ + 12.5)
+          new THREE.Vector3(25.0, -1.0, loungeZ - 12.5),
+          new THREE.Vector3(37.8, 6.5, loungeZ + 12.5)
         ),
         loungeX,
         loungeZ,
@@ -24446,8 +24694,6 @@ export class ThreeDrivingEngine {
 
   /**
    * 🪩 Builds CLUB MUILOX VIP Nightclub & Lounge near Lekki Phase 1 Toll Gate (z = 7435, +X East side).
-   * Features a sleek obsidian valet car park, magenta/gold vertical neon columns, illuminated marquee,
-   * red carpet & gold velvet rope stanchions, VIP bouncers, outdoor Afrobeats DJ booth & speaker wall.
    */
   private setupMuiloxClub() {
     const clubZ = MUILOX_CLUB_LOCATION.z;
@@ -24471,21 +24717,24 @@ export class ThreeDrivingEngine {
       roughness: 0.15,
     });
     const redCarpetMat = new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.65 });
+    const wheelStopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
 
-    // 1. Valet Car Park Apron connecting cleanly to Island Expressway (x = 101.8..112.5)
-    const valetApron = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 42), valetAsphaltMat);
+    // 1. Valet Car Park Apron connecting cleanly to Island Expressway (x = 101.8..119.0)
+    const valetApron = new THREE.Mesh(new THREE.PlaneGeometry(17.5, 42), valetAsphaltMat);
     valetApron.rotation.x = -Math.PI / 2;
-    valetApron.position.set(-7.5, 0.035, 0);
+    valetApron.position.set(-10.5, 0.035, 0);
     group.add(valetApron);
 
     [-11, -3.5, 4, 11.5].forEach((vz) => {
       const bayLine = new THREE.Mesh(
-        new THREE.PlaneGeometry(4.5, 0.18),
+        new THREE.PlaneGeometry(5.5, 0.18),
         new THREE.MeshBasicMaterial({ color: 0xe879f9 })
       );
       bayLine.rotation.x = -Math.PI / 2;
-      bayLine.position.set(-7.5, 0.042, vz);
-      group.add(bayLine);
+      bayLine.position.set(-9.5, 0.042, vz);
+      const stop = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 2.2), wheelStopMat);
+      stop.position.set(-6.8, 0.1, vz);
+      group.add(bayLine, stop);
     });
 
     // 2. Main Club Muilox Obsidian & Gold Multi-Tiered Building
@@ -24578,11 +24827,11 @@ export class ThreeDrivingEngine {
       name: MUILOX_CLUB_LOCATION.name,
       box: new THREE.Box3(
         new THREE.Vector3(101.6, -1.0, clubZ - 21),
-        new THREE.Vector3(126.5, 9.0, clubZ + 21)
+        new THREE.Vector3(133.5, 9.0, clubZ + 21)
       ),
       interiorBox: new THREE.Box3(
-        new THREE.Vector3(108.5, -1.0, clubZ - 14),
-        new THREE.Vector3(126.5, 9.0, clubZ + 14)
+        new THREE.Vector3(114.5, -1.0, clubZ - 14),
+        new THREE.Vector3(133.5, 9.0, clubZ + 14)
       ),
       loungeX: clubX,
       loungeZ: clubZ,
@@ -24730,24 +24979,27 @@ export class ThreeDrivingEngine {
       const roadFaceSign = isRight ? 1 : -1; // +1 faces +X (toward highway); -1 faces -X (toward highway)
       group.position.set(loc.houseCenterX, 0, loc.z);
 
-      // 1. Roadside Pull-up Driveway Apron beside expressway
+      // 1. Wide Front Driveway Car Park beside expressway
       const apronLocalX = loc.apronX - loc.houseCenterX;
-      const apron = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 22), apronMat);
+      const apron = new THREE.Mesh(new THREE.PlaneGeometry(11.0, 22), apronMat);
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(apronLocalX, 0.025, 0);
       group.add(apron);
 
       const stripeMat = new THREE.MeshBasicMaterial({ color: loc.accentColor });
-      [-6.5, 0, 6.5].forEach((sz) => {
-        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.22), stripeMat);
+      const stopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
+      [-6.5, 6.5].forEach((sz) => {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 0.22), stripeMat);
         stripe.rotation.x = -Math.PI / 2;
         stripe.position.set(apronLocalX, 0.032, sz);
-        group.add(stripe);
+        const stop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 2.0), stopMat);
+        stop.position.set(apronLocalX - roadFaceSign * 2.4, 0.09, sz);
+        group.add(stripe, stop);
       });
 
       // 2. Concrete Compound Courtyard Slab (top Y = 0.08 matching getWalkSurfaceHeightAt)
-      const yardMinX = isRight ? -29.8 - loc.houseCenterX : 15.6 - loc.houseCenterX;
-      const yardMaxX = isRight ? -15.6 - loc.houseCenterX : 30.8 - loc.houseCenterX;
+      const yardMinX = isRight ? -39.0 - loc.houseCenterX : 24.5 - loc.houseCenterX;
+      const yardMaxX = isRight ? -24.5 - loc.houseCenterX : 39.0 - loc.houseCenterX;
       const yardW = yardMaxX - yardMinX;
       const yardMidX = (yardMinX + yardMaxX) * 0.5;
       const yardFloor = new THREE.Mesh(new THREE.BoxGeometry(yardW, 0.08, 21), yardConcreteMat);
@@ -24946,8 +25198,8 @@ export class ThreeDrivingEngine {
 
       this.scene.add(group);
 
-      const minApronX = Math.min(loc.apronX - 2.6, loc.doorX - 1.5);
-      const maxApronX = Math.max(loc.apronX + 2.6, loc.doorX + 1.5);
+      const minApronX = Math.min(loc.apronX - 5.5, loc.doorX - 1.5);
+      const maxApronX = Math.max(loc.apronX + 5.5, loc.doorX + 1.5);
       group.visible = loc.tierIndex === this.activeHomeTierIndex;
       this.playerHouseZones.push({
         loc,
@@ -24986,13 +25238,27 @@ export class ThreeDrivingEngine {
       opacity: 0.65,
     });
 
-    // Roadside Pull-Up Parking Apron facing +X expressway (localX = +6.7 -> worldX = -15.5)
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 34), apronMat);
+    const stopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
+
+    // Wide Customer Car Park Apron facing +X expressway (localX = +12.5 -> worldX = -26.0 .. -14.0)
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 36), apronMat);
     apron.rotation.x = -Math.PI / 2;
-    apron.position.set(6.7, 0.025, 0);
+    apron.position.set(12.5, 0.025, 0);
     group.add(apron);
 
-    // Interior Polished Tile Floor (worldX = -27.2 .. -16.8)
+    [-11, -4, 4, 11].forEach((bz) => {
+      const bay = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.0, 0.2),
+        new THREE.MeshBasicMaterial({ color: 0x818cf8 })
+      );
+      bay.rotation.x = -Math.PI / 2;
+      bay.position.set(11.0, 0.036, bz);
+      const stop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 2.0), stopMat);
+      stop.position.set(8.6, 0.09, bz);
+      group.add(bay, stop);
+    });
+
+    // Interior Polished Tile Floor (worldX = -37.7 .. -27.3)
     const floor = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.08, 24), floorMat);
     floor.position.set(0.2, 0.0, 0);
     group.add(floor);
@@ -25008,7 +25274,7 @@ export class ThreeDrivingEngine {
       group.add(sideWall);
     });
 
-    // Front Facade Wings leaving 7m central walk-in portal (-3.5..3.5 localZ) at localX = +5.1 (worldX = -17.1)
+    // Front Facade Wings leaving 7m central walk-in portal (-3.5..3.5 localZ) at localX = +5.1 (worldX = -27.4)
     [-7.8, 7.8].forEach((wz) => {
       const wing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.8, 8.4), wallMat);
       wing.position.set(5.1, 2.4, wz);
@@ -25025,7 +25291,7 @@ export class ThreeDrivingEngine {
     // Exterior & Interior Overhead Signboard ("EKO HOUSING AGENCY · ₦10K FEE")
     const signTex = createSignboardTexture(
       '🏢 EKO HOUSING AGENCY',
-      'RENT / MOVE HOUSE · ₦10,000 FEE',
+      'CAR PARK • RENT / MOVE HOUSE · ₦10,000 FEE',
       '#312e81'
     );
     const signMesh = new THREE.Mesh(
@@ -25084,15 +25350,160 @@ export class ThreeDrivingEngine {
       id: HOUSING_AGENCY_LOCATION.id,
       name: HOUSING_AGENCY_LOCATION.name,
       box: new THREE.Box3(
-        new THREE.Vector3(-17.4, -1.0, az - 20),
+        new THREE.Vector3(-27.4, -1.0, az - 20),
         new THREE.Vector3(-13.0, 5.5, az + 20)
       ),
       interiorBox: new THREE.Box3(
-        new THREE.Vector3(-27.4, -1.0, az - 12.5),
-        new THREE.Vector3(-16.8, 5.5, az + 12.5)
+        new THREE.Vector3(-38.0, -1.0, az - 12.5),
+        new THREE.Vector3(-26.8, 5.5, az + 12.5)
       ),
       agencyX: ax,
       agencyZ: az,
+    };
+  }
+
+  /**
+   * 🪪 Builds the 3D Lagos Civil Registry, Licensing & Passport Office at z = 800m (Right -X side),
+   * shifted back from the road with a drive-in customer car park.
+   */
+  private setupCivilRegistryOffice() {
+    const cz = CIVIL_REGISTRY_LOCATION.z;
+    const cx = CIVIL_REGISTRY_LOCATION.centerX;
+    const group = new THREE.Group();
+    group.position.set(cx, 0, cz);
+
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.85 });
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.5 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.62 });
+    const govGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.42, metalness: 0.25 });
+    const deskMat = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.4 });
+    const stopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x93c5fd,
+      roughness: 0.12,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.62,
+    });
+
+    // 1. Wide Customer Drive-In Car Park facing +X expressway (localX = +13.0 -> worldX = -26.5 .. -13.5)
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 36), apronMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(13.0, 0.025, 0);
+    group.add(apron);
+
+    [-12, -4.5, 4.5, 12].forEach((bz) => {
+      const bay = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.2, 0.22),
+        new THREE.MeshBasicMaterial({ color: 0x10b981 })
+      );
+      bay.rotation.x = -Math.PI / 2;
+      bay.position.set(11.6, 0.036, bz);
+      const stop = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 2.2), stopMat);
+      stop.position.set(9.0, 0.09, bz);
+      group.add(bay, stop);
+    });
+
+    // 2. Interior Reception Hall Floor (worldX = -38.4 .. -27.6)
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.08, 25), floorMat);
+    floor.position.set(0.1, 0.0, 0);
+    group.add(floor);
+
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 25), wallMat);
+    backWall.position.set(-5.1, 2.6, 0);
+    group.add(backWall);
+
+    [-12.5, 12.5].forEach((wz) => {
+      const sideWall = new THREE.Mesh(new THREE.BoxGeometry(10.8, 5.2, 0.45), wallMat);
+      sideWall.position.set(0.1, 2.6, wz);
+      group.add(sideWall);
+    });
+
+    // Front Facade Wings leaving 7m glass portal (-3.5..3.5 localZ) at localX = +5.4 (worldX = -27.6)
+    [-8.1, 8.1].forEach((wz) => {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 5.2, 8.8), wallMat);
+      wing.position.set(5.4, 2.6, wz);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.0, 5.8), glassMat);
+      win.position.set(5.5, 2.2, wz);
+      group.add(wing, win);
+    });
+
+    // Nigerian Green-White-Green Roof Fascia & Canopy
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(12.0, 0.4, 25.8), govGreenMat);
+    roof.position.set(0.4, 5.3, 0);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.24, 9.2), govGreenMat);
+    canopy.position.set(6.7, 3.6, 0);
+    group.add(roof, canopy);
+
+    const signTex = createSignboardTexture(
+      '🪪 CIVIL REGISTRY • LICENSING & PASSPORT',
+      'BIRTH CERT • NIN (PERMANENT) • DRIVER LICENSE & PASSPORT • CAR PARK',
+      '#15803d'
+    );
+    const signMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 1.55, 16.5),
+      new THREE.MeshStandardMaterial({
+        map: signTex,
+        emissive: 0xffffff,
+        emissiveMap: signTex,
+        emissiveIntensity: 0.36,
+        roughness: 0.25,
+      })
+    );
+    signMesh.position.set(5.75, 4.55, 0);
+    group.add(signMesh);
+
+    // Reception Counter, Biometric Capture Terminal & Registrar NPC
+    const desk = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.08, 6.2), deskMat);
+    desk.position.set(-1.6, 0.56, 0);
+    group.add(desk);
+
+    const registrarNpc = buildStylizedHuman({
+      topColor: 0x15803d,
+      accentColor: 0xfacc15,
+      pantsColor: 0x0f172a,
+      hairStyle: 'GELE',
+      hairColor: 0x15803d,
+      isWoman: true,
+      waving: true,
+      lightweight: true,
+    });
+    registrarNpc.position.set(-2.7, 0.04, 0);
+    registrarNpc.rotation.y = Math.PI / 2;
+    group.add(registrarNpc);
+
+    const doorPad = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.4, 3.8),
+      new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.68 })
+    );
+    doorPad.rotation.x = -Math.PI / 2;
+    doorPad.position.set(4.8, 0.048, 0);
+    group.add(doorPad);
+
+    const miniPad = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 24),
+      new THREE.MeshBasicMaterial({ color: 0x10b981 })
+    );
+    miniPad.rotation.x = -Math.PI / 2;
+    miniPad.position.set(0, 6.4, 0);
+    miniPad.layers.set(1);
+    group.add(miniPad);
+
+    this.scene.add(group);
+
+    this.civilRegistryZone = {
+      id: CIVIL_REGISTRY_LOCATION.id,
+      name: CIVIL_REGISTRY_LOCATION.name,
+      box: new THREE.Box3(
+        new THREE.Vector3(-27.8, -1.0, cz - 21),
+        new THREE.Vector3(-13.2, 6.5, cz + 21)
+      ),
+      interiorBox: new THREE.Box3(
+        new THREE.Vector3(-39.0, -1.0, cz - 13.0),
+        new THREE.Vector3(-27.2, 6.5, cz + 13.0)
+      ),
+      officeX: cx,
+      officeZ: cz,
     };
   }
 
@@ -25251,12 +25662,22 @@ export class ThreeDrivingEngine {
       const accentHex = this.parseCatalogHex(hotel.accentHex, 0xec4899);
       const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.3 });
 
-      // Pull-up Drive-In Hotel Forecourt Apron facing road
-      const apronOffsetLocalX = isIsland ? -7.2 : 10.2;
-      const apron = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 32), apronMat);
+      // Wide Drive-In Hotel Forecourt Car Park facing road
+      const apronOffsetLocalX = isIsland ? -10.8 : 14.8;
+      const apron = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 36), apronMat);
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(apronOffsetLocalX, 0.028, 0);
       group.add(apron);
+
+      const hotelStopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
+      [-11, -4, 4, 11].forEach((hz) => {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 0.2), new THREE.MeshBasicMaterial({ color: accentHex }));
+        stripe.rotation.x = -Math.PI / 2;
+        stripe.position.set(apronOffsetLocalX + roadFaceSign * 0.4, 0.036, hz);
+        const stop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 2.0), hotelStopMat);
+        stop.position.set(apronOffsetLocalX - roadFaceSign * 2.2, 0.09, hz);
+        group.add(stripe, stop);
+      });
 
       // Multi-Floor Tower Shell (each floor = 3.2m tall)
       const floorH = 3.2;
@@ -25318,14 +25739,14 @@ export class ThreeDrivingEngine {
 
       this.scene.add(group);
 
-      const apronCenterX = isIsland ? 104.2 : -16.8;
+      const apronCenterX = isIsland ? 107.7 : -20.2;
       this.hotelZones.push({
         hotel,
         x: hotel.x,
         z: hotel.z,
         apronBox: new THREE.Box3(
-          new THREE.Vector3(apronCenterX - 4.2, -1.0, hotel.z - 20),
-          new THREE.Vector3(apronCenterX + 4.2, 6.0, hotel.z + 20)
+          new THREE.Vector3(apronCenterX - 6.2, -1.0, hotel.z - 20),
+          new THREE.Vector3(apronCenterX + 6.2, 6.0, hotel.z + 20)
         ),
         lobbyBox: new THREE.Box3(
           new THREE.Vector3(hotel.x - 10, -1.0, hotel.z - 14),
@@ -25678,10 +26099,24 @@ export class ThreeDrivingEngine {
       const group = new THREE.Group();
       group.position.set(x, 0, z);
 
-      const apron = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 24), apronMat);
+      // Wide Showroom Drive-In Customer Car Park connecting road edge to showroom facade
+      const apron = new THREE.Mesh(new THREE.PlaneGeometry(14.5, 28), apronMat);
       apron.rotation.x = -Math.PI / 2;
-      apron.position.set(roadFaceSign * 3.8, 0.025, 0);
+      apron.position.set(roadFaceSign * 11.8, 0.025, 0);
       group.add(apron);
+
+      const dStopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
+      [-8, 0, 8].forEach((sz) => {
+        const stripe = new THREE.Mesh(
+          new THREE.PlaneGeometry(5.2, 0.2),
+          new THREE.MeshBasicMaterial({ color: accentInt })
+        );
+        stripe.rotation.x = -Math.PI / 2;
+        stripe.position.set(roadFaceSign * 10.2, 0.036, sz);
+        const stop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 2.0), dStopMat);
+        stop.position.set(roadFaceSign * 7.6, 0.09, sz);
+        group.add(stripe, stop);
+      });
 
       const showroomFloor = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.14, 18.0), plinthMat);
       showroomFloor.position.set(0, 0.07, 0);
@@ -25695,7 +26130,7 @@ export class ThreeDrivingEngine {
 
       const signTex = createSignboardTexture(
         `${dealer.icon} ${dealer.name.toUpperCase()}`,
-        dealer.tagline.toUpperCase(),
+        `${dealer.tagline.toUpperCase()} • CAR PARK`,
         dealer.accentColor
       );
       const signBoard = new THREE.Mesh(
@@ -25741,11 +26176,11 @@ export class ThreeDrivingEngine {
       this.dealershipShowroomZones.push({
         id: dealer.id,
         name: dealer.name,
-        x: x + roadFaceSign * 5.2,
+        x: x + roadFaceSign * 7.2,
         z,
         box: new THREE.Box3(
-          new THREE.Vector3(x - 10, -1, z - 12),
-          new THREE.Vector3(x + 10, 8, z + 12)
+          new THREE.Vector3(Math.min(x - 8, x + roadFaceSign * 18.5), -1, z - 14),
+          new THREE.Vector3(Math.max(x + 8, x + roadFaceSign * 18.5), 8, z + 14)
         ),
       });
     });
@@ -26084,9 +26519,9 @@ export class ThreeDrivingEngine {
       { name: 'Oando Mega Petrol Station', x: 17.5, z: 1750 },
     ];
     const mechTargets = [
-      { name: 'Baba Suwe Mechanic Compound', x: 18.8, z: 95 },
-      { name: 'Ladipo Auto Mechanic Village', x: -18.8, z: 1160 },
-      { name: 'Surulere / Costain Mechanic Yard', x: -18.8, z: 2295 },
+      { name: 'Baba Suwe Mechanic Compound', x: 20.5, z: 95 },
+      { name: 'Ladipo Auto Mechanic Village', x: -20.5, z: 1160 },
+      { name: 'Surulere / Costain Mechanic Yard', x: -20.5, z: 2295 },
     ];
 
     const list = destType === 'GAS' ? gasTargets : mechTargets;
@@ -26311,6 +26746,18 @@ export class ThreeDrivingEngine {
     this.isDisposed = true;
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener(BILLBOARD_UPDATED_EVENT, this.onBillboardUpdatedHandler);
+    if (this.unsubscribeBillboardCache) {
+      this.unsubscribeBillboardCache();
+      this.unsubscribeBillboardCache = null;
+    }
+    try {
+      this.brtCarouselTex?.dispose();
+      this.brtCarouselMat?.dispose();
+    } catch {}
+    this.brtCarouselCanvas = null;
+    this.brtCarouselCtx = null;
+    this.brtCarouselTex = null;
+    this.brtCarouselMat = null;
     if (this.renderer?.domElement) {
       this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglContextLost);
       this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebglContextRestored);
@@ -26441,6 +26888,7 @@ export class ThreeDrivingEngine {
     this.mobileToiletZones = [];
     this.loungeZones = [];
     this.housingAgencyZone = null;
+    this.civilRegistryZone = null;
     this.apapaPortZone = null;
     this.nachoExportZone = null;
     this.bangoteRefineryZone = null;

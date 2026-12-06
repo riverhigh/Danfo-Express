@@ -730,6 +730,37 @@ export interface BookedHotelRecord {
   currentFloor: number;
 }
 
+export type DocumentValidityYears = 3 | 5;
+
+export type CivilRegistryDocType =
+  | 'BIRTH_CERTIFICATE'
+  | 'NIN'
+  | 'DRIVER_LICENSE'
+  | 'INTERNATIONAL_PASSPORT';
+
+export interface CivilRegistryDocument {
+  idNumber: string;
+  issuedDay: number;
+  validityYears: DocumentValidityYears | null;
+  expiresDay: number | null;
+}
+
+export interface CivilRegistryState {
+  birthCertificate: CivilRegistryDocument | null;
+  nin: CivilRegistryDocument | null;
+  driverLicense: CivilRegistryDocument | null;
+  internationalPassport: CivilRegistryDocument | null;
+}
+
+export const CIVIL_REGISTRY_FEES = {
+  BIRTH_CERTIFICATE: 15000,
+  NIN: 10000,
+  DRIVER_LICENSE_3YR: 25000,
+  DRIVER_LICENSE_5YR: 40000,
+  PASSPORT_3YR: 55000,
+  PASSPORT_5YR: 85000,
+} as const;
+
 export interface FinanceLogEntry {
   id: string;
   title: string;
@@ -737,7 +768,7 @@ export interface FinanceLogEntry {
   kind: 'CREDIT' | 'DEBIT';
   time: string;
   dayNumber: number;
-  category?: 'NURTW' | 'BANK' | 'BILL' | 'LOAN' | 'FUEL' | 'SHOP' | 'FINE' | 'RENTAL' | 'VEHICLE' | 'TRANSPORT' | 'BUSINESS' | 'HOTEL' | 'IMPORT' | 'HUSTLE' | 'RENT' | 'ILLEGAL';
+  category?: 'NURTW' | 'BANK' | 'BILL' | 'LOAN' | 'FUEL' | 'SHOP' | 'FINE' | 'RENTAL' | 'VEHICLE' | 'TRANSPORT' | 'BUSINESS' | 'HOTEL' | 'IMPORT' | 'HUSTLE' | 'RENT' | 'ILLEGAL' | 'CIVIL_REGISTRY';
 }
 
 export interface GameState {

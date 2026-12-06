@@ -21,6 +21,8 @@ import {
   BookedHotelRecord,
   OwnedExportBusinessRecord,
   ExportShipmentRecord,
+  CivilRegistryState,
+  CivilRegistryDocument,
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 
@@ -118,6 +120,7 @@ export interface SaveData {
   exportShipments?: ExportShipmentRecord[];
   ownedGarageIds?: string[];
   garageStoredVehicles?: Record<string, BusModelId | null>;
+  civilRegistry?: CivilRegistryState;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -290,6 +293,12 @@ export const DEFAULT_SAVE: SaveData = {
   exportShipments: [],
   ownedGarageIds: [],
   garageStoredVehicles: {},
+  civilRegistry: {
+    birthCertificate: null,
+    nin: null,
+    driverLicense: null,
+    internationalPassport: null,
+  },
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -659,6 +668,43 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.nextFuelPriceChangeDay === 'number' && Number.isFinite(parsed.nextFuelPriceChangeDay)
         ? Math.max(1, Math.round(parsed.nextFuelPriceChangeDay))
         : 2,
+    civilRegistry: (() => {
+      const cr = parsed.civilRegistry && typeof parsed.civilRegistry === 'object' ? parsed.civilRegistry : {};
+      const normDoc = (rawDoc: any, forcePermanent: boolean): CivilRegistryDocument | null => {
+        if (!rawDoc || typeof rawDoc !== 'object' || typeof rawDoc.idNumber !== 'string' || !rawDoc.idNumber) {
+          return null;
+        }
+        const issuedDay =
+          typeof rawDoc.issuedDay === 'number' && Number.isFinite(rawDoc.issuedDay)
+            ? Math.max(1, Math.round(rawDoc.issuedDay))
+            : 1;
+        if (forcePermanent) {
+          return {
+            idNumber: rawDoc.idNumber.slice(0, 32),
+            issuedDay,
+            validityYears: null,
+            expiresDay: null,
+          };
+        }
+        const years = rawDoc.validityYears === 5 ? 5 : 3;
+        const expiresDay =
+          typeof rawDoc.expiresDay === 'number' && Number.isFinite(rawDoc.expiresDay)
+            ? Math.max(issuedDay + 1, Math.round(rawDoc.expiresDay))
+            : issuedDay + 365 * years;
+        return {
+          idNumber: rawDoc.idNumber.slice(0, 32),
+          issuedDay,
+          validityYears: years,
+          expiresDay,
+        };
+      };
+      return {
+        birthCertificate: normDoc(cr.birthCertificate, true),
+        nin: normDoc(cr.nin, true),
+        driverLicense: normDoc(cr.driverLicense, false),
+        internationalPassport: normDoc(cr.internationalPassport, false),
+      };
+    })(),
   };
 }
 
@@ -708,7 +754,23 @@ function persistSlotsNow(nextSlots: SaveSlotsMap) {
   try {
     localStorage.setItem(SLOTS_KEY, JSON.stringify(nextSlots));
   } catch (e) {
-    console.error('Failed to persist save slots', e);
+    // Attempt bounded recovery on QuotaExceededError by pruning oldest financeLogs & readMessageIds bloat
+    try {
+      const pruned: SaveSlotsMap = { 1: null, 2: null, 3: null };
+      ([1, 2, 3] as SaveSlotId[]).forEach((sid) => {
+        const s = nextSlots[sid];
+        if (!s) return;
+        pruned[sid] = {
+          ...s,
+          financeLogs: (s.financeLogs || []).slice(0, 15),
+          readMessageIds: (s.readMessageIds || []).slice(-25),
+          npcDealershipPurchases: (s.npcDealershipPurchases || []).slice(0, 10),
+        };
+      });
+      localStorage.setItem(SLOTS_KEY, JSON.stringify(pruned));
+    } catch {
+      console.error('Failed to persist save slots even after pruning', e);
+    }
   }
 }
 

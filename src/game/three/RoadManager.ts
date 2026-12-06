@@ -1546,27 +1546,43 @@ export class RoadManager {
         }
       });
 
-      // 4b. Raised Concrete Sidewalk Apron & Weathered Compound Wall along outer perimeter
+      // 4b. Dedicated Roadside Car Park Strip + Shifted Concrete Sidewalk Apron & Compound Wall
+      const streetParkBay = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 0.05, tileLen - 2),
+        this.sharedAsphaltMat
+      );
+      streetParkBay.position.set(outerSide * 6.0, 0.025, 0);
+      group.add(streetParkBay);
+
+      [-14, -7, 0, 7, 14].forEach((pz) => {
+        const stallLine = new THREE.Mesh(
+          new THREE.BoxGeometry(2.6, 0.018, 0.14),
+          this.sharedWhiteBasicMat
+        );
+        stallLine.position.set(outerSide * 6.0, 0.058, pz);
+        group.add(stallLine);
+      });
+
       const sidewalkApron = new THREE.Mesh(
-        new THREE.BoxGeometry(4.2, 0.14, tileLen - 1),
+        new THREE.BoxGeometry(4.4, 0.14, tileLen - 1),
         this.sharedConcreteDividerMat
       );
-      sidewalkApron.position.set(outerSide * 7.2, 0.07, 0);
+      sidewalkApron.position.set(outerSide * 9.8, 0.07, 0);
       group.add(sidewalkApron);
 
       const compoundWall = new THREE.Mesh(
         new THREE.BoxGeometry(0.45, 2.5, tileLen - 2),
         this.sharedWeatheredWallMat
       );
-      compoundWall.position.set(outerSide * 9.2, 1.25, 0);
+      compoundWall.position.set(outerSide * 11.9, 1.25, 0);
       group.add(compoundWall);
 
-      // Streetlamp poles with warm glowing bulbs lighting up the side street
+      // Streetlamp poles with warm glowing bulbs lighting up the shifted car park & side street
       [-15, 15].forEach((lz) => {
-        addTileLamp(outerSide * 5.2, 0, lz, -outerSide, outerSide * 1.4, lz, false);
+        addTileLamp(outerSide * 7.8, 0, lz, -outerSide, outerSide * 3.8, lz, false);
       });
 
-      // 4c. Roadside "Abeg" Kiosk Shops + Suya Barrel Grill Stands with Warm Bulbs
+      // 4c. Roadside "Abeg" Kiosk Shops + Suya Barrel Grill Stands Shifted Behind the Car Park Strip
       const shopLabels = [
         ['ALABA TECH & SOUND', 'WOOFERS • CHARGERS • FLASH DRIVE'],
         ['MAMA RISI BUKKA', 'HOT AMALA • GBEGIRI • ASSORTED'],
@@ -1583,7 +1599,7 @@ export class RoadManager {
 
         // Roadside "Abeg" Shop Kiosk Body
         const abegShop = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.4, 4.2), shopMat);
-        abegShop.position.set(outerSide * 7.2, 1.32, sz);
+        abegShop.position.set(outerSide * 9.8, 1.32, sz);
         group.add(abegShop);
 
         // Slanted Rusted Corrugated Zinc Roof overhanging the shop
@@ -1591,7 +1607,7 @@ export class RoadManager {
           new THREE.BoxGeometry(3.9, 0.14, 4.8),
           this.sharedRustedZincMat
         );
-        zincRoof.position.set(outerSide * 7.0, 2.64, sz);
+        zincRoof.position.set(outerSide * 9.6, 2.64, sz);
         zincRoof.rotation.z = -outerSide * 0.12;
         group.add(zincRoof);
 
@@ -1605,7 +1621,7 @@ export class RoadManager {
           new THREE.BoxGeometry(0.1, 0.65, 3.4),
           new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.5 })
         );
-        signBoard.position.set(outerSide * 5.52, 2.27, sz);
+        signBoard.position.set(outerSide * 8.12, 2.27, sz);
         group.add(signBoard);
 
         if (isSuyaStand) {
@@ -1616,14 +1632,14 @@ export class RoadManager {
           );
           grillDrum.rotation.z = Math.PI / 2;
           grillDrum.rotation.y = Math.PI / 2;
-          grillDrum.position.set(outerSide * 5.85, 0.92, sz + 4.8);
+          grillDrum.position.set(outerSide * 8.45, 0.92, sz + 4.8);
           group.add(grillDrum);
 
           const emberBed = new THREE.Mesh(
             new THREE.BoxGeometry(0.68, 0.08, 1.45),
             this.sharedEmberMat
           );
-          emberBed.position.set(outerSide * 5.85, 0.96, sz + 4.8);
+          emberBed.position.set(outerSide * 8.45, 0.96, sz + 4.8);
           group.add(emberBed);
 
           // Tripod stand legs under barrel
@@ -1632,7 +1648,7 @@ export class RoadManager {
               new THREE.BoxGeometry(0.62, 0.85, 0.08),
               this.sharedGrillMetalMat
             );
-            standLeg.position.set(outerSide * 5.85, 0.48, sz + 4.8 + lz);
+            standLeg.position.set(outerSide * 8.45, 0.48, sz + 4.8 + lz);
             group.add(standLeg);
           });
 
@@ -1641,28 +1657,28 @@ export class RoadManager {
             new THREE.SphereGeometry(0.11, 8, 8),
             this.sharedLampGlowMat
           );
-          suyaBulb.position.set(outerSide * 5.65, 2.02, sz + 4.8);
+          suyaBulb.position.set(outerSide * 8.25, 2.02, sz + 4.8);
           group.add(suyaBulb);
         } else {
-          // Wooden Market Stall Table in front of shop (just behind the open concrete gutter)
+          // Wooden Market Stall Table on the shifted shop apron
           const tableTop = new THREE.Mesh(
             new THREE.BoxGeometry(1.4, 0.12, 2.4),
             this.sharedWoodTableMat
           );
-          tableTop.position.set(outerSide * 5.9, 0.92, sz + 4.8);
+          tableTop.position.set(outerSide * 8.5, 0.92, sz + 4.8);
           group.add(tableTop);
 
           const tableSupport = new THREE.Mesh(
             new THREE.BoxGeometry(1.1, 0.8, 2.0),
             this.sharedWoodTableMat
           );
-          tableSupport.position.set(outerSide * 5.9, 0.46, sz + 4.8);
+          tableSupport.position.set(outerSide * 8.5, 0.46, sz + 4.8);
           group.add(tableSupport);
         }
 
         // Colored Tarp Canopy pitched over the stall / Suya stand
         const tarpCanopy = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.08, 2.9), tarpMat);
-        tarpCanopy.position.set(outerSide * 5.9, 2.25, sz + 4.8);
+        tarpCanopy.position.set(outerSide * 8.5, 2.25, sz + 4.8);
         tarpCanopy.rotation.z = -outerSide * 0.15;
         group.add(tarpCanopy);
 
@@ -1672,7 +1688,7 @@ export class RoadManager {
             new THREE.CylinderGeometry(0.035, 0.04, 1.4, 6),
             this.sharedWoodTableMat
           );
-          pole.position.set(outerSide * 5.3, 1.55, sz + 4.8 + pz);
+          pole.position.set(outerSide * 7.9, 1.55, sz + 4.8 + pz);
           group.add(pole);
         });
       }

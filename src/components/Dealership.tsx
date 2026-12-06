@@ -148,7 +148,7 @@ export const Dealership: React.FC<DealershipProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[85] bg-black/90 backdrop-blur-sm flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[85] bg-black/94 flex flex-col overflow-hidden"
       onClick={onClose}
     >
       <div

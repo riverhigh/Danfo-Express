@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   Plus,
@@ -22,6 +22,9 @@ import {
   getBridgeWaterBillboards,
   saveBridgeWaterBillboards,
   resetAllBillboardsToDefault,
+  saveAdImageToIdb,
+  resolveBillboardImageSrc,
+  subscribeBillboardCacheReady,
 } from '../game/billboards';
 
 interface BillboardAdminModalProps {
@@ -87,7 +90,17 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   const [highwayAds, setHighwayAds] = useState<BillboardAd[]>(() => getCustomBillboards());
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [, setCacheVersion] = useState<number>(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return subscribeBillboardCacheReady(() => {
+      setCacheVersion((v) => v + 1);
+      setTollAds(getTollGateBillboards());
+      setBridgeWaterAds(getBridgeWaterBillboards());
+      setHighwayAds(getCustomBillboards());
+    });
+  }, []);
 
   if (!isOpen) return null;
 
@@ -99,6 +112,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       : highwayAds;
   const safeIdx = Math.min(selectedIdx, Math.max(0, activeList.length - 1));
   const currentAd = activeList[safeIdx] || null;
+  const currentResolvedImage = resolveBillboardImageSrc(currentAd?.imageUrl) || currentAd?.imageUrl || '';
 
   const setActiveList = (updater: (prev: BillboardAd[]) => BillboardAd[]) => {
     if (activeTab === 'TOLL_GATE') {
@@ -121,8 +135,9 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
     if (!file || !currentAd) return;
     try {
       const dataUrl = await resizeImageFileToDataUrl(file);
-      updateCurrentAd({ imageUrl: dataUrl });
-      setStatusMsg('Image loaded into preview — click Save & Apply to push live to 3D!');
+      const idbRef = await saveAdImageToIdb(`${currentAd.id}-${Date.now()}`, dataUrl);
+      updateCurrentAd({ imageUrl: idbRef });
+      setStatusMsg('Image saved! Click Save & Apply to push live to Billboards & BRT Buses!');
     } catch {
       setStatusMsg('Could not process that image file. Try a PNG or JPG.');
     }
@@ -212,7 +227,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[130] bg-stone-950/92 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
+      className="fixed inset-0 z-[130] bg-stone-950/95 flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
     >
       <div className="w-full max-w-2xl bg-stone-900 border-2 border-amber-400/70 rounded-3xl p-4 sm:p-5 shadow-2xl flex flex-col max-h-[92vh] space-y-3.5">
         {/* Header */}
@@ -405,7 +420,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                 {currentAd.imageUrl ? (
                   <>
                     <img
-                      src={currentAd.imageUrl}
+                      src={currentResolvedImage}
                       alt={currentAd.brandName}
                       className="absolute inset-0 w-full h-full object-cover"
                     />
@@ -479,9 +494,13 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                   </label>
                   <input
                     type="url"
-                    value={currentAd.imageUrl?.startsWith('data:') ? '' : currentAd.imageUrl || ''}
+                    value={
+                      currentAd.imageUrl?.startsWith('data:') || currentAd.imageUrl?.startsWith('idb:')
+                        ? ''
+                        : currentAd.imageUrl || ''
+                    }
                     placeholder={
-                      currentAd.imageUrl?.startsWith('data:')
+                      currentAd.imageUrl?.startsWith('data:') || currentAd.imageUrl?.startsWith('idb:')
                         ? 'Uploaded local image active (paste URL to replace)'
                         : 'https://example.com/my-billboard-banner.jpg'
                     }

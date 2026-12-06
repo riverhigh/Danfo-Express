@@ -35,7 +35,7 @@ export const NeedsPanel: React.FC<NeedsPanelProps> = ({ needs }) => {
   );
 
   return (
-    <div className="w-48 bg-stone-900/80 backdrop-blur-md border border-stone-700 rounded-2xl p-3 shadow-xl space-y-2">
+    <div className="w-48 bg-stone-900/95 border border-stone-700 rounded-2xl p-3 shadow-xl space-y-2">
       <h3 className="text-[10px] text-stone-400 font-bold text-center border-b border-stone-800 pb-1 mb-2 font-mono">SIM NEEDS</h3>
       <NeedBar icon={<Coffee className="w-3.5 h-3.5" />} label="Hunger" val={needs.hunger} />
       <NeedBar icon={<Battery className="w-3.5 h-3.5" />} label="Energy" val={needs.energy} />

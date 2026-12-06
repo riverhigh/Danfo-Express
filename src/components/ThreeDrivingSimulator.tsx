@@ -33,6 +33,9 @@ import {
   SupplierErrandState,
   SupplierDropPin,
   DarkwebCustomerOrder,
+  CivilRegistryDocType,
+  CivilRegistryState,
+  DocumentValidityYears,
 } from '../types/game';
 import { LagosGarageSpec } from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
@@ -55,6 +58,7 @@ import { PoliceLastmaModal } from './PoliceLastmaModal';
 import { BoutiqueWardrobeModal } from './BoutiqueWardrobeModal';
 import { LoungeModal, LoungeMenuItem } from './LoungeModal';
 import { HousingAgencyModal } from './HousingAgencyModal';
+import { CivilRegistryModal } from './CivilRegistryModal';
 import { ApapaPortModal } from './ApapaPortModal';
 import { NachoExportModal } from './NachoExportModal';
 import { HotelShortLet2D } from './HotelShortLet2D';
@@ -76,6 +80,7 @@ import {
   LOUNGE_LOCATION_METERS,
   HOUSING_AGENCY_LOCATION,
   HOUSING_AGENCY_FEE_NAIRA,
+  CIVIL_REGISTRY_LOCATION,
   PLAYER_OUTFITS,
   CONDUCTOR_ROSTER,
   REPAIR_KIT_ITEM_ID,
@@ -327,6 +332,13 @@ interface ThreeDrivingSimulatorProps {
   onRetrieveSupplierDrop?: (busId: BusModelId | string) => boolean;
   onCompleteDarkwebDelivery?: (orderId: string, busId: BusModelId | string) => boolean;
   pourJerrycanSignal?: { id: string; nonce: number } | null;
+  civilRegistry?: CivilRegistryState;
+  onRegisterCivilDocument?: (
+    docType: CivilRegistryDocType,
+    validityYears: DocumentValidityYears | null,
+    feeNaira: number,
+    payFrom: 'WALLET' | 'BANK'
+  ) => boolean;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -421,6 +433,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onRetrieveSupplierDrop,
   onCompleteDarkwebDelivery,
   pourJerrycanSignal = null,
+  civilRegistry,
+  onRegisterCivilDocument,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -496,6 +510,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     z: number;
   } | null>(null);
   const [isHousingAgencyOpen, setIsHousingAgencyOpen] = useState<boolean>(false);
+  const [parkedCivilRegistry, setParkedCivilRegistry] = useState<{
+    id: string;
+    name: string;
+    locationName: string;
+    z: number;
+  } | null>(null);
+  const parkedCivilRegistryRef = useRef<{
+    id: string;
+    name: string;
+    locationName: string;
+    z: number;
+  } | null>(null);
+  const [isCivilRegistryOpen, setIsCivilRegistryOpen] = useState<boolean>(false);
   const [isApapaPortOpen, setIsApapaPortOpen] = useState<boolean>(false);
   const [isNachoExportOpen, setIsNachoExportOpen] = useState<boolean>(false);
   const [activeHotel2DId, setActiveHotel2DId] = useState<string | null>(null);
@@ -554,6 +581,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const announcedOwaStopsRef = useRef<Set<string>>(new Set());
   const houseAutoEnterCooldownRef = useRef<number>(0);
   const agencyAutoEnterCooldownRef = useRef<number>(0);
+  const civilRegistryAutoEnterCooldownRef = useRef<number>(0);
   const homeTierIndexRef = useRef<number>(homeTierIndex);
   const unlockedHousesRef = useRef<string[]>(unlockedHouses);
   useEffect(() => {
@@ -963,6 +991,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'MOBILE_TOILET'
       | 'HOUSE'
       | 'HOUSING_AGENCY'
+      | 'CIVIL_REGISTRY'
       | 'ROADSIDE_SHOP'
       | 'NAMED_NPC'
       | 'SPAWNED_DANFO'
@@ -993,6 +1022,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'MOBILE_TOILET'
       | 'HOUSE'
       | 'HOUSING_AGENCY'
+      | 'CIVIL_REGISTRY'
       | 'ROADSIDE_SHOP'
       | 'NAMED_NPC'
       | 'SPAWNED_DANFO'
@@ -3448,6 +3478,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsPoliceModalOpen(false);
     setIsLoungeOpen(false);
     setIsHousingAgencyOpen(false);
+    setIsCivilRegistryOpen(false);
     setIsApapaPortOpen(false);
     setIsNachoExportOpen(false);
     setActiveHotel2DId(null);
@@ -3557,6 +3588,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             return;
           } else if (target?.type === 'HOUSING_AGENCY') {
             setIsHousingAgencyOpen(true);
+            return;
+          } else if (target?.type === 'CIVIL_REGISTRY') {
+            setIsCivilRegistryOpen(true);
             return;
           } else if (target?.type === 'CRIME_DROP' && target.data) {
             executeCrimeDropAction(target.data);
@@ -3805,6 +3839,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     let reverseBeepTimer = 0;
     const isAndroidDevice = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 
+    let loopErrCount = 0;
+
     const loop = (currTime: number) => {
       if (isUnmounted) return;
       if (hideDrivingHudRef.current) {
@@ -3812,6 +3848,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         animId = requestAnimationFrame(loop);
         return;
       }
+      try {
       const rawDt = (currTime - lastTime) / 1000;
       const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.05) : 0.016;
       lastTime = currTime;
@@ -4397,6 +4434,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setWalkJoyVisual({ x: 0, y: 0 });
             setIsHousingAgencyOpen(true);
           }
+        } else if (entities.nearbyCivilRegistry && (entities.nearbyCivilRegistry.insideOffice || entities.nearbyCivilRegistry.dist < 11)) {
+          const cr = entities.nearbyCivilRegistry;
+          nextWalkTarget = {
+            type: 'CIVIL_REGISTRY' as const,
+            name: cr.name,
+            data: cr,
+          };
+          nextWalkKey = `CIVIL_REGISTRY|${cr.id}|${Boolean(cr.insideOffice)}`;
+          if (cr.insideOffice && Date.now() > civilRegistryAutoEnterCooldownRef.current) {
+            civilRegistryAutoEnterCooldownRef.current = Date.now() + 8000;
+            walkJoyRef.current.x = 0;
+            walkJoyRef.current.y = 0;
+            setWalkJoyVisual({ x: 0, y: 0 });
+            setIsCivilRegistryOpen(true);
+          }
         } else if (entities.nearbyHouse) {
           const h = entities.nearbyHouse;
           nextWalkTarget = {
@@ -4558,6 +4610,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (parkedHousingAgencyRef.current && (!agencyZone || sim.isSteppedDown || sim.speed >= 8)) {
         parkedHousingAgencyRef.current = null;
         setParkedHousingAgency(null);
+      }
+
+      // 3B-5B. Lagos State Civil Registry, License & Passport Office Pull-Up Detection (z = 800m, Right Side -X)
+      const civilZone = engineRef.current ? engineRef.current.getIntersectingCivilRegistryZone() : null;
+      if (civilZone && !sim.isSteppedDown && sim.speed < 8) {
+        if (!parkedCivilRegistryRef.current || parkedCivilRegistryRef.current.id !== civilZone.id) {
+          parkedCivilRegistryRef.current = civilZone;
+          setParkedCivilRegistry(civilZone);
+          addFeedMessage(`🪪 ${civilZone.name.toUpperCase()} (${civilZone.z}m): Park & walk inside for Birth Cert, NIN, Driver's License & Passport!`);
+        }
+      } else if (parkedCivilRegistryRef.current && (!civilZone || sim.isSteppedDown || sim.speed >= 8)) {
+        parkedCivilRegistryRef.current = null;
+        setParkedCivilRegistry(null);
       }
 
       // 3B-6. Apapa Port Terminal Detection (z = 4850m, Left -X)
@@ -6774,6 +6839,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
         }
       }
+      } catch (loopErr) {
+        if (loopErrCount < 6) {
+          loopErrCount += 1;
+          console.warn('[LagosExpress SimLoop Guard]', loopErr);
+        }
+      }
 
       if (!isUnmounted) {
         animId = requestAnimationFrame(loop);
@@ -8076,6 +8147,39 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
+          {/* Parked outside Lagos Civil Registry, License & Passport Office Prompt */}
+          {parkedCivilRegistry && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-emerald-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-lg shrink-0">
+                  🪪
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-emerald-400 uppercase tracking-wide truncate">
+                    🪪 {parkedCivilRegistry.name} ({CIVIL_REGISTRY_LOCATION.z}m)
+                  </div>
+                  <div className="text-[11px] text-white font-bold truncate">
+                    Step out &amp; walk inside for Birth Cert, NIN, License &amp; Passport
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => setIsCivilRegistryOpen(true)}
+                  className="px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                >
+                  <span>🏛️ COUNTER</span>
+                </button>
+                <button
+                  onClick={toggleStepDown}
+                  className="px-2.5 py-1.5 bg-stone-800 hover:bg-stone-700 active:scale-95 text-emerald-300 border border-emerald-400/40 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                >
+                  <span>🚶 WALK</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Parked outside Apapa Wharf Port Prompt */}
           {parkedApapaPort && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/95 border border-cyan-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
@@ -8809,6 +8913,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               className="px-6 py-3 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(250,204,21,0.6)] border-2 border-amber-200 flex items-center gap-2.5 cursor-pointer"
             >
               <span>🏢 TALK TO EKO HOUSING AGENT (₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()})</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'CIVIL_REGISTRY' && (
+            <button
+              onClick={() => setIsCivilRegistryOpen(true)}
+              className="px-6 py-3 bg-gradient-to-r from-emerald-400 to-green-500 hover:from-emerald-300 hover:to-green-400 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.6)] border-2 border-emerald-200 flex items-center gap-2.5 cursor-pointer"
+            >
+              <span>🪪 CIVIL REGISTRY: BIRTH CERT / NIN / LICENSE / PASSPORT</span>
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
@@ -10027,6 +10140,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           rentedCommercial={rentedCommercial}
           onBuyBusiness={onBuyBusiness}
           onRentCommercial={onRentCommercial}
+        />
+      </ErrorBoundary>
+
+      {/* 🪪 LAGOS STATE CIVIL REGISTRY, LICENSING & PASSPORT OFFICE MODAL */}
+      <ErrorBoundary fallbackTitle="Civil Registry Office hiccup" onRecover={closeAllVenueModals}>
+        <CivilRegistryModal
+          isOpen={isCivilRegistryOpen}
+          onClose={closeAllVenueModals}
+          playerName={gameState.conductor?.name || 'Captain'}
+          playerGender={playerGender}
+          dayNumber={gameState.dayNumber || 1}
+          walletNaira={gameState.walletNaira}
+          bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+          civilRegistry={
+            civilRegistry || {
+              birthCertificate: null,
+              nin: null,
+              driverLicense: null,
+              internationalPassport: null,
+            }
+          }
+          onRegisterDocument={(docType, validityYears, feeNaira, payFrom) =>
+            onRegisterCivilDocument
+              ? onRegisterCivilDocument(docType, validityYears, feeNaira, payFrom)
+              : false
+          }
         />
       </ErrorBoundary>
 

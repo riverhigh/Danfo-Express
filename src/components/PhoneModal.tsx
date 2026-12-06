@@ -19,6 +19,7 @@ import {
   SupplierDropPin,
   DarkwebCustomerOrder,
   HiredStreetDealer,
+  CivilRegistryState,
 } from '../types/game';
 import { formatGameDate } from '../hooks/useGameSave';
 import { BUS_PRESETS, CHOWDECK_MENU, DEFAULT_JUNCTIONS } from '../game/config';
@@ -201,6 +202,7 @@ interface PhoneModalProps {
   onAcceptDarkwebOrder?: (orderId: string) => void;
   onRefreshDarkwebOrders?: () => void;
   onHireStreetDealer?: (candidate: StreetDealerCandidate) => boolean;
+  civilRegistry?: CivilRegistryState;
 }
 
 type PhoneApp = 
@@ -296,6 +298,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onAcceptDarkwebOrder,
   onRefreshDarkwebOrders,
   onHireStreetDealer,
+  civilRegistry,
 }) => {
   const storePlayerX = useDanfoStore((s) => s.playerX);
   const storePlayerZ = useDanfoStore((s) => s.playerZ);
@@ -2371,6 +2374,50 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     To move to another house, drive to <strong className="text-amber-300">Eko Homes &amp; Tenancy Agency (855m, Right Side -X)</strong>, walk inside, and pay the ₦10,000 agency fee.
                   </p>
                 </div>
+
+                {/* Civil Registry & Citizen IDs Card */}
+                <div className="p-3.5 bg-stone-900 border border-emerald-500/35 rounded-2xl space-y-2">
+                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
+                    Civil Registry &amp; Official IDs (Alausa · 800m)
+                  </div>
+                  <div className="space-y-1.5 text-xs font-mono">
+                    <div className="flex items-center justify-between py-1 border-b border-stone-800/80 gap-2">
+                      <span className="text-stone-300">Birth Certificate</span>
+                      <span className={civilRegistry?.birthCertificate ? 'text-emerald-400 font-bold' : 'text-stone-500'}>
+                        {civilRegistry?.birthCertificate
+                          ? `${civilRegistry.birthCertificate.idNumber} · Permanent`
+                          : 'Not Registered'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between py-1 border-b border-stone-800/80 gap-2">
+                      <span className="text-stone-300">NIN (No Renewal)</span>
+                      <span className={civilRegistry?.nin ? 'text-emerald-400 font-bold' : 'text-stone-500'}>
+                        {civilRegistry?.nin
+                          ? `${civilRegistry.nin.idNumber} · Lifetime`
+                          : 'Not Enrolled'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between py-1 border-b border-stone-800/80 gap-2">
+                      <span className="text-stone-300">Driver&apos;s License</span>
+                      <span className={civilRegistry?.driverLicense ? 'text-sky-300 font-bold' : 'text-stone-500'}>
+                        {civilRegistry?.driverLicense
+                          ? `${civilRegistry.driverLicense.validityYears || 3} Yrs · Exp ${formatGameDate(civilRegistry.driverLicense.expiresDay || 1, 'short')}`
+                          : 'Not Issued'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between py-1 gap-2">
+                      <span className="text-stone-300">Int&apos;l Passport</span>
+                      <span className={civilRegistry?.internationalPassport ? 'text-emerald-300 font-bold' : 'text-stone-500'}>
+                        {civilRegistry?.internationalPassport
+                          ? `${civilRegistry.internationalPassport.validityYears || 5} Yrs · Exp ${formatGameDate(civilRegistry.internationalPassport.expiresDay || 1, 'short')}`
+                          : 'Not Issued'}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-stone-400 leading-relaxed pt-1">
+                    Drive to <strong className="text-emerald-300">Lagos Civil Registry &amp; Passport Office (800m, Right Side -X)</strong> to register or renew (3 or 5 years; only NIN needs no renewal).
+                  </p>
+                </div>
               </div>
             </div>
           )}
@@ -2997,7 +3044,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             return (
               <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
                 {/* IN-PHONE NAVIGATION BAR */}
-                <div className="h-12 border-b border-stone-800 bg-stone-900/95 backdrop-blur px-3 flex items-center justify-between gap-2 shrink-0 z-30">
+                <div className="h-12 border-b border-stone-800 bg-stone-900 px-3 flex items-center justify-between gap-2 shrink-0 z-30">
                   <button
                     onClick={() => setActiveApp('HOME')}
                     className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 active:scale-95 text-stone-200 border border-stone-700 text-xs font-bold transition-all shadow-sm shrink-0 cursor-pointer"

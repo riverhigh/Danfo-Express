@@ -1090,7 +1090,7 @@ export const MainMap: React.FC<MainMapProps> = ({
   return (
     <div className="fixed inset-0 z-[90] bg-[#0E1117] text-stone-100 flex flex-col overflow-hidden select-none">
       {/* Top Bar: Title, Traffic Toggle, Wallet & Close */}
-      <div className="bg-[#111620]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0 z-30">
+      <div className="bg-[#111620] border-b border-slate-800/90 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
             <Navigation className="w-4 h-4 text-amber-400" />
@@ -1138,7 +1138,7 @@ export const MainMap: React.FC<MainMapProps> = ({
       </div>
 
       {/* Quick Search & Category Filter Strip */}
-      <div className="bg-[#141923]/95 backdrop-blur-md border-b border-slate-800/80 px-3 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center gap-2 shrink-0 z-30">
+      <div className="bg-[#141923] border-b border-slate-800/80 px-3 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center gap-2 shrink-0 z-30">
         <div className="flex items-center gap-2 flex-1 max-w-md">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1249,7 +1249,7 @@ export const MainMap: React.FC<MainMapProps> = ({
 
                   {showLabel && (
                     <span
-                      className={`ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap shadow-md border backdrop-blur-sm transition-colors ${
+                      className={`ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap shadow-md border transition-colors ${
                         isSelected
                           ? 'bg-emerald-500 text-stone-950 border-emerald-200'
                           : isLockedGps
@@ -1269,7 +1269,7 @@ export const MainMap: React.FC<MainMapProps> = ({
         {/* Traffic + Player/Vehicle Legend Pill (Top-Left inside canvas) */}
         <div className="absolute top-3 left-3 z-20 pointer-events-none flex flex-col gap-1.5">
           {showTraffic && (
-            <div className="bg-[#0E1117]/88 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-1.5 flex items-center gap-2.5 text-[10px] font-mono text-slate-300 shadow-lg">
+            <div className="bg-[#0E1117]/95 border border-slate-800 rounded-xl px-2.5 py-1.5 flex items-center gap-2.5 text-[10px] font-mono text-slate-300 shadow-lg">
               <span className="flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> Clear
               </span>
@@ -1281,7 +1281,7 @@ export const MainMap: React.FC<MainMapProps> = ({
               </span>
             </div>
           )}
-          <div className="bg-[#0E1117]/88 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-1 flex items-center gap-2.5 text-[10px] font-mono text-slate-300 shadow-lg">
+          <div className="bg-[#0E1117]/95 border border-slate-800 rounded-xl px-2.5 py-1 flex items-center gap-2.5 text-[10px] font-mono text-slate-300 shadow-lg">
             <span className="flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" /> You
             </span>
@@ -1342,7 +1342,7 @@ export const MainMap: React.FC<MainMapProps> = ({
         {showListDrawer && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-3 right-16 sm:right-auto sm:w-96 max-h-[60vh] z-30 bg-[#141923]/96 backdrop-blur-md border border-slate-700/90 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+            className="absolute top-3 left-3 right-16 sm:right-auto sm:w-96 max-h-[60vh] z-30 bg-[#141923] border border-slate-700/90 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
           >
             <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between">
               <span className="text-xs font-black uppercase tracking-wider text-slate-300">
@@ -1403,7 +1403,7 @@ export const MainMap: React.FC<MainMapProps> = ({
         {selectedPin && selectedMeta && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute bottom-3 sm:bottom-5 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-2xl z-30 bg-[#141923]/96 backdrop-blur-md rounded-2xl border border-slate-700/90 p-3.5 sm:p-4 shadow-2xl flex flex-col gap-3"
+            className="absolute bottom-3 sm:bottom-5 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-2xl z-30 bg-[#141923] rounded-2xl border border-slate-700/90 p-3.5 sm:p-4 shadow-2xl flex flex-col gap-3"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3 min-w-0">

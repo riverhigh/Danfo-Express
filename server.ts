@@ -1012,6 +1012,80 @@ async function startServer() {
     }
   }, 85);
 
+  // SSRF-safe image proxy so external http(s) billboard URLs draw onto WebGL CanvasTextures without CORS taint
+  app.get('/api/proxy-image', async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    if (!rawUrl || rawUrl.length > 2048) {
+      res.status(400).json({ error: 'Invalid image URL' });
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ error: 'Malformed URL' });
+      return;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      res.status(400).json({ error: 'Only http and https URLs are supported' });
+      return;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^169\.254\./.test(host)
+    ) {
+      res.status(403).json({ error: 'Private network hosts are blocked' });
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const upstream = await fetch(parsed.toString(), {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'LagosExpress-BillboardProxy/1.0',
+          Accept: 'image/*,*/*;q=0.8',
+        },
+      });
+      if (!upstream.ok) {
+        res.status(502).json({ error: `Upstream returned ${upstream.status}` });
+        return;
+      }
+      const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
+      if (!contentType.toLowerCase().startsWith('image/')) {
+        res.status(415).json({ error: 'Upstream resource is not an image' });
+        return;
+      }
+      const lenHeader = Number(upstream.headers.get('content-length') || '0');
+      if (lenHeader > 6 * 1024 * 1024) {
+        res.status(413).json({ error: 'Image too large' });
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.byteLength > 6 * 1024 * 1024) {
+        res.status(413).json({ error: 'Image too large' });
+        return;
+      }
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.send(buf);
+    } catch {
+      res.status(502).json({ error: 'Failed to fetch billboard image' });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API route not found' });
   });

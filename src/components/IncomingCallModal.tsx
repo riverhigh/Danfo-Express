@@ -34,7 +34,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[125] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[125] bg-black/90 flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-3xl border-2 border-emerald-500/50 bg-zinc-950 overflow-hidden shadow-2xl">
         {/* Top Phone Header */}
         <div className="bg-gradient-to-b from-emerald-950/90 to-zinc-950 p-6 text-center border-b border-zinc-800">
