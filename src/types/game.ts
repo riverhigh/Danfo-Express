@@ -127,7 +127,8 @@ export type LagosDestination =
   | 'Agungi Express Stop'
   | 'Osapa London Bus Stop'
   | 'Chevron Drive / Conservation'
-  | 'Ajah Jubilee Bridge Terminal';
+  | 'Ajah Jubilee Bridge Terminal'
+  | 'Apapa Wharf & Tin Can Port';
 
 export type WalkCameraMode = 'THIRD_PERSON' | 'ABOVE' | 'EYES';
 
@@ -257,7 +258,68 @@ export type BusModelId =
   | 'VOLT_EKO_S'
   | 'LEKKI_CYBER_EV'
   | 'ISLAND_SEAL_EV'
-  | 'EKO_HUMMER_EV';
+  | 'EKO_HUMMER_EV'
+  | 'KOROPE_MINI'
+  | 'MOLUE_CLASSIC'
+  | 'HIACE_HUMMER_BUS'
+  | 'SIENNA_SPACE_WAGON'
+  | 'TVS_KING_KEKE'
+  | 'BAJAJ_RE_KEKE'
+  | 'BAJAJ_QUTE_MICRO'
+  | 'BRT_COACH_EX'
+  | 'JET_MOVER_VAN'
+  | 'SPRINTER_VIP_LOUNGE'
+  | 'CAMRY_BIG_DADDY'
+  | 'CAMRY_MUSCLE_2008'
+  | 'CAMRY_SPIDER_2013'
+  | 'CAMRY_XSE_2021'
+  | 'COROLLA_2015_S'
+  | 'COROLLA_2022_LE'
+  | 'ACCORD_EVIL_SPIRIT'
+  | 'ACCORD_EOD_2005'
+  | 'ACCORD_SPORT_2019'
+  | 'PEUGEOT_406_PRESTIGE'
+  | 'PEUGEOT_508_GT'
+  | 'ELANTRA_2016'
+  | 'SONATA_2018'
+  | 'KIA_RIO_2014'
+  | 'NISSAN_ALTIMA_2015'
+  | 'AVALON_LIMITED_2020'
+  | 'BMW_M5_F90'
+  | 'BENZ_C300_2018'
+  | 'LEXUS_RX350_2014'
+  | 'LEXUS_GX460_2019'
+  | 'LEXUS_LX570_2021'
+  | 'PRADO_TXL_2020'
+  | 'LANDCRUISER_300'
+  | 'HIGHLANDER_2017'
+  | 'RAV4_2016'
+  | 'VENZA_2013'
+  | 'GWAGON_G63'
+  | 'RANGE_ROVER_VOGUE'
+  | 'CULLINAN_LAGOS'
+  | 'BENTLEY_BENTAYGA'
+  | 'FORD_EDGE_2015'
+  | 'KIA_SORENTO_2019'
+  | 'MERCEDES_911_CLASSIC'
+  | 'SHACMAN_TIPPER_30T'
+  | 'SINO_HOWO_6X4'
+  | 'DAF_XF_TRAILER'
+  | 'SCANIA_R500_HAULER'
+  | 'VOLVO_FH16_TANKER'
+  | 'IVECO_TIPPER_20T'
+  | 'ISUZU_BOX_TRUCK'
+  | 'FLATBED_CRANE_RIG'
+  | 'DANGOTE_CEMENT_30T'
+  | 'TACOMA_TRD_2020'
+  | 'NISSAN_NAVARA_2018'
+  | 'FORD_RAPTOR_F150'
+  | 'RAM_1500_TRX'
+  | 'LAMBO_HURACAN_LAG'
+  | 'TAYCAN_TURBO_EV'
+  | 'LUCID_AIR_EKO'
+  | 'BYD_DOLPHIN_LAG'
+  | 'RIVIAN_R1S_EV';
 
 export interface DeliveryJob {
   id: string;
@@ -330,6 +392,10 @@ export interface Bus {
   wipersActive: boolean;
   isEngineRunning: boolean;
   doorState: DoorState;
+  acActive?: boolean;
+  year?: number;
+  hasAC?: boolean;
+  fuelLitersPer100km?: number;
 }
 
 export interface ShiftConfig {
@@ -486,7 +552,89 @@ export interface OutDriveRideOrder {
   dropoffZ: number;
   dropoffX: number;
   fareNaira: number;
+  tier?: 'STANDARD' | 'OUTDRIVE_X';
   status: 'PICKING_UP' | 'EN_ROUTE';
+}
+
+export type OutDriveTier = 'NONE' | 'STANDARD' | 'OUTDRIVE_X';
+
+export interface VehicleMaintenanceState {
+  engineHealth: number; // 0..100
+  lastServicedDay: number;
+  engineKnocked: boolean;
+  acWorking: boolean;
+  isAccidented: boolean;
+  damagedParts: string[];
+}
+
+export interface OwnedBusinessRecord {
+  id: string;
+  name: string;
+  location: string;
+  category: 'BUSINESS';
+  purchasePriceNaira: number;
+  dailyIncomeNaira: number;
+  purchasedDay: number;
+  lastCollectedDay: number;
+}
+
+export interface RentedCommercialProperty {
+  id: string;
+  name: string;
+  location: string;
+  kind: 'SHOP' | 'OFFICE';
+  monthlyRentNaira: number;
+  dailyIncomeNaira: number;
+  rentedDay: number;
+  nextRentDueDay: number;
+  lastCollectedDay: number;
+}
+
+export type DrugItemId =
+  | 'SKUNK_WRAP'
+  | 'LOUD_PACK'
+  | 'COLOS_VIAL'
+  | 'TRAMADOL_STRIP'
+  | 'ICE_CRYS_PACK'
+  | 'COKE_BRICK';
+
+export interface ImportOrderRecord {
+  id: string;
+  kind: 'VEHICLE' | 'GOODS' | 'ENGINE';
+  vehicleId?: BusModelId;
+  title: string;
+  isAccidented?: boolean;
+  damagedParts?: string[];
+  costPaidNaira: number;
+  clearingFeeNaira: number;
+  expectedProfitNaira?: number;
+  orderedDay: number;
+  arrivalDay: number;
+  cleared: boolean;
+}
+
+export interface HotelDefinition {
+  id: string;
+  name: string;
+  district: string;
+  corridor: 'MAINLAND' | 'ISLAND';
+  x: number;
+  z: number;
+  floors: number;
+  hasRooftopPool: boolean;
+  nightlyRateNaira: number;
+  accentHex: string;
+  tagline: string;
+}
+
+export type LagosHotelSpec = HotelDefinition;
+
+export interface BookedHotelRecord {
+  hotelId: string;
+  bookedDay: number;
+  checkOutDay: number;
+  nights: number;
+  currentFloor: number;
 }
 
 export interface FinanceLogEntry {
@@ -496,7 +644,7 @@ export interface FinanceLogEntry {
   kind: 'CREDIT' | 'DEBIT';
   time: string;
   dayNumber: number;
-  category?: 'NURTW' | 'BANK' | 'BILL' | 'LOAN' | 'FUEL' | 'SHOP' | 'FINE' | 'RENTAL' | 'VEHICLE' | 'TRANSPORT';
+  category?: 'NURTW' | 'BANK' | 'BILL' | 'LOAN' | 'FUEL' | 'SHOP' | 'FINE' | 'RENTAL' | 'VEHICLE' | 'TRANSPORT' | 'BUSINESS' | 'HOTEL' | 'IMPORT' | 'HUSTLE' | 'RENT' | 'ILLEGAL';
 }
 
 export interface GameState {

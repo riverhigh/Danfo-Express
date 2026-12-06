@@ -8,6 +8,12 @@ import {
   JerrycanSlot,
   FinanceLogEntry,
   HiredBusContract,
+  VehicleMaintenanceState,
+  OwnedBusinessRecord,
+  RentedCommercialProperty,
+  DrugItemId,
+  ImportOrderRecord,
+  BookedHotelRecord,
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 
@@ -82,6 +88,13 @@ export interface SaveData {
   npcRapport?: Record<string, number>;
   completedNpcTaskIds?: string[];
   npcDealershipPurchases?: NpcPurchaseRecord[];
+  vehicleMaintenance?: Record<string, VehicleMaintenanceState>;
+  ownedBusinesses?: OwnedBusinessRecord[];
+  rentedCommercial?: RentedCommercialProperty[];
+  drugInventory?: Partial<Record<DrugItemId, number>>;
+  streetHeat?: number;
+  importOrders?: ImportOrderRecord[];
+  bookedHotel?: BookedHotelRecord | null;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -231,6 +244,13 @@ export const DEFAULT_SAVE: SaveData = {
   npcRapport: { 'npc-bro-chinedu': 30 },
   completedNpcTaskIds: [],
   npcDealershipPurchases: [],
+  vehicleMaintenance: {},
+  ownedBusinesses: [],
+  rentedCommercial: [],
+  drugInventory: {},
+  streetHeat: 0,
+  importOrders: [],
+  bookedHotel: null,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -465,6 +485,23 @@ function normalizeSave(raw: any): SaveData {
     npcDealershipPurchases: Array.isArray(parsed.npcDealershipPurchases)
       ? parsed.npcDealershipPurchases.slice(0, 25)
       : [],
+    vehicleMaintenance:
+      parsed.vehicleMaintenance && typeof parsed.vehicleMaintenance === 'object'
+        ? parsed.vehicleMaintenance
+        : {},
+    ownedBusinesses: Array.isArray(parsed.ownedBusinesses) ? parsed.ownedBusinesses : [],
+    rentedCommercial: Array.isArray(parsed.rentedCommercial) ? parsed.rentedCommercial : [],
+    drugInventory:
+      parsed.drugInventory && typeof parsed.drugInventory === 'object' ? parsed.drugInventory : {},
+    streetHeat:
+      typeof parsed.streetHeat === 'number' && Number.isFinite(parsed.streetHeat)
+        ? Math.max(0, Math.min(100, Math.round(parsed.streetHeat)))
+        : 0,
+    importOrders: Array.isArray(parsed.importOrders) ? parsed.importOrders : [],
+    bookedHotel:
+      parsed.bookedHotel && typeof parsed.bookedHotel === 'object' && typeof parsed.bookedHotel.hotelId === 'string'
+        ? parsed.bookedHotel
+        : null,
     ...(() => {
       const normalizeContract = (c: any): HiredBusContract | null => {
         if (!c || typeof c !== 'object' || typeof c.vehicleId !== 'string') return null;

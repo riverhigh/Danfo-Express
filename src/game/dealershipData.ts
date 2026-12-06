@@ -1,4 +1,5 @@
-import { BusModelId } from '../types/game';
+import { BusModelId, OutDriveTier, VehicleMaintenanceState } from '../types/game';
+import { LEGACY_39_METADATA, NEW_61_VEHICLES } from './vehicleCatalog100';
 
 export type DealershipId = 'LADIPO' | 'SUPERCARS' | 'HEAVY_TRUCKS' | 'PICKUPS' | 'ELECTRIC';
 
@@ -56,6 +57,16 @@ export interface DealershipVehicleSpec {
   defaultStripeHex: string;
   tag: string;
   desc: string;
+  year?: number;
+  hasAC?: boolean;
+  fuelLitersPer100km?: number;
+  outDriveTier?: OutDriveTier;
+  importOnly?: boolean;
+  importPriceNaira?: number;
+  accidentedPriceNaira?: number;
+  requiredRepairParts?: string[];
+  enginePriceNaira?: number;
+  engineLocalStock?: boolean;
 }
 
 export interface NpcPurchaseRecord {
@@ -139,7 +150,7 @@ export const DEALERSHIP_SHOWROOMS: DealershipShowroom[] = [
   },
 ];
 
-export const DEALERSHIP_VEHICLES: DealershipVehicleSpec[] = [
+const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
   // ================= 1. LADIPO AUTO SALES =================
   {
     id: 'KEKE_NAPEP',
@@ -897,6 +908,38 @@ export const DEALERSHIP_VEHICLES: DealershipVehicleSpec[] = [
   },
 ];
 
+const ENRICHED_BASE_39: DealershipVehicleSpec[] = BASE_39_VEHICLES.map((v) => {
+  const meta = LEGACY_39_METADATA[v.id] || {
+    year: 2012,
+    hasAC: true,
+    fuelLitersPer100km: 11.5,
+    outDriveTier: 'NONE' as OutDriveTier,
+    importOnly: false,
+    engineLocalStock: true,
+  };
+  const isHeavy = v.category === 'HEAVY';
+  return {
+    ...v,
+    year: meta.year,
+    hasAC: meta.hasAC,
+    fuelLitersPer100km: meta.fuelLitersPer100km,
+    outDriveTier: meta.outDriveTier,
+    importOnly: meta.importOnly,
+    importPriceNaira: Math.max(450_000, Math.round((v.price * 0.86) / 50000) * 50000),
+    accidentedPriceNaira: Math.max(280_000, Math.round((v.price * 0.46) / 25000) * 25000),
+    requiredRepairParts: isHeavy
+      ? ['BUMPER_FRAME', 'RADIATOR', 'WINDSHIELD_GLASS', 'GEARBOX']
+      : ['BUMPER_FRAME', 'WINDSHIELD_GLASS', 'RADIATOR'],
+    enginePriceNaira: Math.max(250_000, Math.round((Math.max(1_500_000, v.price) * 0.085) / 25000) * 25000),
+    engineLocalStock: meta.engineLocalStock,
+  };
+});
+
+export const DEALERSHIP_VEHICLES: DealershipVehicleSpec[] = [
+  ...ENRICHED_BASE_39,
+  ...NEW_61_VEHICLES,
+];
+
 export const DEALERSHIP_VEHICLE_MAP: Record<string, DealershipVehicleSpec> = Object.fromEntries(
   DEALERSHIP_VEHICLES.map((v) => [v.id, v])
 );
@@ -922,6 +965,55 @@ export function isDanfoBusId(vehicleId: string): boolean {
   return DEALERSHIP_VEHICLE_MAP[vehicleId]?.chassisKind === 'DANFO';
 }
 
+export function getOutDriveEligibility(
+  vehicleId: string,
+  maint?: Partial<VehicleMaintenanceState> | null
+): { eligible: boolean; tier: OutDriveTier; reason: string } {
+  const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
+  if (!spec) return { eligible: false, tier: 'NONE', reason: 'Unknown vehicle' };
+  const year = spec.year ?? 2010;
+  const hasAC = spec.hasAC !== false;
+  const acWorking = maint?.acWorking !== false;
+  if (maint?.engineKnocked) {
+    return { eligible: false, tier: 'NONE', reason: 'Engine knocked out — replace engine first!' };
+  }
+  if (maint?.isAccidented) {
+    return { eligible: false, tier: 'NONE', reason: 'Accidented vehicle — repair all parts at Mechanic first!' };
+  }
+  if (year < 2007) {
+    return { eligible: false, tier: 'NONE', reason: `${year} model is below 2007 OutDrive minimum year.` };
+  }
+  if (!hasAC) {
+    return { eligible: false, tier: 'NONE', reason: 'No factory AC — rustic buses & kekes are not accepted.' };
+  }
+  if (!acWorking) {
+    return { eligible: false, tier: 'NONE', reason: 'Vehicle AC is faulty — repair AC at Mechanic!' };
+  }
+  if (spec.outDriveTier === 'OUTDRIVE_X') {
+    return { eligible: true, tier: 'OUTDRIVE_X', reason: 'Cleared for OutDrive X VIP drops (₦80k–₦150k/trip)' };
+  }
+  if (spec.outDriveTier === 'STANDARD') {
+    return { eligible: true, tier: 'STANDARD', reason: 'Cleared for Standard OutDrive trips' };
+  }
+  if (spec.category === 'DANFO' || spec.category === 'HEAVY') {
+    return { eligible: false, tier: 'NONE', reason: 'Heavy trucks & commercial buses cannot run OutDrive car drops.' };
+  }
+  return { eligible: true, tier: 'STANDARD', reason: 'Cleared for Standard OutDrive trips' };
+}
+
+export function computeOutDriveTripFare(vehicleId: string): number {
+  const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
+  if (!spec) return 6000;
+  if (spec.outDriveTier === 'OUTDRIVE_X') {
+    // Scales smoothly from ₦80,000 (~₦20M car) up to ₦150,000 (~₦400M+ supercar/SUV)
+    const ratio = Math.max(0, Math.min(1, (spec.price - 20_000_000) / 380_000_000));
+    const fare = 80_000 + ratio * 70_000;
+    return Math.round(fare / 1000) * 1000;
+  }
+  const stdRatio = Math.max(0, Math.min(1, (spec.price - 7_000_000) / 20_000_000));
+  return Math.round((5500 + stdRatio * 10500) / 500) * 500;
+}
+
 export const NPC_VEHICLE_BUYERS = [
   { name: 'Chief Williams', role: 'Victoria Island Oil Exec' },
   { name: 'Alhaji Park Chairman', role: 'Ikeja Transport Mogul' },
@@ -936,7 +1028,7 @@ export const NPC_VEHICLE_BUYERS = [
 ];
 
 export function generateNpcPurchaseEvent(dayNumber: number, timeDisplay: string): NpcPurchaseRecord {
-  const buyable = DEALERSHIP_VEHICLES.filter((v) => v.price > 0);
+  const buyable = DEALERSHIP_VEHICLES.filter((v) => v.price > 0 && !v.importOnly);
   const picked = buyable[Math.floor(Math.random() * buyable.length)];
   const buyer = NPC_VEHICLE_BUYERS[Math.floor(Math.random() * NPC_VEHICLE_BUYERS.length)];
   const showroom = DEALERSHIP_SHOWROOMS.find((d) => d.id === picked.dealershipId) || DEALERSHIP_SHOWROOMS[0];

@@ -13,6 +13,7 @@ import {
 import { SMALL_STREET_DISTRICTS, SMALL_STREET_SHOP_SPOTS } from './three/smallStreets';
 import { DEALERSHIP_SHOWROOMS } from './dealershipData';
 import { NAMED_MAP_NPCS } from './npcData';
+import { APAPA_PORT_TERMINAL, LAGOS_HOTELS } from './economyData';
 
 export type MapPinCategory =
   | 'PARK'
@@ -23,6 +24,8 @@ export type MapPinCategory =
   | 'SHOP'
   | 'DEALERSHIP'
   | 'NPC'
+  | 'PORT'
+  | 'HOTEL'
   | 'LANDMARK';
 
 export type MapFilterCategory =
@@ -33,6 +36,8 @@ export type MapFilterCategory =
   | 'MECHANIC'
   | 'SHOP'
   | 'DEALERSHIP'
+  | 'PORT'
+  | 'HOTEL'
   | 'NPC'
   | 'SAFEHOUSE';
 
@@ -159,6 +164,16 @@ export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
     points: [
       { x: -12, z: 1645 },
       { x: -146, z: 1645 },
+    ],
+  },
+  {
+    id: 'apapa-port-spur',
+    name: 'Apapa Wharf & Tin Can Port Access Road',
+    kind: 'SPUR',
+    widthMeters: 18,
+    points: [
+      { x: -12, z: 4850 },
+      { x: -115, z: 4850 },
     ],
   },
   {
@@ -529,6 +544,35 @@ export function buildLagosMapPins(params?: {
       description: `${npc.greeting} • Task: ${npc.task.title}`,
       priority: 62,
       landmarkTag: 'NPC',
+    })),
+    {
+      id: `port-${APAPA_PORT_TERMINAL.id}`,
+      name: APAPA_PORT_TERMINAL.name,
+      shortLabel: 'Apapa Wharf Port',
+      district: 'Apapa • Mainland Coast',
+      areaGroup: 'MAINLAND' as LagosMapPin['areaGroup'],
+      category: 'PORT' as MapPinCategory,
+      x: APAPA_PORT_TERMINAL.x,
+      z: APAPA_PORT_TERMINAL.z,
+      icon: '⚓',
+      description: 'Customs Wharf Terminal! Clear imported cars, replacement engines & cargo containers.',
+      priority: 92,
+      landmarkTag: 'PORT',
+    },
+    ...LAGOS_HOTELS.map((hotel) => ({
+      id: `hotel-${hotel.id}`,
+      name: hotel.name,
+      shortLabel: hotel.name.split(' ').slice(0, 2).join(' '),
+      district: `${hotel.district} • ${hotel.corridor === 'ISLAND' ? 'Island' : 'Mainland'}`,
+      areaGroup: (hotel.corridor === 'ISLAND' ? 'ISLAND' : 'MAINLAND') as LagosMapPin['areaGroup'],
+      category: 'HOTEL' as MapPinCategory,
+      x: hotel.x,
+      z: hotel.z,
+      icon: hotel.hasRooftopPool ? '🏨' : '🛏️',
+      description: `${hotel.floors}-Floor Hotel${hotel.hasRooftopPool ? ' + Rooftop Pool' : ''} · ₦${hotel.nightlyRateNaira.toLocaleString()}/night. ${hotel.tagline}`,
+      fareNaira: hotel.nightlyRateNaira,
+      priority: hotel.hasRooftopPool ? 84 : 74,
+      landmarkTag: 'HOTEL',
     }))
   );
 

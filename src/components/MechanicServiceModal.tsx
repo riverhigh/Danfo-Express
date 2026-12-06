@@ -11,7 +11,9 @@ import {
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { REPAIR_KIT_PRICE_NAIRA, REPAIR_KIT_REPAIR_PERCENT } from '../game/config';
-import { BusUpgrades } from '../types/game';
+import { DEALERSHIP_VEHICLE_MAP } from '../game/dealershipData';
+import { REPAIR_PART_MAP } from '../game/economyData';
+import { BusUpgrades, VehicleMaintenanceState } from '../types/game';
 
 interface MechanicServiceModalProps {
   workshop: {
@@ -30,9 +32,15 @@ interface MechanicServiceModalProps {
   upgrades: BusUpgrades;
   walletNaira: number;
   repairKitCount?: number;
+  dayNumber?: number;
+  maintenance?: VehicleMaintenanceState;
   isOpen: boolean;
   onClose: () => void;
   onBuyRepairKit?: (quantity: number, costNaira: number) => void;
+  onRepairAccidentPart?: (partId: string, costNaira: number) => void;
+  onRepairAC?: (costNaira: number) => void;
+  onMonthlyService?: (costNaira: number) => void;
+  onReplaceEngine?: (costNaira: number) => void;
   onServiceApplied: (params: {
     newHeat?: number;
     newComfort?: number;
@@ -80,9 +88,15 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   upgrades,
   walletNaira,
   repairKitCount = 0,
+  dayNumber = 1,
+  maintenance,
   isOpen,
   onClose,
   onBuyRepairKit,
+  onRepairAccidentPart,
+  onRepairAC,
+  onMonthlyService,
+  onReplaceEngine,
   onServiceApplied,
 }) => {
   const [activeTab, setActiveTab] = useState<'REPAIRS' | 'BODYWORK'>('REPAIRS');
@@ -187,7 +201,17 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
 
   const previewBodyColor = activeTab === 'BODYWORK' ? draftBodyColor : bodyColorHex;
   const previewStripeColor = activeTab === 'BODYWORK' ? draftStripeColor : stripeColorHex;
-  const isSmoking = busCondition <= 30 || engineHeat > 82;
+  const vehSpec = DEALERSHIP_VEHICLE_MAP[busId];
+  const engineHealth = maintenance?.engineHealth ?? 100;
+  const daysSinceService = Math.max(0, dayNumber - (maintenance?.lastServicedDay ?? 1));
+  const serviceOverdue = daysSinceService >= 30;
+  const isEngineKnocked = Boolean(maintenance?.engineKnocked);
+  const hasFactoryAC = vehSpec?.hasAC !== false;
+  const acWorking = maintenance?.acWorking !== false;
+  const damagedParts = maintenance?.damagedParts ?? [];
+  const engineReplaceCost = vehSpec?.enginePriceNaira ?? 350000;
+  const engineInLocalStock = vehSpec?.engineLocalStock !== false;
+  const isSmoking = busCondition <= 30 || engineHeat > 82 || engineHealth <= 30 || isEngineKnocked;
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/85 pointer-events-auto">
@@ -436,6 +460,163 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
 
         {activeTab === 'REPAIRS' ? (
           <div className="mt-3 flex flex-col gap-2">
+            {/* Engine Knocked Out Alert & Replacement */}
+            {isEngineKnocked && (
+              <div className="p-3.5 bg-rose-950/70 border-2 border-rose-500 rounded-xl space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-black font-['Bungee'] text-rose-300">
+                      💥 ENGINE KNOCKED OUT ({Math.round(engineHealth)}%)
+                    </div>
+                    <div className="text-[11px] text-rose-200 mt-0.5">
+                      {engineInLocalStock
+                        ? 'Your engine block seized due to missed monthly servicing. Install a fresh engine here!'
+                        : 'Rare import engine is OUT OF STOCK in Ladipo! Order a Replacement Engine via the Car Import app on your Phone & clear at Apapa Port.'}
+                    </div>
+                  </div>
+                </div>
+                {engineInLocalStock ? (
+                  <button
+                    type="button"
+                    disabled={walletNaira < engineReplaceCost || isServicing || !onReplaceEngine}
+                    onClick={() => {
+                      if (!onReplaceEngine || walletNaira < engineReplaceCost) return;
+                      soundEngine.playUpgradeChime();
+                      onReplaceEngine(engineReplaceCost);
+                      setActiveMessage(`“Brand new engine dropped in cleanly! Remember to service every 30 days!”`);
+                    }}
+                    className="w-full py-2 px-3 bg-rose-500 hover:bg-rose-400 disabled:opacity-35 text-white font-black text-xs font-['Bungee'] rounded-lg cursor-pointer"
+                  >
+                    ₦{engineReplaceCost.toLocaleString()} • DROP IN NEW ENGINE
+                  </button>
+                ) : (
+                  <div className="p-2 rounded-lg bg-stone-950 border border-cyan-400/40 text-cyan-300 text-[10px] font-mono font-bold text-center">
+                    🚢 IMPORT REQUIRED: Phone → Car Import App → Replacement Engine → Apapa Wharf
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Monthly 30-Day Engine Service */}
+            <div
+              className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                serviceOverdue || engineHealth < 65
+                  ? 'bg-amber-950/40 border-amber-400/70'
+                  : 'bg-stone-900/90 border-stone-800'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/40 flex items-center justify-center text-lg shrink-0">
+                  🛢️
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
+                    <span>Monthly Engine Oil &amp; Filter Service</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
+                        serviceOverdue
+                          ? 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
+                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                      }`}
+                    >
+                      Engine {Math.round(engineHealth)}% · {daysSinceService}d / 30d
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-stone-400">
+                    Service every 30 days so engine health never drops below 30% and knocks out!
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isEngineKnocked || walletNaira < 6500 || isServicing || !onMonthlyService || (engineHealth >= 98 && daysSinceService < 5)}
+                onClick={() => {
+                  if (!onMonthlyService || walletNaira < 6500) return;
+                  soundEngine.playUpgradeChime();
+                  onMonthlyService(6500);
+                  setActiveMessage(`“Full synthetic oil & plug service done! Engine health restored to 100% for 30 days!”`);
+                }}
+                className="py-1.5 px-3 bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 cursor-pointer"
+              >
+                {engineHealth >= 98 && daysSinceService < 5 ? 'SERVICED' : '₦6,500 • SERVICE'}
+              </button>
+            </div>
+
+            {/* Accidented Salvage Parts List */}
+            {damagedParts.length > 0 && (
+              <div className="p-3 bg-rose-950/35 border border-rose-500/50 rounded-xl space-y-2">
+                <div className="text-xs font-black font-['Bungee'] text-rose-300">
+                  🚧 ACCIDENT SALVAGE PARTS ({damagedParts.length} DAMAGED)
+                </div>
+                <p className="text-[10px] text-stone-300">
+                  Replace every damaged part below to restore full driving performance &amp; qualify for OutDrive!
+                </p>
+                <div className="space-y-1.5">
+                  {damagedParts.map((partId) => {
+                    const part = REPAIR_PART_MAP[partId];
+                    const partCost = part?.priceNaira ?? 150000;
+                    return (
+                      <div
+                        key={partId}
+                        className="p-2 rounded-lg bg-stone-950/90 border border-stone-800 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-base shrink-0">{part?.icon || '🔩'}</span>
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-bold text-white truncate">{part?.name || partId}</div>
+                            <div className="text-[9.5px] text-stone-400 truncate">{part?.desc || 'Salvage component'}</div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={walletNaira < partCost || isServicing || !onRepairAccidentPart}
+                          onClick={() => {
+                            if (!onRepairAccidentPart || walletNaira < partCost) return;
+                            soundEngine.playUpgradeChime();
+                            onRepairAccidentPart(partId, partCost);
+                            setActiveMessage(`“Installed fresh ${part?.name || partId}! Vehicle looking clean!”`);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 disabled:opacity-35 text-white font-black text-[9.5px] font-['Bungee'] shrink-0 cursor-pointer"
+                        >
+                          ₦{partCost.toLocaleString()} • FIX
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Car AC Repair */}
+            {hasFactoryAC && (
+              <div className="p-3 bg-stone-900/90 border border-sky-500/40 rounded-xl flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-400/40 flex items-center justify-center text-lg shrink-0">
+                    ❄️
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-white">AC Compressor &amp; Gas Refill</div>
+                    <div className="text-[10px] text-stone-400">
+                      Working AC is required for OutDrive &amp; OutDrive X trips
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={acWorking || walletNaira < 18000 || isServicing || !onRepairAC}
+                  onClick={() => {
+                    if (!onRepairAC || walletNaira < 18000) return;
+                    soundEngine.playUpgradeChime();
+                    onRepairAC(18000);
+                    setActiveMessage(`“AC compressor chilling like freezer! Ready for OutDrive!”`);
+                  }}
+                  className="py-1.5 px-3 bg-sky-400 hover:bg-sky-300 disabled:opacity-35 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 cursor-pointer"
+                >
+                  {acWorking ? 'AC CHILLING ✓' : '₦18,000 • FIX AC'}
+                </button>
+              </div>
+            )}
+
             {/* Engine & Bodywork Repair */}
             <div className="p-3 bg-stone-900/90 border border-rose-500/40 rounded-xl flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">

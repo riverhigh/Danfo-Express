@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Building2, Check, Home, MapPin, ShieldCheck, Wallet, X } from 'lucide-react';
+import { Briefcase, Building2, Check, Home, MapPin, ShieldCheck, Store, TrendingUp, Wallet, X } from 'lucide-react';
 import {
   HOUSE_TIERS,
   HOUSING_AGENCY_FEE_NAIRA,
   HOUSING_AGENCY_LOCATION,
   PLAYER_HOUSE_LOCATIONS,
 } from '../game/config';
+import { AGENCY_BUSINESS_LISTINGS, AGENCY_RENTAL_LISTINGS } from '../game/economyData';
+import { OwnedBusinessRecord, RentedCommercialProperty } from '../types/game';
 
 interface HousingAgencyModalProps {
   isOpen: boolean;
@@ -14,6 +16,10 @@ interface HousingAgencyModalProps {
   walletNaira: number;
   bankBalanceNaira: number;
   onRentHouse: (houseId: string, payFrom: 'WALLET' | 'BANK') => boolean;
+  ownedBusinesses?: OwnedBusinessRecord[];
+  rentedCommercial?: RentedCommercialProperty[];
+  onBuyBusiness?: (bizId: string, payFrom: 'WALLET' | 'BANK') => boolean;
+  onRentCommercial?: (propId: string, payFrom: 'WALLET' | 'BANK') => boolean;
 }
 
 export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
@@ -23,7 +29,12 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
   walletNaira,
   bankBalanceNaira,
   onRentHouse,
+  ownedBusinesses = [],
+  rentedCommercial = [],
+  onBuyBusiness,
+  onRentCommercial,
 }) => {
+  const [activeTab, setActiveTab] = useState<'HOMES' | 'BUSINESSES' | 'COMMERCIAL'>('HOMES');
   const [payFrom, setPayFrom] = useState<'WALLET' | 'BANK'>(
     bankBalanceNaira >= HOUSING_AGENCY_FEE_NAIRA ? 'BANK' : 'WALLET'
   );
@@ -34,13 +45,16 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
   const currentLoc = PLAYER_HOUSE_LOCATIONS[currentHomeTierIndex] || PLAYER_HOUSE_LOCATIONS[0];
   const activeBalance = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
   const canPayAgencyFee = activeBalance >= HOUSING_AGENCY_FEE_NAIRA;
+  const totalDailyIncome =
+    ownedBusinesses.reduce((sum, b) => sum + b.dailyIncomeNaira, 0) +
+    rentedCommercial.reduce((sum, r) => sum + r.dailyIncomeNaira, 0);
 
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
       className="fixed inset-0 z-[95] bg-stone-950/92 flex items-center justify-center p-4 pointer-events-auto"
     >
-      <div className="w-full max-w-md bg-stone-900 border-2 border-amber-400/80 rounded-3xl p-5 shadow-2xl space-y-4 max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="w-full max-w-lg bg-stone-900 border-2 border-amber-400/80 rounded-3xl p-5 shadow-2xl space-y-3.5 max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -65,28 +79,76 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
           </button>
         </div>
 
-        {/* Active Residence Banner */}
-        <div className="p-3 rounded-2xl bg-stone-950 border border-emerald-500/35 flex items-center justify-between gap-2 shrink-0">
-          <div className="min-w-0">
-            <div className="text-[9px] font-mono font-black text-emerald-400 uppercase">
-              Current Active Residence
-            </div>
-            <div className="text-xs font-bold text-white truncate">{currentLoc.title}</div>
-            <div className="text-[10px] font-mono text-stone-400 truncate">
-              {currentLoc.locationName} · {currentLoc.z}m ({currentLoc.side === 'RIGHT' ? 'Right -X' : 'Left +X'})
-            </div>
-          </div>
-          <span className="px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-black shrink-0">
-            ACTIVE
-          </span>
+        {/* Agency Tabs */}
+        <div className="grid grid-cols-3 gap-1.5 bg-stone-950 p-1 rounded-2xl border border-stone-800 shrink-0 text-[10px] font-['Bungee']">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('HOMES');
+              setFeedback(null);
+            }}
+            className={`py-2 px-2 rounded-xl flex items-center justify-center gap-1 cursor-pointer transition ${
+              activeTab === 'HOMES'
+                ? 'bg-amber-400 text-stone-950'
+                : 'text-stone-400 hover:text-white'
+            }`}
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span>Homes</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('BUSINESSES');
+              setFeedback(null);
+            }}
+            className={`py-2 px-2 rounded-xl flex items-center justify-center gap-1 cursor-pointer transition ${
+              activeTab === 'BUSINESSES'
+                ? 'bg-emerald-400 text-stone-950'
+                : 'text-stone-400 hover:text-white'
+            }`}
+          >
+            <Briefcase className="w-3.5 h-3.5" />
+            <span>Buy Biz</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('COMMERCIAL');
+              setFeedback(null);
+            }}
+            className={`py-2 px-2 rounded-xl flex items-center justify-center gap-1 cursor-pointer transition ${
+              activeTab === 'COMMERCIAL'
+                ? 'bg-sky-400 text-stone-950'
+                : 'text-stone-400 hover:text-white'
+            }`}
+          >
+            <Store className="w-3.5 h-3.5" />
+            <span>Shops/Offices</span>
+          </button>
         </div>
 
-        {/* Payment Method & Agency Fee Notice */}
-        <div className="p-3 rounded-2xl bg-stone-950/90 border border-stone-800 space-y-2.5 shrink-0">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <span className="text-stone-400">One-Time Relocation Agency Fee:</span>
-            <span className="font-black text-amber-300">₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()}</span>
+        {/* Portfolio Summary Strip */}
+        {(ownedBusinesses.length > 0 || rentedCommercial.length > 0) && (
+          <div className="px-3 py-2 rounded-xl bg-emerald-950/35 border border-emerald-500/40 flex items-center justify-between text-xs font-mono shrink-0">
+            <span className="text-emerald-200 flex items-center gap-1.5">
+              <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+              {ownedBusinesses.length} Biz · {rentedCommercial.length} Leases
+            </span>
+            <span className="font-black text-emerald-400">
+              +₦{totalDailyIncome.toLocaleString()}/day passive
+            </span>
           </div>
+        )}
+
+        {/* Payment Method */}
+        <div className="p-3 rounded-2xl bg-stone-950/90 border border-stone-800 space-y-2 shrink-0">
+          {activeTab === 'HOMES' && (
+            <div className="flex items-center justify-between text-xs font-mono">
+              <span className="text-stone-400">Relocation Agency Fee:</span>
+              <span className="font-black text-amber-300">₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()}</span>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -131,86 +193,247 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
           </div>
         )}
 
-        {/* Houses Catalog */}
+        {/* Tab Bodies */}
         <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
-          {PLAYER_HOUSE_LOCATIONS.map((loc) => {
-            const tier = HOUSE_TIERS.find((t) => t.id === loc.houseId) || HOUSE_TIERS[loc.tierIndex];
-            const isCurrent = loc.tierIndex === currentHomeTierIndex;
-            return (
-              <div
-                key={loc.houseId}
-                className={`p-3 rounded-2xl border space-y-2 ${
-                  isCurrent
-                    ? 'bg-emerald-950/35 border-emerald-400/60'
-                    : 'bg-stone-950 border-stone-800'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <Home className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span className="text-xs font-black text-white truncate">{loc.title}</span>
-                    </div>
-                    <div className="flex items-center gap-1 text-[10px] font-mono text-stone-400 mt-0.5">
-                      <MapPin className="w-3 h-3 text-amber-400/80 shrink-0" />
-                      <span className="truncate">
-                        {loc.locationName} · {loc.z}m ({loc.side === 'RIGHT' ? 'Right Side' : 'Left Side'})
-                      </span>
-                    </div>
+          {activeTab === 'HOMES' && (
+            <>
+              <div className="p-3 rounded-2xl bg-stone-950 border border-emerald-500/35 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-emerald-400 uppercase">
+                    Current Active Residence
                   </div>
-                  <div className="text-right font-mono shrink-0">
-                    <div className="text-[9px] text-stone-400 uppercase">Monthly Rent</div>
-                    <div className="text-xs font-black text-amber-300">
-                      ₦{(tier?.rentCost || 10000).toLocaleString()}
-                    </div>
+                  <div className="text-xs font-bold text-white truncate">{currentLoc.title}</div>
+                  <div className="text-[10px] font-mono text-stone-400 truncate">
+                    {currentLoc.locationName} · {currentLoc.z}m ({currentLoc.side === 'RIGHT' ? 'Right -X' : 'Left +X'})
                   </div>
                 </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-800/80">
-                  <div className="flex items-center gap-2 text-[10px] font-mono text-stone-300">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>
-                      Comfort {tier?.comfortRating ?? 50}% {tier?.hasGenerator ? '· Generator' : ''}
-                    </span>
-                  </div>
-
-                  {isCurrent ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-mono font-black flex items-center gap-1">
-                      <Check className="w-3 h-3" />
-                      CURRENT HOME
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!canPayAgencyFee}
-                      onClick={() => {
-                        setFeedback(null);
-                        const ok = onRentHouse(loc.houseId, payFrom);
-                        if (ok) {
-                          onClose();
-                        } else {
-                          setFeedback(
-                            `Need ₦${HOUSING_AGENCY_FEE_NAIRA.toLocaleString()} in ${
-                              payFrom === 'BANK' ? 'Bank Account' : 'Pocket Cash'
-                            } to pay agency fee!`
-                          );
-                        }
-                      }}
-                      className={`px-3 py-1.5 rounded-xl font-['Bungee'] text-[10px] transition shrink-0 ${
-                        canPayAgencyFee
-                          ? 'bg-amber-400 hover:bg-amber-300 text-stone-950 cursor-pointer active:scale-95'
-                          : 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                      }`}
-                    >
-                      RENT · ₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()} FEE
-                    </button>
-                  )}
-                </div>
+                <span className="px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-black shrink-0">
+                  ACTIVE
+                </span>
               </div>
-            );
-          })}
+
+              {PLAYER_HOUSE_LOCATIONS.map((loc) => {
+                const tier = HOUSE_TIERS.find((t) => t.id === loc.houseId) || HOUSE_TIERS[loc.tierIndex];
+                const isCurrent = loc.tierIndex === currentHomeTierIndex;
+                return (
+                  <div
+                    key={loc.houseId}
+                    className={`p-3 rounded-2xl border space-y-2 ${
+                      isCurrent
+                        ? 'bg-emerald-950/35 border-emerald-400/60'
+                        : 'bg-stone-950 border-stone-800'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <Home className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <span className="text-xs font-black text-white truncate">{loc.title}</span>
+                        </div>
+                        <div className="flex items-center gap-1 text-[10px] font-mono text-stone-400 mt-0.5">
+                          <MapPin className="w-3 h-3 text-amber-400/80 shrink-0" />
+                          <span className="truncate">
+                            {loc.locationName} · {loc.z}m ({loc.side === 'RIGHT' ? 'Right Side' : 'Left Side'})
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right font-mono shrink-0">
+                        <div className="text-[9px] text-stone-400 uppercase">Monthly Rent</div>
+                        <div className="text-xs font-black text-amber-300">
+                          ₦{(tier?.rentCost || 10000).toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-800/80">
+                      <div className="flex items-center gap-2 text-[10px] font-mono text-stone-300">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>
+                          Comfort {tier?.comfortRating ?? 50}% {tier?.hasGenerator ? '· Generator' : ''}
+                        </span>
+                      </div>
+
+                      {isCurrent ? (
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-mono font-black flex items-center gap-1">
+                          <Check className="w-3 h-3" />
+                          CURRENT HOME
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canPayAgencyFee}
+                          onClick={() => {
+                            setFeedback(null);
+                            const ok = onRentHouse(loc.houseId, payFrom);
+                            if (ok) {
+                              onClose();
+                            } else {
+                              setFeedback(
+                                `Need ₦${HOUSING_AGENCY_FEE_NAIRA.toLocaleString()} in ${
+                                  payFrom === 'BANK' ? 'Bank Account' : 'Pocket Cash'
+                                } to pay agency fee!`
+                              );
+                            }
+                          }}
+                          className={`px-3 py-1.5 rounded-xl font-['Bungee'] text-[10px] transition shrink-0 ${
+                            canPayAgencyFee
+                              ? 'bg-amber-400 hover:bg-amber-300 text-stone-950 cursor-pointer active:scale-95'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          RENT · ₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()} FEE
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </>
+          )}
+
+          {activeTab === 'BUSINESSES' && (
+            <>
+              <div className="p-2.5 rounded-xl bg-stone-950 border border-emerald-500/30 text-[11px] text-stone-300">
+                Buy outright Lagos businesses — daily net profit deposits straight into your bank every morning rollover.
+              </div>
+              {AGENCY_BUSINESS_LISTINGS.map((biz) => {
+                const isOwned = ownedBusinesses.some((b) => b.id === biz.id);
+                const canAfford = activeBalance >= biz.purchasePriceNaira;
+                return (
+                  <div
+                    key={biz.id}
+                    className={`p-3.5 rounded-2xl border space-y-2 ${
+                      isOwned ? 'bg-emerald-950/30 border-emerald-400/60' : 'bg-stone-950 border-stone-800'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className="text-2xl shrink-0">{biz.icon}</span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-black text-white truncate">{biz.name}</div>
+                          <div className="text-[10px] font-mono text-stone-400 truncate">📍 {biz.location}</div>
+                          <div className="text-[11px] text-stone-300 mt-1 leading-snug">{biz.description}</div>
+                        </div>
+                      </div>
+                      <div className="text-right font-mono shrink-0">
+                        <div className="text-[9px] text-stone-400">Daily Profit</div>
+                        <div className="text-xs font-black text-emerald-400">
+                          +₦{biz.dailyIncomeNaira.toLocaleString()}/d
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-stone-800/80">
+                      <span className="text-xs font-mono font-black text-amber-300">
+                        Price: ₦{biz.purchasePriceNaira.toLocaleString()}
+                      </span>
+                      {isOwned ? (
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-mono font-black">
+                          OWNED ✓
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canAfford || !onBuyBusiness}
+                          onClick={() => {
+                            setFeedback(null);
+                            if (!onBuyBusiness) return;
+                            const ok = onBuyBusiness(biz.id, payFrom);
+                            if (!ok) {
+                              setFeedback(`Need ₦${biz.purchasePriceNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Cash'}!`);
+                            }
+                          }}
+                          className={`px-3 py-1.5 rounded-xl font-['Bungee'] text-[10px] ${
+                            canAfford && onBuyBusiness
+                              ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950 cursor-pointer'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          BUY BUSINESS
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </>
+          )}
+
+          {activeTab === 'COMMERCIAL' && (
+            <>
+              <div className="p-2.5 rounded-xl bg-stone-950 border border-sky-500/30 text-[11px] text-stone-300">
+                Lease shops &amp; serviced offices on a 30-day cycle and collect daily sublet &amp; trading profit.
+              </div>
+              {AGENCY_RENTAL_LISTINGS.map((prop) => {
+                const isRented = rentedCommercial.some((r) => r.id === prop.id);
+                const canAfford = activeBalance >= prop.monthlyRentNaira;
+                return (
+                  <div
+                    key={prop.id}
+                    className={`p-3.5 rounded-2xl border space-y-2 ${
+                      isRented ? 'bg-sky-950/30 border-sky-400/60' : 'bg-stone-950 border-stone-800'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className="text-2xl shrink-0">{prop.icon}</span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-black text-white truncate">{prop.name}</span>
+                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">
+                              {prop.kind}
+                            </span>
+                          </div>
+                          <div className="text-[10px] font-mono text-stone-400 truncate">📍 {prop.location}</div>
+                          <div className="text-[11px] text-stone-300 mt-1 leading-snug">{prop.description}</div>
+                        </div>
+                      </div>
+                      <div className="text-right font-mono shrink-0">
+                        <div className="text-[9px] text-stone-400">Daily Return</div>
+                        <div className="text-xs font-black text-emerald-400">
+                          +₦{prop.dailyIncomeNaira.toLocaleString()}/d
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-stone-800/80">
+                      <span className="text-xs font-mono font-black text-sky-300">
+                        Rent: ₦{prop.monthlyRentNaira.toLocaleString()}/mo
+                      </span>
+                      {isRented ? (
+                        <span className="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] font-mono font-black">
+                          ACTIVE LEASE ✓
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canAfford || !onRentCommercial}
+                          onClick={() => {
+                            setFeedback(null);
+                            if (!onRentCommercial) return;
+                            const ok = onRentCommercial(prop.id, payFrom);
+                            if (!ok) {
+                              setFeedback(`Need ₦${prop.monthlyRentNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Cash'}!`);
+                            }
+                          }}
+                          className={`px-3 py-1.5 rounded-xl font-['Bungee'] text-[10px] ${
+                            canAfford && onRentCommercial
+                              ? 'bg-sky-400 hover:bg-sky-300 text-stone-950 cursor-pointer'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          LEASE NOW
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </>
+          )}
         </div>
       </div>
     </div>
   );
 };
+

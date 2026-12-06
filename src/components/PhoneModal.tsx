@@ -1,5 +1,20 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { GameState, PhoneMessage, InventoryItem, FinanceLogEntry, BusModelId, HiredBusContract } from '../types/game';
+import {
+  GameState,
+  PhoneMessage,
+  InventoryItem,
+  FinanceLogEntry,
+  BusModelId,
+  HiredBusContract,
+  VehicleMaintenanceState,
+  DrugItemId,
+  ImportOrderRecord,
+  BookedHotelRecord,
+  LagosHotelSpec,
+  OutDriveTier,
+  OwnedBusinessRecord,
+  RentedCommercialProperty,
+} from '../types/game';
 import { formatGameDate } from '../hooks/useGameSave';
 import { BUS_PRESETS, CHOWDECK_MENU, DEFAULT_JUNCTIONS } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
@@ -13,7 +28,19 @@ import {
   TundaPost,
 } from '../game/tundaFeed';
 import { NAMED_MAP_NPCS, NamedMapNpc } from '../game/npcData';
-import { DEALERSHIP_VEHICLE_MAP, getVehicleWeeklyRentalRate } from '../game/dealershipData';
+import {
+  DEALERSHIP_VEHICLES,
+  DEALERSHIP_VEHICLE_MAP,
+  getVehicleWeeklyRentalRate,
+  getOutDriveEligibility,
+  computeOutDriveTripFare,
+} from '../game/dealershipData';
+import {
+  DRUG_CATALOG,
+  IMPORT_GOODS_PACKAGES,
+  LAGOS_HOTELS,
+  REPAIR_PART_MAP,
+} from '../game/economyData';
 import { 
   X, 
   ArrowLeft, 
@@ -58,6 +85,12 @@ import {
   PhoneCall,
   Navigation,
   Search,
+  Ship,
+  Hotel,
+  Flame,
+  Snowflake,
+  Waves,
+  Package,
 } from 'lucide-react';
 
 interface DanfoLoanPhoneState {
@@ -113,6 +146,34 @@ interface PhoneModalProps {
   onChatWithNamedNpc?: (npcId: string, rapportGain?: number) => void;
   onCompleteNamedNpcTask?: (npc: NamedMapNpc) => void;
   onPinNamedNpc?: (npc: NamedMapNpc) => void;
+  vehicleMaintenance?: Record<string, VehicleMaintenanceState>;
+  drugInventory?: Partial<Record<DrugItemId, number>>;
+  streetHeat?: number;
+  importOrders?: ImportOrderRecord[];
+  bookedHotel?: BookedHotelRecord | null;
+  acActive?: boolean;
+  onToggleAc?: () => void;
+  onPlaceImportOrder?: (
+    order: {
+      kind: 'VEHICLE' | 'GOODS' | 'ENGINE';
+      vehicleId?: BusModelId;
+      title: string;
+      isAccidented?: boolean;
+      damagedParts?: string[];
+      costNaira: number;
+      clearingFeeNaira: number;
+      expectedProfitNaira?: number;
+    },
+    payFrom: 'WALLET' | 'BANK'
+  ) => boolean;
+  onBookHotel?: (hotel: LagosHotelSpec, nights: number, payFrom: 'WALLET' | 'BANK') => boolean;
+  onEnterBookedHotel?: (hotelId: string) => void;
+  onBuyDrug?: (drugId: DrugItemId, qty: number) => boolean;
+  onSellDrug?: (drugId: DrugItemId | 'ALL') => boolean;
+  onStartOutDriveJob?: (stopUid: string, stopName: string, fareNaira: number, tier: OutDriveTier) => boolean;
+  activeOutDriveJob?: { stopUid: string; stopName: string; fareNaira: number; tier: OutDriveTier } | null;
+  ownedBusinesses?: OwnedBusinessRecord[];
+  rentedCommercial?: RentedCommercialProperty[];
 }
 
 type PhoneApp = 
@@ -129,7 +190,10 @@ type PhoneApp =
   | 'TOW'
   | 'AGS'
   | 'SOLAR_FIRST'
-  | 'TUNDAHEADBUTT';
+  | 'TUNDAHEADBUTT'
+  | 'CAR_IMPORT'
+  | 'SHORT_LET'
+  | 'STREET_PLUG';
 
 export const PhoneModal: React.FC<PhoneModalProps> = ({
   isOpen,
@@ -171,6 +235,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onChatWithNamedNpc,
   onCompleteNamedNpcTask,
   onPinNamedNpc,
+  vehicleMaintenance = {},
+  drugInventory = {},
+  streetHeat = 0,
+  importOrders = [],
+  bookedHotel = null,
+  acActive = true,
+  onToggleAc,
+  onPlaceImportOrder,
+  onBookHotel,
+  onEnterBookedHotel,
+  onBuyDrug,
+  onSellDrug,
+  onStartOutDriveJob,
+  activeOutDriveJob = null,
+  ownedBusinesses = [],
+  rentedCommercial = [],
 }) => {
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
@@ -180,8 +260,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [selectedTowDest, setSelectedTowDest] = useState<'GAS' | 'MECHANIC'>('GAS');
   const [outDriveTab, setOutDriveTab] = useState<'RIDE' | 'UBER' | 'HIRE_BUS'>('RIDE');
   const [selectedRideStopUid, setSelectedRideStopUid] = useState<string>('bustop-30-ketu');
+  const [selectedDispatchStopUid, setSelectedDispatchStopUid] = useState<string>('bustop-38-lekki-p1');
   const [selectedHireBusId, setSelectedHireBusId] = useState<string>('KEKE_NAPEP');
   const [selectedLesseePreset, setSelectedLesseePreset] = useState<number>(0);
+  const [importTab, setImportTab] = useState<'CARS' | 'GOODS' | 'ENGINES' | 'MANIFEST'>('CARS');
+  const [importConditionFilter, setImportConditionFilter] = useState<'CLEAN' | 'ACCIDENTED'>('CLEAN');
+  const [importPayFrom, setImportPayFrom] = useState<'WALLET' | 'BANK'>('BANK');
+  const [importSearch, setImportSearch] = useState<string>('');
+  const [shortLetNights, setShortLetNights] = useState<number>(1);
+  const [shortLetPayFrom, setShortLetPayFrom] = useState<'WALLET' | 'BANK'>('BANK');
   const [solarGridOnline, setSolarGridOnline] = useState<boolean>(false);
   const [solarPlanTerm, setSolarPlanTerm] = useState<'OUTRIGHT' | '3M' | '12M' | '24M'>('OUTRIGHT');
   const [installedSolarPkg, setInstalledSolarPkg] = useState<string | null>(null);
@@ -710,6 +797,61 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     {encounteredNpcIds.length}
                   </span>
                   <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Contacts</span>
+                </button>
+
+                {/* 11. Car Import (Apapa Port Shipping) */}
+                <button
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setActiveApp('CAR_IMPORT');
+                  }}
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-800 border border-cyan-300/50 flex items-center justify-center shadow-lg shadow-cyan-950/50">
+                    <Ship className="w-7 h-7 text-white" />
+                  </div>
+                  {importOrders.filter((o) => !o.cleared).length > 0 && (
+                    <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      {importOrders.filter((o) => !o.cleared).length}
+                    </span>
+                  )}
+                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Car Import</span>
+                </button>
+
+                {/* 12. Short-Let Hotels */}
+                <button
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setActiveApp('SHORT_LET');
+                  }}
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-purple-800 border border-fuchsia-300/50 flex items-center justify-center shadow-lg shadow-purple-950/50">
+                    <Hotel className="w-7 h-7 text-white" />
+                  </div>
+                  {bookedHotel && (
+                    <span className="absolute top-0 right-1 w-3.5 h-3.5 bg-emerald-400 rounded-full border-2 border-stone-900 shadow" />
+                  )}
+                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Short-Let</span>
+                </button>
+
+                {/* 13. Street Plug (Underground Contraband) */}
+                <button
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setActiveApp('STREET_PLUG');
+                  }}
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-700 via-red-900 to-stone-950 border border-rose-400/50 flex items-center justify-center shadow-lg shadow-rose-950/60">
+                    <Flame className="w-7 h-7 text-rose-300" />
+                  </div>
+                  {streetHeat > 0 && (
+                    <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      {streetHeat}
+                    </span>
+                  )}
+                  <span className="text-[11px] font-semibold text-rose-200 truncate max-w-[76px]">Street Plug</span>
                 </button>
               </div>
 
@@ -2297,55 +2439,182 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </>
                   )}
 
-                  {outDriveTab === 'UBER' && (
-                    <div className="space-y-3">
-                      <div className="p-3.5 bg-gradient-to-br from-slate-900 to-stone-900 border border-emerald-400/50 rounded-xl space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-black text-white">2007 Toyota Corolla Partner</span>
-                          <span className={`px-2 py-0.5 rounded text-[9px] font-mono font-black ${
-                            isUberRegistered ? 'bg-emerald-400 text-stone-950' : ownsCorolla ? 'bg-amber-400 text-stone-950' : 'bg-stone-800 text-stone-400'
-                          }`}>
-                            {isUberRegistered ? 'ACTIVE DRIVER' : ownsCorolla ? 'ELIGIBLE' : '₦9,000,000 CAR REQ'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-stone-300 leading-relaxed">
-                          Buy the <strong className="text-amber-300">₦9,000,000 2007 Toyota Corolla</strong> outright at Ladipo Dealership, register here as an Out Drive Pro driver, and earn high-value VIP fares (<strong className="text-emerald-400">₦4,000–₦12,000/trip</strong>) while your bus works for you!
-                        </p>
-                      </div>
+                  {outDriveTab === 'UBER' && (() => {
+                    const activeSpec = DEALERSHIP_VEHICLE_MAP[selectedBusId];
+                    const activeMaint = vehicleMaintenance[selectedBusId];
+                    const elig = getOutDriveEligibility(selectedBusId, activeMaint);
+                    const tripFare = computeOutDriveTripFare(selectedBusId);
+                    const dispatchStop =
+                      stopsList.find((s) => s.uid === selectedDispatchStopUid) || stopsList[stopsList.length - 1] || stopsList[0];
+                    const eligibleOwnedList = ownedVehicles.filter(
+                      (vid) => getOutDriveEligibility(vid, vehicleMaintenance[vid]).eligible
+                    );
+                    const canGoOnline = elig.eligible && acActive;
 
-                      {!ownsCorolla ? (
-                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl text-[11px] text-stone-300 space-y-1.5">
-                          <div className="font-bold text-amber-300">🔒 2007 Toyota Corolla Required</div>
-                          <p>Save up ₦9,000,000 (Pocket Cash + Bank combined) and visit the Car Dealership to buy the 2007 Toyota Corolla.</p>
-                        </div>
-                      ) : !isUberRegistered ? (
-                        <button
-                          onClick={() => {
-                            soundEngine.playUpgradeChime();
-                            onRegisterUber?.();
-                          }}
-                          className="w-full py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer shadow-lg"
-                        >
-                          ✅ REGISTER AS OUT DRIVE DRIVER
-                        </button>
-                      ) : (
-                        <div className="p-3.5 bg-emerald-950/35 border border-emerald-500/50 rounded-xl space-y-2 text-xs font-mono">
-                          <div className="text-emerald-300 font-black">✅ OUT DRIVE PRO PROFILE VERIFIED</div>
-                          <div className="flex justify-between">
-                            <span className="text-stone-400">VIP Trips Completed</span>
-                            <span className="text-white font-bold">{uberTripsCompleted}</span>
+                    return (
+                      <div className="space-y-3">
+                        {/* Eligibility Summary Card */}
+                        <div className="p-3.5 bg-gradient-to-br from-slate-900 to-stone-900 border border-emerald-400/50 rounded-xl space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-white truncate">
+                              {activeSpec?.name || selectedBusId} ({activeSpec?.year ?? 2010})
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[9px] font-mono font-black shrink-0 ${
+                                elig.tier === 'OUTDRIVE_X'
+                                  ? 'bg-purple-400 text-stone-950'
+                                  : elig.eligible
+                                    ? 'bg-emerald-400 text-stone-950'
+                                    : 'bg-rose-500/25 text-rose-300 border border-rose-500/40'
+                              }`}
+                            >
+                              {elig.tier === 'OUTDRIVE_X'
+                                ? 'OUTDRIVE X (₦80k–₦150k)'
+                                : elig.eligible
+                                  ? 'OUTDRIVE STANDARD'
+                                  : 'NOT ELIGIBLE'}
+                            </span>
                           </div>
-                          <div className="flex justify-between">
-                            <span className="text-stone-400">Total VIP Earnings</span>
-                            <span className="text-emerald-400 font-bold">₦{uberEarningsTotal.toLocaleString()}</span>
-                          </div>
-                          <p className="text-[10px] font-sans text-stone-300 pt-1">
-                            Switch to your <strong className="text-white">2007 Toyota Corolla</strong> in Garage before driving to get automatic high-paying VIP rider dispatches!
+                          <p className="text-[11px] text-stone-300 leading-relaxed">
+                            OutDrive accepts any clean vehicle from <strong className="text-amber-300">2007 or newer</strong> with <strong className="text-sky-300">working AC turned ON</strong>. Luxury sedans, SUVs &amp; supercars qualify for <strong className="text-purple-300">OutDrive X VIP</strong> trips paying <strong className="text-emerald-400">₦80,000–₦150,000/trip</strong>!
                           </p>
+                          <div className="flex items-center justify-between text-[10px] font-mono pt-1 border-t border-stone-800">
+                            <span className="text-stone-400">
+                              Est. Fare for {activeSpec?.name || 'Vehicle'}:
+                            </span>
+                            <span className="font-black text-emerald-400">
+                              {elig.eligible ? `₦${tripFare.toLocaleString()} / trip` : 'N/A'}
+                            </span>
+                          </div>
                         </div>
-                      )}
-                    </div>
-                  )}
+
+                        {/* AC Control Toggle */}
+                        {activeSpec?.hasAC !== false && (
+                          <div className="p-2.5 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs">
+                              <Snowflake className={`w-4 h-4 ${acActive && activeMaint?.acWorking !== false ? 'text-sky-400' : 'text-stone-500'}`} />
+                              <div>
+                                <div className="font-bold text-white">Cabin Air Conditioning</div>
+                                <div className="text-[10px] text-stone-400">
+                                  {activeMaint?.acWorking === false
+                                    ? 'Faulty — repair at Mechanic first'
+                                    : acActive
+                                      ? 'AC ON (+18% fuel burn · Required for OutDrive)'
+                                      : 'AC OFF (Saves fuel · Turn ON for OutDrive)'}
+                                </div>
+                              </div>
+                            </div>
+                            {onToggleAc && (
+                              <button
+                                type="button"
+                                disabled={activeMaint?.acWorking === false}
+                                onClick={onToggleAc}
+                                className={`px-3 py-1.5 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
+                                  acActive && activeMaint?.acWorking !== false
+                                    ? 'bg-sky-400 text-stone-950'
+                                    : 'bg-stone-800 text-stone-300'
+                                }`}
+                              >
+                                {acActive ? 'AC ON' : 'AC OFF'}
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {!elig.eligible ? (
+                          <div className="p-3 bg-rose-950/35 border border-rose-500/40 rounded-xl text-[11px] text-rose-200 space-y-1.5">
+                            <div className="font-bold text-rose-300">🔒 {elig.reason}</div>
+                            {eligibleOwnedList.length > 0 && (
+                              <p className="text-stone-300">
+                                You own <strong className="text-emerald-300">{eligibleOwnedList.length}</strong> eligible vehicle(s) (e.g.{' '}
+                                {DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]}). Switch in Garage before going online!
+                              </p>
+                            )}
+                          </div>
+                        ) : !isUberRegistered ? (
+                          <button
+                            onClick={() => {
+                              soundEngine.playUpgradeChime();
+                              onRegisterUber?.();
+                            }}
+                            className="w-full py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer shadow-lg"
+                          >
+                            ✅ REGISTER AS OUT DRIVE / OUTDRIVE X PARTNER
+                          </button>
+                        ) : (
+                          <div className="p-3.5 bg-emerald-950/35 border border-emerald-500/50 rounded-xl space-y-2.5 text-xs">
+                            <div className="flex items-center justify-between font-mono">
+                              <span className="text-emerald-300 font-black">✅ PARTNER ONLINE READY</span>
+                              <span className="text-stone-300">
+                                {uberTripsCompleted} trips · ₦{uberEarningsTotal.toLocaleString()}
+                              </span>
+                            </div>
+
+                            {activeOutDriveJob ? (
+                              <div className="p-2.5 rounded-xl bg-stone-950 border border-amber-400/60 space-y-1">
+                                <div className="text-[11px] font-black text-amber-300">
+                                  🚕 ACTIVE {activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OUTDRIVE X' : 'OUTDRIVE'} TRIP
+                                </div>
+                                <div className="text-xs text-white font-bold">
+                                  Drop off at {activeOutDriveJob.stopName}
+                                </div>
+                                <div className="text-[11px] font-mono text-emerald-400 font-bold">
+                                  Payout: ₦{activeOutDriveJob.fareNaira.toLocaleString()} (keep AC ON!)
+                                </div>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-mono text-stone-400 uppercase">
+                                    Select Rider Drop-Off Destination
+                                  </label>
+                                  <select
+                                    value={selectedDispatchStopUid}
+                                    onChange={(e) => setSelectedDispatchStopUid(e.target.value)}
+                                    className="w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white"
+                                  >
+                                    {stopsList.map((stop) => (
+                                      <option key={stop.uid} value={stop.uid}>
+                                        {stop.name} ({stop.distanceMarkerMeters}m)
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={!canGoOnline || !onStartOutDriveJob}
+                                  onClick={() => {
+                                    if (!canGoOnline || !onStartOutDriveJob || !dispatchStop) return;
+                                    const ok = onStartOutDriveJob(
+                                      dispatchStop.uid,
+                                      dispatchStop.name,
+                                      tripFare,
+                                      elig.tier
+                                    );
+                                    if (ok) {
+                                      soundEngine.playUpgradeChime();
+                                      onClose();
+                                    }
+                                  }}
+                                  className={`w-full py-2.5 rounded-xl font-black text-xs font-['Bungee'] cursor-pointer ${
+                                    canGoOnline
+                                      ? elig.tier === 'OUTDRIVE_X'
+                                        ? 'bg-gradient-to-r from-purple-400 to-fuchsia-400 text-stone-950'
+                                        : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                                      : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                  }`}
+                                >
+                                  {!acActive
+                                    ? 'TURN AC ON ABOVE TO ACCEPT TRIP'
+                                    : `ACCEPT ${elig.tier === 'OUTDRIVE_X' ? 'OUTDRIVE X' : 'OUTDRIVE'} TRIP · ₦${tripFare.toLocaleString()}`}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {outDriveTab === 'HIRE_BUS' && (
                     <div className="space-y-3">
@@ -3332,6 +3601,544 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   </>
                 )}
+              </div>
+            );
+          })()}
+
+          {/* ======================================================== */}
+          {/* APP: CAR IMPORT (APAPA WHARF SHIPPING & SALVAGE)          */}
+          {/* ======================================================== */}
+          {activeApp === 'CAR_IMPORT' && (() => {
+            const availBalance = importPayFrom === 'BANK' ? gameState.bankBalanceNaira : gameState.walletNaira;
+            const q = importSearch.trim().toLowerCase();
+            const importVehicles = DEALERSHIP_VEHICLES.filter((v) => {
+              if (v.price <= 0) return false;
+              if (!q) return true;
+              return `${v.name} ${v.category} ${v.tag}`.toLowerCase().includes(q);
+            }).sort((a, b) => Number(Boolean(b.importOnly)) - Number(Boolean(a.importOnly)));
+            const engineImportVehicles = DEALERSHIP_VEHICLES.filter(
+              (v) => v.price > 0 && (v.engineLocalStock === false || vehicleMaintenance[v.id]?.engineKnocked)
+            );
+
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-cyan-950/70 to-stone-950">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
+                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    </button>
+                    <div className="min-w-0">
+                      <h2 className="font-black text-sm text-cyan-300 truncate">Apapa Car Import</h2>
+                      <div className="text-[9px] font-mono text-stone-400">Ship Clean, Accidented, Goods &amp; Engines</div>
+                    </div>
+                  </div>
+                  <div className="flex gap-1 text-[9px] font-mono">
+                    <button
+                      onClick={() => setImportPayFrom('BANK')}
+                      className={`px-2 py-1 rounded cursor-pointer ${
+                        importPayFrom === 'BANK' ? 'bg-sky-400 text-stone-950 font-black' : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      Bank
+                    </button>
+                    <button
+                      onClick={() => setImportPayFrom('WALLET')}
+                      className={`px-2 py-1 rounded cursor-pointer ${
+                        importPayFrom === 'WALLET' ? 'bg-emerald-400 text-stone-950 font-black' : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      Cash
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1 p-1.5 bg-stone-900 border-b border-stone-800 text-[9.5px] font-black shrink-0">
+                  {([
+                    ['CARS', '🚗 Cars'],
+                    ['GOODS', '📦 Goods'],
+                    ['ENGINES', '⚙️ Engines'],
+                    ['MANIFEST', `⚓ Port (${importOrders.filter((o) => !o.cleared).length})`],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      onClick={() => setImportTab(key)}
+                      className={`py-1.5 rounded-lg cursor-pointer ${
+                        importTab === key ? 'bg-cyan-400 text-stone-950' : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                  <div className="px-2.5 py-1.5 rounded-xl bg-stone-900 border border-stone-800 flex justify-between text-[10px] font-mono">
+                    <span className="text-stone-400">{importPayFrom === 'BANK' ? 'Bank Funds' : 'Pocket Cash'}</span>
+                    <span className="text-emerald-400 font-black">₦{availBalance.toLocaleString()}</span>
+                  </div>
+
+                  {importTab === 'CARS' && (
+                    <>
+                      <div className="flex gap-1.5">
+                        <button
+                          onClick={() => setImportConditionFilter('CLEAN')}
+                          className={`flex-1 py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
+                            importConditionFilter === 'CLEAN'
+                              ? 'bg-emerald-400 text-stone-950'
+                              : 'bg-stone-900 text-stone-300 border border-stone-800'
+                          }`}
+                        >
+                          ✨ Clean Tokunbo
+                        </button>
+                        <button
+                          onClick={() => setImportConditionFilter('ACCIDENTED')}
+                          className={`flex-1 py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
+                            importConditionFilter === 'ACCIDENTED'
+                              ? 'bg-rose-400 text-stone-950'
+                              : 'bg-stone-900 text-stone-300 border border-stone-800'
+                          }`}
+                        >
+                          🚧 Accidented Salvage (Save 50%)
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={importSearch}
+                        onChange={(e) => setImportSearch(e.target.value)}
+                        placeholder="Search 100 importable cars..."
+                        className="w-full bg-stone-900 border border-stone-800 rounded-xl px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                      />
+                      {importVehicles.slice(0, 35).map((v) => {
+                        const isAcc = importConditionFilter === 'ACCIDENTED';
+                        const price = isAcc
+                          ? v.accidentedPriceNaira || Math.round(v.price * 0.48)
+                          : v.importPriceNaira || Math.round(v.price * 0.88);
+                        const clearing = Math.max(85000, Math.round(price * 0.08));
+                        const parts = isAcc ? v.requiredRepairParts || ['BUMPER_FRAME', 'WINDSHIELD_GLASS', 'RADIATOR'] : [];
+                        const owned = ownedVehicles.includes(v.id);
+                        const canAfford = availBalance >= price;
+                        return (
+                          <div key={v.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-xs font-black text-white truncate">{v.name}</span>
+                                  <span className="text-[9px] font-mono px-1 rounded bg-stone-800 text-stone-300">{v.year ?? 2014}</span>
+                                  {v.importOnly && (
+                                    <span className="text-[8.5px] font-mono font-black px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">
+                                      IMPORT ONLY
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] font-mono text-stone-400">
+                                  Clear at Apapa: ₦{clearing.toLocaleString()} · {v.outDriveTier === 'OUTDRIVE_X' ? 'OutDrive X' : v.category}
+                                </div>
+                              </div>
+                              <div className="text-right font-mono shrink-0">
+                                <div className="text-xs font-black text-amber-300">₦{price.toLocaleString()}</div>
+                              </div>
+                            </div>
+                            {isAcc && (
+                              <div className="text-[9.5px] text-rose-300">
+                                Salvage parts to fix at Mechanic: {parts.map((p) => REPAIR_PART_MAP[p]?.name || p).join(', ')}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              disabled={owned || !canAfford || !onPlaceImportOrder}
+                              onClick={() => {
+                                if (!onPlaceImportOrder) return;
+                                const ok = onPlaceImportOrder(
+                                  {
+                                    kind: 'VEHICLE',
+                                    vehicleId: v.id,
+                                    title: `${v.name} (${isAcc ? 'Accidented' : 'Clean'})`,
+                                    isAccidented: isAcc,
+                                    damagedParts: parts,
+                                    costNaira: price,
+                                    clearingFeeNaira: clearing,
+                                  },
+                                  importPayFrom
+                                );
+                                if (ok) {
+                                  soundEngine.playUpgradeChime();
+                                  setImportTab('MANIFEST');
+                                }
+                              }}
+                              className={`w-full py-2 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
+                                owned
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : canAfford
+                                    ? 'bg-cyan-400 hover:bg-cyan-300 text-stone-950'
+                                    : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {owned ? 'ALREADY OWNED' : `SHIP TO APAPA PORT · ₦${price.toLocaleString()}`}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
+
+                  {importTab === 'GOODS' &&
+                    IMPORT_GOODS_PACKAGES.map((pkg) => {
+                      const canAfford = availBalance >= pkg.costNaira;
+                      return (
+                        <div key={pkg.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-black text-white">{pkg.name}</div>
+                              <div className="text-[10px] text-stone-400 mt-0.5">{pkg.desc}</div>
+                            </div>
+                            <Package className="w-5 h-5 text-emerald-400 shrink-0" />
+                          </div>
+                          <div className="flex justify-between text-[10px] font-mono">
+                            <span className="text-stone-400">Container: ₦{pkg.costNaira.toLocaleString()}</span>
+                            <span className="text-emerald-400 font-bold">
+                              Clear Payout: +₦{pkg.expectedProfitNaira.toLocaleString()}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!canAfford || !onPlaceImportOrder}
+                            onClick={() => {
+                              if (!onPlaceImportOrder) return;
+                              const ok = onPlaceImportOrder(
+                                {
+                                  kind: 'GOODS',
+                                  title: pkg.name,
+                                  costNaira: pkg.costNaira,
+                                  clearingFeeNaira: pkg.clearingFeeNaira,
+                                  expectedProfitNaira: pkg.expectedProfitNaira,
+                                },
+                                importPayFrom
+                              );
+                              if (ok) {
+                                soundEngine.playUpgradeChime();
+                                setImportTab('MANIFEST');
+                              }
+                            }}
+                            className={`w-full py-2 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
+                              canAfford ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            ORDER CONTAINER · ₦{pkg.costNaira.toLocaleString()}
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                  {importTab === 'ENGINES' &&
+                    engineImportVehicles.slice(0, 25).map((v) => {
+                      const engPrice = v.enginePriceNaira ?? 350000;
+                      const clearFee = Math.round(engPrice * 0.12);
+                      const canAfford = availBalance >= engPrice;
+                      return (
+                        <div key={v.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
+                          <div className="flex justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-black text-white">{v.name} Replacement Engine</div>
+                              <div className="text-[10px] font-mono text-amber-300">
+                                {vehicleMaintenance[v.id]?.engineKnocked ? '⚠️ YOUR ENGINE KNOCKED OUT' : 'Rare Import Block'}
+                              </div>
+                            </div>
+                            <span className="text-xs font-mono font-black text-sky-300">₦{engPrice.toLocaleString()}</span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!canAfford || !onPlaceImportOrder}
+                            onClick={() => {
+                              if (!onPlaceImportOrder) return;
+                              const ok = onPlaceImportOrder(
+                                {
+                                  kind: 'ENGINE',
+                                  vehicleId: v.id,
+                                  title: `${v.name} Complete Engine Block`,
+                                  costNaira: engPrice,
+                                  clearingFeeNaira: clearFee,
+                                },
+                                importPayFrom
+                              );
+                              if (ok) {
+                                soundEngine.playUpgradeChime();
+                                setImportTab('MANIFEST');
+                              }
+                            }}
+                            className={`w-full py-2 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
+                              canAfford ? 'bg-sky-400 text-stone-950' : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            IMPORT ENGINE TO APAPA · ₦{engPrice.toLocaleString()}
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                  {importTab === 'MANIFEST' && (
+                    <div className="space-y-2">
+                      {importOrders.length === 0 ? (
+                        <div className="p-5 text-center text-xs text-stone-400 bg-stone-900 rounded-xl border border-stone-800">
+                          No shipments yet. Order a car, container, or replacement engine, then drive to Apapa Wharf (4850m) to clear customs!
+                        </div>
+                      ) : (
+                        importOrders.map((ord) => (
+                          <div key={ord.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-1 text-xs">
+                            <div className="flex justify-between gap-2">
+                              <span className="font-black text-white truncate">{ord.title}</span>
+                              <span
+                                className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded shrink-0 ${
+                                  ord.cleared
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : (gameState.dayNumber || 1) >= ord.arrivalDay
+                                      ? 'bg-amber-400 text-stone-950'
+                                      : 'bg-sky-500/20 text-sky-300'
+                                }`}
+                              >
+                                {ord.cleared
+                                  ? 'CLEARED ✓'
+                                  : (gameState.dayNumber || 1) >= ord.arrivalDay
+                                    ? 'AT APAPA PORT'
+                                    : `ARRIVES DAY ${ord.arrivalDay}`}
+                              </span>
+                            </div>
+                            <div className="text-[10px] font-mono text-stone-400">
+                              Drive to Apapa Wharf (4850m) to clear customs (₦{ord.clearingFeeNaira.toLocaleString()}).
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ======================================================== */}
+          {/* APP: SHORT-LET HOTELS & ROOFTOP POOLS                     */}
+          {/* ======================================================== */}
+          {activeApp === 'SHORT_LET' && (() => {
+            const availBal = shortLetPayFrom === 'BANK' ? gameState.bankBalanceNaira : gameState.walletNaira;
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-fuchsia-950/70 to-stone-950">
+                  <div className="flex items-center gap-2.5">
+                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
+                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    </button>
+                    <div>
+                      <h2 className="font-black text-sm text-fuchsia-300">Lagos Short-Let</h2>
+                      <div className="text-[9px] font-mono text-stone-400">Hotels &amp; Rooftop Pool Suites</div>
+                    </div>
+                  </div>
+                  <div className="flex gap-1 text-[9px] font-mono">
+                    <button
+                      onClick={() => setShortLetPayFrom('BANK')}
+                      className={`px-2 py-1 rounded cursor-pointer ${
+                        shortLetPayFrom === 'BANK' ? 'bg-sky-400 text-stone-950 font-black' : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      Bank
+                    </button>
+                    <button
+                      onClick={() => setShortLetPayFrom('WALLET')}
+                      className={`px-2 py-1 rounded cursor-pointer ${
+                        shortLetPayFrom === 'WALLET' ? 'bg-emerald-400 text-stone-950 font-black' : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      Cash
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                  <div className="p-2.5 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between text-xs font-mono">
+                    <span className="text-stone-400">Stay Length:</span>
+                    <div className="flex gap-1">
+                      {[1, 2, 3, 5].map((n) => (
+                        <button
+                          key={n}
+                          onClick={() => setShortLetNights(n)}
+                          className={`px-2 py-0.5 rounded cursor-pointer ${
+                            shortLetNights === n ? 'bg-fuchsia-400 text-stone-950 font-black' : 'bg-stone-800 text-stone-300'
+                          }`}
+                        >
+                          {n}N
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {LAGOS_HOTELS.map((h) => {
+                    const total = h.nightlyRateNaira * shortLetNights;
+                    const isBooked = bookedHotel?.hotelId === h.id;
+                    const canAfford = availBal >= total;
+                    return (
+                      <div key={h.id} className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-black text-white truncate">{h.name}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-stone-800 text-amber-300 text-[9px] font-mono">
+                                {h.floors}F
+                              </span>
+                              {h.hasRooftopPool && (
+                                <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[9px] font-mono flex items-center gap-0.5">
+                                  <Waves className="w-2.5 h-2.5" /> ROOF POOL
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] font-mono text-stone-400">
+                              📍 {h.district} · {h.z}m
+                            </div>
+                            <div className="text-[11px] text-stone-300 mt-1">{h.tagline}</div>
+                          </div>
+                          <div className="text-right font-mono shrink-0">
+                            <div className="text-xs font-black text-fuchsia-300">
+                              ₦{h.nightlyRateNaira.toLocaleString()}
+                            </div>
+                            <div className="text-[9px] text-stone-400">/ night</div>
+                          </div>
+                        </div>
+
+                        {isBooked ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onEnterBookedHotel?.(h.id);
+                            }}
+                            className="w-full py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                          >
+                            🛎️ CHECK INTO MY SUITE (2D VIEW)
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canAfford || !onBookHotel}
+                            onClick={() => {
+                              if (!onBookHotel) return;
+                              const ok = onBookHotel(h, shortLetNights, shortLetPayFrom);
+                              if (ok) soundEngine.playUpgradeChime();
+                            }}
+                            className={`w-full py-2 rounded-xl font-black text-[10px] font-['Bungee'] cursor-pointer ${
+                              canAfford
+                                ? 'bg-fuchsia-400 hover:bg-fuchsia-300 text-stone-950'
+                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            BOOK {shortLetNights} NIGHT{shortLetNights > 1 ? 'S' : ''} · ₦{total.toLocaleString()}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ======================================================== */}
+          {/* APP: STREET PLUG (ILLEGAL SUBSTANCES & HEAT RISK)         */}
+          {/* ======================================================== */}
+          {activeApp === 'STREET_PLUG' && (() => {
+            const totalPacks = Object.values(drugInventory).reduce((s, n) => s + (n || 0), 0);
+            const totalStockValue = DRUG_CATALOG.reduce(
+              (s, d) => s + (drugInventory[d.id] || 0) * d.sellPriceNaira,
+              0
+            );
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-rose-950/80 to-stone-950">
+                  <div className="flex items-center gap-2.5">
+                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
+                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    </button>
+                    <div>
+                      <h2 className="font-black text-sm text-rose-400">Street Plug (Illegal)</h2>
+                      <div className="text-[9px] font-mono text-stone-400">High Profit · High Police Heat Risk</div>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-[10px] font-mono font-black text-rose-300">
+                    HEAT {streetHeat}/100
+                  </span>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                  <div className="p-3 bg-rose-950/35 border border-rose-500/40 rounded-xl space-y-2">
+                    <div className="flex items-center justify-between text-xs font-mono">
+                      <span className="text-rose-200">Stash: {totalPacks} packs (₦{totalStockValue.toLocaleString()})</span>
+                      <span className="text-emerald-400 font-bold">Cash: ₦{gameState.walletNaira.toLocaleString()}</span>
+                    </div>
+                    <p className="text-[10px] text-stone-300">
+                      Each drug adds different Police Heat. Selling raises heat further &amp; triggers night NDLEA/Police stops!
+                    </p>
+                    {totalPacks > 0 && onSellDrug && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playCoin();
+                          onSellDrug('ALL');
+                        }}
+                        className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                      >
+                        💰 SELL ALL DRUGS (+₦{totalStockValue.toLocaleString()})
+                      </button>
+                    )}
+                  </div>
+
+                  {DRUG_CATALOG.map((drug) => {
+                    const qty = drugInventory[drug.id] || 0;
+                    const canBuy = gameState.walletNaira >= drug.buyPriceNaira;
+                    return (
+                      <div key={drug.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-xl shrink-0">{drug.icon}</span>
+                            <div className="min-w-0">
+                              <div className="text-xs font-black text-white truncate">{drug.name}</div>
+                              <div className="text-[10px] font-mono text-rose-300">{drug.riskTag}</div>
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-stone-950 border border-stone-700 text-[10px] font-mono font-bold text-amber-300 shrink-0">
+                            Held: {qty}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            disabled={!canBuy || !onBuyDrug}
+                            onClick={() => {
+                              if (onBuyDrug?.(drug.id, 1)) soundEngine.playCoin();
+                            }}
+                            className={`py-1.5 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
+                              canBuy
+                                ? 'bg-stone-800 hover:bg-stone-700 text-white border border-stone-600'
+                                : 'bg-stone-950 text-stone-600 cursor-not-allowed'
+                            }`}
+                          >
+                            BUY ₦{drug.buyPriceNaira.toLocaleString()}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={qty <= 0 || !onSellDrug}
+                            onClick={() => {
+                              if (onSellDrug?.(drug.id)) soundEngine.playCoin();
+                            }}
+                            className={`py-1.5 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
+                              qty > 0
+                                ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                                : 'bg-stone-950 text-stone-600 cursor-not-allowed'
+                            }`}
+                          >
+                            SELL ₦{drug.sellPriceNaira.toLocaleString()}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             );
           })()}

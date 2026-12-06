@@ -14,6 +14,9 @@ interface PoliceLastmaModalProps {
   onBuyRoadClearancePass: () => void;
   onTriggerTestTow: () => void;
   addFeedMessage: (msg: string) => void;
+  streetHeat?: number;
+  drugCount?: number;
+  onConfiscateAndSettle?: (fineNaira: number) => void;
 }
 
 export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
@@ -28,6 +31,9 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
   onBuyRoadClearancePass,
   onTriggerTestTow,
   addFeedMessage,
+  streetHeat = 0,
+  drugCount = 0,
+  onConfiscateAndSettle,
 }) => {
   const safeWallet = Number.isFinite(Number(walletNaira)) ? Math.max(0, Number(walletNaira)) : 0;
   const safeBank = Number.isFinite(Number(bankBalanceNaira)) ? Math.max(0, Number(bankBalanceNaira)) : 0;
@@ -179,6 +185,39 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                   <br />• <strong>One-Way Driving:</strong> Driving against traffic flow is strictly prohibited.
                 </p>
               </div>
+
+              {(streetHeat > 0 || drugCount > 0) && (
+                <div className="bg-rose-950/60 border-2 border-rose-500/70 rounded-2xl p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-black text-rose-300 font-['Bungee']">
+                      <BadgeAlert className="w-4 h-4 text-rose-400" />
+                      <span>NDLEA / POLICE HEAT ALERT</span>
+                    </div>
+                    <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded bg-rose-500/25 text-rose-200">
+                      HEAT {streetHeat}/100 · {drugCount} PACKS
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-rose-100 leading-snug">
+                    Carrying illegal substances raises checkpoint search odds! Surrender carried stash &amp; settle Task Force bail to wipe your heat clean.
+                  </p>
+                  {onConfiscateAndSettle && (
+                    <button
+                      type="button"
+                      disabled={totalAvailable < Math.max(15000, streetHeat * 600 + drugCount * 5000)}
+                      onClick={() => {
+                        const fine = Math.max(15000, streetHeat * 600 + drugCount * 5000);
+                        onConfiscateAndSettle(fine);
+                        setOfficerDialogue(
+                          'Officer Adebayo: "Contraband seized and bail recorded. Keep your record clean from today!"'
+                        );
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-40 text-white font-['Bungee'] text-[11px] cursor-pointer"
+                    >
+                      SURRENDER STASH &amp; SETTLE BAIL (₦{Math.max(15000, streetHeat * 600 + drugCount * 5000).toLocaleString()})
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Action Buttons */}
               <div className="grid grid-cols-2 gap-2 pt-1">

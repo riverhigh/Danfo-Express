@@ -3,14 +3,41 @@ import * as THREE from 'three';
 import { ThreeDrivingEngine } from '../game/three/ThreeDrivingEngine';
 import { StreetNavigationTelemetry } from '../game/three/RoadManager';
 import { SmallStreetSpotKind } from '../game/three/smallStreets';
-import { GameState, CameraViewMode, WalkCameraMode, GearPosition, DoorState, JunctionStop, GasStationBay, RoadsideShop, Passenger, PassengerArchetype, DeliveryJob, PlayerOutfit, FinanceLogEntry } from '../types/game';
+import {
+  GameState,
+  CameraViewMode,
+  WalkCameraMode,
+  GearPosition,
+  DoorState,
+  JunctionStop,
+  GasStationBay,
+  RoadsideShop,
+  Passenger,
+  PassengerArchetype,
+  DeliveryJob,
+  PlayerOutfit,
+  FinanceLogEntry,
+  VehicleMaintenanceState,
+  DrugItemId,
+  ImportOrderRecord,
+  BookedHotelRecord,
+  LagosHotelSpec,
+  OutDriveTier,
+  OwnedBusinessRecord,
+  RentedCommercialProperty,
+} from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
 import { afrobeatRadio } from '../audio/afrobeatRadio';
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import { computeLagosRoutePath } from '../game/worldMapData';
 import { LAGOS_NPCS, LagosNpc, NamedMapNpc } from '../game/npcData';
-import { isElectricVehicleId } from '../game/dealershipData';
+import {
+  DEALERSHIP_VEHICLE_MAP,
+  isElectricVehicleId,
+  getOutDriveEligibility,
+  computeOutDriveTripFare,
+} from '../game/dealershipData';
 import { ErrorBoundary } from './ErrorBoundary';
 import { NpcInteractionModal } from './NpcInteractionModal';
 import { GasStationServiceModal } from './GasStationServiceModal';
@@ -19,6 +46,8 @@ import { PoliceLastmaModal } from './PoliceLastmaModal';
 import { BoutiqueWardrobeModal } from './BoutiqueWardrobeModal';
 import { LoungeModal, LoungeMenuItem } from './LoungeModal';
 import { HousingAgencyModal } from './HousingAgencyModal';
+import { ApapaPortModal } from './ApapaPortModal';
+import { HotelShortLet2D } from './HotelShortLet2D';
 import { MultiplayerLiveHud } from './MultiplayerLiveHud';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
 import {
@@ -96,7 +125,10 @@ import {
   Shirt,
   User,
   Radio,
-  Music
+  Music,
+  Snowflake,
+  Anchor,
+  Hotel,
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
@@ -228,6 +260,29 @@ interface ThreeDrivingSimulatorProps {
   onEncounterNpc?: (npcId: string) => void;
   onChatWithNamedNpc?: (npcId: string, rapportGain?: number) => void;
   onCompleteNamedNpcTask?: (npc: NamedMapNpc) => void;
+  vehicleMaintenance?: Record<string, VehicleMaintenanceState>;
+  acActive?: boolean;
+  onToggleAc?: () => void;
+  drugInventory?: Partial<Record<DrugItemId, number>>;
+  streetHeat?: number;
+  importOrders?: ImportOrderRecord[];
+  bookedHotel?: BookedHotelRecord | null;
+  activeOutDriveJob?: { stopUid: string; stopName: string; fareNaira: number; tier: OutDriveTier } | null;
+  onCompleteOutDriveJob?: (fareNaira: number, acWasOn: boolean) => void;
+  onBookHotel?: (hotel: LagosHotelSpec, nights: number, payFrom: 'WALLET' | 'BANK') => boolean;
+  onUpdateHotelFloor?: (floor: number) => void;
+  onCheckOutHotel?: () => void;
+  onClearImportOrder?: (orderId: string, payFrom: 'WALLET' | 'BANK', expedite?: boolean) => boolean;
+  ownedBusinesses?: OwnedBusinessRecord[];
+  rentedCommercial?: RentedCommercialProperty[];
+  onBuyBusiness?: (bizId: string, payFrom: 'WALLET' | 'BANK') => boolean;
+  onRentCommercial?: (propId: string, payFrom: 'WALLET' | 'BANK') => boolean;
+  onRepairAccidentPart?: (partId: string, costNaira: number) => void;
+  onRepairAC?: (costNaira: number) => void;
+  onMonthlyEngineService?: (costNaira: number) => void;
+  onReplaceEngineLocal?: (costNaira: number) => void;
+  onDegradeEngineHealth?: (delta: number, knockOut: boolean) => void;
+  onConfiscateAndSettle?: (fineNaira: number) => void;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -272,6 +327,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onEncounterNpc,
   onChatWithNamedNpc,
   onCompleteNamedNpcTask,
+  vehicleMaintenance = {},
+  acActive = true,
+  onToggleAc,
+  drugInventory = {},
+  streetHeat = 0,
+  importOrders = [],
+  bookedHotel = null,
+  activeOutDriveJob = null,
+  onCompleteOutDriveJob,
+  onBookHotel,
+  onUpdateHotelFloor,
+  onCheckOutHotel,
+  onClearImportOrder,
+  ownedBusinesses = [],
+  rentedCommercial = [],
+  onBuyBusiness,
+  onRentCommercial,
+  onRepairAccidentPart,
+  onRepairAC,
+  onMonthlyEngineService,
+  onReplaceEngineLocal,
+  onDegradeEngineHealth,
+  onConfiscateAndSettle,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -342,6 +420,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     z: number;
   } | null>(null);
   const [isHousingAgencyOpen, setIsHousingAgencyOpen] = useState<boolean>(false);
+  const [isApapaPortOpen, setIsApapaPortOpen] = useState<boolean>(false);
+  const [activeHotel2DId, setActiveHotel2DId] = useState<string | null>(null);
+  const [parkedApapaPort, setParkedApapaPort] = useState<{ id: string; name: string } | null>(null);
+  const parkedApapaPortRef = useRef<{ id: string; name: string } | null>(null);
+  const [parkedHotelZone, setParkedHotelZone] = useState<{
+    id: string;
+    name: string;
+    floors: number;
+    hasRooftopPool: boolean;
+    nightlyRateNaira: number;
+  } | null>(null);
+  const parkedHotelZoneRef = useRef<{
+    id: string;
+    name: string;
+    floors: number;
+    hasRooftopPool: boolean;
+    nightlyRateNaira: number;
+  } | null>(null);
   const houseAutoEnterCooldownRef = useRef<number>(0);
   const agencyAutoEnterCooldownRef = useRef<number>(0);
   const homeTierIndexRef = useRef<number>(homeTierIndex);
@@ -581,6 +677,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const appendFinanceLogRef = useRef(appendFinanceLog);
   const isUberRegisteredRef = useRef(isUberRegistered);
   const onRecordUberTripRef = useRef(onRecordUberTrip);
+  const vehicleMaintenanceRef = useRef(vehicleMaintenance);
+  const acActiveRef = useRef(acActive);
+  const drugInventoryRef = useRef(drugInventory);
+  const streetHeatRef = useRef(streetHeat);
+  const activeOutDriveJobRef = useRef(activeOutDriveJob);
+  const onCompleteOutDriveJobRef = useRef(onCompleteOutDriveJob);
+  const onDegradeEngineHealthRef = useRef(onDegradeEngineHealth);
+  const engineWearAccumRef = useRef<number>(0);
 
   useEffect(() => {
     onFinishShiftRef.current = onFinishShift;
@@ -593,7 +697,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     appendFinanceLogRef.current = appendFinanceLog;
     isUberRegisteredRef.current = isUberRegistered;
     onRecordUberTripRef.current = onRecordUberTrip;
-  }, [onFinishShift, onGoHome, getShiftSummary, setGameState, addFeedMessage, onUpdateSave, triggerCashToast, appendFinanceLog, isUberRegistered, onRecordUberTrip]);
+    vehicleMaintenanceRef.current = vehicleMaintenance;
+    acActiveRef.current = acActive;
+    drugInventoryRef.current = drugInventory;
+    streetHeatRef.current = streetHeat;
+    activeOutDriveJobRef.current = activeOutDriveJob;
+    onCompleteOutDriveJobRef.current = onCompleteOutDriveJob;
+    onDegradeEngineHealthRef.current = onDegradeEngineHealth;
+  }, [
+    onFinishShift,
+    onGoHome,
+    getShiftSummary,
+    setGameState,
+    addFeedMessage,
+    onUpdateSave,
+    triggerCashToast,
+    appendFinanceLog,
+    isUberRegistered,
+    onRecordUberTrip,
+    vehicleMaintenance,
+    acActive,
+    drugInventory,
+    streetHeat,
+    activeOutDriveJob,
+    onCompleteOutDriveJob,
+    onDegradeEngineHealth,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -658,7 +787,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'ROADSIDE_SHOP'
       | 'NAMED_NPC'
       | 'SPAWNED_DANFO'
-      | 'DEALERSHIP';
+      | 'DEALERSHIP'
+      | 'APAPA_PORT'
+      | 'HOTEL';
     name: string;
     data?: any;
   } | null>(null);
@@ -683,7 +814,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'ROADSIDE_SHOP'
       | 'NAMED_NPC'
       | 'SPAWNED_DANFO'
-      | 'DEALERSHIP';
+      | 'DEALERSHIP'
+      | 'APAPA_PORT'
+      | 'HOTEL';
     name: string;
     data?: any;
   } | null>(null);
@@ -757,6 +890,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isPoliceModalOpen ||
       isLoungeOpen ||
       isHousingAgencyOpen ||
+      isApapaPortOpen ||
+      Boolean(activeHotel2DId) ||
       selectedShopModal ||
       activeNpc ||
       activeNamedNpc ||
@@ -1249,6 +1384,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       crankUntilRef.current = performance.now() + 960;
       soundEngine.playEngineIgnition(true, { vehicleId, fuelPercent: 0, healthPercent });
       addFeedMessage('⛽ OUT OF FUEL! Starter cranking with dry tank (0%) — refuel at a Gas Station!');
+      return;
+    }
+    const activeMaint = vehicleMaintenanceRef.current?.[vehicleId];
+    if (nextState && activeMaint?.engineKnocked) {
+      inputsRef.current.isEngineRunning = false;
+      setIsEngineRunning(false);
+      soundEngine.playStarterDeadClick();
+      addFeedMessage('💥 ENGINE KNOCKED OUT! Visit Mechanic or import a replacement engine via Car Import app & clear at Apapa Port!');
       return;
     }
     if (nextState && healthPercent <= 0) {
@@ -2999,6 +3142,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsPoliceModalOpen(false);
     setIsLoungeOpen(false);
     setIsHousingAgencyOpen(false);
+    setIsApapaPortOpen(false);
+    setActiveHotel2DId(null);
     if (isBoutiqueOpenRef.current) {
       setIsBoutiqueOpen(false);
       setPreviewOutfitId(null);
@@ -3046,6 +3191,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             return;
           } else if (target?.type === 'DEALERSHIP') {
             onOpenDealership?.(target.data?.id);
+            return;
+          } else if (target?.type === 'APAPA_PORT') {
+            setIsApapaPortOpen(true);
+            return;
+          } else if (target?.type === 'HOTEL' && target.data?.id) {
+            setActiveHotel2DId(target.data.id);
             return;
           } else if (target?.type === 'FUEL_CAP') {
             handleStartPourJerrycan();
@@ -3427,8 +3578,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const busBaseAccel = Math.max(20, (currentGameState.bus.acceleration || 18) * 1.45);
       const effectiveMaxForwardSpeed = inOshodiMarket ? 26 : (busTopSpeed + boostAddSpeed);
 
-      if (!inp.isEngineRunning || sim.fuel <= 0 || sim.health <= 0 || sim.isSteppedDown || activeCheckpointBribeRef.current || activeNurtwEncounterRef.current) {
-        // STRICT ENGINE-OFF / ZERO-FUEL / DEAD-ENGINE / CHECKPOINT / STEPPED-DOWN LOCKOUT
+      const activeVehSpec = DEALERSHIP_VEHICLE_MAP[currentGameState.bus.id];
+      const activeVehMaint = vehicleMaintenanceRef.current?.[currentGameState.bus.id];
+      const engineKnockedNow = Boolean(activeVehMaint?.engineKnocked);
+      const lPer100 = activeVehSpec?.isElectric ? 7.5 : (activeVehSpec?.fuelLitersPer100km ?? 11);
+      const acFuelMult =
+        acActiveRef.current && activeVehSpec?.hasAC !== false && activeVehMaint?.acWorking !== false
+          ? 1.18
+          : 1.0;
+      const fuelConsumeMult = (lPer100 / 11) * acFuelMult;
+
+      if (!inp.isEngineRunning || sim.fuel <= 0 || sim.health <= 0 || engineKnockedNow || sim.isSteppedDown || activeCheckpointBribeRef.current || activeNurtwEncounterRef.current) {
+        // STRICT ENGINE-OFF / ZERO-FUEL / DEAD-ENGINE / KNOCKED-ENGINE / CHECKPOINT / STEPPED-DOWN LOCKOUT
+        if (engineKnockedNow && inp.isEngineRunning) {
+          inp.isEngineRunning = false;
+          inp.gas = false;
+          boostTimerRef.current = 0;
+          setIsEngineRunning(false);
+          setIsGasPressed(false);
+          setIsBoosting(false);
+          soundEngine.playStarterDeadClick();
+          addFeedMessage('💥 ENGINE KNOCKED OUT! Replace engine at Mechanic or via Car Import → Apapa Port!');
+        }
         if (sim.fuel <= 0 && inp.isEngineRunning) {
           sim.fuel = 0;
           inp.isEngineRunning = false;
@@ -3474,8 +3645,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         sim.speed = Math.max(0, sim.speed - 85 * dt);
         if (sim.speed < 0.3) sim.speed = 0;
       } else {
-        // Idle fuel consumption whenever diesel engine is running
-        sim.fuel = Math.max(0, sim.fuel - 0.035 * dt);
+        // Idle fuel consumption scaled by vehicle L/100km + AC state
+        sim.fuel = Math.max(0, sim.fuel - 0.035 * fuelConsumeMult * dt);
 
         if (inp.brake) {
           // Responsive braking (slightly longer stopping distance on wet rainy asphalt)
@@ -3491,7 +3662,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               sim.speed + busBaseAccel * lowEndTorque * boostAccelMult * dt
             );
             sim.heat = Math.min(100, sim.heat + (boostTimerRef.current > 0 ? 5.2 : 2.3) * dt);
-            sim.fuel = Math.max(0, sim.fuel - (boostTimerRef.current > 0 ? 0.62 : 0.32) * dt);
+            sim.fuel = Math.max(0, sim.fuel - (boostTimerRef.current > 0 ? 0.62 : 0.32) * fuelConsumeMult * dt);
           } else {
             sim.speed = Math.max(0, sim.speed - 8.5 * dt);
           }
@@ -3499,7 +3670,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (inp.gas) {
             const reverseLowEndTorque = sim.speed < 12 ? 1.45 : 1.0;
             sim.speed = Math.min(36, sim.speed + 42 * reverseLowEndTorque * dt);
-            sim.fuel = Math.max(0, sim.fuel - 0.25 * dt);
+            sim.fuel = Math.max(0, sim.fuel - 0.25 * fuelConsumeMult * dt);
           } else {
             sim.speed = Math.max(0, sim.speed - 28 * dt);
           }
@@ -3507,7 +3678,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (inp.gas) {
             sim.speed = Math.min(48, sim.speed + 38 * dt);
             sim.heat = Math.min(100, sim.heat + 4.5 * dt);
-            sim.fuel = Math.max(0, sim.fuel - 0.38 * dt);
+            sim.fuel = Math.max(0, sim.fuel - 0.38 * fuelConsumeMult * dt);
           } else {
             sim.speed = Math.max(0, sim.speed - 18 * dt);
           }
@@ -3515,6 +3686,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           sim.speed = Math.max(0, sim.speed - 10 * dt);
         } else if (inp.gear === 'P') {
           sim.speed = 0;
+        }
+
+        // Monthly 30-day overdue engine servicing wear & knock-out below 30%
+        if (sim.speed > 4) {
+          const daysSinceSvc = (currentGameState.dayNumber || 1) - (activeVehMaint?.lastServicedDay ?? 1);
+          if (daysSinceSvc >= 30 && !engineKnockedNow) {
+            engineWearAccumRef.current += dt;
+            if (engineWearAccumRef.current >= 4.0) {
+              engineWearAccumRef.current = 0;
+              const nextEh = Math.max(18, (activeVehMaint?.engineHealth ?? 100) - 2.5);
+              const knocked = nextEh <= 30 && Math.random() < 0.38;
+              onDegradeEngineHealthRef.current?.(2.5, knocked);
+              if (knocked) {
+                inp.isEngineRunning = false;
+                inp.gas = false;
+                setIsEngineRunning(false);
+                soundEngine.playStarterDeadClick();
+                triggerCashToast(0, '💥 ENGINE KNOCKED OUT!');
+              }
+            }
+          }
         }
 
         if (sim.fuel <= 0) {
@@ -3907,6 +4099,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyDealership,
           };
           nextWalkKey = `DEALERSHIP|${entities.nearbyDealership.id}`;
+        } else if (entities.nearbyApapaPort) {
+          nextWalkTarget = {
+            type: 'APAPA_PORT' as const,
+            name: entities.nearbyApapaPort.name,
+            data: entities.nearbyApapaPort,
+          };
+          nextWalkKey = `APAPA_PORT|${entities.nearbyApapaPort.id}`;
+        } else if (entities.nearbyHotel) {
+          nextWalkTarget = {
+            type: 'HOTEL' as const,
+            name: entities.nearbyHotel.name,
+            data: entities.nearbyHotel,
+          };
+          nextWalkKey = `HOTEL|${entities.nearbyHotel.id}`;
         } else if (entities.busDistance < 4.5) {
           nextWalkTarget = {
             type: 'BUS' as const,
@@ -3990,6 +4196,51 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (parkedHousingAgencyRef.current && (!agencyZone || sim.isSteppedDown || sim.speed >= 8)) {
         parkedHousingAgencyRef.current = null;
         setParkedHousingAgency(null);
+      }
+
+      // 3B-6. Apapa Port Terminal Detection (z = 4850m, Left -X)
+      const portZone = engineRef.current ? engineRef.current.getIntersectingApapaPort() : null;
+      if (portZone && !sim.isSteppedDown && sim.speed < 10) {
+        if (!parkedApapaPortRef.current || parkedApapaPortRef.current.id !== portZone.id) {
+          parkedApapaPortRef.current = portZone;
+          setParkedApapaPort(portZone);
+          addFeedMessage(`⚓ ${portZone.name}: Pull up or step out to clear imported cars, goods & engines!`);
+        }
+      } else if (parkedApapaPortRef.current && (!portZone || sim.isSteppedDown || sim.speed >= 10)) {
+        parkedApapaPortRef.current = null;
+        setParkedApapaPort(null);
+      }
+
+      // 3B-7. Hotel & Short-Let Zone Pull-Up Detection
+      const hotelZone = engineRef.current ? engineRef.current.getIntersectingHotelZone() : null;
+      if (hotelZone && !sim.isSteppedDown && sim.speed < 10) {
+        if (!parkedHotelZoneRef.current || parkedHotelZoneRef.current.id !== hotelZone.id) {
+          parkedHotelZoneRef.current = hotelZone;
+          setParkedHotelZone(hotelZone);
+          addFeedMessage(
+            `🏨 ${hotelZone.name} (${hotelZone.floors}F${hotelZone.hasRooftopPool ? ' · Rooftop Pool' : ''}): Check in or tour suites!`
+          );
+        }
+      } else if (parkedHotelZoneRef.current && (!hotelZone || sim.isSteppedDown || sim.speed >= 10)) {
+        parkedHotelZoneRef.current = null;
+        setParkedHotelZone(null);
+      }
+
+      // 3B-8. OutDrive / OutDrive X Driver Dispatch Drop-Off Detection
+      const activeJobNow = activeOutDriveJobRef.current;
+      if (activeJobNow && !sim.isSteppedDown && sim.speed < 12) {
+        const destStop = (currentGameState.junctions || []).find((j) => j.uid === activeJobNow.stopUid);
+        if (destStop && Math.abs(sim.distanceTraveled - destStop.distanceMarkerMeters) <= 45) {
+          const acOk = Boolean(acActiveRef.current);
+          onCompleteOutDriveJobRef.current?.(activeJobNow.fareNaira, acOk);
+          if (acOk) {
+            faresCollectedRef.current += activeJobNow.fareNaira;
+            triggerCashToast(
+              activeJobNow.fareNaira,
+              `+${activeJobNow.fareNaira.toLocaleString()} ${activeJobNow.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive'}`
+            );
+          }
+        }
       }
 
       // 3C. OSHODI NPC BRT STATION DETECTION (THREE.Box3 Zone Intersection)
@@ -4660,21 +4911,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   else if (chosenArch === 'STUDENT') archMult = 0.85;
                   else if (chosenArch === 'PREACHER') archMult = 1.15;
 
+                  const outElig = getOutDriveEligibility(
+                    currentGameState.bus.id,
+                    vehicleMaintenanceRef.current?.[currentGameState.bus.id]
+                  );
                   const isUberProCorolla =
-                    isUberRegisteredRef.current && currentGameState.bus.id === 'COROLLA_2007';
+                    isUberRegisteredRef.current &&
+                    outElig.eligible &&
+                    acActiveRef.current &&
+                    (currentGameState.bus.id === 'COROLLA_2007' || outElig.tier === 'OUTDRIVE_X');
                   if (isUberProCorolla) {
-                    archLabel = '🚘 Out Drive VIP';
+                    archLabel = outElig.tier === 'OUTDRIVE_X' ? '👑 OutDrive X VIP' : '🚘 Out Drive VIP';
                   }
 
                   const rawSeatFare = Math.round((stopBaseFare * tripFareMult * bargainMult * rushHourMult * archMult * onlineFareMult) / 50) * 50;
                   const seatFare = isUberProCorolla
-                    ? Math.min(
-                        12000,
-                        Math.max(
-                          4000,
-                          Math.round(((4000 + distGapMeters * 1.8) * tripFareMult * onlineFareMult) / 500) * 50
+                    ? outElig.tier === 'OUTDRIVE_X'
+                      ? computeOutDriveTripFare(currentGameState.bus.id)
+                      : Math.min(
+                          16000,
+                          Math.max(
+                            4500,
+                            Math.round(((4500 + distGapMeters * 1.8) * tripFareMult * onlineFareMult) / 500) * 50
+                          )
                         )
-                      )
                     : isCrossBridgeRoute
                     ? Math.max(700, Math.min(5000, rawSeatFare))
                     : Math.max(200, rawSeatFare);
@@ -5160,14 +5420,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               `🛡️ PRIORITY CLEARANCE PASS (${nearbyCp.locationName}): Night patrol spotted your official sticker & waved you past!`
             );
           } else {
-            const demandsBribe = Math.random() < 0.5;
+            const carriedDrugCount = Object.values(drugInventoryRef.current || {}).reduce(
+              (s, n) => s + (n || 0),
+              0
+            );
+            const curHeat = streetHeatRef.current || 0;
+            const patrolStopChance =
+              carriedDrugCount > 0 || curHeat > 0
+                ? Math.min(0.95, 0.5 + curHeat / 120 + carriedDrugCount * 0.04)
+                : 0.5;
+            const demandsBribe = Math.random() < patrolStopChance;
             if (!demandsBribe) {
               addFeedMessageRef.current(
                 `🚔 NIGHT PATROL CLEAR (${nearbyCp.locationName}): Officers inspected your papers & waved you go!`
               );
             } else {
               const bribeChoices = [1500, 2000, 2500];
-              const bribeAmount = bribeChoices[Math.floor(Math.random() * bribeChoices.length)];
+              const baseBribe = bribeChoices[Math.floor(Math.random() * bribeChoices.length)];
+              const bribeAmount =
+                carriedDrugCount > 0 || curHeat > 15
+                  ? Math.max(baseBribe, 8000 + curHeat * 220 + carriedDrugCount * 3500)
+                  : baseBribe;
               sim.speed = 0;
               inputsRef.current.gas = false;
               inputsRef.current.brake = false;
@@ -5181,7 +5454,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               });
               soundEngine.playSiren(false);
               addFeedMessageRef.current(
-                `🚨 NIGHT POLICE CHECKPOINT (${nearbyCp.locationName}): Officers demanding ₦${bribeAmount.toLocaleString()} settlement!`
+                carriedDrugCount > 0
+                  ? `🚨 NDLEA / NIGHT PATROL STOP (${nearbyCp.locationName}): Contraband suspicion! Settle ₦${bribeAmount.toLocaleString()}!`
+                  : `🚨 NIGHT POLICE CHECKPOINT (${nearbyCp.locationName}): Officers demanding ₦${bribeAmount.toLocaleString()} settlement!`
               );
             }
           }
@@ -6665,7 +6940,46 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       <span className="tabular-nums">Repair +{REPAIR_KIT_REPAIR_PERCENT}% ({repairKitCount})</span>
                     </button>
                   )}
+
+                  {!isSteppedDown &&
+                    DEALERSHIP_VEHICLE_MAP[gameState.bus.id]?.hasAC !== false &&
+                    onToggleAc && (
+                      <button
+                        type="button"
+                        disabled={vehicleMaintenance[gameState.bus.id]?.acWorking === false}
+                        onClick={onToggleAc}
+                        className={`h-[22px] px-2 rounded-lg border shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap active:scale-95 transition-transform cursor-pointer ${
+                          vehicleMaintenance[gameState.bus.id]?.acWorking === false
+                            ? 'bg-rose-950/90 border-rose-500/50 text-rose-300'
+                            : acActive
+                              ? 'bg-sky-500/90 border-sky-300 text-stone-950'
+                              : 'bg-stone-950/90 border-white/15 text-stone-300'
+                        }`}
+                        title="Toggle Cabin AC (Required for OutDrive; turning OFF saves fuel)"
+                      >
+                        <Snowflake className="w-2.5 h-2.5 shrink-0" />
+                        <span>
+                          {vehicleMaintenance[gameState.bus.id]?.acWorking === false
+                            ? 'AC Faulty'
+                            : acActive
+                              ? 'AC ON'
+                              : 'AC OFF'}
+                        </span>
+                      </button>
+                    )}
                 </div>
+
+                {activeOutDriveJob && (
+                  <div className="w-full bg-purple-950/95 border border-purple-400/60 rounded-lg px-2 py-1 shadow-md flex items-center justify-between gap-1.5">
+                    <div className="text-[10px] font-semibold text-white truncate">
+                      👑 {activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive'} →{' '}
+                      <span className="text-amber-300">{activeOutDriveJob.stopName}</span>
+                    </div>
+                    <span className="text-[10px] font-mono font-black text-emerald-300 shrink-0">
+                      ₦{activeOutDriveJob.fareNaira.toLocaleString()}
+                    </span>
+                  </div>
+                )}
 
                 {/* Compact Active Waybill Delivery Row (Fitted cleanly inside narrower left column) */}
                 {gameState.activeDelivery && (
@@ -7142,6 +7456,56 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer shrink-0"
               >
                 <span>🚶 STEP OUT</span>
+              </button>
+            </div>
+          )}
+
+          {/* Parked outside Apapa Wharf Port Prompt */}
+          {parkedApapaPort && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-cyan-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-300 shrink-0">
+                  <Anchor className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-cyan-300 uppercase truncate">
+                    ⚓ {parkedApapaPort.name}
+                  </div>
+                  <div className="text-[11px] text-white font-bold truncate">
+                    Clear imported cars, cargo containers &amp; engines
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsApapaPortOpen(true)}
+                className="px-2.5 py-1.5 bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+              >
+                CUSTOMS DESK
+              </button>
+            </div>
+          )}
+
+          {/* Parked outside Lagos Hotel Prompt */}
+          {parkedHotelZone && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-fuchsia-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/40 flex items-center justify-center text-fuchsia-300 shrink-0">
+                  <Hotel className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-fuchsia-300 uppercase truncate">
+                    🏨 {parkedHotelZone.name} ({parkedHotelZone.floors}F{parkedHotelZone.hasRooftopPool ? ' · Roof Pool' : ''})
+                  </div>
+                  <div className="text-[11px] text-white font-bold truncate">
+                    ₦{parkedHotelZone.nightlyRateNaira.toLocaleString()}/night · Enter 2D Suites &amp; Pool
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setActiveHotel2DId(parkedHotelZone.id)}
+                className="px-2.5 py-1.5 bg-fuchsia-400 hover:bg-fuchsia-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+              >
+                ENTER HOTEL
               </button>
             </div>
           )}
@@ -7734,6 +8098,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
+          {walkInteractTarget.type === 'APAPA_PORT' && (
+            <button
+              onClick={() => setIsApapaPortOpen(true)}
+              className="px-6 py-3 bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(34,211,238,0.6)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+            >
+              <span>⚓ OPEN {walkInteractTarget.name.toUpperCase()}</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'HOTEL' && (
+            <button
+              onClick={() => setActiveHotel2DId(walkInteractTarget.data?.id || 'hotel-vi-lagoon')}
+              className="px-6 py-3 bg-gradient-to-r from-fuchsia-400 to-purple-400 hover:from-fuchsia-300 hover:to-purple-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(217,70,239,0.6)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+            >
+              <span>🏨 CHECK IN: {walkInteractTarget.name.toUpperCase()}</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
           {walkInteractTarget.type === 'BUS' && (
             <button
               onClick={toggleStepDown}
@@ -7908,9 +8290,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         upgrades={gameState.bus.upgrades}
         walletNaira={gameState.walletNaira}
         repairKitCount={repairKitCount}
+        dayNumber={gameState.dayNumber || 1}
+        maintenance={vehicleMaintenance[gameState.bus.id]}
         isOpen={isMechanicModalOpen}
         onClose={() => setIsMechanicModalOpen(false)}
         onBuyRepairKit={handleBuyRepairKit}
+        onRepairAccidentPart={onRepairAccidentPart}
+        onRepairAC={onRepairAC}
+        onMonthlyService={onMonthlyEngineService}
+        onReplaceEngine={onReplaceEngineLocal}
         onServiceApplied={({
           newHeat,
           newComfort,
@@ -8765,8 +9153,70 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onRentHouse={(houseId, payFrom) =>
             onRentHouseViaAgency ? onRentHouseViaAgency(houseId, payFrom) : false
           }
+          ownedBusinesses={ownedBusinesses}
+          rentedCommercial={rentedCommercial}
+          onBuyBusiness={onBuyBusiness}
+          onRentCommercial={onRentCommercial}
         />
       </ErrorBoundary>
+
+      {/* ⚓ APAPA WHARF CUSTOMS CLEARING MODAL */}
+      <ApapaPortModal
+        isOpen={isApapaPortOpen}
+        onClose={closeAllVenueModals}
+        dayNumber={gameState.dayNumber || 1}
+        walletNaira={gameState.walletNaira}
+        bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+        importOrders={importOrders}
+        onClearImportOrder={(orderId, payFrom, expedite) =>
+          onClearImportOrder ? onClearImportOrder(orderId, payFrom, expedite) : false
+        }
+      />
+
+      {/* 🏨 2D SHORT-LET HOTEL & ROOFTOP POOL INTERIOR */}
+      {activeHotel2DId && (
+        <HotelShortLet2D
+          isOpen={true}
+          hotelId={activeHotel2DId}
+          gameState={gameState}
+          bookedHotel={bookedHotel}
+          playerGender={playerGender}
+          equippedOutfitId={equippedOutfitId}
+          onBookHotel={(hotel, nights, payFrom) =>
+            onBookHotel ? onBookHotel(hotel, nights, payFrom) : false
+          }
+          onUpdateFloor={(floor) => onUpdateHotelFloor?.(floor)}
+          onCheckOut={() => {
+            onCheckOutHotel?.();
+            setActiveHotel2DId(null);
+          }}
+          onUpdateNeeds={(updates) => {
+            setGameState((prev) => ({
+              ...prev,
+              needs: { ...prev.needs, ...updates },
+            }));
+          }}
+          onSpendCash={(amount, reason) => {
+            const snap = gameStateRef.current;
+            if (snap.walletNaira < amount) {
+              addFeedMessage(`⚠️ Need ₦${amount.toLocaleString()} cash for ${reason}!`);
+              return false;
+            }
+            const nextW = snap.walletNaira - amount;
+            gameStateRef.current = { ...snap, walletNaira: nextW };
+            onUpdateSave?.({ walletNaira: nextW });
+            setGameState((prev) => ({ ...prev, walletNaira: nextW }));
+            return true;
+          }}
+          onOpenPhone={() => {
+            setActiveHotel2DId(null);
+            onOpenPhone();
+          }}
+          onOpenMap={onOpenMap}
+          onExitToStreet={closeAllVenueModals}
+          addFeedMessage={addFeedMessage}
+        />
+      )}
 
       {/* NPC Modal */}
       {activeNpc && (
@@ -9296,6 +9746,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         impoundFineDue={impoundFineDue}
         impoundReason={impoundReason || 'BLOCKING EXTENDED BUS STOP CURB'}
         hasRoadClearancePass={hasRoadClearancePass}
+        streetHeat={streetHeat}
+        drugCount={Object.values(drugInventory).reduce((s, n) => s + (n || 0), 0)}
+        onConfiscateAndSettle={onConfiscateAndSettle}
         onPayImpoundFine={(amount) => {
           const snap = gameStateRef.current;
           const bankBal = snap.bankBalanceNaira ?? 0;

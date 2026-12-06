@@ -41,6 +41,8 @@ const FILTER_OPTIONS: Array<{ id: MapFilterCategory; label: string; icon: string
   { id: 'PARK', label: 'Parks', icon: '🚍' },
   { id: 'BUS_STOP', label: 'Bus Stops', icon: '🚏' },
   { id: 'DEALERSHIP', label: 'Dealerships', icon: '🏪' },
+  { id: 'HOTEL', label: 'Hotels & Short-Let', icon: '🏨' },
+  { id: 'PORT', label: 'Apapa Port', icon: '⚓' },
   { id: 'NPC', label: 'Map Contacts', icon: '🧑🏾‍🤝‍🧑🏾' },
   { id: 'SHOP', label: 'Bokuaa, Yokoya & Shops', icon: '🍲' },
   { id: 'FUEL', label: 'Fuel', icon: '⛽' },
@@ -99,6 +101,18 @@ const CATEGORY_BADGE_META: Record<
     pinBg: 'bg-emerald-400 text-stone-950',
     pinBorder: 'border-emerald-200',
     badgeClass: 'bg-emerald-400/20 text-emerald-300 border-emerald-400/40',
+  },
+  PORT: {
+    label: 'Apapa Customs Port',
+    pinBg: 'bg-cyan-400 text-stone-950',
+    pinBorder: 'border-cyan-200',
+    badgeClass: 'bg-cyan-400/20 text-cyan-300 border-cyan-400/40',
+  },
+  HOTEL: {
+    label: 'Hotel & Short-Let',
+    pinBg: 'bg-pink-400 text-stone-950',
+    pinBorder: 'border-pink-200',
+    badgeClass: 'bg-pink-400/20 text-pink-300 border-pink-400/40',
   },
   LANDMARK: {
     label: 'Landmark',
@@ -542,6 +556,14 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.strokeStyle = 'rgba(248, 113, 113, 0.5)';
       ctx.fillRect(kkBox.x, kkBox.y, kkBox.w, kkBox.h);
       ctx.strokeRect(kkBox.x, kkBox.y, kkBox.w, kkBox.h);
+
+      // Apapa Wharf & Tin Can Customs Port (West -X at z=4850)
+      const portBox = toBox(-122, 4806, -16, 4894);
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.22)';
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(portBox.x, portBox.y, portBox.w, portBox.h);
+      ctx.strokeRect(portBox.x, portBox.y, portBox.w, portBox.h);
 
       // 4. Small Street Districts (Grey Urban Backstreets from smallStreets.ts)
       SMALL_STREET_DISTRICTS.forEach((d) => {

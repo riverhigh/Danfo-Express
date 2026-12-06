@@ -1,4 +1,5 @@
-import { Bus, ShiftConfig, TripTimeMode, PassengerArchetype, LagosDestination, DeliveryJob, JunctionStop, HouseTierId } from '../types/game';
+import { Bus, BusModelId, ShiftConfig, TripTimeMode, PassengerArchetype, LagosDestination, DeliveryJob, JunctionStop, HouseTierId } from '../types/game';
+import { LEGACY_39_METADATA, NEW_61_VEHICLES } from './vehicleCatalog100';
 
 export const BUS_PRESETS: Record<string, Bus> = {
   RUSTIC_VAN: {
@@ -1096,7 +1097,59 @@ export const BUS_PRESETS: Record<string, Bus> = {
     isEngineRunning: false,
     doorState: 'CLOSED',
   },
+  ...(Object.fromEntries(
+    NEW_61_VEHICLES.map((v) => [
+      v.id,
+      {
+        id: v.id,
+        name: v.name,
+        speed: 0,
+        maxSpeed: v.speed,
+        acceleration: Math.round(28 + v.acceleration * 42),
+        handling: v.handling,
+        heat: 4,
+        maxHeat: 100,
+        heatDissipationRate: v.isElectric ? 11.2 : 8.5,
+        brakeHealth: 100,
+        durability: v.maxDurability,
+        maxDurability: v.maxDurability,
+        capacity: v.capacity,
+        passengers: [],
+        upgrades: {
+          dualRadiatorFan: v.year >= 2018,
+          heavyBullBar: v.category === 'HEAVY' || v.category === 'PICKUP',
+          roofMegaSpeakers: false,
+          musicalHorn: false,
+          offroadSuspension: v.category === 'SUV' || v.category === 'PICKUP' || v.category === 'HEAVY',
+          customUnderglow: v.category === 'SUPERCAR' || v.category === 'ELECTRIC',
+        },
+        soundSystemVolume: v.hasAC ? 78 : 55,
+        fuelPercent: 100,
+        comfortMeter: v.hasAC ? 95 : 70,
+        turnSignal: 'OFF',
+        hazardLights: false,
+        wipersActive: false,
+        isEngineRunning: false,
+        doorState: 'CLOSED',
+        acActive: v.hasAC,
+        year: v.year,
+        hasAC: v.hasAC,
+        fuelLitersPer100km: v.fuelLitersPer100km,
+      },
+    ])
+  ) as Record<string, Bus>),
 };
+
+// Apply AC, year & fuel economy metadata onto legacy 39 presets too
+(Object.keys(BUS_PRESETS) as BusModelId[]).forEach((id) => {
+  const meta = LEGACY_39_METADATA[id];
+  if (meta && BUS_PRESETS[id]) {
+    BUS_PRESETS[id].year = meta.year;
+    BUS_PRESETS[id].hasAC = meta.hasAC;
+    BUS_PRESETS[id].acActive = meta.hasAC;
+    BUS_PRESETS[id].fuelLitersPer100km = meta.fuelLitersPer100km;
+  }
+});
 
 export const DEFAULT_JUNCTIONS: JunctionStop[] = [
   {

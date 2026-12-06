@@ -8,6 +8,9 @@ import {
   Users,
   TrendingUp,
   Coins,
+  Ship,
+  Snowflake,
+  Fuel,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import {
@@ -318,9 +321,24 @@ export const Dealership: React.FC<DealershipProps> = ({
                           <h3 className="font-black text-white text-sm font-['Bungee'] truncate">
                             {vehicle.name}
                           </h3>
+                          {vehicle.year && (
+                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-stone-800 border border-stone-700 text-stone-300">
+                              {vehicle.year}
+                            </span>
+                          )}
                           <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300">
                             {vehicle.tag}
                           </span>
+                          {vehicle.importOnly && (
+                            <span className="text-[9px] font-mono font-black px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 flex items-center gap-0.5">
+                              <Ship className="w-2.5 h-2.5" /> IMPORT ONLY
+                            </span>
+                          )}
+                          {vehicle.outDriveTier === 'OUTDRIVE_X' && (
+                            <span className="text-[9px] font-mono font-black px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/50 text-purple-300">
+                              OUTDRIVE X
+                            </span>
+                          )}
                           {vehicle.isElectric && (
                             <span className="text-[9px] font-bold px-1.5 py-0.5 bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 rounded flex items-center gap-0.5">
                               <Zap className="w-2.5 h-2.5" /> EV
@@ -329,11 +347,25 @@ export const Dealership: React.FC<DealershipProps> = ({
                         </div>
                         <div className="flex items-center gap-3 mt-1 flex-wrap">
                           <span className="font-mono font-black text-sm text-amber-400 tabular-nums">
-                            {vehicle.price === 0 ? 'FREE STARTER' : `₦${vehicle.price.toLocaleString()}`}
+                            {vehicle.importOnly
+                              ? `Import ~₦${(vehicle.importPriceNaira || vehicle.price).toLocaleString()}`
+                              : vehicle.price === 0
+                                ? 'FREE STARTER'
+                                : `₦${vehicle.price.toLocaleString()}`}
                           </span>
                           <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
                             <Coins className="w-3 h-3" />
                             Rent: ₦{vehicle.weeklyRentalRate.toLocaleString()}/wk
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2.5 mt-1 text-[10px] font-mono text-stone-400 flex-wrap">
+                          <span className="flex items-center gap-1">
+                            <Snowflake className={`w-3 h-3 ${vehicle.hasAC !== false ? 'text-sky-400' : 'text-stone-600'}`} />
+                            {vehicle.hasAC !== false ? 'Factory AC' : 'No AC'}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Fuel className="w-3 h-3 text-amber-400" />
+                            {vehicle.isElectric ? '0 L/100km' : `${vehicle.fuelLitersPer100km ?? 11} L/100km`}
                           </span>
                         </div>
                         <div className="text-[11px] text-stone-400 mt-1 line-clamp-1">{vehicle.desc}</div>
@@ -374,6 +406,15 @@ export const Dealership: React.FC<DealershipProps> = ({
                         {isOwned ? (
                           <div className="w-full py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold text-center">
                             ✅ Already in your Garage — Drive or Rent Out for ₦{vehicle.weeklyRentalRate.toLocaleString()}/week!
+                          </div>
+                        ) : vehicle.importOnly ? (
+                          <div className="w-full p-3 rounded-xl bg-cyan-950/50 border border-cyan-400/50 text-cyan-200 text-xs text-center space-y-1">
+                            <div className="font-black font-['Bungee'] text-cyan-300 text-[11px] flex items-center justify-center gap-1.5">
+                              <Ship className="w-4 h-4" /> IMPORT ONLY VEHICLE
+                            </div>
+                            <p className="text-[11px] text-stone-300">
+                              Not sold in local showrooms. Open the <strong>Car Import</strong> app on your Phone to ship clean or accidented salvage &amp; clear at Apapa Wharf!
+                            </p>
                           </div>
                         ) : (
                           <button
