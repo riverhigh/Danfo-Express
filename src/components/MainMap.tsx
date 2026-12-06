@@ -40,7 +40,7 @@ const FILTER_OPTIONS: Array<{ id: MapFilterCategory; label: string; icon: string
   { id: 'ALL', label: 'All', icon: '🗺️' },
   { id: 'PARK', label: 'Parks', icon: '🚍' },
   { id: 'BUS_STOP', label: 'Bus Stops', icon: '🚏' },
-  { id: 'SHOP', label: 'Bokuaa & Shops', icon: '🛒' },
+  { id: 'SHOP', label: 'Bokuaa, Yokoya & Shops', icon: '🍲' },
   { id: 'FUEL', label: 'Fuel', icon: '⛽' },
   { id: 'MECHANIC', label: 'Mechanic', icon: '🔧' },
   { id: 'SAFEHOUSE', label: 'Safehouse', icon: '🏠' },
@@ -75,7 +75,7 @@ const CATEGORY_BADGE_META: Record<
     badgeClass: 'bg-violet-400/20 text-violet-300 border-violet-400/40',
   },
   SHOP: {
-    label: 'Bokuaa & Shops',
+    label: 'Bokuaa, Yokoya & Shops',
     pinBg: 'bg-yellow-400 text-blue-950',
     pinBorder: 'border-blue-500',
     badgeClass: 'bg-yellow-400/20 text-yellow-300 border-blue-400/60',
@@ -188,7 +188,7 @@ export const MainMap: React.FC<MainMapProps> = ({
     }
     setCamera({
       centerX: playerX + 12,
-      centerZ: Math.max(250, Math.min(5450, playerZ + 380)),
+      centerZ: Math.max(250, Math.min(9250, playerZ + 380)),
       zoom: 0.28,
     });
   }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -456,15 +456,15 @@ export const MainMap: React.FC<MainMapProps> = ({
         }
       }
 
-      // 3. Deep Blue Lagos Lagoon (#0B2545) + Shoreline + Makoko + Lagos Island Landmass
+      // 3. Deep Blue Lagos Lagoon (#0B2545) + Atlantic Ocean + Makoko + Expanded Island Peninsula
       const lagTL = toScreen(24, 1980);
-      const lagBR = toScreen(480, 6350);
+      const lagBR = toScreen(520, 9950);
       ctx.fillStyle = '#0B2545';
       ctx.fillRect(lagTL.x, lagTL.y, lagBR.x - lagTL.x, lagBR.y - lagTL.y);
 
-      // Southern Lagos Creek / Harbour water south of Mainland
-      const southSeaTL = toScreen(-280, 5440);
-      const southSeaBR = toScreen(480, 6350);
+      // Southern Lagos Creek / Atlantic Harbour south of Mainland
+      const southSeaTL = toScreen(-320, 5440);
+      const southSeaBR = toScreen(520, 9950);
       ctx.fillStyle = '#0B2545';
       ctx.fillRect(
         southSeaTL.x,
@@ -510,9 +510,9 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fillRect(mkTL.x, mkTL.y, mkBR.x - mkTL.x, mkBR.y - mkTL.y);
       ctx.strokeRect(mkTL.x, mkTL.y, mkBR.x - mkTL.x, mkBR.y - mkTL.y);
 
-      // Lagos Island Polygon (Adeniji Adele, CMS Marina, Obalende, VI)
-      const islTL = toScreen(68, 5480);
-      const islBR = toScreen(175, 5975);
+      // Lagos Island, Marina, TBS & Victoria Island – Lekki – Ajah Corridor Landmass
+      const islTL = toScreen(60, 5480);
+      const islBR = toScreen(185, 9560);
       ctx.fillStyle = '#182232';
       ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
       ctx.lineWidth = 1.5;
@@ -630,12 +630,15 @@ export const MainMap: React.FC<MainMapProps> = ({
         });
       }
 
-      // 7. District Watermark Labels (Mainland / Ikeja / Oshodi / Yaba / Island)
+      // 7. District Watermark Labels (Mainland / Ikeja / Oshodi / Yaba / Island / Lekki / Ajah)
       const districtLabels = [
         { x: -75, z: 420, text: 'IKEJA / AGEGE' },
         { x: -75, z: 1850, text: 'OSHODI HUB' },
         { x: -75, z: 3650, text: 'YABA / SURULERE' },
-        { x: 118, z: 5740, text: 'LAGOS ISLAND' },
+        { x: 118, z: 5820, text: 'LAGOS ISLAND / TBS' },
+        { x: 118, z: 6600, text: 'VICTORIA ISLAND' },
+        { x: 118, z: 7750, text: 'LEKKI PHASE 1' },
+        { x: 118, z: 8950, text: 'CHEVRON / AJAH' },
       ];
       ctx.fillStyle = 'rgba(203, 213, 225, 0.28)';
       ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
@@ -758,7 +761,7 @@ export const MainMap: React.FC<MainMapProps> = ({
   const handleRecenter = () => {
     setCamera({
       centerX: playerX + 12,
-      centerZ: Math.max(200, Math.min(5500, playerZ + 220)),
+      centerZ: Math.max(200, Math.min(9250, playerZ + 220)),
       zoom: 0.36,
     });
   };

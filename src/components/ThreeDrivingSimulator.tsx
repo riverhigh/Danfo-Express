@@ -2525,9 +2525,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     return () => window.clearTimeout(timer);
   }, [towRequest, addFeedMessage, onTowComplete, onUpdateSave, setGameState, triggerCashToast]);
 
-  // Bokuaa & Roadside Shop Purchase (supports Pocket Cash + Bank Balance fallback, Eat Now or Bag)
+  // Bokuaa, Yokoya Bukka & Roadside Shop Purchase (supports Pocket Cash + Bank Balance fallback, Eat Now or Bag)
   const handleBuyShopItem = (
-    item: { id: string; name: string; price: number; icon: string; description: string; category: any },
+    item: {
+      id: string;
+      name: string;
+      price: number;
+      icon: string;
+      description: string;
+      category: any;
+      hunger?: number;
+      energy?: number;
+      fun?: number;
+    },
     consumeImmediately: boolean = false
   ) => {
     const snap = gameStateRef.current;
@@ -2546,12 +2556,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
     const currNeeds = snap.needs || { hunger: 100, energy: 100, fun: 100, social: 100, hygiene: 100, bladder: 100 };
     const shouldEatNow = consumeImmediately && (item.category === 'MEAL' || item.category === 'GROCERY');
+    const hungerGain = item.hunger ?? (item.category === 'MEAL' ? 42 : 35);
+    const energyGain = item.energy ?? (item.category === 'MEAL' ? 22 : 14);
+    const funGain = item.fun ?? 10;
     const nextNeeds = shouldEatNow
       ? {
           ...currNeeds,
-          hunger: Math.min(100, currNeeds.hunger + (item.category === 'MEAL' ? 42 : 35)),
-          energy: Math.min(100, currNeeds.energy + (item.category === 'MEAL' ? 22 : 14)),
-          fun: Math.min(100, currNeeds.fun + 10),
+          hunger: Math.min(100, currNeeds.hunger + hungerGain),
+          energy: Math.min(100, currNeeds.energy + energyGain),
+          fun: Math.min(100, currNeeds.fun + funGain),
         }
       : currNeeds;
 
@@ -3769,17 +3782,41 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      const onTmbCorridor = sim.laneOffset > 22 && sim.distanceTraveled >= 2000 && sim.distanceTraveled <= 5960;
-      const upcomingIdx = juncs.findIndex((j) => {
-        if (j.isOffCorridor) {
-          const isBridgeStop = (j.xOffsetMeters || 0) > 22;
-          if (isBridgeStop) {
-            return onTmbCorridor && j.distanceMarkerMeters > sim.distanceTraveled - 20;
+      const onTmbCorridor = sim.laneOffset > 22 && sim.distanceTraveled >= 2000 && sim.distanceTraveled <= 9600;
+      const isHeadingNorthboundNow = Math.cos(sim.headingYaw) < -0.15;
+      let upcomingIdx = -1;
+      if (nearJunc) {
+        upcomingIdx = juncs.findIndex((j) => j.uid === nearJunc!.uid);
+      } else {
+        let bestStopDist = Infinity;
+        for (let ji = 0; ji < juncs.length; ji++) {
+          const j = juncs[ji];
+          if (j.isOffCorridor) {
+            const isBridgeOrIsland = (j.xOffsetMeters || 0) > 22;
+            if (isBridgeOrIsland) {
+              if (!onTmbCorridor) continue;
+              const dz = isHeadingNorthboundNow
+                ? sim.distanceTraveled - j.distanceMarkerMeters
+                : j.distanceMarkerMeters - sim.distanceTraveled;
+              if (dz > -20 && dz < bestStopDist) {
+                bestStopDist = dz;
+                upcomingIdx = ji;
+              }
+            } else if (sim.laneOffset < -22 && Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= 130) {
+              upcomingIdx = ji;
+              break;
+            }
+          } else if (!onTmbCorridor) {
+            const dz = isHeadingNorthboundNow
+              ? sim.distanceTraveled - j.distanceMarkerMeters
+              : j.distanceMarkerMeters - sim.distanceTraveled;
+            if (dz > -16 && dz < bestStopDist) {
+              bestStopDist = dz;
+              upcomingIdx = ji;
+            }
           }
-          return sim.laneOffset < -22 && Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= 130;
         }
-        return !onTmbCorridor && j.distanceMarkerMeters > sim.distanceTraveled - 16;
-      });
+      }
       if (upcomingIdx !== -1 && upcomingIdx !== sim.activeJunctionIndex) {
         sim.activeJunctionIndex = upcomingIdx;
       }
@@ -4144,31 +4181,60 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               const busCapacity = currentGameState.bus.capacity || 14;
               const seatsUsed = remainingPassengers.length;
               let remainingWaiting = activeJ.waitingPassengersCount;
-              const currJIdx = currentGameState.junctions.findIndex((j) => j.uid === activeJ.uid);
-              const regularDownstream = currentGameState.junctions
-                .slice(currJIdx + 1)
-                .filter((j) => !j.isOffCorridor);
-              const islandBridgeStops = currentGameState.junctions.filter(
+              const isHeadingNorthNow = Math.cos(sim.headingYaw) < -0.15;
+              const allStops = currentGameState.junctions || [];
+              const islandBridgeStops = allStops.filter(
                 (j) =>
+                  (j.isOffCorridor && (j.xOffsetMeters || 0) > 22) ||
                   j.uid === 'bustop-tmb-obalende' ||
                   j.uid === 'bustop-tmb-vi-falomo' ||
                   j.uid === 'bustop-55-adeniji-adele' ||
                   j.uid === 'bustop-20-costain-cms'
               );
-              const mainlandReturnStops = currentGameState.junctions.filter(
-                (j) =>
-                  !j.isOffCorridor &&
-                  j.distanceMarkerMeters >= 380 &&
-                  j.distanceMarkerMeters <= 3200
-              );
-              const isIslandStop =
+              const isIslandStop = Boolean(
+                (activeJ.isOffCorridor && (activeJ.xOffsetMeters || 0) > 22) ||
                 activeJ.uid === 'bustop-tmb-obalende' ||
                 activeJ.uid === 'bustop-tmb-vi-falomo' ||
                 activeJ.uid === 'bustop-55-adeniji-adele' ||
-                activeJ.uid === 'bustop-20-costain-cms';
+                activeJ.uid === 'bustop-20-costain-cms'
+              );
+              const mainlandStops = allStops.filter((j) => !j.isOffCorridor && j.uid !== activeJ.uid);
+              const directionalMainland = mainlandStops
+                .filter((j) =>
+                  isHeadingNorthNow
+                    ? j.distanceMarkerMeters < activeJ.distanceMarkerMeters - 30
+                    : j.distanceMarkerMeters > activeJ.distanceMarkerMeters + 30
+                )
+                .sort((a, b) =>
+                  isHeadingNorthNow
+                    ? b.distanceMarkerMeters - a.distanceMarkerMeters
+                    : a.distanceMarkerMeters - b.distanceMarkerMeters
+                );
+              const regularDownstream =
+                directionalMainland.length > 0
+                  ? directionalMainland
+                  : mainlandStops.filter((j) => Math.abs(j.distanceMarkerMeters - activeJ.distanceMarkerMeters) > 40);
+              const directionalIsland = islandBridgeStops
+                .filter(
+                  (j) =>
+                    j.uid !== activeJ.uid &&
+                    (isHeadingNorthNow
+                      ? j.distanceMarkerMeters < activeJ.distanceMarkerMeters - 30
+                      : j.distanceMarkerMeters > activeJ.distanceMarkerMeters + 30)
+                )
+                .sort((a, b) =>
+                  isHeadingNorthNow
+                    ? b.distanceMarkerMeters - a.distanceMarkerMeters
+                    : a.distanceMarkerMeters - b.distanceMarkerMeters
+                );
+              const mainlandReturnStops = mainlandStops.filter(
+                (j) => j.distanceMarkerMeters >= 380 && j.distanceMarkerMeters <= 3800
+              );
               const downstreamStops = isIslandStop
                 ? [
-                    ...islandBridgeStops.filter((j) => j.uid !== activeJ.uid),
+                    ...(directionalIsland.length > 0
+                      ? directionalIsland
+                      : islandBridgeStops.filter((j) => j.uid !== activeJ.uid)),
                     ...mainlandReturnStops,
                   ]
                 : regularDownstream;
@@ -4246,10 +4312,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                   let targetStop = downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))];
                   // Mainland stops spawn high-fare Island commuters bound across Third Mainland Bridge
-                  const islandChance = rushHourModeRef.current === 'MORNING_ISLAND' ? 0.45 : 0.35;
+                  const islandChance = rushHourModeRef.current === 'MORNING_ISLAND' ? 0.45 : 0.32;
                   if (
                     !isKekeNow &&
                     !isIslandStop &&
+                    !isHeadingNorthNow &&
                     activeJ.distanceMarkerMeters <= 5250 &&
                     islandBridgeStops.length > 0 &&
                     Math.random() < islandChance
@@ -4259,11 +4326,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     targetStop = downstreamStops[Math.floor(Math.random() * downstreamStops.length)];
                   }
 
-                  const isCrossBridgeRoute =
+                  const isCrossBridgeRoute = Boolean(
+                    (targetStop.isOffCorridor && (targetStop.xOffsetMeters || 0) > 22) ||
                     targetStop.uid.startsWith('bustop-tmb-') ||
                     isIslandStop ||
                     targetStop.uid === 'bustop-55-adeniji-adele' ||
-                    targetStop.uid === 'bustop-20-costain-cms';
+                    targetStop.uid === 'bustop-20-costain-cms'
+                  );
                   const distGapMeters = Math.abs(targetStop.distanceMarkerMeters - activeJ.distanceMarkerMeters);
                   const associationBase = getAssociationStopFare(activeJ, targetStop);
                   const longHaulBase = isCrossBridgeRoute
@@ -6927,54 +6996,62 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           })()}
 
-          {/* Bokuaa Supermarket & Roadside Shop Pull-over */}
-          {activeShop && (
-            <div
-              className={`w-full rounded-2xl px-3 py-2 shadow-2xl flex items-center gap-2.5 pointer-events-auto border-2 ${
-                activeShop.brand === 'BOKUAA'
-                  ? 'bg-blue-950/95 border-yellow-400'
-                  : 'bg-stone-950/95 border-amber-400'
-              }`}
-            >
-              <Store
-                className={`w-5 h-5 shrink-0 ${
-                  activeShop.brand === 'BOKUAA' ? 'text-yellow-400' : 'text-amber-400'
-                }`}
-              />
-              <div className="flex-1 min-w-0">
-                <div
-                  className={`text-[9px] font-mono font-black truncate ${
-                    activeShop.brand === 'BOKUAA' ? 'text-yellow-300' : 'text-amber-400'
-                  }`}
-                >
-                  {activeShop.brand === 'BOKUAA' ? '🛒 ' : ''}
-                  {activeShop.name}
-                </div>
-                <div className="flex flex-wrap gap-1 mt-1">
-                  {activeShop.items.slice(0, 3).map((item) => (
-                    <button
-                      key={item.id}
-                      onClick={() => handleBuyShopItem(item, item.category === 'MEAL' || item.category === 'GROCERY')}
-                      className="px-1.5 py-0.5 bg-stone-900/90 hover:bg-stone-800 border border-stone-700 rounded-lg text-[9px] text-white active:scale-95 cursor-pointer"
-                      title={`Buy & Eat ${item.name}`}
-                    >
-                      {item.icon} <span className="text-amber-400">₦{item.price.toLocaleString()}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedShopModal(activeShop)}
-                className={`px-2.5 py-1.5 font-black text-[9px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 cursor-pointer ${
-                  activeShop.brand === 'BOKUAA'
-                    ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950'
-                    : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+          {/* Bokuaa Supermarket, Yokoya Bukka & Roadside Shop Pull-over */}
+          {activeShop && (() => {
+            const isBokuaaBanner = activeShop.brand === 'BOKUAA';
+            const isYokoyaBanner = activeShop.brand === 'YOKOYA' || activeShop.category === 'BUKKA';
+            return (
+              <div
+                className={`w-full rounded-2xl px-3 py-2 shadow-2xl flex items-center gap-2.5 pointer-events-auto border-2 ${
+                  isBokuaaBanner
+                    ? 'bg-blue-950/95 border-yellow-400'
+                    : isYokoyaBanner
+                    ? 'bg-orange-950/95 border-orange-400'
+                    : 'bg-stone-950/95 border-amber-400'
                 }`}
               >
-                SHOP
-              </button>
-            </div>
-          )}
+                <Store
+                  className={`w-5 h-5 shrink-0 ${
+                    isBokuaaBanner ? 'text-yellow-400' : isYokoyaBanner ? 'text-orange-300' : 'text-amber-400'
+                  }`}
+                />
+                <div className="flex-1 min-w-0">
+                  <div
+                    className={`text-[9px] font-mono font-black truncate ${
+                      isBokuaaBanner ? 'text-yellow-300' : isYokoyaBanner ? 'text-orange-200' : 'text-amber-400'
+                    }`}
+                  >
+                    {isBokuaaBanner ? '🛒 ' : isYokoyaBanner ? '🍲 ' : ''}
+                    {activeShop.name}
+                  </div>
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {activeShop.items.slice(0, 3).map((item) => (
+                      <button
+                        key={item.id}
+                        onClick={() => handleBuyShopItem(item, item.category === 'MEAL' || item.category === 'GROCERY')}
+                        className="px-1.5 py-0.5 bg-stone-900/90 hover:bg-stone-800 border border-stone-700 rounded-lg text-[9px] text-white active:scale-95 cursor-pointer"
+                        title={`Buy & Eat ${item.name}`}
+                      >
+                        {item.icon} <span className="text-amber-400">₦{item.price.toLocaleString()}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  onClick={() => setSelectedShopModal(activeShop)}
+                  className={`px-2.5 py-1.5 font-black text-[9px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 cursor-pointer ${
+                    isBokuaaBanner
+                      ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950'
+                      : isYokoyaBanner
+                      ? 'bg-orange-400 hover:bg-orange-300 text-stone-950'
+                      : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                  }`}
+                >
+                  {isYokoyaBanner ? 'DINE IN' : 'SHOP'}
+                </button>
+              </div>
+            );
+          })()}
 
           {/* Eko Zenith Bank Notification */}
           {Math.abs(currentDist - 950) <= 32 && !isSteppedDown && (
@@ -7029,7 +7106,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               className="px-6 py-3 bg-gradient-to-r from-sky-500 via-cyan-500 to-sky-400 hover:from-sky-400 hover:to-cyan-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(14,165,233,0.7)] border-2 border-white flex items-center gap-2.5 tracking-wide cursor-pointer"
             >
               <span>
-                🚽 USE MOBILE TOILET ({gameState.walletNaira >= (walkInteractTarget.data?.feeNaira ?? 200) ? `₦${walkInteractTarget.data?.feeNaira ?? 200}` : 'FREE'})
+                🚽 USE MOBILE TOILET ({gameState.walletNaira >= (walkInteractTarget.data?.feeNaira ?? 100) ? `₦${walkInteractTarget.data?.feeNaira ?? 100}` : 'FREE'})
               </span>
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
@@ -7170,11 +7247,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               className={`px-6 py-3 active:scale-95 font-black text-xs font-['Bungee'] rounded-2xl shadow-2xl border-2 flex items-center gap-2.5 tracking-wide cursor-pointer ${
                 walkInteractTarget.data?.brand === 'BOKUAA'
                   ? 'bg-gradient-to-r from-yellow-400 via-amber-400 to-blue-600 text-stone-950 border-yellow-200'
+                  : walkInteractTarget.data?.brand === 'YOKOYA' || walkInteractTarget.data?.category === 'BUKKA'
+                  ? 'bg-gradient-to-r from-orange-500 via-amber-400 to-emerald-600 text-stone-950 border-orange-100'
                   : 'bg-gradient-to-r from-amber-500 to-orange-500 text-stone-950 border-amber-200'
               }`}
             >
               <Store className="w-4 h-4 shrink-0" />
-              <span>SHOP AT {walkInteractTarget.name.toUpperCase()}</span>
+              <span>
+                {walkInteractTarget.data?.brand === 'YOKOYA' || walkInteractTarget.data?.category === 'BUKKA'
+                  ? `🍲 EAT SWALLOW AT ${walkInteractTarget.name.toUpperCase()}`
+                  : `SHOP AT ${walkInteractTarget.name.toUpperCase()}`}
+              </span>
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
@@ -8396,9 +8479,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         );
       })()}
 
-      {/* 🛒 Bokuaa Supermarket & Roadside Shop Modal */}
+      {/* 🛒 Bokuaa Supermarket, Yokoya Bukka Swallow Canteen & Roadside Shop Modal */}
       {selectedShopModal && (() => {
         const isBokuaa = selectedShopModal.brand === 'BOKUAA';
+        const isYokoya = selectedShopModal.brand === 'YOKOYA' || selectedShopModal.category === 'BUKKA';
         const totalAvail = gameState.walletNaira + (gameState.bankBalanceNaira ?? 0);
         return (
           <div
@@ -8409,6 +8493,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               className={`w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-4 border-2 ${
                 isBokuaa
                   ? 'bg-gradient-to-b from-blue-950 via-stone-950 to-stone-950 border-yellow-400'
+                  : isYokoya
+                  ? 'bg-gradient-to-b from-orange-950 via-stone-950 to-emerald-950/40 border-orange-400'
                   : 'bg-stone-900 border-amber-400/70'
               }`}
             >
@@ -8418,18 +8504,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     className={`w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shrink-0 border ${
                       isBokuaa
                         ? 'bg-yellow-400 border-blue-500 text-blue-950'
+                        : isYokoya
+                        ? 'bg-orange-500 border-yellow-300 text-white'
                         : 'bg-amber-500/20 border-amber-400/60'
                     }`}
                   >
-                    {isBokuaa ? '🛒' : '🏪'}
+                    {isBokuaa ? '🛒' : isYokoya ? '🍲' : '🏪'}
                   </div>
                   <div className="min-w-0">
                     <div
                       className={`text-[10px] font-mono font-black uppercase tracking-wider truncate ${
-                        isBokuaa ? 'text-yellow-300' : 'text-amber-300'
+                        isBokuaa ? 'text-yellow-300' : isYokoya ? 'text-orange-300' : 'text-amber-300'
                       }`}
                     >
-                      {isBokuaa ? 'BOKUAA DISCOUNT SUPERMARKET' : 'ROADSIDE PROVISION SHOP'}
+                      {isBokuaa
+                        ? 'BOKUAA DISCOUNT SUPERMARKET'
+                        : isYokoya
+                        ? `YOKOYA BUKKA • SWALLOW & ABULA (${selectedShopModal.stories === 2 ? '2-STORY' : '1-STORY'})`
+                        : 'ROADSIDE PROVISION SHOP'}
                     </div>
                     <h3 className="text-base font-black font-['Bungee'] text-white leading-tight truncate">
                       {selectedShopModal.name}
@@ -8488,11 +8580,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                               canAfford
                                 ? isBokuaa
                                   ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950'
+                                  : isYokoya
+                                  ? 'bg-orange-400 hover:bg-orange-300 text-stone-950'
                                   : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
                                 : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                             }`}
                           >
-                            BUY &amp; EAT NOW
+                            {isYokoya ? '🍲 EAT SWALLOW INSIDE' : 'BUY & EAT NOW'}
                           </button>
                         )}
                         <button
@@ -8505,7 +8599,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                               : 'bg-stone-900 text-stone-600 cursor-not-allowed'
                           }`}
                         >
-                          SAVE TO BAG
+                          {isYokoya ? 'PACK TAKEAWAY' : 'SAVE TO BAG'}
                         </button>
                       </div>
                     </div>

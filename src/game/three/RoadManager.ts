@@ -390,12 +390,14 @@ export class RoadManager {
       if (z >= 165 && z <= 255) return true; // NNPC Gas Station
       if (z >= 350 && z <= 415) return true; // House 0
       if (z >= 575 && z <= 625) return true; // Closed bridge ramp
+      if (z >= 715 && z <= 775) return true; // Yokoya Bukka 1 (Ikeja Underbridge)
       if (z >= 820 && z <= 890) return true; // Housing agency
       if (z >= 1125 && z <= 1195) return true; // Mechanic 1
       if (z >= 1560 && z <= 2155) return true; // Airport spur + BRT 1 + Oshodi market
-      if (z >= 2260 && z <= 2390) return true; // Mechanic 2 + House 1
+      if (z >= 2180 && z <= 2390) return true; // Yokoya Bukka 2 (Ilupeju) + Mechanic 2 + House 1
       if (z >= 2940 && z <= 3480) return true; // Yaba backstreet
       if (z >= 3570 && z <= 3630) return true; // House 3
+      if (z >= 4175 && z <= 4235) return true; // Yokoya Bukka 3 (Yaba Sabo)
       return false;
     } else {
       // Kirikiri Jail, Mechanic 0, Boutique, Lounge, Gas 1, Police HQ, Zenith Bank, Flat House, Custom Shop, Gas 2, Lagos Lagoon

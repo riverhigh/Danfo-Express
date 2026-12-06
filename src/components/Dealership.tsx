@@ -104,7 +104,7 @@ const VEHICLES: Vehicle[] = [
   {
     id: 'COROLLA_2007',
     name: '2007 Toyota Corolla',
-    subtitle: 'Out Drive / Uber Approved · Clean Tokunbo',
+    subtitle: 'Out Drive Approved · Clean Tokunbo',
     price: 9000000,
     type: 'CAR',
     icon: '🚘',
@@ -112,7 +112,7 @@ const VEHICLES: Vehicle[] = [
     maxSpeed: 178,
     handling: 5,
     fuelEfficiency: 4,
-    description: 'Outright purchase (Cash + Bank). Register in Out Drive Phone App to drive VIP Uber passengers for high-paying ₦4k–₦12k fares while renting your bus out weekly!',
+    description: 'Outright purchase (Cash + Bank). Register in the Out Drive Phone App to drive VIP passengers for high-paying ₦4k–₦12k fares while renting your bus out weekly!',
     color: 'from-slate-600 to-zinc-900',
   },
   {

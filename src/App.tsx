@@ -1726,7 +1726,7 @@ export default function App() {
       }));
       soundEngine.playUpgradeChime();
       addFeedMessage(
-        `🚘 LADIPO AUTO SALES: Bought & equipped ${vehicle.name}${targetId === 'COROLLA_2007' ? ' — open Out Drive app to register as an Uber Pro Driver!' : '!'}`
+        `🚘 LADIPO AUTO SALES: Bought & equipped ${vehicle.name}${targetId === 'COROLLA_2007' ? ' — open Out Drive app to register as an Out Drive Pro Driver!' : '!'}`
       );
     },
     [
@@ -1788,7 +1788,7 @@ export default function App() {
   const handleRegisterUber = useCallback(() => {
     const owned = saveData.ownedVehicles || ['KEKE_NAPEP'];
     if (!owned.includes('COROLLA_2007')) {
-      addFeedMessage('🔒 Own the ₦9,000,000 2007 Toyota Corolla at the Dealership first to register as an Uber Pro Driver!');
+      addFeedMessage('🔒 Own the ₦9,000,000 2007 Toyota Corolla at the Dealership first to register as an Out Drive Pro Driver!');
       return;
     }
     const baseBus = BUS_PRESETS.COROLLA_2007;
@@ -1814,7 +1814,7 @@ export default function App() {
     }));
     soundEngine.playUpgradeChime();
     addFeedMessage(
-      '🚘 UBER / OUT DRIVE PRO REGISTERED: 2007 Toyota Corolla active — earn ₦4,000–₦12,000 VIP fares!'
+      '🚘 OUT DRIVE PRO REGISTERED: 2007 Toyota Corolla active — earn ₦4,000–₦12,000 VIP fares!'
     );
   }, [saveData.ownedVehicles, saveData.busUpgrades, saveData.busDurability, updateSave, addFeedMessage]);
 

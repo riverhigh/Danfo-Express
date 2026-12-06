@@ -88,7 +88,46 @@ export type LagosDestination =
   | 'Obalende (3rd Mainland Exit)'
   | 'Victoria Island (Falomo / Eko Hotel)'
   | 'Lekki Phase 1 Toll Gate'
-  | 'CMS Marina Terminal';
+  | 'CMS Marina Terminal'
+  | 'MMIA Domestic Terminal'
+  | 'Ogba Bus Stop'
+  | 'Ogba Oke-Ira'
+  | 'Omole Phase 1'
+  | 'Alausa Secretariat'
+  | 'Oregun Bus Stop'
+  | 'Bariga / Akoka'
+  | 'Shomolu / Morocco'
+  | 'Orile Iganmu'
+  | 'Alaba / Festac Link'
+  | 'Ogudu / Ojota'
+  | 'Apongbon Underbridge'
+  | 'Balogun Market Marina'
+  | 'Tinubu Square'
+  | 'Tafawa Balewa Square (TBS)'
+  | 'Onikan Stadium'
+  | 'Kings College / Race Course'
+  | 'Sandgrouse Market'
+  | 'Sura / Simpson Bridge'
+  | 'Ikoyi / Awolowo Road'
+  | 'Bourdillon Gate Ikoyi'
+  | 'Glover Road / Ikoyi Club'
+  | 'Adeola Odeku Junction'
+  | 'Akin Adesola Waterfront'
+  | 'Ahmadu Bello Way / Eko Atlantic'
+  | 'Kuramo Waters / Bar Beach'
+  | 'Ligali Ayorinde Boulevard'
+  | 'Oniru Royal Estate Gate'
+  | 'Maroko / Landmark Junction'
+  | 'Admiralty Way Roundabout'
+  | 'Lekki Phase 1 Gate'
+  | 'Ikate Elegushi Junction'
+  | 'Chisco / Spar Lekki'
+  | 'Jakande Estate Junction'
+  | 'Igbo Efon Bus Stop'
+  | 'Agungi Express Stop'
+  | 'Osapa London Bus Stop'
+  | 'Chevron Drive / Conservation'
+  | 'Ajah Jubilee Bridge Terminal';
 
 export type WalkCameraMode = 'THIRD_PERSON' | 'ABOVE' | 'EYES';
 
@@ -383,6 +422,9 @@ export interface RoadsideShopItem {
   icon: string;
   description: string;
   category: 'GROCERY' | 'MEAL' | 'SPARE_PART' | 'GEAR';
+  hunger?: number;
+  energy?: number;
+  fun?: number;
 }
 
 export interface RoadsideShop {
@@ -392,8 +434,9 @@ export interface RoadsideShop {
   distanceMarkerMeters: number;
   xOffsetMeters?: number;
   side?: 'LEFT' | 'RIGHT';
-  brand?: 'BOKUAA' | 'ROADSIDE';
-  category: 'TECH' | 'FOOD' | 'AUTO_PARTS' | 'GROCERY' | 'SUPERMARKET';
+  brand?: 'BOKUAA' | 'ROADSIDE' | 'YOKOYA';
+  category: 'TECH' | 'FOOD' | 'AUTO_PARTS' | 'GROCERY' | 'SUPERMARKET' | 'BUKKA';
+  stories?: 1 | 2;
   items: RoadsideShopItem[];
 }
 

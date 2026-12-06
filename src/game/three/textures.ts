@@ -972,7 +972,7 @@ export function createMobileToiletSignTexture(): THREE.CanvasTexture {
 
   ctx.fillStyle = '#fef08a';
   ctx.font = 'bold 26px monospace';
-  ctx.fillText('CLEAN & FRESH · ₦200 USE', 256, 146, 480);
+  ctx.fillText('CLEAN & FRESH · ₦100 USE', 256, 146, 480);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

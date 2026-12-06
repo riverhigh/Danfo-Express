@@ -2142,7 +2142,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       outDriveTab === 'UBER' ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-300'
                     }`}
                   >
-                    🚘 Uber Driver
+                    🚘 Out Drive Pro
                   </button>
                   <button
                     onClick={() => setOutDriveTab('HIRE_BUS')}
@@ -2234,7 +2234,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           </span>
                         </div>
                         <p className="text-[11px] text-stone-300 leading-relaxed">
-                          Buy the <strong className="text-amber-300">₦9,000,000 2007 Toyota Corolla</strong> outright at Ladipo Dealership, register here as an Uber / Out Drive Pro driver, and earn high-value VIP fares (<strong className="text-emerald-400">₦4,000–₦12,000/trip</strong>) while your bus works for you!
+                          Buy the <strong className="text-amber-300">₦9,000,000 2007 Toyota Corolla</strong> outright at Ladipo Dealership, register here as an Out Drive Pro driver, and earn high-value VIP fares (<strong className="text-emerald-400">₦4,000–₦12,000/trip</strong>) while your bus works for you!
                         </p>
                       </div>
 
@@ -2251,11 +2251,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           }}
                           className="w-full py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer shadow-lg"
                         >
-                          ✅ REGISTER AS OUT DRIVE / UBER DRIVER
+                          ✅ REGISTER AS OUT DRIVE DRIVER
                         </button>
                       ) : (
                         <div className="p-3.5 bg-emerald-950/35 border border-emerald-500/50 rounded-xl space-y-2 text-xs font-mono">
-                          <div className="text-emerald-300 font-black">✅ UBER / OUT DRIVE PROFILE VERIFIED</div>
+                          <div className="text-emerald-300 font-black">✅ OUT DRIVE PRO PROFILE VERIFIED</div>
                           <div className="flex justify-between">
                             <span className="text-stone-400">VIP Trips Completed</span>
                             <span className="text-white font-bold">{uberTripsCompleted}</span>

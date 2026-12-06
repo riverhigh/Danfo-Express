@@ -178,19 +178,21 @@ export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
   },
   {
     id: 'island-adeniji-cms',
-    name: 'Adeniji Adele – CMS Marina Waterfront',
+    name: 'Adeniji Adele – Marina – TBS – Onikan Loop',
     kind: 'ISLAND_ROAD',
     widthMeters: 22,
     points: [
       { x: 96, z: 5500 },
       { x: 128, z: 5625 },
-      { x: 142, z: 5765 },
-      { x: 120, z: 5860 },
+      { x: 143, z: 5690 },
+      { x: 143, z: 6280 },
+      { x: 128, z: 6355 },
+      { x: 88, z: 6355 },
     ],
   },
   {
     id: 'island-obalende-vi',
-    name: 'Obalende – Falomo Bridge – Victoria Island Loop',
+    name: 'Obalende – Falomo – Ikoyi – VI Link',
     kind: 'ISLAND_ROAD',
     widthMeters: 22,
     points: [
@@ -198,9 +200,20 @@ export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
       { x: 98.5, z: 5660 },
       { x: 88, z: 5760 },
       { x: 115.5, z: 5860 },
-      { x: 96, z: 5918 },
-      { x: 84, z: 5820 },
-      { x: 88, z: 5500 },
+      { x: 88, z: 5940 },
+    ],
+  },
+  {
+    id: 'island-vi-lekki-ajah',
+    name: 'Victoria Island – Lekki – Chevron – Ajah Expressway',
+    kind: 'EXPRESSWAY',
+    widthMeters: 28,
+    points: [
+      { x: 88, z: 5940 },
+      { x: 88, z: 9420 },
+      { x: 108, z: 9420 },
+      { x: 108, z: 9360 },
+      { x: 88, z: 9360 },
     ],
   },
   {
@@ -237,25 +250,39 @@ export function getDistrictForJunction(j: JunctionStop): {
   if (j.uid.includes('airport')) {
     return { district: 'MMIA Airport • Ikeja', areaGroup: 'AIRPORT' };
   }
-  if (z >= 5500) {
-    return { district: 'Lagos Island', areaGroup: 'ISLAND' };
+  if (z >= 8000) {
+    return { district: 'Chevron / Ajah • Island', areaGroup: 'ISLAND' };
   }
-  if (z < 1100) {
+  if (z >= 6850) {
+    return { district: 'Lekki Phase 1 • Island', areaGroup: 'ISLAND' };
+  }
+  if (z >= 5960) {
+    return j.xOffsetMeters && j.xOffsetMeters > 118
+      ? { district: 'TBS / Marina • Lagos Island', areaGroup: 'ISLAND' }
+      : { district: 'Victoria Island / Ikoyi', areaGroup: 'ISLAND' };
+  }
+  if (z >= 5500) {
+    return { district: 'Lagos Island / Marina', areaGroup: 'ISLAND' };
+  }
+  if (z < 520) {
+    return { district: 'Agege / Mangoro • Mainland', areaGroup: 'MAINLAND' };
+  }
+  if (z < 1400) {
     return { district: 'Ikeja • Mainland', areaGroup: 'MAINLAND' };
   }
-  if (z < 2000) {
+  if (z < 2050) {
     return { district: 'Oshodi • Mainland', areaGroup: 'MAINLAND' };
   }
-  if (z < 2900) {
-    return { district: 'Maryland / Anthony • Mainland', areaGroup: 'MAINLAND' };
+  if (z < 2960) {
+    return { district: 'Maryland / Ojota / Ketu • Mainland', areaGroup: 'MAINLAND' };
   }
-  if (z < 3800) {
-    return { district: 'Obanikoro / Palmgrove • Mainland', areaGroup: 'MAINLAND' };
+  if (z < 3850) {
+    return { district: 'Obanikoro / Palmgrove / Mushin • Mainland', areaGroup: 'MAINLAND' };
   }
-  if (z < 4600) {
+  if (z < 4650) {
     return { district: 'Yaba / Ojuelegba • Mainland', areaGroup: 'MAINLAND' };
   }
-  return { district: 'Surulere / Costain • Mainland', areaGroup: 'MAINLAND' };
+  return { district: 'Surulere / Costain / Mile 2 • Mainland', areaGroup: 'MAINLAND' };
 }
 
 function makeShortStopLabel(name: string): string {
@@ -539,21 +566,24 @@ export function buildLagosMapPins(params?: {
   // 6. Bokuaa Supermarkets (8 Yellow & Blue stores) & Roadside Shops
   DEFAULT_ROADSIDE_SHOPS.forEach((shop) => {
     const isBokuaa = shop.brand === 'BOKUAA' || shop.category === 'SUPERMARKET';
+    const isYokoya = shop.brand === 'YOKOYA' || shop.category === 'BUKKA';
     pins.push({
       id: `shop-${shop.id}`,
       name: shop.name,
-      shortLabel: isBokuaa ? 'Bokuaa Mart' : shop.name.split(' ')[0],
+      shortLabel: isYokoya ? 'Yokoya Bukka' : isBokuaa ? 'Bokuaa Mart' : shop.name.split(' ')[0],
       district: `${shop.locationName} • ${shop.distanceMarkerMeters >= 5500 ? 'Lagos Island' : 'Mainland'}`,
       areaGroup: shop.distanceMarkerMeters >= 5500 ? 'ISLAND' : 'MAINLAND',
       category: 'SHOP',
       x: shop.xOffsetMeters ?? (shop.side === 'LEFT' ? 20.5 : -20.5),
       z: shop.distanceMarkerMeters,
-      icon: isBokuaa ? '🛒' : shop.category === 'AUTO_PARTS' ? '⚙️' : shop.category === 'TECH' ? '🔌' : '🏪',
-      description: isBokuaa
-        ? 'Yellow & Blue Bokuaa Supermarket — Hot Agege bread, sliced loaves, groceries & meals!'
-        : `${shop.locationName} roadside store`,
-      priority: isBokuaa ? 76 : 58,
-      landmarkTag: isBokuaa ? 'BOKUAA' : 'SHOP',
+      icon: isYokoya ? '🍲' : isBokuaa ? '🛒' : shop.category === 'AUTO_PARTS' ? '⚙️' : shop.category === 'TECH' ? '🔌' : '🏪',
+      description: isYokoya
+        ? `${shop.stories === 2 ? '2-Story' : '1-Story'} Yokoya Bukka Canteen — Walk inside for hot Amala & Ewedu, Pounded Yam & Egusi, Eba & Zobo!`
+        : isBokuaa
+          ? 'Yellow & Blue Bokuaa Supermarket — Hot Agege bread, sliced loaves, groceries & meals!'
+          : `${shop.locationName} roadside store`,
+      priority: isYokoya ? 82 : isBokuaa ? 76 : 58,
+      landmarkTag: isYokoya ? 'YOKOYA' : isBokuaa ? 'BOKUAA' : 'SHOP',
     });
   });
 
@@ -595,14 +625,21 @@ export function computeLagosRoutePath(
       pts.push({ x: 88, z: bridgeExitZ });
     }
     if (targetZ > 5500) {
-      if (targetX >= 120) {
+      if (targetZ <= 6380 && targetX >= 120) {
         pts.push({ x: 128, z: 5625 });
+        pts.push({ x: 143, z: Math.min(targetZ, 6350) });
       } else {
-        pts.push({ x: 98.5, z: 5660 });
+        pts.push({ x: 88, z: Math.min(targetZ, 5940) });
+        if (targetZ > 5940) {
+          pts.push({ x: 88, z: targetZ });
+        }
       }
     }
   } else if (startOnIslandOrBridge && !targetOnIslandOrBridge) {
     // Island/Bridge -> Northbound TMB -> Oworonshoki -> Expressway -> Mainland target
+    if (startZ > 5940) {
+      pts.push({ x: 92, z: 5940 });
+    }
     if (startZ > 5500) {
       pts.push({ x: 94, z: 5500 });
     }
@@ -613,8 +650,20 @@ export function computeLagosRoutePath(
     // Both on Bridge / Island corridor
     if (startZ < 5500 && targetZ > 5500) {
       pts.push({ x: 88, z: 5500 });
+      if (targetZ > 5940 && targetX < 120) {
+        pts.push({ x: 88, z: 5940 });
+      }
     } else if (startZ > 5500 && targetZ < 5500) {
+      if (startZ > 5940) pts.push({ x: 92, z: 5940 });
       pts.push({ x: 92, z: 5500 });
+    } else if (startZ >= 5500 && targetZ >= 5500) {
+      if (startX > 120 && targetX < 118 && targetZ > 6380) {
+        pts.push({ x: 143, z: 6355 });
+        pts.push({ x: 88, z: 6355 });
+      } else if (startX < 118 && startZ > 6380 && targetX > 120 && targetZ <= 6380) {
+        pts.push({ x: 88, z: 6355 });
+        pts.push({ x: 143, z: 6355 });
+      }
     }
   } else {
     // Both on Mainland
@@ -666,6 +715,7 @@ export function buildLiveTrafficSegments(isNightTrip?: boolean, worldMinutes?: n
       { id: 'tr-3', label: 'Ikorodu / Yaba', points: [{ x: 0, z: 2050 }, { x: 0, z: 4500 }], level: 'CLEAR' },
       { id: 'tr-4', label: 'Ojuelegba – Costain', points: [{ x: 0, z: 4500 }, { x: 0, z: 5380 }], level: 'CLEAR' },
       { id: 'tr-5', label: 'Third Mainland Bridge', points: [{ x: 88, z: 2150 }, { x: 88, z: 5500 }], level: 'CLEAR' },
+      { id: 'tr-6', label: 'VI – Lekki – Ajah Express', points: [{ x: 88, z: 5940 }, { x: 88, z: 9380 }], level: 'CLEAR' },
     ];
   }
 
@@ -713,9 +763,15 @@ export function buildLiveTrafficSegments(isNightTrip?: boolean, worldMinutes?: n
     },
     {
       id: 'tr-island',
-      label: 'Obalende – VI Loop',
-      points: [{ x: 98.5, z: 5660 }, { x: 115.5, z: 5860 }],
-      level: isMorningRush || isEveningRush ? 'MODERATE' : 'CLEAR',
+      label: 'Obalende – VI – Admiralty',
+      points: [{ x: 88, z: 5660 }, { x: 88, z: 7550 }],
+      level: isMorningRush || isEveningRush ? 'HEAVY' : 'MODERATE',
+    },
+    {
+      id: 'tr-lekki-ajah',
+      label: 'Lekki Phase 1 – Chevron – Ajah',
+      points: [{ x: 88, z: 7550 }, { x: 88, z: 9380 }],
+      level: isEveningRush ? 'MODERATE' : 'CLEAR',
     },
   ];
 }
