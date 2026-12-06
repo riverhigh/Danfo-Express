@@ -2399,9 +2399,9 @@ export class ThreeDrivingEngine {
       const ctx = c.getContext('2d');
       if (ctx) {
         const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-        g.addColorStop(0, 'rgba(255, 244, 214, 0.30)');
-        g.addColorStop(0.45, 'rgba(253, 218, 130, 0.12)');
-        g.addColorStop(0.8, 'rgba(245, 180, 60, 0.03)');
+        g.addColorStop(0, 'rgba(255, 240, 198, 0.72)');
+        g.addColorStop(0.42, 'rgba(253, 214, 118, 0.34)');
+        g.addColorStop(0.78, 'rgba(245, 178, 56, 0.09)');
         g.addColorStop(1, 'rgba(245, 158, 11, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, 128, 128);
@@ -2412,7 +2412,7 @@ export class ThreeDrivingEngine {
       this.roadLampPoolMat = new THREE.MeshBasicMaterial({
         map: this.roadLampPoolTex,
         transparent: true,
-        opacity: 0.15,
+        opacity: 0.38,
         depthWrite: false,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
@@ -2450,8 +2450,8 @@ export class ThreeDrivingEngine {
       this.nightRoadLampBulbMats.push(
         new THREE.MeshStandardMaterial({
           color: 0xfef9c3,
-          emissive: 0xfbbf24,
-          emissiveIntensity: this.isNightMode ? 2.8 : 0.25,
+          emissive: 0xfde68a,
+          emissiveIntensity: this.isNightMode ? 3.8 : 0.25,
           roughness: 0.2,
         })
       );
@@ -2675,8 +2675,8 @@ export class ThreeDrivingEngine {
     this.streetLampPointLights = [];
     const lampPoolCount = this.isAndroid || this.isSoftwareGl ? 3 : 8;
     for (let i = 0; i < lampPoolCount; i++) {
-      const sl = new THREE.PointLight(0xffdfb0, 0, 38, 1.55);
-      sl.position.set(0, 10.6, 0);
+      const sl = new THREE.PointLight(0xffdca8, 0, 52, 1.15);
+      sl.position.set(0, 9.4, 0);
       this.scene.add(sl);
       this.streetLampPointLights.push(sl);
     }
@@ -2779,13 +2779,13 @@ export class ThreeDrivingEngine {
       });
       this.applyPoliceVisibility();
       if (this.bridgeMedianLightBulbMat) {
-        this.bridgeMedianLightBulbMat.emissiveIntensity = 2.6;
+        this.bridgeMedianLightBulbMat.emissiveIntensity = 3.4;
       }
       if (this.makokoLanternMat) {
-        this.makokoLanternMat.emissiveIntensity = 2.0;
+        this.makokoLanternMat.emissiveIntensity = 2.6;
       }
       for (let i = 0; i < this.nightRoadLampBulbMats.length; i++) {
-        this.nightRoadLampBulbMats[i].emissiveIntensity = 2.8;
+        this.nightRoadLampBulbMats[i].emissiveIntensity = 3.8;
       }
       for (let i = 0; i < this.nightRoadPoolMeshes.length; i++) {
         this.nightRoadPoolMeshes[i].visible = true;
@@ -2896,10 +2896,10 @@ export class ThreeDrivingEngine {
       this.scene.background = bg;
       this.scene.fog = new THREE.FogExp2(fogCol.getHex(), (this.isAndroid ? 0.0052 : 0.0042) + r * 0.0024);
       if (this.renderer) {
-        this.renderer.toneMappingExposure = 0.74 - r * 0.08;
+        this.renderer.toneMappingExposure = 0.84 - r * 0.08;
       }
       if (this.scene.environment) {
-        this.scene.environmentIntensity = 0.025 - r * 0.015;
+        this.scene.environmentIntensity = 0.05 - r * 0.02;
       }
       if (this.skyDomeMat) {
         this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x010308).lerp(new THREE.Color(0x010205), r);
@@ -2910,16 +2910,16 @@ export class ThreeDrivingEngine {
       }
       if (this.ambientLight) {
         this.ambientLight.color.setHex(0x1e293b);
-        this.ambientLight.intensity = 0.06 - r * 0.02;
+        this.ambientLight.intensity = 0.09 - r * 0.02;
       }
       if (this.sunLight) {
         this.sunLight.color.setHex(0x64748b);
-        this.sunLight.intensity = 0.11 - r * 0.04;
+        this.sunLight.intensity = 0.14 - r * 0.04;
       }
       if (this.skyLight) {
         this.skyLight.color.setHex(0x0f172a);
         this.skyLight.groundColor.setHex(0x020409);
-        this.skyLight.intensity = 0.07 - r * 0.02;
+        this.skyLight.intensity = 0.10 - r * 0.02;
       }
     } else {
       const bg = new THREE.Color(0x0ea5e9).lerp(new THREE.Color(0x475569), r * 0.85);
@@ -16325,8 +16325,8 @@ export class ThreeDrivingEngine {
         const pl = this.streetLampPointLights[i];
         const cand = this._lampCandidateScratch[i];
         if (cand) {
-          pl.position.set(cand.x, cand.y, cand.z);
-          pl.intensity = 11;
+          pl.position.set(cand.x, Math.max(4.5, cand.y - 1.4), cand.z);
+          pl.intensity = 34;
         } else {
           pl.intensity = 0;
         }
