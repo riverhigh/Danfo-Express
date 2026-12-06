@@ -4,6 +4,7 @@ import { SaveData } from '../hooks/useGameSave';
 import { REPAIR_KIT_ITEM_ID, REPAIR_KIT_REPAIR_PERCENT } from '../game/config';
 import { DRUG_MAP } from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
+import { useDanfoStore } from '../game/store/useDanfoStore';
 import { X, Package } from 'lucide-react';
 
 interface InventoryModalProps {
@@ -28,6 +29,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   hiddenStorage = {},
 }) => {
   const [selectedPieces, setSelectedPieces] = React.useState<Record<string, number>>({});
+  const isPlayerOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
 
   if (!isOpen) return null;
 
@@ -154,7 +156,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               </div>
             ) : (
               (gameState.jerrycans || []).map((jc) => {
-                const canPour = jc.filledLiters > 0.1 && (gameState.bus.fuelPercent ?? 100) < 99.5;
+                const tankNeedsFuel = (gameState.bus.fuelPercent ?? 100) < 99.5;
+                const mustExitVehicle = gameState.screen === 'SHIFT_ACTIVE' && !isPlayerOnFoot;
+                const canPour = jc.filledLiters > 0.1 && tankNeedsFuel && !mustExitVehicle;
                 return (
                   <div
                     key={jc.id}
@@ -170,25 +174,32 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                       {onPourJerrycan && jc.filledLiters > 0.1 && (
                         <button
                           type="button"
-                          disabled={!canPour}
+                          disabled={!tankNeedsFuel}
                           onClick={() => {
+                            if (mustExitVehicle) {
+                              soundEngine.playStarterDeadClick();
+                              addFeedMessage('🚪 STEP OUT FIRST: You cannot pour a jerrycan from inside the vehicle! Step out [F] and stand beside your tank.');
+                              return;
+                            }
                             const ok = onPourJerrycan(jc.id);
                             if (ok) onClose();
                           }}
                           className={`px-2.5 py-1 rounded-lg font-mono text-[10px] font-black cursor-pointer ${
                             canPour
                               ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                              : mustExitVehicle && tankNeedsFuel
+                              ? 'bg-stone-800 text-amber-300 border border-amber-500/40'
                               : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                           }`}
                         >
-                          ⛽ POUR FUEL
+                          {mustExitVehicle ? '🚪 EXIT TO POUR' : '⛽ POUR FUEL'}
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => {
                           setGameState((prev) => ({ ...prev, selectedJerrycanId: jc.id }));
-                          addFeedMessage(`🛢️ Selected ${jc.label} (${jc.filledLiters.toFixed(1)}L). Walk near vehicle or tap Pour Fuel.`);
+                          addFeedMessage(`🛢️ Selected ${jc.label} (${jc.filledLiters.toFixed(1)}L). Step out and walk beside your vehicle fuel cap to pour.`);
                         }}
                         className={`px-2.5 py-1 rounded-lg font-mono text-[10px] font-black cursor-pointer ${
                           gameState.selectedJerrycanId === jc.id

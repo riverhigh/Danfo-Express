@@ -115,6 +115,7 @@ export interface SceneUpdateParams {
   roadsideShops?: RoadsideShop[];
   walkMoveX?: number;
   walkMoveZ?: number;
+  walkSprint?: boolean;
   passengerCount?: number;
   isDashHidden?: boolean;
   activePassengerDestUids?: string[];
@@ -142,6 +143,7 @@ export class ThreeDrivingEngine {
   private driverFacingYaw: number = 0;
   private driverWalkAnimTimer: number = 0;
   private walkGaitBlend: number = 0;
+  private walkSprintBlend: number = 0;
   private walkVelX: number = 0;
   private walkVelZ: number = 0;
   private driverCharacterGroup!: THREE.Group;
@@ -275,6 +277,7 @@ export class ThreeDrivingEngine {
     carX: number;
     carZ: number;
     yaw: number;
+    travelDir?: 1 | -1;
   } | null = null;
   private airportLoopTraffic: Array<{
     group: THREE.Group;
@@ -1324,32 +1327,29 @@ export class ThreeDrivingEngine {
         }
       }
       // Island Descent down to Obalende & Adeniji Adele Interchange Plaza (z = 5500..5620)
-      if (x >= 66.5 && x <= 148.0 && z > 5500 && z <= 5620) {
+      if (x >= 68.0 && x <= 148.0 && z > 5500 && z <= 5620) {
         const v = THREE.MathUtils.clamp((z - 5500) / 120, 0, 1);
         return 0.03 + (1 - (3 * v * v - 2 * v * v * v)) * 6.47;
       }
-      // Island Adeniji Adele Interchange Plaza (z = 5595..5675, x = 102..156)
-      if (x >= 102.0 && x <= 156.0 && z >= 5595 && z <= 5675) {
+      // Island Adeniji Adele Interchange Plaza (z = 5595..5675, x = 102..166)
+      if (x >= 102.0 && x <= 166.0 && z >= 5595 && z <= 5675) {
         return 0.03;
       }
-      // Obalende Exit Plaza (z = 5620..5715)
-      if (x >= 73.5 && x <= 122.0 && z > 5620 && z <= 5715) {
+      // Obalende Exit Plaza (z = 5620..5738) — includes Obalende Bus Stop at 5720m cleanly on flat ground
+      if (x >= 73.5 && x <= 122.0 && z > 5620 && z <= 5738) {
         return 0.03;
       }
-      // Marina / Broad St / TBS / Onikan / Sandgrouse / Sura East Loop (z = 5670..6382, x = 120..166)
-      if (x >= 120.0 && x <= 166.0 && z >= 5670 && z <= 6382) {
+      // Marina / Broad St / TBS / Onikan / Sandgrouse / Sura East Loop (z = 5675..6382, x = 120..166)
+      if (x >= 120.0 && x <= 166.0 && z >= 5675 && z <= 6382) {
         return 0.03;
       }
-      // Falomo Canal Arched Bridge (z = 5715..5805)
-      if (x >= 73.5 && x <= 104.0 && z > 5715 && z <= 5805) {
-        const f = THREE.MathUtils.clamp((z - 5715) / 90, 0, 1);
+      // Falomo Canal Arched Bridge (z = 5738..5818)
+      if (x >= 73.5 && x <= 104.0 && z > 5738 && z <= 5818) {
+        const f = THREE.MathUtils.clamp((z - 5738) / 80, 0, 1);
         return 0.03 + Math.sin(f * Math.PI) * 2.35;
       }
-      // VI / Eko Hotel & Cross-Links (z = 5805..5940) + Sura Cross-Link (z = 6338..6382)
-      if (x >= 73.5 && x <= 166.0 && z > 5805 && z <= 5840) {
-        return 0.03;
-      }
-      if (x >= 73.5 && x <= 134.0 && z > 5840 && z <= 5940) {
+      // Victoria Island Boulevard & Falomo-Marina Cross-Link (z = 5818..5975) + Sura Cross-Link (z = 6338..6382)
+      if (x >= 73.5 && x <= 166.0 && z > 5818 && z <= 5975) {
         return 0.03;
       }
       if (x >= 73.5 && x <= 166.0 && z >= 6338 && z <= 6382) {
@@ -1363,8 +1363,8 @@ export class ThreeDrivingEngine {
       if (x >= 58.0 && x <= 73.5 && z >= 8975 && z <= 9042) {
         return 0.028;
       }
-      // VI -> Ikoyi -> Lekki Phase 1 -> Chevron -> 2nd Toll Gate & Shpell Petroleum -> Ajah Approach (z = 5940..9415)
-      if (x >= 73.5 && x <= 125.0 && z > 5940 && z <= 9415) {
+      // VI -> Ikoyi -> Lekki Phase 1 -> Chevron -> 2nd Toll Gate & Shpell Petroleum -> Ajah Approach (z = 5975..9415)
+      if (x >= 73.5 && x <= 125.0 && z > 5975 && z <= 9415) {
         return 0.03;
       }
       // Ajah -> Epe Elevated Overpass Bridge & Under-Bridge Ground U-Turn Loop (z = 9415..9860)
@@ -2332,8 +2332,8 @@ export class ThreeDrivingEngine {
             collisionMsg = '🌉 Epe–Sangotedo Overpass Terminus! Loop around toward Ajah & Lekki!';
           }
           // Bidirectional Island Road Containment:
-          const inFalomoCreekSplit = newZ >= 5718 && newZ <= 5802;
-          const inSouthMarinaSplit = newZ >= 5960 && newZ <= 6337;
+          const inFalomoCreekSplit = newZ >= 5740 && newZ <= 5816;
+          const inSouthMarinaSplit = newZ >= 5975 && newZ <= 6337;
           const onMarinaEastLane =
             (inFalomoCreekSplit && this.lastBusPosX >= 111) ||
             (inSouthMarinaSplit && this.lastBusPosX >= 111);
@@ -2347,6 +2347,10 @@ export class ThreeDrivingEngine {
           const westMinX =
             newZ <= 5500
               ? 68.8
+              : newZ <= 5620
+              ? 68.8 + ((newZ - 5500) / 120) * 2.0
+              : newZ <= 5645
+              ? 70.8 + ((newZ - 5620) / 25) * 4.0
               : onMarinaEastLane
               ? 120.8
               : atWestIslandMech
@@ -2390,13 +2394,15 @@ export class ThreeDrivingEngine {
           const eastMaxX =
             newZ <= 5500
               ? 107.2
+              : newZ <= 5595
+              ? 107.2 + ((newZ - 5500) / 120) * 36.0
               : newZ <= 5620
-              ? 107.2 + ((newZ - 5500) / 120) * 46.8
-              : newZ <= 5717
+              ? 135.7 + ((newZ - 5595) / 25) * 28.3
+              : newZ <= 5739
               ? 164.0
-              : newZ <= 5802
+              : newZ <= 5816
               ? (onMarinaEastLane ? 164.0 : 101.2)
-              : newZ <= 5959
+              : newZ <= 5975
               ? 164.0
               : newZ <= 6337
               ? (onMarinaEastLane ? 164.0 : atEastIslandGas ? 110.5 : 101.4)
@@ -2463,7 +2469,8 @@ export class ThreeDrivingEngine {
           // Solid Central Concrete Median Divider strictly where concrete medians physically exist
           const hasMedianBarrier =
             (newZ >= 2200 && newZ <= 5465) ||
-            (newZ >= 5842 && newZ <= 6335) ||
+            (newZ >= 5842 && newZ <= 5926) ||
+            (newZ >= 5976 && newZ <= 6335) ||
             (newZ >= 6385 && newZ <= 9325) ||
             (isOnEpeHighBridge && newZ >= 9515 && newZ <= 9778);
           if (hasMedianBarrier && newX > 87.1 && newX < 88.9) {
@@ -5480,18 +5487,23 @@ export class ThreeDrivingEngine {
       tmb.add(segGroup);
     }
 
-    // Two-way center yellow dashes guiding Island-foot Adeniji / Obalende traffic cleanly
-    for (let iz = 5525; iz <= 5705; iz += 14) {
-      const iY = iz <= 5620 ? this.getSurfaceHeightAt(88, iz) + 0.04 : 0.06;
-      const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 4.8), yellowLineMat);
-      mark.rotation.x = -Math.PI / 2;
-      mark.position.set(88, iY, iz);
+    // Two-way center yellow dashes tilted along Adeniji ramp slope + straight on Obalende Plaza
+    for (let iz = 5508; iz <= 5732; iz += 14) {
+      const vRamp = iz <= 5620 ? THREE.MathUtils.clamp((iz - 5500) / 120, 0, 1) : 0;
+      const markX = iz <= 5620 ? 88 + vRamp * 19 : 88;
+      const yA = this.getSurfaceHeightAt(markX, iz - 2);
+      const yB = this.getSurfaceHeightAt(markX, iz + 2);
+      const slopePitch = iz <= 5620 ? -Math.atan2(yB - yA, 4) : 0;
+      const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 5.2), yellowLineMat);
+      mark.rotation.order = 'YXZ';
+      mark.rotation.x = -Math.PI / 2 + slopePitch;
+      mark.position.set(markX, (yA + yB) * 0.5 + 0.045, iz);
       tmb.add(mark);
     }
 
-    // Lagos Island Adeniji Adele Interchange Plaza (z = 5595..5675, x = 102..156)
-    const adenijiPlaza = new THREE.Mesh(new THREE.BoxGeometry(56, 0.6, 82), roadMat);
-    adenijiPlaza.position.set(129, -0.27, 5635);
+    // Lagos Island Adeniji Adele Interchange Plaza (z = 5595..5675, x = 102..166)
+    const adenijiPlaza = new THREE.Mesh(new THREE.BoxGeometry(64, 0.6, 80), roadMat);
+    adenijiPlaza.position.set(134, -0.274, 5635);
     tmb.add(adenijiPlaza);
 
     const adenijiIslandGantryTex = createSignboardTexture(
@@ -5506,15 +5518,21 @@ export class ThreeDrivingEngine {
     adenijiIslandGantry.position.set(128, 7.2, 5610);
     tmb.add(adenijiIslandGantry);
 
-    // CMS Marina Waterfront Spur & Broad Street Connector (z = 5670..5835, x = 120..166)
-    const cmsMarinaRoad = new THREE.Mesh(new THREE.BoxGeometry(46, 0.6, 166), roadMat);
-    cmsMarinaRoad.position.set(143, -0.27, 5753);
+    // Unified CMS Marina / Broad St / TBS / Onikan / Sandgrouse / Sura East Loop (z = 5675..6338, x = 120..166)
+    const cmsMarinaRoad = new THREE.Mesh(new THREE.BoxGeometry(46, 0.6, 663), roadMat);
+    cmsMarinaRoad.position.set(143, -0.27, 6006.5);
     tmb.add(cmsMarinaRoad);
 
-    // VI <-> CMS Cross-Link Plaza (z = 5805..5838, x = 102..166)
-    const cmsViCrossLink = new THREE.Mesh(new THREE.BoxGeometry(64, 0.6, 34), roadMat);
-    cmsViCrossLink.position.set(134, -0.27, 5821);
-    tmb.add(cmsViCrossLink);
+    // East Marina Seawall Curb & Double-Yellow Centerline (z = 5675..6382, x = 143 & x = 165.4)
+    const marinaSeawall = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.85, 707), concreteMat);
+    marinaSeawall.position.set(165.45, 0.42, 6028.5);
+    const marinaYellowA = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 650), yellowLineMat);
+    marinaYellowA.rotation.x = -Math.PI / 2;
+    marinaYellowA.position.set(142.78, 0.044, 6006);
+    const marinaYellowB = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 650), yellowLineMat);
+    marinaYellowB.rotation.x = -Math.PI / 2;
+    marinaYellowB.position.set(143.22, 0.044, 6006);
+    tmb.add(marinaSeawall, marinaYellowA, marinaYellowB);
 
     // Broad Street & CMS Financial District Skyscrapers along East Marina Skyline (x = 176..196)
     const cmsTowers = [
@@ -5547,10 +5565,12 @@ export class ThreeDrivingEngine {
       this.addStreetLampFixture(tmb, 163.5, 0.03, mz, -1, 152.0, mz, true, { x: 152.0, y: 10.0, z: mz });
     });
 
-    // Obalende Exit Plaza Ground Deck (z = 5620..5715, x = 74..116)
-    const obalendeGround = new THREE.Mesh(new THREE.BoxGeometry(44, 0.6, 98), roadMat);
-    obalendeGround.position.set(96, -0.27, 5668);
-    tmb.add(obalendeGround);
+    // Obalende Exit Plaza Ground Deck (z = 5620..5738, x = 74..120) — zero Z-fighting with Falomo or Marina
+    const obalendeGround = new THREE.Mesh(new THREE.BoxGeometry(46, 0.6, 118), roadMat);
+    obalendeGround.position.set(97, -0.27, 5679);
+    const obalendeWestCurb = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.78, 118), concreteMat);
+    obalendeWestCurb.position.set(73.6, 0.36, 5679);
+    tmb.add(obalendeGround, obalendeWestCurb);
 
     const obalendeSignTex = createSignboardTexture(
       'OBALENDE ISLAND PLAZA • IKOYI LINK',
@@ -5564,52 +5584,60 @@ export class ThreeDrivingEngine {
     obalendeGantry.position.set(92, 7.2, 5630);
     tmb.add(obalendeGantry);
 
-    // Falomo Canal Arched Bridge (z = 5715..5805, 9 segments following sin curve)
+    // Falomo Canal Arched Bridge (z = 5738..5818, 10 segments cleanly south of Obalende 5720m stop)
     const falomoSteps = 10;
     for (let s = 0; s < falomoSteps; s++) {
       const f0 = s / falomoSteps;
       const f1 = (s + 1) / falomoSteps;
-      const z0 = 5715 + f0 * 90;
-      const z1 = 5715 + f1 * 90;
+      const z0 = 5738 + f0 * 80;
+      const z1 = 5738 + f1 * 80;
       const y0 = 0.03 + Math.sin(f0 * Math.PI) * 2.35;
       const y1 = 0.03 + Math.sin(f1 * Math.PI) * 2.35;
       const dz = z1 - z0;
       const dy = y1 - y0;
+      const segLen = Math.hypot(dz, dy);
       const segGroup = new THREE.Group();
       segGroup.position.set(88.0, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
       segGroup.rotation.x = -Math.atan2(dy, dz);
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(28.0, 0.9, Math.hypot(dz, dy) + 0.3), roadMat);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(28.0, 0.9, segLen + 0.25), roadMat);
       deck.position.y = -0.45;
       segGroup.add(deck);
+      const centerMark = new THREE.Mesh(new THREE.PlaneGeometry(0.3, segLen * 0.72), yellowLineMat);
+      centerMark.rotation.x = -Math.PI / 2;
+      centerMark.position.set(0, 0.035, 0);
+      segGroup.add(centerMark);
+      [-6.8, 6.8].forEach((lx) => {
+        const laneDash = new THREE.Mesh(new THREE.PlaneGeometry(0.18, segLen * 0.55), whiteLineMat);
+        laneDash.rotation.x = -Math.PI / 2;
+        laneDash.position.set(lx, 0.034, 0);
+        segGroup.add(laneDash);
+      });
       [-13.6, 13.6].forEach((rx) => {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.0, dz + 0.3), concreteMat);
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.0, dz + 0.25), concreteMat);
         rail.position.set(rx, 0.48, 0);
         segGroup.add(rail);
       });
       tmb.add(segGroup);
     }
 
-    // Solid Continuous Lagos Island Urban Landmass Slab (x = 42..196, z = 5810..9870)
+    // Solid Continuous Lagos Island Urban Landmass Slab (x = 41..197, z = 5580..9870)
     const islandLandmass = new THREE.Mesh(
-      new THREE.BoxGeometry(154, 0.28, 4060),
+      new THREE.BoxGeometry(156, 0.28, 4290),
       new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 })
     );
-    islandLandmass.position.set(119, -0.5, 7840);
+    islandLandmass.position.set(119, -0.5, 7725);
     tmb.add(islandLandmass);
 
-    // Victoria Island Boulevard (z = 5805..5960, x = 74..136)
-    const viGround = new THREE.Mesh(new THREE.BoxGeometry(64, 0.6, 158), roadMat);
-    viGround.position.set(105, -0.27, 5882);
-    tmb.add(viGround);
+    // Victoria Island Boulevard West/Center Lanes (z = 5818..5975, x = 74..120 — abuts Marina East 120..166 cleanly)
+    const viGround = new THREE.Mesh(new THREE.BoxGeometry(46, 0.6, 157), roadMat);
+    viGround.position.set(97, -0.27, 5896.5);
+    const viWestCurb = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.78, 157), concreteMat);
+    viWestCurb.position.set(73.6, 0.36, 5896.5);
+    tmb.add(viGround, viWestCurb);
 
-    // Marina / Broad St / TBS / Onikan / Kings College / Sandgrouse / Sura East Loop (z = 5835..6382, x = 120..166)
-    const marinaSouthExt = new THREE.Mesh(new THREE.BoxGeometry(46, 0.6, 548), roadMat);
-    marinaSouthExt.position.set(143, -0.27, 6109);
-    tmb.add(marinaSouthExt);
-
-    // Sura / Onikan Cross-Link joining Marina East Loop back to Island Main Expressway (z = 6338..6382, x = 74..166)
-    const suraCrossLink = new THREE.Mesh(new THREE.BoxGeometry(92, 0.6, 44), roadMat);
-    suraCrossLink.position.set(120, -0.27, 6360);
+    // Sura / Onikan Cross-Link joining Marina East Loop back to Island Main Expressway (z = 6338..6382, x = 102..166)
+    const suraCrossLink = new THREE.Mesh(new THREE.BoxGeometry(64, 0.6, 44), roadMat);
+    suraCrossLink.position.set(134, -0.27, 6360);
     tmb.add(suraCrossLink);
 
     // Tafawa Balewa Square (TBS) & Onikan Stadium Landmark Towers along East Marina
@@ -5629,36 +5657,54 @@ export class ThreeDrivingEngine {
       tmb.add(b);
     });
 
-    // Victoria Island -> Ikoyi -> Lekki Phase 1 -> Chevron -> Ajah 6-Lane Expressway (z = 5940..9360, x = 74..102)
-    const islandExpressLen = 3420;
-    const islandExpressCenterZ = 5940 + islandExpressLen * 0.5;
+    // Victoria Island -> Ikoyi -> Lekki Phase 1 -> Chevron -> Ajah 6-Lane Expressway (z = 5975..9340, x = 74..102)
+    const islandExpressLen = 3365;
+    const islandExpressCenterZ = 5975 + islandExpressLen * 0.5;
     const islandExpressDeck = new THREE.Mesh(new THREE.BoxGeometry(28.0, 0.6, islandExpressLen), roadMat);
     islandExpressDeck.position.set(88.0, -0.27, islandExpressCenterZ);
     islandExpressDeck.receiveShadow = true;
-    tmb.add(islandExpressDeck);
+    const islYellowWest = new THREE.Mesh(new THREE.PlaneGeometry(0.24, islandExpressLen), yellowLineMat);
+    islYellowWest.rotation.x = -Math.PI / 2;
+    islYellowWest.position.set(74.45, 0.044, islandExpressCenterZ);
+    const islYellowEast = new THREE.Mesh(new THREE.PlaneGeometry(0.24, islandExpressLen), yellowLineMat);
+    islYellowEast.rotation.x = -Math.PI / 2;
+    islYellowEast.position.set(101.55, 0.044, islandExpressCenterZ);
+    tmb.add(islandExpressDeck, islYellowWest, islYellowEast);
 
-    // Ajah Ground Slip Lanes & Under-Bridge U-Turn Plaza (z = 9340..9615, x = 62.5..114.5)
+    // Ajah Ground Slip Lanes & Under-Bridge U-Turn Plaza (z = 9340..9616, x = 62.5..114.5)
     const ajahGroundUturnPlaza = new THREE.Mesh(new THREE.BoxGeometry(52.0, 0.6, 276), roadMat);
     ajahGroundUturnPlaza.position.set(88.5, -0.27, 9478);
     tmb.add(ajahGroundUturnPlaza);
 
     // Continuous Central Median Barrier across VI–Lekki–Ajah (ends at z = 9325 so Ajah Return Loop is wide open!)
-    const viMedian = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.52, 85), concreteMat);
+    const viMedian = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.52, 84), concreteMat);
     viMedian.position.set(88.0, 0.25, 5884);
-    const lekkiMedianA = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.52, 390), concreteMat);
-    lekkiMedianA.position.set(88.0, 0.25, 6140);
+    const lekkiMedianA = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.52, 359), concreteMat);
+    lekkiMedianA.position.set(88.0, 0.25, 6155.5);
     const lekkiMedianB = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.52, 2940), concreteMat);
     lekkiMedianB.position.set(88.0, 0.25, 7855);
     tmb.add(viMedian, lekkiMedianA, lekkiMedianB);
 
-    // Instanced white dashed lane markings along VI–Lekki–Ajah Expressway (z = 5945..9345)
+    // Instanced white dashed lane markings along VI–Lekki–Ajah Expressway (z = 5975..9340) + Marina East Loop (z = 5685..6335)
     const islDashXs = [78.0, 81.2, 84.4, 91.6, 94.8, 98.0];
     const islDashStepZ = 16;
     const islDashPerLane = Math.floor(islandExpressLen / islDashStepZ);
-    const islDashInst = new THREE.InstancedMesh(dashGeo, whiteLineMat, islDashXs.length * islDashPerLane);
+    const marinaDashXs = [127.5, 135.0, 151.0, 158.5];
+    const marinaDashPerLane = Math.floor(650 / islDashStepZ);
+    const totalIslandDashes = islDashXs.length * islDashPerLane + marinaDashXs.length * marinaDashPerLane;
+    const islDashInst = new THREE.InstancedMesh(dashGeo, whiteLineMat, totalIslandDashes);
     let islDashIdx = 0;
     for (const lx of islDashXs) {
-      for (let dz = 5950; dz < 9340 && islDashIdx < islDashXs.length * islDashPerLane; dz += islDashStepZ) {
+      for (let dz = 5982; dz < 9335 && islDashIdx < totalIslandDashes; dz += islDashStepZ) {
+        dummy.position.set(lx, 0.042, dz);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        islDashInst.setMatrixAt(islDashIdx++, dummy.matrix);
+      }
+    }
+    for (const lx of marinaDashXs) {
+      for (let dz = 5685; dz < 6332 && islDashIdx < totalIslandDashes; dz += islDashStepZ) {
         dummy.position.set(lx, 0.042, dz);
         dummy.rotation.set(-Math.PI / 2, 0, 0);
         dummy.scale.set(1, 1, 1);
@@ -6323,6 +6369,25 @@ export class ThreeDrivingEngine {
     const epeBackWall = new THREE.Mesh(new THREE.BoxGeometry(36.0, 1.15, 0.9), concreteMat);
     epeBackWall.position.set(95.5, 7.35, 9855);
     tmb.add(epeViaductDeck, epeTerminusDeck, epeMedian, epeWestWall, epeEastWallMain, epeEastWallLoop, epeBackWall);
+
+    // Ajah-Epe Overpass Lane Dashes, Yellow Shoulder Lines & Elevated Deck Streetlights
+    [-5.0, 5.0].forEach((laneDx) => {
+      for (let ez = 9515; ez < 9778; ez += 16) {
+        const dMesh = new THREE.Mesh(dashGeo, whiteLineMat);
+        dMesh.rotation.x = -Math.PI / 2;
+        dMesh.position.set(88.0 + laneDx, 6.845, ez);
+        tmb.add(dMesh);
+      }
+    });
+    [79.1, 96.9].forEach((edgeX) => {
+      const eLine = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 276), yellowLineMat);
+      eLine.rotation.x = -Math.PI / 2;
+      eLine.position.set(edgeX, 6.845, 9645);
+      tmb.add(eLine);
+    });
+    [9530, 9600, 9670, 9740, 9815].forEach((ez) => {
+      this.addStreetLampFixture(tmb, 88.0, 6.8, ez, 1, 92.0, ez, true, { x: 92.0, y: 16.5, z: ez });
+    });
 
     // Open-Span Portal Straddle Piers leaving ground U-Turn completely unobstructed underneath (z = 9505..9810)
     [9505, 9560, 9615, 9680, 9745, 9810].forEach((pz) => {
@@ -15518,113 +15583,355 @@ export class ThreeDrivingEngine {
 
   private createProceduralSupercar(paintHex: number = 0xfacc15, isUbusSuv: boolean = false): THREE.Group {
     const grp = new THREE.Group();
-    const paintMat = new THREE.MeshPhysicalMaterial({ color: paintHex, roughness: 0.14, metalness: 0.72, clearcoat: 0.9 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.08, transparent: true, opacity: 0.72 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.85 });
-    const tireR = isUbusSuv ? 0.39 : 0.33;
+    const paintMat = new THREE.MeshPhysicalMaterial({
+      color: paintHex,
+      roughness: 0.12,
+      metalness: 0.78,
+      clearcoat: 0.96,
+      clearcoatRoughness: 0.05,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.42, metalness: 0.25 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.1, metalness: 0.94 });
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x060b16,
+      roughness: 0.04,
+      metalness: 0.24,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.82,
+    });
+    const discMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.24, metalness: 0.86 });
+    const caliperMat = new THREE.MeshStandardMaterial({ color: isUbusSuv ? 0x22c55e : 0xef4444, roughness: 0.3, metalness: 0.45 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.84 });
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const drlMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+    const tlMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
+    const tireR = isUbusSuv ? 0.39 : 0.34;
     const w = 2.08;
-    const l = isUbusSuv ? 4.85 : 4.55;
-    const h = isUbusSuv ? 0.58 : 0.42;
+    const l = isUbusSuv ? 4.86 : 4.58;
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), paintMat);
-    body.position.set(0, tireR + h / 2 + 0.05, 0);
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, isUbusSuv ? 0.62 : 0.42, l * 0.48), glassMat);
-    cab.position.set(0, tireR + h + (isUbusSuv ? 0.3 : 0.2), -0.15);
-    const rearWinFrame = new THREE.Mesh(new THREE.BoxGeometry(w * 0.74, isUbusSuv ? 0.48 : 0.34, 0.04), darkMat);
-    rearWinFrame.position.set(0, tireR + h + (isUbusSuv ? 0.3 : 0.2), -0.15 - l * 0.24);
-    rearWinFrame.rotation.x = 0.56;
-    const rearWinGlass = new THREE.Mesh(new THREE.BoxGeometry(w * 0.68, isUbusSuv ? 0.42 : 0.28, 0.06), glassMat);
-    rearWinGlass.position.set(0, tireR + h + (isUbusSuv ? 0.3 : 0.2), -0.165 - l * 0.24);
-    rearWinGlass.rotation.x = 0.56;
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.06, 0.26), darkMat);
-    wing.position.set(0, tireR + h + 0.22, -l / 2 + 0.14);
-    grp.add(body, cab, rearWinFrame, rearWinGlass, wing);
+    const profile = new THREE.Shape();
+    if (isUbusSuv) {
+      profile.moveTo(-2.34, 0.36);
+      profile.lineTo(2.34, 0.36);
+      profile.lineTo(2.40, 0.84);
+      profile.lineTo(2.14, 1.04);
+      profile.lineTo(1.12, 1.12);
+      profile.lineTo(0.28, 1.62);
+      profile.lineTo(-1.38, 1.60);
+      profile.lineTo(-2.18, 1.12);
+      profile.lineTo(-2.36, 0.92);
+      profile.lineTo(-2.38, 0.56);
+    } else {
+      profile.moveTo(-2.22, 0.26);
+      profile.lineTo(2.22, 0.26);
+      profile.lineTo(2.28, 0.54);
+      profile.lineTo(1.86, 0.78);
+      profile.lineTo(0.88, 0.86);
+      profile.lineTo(0.18, 1.24);
+      profile.lineTo(-0.88, 1.24);
+      profile.lineTo(-1.76, 0.90);
+      profile.lineTo(-2.22, 0.82);
+      profile.lineTo(-2.26, 0.48);
+    }
+    profile.closePath();
 
-    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.26, 14);
+    const coreW = w - 0.14;
+    const bodyGeo = new THREE.ExtrudeGeometry(profile, {
+      depth: coreW,
+      bevelEnabled: true,
+      bevelThickness: 0.06,
+      bevelSize: 0.05,
+      bevelSegments: 2,
+    });
+    bodyGeo.translate(0, 0, -coreW / 2);
+    bodyGeo.rotateY(-Math.PI / 2);
+    grp.add(new THREE.Mesh(bodyGeo, paintMat));
+
+    const sideWin = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 0.86, isUbusSuv ? 0.40 : 0.28, l * 0.44),
+      glassMat
+    );
+    sideWin.position.set(0, isUbusSuv ? 1.32 : 1.02, -0.22);
+    const ws = new THREE.Mesh(new THREE.BoxGeometry(w * 0.78, isUbusSuv ? 0.60 : 0.54, 0.04), glassMat);
+    ws.position.set(0, isUbusSuv ? 1.32 : 1.02, isUbusSuv ? 0.74 : 0.56);
+    ws.rotation.x = isUbusSuv ? -0.78 : -0.98;
+    const rearWin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, isUbusSuv ? 0.52 : 0.48, 0.04), glassMat);
+    rearWin.position.set(0, isUbusSuv ? 1.32 : 1.04, -1.26);
+    rearWin.rotation.x = isUbusSuv ? 0.82 : 1.04;
+    grp.add(sideWin, ws, rearWin);
+
+    // Front Splitter, Intake Grille, Wing Mirrors, Side Skirts & Rear Spoiler/Diffuser
+    const splitter = new THREE.Mesh(new THREE.BoxGeometry(w * 0.98, 0.055, 0.22), darkMat);
+    splitter.position.set(0, tireR - 0.04, l / 2 + 0.05);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(w * 0.68, isUbusSuv ? 0.34 : 0.20, 0.06), darkMat);
+    grille.position.set(0, tireR + (isUbusSuv ? 0.26 : 0.14), l / 2 + 0.01);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.055, 0.24), darkMat);
+    wing.position.set(0, isUbusSuv ? 1.62 : 1.04, -l / 2 + 0.20);
+    const wingPylonL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.14), darkMat);
+    wingPylonL.position.set(-0.46, isUbusSuv ? 1.54 : 0.95, -l / 2 + 0.22);
+    const wingPylonR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.14), darkMat);
+    wingPylonR.position.set(0.46, isUbusSuv ? 1.54 : 0.95, -l / 2 + 0.22);
+    const diffuser = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.12, 0.12), darkMat);
+    diffuser.position.set(0, tireR - 0.01, -l / 2 - 0.01);
+    grp.add(splitter, grille, wing, wingPylonL, wingPylonR, diffuser);
+
+    [-w / 2 - 0.05, w / 2 + 0.05].forEach((mx) => {
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.075, 0.12), darkMat);
+      mirror.position.set(mx, isUbusSuv ? 1.14 : 0.86, 0.62);
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, l * 0.52), darkMat);
+      skirt.position.set(mx * 0.96, tireR - 0.02, 0);
+      grp.add(mirror, skirt);
+    });
+
+    [-0.72, 0.72].forEach((lx) => {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.09, 0.05), hlMat);
+      hl.position.set(lx, tireR + (isUbusSuv ? 0.42 : 0.28), l / 2 + 0.01);
+      const drl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.024, 0.055), drlMat);
+      drl.position.set(lx, tireR + (isUbusSuv ? 0.35 : 0.22), l / 2 + 0.015);
+      const exPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.14, 10), chromeMat);
+      exPipe.rotateX(Math.PI / 2);
+      exPipe.position.set(lx * 0.82, tireR + 0.02, -l / 2 - 0.04);
+      grp.add(hl, drl, exPipe);
+    });
+    const tailBar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.06, 0.05), tlMat);
+    tailBar.position.set(0, tireR + (isUbusSuv ? 0.56 : 0.44), -l / 2 - 0.005);
+    grp.add(tailBar);
+
+    const scPlateMat = new THREE.MeshStandardMaterial({
+      map: createLicensePlateTexture(isUbusSuv ? 'LAM-001VIP' : 'LND-911GT', 'PRIVATE'),
+      roughness: 0.3,
+    });
+    const scFPlate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.10, 0.025), scPlateMat);
+    scFPlate.position.set(0, tireR + 0.10, l / 2 + 0.03);
+    const scRPlate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.10, 0.025), scPlateMat);
+    scRPlate.position.set(0, tireR + 0.20, -l / 2 - 0.02);
+    scRPlate.rotation.y = Math.PI;
+    grp.add(scFPlate, scRPlate);
+
+    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.27, 20);
     wheelGeo.rotateZ(Math.PI / 2);
-    [l * 0.32, -l * 0.32].forEach((wz) => {
-      [-w / 2, w / 2].forEach((wx) => {
-        const wh = new THREE.Mesh(wheelGeo, tireMat);
+    const hubGeo = new THREE.CylinderGeometry(tireR * 0.64, tireR * 0.64, 0.29, 16);
+    hubGeo.rotateZ(Math.PI / 2);
+    const discGeo = new THREE.CylinderGeometry(tireR * 0.5, tireR * 0.5, 0.045, 16);
+    discGeo.rotateZ(Math.PI / 2);
+    const wheels: THREE.Group[] = [];
+    [l * 0.31, -l * 0.31].forEach((wz) => {
+      [-w / 2 - 0.01, w / 2 + 0.01].forEach((wx) => {
+        const wh = new THREE.Group();
         wh.position.set(wx, tireR, wz);
+        const disc = new THREE.Mesh(discGeo, discMat);
+        disc.position.set(wx > 0 ? -0.04 : 0.04, 0, 0);
+        const cal = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, 0.08), caliperMat);
+        cal.position.set(wx > 0 ? -0.05 : 0.05, 0.07, 0.08);
+        wh.add(new THREE.Mesh(wheelGeo, tireMat), new THREE.Mesh(hubGeo, chromeMat), disc, cal);
+        for (let s = 0; s < 5; s++) {
+          const ang = (s * Math.PI * 2) / 5;
+          const spk = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.026, tireR * 0.44), darkMat);
+          spk.position.set(0, Math.cos(ang) * tireR * 0.35, Math.sin(ang) * tireR * 0.35);
+          spk.rotation.x = -ang;
+          wh.add(spk);
+        }
         grp.add(wh);
+        wheels.push(wh);
       });
     });
+    grp.userData.wheels = wheels;
+    grp.userData.wheelRadius = tireR;
     return grp;
   }
 
   private createProceduralPickup(paintHex: number = 0xf8fafc): THREE.Group {
     const grp = new THREE.Group();
-    const paintMat = new THREE.MeshStandardMaterial({ color: paintHex, roughness: 0.28, metalness: 0.45 });
-    const bedMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.8 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, transparent: true, opacity: 0.78 });
+    const paintMat = new THREE.MeshPhysicalMaterial({ color: paintHex, roughness: 0.2, metalness: 0.52, clearcoat: 0.72 });
+    const bedMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.78 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.12, metalness: 0.92 });
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x060b16,
+      roughness: 0.05,
+      clearcoat: 0.95,
+      transparent: true,
+      opacity: 0.82,
+    });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.86 });
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const tlMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
     const tireR = 0.42;
     const w = 2.08;
     const l = 5.1;
 
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(w, 0.62, 1.4), paintMat);
-    hood.position.set(0, tireR + 0.38, l / 2 - 0.7);
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(w, 1.32, 1.85), paintMat);
-    cab.position.set(0, tireR + 0.72, 0.2);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, 0.5, 1.4), glassMat);
-    win.position.set(0, tireR + 1.02, 0.25);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(w - 0.06, 0.56, 1.42), paintMat);
+    hood.position.set(0, tireR + 0.40, l / 2 - 0.72);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, 1.26, 1.88), paintMat);
+    cab.position.set(0, tireR + 0.76, 0.22);
+    const frontWs = new THREE.Mesh(new THREE.BoxGeometry(w * 0.84, 0.56, 0.05), glassMat);
+    frontWs.position.set(0, tireR + 1.12, 1.14);
+    frontWs.rotation.x = -0.34;
+    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.01, 0.48, 1.46), glassMat);
+    sideGlass.position.set(0, tireR + 1.06, 0.22);
     const rearCabFrame = new THREE.Mesh(new THREE.BoxGeometry(w * 0.78, 0.46, 0.04), bedMat);
     rearCabFrame.position.set(0, tireR + 1.04, -0.73);
     const rearCabWin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 0.38, 0.05), glassMat);
     rearCabWin.position.set(0, tireR + 1.04, -0.745);
-    const bed = new THREE.Mesh(new THREE.BoxGeometry(w, 0.56, 1.8), paintMat);
-    bed.position.set(0, tireR + 0.35, -l / 2 + 0.9);
-    const bedTop = new THREE.Mesh(new THREE.BoxGeometry(w - 0.16, 0.08, 1.68), bedMat);
-    bedTop.position.set(0, tireR + 0.62, -l / 2 + 0.9);
-    grp.add(hood, cab, win, rearCabFrame, rearCabWin, bed, bedTop);
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, 0.58, 1.82), paintMat);
+    bed.position.set(0, tireR + 0.38, -l / 2 + 0.91);
+    const bedTop = new THREE.Mesh(new THREE.BoxGeometry(w - 0.2, 0.08, 1.66), bedMat);
+    bedTop.position.set(0, tireR + 0.66, -l / 2 + 0.91);
+    const rollBarL = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.62, 10), chromeMat);
+    rollBarL.position.set(-w * 0.4, tireR + 0.96, -0.82);
+    const rollBarR = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.62, 10), chromeMat);
+    rollBarR.position.set(w * 0.4, tireR + 0.96, -0.82);
+    const rollBarTop = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, w * 0.82, 10), chromeMat);
+    rollBarTop.rotateZ(Math.PI / 2);
+    rollBarTop.position.set(0, tireR + 1.26, -0.82);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.32, 0.07), chromeMat);
+    grille.position.set(0, tireR + 0.44, l / 2 + 0.01);
+    const fBumper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.20, 0.14), bedMat);
+    fBumper.position.set(0, tireR + 0.16, l / 2 + 0.04);
+    const rBumper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.18, 0.12), chromeMat);
+    rBumper.position.set(0, tireR + 0.16, -l / 2 - 0.03);
+    grp.add(hood, cab, frontWs, sideGlass, rearCabFrame, rearCabWin, bed, bedTop, rollBarL, rollBarR, rollBarTop, grille, fBumper, rBumper);
 
-    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.28, 14);
+    [-w / 2 - 0.06, w / 2 + 0.06].forEach((mx) => {
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.11), bedMat);
+      mirror.position.set(mx, tireR + 0.94, 0.92);
+      const sideStep = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 1.85), bedMat);
+      sideStep.position.set(mx * 0.94, tireR - 0.02, 0.15);
+      grp.add(mirror, sideStep);
+    });
+    [-0.78, 0.78].forEach((lx) => {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.05), hlMat);
+      hl.position.set(lx, tireR + 0.46, l / 2 + 0.02);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.34, 0.05), tlMat);
+      tl.position.set(lx, tireR + 0.48, -l / 2 - 0.01);
+      grp.add(hl, tl);
+    });
+
+    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.29, 18);
     wheelGeo.rotateZ(Math.PI / 2);
+    const hubGeo = new THREE.CylinderGeometry(tireR * 0.6, tireR * 0.6, 0.31, 14);
+    hubGeo.rotateZ(Math.PI / 2);
+    const wheels: THREE.Group[] = [];
     [l * 0.31, -l * 0.31].forEach((wz) => {
-      [-w / 2, w / 2].forEach((wx) => {
-        const wh = new THREE.Mesh(wheelGeo, tireMat);
+      [-w / 2 - 0.01, w / 2 + 0.01].forEach((wx) => {
+        const wh = new THREE.Group();
         wh.position.set(wx, tireR, wz);
+        wh.add(new THREE.Mesh(wheelGeo, tireMat), new THREE.Mesh(hubGeo, chromeMat));
+        for (let s = 0; s < 6; s++) {
+          const ang = (s * Math.PI * 2) / 6;
+          const spk = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.028, tireR * 0.42), bedMat);
+          spk.position.set(0, Math.cos(ang) * tireR * 0.32, Math.sin(ang) * tireR * 0.32);
+          spk.rotation.x = -ang;
+          wh.add(spk);
+        }
         grp.add(wh);
+        wheels.push(wh);
       });
     });
+    grp.userData.wheels = wheels;
+    grp.userData.wheelRadius = tireR;
     return grp;
   }
 
   private createProceduralEVCar(paintHex: number = 0x0ea5e9): THREE.Group {
     const grp = new THREE.Group();
-    const paintMat = new THREE.MeshPhysicalMaterial({ color: paintHex, roughness: 0.15, metalness: 0.65, clearcoat: 0.9 });
-    const darkTrim = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.06, transparent: true, opacity: 0.74 });
+    const paintMat = new THREE.MeshPhysicalMaterial({
+      color: paintHex,
+      roughness: 0.12,
+      metalness: 0.68,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.05,
+    });
+    const darkTrim = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.38 });
+    const aeroRimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.16, metalness: 0.88 });
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x050914,
+      roughness: 0.04,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.82,
+    });
     const cyanGlow = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.85 });
+    const tlMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.84 });
     const tireR = 0.35;
     const w = 1.98;
     const l = 4.65;
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, l), paintMat);
-    body.position.set(0, tireR + 0.3, 0);
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.85, 0.5, l * 0.54), glassMat);
-    cab.position.set(0, tireR + 0.78, -0.1);
-    const evRearFrame = new THREE.Mesh(new THREE.BoxGeometry(w * 0.78, 0.44, 0.04), darkTrim);
-    evRearFrame.position.set(0, tireR + 0.78, -l * 0.29);
-    evRearFrame.rotation.x = 0.45;
-    const evRearGlass = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 0.38, 0.06), glassMat);
-    evRearGlass.position.set(0, tireR + 0.78, -l * 0.305);
-    evRearGlass.rotation.x = 0.45;
-    const ledBar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.05, 0.06), cyanGlow);
-    ledBar.position.set(0, tireR + 0.45, l / 2 + 0.02);
-    grp.add(body, cab, evRearFrame, evRearGlass, ledBar);
+    const evShape = new THREE.Shape();
+    evShape.moveTo(-2.24, 0.32);
+    evShape.lineTo(2.24, 0.32);
+    evShape.lineTo(2.31, 0.68);
+    evShape.lineTo(2.04, 0.84);
+    evShape.lineTo(1.06, 0.92);
+    evShape.lineTo(0.24, 1.44);
+    evShape.lineTo(-1.08, 1.42);
+    evShape.lineTo(-1.96, 0.98);
+    evShape.lineTo(-2.28, 0.88);
+    evShape.lineTo(-2.30, 0.52);
+    evShape.closePath();
 
-    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.24, 14);
+    const coreW = w - 0.12;
+    const evGeo = new THREE.ExtrudeGeometry(evShape, {
+      depth: coreW,
+      bevelEnabled: true,
+      bevelThickness: 0.06,
+      bevelSize: 0.05,
+      bevelSegments: 2,
+    });
+    evGeo.translate(0, 0, -coreW / 2);
+    evGeo.rotateY(-Math.PI / 2);
+    grp.add(new THREE.Mesh(evGeo, paintMat));
+
+    const sideWin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.36, l * 0.48), glassMat);
+    sideWin.position.set(0, 1.14, -0.18);
+    const panoRoof = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 0.03, l * 0.42), glassMat);
+    panoRoof.position.set(0, 1.47, -0.22);
+    const frontWs = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, 0.68, 0.04), glassMat);
+    frontWs.position.set(0, 1.18, 0.68);
+    frontWs.rotation.x = -0.86;
+    const evRearGlass = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, 0.64, 0.04), glassMat);
+    evRearGlass.position.set(0, 1.18, -1.44);
+    evRearGlass.rotation.x = 0.98;
+    const ledBar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.05, 0.06), cyanGlow);
+    ledBar.position.set(0, tireR + 0.44, l / 2 + 0.02);
+    const rearLedBar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.065, 0.05), tlMat);
+    rearLedBar.position.set(0, tireR + 0.56, -l / 2 - 0.005);
+    const frontLip = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.05, 0.16), darkTrim);
+    frontLip.position.set(0, tireR - 0.02, l / 2 + 0.04);
+    grp.add(sideWin, panoRoof, frontWs, evRearGlass, ledBar, rearLedBar, frontLip);
+
+    [-w / 2 - 0.05, w / 2 + 0.05].forEach((mx) => {
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.075, 0.11), darkTrim);
+      mirror.position.set(mx, 0.98, 0.7);
+      const evSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, l * 0.54), darkTrim);
+      evSkirt.position.set(mx * 0.96, tireR - 0.01, 0);
+      grp.add(mirror, evSkirt);
+    });
+
+    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.25, 18);
     wheelGeo.rotateZ(Math.PI / 2);
+    const aeroCoverGeo = new THREE.CylinderGeometry(tireR * 0.66, tireR * 0.66, 0.27, 16);
+    aeroCoverGeo.rotateZ(Math.PI / 2);
+    const wheels: THREE.Group[] = [];
     [l * 0.31, -l * 0.31].forEach((wz) => {
-      [-w / 2, w / 2].forEach((wx) => {
-        const wh = new THREE.Mesh(wheelGeo, tireMat);
+      [-w / 2 - 0.01, w / 2 + 0.01].forEach((wx) => {
+        const wh = new THREE.Group();
         wh.position.set(wx, tireR, wz);
+        wh.add(new THREE.Mesh(wheelGeo, tireMat), new THREE.Mesh(aeroCoverGeo, aeroRimMat));
+        for (let s = 0; s < 5; s++) {
+          const ang = (s * Math.PI * 2) / 5;
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.036, tireR * 0.46), darkTrim);
+          blade.position.set(0, Math.cos(ang) * tireR * 0.34, Math.sin(ang) * tireR * 0.34);
+          blade.rotation.x = -ang;
+          wh.add(blade);
+        }
         grp.add(wh);
+        wheels.push(wh);
       });
     });
+    grp.userData.wheels = wheels;
+    grp.userData.wheelRadius = tireR;
     return grp;
   }
 
@@ -16066,10 +16373,12 @@ export class ThreeDrivingEngine {
       return wheel;
     };
 
+    const kekeWheels: THREE.Object3D[] = [];
     // Single Front Wheel & Telescopic Fork
     const frontWheel = buildKekeWheel(0.24, 0.13);
     frontWheel.position.set(0, 0.24, 1.05);
     keke.add(frontWheel);
+    kekeWheels.push(frontWheel);
 
     // Dual chrome front fork legs
     [-0.09, 0.09].forEach((fx) => {
@@ -16090,7 +16399,10 @@ export class ThreeDrivingEngine {
       const rearWheel = buildKekeWheel(0.24, 0.14);
       rearWheel.position.set(rx, 0.24, -0.68);
       keke.add(rearWheel);
+      kekeWheels.push(rearWheel);
     });
+    keke.userData.wheels = kekeWheels;
+    keke.userData.wheelRadius = 0.24;
 
     // Chassis & Hollow Floorpans (Open-sided Lagos Bajaj RE Keke silhouette matching player Keke)
     const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.08, 2.30), rubberGasketMat);
@@ -16505,6 +16817,7 @@ export class ThreeDrivingEngine {
       -busL / 2 + 1.95, // Rear tag axle
     ];
 
+    const brtWheels: THREE.Object3D[] = [];
     wheelZs.forEach((wz) => {
       [-busW / 2 - 0.02, busW / 2 + 0.02].forEach((wx) => {
         const wheel = new THREE.Mesh(wheelGeo, tireMat);
@@ -16512,8 +16825,11 @@ export class ThreeDrivingEngine {
         const hub = new THREE.Mesh(hubGeo, chromeMat);
         wheel.add(hub);
         bus.add(wheel);
+        brtWheels.push(wheel);
       });
     });
+    bus.userData.wheels = brtWheels;
+    bus.userData.wheelRadius = tireR;
 
     // 8. Quad LED Projector Headlights + DRL Bars, Amber Hazards & Vertical Rear LED Taillight Towers
     [-0.98, 0.98].forEach((lx) => {
@@ -16684,6 +17000,7 @@ export class ThreeDrivingEngine {
     const discGeo = new THREE.CylinderGeometry(tireR * 0.5, tireR * 0.5, 0.05, 16);
     discGeo.rotateZ(Math.PI / 2);
 
+    const suvWheels: THREE.Object3D[] = [];
     [
       [-suvW / 2 - 0.02, 1.48],
       [suvW / 2 + 0.02, 1.48],
@@ -16706,7 +17023,10 @@ export class ThreeDrivingEngine {
         wheel.add(spk);
       }
       suv.add(wheel);
+      suvWheels.push(wheel);
     });
+    suv.userData.wheels = suvWheels;
+    suv.userData.wheelRadius = tireR;
 
     // Rear Diffuser + Quad Chrome Exhaust Tips
     const diffuser = new THREE.Mesh(new THREE.BoxGeometry(suvW * 0.88, 0.14, 0.12), darkTrimMat);
@@ -16869,6 +17189,7 @@ export class ThreeDrivingEngine {
     const discGeo = new THREE.CylinderGeometry(tireR * 0.52, tireR * 0.52, 0.045, 16);
     discGeo.rotateZ(Math.PI / 2);
 
+    const sedanWheels: THREE.Object3D[] = [];
     [
       [-carW / 2 - 0.01, 1.44],
       [carW / 2 + 0.01, 1.44],
@@ -16891,7 +17212,10 @@ export class ThreeDrivingEngine {
         wheel.add(spk);
       }
       car.add(wheel);
+      sedanWheels.push(wheel);
     });
+    car.userData.wheels = sedanWheels;
+    car.userData.wheelRadius = tireR;
 
     // Stamped Plates + Twin Projector LEDs + DRL Blades + Continuous OLED Taillight Bar
     const sedPlateMat = new THREE.MeshStandardMaterial({
@@ -16977,13 +17301,17 @@ export class ThreeDrivingEngine {
     const rimGeo = new THREE.CylinderGeometry(wheelR * 0.64, wheelR * 0.64, 0.11, 14);
     rimGeo.rotateZ(Math.PI / 2);
 
+    const bikeWheels: THREE.Object3D[] = [];
     [0.92, -0.78].forEach((wz) => {
       const wheel = new THREE.Mesh(wheelGeo, tireMat);
       wheel.position.set(0, wheelR, wz);
       const rim = new THREE.Mesh(rimGeo, chromeMat);
       wheel.add(rim);
       bike.add(wheel);
+      bikeWheels.push(wheel);
     });
+    bike.userData.wheels = bikeWheels;
+    bike.userData.wheelRadius = wheelR;
 
     // Handlebars & Mirrors
     const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.75), chromeMat);
@@ -17124,6 +17452,7 @@ export class ThreeDrivingEngine {
     const wheelRubberMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.75, metalness: 0.08 });
     const hubMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.8 });
 
+    const polWheels: THREE.Object3D[] = [];
     [
       [-carW / 2 - 0.06, 1.38],
       [carW / 2 + 0.06, 1.38],
@@ -17138,7 +17467,10 @@ export class ThreeDrivingEngine {
         new THREE.Mesh(hubGeo, hubMat)
       );
       police.add(wheelGroup);
+      polWheels.push(wheelGroup);
     });
+    police.userData.wheels = polWheels;
+    police.userData.wheelRadius = tireR;
 
     // NPF Police Plates & Lights
     const polPlateMat = new THREE.MeshStandardMaterial({
@@ -17508,6 +17840,7 @@ export class ThreeDrivingEngine {
     wheelGeo.rotateZ(Math.PI / 2);
     const hubGeo = new THREE.CylinderGeometry(tireR * 0.56, tireR * 0.56, 0.26, 16);
     hubGeo.rotateZ(Math.PI / 2);
+    const danfoWheels: THREE.Object3D[] = [];
     [
       [-bodyW / 2 - 0.02, 1.45],
       [bodyW / 2 + 0.02, 1.45],
@@ -17519,7 +17852,10 @@ export class ThreeDrivingEngine {
       const hub = new THREE.Mesh(hubGeo, chromeMat);
       wheel.add(hub);
       bus.add(wheel);
+      danfoWheels.push(wheel);
     });
+    bus.userData.wheels = danfoWheels;
+    bus.userData.wheelRadius = tireR;
 
     // Stamped Lagos Commercial Plates, Round Headlights & Rear Taillights
     const procDanfoPlateMat = new THREE.MeshStandardMaterial({
@@ -17617,11 +17953,13 @@ export class ThreeDrivingEngine {
     const hubGeo = new THREE.CylinderGeometry(tireR * 0.45, tireR * 0.45, 0.66, 12);
     hubGeo.rotateZ(Math.PI / 2);
 
+    const rigWheels: THREE.Object3D[] = [];
     [6.6].forEach((wz) => {
       [-width / 2 + 0.04, width / 2 - 0.04].forEach((wx) => {
         const w = new THREE.Mesh(outerWheelGeo, tireMat);
         w.position.set(wx, tireR, wz);
         rig.add(w);
+        rigWheels.push(w);
       });
     });
     [3.8, 2.55, -5.0, -6.25].forEach((wz) => {
@@ -17630,10 +17968,23 @@ export class ThreeDrivingEngine {
         w.position.set(wx, tireR, wz);
         w.add(new THREE.Mesh(hubGeo, chromeMat));
         rig.add(w);
+        rigWheels.push(w);
       });
     });
+    rig.userData.wheels = rigWheels;
+    rig.userData.wheelRadius = tireR;
 
-    // Headlights, Roof Clearance Amber Lamps & Rear Trailer Taillights
+    // Wing Mirrors, Sun Visor, Mudflaps, Headlights, Roof Clearance Amber Lamps & Rear Trailer Taillights
+    const sunVisor = new THREE.Mesh(new THREE.BoxGeometry(width * 0.88, 0.16, 0.24), cabMat);
+    sunVisor.position.set(0, tireR + 2.58, 6.86);
+    rig.add(sunVisor);
+    [-width / 2 - 0.1, width / 2 + 0.1].forEach((mx) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.12), chromeMat);
+      m.position.set(mx, tireR + 2.02, 6.62);
+      const mudflap = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.42, 0.05), frameMat);
+      mudflap.position.set(mx * 0.72, tireR - 0.12, -7.28);
+      rig.add(m, mudflap);
+    });
     [-0.95, 0.95].forEach((lx) => {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.18, 0.06), headlightMat);
       hl.position.set(lx, tireR + 0.6, 7.43);
@@ -17721,11 +18072,13 @@ export class ThreeDrivingEngine {
     const hubGeo = new THREE.CylinderGeometry(tireR * 0.45, tireR * 0.45, 0.66, 12);
     hubGeo.rotateZ(Math.PI / 2);
 
+    const tkWheels: THREE.Object3D[] = [];
     [6.6].forEach((wz) => {
       [-width / 2 + 0.04, width / 2 - 0.04].forEach((wx) => {
         const w = new THREE.Mesh(outerWheelGeo, tireMat);
         w.position.set(wx, tireR, wz);
         rig.add(w);
+        tkWheels.push(w);
       });
     });
     [3.8, 2.55, -5.0, -6.25].forEach((wz) => {
@@ -17734,9 +18087,22 @@ export class ThreeDrivingEngine {
         w.position.set(wx, tireR, wz);
         w.add(new THREE.Mesh(hubGeo, chromeMat));
         rig.add(w);
+        tkWheels.push(w);
       });
     });
+    rig.userData.wheels = tkWheels;
+    rig.userData.wheelRadius = tireR;
 
+    const tkVisor = new THREE.Mesh(new THREE.BoxGeometry(width * 0.88, 0.16, 0.24), cabMat);
+    tkVisor.position.set(0, tireR + 2.58, 6.86);
+    rig.add(tkVisor);
+    [-width / 2 - 0.1, width / 2 + 0.1].forEach((mx) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.12), chromeMat);
+      m.position.set(mx, tireR + 2.02, 6.62);
+      const mudflap = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.42, 0.05), frameMat);
+      mudflap.position.set(mx * 0.72, tireR - 0.12, -7.28);
+      rig.add(m, mudflap);
+    });
     [-0.95, 0.95].forEach((lx) => {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.18, 0.06), headlightMat);
       hl.position.set(lx, tireR + 0.6, 7.43);
@@ -17796,15 +18162,26 @@ export class ThreeDrivingEngine {
     wheelGeo.rotateZ(Math.PI / 2);
     const hubGeo = new THREE.CylinderGeometry(tireR * 0.44, tireR * 0.44, 0.38, 12);
     hubGeo.rotateZ(Math.PI / 2);
+    const tipWheels: THREE.Object3D[] = [];
     [2.85, -1.35, -2.65].forEach((wz) => {
       [-width / 2 + 0.02, width / 2 - 0.02].forEach((wx) => {
         const w = new THREE.Mesh(wheelGeo, tireMat);
         w.position.set(wx, tireR, wz);
         w.add(new THREE.Mesh(hubGeo, chromeMat));
         tipper.add(w);
+        tipWheels.push(w);
       });
     });
+    tipper.userData.wheels = tipWheels;
+    tipper.userData.wheelRadius = tireR;
 
+    [-width / 2 - 0.08, width / 2 + 0.08].forEach((mx) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.30, 0.10), frameMat);
+      m.position.set(mx, tireR + 1.65, 3.65);
+      const mudflap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, 0.05), frameMat);
+      mudflap.position.set(mx * 0.74, tireR - 0.12, -3.72);
+      tipper.add(m, mudflap);
+    });
     [-0.9, 0.9].forEach((lx) => {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.06), hlMat);
       hl.position.set(lx, tireR + 0.62, 3.96);
@@ -18537,6 +18914,8 @@ export class ThreeDrivingEngine {
       }
 
       trafficGroup.add(modelMesh);
+      trafficGroup.userData.wheels = modelMesh.userData?.wheels || [];
+      trafficGroup.userData.wheelRadius = modelMesh.userData?.wheelRadius || 0.38;
     });
   }
 
@@ -19634,7 +20013,13 @@ export class ThreeDrivingEngine {
       const joyZ = params.walkMoveZ || 0;
       const joyMag = Math.hypot(joyX, joyZ);
 
-      const walkMaxSpeed = 3.55;
+      const wantSprint = Boolean(params.walkSprint) && joyMag > 0.04;
+      this.walkSprintBlend = THREE.MathUtils.lerp(
+        this.walkSprintBlend,
+        wantSprint ? 1 : 0,
+        Math.min(1.0, dt * (wantSprint ? 7.5 : 10.5))
+      );
+      const walkMaxSpeed = THREE.MathUtils.lerp(2.95, 6.45, this.walkSprintBlend);
       let targetVelX = 0;
       let targetVelZ = 0;
       if (joyMag > 0.04) {
@@ -19728,16 +20113,16 @@ export class ThreeDrivingEngine {
       const actualStepDist = Math.hypot(actualDx, actualDz);
       const actualSpeed = dt > 0 ? actualStepDist / dt : 0;
 
-      if (actualSpeed > 0.18) {
+      if (actualSpeed > 0.14) {
         const moveYaw = Math.atan2(actualDx, actualDz);
         const twoPi = Math.PI * 2;
         const targetYawDiff = (((moveYaw - this.driverFacingYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
-        this.driverFacingYaw += targetYawDiff * Math.min(1.0, dt * 10.5);
+        this.driverFacingYaw += targetYawDiff * Math.min(1.0, dt * 11.0);
         // Tie stride phase directly to actual distance moved so shoes plant cleanly on asphalt without ice-skating
-        this.driverWalkAnimTimer += actualStepDist * 3.1;
+        this.driverWalkAnimTimer += actualStepDist * THREE.MathUtils.lerp(4.25, 3.05, this.walkSprintBlend);
       }
 
-      const targetGaitBlend = Math.min(1.0, actualSpeed / (walkMaxSpeed * 0.65));
+      const targetGaitBlend = Math.min(1.0, actualSpeed / (walkMaxSpeed * 0.62));
       this.walkGaitBlend = THREE.MathUtils.lerp(
         this.walkGaitBlend,
         targetGaitBlend,
@@ -19750,8 +20135,12 @@ export class ThreeDrivingEngine {
         params.tutorialSafehouseZ
       );
       const gaitAmp = this.walkGaitBlend;
+      const runMix = this.walkSprintBlend;
       const phase = this.driverWalkAnimTimer;
-      const stepBounce = gaitAmp > 0.02 ? Math.abs(Math.sin(phase)) * 0.024 * gaitAmp : 0;
+      // Walking dips slightly at double-support (mid-stride peak at vertical pass); running has light flight lift
+      const walkDipBounce = -Math.pow(Math.sin(phase), 2) * 0.026 * gaitAmp;
+      const runFlightBounce = (Math.cos(phase * 2) * 0.032 - 0.008) * gaitAmp;
+      const stepBounce = gaitAmp > 0.02 ? THREE.MathUtils.lerp(walkDipBounce, runFlightBounce, runMix) : 0;
       this.driverWalkPos.y = walkGroundY;
 
       // Update 3D Stylized Player Character position, smooth turn & articulated limb kinematics
@@ -19791,39 +20180,46 @@ export class ThreeDrivingEngine {
           head?: THREE.Object3D;
         };
 
-        const hipSwing = Math.sin(phase) * 0.48 * gaitAmp;
+        const hipAmp = THREE.MathUtils.lerp(0.54, 0.88, runMix);
+        const hipSwing = Math.sin(phase) * hipAmp * gaitAmp;
         if (leftLeg) leftLeg.rotation.x = hipSwing;
         if (rightLeg) rightLeg.rotation.x = -hipSwing;
 
         // Knees flex strictly backward (>= 0 in Three.js +X rotation) during leg swing-through
+        const kneeMaxFlex = THREE.MathUtils.lerp(0.68, 1.18, runMix);
         if (leftKnee) {
-          leftKnee.rotation.x = (0.04 + Math.max(0, -Math.cos(phase + 0.35)) * 0.62) * gaitAmp;
+          leftKnee.rotation.x = (0.04 + Math.max(0, -Math.cos(phase + 0.35)) * kneeMaxFlex) * gaitAmp;
         }
         if (rightKnee) {
-          rightKnee.rotation.x = (0.04 + Math.max(0, Math.cos(phase + 0.35)) * 0.62) * gaitAmp;
+          rightKnee.rotation.x = (0.04 + Math.max(0, Math.cos(phase + 0.35)) * kneeMaxFlex) * gaitAmp;
         }
 
-        // Natural counter-swinging shoulders & forward-flexing forearms
+        // Natural counter-swinging shoulders & bent elbows (deep bend when sprinting)
+        const armRatio = THREE.MathUtils.lerp(0.76, 0.96, runMix);
         if (leftArm) {
-          leftArm.rotation.x = -hipSwing * 0.72;
-          leftArm.rotation.z = 0.045;
+          leftArm.rotation.x = -hipSwing * armRatio;
+          leftArm.rotation.z = THREE.MathUtils.lerp(0.045, 0.09, runMix);
         }
         if (rightArm) {
-          rightArm.rotation.x = hipSwing * 0.72;
-          rightArm.rotation.z = -0.045;
+          rightArm.rotation.x = hipSwing * armRatio;
+          rightArm.rotation.z = -THREE.MathUtils.lerp(0.045, 0.09, runMix);
         }
+        const baseElbowBend = THREE.MathUtils.lerp(-0.18, -1.08, runMix);
+        const swingElbowBend = THREE.MathUtils.lerp(0.32, 0.45, runMix);
         if (leftElbow) {
-          leftElbow.rotation.x = -0.14 - Math.max(0, Math.sin(phase)) * 0.32 * gaitAmp;
+          leftElbow.rotation.x = baseElbowBend - Math.max(0, Math.sin(phase)) * swingElbowBend * gaitAmp;
         }
         if (rightElbow) {
-          rightElbow.rotation.x = -0.14 - Math.max(0, -Math.sin(phase)) * 0.32 * gaitAmp;
+          rightElbow.rotation.x = baseElbowBend - Math.max(0, -Math.sin(phase)) * swingElbowBend * gaitAmp;
         }
         if (torso) {
-          torso.rotation.y = Math.sin(phase) * 0.055 * gaitAmp;
-          torso.rotation.x = 0.035 * gaitAmp;
+          torso.rotation.y = Math.sin(phase) * THREE.MathUtils.lerp(0.06, 0.11, runMix) * gaitAmp;
+          torso.rotation.x = THREE.MathUtils.lerp(0.04, 0.22, runMix) * gaitAmp;
+          torso.rotation.z = Math.cos(phase) * 0.025 * gaitAmp;
         }
         if (head) {
-          head.rotation.y = -Math.sin(phase) * 0.03 * gaitAmp;
+          head.rotation.y = -Math.sin(phase) * THREE.MathUtils.lerp(0.035, 0.06, runMix) * gaitAmp;
+          head.rotation.x = -THREE.MathUtils.lerp(0.02, 0.14, runMix) * gaitAmp;
         }
       }
 
@@ -19836,13 +20232,17 @@ export class ThreeDrivingEngine {
       );
 
       if (walkCam === 'EYES') {
-        const headBob = gaitAmp > 0.05 ? Math.abs(Math.sin(phase)) * 0.032 * gaitAmp : 0;
+        const headBob =
+          gaitAmp > 0.05
+            ? THREE.MathUtils.lerp(-Math.pow(Math.sin(phase), 2) * 0.028, Math.cos(phase * 2) * 0.036, runMix) *
+              gaitAmp
+            : 0;
         this.camera.position.set(this.driverWalkPos.x, walkGroundY + 1.66 + headBob, this.driverWalkPos.z);
         this.camera.rotation.order = 'YXZ';
         this.camera.rotation.y = yaw;
         this.camera.rotation.x = pitch;
         this.camera.rotation.z = 0;
-        this.camera.fov = 70 + portraitFovBoost;
+        this.camera.fov = (70 + runMix * 4) + portraitFovBoost;
       } else if (walkCam === 'ABOVE') {
         const dist = 5.4;
         const camX = this.driverWalkPos.x + Math.sin(yaw) * dist;
@@ -19860,7 +20260,7 @@ export class ThreeDrivingEngine {
         this.camera.position.set(camX, camY, camZ);
         this._tmpVecB.set(this.driverWalkPos.x, walkGroundY + 1.18, this.driverWalkPos.z);
         this.camera.lookAt(this._tmpVecB);
-        this.camera.fov = (insideCozyVenue ? 62 : 66) + portraitFovBoost;
+        this.camera.fov = (insideCozyVenue ? 62 : 66 + runMix * 3) + portraitFovBoost;
       }
       this.updateCameraProjectionIfNeeded();
     } else {
@@ -19868,6 +20268,7 @@ export class ThreeDrivingEngine {
       this.walkVelX = 0;
       this.walkVelZ = 0;
       this.walkGaitBlend = 0;
+      this.walkSprintBlend = 0;
       if (this.driverCharacterGroup) {
         this.driverCharacterGroup.visible = false;
       }
@@ -20382,15 +20783,16 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 12e. Animate OutDrive Random Drop-Off Car (Toyota Corolla pulling up & departing)
+    // 12e. Animate OutDrive Random Drop-Off Car (Toyota Corolla pulling up & departing in curbside lane)
     if (this.outDriveDropoffAnim && this.outDriveDropoffAnim.active && this.outDriveDropoffCar) {
       const anim = this.outDriveDropoffAnim;
+      const travelDir = anim.travelDir ?? 1;
       anim.timer += dt;
       if (anim.phase === 'ARRIVING') {
         const u = Math.min(1, anim.timer / 1.35);
         const ease = 1 - (1 - u) * (1 - u);
         anim.carX = anim.stopX;
-        anim.carZ = anim.stopZ - 26 + ease * 26;
+        anim.carZ = anim.stopZ - travelDir * 26 + ease * travelDir * 26;
         if (u >= 1) {
           anim.phase = 'DROPPING';
           anim.timer = 0;
@@ -20402,7 +20804,7 @@ export class ThreeDrivingEngine {
         }
       } else {
         const u = anim.timer / 2.2;
-        anim.carZ = anim.stopZ + u * u * 52;
+        anim.carZ = anim.stopZ + u * u * travelDir * 52;
         if (anim.timer >= 2.2) {
           anim.active = false;
           this.outDriveDropoffCar.visible = false;
@@ -21053,6 +21455,12 @@ export class ThreeDrivingEngine {
         t.position.x += fwdX * moveStep;
         t.position.z += fwdZ * moveStep;
         t.position.y = 0;
+        if (Array.isArray(u.wheels) && u.wheels.length > 0 && (u.currentSpeed || 0) > 0.05) {
+          const wRot = (moveStep) / (u.wheelRadius || 0.38);
+          for (let wi = 0; wi < u.wheels.length; wi++) {
+            u.wheels[wi].rotation.x += wRot;
+          }
+        }
 
         if (distToWp < 2.4) {
           u.streetWpIdx += 1;
@@ -21292,6 +21700,12 @@ export class ThreeDrivingEngine {
       // Advance vehicle in its corridor direction (+Z outbound or -Z oncoming)
       t.position.z += dir * u.currentSpeed * dt;
       t.position.y = isBridgeVeh ? 6.5 : isIslandVeh ? 0.03 : 0;
+      if (Array.isArray(u.wheels) && u.wheels.length > 0 && (u.currentSpeed || 0) > 0.05) {
+        const wRot = (u.currentSpeed * dt) / (u.wheelRadius || 0.38);
+        for (let wi = 0; wi < u.wheels.length; wi++) {
+          u.wheels[wi].rotation.x += wRot;
+        }
+      }
 
       // Hard clamp behind closest leader
       if (closestLeader) {
@@ -25588,15 +26002,35 @@ export class ThreeDrivingEngine {
    * drops the player on foot at the destination bus stop sidewalk, and animates a random-color
    * Toyota Corolla pulling up to drop them off and driving away!
    */
-  public dispatchOutDriveDropOff(targetX: number, targetZ: number) {
-    const sidewalkX = targetX > 50 ? targetX + 3.2 : targetX <= -18 ? targetX - 3.2 : targetX - 2.6;
+  public dispatchOutDriveDropOff(
+    targetX: number,
+    targetZ: number,
+    stopSide: 'LEFT' | 'RIGHT' | 'BOTH' = 'RIGHT',
+    isOffCorridor: boolean = false
+  ) {
+    const effectiveSide: 'LEFT' | 'RIGHT' =
+      !isOffCorridor && targetZ >= 1980
+        ? 'RIGHT'
+        : stopSide === 'LEFT'
+        ? 'LEFT'
+        : 'RIGHT';
+    const sideMult = effectiveSide === 'LEFT' ? 1 : -1;
+    // Drop player cleanly onto the roadside curb apron / sidewalk (curb lip is 14.15m, shelter platform 16.2m)
+    const sidewalkX = targetX + sideMult * 15.1;
+    // OutDrive cab pulls up in the adjacent curbside lane (never straddling median/center)
+    const carLaneX = targetX + sideMult * 11.5;
+    const travelDir: 1 | -1 = sideMult > 0 ? -1 : 1;
+    const carYaw = travelDir === -1 ? Math.PI : 0;
+
     const walkY = this.getWalkSurfaceHeightAt(sidewalkX, targetZ);
     this.wasSteppedDown = true; // Prevent update() from snapping driverWalkPos back to busRoot
     this.driverWalkPos.set(sidewalkX, walkY, targetZ);
     this.walkVelX = 0;
     this.walkVelZ = 0;
     this.walkGaitBlend = 0;
-    this.driverFacingYaw = sidewalkX < targetX ? Math.PI * 0.5 : -Math.PI * 0.5;
+    this.walkSprintBlend = 0;
+    // Face away from the road slightly toward the sidewalk/shelter or toward the curbside cab
+    this.driverFacingYaw = Math.atan2(carLaneX - sidewalkX, 0);
     this.walkBaseYaw = this.driverFacingYaw;
     if (this.driverCharacterGroup) {
       this.driverCharacterGroup.position.set(sidewalkX, walkY, targetZ);
@@ -25618,8 +26052,9 @@ export class ThreeDrivingEngine {
     );
     roofSign.position.set(0, 1.72, 0.1);
     car.add(roofSign);
-    const carLaneX = targetX + (sidewalkX < targetX ? 1.8 : -1.8);
-    car.position.set(carLaneX, this.getSurfaceHeightAt(carLaneX, targetZ - 26) + 0.04, targetZ - 26);
+    const startZ = targetZ - travelDir * 26;
+    car.position.set(carLaneX, this.getSurfaceHeightAt(carLaneX, startZ) + 0.04, startZ);
+    car.rotation.y = carYaw;
     this.scene.add(car);
     this.outDriveDropoffCar = car;
     this.outDriveDropoffAnim = {
@@ -25629,8 +26064,9 @@ export class ThreeDrivingEngine {
       stopX: carLaneX,
       stopZ: targetZ,
       carX: carLaneX,
-      carZ: targetZ - 26,
-      yaw: 0,
+      carZ: startZ,
+      yaw: carYaw,
+      travelDir,
     };
   }
 

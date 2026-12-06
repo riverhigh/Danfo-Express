@@ -297,6 +297,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onRefreshDarkwebOrders,
   onHireStreetDealer,
 }) => {
+  const storePlayerX = useDanfoStore((s) => s.playerX);
+  const storePlayerZ = useDanfoStore((s) => s.playerZ);
+  const storeDistanceM = useDanfoStore((s) => s.distanceTraveledMeters);
+  const storeStreetName = useDanfoStore((s) => s.currentStreetName);
+  const storeOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
   const [contactsTab, setContactsTab] = useState<'ALL' | 'FRIENDS'>('ALL');
@@ -2376,9 +2381,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {activeApp === 'OUT_DRIVE' && (() => {
             const stopsList = gameState.junctions?.length ? gameState.junctions : DEFAULT_JUNCTIONS;
             const chosenStop = stopsList.find((s) => s.uid === selectedRideStopUid) || stopsList[1] || stopsList[0];
-            const distNow = currentDistanceMeters ?? gameState.distanceTraveledMeters ?? 0;
-            const rideDist = Math.abs((chosenStop?.distanceMarkerMeters ?? 0) - distNow);
+            const liveX = Number.isFinite(storePlayerX) ? storePlayerX : 0;
+            const liveZ =
+              storePlayerZ > 0 || storePlayerX !== 0
+                ? storePlayerZ
+                : (currentDistanceMeters ?? storeDistanceM ?? gameState.distanceTraveledMeters ?? 0);
+            const targetX = chosenStop?.xOffsetMeters ?? 0;
+            const targetZ = chosenStop?.distanceMarkerMeters ?? 0;
+            const rideDist = Math.hypot(targetX - liveX, targetZ - liveZ);
             const rideFare = Math.max(600, Math.min(2500, Math.round((600 + rideDist * 0.25) / 50) * 50));
+            const liveOriginLabel = storeStreetName || currentPlaceName || 'Lagos Expressway';
             const totalSpendable = (gameState.walletNaira || 0) + (gameState.bankBalanceNaira || 0);
             const ownsCorolla = ownedVehicles.includes('COROLLA_2007');
             const activeContracts: HiredBusContract[] =
@@ -2451,7 +2463,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <div className="p-3 bg-emerald-950/30 border border-emerald-500/40 rounded-xl space-y-1">
                         <div className="text-xs font-black text-emerald-300">Book an Out Drive Car Anywhere in Lagos</div>
                         <p className="text-[11px] text-stone-300 leading-snug">
-                          Leave traffic behind — hail an Out Drive driver from <strong className="text-white">{currentPlaceName}</strong> straight to any Lagos bus stop.
+                          Leave traffic behind — hail an Out Drive driver from your live position at <strong className="text-white">{liveOriginLabel}</strong> ({Math.round(liveZ)}m{storeOnFoot ? ' · On Foot' : ''}) straight to any Lagos bus stop curb.
                         </p>
                       </div>
 
@@ -2464,18 +2476,27 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           onChange={(e) => setSelectedRideStopUid(e.target.value)}
                           className="w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2.5 text-xs text-white font-semibold"
                         >
-                          {stopsList.map((stop) => (
-                            <option key={stop.uid} value={stop.uid}>
-                              {stop.name} ({stop.distanceMarkerMeters}m)
-                            </option>
-                          ))}
+                          {stopsList.map((stop) => {
+                            const stopDist = Math.round(
+                              Math.hypot((stop.xOffsetMeters ?? 0) - liveX, stop.distanceMarkerMeters - liveZ)
+                            );
+                            return (
+                              <option key={stop.uid} value={stop.uid}>
+                                {stop.name} ({stopDist >= 1000 ? `${(stopDist / 1000).toFixed(1)}km` : `${stopDist}m`} away)
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
 
                       {chosenStop && (
                         <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2 text-xs">
+                          <div className="flex justify-between gap-2">
+                            <span className="text-stone-400">Pickup Origin</span>
+                            <span className="font-bold text-amber-300 text-right truncate">{liveOriginLabel} ({Math.round(liveZ)}m)</span>
+                          </div>
                           <div className="flex justify-between">
-                            <span className="text-stone-400">Destination</span>
+                            <span className="text-stone-400">Destination Curb</span>
                             <span className="font-bold text-white">{chosenStop.name}</span>
                           </div>
                           <div className="flex justify-between">
@@ -2647,11 +2668,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     onChange={(e) => setSelectedDispatchStopUid(e.target.value)}
                                     className="w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white"
                                   >
-                                    {stopsList.map((stop) => (
-                                      <option key={stop.uid} value={stop.uid}>
-                                        {stop.name} ({stop.distanceMarkerMeters}m)
-                                      </option>
-                                    ))}
+                                    {stopsList.map((stop) => {
+                                      const stopDist = Math.round(
+                                        Math.hypot((stop.xOffsetMeters ?? 0) - liveX, stop.distanceMarkerMeters - liveZ)
+                                      );
+                                      return (
+                                        <option key={stop.uid} value={stop.uid}>
+                                          {stop.name} ({stopDist >= 1000 ? `${(stopDist / 1000).toFixed(1)}km` : `${stopDist}m`} from you)
+                                        </option>
+                                      );
+                                    })}
                                   </select>
                                 </div>
                                 <button

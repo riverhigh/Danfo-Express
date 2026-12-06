@@ -441,6 +441,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   );
   const [bootState, setBootState] = useState<'OPEN' | 'CLOSED'>('CLOSED');
   const [isSteppedDown, setIsSteppedDown] = useState<boolean>(startOnFootInPark);
+  const [isWalkSprinting, setIsWalkSprinting] = useState<boolean>(false);
+  const walkSprintRef = useRef<boolean>(false);
+  const walkEnergyAccRef = useRef<number>(0);
+  const sprintExhaustWarnAtRef = useRef<number>(0);
   const [walkCameraMode, setWalkCameraMode] = useState<WalkCameraMode>('THIRD_PERSON');
   const walkCameraModeRef = useRef<WalkCameraMode>('THIRD_PERSON');
   const [isBoutiqueOpen, setIsBoutiqueOpen] = useState<boolean>(false);
@@ -1519,9 +1523,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       onConsumeOutDriveStop?.();
       return;
     }
-    const targetX = stop.isOffCorridor ? (stop.xOffsetMeters ?? -18) : -9.5;
+    const targetX = stop.isOffCorridor ? (stop.xOffsetMeters ?? 0) : 0;
     const targetZ = Math.max(0, stop.distanceMarkerMeters);
-    engineRef.current.dispatchOutDriveDropOff(targetX, targetZ);
+    engineRef.current.dispatchOutDriveDropOff(targetX, targetZ, stop.side, stop.isOffCorridor);
+    walkSprintRef.current = false;
+    setIsWalkSprinting(false);
     simRef.current.speed = 0;
     simRef.current.isSteppedDown = true;
     setIsSteppedDown(true);
@@ -1889,19 +1895,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       return;
     }
 
+    const walkPosNow = sim.isSteppedDown && engineRef.current ? engineRef.current.getDriverWalkPos() : null;
+    const refX = walkPosNow ? walkPosNow.x : sim.laneOffset;
+    const refZ = walkPosNow ? walkPosNow.z : sim.distanceTraveled;
+    const distToVeh = Math.hypot(refX - sim.laneOffset, refZ - sim.distanceTraveled);
+
     const juncs = snap.junctions || [];
     const matchesStopXZ = (j: JunctionStop, maxDist: number) => {
       if (j.isOffCorridor) {
-        return Math.hypot(sim.laneOffset - (j.xOffsetMeters || 0), j.distanceMarkerMeters - sim.distanceTraveled) <= maxDist;
+        return Math.hypot(refX - (j.xOffsetMeters || 0), j.distanceMarkerMeters - refZ) <= maxDist;
       }
-      return Math.abs(sim.laneOffset) <= 28 && Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= maxDist;
+      return Math.abs(refX) <= 28 && Math.abs(j.distanceMarkerMeters - refZ) <= maxDist;
     };
     const nearStop = juncs.find((j) => matchesStopXZ(j, 65));
     const upcomingStop =
       juncs.find((j) =>
         j.isOffCorridor
-          ? sim.laneOffset < -22 && Math.abs(j.distanceMarkerMeters - sim.distanceTraveled) <= 130
-          : j.distanceMarkerMeters > sim.distanceTraveled - 16
+          ? refX < -22 && Math.abs(j.distanceMarkerMeters - refZ) <= 130
+          : j.distanceMarkerMeters > refZ - 16
       ) ||
       juncs[sim.activeJunctionIndex] ||
       juncs[juncs.length - 1];
@@ -1909,7 +1920,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const targetIdx = targetStop ? juncs.findIndex((j) => j.uid === targetStop.uid) : -1;
     const hasDownstreamStops = targetIdx >= 0 && targetIdx < juncs.length - 1;
 
-    const isOnOppositeSide = sim.laneOffset > 1.5;
+    const isOnOppositeSide = refX > 1.5;
     const stopName = targetStop ? targetStop.name : 'CMS Marina';
     const followingStopName = targetStop
       ? isOnOppositeSide
@@ -1961,7 +1972,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       effectSummary = `🚌 Bus Full (${curPax.length}/${cap}) · Alerted ${stopName} drop-offs!`;
       addFeedMessage(`🗣️ SHOUTED NEXT STOP: ${chosen} (${effectSummary})`);
     } else if (nearStop && hasDownstreamStops) {
-      // Case A: At or pulling up to a bus stop -> luck-based shout roll!
+      // Case A: At or pulling up to a bus stop (driving or on foot) -> luck-based shout roll!
       const luckChance = snap.conductor.hasConductor
         ? Math.min(0.78, 0.58 + ((rosterMatch?.shoutBonus || 2) - 2) * 0.08)
         : 0.45;
@@ -1999,13 +2010,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         engineRef.current?.triggerShoutAttract(nearStop.uid);
         shoutAttractBoostRef.current = 4.0;
 
-        if (sim.speed <= 26 && !isKekeVehicle && sim.doorState === 'CLOSED') {
+        if ((!sim.isSteppedDown || distToVeh <= 16) && sim.speed <= 26 && !isKekeVehicle && sim.doorState === 'CLOSED') {
           sim.doorState = 'OPEN';
           setDoorState('OPEN');
           soundEngine.playDoorSlide(true);
         }
 
-        if (sim.speed <= 24) {
+        if (sim.isSteppedDown) {
+          effectSummary =
+            distToVeh <= 18
+              ? `🍀 Tout Shout! +${luckyGain} Commuters gathered at ${nearStop.name} (${nextCount} waiting — hop in to board!)`
+              : `🍀 Tout Shout! +${luckyGain} Commuters gathered at ${nearStop.name} (${nextCount} waiting — bring your ride over!)`;
+        } else if (sim.speed <= 24) {
           effectSummary = `🍀 Lucky Shout! +${luckyGain} Commuters Rushed Over at ${nearStop.name} (${nextCount} waiting — Boarding!)`;
         } else {
           effectSummary = `🍀 Lucky Shout! +${luckyGain} Commuters Waving at ${nearStop.name} (${nextCount} waiting — Slow down!)`;
@@ -2014,10 +2030,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         triggerCashToast(0, `📢 +${luckyGain} Commuters Summoned at ${nearStop.name}!`);
       }
     } else {
-      // Case B: Between stops -> luck-based roadside hail when rolling slowly (<35 km/h)
-      const downstreamStops = juncs.filter((j) => !j.isOffCorridor && j.distanceMarkerMeters > sim.distanceTraveled + 90);
+      // Case B: Between stops -> luck-based roadside hail when rolling slowly (<35 km/h) or shouting on foot
+      const downstreamStops = juncs.filter((j) => !j.isOffCorridor && j.distanceMarkerMeters > refZ + 90);
       const canHailRoadsideNow =
-        sim.speed <= 35 &&
+        (sim.isSteppedDown || sim.speed <= 35) &&
         downstreamStops.length > 0 &&
         now - shoutHailCooldownRef.current > 4500;
       const hailLuck = snap.conductor.hasConductor ? 0.44 : 0.30;
@@ -2026,64 +2042,97 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (luckyHail) {
         shoutHailCooldownRef.current = now;
         const destStop = downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))];
-        const hailFare = Math.max(
-          300,
-          Math.round(((activeShortcutMetaRef.current ? 400 : 300) * onlineFareMult) / 50) * 50
-        );
-        const hailName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
-        const newHailPax: Passenger = {
-          id: `p-shout-${now}-${Math.random().toString(36).slice(2, 5)}`,
-          name: hailName,
-          archetype: 'CORPORATE',
-          archetypeLabel: '🗣️ Roadside Hail',
-          destination: destStop.destinationTag,
-          destinationUid: destStop.uid,
-          fare: hailFare,
-          amountTendered: hailFare,
-          changeNeeded: 0,
-          changeGiven: 0,
-          seatsTaken: 1,
-          paid: true,
-          patience: 96,
-          maxPatience: 100,
-          hasBigBill: false,
-          hasBootCargo: false,
-          cargoFee: 0,
-          seatedAt: curPax.length,
-          satisfaction: 'HAPPY',
-        };
-
-        soundEngine.playPassengerBoarding();
-        soundEngine.playCoin();
-        faresCollectedRef.current += hailFare;
-        const nextPax = [...curPax, newHailPax];
-        const nextWallet = snap.walletNaira + hailFare;
-        passengersCountRef.current = nextPax.length;
-        gameStateRef.current = {
-          ...snap,
-          walletNaira: nextWallet,
-          bus: { ...snap.bus, passengers: nextPax },
-          conductor: { ...snap.conductor, collectedCash: snap.conductor.collectedCash + hailFare },
-          hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 5),
-          needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 3) },
-        };
-        onUpdateSave?.({ walletNaira: nextWallet });
-        setGameState((prev) => {
-          const pPax = prev.bus.passengers || [];
-          const pCap = prev.bus.capacity || 14;
-          if (pPax.length >= pCap) return prev;
-          return {
-            ...prev,
-            walletNaira: prev.walletNaira + hailFare,
-            conductor: { ...prev.conductor, collectedCash: prev.conductor.collectedCash + hailFare },
-            bus: { ...prev.bus, passengers: [...pPax, newHailPax] },
-            hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 5),
-            needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 3) },
+        if (sim.isSteppedDown && distToVeh > 25) {
+          const summonStop = targetStop && hasDownstreamStops ? targetStop : downstreamStops[0];
+          const updatedJunctions = juncs.map((j) =>
+            j.uid === summonStop.uid
+              ? { ...j, cleared: false, waitingPassengersCount: Math.min(14, (j.waitingPassengersCount || 0) + 1) }
+              : j
+          );
+          engineRef.current?.triggerShoutAttract(summonStop.uid);
+          gameStateRef.current = {
+            ...snap,
+            junctions: updatedJunctions,
+            hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 4),
+            needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 2) },
           };
-        });
-        effectSummary = `🍀 Lucky Shout! ${hailName} hailed your bus → ${destStop.name} (+₦${hailFare})!`;
-        triggerCashToast(hailFare, `+₦${hailFare} Shout Pickup (${hailName})`);
-        addFeedMessage(`🙋 LUCKY SHOUT PICKUP: ${hailName} hailed you → ${destStop.name} (+₦${hailFare})!`);
+          setGameState((prev) => ({
+            ...prev,
+            junctions: updatedJunctions,
+            hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 4),
+            needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 2) },
+          }));
+          effectSummary = `🍀 Roadside Hail on foot! +1 commuter walking to wait at ${summonStop.name} (get your ride over!)`;
+          triggerCashToast(0, `📢 +1 Hailed at ${summonStop.name}!`);
+          addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
+        } else {
+          const hailFare = Math.max(
+            300,
+            Math.round(((activeShortcutMetaRef.current ? 400 : 300) * onlineFareMult) / 50) * 50
+          );
+          const hailName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
+          const newHailPax: Passenger = {
+            id: `p-shout-${now}-${Math.random().toString(36).slice(2, 5)}`,
+            name: hailName,
+            archetype: 'CORPORATE',
+            archetypeLabel: '🗣️ Roadside Hail',
+            destination: destStop.destinationTag,
+            destinationUid: destStop.uid,
+            fare: hailFare,
+            amountTendered: hailFare,
+            changeNeeded: 0,
+            changeGiven: 0,
+            seatsTaken: 1,
+            paid: true,
+            patience: 96,
+            maxPatience: 100,
+            hasBigBill: false,
+            hasBootCargo: false,
+            cargoFee: 0,
+            seatedAt: curPax.length,
+            satisfaction: 'HAPPY',
+          };
+
+          if (sim.isSteppedDown && distToVeh <= 16 && !isKekeVehicle && sim.doorState === 'CLOSED') {
+            sim.doorState = 'OPEN';
+            setDoorState('OPEN');
+            soundEngine.playDoorSlide(true);
+          }
+
+          soundEngine.playPassengerBoarding();
+          soundEngine.playCoin();
+          faresCollectedRef.current += hailFare;
+          const nextPax = [...curPax, newHailPax];
+          const nextWallet = snap.walletNaira + hailFare;
+          passengersCountRef.current = nextPax.length;
+          gameStateRef.current = {
+            ...snap,
+            walletNaira: nextWallet,
+            bus: { ...snap.bus, passengers: nextPax },
+            conductor: { ...snap.conductor, collectedCash: snap.conductor.collectedCash + hailFare },
+            hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 5),
+            needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 3) },
+          };
+          onUpdateSave?.({ walletNaira: nextWallet });
+          setGameState((prev) => {
+            const pPax = prev.bus.passengers || [];
+            const pCap = prev.bus.capacity || 14;
+            if (pPax.length >= pCap) return prev;
+            return {
+              ...prev,
+              walletNaira: prev.walletNaira + hailFare,
+              conductor: { ...prev.conductor, collectedCash: prev.conductor.collectedCash + hailFare },
+              bus: { ...prev.bus, passengers: [...pPax, newHailPax] },
+              hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 5),
+              needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 3) },
+            };
+          });
+          effectSummary = sim.isSteppedDown
+            ? `🍀 Foot Tout Score! ${hailName} boarded your parked ride → ${destStop.name} (+₦${hailFare})!`
+            : `🍀 Lucky Shout! ${hailName} hailed your bus → ${destStop.name} (+₦${hailFare})!`;
+          triggerCashToast(hailFare, `+₦${hailFare} Shout Pickup (${hailName})`);
+          addFeedMessage(`🙋 LUCKY SHOUT PICKUP: ${hailName} boarded → ${destStop.name} (+₦${hailFare})!`);
+        }
       } else {
         if (canHailRoadsideNow) {
           shoutHailCooldownRef.current = now;
@@ -2119,12 +2168,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 1) },
         }));
 
-        const distAhead = targetStop ? Math.max(0, Math.round(targetStop.distanceMarkerMeters - sim.distanceTraveled)) : 0;
+        const distAhead = targetStop ? Math.max(0, Math.round(targetStop.distanceMarkerMeters - refZ)) : 0;
         if (luckyQueueAdd > 0) {
           effectSummary = `🍀 +1 commuter heard you at ${stopName} (${distAhead}m ahead)!`;
           triggerCashToast(0, `📢 +1 Waiting at ${stopName}!`);
         } else {
-          effectSummary = `🤷 No commuters responded to your shout — keep rolling (${distAhead}m to ${stopName})!`;
+          effectSummary = sim.isSteppedDown
+            ? `🤷 Nobody around responded to your touting (${distAhead}m to ${stopName})!`
+            : `🤷 No commuters responded to your shout — keep rolling (${distAhead}m to ${stopName})!`;
           triggerCashToast(0, `🤷 No shout bite this time`);
         }
         addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
@@ -2338,6 +2389,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const nextStep = !simRef.current.isSteppedDown;
     simRef.current.isSteppedDown = nextStep;
     setIsSteppedDown(nextStep);
+    walkSprintRef.current = false;
+    setIsWalkSprinting(false);
     if (!nextStep) {
       setIsBoutiqueOpen(false);
       setPreviewOutfitId(null);
@@ -2951,8 +3004,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   );
 
   const handleStartPourJerrycan = useCallback(
-    (jerrycanId?: string) => {
-      if (isPouringJerrycanRef.current) return;
+    (jerrycanId?: string): boolean => {
+      if (isPouringJerrycanRef.current) return false;
+      if (!simRef.current.isSteppedDown) {
+        triggerCashToast(0, '🚪 Step out of vehicle first to pour fuel!');
+        addFeedMessage(
+          '⚠️ POUR BLOCKED: You cannot pour a jerrycan from inside the vehicle! Step out [F] and stand near your fuel cap.'
+        );
+        return false;
+      }
+      const entities = engineRef.current?.getNearbyServiceEntities();
+      if (entities && !entities.nearbyVehicleFuelCap && entities.busDistance > 6.8) {
+        triggerCashToast(0, '⛽ Walk closer to your vehicle fuel cap!');
+        addFeedMessage(
+          '⚠️ TOO FAR FROM TANK: Walk beside your parked vehicle fuel cap to pour the jerrycan.'
+        );
+        return false;
+      }
       const jcs = gameStateRef.current.jerrycans || [];
       const chosen =
         (jerrycanId ? jcs.find((j) => j.id === jerrycanId && j.filledLiters > 0.1) : null) ||
@@ -2960,14 +3028,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         jcs.find((j) => j.filledLiters > 0.1);
       if (!chosen) {
         addFeedMessage('⚠️ No filled Jerrycan in your trunk! Fill one at a petrol pump or black-market hawker.');
-        return;
+        return false;
       }
       const tankCap = getVehicleTankCapacityLiters(gameStateRef.current.bus.id);
       const currentTankLiters = (Math.max(0, Math.min(100, simRef.current.fuel)) / 100) * tankCap;
       const spaceLiters = Math.max(0, tankCap - currentTankLiters);
       if (spaceLiters <= 0.2) {
         addFeedMessage('⛽ Fuel tank is already full!');
-        return;
+        return false;
       }
       const pourLiters = Math.min(chosen.filledLiters, spaceLiters);
       isPouringJerrycanRef.current = true;
@@ -3017,6 +3085,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }, 220);
       jerrycanPourIntervalRef.current = iv;
+      return true;
     },
     [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]
   );
@@ -3530,6 +3599,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           walkJoyRef.current.x = 1;
           setWalkJoyVisual((v) => ({ ...v, x: 28 }));
         }
+        if (e.key === 'Shift') {
+          if ((gameStateRef.current.needs?.energy ?? 100) > 3) {
+            walkSprintRef.current = true;
+            setIsWalkSprinting(true);
+          } else if (Date.now() - sprintExhaustWarnAtRef.current > 12000) {
+            sprintExhaustWarnAtRef.current = Date.now();
+            addFeedMessage('😫 TOO TIRED TO RUN: Energy is nearly empty — eat, rest, or drink water to sprint!');
+          }
+        }
+        if (e.key === 'q' || e.key === 'Q') {
+          triggerConductorShout();
+          onConductorAction('CALLING');
+        }
         if (e.key === 'v' || e.key === 'V') cycleCameraMode();
         if (e.key === 'o' || e.key === 'O') toggleDoor();
         if (e.key === 'b' || e.key === 'B') toggleBoot();
@@ -3698,6 +3780,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           walkJoyRef.current.x = 0;
           setWalkJoyVisual((v) => ({ ...v, x: 0 }));
         }
+      }
+      if (e.key === 'Shift' && simRef.current.isSteppedDown) {
+        walkSprintRef.current = false;
+        setIsWalkSprinting(false);
       }
     };
 
@@ -6158,6 +6244,56 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         (currentGameState.bus.passengers || []).some((p) => Boolean(p.hasBootCargo)) ||
         Boolean(currentGameState.activeDelivery);
 
+      // Burn player energy when sprinting on foot and prevent sprinting when exhausted
+      const curWalkEnergy = currentGameState.needs?.energy ?? 100;
+      const isWalkMoving = sim.isSteppedDown && Math.hypot(walkJoyRef.current.x, walkJoyRef.current.y) > 0.08;
+      if (sim.isSteppedDown && walkSprintRef.current) {
+        if (curWalkEnergy <= 3) {
+          walkSprintRef.current = false;
+          setIsWalkSprinting(false);
+          if (Date.now() - sprintExhaustWarnAtRef.current > 12000) {
+            sprintExhaustWarnAtRef.current = Date.now();
+            triggerCashToast(0, '😫 Too exhausted to run!');
+            addFeedMessageRef.current(
+              '😫 TOO TIRED TO RUN: Energy dropped to critical — grab food, suya, or water before sprinting again!'
+            );
+          }
+        } else if (isWalkMoving) {
+          walkEnergyAccRef.current += 4.8 * dt;
+          if (walkEnergyAccRef.current >= 1) {
+            const drainPts = Math.floor(walkEnergyAccRef.current);
+            walkEnergyAccRef.current -= drainPts;
+            const nextEnergy = Math.max(0, curWalkEnergy - drainPts);
+            if (currentGameState.needs) {
+              const nextNeeds = { ...currentGameState.needs, energy: nextEnergy };
+              gameStateRef.current = { ...currentGameState, needs: nextNeeds };
+              onUpdateSaveRef.current?.({ needs: nextNeeds });
+              setGameStateRef.current((prev) => ({
+                ...prev,
+                needs: { ...prev.needs, energy: Math.max(0, (prev.needs?.energy ?? 100) - drainPts) },
+              }));
+            }
+            if (nextEnergy <= 3) {
+              walkSprintRef.current = false;
+              setIsWalkSprinting(false);
+              if (Date.now() - sprintExhaustWarnAtRef.current > 12000) {
+                sprintExhaustWarnAtRef.current = Date.now();
+                triggerCashToast(0, '😫 Out of running energy!');
+                addFeedMessageRef.current(
+                  '😫 EXHAUSTED: Running drained your energy — slowing to a walk. Eat or rest to sprint again!'
+                );
+              }
+            }
+          }
+        }
+      } else {
+        walkEnergyAccRef.current = 0;
+      }
+
+      const activeWalkSprint = Boolean(
+        sim.isSteppedDown && walkSprintRef.current && (gameStateRef.current.needs?.energy ?? 100) > 3
+      );
+
       if (engineRef.current) {
         try {
           engineRef.current.update(
@@ -6198,6 +6334,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               activeDelivery: currentGameState.activeDelivery,
               walkMoveX: walkJoyRef.current.x,
               walkMoveZ: walkJoyRef.current.y,
+              walkSprint: activeWalkSprint,
               passengerCount: passengersCountRef.current,
               isDashHidden: isDashHiddenRef.current,
               activePassengerDestUids: (currentGameState.bus.passengers || [])
@@ -9281,19 +9418,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </button>
                 )}
 
-                {hudSpeed < 2 &&
-                  hudFuel < 99.5 &&
-                  (gameState.jerrycans || []).some((j) => j.filledLiters > 0.1) && (
-                    <button
-                      type="button"
-                      onClick={() => handleStartPourJerrycan()}
-                      className="pointer-events-auto h-8 px-3 rounded-full bg-emerald-400 hover:bg-emerald-300 border border-emerald-200 text-stone-950 text-[10px] font-black font-['Bungee'] shadow-xl flex items-center gap-1 active:scale-95 transition-transform cursor-pointer shrink-0"
-                      title="Pour fuel from your filled Jerrycan directly into vehicle tank"
-                    >
-                      <span>🛢️ POUR JERRYCAN</span>
-                    </button>
-                  )}
-
                 {/* Crisp Dark Telemetry Card: Speed · Street Name · Fuel & Condition */}
                 <div className="pointer-events-auto rounded-2xl bg-stone-950/92 border border-white/15 px-2.5 py-1.5 shadow-xl flex flex-col items-end shrink-0 max-w-[175px]">
                   <div className="flex items-baseline gap-1">
@@ -9571,6 +9695,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     </>
                   )}
 
+                  {/* Shout for Passengers on Foot */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerConductorShout();
+                      onConductorAction('CALLING');
+                    }}
+                    className="w-8 h-8 rounded-xl bg-amber-400/90 hover:bg-amber-300 text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer shadow"
+                    title="Shout for Passengers (Q)"
+                  >
+                    <Megaphone className="w-3.5 h-3.5" />
+                    <span className="text-[7px] font-black leading-none mt-0.5">Shout</span>
+                  </button>
+
                   {/* Talk NPC */}
                   <button
                     type="button"
@@ -9732,16 +9870,48 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               )}
             </div>
           ) : (
-            /* ── ON-FOOT WALK MODE JOYSTICK & HUD TOGGLE (BOTTOM-LEFT) ── */
+            /* ── ON-FOOT WALK MODE JOYSTICK, SPRINT TOGGLE & HUD TOGGLE (BOTTOM-LEFT) ── */
             <div className="flex flex-col items-start gap-2 pointer-events-auto">
-              <button
-                type="button"
-                onClick={() => setIsDashHidden((v) => !v)}
-                className="w-9 h-9 rounded-full bg-stone-950/90 border border-white/15 text-stone-300 hover:text-white shadow-lg flex items-center justify-center active:scale-90 transition-all"
-                title={isDashHidden ? 'Show HUD' : 'Minimal View'}
-              >
-                {isDashHidden ? <Eye className="w-4 h-4 text-amber-300" /> : <EyeOff className="w-4 h-4" />}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsDashHidden((v) => !v)}
+                  className="w-9 h-9 rounded-full bg-stone-950/90 border border-white/15 text-stone-300 hover:text-white shadow-lg flex items-center justify-center active:scale-90 transition-all"
+                  title={isDashHidden ? 'Show HUD' : 'Minimal View'}
+                >
+                  {isDashHidden ? <Eye className="w-4 h-4 text-amber-300" /> : <EyeOff className="w-4 h-4" />}
+                </button>
+                {!isDashHidden && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const energyNow = gameStateRef.current.needs?.energy ?? 100;
+                      if (!walkSprintRef.current && energyNow <= 3) {
+                        triggerCashToast(0, '😫 Too exhausted to run!');
+                        addFeedMessage('😫 TOO TIRED TO RUN: Eat, rest, or drink water to restore energy!');
+                        return;
+                      }
+                      const nextRun = !walkSprintRef.current;
+                      walkSprintRef.current = nextRun;
+                      setIsWalkSprinting(nextRun);
+                    }}
+                    className={`h-9 px-3 rounded-full border text-[10px] font-black tracking-wide shadow-lg flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer ${
+                      isWalkSprinting
+                        ? 'bg-emerald-400 border-emerald-200 text-stone-950 shadow-[0_0_16px_rgba(52,211,153,0.55)]'
+                        : (gameState.needs?.energy ?? 100) <= 3
+                        ? 'bg-rose-950/90 border-rose-500/40 text-rose-300 opacity-75'
+                        : 'bg-stone-950/90 border-white/15 text-stone-200 hover:bg-stone-800'
+                    }`}
+                    title="Toggle Run / Walk (Hold Shift)"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>{isWalkSprinting ? 'RUN' : 'WALK'}</span>
+                    <span className="text-[9px] font-mono opacity-80">
+                      {Math.round(gameState.needs?.energy ?? 100)}%
+                    </span>
+                  </button>
+                )}
+              </div>
               {!isDashHidden && (
                 <div
                   onPointerDown={handleWalkJoyPointerDown}
@@ -9755,12 +9925,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <div className="absolute left-1.5 text-[8px] font-black text-amber-300/80 font-mono pointer-events-none">◀</div>
                   <div className="absolute right-1.5 text-[8px] font-black text-amber-300/80 font-mono pointer-events-none">▶</div>
                   <div
-                    className="w-11 h-11 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-stone-950 font-black text-[9px] shadow-xl border border-amber-200 flex items-center justify-center pointer-events-none transition-transform duration-75"
+                    className={`w-11 h-11 rounded-full font-black text-[9px] shadow-xl border flex items-center justify-center pointer-events-none transition-transform duration-75 ${
+                      isWalkSprinting
+                        ? 'bg-gradient-to-b from-emerald-300 to-emerald-500 text-stone-950 border-emerald-200'
+                        : 'bg-gradient-to-b from-amber-300 to-amber-500 text-stone-950 border-amber-200'
+                    }`}
                     style={{
                       transform: `translate(${walkJoyVisual.x}px, ${walkJoyVisual.y}px)`,
                     }}
                   >
-                    WALK
+                    {isWalkSprinting ? 'RUN' : 'WALK'}
                   </div>
                 </div>
               )}
