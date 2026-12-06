@@ -124,7 +124,30 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
     busId === 'TOKUNBO_CRV' ||
     busId === 'BENZ_E' ||
     busId === 'TOYOTA_FORTUNER' ||
-    busId === 'KIA_CARNIVAL';
+    busId === 'KIA_CARNIVAL' ||
+    busId === 'COROLLA_2007' ||
+    busId === 'UBUS_RAMBO' ||
+    busId === 'FERARI_EKO' ||
+    busId === 'BUGATI_LAGOS' ||
+    busId === 'MCLAGOS_720' ||
+    busId === 'PORCHE_911_VI' ||
+    busId === 'ASTON_ISLAND' ||
+    busId === 'KOENIG_3MB' ||
+    busId === 'PAGANI_LEKKI' ||
+    busId === 'MASERATI_IKOYI' ||
+    busId === 'GTR_OSHODI' ||
+    busId === 'SAND_TIPPER_911' ||
+    busId === 'HOWO_TIPPER_PRO' ||
+    busId === 'MACK_18WHEELER' ||
+    busId === 'MAN_DIESEL_18W' ||
+    busId === 'MILUX_PICKUP' ||
+    busId === 'MILUX_GR_4X4' ||
+    busId === 'EKO_RANGER_XLT' ||
+    busId === 'LAGOS_TUNDRA_V8' ||
+    busId === 'VOLT_EKO_S' ||
+    busId === 'LEKKI_CYBER_EV' ||
+    busId === 'ISLAND_SEAL_EV' ||
+    busId === 'EKO_HUMMER_EV';
   const bodyColorChanged = draftBodyColor.toLowerCase() !== (bodyColorHex || '#facc15').toLowerCase();
   const stripeColorChanged = draftStripeColor.toLowerCase() !== (stripeColorHex || '#111317').toLowerCase();
 

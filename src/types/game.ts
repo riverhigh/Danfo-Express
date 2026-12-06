@@ -235,7 +235,29 @@ export type BusModelId =
   | 'OSHODI_BEAST'
   | 'KEKE_EV'
   | 'BOLT_RIDE'
-  | 'COROLLA_2007';
+  | 'COROLLA_2007'
+  | 'UBUS_RAMBO'
+  | 'FERARI_EKO'
+  | 'BUGATI_LAGOS'
+  | 'MCLAGOS_720'
+  | 'PORCHE_911_VI'
+  | 'ASTON_ISLAND'
+  | 'KOENIG_3MB'
+  | 'PAGANI_LEKKI'
+  | 'MASERATI_IKOYI'
+  | 'GTR_OSHODI'
+  | 'SAND_TIPPER_911'
+  | 'HOWO_TIPPER_PRO'
+  | 'MACK_18WHEELER'
+  | 'MAN_DIESEL_18W'
+  | 'MILUX_PICKUP'
+  | 'MILUX_GR_4X4'
+  | 'EKO_RANGER_XLT'
+  | 'LAGOS_TUNDRA_V8'
+  | 'VOLT_EKO_S'
+  | 'LEKKI_CYBER_EV'
+  | 'ISLAND_SEAL_EV'
+  | 'EKO_HUMMER_EV';
 
 export interface DeliveryJob {
   id: string;

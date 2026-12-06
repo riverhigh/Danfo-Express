@@ -40,6 +40,8 @@ const FILTER_OPTIONS: Array<{ id: MapFilterCategory; label: string; icon: string
   { id: 'ALL', label: 'All', icon: '🗺️' },
   { id: 'PARK', label: 'Parks', icon: '🚍' },
   { id: 'BUS_STOP', label: 'Bus Stops', icon: '🚏' },
+  { id: 'DEALERSHIP', label: 'Dealerships', icon: '🏪' },
+  { id: 'NPC', label: 'Map Contacts', icon: '🧑🏾‍🤝‍🧑🏾' },
   { id: 'SHOP', label: 'Bokuaa, Yokoya & Shops', icon: '🍲' },
   { id: 'FUEL', label: 'Fuel', icon: '⛽' },
   { id: 'MECHANIC', label: 'Mechanic', icon: '🔧' },
@@ -61,6 +63,18 @@ const CATEGORY_BADGE_META: Record<
     pinBg: 'bg-sky-400 text-stone-950',
     pinBorder: 'border-sky-200',
     badgeClass: 'bg-sky-400/20 text-sky-300 border-sky-400/40',
+  },
+  DEALERSHIP: {
+    label: 'Auto Dealership',
+    pinBg: 'bg-rose-400 text-stone-950',
+    pinBorder: 'border-rose-200',
+    badgeClass: 'bg-rose-400/20 text-rose-300 border-rose-400/40',
+  },
+  NPC: {
+    label: 'Named Lagos Contact',
+    pinBg: 'bg-teal-400 text-stone-950',
+    pinBorder: 'border-teal-200',
+    badgeClass: 'bg-teal-400/20 text-teal-300 border-teal-400/40',
   },
   FUEL: {
     label: 'Petrol Station',

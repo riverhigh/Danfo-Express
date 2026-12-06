@@ -12,6 +12,8 @@ import {
   formatCompactCount,
   TundaPost,
 } from '../game/tundaFeed';
+import { NAMED_MAP_NPCS, NamedMapNpc } from '../game/npcData';
+import { DEALERSHIP_VEHICLE_MAP, getVehicleWeeklyRentalRate } from '../game/dealershipData';
 import { 
   X, 
   ArrowLeft, 
@@ -52,6 +54,10 @@ import {
   Hand,
   LogOut,
   Sparkles,
+  BookUser,
+  PhoneCall,
+  Navigation,
+  Search,
 } from 'lucide-react';
 
 interface DanfoLoanPhoneState {
@@ -94,16 +100,26 @@ interface PhoneModalProps {
   uberTripsCompleted?: number;
   uberEarningsTotal?: number;
   hiredOutBus?: HiredBusContract | null;
+  hiredVehicles?: HiredBusContract[];
+  readMessageIds?: string[];
+  onMarkMessageRead?: (msgId: string) => void;
   onBookOutDriveRide?: (stopUid: string, stopName: string, fareNaira: number) => boolean;
   onRegisterUber?: () => void;
   onHireOutBus?: (busId: BusModelId, lesseeName: string, lesseeRelation: HiredBusContract['lesseeRelation']) => void;
-  onRecallHiredBus?: () => void;
+  onRecallHiredBus?: (vehicleId?: string) => void;
+  encounteredNpcIds?: string[];
+  npcRapport?: Record<string, number>;
+  completedNpcTaskIds?: string[];
+  onChatWithNamedNpc?: (npcId: string, rapportGain?: number) => void;
+  onCompleteNamedNpcTask?: (npc: NamedMapNpc) => void;
+  onPinNamedNpc?: (npc: NamedMapNpc) => void;
 }
 
 type PhoneApp = 
   | 'HOME' 
   | 'JOBS' 
   | 'MESSAGES' 
+  | 'CONTACTS'
   | 'SERVER_CONNECT'
   | 'BANK' 
   | 'CHOWDECK' 
@@ -142,17 +158,29 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   uberTripsCompleted = 0,
   uberEarningsTotal = 0,
   hiredOutBus = null,
+  hiredVehicles = [],
+  readMessageIds = [],
+  onMarkMessageRead,
   onBookOutDriveRide,
   onRegisterUber,
   onHireOutBus,
   onRecallHiredBus,
+  encounteredNpcIds = ['npc-bro-chinedu'],
+  npcRapport = { 'npc-bro-chinedu': 30 },
+  completedNpcTaskIds = [],
+  onChatWithNamedNpc,
+  onCompleteNamedNpcTask,
+  onPinNamedNpc,
 }) => {
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
+  const [contactsTab, setContactsTab] = useState<'ALL' | 'FRIENDS'>('ALL');
+  const [contactSearch, setContactSearch] = useState<string>('');
+  const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
   const [selectedTowDest, setSelectedTowDest] = useState<'GAS' | 'MECHANIC'>('GAS');
   const [outDriveTab, setOutDriveTab] = useState<'RIDE' | 'UBER' | 'HIRE_BUS'>('RIDE');
   const [selectedRideStopUid, setSelectedRideStopUid] = useState<string>('bustop-30-ketu');
-  const [selectedHireBusId, setSelectedHireBusId] = useState<string>('RUSTIC_VAN');
+  const [selectedHireBusId, setSelectedHireBusId] = useState<string>('KEKE_NAPEP');
   const [selectedLesseePreset, setSelectedLesseePreset] = useState<number>(0);
   const [solarGridOnline, setSolarGridOnline] = useState<boolean>(false);
   const [solarPlanTerm, setSolarPlanTerm] = useState<'OUTRIGHT' | '3M' | '12M' | '24M'>('OUTRIGHT');
@@ -448,12 +476,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     });
   };
 
-  const isMsgUnread = (m: PhoneMessage) => (m.isRead !== undefined ? !m.isRead : m.unread);
+  const isMsgUnread = (m: PhoneMessage) => {
+    if (readMessageIds.includes(m.id)) return false;
+    return m.isRead !== undefined ? !m.isRead : m.unread;
+  };
   const unreadCount = gameState.messages.filter(isMsgUnread).length;
 
   const handleOpenMessage = (m: PhoneMessage) => {
     const readMsg: PhoneMessage = { ...m, unread: false, isRead: true };
     setSelectedMessage(readMsg);
+    onMarkMessageRead?.(m.id);
     if (isMsgUnread(m)) {
       setGameState((prev) => ({
         ...prev,
@@ -661,6 +693,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Rankings</span>
                   </button>
                 )}
+
+                {/* 10. Contacts & Friends List */}
+                <button
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setSelectedContactId(null);
+                    setActiveApp('CONTACTS');
+                  }}
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-700 border border-teal-300/50 flex items-center justify-center shadow-lg shadow-teal-950/50">
+                    <BookUser className="w-7 h-7 text-white" />
+                  </div>
+                  <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-teal-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                    {encounteredNpcIds.length}
+                  </span>
+                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Contacts</span>
+                </button>
               </div>
 
               {/* Bottom App Dock (Tow Service, Chowdeck, Bank, Out Drive) */}
@@ -2115,9 +2165,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const rideFare = Math.max(1200, Math.min(4500, Math.round((1200 + rideDist * 0.65) / 100) * 100));
             const totalSpendable = (gameState.walletNaira || 0) + (gameState.bankBalanceNaira || 0);
             const ownsCorolla = ownedVehicles.includes('COROLLA_2007');
-            const hireableVehicles = ownedVehicles.filter(
-              (id) => id !== 'COROLLA_2007' && id !== 'BENZ_E' && id !== 'POLICE_CAR' && id !== 'ARMY_JEEP'
-            );
+            const activeContracts: HiredBusContract[] =
+              hiredVehicles && hiredVehicles.length > 0
+                ? hiredVehicles
+                : hiredOutBus
+                  ? [hiredOutBus]
+                  : [];
+            const rentedOutIds = new Set<string>(activeContracts.map((c) => c.vehicleId));
+            // Any vehicle the player owns (Keke ₦10k/wk, Danfo, Supercars, Pickups, Tippers, EVs) can be rented out if not already out
+            const hireableVehicles = ownedVehicles.filter((id) => !rentedOutIds.has(id));
             const lesseePresets: Array<{ name: string; label: string; relation: HiredBusContract['lesseeRelation'] }> = [
               { name: 'Segun (My Close Friend)', label: 'Friend · Trusted', relation: 'FRIEND' },
               { name: 'Emeka (Friend of a Friend)', label: 'Friend of Friend · Hustler', relation: 'FRIEND_OF_FRIEND' },
@@ -2126,6 +2182,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const effectiveHireBusId = hireableVehicles.includes(selectedHireBusId)
               ? selectedHireBusId
               : hireableVehicles[0] || '';
+            const selectedWeeklyRate = effectiveHireBusId ? getVehicleWeeklyRentalRate(effectiveHireBusId) : 10000;
 
             return (
               <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
@@ -2293,68 +2350,84 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   {outDriveTab === 'HIRE_BUS' && (
                     <div className="space-y-3">
                       <div className="p-3 bg-amber-950/30 border border-amber-400/40 rounded-xl space-y-1">
-                        <div className="text-xs font-black text-amber-300">Hire Out Your Bus (₦30,000 / Week)</div>
+                        <div className="text-xs font-black text-amber-300">Vehicle Rentals &amp; Weekly Income</div>
                         <p className="text-[11px] text-stone-300 leading-snug">
-                          Lease your bus or keke to a friend, friend of a friend, or trusted park driver. Collect <strong className="text-emerald-400">₦30,000 weekly</strong> straight to your Bank Account!
+                          Rent out your old <strong className="text-emerald-400">Keke (₦10,000/week)</strong>, your Danfo, or any vehicle you own! You can only rent out vehicles in your Garage.
                         </p>
                       </div>
 
-                      {hiredOutBus ? (
-                        <div className="p-3.5 bg-stone-900 border-2 border-emerald-400/60 rounded-xl space-y-2 text-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="font-black text-emerald-300">ACTIVE HIRE CONTRACT</span>
-                            <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded">
-                              ₦{hiredOutBus.weeklyRateNaira.toLocaleString()}/wk
-                            </span>
+                      {activeContracts.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="text-[10px] font-mono font-bold text-emerald-400 uppercase">
+                            Active Rental Contracts ({activeContracts.length})
                           </div>
-                          <div className="flex justify-between">
-                            <span className="text-stone-400">Vehicle Hired Out</span>
-                            <span className="font-bold text-white">{BUS_PRESETS[hiredOutBus.vehicleId]?.name || hiredOutBus.vehicleId}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-stone-400">Driver / Lessee</span>
-                            <span className="font-bold text-amber-300">{hiredOutBus.lesseeName}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-stone-400">Next Payout Day</span>
-                            <span className="font-mono text-white">{formatGameDate(hiredOutBus.nextPayDay, 'short')}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-stone-400">Total Collected</span>
-                            <span className="font-mono font-bold text-emerald-400">
-                              ₦{(hiredOutBus.totalEarnedNaira || 0).toLocaleString()}
-                            </span>
-                          </div>
-                          <button
-                            onClick={() => {
-                              soundEngine.playCoin();
-                              onRecallHiredBus?.();
-                            }}
-                            className="w-full py-2 mt-1 rounded-xl bg-rose-900/70 hover:bg-rose-800 border border-rose-500/60 text-rose-100 font-black text-[11px] cursor-pointer"
-                          >
-                            🔑 END CONTRACT &amp; RECALL VEHICLE
-                          </button>
+                          {activeContracts.map((contract) => (
+                            <div
+                              key={contract.vehicleId}
+                              className="p-3 bg-stone-900 border-2 border-emerald-400/50 rounded-xl space-y-1.5 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-black text-white truncate">
+                                  {BUS_PRESETS[contract.vehicleId]?.name ||
+                                    DEALERSHIP_VEHICLE_MAP[contract.vehicleId]?.name ||
+                                    contract.vehicleName}
+                                </span>
+                                <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded shrink-0">
+                                  ₦{contract.weeklyRateNaira.toLocaleString()}/wk
+                                </span>
+                              </div>
+                              <div className="flex justify-between text-[11px]">
+                                <span className="text-stone-400">Driver / Lessee</span>
+                                <span className="font-bold text-amber-300">{contract.lesseeName}</span>
+                              </div>
+                              <div className="flex justify-between text-[11px]">
+                                <span className="text-stone-400">Next Payout</span>
+                                <span className="font-mono text-white">{formatGameDate(contract.nextPayDay, 'short')}</span>
+                              </div>
+                              <div className="flex justify-between text-[11px]">
+                                <span className="text-stone-400">Collected</span>
+                                <span className="font-mono font-bold text-emerald-400">
+                                  ₦{(contract.totalEarnedNaira || 0).toLocaleString()}
+                                </span>
+                              </div>
+                              <button
+                                onClick={() => {
+                                  soundEngine.playCoin();
+                                  onRecallHiredBus?.(contract.vehicleId);
+                                }}
+                                className="w-full py-2 mt-1 rounded-xl bg-rose-900/70 hover:bg-rose-800 border border-rose-500/60 text-rose-100 font-black text-[11px] cursor-pointer"
+                              >
+                                🔑 END CONTRACT &amp; RECALL
+                              </button>
+                            </div>
+                          ))}
                         </div>
-                      ) : hireableVehicles.length === 0 ? (
+                      )}
+
+                      {hireableVehicles.length === 0 ? (
                         <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl text-[11px] text-stone-400">
-                          No commercial bus or keke available to hire out yet.
+                          All owned vehicles are currently rented out, or you need to own another vehicle before renting one out.
                         </div>
                       ) : (
                         <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2.5 text-xs">
                           <div>
                             <label className="text-[10px] font-mono text-stone-400 uppercase block mb-1">
-                              Vehicle to Hire Out
+                              Owned Vehicle to Rent Out
                             </label>
                             <select
                               value={effectiveHireBusId}
                               onChange={(e) => setSelectedHireBusId(e.target.value)}
                               className="w-full bg-stone-950 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white"
                             >
-                              {hireableVehicles.map((id) => (
-                                <option key={id} value={id}>
-                                  {BUS_PRESETS[id]?.name || id}
-                                </option>
-                              ))}
+                              {hireableVehicles.map((id) => {
+                                const rate = getVehicleWeeklyRentalRate(id);
+                                const label = BUS_PRESETS[id]?.name || DEALERSHIP_VEHICLE_MAP[id]?.name || id;
+                                return (
+                                  <option key={id} value={id}>
+                                    {label} (₦{rate.toLocaleString()}/wk)
+                                  </option>
+                                );
+                              })}
                             </select>
                           </div>
 
@@ -2377,7 +2450,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     <div className="font-bold text-xs">{lp.name}</div>
                                     <div className="text-[10px] text-stone-400">{lp.label}</div>
                                   </div>
-                                  <span className="font-mono font-black text-emerald-400 text-[11px]">₦30k/wk</span>
+                                  <span className="font-mono font-black text-emerald-400 text-[11px]">
+                                    ₦{selectedWeeklyRate.toLocaleString()}/wk
+                                  </span>
                                 </button>
                               ))}
                             </div>
@@ -2385,9 +2460,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                           <button
                             onClick={() => {
-                              if (!effectiveHireBusId) return;
-                              if (ownedVehicles.length <= 1) {
-                                addFeedMessage('⚠️ Keep at least 1 other vehicle (like your 2007 Corolla or another ride) before hiring out your only bus!');
+                              if (!effectiveHireBusId || !ownedVehicles.includes(effectiveHireBusId)) {
+                                addFeedMessage('⚠️ You can only rent out vehicles you own!');
+                                return;
+                              }
+                              const remainingDriveable = ownedVehicles.filter(
+                                (v) => v !== effectiveHireBusId && !rentedOutIds.has(v)
+                              );
+                              if (remainingDriveable.length === 0) {
+                                addFeedMessage('⚠️ Keep at least 1 other vehicle available for yourself before renting this one out!');
                                 return;
                               }
                               const preset = lesseePresets[selectedLesseePreset] || lesseePresets[0];
@@ -2396,7 +2477,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             }}
                             className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer"
                           >
-                            🤝 HAND OVER KEYS (₦30,000 / WK)
+                            🤝 RENT OUT (₦{selectedWeeklyRate.toLocaleString()} / WK)
                           </button>
                         </div>
                       )}
@@ -3044,6 +3125,216 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               </div>
             </div>
           )}
+
+          {/* ======================================================== */}
+          {/* APP: CONTACTS & FRIENDS LIST (ALL ENCOUNTERED LAGOS NPCS) */}
+          {/* ======================================================== */}
+          {activeApp === 'CONTACTS' && (() => {
+            const encounteredSet = new Set(encounteredNpcIds);
+            const encounteredList = NAMED_MAP_NPCS.filter((n) => encounteredSet.has(n.id));
+            const friendsList = encounteredList.filter((n) => (npcRapport[n.id] ?? 0) >= 40);
+            const q = contactSearch.trim().toLowerCase();
+            const activeList = (contactsTab === 'FRIENDS' ? friendsList : encounteredList).filter((n) => {
+              if (!q) return true;
+              return `${n.name} ${n.role} ${n.district}`.toLowerCase().includes(q);
+            });
+            const selectedContact =
+              NAMED_MAP_NPCS.find((n) => n.id === selectedContactId) || null;
+
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-teal-950/60 to-stone-950">
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      onClick={() => {
+                        if (selectedContact) setSelectedContactId(null);
+                        else setActiveApp('HOME');
+                      }}
+                      className="cursor-pointer"
+                    >
+                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    </button>
+                    <div>
+                      <h2 className="font-black text-sm text-teal-300">Contacts &amp; Friends</h2>
+                      <div className="text-[9px] font-mono text-stone-400">
+                        {encounteredList.length}/{NAMED_MAP_NPCS.length} Saved · {friendsList.length} Friends
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {selectedContact ? (() => {
+                  const rapport = npcRapport[selectedContact.id] ?? 10;
+                  const isFriend = rapport >= 40;
+                  const taskDone = completedNpcTaskIds.includes(selectedContact.task.id);
+                  return (
+                    <div className="flex-1 p-4 overflow-y-auto space-y-3">
+                      <div className="p-4 bg-stone-900 border border-stone-800 rounded-2xl flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-teal-500/20 border border-teal-400/40 flex items-center justify-center text-3xl shrink-0">
+                          {selectedContact.avatar}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-black text-white text-sm">{selectedContact.name}</span>
+                            {isFriend && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[9px] font-black">
+                                🤝 FRIEND
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-teal-300 font-semibold">{selectedContact.role}</div>
+                          <div className="text-[10px] font-mono text-stone-400">{selectedContact.phone} · {selectedContact.district}</div>
+                        </div>
+                      </div>
+
+                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-1.5">
+                        <div className="flex justify-between text-xs font-mono">
+                          <span className="text-stone-400">Rapport Level</span>
+                          <span className="font-black text-amber-300">{rapport}/100</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-stone-950 overflow-hidden border border-stone-800">
+                          <div
+                            className={`h-full transition-all ${isFriend ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                            style={{ width: `${Math.min(100, rapport)}%` }}
+                          />
+                        </div>
+                        <p className="text-[11px] text-stone-300 italic pt-1">&ldquo;{selectedContact.greeting}&rdquo;</p>
+                      </div>
+
+                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-black text-amber-300">{selectedContact.task.title}</span>
+                          <span className="text-[10px] font-mono text-emerald-400 font-bold">
+                            +₦{selectedContact.task.rewardNaira.toLocaleString()} · +{selectedContact.task.rewardCred} Cred
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-stone-300">{selectedContact.task.description}</p>
+                        {taskDone ? (
+                          <div className="text-[11px] font-bold text-emerald-400 flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Task Completed!
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              soundEngine.playUpgradeChime();
+                              onCompleteNamedNpcTask?.(selectedContact);
+                            }}
+                            className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
+                          >
+                            {selectedContact.task.costNaira
+                              ? `⚡ DO TASK (Cost ₦${selectedContact.task.costNaira.toLocaleString()} → Win ₦${selectedContact.task.rewardNaira.toLocaleString()})`
+                              : `⚡ COMPLETE HUSTLE TASK (+₦${selectedContact.task.rewardNaira.toLocaleString()})`}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          onClick={() => {
+                            soundEngine.playCoin();
+                            onChatWithNamedNpc?.(selectedContact.id, 6);
+                          }}
+                          className="py-2.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/50 text-teal-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <PhoneCall className="w-3.5 h-3.5" />
+                          <span>Call (+6 Rapport)</span>
+                        </button>
+                        <button
+                          onClick={() => {
+                            onPinNamedNpc?.(selectedContact);
+                            onClose();
+                          }}
+                          className="py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Navigation className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Pin on GPS</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })() : (
+                  <>
+                    <div className="p-2.5 bg-stone-900 border-b border-stone-800 space-y-2 shrink-0">
+                      <div className="grid grid-cols-2 gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800">
+                        <button
+                          onClick={() => setContactsTab('ALL')}
+                          className={`py-1.5 rounded-lg text-[11px] font-black cursor-pointer ${
+                            contactsTab === 'ALL' ? 'bg-teal-400 text-stone-950' : 'text-stone-400'
+                          }`}
+                        >
+                          Saved Contacts ({encounteredList.length})
+                        </button>
+                        <button
+                          onClick={() => setContactsTab('FRIENDS')}
+                          className={`py-1.5 rounded-lg text-[11px] font-black cursor-pointer ${
+                            contactsTab === 'FRIENDS' ? 'bg-emerald-400 text-stone-950' : 'text-stone-400'
+                          }`}
+                        >
+                          Friends ({friendsList.length})
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={contactSearch}
+                          onChange={(e) => setContactSearch(e.target.value)}
+                          placeholder="Search saved Lagos contacts..."
+                          className="w-full bg-stone-950 border border-stone-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white outline-none focus:border-teal-400"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto divide-y divide-stone-900">
+                      {activeList.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-stone-400 space-y-1.5">
+                          <div className="text-2xl">🤝</div>
+                          <div>
+                            {contactsTab === 'FRIENDS'
+                              ? 'No Friends yet — talk with contacts or complete tasks to reach 40+ Rapport!'
+                              : 'Walk up to named Lagos contacts on the street to auto-save their numbers here.'}
+                          </div>
+                        </div>
+                      ) : (
+                        activeList.map((npc) => {
+                          const rapport = npcRapport[npc.id] ?? 10;
+                          const isFriend = rapport >= 40;
+                          return (
+                            <button
+                              key={npc.id}
+                              onClick={() => setSelectedContactId(npc.id)}
+                              className="w-full p-3 text-left flex items-center gap-3 hover:bg-stone-900/70 transition-colors cursor-pointer"
+                            >
+                              <span className="w-10 h-10 rounded-full bg-stone-900 border border-stone-700 flex items-center justify-center text-xl shrink-0">
+                                {npc.avatar}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-black text-white truncate">{npc.name}</span>
+                                  {isFriend && (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-black shrink-0">
+                                      FRIEND
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-stone-400 truncate">
+                                  {npc.role} · {npc.district}
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0 font-mono">
+                                <div className="text-[11px] font-black text-amber-300">{rapport}%</div>
+                                <div className="text-[9px] text-stone-500">Rapport</div>
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
         </div>
 

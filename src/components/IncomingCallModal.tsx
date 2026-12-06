@@ -48,7 +48,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
 
           <h3 className="text-xl font-black text-white">Brother Chinedu (Park Plug)</h3>
           <p className="text-xs text-zinc-400 mt-1">
-            Milestone Reached: ₦{totalCashNaira.toLocaleString()} Saved
+            Bank Account Milestone: ₦{totalCashNaira.toLocaleString()} Saved
           </p>
         </div>
 
@@ -59,14 +59,14 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
               <Sparkles className="w-4 h-4" /> Urgent Update
             </div>
             <p className="text-sm text-zinc-100 leading-relaxed font-medium">
-              &ldquo;Guy {playerName}, I get better update for you! Opportunity don show to upgrade enter Bus (Danfo).
-              Answer make we talk the deal sharp-sharp!&rdquo;
+              &ldquo;Guy {playerName}, your Bank Account don hit ₦200k! Opportunity don show to upgrade enter Bus (Danfo).
+              Finish your Keke trip and go home once you accept — I go park am at the Bus Stop!&rdquo;
             </p>
           </div>
 
           <div className="flex items-center gap-2 bg-emerald-950/40 border border-emerald-500/30 rounded-xl px-3.5 py-2.5 text-xs text-emerald-200">
             <Truck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Unlocks Rustic Danfo Work &amp; Pay (₦7M Total · ₦200k Down · ₦50k/wk)</span>
+            <span>Rustic Danfo Work &amp; Pay (₦7M Total · ₦200k Bank Down · ₦50k/wk) · Rent out old Keke ₦10k/wk</span>
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-1">

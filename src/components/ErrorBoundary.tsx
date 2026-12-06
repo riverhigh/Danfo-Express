@@ -1,0 +1,70 @@
+import React from 'react';
+
+interface ErrorBoundaryProps {
+  children: React.ReactNode;
+  title?: string;
+  fallbackTitle?: string;
+  onRecover?: () => void;
+  recoverLabel?: string;
+  fullScreen?: boolean;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+}
+
+export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error('Lagos Express ErrorBoundary caught:', error, errorInfo);
+  }
+
+  handleRecover = () => {
+    this.setState({ hasError: false, error: null });
+    if (this.props.onRecover) {
+      this.props.onRecover();
+    } else {
+      window.location.reload();
+    }
+  };
+
+  render() {
+    if (this.state.hasError) {
+      const containerClass = this.props.fullScreen
+        ? 'min-h-screen w-full bg-stone-950 text-stone-100 flex items-center justify-center p-6'
+        : 'fixed inset-0 z-[80] bg-stone-950/90 backdrop-blur-sm text-stone-100 flex items-center justify-center p-4';
+
+      return (
+        <div className={containerClass}>
+          <div className="max-w-md w-full rounded-2xl border-2 border-amber-500/70 bg-stone-900 p-5 shadow-2xl space-y-3 text-center">
+            <div className="text-3xl">🚧</div>
+            <h2 className="text-lg font-black text-amber-400">
+              {this.props.title || this.props.fallbackTitle || 'Lagos Express hit a pothole'}
+            </h2>
+            <p className="text-xs text-stone-300 leading-relaxed">
+              {this.state.error?.message || 'An unexpected UI error occurred inside this venue.'}
+            </p>
+            <button
+              type="button"
+              onClick={this.handleRecover}
+              className="w-full py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-sm cursor-pointer transition"
+            >
+              {this.props.recoverLabel || (this.props.onRecover ? '🚪 Leave Venue & Return to Road' : 'Reload Game')}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}

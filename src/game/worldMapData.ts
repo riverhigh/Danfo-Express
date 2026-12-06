@@ -11,6 +11,8 @@ import {
   PLAYER_HOUSE_LOCATIONS,
 } from './config';
 import { SMALL_STREET_DISTRICTS, SMALL_STREET_SHOP_SPOTS } from './three/smallStreets';
+import { DEALERSHIP_SHOWROOMS } from './dealershipData';
+import { NAMED_MAP_NPCS } from './npcData';
 
 export type MapPinCategory =
   | 'PARK'
@@ -19,6 +21,8 @@ export type MapPinCategory =
   | 'MECHANIC'
   | 'SAFEHOUSE'
   | 'SHOP'
+  | 'DEALERSHIP'
+  | 'NPC'
   | 'LANDMARK';
 
 export type MapFilterCategory =
@@ -28,6 +32,8 @@ export type MapFilterCategory =
   | 'FUEL'
   | 'MECHANIC'
   | 'SHOP'
+  | 'DEALERSHIP'
+  | 'NPC'
   | 'SAFEHOUSE';
 
 export interface LagosMapPin {
@@ -496,20 +502,34 @@ export function buildLagosMapPins(params?: {
       priority: 55,
       landmarkTag: 'POLICE',
     },
-    {
-      id: 'landmark-dealership',
-      name: 'Ladipo Auto Dealership',
-      shortLabel: 'Vehicle Dealership',
-      district: 'Ladipo • Mainland',
-      areaGroup: 'MAINLAND',
-      category: 'LANDMARK',
-      x: -24,
-      z: 1210,
-      icon: '🚗',
-      description: 'Buy new Danfo vans, Keke EVs, SUVs, and executive rides.',
-      priority: 66,
-      landmarkTag: 'DEALERSHIP',
-    }
+    ...DEALERSHIP_SHOWROOMS.map((dealer) => ({
+      id: `landmark-dealership-${dealer.id.toLowerCase()}`,
+      name: dealer.name,
+      shortLabel: dealer.shortName,
+      district: dealer.district,
+      areaGroup: (dealer.district.includes('Island') ? 'ISLAND' : 'MAINLAND') as LagosMapPin['areaGroup'],
+      category: 'DEALERSHIP' as MapPinCategory,
+      x: dealer.x,
+      z: dealer.z,
+      icon: dealer.icon,
+      description: dealer.tagline,
+      priority: 78,
+      landmarkTag: dealer.id === 'LADIPO' ? 'DEALERSHIP' : `DEALERSHIP_${dealer.id}`,
+    })),
+    ...NAMED_MAP_NPCS.map((npc) => ({
+      id: `named-npc-${npc.id}`,
+      name: `${npc.name} (${npc.role})`,
+      shortLabel: npc.name,
+      district: npc.district,
+      areaGroup: (npc.z >= 5200 ? 'ISLAND' : 'MAINLAND') as LagosMapPin['areaGroup'],
+      category: 'NPC' as MapPinCategory,
+      x: npc.x,
+      z: npc.z,
+      icon: npc.avatar,
+      description: `${npc.greeting} • Task: ${npc.task.title}`,
+      priority: 62,
+      landmarkTag: 'NPC',
+    }))
   );
 
   WORLD_BRT_TERMINALS.forEach((brt) => {

@@ -9,6 +9,7 @@ import {
   FinanceLogEntry,
   HiredBusContract,
 } from '../types/game';
+import type { NpcPurchaseRecord } from '../game/dealershipData';
 
 export interface SaveData {
   walletNaira: number;
@@ -73,6 +74,14 @@ export interface SaveData {
   uberTripsCompleted?: number;
   uberEarningsTotal?: number;
   hiredOutBus?: HiredBusContract | null;
+  hiredVehicles?: HiredBusContract[];
+  readMessageIds?: string[];
+  danfoPendingHomeSpawn?: boolean;
+  danfoSpawnedAtBusStop?: boolean;
+  encounteredNpcIds?: string[];
+  npcRapport?: Record<string, number>;
+  completedNpcTaskIds?: string[];
+  npcDealershipPurchases?: NpcPurchaseRecord[];
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -214,6 +223,14 @@ export const DEFAULT_SAVE: SaveData = {
   uberTripsCompleted: 0,
   uberEarningsTotal: 0,
   hiredOutBus: null,
+  hiredVehicles: [],
+  readMessageIds: [],
+  danfoPendingHomeSpawn: false,
+  danfoSpawnedAtBusStop: false,
+  encounteredNpcIds: ['npc-bro-chinedu'],
+  npcRapport: { 'npc-bro-chinedu': 30 },
+  completedNpcTaskIds: [],
+  npcDealershipPurchases: [],
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -426,44 +443,62 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.uberEarningsTotal === 'number' && Number.isFinite(parsed.uberEarningsTotal)
         ? Math.max(0, Math.round(parsed.uberEarningsTotal))
         : 0,
-    hiredOutBus:
-      parsed.hiredOutBus &&
-      typeof parsed.hiredOutBus === 'object' &&
-      typeof parsed.hiredOutBus.vehicleId === 'string'
-        ? {
-            vehicleId: parsed.hiredOutBus.vehicleId,
-            vehicleName:
-              typeof parsed.hiredOutBus.vehicleName === 'string'
-                ? parsed.hiredOutBus.vehicleName
-                : 'Danfo Bus',
-            lesseeName:
-              typeof parsed.hiredOutBus.lesseeName === 'string'
-                ? parsed.hiredOutBus.lesseeName
-                : 'Brother Tunde',
-            lesseeRelation:
-              parsed.hiredOutBus.lesseeRelation === 'FRIEND_OF_FRIEND' ||
-              parsed.hiredOutBus.lesseeRelation === 'PARK_DRIVER'
-                ? parsed.hiredOutBus.lesseeRelation
-                : 'FRIEND',
-            weeklyRateNaira:
-              typeof parsed.hiredOutBus.weeklyRateNaira === 'number' &&
-              Number.isFinite(parsed.hiredOutBus.weeklyRateNaira)
-                ? Math.max(30000, Math.round(parsed.hiredOutBus.weeklyRateNaira))
-                : 30000,
-            startedDay:
-              typeof parsed.hiredOutBus.startedDay === 'number'
-                ? Math.max(1, Math.round(parsed.hiredOutBus.startedDay))
-                : 1,
-            nextPayDay:
-              typeof parsed.hiredOutBus.nextPayDay === 'number'
-                ? Math.max(2, Math.round(parsed.hiredOutBus.nextPayDay))
-                : 8,
-            totalEarnedNaira:
-              typeof parsed.hiredOutBus.totalEarnedNaira === 'number'
-                ? Math.max(0, Math.round(parsed.hiredOutBus.totalEarnedNaira))
-                : 0,
-          }
-        : null,
+    readMessageIds: Array.isArray(parsed.readMessageIds)
+      ? Array.from(new Set(parsed.readMessageIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)))
+      : [],
+    danfoPendingHomeSpawn: Boolean(parsed.danfoPendingHomeSpawn),
+    danfoSpawnedAtBusStop: Boolean(parsed.danfoSpawnedAtBusStop),
+    encounteredNpcIds: Array.isArray(parsed.encounteredNpcIds)
+      ? Array.from(new Set(['npc-bro-chinedu', ...parsed.encounteredNpcIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)]))
+      : ['npc-bro-chinedu'],
+    npcRapport:
+      parsed.npcRapport && typeof parsed.npcRapport === 'object'
+        ? Object.fromEntries(
+            Object.entries(parsed.npcRapport)
+              .filter(([, val]) => typeof val === 'number' && Number.isFinite(val))
+              .map(([k, val]) => [k, Math.max(0, Math.min(100, Math.round(val as number)))])
+          )
+        : { 'npc-bro-chinedu': 30 },
+    completedNpcTaskIds: Array.isArray(parsed.completedNpcTaskIds)
+      ? Array.from(new Set(parsed.completedNpcTaskIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)))
+      : [],
+    npcDealershipPurchases: Array.isArray(parsed.npcDealershipPurchases)
+      ? parsed.npcDealershipPurchases.slice(0, 25)
+      : [],
+    ...(() => {
+      const normalizeContract = (c: any): HiredBusContract | null => {
+        if (!c || typeof c !== 'object' || typeof c.vehicleId !== 'string') return null;
+        return {
+          vehicleId: c.vehicleId,
+          vehicleName: typeof c.vehicleName === 'string' ? c.vehicleName : 'Vehicle',
+          lesseeName: typeof c.lesseeName === 'string' ? c.lesseeName : 'Brother Tunde',
+          lesseeRelation:
+            c.lesseeRelation === 'FRIEND_OF_FRIEND' || c.lesseeRelation === 'PARK_DRIVER'
+              ? c.lesseeRelation
+              : 'FRIEND',
+          weeklyRateNaira:
+            typeof c.weeklyRateNaira === 'number' && Number.isFinite(c.weeklyRateNaira)
+              ? Math.max(10000, Math.round(c.weeklyRateNaira))
+              : 10000,
+          startedDay: typeof c.startedDay === 'number' ? Math.max(1, Math.round(c.startedDay)) : 1,
+          nextPayDay: typeof c.nextPayDay === 'number' ? Math.max(2, Math.round(c.nextPayDay)) : 8,
+          totalEarnedNaira: typeof c.totalEarnedNaira === 'number' ? Math.max(0, Math.round(c.totalEarnedNaira)) : 0,
+        };
+      };
+      const rawList: HiredBusContract[] = Array.isArray(parsed.hiredVehicles)
+        ? (parsed.hiredVehicles.map(normalizeContract).filter(Boolean) as HiredBusContract[])
+        : [];
+      const legacy = normalizeContract(parsed.hiredOutBus);
+      if (legacy && !rawList.some((c) => c.vehicleId === legacy.vehicleId)) {
+        rawList.unshift(legacy);
+      }
+      const ownedSet = new Set(validOwnedVehicles.length > 0 ? validOwnedVehicles : DEFAULT_SAVE.ownedVehicles);
+      const validContracts = rawList.filter((c) => ownedSet.has(c.vehicleId));
+      return {
+        hiredVehicles: validContracts,
+        hiredOutBus: validContracts[0] || null,
+      };
+    })(),
     dailyTicketPaid: (() => {
       const safeDay =
         typeof parsed.dayNumber === 'number' && Number.isFinite(parsed.dayNumber) && parsed.dayNumber >= 1

@@ -43,6 +43,8 @@ import {
   PlayerHouseLocation,
   HOUSING_AGENCY_LOCATION,
 } from '../config';
+import { NAMED_MAP_NPCS, NamedMapNpc } from '../npcData';
+import { DEALERSHIP_SHOWROOMS, isElectricVehicleId } from '../dealershipData';
 import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
 import {
   SMALL_STREET_DISTRICTS,
@@ -458,6 +460,10 @@ export class ThreeDrivingEngine {
   private shopMeshes: THREE.Group[] = [];
   private trafficMeshes: THREE.Group[] = [];
   private trafficNightGroups: THREE.Group[] = [];
+  private spawnedRusticDanfoGroup: THREE.Group | null = null;
+  private danfoSpawnedAtBusStop: boolean = false;
+  private namedNpcEntries: Array<{ npc: NamedMapNpc; group: THREE.Group }> = [];
+  private dealershipShowroomZones: Array<{ id: string; name: string; x: number; z: number; box: THREE.Box3 }> = [];
   private remotePlayersMap: Map<
     string,
     {
@@ -891,6 +897,8 @@ export class ThreeDrivingEngine {
     this.setupPlayerHouses();
     this.setupHousingAgency();
     this.setupBokuaaAndRoadsideShops();
+    this.setupDealershipShowrooms();
+    this.setupNamedMapNpcs();
 
     // 8. Overhead Highway Billboards (Flutterwave, OPay, Chowdeck, Custom Ads)
     this.setupBillboards();
@@ -1492,6 +1500,35 @@ export class ThreeDrivingEngine {
     }
     if (this.roadManager) {
       this.roadManager.update(safeX, safeZ, 0.016);
+    }
+  }
+
+  public setDanfoSpawnedAtBusStop(spawned: boolean) {
+    this.danfoSpawnedAtBusStop = spawned;
+    if (this.spawnedRusticDanfoGroup) {
+      this.spawnedRusticDanfoGroup.visible = spawned && this.currentBusId !== 'RUSTIC_VAN';
+    }
+  }
+
+  public stepClearOfVenue(exitDist: number = 4.5) {
+    if (!this.wasSteppedDown) return;
+    const p = this.driverWalkPos;
+    // Nudge out of side-road building trigger boxes back toward sidewalk apron / road edge
+    if (p.x > 16.0 && p.x < 45) {
+      p.x = 15.1;
+    } else if (p.x < -16.0 && p.x > -45) {
+      p.x = -15.1;
+    } else if (p.x > 106.0) {
+      p.x = 104.2;
+    } else {
+      p.z -= Math.cos(this.driverFacingYaw) * Math.min(3.0, exitDist * 0.5);
+      p.x -= Math.sin(this.driverFacingYaw) * Math.min(3.0, exitDist * 0.5);
+    }
+    p.y = this.getWalkSurfaceHeightAt(p.x, p.z);
+    this.walkVelX = 0;
+    this.walkVelZ = 0;
+    if (this.driverCharacterGroup) {
+      this.driverCharacterGroup.position.copy(p);
     }
   }
 
@@ -5416,6 +5453,41 @@ export class ThreeDrivingEngine {
     parkedKeke.position.set(-25.5, 0.06, 21);
     parkedKeke.rotation.y = 0.4;
     park.add(parkedKeke);
+
+    // 4b. Brother Chinedu's Delivered Rustic Danfo (Spawns here after player completes Keke trip & goes home)
+    const chineduDanfo = this.createProceduralDanfo(0xfacc15, 'CHINEDU WORK & PAY');
+    chineduDanfo.position.set(-19.5, 0.06, 5.2);
+    chineduDanfo.rotation.y = 0.04;
+    const danfoTagCanvas = document.createElement('canvas');
+    danfoTagCanvas.width = 420;
+    danfoTagCanvas.height = 96;
+    const dtCtx = danfoTagCanvas.getContext('2d');
+    if (dtCtx) {
+      dtCtx.fillStyle = 'rgba(12, 10, 9, 0.9)';
+      dtCtx.beginPath();
+      dtCtx.roundRect(6, 6, 408, 84, 16);
+      dtCtx.fill();
+      dtCtx.lineWidth = 4;
+      dtCtx.strokeStyle = '#facc15';
+      dtCtx.stroke();
+      dtCtx.textAlign = 'center';
+      dtCtx.fillStyle = '#facc15';
+      dtCtx.font = 'bold 26px sans-serif';
+      dtCtx.fillText('🚐 YOUR RUSTIC DANFO READY!', 210, 40);
+      dtCtx.fillStyle = '#34d399';
+      dtCtx.font = 'bold 20px monospace';
+      dtCtx.fillText('WALK CLOSE & PRESS [E] TO DRIVE', 210, 72);
+    }
+    const danfoTagTex = new THREE.CanvasTexture(danfoTagCanvas);
+    const danfoTagSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: danfoTagTex, transparent: true, depthTest: false })
+    );
+    danfoTagSprite.position.set(0, 3.6, 0);
+    danfoTagSprite.scale.set(4.8, 1.1, 1);
+    chineduDanfo.add(danfoTagSprite);
+    chineduDanfo.visible = this.danfoSpawnedAtBusStop && this.currentBusId !== 'RUSTIC_VAN';
+    park.add(chineduDanfo);
+    this.spawnedRusticDanfoGroup = chineduDanfo;
 
     // 5. Motor Park Dispatch Shed, Union Ticket Booth & Waiting Shelter
     const shedRoof = new THREE.Mesh(
@@ -10214,6 +10286,43 @@ export class ThreeDrivingEngine {
     return busId === 'KEKE_NAPEP' || busId === 'KEKE_EV' || busId === 'BOLT_RIDE';
   }
 
+  private isSupercarId(busId: string): boolean {
+    return (
+      busId === 'UBUS_RAMBO' ||
+      busId === 'FERARI_EKO' ||
+      busId === 'BUGATI_LAGOS' ||
+      busId === 'MCLAGOS_720' ||
+      busId === 'PORCHE_911_VI' ||
+      busId === 'ASTON_ISLAND' ||
+      busId === 'KOENIG_3MB' ||
+      busId === 'PAGANI_LEKKI' ||
+      busId === 'MASERATI_IKOYI' ||
+      busId === 'GTR_OSHODI'
+    );
+  }
+
+  private isPickupId(busId: string): boolean {
+    return (
+      busId === 'MILUX_PICKUP' ||
+      busId === 'MILUX_GR_4X4' ||
+      busId === 'EKO_RANGER_XLT' ||
+      busId === 'LAGOS_TUNDRA_V8'
+    );
+  }
+
+  private isHeavyTruckId(busId: string): boolean {
+    return (
+      busId === 'SAND_TIPPER_911' ||
+      busId === 'HOWO_TIPPER_PRO' ||
+      busId === 'MACK_18WHEELER' ||
+      busId === 'MAN_DIESEL_18W'
+    );
+  }
+
+  private isElectricCarId(busId: string): boolean {
+    return isElectricVehicleId(busId) && !this.isKekeId(busId);
+  }
+
   private isCompactCarId(busId: string): boolean {
     return (
       busId === 'HONDA_CIVIC' ||
@@ -10223,21 +10332,42 @@ export class ThreeDrivingEngine {
       busId === 'TOKUNBO_CRV' ||
       busId === 'BENZ_E' ||
       busId === 'TOYOTA_FORTUNER' ||
-      busId === 'KIA_CARNIVAL'
+      busId === 'KIA_CARNIVAL' ||
+      this.isSupercarId(busId) ||
+      this.isPickupId(busId) ||
+      this.isElectricCarId(busId)
     );
   }
 
   /**
-   * Dispatches player 3D vehicle construction based on selected BusModelId:
-   * - KEKE_NAPEP / KEKE_EV / BOLT_RIDE: 3-wheel Bajaj RE Keke Maruwa / compact EV
-   * - HONDA_CIVIC / COROLLA_2007 / BENZ_E / TOKUNBO_CRV / TOYOTA_FORTUNER / KIA_CARNIVAL / POLICE_CAR / ARMY_JEEP: 4-wheel cars & luxury SUVs
-   * - TOYOTA_TOWNACE / RUSTIC_VAN / SHARP_DANFO / TURBO_SPRINTER / HIGH_RISER_COASTER / OSHODI_BEAST: Commercial Lagos vans & buses
+   * Dispatches player 3D vehicle construction based on selected BusModelId across all 5 dealerships.
    */
   private createDanfoBus(busId: string = 'RUSTIC_VAN') {
     if (this.isKekeId(busId)) {
       return this.createPlayerKekeRig();
     }
-    if (this.isCompactCarId(busId)) {
+    if (this.isSupercarId(busId)) {
+      return this.createPlayerSupercarRig(busId);
+    }
+    if (this.isPickupId(busId)) {
+      return this.createPlayerPickupRig(busId);
+    }
+    if (this.isElectricCarId(busId)) {
+      return this.createPlayerElectricRig(busId);
+    }
+    if (this.isHeavyTruckId(busId)) {
+      return this.createPlayerHeavyTruckRig(busId);
+    }
+    if (
+      busId === 'HONDA_CIVIC' ||
+      busId === 'COROLLA_2007' ||
+      busId === 'POLICE_CAR' ||
+      busId === 'ARMY_JEEP' ||
+      busId === 'TOKUNBO_CRV' ||
+      busId === 'BENZ_E' ||
+      busId === 'TOYOTA_FORTUNER' ||
+      busId === 'KIA_CARNIVAL'
+    ) {
       return this.createPlayerCarRig(
         busId as
           | 'HONDA_CIVIC'
@@ -12395,6 +12525,612 @@ export class ThreeDrivingEngine {
     } as any;
   }
 
+  private buildGenericDashAndLights(
+    parent: THREE.Group,
+    carW: number,
+    carL: number,
+    tireR: number,
+    bodyH: number,
+    cabinH: number,
+    seatCap: number,
+    accentHex: number,
+    plateText: string,
+    driverHeightOffset: number = 0
+  ) {
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.55 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.1, metalness: 0.94 });
+
+    const dashY = tireR + bodyH + 0.14 + driverHeightOffset;
+    const dashBoard = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.76, 0.22, 0.32), darkMat);
+    dashBoard.position.set(0, dashY, Math.min(2.2, carL * 0.23));
+    const dashFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.54, 0.15),
+      new THREE.MeshBasicMaterial({ map: createDashboardClusterTexture() })
+    );
+    dashFace.position.set(0.42, dashY + 0.08, dashBoard.position.z - 0.17);
+    dashFace.rotation.y = Math.PI;
+    parent.add(dashBoard, dashFace);
+
+    const steeringWheel = new THREE.Group();
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.024, 12, 24), darkMat);
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.02), chromeMat);
+    steeringWheel.add(rim, spoke);
+    steeringWheel.position.set(0.42, dashY + 0.05, dashBoard.position.z - 0.34);
+    steeringWheel.rotation.x = -0.35;
+    parent.add(steeringWheel);
+
+    const makeNeedle = (nx: number, ny: number) => {
+      const g = new THREE.Group();
+      g.position.set(nx, ny, dashBoard.position.z - 0.18);
+      const n = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.05, 0.008), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      n.position.y = 0.022;
+      g.add(n);
+      parent.add(g);
+      return g as any;
+    };
+    const speedNeedle = makeNeedle(0.34, dashY + 0.08);
+    const tachNeedle = makeNeedle(0.48, dashY + 0.08);
+    const fuelNeedle = makeNeedle(0.58, dashY + 0.08);
+    const accelNeedle = makeNeedle(0.24, dashY + 0.08);
+
+    const dashLeftBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.015, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
+    dashLeftBlinker.position.set(0.54, dashY + 0.12, dashBoard.position.z - 0.18);
+    dashLeftBlinker.rotation.y = Math.PI;
+    const dashRightBlinker = new THREE.Mesh(new THREE.CircleGeometry(0.015, 10), new THREE.MeshBasicMaterial({ color: 0x14532d }));
+    dashRightBlinker.position.set(0.28, dashY + 0.12, dashBoard.position.z - 0.18);
+    dashRightBlinker.rotation.y = Math.PI;
+    parent.add(dashLeftBlinker, dashRightBlinker);
+
+    const activeOutfit = PLAYER_OUTFITS.find((o) => o.id === this.equippedOutfitId) || PLAYER_OUTFITS[0];
+    const driverMountPos = new THREE.Vector3(0.42, tireR + bodyH - 0.16 + driverHeightOffset, Math.min(1.6, carL * 0.08));
+    const driverGroup = buildStylizedHuman({
+      outfit: activeOutfit,
+      gender: this.playerGender,
+      seated: true,
+      scale: 0.72,
+      lightweight: true,
+    });
+    driverGroup.position.copy(driverMountPos);
+    parent.add(driverGroup);
+
+    this.cabinPassengerMeshes = [];
+    for (let i = 0; i < Math.min(seatCap, 5); i++) {
+      const pax = buildStylizedHuman({
+        topColor: i % 2 === 0 ? accentHex : 0x2563eb,
+        accentColor: 0xfacc15,
+        pantsColor: 0x1e293b,
+        hairStyle: i % 2 === 1 ? 'GELE' : 'SHORT_FADE',
+        isWoman: i % 2 === 1,
+        seated: true,
+        scale: 0.72,
+        lightweight: true,
+      });
+      const px = i === 0 ? -0.42 : (i - 2) * 0.36;
+      const pz = i === 0 ? driverMountPos.z : driverMountPos.z - 0.68;
+      pax.position.set(px, driverMountPos.y, pz);
+      pax.visible = false;
+      parent.add(pax);
+      this.cabinPassengerMeshes.push(pax);
+    }
+
+    const plateTex = createLicensePlateTexture(plateText, 'PRIVATE');
+    const plateMat = new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.3 });
+    const fPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.025), plateMat);
+    fPlate.position.set(0, tireR + 0.2, carL / 2 + 0.08);
+    const rPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.025), plateMat);
+    rPlate.position.set(0, tireR + bodyH * 0.45, -carL / 2 - 0.05);
+    rPlate.rotation.y = Math.PI;
+    parent.add(fPlate, rPlate);
+
+    const lBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.06), new THREE.MeshBasicMaterial({ color: 0x291804 }));
+    lBlinker.position.set(carW * 0.44, tireR + bodyH * 0.65, carL / 2 + 0.02);
+    const rBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.06), new THREE.MeshBasicMaterial({ color: 0x291804 }));
+    rBlinker.position.set(-carW * 0.44, tireR + bodyH * 0.65, carL / 2 + 0.02);
+    const lBrake = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.06), new THREE.MeshBasicMaterial({ color: 0x500707 }));
+    lBrake.position.set(carW * 0.36, tireR + bodyH * 0.65, -carL / 2 - 0.03);
+    const rBrake = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.06), new THREE.MeshBasicMaterial({ color: 0x500707 }));
+    rBrake.position.set(-carW * 0.36, tireR + bodyH * 0.65, -carL / 2 - 0.03);
+    const lReverse = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.06), new THREE.MeshStandardMaterial({ color: 0x27272a }));
+    lReverse.position.set(carW * 0.36, tireR + bodyH * 0.42, -carL / 2 - 0.03);
+    const rReverse = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.06), new THREE.MeshStandardMaterial({ color: 0x27272a }));
+    rReverse.position.set(-carW * 0.36, tireR + bodyH * 0.42, -carL / 2 - 0.03);
+    parent.add(lBlinker, rBlinker, lBrake, rBrake, lReverse, rReverse);
+
+    const slidingDoor = new THREE.Group();
+    const bootDoor = new THREE.Group();
+    const bootLuggage = new THREE.Group();
+    bootLuggage.visible = false;
+    const wipers = new THREE.Group();
+    const rosary = new THREE.Group();
+    const bullBar = new THREE.Group();
+    bullBar.visible = false;
+    const speakers = new THREE.Group();
+    speakers.visible = false;
+    const underglowMeshGroup = new THREE.Group();
+    underglowMeshGroup.visible = false;
+    const conductor = new THREE.Group();
+    conductor.visible = false;
+    parent.add(slidingDoor, bootDoor, bootLuggage, wipers, rosary, bullBar, speakers, underglowMeshGroup, conductor);
+
+    this.doorStepLight = null;
+    this.bootInteriorLight = null;
+
+    return {
+      steeringWheel,
+      speedNeedle,
+      tachNeedle,
+      fuelNeedle,
+      accelNeedle,
+      dashLeftBlinker,
+      dashRightBlinker,
+      slidingDoor,
+      bootDoor,
+      bootLuggage,
+      conductor,
+      lBlinker,
+      rBlinker,
+      lBrake,
+      rBrake,
+      lReverse,
+      rReverse,
+      cabinDomeLight: null,
+      wipers,
+      rosary,
+      bullBar,
+      speakers,
+      underglow: null,
+      underglowMeshGroup,
+      driverMesh: driverGroup,
+      driverMount: { parent, pos: driverMountPos, scale: 0.72 },
+    };
+  }
+
+  private createPlayerSupercarRig(busId: string) {
+    const busRoot = new THREE.Group();
+    const busBody = new THREE.Group();
+    busBody.position.set(0, -0.85, -0.21);
+    busRoot.add(busBody);
+
+    const car = new THREE.Group();
+    busBody.add(car);
+
+    const isUbus = busId === 'UBUS_RAMBO';
+    const colorMap: Record<string, number> = {
+      UBUS_RAMBO: 0xfacc15,
+      FERARI_EKO: 0xdc2626,
+      BUGATI_LAGOS: 0x1d4ed8,
+      MCLAGOS_720: 0xf97316,
+      PORCHE_911_VI: 0xe2e8f0,
+      ASTON_ISLAND: 0x065f46,
+      KOENIG_3MB: 0x0f172a,
+      PAGANI_LEKKI: 0x94a3b8,
+      MASERATI_IKOYI: 0x1e3a8a,
+      GTR_OSHODI: 0x7c3aed,
+    };
+    const paintHex = colorMap[busId] ?? 0xfacc15;
+    const paintMat = new THREE.MeshPhysicalMaterial({
+      color: paintHex,
+      roughness: 0.12,
+      metalness: 0.76,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+    });
+    const carbonMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.35, metalness: 0.4 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.05,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.08, metalness: 0.96 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.85 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: isUbus ? 0x18181b : 0xe2e8f0, roughness: 0.14, metalness: 0.9 });
+    const caliperMat = new THREE.MeshBasicMaterial({ color: isUbus ? 0xfacc15 : 0xef4444 });
+    this.playerBodyMat = paintMat as unknown as THREE.MeshStandardMaterial;
+    this.playerStripeMat = carbonMat;
+
+    const carW = isUbus ? 2.16 : 2.08;
+    const carL = isUbus ? 4.92 : 4.58;
+    const tireR = isUbus ? 0.4 : 0.34;
+    const bodyH = isUbus ? 0.62 : 0.44;
+    const cabinH = isUbus ? 0.66 : 0.46;
+    const wheelZ = carL * 0.32;
+
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(carW, bodyH, carL), paintMat);
+    lower.position.set(0, tireR + bodyH / 2 + 0.04, 0);
+    const splitter = new THREE.Mesh(new THREE.BoxGeometry(carW + 0.08, 0.08, 0.24), carbonMat);
+    splitter.position.set(0, tireR + 0.06, carL / 2 + 0.05);
+    const diffuser = new THREE.Mesh(new THREE.BoxGeometry(carW + 0.04, 0.14, 0.22), carbonMat);
+    diffuser.position.set(0, tireR + 0.1, -carL / 2 - 0.04);
+    car.add(lower, splitter, diffuser);
+
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.82, cabinH, carL * 0.5), paintMat);
+    cabin.position.set(0, tireR + bodyH + cabinH / 2, isUbus ? -0.15 : -0.1);
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.78, cabinH * 0.85, 0.08), glassMat);
+    windshield.position.set(0, tireR + bodyH + cabinH * 0.45, cabin.position.z + carL * 0.26);
+    windshield.rotation.x = -0.58;
+    const wingPillarL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.12), carbonMat);
+    wingPillarL.position.set(carW * 0.32, tireR + bodyH + 0.12, -carL / 2 + 0.16);
+    const wingPillarR = wingPillarL.clone();
+    wingPillarR.position.x = -carW * 0.32;
+    const rearWing = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.94, 0.05, 0.28), carbonMat);
+    rearWing.position.set(0, tireR + bodyH + 0.24, -carL / 2 + 0.12);
+    car.add(cabin, windshield, wingPillarL, wingPillarR, rearWing);
+
+    // Quad sports exhaust + Y-shape hyper LED headlights
+    [-0.72, 0.72].forEach((lx) => {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.06), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+      hl.position.set(lx, tireR + bodyH * 0.72, carL / 2 + 0.02);
+      const ex1 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 10), chromeMat);
+      ex1.rotation.x = Math.PI / 2;
+      ex1.position.set(lx * 0.72, tireR + 0.12, -carL / 2 - 0.08);
+      car.add(hl, ex1);
+    });
+    const rearLedBar = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.86, 0.05, 0.04), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    rearLedBar.position.set(0, tireR + bodyH * 0.78, -carL / 2 - 0.02);
+    car.add(rearLedBar);
+
+    const makeWheel = (wx: number, wz: number) => {
+      const knuckle = new THREE.Group();
+      knuckle.position.set(wx, tireR, wz);
+      const spin = new THREE.Group();
+      const tGeo = new THREE.CylinderGeometry(tireR, tireR, 0.28, 22);
+      tGeo.rotateZ(Math.PI / 2);
+      const rGeo = new THREE.CylinderGeometry(tireR * 0.68, tireR * 0.68, 0.29, 18);
+      rGeo.rotateZ(Math.PI / 2);
+      const cal = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.09), caliperMat);
+      cal.position.set(wx > 0 ? -0.05 : 0.05, 0.07, 0.09);
+      spin.add(new THREE.Mesh(tGeo, tireMat), new THREE.Mesh(rGeo, rimMat));
+      knuckle.add(spin, cal);
+      knuckle.userData.spinHub = spin;
+      car.add(knuckle);
+      return knuckle;
+    };
+    const lfWheel = makeWheel(carW / 2 + 0.02, wheelZ);
+    const rfWheel = makeWheel(-carW / 2 - 0.02, wheelZ);
+    const rearWheels = [makeWheel(carW / 2 + 0.02, -wheelZ), makeWheel(-carW / 2 - 0.02, -wheelZ)];
+
+    const extras = this.buildGenericDashAndLights(
+      car,
+      carW,
+      carL,
+      tireR,
+      bodyH,
+      cabinH,
+      isUbus ? 4 : 1,
+      paintHex,
+      isUbus ? 'UBUS-001' : 'EKO-VIP9'
+    );
+
+    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras } as any;
+  }
+
+  private createPlayerPickupRig(busId: string) {
+    const busRoot = new THREE.Group();
+    const busBody = new THREE.Group();
+    busBody.position.set(0, -0.85, -0.21);
+    busRoot.add(busBody);
+
+    const truck = new THREE.Group();
+    busBody.add(truck);
+
+    const paintHex =
+      busId === 'MILUX_GR_4X4'
+        ? 0x991b1b
+        : busId === 'EKO_RANGER_XLT'
+        ? 0x1d4ed8
+        : busId === 'LAGOS_TUNDRA_V8'
+        ? 0x1e293b
+        : 0xf8fafc;
+    const paintMat = new THREE.MeshStandardMaterial({ color: paintHex, roughness: 0.24, metalness: 0.45 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.65 });
+    const bedLinerMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.85 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.1, metalness: 0.92 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.88 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.06, transparent: true, opacity: 0.35, depthWrite: false });
+    this.playerBodyMat = paintMat;
+    this.playerStripeMat = darkMat;
+
+    const carW = 2.12;
+    const carL = 5.25;
+    const tireR = 0.43;
+    const bodyH = 0.66;
+    const cabinH = 0.74;
+    const wheelZ = carL * 0.31;
+
+    // Front hood + Crew Cab
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(carW, bodyH, 1.45), paintMat);
+    hood.position.set(0, tireR + bodyH / 2 + 0.1, carL / 2 - 0.72);
+    const cabBody = new THREE.Mesh(new THREE.BoxGeometry(carW, bodyH + cabinH, 1.95), paintMat);
+    cabBody.position.set(0, tireR + (bodyH + cabinH) / 2 + 0.1, 0.2);
+    const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(carW + 0.02, cabinH * 0.72, 1.55), glassMat);
+    cabGlass.position.set(0, tireR + bodyH + cabinH * 0.5, 0.25);
+
+    // Open Cargo Bed at rear
+    const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(carW - 0.1, 0.14, 1.85), bedLinerMat);
+    bedFloor.position.set(0, tireR + 0.36, -carL / 2 + 0.92);
+    [-carW / 2 + 0.07, carW / 2 - 0.07].forEach((sx) => {
+      const sidePanel = new THREE.Mesh(new THREE.BoxGeometry(0.14, bodyH, 1.85), paintMat);
+      sidePanel.position.set(sx, tireR + bodyH / 2 + 0.1, -carL / 2 + 0.92);
+      truck.add(sidePanel);
+    });
+    const tailgate = new THREE.Mesh(new THREE.BoxGeometry(carW, bodyH, 0.12), paintMat);
+    tailgate.position.set(0, tireR + bodyH / 2 + 0.1, -carL / 2 + 0.06);
+    const bullFront = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.86, 0.28, 0.14), chromeMat);
+    bullFront.position.set(0, tireR + 0.32, carL / 2 + 0.08);
+    truck.add(hood, cabBody, cabGlass, bedFloor, tailgate, bullFront);
+
+    // Sport roll-bar & cargo boxes in truck bed
+    const rollBar = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.85, 0.55, 0.1), darkMat);
+    rollBar.position.set(0, tireR + bodyH + 0.32, -0.82);
+    truck.add(rollBar);
+
+    const makeWheel = (wx: number, wz: number) => {
+      const knuckle = new THREE.Group();
+      knuckle.position.set(wx, tireR, wz);
+      const spin = new THREE.Group();
+      const tGeo = new THREE.CylinderGeometry(tireR, tireR, 0.3, 18);
+      tGeo.rotateZ(Math.PI / 2);
+      const rGeo = new THREE.CylinderGeometry(tireR * 0.58, tireR * 0.58, 0.31, 16);
+      rGeo.rotateZ(Math.PI / 2);
+      spin.add(new THREE.Mesh(tGeo, tireMat), new THREE.Mesh(rGeo, chromeMat));
+      knuckle.add(spin);
+      knuckle.userData.spinHub = spin;
+      truck.add(knuckle);
+      return knuckle;
+    };
+    const lfWheel = makeWheel(carW / 2 + 0.04, wheelZ);
+    const rfWheel = makeWheel(-carW / 2 - 0.04, wheelZ);
+    const rearWheels = [makeWheel(carW / 2 + 0.04, -wheelZ), makeWheel(-carW / 2 - 0.04, -wheelZ)];
+
+    const extras = this.buildGenericDashAndLights(
+      truck,
+      carW,
+      carL,
+      tireR,
+      bodyH,
+      cabinH,
+      4,
+      paintHex,
+      busId === 'MILUX_GR_4X4' ? 'MILUX-4X4' : 'MILUX-LAG'
+    );
+
+    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras } as any;
+  }
+
+  private createPlayerElectricRig(busId: string) {
+    const busRoot = new THREE.Group();
+    const busBody = new THREE.Group();
+    busBody.position.set(0, -0.85, -0.21);
+    busRoot.add(busBody);
+
+    const ev = new THREE.Group();
+    busBody.add(ev);
+
+    const isCyber = busId === 'LEKKI_CYBER_EV';
+    const isHummer = busId === 'EKO_HUMMER_EV';
+    const isSeal = busId === 'ISLAND_SEAL_EV';
+    const paintHex = isCyber ? 0xcbd5e1 : isHummer ? 0xf8fafc : isSeal ? 0x06b6d4 : 0x0ea5e9;
+    const paintMat = new THREE.MeshPhysicalMaterial({
+      color: paintHex,
+      roughness: isCyber ? 0.25 : 0.14,
+      metalness: isCyber ? 0.85 : 0.62,
+      clearcoat: isCyber ? 0.4 : 0.9,
+    });
+    const evAccentMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.55 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.85 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.12, metalness: 0.92 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.05, transparent: true, opacity: 0.45, depthWrite: false });
+    this.playerBodyMat = paintMat as unknown as THREE.MeshStandardMaterial;
+    this.playerStripeMat = darkMat;
+
+    const carW = isHummer || isCyber ? 2.16 : 1.98;
+    const carL = isCyber ? 5.2 : isHummer ? 5.05 : 4.68;
+    const tireR = isCyber || isHummer ? 0.42 : 0.35;
+    const bodyH = isCyber || isHummer ? 0.64 : 0.52;
+    const cabinH = isCyber || isHummer ? 0.68 : 0.52;
+    const wheelZ = carL * 0.31;
+
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(carW, bodyH, carL), paintMat);
+    lower.position.set(0, tireR + bodyH / 2 + 0.06, 0);
+    const cabin = new THREE.Mesh(
+      isCyber ? new THREE.ConeGeometry(carW * 0.68, carL * 0.62, 4) : new THREE.BoxGeometry(carW * 0.86, cabinH, carL * 0.54),
+      isCyber ? paintMat : glassMat
+    );
+    if (isCyber) {
+      cabin.rotation.x = -Math.PI / 2;
+      cabin.rotation.z = Math.PI / 4;
+      cabin.scale.set(1.0, 1.0, 0.55);
+      cabin.position.set(0, tireR + bodyH + 0.26, 0.1);
+    } else {
+      cabin.position.set(0, tireR + bodyH + cabinH / 2 + 0.04, -0.1);
+    }
+    const frontLightBar = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.9, 0.06, 0.06), evAccentMat);
+    frontLightBar.position.set(0, tireR + bodyH * 0.82, carL / 2 + 0.02);
+    const rearLightBar = new THREE.Mesh(new THREE.BoxGeometry(carW * 0.9, 0.06, 0.05), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    rearLightBar.position.set(0, tireR + bodyH * 0.82, -carL / 2 - 0.02);
+    ev.add(lower, cabin, frontLightBar, rearLightBar);
+
+    const makeWheel = (wx: number, wz: number) => {
+      const knuckle = new THREE.Group();
+      knuckle.position.set(wx, tireR, wz);
+      const spin = new THREE.Group();
+      const tGeo = new THREE.CylinderGeometry(tireR, tireR, 0.27, 20);
+      tGeo.rotateZ(Math.PI / 2);
+      const rGeo = new THREE.CylinderGeometry(tireR * 0.66, tireR * 0.66, 0.28, 18);
+      rGeo.rotateZ(Math.PI / 2);
+      spin.add(new THREE.Mesh(tGeo, tireMat), new THREE.Mesh(rGeo, chromeMat));
+      knuckle.add(spin);
+      knuckle.userData.spinHub = spin;
+      ev.add(knuckle);
+      return knuckle;
+    };
+    const lfWheel = makeWheel(carW / 2 + 0.02, wheelZ);
+    const rfWheel = makeWheel(-carW / 2 - 0.02, wheelZ);
+    const rearWheels = [makeWheel(carW / 2 + 0.02, -wheelZ), makeWheel(-carW / 2 - 0.02, -wheelZ)];
+
+    const extras = this.buildGenericDashAndLights(
+      ev,
+      carW,
+      carL,
+      tireR,
+      bodyH,
+      cabinH,
+      4,
+      paintHex,
+      isCyber ? 'CYBER-VI' : 'VOLT-01E'
+    );
+
+    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras } as any;
+  }
+
+  private createPlayerHeavyTruckRig(busId: string) {
+    const busRoot = new THREE.Group();
+    const busBody = new THREE.Group();
+    busBody.position.set(0, -0.85, -0.21);
+    busRoot.add(busBody);
+
+    const is18W = busId === 'MACK_18WHEELER' || busId === 'MAN_DIESEL_18W';
+    const cabHex =
+      busId === 'MACK_18WHEELER'
+        ? 0xb91c1c
+        : busId === 'MAN_DIESEL_18W'
+        ? 0x15803d
+        : busId === 'HOWO_TIPPER_PRO'
+        ? 0xd97706
+        : 0x0369a1;
+    const mesh = is18W
+      ? this.createProceduralEighteenWheeler(cabHex, 0xe2e8f0, 'APAPA HEAVY HAULAGE')
+      : this.createProceduralSandTipper(cabHex);
+    busBody.add(mesh);
+
+    const makeHiddenWheel = (wx: number, wz: number) => {
+      const knuckle = new THREE.Group();
+      knuckle.position.set(wx, 0.5, wz);
+      const spin = new THREE.Group();
+      knuckle.add(spin);
+      knuckle.userData.spinHub = spin;
+      busBody.add(knuckle);
+      return knuckle;
+    };
+    const lfWheel = makeHiddenWheel(1.2, 2.8);
+    const rfWheel = makeHiddenWheel(-1.2, 2.8);
+    const rearWheels = [makeHiddenWheel(1.2, -2.5), makeHiddenWheel(-1.2, -2.5)];
+
+    const extras = this.buildGenericDashAndLights(
+      busBody,
+      2.4,
+      is18W ? 10.5 : 7.5,
+      0.52,
+      1.15,
+      0.95,
+      2,
+      cabHex,
+      is18W ? 'APP-18WH' : 'TIP-911L',
+      0.45
+    );
+
+    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras } as any;
+  }
+
+  private createProceduralSupercar(paintHex: number = 0xfacc15, isUbusSuv: boolean = false): THREE.Group {
+    const grp = new THREE.Group();
+    const paintMat = new THREE.MeshPhysicalMaterial({ color: paintHex, roughness: 0.14, metalness: 0.72, clearcoat: 0.9 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.08, transparent: true, opacity: 0.72 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.85 });
+    const tireR = isUbusSuv ? 0.39 : 0.33;
+    const w = 2.08;
+    const l = isUbusSuv ? 4.85 : 4.55;
+    const h = isUbusSuv ? 0.58 : 0.42;
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), paintMat);
+    body.position.set(0, tireR + h / 2 + 0.05, 0);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, isUbusSuv ? 0.62 : 0.42, l * 0.48), glassMat);
+    cab.position.set(0, tireR + h + (isUbusSuv ? 0.3 : 0.2), -0.15);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.06, 0.26), darkMat);
+    wing.position.set(0, tireR + h + 0.22, -l / 2 + 0.14);
+    grp.add(body, cab, wing);
+
+    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.26, 14);
+    wheelGeo.rotateZ(Math.PI / 2);
+    [l * 0.32, -l * 0.32].forEach((wz) => {
+      [-w / 2, w / 2].forEach((wx) => {
+        const wh = new THREE.Mesh(wheelGeo, tireMat);
+        wh.position.set(wx, tireR, wz);
+        grp.add(wh);
+      });
+    });
+    return grp;
+  }
+
+  private createProceduralPickup(paintHex: number = 0xf8fafc): THREE.Group {
+    const grp = new THREE.Group();
+    const paintMat = new THREE.MeshStandardMaterial({ color: paintHex, roughness: 0.28, metalness: 0.45 });
+    const bedMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.8 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, transparent: true, opacity: 0.78 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.86 });
+    const tireR = 0.42;
+    const w = 2.08;
+    const l = 5.1;
+
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(w, 0.62, 1.4), paintMat);
+    hood.position.set(0, tireR + 0.38, l / 2 - 0.7);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(w, 1.32, 1.85), paintMat);
+    cab.position.set(0, tireR + 0.72, 0.2);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, 0.5, 1.4), glassMat);
+    win.position.set(0, tireR + 1.02, 0.25);
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(w, 0.56, 1.8), paintMat);
+    bed.position.set(0, tireR + 0.35, -l / 2 + 0.9);
+    const bedTop = new THREE.Mesh(new THREE.BoxGeometry(w - 0.16, 0.08, 1.68), bedMat);
+    bedTop.position.set(0, tireR + 0.62, -l / 2 + 0.9);
+    grp.add(hood, cab, win, bed, bedTop);
+
+    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.28, 14);
+    wheelGeo.rotateZ(Math.PI / 2);
+    [l * 0.31, -l * 0.31].forEach((wz) => {
+      [-w / 2, w / 2].forEach((wx) => {
+        const wh = new THREE.Mesh(wheelGeo, tireMat);
+        wh.position.set(wx, tireR, wz);
+        grp.add(wh);
+      });
+    });
+    return grp;
+  }
+
+  private createProceduralEVCar(paintHex: number = 0x0ea5e9): THREE.Group {
+    const grp = new THREE.Group();
+    const paintMat = new THREE.MeshPhysicalMaterial({ color: paintHex, roughness: 0.15, metalness: 0.65, clearcoat: 0.9 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.06, transparent: true, opacity: 0.74 });
+    const cyanGlow = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.85 });
+    const tireR = 0.35;
+    const w = 1.98;
+    const l = 4.65;
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, l), paintMat);
+    body.position.set(0, tireR + 0.3, 0);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.85, 0.5, l * 0.54), glassMat);
+    cab.position.set(0, tireR + 0.78, -0.1);
+    const ledBar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.05, 0.06), cyanGlow);
+    ledBar.position.set(0, tireR + 0.45, l / 2 + 0.02);
+    grp.add(body, cab, ledBar);
+
+    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.24, 14);
+    wheelGeo.rotateZ(Math.PI / 2);
+    [l * 0.31, -l * 0.31].forEach((wz) => {
+      [-w / 2, w / 2].forEach((wx) => {
+        const wh = new THREE.Mesh(wheelGeo, tireMat);
+        wh.position.set(wx, tireR, wz);
+        grp.add(wh);
+      });
+    });
+    return grp;
+  }
+
   /**
    * Builds modern architectural Lagos BRT / Danfo Junction Bus Stops with raised platforms,
    * tactile safety curbs, steel bollards, glass windscreens, backlit route maps, and curb-only waiting passengers!
@@ -14464,6 +15200,11 @@ export class ThreeDrivingEngine {
         return { halfW: 1.38, halfL: 7.45 };
       case 'SAND_TIPPER':
         return { halfW: 1.32, halfL: 4.15 };
+      case 'MILUX_PICKUP':
+        return { halfW: 1.12, halfL: 2.65 };
+      case 'SUPERCAR':
+      case 'EV_CAR':
+        return { halfW: 1.08, halfL: 2.45 };
       case 'BRT':
         return { halfW: 1.35, halfL: 5.85 };
       case 'DANFO':
@@ -14820,6 +15561,33 @@ export class ThreeDrivingEngine {
       trafficFleetConfig.push({ ...iv, isIslandTraffic: true });
     });
 
+    // Append NPC Buyers Driving Supercars (incl. Ubus Rambo), Milux Pickups, and Electric Cars
+    const customDealershipTrafficFleet: Array<{
+      type: 'SUPERCAR' | 'MILUX_PICKUP' | 'EV_CAR';
+      lane: number;
+      z: number;
+      speed: number;
+      dir: 1 | -1;
+      name: string;
+      slogan?: string;
+      color: number;
+      isBridgeTraffic?: boolean;
+      isIslandTraffic?: boolean;
+    }> = [
+      { type: 'MILUX_PICKUP', lane: -7.0, z: 290, speed: 14.4, dir: 1, color: 0xf8fafc, name: 'NPC Toyo Milux Pickup' },
+      { type: 'EV_CAR', lane: -3.5, z: 480, speed: 16.5, dir: 1, color: 0x0ea5e9, name: 'NPC Volt Eko S Electric' },
+      { type: 'SUPERCAR', lane: -3.5, z: 780, speed: 18.8, dir: 1, color: 0xfacc15, slogan: 'UBUS_SUV', name: 'NPC Ubus Rambo (₦400M)' },
+      { type: 'MILUX_PICKUP', lane: 7.0, z: 620, speed: 14.2, dir: -1, color: 0x991b1b, name: 'NPC Milux GR Sport 4x4' },
+      { type: 'SUPERCAR', lane: 84.8, z: 2920, speed: 22.0, dir: 1, color: 0xdc2626, name: 'NPC Ferari Eko 488', isBridgeTraffic: true },
+      { type: 'EV_CAR', lane: 91.2, z: 3920, speed: 20.5, dir: -1, color: 0xcbd5e1, name: 'NPC Lekki Cyber-EV', isBridgeTraffic: true },
+      { type: 'SUPERCAR', lane: 84.8, z: 6880, speed: 22.4, dir: 1, color: 0xfacc15, slogan: 'UBUS_SUV', name: 'NPC Island Ubus Rambo', isIslandTraffic: true },
+      { type: 'SUPERCAR', lane: 91.2, z: 7260, speed: 22.8, dir: -1, color: 0x1d4ed8, name: 'NPC Bugati Lagos Chiron', isIslandTraffic: true },
+      { type: 'MILUX_PICKUP', lane: 81.2, z: 8340, speed: 16.5, dir: 1, color: 0x1e293b, name: 'NPC Lekki Milux 4x4', isIslandTraffic: true },
+    ];
+    customDealershipTrafficFleet.forEach((cv) => {
+      trafficFleetConfig.push(cv);
+    });
+
     // Append Random Heavy Trailers (18-Wheelers) & Sand Tippers on Mainland, Bridge & Island Highways
     const truckColors = [0xb91c1c, 0x0369a1, 0x15803d, 0xd97706, 0x334155];
     const containerColors = [0xe2e8f0, 0xfef3c7, 0xdbeafe, 0xd1fae5];
@@ -14997,6 +15765,15 @@ export class ThreeDrivingEngine {
       } else if (veh.type === 'DISPATCH_BIKE') {
         modelMesh = this.createProceduralDispatchBike(veh.boxColor || 0xea580c, veh.brand || 'CHOWDECK');
         this.attachNightHeadlights(trafficGroup, dims.halfL, 0.82, dims.halfW, true);
+      } else if (veh.type === 'SUPERCAR') {
+        modelMesh = this.createProceduralSupercar(veh.color || 0xfacc15, veh.slogan === 'UBUS_SUV');
+        this.attachNightHeadlights(trafficGroup, dims.halfL, 0.68, dims.halfW, false);
+      } else if (veh.type === 'MILUX_PICKUP') {
+        modelMesh = this.createProceduralPickup(veh.color || 0xf8fafc);
+        this.attachNightHeadlights(trafficGroup, dims.halfL, 0.85, dims.halfW, false);
+      } else if (veh.type === 'EV_CAR') {
+        modelMesh = this.createProceduralEVCar(veh.color || 0x0ea5e9);
+        this.attachNightHeadlights(trafficGroup, dims.halfL, 0.68, dims.halfW, false);
       } else if (veh.type === 'POLICE') {
         modelMesh = this.createProceduralPoliceCar();
         this.attachNightHeadlights(trafficGroup, dims.halfL, 0.72, dims.halfW, false);
@@ -18821,6 +19598,9 @@ export class ThreeDrivingEngine {
     nearbyHouse: { tierIndex: number; houseId: string; name: string; title: string; locationName: string; z: number; dist: number; insideYard: boolean } | null;
     nearbyHousingAgency: { id: string; name: string; locationName: string; x: number; z: number; dist: number; insideOffice: boolean } | null;
     nearbyShop: { shop: RoadsideShop; dist: number; insideShop: boolean } | null;
+    nearbySpawnedDanfo: { dist: number } | null;
+    nearbyNamedNpc: { npc: NamedMapNpc; dist: number } | null;
+    nearbyDealership: { id: string; name: string; dist: number } | null;
     busDistance: number;
   } {
     const p = this.driverWalkPos;
@@ -19141,6 +19921,36 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // 🚐 Spawned Rustic Danfo at Ikeja Departure Bay 02
+    let nearbySpawnedDanfo: { dist: number } | null = null;
+    if (this.spawnedRusticDanfoGroup && this.spawnedRusticDanfoGroup.visible) {
+      const dfDist = Math.hypot(p.x - (-19.5), p.z - 5.2);
+      if (dfDist < 4.5) {
+        nearbySpawnedDanfo = { dist: dfDist };
+      }
+    }
+
+    // 🤝 20 Named Lagos Map NPCs proximity check
+    let nearbyNamedNpc: { npc: NamedMapNpc; dist: number } | null = null;
+    let bestNpcDist = 6.2;
+    for (const entry of this.namedNpcEntries) {
+      const nDist = Math.hypot(p.x - entry.npc.x, p.z - entry.npc.z);
+      if (nDist < bestNpcDist) {
+        bestNpcDist = nDist;
+        nearbyNamedNpc = { npc: entry.npc, dist: nDist };
+      }
+    }
+
+    // 🚘 Dealership Showrooms walk-in check
+    let nearbyDealership: { id: string; name: string; dist: number } | null = null;
+    for (const dz of this.dealershipShowroomZones) {
+      const dDist = Math.hypot(p.x - dz.x, p.z - dz.z);
+      if (dDist < 12.0 || dz.box.containsPoint(p)) {
+        nearbyDealership = { id: dz.id, name: dz.name, dist: dDist };
+        break;
+      }
+    }
+
     return {
       nearbyGasAttendant: nearbyGas,
       nearbyFuelPump,
@@ -19158,6 +19968,9 @@ export class ThreeDrivingEngine {
       nearbyHouse,
       nearbyHousingAgency,
       nearbyShop,
+      nearbySpawnedDanfo,
+      nearbyNamedNpc,
+      nearbyDealership,
       busDistance: busDist,
     };
   }
@@ -20521,6 +21334,187 @@ export class ThreeDrivingEngine {
     });
   }
 
+  /**
+   * 🚘 Builds all 5 Vehicle Dealership Showrooms (Ladipo, Eko Exotic Supercars, Apapa Heavy Haulage, Berger Pickups, VI Volt Electric)
+   */
+  private setupDealershipShowrooms() {
+    this.dealershipShowroomZones = [];
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      roughness: 0.08,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+
+    DEALERSHIP_SHOWROOMS.forEach((dealer) => {
+      const z = dealer.z;
+      const x = dealer.x;
+      const isRightSide = x < 0 || (x > 60 && x < 90);
+      const roadFaceSign = isRightSide ? 1 : -1;
+      const accentInt = parseInt(dealer.accentColor.replace('#', ''), 16) || 0xfacc15;
+      const accentMat = new THREE.MeshStandardMaterial({ color: accentInt, roughness: 0.28, metalness: 0.45 });
+      const plinthMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.35, metalness: 0.6 });
+
+      const group = new THREE.Group();
+      group.position.set(x, 0, z);
+
+      const apron = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 24), apronMat);
+      apron.rotation.x = -Math.PI / 2;
+      apron.position.set(roadFaceSign * 3.8, 0.025, 0);
+      group.add(apron);
+
+      const showroomFloor = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.14, 18.0), plinthMat);
+      showroomFloor.position.set(0, 0.07, 0);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.45, 18.6), accentMat);
+      roof.position.set(0, 4.9, 0);
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.8, 18.0), plinthMat);
+      backWall.position.set(-roadFaceSign * 5.0, 2.45, 0);
+      const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.2, 16.0), glassMat);
+      frontGlass.position.set(roadFaceSign * 4.8, 2.15, 0);
+      group.add(showroomFloor, roof, backWall, frontGlass);
+
+      const signTex = createSignboardTexture(
+        `${dealer.icon} ${dealer.name.toUpperCase()}`,
+        dealer.tagline.toUpperCase(),
+        dealer.accentColor
+      );
+      const signBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 1.85, 15.5),
+        new THREE.MeshStandardMaterial({
+          map: signTex,
+          emissive: accentInt,
+          emissiveIntensity: 0.28,
+          roughness: 0.22,
+        })
+      );
+      signBoard.position.set(roadFaceSign * 5.35, 5.2, 0);
+      group.add(signBoard);
+
+      // Display Showcase Vehicle right in the showroom glass bay
+      let displayVeh: THREE.Group;
+      if (dealer.id === 'SUPERCARS') {
+        displayVeh = this.createProceduralSupercar(0xfacc15, true);
+      } else if (dealer.id === 'HEAVY_TRUCKS') {
+        displayVeh = this.createProceduralSandTipper(0xb91c1c);
+      } else if (dealer.id === 'PICKUPS') {
+        displayVeh = this.createProceduralPickup(0xf8fafc);
+      } else if (dealer.id === 'ELECTRIC') {
+        displayVeh = this.createProceduralEVCar(0x0ea5e9);
+      } else {
+        displayVeh = this.createProceduralDanfo(0xfacc15, 'LADIPO MOTORS');
+      }
+      displayVeh.scale.setScalar(dealer.id === 'HEAVY_TRUCKS' ? 0.72 : 0.92);
+      displayVeh.position.set(0, 0.16, 0);
+      displayVeh.rotation.y = roadFaceSign * 0.48;
+      group.add(displayVeh);
+
+      const miniPad = new THREE.Mesh(
+        new THREE.PlaneGeometry(11, 18),
+        new THREE.MeshBasicMaterial({ color: accentInt })
+      );
+      miniPad.rotation.x = -Math.PI / 2;
+      miniPad.position.set(0, 6.2, 0);
+      miniPad.layers.set(1);
+      group.add(miniPad);
+
+      this.scene.add(group);
+      this.dealershipShowroomZones.push({
+        id: dealer.id,
+        name: dealer.name,
+        x: x + roadFaceSign * 5.2,
+        z,
+        box: new THREE.Box3(
+          new THREE.Vector3(x - 10, -1, z - 12),
+          new THREE.Vector3(x + 10, 8, z + 12)
+        ),
+      });
+    });
+  }
+
+  /**
+   * 🤝 Spawns all 20 Named Interactive Lagos Map NPCs across Mainland, Bridge & Island
+   */
+  private setupNamedMapNpcs() {
+    this.namedNpcEntries = [];
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.75 });
+    const hairStyles = ['SHORT_FADE', 'AFRO_PUFF', 'CAP', 'GELE', 'DREADS'] as const;
+
+    NAMED_MAP_NPCS.forEach((npc, idx) => {
+      const shirtHex = parseInt(npc.topColor.replace('#', ''), 16) || 0xf59e0b;
+      const accentHex = parseInt(npc.accentColor.replace('#', ''), 16) || 0xfacc15;
+      const isWoman = Boolean(
+        npc.isFemale ||
+          npc.avatar === '👩🏾‍💼' ||
+          npc.avatar === '👩🏾‍🍳' ||
+          npc.avatar === '🧕🏾' ||
+          npc.avatar === '👩🏾‍🔧' ||
+          npc.avatar === '👩🏾‍🌾' ||
+          npc.name.includes('Mama') ||
+          npc.name.includes('Aunty') ||
+          npc.name.includes('Sister') ||
+          npc.name.includes('Madam') ||
+          npc.name.includes('Sade') ||
+          npc.name.includes('Zainab')
+      );
+
+      const npcGroup = new THREE.Group();
+      const groundY = this.getSurfaceHeightAt(npc.x, npc.z);
+      npcGroup.position.set(npc.x, groundY, npc.z);
+
+      const human = buildStylizedHuman({
+        topColor: shirtHex,
+        accentColor: accentHex,
+        pantsColor: 0x0f172a,
+        hairStyle: isWoman ? (idx % 2 === 0 ? 'GELE' : 'AFRO_PUFF') : hairStyles[idx % hairStyles.length],
+        isWoman,
+        waving: true,
+        lightweight: true,
+      });
+      human.rotation.y = npc.x < 0 ? Math.PI / 2 : -Math.PI / 2;
+      npcGroup.add(human);
+
+      const pad = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.92, 18), ringMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(0, 0.04, 0);
+      npcGroup.add(pad);
+
+      // Floating Nameplate Sprite
+      const c = document.createElement('canvas');
+      c.width = 360;
+      c.height = 88;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = 'rgba(12, 10, 9, 0.86)';
+        ctx.beginPath();
+        ctx.roundRect(6, 6, 348, 76, 14);
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#10b981';
+        ctx.stroke();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 23px sans-serif';
+        ctx.fillText(`${npc.avatar} ${npc.name}`.slice(0, 26), 180, 38);
+        ctx.fillStyle = '#6ee7b7';
+        ctx.font = 'bold 17px monospace';
+        ctx.fillText(npc.role.slice(0, 30), 180, 66);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })
+      );
+      sprite.position.set(0, 2.38, 0);
+      sprite.scale.set(3.2, 0.78, 1);
+      npcGroup.add(sprite);
+
+      this.scene.add(npcGroup);
+      this.namedNpcEntries.push({ npc, group: npcGroup });
+    });
+  }
+
   public getIntersectingShopZone(): RoadsideShop | null {
     if (!this.busRoot) return null;
     for (const sz of this.roadsideShopZones) {
@@ -21036,6 +22030,9 @@ export class ThreeDrivingEngine {
     this.mobileToiletZones = [];
     this.loungeZone = null;
     this.housingAgencyZone = null;
+    this.namedNpcEntries = [];
+    this.dealershipShowroomZones = [];
+    this.spawnedRusticDanfoGroup = null;
     this.thirdMainlandGroup = null;
     this.thirdMainlandWaterTex = null;
     this.bridgeMedianLightBulbMat = null;

@@ -49,6 +49,7 @@ interface PlayerHome2DProps {
   onConsumeNoodles?: (pieces: number) => void;
   onUpdateNeeds?: (updates: Partial<GameState['needs']>) => void;
   ctaLabel?: string;
+  danfoSpawnedAtBusStop?: boolean;
 }
 
 const HOME_UPGRADE_TIERS = [
@@ -330,6 +331,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onConsumeNoodles,
   onUpdateNeeds,
   ctaLabel,
+  danfoSpawnedAtBusStop = false,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -2002,6 +2004,22 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               >
                 <LogOut className="w-3.5 h-3.5 text-amber-400" />
                 <span>Main Menu</span>
+              </button>
+            </div>
+          )}
+
+          {danfoSpawnedAtBusStop && (
+            <div className="pointer-events-auto mt-2 mx-auto max-w-xl bg-emerald-950/92 border border-emerald-400/60 rounded-2xl px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-3">
+              <div className="text-xs text-emerald-100 leading-snug">
+                <strong className="text-amber-300">🚐 RUSTIC DANFO DELIVERED!</strong> Brother Chinedu parked your Danfo at{' '}
+                <strong>Ikeja Departure Bay 02</strong>. Head to the road to board it, or rent your Keke for ₦10k/wk in Phone!
+              </div>
+              <button
+                type="button"
+                onClick={onGoToDrive}
+                className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] shrink-0 cursor-pointer"
+              >
+                Go Board ➔
               </button>
             </div>
           )}
