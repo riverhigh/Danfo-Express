@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { GameState, PhoneMessage, InventoryItem, FinanceLogEntry } from '../types/game';
+import { GameState, PhoneMessage, InventoryItem, FinanceLogEntry, BusModelId, HiredBusContract } from '../types/game';
 import { formatGameDate } from '../hooks/useGameSave';
-import { CHOWDECK_MENU } from '../game/config';
+import { BUS_PRESETS, CHOWDECK_MENU, DEFAULT_JUNCTIONS } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
@@ -19,7 +19,7 @@ import {
   Briefcase, 
   MessageSquare, 
   Building2, 
-  ShoppingBag, 
+  Car, 
   Utensils, 
   HelpCircle, 
   Zap, 
@@ -89,6 +89,15 @@ interface PhoneModalProps {
   currentDistanceMeters?: number;
   onRequestTow?: (destType: 'GAS' | 'MECHANIC', destName: string, feeNaira: number) => void;
   onOpenLeaderboard?: () => void;
+  ownedVehicles?: string[];
+  isUberRegistered?: boolean;
+  uberTripsCompleted?: number;
+  uberEarningsTotal?: number;
+  hiredOutBus?: HiredBusContract | null;
+  onBookOutDriveRide?: (stopUid: string, stopName: string, fareNaira: number) => boolean;
+  onRegisterUber?: () => void;
+  onHireOutBus?: (busId: BusModelId, lesseeName: string, lesseeRelation: HiredBusContract['lesseeRelation']) => void;
+  onRecallHiredBus?: () => void;
 }
 
 type PhoneApp = 
@@ -99,7 +108,7 @@ type PhoneApp =
   | 'BANK' 
   | 'CHOWDECK' 
   | 'HOUSING' 
-  | 'BOUTIQUE' 
+  | 'OUT_DRIVE' 
   | 'GUIDE'
   | 'TOW'
   | 'AGS'
@@ -128,10 +137,23 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   currentDistanceMeters,
   onRequestTow,
   onOpenLeaderboard,
+  ownedVehicles = ['KEKE_NAPEP'],
+  isUberRegistered = false,
+  uberTripsCompleted = 0,
+  uberEarningsTotal = 0,
+  hiredOutBus = null,
+  onBookOutDriveRide,
+  onRegisterUber,
+  onHireOutBus,
+  onRecallHiredBus,
 }) => {
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
   const [selectedTowDest, setSelectedTowDest] = useState<'GAS' | 'MECHANIC'>('GAS');
+  const [outDriveTab, setOutDriveTab] = useState<'RIDE' | 'UBER' | 'HIRE_BUS'>('RIDE');
+  const [selectedRideStopUid, setSelectedRideStopUid] = useState<string>('bustop-30-ketu');
+  const [selectedHireBusId, setSelectedHireBusId] = useState<string>('RUSTIC_VAN');
+  const [selectedLesseePreset, setSelectedLesseePreset] = useState<number>(0);
   const [solarGridOnline, setSolarGridOnline] = useState<boolean>(false);
   const [solarPlanTerm, setSolarPlanTerm] = useState<'OUTRIGHT' | '3M' | '12M' | '24M'>('OUTRIGHT');
   const [installedSolarPkg, setInstalledSolarPkg] = useState<string | null>(null);
@@ -623,7 +645,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 )}
               </div>
 
-              {/* Bottom App Dock (Tow Service, Chowdeck, Bank, Boutique) */}
+              {/* Bottom App Dock (Tow Service, Chowdeck, Bank, Out Drive) */}
               <div className="w-full bg-stone-900/75 border border-white/10 rounded-3xl p-3 flex items-center justify-around shadow-2xl mt-4">
                 {/* Tow Service */}
                 <button
@@ -661,15 +683,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <span className="text-[10px] font-medium text-stone-300">Bank</span>
                 </button>
 
-                {/* Boutique */}
+                {/* Out Drive (Ride-Hailing, Uber Corolla & Weekly Bus Hire) */}
                 <button
-                  onClick={() => setActiveApp('BOUTIQUE')}
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setActiveApp('OUT_DRIVE');
+                  }}
                   className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer"
                 >
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-500 to-rose-700 flex items-center justify-center shadow-md">
-                    <ShoppingBag className="w-6 h-6 text-white" />
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-700 flex items-center justify-center shadow-md">
+                    <Car className="w-6 h-6 text-stone-950" />
                   </div>
-                  <span className="text-[10px] font-medium text-stone-300">Boutique</span>
+                  <span className="text-[10px] font-medium text-stone-200">Out Drive</span>
                 </button>
               </div>
             </div>
@@ -2062,87 +2087,307 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           )}
 
           {/* ======================================================== */}
-          {/* APP 5: BOUTIQUE & GROCERIES */}
+          {/* APP 5: OUT DRIVE (RIDE HAILING, COROLLA UBER & BUS HIRE) */}
           {/* ======================================================== */}
-          {activeApp === 'BOUTIQUE' && (
-            <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-              <div className="h-12 border-b border-stone-800 px-4 flex items-center gap-3 shrink-0">
-                <button onClick={() => setActiveApp('HOME')}>
-                  <ArrowLeft className="w-5 h-5 text-stone-300" />
-                </button>
-                <h2 className="font-bold text-sm text-pink-400">Lagos Supermarket & Boutique</h2>
-              </div>
+          {activeApp === 'OUT_DRIVE' && (() => {
+            const stopsList = gameState.junctions?.length ? gameState.junctions : DEFAULT_JUNCTIONS;
+            const chosenStop = stopsList.find((s) => s.uid === selectedRideStopUid) || stopsList[1] || stopsList[0];
+            const distNow = currentDistanceMeters ?? gameState.distanceTraveledMeters ?? 0;
+            const rideDist = Math.abs((chosenStop?.distanceMarkerMeters ?? 0) - distNow);
+            const rideFare = Math.max(1200, Math.min(4500, Math.round((1200 + rideDist * 0.65) / 100) * 100));
+            const totalSpendable = (gameState.walletNaira || 0) + (gameState.bankBalanceNaira || 0);
+            const ownsCorolla = ownedVehicles.includes('COROLLA_2007');
+            const hireableVehicles = ownedVehicles.filter(
+              (id) => id !== 'COROLLA_2007' && id !== 'BENZ_E' && id !== 'POLICE_CAR' && id !== 'ARMY_JEEP'
+            );
+            const lesseePresets: Array<{ name: string; label: string; relation: HiredBusContract['lesseeRelation'] }> = [
+              { name: 'Segun (My Close Friend)', label: 'Friend · Trusted', relation: 'FRIEND' },
+              { name: 'Emeka (Friend of a Friend)', label: 'Friend of Friend · Hustler', relation: 'FRIEND_OF_FRIEND' },
+              { name: 'Sikiru (Park Line Driver)', label: 'Park Driver · Veteran', relation: 'PARK_DRIVER' },
+            ];
+            const effectiveHireBusId = hireableVehicles.includes(selectedHireBusId)
+              ? selectedHireBusId
+              : hireableVehicles[0] || '';
 
-              <div className="flex-1 p-3 overflow-y-auto space-y-2.5">
-                {[
-                  { id: 'indomie-b', name: 'Carton of Noodles (40 pcs)', price: 10000, icon: '🍜', category: 'GROCERY' as const, description: '40 pcs carton · Cook at home on stove' },
-                  { id: 'eggs-b', name: 'Crate of Eggs (30 pcs)', price: 3800, icon: '🥚', category: 'GROCERY' as const, description: 'Fresh farm eggs' },
-                  { id: 'yam-b', name: 'Tuber of Abuja Yam', price: 2500, icon: '🍠', category: 'GROCERY' as const, description: 'Boil or fry at home' },
-                  { id: 'gen-b', name: 'Tiger Portable Generator', price: 38000, icon: '⚡', category: 'GEAR' as const, description: 'Backup home power unit' },
-                  { id: 'coolant-b', name: 'Radiator Coolant Sachet', price: 1500, icon: '❄️', category: 'SPARE_PART' as const, description: 'Cools engine radiator' },
-                ].map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="text-2xl">{item.icon}</span>
-                      <div>
-                        <div className="font-bold text-xs text-white">{item.name}</div>
-                        <div className="text-[10px] font-mono text-emerald-400 font-bold">
-                          ₦{item.price.toLocaleString()}
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      onClick={() => {
-                        if (gameState.walletNaira < item.price) {
-                          addFeedMessage('⚠️ Insufficient funds!');
-                          return;
-                        }
-                        const nextWallet = Math.max(0, gameState.walletNaira - item.price);
-                        soundEngine.playCoin();
-                        onUpdateBalances?.(
-                          nextWallet,
-                          gameState.bankBalanceNaira ?? 0,
-                          `🛍️ BOUGHT: ${item.name} (-₦${item.price.toLocaleString()}) added to inventory!`
-                        );
-                        setGameState((prev) => {
-                          const existing = prev.inventory.find(
-                            (i) => i.id === item.id || i.name.toLowerCase() === item.name.toLowerCase()
-                          );
-                          const nextInventory = existing
-                            ? prev.inventory.map((i) =>
-                                i.id === existing.id ? { ...i, quantity: i.quantity + 1 } : i
-                              )
-                            : [
-                                ...prev.inventory,
-                                {
-                                  id: `item-${Date.now()}`,
-                                  name: item.name,
-                                  category: item.category,
-                                  quantity: 1,
-                                  icon: item.icon,
-                                  description: item.description,
-                                },
-                              ];
-                          return {
-                            ...prev,
-                            walletNaira: nextWallet,
-                            inventory: nextInventory,
-                          };
-                        });
-                      }}
-                      className="px-3 py-1.5 bg-pink-600 hover:bg-pink-500 text-white font-black text-xs rounded-lg font-mono shadow"
-                    >
-                      BUY
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between shrink-0 bg-gradient-to-r from-emerald-950/60 to-stone-950">
+                  <div className="flex items-center gap-3">
+                    <button onClick={() => setActiveApp('HOME')}>
+                      <ArrowLeft className="w-5 h-5 text-stone-300" />
                     </button>
+                    <div>
+                      <h2 className="font-black text-sm text-emerald-400">Out Drive Lagos</h2>
+                      <div className="text-[9px] font-mono text-stone-400">Book Ride · Corolla Driver · Bus Rental</div>
+                    </div>
                   </div>
-                ))}
+                  <span className="text-[10px] font-mono font-bold text-amber-300">
+                    ₦{totalSpendable.toLocaleString()}
+                  </span>
+                </div>
+
+                {/* Out Drive Mode Tabs */}
+                <div className="grid grid-cols-3 gap-1 p-2 bg-stone-900 border-b border-stone-800 shrink-0">
+                  <button
+                    onClick={() => setOutDriveTab('RIDE')}
+                    className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
+                      outDriveTab === 'RIDE' ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-300'
+                    }`}
+                  >
+                    🚕 Book Ride
+                  </button>
+                  <button
+                    onClick={() => setOutDriveTab('UBER')}
+                    className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
+                      outDriveTab === 'UBER' ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-300'
+                    }`}
+                  >
+                    🚘 Uber Driver
+                  </button>
+                  <button
+                    onClick={() => setOutDriveTab('HIRE_BUS')}
+                    className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
+                      outDriveTab === 'HIRE_BUS' ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-300'
+                    }`}
+                  >
+                    🚌 Hire Bus
+                  </button>
+                </div>
+
+                <div className="flex-1 p-3 overflow-y-auto space-y-3">
+                  {outDriveTab === 'RIDE' && (
+                    <>
+                      <div className="p-3 bg-emerald-950/30 border border-emerald-500/40 rounded-xl space-y-1">
+                        <div className="text-xs font-black text-emerald-300">Book an Out Drive Car Anywhere in Lagos</div>
+                        <p className="text-[11px] text-stone-300 leading-snug">
+                          Leave traffic behind — hail an Out Drive driver from <strong className="text-white">{currentPlaceName}</strong> straight to any Lagos bus stop.
+                        </p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-mono font-bold text-stone-400 uppercase">
+                          Choose Drop-Off Stop
+                        </label>
+                        <select
+                          value={selectedRideStopUid}
+                          onChange={(e) => setSelectedRideStopUid(e.target.value)}
+                          className="w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2.5 text-xs text-white font-semibold"
+                        >
+                          {stopsList.map((stop) => (
+                            <option key={stop.uid} value={stop.uid}>
+                              {stop.name} ({stop.distanceMarkerMeters}m)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {chosenStop && (
+                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2 text-xs">
+                          <div className="flex justify-between">
+                            <span className="text-stone-400">Destination</span>
+                            <span className="font-bold text-white">{chosenStop.name}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-stone-400">Trip Distance</span>
+                            <span className="font-mono text-sky-300">{Math.round(rideDist)}m</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-stone-400">Out Drive Fare</span>
+                            <span className="font-mono font-black text-emerald-400">₦{rideFare.toLocaleString()}</span>
+                          </div>
+                          <button
+                            onClick={() => {
+                              if (totalSpendable < rideFare) {
+                                addFeedMessage(`⚠️ Need ₦${rideFare.toLocaleString()} (Cash or Bank) to book Out Drive!`);
+                                return;
+                              }
+                              const ok = onBookOutDriveRide?.(chosenStop.uid, chosenStop.name, rideFare);
+                              if (ok) {
+                                soundEngine.playHorn(false);
+                                soundEngine.playCoin();
+                                onClose();
+                              }
+                            }}
+                            disabled={totalSpendable < rideFare}
+                            className={`w-full py-2.5 rounded-xl font-black text-xs font-['Bungee'] cursor-pointer ${
+                              totalSpendable >= rideFare
+                                ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            🚕 CONFIRM OUT DRIVE (₦{rideFare.toLocaleString()})
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {outDriveTab === 'UBER' && (
+                    <div className="space-y-3">
+                      <div className="p-3.5 bg-gradient-to-br from-slate-900 to-stone-900 border border-emerald-400/50 rounded-xl space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black text-white">2007 Toyota Corolla Partner</span>
+                          <span className={`px-2 py-0.5 rounded text-[9px] font-mono font-black ${
+                            isUberRegistered ? 'bg-emerald-400 text-stone-950' : ownsCorolla ? 'bg-amber-400 text-stone-950' : 'bg-stone-800 text-stone-400'
+                          }`}>
+                            {isUberRegistered ? 'ACTIVE DRIVER' : ownsCorolla ? 'ELIGIBLE' : '₦9,000,000 CAR REQ'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-stone-300 leading-relaxed">
+                          Buy the <strong className="text-amber-300">₦9,000,000 2007 Toyota Corolla</strong> outright at Ladipo Dealership, register here as an Uber / Out Drive Pro driver, and earn high-value VIP fares (<strong className="text-emerald-400">₦4,000–₦12,000/trip</strong>) while your bus works for you!
+                        </p>
+                      </div>
+
+                      {!ownsCorolla ? (
+                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl text-[11px] text-stone-300 space-y-1.5">
+                          <div className="font-bold text-amber-300">🔒 2007 Toyota Corolla Required</div>
+                          <p>Save up ₦9,000,000 (Pocket Cash + Bank combined) and visit the Car Dealership to buy the 2007 Toyota Corolla.</p>
+                        </div>
+                      ) : !isUberRegistered ? (
+                        <button
+                          onClick={() => {
+                            soundEngine.playUpgradeChime();
+                            onRegisterUber?.();
+                          }}
+                          className="w-full py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer shadow-lg"
+                        >
+                          ✅ REGISTER AS OUT DRIVE / UBER DRIVER
+                        </button>
+                      ) : (
+                        <div className="p-3.5 bg-emerald-950/35 border border-emerald-500/50 rounded-xl space-y-2 text-xs font-mono">
+                          <div className="text-emerald-300 font-black">✅ UBER / OUT DRIVE PROFILE VERIFIED</div>
+                          <div className="flex justify-between">
+                            <span className="text-stone-400">VIP Trips Completed</span>
+                            <span className="text-white font-bold">{uberTripsCompleted}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-stone-400">Total VIP Earnings</span>
+                            <span className="text-emerald-400 font-bold">₦{uberEarningsTotal.toLocaleString()}</span>
+                          </div>
+                          <p className="text-[10px] font-sans text-stone-300 pt-1">
+                            Switch to your <strong className="text-white">2007 Toyota Corolla</strong> in Garage before driving to get automatic high-paying VIP rider dispatches!
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {outDriveTab === 'HIRE_BUS' && (
+                    <div className="space-y-3">
+                      <div className="p-3 bg-amber-950/30 border border-amber-400/40 rounded-xl space-y-1">
+                        <div className="text-xs font-black text-amber-300">Hire Out Your Bus (₦30,000 / Week)</div>
+                        <p className="text-[11px] text-stone-300 leading-snug">
+                          Lease your bus or keke to a friend, friend of a friend, or trusted park driver. Collect <strong className="text-emerald-400">₦30,000 weekly</strong> straight to your Bank Account!
+                        </p>
+                      </div>
+
+                      {hiredOutBus ? (
+                        <div className="p-3.5 bg-stone-900 border-2 border-emerald-400/60 rounded-xl space-y-2 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-black text-emerald-300">ACTIVE HIRE CONTRACT</span>
+                            <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded">
+                              ₦{hiredOutBus.weeklyRateNaira.toLocaleString()}/wk
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-stone-400">Vehicle Hired Out</span>
+                            <span className="font-bold text-white">{BUS_PRESETS[hiredOutBus.vehicleId]?.name || hiredOutBus.vehicleId}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-stone-400">Driver / Lessee</span>
+                            <span className="font-bold text-amber-300">{hiredOutBus.lesseeName}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-stone-400">Next Payout Day</span>
+                            <span className="font-mono text-white">{formatGameDate(hiredOutBus.nextPayDay, 'short')}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-stone-400">Total Collected</span>
+                            <span className="font-mono font-bold text-emerald-400">
+                              ₦{(hiredOutBus.totalEarnedNaira || 0).toLocaleString()}
+                            </span>
+                          </div>
+                          <button
+                            onClick={() => {
+                              soundEngine.playCoin();
+                              onRecallHiredBus?.();
+                            }}
+                            className="w-full py-2 mt-1 rounded-xl bg-rose-900/70 hover:bg-rose-800 border border-rose-500/60 text-rose-100 font-black text-[11px] cursor-pointer"
+                          >
+                            🔑 END CONTRACT &amp; RECALL VEHICLE
+                          </button>
+                        </div>
+                      ) : hireableVehicles.length === 0 ? (
+                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl text-[11px] text-stone-400">
+                          No commercial bus or keke available to hire out yet.
+                        </div>
+                      ) : (
+                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2.5 text-xs">
+                          <div>
+                            <label className="text-[10px] font-mono text-stone-400 uppercase block mb-1">
+                              Vehicle to Hire Out
+                            </label>
+                            <select
+                              value={effectiveHireBusId}
+                              onChange={(e) => setSelectedHireBusId(e.target.value)}
+                              className="w-full bg-stone-950 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white"
+                            >
+                              {hireableVehicles.map((id) => (
+                                <option key={id} value={id}>
+                                  {BUS_PRESETS[id]?.name || id}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="text-[10px] font-mono text-stone-400 uppercase block mb-1">
+                              Choose Driver (Friend / Referral)
+                            </label>
+                            <div className="space-y-1.5">
+                              {lesseePresets.map((lp, idx) => (
+                                <button
+                                  key={lp.relation}
+                                  onClick={() => setSelectedLesseePreset(idx)}
+                                  className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
+                                    selectedLesseePreset === idx
+                                      ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                                      : 'bg-stone-950 border-stone-800 text-stone-300'
+                                  }`}
+                                >
+                                  <div>
+                                    <div className="font-bold text-xs">{lp.name}</div>
+                                    <div className="text-[10px] text-stone-400">{lp.label}</div>
+                                  </div>
+                                  <span className="font-mono font-black text-emerald-400 text-[11px]">₦30k/wk</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <button
+                            onClick={() => {
+                              if (!effectiveHireBusId) return;
+                              if (ownedVehicles.length <= 1) {
+                                addFeedMessage('⚠️ Keep at least 1 other vehicle (like your 2007 Corolla or another ride) before hiring out your only bus!');
+                                return;
+                              }
+                              const preset = lesseePresets[selectedLesseePreset] || lesseePresets[0];
+                              soundEngine.playUpgradeChime();
+                              onHireOutBus?.(effectiveHireBusId as BusModelId, preset.name, preset.relation);
+                            }}
+                            className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer"
+                          >
+                            🤝 HAND OVER KEYS (₦30,000 / WK)
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ======================================================== */}
           {/* APP 6: JOBS & SHIFTS */}

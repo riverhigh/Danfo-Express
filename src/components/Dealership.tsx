@@ -102,6 +102,20 @@ const VEHICLES: Vehicle[] = [
 
   // --- PRIVATE CARS (Personal vehicles - off duty life) ---
   {
+    id: 'COROLLA_2007',
+    name: '2007 Toyota Corolla',
+    subtitle: 'Out Drive / Uber Approved · Clean Tokunbo',
+    price: 9000000,
+    type: 'CAR',
+    icon: '🚘',
+    badge: 'OUT DRIVE',
+    maxSpeed: 178,
+    handling: 5,
+    fuelEfficiency: 4,
+    description: 'Outright purchase (Cash + Bank). Register in Out Drive Phone App to drive VIP Uber passengers for high-paying ₦4k–₦12k fares while renting your bus out weekly!',
+    color: 'from-slate-600 to-zinc-900',
+  },
+  {
     id: 'TOKUNBO_CRV',
     name: 'Honda CRV Tokunbo',
     subtitle: '2012 Foreign Used',
@@ -219,18 +233,20 @@ interface DealershipProps {
   isOpen: boolean;
   onClose: () => void;
   walletNaira: number;
+  bankBalanceNaira?: number;
   streetCred: number;
   ownedVehicles: string[];
   onPurchase: (vehicle: Vehicle) => void;
 }
 
 export const Dealership: React.FC<DealershipProps> = ({
-  isOpen, onClose, walletNaira, streetCred, ownedVehicles, onPurchase
+  isOpen, onClose, walletNaira, bankBalanceNaira = 0, streetCred, ownedVehicles, onPurchase
 }) => {
   const [activeTab, setActiveTab] = useState<'DANFO' | 'SCOOTER' | 'CAR'>('DANFO');
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
   const [showPurchaseAnim, setShowPurchaseAnim] = useState(false);
   const purchaseTimerRef = useRef<number | null>(null);
+  const totalAvailableFunds = walletNaira + bankBalanceNaira;
 
   useEffect(() => {
     if (!isOpen && purchaseTimerRef.current !== null) {
@@ -252,7 +268,7 @@ export const Dealership: React.FC<DealershipProps> = ({
   if (!isOpen) return null;
 
   const handleBuy = (vehicle: Vehicle) => {
-    if (walletNaira < vehicle.price) return;
+    if (totalAvailableFunds < vehicle.price) return;
     if (vehicle.unlockCred && streetCred < vehicle.unlockCred) return;
     soundEngine.playUpgradeChime();
     onPurchase(vehicle);
@@ -304,7 +320,7 @@ export const Dealership: React.FC<DealershipProps> = ({
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {displayVehicles.map(vehicle => {
           const isOwned = ownedVehicles.includes(vehicle.id);
-          const canAfford = walletNaira >= vehicle.price;
+          const canAfford = totalAvailableFunds >= vehicle.price;
           const hasCredReq = !vehicle.unlockCred || streetCred >= vehicle.unlockCred;
           const isLocked = !hasCredReq;
           const isSelected = selectedVehicle?.id === vehicle.id;
@@ -377,7 +393,7 @@ export const Dealership: React.FC<DealershipProps> = ({
                     }`}
                   >
                     <ShoppingCart className="w-4 h-4" />
-                    {!canAfford ? `Need ₦${(vehicle.price - walletNaira).toLocaleString()} more` :
+                    {!canAfford ? `Need ₦${(vehicle.price - totalAvailableFunds).toLocaleString()} more` :
                      isLocked ? `Need ${vehicle.unlockCred} Street Cred` :
                      `BUY NOW — ₦${vehicle.price.toLocaleString()}`}
                   </button>

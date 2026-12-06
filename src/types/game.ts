@@ -195,7 +195,8 @@ export type BusModelId =
   | 'SHARP_DANFO'
   | 'OSHODI_BEAST'
   | 'KEKE_EV'
-  | 'BOLT_RIDE';
+  | 'BOLT_RIDE'
+  | 'COROLLA_2007';
 
 export interface DeliveryJob {
   id: string;
@@ -389,8 +390,36 @@ export interface RoadsideShop {
   name: string;
   locationName: string;
   distanceMarkerMeters: number;
-  category: 'TECH' | 'FOOD' | 'AUTO_PARTS' | 'GROCERY';
+  xOffsetMeters?: number;
+  side?: 'LEFT' | 'RIGHT';
+  brand?: 'BOKUAA' | 'ROADSIDE';
+  category: 'TECH' | 'FOOD' | 'AUTO_PARTS' | 'GROCERY' | 'SUPERMARKET';
   items: RoadsideShopItem[];
+}
+
+export interface HiredBusContract {
+  vehicleId: BusModelId;
+  vehicleName: string;
+  lesseeName: string;
+  lesseeRelation: 'FRIEND' | 'FRIEND_OF_FRIEND' | 'PARK_DRIVER';
+  weeklyRateNaira: number;
+  startedDay: number;
+  nextPayDay: number;
+  totalEarnedNaira: number;
+}
+
+export interface OutDriveRideOrder {
+  id: string;
+  riderName: string;
+  pickupName: string;
+  pickupZ: number;
+  pickupX: number;
+  dropoffName: string;
+  dropoffUid: string;
+  dropoffZ: number;
+  dropoffX: number;
+  fareNaira: number;
+  status: 'PICKING_UP' | 'EN_ROUTE';
 }
 
 export interface FinanceLogEntry {
@@ -400,7 +429,7 @@ export interface FinanceLogEntry {
   kind: 'CREDIT' | 'DEBIT';
   time: string;
   dayNumber: number;
-  category?: 'NURTW' | 'BANK' | 'BILL' | 'LOAN' | 'FUEL';
+  category?: 'NURTW' | 'BANK' | 'BILL' | 'LOAN' | 'FUEL' | 'SHOP' | 'FINE' | 'RENTAL' | 'VEHICLE' | 'TRANSPORT';
 }
 
 export interface GameState {

@@ -6,6 +6,7 @@ interface PoliceLastmaModalProps {
   isOpen: boolean;
   onClose: () => void;
   walletNaira: number;
+  bankBalanceNaira?: number;
   impoundFineDue: number;
   impoundReason: string;
   hasRoadClearancePass: boolean;
@@ -19,6 +20,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
   isOpen,
   onClose,
   walletNaira,
+  bankBalanceNaira = 0,
   impoundFineDue,
   impoundReason,
   hasRoadClearancePass,
@@ -28,6 +30,8 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
   addFeedMessage,
 }) => {
   const safeWallet = Number.isFinite(Number(walletNaira)) ? Math.max(0, Number(walletNaira)) : 0;
+  const safeBank = Number.isFinite(Number(bankBalanceNaira)) ? Math.max(0, Number(bankBalanceNaira)) : 0;
+  const totalAvailable = safeWallet + safeBank;
   const safeFine = Number.isFinite(Number(impoundFineDue)) ? Math.max(0, Number(impoundFineDue)) : 0;
   const [activeTab, setActiveTab] = useState<'DESK' | 'IMPOUND' | 'CLEARANCE'>('DESK');
   const [officerDialogue, setOfficerDialogue] = useState<string>(
@@ -237,7 +241,12 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                   </div>
 
                   <div className="bg-stone-950/80 p-3 rounded-xl border border-stone-800 flex items-center justify-between text-xs font-mono">
-                    <span className="text-stone-300">Official Release Bail Fine:</span>
+                    <div>
+                      <div className="text-stone-300">Official Release Bail Fine:</div>
+                      <div className="text-[10px] text-stone-400 mt-0.5">
+                        Cash: ₦{safeWallet.toLocaleString()} · Bank: ₦{safeBank.toLocaleString()}
+                      </div>
+                    </div>
                     <span className="text-rose-400 font-black text-base">
                       ₦{safeFine.toLocaleString()}
                     </span>
@@ -246,23 +255,23 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      if (safeWallet < safeFine) {
-                        addFeedMessage?.(`⚠️ Insufficient funds! You need ₦${safeFine.toLocaleString()} to release your vehicle.`);
+                      if (totalAvailable < safeFine) {
+                        addFeedMessage?.(`⚠️ Insufficient funds! You need ₦${safeFine.toLocaleString()} (Cash + Bank) to release your vehicle.`);
                         return;
                       }
                       onPayImpoundFine?.(safeFine);
                       setOfficerDialogue(
-                        'Marshal Balogun: "Fine settled! Your keys are released from Bay 4. Drive carefully and avoid repeat offenses!"'
+                        'Marshal Balogun: "Bail settled! Your keys are released from Bay 4. Obey traffic lights and drive carefully!"'
                       );
                     }}
-                    disabled={safeWallet < safeFine}
+                    disabled={totalAvailable < safeFine}
                     className={`w-full py-3 rounded-xl font-['Bungee'] text-xs transition-all shadow-lg flex items-center justify-center gap-2 ${
-                      safeWallet >= safeFine
+                      totalAvailable >= safeFine
                         ? 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-stone-950 active:scale-95 cursor-pointer'
                         : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                     }`}
                   >
-                    <span>💳 PAY ₦{safeFine.toLocaleString()} FINE &amp; RELEASE VEHICLE</span>
+                    <span>💳 PAY ₦{safeFine.toLocaleString()} BAIL &amp; RELEASE VEHICLE</span>
                   </button>
                 </div>
               ) : (

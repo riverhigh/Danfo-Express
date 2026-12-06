@@ -38,6 +38,7 @@ import {
   LOUNGE_LOCATION_METERS,
   MOBILE_TOILET_SPOTS,
   DEFAULT_JUNCTIONS,
+  DEFAULT_ROADSIDE_SHOPS,
   PLAYER_HOUSE_LOCATIONS,
   PlayerHouseLocation,
   HOUSING_AGENCY_LOCATION,
@@ -145,8 +146,8 @@ export class ThreeDrivingEngine {
   private smoothedFirstPersonZ: number = 2.35;
   private smoothedFirstPersonY: number = 2.02;
   private smoothedFirstPersonFov: number = 68;
-  private lastBusPosX: number = -19.5;
-  private lastBusPosZ: number = 0;
+  private lastBusPosX: number = -18.2;
+  private lastBusPosZ: number = -1.0;
   private mirrorRenderTick: number = 0;
   private container: HTMLElement;
   private scene: THREE.Scene;
@@ -477,6 +478,16 @@ export class ThreeDrivingEngine {
     agencyX: number;
     agencyZ: number;
   } | null = null;
+  // 🛒 8 Bokuaa Supermarkets & Roadside Shops
+  private roadsideShopZones: Array<{
+    shop: RoadsideShop;
+    x: number;
+    z: number;
+    doorX: number;
+    doorZ: number;
+    box: THREE.Box3;
+    interiorBox: THREE.Box3;
+  }> = [];
   // 🚽 Roadside Mobile Toilets for on-the-go bladder relief
   private mobileToiletZones: Array<{
     id: string;
@@ -776,6 +787,7 @@ export class ThreeDrivingEngine {
     this.setupRoadsideMobileToilets();
     this.setupPlayerHouses();
     this.setupHousingAgency();
+    this.setupBokuaaAndRoadsideShops();
 
     // 8. Overhead Highway Billboards (Flutterwave, OPay, Chowdeck, Custom Ads)
     this.setupBillboards();
@@ -940,6 +952,19 @@ export class ThreeDrivingEngine {
     if (x <= -13.2 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 20) {
       if (x <= -16.8 && x >= -27.4 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 12.5) return 0.04;
       return 0.025;
+    }
+    // 4i. Bokuaa Supermarkets & Roadside Shops interior (0.04) & pull-up apron (0.025)
+    for (const s of DEFAULT_ROADSIDE_SHOPS) {
+      if (s.distanceMarkerMeters > 5400) continue; // Island Bokuaa sits on Island Adeniji Plaza (0.03)
+      if (Math.abs(z - s.distanceMarkerMeters) <= 13) {
+        const isRight = (s.side ?? 'RIGHT') === 'RIGHT';
+        if ((isRight && x <= -13.4 && x >= -17.2) || (!isRight && x >= 13.4 && x <= 17.2)) {
+          return 0.025;
+        }
+        if ((isRight && x < -17.2 && x >= -26.5) || (!isRight && x > 17.2 && x <= 26.5)) {
+          return 0.04;
+        }
+      }
     }
     // 5. Small Street branching districts (Y = 0.028)
     if (findSmallStreetDistrictAt(x, z)) {
@@ -1160,6 +1185,12 @@ export class ThreeDrivingEngine {
         (side === 'L' && Math.abs(z - 2020) <= 16) ||
         (typeof safehouseZ === 'number' && safehouseZ > 0 && side === 'R' && Math.abs(z - safehouseZ) <= 10) ||
         (side === 'R' && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 21) ||
+        DEFAULT_ROADSIDE_SHOPS.some(
+          (s) =>
+            s.distanceMarkerMeters <= 5400 &&
+            (((s.side ?? 'RIGHT') === 'RIGHT' && side === 'R') || ((s.side ?? 'RIGHT') === 'LEFT' && side === 'L')) &&
+            Math.abs(z - s.distanceMarkerMeters) <= 13
+        ) ||
         PLAYER_HOUSE_LOCATIONS.some(
           (h) =>
             h.tierIndex === this.activeHomeTierIndex &&
@@ -1217,8 +1248,8 @@ export class ThreeDrivingEngine {
         this.roadManager.update(startX, startZ, 0.016);
       }
     } else {
-      const startX = -19.5;
-      const startZ = 0.0;
+      const startX = -18.2;
+      const startZ = -1.0;
       const groundY = 0.85 + this.getSurfaceHeightAt(startX, startZ);
       this.busRoot.position.set(startX, groundY, startZ);
       this.busRoot.rotation.set(0, 0, 0);
@@ -8793,6 +8824,7 @@ export class ThreeDrivingEngine {
   private isCompactCarId(busId: string): boolean {
     return (
       busId === 'HONDA_CIVIC' ||
+      busId === 'COROLLA_2007' ||
       busId === 'POLICE_CAR' ||
       busId === 'ARMY_JEEP' ||
       busId === 'TOKUNBO_CRV' ||
@@ -8805,7 +8837,7 @@ export class ThreeDrivingEngine {
   /**
    * Dispatches player 3D vehicle construction based on selected BusModelId:
    * - KEKE_NAPEP / KEKE_EV / BOLT_RIDE: 3-wheel Bajaj RE Keke Maruwa / compact EV
-   * - HONDA_CIVIC / BENZ_E / TOKUNBO_CRV / TOYOTA_FORTUNER / KIA_CARNIVAL / POLICE_CAR / ARMY_JEEP: 4-wheel cars & luxury SUVs
+   * - HONDA_CIVIC / COROLLA_2007 / BENZ_E / TOKUNBO_CRV / TOYOTA_FORTUNER / KIA_CARNIVAL / POLICE_CAR / ARMY_JEEP: 4-wheel cars & luxury SUVs
    * - TOYOTA_TOWNACE / RUSTIC_VAN / SHARP_DANFO / TURBO_SPRINTER / HIGH_RISER_COASTER / OSHODI_BEAST: Commercial Lagos vans & buses
    */
   private createDanfoBus(busId: string = 'RUSTIC_VAN') {
@@ -8816,6 +8848,7 @@ export class ThreeDrivingEngine {
       return this.createPlayerCarRig(
         busId as
           | 'HONDA_CIVIC'
+          | 'COROLLA_2007'
           | 'POLICE_CAR'
           | 'ARMY_JEEP'
           | 'TOKUNBO_CRV'
@@ -10356,6 +10389,7 @@ export class ThreeDrivingEngine {
   private createPlayerCarRig(
     busId:
       | 'HONDA_CIVIC'
+      | 'COROLLA_2007'
       | 'POLICE_CAR'
       | 'ARMY_JEEP'
       | 'TOKUNBO_CRV'
@@ -10374,11 +10408,12 @@ export class ThreeDrivingEngine {
     const isPolice = busId === 'POLICE_CAR';
     const isJeep = busId === 'ARMY_JEEP';
     const isBenz = busId === 'BENZ_E';
+    const isCorolla = busId === 'COROLLA_2007';
     const isCRV = busId === 'TOKUNBO_CRV';
     const isFortuner = busId === 'TOYOTA_FORTUNER';
     const isCarnival = busId === 'KIA_CARNIVAL';
     const isLuxSUV = isCRV || isFortuner || isCarnival;
-    const isLuxury = isBenz || isLuxSUV;
+    const isLuxury = isBenz || isLuxSUV || isCorolla;
 
     const paintHex = isPolice
       ? 0xf8fafc
@@ -10386,6 +10421,8 @@ export class ThreeDrivingEngine {
       ? 0x3f4f2f
       : isBenz
       ? 0x111827
+      : isCorolla
+      ? 0xcbd5e1
       : isCRV
       ? 0x1e3a5f
       : isFortuner
@@ -10393,7 +10430,7 @@ export class ThreeDrivingEngine {
       : isCarnival
       ? 0x334155
       : 0xdc2626;
-    const stripeHex = isPolice ? 0x1d4ed8 : isJeep ? 0x1c1917 : isBenz ? 0xd4af37 : isLuxSUV ? 0xcbd5e1 : 0x111827;
+    const stripeHex = isPolice ? 0x1d4ed8 : isJeep ? 0x1c1917 : isBenz ? 0xd4af37 : isCorolla ? 0x334155 : isLuxSUV ? 0xcbd5e1 : 0x111827;
 
     const paintMat = isLuxury
       ? new THREE.MeshPhysicalMaterial({
@@ -14398,6 +14435,14 @@ export class ThreeDrivingEngine {
               item.side === 'L' && Math.abs(wz - LOUNGE_LOCATION_METERS) <= 21;
             const blockedByHousingAgency =
               item.side === 'R' && Math.abs(wz - HOUSING_AGENCY_LOCATION.z) <= 22;
+            const blockedByRoadsideShop = DEFAULT_ROADSIDE_SHOPS.some(
+              (s) =>
+                s.distanceMarkerMeters <= 5400 &&
+                (((s.side ?? 'RIGHT') === 'RIGHT' && item.side === 'R') || ((s.side ?? 'RIGHT') === 'LEFT' && item.side === 'L')) &&
+                (item.kind === 'BUILDING'
+                  ? Math.abs(wz - s.distanceMarkerMeters) <= 20
+                  : Math.abs(wz - s.distanceMarkerMeters) <= 13)
+            );
             const blockedByToilet = MOBILE_TOILET_SPOTS.some(
               (wc) =>
                 ((wc.side === 'RIGHT' && item.side === 'R') || (wc.side === 'LEFT' && item.side === 'L')) &&
@@ -14470,6 +14515,7 @@ export class ThreeDrivingEngine {
               blockedByBoutique ||
               blockedByLounge ||
               blockedByHousingAgency ||
+              blockedByRoadsideShop ||
               blockedByToilet ||
               blockedByPlayerHouses ||
               blockedBySafehouse ||
@@ -16468,6 +16514,16 @@ export class ThreeDrivingEngine {
     return this.roadManager.getTelemetry().trafficLightAhead || null;
   }
 
+  public getTrafficLightJunctions() {
+    if (!this.roadManager) return [];
+    return this.roadManager.getTrafficLightSystem().getJunctions();
+  }
+
+  public rerollLastmaPresence() {
+    if (!this.roadManager) return;
+    this.roadManager.getTrafficLightSystem().rerollLastmaOfficers();
+  }
+
   public getStreetTelemetry() {
     if (!this.roadManager) return null;
     const base = this.roadManager.getTelemetry();
@@ -16595,6 +16651,7 @@ export class ThreeDrivingEngine {
     nearbyMobileToilet: { id: string; name: string; locationName: string; feeNaira: number; x: number; z: number; dist: number } | null;
     nearbyHouse: { tierIndex: number; houseId: string; name: string; title: string; locationName: string; z: number; dist: number; insideYard: boolean } | null;
     nearbyHousingAgency: { id: string; name: string; locationName: string; x: number; z: number; dist: number; insideOffice: boolean } | null;
+    nearbyShop: { shop: RoadsideShop; dist: number; insideShop: boolean } | null;
     busDistance: number;
   } {
     const p = this.driverWalkPos;
@@ -16900,6 +16957,21 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // 🛒 Bokuaa Supermarkets & Roadside Shops walk-in check
+    let nearbyShop: { shop: RoadsideShop; dist: number; insideShop: boolean } | null = null;
+    for (const sz of this.roadsideShopZones) {
+      const dist = Math.hypot(p.x - sz.doorX, p.z - sz.doorZ);
+      const insideShop = sz.interiorBox.containsPoint(p);
+      if (dist < 10.5 || insideShop) {
+        nearbyShop = {
+          shop: sz.shop,
+          dist,
+          insideShop,
+        };
+        break;
+      }
+    }
+
     return {
       nearbyGasAttendant: nearbyGas,
       nearbyFuelPump,
@@ -16916,6 +16988,7 @@ export class ThreeDrivingEngine {
       nearbyMobileToilet,
       nearbyHouse,
       nearbyHousingAgency,
+      nearbyShop,
       busDistance: busDist,
     };
   }
@@ -17960,6 +18033,186 @@ export class ThreeDrivingEngine {
     };
   }
 
+  /**
+   * 🛒 Builds all 8 Yellow & Blue "Bokuaa" Supermarkets across Lagos + 4 Roadside Shops
+   * with high-visibility signage, bread/food displays, pull-up parking aprons, and minimap beacons.
+   */
+  private setupBokuaaAndRoadsideShops() {
+    this.roadsideShopZones = [];
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const bokuaaYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.42 });
+    const bokuaaBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.38 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x93c5fd,
+      roughness: 0.12,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.55,
+    });
+    const crateWoodMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.72 });
+    const breadMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.78 });
+
+    DEFAULT_ROADSIDE_SHOPS.forEach((shop) => {
+      const isBokuaa = shop.brand === 'BOKUAA';
+      const isIsland = shop.distanceMarkerMeters > 5400;
+      const isLeft = (shop.side ?? 'RIGHT') === 'LEFT';
+      const baseZ = shop.distanceMarkerMeters;
+      const baseX = isIsland ? 117.5 : isLeft ? 21.8 : -21.8;
+      const roadFaceSign = isIsland ? -1 : isLeft ? -1 : 1; // points toward road
+
+      const group = new THREE.Group();
+      group.position.set(baseX, 0, baseZ);
+
+      // 1. Concrete Parking Apron
+      const apron = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 22), apronMat);
+      apron.rotation.x = -Math.PI / 2;
+      apron.position.set(roadFaceSign * 5.8, 0.025, 0);
+      group.add(apron);
+
+      const stripeMat = new THREE.MeshBasicMaterial({ color: isBokuaa ? 0xfacc15 : 0xf59e0b });
+      [-6.5, 6.5].forEach((sz) => {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.22), stripeMat);
+        stripe.rotation.x = -Math.PI / 2;
+        stripe.position.set(roadFaceSign * 5.4, 0.032, sz);
+        group.add(stripe);
+      });
+
+      // 2. Storefront Floor Slab
+      const floor = new THREE.Mesh(
+        new THREE.BoxGeometry(8.6, 0.08, 16),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 })
+      );
+      floor.position.set(0, 0.02, 0);
+      group.add(floor);
+
+      // 3. Main Store Building (Bokuaa = Yellow Walls + Blue Roof Fascia & Pillars; Roadside = Accent Colors)
+      const mainMat = isBokuaa
+        ? bokuaaYellowMat
+        : new THREE.MeshStandardMaterial({
+            color: shop.category === 'GROCERY' ? 0x0f766e : shop.category === 'FOOD' ? 0x9a3412 : 0x334155,
+            roughness: 0.55,
+          });
+      const trimMat = isBokuaa
+        ? bokuaaBlueMat
+        : new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 });
+
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.4, 15.8), mainMat);
+      backWall.position.set(-roadFaceSign * 4.0, 2.22, 0);
+      group.add(backWall);
+
+      [-7.7, 7.7].forEach((wz) => {
+        const sideWall = new THREE.Mesh(new THREE.BoxGeometry(8.4, 4.4, 0.45), mainMat);
+        sideWall.position.set(0, 2.22, wz);
+        group.add(sideWall);
+      });
+
+      // Front Wings + Blue Entrance Doors + Display Windows
+      [-5.1, 5.1].forEach((wz) => {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.4, 5.4), mainMat);
+        wing.position.set(roadFaceSign * 4.0, 2.22, wz);
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.5, 4.2), glassMat);
+        win.position.set(roadFaceSign * 4.12, 1.9, wz);
+        group.add(wing, win);
+      });
+
+      // Vertical Blue Columns flanking Bokuaa Entrance
+      [-2.35, 2.35].forEach((cz) => {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.55, 4.5, 0.55), trimMat);
+        col.position.set(roadFaceSign * 4.15, 2.25, cz);
+        group.add(col);
+      });
+
+      // Roof + Signature Royal Blue Fascia
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.45, 16.4), trimMat);
+      roof.position.set(0, 4.6, 0);
+      group.add(roof);
+
+      if (isBokuaa) {
+        const yellowTrim = new THREE.Mesh(new THREE.BoxGeometry(9.35, 0.18, 16.55), bokuaaYellowMat);
+        yellowTrim.position.set(0, 4.32, 0);
+        group.add(yellowTrim);
+      }
+
+      // 4. Illuminated Signboard Facing Expressway
+      const signTex = createSignboardTexture(
+        isBokuaa ? '🛒 BOKUAA SUPERMARKET' : `🛍️ ${shop.name.toUpperCase()}`,
+        isBokuaa ? 'FRESH BREAD • GROCERIES • DRINKS' : shop.locationName.toUpperCase(),
+        isBokuaa ? '#1d4ed8' : '#1e293b'
+      );
+      const signMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 1.38, 11.8),
+        new THREE.MeshStandardMaterial({
+          map: signTex,
+          emissive: 0xffffff,
+          emissiveMap: signTex,
+          emissiveIntensity: 0.38,
+          roughness: 0.25,
+        })
+      );
+      signMesh.position.set(roadFaceSign * 4.45, 4.15, 0);
+      group.add(signMesh);
+
+      // 5. Outdoor Bread & Grocery Display Rack + Checkout Counter inside
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.15, 3.2), crateWoodMat);
+      rack.position.set(roadFaceSign * 4.9, 0.58, 3.9);
+      group.add(rack);
+      if (isBokuaa) {
+        [-0.9, 0, 0.9].forEach((bz) => {
+          const loaf = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.68), breadMat);
+          loaf.position.set(roadFaceSign * 4.9, 1.26, 3.9 + bz);
+          group.add(loaf);
+        });
+      }
+
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.05, 4.2), trimMat);
+      counter.position.set(-roadFaceSign * 1.6, 0.55, -2.5);
+      group.add(counter);
+
+      // 6. Layer-1 Mini-Map Beacon
+      const miniPad = new THREE.Mesh(
+        new THREE.PlaneGeometry(9.5, 16),
+        new THREE.MeshBasicMaterial({ color: isBokuaa ? 0x2563eb : 0xf59e0b })
+      );
+      miniPad.rotation.x = -Math.PI / 2;
+      miniPad.position.set(0, 6.2, 0);
+      miniPad.layers.set(1);
+      group.add(miniPad);
+
+      this.scene.add(group);
+
+      const minBoxX = isIsland ? 105.0 : isLeft ? 13.0 : -26.8;
+      const maxBoxX = isIsland ? 123.5 : isLeft ? 26.8 : -13.0;
+      const minIntX = isIsland ? 112.5 : isLeft ? 16.8 : -26.6;
+      const maxIntX = isIsland ? 123.0 : isLeft ? 26.6 : -16.8;
+
+      this.roadsideShopZones.push({
+        shop,
+        x: baseX,
+        z: baseZ,
+        doorX: baseX + roadFaceSign * 4.2,
+        doorZ: baseZ,
+        box: new THREE.Box3(
+          new THREE.Vector3(minBoxX, -1.0, baseZ - 13.5),
+          new THREE.Vector3(maxBoxX, 6.5, baseZ + 13.5)
+        ),
+        interiorBox: new THREE.Box3(
+          new THREE.Vector3(minIntX, -1.0, baseZ - 8.5),
+          new THREE.Vector3(maxIntX, 6.5, baseZ + 8.5)
+        ),
+      });
+    });
+  }
+
+  public getIntersectingShopZone(): RoadsideShop | null {
+    if (!this.busRoot) return null;
+    for (const sz of this.roadsideShopZones) {
+      if (sz.box.containsPoint(this.busRoot.position)) {
+        return sz.shop;
+      }
+    }
+    return null;
+  }
+
   public isInOshodiMarket(): boolean {
     if (!this.busRoot) return false;
     const z = this.busRoot.position.z;
@@ -18186,7 +18439,7 @@ export class ThreeDrivingEngine {
     ) {
       return this.createProceduralLuxurySUV(safeColor);
     }
-    if (busId === 'HONDA_CIVIC' || busId === 'BENZ_E') {
+    if (busId === 'HONDA_CIVIC' || busId === 'BENZ_E' || busId === 'COROLLA_2007') {
       return this.createProceduralLuxuryCar(safeColor);
     }
     if (busId === 'POLICE_CAR') {

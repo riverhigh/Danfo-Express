@@ -122,6 +122,8 @@ const getVehicleTankCapacityLiters = (busId?: string): number => {
       return 15;
     case 'HONDA_CIVIC':
       return 45;
+    case 'COROLLA_2007':
+      return 50;
     case 'TOKUNBO_CRV':
       return 58;
     case 'BENZ_E':
@@ -163,7 +165,7 @@ interface ThreeDrivingSimulatorProps {
   onChangeDrivingControlMode?: (mode: any) => void;
   onOpenInventory: () => void;
   onOpenMap?: () => void;
-  onGoHome?: () => void;
+  onGoHome?: (summary?: ShiftLedgerSummary) => void;
   onUpdateSave?: (updates: any) => void;
   onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL') => void;
   actionFeed: string[];
@@ -179,6 +181,10 @@ interface ThreeDrivingSimulatorProps {
   homeTierIndex?: number;
   unlockedHouses?: string[];
   onRentHouseViaAgency?: (houseId: string, payFrom: 'WALLET' | 'BANK') => boolean;
+  isUberRegistered?: boolean;
+  onRecordUberTrip?: (fareNaira: number) => void;
+  pendingOutDriveStop?: { uid: string; name: string } | null;
+  onConsumeOutDriveStop?: () => void;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -211,6 +217,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   homeTierIndex = 0,
   unlockedHouses = ['FACE_ME_I_SLAP_YOU'],
   onRentHouseViaAgency,
+  isUberRegistered = false,
+  onRecordUberTrip,
+  pendingOutDriveStop = null,
+  onConsumeOutDriveStop,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -495,22 +505,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   );
 
   const onFinishShiftRef = useRef(onFinishShift);
+  const onGoHomeRef = useRef(onGoHome);
   const getShiftSummaryRef = useRef(getShiftSummary);
   const setGameStateRef = useRef(setGameState);
   const addFeedMessageRef = useRef(addFeedMessage);
   const onUpdateSaveRef = useRef(onUpdateSave);
   const triggerCashToastRef = useRef(triggerCashToast);
   const appendFinanceLogRef = useRef(appendFinanceLog);
+  const isUberRegisteredRef = useRef(isUberRegistered);
+  const onRecordUberTripRef = useRef(onRecordUberTrip);
 
   useEffect(() => {
     onFinishShiftRef.current = onFinishShift;
+    onGoHomeRef.current = onGoHome;
     getShiftSummaryRef.current = getShiftSummary;
     setGameStateRef.current = setGameState;
     addFeedMessageRef.current = addFeedMessage;
     onUpdateSaveRef.current = onUpdateSave;
     triggerCashToastRef.current = triggerCashToast;
     appendFinanceLogRef.current = appendFinanceLog;
-  }, [onFinishShift, getShiftSummary, setGameState, addFeedMessage, onUpdateSave, triggerCashToast, appendFinanceLog]);
+    isUberRegisteredRef.current = isUberRegistered;
+    onRecordUberTripRef.current = onRecordUberTrip;
+  }, [onFinishShift, onGoHome, getShiftSummary, setGameState, addFeedMessage, onUpdateSave, triggerCashToast, appendFinanceLog, isUberRegistered, onRecordUberTrip]);
 
   useEffect(() => {
     return () => {
@@ -569,7 +585,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'LOUNGE'
       | 'MOBILE_TOILET'
       | 'HOUSE'
-      | 'HOUSING_AGENCY';
+      | 'HOUSING_AGENCY'
+      | 'ROADSIDE_SHOP';
     name: string;
     data?: any;
   } | null>(null);
@@ -590,7 +607,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'LOUNGE'
       | 'MOBILE_TOILET'
       | 'HOUSE'
-      | 'HOUSING_AGENCY';
+      | 'HOUSING_AGENCY'
+      | 'ROADSIDE_SHOP';
     name: string;
     data?: any;
   } | null>(null);
@@ -599,6 +617,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [isGasModalOpen, setIsGasModalOpen] = useState<boolean>(false);
   const [isMechanicModalOpen, setIsMechanicModalOpen] = useState<boolean>(false);
   const [isPoliceModalOpen, setIsPoliceModalOpen] = useState<boolean>(false);
+  const [selectedShopModal, setSelectedShopModal] = useState<RoadsideShop | null>(null);
   const [activePoliceCompound, setActivePoliceCompound] = useState<{
     id: string;
     name: string;
@@ -636,6 +655,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     onCompleteTutorialDriveRef.current = onCompleteTutorialDrive;
   }, [onCompleteTutorialDrive]);
 
+  // LASTMA 70-30 Red-Light Pursuit States
+  const prevZForLightsRef = useRef<number>(0);
+  const lastmaChaseCooldownRef = useRef<number>(0);
+  const redLightOffenseCountRef = useRef<number>(0);
+  const lastmaChaseRef = useRef<{
+    junctionName: string;
+    timeLeftSec: number;
+    escapeDistTarget: number;
+    stopDurationSec: number;
+    bailAmount: number;
+  } | null>(null);
+  const [lastmaChase, setLastmaChase] = useState<{
+    junctionName: string;
+    timeLeftSec: number;
+    escapeDistTarget: number;
+    stopDurationSec: number;
+    bailAmount: number;
+  } | null>(null);
+
   const hideDrivingHud = Boolean(
     isPhoneOpen ||
       isOverlayOpen ||
@@ -644,6 +682,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isPoliceModalOpen ||
       isLoungeOpen ||
       isHousingAgencyOpen ||
+      selectedShopModal ||
       activeNpc ||
       activeCheckpointBribe ||
       activeMarketVendor ||
@@ -848,9 +887,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     boarding: false,
   });
 
-  // Start parked inside Kirikiri Jail Yard (21.5, 2.0) in Story Mode or Oshodi Danfo Park (-19.5, 0) in Career Mode
+  // Start parked inside Kirikiri Jail Yard (21.5, 2.0) in Story Mode or Departure Bay 02 Bus Stop (-18.2, -1.0) in Career Mode
   const initialStoryMode = Boolean(gameState.tutorialSafehouse?.active);
-  const initialLaneOffset = (gameState.distanceTraveledMeters || 0) < 10 ? (initialStoryMode ? 21.5 : -19.5) : 0;
+  const initialLaneOffset = (gameState.distanceTraveledMeters || 0) < 10 ? (initialStoryMode ? 21.5 : -18.2) : 0;
 
   // Mutable Simulation & Physics References
   const simRef = useRef({
@@ -893,9 +932,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     simRef.current.targetDistance = gameState.targetDistanceMeters || 5800;
     simRef.current.distanceTraveled = gameState.distanceTraveledMeters || (storyActive ? 2.0 : 0);
     if ((gameState.distanceTraveledMeters || 0) < 10) {
-      simRef.current.laneOffset = storyActive ? 21.5 : -19.5;
+      simRef.current.laneOffset = storyActive ? 21.5 : -18.2;
       simRef.current.headingYaw = storyActive ? -0.16 : 0;
       simRef.current.distanceTraveled = storyActive ? 2.0 : 0;
+      prevZForLightsRef.current = simRef.current.distanceTraveled;
       simRef.current.health = gameState.bus.durability ?? 100;
       setHudHealth(Math.round(simRef.current.health));
       inputsRef.current.isEngineRunning = false;
@@ -927,7 +967,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       smokeWarnedRef.current = (simRef.current.health ?? 100) <= 30;
       activeCheckpointBribeRef.current = false;
       setActiveCheckpointBribe(null);
+      lastmaChaseRef.current = null;
+      setLastmaChase(null);
       if (engineRef.current) {
+        engineRef.current.rerollLastmaPresence();
         const mpState = useMultiplayerStore.getState();
         const myMpPlayer = mpState.activeServerId
           ? mpState.roomSnapshot?.players.find((p) => p.playerId === mpState.localPlayerId)
@@ -1038,6 +1081,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       engineRef.current = null;
     };
   }, [gameState.bus.id]);
+
+  // Execute Out Drive Ride Teleport to selected Lagos Stop (runs after engine mount)
+  useEffect(() => {
+    if (!pendingOutDriveStop || !engineRef.current) return;
+    const stop = (gameStateRef.current.junctions || []).find((j) => j.uid === pendingOutDriveStop.uid);
+    if (!stop) {
+      onConsumeOutDriveStop?.();
+      return;
+    }
+    const targetX = stop.isOffCorridor ? (stop.xOffsetMeters ?? -18) : -9.5;
+    const targetZ = Math.max(0, stop.distanceMarkerMeters);
+    engineRef.current.teleportDanfo(targetX, targetZ);
+    simRef.current.laneOffset = targetX;
+    simRef.current.distanceTraveled = targetZ;
+    simRef.current.headingYaw = 0;
+    simRef.current.speed = 0;
+    prevZForLightsRef.current = targetZ;
+    setCurrentDist(targetZ);
+    triggerCashToast(0, `🚗 Out Drive arrived at ${stop.name}!`);
+    addFeedMessage(`🚗 OUT DRIVE DROP-OFF: Arrived safely at ${stop.name} (${targetZ}m).`);
+    onConsumeOutDriveStop?.();
+  }, [pendingOutDriveStop, onConsumeOutDriveStop, triggerCashToast, addFeedMessage]);
 
   // Keep custom paint & equipped outfit synced cleanly
   useEffect(() => {
@@ -2460,45 +2525,105 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     return () => window.clearTimeout(timer);
   }, [towRequest, addFeedMessage, onTowComplete, onUpdateSave, setGameState, triggerCashToast]);
 
-  // Roadside Shop Purchase
-  const handleBuyShopItem = (item: { id: string; name: string; price: number; icon: string; description: string; category: any }) => {
+  // Bokuaa & Roadside Shop Purchase (supports Pocket Cash + Bank Balance fallback, Eat Now or Bag)
+  const handleBuyShopItem = (
+    item: { id: string; name: string; price: number; icon: string; description: string; category: any },
+    consumeImmediately: boolean = false
+  ) => {
     const snap = gameStateRef.current;
-    if (snap.walletNaira < item.price) {
-      addFeedMessage(`⚠️ Need ₦${item.price.toLocaleString()} to purchase ${item.name}!`);
+    const bankBal = snap.bankBalanceNaira ?? 0;
+    const totalAvailable = snap.walletNaira + bankBal;
+    if (totalAvailable < item.price) {
+      addFeedMessage(`⚠️ Need ₦${item.price.toLocaleString()} (Cash + Bank) to buy ${item.name}!`);
+      triggerCashToast(0, `Need ₦${item.price.toLocaleString()} to buy ${item.name}`);
       return;
     }
-    const nextWallet = snap.walletNaira - item.price;
+    const fromWallet = Math.min(snap.walletNaira, item.price);
+    const fromBank = item.price - fromWallet;
+    const nextWallet = snap.walletNaira - fromWallet;
+    const nextBank = bankBal - fromBank;
     const nextBoosts = item.id === 'item-boost-canister' ? (snap.boostCanisters ?? 0) + 1 : snap.boostCanisters;
-    gameStateRef.current = { ...snap, walletNaira: nextWallet, boostCanisters: nextBoosts };
+
+    const currNeeds = snap.needs || { hunger: 100, energy: 100, fun: 100, social: 100, hygiene: 100, bladder: 100 };
+    const shouldEatNow = consumeImmediately && (item.category === 'MEAL' || item.category === 'GROCERY');
+    const nextNeeds = shouldEatNow
+      ? {
+          ...currNeeds,
+          hunger: Math.min(100, currNeeds.hunger + (item.category === 'MEAL' ? 42 : 35)),
+          energy: Math.min(100, currNeeds.energy + (item.category === 'MEAL' ? 22 : 14)),
+          fun: Math.min(100, currNeeds.fun + 10),
+        }
+      : currNeeds;
+
+    gameStateRef.current = {
+      ...snap,
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      boostCanisters: nextBoosts,
+      needs: nextNeeds,
+    };
     soundEngine.playCoin();
-    onUpdateSave?.({ walletNaira: nextWallet, boostCanisters: nextBoosts });
+    onUpdateSave?.({
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      boostCanisters: nextBoosts,
+      ...(shouldEatNow ? { needs: nextNeeds } : {}),
+    });
     if (item.id === 'item-boost-canister') {
       useDanfoStore.getState().buyBoostCanisters(1, item.price);
     }
     setGameState((prev) => {
-      const existing = prev.inventory.find((i) => i.id === item.id);
-      let updatedInv;
-      if (existing) {
-        updatedInv = prev.inventory.map((i) => i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i);
-      } else {
-        updatedInv = [...prev.inventory, {
-          id: item.id,
-          name: item.name,
-          category: item.category,
-          quantity: 1,
-          icon: item.icon,
-          description: item.description,
-          effect: item.category === 'MEAL' ? '+40 Stamina' : item.category === 'GROCERY' ? 'Cook at home' : 'Vehicle part',
-        }];
+      let updatedInv = prev.inventory;
+      if (!shouldEatNow) {
+        const existing = prev.inventory.find((i) => i.id === item.id);
+        if (existing) {
+          updatedInv = prev.inventory.map((i) => (i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i));
+        } else {
+          updatedInv = [
+            ...prev.inventory,
+            {
+              id: item.id,
+              name: item.name,
+              category: item.category,
+              quantity: 1,
+              icon: item.icon,
+              description: item.description,
+              effect:
+                item.category === 'MEAL'
+                  ? '+42 Hunger · +22 Energy'
+                  : item.category === 'GROCERY'
+                  ? '+35 Hunger (Eat or Store)'
+                  : 'Vehicle part',
+            },
+          ];
+        }
       }
       return {
         ...prev,
-        walletNaira: prev.walletNaira - item.price,
-        boostCanisters: item.id === 'item-boost-canister' ? (prev.boostCanisters ?? 0) + 1 : prev.boostCanisters,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        boostCanisters: nextBoosts,
+        needs: nextNeeds,
         inventory: updatedInv,
       };
     });
-    addFeedMessage(`🛍️ BOUGHT ${item.name}: ₦${item.price.toLocaleString()} paid! Stashed in Inventory.`);
+    appendFinanceLog({
+      title: `Shop Purchase: ${item.name}`,
+      amount: item.price,
+      kind: 'DEBIT',
+      category: 'SHOP',
+    });
+    triggerCashToast(
+      -item.price,
+      shouldEatNow
+        ? `${item.icon} Ate ${item.name} (-₦${item.price.toLocaleString()})`
+        : `${item.icon} Bought ${item.name} (-₦${item.price.toLocaleString()})`
+    );
+    addFeedMessage(
+      shouldEatNow
+        ? `🍞 BOUGHT & ATE ${item.name} (-₦${item.price.toLocaleString()}${fromBank > 0 ? ' via POS/Bank' : ''})! Hunger & Energy boosted!`
+        : `🛍️ BOUGHT ${item.name}: ₦${item.price.toLocaleString()} paid${fromBank > 0 ? ' (Cash + Bank POS)' : ''}! Saved in Bag.`
+    );
   };
 
   const handleHorn = useCallback(() => {
@@ -2672,6 +2797,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setIsBrakePressed(false);
             setIsPoliceModalOpen(true);
             return;
+          } else if (target?.type === 'ROADSIDE_SHOP') {
+            setSelectedShopModal(target.data);
+            return;
           } else if (target?.type === 'BOUTIQUE') {
             setWalkCameraMode('THIRD_PERSON');
             walkCameraModeRef.current = 'THIRD_PERSON';
@@ -2684,7 +2812,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             handleUseMobileToiletRef.current(target.data);
             return;
           } else if (target?.type === 'HOUSE') {
-            onGoHome?.();
+            onGoHomeRef.current?.(getShiftSummaryRef.current());
             return;
           } else if (target?.type === 'HOUSING_AGENCY') {
             setIsHousingAgencyOpen(true);
@@ -3399,6 +3527,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyPoliceStation,
           };
           nextWalkKey = `POLICE_LASTMA|${entities.nearbyPoliceStation.id}|${Boolean(entities.nearbyPoliceStation.insideOffice)}`;
+        } else if (entities.nearbyShop && (entities.nearbyShop.insideShop || entities.nearbyShop.dist < 8.5)) {
+          nextWalkTarget = {
+            type: 'ROADSIDE_SHOP' as const,
+            name: entities.nearbyShop.shop.name,
+            data: entities.nearbyShop.shop,
+          };
+          nextWalkKey = `ROADSIDE_SHOP|${entities.nearbyShop.shop.id}|${Boolean(entities.nearbyShop.insideShop)}`;
         } else if (entities.nearbyBoutique && (entities.nearbyBoutique.insideShop || entities.nearbyBoutique.dist < 11.5)) {
           nextWalkTarget = {
             type: 'BOUTIQUE' as const,
@@ -3443,12 +3578,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: { ...h, isOwned: true },
           };
           nextWalkKey = `HOUSE|${h.houseId}`;
-          if (h.dist < 1.85 && Date.now() > houseAutoEnterCooldownRef.current && onGoHome) {
+          if (h.dist < 1.85 && Date.now() > houseAutoEnterCooldownRef.current && onGoHomeRef.current) {
             houseAutoEnterCooldownRef.current = Date.now() + 6000;
             walkJoyRef.current.x = 0;
             walkJoyRef.current.y = 0;
             setWalkJoyVisual({ x: 0, y: 0 });
-            onGoHome();
+            onGoHomeRef.current(getShiftSummaryRef.current());
           }
         } else if (entities.busDistance < 4.5) {
           nextWalkTarget = {
@@ -3548,12 +3683,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setActiveBrtStation(null);
       }
 
-      // 4. Roadside Shop Detection (Pulling up near shop curb)
+      // 4. Bokuaa Supermarket & Roadside Shop Detection (Pulling up near shop curb)
       const shops = currentGameState.roadsideShops || [];
-      const nearShop = shops.find((s) => Math.abs(s.distanceMarkerMeters - sim.distanceTraveled) < 18 && Math.abs(sim.laneOffset) > 2.5);
-      if (nearShop && sim.speed < 6) {
-        if (!activeShopRef.current) { activeShopRef.current = nearShop; setActiveShop(nearShop); }
-      } else if (activeShopRef.current && (!nearShop || sim.speed >= 6)) {
+      const zoneShop = engineRef.current ? engineRef.current.getIntersectingShopZone() : null;
+      const nearShop =
+        zoneShop ||
+        shops.find((s) => {
+          const sx = s.xOffsetMeters ?? (s.side === 'LEFT' ? 20.5 : -20.5);
+          return Math.abs(s.distanceMarkerMeters - sim.distanceTraveled) < 24 && Math.hypot(sx - sim.laneOffset) < 22;
+        });
+      if (nearShop && sim.speed < 8) {
+        if (!activeShopRef.current || activeShopRef.current.id !== nearShop.id) {
+          activeShopRef.current = nearShop;
+          setActiveShop(nearShop);
+        }
+      } else if (activeShopRef.current && (!nearShop || sim.speed >= 8)) {
         activeShopRef.current = null;
         setActiveShop(null);
       }
@@ -3684,6 +3828,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           for (const { p, stop } of matchedDrops) {
             passengersDeliveredRef.current += 1;
             tripsCompletedRef.current += 1;
+            if (p.archetypeLabel === '🚘 Out Drive VIP') {
+              onRecordUberTripRef.current?.(p.fare);
+            }
             let tipBonus = 0;
             if (p.patience >= 75 && p.paid) {
               tipBonus = p.archetype === 'PREACHER' ? 100 : 50;
@@ -3964,6 +4111,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   alightedCount++;
                   passengersDeliveredRef.current += 1;
                   tripsCompletedRef.current += 1;
+                  if (p.archetypeLabel === '🚘 Out Drive VIP') {
+                    onRecordUberTripRef.current?.(p.fare);
+                  }
                   let tipBonus = 0;
                   if (p.archetype === 'CORPORATE' && p.patience >= 55 && p.paid) {
                     tipBonus = 50;
@@ -4132,10 +4282,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   else if (chosenArch === 'STUDENT') archMult = 0.85;
                   else if (chosenArch === 'PREACHER') archMult = 1.15;
 
-                  const seatFare = Math.max(
-                    200,
-                    Math.round((stopBaseFare * tripFareMult * bargainMult * rushHourMult * archMult * onlineFareMult) / 50) * 50
-                  );
+                  const isUberProCorolla =
+                    isUberRegisteredRef.current && currentGameState.bus.id === 'COROLLA_2007';
+                  if (isUberProCorolla) {
+                    archLabel = '🚘 Out Drive VIP';
+                  }
+
+                  const seatFare = isUberProCorolla
+                    ? Math.min(
+                        12000,
+                        Math.max(
+                          4000,
+                          Math.round(((4000 + distGapMeters * 1.8) * tripFareMult * onlineFareMult) / 500) * 500
+                        )
+                      )
+                    : Math.max(
+                        200,
+                        Math.round((stopBaseFare * tripFareMult * bargainMult * rushHourMult * archMult * onlineFareMult) / 50) * 50
+                      );
                   const fareToCharge = seatFare + cargoFee;
 
                   const noteRoll = Math.random();
@@ -4751,6 +4915,116 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
+      // 5D. LASTMA Traffic Light Enforcement (70-30 in favor of Player, Chase, Escape & ₦10k–₦100k Impound Bail)
+      if (engineRef.current && !sim.isSteppedDown && !isStoryDriveActive) {
+        const prevZ = prevZForLightsRef.current;
+        const currZ = sim.distanceTraveled;
+        prevZForLightsRef.current = currZ;
+
+        if (!lastmaChaseRef.current && Math.abs(sim.laneOffset) <= 15 && Date.now() > lastmaChaseCooldownRef.current) {
+          const lightJunctions = engineRef.current.getTrafficLightJunctions();
+          const blownLight = lightJunctions.find(
+            (j) => j.state === 'RED' && prevZ <= j.stopLineZ && currZ > j.stopLineZ && sim.speed > 5
+          );
+          if (blownLight) {
+            if (blownLight.hasLastmaOfficer && !hasRoadClearancePassRef.current) {
+              redLightOffenseCountRef.current += 1;
+              const speedSurcharge = sim.speed > 65 ? 25000 : sim.speed > 40 ? 15000 : 5000;
+              const repeatSurcharge = (redLightOffenseCountRef.current - 1) * 15000;
+              const bailAmount = Math.min(
+                100000,
+                Math.max(10000, Math.round((10000 + speedSurcharge + repeatSurcharge) / 5000) * 5000)
+              );
+              const chaseState = {
+                junctionName: blownLight.name,
+                timeLeftSec: 16,
+                escapeDistTarget: currZ + 190,
+                stopDurationSec: 0,
+                bailAmount,
+              };
+              lastmaChaseRef.current = chaseState;
+              setLastmaChase(chaseState);
+              soundEngine.playSiren(true);
+              triggerCashToast(0, `🚨 LASTMA PURSUIT! Outrun 190m or face ₦${bailAmount.toLocaleString()} bail!`);
+              addFeedMessage(
+                `🚨 LASTMA RED-LIGHT CHASE (${blownLight.name}): Officers spotted your plate! Floor it 190m or duck onto a side street to escape (₦${bailAmount.toLocaleString()} bail risk)!`
+              );
+              useDanfoStore.getState().pushTundaPost(
+                {
+                  eventKey: 'lastma-red-light-chase',
+                  category: 'TASK FORCE RAID',
+                  statusBadge: 'BREAKING • LIVE',
+                  location: blownLight.name,
+                  title: `LASTMA officers launch hot pursuit after ${currentGameState.bus.name} beats red light at ${blownLight.name}!`,
+                  content: `Commuters gasped as LASTMA patrol marshals in cream-and-wine uniforms blew whistles and chased a speeding ${currentGameState.bus.name} straight past the red signal.`,
+                  comments: [
+                    { user: '@lastma_watcher', text: '70-30 luck fail am today! If dem catch am na ₦10k–₦100k bail straight!' },
+                  ],
+                  baseLikes: 2940,
+                },
+                60000
+              );
+            } else if (!blownLight.hasLastmaOfficer) {
+              lastmaChaseCooldownRef.current = Date.now() + 6000;
+              addFeedMessage(`😅 LUCKY ESCAPE: Ran red light at ${blownLight.name} — no LASTMA officer was on post!`);
+            }
+          }
+        } else if (lastmaChaseRef.current) {
+          const chase = lastmaChaseRef.current;
+          chase.timeLeftSec = Math.max(0, chase.timeLeftSec - dt);
+          if (sim.speed < 5 || sim.isSteppedDown) {
+            chase.stopDurationSec += dt;
+          } else {
+            chase.stopDurationSec = 0;
+          }
+
+          if (currZ >= chase.escapeDistTarget || activeShortcutMetaRef.current !== null) {
+            lastmaChaseRef.current = null;
+            setLastmaChase(null);
+            lastmaChaseCooldownRef.current = Date.now() + 25000;
+            soundEngine.playCoin();
+            triggerCashToast(0, '💨 ESCAPED LASTMA PURSUIT!');
+            addFeedMessage(
+              `💨 CLEAN GETAWAY: Shook off the LASTMA patrol after ${chase.junctionName}! Vehicle safe.`
+            );
+          } else if (chase.timeLeftSec <= 0 || chase.stopDurationSec >= 2.2) {
+            const bail = Math.min(100000, Math.max(10000, chase.bailAmount));
+            const jName = chase.junctionName;
+            lastmaChaseRef.current = null;
+            setLastmaChase(null);
+            lastmaChaseCooldownRef.current = Date.now() + 30000;
+            const res = engineRef.current.towPlayerVehicleToStation(
+              `RED LIGHT VIOLATION AT ${jName.toUpperCase()}`,
+              bail
+            );
+            if (res.success) {
+              if (typeof res.bayX === 'number') simRef.current.laneOffset = res.bayX;
+              if (typeof res.bayZ === 'number') {
+                simRef.current.distanceTraveled = res.bayZ;
+                prevZForLightsRef.current = res.bayZ;
+              }
+              simRef.current.headingYaw = res.headingYaw ?? 0;
+              simRef.current.speed = 0;
+              inputsRef.current.gas = false;
+              inputsRef.current.brake = false;
+              inputsRef.current.steerLeft = false;
+              inputsRef.current.steerRight = false;
+              setIsGasPressed(false);
+              setIsBrakePressed(false);
+              soundEngine.playSiren(false);
+              setImpoundFineDue(bail);
+              setImpoundReason(`CAUGHT BY LASTMA: RED LIGHT OFFENSE AT ${jName.toUpperCase()}`);
+              setIsPoliceModalOpen(true);
+              addFeedMessage(
+                `🚔 VEHICLE SEIZED BY LASTMA: Caught after running red light at ${jName}! Pay ₦${bail.toLocaleString()} bail at Zone 2 Yard.`
+              );
+            }
+          }
+        }
+      } else {
+        prevZForLightsRef.current = sim.distanceTraveled;
+      }
+
       // Terminal check: finish only on dedicated Mission shifts; career route lets you drive Morning-to-Night!
       if (sim.targetDistance && sim.targetDistance > 100 && sim.distanceTraveled >= sim.targetDistance && !sim.finished) {
         if (currentGameState.activeShift.id.startsWith('mission')) {
@@ -5062,6 +5336,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         if (lastHudRef.current.boarding !== sim.isBoarding) {
           lastHudRef.current.boarding = sim.isBoarding;
           setIsBoarding(sim.isBoarding);
+        }
+        if (lastmaChaseRef.current) {
+          setLastmaChase({ ...lastmaChaseRef.current });
         }
         const kekeBridgeWarnNow =
           currentGameState.bus.id === 'KEKE_NAPEP' &&
@@ -5382,9 +5659,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <div className="flex items-center gap-1 min-w-0">
                 {onGoHome && (
                   <button
-                    onClick={onGoHome}
+                    onClick={() => onGoHome(getShiftSummary())}
                     className="w-7 h-7 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-white active:scale-95 transition-transform shrink-0"
-                    title="Go Home (2D Apartment)"
+                    title="Go Home (Accumulate Shift Totals & End)"
                   >
                     <Home className="w-3.5 h-3.5" />
                   </button>
@@ -6134,6 +6411,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           className="absolute left-2.5 right-[110px] sm:left-1/2 sm:-translate-x-1/2 sm:right-auto z-50 pointer-events-none flex flex-col items-start sm:items-center gap-1.5 sm:w-[320px]"
           style={{ top: showTopHUD && !isDashHidden ? 'clamp(224px, 34dvh, 280px)' : 12 }}
         >
+          {/* LASTMA Red-Light Pursuit Countdown HUD */}
+          {lastmaChase && !isSteppedDown && (
+            <div className="w-full rounded-2xl px-3 py-2.5 shadow-2xl border-2 border-rose-500 bg-rose-950/95 text-white animate-pulse flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono font-black text-amber-300 uppercase tracking-wider truncate">
+                  🚨 LASTMA PURSUIT · {lastmaChase.junctionName}
+                </div>
+                <div className="text-[11px] font-bold truncate">
+                  Escape {Math.max(0, Math.round(lastmaChase.escapeDistTarget - currentDist))}m or turn off! Bail: ₦{lastmaChase.bailAmount.toLocaleString()}
+                </div>
+              </div>
+              <div className="px-2.5 py-1 rounded-xl bg-black/50 border border-rose-400 font-mono font-black text-sm text-amber-300 shrink-0 tabular-nums">
+                {Math.ceil(lastmaChase.timeLeftSec)}s
+              </div>
+            </div>
+          )}
+
           {/* Tutorial Safehouse GPS Objective Banner */}
           {gameState.tutorialSafehouse?.active && (() => {
             const remDist = Math.max(0, Math.round(gameState.tutorialSafehouse.targetMeters - currentDist));
@@ -6310,7 +6604,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <div className="flex items-center gap-1.5 shrink-0">
                 {onGoHome && (
                   <button
-                    onClick={onGoHome}
+                    onClick={() => onGoHome(getShiftSummary())}
                     className="px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
                   >
                     <span>🏠 ENTER</span>
@@ -6633,20 +6927,52 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           })()}
 
-          {/* Roadside Shop Pull-over */}
+          {/* Bokuaa Supermarket & Roadside Shop Pull-over */}
           {activeShop && (
-            <div className="w-full bg-stone-950/95 border border-amber-400 rounded-2xl px-3 py-2 shadow-2xl flex items-center gap-2.5 pointer-events-auto">
-              <Store className="w-5 h-5 text-amber-400 shrink-0" />
+            <div
+              className={`w-full rounded-2xl px-3 py-2 shadow-2xl flex items-center gap-2.5 pointer-events-auto border-2 ${
+                activeShop.brand === 'BOKUAA'
+                  ? 'bg-blue-950/95 border-yellow-400'
+                  : 'bg-stone-950/95 border-amber-400'
+              }`}
+            >
+              <Store
+                className={`w-5 h-5 shrink-0 ${
+                  activeShop.brand === 'BOKUAA' ? 'text-yellow-400' : 'text-amber-400'
+                }`}
+              />
               <div className="flex-1 min-w-0">
-                <div className="text-[9px] font-mono font-black text-amber-400 truncate">{activeShop.name}</div>
-                <div className="flex flex-wrap gap-1 mt-0.5">
-                  {activeShop.items.map((item) => (
-                    <button key={item.id} onClick={() => handleBuyShopItem(item)} className="px-1.5 py-0.5 bg-stone-900 border border-stone-700 rounded-lg text-[9px] text-white active:scale-95">
+                <div
+                  className={`text-[9px] font-mono font-black truncate ${
+                    activeShop.brand === 'BOKUAA' ? 'text-yellow-300' : 'text-amber-400'
+                  }`}
+                >
+                  {activeShop.brand === 'BOKUAA' ? '🛒 ' : ''}
+                  {activeShop.name}
+                </div>
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {activeShop.items.slice(0, 3).map((item) => (
+                    <button
+                      key={item.id}
+                      onClick={() => handleBuyShopItem(item, item.category === 'MEAL' || item.category === 'GROCERY')}
+                      className="px-1.5 py-0.5 bg-stone-900/90 hover:bg-stone-800 border border-stone-700 rounded-lg text-[9px] text-white active:scale-95 cursor-pointer"
+                      title={`Buy & Eat ${item.name}`}
+                    >
                       {item.icon} <span className="text-amber-400">₦{item.price.toLocaleString()}</span>
                     </button>
                   ))}
                 </div>
               </div>
+              <button
+                onClick={() => setSelectedShopModal(activeShop)}
+                className={`px-2.5 py-1.5 font-black text-[9px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 cursor-pointer ${
+                  activeShop.brand === 'BOKUAA'
+                    ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950'
+                    : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                }`}
+              >
+                SHOP
+              </button>
             </div>
           )}
 
@@ -6838,9 +7164,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
+          {walkInteractTarget.type === 'ROADSIDE_SHOP' && (
+            <button
+              onClick={() => setSelectedShopModal(walkInteractTarget.data)}
+              className={`px-6 py-3 active:scale-95 font-black text-xs font-['Bungee'] rounded-2xl shadow-2xl border-2 flex items-center gap-2.5 tracking-wide cursor-pointer ${
+                walkInteractTarget.data?.brand === 'BOKUAA'
+                  ? 'bg-gradient-to-r from-yellow-400 via-amber-400 to-blue-600 text-stone-950 border-yellow-200'
+                  : 'bg-gradient-to-r from-amber-500 to-orange-500 text-stone-950 border-amber-200'
+              }`}
+            >
+              <Store className="w-4 h-4 shrink-0" />
+              <span>SHOP AT {walkInteractTarget.name.toUpperCase()}</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
           {walkInteractTarget.type === 'HOUSE' && onGoHome && (
             <button
-              onClick={onGoHome}
+              onClick={() => onGoHome(getShiftSummary())}
               className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.6)] border-2 border-emerald-200 flex items-center gap-2.5 cursor-pointer"
             >
               <span>🏠 WALK INTO {walkInteractTarget.name.toUpperCase()}</span>
@@ -7678,7 +8018,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </button>
               {onGoHome && (
                 <button
-                  onClick={onGoHome}
+                  onClick={() => onGoHome(getShiftSummary())}
                   className="px-4 py-2.5 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-2xl border-2 border-emerald-200 active:scale-95 flex items-center gap-2"
                 >
                   <Home className="w-4 h-4" />
@@ -8056,27 +8396,165 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         );
       })()}
 
+      {/* 🛒 Bokuaa Supermarket & Roadside Shop Modal */}
+      {selectedShopModal && (() => {
+        const isBokuaa = selectedShopModal.brand === 'BOKUAA';
+        const totalAvail = gameState.walletNaira + (gameState.bankBalanceNaira ?? 0);
+        return (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[95] bg-stone-950/90 flex items-center justify-center p-4 pointer-events-auto"
+          >
+            <div
+              className={`w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-4 border-2 ${
+                isBokuaa
+                  ? 'bg-gradient-to-b from-blue-950 via-stone-950 to-stone-950 border-yellow-400'
+                  : 'bg-stone-900 border-amber-400/70'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shrink-0 border ${
+                      isBokuaa
+                        ? 'bg-yellow-400 border-blue-500 text-blue-950'
+                        : 'bg-amber-500/20 border-amber-400/60'
+                    }`}
+                  >
+                    {isBokuaa ? '🛒' : '🏪'}
+                  </div>
+                  <div className="min-w-0">
+                    <div
+                      className={`text-[10px] font-mono font-black uppercase tracking-wider truncate ${
+                        isBokuaa ? 'text-yellow-300' : 'text-amber-300'
+                      }`}
+                    >
+                      {isBokuaa ? 'BOKUAA DISCOUNT SUPERMARKET' : 'ROADSIDE PROVISION SHOP'}
+                    </div>
+                    <h3 className="text-base font-black font-['Bungee'] text-white leading-tight truncate">
+                      {selectedShopModal.name}
+                    </h3>
+                    <div className="text-[11px] text-stone-300 truncate">{selectedShopModal.locationName}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedShopModal(null)}
+                  className="p-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                <div className="bg-stone-950/80 px-3 py-2 rounded-xl border border-stone-800 flex items-center justify-between">
+                  <span className="text-stone-400">Cash</span>
+                  <span className="font-black text-emerald-400">₦{gameState.walletNaira.toLocaleString()}</span>
+                </div>
+                <div className="bg-stone-950/80 px-3 py-2 rounded-xl border border-stone-800 flex items-center justify-between">
+                  <span className="text-stone-400">POS Bank</span>
+                  <span className="font-black text-sky-400">₦{(gameState.bankBalanceNaira ?? 0).toLocaleString()}</span>
+                </div>
+              </div>
+
+              <div className="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">
+                {selectedShopModal.items.map((item) => {
+                  const canAfford = totalAvail >= item.price;
+                  const isEdible = item.category === 'MEAL' || item.category === 'GROCERY';
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-2xl bg-stone-950/90 border border-stone-800 flex flex-col gap-2"
+                    >
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="text-2xl shrink-0">{item.icon}</span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white truncate">{item.name}</div>
+                            <div className="text-[10px] text-stone-400 line-clamp-1">{item.description}</div>
+                          </div>
+                        </div>
+                        <span className="font-mono font-black text-xs text-yellow-300 shrink-0">
+                          ₦{item.price.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="flex gap-2">
+                        {isEdible && (
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => handleBuyShopItem(item, true)}
+                            className={`flex-1 py-1.5 px-2.5 rounded-xl font-mono font-black text-[11px] transition-all cursor-pointer ${
+                              canAfford
+                                ? isBokuaa
+                                  ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950'
+                                  : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            BUY &amp; EAT NOW
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() => handleBuyShopItem(item, false)}
+                          className={`flex-1 py-1.5 px-2.5 rounded-xl font-mono font-bold text-[11px] transition-all cursor-pointer ${
+                            canAfford
+                              ? 'bg-stone-800 hover:bg-stone-700 text-white border border-stone-700'
+                              : 'bg-stone-900 text-stone-600 cursor-not-allowed'
+                          }`}
+                        >
+                          SAVE TO BAG
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 🚔 Joint Police & LASTMA Enforcement Command Modal */}
       <PoliceLastmaModal
         isOpen={isPoliceModalOpen}
         onClose={() => setIsPoliceModalOpen(false)}
         walletNaira={gameState.walletNaira}
+        bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
         impoundFineDue={impoundFineDue}
         impoundReason={impoundReason || 'BLOCKING EXTENDED BUS STOP CURB'}
         hasRoadClearancePass={hasRoadClearancePass}
         onPayImpoundFine={(amount) => {
-          if (gameState.walletNaira < amount) {
-            addFeedMessage('⚠️ Insufficient cash to pay impound fine! Visit POS Lady or Bank.');
+          const snap = gameStateRef.current;
+          const bankBal = snap.bankBalanceNaira ?? 0;
+          if (snap.walletNaira + bankBal < amount) {
+            addFeedMessage('⚠️ Insufficient Cash + Bank funds to pay impound bail!');
             return;
           }
-          const nextWallet = gameStateRef.current.walletNaira - amount;
-          gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
+          const fromWallet = Math.min(snap.walletNaira, amount);
+          const fromBank = amount - fromWallet;
+          const nextWallet = snap.walletNaira - fromWallet;
+          const nextBank = bankBal - fromBank;
+          bribesSettledRef.current += amount;
+          gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank };
           soundEngine.playCoin();
-          onUpdateSave?.({ walletNaira: nextWallet });
-          setGameState((prev) => ({ ...prev, walletNaira: prev.walletNaira - amount }));
+          onUpdateSave?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
+          setGameState((prev) => ({
+            ...prev,
+            walletNaira: nextWallet,
+            bankBalanceNaira: nextBank,
+          }));
+          appendFinanceLog({
+            title: 'LASTMA Vehicle Bail',
+            amount,
+            kind: 'DEBIT',
+            category: 'FINE',
+          });
           setImpoundFineDue(0);
           setImpoundReason('');
-          addFeedMessage(`✅ IMPOUND RELEASED: Paid ₦${amount.toLocaleString()} fine to LASTMA! Vehicle cleared.`);
+          addFeedMessage(`✅ IMPOUND RELEASED: Paid ₦${amount.toLocaleString()} bail to LASTMA! Vehicle cleared.`);
           useDanfoStore.getState().pushTundaPost(
             {
               eventKey: 'lastma-bail-paid',
@@ -8084,9 +8562,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               statusBadge: 'SPOTTED',
               location: 'Zone 2 Impound Yard',
               title: `Driver pays ₦${amount.toLocaleString()} LASTMA bail to free seized ${gameState.bus.name}!`,
-              content: `After settling a ₦${amount.toLocaleString()} enforcement fine at the Zone 2 counter, a relieved driver reclaimed his ${gameState.bus.name} and hit the expressway again.`,
+              content: `After settling a ₦${amount.toLocaleString()} enforcement bail at the Zone 2 counter, a relieved driver reclaimed his ${gameState.bus.name} and hit the expressway again.`,
               comments: [
-                { user: '@danfo_pilot_01', text: '₦' + amount.toLocaleString() + ' gone like play! Curb parking no pay!' },
+                { user: '@danfo_pilot_01', text: '₦' + amount.toLocaleString() + ' gone like play! Watch traffic lights well!' },
               ],
               baseLikes: 1940,
             },

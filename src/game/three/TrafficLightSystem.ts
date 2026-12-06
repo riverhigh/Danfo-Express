@@ -15,11 +15,13 @@ export interface TrafficLightJunction {
   timer: number;
   state: TrafficLightState;
   stopLineZ: number; // Stop line Z coordinate for vehicles heading in +Z
+  hasLastmaOfficer: boolean;
   // 3D Visual Meshes
   gantryGroup?: THREE.Group;
   redLens?: THREE.Mesh;
   yellowLens?: THREE.Mesh;
   greenLens?: THREE.Mesh;
+  lastmaGroup?: THREE.Group;
 }
 
 export interface TrafficLightTelemetry {
@@ -29,6 +31,7 @@ export interface TrafficLightTelemetry {
   state: TrafficLightState;
   timeRemainingSec: number;
   distanceToStopLineM: number;
+  hasLastmaWatching?: boolean;
 }
 
 /**
@@ -113,16 +116,95 @@ export class TrafficLightSystem {
       timer: initialTimer,
       state: initialState,
       stopLineZ: worldZ - 13.5, // 13.5m before junction center
+      hasLastmaOfficer: Math.random() < 0.3, // 70-30 in favor of player (LASTMA occasionally stationed)
     };
 
-    // Build 3D Traffic Light Overhanging Gantry
+    // Build 3D Traffic Light Overhanging Gantry + optional LASTMA Officer
     const gantry = this.buildTrafficLightGantry(junction);
     junction.gantryGroup = gantry;
+    const officer = this.buildLastmaOfficerMesh();
+    officer.position.set(-14.6, 0.3, -1.6);
+    officer.rotation.y = Math.PI * 0.65;
+    officer.visible = junction.hasLastmaOfficer;
+    gantry.add(officer);
+    junction.lastmaGroup = officer;
+
     this.updateVisuals(junction);
     this.scene.add(gantry);
 
     this.junctions.set(id, junction);
     return junction;
+  }
+
+  /**
+   * Builds a 3D LASTMA Traffic Officer wearing cream top + wine trousers + wine cap
+   */
+  private buildLastmaOfficerMesh(): THREE.Group {
+    const grp = new THREE.Group();
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.72 });
+    const creamTopMat = new THREE.MeshStandardMaterial({ color: 0xf5ecd5, roughness: 0.65 });
+    const wineTrouserMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.68 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.5 });
+    const sashMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+    const badgeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+    // Boots & Wine Trousers
+    [-0.11, 0.11].forEach((lx) => {
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.12, 0.24), shoeMat);
+      boot.position.set(lx, 0.06, 0.03);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.78, 8), wineTrouserMat);
+      leg.position.set(lx, 0.48, 0);
+      grp.add(boot, leg);
+    });
+
+    // Cream Uniform Shirt + Belt + White Reflective Sash + Gold Chest Badge
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.24), creamTopMat);
+    torso.position.set(0, 1.13, 0);
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.06, 0.25), shoeMat);
+    belt.position.set(0, 0.87, 0);
+    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.56, 0.255), sashMat);
+    sash.position.set(0.05, 1.13, 0);
+    sash.rotation.z = 0.45;
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), badgeMat);
+    badge.position.set(-0.1, 1.24, 0.13);
+    grp.add(torso, belt, sash, badge);
+
+    // Cream Short Sleeves + Forearms (Right hand raised in stop/watch gesture)
+    const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.48, 8), creamTopMat);
+    armL.position.set(-0.27, 1.12, 0);
+    const handL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), skinMat);
+    handL.position.set(-0.27, 0.86, 0);
+
+    const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.48, 8), creamTopMat);
+    armR.position.set(0.28, 1.28, 0.14);
+    armR.rotation.x = -Math.PI * 0.38;
+    const handR = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), skinMat);
+    handR.position.set(0.28, 1.46, 0.31);
+    grp.add(armL, handL, armR, handR);
+
+    // Head & Wine Beret/Cap
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 12), skinMat);
+    head.position.set(0, 1.56, 0);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.15, 0.09, 12), wineTrouserMat);
+    cap.position.set(0, 1.67, 0);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.025, 0.12), wineTrouserMat);
+    visor.position.set(0, 1.63, 0.13);
+    grp.add(head, cap, visor);
+
+    return grp;
+  }
+
+  public rerollLastmaOfficers() {
+    this.junctions.forEach((junction) => {
+      junction.hasLastmaOfficer = Math.random() < 0.3;
+      if (junction.lastmaGroup) {
+        junction.lastmaGroup.visible = junction.hasLastmaOfficer;
+      }
+    });
+  }
+
+  public getJunctions(): TrafficLightJunction[] {
+    return Array.from(this.junctions.values());
   }
 
   /**
@@ -362,6 +444,7 @@ export class TrafficLightSystem {
       state: nearest.state,
       timeRemainingSec: Math.ceil(timeRemaining),
       distanceToStopLineM: Math.round(nearestDist),
+      hasLastmaWatching: nearest.hasLastmaOfficer,
     };
   }
 

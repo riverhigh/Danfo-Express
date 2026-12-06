@@ -7,6 +7,7 @@ import {
   DrivingControlMode,
   JerrycanSlot,
   FinanceLogEntry,
+  HiredBusContract,
 } from '../types/game';
 
 export interface SaveData {
@@ -68,6 +69,10 @@ export interface SaveData {
   financeLogs?: FinanceLogEntry[];
   fuelStationPrices?: Record<string, number>;
   nextFuelPriceChangeDay?: number;
+  isUberRegistered?: boolean;
+  uberTripsCompleted?: number;
+  uberEarningsTotal?: number;
+  hiredOutBus?: HiredBusContract | null;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -205,6 +210,10 @@ export const DEFAULT_SAVE: SaveData = {
   financeLogs: [],
   fuelStationPrices: {},
   nextFuelPriceChangeDay: 2,
+  isUberRegistered: false,
+  uberTripsCompleted: 0,
+  uberEarningsTotal: 0,
+  hiredOutBus: null,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -408,6 +417,53 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.dailyTicketPaidDay === 'number' && Number.isFinite(parsed.dailyTicketPaidDay)
         ? Math.max(0, Math.round(parsed.dailyTicketPaidDay))
         : 0,
+    isUberRegistered: Boolean(parsed.isUberRegistered),
+    uberTripsCompleted:
+      typeof parsed.uberTripsCompleted === 'number' && Number.isFinite(parsed.uberTripsCompleted)
+        ? Math.max(0, Math.round(parsed.uberTripsCompleted))
+        : 0,
+    uberEarningsTotal:
+      typeof parsed.uberEarningsTotal === 'number' && Number.isFinite(parsed.uberEarningsTotal)
+        ? Math.max(0, Math.round(parsed.uberEarningsTotal))
+        : 0,
+    hiredOutBus:
+      parsed.hiredOutBus &&
+      typeof parsed.hiredOutBus === 'object' &&
+      typeof parsed.hiredOutBus.vehicleId === 'string'
+        ? {
+            vehicleId: parsed.hiredOutBus.vehicleId,
+            vehicleName:
+              typeof parsed.hiredOutBus.vehicleName === 'string'
+                ? parsed.hiredOutBus.vehicleName
+                : 'Danfo Bus',
+            lesseeName:
+              typeof parsed.hiredOutBus.lesseeName === 'string'
+                ? parsed.hiredOutBus.lesseeName
+                : 'Brother Tunde',
+            lesseeRelation:
+              parsed.hiredOutBus.lesseeRelation === 'FRIEND_OF_FRIEND' ||
+              parsed.hiredOutBus.lesseeRelation === 'PARK_DRIVER'
+                ? parsed.hiredOutBus.lesseeRelation
+                : 'FRIEND',
+            weeklyRateNaira:
+              typeof parsed.hiredOutBus.weeklyRateNaira === 'number' &&
+              Number.isFinite(parsed.hiredOutBus.weeklyRateNaira)
+                ? Math.max(30000, Math.round(parsed.hiredOutBus.weeklyRateNaira))
+                : 30000,
+            startedDay:
+              typeof parsed.hiredOutBus.startedDay === 'number'
+                ? Math.max(1, Math.round(parsed.hiredOutBus.startedDay))
+                : 1,
+            nextPayDay:
+              typeof parsed.hiredOutBus.nextPayDay === 'number'
+                ? Math.max(2, Math.round(parsed.hiredOutBus.nextPayDay))
+                : 8,
+            totalEarnedNaira:
+              typeof parsed.hiredOutBus.totalEarnedNaira === 'number'
+                ? Math.max(0, Math.round(parsed.hiredOutBus.totalEarnedNaira))
+                : 0,
+          }
+        : null,
     dailyTicketPaid: (() => {
       const safeDay =
         typeof parsed.dayNumber === 'number' && Number.isFinite(parsed.dayNumber) && parsed.dayNumber >= 1

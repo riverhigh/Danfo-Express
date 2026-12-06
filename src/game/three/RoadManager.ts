@@ -457,7 +457,8 @@ export class RoadManager {
       gridZ === 38 ||
       gridZ === 43 ||
       gridZ === 54 ||
-      gridZ === 60 ||
+      gridZ === 57 ||
+      gridZ === 61 ||
       gridZ === 67 ||
       gridZ === 74 ||
       gridZ === 80 ||
@@ -472,7 +473,8 @@ export class RoadManager {
         38: 'Oshodi Underbridge Terminal Bay',
         43: 'Ilupeju Bypass Bus Stop Bay',
         54: 'Maryland Bus Stop Bay',
-        60: 'Obanikoro Bus Stop Bay',
+        57: 'Ketu Bus Stop Bay',
+        61: 'Obanikoro Bus Stop Bay',
         67: 'Palmgrove Bus Stop Bay',
         74: 'Onipanu / Fadeyi Bus Stop Bay',
         80: 'Yaba Tech / Sabo Bus Stop Bay',

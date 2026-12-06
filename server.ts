@@ -163,6 +163,7 @@ const CANONICAL_STOPS: Array<{ uid: string; name: string; initialCount: number }
   { uid: 'bustop-08-anthony', name: 'Anthony Oke Interchange', initialCount: 7 },
   { uid: 'bustop-06-maryland', name: 'Maryland Bus Stop (Independence Tunnel)', initialCount: 8 },
   { uid: 'bustop-30-ketu', name: 'Ketu Bus Stop', initialCount: 8 },
+  { uid: 'bustop-32-obanikoro', name: 'Obanikoro Bus Stop (Ikorodu Rd)', initialCount: 7 },
   { uid: 'bustop-34-palmgrove', name: 'Palmgrove Bus Stop', initialCount: 7 },
   { uid: 'bustop-37-mushin-olosa', name: 'Mushin Olosa Market', initialCount: 8 },
   { uid: 'bustop-40-yaba-sabo', name: 'Yaba Tech / Sabo', initialCount: 9 },
@@ -211,6 +212,13 @@ const VALID_BUS_IDS = new Set([
   'TOYOTA_FORTUNER',
   'POLICE_CAR',
   'ARMY_JEEP',
+  'COROLLA_2007',
+  'BENZ_E',
+  'TOKUNBO_CRV',
+  'SHARP_DANFO',
+  'OSHODI_BEAST',
+  'KEKE_EV',
+  'BOLT_RIDE',
 ]);
 
 function sanitizeText(raw: unknown, fallback: string, maxLen: number): string {

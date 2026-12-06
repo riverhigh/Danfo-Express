@@ -26,16 +26,25 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
 
   // Use / Consume item
   const handleUseItem = (item: InventoryItem) => {
-    if (item.category === 'MEAL') {
+    if (item.category === 'MEAL' || item.category === 'GROCERY') {
       soundEngine.playCoin();
+      const hungerGain = item.category === 'MEAL' ? 40 : 25;
+      const energyGain = item.category === 'MEAL' ? 20 : 10;
+      const nextNeeds = {
+        ...gameState.needs,
+        hunger: Math.min(100, (gameState.needs?.hunger ?? 50) + hungerGain),
+        energy: Math.min(100, (gameState.needs?.energy ?? 50) + energyGain),
+      };
       setGameState((prev) => ({
         ...prev,
         inventory: prev.inventory
           .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - 1 } : i))
           .filter((i) => i.quantity > 0),
-        hustleMeter: Math.min(100, prev.hustleMeter + 45),
+        needs: nextNeeds,
+        hustleMeter: Math.min(100, prev.hustleMeter + 35),
       }));
-      addFeedMessage(`😋 ATE ${item.name}: Delicious meal! Stamina & Hustle Meter restored.`);
+      onUpdateSave?.({ needs: nextNeeds });
+      addFeedMessage(`😋 ATE ${item.name}: +${hungerGain} Hunger · +${energyGain} Energy restored!`);
     } else if (item.id === REPAIR_KIT_ITEM_ID || item.id.includes('repair-kit')) {
       const currentHealth = Math.round(gameState.bus.durability ?? 100);
       if (currentHealth >= 100) {
@@ -79,8 +88,6 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         },
       }));
       addFeedMessage('❄️ RADIATOR COOLANT POURED: Engine temperature dropped by 40°C!');
-    } else if (item.category === 'GROCERY') {
-      addFeedMessage(`🍳 ${item.name}: Cook this in your kitchen at home via the Housing app!`);
     } else {
       soundEngine.playUpgradeChime();
       addFeedMessage(`✨ EQUIPPED ${item.name}: Swag active on Lagos road.`);
@@ -145,7 +152,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
 
           {gameState.inventory.length === 0 ? (
             <div className="p-8 text-center text-stone-500 font-mono text-xs">
-              Inventory is empty. Buy groceries, food, or spare parts from roadside shops or phone boutique!
+              Inventory is empty. Buy bread, meals, groceries, or spare parts from Bokuaa Supermarkets &amp; roadside shops!
             </div>
           ) : (
             gameState.inventory.map((item) => (
@@ -173,7 +180,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                   onClick={() => handleUseItem(item)}
                   className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl shadow shrink-0 font-mono cursor-pointer"
                 >
-                  {item.category === 'MEAL'
+                  {item.category === 'MEAL' || item.category === 'GROCERY'
                     ? 'EAT'
                     : item.id === REPAIR_KIT_ITEM_ID
                     ? `USE (+${REPAIR_KIT_REPAIR_PERCENT}%)`

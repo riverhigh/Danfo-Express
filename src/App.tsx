@@ -21,6 +21,7 @@ import {
   PlayerOutfit,
   FinanceLogEntry,
   PhoneMessage,
+  HiredBusContract,
 } from './types/game';
 import {
   BUS_PRESETS,
@@ -298,6 +299,7 @@ export default function App() {
     destName: string;
     feeNaira: number;
   } | null>(null);
+  const [pendingOutDriveStop, setPendingOutDriveStop] = useState<{ uid: string; name: string } | null>(null);
 
   const totalSavingsNaira = walletNaira + bankBalanceNaira;
   const playerNetWorthNaira =
@@ -797,6 +799,53 @@ export default function App() {
     saveData.rentInterestTotalNaira,
     saveData.homeTierIndex,
     gameState.house.rentCost,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  // Weekly ₦30,000 Hired-Out Bus Rental Payout Effect whenever dayNumber reaches nextPayDay
+  useEffect(() => {
+    if (activeSlotId === null) return;
+    const contract = saveData.hiredOutBus;
+    const currentDay = saveData.dayNumber || 1;
+    if (!contract || currentDay < contract.nextPayDay) return;
+
+    const weeksDue = Math.floor((currentDay - contract.nextPayDay) / 7) + 1;
+    const weeklyRate = contract.weeklyRateNaira || 30000;
+    const payout = weeksDue * weeklyRate;
+    const nextPayDay = contract.nextPayDay + weeksDue * 7;
+    const updatedContract: HiredBusContract = {
+      ...contract,
+      nextPayDay,
+      totalEarnedNaira: (contract.totalEarnedNaira || 0) + payout,
+    };
+    const nextBank = (saveData.bankBalanceNaira ?? 0) + payout;
+    const rentLog: FinanceLogEntry = {
+      id: `fin-bus-rent-${Date.now()}`,
+      title: `Bus Hire Rent (${contract.lesseeName})`,
+      amount: payout,
+      kind: 'CREDIT',
+      category: 'RENTAL',
+      time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+      dayNumber: currentDay,
+    };
+    const nextLogs = [rentLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+    updateSave({
+      bankBalanceNaira: nextBank,
+      hiredOutBus: updatedContract,
+      financeLogs: nextLogs,
+    });
+    soundEngine.playCoin();
+    addFeedMessage(
+      `🚐 BUS HIRE RENT PAID: ${contract.lesseeName} remitted +₦${payout.toLocaleString()} to your Bank Account for ${contract.vehicleName} (Next pay: ${formatGameDate(nextPayDay, 'short')})!`
+    );
+  }, [
+    activeSlotId,
+    saveData.dayNumber,
+    saveData.hiredOutBus,
+    saveData.bankBalanceNaira,
+    saveData.financeLogs,
     updateSave,
     addFeedMessage,
   ]);
@@ -1579,12 +1628,18 @@ export default function App() {
     ]
   );
 
-  // Switch between owned vehicles in Garage (e.g. Keke Maruwa <-> Rustic Danfo)
+  // Switch between owned vehicles in Garage (e.g. Keke Maruwa <-> Rustic Danfo <-> 2007 Corolla)
   const handleSelectVehicle = useCallback(
     (vId: BusModelId) => {
       if (vId === 'RUSTIC_VAN' && isDanfoOverdue) {
         addFeedMessage(
           '🔒 OVERDUE WEEKLY PAYMENT: Pay your ₦50,000 weekly installment to unlock the Rustic Danfo keys, or drive your Keke Maruwa!'
+        );
+        return;
+      }
+      if (saveData.hiredOutBus && saveData.hiredOutBus.vehicleId === vId) {
+        addFeedMessage(
+          `🔑 ${saveData.hiredOutBus.vehicleName} is currently hired out to ${saveData.hiredOutBus.lesseeName} (₦30k/wk). Recall it in Out Drive app first!`
         );
         return;
       }
@@ -1610,21 +1665,26 @@ export default function App() {
       soundEngine.playHorn(false);
       addFeedMessage(`🚘 GARAGE: Switched active ride to ${nextBus.name} (${nextBus.capacity} seats).`);
     },
-    [isDanfoOverdue, saveData.busUpgrades, saveData.busDurability, updateSave, addFeedMessage]
+    [isDanfoOverdue, saveData.hiredOutBus, saveData.busUpgrades, saveData.busDurability, updateSave, addFeedMessage]
   );
 
   const handlePurchaseVehicle = useCallback(
     (vehicle: { id: string; name: string; price: number }) => {
-      if (walletNaira < vehicle.price) {
-        addFeedMessage(`⚠️ Insufficient wallet cash for ${vehicle.name}.`);
+      if (walletNaira + bankBalanceNaira < vehicle.price) {
+        addFeedMessage(
+          `⚠️ Insufficient funds for ${vehicle.name} (Need ₦${vehicle.price.toLocaleString()} across Wallet + Bank).`
+        );
         return;
       }
-      const nextWallet = Math.max(0, walletNaira - vehicle.price);
+      const fromBank = Math.min(bankBalanceNaira, vehicle.price);
+      const fromWallet = vehicle.price - fromBank;
+      const nextBank = bankBalanceNaira - fromBank;
+      const nextWallet = Math.max(0, walletNaira - fromWallet);
       const nextOwned = Array.from(
         new Set([...(saveData.ownedVehicles || ['KEKE_NAPEP']), vehicle.id])
       ) as BusModelId[];
-      const targetId = (BUS_PRESETS[vehicle.id] ? vehicle.id : 'HONDA_CIVIC') as BusModelId;
-      const baseBus = BUS_PRESETS[targetId] || BUS_PRESETS.HONDA_CIVIC;
+      const targetId = (BUS_PRESETS[vehicle.id] ? vehicle.id : 'COROLLA_2007') as BusModelId;
+      const baseBus = BUS_PRESETS[targetId] || BUS_PRESETS.COROLLA_2007;
       const nextBus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
       nextBus.id = targetId;
       nextBus.upgrades = { ...nextBus.upgrades, ...(saveData.busUpgrades || {}) };
@@ -1632,16 +1692,31 @@ export default function App() {
       nextBus.passengers = [];
       const isKeke = targetId === 'KEKE_NAPEP' || targetId === 'KEKE_EV' || targetId === 'BOLT_RIDE';
 
+      const dealLog: FinanceLogEntry = {
+        id: `fin-deal-${Date.now()}`,
+        title: `Vehicle Purchase: ${vehicle.name}`,
+        amount: vehicle.price,
+        kind: 'DEBIT',
+        category: 'VEHICLE',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: saveData.dayNumber || 1,
+      };
+      const nextLogs = [dealLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
       updateSave({
         walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
         ownedVehicles: nextOwned,
         selectedBusId: targetId,
         busDurability: 100,
+        financeLogs: nextLogs,
       });
       setGameState((prev) => ({
         ...prev,
         walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
         bus: nextBus,
+        financeLogs: nextLogs,
         conductor: {
           ...prev.conductor,
           hasConductor: !isKeke,
@@ -1649,10 +1724,155 @@ export default function App() {
           nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
         },
       }));
-      addFeedMessage(`🚘 LADIPO AUTO SALES: Bought & equipped ${vehicle.name}!`);
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        `🚘 LADIPO AUTO SALES: Bought & equipped ${vehicle.name}${targetId === 'COROLLA_2007' ? ' — open Out Drive app to register as an Uber Pro Driver!' : '!'}`
+      );
     },
-    [walletNaira, saveData.ownedVehicles, saveData.busUpgrades, updateSave, addFeedMessage]
+    [
+      walletNaira,
+      bankBalanceNaira,
+      saveData.ownedVehicles,
+      saveData.busUpgrades,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      updateSave,
+      addFeedMessage,
+    ]
   );
+
+  // Out Drive Ride Booking, 2007 Corolla Uber Driver & Weekly ₦30,000 Bus Hire
+  const handleBookOutDriveRide = useCallback(
+    (stopUid: string, stopName: string, fareNaira: number): boolean => {
+      if (walletNaira + bankBalanceNaira < fareNaira) {
+        addFeedMessage(`⚠️ Need ₦${fareNaira.toLocaleString()} (Wallet + Bank) to book Out Drive to ${stopName}!`);
+        return false;
+      }
+      const fromWallet = Math.min(walletNaira, fareNaira);
+      const fromBank = fareNaira - fromWallet;
+      const nextWallet = walletNaira - fromWallet;
+      const nextBank = bankBalanceNaira - fromBank;
+
+      const rideLog: FinanceLogEntry = {
+        id: `fin-outdrive-${Date.now()}`,
+        title: `Out Drive Ride ➔ ${stopName}`,
+        amount: fareNaira,
+        kind: 'DEBIT',
+        category: 'TRANSPORT',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: saveData.dayNumber || 1,
+      };
+      const nextLogs = [rideLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      setIsPhoneOpen(false);
+      setIsHome2DOpen(false);
+      setPendingOutDriveStop({ uid: stopUid, name: stopName });
+      addFeedMessage(`🚗 OUT DRIVE DISPATCHED: Heading to ${stopName} (-₦${fareNaira.toLocaleString()})!`);
+      return true;
+    },
+    [walletNaira, bankBalanceNaira, saveData.dayNumber, saveData.financeLogs, updateSave, addFeedMessage]
+  );
+
+  const handleRegisterUber = useCallback(() => {
+    const owned = saveData.ownedVehicles || ['KEKE_NAPEP'];
+    if (!owned.includes('COROLLA_2007')) {
+      addFeedMessage('🔒 Own the ₦9,000,000 2007 Toyota Corolla at the Dealership first to register as an Uber Pro Driver!');
+      return;
+    }
+    const baseBus = BUS_PRESETS.COROLLA_2007;
+    const corollaBus = JSON.parse(JSON.stringify(baseBus));
+    corollaBus.id = 'COROLLA_2007';
+    corollaBus.upgrades = { ...corollaBus.upgrades, ...(saveData.busUpgrades || {}) };
+    corollaBus.durability = saveData.busDurability ?? 100;
+    corollaBus.passengers = [];
+
+    updateSave({
+      isUberRegistered: true,
+      selectedBusId: 'COROLLA_2007',
+    });
+    setGameState((prev) => ({
+      ...prev,
+      bus: corollaBus,
+      conductor: {
+        ...prev.conductor,
+        hasConductor: false,
+        name: 'Out Drive Pro',
+        nickname: 'VIP Executive',
+      },
+    }));
+    soundEngine.playUpgradeChime();
+    addFeedMessage(
+      '🚘 UBER / OUT DRIVE PRO REGISTERED: 2007 Toyota Corolla active — earn ₦4,000–₦12,000 VIP fares!'
+    );
+  }, [saveData.ownedVehicles, saveData.busUpgrades, saveData.busDurability, updateSave, addFeedMessage]);
+
+  const handleHireOutBus = useCallback(
+    (busId: BusModelId, lesseeName: string, lesseeRelation: HiredBusContract['lesseeRelation']) => {
+      const owned = saveData.ownedVehicles || ['KEKE_NAPEP'];
+      if (!owned.includes(busId)) {
+        addFeedMessage('⚠️ You do not own this vehicle.');
+        return;
+      }
+      if (owned.length < 2) {
+        addFeedMessage('⚠️ Own at least 2 vehicles (e.g., your 2007 Corolla + a bus/keke) before hiring one out!');
+        return;
+      }
+      const preset = BUS_PRESETS[busId];
+      if (!preset) return;
+      const currentDay = saveData.dayNumber || 1;
+      const contract: HiredBusContract = {
+        vehicleId: busId,
+        vehicleName: preset.name,
+        lesseeName,
+        lesseeRelation,
+        weeklyRateNaira: 30000,
+        startedDay: currentDay,
+        nextPayDay: currentDay + 7,
+        totalEarnedNaira: 0,
+      };
+      const fallbackId =
+        selectedBusId === busId
+          ? (owned.find((id) => id !== busId && (id === 'COROLLA_2007' || true)) as BusModelId)
+          : selectedBusId;
+
+      updateSave({
+        hiredOutBus: contract,
+        ...(fallbackId !== selectedBusId ? { selectedBusId: fallbackId } : {}),
+      });
+      if (fallbackId !== selectedBusId) {
+        const fbPreset = BUS_PRESETS[fallbackId] || BUS_PRESETS.COROLLA_2007;
+        const fbBus = JSON.parse(JSON.stringify(fbPreset));
+        fbBus.id = fallbackId;
+        fbBus.passengers = [];
+        setGameState((prev) => ({ ...prev, bus: fbBus }));
+      }
+      soundEngine.playCoin();
+      addFeedMessage(
+        `🔑 HIRED OUT ${preset.name.toUpperCase()}: ${lesseeName} will pay ₦30,000/week starting ${formatGameDate(currentDay + 7, 'short')}!`
+      );
+    },
+    [saveData.ownedVehicles, saveData.dayNumber, selectedBusId, updateSave, addFeedMessage]
+  );
+
+  const handleRecallHiredBus = useCallback(() => {
+    if (!saveData.hiredOutBus) return;
+    const name = saveData.hiredOutBus.vehicleName;
+    updateSave({ hiredOutBus: null });
+    soundEngine.playHorn(false);
+    addFeedMessage(`🔑 RECALLED VEHICLE: ${name} is back in your garage ready to drive!`);
+  }, [saveData.hiredOutBus, updateSave, addFeedMessage]);
 
   // Start 3D Mission (Locked until Story Mode completes)
   const handleStartMission = (mission: MissionGoal) => {
@@ -1668,6 +1888,12 @@ export default function App() {
     if (selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
       addFeedMessage(
         '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!'
+      );
+      return;
+    }
+    if (saveData.hiredOutBus && saveData.hiredOutBus.vehicleId === selectedBusId) {
+      addFeedMessage(
+        `🔒 ${saveData.hiredOutBus.vehicleName} is hired out to ${saveData.hiredOutBus.lesseeName}! Switch ride or recall it in Out Drive app.`
       );
       return;
     }
@@ -1757,6 +1983,12 @@ export default function App() {
     if (!isMultiplayerConvoy && selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
       addFeedMessage(
         '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!'
+      );
+      return;
+    }
+    if (!isMultiplayerConvoy && saveData.hiredOutBus && saveData.hiredOutBus.vehicleId === selectedBusId) {
+      addFeedMessage(
+        `🔒 ${saveData.hiredOutBus.vehicleName} is currently hired out for ₦30k/wk! Switch ride or recall it in Out Drive app.`
       );
       return;
     }
@@ -2293,6 +2525,21 @@ export default function App() {
             handleStartShift(false);
           }}
           onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+          ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+          isUberRegistered={Boolean(saveData.isUberRegistered)}
+          uberTripsCompleted={saveData.uberTripsCompleted ?? 0}
+          uberEarningsTotal={saveData.uberEarningsTotal ?? 0}
+          hiredOutBus={saveData.hiredOutBus ?? null}
+          onBookOutDriveRide={(stopUid, stopName, fareNaira) => {
+            const ok = handleBookOutDriveRide(stopUid, stopName, fareNaira);
+            if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
+              handleStartShift(false);
+            }
+            return ok;
+          }}
+          onRegisterUber={handleRegisterUber}
+          onHireOutBus={handleHireOutBus}
+          onRecallHiredBus={handleRecallHiredBus}
         />
         <BankBuilding2D
           isOpen={isBankModalOpen}
@@ -2331,6 +2578,7 @@ export default function App() {
           isOpen={isDealershipOpen}
           onClose={() => setIsDealershipOpen(false)}
           walletNaira={walletNaira}
+          bankBalanceNaira={bankBalanceNaira}
           streetCred={streetCred}
           ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
           onPurchase={handlePurchaseVehicle}
@@ -2581,6 +2829,7 @@ export default function App() {
                         if (!preset) return null;
                         const isEquipped = selectedBusId === vId;
                         const lockedByOverdue = vId === 'RUSTIC_VAN' && isDanfoOverdue;
+                        const isHiredOut = saveData.hiredOutBus?.vehicleId === vId;
                         return (
                           <button
                             key={vId}
@@ -2588,6 +2837,8 @@ export default function App() {
                             className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
                               lockedByOverdue
                                 ? 'bg-rose-950/30 border-rose-500/50 text-rose-200'
+                                : isHiredOut
+                                ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-200'
                                 : isEquipped
                                 ? 'bg-amber-400/15 border-amber-400 text-white'
                                 : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-700'
@@ -2600,7 +2851,7 @@ export default function App() {
                                     ? '🛺'
                                     : vId === 'BOLT_RIDE'
                                     ? '🛵'
-                                    : vId === 'BENZ_E'
+                                    : vId === 'BENZ_E' || vId === 'COROLLA_2007'
                                     ? '🚘'
                                     : vId === 'TOKUNBO_CRV' || vId === 'TOYOTA_FORTUNER' || vId === 'KIA_CARNIVAL' || vId === 'ARMY_JEEP'
                                     ? '🚙'
@@ -2613,19 +2864,23 @@ export default function App() {
                                 <span className="truncate">{preset.name}</span>
                               </div>
                               <div className="text-[11px] font-mono text-stone-400 mt-0.5">
-                                {preset.capacity} Seats · {preset.maxSpeed} km/h
+                                {isHiredOut
+                                  ? `Hired out ₦30k/wk · ${saveData.hiredOutBus?.lesseeName}`
+                                  : `${preset.capacity} Seats · ${preset.maxSpeed} km/h`}
                               </div>
                             </div>
                             <span
                               className={`px-2 py-1 rounded-lg text-[10px] font-mono font-black shrink-0 ${
                                 lockedByOverdue
                                   ? 'bg-rose-500 text-white'
+                                  : isHiredOut
+                                  ? 'bg-emerald-500 text-stone-950'
                                   : isEquipped
                                   ? 'bg-amber-400 text-stone-950'
                                   : 'bg-stone-800 text-stone-300'
                               }`}
                             >
-                              {lockedByOverdue ? 'LOCKED' : isEquipped ? 'ACTIVE' : 'SELECT'}
+                              {lockedByOverdue ? 'LOCKED' : isHiredOut ? 'HIRED' : isEquipped ? 'ACTIVE' : 'SELECT'}
                             </span>
                           </button>
                         );
@@ -3334,7 +3589,10 @@ export default function App() {
             onChangeDrivingControlMode={(mode: DrivingControlMode) => updateSave({ drivingControlMode: mode })}
             onOpenInventory={() => setIsInventoryOpen(true)}
             onOpenMap={() => setIsMapOpen(true)}
-            onGoHome={() => setIsHome2DOpen(true)}
+            onGoHome={(summary) => {
+              handleFinishShift(true, summary);
+              setIsHome2DOpen(true);
+            }}
             onUpdateSave={updateSave}
             onOpenPosOrBank={openPosOrBank}
             actionFeed={actionFeed}
@@ -3348,6 +3606,15 @@ export default function App() {
             homeTierIndex={saveData.homeTierIndex ?? 0}
             unlockedHouses={saveData.unlockedHouses || ['FACE_ME_I_SLAP_YOU']}
             onRentHouseViaAgency={handleRentHouseViaAgency}
+            isUberRegistered={Boolean(saveData.isUberRegistered)}
+            onRecordUberTrip={(fare) => {
+              updateSave({
+                uberTripsCompleted: (saveData.uberTripsCompleted ?? 0) + 1,
+                uberEarningsTotal: (saveData.uberEarningsTotal ?? 0) + fare,
+              });
+            }}
+            pendingOutDriveStop={pendingOutDriveStop}
+            onConsumeOutDriveStop={() => setPendingOutDriveStop(null)}
             onEquipOutfit={(outfitId: string) => {
               updateSave({ equippedOutfitId: outfitId });
             }}
@@ -3664,6 +3931,21 @@ export default function App() {
           handleStartShift(false);
         }}
         onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+        ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+        isUberRegistered={Boolean(saveData.isUberRegistered)}
+        uberTripsCompleted={saveData.uberTripsCompleted ?? 0}
+        uberEarningsTotal={saveData.uberEarningsTotal ?? 0}
+        hiredOutBus={saveData.hiredOutBus ?? null}
+        onBookOutDriveRide={(stopUid, stopName, fareNaira) => {
+          const ok = handleBookOutDriveRide(stopUid, stopName, fareNaira);
+          if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
+            handleStartShift(false);
+          }
+          return ok;
+        }}
+        onRegisterUber={handleRegisterUber}
+        onHireOutBus={handleHireOutBus}
+        onRecallHiredBus={handleRecallHiredBus}
       />
 
       {/* LAGOS DRIVERS LEADERBOARD */}
@@ -3862,6 +4144,7 @@ export default function App() {
         isOpen={isDealershipOpen}
         onClose={() => setIsDealershipOpen(false)}
         walletNaira={walletNaira}
+        bankBalanceNaira={bankBalanceNaira}
         streetCred={streetCred}
         ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
         onPurchase={handlePurchaseVehicle}

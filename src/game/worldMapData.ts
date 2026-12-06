@@ -3,6 +3,7 @@ import {
   BOUTIQUE_LOCATION_METERS,
   DEFAULT_GAS_STATIONS,
   DEFAULT_JUNCTIONS,
+  DEFAULT_ROADSIDE_SHOPS,
   HOUSING_AGENCY_LOCATION,
   LOUNGE_LOCATION_METERS,
   MOBILE_TOILET_SPOTS,
@@ -17,6 +18,7 @@ export type MapPinCategory =
   | 'FUEL'
   | 'MECHANIC'
   | 'SAFEHOUSE'
+  | 'SHOP'
   | 'LANDMARK';
 
 export type MapFilterCategory =
@@ -25,6 +27,7 @@ export type MapFilterCategory =
   | 'BUS_STOP'
   | 'FUEL'
   | 'MECHANIC'
+  | 'SHOP'
   | 'SAFEHOUSE';
 
 export interface LagosMapPin {
@@ -530,6 +533,27 @@ export function buildLagosMapPins(params?: {
       description: `${spot.vendorName} — ${spot.subtitle}`,
       priority: 34,
       landmarkTag: 'SHOP',
+    });
+  });
+
+  // 6. Bokuaa Supermarkets (8 Yellow & Blue stores) & Roadside Shops
+  DEFAULT_ROADSIDE_SHOPS.forEach((shop) => {
+    const isBokuaa = shop.brand === 'BOKUAA' || shop.category === 'SUPERMARKET';
+    pins.push({
+      id: `shop-${shop.id}`,
+      name: shop.name,
+      shortLabel: isBokuaa ? 'Bokuaa Mart' : shop.name.split(' ')[0],
+      district: `${shop.locationName} • ${shop.distanceMarkerMeters >= 5500 ? 'Lagos Island' : 'Mainland'}`,
+      areaGroup: shop.distanceMarkerMeters >= 5500 ? 'ISLAND' : 'MAINLAND',
+      category: 'SHOP',
+      x: shop.xOffsetMeters ?? (shop.side === 'LEFT' ? 20.5 : -20.5),
+      z: shop.distanceMarkerMeters,
+      icon: isBokuaa ? '🛒' : shop.category === 'AUTO_PARTS' ? '⚙️' : shop.category === 'TECH' ? '🔌' : '🏪',
+      description: isBokuaa
+        ? 'Yellow & Blue Bokuaa Supermarket — Hot Agege bread, sliced loaves, groceries & meals!'
+        : `${shop.locationName} roadside store`,
+      priority: isBokuaa ? 76 : 58,
+      landmarkTag: isBokuaa ? 'BOKUAA' : 'SHOP',
     });
   });
 

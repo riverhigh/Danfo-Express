@@ -40,6 +40,7 @@ const FILTER_OPTIONS: Array<{ id: MapFilterCategory; label: string; icon: string
   { id: 'ALL', label: 'All', icon: '🗺️' },
   { id: 'PARK', label: 'Parks', icon: '🚍' },
   { id: 'BUS_STOP', label: 'Bus Stops', icon: '🚏' },
+  { id: 'SHOP', label: 'Bokuaa & Shops', icon: '🛒' },
   { id: 'FUEL', label: 'Fuel', icon: '⛽' },
   { id: 'MECHANIC', label: 'Mechanic', icon: '🔧' },
   { id: 'SAFEHOUSE', label: 'Safehouse', icon: '🏠' },
@@ -72,6 +73,12 @@ const CATEGORY_BADGE_META: Record<
     pinBg: 'bg-violet-400 text-stone-950',
     pinBorder: 'border-violet-200',
     badgeClass: 'bg-violet-400/20 text-violet-300 border-violet-400/40',
+  },
+  SHOP: {
+    label: 'Bokuaa & Shops',
+    pinBg: 'bg-yellow-400 text-blue-950',
+    pinBorder: 'border-blue-500',
+    badgeClass: 'bg-yellow-400/20 text-yellow-300 border-blue-400/60',
   },
   SAFEHOUSE: {
     label: 'Safehouse',
