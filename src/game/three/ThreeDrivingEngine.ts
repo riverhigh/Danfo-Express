@@ -313,6 +313,8 @@ export class ThreeDrivingEngine {
   private headLights: THREE.SpotLight[] = [];
   private headLightRoadFill: THREE.PointLight | null = null;
   private headLightBeams: THREE.Mesh[] = [];
+  private headLightBeamTex: THREE.CanvasTexture | null = null;
+  private headLightPoolTex: THREE.CanvasTexture | null = null;
   private headLightPoolMesh: THREE.Mesh | null = null;
   private ambientLight!: THREE.AmbientLight;
   private sunLight!: THREE.DirectionalLight;
@@ -324,6 +326,7 @@ export class ThreeDrivingEngine {
   private celestialSunDir: THREE.Vector3 = new THREE.Vector3(0.32, 0.72, 0.61).normalize();
   private celestialMoonDir: THREE.Vector3 = new THREE.Vector3(-0.32, 0.54, 0.78).normalize();
   private npcBeamGeo: THREE.CylinderGeometry | null = null;
+  private npcBeamTex: THREE.CanvasTexture | null = null;
   private npcBeamMat: THREE.MeshBasicMaterial | null = null;
   private npcPoolGeo: THREE.PlaneGeometry | null = null;
   private npcPoolMat: THREE.MeshBasicMaterial | null = null;
@@ -696,70 +699,141 @@ export class ThreeDrivingEngine {
     this.miniMapPlayerBeacon.layers.set(1);
     this.busRoot.add(this.miniMapPlayerBeacon);
 
-    // 6a-2. High-Lumen Forward SpotLight Headlights + Road Wash & Volumetric Beams for Night Trips
+    // 6a-2. High-Lumen Forward SpotLight Headlights + Cone-Shaped Road Wash & Volumetric Beam Cones
     this.headLights = [];
     this.headLights.length = 0;
     this.headLightBeams = [];
-    const beamMat = new THREE.MeshBasicMaterial({
+
+    const beamTexCanvas = document.createElement('canvas');
+    beamTexCanvas.width = 64;
+    beamTexCanvas.height = 128;
+    const bCtx = beamTexCanvas.getContext('2d');
+    if (bCtx) {
+      const bGrad = bCtx.createLinearGradient(0, 0, 0, 128);
+      bGrad.addColorStop(0.0, 'rgba(255, 253, 232, 0.96)');
+      bGrad.addColorStop(0.22, 'rgba(255, 249, 205, 0.62)');
+      bGrad.addColorStop(0.55, 'rgba(254, 240, 148, 0.22)');
+      bGrad.addColorStop(0.84, 'rgba(254, 240, 138, 0.05)');
+      bGrad.addColorStop(1.0, 'rgba(254, 240, 138, 0.0)');
+      bCtx.fillStyle = bGrad;
+      bCtx.fillRect(0, 0, 64, 128);
+    }
+    this.headLightBeamTex = new THREE.CanvasTexture(beamTexCanvas);
+    this.headLightBeamTex.colorSpace = THREE.SRGBColorSpace;
+
+    const outerBeamMat = new THREE.MeshBasicMaterial({
       color: 0xfef9c3,
+      map: this.headLightBeamTex,
       transparent: true,
-      opacity: 0.02,
+      opacity: 0,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     });
-    const beamGeo = new THREE.CylinderGeometry(0.14, 1.9, 24, 14, 1, true);
-    beamGeo.rotateX(Math.PI / 2);
-    beamGeo.translate(0, 0, 12);
+    const innerBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      map: this.headLightBeamTex,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+
+    // rotateX(-PI/2) maps top (narrow lens, uv.y=1) to z=0 and bottom (wide flare, uv.y=0) to z=+length
+    const outerBeamGeo = new THREE.CylinderGeometry(0.11, 2.25, 24, 18, 1, true);
+    outerBeamGeo.rotateX(-Math.PI / 2);
+    outerBeamGeo.translate(0, 0, 12);
+
+    const innerBeamGeo = new THREE.CylinderGeometry(0.06, 1.1, 20, 16, 1, true);
+    innerBeamGeo.rotateX(-Math.PI / 2);
+    innerBeamGeo.translate(0, 0, 10);
 
     const isKekeInit = this.currentBusId === 'KEKE_NAPEP';
-    const isCompactInit =
+    const isCarInit =
       this.currentBusId === 'HONDA_CIVIC' ||
       this.currentBusId === 'POLICE_CAR' ||
-      this.currentBusId === 'ARMY_JEEP';
-    const hlXs = isKekeInit ? [-0.18, 0.18] : isCompactInit ? [-0.66, 0.66] : [-0.74, 0.74];
-    const hlY = isKekeInit ? 0.08 : isCompactInit ? 0.12 : 1.18;
-    const hlZ = isKekeInit ? 1.02 : isCompactInit ? 2.28 : 3.05;
+      this.currentBusId === 'ARMY_JEEP' ||
+      this.currentBusId === 'BENZ_E' ||
+      this.currentBusId === 'COROLLA_2007' ||
+      this.currentBusId === 'TOKUNBO_CRV' ||
+      this.currentBusId === 'TOYOTA_FORTUNER' ||
+      this.currentBusId === 'KIA_CARNIVAL';
+    const hlXs = isKekeInit ? [0] : isCarInit ? [-0.66, 0.66] : [-0.74, 0.74];
+    const hlY = isKekeInit ? -0.13 : isCarInit ? -0.08 : 0.31;
+    const hlZ = isKekeInit ? 0.96 : isCarInit ? 2.15 : 3.0;
+    const beamTiltX = isKekeInit ? 0.036 : isCarInit ? 0.042 : 0.06;
 
     hlXs.forEach((hx) => {
       if (!this.isAndroid && !this.isSoftwareGl) {
-        const spot = new THREE.SpotLight(0xfff8e1, 0, 185, 0.56, 0.7, 0.65);
+        const spot = new THREE.SpotLight(0xfff9db, 0, 155, 0.44, 0.52, 0.92);
         spot.position.set(hx, hlY, hlZ);
         const target = new THREE.Object3D();
-        target.position.set(hx * 0.65, -0.35, 48);
+        target.position.set(hx * 0.7, -0.45, 42);
         this.busRoot.add(target);
         spot.target = target;
         this.busRoot.add(spot);
         this.headLights.push(spot);
       }
 
-      const beamMesh = new THREE.Mesh(beamGeo, beamMat);
-      beamMesh.position.set(hx, hlY - 0.16, hlZ + 0.1);
-      beamMesh.rotation.x = 0.055;
-      this.busRoot.add(beamMesh);
-      this.headLightBeams.push(beamMesh);
+      const outerBeamMesh = new THREE.Mesh(outerBeamGeo, outerBeamMat);
+      outerBeamMesh.position.set(hx, hlY, hlZ + 0.04);
+      outerBeamMesh.rotation.x = beamTiltX;
+      outerBeamMesh.visible = false;
+      outerBeamMesh.userData.nightOpacity = 0.34;
+      this.busRoot.add(outerBeamMesh);
+      this.headLightBeams.push(outerBeamMesh);
+
+      const innerBeamMesh = new THREE.Mesh(innerBeamGeo, innerBeamMat);
+      innerBeamMesh.position.set(hx, hlY, hlZ + 0.04);
+      innerBeamMesh.rotation.x = beamTiltX;
+      innerBeamMesh.visible = false;
+      innerBeamMesh.userData.nightOpacity = 0.24;
+      this.busRoot.add(innerBeamMesh);
+      this.headLightBeams.push(innerBeamMesh);
     });
 
     // Soft forward road illumination fill light carried ahead of the bumper without creating glare hotspots
-    this.headLightRoadFill = new THREE.PointLight(0xfef3c7, 0, 42, 1.45);
+    this.headLightRoadFill = new THREE.PointLight(0xfef3c7, 0, 42, 1.35);
     this.headLightRoadFill.position.set(0, isKekeInit ? 0.95 : 1.7, isKekeInit ? 12.5 : 16.0);
     this.busRoot.add(this.headLightRoadFill);
 
-    // Subtle ground light pool ahead of the vehicle at night
+    // Cone-shaped ground light pool ahead of the vehicle at night (Canvas y=0 -> bumper, y=128 -> far ahead)
     const poolCanvas = document.createElement('canvas');
     poolCanvas.width = 128;
     poolCanvas.height = 128;
     const pCtx = poolCanvas.getContext('2d');
     if (pCtx) {
-      const grad = pCtx.createRadialGradient(64, 90, 4, 64, 64, 62);
-      grad.addColorStop(0, 'rgba(254, 249, 195, 0.95)');
-      grad.addColorStop(0.5, 'rgba(254, 240, 138, 0.42)');
-      grad.addColorStop(1, 'rgba(254, 240, 138, 0)');
-      pCtx.fillStyle = grad;
-      pCtx.fillRect(0, 0, 128, 128);
+      pCtx.clearRect(0, 0, 128, 128);
+      const drawCone = (apexX: number, spreadHalf: number, alphaScale: number) => {
+        pCtx.save();
+        pCtx.filter = 'blur(6px)';
+        const grad = pCtx.createLinearGradient(apexX, 4, apexX, 122);
+        grad.addColorStop(0.0, `rgba(255, 253, 226, ${(0.95 * alphaScale).toFixed(2)})`);
+        grad.addColorStop(0.32, `rgba(254, 249, 195, ${(0.58 * alphaScale).toFixed(2)})`);
+        grad.addColorStop(0.72, `rgba(254, 240, 138, ${(0.20 * alphaScale).toFixed(2)})`);
+        grad.addColorStop(1.0, 'rgba(254, 240, 138, 0)');
+        pCtx.fillStyle = grad;
+        pCtx.beginPath();
+        pCtx.moveTo(apexX - 5, 4);
+        pCtx.lineTo(apexX + 5, 4);
+        pCtx.lineTo(apexX + spreadHalf, 122);
+        pCtx.lineTo(apexX - spreadHalf, 122);
+        pCtx.closePath();
+        pCtx.fill();
+        pCtx.restore();
+      };
+      if (isKekeInit) {
+        drawCone(64, 46, 0.95);
+      } else {
+        drawCone(50, 38, 0.72);
+        drawCone(78, 38, 0.72);
+      }
     }
     const poolTex = new THREE.CanvasTexture(poolCanvas);
-    const poolGeo = new THREE.PlaneGeometry(isKekeInit ? 4.8 : 7.6, isKekeInit ? 20 : 26);
+    poolTex.colorSpace = THREE.SRGBColorSpace;
+    this.headLightPoolTex = poolTex;
+    const poolGeo = new THREE.PlaneGeometry(isKekeInit ? 5.6 : 9.4, isKekeInit ? 22 : 28);
     poolGeo.rotateX(-Math.PI / 2);
     const poolMat = new THREE.MeshBasicMaterial({
       map: poolTex,
@@ -769,7 +843,7 @@ export class ThreeDrivingEngine {
       blending: THREE.AdditiveBlending,
     });
     this.headLightPoolMesh = new THREE.Mesh(poolGeo, poolMat);
-    this.headLightPoolMesh.position.set(0, -0.76, isKekeInit ? 11.5 : 15.5);
+    this.headLightPoolMesh.position.set(0, -0.76, isKekeInit ? 12.0 : 17.0);
     this.headLightPoolMesh.visible = false;
     this.busRoot.add(this.headLightPoolMesh);
 
@@ -2399,20 +2473,21 @@ export class ThreeDrivingEngine {
       const ctx = c.getContext('2d');
       if (ctx) {
         const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-        g.addColorStop(0, 'rgba(255, 240, 198, 0.72)');
-        g.addColorStop(0.42, 'rgba(253, 214, 118, 0.34)');
-        g.addColorStop(0.78, 'rgba(245, 178, 56, 0.09)');
+        g.addColorStop(0, 'rgba(255, 244, 206, 0.88)');
+        g.addColorStop(0.42, 'rgba(253, 218, 128, 0.46)');
+        g.addColorStop(0.78, 'rgba(245, 182, 60, 0.14)');
         g.addColorStop(1, 'rgba(245, 158, 11, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, 128, 128);
       }
       this.roadLampPoolTex = new THREE.CanvasTexture(c);
+      this.roadLampPoolTex.colorSpace = THREE.SRGBColorSpace;
     }
     if (!this.roadLampPoolMat) {
       this.roadLampPoolMat = new THREE.MeshBasicMaterial({
         map: this.roadLampPoolTex,
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.50,
         depthWrite: false,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
@@ -2451,7 +2526,7 @@ export class ThreeDrivingEngine {
         new THREE.MeshStandardMaterial({
           color: 0xfef9c3,
           emissive: 0xfde68a,
-          emissiveIntensity: this.isNightMode ? 3.8 : 0.25,
+          emissiveIntensity: this.isNightMode ? 5.2 : 0.25,
           roughness: 0.2,
         })
       );
@@ -2675,7 +2750,7 @@ export class ThreeDrivingEngine {
     this.streetLampPointLights = [];
     const lampPoolCount = this.isAndroid || this.isSoftwareGl ? 3 : 8;
     for (let i = 0; i < lampPoolCount; i++) {
-      const sl = new THREE.PointLight(0xffdca8, 0, 52, 1.15);
+      const sl = new THREE.PointLight(0xffdca8, 0, 58, 1.08);
       sl.position.set(0, 9.4, 0);
       this.scene.add(sl);
       this.streetLampPointLights.push(sl);
@@ -2759,19 +2834,19 @@ export class ThreeDrivingEngine {
     if (isNight) {
       this.applyAtmosphereColors(true, this.currentRainIntensity);
       this.headLights.forEach((spot) => {
-        spot.intensity = 68;
+        spot.intensity = 115;
       });
       if (this.headLightRoadFill) {
-        this.headLightRoadFill.intensity = 1.35;
+        this.headLightRoadFill.intensity = 1.65;
       }
       this.headLightBeams.forEach((beam) => {
         const mat = beam.material as THREE.MeshBasicMaterial;
-        mat.opacity = 0.022;
+        mat.opacity = typeof beam.userData.nightOpacity === 'number' ? beam.userData.nightOpacity : 0.34;
         beam.visible = true;
       });
       if (this.headLightPoolMesh) {
         const pMat = this.headLightPoolMesh.material as THREE.MeshBasicMaterial;
-        pMat.opacity = 0.10;
+        pMat.opacity = 0.44;
         this.headLightPoolMesh.visible = true;
       }
       this.trafficNightGroups.forEach((g) => {
@@ -2779,13 +2854,13 @@ export class ThreeDrivingEngine {
       });
       this.applyPoliceVisibility();
       if (this.bridgeMedianLightBulbMat) {
-        this.bridgeMedianLightBulbMat.emissiveIntensity = 3.4;
+        this.bridgeMedianLightBulbMat.emissiveIntensity = 4.8;
       }
       if (this.makokoLanternMat) {
-        this.makokoLanternMat.emissiveIntensity = 2.6;
+        this.makokoLanternMat.emissiveIntensity = 3.2;
       }
       for (let i = 0; i < this.nightRoadLampBulbMats.length; i++) {
-        this.nightRoadLampBulbMats[i].emissiveIntensity = 3.8;
+        this.nightRoadLampBulbMats[i].emissiveIntensity = 5.2;
       }
       for (let i = 0; i < this.nightRoadPoolMeshes.length; i++) {
         this.nightRoadPoolMeshes[i].visible = true;
@@ -2800,8 +2875,8 @@ export class ThreeDrivingEngine {
       }
       this.headLightBeams.forEach((beam) => {
         const mat = beam.material as THREE.MeshBasicMaterial;
-        mat.opacity = 0.015;
-        beam.visible = true;
+        mat.opacity = 0;
+        beam.visible = false;
       });
       if (this.headLightPoolMesh) {
         const pMat = this.headLightPoolMesh.material as THREE.MeshBasicMaterial;
@@ -13443,15 +13518,35 @@ export class ThreeDrivingEngine {
     isSingleLamp: boolean = false
   ) {
     if (!this.npcBeamGeo) {
-      this.npcBeamGeo = new THREE.CylinderGeometry(0.18, 2.25, 19.0, 10, 1, true);
-      this.npcBeamGeo.rotateX(Math.PI / 2);
-      this.npcBeamGeo.translate(0, 0, 9.5);
+      // rotateX(-PI/2) places the narrow lens radius (0.11m, uv.y=1) at z=0 and wide flare (2.05m, uv.y=0) at z=+20m
+      this.npcBeamGeo = new THREE.CylinderGeometry(0.11, 2.05, 20.0, 14, 1, true);
+      this.npcBeamGeo.rotateX(-Math.PI / 2);
+      this.npcBeamGeo.translate(0, 0, 10.0);
+    }
+    if (!this.npcBeamTex) {
+      const bc = document.createElement('canvas');
+      bc.width = 64;
+      bc.height = 128;
+      const bCtx = bc.getContext('2d');
+      if (bCtx) {
+        const bGrad = bCtx.createLinearGradient(0, 0, 0, 128);
+        bGrad.addColorStop(0.0, 'rgba(255, 253, 232, 0.96)');
+        bGrad.addColorStop(0.24, 'rgba(255, 249, 205, 0.58)');
+        bGrad.addColorStop(0.58, 'rgba(254, 240, 148, 0.18)');
+        bGrad.addColorStop(0.86, 'rgba(254, 240, 138, 0.04)');
+        bGrad.addColorStop(1.0, 'rgba(254, 240, 138, 0.0)');
+        bCtx.fillStyle = bGrad;
+        bCtx.fillRect(0, 0, 64, 128);
+      }
+      this.npcBeamTex = new THREE.CanvasTexture(bc);
+      this.npcBeamTex.colorSpace = THREE.SRGBColorSpace;
     }
     if (!this.npcBeamMat) {
       this.npcBeamMat = new THREE.MeshBasicMaterial({
         color: 0xfff8cc,
+        map: this.npcBeamTex,
         transparent: true,
-        opacity: 0.16,
+        opacity: 0.36,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
@@ -13463,26 +13558,41 @@ export class ThreeDrivingEngine {
       c.height = 128;
       const ctx = c.getContext('2d');
       if (ctx) {
-        const g = ctx.createRadialGradient(64, 102, 6, 64, 64, 62);
-        g.addColorStop(0, 'rgba(255, 253, 236, 0.96)');
-        g.addColorStop(0.45, 'rgba(254, 240, 138, 0.54)');
-        g.addColorStop(0.8, 'rgba(253, 224, 71, 0.14)');
-        g.addColorStop(1, 'rgba(254, 240, 138, 0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, 128, 128);
+        ctx.clearRect(0, 0, 128, 128);
+        const drawNpcCone = (apexX: number, spreadHalf: number, alphaScale: number) => {
+          ctx.save();
+          ctx.filter = 'blur(6px)';
+          const g = ctx.createLinearGradient(apexX, 4, apexX, 122);
+          g.addColorStop(0.0, `rgba(255, 253, 236, ${(0.95 * alphaScale).toFixed(2)})`);
+          g.addColorStop(0.35, `rgba(254, 240, 138, ${(0.52 * alphaScale).toFixed(2)})`);
+          g.addColorStop(0.75, `rgba(253, 224, 71, ${(0.16 * alphaScale).toFixed(2)})`);
+          g.addColorStop(1.0, 'rgba(254, 240, 138, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(apexX - 5, 4);
+          ctx.lineTo(apexX + 5, 4);
+          ctx.lineTo(apexX + spreadHalf, 122);
+          ctx.lineTo(apexX - spreadHalf, 122);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        };
+        drawNpcCone(48, 36, 0.72);
+        drawNpcCone(80, 36, 0.72);
       }
       this.npcHeadPoolTex = new THREE.CanvasTexture(c);
+      this.npcHeadPoolTex.colorSpace = THREE.SRGBColorSpace;
     }
     if (!this.npcPoolGeo) {
-      this.npcPoolGeo = new THREE.PlaneGeometry(5.8, 21.0);
+      this.npcPoolGeo = new THREE.PlaneGeometry(6.8, 22.0);
       this.npcPoolGeo.rotateX(-Math.PI / 2);
-      this.npcPoolGeo.translate(0, 0.08, 10.6);
+      this.npcPoolGeo.translate(0, 0.08, 11.1);
     }
     if (!this.npcPoolMat) {
       this.npcPoolMat = new THREE.MeshBasicMaterial({
         map: this.npcHeadPoolTex,
         transparent: true,
-        opacity: 0.44,
+        opacity: 0.48,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -13565,8 +13675,8 @@ export class ThreeDrivingEngine {
       nightGroup.add(glare);
 
       const beam = new THREE.Mesh(this.npcBeamGeo!, this.npcBeamMat!);
-      beam.position.set(ox, yHeight - 0.06, zFront + 0.12);
-      beam.rotation.x = 0.015;
+      beam.position.set(ox, yHeight - 0.04, zFront + 0.08);
+      beam.rotation.x = 0.042;
       nightGroup.add(beam);
 
       const tail = new THREE.Mesh(this.npcTailGeo!, this.npcTailMat!);
@@ -16326,7 +16436,7 @@ export class ThreeDrivingEngine {
         const cand = this._lampCandidateScratch[i];
         if (cand) {
           pl.position.set(cand.x, Math.max(4.5, cand.y - 1.4), cand.z);
-          pl.intensity = 34;
+          pl.intensity = 48;
         } else {
           pl.intensity = 0;
         }
@@ -19723,11 +19833,17 @@ export class ThreeDrivingEngine {
       this.scene.clear();
     } catch {}
     try {
+      this.headLightBeamTex?.dispose();
+      this.headLightPoolTex?.dispose();
+      this.npcBeamTex?.dispose();
       this.npcHeadPoolTex?.dispose();
       this.npcHeadGlareTex?.dispose();
       this.npcTailGlareTex?.dispose();
       this.roadLampPoolTex?.dispose();
     } catch {}
+    this.headLightBeamTex = null;
+    this.headLightPoolTex = null;
+    this.npcBeamTex = null;
     this.npcHeadPoolTex = null;
     this.npcHeadGlareTex = null;
     this.npcTailGlareTex = null;

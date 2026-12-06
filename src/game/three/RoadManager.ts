@@ -244,18 +244,19 @@ export class RoadManager {
     const pCtx = poolCanvas.getContext('2d');
     if (pCtx) {
       const grad = pCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
-      grad.addColorStop(0, 'rgba(255, 240, 198, 0.72)');
-      grad.addColorStop(0.42, 'rgba(253, 214, 118, 0.34)');
-      grad.addColorStop(0.78, 'rgba(245, 178, 56, 0.09)');
+      grad.addColorStop(0, 'rgba(255, 244, 206, 0.88)');
+      grad.addColorStop(0.42, 'rgba(253, 218, 128, 0.46)');
+      grad.addColorStop(0.78, 'rgba(245, 182, 60, 0.14)');
       grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
       pCtx.fillStyle = grad;
       pCtx.fillRect(0, 0, 128, 128);
     }
     this.sharedLampPoolTex = new THREE.CanvasTexture(poolCanvas);
+    this.sharedLampPoolTex.colorSpace = THREE.SRGBColorSpace;
     this.sharedLampPoolMat = new THREE.MeshBasicMaterial({
       map: this.sharedLampPoolTex,
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.50,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
@@ -316,7 +317,7 @@ export class RoadManager {
   public setNightMode(isNight: boolean) {
     if (this.isNightMode === isNight) return;
     this.isNightMode = isNight;
-    this.sharedLampGlowMat.emissiveIntensity = isNight ? 3.8 : 0.25;
+    this.sharedLampGlowMat.emissiveIntensity = isNight ? 5.2 : 0.25;
     this.sharedEmberMat.emissiveIntensity = isNight ? 2.1 : 1.1;
     this.tiles.forEach((tile) => {
       for (let i = 0; i < tile.nightPools.length; i++) {
