@@ -21,6 +21,10 @@ let cachedBoutiqueRugTex: THREE.CanvasTexture | null = null;
 const sharedTextureSet = new Set<THREE.Texture>();
 
 function registerSharedTexture(tex: THREE.CanvasTexture): THREE.CanvasTexture {
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 8;
   sharedTextureSet.add(tex);
   return tex;
 }
@@ -80,9 +84,10 @@ export function createCurbTexture(): THREE.CanvasTexture {
   if (cachedCurbTex) return cachedCurbTex;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
+  canvas.width = 512;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(2, 2);
 
   // Alternating Lagos Yellow and Black hazard stripes
   const stripeWidth = 32;
@@ -94,6 +99,7 @@ export function createCurbTexture(): THREE.CanvasTexture {
   }
 
   const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(16, 1);
@@ -107,9 +113,10 @@ export function createBuildingFacadeTexture(name: string, accentColor: string): 
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(2, 2);
 
   // Concrete building base
   ctx.fillStyle = '#292524';
@@ -142,6 +149,7 @@ export function createBuildingFacadeTexture(name: string, accentColor: string): 
   ctx.fillText(name, 128, 35, 244);
 
   const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   facadeTextureCache.set(cacheKey, registerSharedTexture(texture));
@@ -154,9 +162,10 @@ export function createSignboardTexture(text: string, subtext: string, bgColor: s
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 160;
+  canvas.width = 1024;
+  canvas.height = 320;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(2, 2);
 
   ctx.fillStyle = bgColor;
   ctx.fillRect(0, 0, 512, 160);
@@ -176,6 +185,7 @@ export function createSignboardTexture(text: string, subtext: string, bgColor: s
   ctx.fillText(subtext, 256, 120, 480);
 
   const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   signboardTextureCache.set(cacheKey, registerSharedTexture(texture));
   return texture;
 }
@@ -238,9 +248,10 @@ export function createBusStopSignTexture(
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = 1024;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(2, 2);
 
   // Lagos Yellow Header with Stop UID & Corridor Direction
   ctx.fillStyle = '#facc15';
@@ -290,6 +301,7 @@ export function createBusStopSignTexture(
   );
 
   const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   busStopSignTextureCache.set(cacheKey, registerSharedTexture(texture));
   return texture;
 }
@@ -720,9 +732,10 @@ export function createHighwayGantrySignTexture(
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 280;
+  canvas.width = 2048;
+  canvas.height = 560;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(2, 2);
 
   // Authentic Federal Ministry of Works / Lagos State Highway Green
   const bgGrad = ctx.createLinearGradient(0, 0, 0, 280);
@@ -794,7 +807,6 @@ export function createHighwayGantrySignTexture(
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
   registerSharedTexture(tex);
   highwayGantryTextureCache.set(cacheKey, tex);
   return tex;
@@ -807,9 +819,10 @@ export function createRoundaboutSignTexture(
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = 1024;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(2, 2);
 
   // Blue traffic circle background
   ctx.fillStyle = '#1d4ed8';
@@ -846,7 +859,9 @@ export function createRoundaboutSignTexture(
   ctx.font = 'bold 16px sans-serif';
   ctx.fillText('YIELD TO TRAFFIC ON ROUNDABOUT RING', 256, 220);
 
-  const tex = registerSharedTexture(new THREE.CanvasTexture(canvas));
+  const rawTex = new THREE.CanvasTexture(canvas);
+  rawTex.colorSpace = THREE.SRGBColorSpace;
+  const tex = registerSharedTexture(rawTex);
   roundaboutSignTextureCache.set(name, tex);
   return tex;
 }

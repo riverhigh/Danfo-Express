@@ -407,7 +407,7 @@ export class RoadManager {
       if (z >= 990 && z <= 1052) return true; // Yokoya 1 (1020)
       if (z >= 1125 && z <= 1195) return true; // Mechanic 1
       if (z >= 1560 && z <= 2390) return true; // Airport spur + BRT 1 + Oshodi market + shop-oshodi (2175) + Yokoya 2 (2225) + Mechanic 2 + House 1
-      if (z >= 2620 && z <= 2700) return true; // NNPC Mega Station Anthony (2660)
+      if (z >= 2620 && z <= 2832) return true; // NNPC Mega Station Anthony (2660) + Purple Maryland Mall (2696..2758) + Maryland Tunnel (2760..2824)
       if (z >= 2892 && z <= 3630) return true; // Bokuaa 5 (2920) + Yaba backstreet + Bokuaa 4 (3525) + House 3
       if (z >= 3790 && z <= 3850) return true; // Bokuaa 6 (3820)
       if (z >= 3940 && z <= 4020) return true; // Ardova Express Hub Palmgrove (3980)
@@ -530,14 +530,12 @@ export class RoadManager {
             : 'Opebi–Toyin Link T-Junction (Left Turnoff)',
       };
     }
-    if (gridZ === 24 || gridZ === 56 || gridZ === 66 || gridZ === 76) {
+    if (gridZ === 24 || gridZ === 66 || gridZ === 76) {
       return {
         type: 'FOUR_WAY_INTERSECTION',
         streetName:
           gridZ === 24
             ? 'Ladipo / Papa Ajao 4-Way Crossroad'
-            : gridZ === 56
-            ? 'Maryland–Obanikoro 4-Way Crossroad'
             : gridZ === 66
             ? 'Palmgrove / Shomolu 4-Way Crossroad'
             : 'Onipanu / Fadeyi 4-Way Crossroad',
@@ -970,7 +968,11 @@ export class RoadManager {
       gridX === 0 ? this.sharedAsphaltMat : this.sharedSideStreetMat
     );
     roadSurfaceMesh.rotation.x = -Math.PI / 2;
-    roadSurfaceMesh.position.y = gridX === 0 ? -0.02 : 0.032;
+    const isMarylandTunnelTile = gridX === 0 && (gridZ === 55 || gridZ === 56);
+    roadSurfaceMesh.position.y = gridX === 0 ? (isMarylandTunnelTile ? -4.5 : -0.02) : 0.032;
+    if (isMarylandTunnelTile) {
+      roadSurfaceMesh.visible = false;
+    }
     group.add(roadSurfaceMesh);
 
     if (gridX === 0) {

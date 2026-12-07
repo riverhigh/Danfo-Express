@@ -4968,6 +4968,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       <BillboardAdminModal
         isOpen={showBillboardAdmin}
         onClose={() => setShowBillboardAdmin(false)}
+        currentDayNumber={gameState.dayNumber || 1}
         onSavedNotice={(msg) => addFeedMessage(`📺 ${msg}`)}
       />
     </div>

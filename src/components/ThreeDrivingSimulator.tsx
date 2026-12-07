@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { ThreeDrivingEngine } from '../game/three/ThreeDrivingEngine';
 import { StreetNavigationTelemetry } from '../game/three/RoadManager';
 import { SmallStreetSpotKind } from '../game/three/smallStreets';
+import { evaluateBillboardCampaignsForDay } from '../game/billboards';
 import {
   GameState,
   CameraViewMode,
@@ -7151,6 +7152,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               isStoryMode: Boolean(currentGameState.tutorialSafehouse?.active),
               rushHourMode: computeRushHourMode(worldMinutesRef.current),
               worldMinutes: worldMinutesRef.current,
+              dayNumber: currentGameState.dayNumber || 1,
               activeGpsTarget: useDanfoStore.getState().activeGpsTarget,
               isRaining: weatherStateRef.current.isRaining,
               rainIntensity: weatherStateRef.current.rainIntensity,
@@ -7507,9 +7509,39 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     : `⛽ FUEL PRICE UPDATE (Day ${nextDayNum}): Station pumps adjusted to ~₦${fuelEval.avgPrice.toLocaleString()}/L.`
                 );
               }
+              const adEval = evaluateBillboardCampaignsForDay(nextDayNum);
+              if (adEval.dailyPayoutNaira > 0) {
+                addFeedMessageRef.current(
+                  `📺 MY ADS PAYOUT: +₦${adEval.dailyPayoutNaira.toLocaleString()} & +${adEval.dailyCred} Cred credited from ${adEval.activeCustomCount} active 7-day campaign(s)!`
+                );
+              }
+              if (adEval.expiredBrands.length > 0) {
+                addFeedMessageRef.current(
+                  `⏳ 7-DAY AD CAMPAIGN ENDED: ${adEval.expiredBrands.join(', ')} finished its 7-day Lagos run.`
+                );
+              }
               addFeedMessageRef.current(
                 `🌅 NEW DAY (${formatGameDate(nextDayNum, 'short')}): Daily NURTW Park Ticket reset — grab a fresh ticket at any motor park!`
               );
+              const nextAdBank =
+                (currentGameState.bankBalanceNaira || 0) + (adEval.dailyPayoutNaira || 0);
+              const nextAdCred = (currentGameState.streetCred || 0) + (adEval.dailyCred || 0);
+              const nextAdLogs =
+                adEval.dailyPayoutNaira > 0
+                  ? [
+                      {
+                        id: `fin-ads-sim-${Date.now()}`,
+                        title: `7-Day Billboard & Mall LED Ad Revenue (${adEval.activeCustomCount} active)`,
+                        amount: adEval.dailyPayoutNaira,
+                        kind: 'CREDIT' as const,
+                        category: 'BUSINESS' as const,
+                        time: nextClock,
+                        dayNumber: nextDayNum,
+                      },
+                      ...(currentGameState.financeLogs || []),
+                    ].slice(0, 40)
+                  : undefined;
+
               setGameStateRef.current((prev) => ({
                 ...prev,
                 worldMinutes: wrappedMin,
@@ -7520,6 +7552,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 dailyTicketPaidDay: 0,
                 gasStations: fuelEval.stations,
                 nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+                ...(adEval.dailyPayoutNaira > 0 || adEval.dailyCred > 0
+                  ? {
+                      bankBalanceNaira: prev.bankBalanceNaira + adEval.dailyPayoutNaira,
+                      streetCred: prev.streetCred + adEval.dailyCred,
+                    }
+                  : {}),
+                ...(nextAdLogs ? { financeLogs: nextAdLogs } : {}),
               }));
               lastSavedClockMinuteRef.current = wrappedMin;
               onUpdateSaveRef.current?.({
@@ -7529,6 +7568,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 dailyTicketPaidDay: 0,
                 fuelStationPrices: priceMap,
                 nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+                ...(adEval.dailyPayoutNaira > 0 || adEval.dailyCred > 0
+                  ? {
+                      bankBalanceNaira: nextAdBank,
+                      streetCred: nextAdCred,
+                    }
+                  : {}),
+                ...(nextAdLogs ? { financeLogs: nextAdLogs } : {}),
               });
             } else {
               setGameStateRef.current((prev) => ({

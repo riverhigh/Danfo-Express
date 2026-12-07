@@ -14,9 +14,15 @@ import {
   ArrowDown,
   Bus,
   MapPin,
+  Building2,
+  Clock,
 } from 'lucide-react';
 import {
   BillboardAd,
+  AD_CAMPAIGN_DURATION_DAYS,
+  DEFAULT_MALL_NETWORK_ADS,
+  getMallNetworkBillboards,
+  saveMallNetworkBillboards,
   getCustomBillboards,
   saveCustomBillboards,
   getTollGateBillboards,
@@ -28,24 +34,35 @@ import {
   getBusStopBillboards,
   saveBusStopBillboards,
   resetAllBillboardsToDefault,
-  saveAdImageToIdb,
+  storeSessionAdImage,
   resolveBillboardImageSrc,
   getAdProxiedImageSrc,
   normalizeAdUrl,
+  getAdRemainingDays,
+  isNonPersistentImageRef,
   subscribeBillboardCacheReady,
 } from '../game/billboards';
+
+type BillboardTab =
+  | 'MALL_NETWORK'
+  | 'TOLL_GATE'
+  | 'BRIDGE_WATER'
+  | 'HIGHWAY'
+  | 'BRT'
+  | 'BUS_STOP';
 
 interface BillboardAdminModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSavedNotice?: (msg: string) => void;
+  currentDayNumber?: number;
 }
 
-const ACCENT_PRESETS = ['#facc15', '#f472b6', '#38bdf8', '#4ade80', '#fb923c', '#a855f7'];
-const BG_PRESETS = ['#4c1d95', '#0f172a', '#14532d', '#7c2d12', '#1e3a8a', '#991b1b'];
+const ACCENT_PRESETS = ['#a855f7', '#facc15', '#f472b6', '#38bdf8', '#4ade80', '#fb923c'];
+const BG_PRESETS = ['#111317', '#4c1d95', '#0f172a', '#14532d', '#7c2d12', '#1e3a8a'];
 
 const FRAME_SPEC_BY_TAB: Record<
-  'TOLL_GATE' | 'BRIDGE_WATER' | 'HIGHWAY' | 'BRT' | 'BUS_STOP',
+  BillboardTab,
   {
     recommendedPx: string;
     aspectLabel: string;
@@ -54,22 +71,29 @@ const FRAME_SPEC_BY_TAB: Record<
     note: string;
   }
 > = {
+  MALL_NETWORK: {
+    recommendedPx: '2048 × 512 px',
+    aspectLabel: '4:1 Panoramic Mega LED',
+    worldSize: '44m × 7.5m + All 8 City Malls',
+    aspectRatioCss: '2048 / 512',
+    note: 'Drives Purple Maryland Mall Mega LED AND Ikeja, Palms, ShopRite, Circle & Novare Malls.',
+  },
   TOLL_GATE: {
-    recommendedPx: '1024 × 720 px',
+    recommendedPx: '2048 × 1440 px',
     aspectLabel: '16:11 Landscape (~1.42:1)',
     worldSize: '27m × 16m Gantry',
     aspectRatioCss: '1024 / 720',
-    note: 'Best for horizontal toll plaza skyline visuals & wide logos.',
+    note: 'Best for crisp horizontal toll plaza skyline visuals & wide logos.',
   },
   BRIDGE_WATER: {
-    recommendedPx: '1024 × 720 px',
+    recommendedPx: '1536 × 1080 px',
     aspectLabel: '16:11 Landscape (~1.42:1)',
     worldSize: '24m × 15m Lagoon Pillar',
     aspectRatioCss: '1024 / 720',
     note: 'Displayed on 30 Third Mainland Lagoon water pillars (both sides).',
   },
   HIGHWAY: {
-    recommendedPx: '1024 × 720 px',
+    recommendedPx: '1536 × 1080 px',
     aspectLabel: '16:11 Landscape (~1.42:1)',
     worldSize: '26.5m × 15.4m Overhead',
     aspectRatioCss: '1024 / 720',
@@ -78,12 +102,12 @@ const FRAME_SPEC_BY_TAB: Record<
   BRT: {
     recommendedPx: '1536 × 256 px',
     aspectLabel: '6:1 Ultra-Wide Coach Wrap',
-    worldSize: '10.6m × 1.75m Side (Rear 1024 × 680 px)',
+    worldSize: '10.6m × 1.75m Side (Rear 1536 × 1020 px)',
     aspectRatioCss: '1536 / 320',
     note: 'Ultra-wide horizontal coach banner recommended for crisp BRT sides.',
   },
   BUS_STOP: {
-    recommendedPx: '1024 × 880 px',
+    recommendedPx: '1280 × 1100 px',
     aspectLabel: '7:6 Near-Square Mupi (~1.16:1)',
     worldSize: '1.5m × 1.3m Shelter Panel',
     aspectRatioCss: '1024 / 880',
@@ -92,45 +116,52 @@ const FRAME_SPEC_BY_TAB: Record<
 };
 
 /**
- * Resizes uploaded images onto a compact canvas (max 1024x512 JPEG)
- * so custom ad uploads fit cleanly inside browser localStorage and look crisp on 3D billboards.
+ * Resizes uploaded images onto a sharp max 2048×1024 canvas and emits a session ObjectURL
+ * stored purely in volatile RAM — zero base64 strings or blobs are ever persisted to DB.
  */
-function resizeImageFileToDataUrl(file: File): Promise<string> {
+function resizeImageFileToSessionUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read selected file.'));
-    reader.onload = () => {
-      const src = typeof reader.result === 'string' ? reader.result : '';
-      if (!src) {
-        reject(new Error('Empty image data.'));
+    const rawUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      try {
+        URL.revokeObjectURL(rawUrl);
+      } catch {}
+      reject(new Error('Unsupported image format.'));
+    };
+    img.onload = () => {
+      const maxW = 2048;
+      const maxH = 1024;
+      const ratio = Math.min(1, maxW / Math.max(1, img.width), maxH / Math.max(1, img.height));
+      const w = Math.max(64, Math.round(img.width * ratio));
+      const h = Math.max(64, Math.round(img.height * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(rawUrl);
         return;
       }
-      const img = new Image();
-      img.onerror = () => reject(new Error('Unsupported image format.'));
-      img.onload = () => {
-        const maxW = 1024;
-        const maxH = 768;
-        const ratio = Math.min(1, maxW / Math.max(1, img.width), maxH / Math.max(1, img.height));
-        const w = Math.max(64, Math.round(img.width * ratio));
-        const h = Math.max(64, Math.round(img.height * ratio));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(src);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        try {
-          resolve(canvas.toDataURL('image/jpeg', 0.82));
-        } catch {
-          resolve(src);
-        }
-      };
-      img.src = src;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, w, h);
+      try {
+        URL.revokeObjectURL(rawUrl);
+      } catch {}
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            resolve(URL.createObjectURL(blob));
+          } else {
+            resolve(URL.createObjectURL(file));
+          }
+        },
+        'image/jpeg',
+        0.92
+      );
     };
-    reader.readAsDataURL(file);
+    img.src = rawUrl;
   });
 }
 
@@ -138,13 +169,16 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   isOpen,
   onClose,
   onSavedNotice,
+  currentDayNumber = 1,
 }) => {
-  const [activeTab, setActiveTab] = useState<'TOLL_GATE' | 'BRIDGE_WATER' | 'HIGHWAY' | 'BRT' | 'BUS_STOP'>('TOLL_GATE');
-  const [tollAds, setTollAds] = useState<BillboardAd[]>(() => getTollGateBillboards());
-  const [bridgeWaterAds, setBridgeWaterAds] = useState<BillboardAd[]>(() => getBridgeWaterBillboards());
-  const [highwayAds, setHighwayAds] = useState<BillboardAd[]>(() => getCustomBillboards());
-  const [brtAds, setBrtAds] = useState<BillboardAd[]>(() => getBrtBillboards());
-  const [busStopAds, setBusStopAds] = useState<BillboardAd[]>(() => getBusStopBillboards());
+  const safeDay = Math.max(1, Math.floor(currentDayNumber || 1));
+  const [activeTab, setActiveTab] = useState<BillboardTab>('MALL_NETWORK');
+  const [mallAds, setMallAds] = useState<BillboardAd[]>(() => getMallNetworkBillboards(safeDay));
+  const [tollAds, setTollAds] = useState<BillboardAd[]>(() => getTollGateBillboards(safeDay));
+  const [bridgeWaterAds, setBridgeWaterAds] = useState<BillboardAd[]>(() => getBridgeWaterBillboards(safeDay));
+  const [highwayAds, setHighwayAds] = useState<BillboardAd[]>(() => getCustomBillboards(safeDay));
+  const [brtAds, setBrtAds] = useState<BillboardAd[]>(() => getBrtBillboards(safeDay));
+  const [busStopAds, setBusStopAds] = useState<BillboardAd[]>(() => getBusStopBillboards(safeDay));
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [, setCacheVersion] = useState<number>(0);
@@ -154,38 +188,42 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setTollAds(getTollGateBillboards());
-      setBridgeWaterAds(getBridgeWaterBillboards());
-      setHighwayAds(getCustomBillboards());
-      setBrtAds(getBrtBillboards());
-      setBusStopAds(getBusStopBillboards());
+      setMallAds(getMallNetworkBillboards(safeDay));
+      setTollAds(getTollGateBillboards(safeDay));
+      setBridgeWaterAds(getBridgeWaterBillboards(safeDay));
+      setHighwayAds(getCustomBillboards(safeDay));
+      setBrtAds(getBrtBillboards(safeDay));
+      setBusStopAds(getBusStopBillboards(safeDay));
       setPreviewUseProxy(false);
     }
-  }, [isOpen]);
+  }, [isOpen, safeDay]);
 
   useEffect(() => {
     return subscribeBillboardCacheReady(() => {
       setCacheVersion((v) => v + 1);
-      setTollAds(getTollGateBillboards());
-      setBridgeWaterAds(getBridgeWaterBillboards());
-      setHighwayAds(getCustomBillboards());
-      setBrtAds(getBrtBillboards());
-      setBusStopAds(getBusStopBillboards());
+      setMallAds(getMallNetworkBillboards(safeDay));
+      setTollAds(getTollGateBillboards(safeDay));
+      setBridgeWaterAds(getBridgeWaterBillboards(safeDay));
+      setHighwayAds(getCustomBillboards(safeDay));
+      setBrtAds(getBrtBillboards(safeDay));
+      setBusStopAds(getBusStopBillboards(safeDay));
     });
-  }, []);
+  }, [safeDay]);
 
   if (!isOpen) return null;
 
   const activeList =
-    activeTab === 'TOLL_GATE'
-      ? tollAds
-      : activeTab === 'BRIDGE_WATER'
-      ? bridgeWaterAds
-      : activeTab === 'BRT'
-      ? brtAds
-      : activeTab === 'BUS_STOP'
-      ? busStopAds
-      : highwayAds;
+    activeTab === 'MALL_NETWORK'
+      ? mallAds
+      : activeTab === 'TOLL_GATE'
+        ? tollAds
+        : activeTab === 'BRIDGE_WATER'
+          ? bridgeWaterAds
+          : activeTab === 'BRT'
+            ? brtAds
+            : activeTab === 'BUS_STOP'
+              ? busStopAds
+              : highwayAds;
   const currentFrameSpec = FRAME_SPEC_BY_TAB[activeTab];
   const safeIdx = Math.min(selectedIdx, Math.max(0, activeList.length - 1));
   const currentAd = activeList[safeIdx] || null;
@@ -197,7 +235,9 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
     '';
 
   const setActiveList = (updater: (prev: BillboardAd[]) => BillboardAd[]) => {
-    if (activeTab === 'TOLL_GATE') {
+    if (activeTab === 'MALL_NETWORK') {
+      setMallAds((prev) => updater(prev));
+    } else if (activeTab === 'TOLL_GATE') {
       setTollAds((prev) => updater(prev));
     } else if (activeTab === 'BRIDGE_WATER') {
       setBridgeWaterAds((prev) => updater(prev));
@@ -212,7 +252,20 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
 
   const updateCurrentAd = (patch: Partial<BillboardAd>) => {
     if (!currentAd) return;
-    setActiveList((prev) => prev.map((item, i) => (i === safeIdx ? { ...item, ...patch } : item)));
+    setActiveList((prev) =>
+      prev.map((item, i) =>
+        i === safeIdx
+          ? {
+              ...item,
+              ...patch,
+              isPlayerCampaign: true,
+              durationDays: AD_CAMPAIGN_DURATION_DAYS,
+              startDay: safeDay,
+              expiresDay: safeDay + AD_CAMPAIGN_DURATION_DAYS,
+            }
+          : item
+      )
+    );
   };
 
   const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -220,78 +273,129 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
     e.target.value = '';
     if (!file || !currentAd) return;
     try {
-      const dataUrl = await resizeImageFileToDataUrl(file);
-      const idbRef = await saveAdImageToIdb(`${currentAd.id}-${Date.now()}`, dataUrl);
-      updateCurrentAd({ imageUrl: idbRef });
-      setStatusMsg('Image saved! Click Save & Apply to push live to Billboards & BRT Buses!');
+      const objectUrl = await resizeImageFileToSessionUrl(file);
+      const sessionRef = storeSessionAdImage(`${currentAd.id}-${Date.now()}`, objectUrl);
+      updateCurrentAd({ imageUrl: sessionRef });
+      setStatusMsg(
+        `HD image loaded in session RAM (7-day campaign)! Click Save & Apply to broadcast live — zero images saved to DB.`
+      );
     } catch {
-      setStatusMsg('Could not process that image file. Try a PNG or JPG.');
+      setStatusMsg('Could not process that image file. Try a crisp PNG or JPG.');
     }
   };
 
   const handleAddSlide = () => {
     const newAd: BillboardAd =
-      activeTab === 'TOLL_GATE'
+      activeTab === 'MALL_NETWORK'
         ? {
-            id: `toll-ad-${Date.now()}`,
-            slot: 'TOLL_GATE',
-            brandName: 'NEW TOLL PLAZA AD',
-            tagline: 'Custom illuminated ad at Lekki Toll Gate Pillar',
-            bgColor: '#1e3a8a',
+            id: `mall-ad-${Date.now()}`,
+            slot: 'MALL_NETWORK',
+            brandName: 'MY LAGOS BRAND • MARYLAND',
+            tagline: '7-Day Mega LED Campaign Across Purple Maryland & All City Malls',
+            bgColor: '#111317',
             textColor: '#ffffff',
-            accentColor: '#facc15',
-            distanceMarkerMeters: 7350,
+            accentColor: '#a855f7',
+            distanceMarkerMeters: 2730,
             showLights: true,
+            isPlayerCampaign: true,
+            durationDays: AD_CAMPAIGN_DURATION_DAYS,
+            startDay: safeDay,
+            expiresDay: safeDay + AD_CAMPAIGN_DURATION_DAYS,
           }
-        : activeTab === 'BRIDGE_WATER'
-        ? {
-            id: `bw-ad-${Date.now()}`,
-            slot: 'BRIDGE_WATER',
-            brandName: 'MY LAGOS BRAND',
-            tagline: '3rd Mainland Lagoon Water Pillar Billboard',
-            bgColor: '#0f172a',
-            textColor: '#ffffff',
-            accentColor: '#38bdf8',
-            distanceMarkerMeters: Math.min(5410, 2235 + bridgeWaterAds.length * 105),
-            showLights: true,
-          }
-        : activeTab === 'BRT'
-        ? {
-            id: `brt-ad-${Date.now()}`,
-            slot: 'BRT',
-            brandName: 'NEW BRT COACH AD',
-            tagline: 'Displayed across all BRT Bus side & rear ad panels',
-            bgColor: '#0369a1',
-            textColor: '#ffffff',
-            accentColor: '#facc15',
-            distanceMarkerMeters: 0,
-            showLights: true,
-          }
-        : activeTab === 'BUS_STOP'
-        ? {
-            id: `busstop-ad-${Date.now()}`,
-            slot: 'BUS_STOP',
-            brandName: 'NEW BUS STOP AD',
-            tagline: 'Illuminated backlit Mupi display at all Lagos Bus Stops',
-            bgColor: '#14532d',
-            textColor: '#ffffff',
-            accentColor: '#4ade80',
-            distanceMarkerMeters: 0,
-            showLights: true,
-          }
-        : {
-            id: `hw-ad-${Date.now()}`,
-            slot: 'HIGHWAY',
-            brandName: 'LAGOS BRAND SPOTLIGHT',
-            tagline: 'Expressway Overhead LED Gantry',
-            bgColor: '#14532d',
-            textColor: '#ffffff',
-            accentColor: '#4ade80',
-            distanceMarkerMeters: 1500,
-          };
+        : activeTab === 'TOLL_GATE'
+          ? {
+              id: `toll-ad-${Date.now()}`,
+              slot: 'TOLL_GATE',
+              brandName: 'NEW TOLL PLAZA AD',
+              tagline: 'Custom 7-day illuminated ad at Lekki Toll Gate Pillar',
+              bgColor: '#1e3a8a',
+              textColor: '#ffffff',
+              accentColor: '#facc15',
+              distanceMarkerMeters: 7350,
+              showLights: true,
+              isPlayerCampaign: true,
+              durationDays: AD_CAMPAIGN_DURATION_DAYS,
+              startDay: safeDay,
+              expiresDay: safeDay + AD_CAMPAIGN_DURATION_DAYS,
+            }
+          : activeTab === 'BRIDGE_WATER'
+            ? {
+                id: `bw-ad-${Date.now()}`,
+                slot: 'BRIDGE_WATER',
+                brandName: 'MY LAGOS BRAND',
+                tagline: '3rd Mainland Lagoon Water Pillar Billboard (7-Day Run)',
+                bgColor: '#0f172a',
+                textColor: '#ffffff',
+                accentColor: '#38bdf8',
+                distanceMarkerMeters: Math.min(5410, 2235 + bridgeWaterAds.length * 105),
+                showLights: true,
+                isPlayerCampaign: true,
+                durationDays: AD_CAMPAIGN_DURATION_DAYS,
+                startDay: safeDay,
+                expiresDay: safeDay + AD_CAMPAIGN_DURATION_DAYS,
+              }
+            : activeTab === 'BRT'
+              ? {
+                  id: `brt-ad-${Date.now()}`,
+                  slot: 'BRT',
+                  brandName: 'NEW BRT COACH AD',
+                  tagline: '7-day run across all BRT Bus side & rear ad panels',
+                  bgColor: '#0369a1',
+                  textColor: '#ffffff',
+                  accentColor: '#facc15',
+                  distanceMarkerMeters: 0,
+                  showLights: true,
+                  isPlayerCampaign: true,
+                  durationDays: AD_CAMPAIGN_DURATION_DAYS,
+                  startDay: safeDay,
+                  expiresDay: safeDay + AD_CAMPAIGN_DURATION_DAYS,
+                }
+              : activeTab === 'BUS_STOP'
+                ? {
+                    id: `busstop-ad-${Date.now()}`,
+                    slot: 'BUS_STOP',
+                    brandName: 'NEW BUS STOP AD',
+                    tagline: '7-day illuminated backlit Mupi display at Lagos Bus Stops',
+                    bgColor: '#14532d',
+                    textColor: '#ffffff',
+                    accentColor: '#4ade80',
+                    distanceMarkerMeters: 0,
+                    showLights: true,
+                    isPlayerCampaign: true,
+                    durationDays: AD_CAMPAIGN_DURATION_DAYS,
+                    startDay: safeDay,
+                    expiresDay: safeDay + AD_CAMPAIGN_DURATION_DAYS,
+                  }
+                : {
+                    id: `hw-ad-${Date.now()}`,
+                    slot: 'HIGHWAY',
+                    brandName: 'LAGOS BRAND SPOTLIGHT',
+                    tagline: '7-Day Expressway Overhead LED Gantry',
+                    bgColor: '#14532d',
+                    textColor: '#ffffff',
+                    accentColor: '#4ade80',
+                    distanceMarkerMeters: 1500,
+                    isPlayerCampaign: true,
+                    durationDays: AD_CAMPAIGN_DURATION_DAYS,
+                    startDay: safeDay,
+                    expiresDay: safeDay + AD_CAMPAIGN_DURATION_DAYS,
+                  };
     const nextIdx = activeList.length;
     setActiveList((prev) => [...prev, newAd]);
     setSelectedIdx(nextIdx);
+  };
+
+  const handleLoadMallPreset = (preset: BillboardAd) => {
+    if (!currentAd) return;
+    updateCurrentAd({
+      brandName: preset.brandName,
+      tagline: preset.tagline,
+      bgColor: preset.bgColor,
+      textColor: preset.textColor,
+      accentColor: preset.accentColor,
+      imageUrl: '',
+    });
+    setStatusMsg(`Loaded ${preset.brandName} preset (7-day cycle). Click Save & Apply to broadcast!`);
   };
 
   const handleDeleteSlide = (idx: number) => {
@@ -318,36 +422,40 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   const handleSaveAll = () => {
     const norm = (list: BillboardAd[]) =>
       list.map((ad) => (ad.imageUrl ? { ...ad, imageUrl: normalizeAdUrl(ad.imageUrl) } : ad));
+    const nMall = norm(mallAds);
     const nToll = norm(tollAds);
     const nBridge = norm(bridgeWaterAds);
     const nHighway = norm(highwayAds);
     const nBrt = norm(brtAds);
     const nBusStop = norm(busStopAds);
+    setMallAds(nMall);
     setTollAds(nToll);
     setBridgeWaterAds(nBridge);
     setHighwayAds(nHighway);
     setBrtAds(nBrt);
     setBusStopAds(nBusStop);
-    saveTollGateBillboards(nToll);
-    saveBridgeWaterBillboards(nBridge);
-    saveCustomBillboards(nHighway);
-    saveBrtBillboards(nBrt);
-    saveBusStopBillboards(nBusStop);
+    saveMallNetworkBillboards(nMall, safeDay);
+    saveTollGateBillboards(nToll, safeDay);
+    saveBridgeWaterBillboards(nBridge, safeDay);
+    saveCustomBillboards(nHighway, safeDay);
+    saveBrtBillboards(nBrt, safeDay);
+    saveBusStopBillboards(nBusStop, safeDay);
     const msg =
-      'My Ads saved! Toll Gate, 30 Lagoon Pillars, Highway Gantries, BRT Buses & Bus Stop Shelters updated live.';
+      'Ads pushed live for 7 in-game days! Purple Maryland & All Malls, Toll Gate, 3MB Pillars, Highway, BRT & Bus Stops updated.';
     setStatusMsg(msg);
     onSavedNotice?.(msg);
   };
 
   const handleResetDefaults = () => {
-    resetAllBillboardsToDefault();
-    setTollAds(getTollGateBillboards());
-    setBridgeWaterAds(getBridgeWaterBillboards());
-    setHighwayAds(getCustomBillboards());
-    setBrtAds(getBrtBillboards());
-    setBusStopAds(getBusStopBillboards());
+    resetAllBillboardsToDefault(safeDay);
+    setMallAds(getMallNetworkBillboards(safeDay));
+    setTollAds(getTollGateBillboards(safeDay));
+    setBridgeWaterAds(getBridgeWaterBillboards(safeDay));
+    setHighwayAds(getCustomBillboards(safeDay));
+    setBrtAds(getBrtBillboards(safeDay));
+    setBusStopAds(getBusStopBillboards(safeDay));
     setSelectedIdx(0);
-    setStatusMsg('Reset Toll Gate, 3MB Lagoon, Highway, BRT Bus & Bus Stop billboards to Lagos Express defaults.');
+    setStatusMsg('Reset Purple Maryland Malls, Toll Gate, 3MB Lagoon, Highway, BRT & Bus Stop ads to defaults.');
     onSavedNotice?.('Billboards reset to defaults.');
   };
 
@@ -356,19 +464,22 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
       className="fixed inset-0 z-[130] bg-stone-950/95 flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
     >
-      <div className="w-full max-w-2xl bg-stone-900 border-2 border-amber-400/70 rounded-3xl p-4 sm:p-5 shadow-2xl flex flex-col max-h-[92vh] space-y-3.5">
+      <div className="w-full max-w-3xl bg-stone-900 border-2 border-purple-400/70 rounded-3xl p-4 sm:p-5 shadow-2xl flex flex-col max-h-[92vh] space-y-3.5">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/50 flex items-center justify-center shrink-0">
-              <Sparkles className="w-5 h-5 text-amber-300" />
+            <div className="w-11 h-11 rounded-2xl bg-purple-500/20 border border-purple-400/60 flex items-center justify-center shrink-0">
+              <Sparkles className="w-5 h-5 text-purple-300" />
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] font-mono font-bold text-amber-400 uppercase tracking-wider">
-                My Ads App · Lagos Billboard Studio
+              <div className="text-[10px] font-mono font-bold text-purple-300 uppercase tracking-wider flex items-center gap-2 flex-wrap">
+                <span>My Ads Studio · Day {safeDay}</span>
+                <span className="px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30">
+                  7-DAY CAMPAIGNS · NO DB IMAGE BLOAT
+                </span>
               </div>
               <h2 className="text-base sm:text-lg font-black font-['Bungee'] text-white truncate">
-                Place Ads on Billboards
+                Broadcast Live Billboard Ads
               </h2>
             </div>
           </div>
@@ -383,7 +494,29 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
         </div>
 
         {/* Slot Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 shrink-0">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('MALL_NETWORK');
+              setSelectedIdx(0);
+              setStatusMsg(null);
+            }}
+            className={`px-2 py-2 rounded-2xl border text-left transition cursor-pointer ${
+              activeTab === 'MALL_NETWORK'
+                ? 'bg-purple-500/25 border-purple-400 text-white'
+                : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-white'
+            }`}
+          >
+            <div className="text-[11px] font-black flex items-center gap-1">
+              <Building2 className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+              <span className="truncate">Malls LED</span>
+            </div>
+            <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
+              Maryland+8 ({mallAds.length})
+            </div>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -468,7 +601,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
               <span className="truncate">BRT Buses</span>
             </div>
             <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
-              Coach Panels ({brtAds.length})
+              Coach ({brtAds.length})
             </div>
           </button>
 
@@ -479,7 +612,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
               setSelectedIdx(0);
               setStatusMsg(null);
             }}
-            className={`px-2 py-2 rounded-2xl border text-left transition cursor-pointer col-span-2 sm:col-span-1 ${
+            className={`px-2 py-2 rounded-2xl border text-left transition cursor-pointer ${
               activeTab === 'BUS_STOP'
                 ? 'bg-emerald-500/20 border-emerald-400 text-white'
                 : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-white'
@@ -501,7 +634,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
           <div className="sm:col-span-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono uppercase tracking-wider text-stone-400 font-bold">
-                Ad Slides
+                Active 7-Day Slides
               </span>
               <button
                 type="button"
@@ -514,93 +647,113 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              {activeList.map((ad, idx) => (
-                <div
-                  key={ad.id}
-                  onClick={() => setSelectedIdx(idx)}
-                  className={`p-2 rounded-xl border cursor-pointer transition flex items-center justify-between gap-1.5 ${
-                    idx === safeIdx
-                      ? 'bg-stone-800 border-amber-400 text-white'
-                      : 'bg-stone-950 border-stone-800 text-stone-400 hover:border-stone-700'
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold truncate">
-                      {idx + 1}. {ad.brandName || 'Untitled Ad'}
+              {activeList.map((ad, idx) => {
+                const daysLeft = getAdRemainingDays(ad, safeDay);
+                return (
+                  <div
+                    key={ad.id}
+                    onClick={() => setSelectedIdx(idx)}
+                    className={`p-2 rounded-xl border cursor-pointer transition flex items-center justify-between gap-1.5 ${
+                      idx === safeIdx
+                        ? 'bg-stone-800 border-purple-400 text-white'
+                        : 'bg-stone-950 border-stone-800 text-stone-400 hover:border-stone-700'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold truncate">
+                        {idx + 1}. {ad.brandName || 'Untitled Ad'}
+                      </div>
+                      <div className="text-[10px] font-mono text-stone-400 truncate flex items-center gap-1.5">
+                        <span>{ad.imageUrl ? '🖼 Session HD Img' : '🔤 Vector LED'}</span>
+                        <span>· {daysLeft}/{AD_CAMPAIGN_DURATION_DAYS}d</span>
+                      </div>
                     </div>
-                    <div className="text-[10px] font-mono text-stone-400 truncate">
-                      {ad.imageUrl ? '🖼 Custom Image Set' : '🔤 Text Banner'}
-                      {activeTab === 'HIGHWAY' ? ` · ${ad.distanceMarkerMeters}m` : ''}
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleMoveSlide(idx, -1);
+                        }}
+                        className="p-1 text-stone-400 hover:text-white"
+                        title="Move up"
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleMoveSlide(idx, 1);
+                        }}
+                        className="p-1 text-stone-400 hover:text-white"
+                        title="Move down"
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteSlide(idx);
+                        }}
+                        className="p-1 text-rose-400 hover:text-rose-300"
+                        title="Remove slide"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleMoveSlide(idx, -1);
-                      }}
-                      className="p-1 text-stone-400 hover:text-white"
-                      title="Move up"
-                    >
-                      <ArrowUp className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleMoveSlide(idx, 1);
-                      }}
-                      className="p-1 text-stone-400 hover:text-white"
-                      title="Move down"
-                    >
-                      <ArrowDown className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteSlide(idx);
-                      }}
-                      className="p-1 text-rose-400 hover:text-rose-300"
-                      title="Remove slide"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
           {/* Editor & Live Preview */}
           {currentAd && (
             <div className="sm:col-span-8 space-y-3 bg-stone-950 border border-stone-800 rounded-2xl p-3">
-              {/* Recommended Frame Size Guide */}
-              <div className="px-3 py-2 rounded-xl bg-stone-900 border border-amber-400/35 flex flex-wrap items-center justify-between gap-2">
+              {/* Recommended Frame Size Guide + 7-day Badge */}
+              <div className="px-3 py-2 rounded-xl bg-stone-900 border border-purple-400/35 flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-[10px] font-mono font-black text-amber-300 uppercase">
-                    Recommended Frame Size: {currentFrameSpec.recommendedPx}
+                  <div className="text-[10px] font-mono font-black text-purple-300 uppercase">
+                    Sharp LED Spec: {currentFrameSpec.recommendedPx} · {currentFrameSpec.aspectLabel}
                   </div>
                   <div className="text-[10px] text-stone-400 truncate">
-                    {currentFrameSpec.aspectLabel} · {currentFrameSpec.worldSize}
+                    {currentFrameSpec.note}
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-amber-400/15 border border-amber-400/40 text-[10px] font-mono font-bold text-amber-200 shrink-0">
-                  {currentFrameSpec.recommendedPx}
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-mono font-bold text-emerald-300 shrink-0 flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  <span>{getAdRemainingDays(currentAd, safeDay)} / {AD_CAMPAIGN_DURATION_DAYS}d Active</span>
                 </span>
               </div>
+
+              {activeTab === 'MALL_NETWORK' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-mono text-stone-400 mr-1">Presets:</span>
+                  {DEFAULT_MALL_NETWORK_ADS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleLoadMallPreset(preset)}
+                      className="px-2 py-1 rounded-lg bg-stone-900 hover:bg-purple-500/20 border border-stone-700 hover:border-purple-400 text-[10px] font-bold text-stone-200 cursor-pointer"
+                    >
+                      {preset.brandName.split('•')[0].trim()}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Live LED Board Preview */}
               <div
                 className="relative w-full max-h-52 rounded-xl overflow-hidden flex flex-col justify-between p-2 border-2 shadow-inner"
                 style={{
                   aspectRatio: currentFrameSpec.aspectRatioCss,
-                  background: `linear-gradient(135deg, ${currentAd.bgColor || '#1e1b4b'}, #09090b)`,
-                  borderColor: currentAd.accentColor || '#facc15',
+                  background: `linear-gradient(135deg, ${currentAd.bgColor || '#111317'}, #09090b)`,
+                  borderColor: currentAd.accentColor || '#a855f7',
                   boxShadow:
-                    activeTab === 'TOLL_GATE' && currentAd.showLights !== false
-                      ? `0 0 22px ${currentAd.accentColor || '#facc15'}55`
+                    currentAd.showLights !== false
+                      ? `0 0 22px ${currentAd.accentColor || '#a855f7'}44`
                       : undefined,
                 }}
               >
@@ -619,41 +772,51 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                       />
                     </div>
                     {currentAd.brandName?.trim() && (
-                      <div className="shrink-0 bg-stone-950/90 px-2.5 py-1 rounded-lg border border-white/10">
+                      <div className="shrink-0 bg-stone-950/90 px-2.5 py-1 rounded-lg border border-white/10 flex items-center justify-between gap-2">
                         <div
                           className="text-xs font-black font-['Bungee'] truncate"
                           style={{ color: currentAd.accentColor || '#facc15' }}
                         >
                           {currentAd.brandName}
                         </div>
+                        <span className="text-[9px] font-mono text-emerald-300 shrink-0">
+                          {getAdRemainingDays(currentAd, safeDay)}d left
+                        </span>
                       </div>
                     )}
                   </div>
                 ) : (
                   <>
-                    <span
-                      className="inline-block self-start px-2 py-0.5 rounded text-[9px] font-black font-mono text-stone-950"
-                      style={{ backgroundColor: currentAd.accentColor || '#facc15' }}
-                    >
-                      {activeTab === 'TOLL_GATE'
-                        ? 'LEKKI TOLL LED PILLAR'
-                        : activeTab === 'BRIDGE_WATER'
-                        ? '3MB LAGOON BILLBOARD'
-                        : activeTab === 'BRT'
-                        ? 'LAGOS BRT LIVE WRAP'
-                        : activeTab === 'BUS_STOP'
-                        ? 'BUS STOP SHELTER MUPI'
-                        : 'HIGHWAY LED GANTRY'}
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="inline-block px-2 py-0.5 rounded text-[9px] font-black font-mono text-stone-950"
+                        style={{ backgroundColor: currentAd.accentColor || '#a855f7' }}
+                      >
+                        {activeTab === 'MALL_NETWORK'
+                          ? 'PURPLE MARYLAND • ALL MALLS LED'
+                          : activeTab === 'TOLL_GATE'
+                            ? 'LEKKI TOLL LED PILLAR'
+                            : activeTab === 'BRIDGE_WATER'
+                              ? '3MB LAGOON BILLBOARD'
+                              : activeTab === 'BRT'
+                                ? 'LAGOS BRT LIVE WRAP'
+                                : activeTab === 'BUS_STOP'
+                                  ? 'BUS STOP SHELTER MUPI'
+                                  : 'HIGHWAY LED GANTRY'}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-black/60 text-[9px] font-mono text-stone-200">
+                        {getAdRemainingDays(currentAd, safeDay)}/{AD_CAMPAIGN_DURATION_DAYS} DAYS
+                      </span>
+                    </div>
                     <div>
                       <div className="text-sm font-black font-['Bungee'] text-white truncate">
                         {currentAd.brandName || 'ADVERTISE HERE'}
                       </div>
                       <div
                         className="text-[11px] font-semibold truncate"
-                        style={{ color: currentAd.accentColor || '#facc15' }}
+                        style={{ color: currentAd.accentColor || '#a855f7' }}
                       >
-                        {currentAd.tagline || 'Upload image or paste URL below'}
+                        {currentAd.tagline || 'Upload HD banner or paste external image URL below'}
                       </div>
                     </div>
                   </>
@@ -676,7 +839,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                     className="flex-1 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Upload Image ({currentFrameSpec.recommendedPx})</span>
+                    <span>Upload HD Image ({currentFrameSpec.recommendedPx})</span>
                   </button>
                   {currentAd.imageUrl && (
                     <button
@@ -692,25 +855,21 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                 <div>
                   <label className="text-[10px] font-mono text-stone-400 uppercase flex items-center gap-1 mb-1">
                     <Link2 className="w-3 h-3" />
-                    <span>Or Image / Website Link (https://...)</span>
+                    <span>Or Image Link (https://... · uploaded files stay live in RAM, never saved to DB)</span>
                   </label>
                   <input
                     type="text"
-                    value={
-                      currentAd.imageUrl?.startsWith('data:') || currentAd.imageUrl?.startsWith('idb:')
-                        ? ''
-                        : currentAd.imageUrl || ''
-                    }
+                    value={isNonPersistentImageRef(currentAd.imageUrl) ? '' : currentAd.imageUrl || ''}
                     placeholder={
-                      currentAd.imageUrl?.startsWith('data:') || currentAd.imageUrl?.startsWith('idb:')
-                        ? 'Uploaded local image active (paste link to replace)'
-                        : 'https://example.com/banner.jpg or website URL'
+                      isNonPersistentImageRef(currentAd.imageUrl)
+                        ? 'Session HD image active on 3D billboards (not saved to DB)'
+                        : 'https://example.com/banner.jpg'
                     }
                     onChange={(e) => {
                       setPreviewUseProxy(false);
                       updateCurrentAd({ imageUrl: e.target.value });
                     }}
-                    className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-amber-400"
+                    className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-purple-400"
                   />
                 </div>
               </div>
@@ -725,8 +884,8 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                     type="text"
                     value={currentAd.brandName}
                     onChange={(e) => updateCurrentAd({ brandName: e.target.value })}
-                    placeholder="e.g. CLUB MUILOX VIP"
-                    className="w-full px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-amber-400"
+                    placeholder="e.g. PURPLE MARYLAND VIP"
+                    className="w-full px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-purple-400"
                   />
                 </div>
                 <div>
@@ -744,7 +903,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                           distanceMarkerMeters: Math.max(80, Number(e.target.value) || 450),
                         })
                       }
-                      className="w-full px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-amber-400"
+                      className="w-full px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-purple-400"
                     />
                   ) : (
                     <input
@@ -752,7 +911,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                       value={currentAd.tagline}
                       onChange={(e) => updateCurrentAd({ tagline: e.target.value })}
                       placeholder="Subtitle text"
-                      className="w-full px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-amber-400"
+                      className="w-full px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white focus:outline-none focus:border-purple-400"
                     />
                   )}
                 </div>
@@ -788,7 +947,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                     />
                   ))}
                 </div>
-                {activeTab === 'TOLL_GATE' && (
+                {(activeTab === 'TOLL_GATE' || activeTab === 'MALL_NETWORK') && (
                   <button
                     type="button"
                     onClick={() =>
@@ -796,7 +955,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                     }
                     className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-bold cursor-pointer ${
                       currentAd.showLights !== false
-                        ? 'bg-fuchsia-500/20 border-fuchsia-400 text-fuchsia-200'
+                        ? 'bg-purple-500/20 border-purple-400 text-purple-200'
                         : 'bg-stone-900 border-stone-700 text-stone-400'
                     }`}
                   >
@@ -835,7 +994,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
             <button
               type="button"
               onClick={handleSaveAll}
-              className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-black font-['Bungee'] text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
             >
               <Check className="w-4 h-4" />
               <span>Save &amp; Apply</span>

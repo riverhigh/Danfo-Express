@@ -84,6 +84,7 @@ import { SplashLoadingScreen } from './components/SplashLoadingScreen';
 import { HOME_FURNITURE_CATALOG } from './game/furnitureCatalog';
 import type { BankingHallMode } from './components/BankBuilding2D';
 import type { StoryCutsceneMode } from './components/StoryIntroCutscene';
+import { evaluateBillboardCampaignsForDay } from './game/billboards';
 
 const ThreeDrivingSimulator = lazy(() =>
   import('./components/ThreeDrivingSimulator').then((m) => ({ default: m.ThreeDrivingSimulator }))
@@ -902,8 +903,26 @@ export default function App() {
       let dealerUnitsSoldTotal = 0;
       const arrivingShips: ImportOrderRecord[] = [];
 
+      let nextStreetCred = saveData.streetCred ?? 0;
+      let adCampaignSettlement: ReturnType<typeof evaluateBillboardCampaignsForDay> | null = null;
       const arrivingExports: ExportShipmentRecord[] = [];
       if (didRollDay) {
+        adCampaignSettlement = evaluateBillboardCampaignsForDay(nextDayNumber);
+        if (adCampaignSettlement.dailyPayoutNaira > 0) {
+          rolloverBank += adCampaignSettlement.dailyPayoutNaira;
+          rolloverLogs.push({
+            id: `fin-ads-${Date.now()}`,
+            title: `7-Day Billboard & Mall LED Ad Revenue (${adCampaignSettlement.activeCustomCount} active)`,
+            amount: adCampaignSettlement.dailyPayoutNaira,
+            kind: 'CREDIT',
+            category: 'BUSINESS',
+            time: nextClock,
+            dayNumber: nextDayNumber,
+          });
+        }
+        if (adCampaignSettlement.dailyCred > 0) {
+          nextStreetCred += adCampaignSettlement.dailyCred;
+        }
         const bizIncome = (saveData.ownedBusinesses || []).reduce((sum, b) => sum + (b.dailyIncomeNaira || 0), 0);
         const commIncome = updatedCommercial.reduce((sum, p) => sum + (p.dailyIncomeNaira || 0), 0);
         const exportPassive = (saveData.ownedExportBusinesses || []).reduce(
@@ -1024,6 +1043,7 @@ export default function App() {
               dailyTicketPaid: false,
               dailyTicketPaidDay: 0,
               bankBalanceNaira: rolloverBank,
+              streetCred: nextStreetCred,
               rentedCommercial: updatedCommercial,
               bookedHotel: nextBookedHotel,
               streetHeat: nextStreetHeat,
@@ -1049,10 +1069,21 @@ export default function App() {
               dailyTicketPaid: false,
               dailyTicketPaidDay: 0,
               bankBalanceNaira: rolloverBank,
+              streetCred: nextStreetCred,
               ...(nextFinanceLogs ? { financeLogs: nextFinanceLogs } : {}),
             }
           : {}),
       }));
+      if (adCampaignSettlement && adCampaignSettlement.dailyPayoutNaira > 0) {
+        addFeedMessage(
+          `📺 MY ADS PAYOUT: +₦${adCampaignSettlement.dailyPayoutNaira.toLocaleString()} & +${adCampaignSettlement.dailyCred} Cred from ${adCampaignSettlement.activeCustomCount} active 7-day campaign(s)!`
+        );
+      }
+      if (adCampaignSettlement && adCampaignSettlement.expiredBrands.length > 0) {
+        addFeedMessage(
+          `⏳ 7-DAY AD CAMPAIGN ENDED: ${adCampaignSettlement.expiredBrands.join(', ')} completed its 7-day Lagos run.`
+        );
+      }
       if (passiveDailyIncome > 0) {
         addFeedMessage(`🏢 PASSIVE INCOME: +₦${passiveDailyIncome.toLocaleString()} credited to Bank from your businesses & shops/offices!`);
       }
@@ -1497,6 +1528,21 @@ export default function App() {
     const nextStreetHeat = Math.max(0, (saveData.streetHeat ?? 0) - 5);
     const arrivingShips = (saveData.importOrders || []).filter((o) => !o.cleared && o.arrivalDay === nextDay);
 
+    const adCampaignSettlement = evaluateBillboardCampaignsForDay(nextDay);
+    if (adCampaignSettlement.dailyPayoutNaira > 0) {
+      adjustedBank += adCampaignSettlement.dailyPayoutNaira;
+      extraLogs.push({
+        id: `fin-ads-eod-${Date.now()}`,
+        title: `7-Day Billboard & Mall LED Ad Revenue (${adCampaignSettlement.activeCustomCount} active)`,
+        amount: adCampaignSettlement.dailyPayoutNaira,
+        kind: 'CREDIT',
+        category: 'BUSINESS',
+        time: gameState.shiftClockDisplay || '08:00 AM',
+        dayNumber: nextDay,
+      });
+    }
+    const nextStreetCredEod = (saveData.streetCred || 0) + (adCampaignSettlement.dailyCred || 0);
+
     const nextLogs: FinanceLogEntry[] = [
       ...extraLogs,
       ...(depositAmount > 0
@@ -1521,6 +1567,7 @@ export default function App() {
     updateSave({
       walletNaira: nextWallet,
       bankBalanceNaira: adjustedBank,
+      streetCred: nextStreetCredEod,
       needsEndOfDayDeposit: false,
       hasDepositedToBank: Boolean(saveData.hasDepositedToBank) || depositAmount > 0,
       dayNumber: nextDay,
@@ -1541,6 +1588,7 @@ export default function App() {
       ...prev,
       walletNaira: nextWallet,
       bankBalanceNaira: adjustedBank,
+      streetCred: nextStreetCredEod,
       needsEndOfDayDeposit: false,
       dayNumber: nextDay,
       dailyTicketPaid: false,
@@ -1558,6 +1606,16 @@ export default function App() {
         ? `🏛️ END-OF-DAY DEPOSIT: Banked ₦${depositAmount.toLocaleString()} (kept ₦5,000 change float)! Ready for ${formatGameDate(nextDay, 'full')}.`
         : `✅ END-OF-DAY CLEARANCE: Pocket float balanced. Ready for ${formatGameDate(nextDay, 'full')}.`
     );
+    if (adCampaignSettlement.dailyPayoutNaira > 0) {
+      addFeedMessage(
+        `📺 MY ADS PAYOUT: +₦${adCampaignSettlement.dailyPayoutNaira.toLocaleString()} & +${adCampaignSettlement.dailyCred} Cred from ${adCampaignSettlement.activeCustomCount} active 7-day campaign(s)!`
+      );
+    }
+    if (adCampaignSettlement.expiredBrands.length > 0) {
+      addFeedMessage(
+        `⏳ 7-DAY AD CAMPAIGN ENDED: ${adCampaignSettlement.expiredBrands.join(', ')} completed its 7-day Lagos run.`
+      );
+    }
     if (passiveDailyIncome > 0) {
       addFeedMessage(`🏢 PASSIVE INCOME: +₦${passiveDailyIncome.toLocaleString()} credited to Bank from your businesses & shops/offices!`);
     }
