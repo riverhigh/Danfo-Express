@@ -3764,6 +3764,346 @@ export function getBusStopByUid(uid?: string | null): JunctionStop | null {
   return DEFAULT_JUNCTIONS.find((j) => j.uid === uid) || null;
 }
 
+export interface WorkSpawnBusStop {
+  uid: string;
+  name: string;
+  shortName: string;
+  corridor: 'MAINLAND' | 'ISLAND';
+  district: string;
+  anchorZ: number;
+  isCms?: boolean;
+}
+
+/**
+ * Strictly 5 starting work spawn bus stops:
+ * - Max 3 on the Mainland (Ikeja Central, Oshodi, Ojuelegba)
+ * - Max 2 on the Island including CMS (CMS Marina Cathedral & Terminal, Lekki Phase 1 Toll Gate)
+ */
+export const WORK_SPAWN_BUS_STOPS: WorkSpawnBusStop[] = [
+  {
+    uid: 'bustop-00-motor-park-terminal',
+    name: 'Ikeja Central Motor Park',
+    shortName: 'Ikeja Central',
+    corridor: 'MAINLAND',
+    district: 'Ikeja / Agege Motor Rd • Mainland North',
+    anchorZ: 0,
+  },
+  {
+    uid: 'bustop-10-oshodi',
+    name: 'Oshodi Underbridge Terminal',
+    shortName: 'Oshodi',
+    corridor: 'MAINLAND',
+    district: 'Oshodi Interchange • Mainland Central',
+    anchorZ: 1900,
+  },
+  {
+    uid: 'bustop-18-ojuelegba',
+    name: 'Ojuelegba Underbridge',
+    shortName: 'Ojuelegba',
+    corridor: 'MAINLAND',
+    district: 'Funsho Williams / Surulere • Mainland South',
+    anchorZ: 4350,
+  },
+  {
+    uid: 'bustop-20-costain-cms',
+    name: 'CMS / Marina Cathedral & Terminal',
+    shortName: 'CMS Marina',
+    corridor: 'ISLAND',
+    district: 'Marina Waterfront & Overpass • Lagos Island',
+    anchorZ: 5830,
+    isCms: true,
+  },
+  {
+    uid: 'bustop-isl-lekki-toll',
+    name: 'Lekki Phase 1 Toll Gate',
+    shortName: 'Lekki Toll',
+    corridor: 'ISLAND',
+    district: 'Admiralty Circle Toll • Victoria / Lekki Island',
+    anchorZ: 7560,
+  },
+];
+
+export function isAllowedWorkSpawnStopUid(uid?: string | null): boolean {
+  if (!uid) return false;
+  return WORK_SPAWN_BUS_STOPS.some((s) => s.uid === uid);
+}
+
+export function getWorkSpawnStopOrDefault(uid?: string | null): WorkSpawnBusStop {
+  if (uid) {
+    const found = WORK_SPAWN_BUS_STOPS.find((s) => s.uid === uid);
+    if (found) return found;
+  }
+  return WORK_SPAWN_BUS_STOPS[0];
+}
+
+// ==========================================
+// LAGOS BLUE LINE ELEVATED RAIL BRIDGE & STATIONS
+// ==========================================
+export interface BlueLineStation {
+  id: string;
+  name: string;
+  shortName: string;
+  stopUid: string;
+  stopName: string;
+  corridor: 'MAINLAND' | 'ISLAND';
+  z: number;
+  trackX: number;
+  kioskX: number;
+  kioskZ: number;
+  fareNaira: number;
+}
+
+export function getBlueTrainTrackX(z: number): number {
+  if (z <= 1940) return -29;
+  if (z < 2260) {
+    const t = Math.max(0, Math.min(1, (z - 1940) / 320));
+    const s = t * t * (3 - 2 * t);
+    return -29 + (38 - -29) * s;
+  }
+  // Opposite (-X) side of Third Mainland Bridge (61..115) & opposite the 30 East Water Billboards (154..167)
+  if (z <= 5520) return 38;
+  if (z < 5810) {
+    const t = Math.max(0, Math.min(1, (z - 5520) / 290));
+    const s = t * t * (3 - 2 * t);
+    return 38 + (112 - 38) * s;
+  }
+  if (z <= 5860) return 112;
+  if (z < 6140) {
+    const t = Math.max(0, Math.min(1, (z - 5860) / 280));
+    const s = t * t * (3 - 2 * t);
+    return 112 + (62 - 112) * s;
+  }
+  return 62;
+}
+
+export const BLUE_LINE_STATIONS: BlueLineStation[] = [
+  {
+    id: 'blue-ikeja',
+    name: 'Ikeja Central Blue Line Station',
+    shortName: 'Ikeja Rail',
+    stopUid: 'bustop-00-motor-park-terminal',
+    stopName: 'Ikeja Central Motor Park',
+    corridor: 'MAINLAND',
+    z: 35,
+    trackX: -29,
+    kioskX: -24.5,
+    kioskZ: 35,
+    fareNaira: 500,
+  },
+  {
+    id: 'blue-oshodi',
+    name: 'Oshodi Rail Interchange Station',
+    shortName: 'Oshodi Rail',
+    stopUid: 'bustop-10-oshodi',
+    stopName: 'Oshodi Underbridge Terminal',
+    corridor: 'MAINLAND',
+    z: 1882,
+    trackX: -29,
+    kioskX: -24.5,
+    kioskZ: 1882,
+    fareNaira: 500,
+  },
+  {
+    id: 'blue-ojuelegba',
+    name: 'Ojuelegba Lagoon Viaduct Station',
+    shortName: 'Ojuelegba Rail',
+    stopUid: 'bustop-18-ojuelegba',
+    stopName: 'Ojuelegba Underbridge',
+    corridor: 'MAINLAND',
+    z: 4350,
+    trackX: 38,
+    kioskX: 25.5,
+    kioskZ: 4326,
+    fareNaira: 600,
+  },
+  {
+    id: 'blue-cms',
+    name: 'CMS / Marina Blue Line Terminus',
+    shortName: 'CMS Marina Rail',
+    stopUid: 'bustop-20-costain-cms',
+    stopName: 'CMS / Marina Cathedral & Terminal',
+    corridor: 'ISLAND',
+    z: 5830,
+    trackX: 112,
+    kioskX: 116.5,
+    kioskZ: 5830,
+    fareNaira: 800,
+  },
+  {
+    id: 'blue-lekki',
+    name: 'Lekki Phase 1 / VI Blue Station',
+    shortName: 'Lekki Toll Rail',
+    stopUid: 'bustop-isl-lekki-toll',
+    stopName: 'Lekki Phase 1 Toll Gate',
+    corridor: 'ISLAND',
+    z: 7510,
+    trackX: 62,
+    kioskX: 69.5,
+    kioskZ: 7510,
+    fareNaira: 1000,
+  },
+];
+
+export function getBlueLineStationById(id?: string | null): BlueLineStation | null {
+  if (!id) return null;
+  return BLUE_LINE_STATIONS.find((s) => s.id === id) || null;
+}
+
+// ==========================================
+// 10 EYE-FITNESS 3D GYMS ACROSS LAGOS MAP
+// ==========================================
+export interface EyeFitnessGymSpec {
+  id: string;
+  name: string;
+  shortName: string;
+  district: string;
+  corridor: 'MAINLAND' | 'ISLAND';
+  x: number;
+  z: number;
+  roadCenterX: number;
+  side: 'LEFT' | 'RIGHT';
+  accentColor: string;
+  membershipFeeNaira: number;
+}
+
+export const EYE_FITNESS_GYMS: EyeFitnessGymSpec[] = [
+  {
+    id: 'eye-gym-ikeja',
+    name: 'Eye-Fitness Gym • Ikeja GRA',
+    shortName: 'Eye-Fitness Ikeja',
+    district: 'Ikeja Along / GRA • Mainland',
+    corridor: 'MAINLAND',
+    x: 35.5,
+    z: 185,
+    roadCenterX: 0,
+    side: 'LEFT',
+    accentColor: '#22d3ee',
+    membershipFeeNaira: 500,
+  },
+  {
+    id: 'eye-gym-maryland',
+    name: 'Eye-Fitness Gym • Maryland Mall',
+    shortName: 'Eye-Fitness Maryland',
+    district: 'Maryland / Idiroko • Mainland',
+    corridor: 'MAINLAND',
+    x: 35.5,
+    z: 475,
+    roadCenterX: 0,
+    side: 'LEFT',
+    accentColor: '#38bdf8',
+    membershipFeeNaira: 500,
+  },
+  {
+    id: 'eye-gym-anthony',
+    name: 'Eye-Fitness Gym • Anthony Village',
+    shortName: 'Eye-Fitness Anthony',
+    district: 'Anthony / Opebi Link • Mainland',
+    corridor: 'MAINLAND',
+    x: -35.5,
+    z: 745,
+    roadCenterX: 0,
+    side: 'RIGHT',
+    accentColor: '#10b981',
+    membershipFeeNaira: 500,
+  },
+  {
+    id: 'eye-gym-ladipo',
+    name: 'Eye-Fitness Gym • Palm Grove',
+    shortName: 'Eye-Fitness Palm Grove',
+    district: 'Mushin / Palm Grove • Mainland',
+    corridor: 'MAINLAND',
+    x: 35.5,
+    z: 1350,
+    roadCenterX: 0,
+    side: 'LEFT',
+    accentColor: '#f59e0b',
+    membershipFeeNaira: 500,
+  },
+  {
+    id: 'eye-gym-yaba',
+    name: 'Eye-Fitness Gym • Yaba Sabo',
+    shortName: 'Eye-Fitness Yaba',
+    district: 'Fadeyi / Yaba Tech • Mainland',
+    corridor: 'MAINLAND',
+    x: -35.5,
+    z: 3120,
+    roadCenterX: 0,
+    side: 'RIGHT',
+    accentColor: '#06b6d4',
+    membershipFeeNaira: 600,
+  },
+  {
+    id: 'eye-gym-surulere',
+    name: 'Eye-Fitness Gym • Surulere Stadium',
+    shortName: 'Eye-Fitness Surulere',
+    district: 'National Stadium / Costain • Mainland',
+    corridor: 'MAINLAND',
+    x: -35.5,
+    z: 4090,
+    roadCenterX: 0,
+    side: 'RIGHT',
+    accentColor: '#eab308',
+    membershipFeeNaira: 600,
+  },
+  {
+    id: 'eye-gym-vi',
+    name: 'Eye-Fitness Gym • Victoria Island',
+    shortName: 'Eye-Fitness VI',
+    district: 'Adeola Odeku / VI • Island',
+    corridor: 'ISLAND',
+    x: 62.5,
+    z: 6395,
+    roadCenterX: 88,
+    side: 'RIGHT',
+    accentColor: '#0ea5e9',
+    membershipFeeNaira: 1000,
+  },
+  {
+    id: 'eye-gym-ikoyi',
+    name: 'Eye-Fitness Gym • Ikoyi Link',
+    shortName: 'Eye-Fitness Ikoyi',
+    district: 'Bourdillon / Oniru • Island',
+    corridor: 'ISLAND',
+    x: 115.5,
+    z: 6895,
+    roadCenterX: 88,
+    side: 'LEFT',
+    accentColor: '#a855f7',
+    membershipFeeNaira: 1000,
+  },
+  {
+    id: 'eye-gym-lekki',
+    name: 'Eye-Fitness Gym • Lekki Phase 1',
+    shortName: 'Eye-Fitness Lekki Ph 1',
+    district: 'Admiralty Way / Lekki • Island',
+    corridor: 'ISLAND',
+    x: 62.5,
+    z: 7745,
+    roadCenterX: 88,
+    side: 'RIGHT',
+    accentColor: '#ec4899',
+    membershipFeeNaira: 1000,
+  },
+  {
+    id: 'eye-gym-chevron',
+    name: 'Eye-Fitness Gym • Chevron Ajah',
+    shortName: 'Eye-Fitness Chevron',
+    district: 'Igbo Efon / Chevron • Island',
+    corridor: 'ISLAND',
+    x: 115.5,
+    z: 8655,
+    roadCenterX: 88,
+    side: 'LEFT',
+    accentColor: '#14b8a6',
+    membershipFeeNaira: 1000,
+  },
+];
+
+export function getEyeFitnessGymById(id?: string | null): EyeFitnessGymSpec | null {
+  if (!id) return null;
+  return EYE_FITNESS_GYMS.find((g) => g.id === id) || null;
+}
+
 export function getBusStopSpawnCoords(stop: JunctionStop): {
   x: number;
   z: number;

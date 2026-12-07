@@ -67,9 +67,9 @@ import {
   REPAIR_KIT_ITEM_ID,
   SAFEHOUSE_TUTORIAL_METERS,
   evaluateFuelPricesForDay,
-  MOTOR_PARK_SPAWN_LOCATIONS,
+  WORK_SPAWN_BUS_STOPS,
+  getWorkSpawnStopOrDefault,
   getMotorParkById,
-  getParkSpawnCoords,
   getBusStopByUid,
   getBusStopSpawnCoords,
   isIslandLocationStop,
@@ -314,9 +314,8 @@ export default function App() {
   const [startMenuScreen, setStartMenuScreen] = useState<'HOME' | 'LOAD_SLOTS' | 'NEW_SLOT_PICKER'>('HOME');
   const [showPwaModal, setShowPwaModal] = useState<boolean>(false);
   const [selectedTripMode, setSelectedTripMode] = useState<TripTimeMode>('DAY');
-  const [selectedSpawnParkId, setSelectedSpawnParkId] = useState<string>('ikeja-central');
+  const [selectedSpawnStopUid, setSelectedSpawnStopUid] = useState<string>('bustop-00-motor-park-terminal');
   const [showHomeSpawnStopModal, setShowHomeSpawnStopModal] = useState<boolean>(false);
-  const [homeSpawnStopQuery, setHomeSpawnStopQuery] = useState<string>('');
   const [homeSpawnCorridorFilter, setHomeSpawnCorridorFilter] = useState<'ALL' | 'MAINLAND' | 'ISLAND'>('ALL');
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
@@ -551,6 +550,7 @@ export default function App() {
         hygiene: 100,
         bladder: 100,
       },
+      fitnessStats: saveData.fitnessStats || { strength: 15, stamina: 15, speed: 15 },
       hustleMeter: 40,
       comboMultiplier: 1,
       comboStreak: 0,
@@ -751,6 +751,7 @@ export default function App() {
         streetCred: loaded.streetCred,
         boostCanisters: loaded.boostCanisters ?? 2,
         needs: loaded.needs || prev.needs,
+        fitnessStats: loaded.fitnessStats || prev.fitnessStats || { strength: 15, stamina: 15, speed: 15 },
         inventory: [
           ...prev.inventory.filter((i) => i.id !== REPAIR_KIT_ITEM_ID),
           ...((loaded.repairKits ?? 0) > 0
@@ -3022,27 +3023,19 @@ export default function App() {
       updateSave({ fuelStationPrices: priceMap, nextFuelPriceChangeDay: fuelEval.nextChangeDay });
     }
 
-    const chosenStop =
-      !isMultiplayerConvoy && !isKeke && overrideSpawnStopUid
-        ? getBusStopByUid(overrideSpawnStopUid)
-        : null;
-    const spawnPark =
-      isMultiplayerConvoy || isKeke
-        ? getMotorParkById('ikeja-central')
-        : getMotorParkById(selectedSpawnParkId);
-    const spawnCoords = chosenStop
-      ? getBusStopSpawnCoords(chosenStop)
-      : getParkSpawnCoords(spawnPark);
+    const requestedStop = isMultiplayerConvoy
+      ? WORK_SPAWN_BUS_STOPS[0]
+      : getWorkSpawnStopOrDefault(overrideSpawnStopUid || selectedSpawnStopUid);
+    const chosenStop = getBusStopByUid(requestedStop.uid) || junctions[0];
+    const spawnCoords = getBusStopSpawnCoords(chosenStop);
     const spawnDistMeters =
-      isMultiplayerConvoy ||
-      isKeke ||
-      (chosenStop ? chosenStop.uid === 'bustop-00-motor-park-terminal' : spawnPark.id === 'ikeja-central')
+      isMultiplayerConvoy || requestedStop.uid === 'bustop-00-motor-park-terminal'
         ? 0
         : Math.round(spawnCoords.z);
-    const targetStopUid = chosenStop ? chosenStop.uid : spawnPark.nearestStopUid;
+    const targetStopUid = chosenStop.uid;
     const matchedStopIdx = junctions.findIndex((j: { uid: string }) => j.uid === targetStopUid);
     const spawnJunctionIdx = matchedStopIdx >= 0 ? matchedStopIdx : 0;
-    const spawnLabel = chosenStop ? `${chosenStop.name} Bus Stop` : spawnPark.name;
+    const spawnLabel = requestedStop.name;
 
     setGameState((prev) => ({
       ...prev,
@@ -3072,8 +3065,8 @@ export default function App() {
       tutorialSafehouse: isMultiplayerConvoy
         ? { active: false, targetMeters: SAFEHOUSE_TUTORIAL_METERS, completed: true }
         : prev.tutorialSafehouse,
-      selectedSpawnParkId: chosenStop ? undefined : spawnPark.id,
-      selectedSpawnStopUid: chosenStop ? chosenStop.uid : undefined,
+      selectedSpawnParkId: undefined,
+      selectedSpawnStopUid: chosenStop.uid,
       distanceTraveledMeters: spawnDistMeters,
       targetDistanceMeters: 5800,
       junctions: junctions,
@@ -3113,13 +3106,7 @@ export default function App() {
       );
       return;
     }
-    if (selectedBusId === 'KEKE_NAPEP') {
-      setIsHome2DOpen(false);
-      addFeedMessage('🛺 Keke Napep spawns at Ikeja Central Park only — upgrade to a bus to start from any Lagos bus stop!');
-      handleStartShift(false);
-      return;
-    }
-    setHomeSpawnStopQuery('');
+    setHomeSpawnCorridorFilter('ALL');
     setShowHomeSpawnStopModal(true);
   };
 
@@ -4786,11 +4773,14 @@ export default function App() {
 
   const handleRepairAccidentPart = useCallback(
     (partId: string, costNaira: number) => {
-      if (walletNaira < costNaira) {
-        addFeedMessage(`⚠️ Need ₦${costNaira.toLocaleString()} cash for that replacement part!`);
+      const safeCost = Number.isFinite(costNaira) ? Math.max(0, Math.round(costNaira)) : 0;
+      const safeWallet = Number.isFinite(walletNaira) ? walletNaira : 0;
+      if (safeWallet < safeCost) {
+        addFeedMessage(`⚠️ Need ₦${safeCost.toLocaleString()} cash for that replacement part!`);
         return;
       }
       const busId = saveData.selectedBusId || 'KEKE_NAPEP';
+      const maxDur = BUS_PRESETS[busId]?.durability ?? 100;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const maintMap = { ...(saveData.vehicleMaintenance || {}) };
       const cur = maintMap[busId] || {
@@ -4801,40 +4791,51 @@ export default function App() {
         isAccidented: true,
         damagedParts: [],
       };
-      const remainingParts = (cur.damagedParts || []).filter((p) => p !== partId);
-      const nextWallet = walletNaira - costNaira;
+      const curEngineHealth = Number.isFinite(cur.engineHealth) ? cur.engineHealth : 80;
+      const remainingParts = (Array.isArray(cur.damagedParts) ? cur.damagedParts : []).filter((p) => p !== partId);
+      const nextWallet = Math.max(0, safeWallet - safeCost);
       maintMap[busId] = {
         ...cur,
         damagedParts: remainingParts,
         isAccidented: remainingParts.length > 0,
-        engineHealth: remainingParts.length === 0 ? Math.max(cur.engineHealth, 92) : Math.min(100, cur.engineHealth + 8),
+        engineHealth: remainingParts.length === 0 ? Math.max(curEngineHealth, 92) : Math.min(100, curEngineHealth + 8),
       };
+      const nextDurability =
+        remainingParts.length === 0
+          ? maxDur
+          : Math.min(maxDur, (Number.isFinite(saveData.busDurability) ? saveData.busDurability! : 75) + 10);
       updateSave({
         walletNaira: nextWallet,
+        busDurability: nextDurability,
         vehicleMaintenance: maintMap,
       });
-      setGameState((prev) => ({
-        ...prev,
-        walletNaira: nextWallet,
-        bus: {
-          ...prev.bus,
-          durability: remainingParts.length === 0 ? 100 : Math.min(100, prev.bus.durability + 10),
-        },
-      }));
-      soundEngine.playUpgradeChime();
+      setGameState((prev) => {
+        const curDur = Number.isFinite(prev.bus?.durability) ? prev.bus.durability : 75;
+        return {
+          ...prev,
+          walletNaira: nextWallet,
+          bus: {
+            ...prev.bus,
+            durability: remainingParts.length === 0 ? maxDur : Math.min(maxDur, curDur + 10),
+          },
+        };
+      });
+      try { soundEngine.playUpgradeChime(); } catch {}
       addFeedMessage(
         remainingParts.length === 0
           ? '✅ SALVAGE RESTORED: All damaged accident parts replaced — vehicle is clean!'
-          : `🔧 Installed ${partId} (-₦${costNaira.toLocaleString()}) · ${remainingParts.length} damaged part(s) remaining.`
+          : `🔧 Installed ${partId} (-₦${safeCost.toLocaleString()}) · ${remainingParts.length} damaged part(s) remaining.`
       );
     },
-    [walletNaira, saveData.selectedBusId, saveData.dayNumber, saveData.vehicleMaintenance, gameState.dayNumber, updateSave, addFeedMessage]
+    [walletNaira, saveData.selectedBusId, saveData.dayNumber, saveData.vehicleMaintenance, saveData.busDurability, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
   const handleRepairAC = useCallback(
     (costNaira: number) => {
-      if (walletNaira < costNaira) {
-        addFeedMessage(`⚠️ Need ₦${costNaira.toLocaleString()} cash to repair AC compressor!`);
+      const safeCost = Number.isFinite(costNaira) ? Math.max(0, Math.round(costNaira)) : 0;
+      const safeWallet = Number.isFinite(walletNaira) ? walletNaira : 0;
+      if (safeWallet < safeCost) {
+        addFeedMessage(`⚠️ Need ₦${safeCost.toLocaleString()} cash to repair AC compressor!`);
         return;
       }
       const busId = saveData.selectedBusId || 'KEKE_NAPEP';
@@ -4848,21 +4849,23 @@ export default function App() {
         isAccidented: false,
         damagedParts: [],
       };
-      const nextWallet = walletNaira - costNaira;
+      const nextWallet = Math.max(0, safeWallet - safeCost);
       maintMap[busId] = { ...cur, acWorking: true };
       updateSave({ walletNaira: nextWallet, vehicleMaintenance: maintMap });
       setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
       setAcActive(true);
-      soundEngine.playUpgradeChime();
-      addFeedMessage(`❄️ AC FIXED (-₦${costNaira.toLocaleString()}): Chilling compressor restored for OutDrive / OutDrive X!`);
+      try { soundEngine.playUpgradeChime(); } catch {}
+      addFeedMessage(`❄️ AC FIXED (-₦${safeCost.toLocaleString()}): Chilling compressor restored for OutDrive / OutDrive X!`);
     },
     [walletNaira, saveData.selectedBusId, saveData.dayNumber, saveData.vehicleMaintenance, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
   const handleMonthlyEngineService = useCallback(
     (costNaira: number) => {
-      if (walletNaira < costNaira) {
-        addFeedMessage(`⚠️ Need ₦${costNaira.toLocaleString()} cash for monthly oil & filter service!`);
+      const safeCost = Number.isFinite(costNaira) ? Math.max(0, Math.round(costNaira)) : 0;
+      const safeWallet = Number.isFinite(walletNaira) ? walletNaira : 0;
+      if (safeWallet < safeCost) {
+        addFeedMessage(`⚠️ Need ₦${safeCost.toLocaleString()} cash for monthly oil & filter service!`);
         return;
       }
       const busId = saveData.selectedBusId || 'KEKE_NAPEP';
@@ -4876,24 +4879,27 @@ export default function App() {
         isAccidented: false,
         damagedParts: [],
       };
-      const nextWallet = walletNaira - costNaira;
+      const curEngineHealth = Number.isFinite(cur.engineHealth) ? cur.engineHealth : 85;
+      const nextWallet = Math.max(0, safeWallet - safeCost);
       maintMap[busId] = {
         ...cur,
         lastServicedDay: currentDay,
-        engineHealth: Math.min(100, Math.max(cur.engineHealth, 96)),
+        engineHealth: Math.min(100, Math.max(curEngineHealth, 96)),
       };
       updateSave({ walletNaira: nextWallet, vehicleMaintenance: maintMap });
       setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
-      soundEngine.playUpgradeChime();
-      addFeedMessage(`🛢️ MONTHLY ENGINE SERVICE DONE (-₦${costNaira.toLocaleString()}): Oil & filters fresh for the next 30 days!`);
+      try { soundEngine.playUpgradeChime(); } catch {}
+      addFeedMessage(`🛢️ MONTHLY ENGINE SERVICE DONE (-₦${safeCost.toLocaleString()}): Oil & filters fresh for the next 30 days!`);
     },
     [walletNaira, saveData.selectedBusId, saveData.dayNumber, saveData.vehicleMaintenance, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
   const handleReplaceEngineLocal = useCallback(
     (costNaira: number) => {
-      if (walletNaira < costNaira) {
-        addFeedMessage(`⚠️ Need ₦${costNaira.toLocaleString()} cash for a replacement engine!`);
+      const safeCost = Number.isFinite(costNaira) ? Math.max(0, Math.round(costNaira)) : 0;
+      const safeWallet = Number.isFinite(walletNaira) ? walletNaira : 0;
+      if (safeWallet < safeCost) {
+        addFeedMessage(`⚠️ Need ₦${safeCost.toLocaleString()} cash for a replacement engine!`);
         return;
       }
       const busId = saveData.selectedBusId || 'KEKE_NAPEP';
@@ -4907,7 +4913,7 @@ export default function App() {
         isAccidented: false,
         damagedParts: [],
       };
-      const nextWallet = walletNaira - costNaira;
+      const nextWallet = Math.max(0, safeWallet - safeCost);
       maintMap[busId] = {
         ...cur,
         engineHealth: 100,
@@ -4916,8 +4922,8 @@ export default function App() {
       };
       updateSave({ walletNaira: nextWallet, vehicleMaintenance: maintMap });
       setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
-      soundEngine.playUpgradeChime();
-      addFeedMessage(`🔩 NEW ENGINE FITTED (-₦${costNaira.toLocaleString()}): Engine block restored to 100% health!`);
+      try { soundEngine.playUpgradeChime(); } catch {}
+      addFeedMessage(`🔩 NEW ENGINE FITTED (-₦${safeCost.toLocaleString()}): Engine block restored to 100% health!`);
     },
     [walletNaira, saveData.selectedBusId, saveData.dayNumber, saveData.vehicleMaintenance, gameState.dayNumber, updateSave, addFeedMessage]
   );
@@ -5437,10 +5443,10 @@ export default function App() {
                 <div>
                   <h2 className="text-sm sm:text-base font-['Bungee'] text-amber-400 tracking-wide flex items-center gap-2">
                     <MapPin className="w-4 h-4 shrink-0" />
-                    <span>CHOOSE STARTING BUS STOP</span>
+                    <span>CHOOSE STARTING BUS STOP (5 HUBS MAX)</span>
                   </h2>
                   <p className="text-[11px] text-stone-400 mt-0.5">
-                    Pick any Lagos bus stop to spawn your {activeBusPreset.name} right beside the bay and begin your shift.
+                    Pick from 5 official work spawn hubs (3 Mainland • 2 Island incl. CMS) to deploy your {activeBusPreset.name}.
                   </p>
                 </div>
                 <button
@@ -5457,14 +5463,14 @@ export default function App() {
                 <div className="flex flex-wrap items-center gap-2">
                   {(
                     [
-                      { id: 'ALL', label: `All Stops (${DEFAULT_JUNCTIONS.length})` },
+                      { id: 'ALL', label: `All 5 Hubs (${WORK_SPAWN_BUS_STOPS.length})` },
                       {
                         id: 'MAINLAND',
-                        label: `Mainland (${DEFAULT_JUNCTIONS.filter((j) => !isIslandLocationStop(j)).length})`,
+                        label: `Mainland (${WORK_SPAWN_BUS_STOPS.filter((s) => s.corridor === 'MAINLAND').length}/3)`,
                       },
                       {
                         id: 'ISLAND',
-                        label: `Island & Lekki–Epe (${DEFAULT_JUNCTIONS.filter((j) => isIslandLocationStop(j)).length})`,
+                        label: `Island incl. CMS (${WORK_SPAWN_BUS_STOPS.filter((s) => s.corridor === 'ISLAND').length}/2)`,
                       },
                     ] as const
                   ).map((tab) => (
@@ -5481,61 +5487,34 @@ export default function App() {
                       {tab.label}
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowHomeSpawnStopModal(false);
-                      setIsHome2DOpen(false);
-                      handleStartShift(false);
-                    }}
-                    className="ml-auto px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold cursor-pointer"
-                  >
-                    Motor Park ({getMotorParkById(selectedSpawnParkId).shortName})
-                  </button>
                 </div>
-
-                <input
-                  type="text"
-                  value={homeSpawnStopQuery}
-                  onChange={(e) => setHomeSpawnStopQuery(e.target.value)}
-                  placeholder="Search bus stop or landmark (e.g. Oshodi, Ojuelegba, Victoria Island, Ajah, Epe)..."
-                  className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-700 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-400"
-                />
               </div>
 
               <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2">
-                {DEFAULT_JUNCTIONS.filter((stop) => {
-                  const onIsland = isIslandLocationStop(stop);
-                  if (homeSpawnCorridorFilter === 'MAINLAND' && onIsland) return false;
-                  if (homeSpawnCorridorFilter === 'ISLAND' && !onIsland) return false;
-                  const q = homeSpawnStopQuery.trim().toLowerCase();
-                  if (!q) return true;
-                  return (
-                    stop.name.toLowerCase().includes(q) ||
-                    stop.landmark.toLowerCase().includes(q) ||
-                    stop.destinationTag.toLowerCase().includes(q)
-                  );
-                }).map((stop) => {
-                  const onIsland = isIslandLocationStop(stop);
-                  const kmLabel =
-                    stop.distanceMarkerMeters <= 0
-                      ? 'Terminal · 0m'
-                      : `${(stop.distanceMarkerMeters / 1000).toFixed(2)} km`;
+                {WORK_SPAWN_BUS_STOPS.filter((hub) => {
+                  if (homeSpawnCorridorFilter === 'MAINLAND' && hub.corridor !== 'MAINLAND') return false;
+                  if (homeSpawnCorridorFilter === 'ISLAND' && hub.corridor !== 'ISLAND') return false;
+                  return true;
+                }).map((hub) => {
+                  const stop = getBusStopByUid(hub.uid);
+                  const onIsland = hub.corridor === 'ISLAND';
+                  const kmLabel = hub.anchorZ <= 0 ? 'Terminal · 0m' : `${(hub.anchorZ / 1000).toFixed(2)} km`;
                   return (
                     <button
-                      key={stop.uid}
+                      key={hub.uid}
                       type="button"
                       onClick={() => {
+                        setSelectedSpawnStopUid(hub.uid);
                         setShowHomeSpawnStopModal(false);
                         setIsHome2DOpen(false);
-                        handleStartShift(false, undefined, undefined, stop.uid);
+                        handleStartShift(false, undefined, undefined, hub.uid);
                       }}
                       className="w-full text-left p-3 rounded-xl bg-stone-950/85 hover:bg-stone-800 border border-stone-800 hover:border-amber-400/60 transition-colors flex items-center justify-between gap-3 cursor-pointer group"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs sm:text-sm font-bold text-stone-100 group-hover:text-amber-300 truncate">
-                            {stop.name}
+                            {hub.name}
                           </span>
                           <span
                             className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
@@ -5544,11 +5523,13 @@ export default function App() {
                                 : 'bg-amber-500/15 text-amber-300 border border-amber-400/30'
                             }`}
                           >
-                            {onIsland ? 'Island' : 'Mainland'}
+                            {hub.isCms ? 'ISLAND • CMS' : onIsland ? 'ISLAND' : 'MAINLAND'}
                           </span>
                           <span className="text-[10px] font-mono text-stone-400">{kmLabel}</span>
                         </div>
-                        <p className="text-[11px] text-stone-400 truncate mt-0.5">{stop.landmark}</p>
+                        <p className="text-[11px] text-stone-400 truncate mt-0.5">
+                          {stop?.landmark || hub.district}
+                        </p>
                       </div>
                       <span className="px-3 py-1.5 rounded-lg bg-amber-400 group-hover:bg-amber-300 text-stone-950 text-[11px] font-black shrink-0 flex items-center gap-1">
                         <span>Start Here</span>
@@ -6056,67 +6037,51 @@ export default function App() {
                   </div>
                 )}
 
-                {/* 6-Location 3D Motor Park Spawn Selector (Bus only; Keke starts at default Ikeja Central Park) */}
+                {/* 5-Bus-Stop Work Spawn Selector (Max 3 Mainland • Max 2 Island incl. CMS) */}
                 {saveData.tutorialDriveCompleted && (
                   <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs font-mono text-stone-300 font-bold uppercase tracking-wider flex items-center gap-1.5">
                         <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-                        Choose Starting 3D Motor Park (6 Hubs):
+                        Choose Work Spawn Bus Stop (5 Max: 3 Mainland • 2 Island incl. CMS):
                       </span>
                       <span className="text-[11px] font-mono text-amber-300 font-bold">
-                        {selectedBusId === 'KEKE_NAPEP'
-                          ? 'Ikeja Park (Keke Default)'
-                          : getMotorParkById(selectedSpawnParkId).shortName}
+                        {getWorkSpawnStopOrDefault(selectedSpawnStopUid).shortName}
                       </span>
                     </div>
-                    {selectedBusId === 'KEKE_NAPEP' && (
-                      <div className="px-3 py-2 rounded-xl bg-amber-950/50 border border-amber-400/40 text-[11px] text-amber-200 flex items-center justify-between gap-2">
-                        <span>🛺 Keke Napep can only spawn at default Ikeja Central Park. Own/select a Danfo or Bus to spawn at any hub or bus stop!</span>
-                      </div>
-                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                      {MOTOR_PARK_SPAWN_LOCATIONS.map((park) => {
-                        const isKekeLocked = selectedBusId === 'KEKE_NAPEP' && park.id !== 'ikeja-central';
-                        const isSelected =
-                          selectedBusId === 'KEKE_NAPEP'
-                            ? park.id === 'ikeja-central'
-                            : selectedSpawnParkId === park.id;
+                      {WORK_SPAWN_BUS_STOPS.map((hub) => {
+                        const isSelected = getWorkSpawnStopOrDefault(selectedSpawnStopUid).uid === hub.uid;
                         return (
                           <button
-                            key={park.id}
+                            key={hub.uid}
                             type="button"
-                            disabled={isKekeLocked}
-                            onClick={() => {
-                              if (!isKekeLocked) setSelectedSpawnParkId(park.id);
-                            }}
-                            className={`p-3 rounded-2xl border-2 text-left transition-all flex flex-col justify-between ${
-                              isKekeLocked
-                                ? 'bg-stone-950/40 border-stone-900 text-stone-600 opacity-55 cursor-not-allowed'
-                                : isSelected
-                                ? 'bg-emerald-500/15 border-emerald-400 text-white shadow-[0_6px_20px_rgba(16,185,129,0.22)] cursor-pointer'
-                                : 'bg-stone-950/80 border-stone-800 text-stone-400 hover:border-stone-600 cursor-pointer'
+                            onClick={() => setSelectedSpawnStopUid(hub.uid)}
+                            className={`p-3 rounded-2xl border-2 text-left transition-all flex flex-col justify-between cursor-pointer ${
+                              isSelected
+                                ? 'bg-emerald-500/15 border-emerald-400 text-white shadow-[0_6px_20px_rgba(16,185,129,0.22)]'
+                                : 'bg-stone-950/80 border-stone-800 text-stone-400 hover:border-stone-600'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1.5">
                               <span
                                 className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md ${
-                                  park.corridor === 'ISLAND'
+                                  hub.corridor === 'ISLAND'
                                     ? 'bg-cyan-500/20 text-cyan-300'
                                     : 'bg-amber-500/20 text-amber-300'
                                 }`}
                               >
-                                {park.corridor}
+                                {hub.isCms ? 'ISLAND • CMS' : hub.corridor}
                               </span>
                               <span className="text-[10px] font-mono text-stone-400 tabular-nums">
-                                {isKekeLocked ? 'BUS ONLY' : `${park.anchorZ}m · ${park.exitDir === 1 ? 'SB ➔' : '⬅ NB'}`}
+                                {hub.anchorZ}m
                               </span>
                             </div>
                             <div className="font-bold text-sm text-white mt-1.5 leading-snug">
-                              {park.name}
+                              {hub.name}
                             </div>
                             <div className="text-[11px] text-stone-400 mt-0.5 truncate">
-                              {park.district}
+                              {hub.district}
                             </div>
                           </button>
                         );

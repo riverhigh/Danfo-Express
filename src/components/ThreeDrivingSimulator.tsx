@@ -57,6 +57,7 @@ import { GasStationServiceModal } from './GasStationServiceModal';
 import { MechanicServiceModal } from './MechanicServiceModal';
 import { PoliceLastmaModal } from './PoliceLastmaModal';
 import { BoutiqueWardrobeModal } from './BoutiqueWardrobeModal';
+import { EyeFitnessGymModal } from './EyeFitnessGymModal';
 import { LoungeModal, LoungeMenuItem } from './LoungeModal';
 import { HousingAgencyModal } from './HousingAgencyModal';
 import { CivilRegistryModal } from './CivilRegistryModal';
@@ -105,6 +106,8 @@ import {
   getParkSpawnCoords,
   getBusStopByUid,
   getBusStopSpawnCoords,
+  BLUE_LINE_STATIONS,
+  BlueLineStation,
 } from '../game/config';
 import { 
   Fuel, 
@@ -1137,7 +1140,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'HOTEL'
       | 'GARAGE'
       | 'CRIME_DROP'
-      | 'BEACH_HORSE';
+      | 'BEACH_HORSE'
+      | 'BLUE_TRAIN_STATION'
+      | 'EYE_FITNESS_GYM';
     name: string;
     data?: any;
   } | null>(null);
@@ -1169,7 +1174,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'HOTEL'
       | 'GARAGE'
       | 'CRIME_DROP'
-      | 'BEACH_HORSE';
+      | 'BEACH_HORSE'
+      | 'BLUE_TRAIN_STATION'
+      | 'EYE_FITNESS_GYM';
     name: string;
     data?: any;
   } | null>(null);
@@ -1179,6 +1186,137 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [isMechanicModalOpen, setIsMechanicModalOpen] = useState<boolean>(false);
   const [isPoliceModalOpen, setIsPoliceModalOpen] = useState<boolean>(false);
   const [selectedShopModal, setSelectedShopModal] = useState<RoadsideShop | null>(null);
+  const [activeTrainStation, setActiveTrainStation] = useState<{
+    id: string;
+    name: string;
+    shortName: string;
+    stopName: string;
+    stopUid: string;
+    z: number;
+    fareNaira: number;
+  } | null>(null);
+  const [trainRideHud, setTrainRideHud] = useState<{
+    active: boolean;
+    fromStationId: string;
+    toStationId: string;
+    fromName: string;
+    toName: string;
+    elapsedSec: number;
+    durationSec: number;
+    remainingSec: number;
+    progress: number;
+    cameraMode: 'WINDOW' | 'AERIAL';
+  } | null>(null);
+  const trainHudSyncMsRef = useRef<number>(0);
+  const [activeEyeGym, setActiveEyeGym] = useState<{
+    id: string;
+    name: string;
+    district: string;
+    corridor: 'MAINLAND' | 'ISLAND';
+    accentColor: string;
+  } | null>(null);
+
+  const handleBoardBlueTrain = useCallback(
+    (destStation: BlueLineStation) => {
+      if (!activeTrainStation || !engineRef.current) return;
+      if (destStation.id === activeTrainStation.id) return;
+      const fare = activeTrainStation.fareNaira || destStation.fareNaira || 600;
+      const snap = gameStateRef.current;
+      const curWallet = snap.walletNaira || 0;
+      const curBank = snap.bankBalanceNaira || 0;
+      let nextWallet = curWallet;
+      let nextBank = curBank;
+      if (curWallet >= fare) {
+        nextWallet -= fare;
+      } else if (curBank >= fare) {
+        nextBank -= fare;
+      } else {
+        addFeedMessage(`⚠️ Need ₦${fare.toLocaleString()} cash or bank balance for Lagos Blue Line rail ticket!`);
+        return;
+      }
+      const started = engineRef.current.startTrainRide(activeTrainStation.id, destStation.id);
+      if (!started) return;
+
+      walkJoyRef.current.x = 0;
+      walkJoyRef.current.y = 0;
+      setWalkJoyVisual({ x: 0, y: 0 });
+      gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank };
+      onUpdateSaveRef.current?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
+      setGameStateRef.current((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+      }));
+      appendFinanceLogRef.current({
+        title: `Blue Line Rail (${activeTrainStation.shortName} ➔ ${destStation.shortName})`,
+        amount: fare,
+        kind: 'DEBIT',
+        category: 'TRANSPORT',
+      });
+      setActiveTrainStation(null);
+      setTrainRideHud(engineRef.current.getTrainRideState());
+      soundEngine.playHorn(false);
+      soundEngine.playCoin();
+      triggerCashToast(-fare, `🚆 Blue Line Ticket (-₦${fare.toLocaleString()})`);
+      addFeedMessage(
+        `🚆 BOARDED LAGOS BLUE LINE: Express rail from ${activeTrainStation.shortName} to ${destStation.shortName} (30s ride or Skip Trip)!`
+      );
+    },
+    [activeTrainStation, addFeedMessage, triggerCashToast]
+  );
+
+  const handleSkipBlueTrainRide = useCallback(() => {
+    const res = engineRef.current?.skipTrainRide();
+    setTrainRideHud(null);
+    if (res?.completed && res.station) {
+      soundEngine.playHorn(false);
+      triggerCashToast(0, `🚆 Arrived at ${res.station.shortName}!`);
+      addFeedMessage(
+        `🚆 BLUE LINE ARRIVAL: Stepped off the train at ${res.station.stopName} (${res.station.shortName})!`
+      );
+    }
+  }, [addFeedMessage, triggerCashToast]);
+
+  const handleToggleTrainCamera = useCallback(() => {
+    const cur = engineRef.current?.getTrainRideState();
+    if (!cur) return;
+    const nextMode = cur.cameraMode === 'WINDOW' ? 'AERIAL' : 'WINDOW';
+    engineRef.current?.setTrainRideCameraMode(nextMode);
+    setTrainRideHud(engineRef.current?.getTrainRideState() || null);
+  }, []);
+
+  const handleGymWorkoutModeChange = useCallback(
+    (
+      gymId: string | null,
+      mode: 'IDLE' | 'TREADMILL' | 'WEIGHTS',
+      speedFactor?: number,
+      liftingPhase?: number
+    ) => {
+      engineRef.current?.setGymWorkoutMode(gymId, mode, speedFactor, liftingPhase);
+    },
+    []
+  );
+
+  const handleApplyTrainingGain = useCallback(
+    (deltas: { strength?: number; stamina?: number; speed?: number; label: string }) => {
+      const snap = gameStateRef.current;
+      const cur = snap.fitnessStats || { strength: 15, stamina: 15, speed: 15 };
+      const nextStats = {
+        strength: Math.max(1, Math.min(100, cur.strength + (deltas.strength || 0))),
+        stamina: Math.max(1, Math.min(100, cur.stamina + (deltas.stamina || 0))),
+        speed: Math.max(1, Math.min(100, cur.speed + (deltas.speed || 0))),
+      };
+      gameStateRef.current = { ...snap, fitnessStats: nextStats };
+      onUpdateSaveRef.current?.({ fitnessStats: nextStats });
+      setGameStateRef.current((prev) => ({
+        ...prev,
+        fitnessStats: nextStats,
+      }));
+      triggerCashToast(0, deltas.label);
+      addFeedMessage(`🏋️ EYE-FITNESS: ${deltas.label}`);
+    },
+    [addFeedMessage, triggerCashToast]
+  );
   const [activePoliceCompound, setActivePoliceCompound] = useState<{
     id: string;
     name: string;
@@ -1253,6 +1391,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isApapaPortOpen ||
       isNachoExportOpen ||
       Boolean(activeHotel2DId) ||
+      Boolean(activeTrainStation) ||
       selectedShopModal ||
       activeNpc ||
       activeNamedNpc ||
@@ -3774,6 +3913,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsNachoExportOpen(false);
     setActiveHotel2DId(null);
     setActiveGarageModal(null);
+    setActiveTrainStation(null);
+    setActiveEyeGym(null);
+    engineRef.current?.setGymWorkoutMode(null);
     if (isBoutiqueOpenRef.current) {
       setIsBoutiqueOpen(false);
       setPreviewOutfitId(null);
@@ -3902,6 +4044,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 `🐎 Mounted ${target.name} at ${target.data.beachName}! Use WASD/Joystick + Shift/Sprint to gallop — press [E] or [F] to dismount.`
               );
             }
+            return;
+          } else if (target?.type === 'BLUE_TRAIN_STATION' && target.data) {
+            walkJoyRef.current.x = 0;
+            walkJoyRef.current.y = 0;
+            setWalkJoyVisual({ x: 0, y: 0 });
+            setActiveTrainStation(target.data);
+            return;
+          } else if (target?.type === 'EYE_FITNESS_GYM' && target.data) {
+            walkJoyRef.current.x = 0;
+            walkJoyRef.current.y = 0;
+            setWalkJoyVisual({ x: 0, y: 0 });
+            setWalkCameraMode('THIRD_PERSON');
+            walkCameraModeRef.current = 'THIRD_PERSON';
+            setActiveEyeGym(target.data);
             return;
           } else if (target?.type === 'BUS') {
             toggleStepDown();
@@ -4930,6 +5086,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyBeachHorse,
           };
           nextWalkKey = `BEACH_HORSE|${entities.nearbyBeachHorse.id}`;
+        } else if (entities.nearbyTrainStation) {
+          nextWalkTarget = {
+            type: 'BLUE_TRAIN_STATION' as const,
+            name: entities.nearbyTrainStation.name,
+            data: entities.nearbyTrainStation,
+          };
+          nextWalkKey = `BLUE_TRAIN_STATION|${entities.nearbyTrainStation.id}`;
+        } else if (entities.nearbyGym) {
+          nextWalkTarget = {
+            type: 'EYE_FITNESS_GYM' as const,
+            name: entities.nearbyGym.name,
+            data: entities.nearbyGym,
+          };
+          nextWalkKey = `EYE_FITNESS_GYM|${entities.nearbyGym.id}|${Boolean(entities.nearbyGym.insideGym)}`;
         } else if (entities.busDistance < 4.5) {
           nextWalkTarget = {
             type: 'BUS' as const,
@@ -4937,6 +5107,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: null,
           };
           nextWalkKey = 'BUS';
+        }
+
+        const liveRideState = engineRef.current.getTrainRideState();
+        const arrivedStation = engineRef.current.consumeCompletedTrainArrival();
+        if (arrivedStation) {
+          setTrainRideHud(null);
+          soundEngine.playHorn(false);
+          triggerCashToast(0, `🚆 Arrived at ${arrivedStation.shortName}!`);
+          addFeedMessage(
+            `🚆 BLUE LINE ARRIVAL: Stepped off the train at ${arrivedStation.stopName} (${arrivedStation.shortName})!`
+          );
+        } else if (liveRideState) {
+          const nowSync = performance.now();
+          if (nowSync - trainHudSyncMsRef.current >= 140) {
+            trainHudSyncMsRef.current = nowSync;
+            setTrainRideHud(liveRideState);
+          }
+          nextWalkTarget = null;
+          nextWalkKey = '';
+        } else if (trainHudSyncMsRef.current > 0) {
+          trainHudSyncMsRef.current = 0;
+          setTrainRideHud(null);
         }
 
         if (nextWalkKey !== lastWalkTargetKeyRef.current) {
@@ -6859,7 +7051,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           }
         } else if (isWalkMoving) {
-          walkEnergyAccRef.current += 4.8 * dt;
+          const curStamina = Math.max(15, Math.min(100, currentGameState.fitnessStats?.stamina ?? 15));
+          const staminaDrainMult = Math.max(0.2, 1 - ((curStamina - 15) / 85) * 0.8);
+          walkEnergyAccRef.current += 4.8 * staminaDrainMult * dt;
           if (walkEnergyAccRef.current >= 1) {
             const drainPts = Math.floor(walkEnergyAccRef.current);
             walkEnergyAccRef.current -= drainPts;
@@ -6941,6 +7135,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               walkMoveX: walkJoyRef.current.x,
               walkMoveZ: walkJoyRef.current.y,
               walkSprint: activeWalkSprint,
+              walkSpeedMultiplier:
+                1 + (Math.max(0, Math.min(100, currentGameState.fitnessStats?.speed ?? 15) - 15) / 85) * 0.55,
               passengerCount: passengersCountRef.current,
               isDashHidden: isDashHiddenRef.current,
               activePassengerDestUids: (currentGameState.bus.passengers || [])
@@ -9631,7 +9827,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* 💬 ON-FOOT SERVICE INTERACTION PROMPT */}
-      {!hideDrivingHud && !isBoutiqueOpen && isSteppedDown && walkInteractTarget && (
+      {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && isSteppedDown && walkInteractTarget && (
         <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-2 w-[90vw] max-w-sm">
           {walkInteractTarget.type === 'BOUTIQUE' && (
             <button
@@ -9960,6 +10156,36 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
+          {walkInteractTarget.type === 'BLUE_TRAIN_STATION' && walkInteractTarget.data && (
+            <button
+              onClick={() => {
+                walkJoyRef.current.x = 0;
+                walkJoyRef.current.y = 0;
+                setWalkJoyVisual({ x: 0, y: 0 });
+                setActiveTrainStation(walkInteractTarget.data);
+              }}
+              className="px-6 py-3 bg-gradient-to-r from-sky-500 via-blue-500 to-cyan-400 hover:from-sky-400 hover:to-cyan-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(14,165,233,0.75)] border-2 border-white flex items-center gap-2.5 animate-bounce cursor-pointer"
+            >
+              <span>🚆 RIDE LAGOS BLUE TRAIN ({walkInteractTarget.data.shortName.toUpperCase()})</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'EYE_FITNESS_GYM' && walkInteractTarget.data && (
+            <button
+              onClick={() => {
+                walkJoyRef.current.x = 0;
+                walkJoyRef.current.y = 0;
+                setWalkJoyVisual({ x: 0, y: 0 });
+                setWalkCameraMode('THIRD_PERSON');
+                walkCameraModeRef.current = 'THIRD_PERSON';
+                setActiveEyeGym(walkInteractTarget.data);
+              }}
+              className="px-6 py-3 bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(34,211,238,0.7)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+            >
+              <span>🏋️ WORK OUT AT {walkInteractTarget.name.toUpperCase()}</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
           {walkInteractTarget.type === 'BUS' && (
             <button
               onClick={toggleStepDown}
@@ -10106,162 +10332,221 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* ⛽ GAS STATION FUEL SERVICE MODAL */}
-      {(() => {
-        const tankCapacityLiters = getVehicleTankCapacityLiters(gameState.bus.id);
-        const liveStation =
-          (gameState.gasStations || []).find((s) => s.id === (parkedBay?.id || activeGasStation?.id)) ||
-          gameState.gasStations?.[0];
-        return (
-          <GasStationServiceModal
-            station={{
-              id: parkedBay?.id || liveStation?.id || 'gas-station',
-              name: parkedBay?.name || liveStation?.name || 'Conoil Express Service Bay',
-              brand: parkedBay?.brand || liveStation?.brand || 'CONOIL',
-              pricePerLiter: liveStation?.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER,
-            }}
-            currentFuel={hudFuel}
-            tankCapacityLiters={tankCapacityLiters}
-            vehicleName={gameState.bus.name}
-            walletNaira={gameState.walletNaira}
-            jerrycans={gameState.jerrycans || []}
-            isOpen={isGasModalOpen}
-            onClose={() => setIsGasModalOpen(false)}
-            onBuyEmptyJerrycan={handleBuyEmptyJerrycan}
-            onFillJerrycan={handleFillJerrycan}
-            onRefuelSuccess={(liters, cost) => {
-              const pctAdded = (liters / tankCapacityLiters) * 100;
-              const nextFuel = Math.min(100, simRef.current.fuel + pctAdded);
-              fuelAndRepairsCostRef.current += cost;
-              simRef.current.fuel = nextFuel;
-              setHudFuel(Math.round(nextFuel));
-              const nextWallet = Math.max(0, gameStateRef.current.walletNaira - cost);
-              gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
-              onUpdateSave?.({ walletNaira: nextWallet });
-              setGameState((prev) => ({
-                ...prev,
-                walletNaira: Math.max(0, prev.walletNaira - cost),
-                bus: {
-                  ...prev.bus,
-                  fuelPercent: Math.round(nextFuel),
-                },
-              }));
-              triggerCashToast(-cost, `-₦${cost.toLocaleString()} Refueled ${liters.toFixed(1)}L`);
-              appendFinanceLog({
-                title: `Petrol Fill (${liters.toFixed(1)}L @ ${liveStation?.brand || 'Station'})`,
-                amount: cost,
-                kind: 'DEBIT',
-                category: 'FUEL',
-              });
-              addFeedMessage(`⛽ REFUEL COMPLETE: Added +${liters.toFixed(1)}L of fuel for ₦${cost.toLocaleString()}!`);
-            }}
-          />
-        );
-      })()}
+      <ErrorBoundary fallbackTitle="Fuel station bay hiccup" onRecover={() => setIsGasModalOpen(false)}>
+        {(() => {
+          const tankCapacityLiters = getVehicleTankCapacityLiters(gameState.bus.id);
+          const liveStation =
+            (gameState.gasStations || []).find((s) => s.id === (parkedBay?.id || activeGasStation?.id)) ||
+            gameState.gasStations?.[0];
+          return (
+            <GasStationServiceModal
+              station={{
+                id: parkedBay?.id || liveStation?.id || 'gas-station',
+                name: parkedBay?.name || liveStation?.name || 'Conoil Express Service Bay',
+                brand: parkedBay?.brand || liveStation?.brand || 'CONOIL',
+                pricePerLiter: liveStation?.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER,
+              }}
+              currentFuel={hudFuel}
+              tankCapacityLiters={tankCapacityLiters}
+              vehicleName={gameState.bus.name}
+              walletNaira={gameState.walletNaira}
+              jerrycans={gameState.jerrycans || []}
+              isOpen={isGasModalOpen}
+              onClose={() => setIsGasModalOpen(false)}
+              onBuyEmptyJerrycan={handleBuyEmptyJerrycan}
+              onFillJerrycan={handleFillJerrycan}
+              onRefuelSuccess={(liters, cost) => {
+                const pctAdded = (liters / tankCapacityLiters) * 100;
+                const nextFuel = Math.min(100, simRef.current.fuel + pctAdded);
+                fuelAndRepairsCostRef.current += cost;
+                simRef.current.fuel = nextFuel;
+                setHudFuel(Math.round(nextFuel));
+                const nextWallet = Math.max(0, gameStateRef.current.walletNaira - cost);
+                gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
+                onUpdateSave?.({ walletNaira: nextWallet });
+                setGameState((prev) => ({
+                  ...prev,
+                  walletNaira: Math.max(0, prev.walletNaira - cost),
+                  bus: {
+                    ...prev.bus,
+                    fuelPercent: Math.round(nextFuel),
+                  },
+                }));
+                triggerCashToast(-cost, `-₦${cost.toLocaleString()} Refueled ${liters.toFixed(1)}L`);
+                appendFinanceLog({
+                  title: `Petrol Fill (${liters.toFixed(1)}L @ ${liveStation?.brand || 'Station'})`,
+                  amount: cost,
+                  kind: 'DEBIT',
+                  category: 'FUEL',
+                });
+                addFeedMessage(`⛽ REFUEL COMPLETE: Added +${liters.toFixed(1)}L of fuel for ₦${cost.toLocaleString()}!`);
+              }}
+            />
+          );
+        })()}
+      </ErrorBoundary>
 
       {/* 🔧 MECHANIC REPAIR & UPGRADE MODAL */}
-      <MechanicServiceModal
-        workshop={{
-          id: parkedBay?.id || activeMechanicCompound?.id || 'mechanic-workshop',
-          name:
-            (walkInteractTarget?.type === 'MECHANIC' ? walkInteractTarget.name : undefined) ||
-            parkedBay?.name ||
-            activeMechanicCompound?.name ||
-            'Baba Suwe Mechanic Yard',
-          specialty:
-            (walkInteractTarget?.type === 'MECHANIC' ? walkInteractTarget.data?.specialty : undefined) ||
-            parkedBay?.specialty ||
-            activeMechanicCompound?.specialty ||
-            'Engine Overhaul & Custom Bodywork',
-          mechanicName:
-            (walkInteractTarget?.type === 'MECHANIC' ? walkInteractTarget.data?.mechanicName : undefined) ||
-            parkedBay?.mechanicName ||
-            activeMechanicCompound?.mechanicName,
-        }}
-        busId={gameState.bus.id}
-        busName={gameState.bus.name}
-        bodyColorHex={busColorHex}
-        stripeColorHex={busStripeColorHex}
-        engineHeat={hudHeat}
-        busComfort={hudComfort}
-        busCondition={gameState.bus.durability}
-        upgrades={gameState.bus.upgrades}
-        walletNaira={gameState.walletNaira}
-        repairKitCount={repairKitCount}
-        dayNumber={gameState.dayNumber || 1}
-        maintenance={vehicleMaintenance[gameState.bus.id]}
-        isOpen={isMechanicModalOpen}
-        onClose={() => setIsMechanicModalOpen(false)}
-        onBuyRepairKit={handleBuyRepairKit}
-        onRepairAccidentPart={onRepairAccidentPart}
-        onRepairAC={onRepairAC}
-        onMonthlyService={onMonthlyEngineService}
-        onReplaceEngine={onReplaceEngineLocal}
-        onServiceApplied={({
-          newHeat,
-          newComfort,
-          newCondition,
-          newUpgrades,
-          newBodyColorHex,
-          newStripeColorHex,
-          costNaira,
-          serviceName,
-        }) => {
-          if (newHeat !== undefined) {
-            simRef.current.heat = newHeat;
-            setHudHeat(newHeat);
+      <ErrorBoundary fallbackTitle="Mechanic workshop hiccup" onRecover={() => setIsMechanicModalOpen(false)}>
+        <MechanicServiceModal
+          workshop={{
+            id: parkedBay?.id || activeMechanicCompound?.id || 'mechanic-workshop',
+            name:
+              (walkInteractTarget?.type === 'MECHANIC' ? walkInteractTarget.name : undefined) ||
+              parkedBay?.name ||
+              activeMechanicCompound?.name ||
+              'Baba Suwe Mechanic Yard',
+            specialty:
+              (walkInteractTarget?.type === 'MECHANIC' ? walkInteractTarget.data?.specialty : undefined) ||
+              parkedBay?.specialty ||
+              activeMechanicCompound?.specialty ||
+              'Engine Overhaul & Custom Bodywork',
+            mechanicName:
+              (walkInteractTarget?.type === 'MECHANIC' ? walkInteractTarget.data?.mechanicName : undefined) ||
+              parkedBay?.mechanicName ||
+              activeMechanicCompound?.mechanicName,
+          }}
+          busId={gameState.bus?.id || 'KEKE_NAPEP'}
+          busName={gameState.bus?.name || 'Vehicle'}
+          bodyColorHex={busColorHex}
+          stripeColorHex={busStripeColorHex}
+          engineHeat={hudHeat}
+          busComfort={hudComfort}
+          busCondition={gameState.bus?.durability ?? 100}
+          upgrades={
+            gameState.bus?.upgrades || {
+              dualRadiatorFan: false,
+              offroadSuspension: false,
+              roofMegaSpeakers: false,
+              heavyBullBar: false,
+              customUnderglow: false,
+              musicalHorn: false,
+            }
           }
-          if (newComfort !== undefined) {
-            simRef.current.comfort = newComfort;
-            setHudComfort(newComfort);
-          }
-          if (newCondition !== undefined) {
-            simRef.current.health = newCondition;
-            setHudHealth(Math.round(newCondition));
-            smokeWarnedRef.current = newCondition <= 30;
-          }
-          if (newUpgrades) {
-            simRef.current.busUpgrades = {
-              ...simRef.current.busUpgrades,
-              ...newUpgrades,
+          walletNaira={gameState.walletNaira}
+          repairKitCount={repairKitCount}
+          dayNumber={gameState.dayNumber || 1}
+          maintenance={vehicleMaintenance[gameState.bus?.id || 'KEKE_NAPEP']}
+          isOpen={isMechanicModalOpen}
+          onClose={() => setIsMechanicModalOpen(false)}
+          onBuyRepairKit={handleBuyRepairKit}
+          onRepairAccidentPart={onRepairAccidentPart}
+          onRepairAC={onRepairAC}
+          onMonthlyService={onMonthlyEngineService}
+          onReplaceEngine={onReplaceEngineLocal}
+          onServiceApplied={({
+            newHeat,
+            newComfort,
+            newCondition,
+            newUpgrades,
+            newBodyColorHex,
+            newStripeColorHex,
+            costNaira,
+            serviceName,
+          }) => {
+            const safeCost = Number.isFinite(costNaira) ? Math.max(0, Math.round(costNaira)) : 0;
+            const safeNewHeat =
+              newHeat !== undefined && Number.isFinite(newHeat) ? Math.max(0, Math.min(120, newHeat)) : undefined;
+            const safeNewComfort =
+              newComfort !== undefined && Number.isFinite(newComfort)
+                ? Math.max(0, Math.min(100, newComfort))
+                : undefined;
+            const safeNewCondition =
+              newCondition !== undefined && Number.isFinite(newCondition)
+                ? Math.max(0, Math.round(newCondition))
+                : undefined;
+
+            if (safeNewHeat !== undefined) {
+              simRef.current.heat = safeNewHeat;
+              setHudHeat(safeNewHeat);
+            }
+            if (safeNewComfort !== undefined) {
+              simRef.current.comfort = safeNewComfort;
+              setHudComfort(safeNewComfort);
+            }
+            if (safeNewCondition !== undefined) {
+              simRef.current.health = safeNewCondition;
+              setHudHealth(safeNewCondition);
+              smokeWarnedRef.current = safeNewCondition <= 30;
+            }
+            const defaultUpgrades = {
+              dualRadiatorFan: false,
+              offroadSuspension: false,
+              roofMegaSpeakers: false,
+              heavyBullBar: false,
+              customUnderglow: false,
+              musicalHorn: false,
             };
-          }
-          const nextBodyColor = newBodyColorHex || busColorHex;
-          const nextStripeColor = newStripeColorHex || busStripeColorHex;
-          if (newBodyColorHex !== undefined || newStripeColorHex !== undefined) {
-            engineRef.current?.setVehicleAppearance(nextBodyColor, nextStripeColor);
-          }
-          fuelAndRepairsCostRef.current += costNaira;
-          const snap = gameStateRef.current;
-          const nextWallet = Math.max(0, snap.walletNaira - costNaira);
-          const nextUpgrades = newUpgrades ? { ...snap.bus.upgrades, ...newUpgrades } : snap.bus.upgrades;
-          const nextDurability = newCondition !== undefined ? Math.round(newCondition) : snap.bus.durability;
-          gameStateRef.current = { ...snap, walletNaira: nextWallet };
-          onUpdateSave?.({
-            walletNaira: nextWallet,
-            busUpgrades: nextUpgrades,
-            busDurability: nextDurability,
-            ...(newBodyColorHex !== undefined ? { busColorHex: newBodyColorHex } : {}),
-            ...(newStripeColorHex !== undefined ? { busStripeColorHex: newStripeColorHex } : {}),
-          });
-          setGameState((prev) => {
-            const pUpgrades = newUpgrades ? { ...prev.bus.upgrades, ...newUpgrades } : prev.bus.upgrades;
-            const pDurability = newCondition !== undefined ? Math.round(newCondition) : prev.bus.durability;
-            return {
-              ...prev,
-              walletNaira: Math.max(0, prev.walletNaira - costNaira),
+            if (newUpgrades) {
+              simRef.current.busUpgrades = {
+                ...defaultUpgrades,
+                ...(simRef.current.busUpgrades || {}),
+                ...newUpgrades,
+              };
+            }
+            const nextBodyColor = newBodyColorHex || busColorHex;
+            const nextStripeColor = newStripeColorHex || busStripeColorHex;
+            if (newBodyColorHex !== undefined || newStripeColorHex !== undefined) {
+              engineRef.current?.setVehicleAppearance(nextBodyColor, nextStripeColor);
+            }
+            fuelAndRepairsCostRef.current += safeCost;
+            const snap = gameStateRef.current;
+            const currentWallet = Number.isFinite(snap.walletNaira) ? snap.walletNaira : 0;
+            const nextWallet = Math.max(0, currentWallet - safeCost);
+            const snapUpgrades = { ...defaultUpgrades, ...(snap.bus?.upgrades || {}) };
+            const nextUpgrades = newUpgrades ? { ...snapUpgrades, ...newUpgrades } : snapUpgrades;
+            const nextDurability =
+              safeNewCondition !== undefined
+                ? safeNewCondition
+                : Number.isFinite(snap.bus?.durability)
+                ? snap.bus.durability
+                : 100;
+            gameStateRef.current = {
+              ...snap,
+              walletNaira: nextWallet,
               bus: {
-                ...prev.bus,
-                heat: newHeat !== undefined ? newHeat : prev.bus.heat,
-                comfortMeter: newComfort !== undefined ? newComfort : prev.bus.comfortMeter,
-                durability: pDurability,
-                upgrades: pUpgrades,
+                ...snap.bus,
+                heat: safeNewHeat !== undefined ? safeNewHeat : snap.bus.heat,
+                comfortMeter: safeNewComfort !== undefined ? safeNewComfort : snap.bus.comfortMeter,
+                durability: nextDurability,
+                upgrades: nextUpgrades,
               },
             };
-          });
-          triggerCashToast(-costNaira, `-₦${costNaira.toLocaleString()} ${serviceName}`);
-          addFeedMessage(`🔧 ${serviceName.toUpperCase()} COMPLETE for ₦${costNaira.toLocaleString()}!`);
-        }}
-      />
+            onUpdateSave?.({
+              walletNaira: nextWallet,
+              busUpgrades: nextUpgrades,
+              busDurability: nextDurability,
+              ...(newBodyColorHex !== undefined ? { busColorHex: newBodyColorHex } : {}),
+              ...(newStripeColorHex !== undefined ? { busStripeColorHex: newStripeColorHex } : {}),
+            });
+            setGameState((prev) => {
+              const prevWallet = Number.isFinite(prev.walletNaira) ? prev.walletNaira : 0;
+              const pUpgrades = newUpgrades
+                ? { ...defaultUpgrades, ...(prev.bus?.upgrades || {}), ...newUpgrades }
+                : { ...defaultUpgrades, ...(prev.bus?.upgrades || {}) };
+              const pDurability =
+                safeNewCondition !== undefined
+                  ? safeNewCondition
+                  : Number.isFinite(prev.bus?.durability)
+                  ? prev.bus.durability
+                  : 100;
+              return {
+                ...prev,
+                walletNaira: Math.max(0, prevWallet - safeCost),
+                bus: {
+                  ...prev.bus,
+                  heat: safeNewHeat !== undefined ? safeNewHeat : prev.bus.heat,
+                  comfortMeter: safeNewComfort !== undefined ? safeNewComfort : prev.bus.comfortMeter,
+                  durability: pDurability,
+                  upgrades: pUpgrades,
+                },
+              };
+            });
+            triggerCashToast(-safeCost, `-₦${safeCost.toLocaleString()} ${serviceName}`);
+            addFeedMessage(`🔧 ${serviceName.toUpperCase()} COMPLETE for ₦${safeCost.toLocaleString()}!`);
+          }}
+        />
+      </ErrorBoundary>
 
       {/* On-Foot Interaction Prompt (Positioned cleanly above Walk Action Bar, never overlapping Top HUD/Waybill) */}
       {!hideDrivingHud && isSteppedDown && !activeNpc && !walkInteractTarget && (() => {
@@ -10728,7 +11013,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* ═══════ UNIFIED WALK MODE RIGHT-HAND COLUMN (MINI-MAP + SLIM ACTION RAIL + GET IN BUTTON) ═══════ */}
-      {!hideDrivingHud && isSteppedDown && !isBoutiqueOpen && (
+      {!hideDrivingHud && isSteppedDown && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
@@ -10961,7 +11246,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* ═══════ PORTRAIT BOTTOM-LEFT CONTROL DOCK (STEERING OR WALK JOYSTICK) ═══════ */}
-      {!hideDrivingHud && !isBoutiqueOpen && !(coopActive && coopRole === 'CONDUCTOR') && (
+      {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !(coopActive && coopRole === 'CONDUCTOR') && (
       <div
         onPointerDown={(e) => e.stopPropagation()}
         onPointerMove={(e) => e.stopPropagation()}
@@ -11180,6 +11465,135 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onClose={closeAllVenueModals}
         />
       </ErrorBoundary>
+
+      {/* 🏋️ 3D EYE-FITNESS GYM WORKOUT MODAL (Treadmill + Weights Mini-Games) */}
+      <ErrorBoundary fallbackTitle="Eye-Fitness Gym hiccup" onRecover={closeAllVenueModals}>
+        <EyeFitnessGymModal
+          isOpen={Boolean(activeEyeGym)}
+          gym={activeEyeGym}
+          stats={gameState.fitnessStats || { strength: 15, stamina: 15, speed: 15 }}
+          onWorkoutModeChange={handleGymWorkoutModeChange}
+          onApplyTrainingGain={handleApplyTrainingGain}
+          onClose={closeAllVenueModals}
+        />
+      </ErrorBoundary>
+
+      {/* 🚆 LAGOS BLUE LINE RAIL STATION DESTINATION SELECTOR */}
+      {activeTrainStation && (
+        <div
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) closeAllVenueModals();
+          }}
+          onPointerMove={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[92] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md bg-stone-950 border-2 border-sky-400/80 rounded-3xl shadow-[0_24px_70px_rgba(2,132,199,0.45)] overflow-hidden">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-sky-950 via-stone-950 to-blue-950 border-b border-sky-500/30 flex items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-black font-['Bungee'] text-sky-300">
+                  🚆 LAGOS BLUE LINE RAIL
+                </div>
+                <div className="text-[11px] font-mono text-stone-300">
+                  Boarding at <span className="text-amber-300 font-bold">{activeTrainStation.stopName}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeAllVenueModals}
+                className="w-8 h-8 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 flex items-center justify-center cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-4 space-y-2.5 max-h-[68vh] overflow-y-auto">
+              <div className="text-[11px] font-mono text-stone-300 bg-stone-900/80 border border-stone-800 rounded-xl px-3 py-2">
+                Select destination bus stop along the elevated Lagos Lagoon viaduct (30s scenic 3D train trip or instant Skip Trip):
+              </div>
+              {BLUE_LINE_STATIONS.filter((st) => st.id !== activeTrainStation.id).map((dest) => {
+                const ticketFare = activeTrainStation.fareNaira || dest.fareNaira;
+                const canPay =
+                  (gameState.walletNaira || 0) >= ticketFare ||
+                  (gameState.bankBalanceNaira || 0) >= ticketFare;
+                return (
+                  <button
+                    key={dest.id}
+                    type="button"
+                    disabled={!canPay}
+                    onClick={() => handleBoardBlueTrain(dest)}
+                    className={`w-full p-3 rounded-2xl border text-left transition-all flex items-center justify-between gap-3 ${
+                      canPay
+                        ? 'bg-stone-900 hover:bg-sky-950/60 border-sky-500/40 hover:border-sky-300 cursor-pointer active:scale-[0.98]'
+                        : 'bg-stone-900/40 border-stone-800 opacity-50 cursor-not-allowed'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-black font-['Bungee'] text-white truncate">
+                        ➔ {dest.stopName.toUpperCase()}
+                      </div>
+                      <div className="text-[10px] font-mono text-sky-300">
+                        {dest.corridor} • {dest.shortName} Station ({dest.z}m)
+                      </div>
+                    </div>
+                    <div className="px-3 py-1.5 rounded-xl bg-sky-400 text-stone-950 font-black font-mono text-xs shrink-0">
+                      ₦{ticketFare.toLocaleString()}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🚆 LIVE 30-SECOND ELEVATED BLUE TRAIN RIDE HUD */}
+      {trainRideHud && trainRideHud.active && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerMove={(e) => e.stopPropagation()}
+          className="fixed inset-x-0 bottom-4 z-[88] pointer-events-none flex justify-center px-3"
+        >
+          <div className="pointer-events-auto w-full max-w-md bg-stone-950/92 border-2 border-sky-400/80 rounded-3xl p-4 shadow-[0_18px_50px_rgba(2,132,199,0.55)] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-black font-['Bungee'] text-sky-300 truncate">
+                  🚆 {trainRideHud.fromName.toUpperCase()} ➔ {trainRideHud.toName.toUpperCase()}
+                </div>
+                <div className="text-[10px] font-mono text-stone-300">
+                  Lagos Blue Line Express • Drag screen to look around
+                </div>
+              </div>
+              <div className="px-2.5 py-1 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sm font-black font-mono text-sky-200 tabular-nums shrink-0">
+                {Math.ceil(trainRideHud.remainingSec)}s
+              </div>
+            </div>
+
+            <div className="h-2.5 rounded-full bg-stone-800 overflow-hidden border border-stone-700">
+              <div
+                className="h-full bg-gradient-to-r from-sky-400 via-cyan-300 to-emerald-400 transition-all duration-150"
+                style={{ width: `${Math.round(trainRideHud.progress * 100)}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleToggleTrainCamera}
+                className="py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 border border-sky-500/40 text-sky-200 font-black text-[11px] font-['Bungee'] cursor-pointer active:scale-95"
+              >
+                {trainRideHud.cameraMode === 'WINDOW' ? '📷 AERIAL DRONE' : '🪟 WINDOW VIEW'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSkipBlueTrainRide}
+                className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-stone-950 font-black text-[11px] font-['Bungee'] shadow-lg cursor-pointer active:scale-95"
+              >
+                ⚡ SKIP TRIP
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 🌴 3D ROADSIDE PALM WINE & BEER LOUNGE MODAL */}
       <ErrorBoundary fallbackTitle="Lounge view hiccup" onRecover={closeAllVenueModals}>

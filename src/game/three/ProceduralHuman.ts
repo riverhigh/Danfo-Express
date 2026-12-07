@@ -575,36 +575,59 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     elbowPivot.add(elbowJoint);
 
     const forearm = new THREE.Mesh(
-      cachedGeo('arm_forearm', () => new THREE.CylinderGeometry(0.034, 0.027, 0.24, 8)),
+      cachedGeo('arm_forearm', () => new THREE.CylinderGeometry(0.034, 0.025, 0.23, 8)),
       lowerArmMat
     );
-    forearm.position.set(0, -0.12, 0);
+    forearm.position.set(0, -0.115, 0);
     elbowPivot.add(forearm);
 
-    const hand = new THREE.Mesh(
-      cachedGeo('arm_hand', () => {
-        const g = new THREE.SphereGeometry(0.032, 8, 8);
-        g.scale(0.82, 1.15, 0.72);
-        return g;
-      }),
+    // Articulated Wrist Pivot + Natural Contoured Palm, Slightly Curled Fingers & Thumb
+    const wristPivot = new THREE.Group();
+    wristPivot.position.set(0, -0.235, 0);
+
+    const palm = new THREE.Mesh(
+      cachedGeo('arm_hand_palm', () => new THREE.BoxGeometry(0.028, 0.068, 0.058)),
       skinMat
     );
-    hand.position.set(0, -0.255, 0.005);
-    elbowPivot.add(hand);
+    palm.position.set(0, -0.032, 0.004);
+    wristPivot.add(palm);
+
+    const fingers = new THREE.Mesh(
+      cachedGeo('arm_hand_fingers', () => new THREE.BoxGeometry(0.023, 0.056, 0.054)),
+      skinMat
+    );
+    fingers.position.set(side * -0.005, -0.078, 0.007);
+    // Natural slight inward curl toward body rather than stiff straight fingers
+    fingers.rotation.z = side * 0.34;
+    fingers.rotation.x = -0.14;
+    wristPivot.add(fingers);
+
+    const thumb = new THREE.Mesh(
+      cachedGeo('arm_hand_thumb', () => new THREE.CylinderGeometry(0.0085, 0.0105, 0.042, 6)),
+      skinMat
+    );
+    thumb.position.set(side * -0.009, -0.034, 0.034);
+    thumb.rotation.x = 0.56;
+    thumb.rotation.z = side * 0.28;
+    wristPivot.add(thumb);
+
+    // Slight natural inward pronation of the wrist
+    wristPivot.rotation.z = side * 0.06;
+    elbowPivot.add(wristPivot);
 
     if (side === -1 && !opts.lightweight) {
       const watch = new THREE.Mesh(
-        cachedGeo('wrist_watch', () => new THREE.CylinderGeometry(0.031, 0.031, 0.022, 8)),
+        cachedGeo('wrist_watch', () => new THREE.CylinderGeometry(0.03, 0.03, 0.02, 8)),
         goldMat
       );
-      watch.position.set(0, -0.195, 0.003);
+      watch.position.set(0, -0.19, 0.002);
       elbowPivot.add(watch);
     }
 
-    elbowPivot.rotation.x = seated ? -0.52 : -0.14;
+    elbowPivot.rotation.x = seated ? -0.52 : -0.16;
     armPivot.add(elbowPivot);
 
-    armPivot.rotation.z = side * 0.045;
+    armPivot.rotation.z = side * 0.055;
     if (seated) {
       armPivot.rotation.x = -0.78;
       armPivot.rotation.z = side * 0.04;
@@ -614,7 +637,7 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     }
 
     root.add(armPivot);
-    return { armPivot, elbowPivot };
+    return { armPivot, elbowPivot, wristPivot };
   };
 
   const leftArmRig = makeArm(-1);
@@ -623,6 +646,8 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   const rightArm = rightArmRig.armPivot;
   const leftElbow = leftArmRig.elbowPivot;
   const rightElbow = rightArmRig.elbowPivot;
+  const leftWrist = leftArmRig.wristPivot;
+  const rightWrist = rightArmRig.wristPivot;
 
   // 4. SLIM ARTICULATED LEGS (Hip -> Thigh -> Knee -> Shin -> Shoe)
   const legSpreadX = isWoman ? 0.078 : 0.086;
@@ -866,6 +891,8 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     rightArm,
     leftElbow,
     rightElbow,
+    leftWrist,
+    rightWrist,
     legL: leftLeg,
     legR: rightLeg,
     armL: leftArm,

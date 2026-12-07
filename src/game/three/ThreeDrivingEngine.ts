@@ -64,6 +64,13 @@ import {
   getParkSpawnCoords,
   getBusStopByUid,
   getBusStopSpawnCoords,
+  BLUE_LINE_STATIONS,
+  BlueLineStation,
+  getBlueTrainTrackX,
+  getBlueLineStationById,
+  EYE_FITNESS_GYMS,
+  EyeFitnessGymSpec,
+  getEyeFitnessGymById,
 } from '../config';
 import { NAMED_MAP_NPCS, NamedMapNpc } from '../npcData';
 import { DEALERSHIP_SHOWROOMS, DEALERSHIP_VEHICLE_MAP, isElectricVehicleId } from '../dealershipData';
@@ -180,6 +187,7 @@ export interface SceneUpdateParams {
   walkMoveX?: number;
   walkMoveZ?: number;
   walkSprint?: boolean;
+  walkSpeedMultiplier?: number;
   passengerCount?: number;
   isDashHidden?: boolean;
   activePassengerDestUids?: string[];
@@ -823,6 +831,47 @@ export class ThreeDrivingEngine {
     parkYaw: number;
     fareNaira: number;
   }> = [];
+  // 🚆 Elevated Lagos Blue Line Rail Bridge & 3D Trains
+  private blueLineAmbientTrains: Array<{
+    group: THREE.Group;
+    z: number;
+    speed: number;
+    dir: 1 | -1;
+  }> = [];
+  private playerBlueTrainMesh: THREE.Group | null = null;
+  private blueTrainRideState: {
+    active: boolean;
+    fromStationId: string;
+    toStationId: string;
+    fromZ: number;
+    toZ: number;
+    elapsedSec: number;
+    durationSec: number;
+    cameraMode: 'WINDOW' | 'AERIAL';
+  } | null = null;
+  private completedTrainArrival: BlueLineStation | null = null;
+  // 🏋️ 10x 3D Eye-Fitness Gyms across Mainland & Island
+  private eyeFitnessGymZones: Array<{
+    gym: EyeFitnessGymSpec;
+    interiorBox: THREE.Box3;
+    treadmillWorldPos: THREE.Vector3;
+    treadmillYaw: number;
+    weightsWorldPos: THREE.Vector3;
+    weightsYaw: number;
+    doorX: number;
+    doorZ: number;
+    facingSign: 1 | -1;
+    treadmillSlats: THREE.Mesh[];
+    barbellPivot: THREE.Group;
+    trainerMesh: THREE.Group;
+  }> = [];
+  private activeGymWorkout: {
+    gymId: string;
+    mode: 'IDLE' | 'TREADMILL' | 'WEIGHTS';
+    speedFactor: number;
+    liftingPhase: number;
+    treadmillTimer: number;
+  } | null = null;
   // 🏖️ 4 Distinct Island Atlantic Beaches (Bar Beach, Oniru, Elegushi, Atican)
   private islandBeachZones: Array<{
     id: string;
@@ -1680,6 +1729,11 @@ export class ThreeDrivingEngine {
         if (x >= 175.5 && x <= 210.5 && z >= 5865 && z <= 5928) return 0.44;
         return 0.24;
       }
+      // Tafawa Balewa Square (TBS) Stadium Ceremonial Plaza & Turf (x = 166..258, z = 5940..6038)
+      if (x >= 166.0 && x <= 258.0 && z >= 5940 && z <= 6038) {
+        if (x <= 170.5) return 0.14;
+        return 0.18;
+      }
       // Falomo Canal Arched Bridge (z = 5738..5818)
       if (x >= 73.5 && x <= 104.0 && z > 5738 && z <= 5818) {
         const f = THREE.MathUtils.clamp((z - 5738) / 80, 0, 1);
@@ -1877,6 +1931,25 @@ export class ThreeDrivingEngine {
     if (x <= -142.0 && x >= -154.0 && z >= 1532 && z <= 1712) {
       return 0.22;
     }
+    // 5e. Lagos Blue Line Station boarding kiosks & ground plazas (top Y = 0.18)
+    for (const st of BLUE_LINE_STATIONS) {
+      if (Math.abs(x - st.kioskX) <= 4.2 && Math.abs(z - st.kioskZ) <= 5.6) {
+        return 0.18;
+      }
+    }
+    // 5f. 10x Eye-Fitness Gym interior rubber shock floors & entrance aprons (top Y = 0.16)
+    for (const gym of EYE_FITNESS_GYMS) {
+      if (Math.abs(z - gym.z) <= 10.5 && Math.abs(x - gym.x) <= 8.6) {
+        return 0.16;
+      }
+      if (Math.abs(z - gym.z) <= 7.0) {
+        const apronMinX = Math.min(gym.roadCenterX + (gym.side === 'LEFT' ? 14.0 : -28.0), gym.x);
+        const apronMaxX = Math.max(gym.roadCenterX + (gym.side === 'LEFT' ? 28.0 : -14.0), gym.x);
+        if (x >= apronMinX && x <= apronMaxX) {
+          return 0.08;
+        }
+      }
+    }
     // 6. Junction Bus Stop Shelters raised boarding platforms (|x - xOffset| = 14.0..18.4, top Y = 0.22)
     {
       const activeJuncs = this.junctionMeshes.length > 0
@@ -2032,6 +2105,12 @@ export class ThreeDrivingEngine {
           (wc) =>
             ((wc.side === 'RIGHT' && side === 'R') || (wc.side === 'LEFT' && side === 'L')) &&
             Math.abs(z - wc.distanceMarkerMeters) <= 7
+        ) ||
+        EYE_FITNESS_GYMS.some(
+          (gym) =>
+            gym.roadCenterX === 0 &&
+            ((gym.side === 'RIGHT' && side === 'R') || (gym.side === 'LEFT' && side === 'L')) &&
+            Math.abs(z - gym.z) <= 11
         ) ||
         occ.hideMouth;
 
@@ -3346,6 +3425,124 @@ export class ThreeDrivingEngine {
       arrivedAtName: dest.name,
       destX: dest.parkX,
       destZ: dest.parkZ,
+    };
+  }
+
+  public startTrainRide(fromStationId: string, toStationId: string): boolean {
+    const fromSt = getBlueLineStationById(fromStationId);
+    const toSt = getBlueLineStationById(toStationId);
+    if (!fromSt || !toSt || fromSt.id === toSt.id) return false;
+    this.blueTrainRideState = {
+      active: true,
+      fromStationId: fromSt.id,
+      toStationId: toSt.id,
+      fromZ: fromSt.z,
+      toZ: toSt.z,
+      elapsedSec: 0,
+      durationSec: 30,
+      cameraMode: 'WINDOW',
+    };
+    this.completedTrainArrival = null;
+    if (this.playerBlueTrainMesh) {
+      const dirSign = toSt.z >= fromSt.z ? 1 : -1;
+      const trackOffset = dirSign > 0 ? -2.65 : 2.65;
+      this.playerBlueTrainMesh.visible = true;
+      this.playerBlueTrainMesh.position.set(getBlueTrainTrackX(fromSt.z) + trackOffset, 17.85, fromSt.z);
+    }
+    return true;
+  }
+
+  public setTrainRideCameraMode(mode: 'WINDOW' | 'AERIAL') {
+    if (this.blueTrainRideState) {
+      this.blueTrainRideState.cameraMode = mode;
+    }
+  }
+
+  private finishActiveTrainRide(): BlueLineStation | null {
+    if (!this.blueTrainRideState) return null;
+    const dest = getBlueLineStationById(this.blueTrainRideState.toStationId);
+    this.blueTrainRideState = null;
+    if (this.playerBlueTrainMesh) {
+      this.playerBlueTrainMesh.visible = false;
+    }
+    if (dest) {
+      const groundY = this.getWalkSurfaceHeightAt(dest.kioskX, dest.kioskZ);
+      this.driverWalkPos.set(dest.kioskX, groundY, dest.kioskZ);
+      this.driverFacingYaw = dest.kioskX < dest.trackX ? -Math.PI / 2 : Math.PI / 2;
+      this.walkBaseYaw = this.driverFacingYaw + Math.PI;
+      this.walkVelX = 0;
+      this.walkVelZ = 0;
+      this.wasSteppedDown = true;
+      this.roadManager?.update(dest.kioskX, dest.kioskZ, 0.016);
+      this.completedTrainArrival = dest;
+    }
+    return dest;
+  }
+
+  public skipTrainRide(): { completed: boolean; station: BlueLineStation | null } {
+    const dest = this.finishActiveTrainRide();
+    return { completed: Boolean(dest), station: dest };
+  }
+
+  public cancelTrainRide() {
+    this.blueTrainRideState = null;
+    if (this.playerBlueTrainMesh) {
+      this.playerBlueTrainMesh.visible = false;
+    }
+  }
+
+  public getTrainRideState(): {
+    active: boolean;
+    fromStationId: string;
+    toStationId: string;
+    fromName: string;
+    toName: string;
+    elapsedSec: number;
+    durationSec: number;
+    remainingSec: number;
+    progress: number;
+    cameraMode: 'WINDOW' | 'AERIAL';
+  } | null {
+    const st = this.blueTrainRideState;
+    if (!st || !st.active) return null;
+    const fromSt = getBlueLineStationById(st.fromStationId);
+    const toSt = getBlueLineStationById(st.toStationId);
+    return {
+      active: true,
+      fromStationId: st.fromStationId,
+      toStationId: st.toStationId,
+      fromName: fromSt?.shortName || st.fromStationId,
+      toName: toSt?.shortName || st.toStationId,
+      elapsedSec: st.elapsedSec,
+      durationSec: st.durationSec,
+      remainingSec: Math.max(0, st.durationSec - st.elapsedSec),
+      progress: Math.max(0, Math.min(1, st.elapsedSec / st.durationSec)),
+      cameraMode: st.cameraMode,
+    };
+  }
+
+  public consumeCompletedTrainArrival(): BlueLineStation | null {
+    const st = this.completedTrainArrival;
+    this.completedTrainArrival = null;
+    return st;
+  }
+
+  public setGymWorkoutMode(
+    gymId: string | null,
+    mode: 'IDLE' | 'TREADMILL' | 'WEIGHTS' = 'IDLE',
+    speedFactor: number = 1,
+    liftingPhase: number = 0
+  ) {
+    if (!gymId) {
+      this.activeGymWorkout = null;
+      return;
+    }
+    this.activeGymWorkout = {
+      gymId,
+      mode,
+      speedFactor: Math.max(0.2, Math.min(3.5, speedFactor)),
+      liftingPhase: Math.max(0, Math.min(1, liftingPhase)),
+      treadmillTimer: this.activeGymWorkout?.gymId === gymId ? this.activeGymWorkout.treadmillTimer : 0,
     };
   }
 
@@ -5084,6 +5281,7 @@ export class ThreeDrivingEngine {
     this.buildAirportCorridorAndPlanes();
     this.buildPedestrianHighBridges();
     this.buildLandmarkHighwayGantries();
+    this.buildEyeFitnessGyms();
   }
 
   /**
@@ -6730,9 +6928,198 @@ export class ThreeDrivingEngine {
     suraYellow.position.set(134, 0.044, 6360);
     tmb.add(suraCrossLink, suraYellow);
 
-    // Tafawa Balewa Square (TBS) & Onikan Stadium Landmark Towers along East Marina
+    // Authentic 3D Tafawa Balewa Square (TBS) Stadium Complex (x = 166..258, z = 5940..6038)
+    {
+      const tbsGroup = new THREE.Group();
+      const tbsCenterX = 213;
+      const tbsCenterZ = 5989;
+
+      // Submerged Island foundation & crisp ceremonial travertine plaza apron
+      const tbsFoundation = new THREE.Mesh(new THREE.BoxGeometry(104, 4.5, 108), islandLandMat);
+      tbsFoundation.position.set(215, -2.30, tbsCenterZ);
+      const tbsPlaza = new THREE.Mesh(
+        new THREE.BoxGeometry(96, 0.36, 98),
+        new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.78 })
+      );
+      tbsPlaza.position.set(tbsCenterX, 0.0, tbsCenterZ);
+      tbsGroup.add(tbsFoundation, tbsPlaza);
+
+      // Emerald Parade Turf Pitch & Striped Pitch Bands
+      const pitchX = 216;
+      const turfLightMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.85 });
+      const turfDarkMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 });
+      const chalkMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+      const trackMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.75 });
+
+      const ovalTrack = new THREE.Mesh(new THREE.BoxGeometry(58, 0.06, 68), trackMat);
+      ovalTrack.position.set(pitchX, 0.19, tbsCenterZ);
+      tbsGroup.add(ovalTrack);
+
+      for (let s = 0; s < 8; s++) {
+        const stripW = 44;
+        const stripD = 6.75;
+        const strip = new THREE.Mesh(
+          new THREE.BoxGeometry(stripW, 0.08, stripD),
+          s % 2 === 0 ? turfLightMat : turfDarkMat
+        );
+        strip.position.set(pitchX, 0.21, tbsCenterZ - 23.625 + s * stripD);
+        tbsGroup.add(strip);
+      }
+      // Pitch chalk lines & center circle
+      const halfLine = new THREE.Mesh(new THREE.BoxGeometry(43.5, 0.02, 0.35), chalkMat);
+      halfLine.position.set(pitchX, 0.255, tbsCenterZ);
+      const centerRing = new THREE.Mesh(new THREE.RingGeometry(4.8, 5.2, 28), chalkMat);
+      centerRing.rotation.x = -Math.PI / 2;
+      centerRing.position.set(pitchX, 0.26, tbsCenterZ);
+      const northBoxLine = new THREE.Mesh(new THREE.BoxGeometry(18, 0.02, 0.3), chalkMat);
+      northBoxLine.position.set(pitchX, 0.255, tbsCenterZ - 21);
+      const southBoxLine = new THREE.Mesh(new THREE.BoxGeometry(18, 0.02, 0.3), chalkMat);
+      southBoxLine.position.set(pitchX, 0.255, tbsCenterZ + 21);
+      tbsGroup.add(halfLine, centerRing, northBoxLine, southBoxLine);
+
+      // Materials for TBS Concrete Grandstands, White Steel Canopy & Nigerian Green-Gold Trim
+      const tbsCreamMat = new THREE.MeshStandardMaterial({ color: 0xf5f5f4, roughness: 0.55 });
+      const tbsConcreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.72 });
+      const tbsGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.48 });
+      const tbsGoldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.5 });
+      const tbsSeatRowMats = [tbsGreenMat, tbsCreamMat, new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.5 })];
+
+      // East Main VIP Grandstand (x = 250, 3 stepped concrete tiers + cantilevered canopy roof + press box)
+      for (let tier = 0; tier < 3; tier++) {
+        const tierMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(4.2, 2.2 + tier * 2.0, 68 - tier * 2),
+          tbsSeatRowMats[tier % tbsSeatRowMats.length]
+        );
+        tierMesh.position.set(246.5 + tier * 3.8, 1.2 + tier * 1.0, tbsCenterZ);
+        tbsGroup.add(tierMesh);
+      }
+      const eastBackWall = new THREE.Mesh(new THREE.BoxGeometry(2.0, 12.5, 68), tbsCreamMat);
+      eastBackWall.position.set(256.5, 6.25, tbsCenterZ);
+      const eastCanopy = new THREE.Mesh(new THREE.BoxGeometry(15.5, 0.7, 70), tbsCreamMat);
+      eastCanopy.position.set(249.5, 13.6, tbsCenterZ);
+      eastCanopy.rotation.z = 0.08;
+      const eastFascia = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.4, 70), tbsGreenMat);
+      eastFascia.position.set(241.9, 13.0, tbsCenterZ);
+      const eastPressBox = new THREE.Mesh(new THREE.BoxGeometry(3.5, 3.2, 18), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25 }));
+      eastPressBox.position.set(254.0, 9.8, tbsCenterZ);
+      tbsGroup.add(eastBackWall, eastCanopy, eastFascia, eastPressBox);
+
+      // North & South Bowl Grandstands + Cantilevered Stadium Roofs + Digital Scoreboard
+      [-1, 1].forEach((dirZ) => {
+        const standZ = tbsCenterZ + dirZ * 39.5;
+        for (let tier = 0; tier < 3; tier++) {
+          const bTier = new THREE.Mesh(
+            new THREE.BoxGeometry(58, 2.1 + tier * 1.8, 3.8),
+            tbsSeatRowMats[(tier + 1) % tbsSeatRowMats.length]
+          );
+          bTier.position.set(pitchX, 1.15 + tier * 0.9, tbsCenterZ + dirZ * (35.5 + tier * 3.5));
+          tbsGroup.add(bTier);
+        }
+        const backWall = new THREE.Mesh(new THREE.BoxGeometry(62, 11.2, 1.8), tbsCreamMat);
+        backWall.position.set(pitchX, 5.6, standZ + dirZ * 5.2);
+        const roofCanopy = new THREE.Mesh(new THREE.BoxGeometry(63, 0.65, 14.5), tbsCreamMat);
+        roofCanopy.position.set(pitchX, 12.2, standZ - dirZ * 1.2);
+        roofCanopy.rotation.x = dirZ * -0.08;
+        const fascia = new THREE.Mesh(new THREE.BoxGeometry(63, 1.2, 0.5), tbsGreenMat);
+        fascia.position.set(pitchX, 11.6, standZ - dirZ * 8.2);
+        tbsGroup.add(backWall, roofCanopy, fascia);
+      });
+
+      // Scoreboard LED screen atop North Stand
+      const scoreboardFrame = new THREE.Mesh(new THREE.BoxGeometry(16, 6.2, 1.2), new THREE.MeshStandardMaterial({ color: 0x09090b }));
+      scoreboardFrame.position.set(pitchX, 15.8, tbsCenterZ - 42);
+      const scoreboardTex = createSignboardTexture('TBS STADIUM • LAGOS LIVE', 'LAGOS 3 — 1 ISLAND FC • NATIONAL PARADE', '#15803d');
+      const scoreboardScreen = new THREE.Mesh(
+        new THREE.PlaneGeometry(14.8, 5.0),
+        new THREE.MeshBasicMaterial({ map: scoreboardTex })
+      );
+      scoreboardScreen.position.set(pitchX, 15.8, tbsCenterZ - 41.3);
+      tbsGroup.add(scoreboardFrame, scoreboardScreen);
+
+      // West Marina Ceremonial Entrance: Iconic Twin Independence Arches, Eagle/Horse Pillars & Central Cenotaph
+      const gateX = 172.0;
+      [-16, -6, 6, 16].forEach((dz) => {
+        const archPillar = new THREE.Mesh(new THREE.BoxGeometry(3.4, 13.5, 3.4), tbsCreamMat);
+        archPillar.position.set(gateX, 6.75, tbsCenterZ + dz);
+        const pillarCap = new THREE.Mesh(new THREE.BoxGeometry(4.0, 1.1, 4.0), tbsGoldMat);
+        pillarCap.position.set(gateX, 13.8, tbsCenterZ + dz);
+        tbsGroup.add(archPillar, pillarCap);
+      });
+      // Monumental Overhead Gate Beam & Main Facade Banner facing Marina Expressway (-X)
+      const gateLintel = new THREE.Mesh(new THREE.BoxGeometry(4.2, 4.4, 42), tbsCreamMat);
+      gateLintel.position.set(gateX, 14.5, tbsCenterZ);
+      const gateSignTex = createSignboardTexture(
+        'TAFAWA BALEWA SQUARE (TBS)',
+        'INDEPENDENCE STADIUM • ONIKAN MARINA LAGOS',
+        '#14532d'
+      );
+      const gateSignMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(36, 3.6),
+        new THREE.MeshBasicMaterial({ map: gateSignTex })
+      );
+      gateSignMesh.position.set(gateX - 2.15, 14.6, tbsCenterZ);
+      gateSignMesh.rotation.y = -Math.PI / 2;
+      tbsGroup.add(gateLintel, gateSignMesh);
+
+      // Ceremonial Twin Side Terraces flanking the West Gate
+      [-26, 26].forEach((dz) => {
+        const wingStand = new THREE.Mesh(new THREE.BoxGeometry(10.5, 8.8, 18), tbsCreamMat);
+        wingStand.position.set(178, 4.4, tbsCenterZ + dz);
+        const wingAccent = new THREE.Mesh(new THREE.BoxGeometry(11.0, 1.4, 18.4), tbsGreenMat);
+        wingAccent.position.set(178, 8.8, tbsCenterZ + dz);
+        tbsGroup.add(wingStand, wingAccent);
+      });
+
+      // Central Independence Cenotaph Obelisk Monument inside TBS Forecourt
+      const cenotaphPlinth = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.2, 6.5), tbsConcreteMat);
+      cenotaphPlinth.position.set(183.5, 1.1, tbsCenterZ);
+      const cenotaphShaft = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.85, 16.5, 4), tbsCreamMat);
+      cenotaphShaft.rotation.y = Math.PI / 4;
+      cenotaphShaft.position.set(183.5, 10.4, tbsCenterZ);
+      const cenotaphCrown = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.2, 4), tbsGoldMat);
+      cenotaphCrown.rotation.y = Math.PI / 4;
+      cenotaphCrown.position.set(183.5, 20.1, tbsCenterZ);
+      tbsGroup.add(cenotaphPlinth, cenotaphShaft, cenotaphCrown);
+
+      // 4 Tall Stadium Floodlight Towers with Emissive Halogen Arrays
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.6 });
+      const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+      [
+        [185, tbsCenterZ - 41],
+        [185, tbsCenterZ + 41],
+        [251, tbsCenterZ - 41],
+        [251, tbsCenterZ + 41],
+      ].forEach(([fx, fz]) => {
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.75, 28, 8), poleMat);
+        mast.position.set(fx, 14, fz);
+        const headBox = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.4, 1.1), poleMat);
+        headBox.position.set(fx, 28.4, fz);
+        headBox.lookAt(pitchX, 0, tbsCenterZ);
+        const lampBank = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 2.0), lampGlowMat);
+        lampBank.position.set(fx, 28.4, fz);
+        lampBank.lookAt(pitchX, 0, tbsCenterZ);
+        lampBank.translateZ(0.6);
+        tbsGroup.add(mast, headBox, lampBank);
+      });
+
+      // Nigerian Green-White-Green Ceremonial Flagpoles along Marina Frontage
+      [-28, -14, 14, 28].forEach((dz) => {
+        const fPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 10.5, 6), poleMat);
+        fPole.position.set(167.5, 5.25, tbsCenterZ + dz);
+        const flagG1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.3, 0.8), tbsGreenMat);
+        flagG1.position.set(167.5, 9.6, tbsCenterZ + dz + 0.45);
+        const flagW = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.3, 0.8), tbsCreamMat);
+        flagW.position.set(167.5, 9.6, tbsCenterZ + dz + 1.25);
+        const flagG2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.3, 0.8), tbsGreenMat);
+        flagG2.position.set(167.5, 9.6, tbsCenterZ + dz + 2.05);
+        tbsGroup.add(fPole, flagG1, flagW, flagG2);
+      });
+
+      tmb.add(tbsGroup);
+    }
+
+    // Remaining East Marina Landmark Towers south of TBS Stadium
     const tbsTowers = [
-      { z: 5985, x: 178, w: 20, h: 32, d: 46, name: 'TAFAWA BALEWA SQUARE (TBS) • LAGOS', accent: '#15803d' },
       { z: 6085, x: 182, w: 24, h: 24, d: 44, name: 'ONIKAN STADIUM • NATIONAL MUSEUM', accent: '#0284c7' },
       { z: 6190, x: 178, w: 18, h: 28, d: 38, name: 'KINGS COLLEGE • RACE COURSE', accent: '#b45309' },
       { z: 6295, x: 178, w: 20, h: 22, d: 40, name: 'SANDGROUSE MARKET • SURA BRIDGE', accent: '#b91c1c' },
@@ -8015,6 +8402,577 @@ export class ThreeDrivingEngine {
 
     this.scene.add(tmb);
     this.thirdMainlandGroup = tmb;
+    this.buildBlueLineTrainBridgeSystem();
+  }
+
+  /**
+   * 🚆 Creates a detailed 4-car articulated 3D Lagos Blue Line Electric Multiple Unit (EMU) Train.
+   */
+  private createLagosBlueTrainMesh(): THREE.Group {
+    const train = new THREE.Group();
+    const skyBlueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.25, metalness: 0.35 });
+    const deepBlueMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.32, metalness: 0.42 });
+    const roofSilverMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.45 });
+    const whiteBandMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28, metalness: 0.15 });
+    const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.25 });
+    const darkChassisMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.72, metalness: 0.35 });
+    const windowGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xbfe9ff,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.55,
+      roughness: 0.12,
+      metalness: 0.4,
+    });
+    const cabGlassMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.1, metalness: 0.85 });
+    const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+    const tailLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.35, metalness: 0.75 });
+
+    const carGeo = new THREE.BoxGeometry(3.05, 2.85, 8.2);
+    const roofGeo = new THREE.BoxGeometry(2.85, 0.24, 8.0);
+    const whiteBandGeo = new THREE.BoxGeometry(3.09, 0.45, 8.22);
+    const goldBandGeo = new THREE.BoxGeometry(3.11, 0.16, 8.22);
+    const chassisGeo = new THREE.BoxGeometry(2.75, 0.5, 7.9);
+    const windowStripGeo = new THREE.BoxGeometry(3.1, 0.92, 6.8);
+    const hvacGeo = new THREE.BoxGeometry(1.4, 0.26, 2.2);
+    const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.18, 10);
+    wheelGeo.rotateZ(Math.PI / 2);
+
+    const carOffsetsZ = [-13.2, -4.4, 4.4, 13.2];
+    carOffsetsZ.forEach((cz, cIdx) => {
+      const car = new THREE.Group();
+      car.position.set(0, 1.85, cz);
+
+      const body = new THREE.Mesh(carGeo, skyBlueMat);
+      const roof = new THREE.Mesh(roofGeo, roofSilverMat);
+      roof.position.y = 1.5;
+      const whiteBand = new THREE.Mesh(whiteBandGeo, whiteBandMat);
+      whiteBand.position.y = 0.62;
+      const goldBand = new THREE.Mesh(goldBandGeo, goldTrimMat);
+      goldBand.position.y = -0.78;
+      const chassis = new THREE.Mesh(chassisGeo, darkChassisMat);
+      chassis.position.y = -1.42;
+      const winStrip = new THREE.Mesh(windowStripGeo, windowGlowMat);
+      winStrip.position.y = 0.28;
+      const hvac = new THREE.Mesh(hvacGeo, roofSilverMat);
+      hvac.position.y = 1.7;
+      car.add(body, roof, whiteBand, goldBand, chassis, winStrip, hvac);
+
+      // Bogies & steel rail wheels
+      [-2.4, 2.4].forEach((bz) => {
+        [-1.08, 1.08].forEach((wx) => {
+          const wheel = new THREE.Mesh(wheelGeo, steelMat);
+          wheel.position.set(wx, -1.52, bz);
+          car.add(wheel);
+        });
+      });
+
+      // Aerodynamic sloped front/rear cab noses on end coaches + headlights/taillights
+      if (cIdx === 0 || cIdx === 3) {
+        const endDir = cIdx === 3 ? 1 : -1;
+        const nose = new THREE.Mesh(new THREE.BoxGeometry(2.96, 2.45, 1.35), deepBlueMat);
+        nose.position.set(0, -0.1, endDir * 4.55);
+        nose.rotation.x = endDir * 0.22;
+        const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.95, 0.22), cabGlassMat);
+        windshield.position.set(0, 0.48, endDir * 5.14);
+        windshield.rotation.x = endDir * 0.22;
+        const apron = new THREE.Mesh(new THREE.BoxGeometry(2.98, 0.55, 0.8), goldTrimMat);
+        apron.position.set(0, -1.15, endDir * 4.78);
+        car.add(nose, windshield, apron);
+
+        [-0.95, 0.95].forEach((lx) => {
+          const lamp = new THREE.Mesh(
+            new THREE.BoxGeometry(0.42, 0.22, 0.14),
+            cIdx === 3 ? headlightMat : tailLightMat
+          );
+          lamp.position.set(lx, -0.62, endDir * 5.22);
+          car.add(lamp);
+        });
+      } else {
+        // Articulated bellows connector + rooftop pantograph on middle cars
+        const bellows = new THREE.Mesh(new THREE.BoxGeometry(2.55, 2.4, 0.75), darkChassisMat);
+        bellows.position.set(0, -0.05, cIdx === 1 ? -4.35 : 4.35);
+        const pantoBase = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.18, 1.1), steelMat);
+        pantoBase.position.set(0, 1.68, 0);
+        const pantoArm = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.18), goldTrimMat);
+        pantoArm.position.set(0, 2.15, 0);
+        car.add(bellows, pantoBase, pantoArm);
+      }
+
+      train.add(car);
+    });
+
+    return train;
+  }
+
+  /**
+   * 🚆 LAGOS BLUE LINE HIGH ELEVATED TRAIN BRIDGE & 3D TRAINS
+   * Runs continuously along the opposite (-X) side of Third Mainland Bridge & its 30 East Water Billboards,
+   * elevated at y = 17.5m with 5 rideable station hubs (Ikeja, Oshodi, Ojuelegba, CMS Marina, Lekki Phase 1).
+   */
+  private buildBlueLineTrainBridgeSystem() {
+    const railGroup = new THREE.Group();
+    const deckY = 17.5;
+
+    const viaductDeckMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85, metalness: 0.12 });
+    const blueFasciaMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.45 });
+    const railSteelMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.28, metalness: 0.82 });
+    const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+    const pierMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88, metalness: 0.08 });
+    const catenaryMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.75 });
+    const stationRoofMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.3, metalness: 0.4 });
+    const yellowTrimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      roughness: 0.12,
+      metalness: 0.3,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+
+    const stepZ = 34;
+    const startZ = -40;
+    const endZ = 7610;
+    const segCount = Math.ceil((endZ - startZ) / stepZ);
+
+    const deckSpanGeo = new THREE.BoxGeometry(10.8, 1.35, stepZ + 1.2);
+    const fasciaGeo = new THREE.BoxGeometry(0.32, 0.95, stepZ + 1.2);
+    const railGeo = new THREE.BoxGeometry(0.14, 0.22, stepZ + 1.2);
+    const pierColGeo = new THREE.CylinderGeometry(1.1, 1.45, 24.5, 10);
+    const pierCapGeo = new THREE.BoxGeometry(10.4, 1.15, 2.2);
+    const sleeperGeo = new THREE.BoxGeometry(8.8, 0.18, 0.46);
+    const gantryPostGeo = new THREE.BoxGeometry(0.24, 5.2, 0.24);
+    const gantryBarGeo = new THREE.BoxGeometry(10.6, 0.24, 0.24);
+
+    const deckInst = new THREE.InstancedMesh(deckSpanGeo, viaductDeckMat, segCount);
+    const fasciaLInst = new THREE.InstancedMesh(fasciaGeo, blueFasciaMat, segCount);
+    const fasciaRInst = new THREE.InstancedMesh(fasciaGeo, blueFasciaMat, segCount);
+    const rail1Inst = new THREE.InstancedMesh(railGeo, railSteelMat, segCount);
+    const rail2Inst = new THREE.InstancedMesh(railGeo, railSteelMat, segCount);
+    const rail3Inst = new THREE.InstancedMesh(railGeo, railSteelMat, segCount);
+    const rail4Inst = new THREE.InstancedMesh(railGeo, railSteelMat, segCount);
+
+    const sleeperStep = 6;
+    const sleeperCount = Math.ceil((endZ - startZ) / sleeperStep);
+    const sleeperInst = new THREE.InstancedMesh(sleeperGeo, sleeperMat, sleeperCount);
+
+    const pierStep = 68;
+    const pierCount = Math.ceil((endZ - startZ) / pierStep);
+    const pierInst = new THREE.InstancedMesh(pierColGeo, pierMat, pierCount);
+    const capInst = new THREE.InstancedMesh(pierCapGeo, viaductDeckMat, pierCount);
+
+    const gantryStep = 102;
+    const gantryCount = Math.ceil((endZ - startZ) / gantryStep);
+    const gantryLInst = new THREE.InstancedMesh(gantryPostGeo, catenaryMat, gantryCount);
+    const gantryRInst = new THREE.InstancedMesh(gantryPostGeo, catenaryMat, gantryCount);
+    const gantryBarInst = new THREE.InstancedMesh(gantryBarGeo, catenaryMat, gantryCount);
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < segCount; i++) {
+      const z0 = startZ + i * stepZ;
+      const z1 = z0 + stepZ;
+      const zm = (z0 + z1) * 0.5;
+      const x0 = getBlueTrainTrackX(z0);
+      const x1 = getBlueTrainTrackX(z1);
+      const xm = (x0 + x1) * 0.5;
+      const yaw = Math.atan2(x1 - x0, z1 - z0);
+      const segLenRatio = Math.hypot(x1 - x0, z1 - z0) / stepZ;
+
+      dummy.position.set(xm, deckY - 0.72, zm);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, segLenRatio);
+      dummy.updateMatrix();
+      deckInst.setMatrixAt(i, dummy.matrix);
+
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      const setLateralMatrix = (inst: THREE.InstancedMesh, latX: number, yVal: number) => {
+        dummy.position.set(xm + latX * cosY, yVal, zm - latX * sinY);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, segLenRatio);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      };
+      setLateralMatrix(fasciaLInst, -5.45, deckY + 0.12);
+      setLateralMatrix(fasciaRInst, 5.45, deckY + 0.12);
+      setLateralMatrix(rail1Inst, -3.35, deckY + 0.12);
+      setLateralMatrix(rail2Inst, -1.95, deckY + 0.12);
+      setLateralMatrix(rail3Inst, 1.95, deckY + 0.12);
+      setLateralMatrix(rail4Inst, 3.35, deckY + 0.12);
+    }
+
+    for (let s = 0; s < sleeperCount; s++) {
+      const sz = startZ + s * sleeperStep;
+      const sx = getBlueTrainTrackX(sz);
+      const yaw = Math.atan2(getBlueTrainTrackX(sz + 3) - getBlueTrainTrackX(sz - 3), 6);
+      dummy.position.set(sx, deckY + 0.02, sz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      sleeperInst.setMatrixAt(s, dummy.matrix);
+    }
+
+    for (let p = 0; p < pierCount; p++) {
+      const pz = startZ + p * pierStep;
+      const px = getBlueTrainTrackX(pz);
+      const yaw = Math.atan2(getBlueTrainTrackX(pz + 3) - getBlueTrainTrackX(pz - 3), 6);
+      dummy.position.set(px, 4.75, pz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      pierInst.setMatrixAt(p, dummy.matrix);
+
+      dummy.position.set(px, deckY - 1.95, pz);
+      dummy.updateMatrix();
+      capInst.setMatrixAt(p, dummy.matrix);
+    }
+
+    for (let g = 0; g < gantryCount; g++) {
+      const gz = startZ + g * gantryStep;
+      const gx = getBlueTrainTrackX(gz);
+      const yaw = Math.atan2(getBlueTrainTrackX(gz + 3) - getBlueTrainTrackX(gz - 3), 6);
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(gx - 5.2 * cosY, deckY + 2.6, gz + 5.2 * sinY);
+      dummy.updateMatrix();
+      gantryLInst.setMatrixAt(g, dummy.matrix);
+
+      dummy.position.set(gx + 5.2 * cosY, deckY + 2.6, gz - 5.2 * sinY);
+      dummy.updateMatrix();
+      gantryRInst.setMatrixAt(g, dummy.matrix);
+
+      dummy.position.set(gx, deckY + 5.2, gz);
+      dummy.updateMatrix();
+      gantryBarInst.setMatrixAt(g, dummy.matrix);
+    }
+
+    [
+      deckInst,
+      fasciaLInst,
+      fasciaRInst,
+      rail1Inst,
+      rail2Inst,
+      rail3Inst,
+      rail4Inst,
+      sleeperInst,
+      pierInst,
+      capInst,
+      gantryLInst,
+      gantryRInst,
+      gantryBarInst,
+    ].forEach((inst) => {
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      railGroup.add(inst);
+    });
+
+    // Build all 5 Blue Line Overhead Stations + Ground Boarding Kiosk & Elevator Towers
+    BLUE_LINE_STATIONS.forEach((st) => {
+      const stGroup = new THREE.Group();
+
+      // Overhead station canopy at y = deckY
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(13.6, 0.45, 42), stationRoofMat);
+      canopy.position.set(st.trackX, deckY + 5.85, st.z);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(13.9, 0.25, 42.2), yellowTrimMat);
+      trim.position.set(st.trackX, deckY + 5.55, st.z);
+      stGroup.add(canopy, trim);
+
+      const platSignTex = createSignboardTexture(
+        `🚆 BLUE LINE • ${st.shortName.toUpperCase()}`,
+        `${st.stopName.toUpperCase()} • RIDE TO ANY HUB (₦${st.fareNaira})`,
+        '#0284c7'
+      );
+      const platSignMat = new THREE.MeshStandardMaterial({ map: platSignTex, roughness: 0.26 });
+      [-6.85, 6.85].forEach((dx) => {
+        const board = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.85, 22), platSignMat);
+        board.position.set(st.trackX + dx, deckY + 4.9, st.z);
+        stGroup.add(board);
+      });
+
+      // Ground Plaza + Elevator & Stair Access Tower at (kioskX, kioskZ)
+      const plaza = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.36, 11.2), viaductDeckMat);
+      plaza.position.set(st.kioskX, 0.0, st.kioskZ);
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(3.4, deckY + 1.2, 3.6), glassMat);
+      shaft.position.set(st.kioskX + (st.kioskX < st.trackX ? 1.4 : -1.4), deckY * 0.5, st.kioskZ - 2.6);
+      const shaftFrame = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.35, 3.8), stationRoofMat);
+      shaftFrame.position.set(st.kioskX + (st.kioskX < st.trackX ? 1.4 : -1.4), deckY + 0.5, st.kioskZ - 2.6);
+
+      // Walk-up Ticket Booth & Blue Line Sign
+      const booth = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.8, 3.8), stationRoofMat);
+      booth.position.set(st.kioskX, 1.58, st.kioskZ + 2.2);
+      const boothAwning = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.25, 4.6), yellowTrimMat);
+      boothAwning.position.set(st.kioskX, 3.1, st.kioskZ + 2.2);
+      const kioskSignTex = createSignboardTexture(
+        `🚆 BOARD BLUE LINE TRAIN`,
+        `${st.shortName.toUpperCase()} • PRESS [E] TO RIDE`,
+        '#0369a1'
+      );
+      const kioskSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 1.45, 5.2),
+        new THREE.MeshStandardMaterial({ map: kioskSignTex, roughness: 0.25 })
+      );
+      kioskSign.position.set(st.kioskX + (st.kioskX < st.trackX ? 1.8 : -1.8), 4.05, st.kioskZ + 2.2);
+
+      // Layer-1 MiniMap cyan-blue station diamond
+      const mmMarker = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 14),
+        new THREE.MeshBasicMaterial({ color: 0x0284c7 })
+      );
+      mmMarker.rotation.x = -Math.PI / 2;
+      mmMarker.position.set(st.kioskX, 24.5, st.kioskZ);
+      mmMarker.layers.set(1);
+
+      stGroup.add(plaza, shaft, shaftFrame, booth, boothAwning, kioskSign, mmMarker);
+      railGroup.add(stGroup);
+    });
+
+    // Spawn 3 continuous ambient AI 3D Blue Line trains cruising across Lagos + 1 player train
+    this.blueLineAmbientTrains = [];
+    const ambientConfigs: Array<{ z: number; speed: number; dir: 1 | -1 }> = [
+      { z: 650, speed: 38, dir: 1 },
+      { z: 3600, speed: 42, dir: -1 },
+      { z: 5900, speed: 36, dir: 1 },
+    ];
+    ambientConfigs.forEach((cfg) => {
+      const tMesh = this.createLagosBlueTrainMesh();
+      const lat = cfg.dir > 0 ? -2.65 : 2.65;
+      tMesh.position.set(getBlueTrainTrackX(cfg.z) + lat, 17.85, cfg.z);
+      if (cfg.dir < 0) tMesh.rotation.y = Math.PI;
+      railGroup.add(tMesh);
+      this.blueLineAmbientTrains.push({ group: tMesh, z: cfg.z, speed: cfg.speed, dir: cfg.dir });
+    });
+
+    this.playerBlueTrainMesh = this.createLagosBlueTrainMesh();
+    this.playerBlueTrainMesh.visible = false;
+    railGroup.add(this.playerBlueTrainMesh);
+
+    this.scene.add(railGroup);
+  }
+
+  /**
+   * 🏋️ Builds all 10 3D EYE-FITNESS GYMS across Mainland (6) and Island (4),
+   * featuring walkable rubber floors, animated 3D Treadmills, 3D Weight Racks & Barbells, mirrors, and Trainers.
+   */
+  private buildEyeFitnessGyms() {
+    this.eyeFitnessGymZones = [];
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.42, metalness: 0.45 });
+    const rubberFloorMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.92, metalness: 0.04 });
+    const concreteApronMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      roughness: 0.08,
+      metalness: 0.28,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.88 });
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.55, metalness: 0.3 });
+    const mirrorMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.06, metalness: 0.92 });
+    const beltMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.88 });
+    const slatMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    EYE_FITNESS_GYMS.forEach((gym) => {
+      const facingSign: 1 | -1 = gym.side === 'RIGHT' ? 1 : -1;
+      const accentInt = parseInt(gym.accentColor.replace('#', ''), 16) || 0x22d3ee;
+      const neonMat = new THREE.MeshStandardMaterial({
+        color: accentInt,
+        emissive: accentInt,
+        emissiveIntensity: 1.5,
+        roughness: 0.22,
+      });
+
+      const group = new THREE.Group();
+      group.position.set(gym.x, 0, gym.z);
+
+      // Walkway bridge apron from road sidewalk into gym door
+      const apronDist = Math.abs(gym.x - gym.roadCenterX) - 14.0;
+      const apron = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(4, apronDist), 0.16, 13.5),
+        concreteApronMat
+      );
+      apron.position.set(facingSign * (apronDist * 0.5 + 1.0), 0.0, 0);
+      group.add(apron);
+
+      // Walkable Gym Interior Floor (top y = 0.16 matching getWalkSurfaceHeightAt)
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.32, 20.6), rubberFloorMat);
+      floor.position.set(0, 0.0, 0);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(17.4, 0.42, 21.2), shellMat);
+      roof.position.set(0, 4.75, 0);
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.6, 20.6), shellMat);
+      backWall.position.set(-facingSign * 8.2, 2.45, 0);
+      const northWall = new THREE.Mesh(new THREE.BoxGeometry(16.4, 4.6, 0.45), shellMat);
+      northWall.position.set(0, 2.45, 10.1);
+      const southWall = new THREE.Mesh(new THREE.BoxGeometry(16.4, 4.6, 0.45), shellMat);
+      southWall.position.set(0, 2.45, -10.1);
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.0, 14.5), mirrorMat);
+      mirror.position.set(-facingSign * 7.9, 1.9, 0);
+
+      // Front glass panels leaving wide center open entrance (z = -3.5..+3.5)
+      [-6.8, 6.8].forEach((fz) => {
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(0.22, 4.1, 6.2), glassMat);
+        glass.position.set(facingSign * 8.1, 2.25, fz);
+        group.add(glass);
+      });
+
+      // Glowing Neon Trim & Bold EYE-FITNESS GYM Signboard
+      const neonRoofBar = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22, 21.3), neonMat);
+      neonRoofBar.position.set(facingSign * 8.65, 4.65, 0);
+      const signTex = createSignboardTexture(
+        '🏋️ EYE-FITNESS GYM • 24/7',
+        `${gym.district.toUpperCase()} • TREADMILLS & WEIGHTS`,
+        gym.accentColor
+      );
+      const signBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, 1.65, 16.0),
+        new THREE.MeshStandardMaterial({
+          map: signTex,
+          emissive: accentInt,
+          emissiveIntensity: 0.25,
+          roughness: 0.25,
+        })
+      );
+      signBoard.position.set(facingSign * 8.55, 5.45, 0);
+      if (facingSign > 0) signBoard.rotation.y = Math.PI;
+      group.add(floor, roof, backWall, northWall, southWall, mirror, neonRoofBar, signBoard);
+
+      // 2 Detailed 3D Treadmills (z = -5.2 & -2.2)
+      const treadmillSlats: THREE.Mesh[] = [];
+      [-5.2, -2.2].forEach((tz, tIdx) => {
+        const tm = new THREE.Group();
+        tm.position.set(-facingSign * 2.2, 0.16, tz);
+        tm.rotation.y = facingSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.18, 2.15), shellMat);
+        deck.position.set(0, 0.14, 0);
+        const belt = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.04, 1.85), beltMat);
+        belt.position.set(0, 0.24, 0.08);
+        const consolePostL = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 1.32, 8), chromeMat);
+        consolePostL.position.set(-0.42, 0.78, -0.78);
+        const consolePostR = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 1.32, 8), chromeMat);
+        consolePostR.position.set(0.42, 0.78, -0.78);
+        const consoleHead = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.34, 0.28), shellMat);
+        consoleHead.position.set(0, 1.4, -0.72);
+        consoleHead.rotation.x = -0.38;
+        const screen = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.05), neonMat);
+        screen.position.set(0, 1.42, -0.6);
+        screen.rotation.x = -0.38;
+        tm.add(deck, belt, consolePostL, consolePostR, consoleHead, screen);
+
+        // Moving luminous slats on primary treadmill (tIdx === 0)
+        for (let s = 0; s < 5; s++) {
+          const slat = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.02, 0.06), slatMat);
+          slat.position.set(0, 0.265, -0.7 + s * 0.36);
+          slat.userData.baseZ = -0.7 + s * 0.36;
+          tm.add(slat);
+          if (tIdx === 0) treadmillSlats.push(slat);
+        }
+
+        group.add(tm);
+      });
+
+      // 3D Olympic Squat / Weight Rack + Animated Barbell (z = +3.8)
+      const rackGroup = new THREE.Group();
+      rackGroup.position.set(-facingSign * 2.4, 0.16, 3.8);
+      rackGroup.rotation.y = facingSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+
+      [-0.78, 0.78].forEach((rx) => {
+        const postF = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.35, 0.1), chromeMat);
+        postF.position.set(rx, 1.18, -0.45);
+        const postB = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.35, 0.1), chromeMat);
+        postB.position.set(rx, 1.18, 0.45);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 1.25), shellMat);
+        base.position.set(rx, 0.04, 0);
+        rackGroup.add(postF, postB, base);
+      });
+      const pullBar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.65, 8), neonMat);
+      pullBar.rotation.z = Math.PI / 2;
+      pullBar.position.set(0, 2.28, -0.45);
+      rackGroup.add(pullBar);
+
+      // Interactive Barbell Pivot lifted by player in WEIGHTS mini-game
+      const barbellPivot = new THREE.Group();
+      barbellPivot.position.set(0, 1.02, 0.25);
+      const barShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 2.15, 10), chromeMat);
+      barShaft.rotation.z = Math.PI / 2;
+      barbellPivot.add(barShaft);
+      [-0.86, -0.96, 0.86, 0.96].forEach((px, pIdx) => {
+        const plate = new THREE.Mesh(
+          new THREE.CylinderGeometry(pIdx % 2 === 0 ? 0.24 : 0.19, pIdx % 2 === 0 ? 0.24 : 0.19, 0.06, 14),
+          pIdx % 2 === 0 ? plateMat : neonMat
+        );
+        plate.rotation.z = Math.PI / 2;
+        plate.position.set(px, 0, 0);
+        barbellPivot.add(plate);
+      });
+      rackGroup.add(barbellPivot);
+      group.add(rackGroup);
+
+      // Dumbbell Rack against North Wall (z = +7.8)
+      const dbRack = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.78, 0.65), shellMat);
+      dbRack.position.set(-facingSign * 1.5, 0.55, 7.8);
+      group.add(dbRack);
+      for (let d = -1.6; d <= 1.6; d += 0.64) {
+        const db = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.36, 8), chromeMat);
+        db.rotation.x = Math.PI / 2;
+        db.position.set(-facingSign * 1.5 + d, 0.98, 7.8);
+        group.add(db);
+      }
+
+      // Eye-Fitness Gym Coach NPC
+      const trainerMesh = buildStylizedHuman({
+        gender: 'MALE',
+        skinColor: '#6b3e26',
+        topColor: gym.accentColor,
+        accentColor: '#facc15',
+        pantsColor: '#0f172a',
+        shoeColor: '#f8fafc',
+        hairStyle: 'SHORT_FADE',
+      });
+      trainerMesh.position.set(facingSign * 3.8, 0.16, 1.4);
+      trainerMesh.rotation.y = facingSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+      group.add(trainerMesh);
+
+      // Layer-1 MiniMap cyan-green gym pin
+      const mmGym = new THREE.Mesh(
+        new THREE.PlaneGeometry(16, 20),
+        new THREE.MeshBasicMaterial({ color: accentInt })
+      );
+      mmGym.rotation.x = -Math.PI / 2;
+      mmGym.position.set(0, 7.2, 0);
+      mmGym.layers.set(1);
+      group.add(mmGym);
+
+      this.scene.add(group);
+
+      const interiorBox = new THREE.Box3(
+        new THREE.Vector3(gym.x - 8.6, -0.5, gym.z - 10.6),
+        new THREE.Vector3(gym.x + 8.6, 5.0, gym.z + 10.6)
+      );
+      const treadmillWorldPos = new THREE.Vector3(gym.x - facingSign * 2.0, 0.42, gym.z - 5.2);
+      const treadmillYaw = facingSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+      const weightsWorldPos = new THREE.Vector3(gym.x - facingSign * 1.85, 0.16, gym.z + 3.8);
+      const weightsYaw = facingSign > 0 ? -Math.PI / 2 : Math.PI / 2;
+
+      this.eyeFitnessGymZones.push({
+        gym,
+        interiorBox,
+        treadmillWorldPos,
+        treadmillYaw,
+        weightsWorldPos,
+        weightsYaw,
+        doorX: gym.x + facingSign * 8.2,
+        doorZ: gym.z,
+        facingSign,
+        treadmillSlats,
+        barbellPivot,
+        trainerMesh,
+      });
+    });
   }
 
   /**
@@ -23365,10 +24323,12 @@ export class ThreeDrivingEngine {
     this.rosaryVel += rosaryDiff * 25 * dt;
     this.rosaryVel *= Math.pow(0.2, dt);
     this.rosarySwingAngle += this.rosaryVel * dt;
-    this.danglingRosary.rotation.z = this.rosarySwingAngle;
+    if (this.danglingRosary) {
+      this.danglingRosary.rotation.z = this.rosarySwingAngle;
+    }
 
     // 9. Wipers
-    if (wipersActive) {
+    if (wipersActive && this.wipersGroup) {
       this.wiperAngle += this.wiperDirection * dt * 4.5;
       if (this.wiperAngle > 0.8) this.wiperDirection = -1;
       if (this.wiperAngle < -0.2) this.wiperDirection = 1;
@@ -23378,13 +24338,17 @@ export class ThreeDrivingEngine {
     }
 
     // 10. Upgrades Visibility
-    this.bullBarMesh.visible = upgrades.heavyBullBar;
-    this.roofSpeakersMesh.visible = upgrades.roofMegaSpeakers;
+    if (this.bullBarMesh) {
+      this.bullBarMesh.visible = Boolean(upgrades?.heavyBullBar);
+    }
+    if (this.roofSpeakersMesh) {
+      this.roofSpeakersMesh.visible = Boolean(upgrades?.roofMegaSpeakers);
+    }
     if (this.underglowLight) {
-      this.underglowLight.intensity = upgrades.customUnderglow ? 3.5 : 0;
+      this.underglowLight.intensity = upgrades?.customUnderglow ? 3.5 : 0;
     }
     if (this.underglowMeshGroup) {
-      this.underglowMeshGroup.visible = upgrades.customUnderglow;
+      this.underglowMeshGroup.visible = Boolean(upgrades?.customUnderglow);
     }
 
     // ========================================================
@@ -23400,7 +24364,74 @@ export class ThreeDrivingEngine {
       this.playerDriverMesh.visible = !isSteppedDown && params.cameraMode !== 'FIRST_PERSON';
     }
 
-    if (isSteppedDown) {
+    if (this.blueTrainRideState && this.blueTrainRideState.active) {
+      this.camera.up.set(0, 1, 0);
+      this.wasSteppedDown = true;
+      if (this.driverCharacterGroup) {
+        this.driverCharacterGroup.visible = false;
+      }
+      if (this.mountedBeachHorse) {
+        this.dismountBeachHorse();
+      }
+      const ride = this.blueTrainRideState;
+      ride.elapsedSec += dt;
+      const rawProgress = THREE.MathUtils.clamp(ride.elapsedSec / ride.durationSec, 0, 1);
+      const smoothProgress = rawProgress * rawProgress * (3 - 2 * rawProgress);
+      const trainZ = THREE.MathUtils.lerp(ride.fromZ, ride.toZ, smoothProgress);
+      const dirSign = ride.toZ >= ride.fromZ ? 1 : -1;
+      const trackOffset = dirSign > 0 ? -2.65 : 2.65;
+      const trainX = getBlueTrainTrackX(trainZ) + trackOffset;
+      const aheadZ = trainZ + dirSign * 8;
+      const trainYaw = Math.atan2(getBlueTrainTrackX(aheadZ) - getBlueTrainTrackX(trainZ), dirSign * 8);
+
+      if (this.playerBlueTrainMesh) {
+        this.playerBlueTrainMesh.visible = true;
+        this.playerBlueTrainMesh.position.set(trainX, 17.85, trainZ);
+        this.playerBlueTrainMesh.rotation.set(0, trainYaw, 0);
+      }
+
+      this.driverWalkPos.set(trainX, 18.2, trainZ);
+      this.driverFacingYaw = trainYaw;
+      this.walkVelX = 0;
+      this.walkVelZ = 0;
+
+      const aspect = this.camera.aspect || 1;
+      const portraitFovBoost = aspect < 1 ? Math.min(14, (1 - aspect) * 20) : 0;
+      const userYaw = params.cameraLookYaw || 0;
+      const userPitch = Math.max(-0.45, Math.min(0.45, params.cameraLookPitch || 0));
+
+      if (ride.cameraMode === 'AERIAL') {
+        const camX = trainX + 20 * Math.cos(userYaw * 0.65);
+        const camY = 25.0 + userPitch * 6.5;
+        const camZ = trainZ - dirSign * 14.5 + 10 * Math.sin(userYaw * 0.65);
+        this.camera.position.set(camX, camY, camZ);
+        this._tmpVecB.set(trainX, 19.3, trainZ + dirSign * 4.5);
+        this.camera.lookAt(this._tmpVecB);
+        this.camera.fov = 62 + portraitFovBoost;
+      } else {
+        // Panoramic Blue Line front-coach window view overlooking Lagos Lagoon, Third Mainland Bridge & 30 Water Billboards
+        const cosT = Math.cos(trainYaw);
+        const sinT = Math.sin(trainYaw);
+        const localWinX = 0.85;
+        const localWinZ = 14.2;
+        const camX = trainX + localWinX * cosT + localWinZ * sinT;
+        const camZ = trainZ - localWinX * sinT + localWinZ * cosT;
+        this.camera.position.set(camX, 20.35, camZ);
+        const lookYaw = trainYaw + userYaw * 0.85 + 0.16 * dirSign;
+        this._tmpVecB.set(
+          camX + Math.sin(lookYaw) * 42,
+          20.35 + userPitch * 14 - 1.25,
+          camZ + Math.cos(lookYaw) * 42
+        );
+        this.camera.lookAt(this._tmpVecB);
+        this.camera.fov = 70 + portraitFovBoost;
+      }
+      this.updateCameraProjectionIfNeeded();
+
+      if (ride.elapsedSec >= ride.durationSec) {
+        this.finishActiveTrainRide();
+      }
+    } else if (isSteppedDown) {
       this.camera.up.set(0, 1, 0);
       const busX = this.busRoot.position.x;
       const busZ = this.busRoot.position.z;
@@ -23440,9 +24471,12 @@ export class ThreeDrivingEngine {
         wantSprint ? 1 : 0,
         Math.min(1.0, dt * (wantSprint ? 7.5 : 10.5))
       );
+      const walkSpeedMult = Number.isFinite(params.walkSpeedMultiplier)
+        ? Math.max(0.85, Math.min(1.8, params.walkSpeedMultiplier!))
+        : 1.0;
       const walkMaxSpeed = activeHorse
-        ? THREE.MathUtils.lerp(4.8, 17.5, this.walkSprintBlend)
-        : THREE.MathUtils.lerp(2.95, 6.45, this.walkSprintBlend);
+        ? THREE.MathUtils.lerp(5.2, 18.0, this.walkSprintBlend)
+        : THREE.MathUtils.lerp(4.65, 8.35, this.walkSprintBlend) * walkSpeedMult;
       let targetVelX = 0;
       let targetVelZ = 0;
       if (joyMag > 0.04) {
@@ -23763,6 +24797,8 @@ export class ThreeDrivingEngine {
             rightArm,
             leftElbow,
             rightElbow,
+            leftWrist,
+            rightWrist,
             torso,
             head,
           } = this.driverCharacterGroup.userData as {
@@ -23774,70 +24810,180 @@ export class ThreeDrivingEngine {
             rightArm?: THREE.Object3D;
             leftElbow?: THREE.Object3D;
             rightElbow?: THREE.Object3D;
+            leftWrist?: THREE.Object3D;
+            rightWrist?: THREE.Object3D;
             torso?: THREE.Object3D;
             head?: THREE.Object3D;
           };
 
-          const hipAmp = THREE.MathUtils.lerp(0.54, 0.88, runMix);
-          const hipSwing = Math.sin(phase) * hipAmp * gaitAmp;
-          if (leftLeg) {
-            leftLeg.rotation.x = hipSwing;
-            leftLeg.rotation.z = 0;
-          }
-          if (rightLeg) {
-            rightLeg.rotation.x = -hipSwing;
-            rightLeg.rotation.z = 0;
-          }
+          const gymZone =
+            this.activeGymWorkout && this.activeGymWorkout.mode !== 'IDLE'
+              ? this.eyeFitnessGymZones.find((gz) => gz.gym.id === this.activeGymWorkout!.gymId) || null
+              : null;
 
-          // Knees flex strictly backward (>= 0 in Three.js +X rotation) during leg swing-through
-          const kneeMaxFlex = THREE.MathUtils.lerp(0.68, 1.18, runMix);
-          if (leftKnee) {
-            leftKnee.rotation.x = (0.04 + Math.max(0, -Math.cos(phase + 0.35)) * kneeMaxFlex) * gaitAmp;
-          }
-          if (rightKnee) {
-            rightKnee.rotation.x = (0.04 + Math.max(0, Math.cos(phase + 0.35)) * kneeMaxFlex) * gaitAmp;
-          }
+          if (gymZone && this.activeGymWorkout?.mode === 'TREADMILL') {
+            this.driverWalkPos.copy(gymZone.treadmillWorldPos);
+            this.driverFacingYaw = gymZone.treadmillYaw;
+            this.driverCharacterGroup.position.copy(gymZone.treadmillWorldPos);
+            this.driverCharacterGroup.rotation.y = gymZone.treadmillYaw;
+            this.activeGymWorkout.treadmillTimer += dt * (4.8 * this.activeGymWorkout.speedFactor);
+            const tmPhase = this.activeGymWorkout.treadmillTimer;
+            const tmBounce = Math.abs(Math.cos(tmPhase)) * 0.042;
+            this.driverCharacterGroup.position.y = gymZone.treadmillWorldPos.y + tmBounce;
 
-          // Natural counter-swinging shoulders & bent elbows (deep bend when sprinting)
-          const armRatio = THREE.MathUtils.lerp(0.76, 0.96, runMix);
-          if (leftArm) {
-            leftArm.rotation.x = -hipSwing * armRatio;
-            leftArm.rotation.z = THREE.MathUtils.lerp(0.045, 0.09, runMix);
-          }
-          if (rightArm) {
-            rightArm.rotation.x = hipSwing * armRatio;
-            rightArm.rotation.z = -THREE.MathUtils.lerp(0.045, 0.09, runMix);
-          }
-          const baseElbowBend = THREE.MathUtils.lerp(-0.18, -1.08, runMix);
-          const swingElbowBend = THREE.MathUtils.lerp(0.32, 0.45, runMix);
-          if (leftElbow) {
-            leftElbow.rotation.x = baseElbowBend - Math.max(0, Math.sin(phase)) * swingElbowBend * gaitAmp;
-          }
-          if (rightElbow) {
-            rightElbow.rotation.x = baseElbowBend - Math.max(0, -Math.sin(phase)) * swingElbowBend * gaitAmp;
-          }
-          if (torso) {
-            torso.rotation.y = Math.sin(phase) * THREE.MathUtils.lerp(0.06, 0.11, runMix) * gaitAmp;
-            torso.rotation.x = THREE.MathUtils.lerp(0.04, 0.22, runMix) * gaitAmp;
-            torso.rotation.z = Math.cos(phase) * 0.025 * gaitAmp;
-          }
-          if (head) {
-            head.rotation.y = -Math.sin(phase) * THREE.MathUtils.lerp(0.035, 0.06, runMix) * gaitAmp;
-            head.rotation.x = -THREE.MathUtils.lerp(0.02, 0.14, runMix) * gaitAmp;
+            gymZone.treadmillSlats.forEach((slat) => {
+              const baseZ = (slat.userData.baseZ as number) ?? 0;
+              const shifted = ((baseZ + 0.72 + tmPhase * 0.24) % 1.48) - 0.74;
+              slat.position.z = shifted;
+            });
+
+            const tmHip = Math.sin(tmPhase) * 0.85;
+            if (leftLeg) leftLeg.rotation.set(tmHip, 0, 0);
+            if (rightLeg) rightLeg.rotation.set(-tmHip, 0, 0);
+            if (leftKnee) leftKnee.rotation.x = 0.08 + Math.max(0, -Math.cos(tmPhase + 0.3)) * 1.15;
+            if (rightKnee) rightKnee.rotation.x = 0.08 + Math.max(0, Math.cos(tmPhase + 0.3)) * 1.15;
+            if (leftArm) leftArm.rotation.set(-tmHip * 0.9, -tmHip * 0.14, 0.08);
+            if (rightArm) rightArm.rotation.set(tmHip * 0.9, -tmHip * 0.14, -0.08);
+            if (leftElbow) leftElbow.rotation.x = -1.15 - Math.max(0, Math.sin(tmPhase)) * 0.38;
+            if (rightElbow) rightElbow.rotation.x = -1.15 - Math.max(0, -Math.sin(tmPhase)) * 0.38;
+            if (leftWrist) leftWrist.rotation.set(-0.08 + Math.cos(tmPhase) * 0.18, 0, -0.08);
+            if (rightWrist) rightWrist.rotation.set(-0.08 - Math.cos(tmPhase) * 0.18, 0, 0.08);
+            if (torso) torso.rotation.set(0.18, Math.sin(tmPhase) * 0.08, 0);
+            if (head) head.rotation.set(-0.1, -Math.sin(tmPhase) * 0.04, 0);
+          } else if (gymZone && this.activeGymWorkout?.mode === 'WEIGHTS') {
+            this.driverWalkPos.copy(gymZone.weightsWorldPos);
+            this.driverFacingYaw = gymZone.weightsYaw;
+            this.driverCharacterGroup.position.copy(gymZone.weightsWorldPos);
+            this.driverCharacterGroup.rotation.y = gymZone.weightsYaw;
+            const lift = this.activeGymWorkout.liftingPhase;
+            gymZone.barbellPivot.position.y = 0.92 + lift * 1.18;
+
+            if (leftLeg) leftLeg.rotation.set(-0.12 + lift * 0.08, 0, -0.08);
+            if (rightLeg) rightLeg.rotation.set(-0.12 + lift * 0.08, 0, 0.08);
+            if (leftKnee) leftKnee.rotation.x = 0.24 - lift * 0.16;
+            if (rightKnee) rightKnee.rotation.x = 0.24 - lift * 0.16;
+            if (leftArm) leftArm.rotation.set(-0.68 - lift * 2.15, 0, 0.14);
+            if (rightArm) rightArm.rotation.set(-0.68 - lift * 2.15, 0, -0.14);
+            if (leftElbow) leftElbow.rotation.x = -1.4 + lift * 1.05;
+            if (rightElbow) rightElbow.rotation.x = -1.4 + lift * 1.05;
+            if (leftWrist) leftWrist.rotation.set(-0.22, 0, -0.05);
+            if (rightWrist) rightWrist.rotation.set(-0.22, 0, 0.05);
+            if (torso) torso.rotation.set(-0.04 + lift * 0.08, 0, 0);
+            if (head) head.rotation.set(-0.06 - lift * 0.14, 0, 0);
+          } else {
+            this.driverCharacterGroup.position.set(
+              this.driverWalkPos.x,
+              walkGroundY + stepBounce,
+              this.driverWalkPos.z
+            );
+            this.driverCharacterGroup.rotation.x = 0;
+
+            const twoPi = Math.PI * 2;
+            const yawDiff = (((this.driverFacingYaw - this.driverCharacterGroup.rotation.y + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+            this.driverCharacterGroup.rotation.y += yawDiff * Math.min(1.0, dt * 12);
+
+            const idleBreath = performance.now() * 0.0022;
+            const idleWeight = Math.max(0, 1 - gaitAmp * 2.5);
+            const hipAmp = THREE.MathUtils.lerp(0.56, 0.9, runMix);
+            const hipSwing = Math.sin(phase) * hipAmp * gaitAmp;
+            if (leftLeg) {
+              leftLeg.rotation.x = hipSwing;
+              leftLeg.rotation.z = -0.018 * idleWeight;
+            }
+            if (rightLeg) {
+              rightLeg.rotation.x = -hipSwing;
+              rightLeg.rotation.z = 0.018 * idleWeight;
+            }
+
+            // Knees flex strictly backward (>= 0 in Three.js +X rotation) during leg swing-through
+            const kneeMaxFlex = THREE.MathUtils.lerp(0.7, 1.2, runMix);
+            if (leftKnee) {
+              leftKnee.rotation.x = (0.04 + Math.max(0, -Math.cos(phase + 0.35)) * kneeMaxFlex) * gaitAmp;
+            }
+            if (rightKnee) {
+              rightKnee.rotation.x = (0.04 + Math.max(0, Math.cos(phase + 0.35)) * kneeMaxFlex) * gaitAmp;
+            }
+
+            // Natural relaxed counter-swinging shoulders, slightly angled cross-body + organic wrists & palms
+            const armRatio = THREE.MathUtils.lerp(0.74, 0.96, runMix);
+            const idleArmSway = Math.sin(idleBreath) * 0.032 * idleWeight;
+            if (leftArm) {
+              leftArm.rotation.x = -hipSwing * armRatio + idleArmSway - 0.05 * idleWeight;
+              leftArm.rotation.y = -hipSwing * THREE.MathUtils.lerp(0.12, 0.22, runMix) * gaitAmp;
+              leftArm.rotation.z = THREE.MathUtils.lerp(0.065, 0.11, runMix) + Math.cos(idleBreath) * 0.015 * idleWeight;
+            }
+            if (rightArm) {
+              rightArm.rotation.x = hipSwing * armRatio - idleArmSway - 0.05 * idleWeight;
+              rightArm.rotation.y = -hipSwing * THREE.MathUtils.lerp(0.12, 0.22, runMix) * gaitAmp;
+              rightArm.rotation.z = -THREE.MathUtils.lerp(0.065, 0.11, runMix) - Math.cos(idleBreath) * 0.015 * idleWeight;
+            }
+            const baseElbowBend = THREE.MathUtils.lerp(-0.24, -1.12, runMix);
+            const swingElbowBend = THREE.MathUtils.lerp(0.32, 0.46, runMix);
+            if (leftElbow) {
+              leftElbow.rotation.x =
+                baseElbowBend -
+                Math.max(0, Math.sin(phase)) * swingElbowBend * gaitAmp -
+                Math.sin(idleBreath) * 0.04 * idleWeight;
+            }
+            if (rightElbow) {
+              rightElbow.rotation.x =
+                baseElbowBend -
+                Math.max(0, -Math.sin(phase)) * swingElbowBend * gaitAmp +
+                Math.sin(idleBreath) * 0.04 * idleWeight;
+            }
+            // Fluid wrist lag / natural palm pronation so hands never appear rigid or stiff
+            const wristSwing = Math.cos(phase) * THREE.MathUtils.lerp(0.22, 0.3, runMix) * gaitAmp;
+            if (leftWrist) {
+              leftWrist.rotation.x = -0.08 * (1 - runMix) + wristSwing + Math.sin(idleBreath * 1.1) * 0.05 * idleWeight;
+              leftWrist.rotation.y = -0.14 * gaitAmp;
+              leftWrist.rotation.z = -0.09;
+            }
+            if (rightWrist) {
+              rightWrist.rotation.x = -0.08 * (1 - runMix) - wristSwing - Math.sin(idleBreath * 1.1) * 0.05 * idleWeight;
+              rightWrist.rotation.y = 0.14 * gaitAmp;
+              rightWrist.rotation.z = 0.09;
+            }
+            if (torso) {
+              torso.rotation.y = Math.sin(phase) * THREE.MathUtils.lerp(0.065, 0.12, runMix) * gaitAmp;
+              torso.rotation.x =
+                THREE.MathUtils.lerp(0.04, 0.22, runMix) * gaitAmp + Math.sin(idleBreath) * 0.015 * idleWeight;
+              torso.rotation.z = Math.cos(phase) * 0.025 * gaitAmp;
+            }
+            if (head) {
+              head.rotation.y = -Math.sin(phase) * THREE.MathUtils.lerp(0.035, 0.06, runMix) * gaitAmp;
+              head.rotation.x = -THREE.MathUtils.lerp(0.02, 0.14, runMix) * gaitAmp;
+            }
           }
         }
       }
 
       const aspect = this.camera.aspect || 1;
       const portraitFovBoost = aspect < 1 ? Math.min(16, (1 - aspect) * 24) : 0;
+      const activeGymZone =
+        this.activeGymWorkout && this.activeGymWorkout.mode !== 'IDLE'
+          ? this.eyeFitnessGymZones.find((gz) => gz.gym.id === this.activeGymWorkout!.gymId) || null
+          : null;
       const insideCozyVenue = Boolean(
         this.boutiqueZone?.interiorBox.containsPoint(this.driverWalkPos) ||
           this.loungeZones.some((lz) => lz.interiorBox.containsPoint(this.driverWalkPos)) ||
-          this.roadsideShopZones.some((sz) => sz.interiorBox.containsPoint(this.driverWalkPos))
+          this.roadsideShopZones.some((sz) => sz.interiorBox.containsPoint(this.driverWalkPos)) ||
+          this.eyeFitnessGymZones.some((gz) => gz.interiorBox.containsPoint(this.driverWalkPos))
       );
       const rideCamBoost = activeHorse ? 0.92 + saddleRideBob : 0;
 
-      if (walkCam === 'EYES') {
+      if (activeGymZone && this.activeGymWorkout?.mode === 'TREADMILL') {
+        const tp = activeGymZone.treadmillWorldPos;
+        this.camera.position.set(tp.x + activeGymZone.facingSign * 2.55, tp.y + 1.52, tp.z + 2.15);
+        this._tmpVecB.set(tp.x, tp.y + 1.08, tp.z);
+        this.camera.lookAt(this._tmpVecB);
+        this.camera.fov = 62 + portraitFovBoost;
+      } else if (activeGymZone && this.activeGymWorkout?.mode === 'WEIGHTS') {
+        const wp = activeGymZone.weightsWorldPos;
+        this.camera.position.set(wp.x + activeGymZone.facingSign * 2.65, wp.y + 1.48, wp.z - 2.35);
+        this._tmpVecB.set(wp.x, wp.y + 1.18, wp.z);
+        this.camera.lookAt(this._tmpVecB);
+        this.camera.fov = 62 + portraitFovBoost;
+      } else if (walkCam === 'EYES') {
         const headBob = activeHorse
           ? saddleRideBob
           : gaitAmp > 0.05
@@ -23859,7 +25005,7 @@ export class ThreeDrivingEngine {
         this.camera.lookAt(this._tmpVecB);
         this.camera.fov = 60 + portraitFovBoost;
       } else {
-        // THIRD_PERSON ("Inside" / 3rd-person orbit shoulder view matching Boutique & Lounge look)
+        // THIRD_PERSON ("Inside" / 3rd-person orbit shoulder view matching Boutique, Lounge & Eye-Fitness look)
         const dist = activeHorse ? 4.85 : insideCozyVenue ? 3.15 : 3.75;
         const camX = this.driverWalkPos.x + Math.sin(yaw) * dist;
         const camZ = this.driverWalkPos.z + Math.cos(yaw) * dist;
@@ -24225,7 +25371,13 @@ export class ThreeDrivingEngine {
                   (jSide === 'RIGHT' && item.side === 'R');
                 return sideMatch && Math.abs(wz - j.distanceMarkerMeters) <= 13;
               });
-            const extraCompoundBlocked = blockedByCivilRegistry || blockedByDealerships;
+            const blockedByEyeFitnessGym = EYE_FITNESS_GYMS.some(
+              (gym) =>
+                gym.roadCenterX === 0 &&
+                ((gym.side === 'RIGHT' && item.side === 'R') || (gym.side === 'LEFT' && item.side === 'L')) &&
+                (item.kind === 'BUILDING' ? Math.abs(wz - gym.z) <= 20 : Math.abs(wz - gym.z) <= 13)
+            );
+            const extraCompoundBlocked = blockedByCivilRegistry || blockedByDealerships || blockedByEyeFitnessGym;
 
             let blockedByRoadTile = false;
             if (this.roadManager) {
@@ -24853,6 +26005,20 @@ export class ThreeDrivingEngine {
     }
     this.cmsTerminalHub?.update(performance.now() * 0.001, this.isNightMode);
     this.ikoyiLinkBridge?.update(performance.now() * 0.001, params.worldMinutes);
+
+    // 🚆 Animate Ambient 3D Lagos Blue Line Trains along the elevated viaduct
+    for (let ti = 0; ti < this.blueLineAmbientTrains.length; ti++) {
+      const tr = this.blueLineAmbientTrains[ti];
+      tr.z += tr.dir * tr.speed * dt;
+      if (tr.dir > 0 && tr.z > 7610) tr.z = -40;
+      if (tr.dir < 0 && tr.z < -40) tr.z = 7610;
+      const lat = tr.dir > 0 ? -2.65 : 2.65;
+      const tx = getBlueTrainTrackX(tr.z) + lat;
+      const aheadX = getBlueTrainTrackX(tr.z + tr.dir * 8) + lat;
+      const yaw = Math.atan2(aheadX - tx, tr.dir * 8);
+      tr.group.position.set(tx, 17.85, tr.z);
+      tr.group.rotation.set(0, yaw, 0);
+    }
 
     const outboundLanes = [-10.5, -7.0, -3.5];
     const oncomingLanes = [3.5, 7.0, 10.5];
@@ -27523,6 +28689,8 @@ export class ThreeDrivingEngine {
     nearbyCrimeDrop: { id: string; kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER'; label: string; x: number; z: number; dist: number } | null;
     nearbyBeachHorse: { id: string; name: string; beachName: string; dist: number } | null;
     nearbyBoatJetty: { id: string; name: string; dockName: string; destId: string; destName: string; fareNaira: number; dist: number } | null;
+    nearbyTrainStation: { id: string; name: string; shortName: string; stopName: string; stopUid: string; z: number; fareNaira: number; dist: number } | null;
+    nearbyGym: { id: string; name: string; district: string; corridor: 'MAINLAND' | 'ISLAND'; accentColor: string; x: number; z: number; dist: number; insideGym: boolean } | null;
     busDistance: number;
   } {
     const p = this.driverWalkPos;
@@ -28017,6 +29185,66 @@ export class ThreeDrivingEngine {
       }
     }
 
+    let nearbyTrainStation: {
+      id: string;
+      name: string;
+      shortName: string;
+      stopName: string;
+      stopUid: string;
+      z: number;
+      fareNaira: number;
+      dist: number;
+    } | null = null;
+    for (const st of BLUE_LINE_STATIONS) {
+      const stDist = Math.hypot(p.x - st.kioskX, p.z - st.kioskZ);
+      if (stDist < 10.5) {
+        nearbyTrainStation = {
+          id: st.id,
+          name: st.name,
+          shortName: st.shortName,
+          stopName: st.stopName,
+          stopUid: st.stopUid,
+          z: st.z,
+          fareNaira: st.fareNaira,
+          dist: stDist,
+        };
+        break;
+      }
+    }
+
+    let nearbyGym: {
+      id: string;
+      name: string;
+      district: string;
+      corridor: 'MAINLAND' | 'ISLAND';
+      accentColor: string;
+      x: number;
+      z: number;
+      dist: number;
+      insideGym: boolean;
+    } | null = null;
+    for (const gz of this.eyeFitnessGymZones) {
+      const gDist = Math.min(
+        Math.hypot(p.x - gz.doorX, p.z - gz.doorZ),
+        Math.hypot(p.x - gz.gym.x, p.z - gz.gym.z)
+      );
+      const insideGym = gz.interiorBox.containsPoint(p);
+      if (gDist < 12.0 || insideGym) {
+        nearbyGym = {
+          id: gz.gym.id,
+          name: gz.gym.name,
+          district: gz.gym.district,
+          corridor: gz.gym.corridor,
+          accentColor: gz.gym.accentColor,
+          x: gz.gym.x,
+          z: gz.gym.z,
+          dist: gDist,
+          insideGym,
+        };
+        break;
+      }
+    }
+
     return {
       nearbyGasAttendant: nearbyGas,
       nearbyFuelPump,
@@ -28045,6 +29273,8 @@ export class ThreeDrivingEngine {
       nearbyCrimeDrop,
       nearbyBeachHorse: this.getNearbyBeachHorse(),
       nearbyBoatJetty,
+      nearbyTrainStation,
+      nearbyGym,
       busDistance: busDist,
     };
   }

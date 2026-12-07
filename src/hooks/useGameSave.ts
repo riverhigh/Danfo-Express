@@ -63,6 +63,11 @@ export interface SaveData {
     hygiene: number;
     bladder: number;
   };
+  fitnessStats?: {
+    strength: number;
+    stamina: number;
+    speed: number;
+  };
   danfoOfferUnlocked?: boolean;
   danfoDealAccepted?: boolean;
   danfoLoanBalanceNaira?: number;
@@ -237,6 +242,7 @@ export const DEFAULT_SAVE: SaveData = {
   worldMinutes: 480,
   busDurability: 100,
   needs: { hunger: 100, energy: 100, fun: 100, social: 100, hygiene: 100, bladder: 100 },
+  fitnessStats: { strength: 15, stamina: 15, speed: 15 },
   danfoOfferUnlocked: false,
   danfoDealAccepted: false,
   danfoLoanBalanceNaira: 0,
@@ -413,6 +419,20 @@ function normalizeSave(raw: any): SaveData {
       social: clampNeed(rawNeeds.social, DEFAULT_SAVE.needs.social),
       hygiene: clampNeed(rawNeeds.hygiene, DEFAULT_SAVE.needs.hygiene),
       bladder: clampNeed(rawNeeds.bladder, DEFAULT_SAVE.needs.bladder),
+    },
+    fitnessStats: {
+      strength:
+        typeof parsed.fitnessStats?.strength === 'number' && Number.isFinite(parsed.fitnessStats.strength)
+          ? Math.max(1, Math.min(100, Math.round(parsed.fitnessStats.strength)))
+          : 15,
+      stamina:
+        typeof parsed.fitnessStats?.stamina === 'number' && Number.isFinite(parsed.fitnessStats.stamina)
+          ? Math.max(1, Math.min(100, Math.round(parsed.fitnessStats.stamina)))
+          : 15,
+      speed:
+        typeof parsed.fitnessStats?.speed === 'number' && Number.isFinite(parsed.fitnessStats.speed)
+          ? Math.max(1, Math.min(100, Math.round(parsed.fitnessStats.speed)))
+          : 15,
     },
     danfoOfferUnlocked: Boolean(parsed.danfoOfferUnlocked),
     danfoDealAccepted: Boolean(parsed.danfoDealAccepted),

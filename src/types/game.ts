@@ -821,6 +821,11 @@ export interface GameState {
     hygiene: number;
     bladder: number;
   };
+  fitnessStats?: {
+    strength: number;
+    stamina: number;
+    speed: number;
+  };
 
   // Life Simulation & Bills
   house: HouseInfo;

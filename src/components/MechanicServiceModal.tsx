@@ -102,9 +102,23 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   const [activeTab, setActiveTab] = useState<'REPAIRS' | 'BODYWORK'>('REPAIRS');
   const [activeMessage, setActiveMessage] = useState<string | null>(null);
   const [isServicing, setIsServicing] = useState<boolean>(false);
-  const [draftBodyColor, setDraftBodyColor] = useState<string>(bodyColorHex);
-  const [draftStripeColor, setDraftStripeColor] = useState<string>(stripeColorHex);
+  const [draftBodyColor, setDraftBodyColor] = useState<string>(bodyColorHex || '#facc15');
+  const [draftStripeColor, setDraftStripeColor] = useState<string>(stripeColorHex || '#111317');
   const serviceTimerRef = useRef<number | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+  const isOpenRef = useRef<boolean>(isOpen);
+  isOpenRef.current = isOpen;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (serviceTimerRef.current !== null) {
+        window.clearTimeout(serviceTimerRef.current);
+        serviceTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen && serviceTimerRef.current !== null) {
@@ -119,16 +133,34 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
     }
   }, [isOpen, bodyColorHex, stripeColorHex]);
 
-  useEffect(() => {
-    return () => {
-      if (serviceTimerRef.current !== null) {
-        window.clearTimeout(serviceTimerRef.current);
-        serviceTimerRef.current = null;
-      }
-    };
-  }, []);
-
   if (!isOpen) return null;
+
+  const safeUpgrades: BusUpgrades = {
+    dualRadiatorFan: Boolean(upgrades?.dualRadiatorFan),
+    offroadSuspension: Boolean(upgrades?.offroadSuspension),
+    roofMegaSpeakers: Boolean(upgrades?.roofMegaSpeakers),
+    heavyBullBar: Boolean(upgrades?.heavyBullBar),
+    customUnderglow: Boolean(upgrades?.customUnderglow),
+    musicalHorn: Boolean(upgrades?.musicalHorn),
+  };
+  const safeEngineHeat = Number.isFinite(engineHeat) ? Math.max(0, engineHeat) : 25;
+  const safeBusComfort = Number.isFinite(busComfort) ? Math.max(0, Math.min(100, busComfort)) : 80;
+  const safeWalletNaira = Number.isFinite(walletNaira) ? Math.max(0, walletNaira) : 0;
+  const safeDayNumber = Number.isFinite(dayNumber) ? Math.max(1, dayNumber) : 1;
+  const safeRepairKitCount = Number.isFinite(repairKitCount) ? Math.max(0, repairKitCount) : 0;
+
+  const vehSpec = DEALERSHIP_VEHICLE_MAP[busId];
+  const maxCondition = Math.max(
+    100,
+    Number.isFinite(vehSpec?.maxDurability) ? Number(vehSpec!.maxDurability) : 100
+  );
+  const rawCondition = Number.isFinite(busCondition) ? Math.max(0, busCondition) : maxCondition;
+  const safeCondition = Math.min(maxCondition, rawCondition);
+  const conditionPct = Math.max(
+    0,
+    Math.min(100, Math.round((safeCondition / maxCondition) * 100))
+  );
+  const fullRepairCost = Math.max(400, Math.round((100 - conditionPct) * 10));
 
   const isKeke = busId === 'KEKE_NAPEP' || busId === 'KEKE_EV' || busId === 'BOLT_RIDE';
   const isCar =
@@ -177,41 +209,63 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
       newStripeColorHex?: string;
     }
   ) => {
-    if (walletNaira < cost || isServicing) return;
+    const safeCost = Number.isFinite(cost) ? Math.max(0, Math.round(cost)) : 0;
+    if (safeWalletNaira < safeCost || isServicing) return;
 
     setIsServicing(true);
-    soundEngine.playCoin();
+    try {
+      soundEngine.playCoin();
+    } catch {}
 
     if (serviceTimerRef.current !== null) {
       window.clearTimeout(serviceTimerRef.current);
     }
     serviceTimerRef.current = window.setTimeout(() => {
       serviceTimerRef.current = null;
-      soundEngine.playCoin();
-      const updates = action();
-      onServiceApplied({
-        ...updates,
-        costNaira: cost,
-        serviceName: name,
-      });
-      setIsServicing(false);
-      setActiveMessage(`“Sharp! ${name} complete! Your ${busName} dey shine and sound sweet!”`);
+      if (!isMountedRef.current || !isOpenRef.current) return;
+      try {
+        try {
+          soundEngine.playCoin();
+        } catch {}
+        const updates = action() || {};
+        onServiceApplied({
+          ...updates,
+          costNaira: safeCost,
+          serviceName: name,
+        });
+        setActiveMessage(`“Sharp! ${name} complete! Your ${busName} dey shine and sound sweet!”`);
+      } catch (err) {
+        console.error('Mechanic service failed safely:', err);
+        setActiveMessage('“E be like say spanner slip small — try tap that repair again.”');
+      } finally {
+        if (isMountedRef.current) {
+          setIsServicing(false);
+        }
+      }
     }, 650);
   };
 
-  const previewBodyColor = activeTab === 'BODYWORK' ? draftBodyColor : bodyColorHex;
-  const previewStripeColor = activeTab === 'BODYWORK' ? draftStripeColor : stripeColorHex;
-  const vehSpec = DEALERSHIP_VEHICLE_MAP[busId];
-  const engineHealth = maintenance?.engineHealth ?? 100;
-  const daysSinceService = Math.max(0, dayNumber - (maintenance?.lastServicedDay ?? 1));
+  const previewBodyColor = (activeTab === 'BODYWORK' ? draftBodyColor : bodyColorHex) || '#facc15';
+  const previewStripeColor = (activeTab === 'BODYWORK' ? draftStripeColor : stripeColorHex) || '#111317';
+  const engineHealth = Number.isFinite(maintenance?.engineHealth)
+    ? Math.max(0, Math.min(100, Number(maintenance!.engineHealth)))
+    : 100;
+  const lastServicedDay = Number.isFinite(maintenance?.lastServicedDay)
+    ? Number(maintenance!.lastServicedDay)
+    : 1;
+  const daysSinceService = Math.max(0, safeDayNumber - lastServicedDay);
   const serviceOverdue = daysSinceService >= 30;
   const isEngineKnocked = Boolean(maintenance?.engineKnocked);
   const hasFactoryAC = vehSpec?.hasAC !== false;
   const acWorking = maintenance?.acWorking !== false;
-  const damagedParts = maintenance?.damagedParts ?? [];
-  const engineReplaceCost = vehSpec?.enginePriceNaira ?? 350000;
+  const damagedParts = Array.isArray(maintenance?.damagedParts)
+    ? maintenance!.damagedParts.filter((p): p is string => typeof p === 'string' && p.length > 0)
+    : [];
+  const engineReplaceCost = Number.isFinite(vehSpec?.enginePriceNaira)
+    ? Number(vehSpec!.enginePriceNaira)
+    : 350000;
   const engineInLocalStock = vehSpec?.engineLocalStock !== false;
-  const isSmoking = busCondition <= 30 || engineHeat > 82 || engineHealth <= 30 || isEngineKnocked;
+  const isSmoking = conditionPct <= 30 || safeEngineHeat > 82 || engineHealth <= 30 || isEngineKnocked;
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/85 pointer-events-auto">
@@ -314,9 +368,9 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                   <rect x="21" y="43" width="54" height="3.5" fill={previewStripeColor} />
                   <rect x="21" y="49" width="54" height="3.5" fill={previewStripeColor} />
                   <line x1="103" y1="25" x2="112" y2="39" stroke="#93c5fd" strokeWidth="3" />
-                  {upgrades.roofMegaSpeakers && <rect x="30" y="8" width="16" height="5" rx="1.5" fill="#e2e8f0" />}
-                  {upgrades.heavyBullBar && <rect x="116" y="46" width="5" height="11" rx="1.5" fill="#e2e8f0" />}
-                  {upgrades.customUnderglow && <rect x="28" y="62" width="84" height="3.5" rx="1.5" fill="#f59e0b" />}
+                  {safeUpgrades.roofMegaSpeakers && <rect x="30" y="8" width="16" height="5" rx="1.5" fill="#e2e8f0" />}
+                  {safeUpgrades.heavyBullBar && <rect x="116" y="46" width="5" height="11" rx="1.5" fill="#e2e8f0" />}
+                  {safeUpgrades.customUnderglow && <rect x="28" y="62" width="84" height="3.5" rx="1.5" fill="#f59e0b" />}
                   <circle cx="38" cy="59" r="9" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
                   <circle cx="38" cy="59" r="3.5" fill="#e2e8f0" />
                   <circle cx="108" cy="59" r="9" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
@@ -327,9 +381,9 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                   <path d="M14 38 L34 22 L92 22 L116 36 L130 40 L130 56 L12 56 Z" fill={previewBodyColor} stroke="#09090b" strokeWidth="2" />
                   <rect x="38" y="26" width="48" height="12" rx="2" fill="#93c5fd" opacity="0.85" />
                   <rect x="14" y="44" width="114" height="4" fill={previewStripeColor} />
-                  {upgrades.roofMegaSpeakers && <rect x="52" y="16" width="20" height="5" rx="1.5" fill="#e2e8f0" />}
-                  {upgrades.heavyBullBar && <rect x="128" y="42" width="5" height="13" rx="1.5" fill="#e2e8f0" />}
-                  {upgrades.customUnderglow && <rect x="20" y="62" width="100" height="3.5" rx="1.5" fill="#f59e0b" />}
+                  {safeUpgrades.roofMegaSpeakers && <rect x="52" y="16" width="20" height="5" rx="1.5" fill="#e2e8f0" />}
+                  {safeUpgrades.heavyBullBar && <rect x="128" y="42" width="5" height="13" rx="1.5" fill="#e2e8f0" />}
+                  {safeUpgrades.customUnderglow && <rect x="20" y="62" width="100" height="3.5" rx="1.5" fill="#f59e0b" />}
                   <circle cx="34" cy="58" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
                   <circle cx="34" cy="58" r="4" fill="#94a3b8" />
                   <circle cx="106" cy="58" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
@@ -345,9 +399,9 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                   <rect x="102" y="21" width="22" height="13" rx="2" fill="#93c5fd" opacity="0.85" />
                   <rect x="10" y="38" width="122" height="4" fill={previewStripeColor} />
                   <rect x="10" y="45" width="122" height="4" fill={previewStripeColor} />
-                  {upgrades.roofMegaSpeakers && <rect x="92" y="4" width="16" height="6" rx="1.5" fill="#e2e8f0" />}
-                  {upgrades.heavyBullBar && <rect x="130" y="37" width="5" height="19" rx="1.5" fill="#e2e8f0" />}
-                  {upgrades.customUnderglow && <rect x="20" y="64" width="102" height="3.5" rx="1.5" fill="#f59e0b" />}
+                  {safeUpgrades.roofMegaSpeakers && <rect x="92" y="4" width="16" height="6" rx="1.5" fill="#e2e8f0" />}
+                  {safeUpgrades.heavyBullBar && <rect x="130" y="37" width="5" height="19" rx="1.5" fill="#e2e8f0" />}
+                  {safeUpgrades.customUnderglow && <rect x="20" y="64" width="102" height="3.5" rx="1.5" fill="#f59e0b" />}
                   <circle cx="34" cy="60" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
                   <circle cx="34" cy="60" r="4" fill="#94a3b8" />
                   <circle cx="106" cy="60" r="10" fill="#18181b" stroke="#e2e8f0" strokeWidth="2.5" />
@@ -378,13 +432,13 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
             </span>
             <span
               className={`text-sm font-black tabular-nums ${
-                engineHeat > 80 ? 'text-rose-400' : engineHeat > 50 ? 'text-amber-400' : 'text-sky-300'
+                safeEngineHeat > 80 ? 'text-rose-400' : safeEngineHeat > 50 ? 'text-amber-400' : 'text-sky-300'
               }`}
             >
-              {engineHeat.toFixed(0)}°C
+              {safeEngineHeat.toFixed(0)}°C
             </span>
             <span className="text-[8px] text-stone-500 block">
-              {engineHeat > 80 ? 'OVERHEAT' : 'NOMINAL'}
+              {safeEngineHeat > 80 ? 'OVERHEAT' : 'NOMINAL'}
             </span>
           </div>
 
@@ -395,13 +449,13 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
             </span>
             <span
               className={`text-sm font-black tabular-nums ${
-                busCondition <= 30 ? 'text-rose-400' : busCondition < 65 ? 'text-amber-400' : 'text-emerald-400'
+                conditionPct <= 30 ? 'text-rose-400' : conditionPct < 65 ? 'text-amber-400' : 'text-emerald-400'
               }`}
             >
-              {Math.round(busCondition)}%
+              {conditionPct}%
             </span>
             <span className="text-[8px] text-stone-500 block">
-              {busCondition <= 30 ? 'CRITICAL' : 'CHASSIS OK'}
+              {conditionPct <= 30 ? 'CRITICAL' : 'CHASSIS OK'}
             </span>
           </div>
 
@@ -411,10 +465,10 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               COMFORT
             </span>
             <span className="text-sm font-black text-emerald-400 tabular-nums">
-              {busComfort.toFixed(0)}%
+              {safeBusComfort.toFixed(0)}%
             </span>
             <span className="text-[8px] text-stone-500 block">
-              {busComfort < 40 ? 'ROUGH' : 'SMOOTH'}
+              {safeBusComfort < 40 ? 'ROUGH' : 'SMOOTH'}
             </span>
           </div>
 
@@ -424,7 +478,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               CASH
             </span>
             <span className="text-sm font-black text-amber-400 tabular-nums">
-              ₦{walletNaira.toLocaleString()}
+              ₦{safeWalletNaira.toLocaleString()}
             </span>
             <span className="text-[8px] text-stone-500 block">WALLET</span>
           </div>
@@ -478,10 +532,10 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 {engineInLocalStock ? (
                   <button
                     type="button"
-                    disabled={walletNaira < engineReplaceCost || isServicing || !onReplaceEngine}
+                    disabled={safeWalletNaira < engineReplaceCost || isServicing || !onReplaceEngine}
                     onClick={() => {
-                      if (!onReplaceEngine || walletNaira < engineReplaceCost) return;
-                      soundEngine.playUpgradeChime();
+                      if (!onReplaceEngine || safeWalletNaira < engineReplaceCost || isServicing) return;
+                      try { soundEngine.playUpgradeChime(); } catch {}
                       onReplaceEngine(engineReplaceCost);
                       setActiveMessage(`“Brand new engine dropped in cleanly! Remember to service every 30 days!”`);
                     }}
@@ -529,10 +583,10 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={isEngineKnocked || walletNaira < 6500 || isServicing || !onMonthlyService || (engineHealth >= 98 && daysSinceService < 5)}
+                disabled={isEngineKnocked || safeWalletNaira < 6500 || isServicing || !onMonthlyService || (engineHealth >= 98 && daysSinceService < 5)}
                 onClick={() => {
-                  if (!onMonthlyService || walletNaira < 6500) return;
-                  soundEngine.playUpgradeChime();
+                  if (!onMonthlyService || safeWalletNaira < 6500 || isServicing) return;
+                  try { soundEngine.playUpgradeChime(); } catch {}
                   onMonthlyService(6500);
                   setActiveMessage(`“Full synthetic oil & plug service done! Engine health restored to 100% for 30 days!”`);
                 }}
@@ -569,10 +623,10 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                         </div>
                         <button
                           type="button"
-                          disabled={walletNaira < partCost || isServicing || !onRepairAccidentPart}
+                          disabled={safeWalletNaira < partCost || isServicing || !onRepairAccidentPart}
                           onClick={() => {
-                            if (!onRepairAccidentPart || walletNaira < partCost) return;
-                            soundEngine.playUpgradeChime();
+                            if (!onRepairAccidentPart || safeWalletNaira < partCost || isServicing) return;
+                            try { soundEngine.playUpgradeChime(); } catch {}
                             onRepairAccidentPart(partId, partCost);
                             setActiveMessage(`“Installed fresh ${part?.name || partId}! Vehicle looking clean!”`);
                           }}
@@ -603,10 +657,10 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 </div>
                 <button
                   type="button"
-                  disabled={acWorking || walletNaira < 18000 || isServicing || !onRepairAC}
+                  disabled={acWorking || safeWalletNaira < 18000 || isServicing || !onRepairAC}
                   onClick={() => {
-                    if (!onRepairAC || walletNaira < 18000) return;
-                    soundEngine.playUpgradeChime();
+                    if (!onRepairAC || safeWalletNaira < 18000 || isServicing) return;
+                    try { soundEngine.playUpgradeChime(); } catch {}
                     onRepairAC(18000);
                     setActiveMessage(`“AC compressor chilling like freezer! Ready for OutDrive!”`);
                   }}
@@ -632,19 +686,18 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={walletNaira < Math.max(400, Math.round((100 - busCondition) * 10)) || busCondition >= 99 || isServicing}
+                disabled={safeWalletNaira < fullRepairCost || conditionPct >= 99 || isServicing}
                 onClick={() => {
-                  const cost = Math.max(400, Math.round((100 - busCondition) * 10));
-                  handleApplyService('Engine & Bodywork Repair', cost, () => ({
-                    newCondition: 100,
-                    newHeat: Math.min(engineHeat, 30),
+                  handleApplyService('Engine & Bodywork Repair', fullRepairCost, () => ({
+                    newCondition: maxCondition,
+                    newHeat: Math.min(safeEngineHeat, 30),
                   }));
                 }}
                 className="py-1.5 px-3 bg-rose-500 hover:bg-rose-400 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer tabular-nums"
               >
-                {busCondition >= 99
+                {conditionPct >= 99
                   ? '100% HEALTHY'
-                  : `₦${Math.max(400, Math.round((100 - busCondition) * 10)).toLocaleString()} • REPAIR`}
+                  : `₦${fullRepairCost.toLocaleString()} • REPAIR`}
               </button>
             </div>
 
@@ -657,9 +710,9 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 <div>
                   <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
                     <span>Roadside Repair Kit (+{REPAIR_KIT_REPAIR_PERCENT}% Health)</span>
-                    {repairKitCount > 0 && (
+                    {safeRepairKitCount > 0 && (
                       <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[9px] font-mono font-black">
-                        IN BAG: {repairKitCount}
+                        IN BAG: {safeRepairKitCount}
                       </span>
                     )}
                   </div>
@@ -670,10 +723,10 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={walletNaira < REPAIR_KIT_PRICE_NAIRA || isServicing || !onBuyRepairKit}
+                disabled={safeWalletNaira < REPAIR_KIT_PRICE_NAIRA || isServicing || !onBuyRepairKit}
                 onClick={() => {
-                  if (walletNaira < REPAIR_KIT_PRICE_NAIRA || isServicing || !onBuyRepairKit) return;
-                  soundEngine.playCoin();
+                  if (safeWalletNaira < REPAIR_KIT_PRICE_NAIRA || isServicing || !onBuyRepairKit) return;
+                  try { soundEngine.playCoin(); } catch {}
                   onBuyRepairKit(1, REPAIR_KIT_PRICE_NAIRA);
                   setActiveMessage(
                     `“Sharp! 1 Roadside Repair Kit inside your bag (+1 kit). Remember, each kit only patches +${REPAIR_KIT_REPAIR_PERCENT}% health!”`
@@ -700,7 +753,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={walletNaira < 350 || engineHeat <= 20 || isServicing}
+                disabled={safeWalletNaira < 350 || safeEngineHeat <= 20 || isServicing}
                 onClick={() =>
                   handleApplyService('Radiator Flush', 350, () => ({
                     newHeat: 15,
@@ -708,7 +761,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 }
                 className="py-1.5 px-3 bg-sky-500 hover:bg-sky-400 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
               >
-                {engineHeat <= 20 ? 'ALREADY COOL' : '₦350 • FLUSH'}
+                {safeEngineHeat <= 20 ? 'ALREADY COOL' : '₦350 • FLUSH'}
               </button>
             </div>
 
@@ -727,16 +780,16 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={walletNaira < 650 || busComfort >= 98 || isServicing}
+                disabled={safeWalletNaira < 650 || safeBusComfort >= 98 || isServicing}
                 onClick={() =>
                   handleApplyService('Suspension Overhaul', 650, () => ({
                     newComfort: 100,
-                    newCondition: 100,
+                    newCondition: maxCondition,
                   }))
                 }
                 className="py-1.5 px-3 bg-emerald-400 hover:bg-emerald-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
               >
-                {busComfort >= 98 ? '100% SMOOTH' : '₦650 • OVERHAUL'}
+                {safeBusComfort >= 98 ? '100% SMOOTH' : '₦650 • OVERHAUL'}
               </button>
             </div>
 
@@ -755,7 +808,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={upgrades.dualRadiatorFan || walletNaira < 1000 || isServicing}
+                disabled={safeUpgrades.dualRadiatorFan || safeWalletNaira < 1000 || isServicing}
                 onClick={() =>
                   handleApplyService('Dual Radiator Fan', 1000, () => ({
                     newUpgrades: { dualRadiatorFan: true },
@@ -764,7 +817,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 }
                 className="py-1.5 px-3 bg-cyan-400 hover:bg-cyan-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
               >
-                {upgrades.dualRadiatorFan ? 'INSTALLED' : '₦1,000 • TUNE'}
+                {safeUpgrades.dualRadiatorFan ? 'INSTALLED' : '₦1,000 • TUNE'}
               </button>
             </div>
 
@@ -783,7 +836,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={upgrades.offroadSuspension || walletNaira < 2000 || isServicing}
+                disabled={safeUpgrades.offroadSuspension || safeWalletNaira < 2000 || isServicing}
                 onClick={() =>
                   handleApplyService('Reinforced Shocks', 2000, () => ({
                     newUpgrades: { offroadSuspension: true },
@@ -792,7 +845,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 }
                 className="py-1.5 px-3 bg-teal-400 hover:bg-teal-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
               >
-                {upgrades.offroadSuspension ? 'INSTALLED' : '₦2,000 • FIT'}
+                {safeUpgrades.offroadSuspension ? 'INSTALLED' : '₦2,000 • FIT'}
               </button>
             </div>
           </div>
@@ -817,7 +870,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 </div>
                 <button
                   type="button"
-                  disabled={!bodyColorChanged || walletNaira < BODY_PAINT_COST || isServicing}
+                  disabled={!bodyColorChanged || safeWalletNaira < BODY_PAINT_COST || isServicing}
                   onClick={() => {
                     const chosen = BODY_PAINTS.find((p) => p.hex === draftBodyColor)?.name || 'Custom Spray';
                     handleApplyService(`${chosen} Body Spray`, BODY_PAINT_COST, () => ({
@@ -862,7 +915,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 </div>
                 <button
                   type="button"
-                  disabled={!stripeColorChanged || walletNaira < STRIPE_PAINT_COST || isServicing}
+                  disabled={!stripeColorChanged || safeWalletNaira < STRIPE_PAINT_COST || isServicing}
                   onClick={() => {
                     const chosen = STRIPE_COLORS.find((s) => s.hex === draftStripeColor)?.name || 'Stripe Trim';
                     handleApplyService(`${chosen} Stripes`, STRIPE_PAINT_COST, () => ({
@@ -911,7 +964,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={upgrades.heavyBullBar || walletNaira < 1200 || isServicing}
+                disabled={safeUpgrades.heavyBullBar || safeWalletNaira < 1200 || isServicing}
                 onClick={() =>
                   handleApplyService('Heavy Steel Bull-Bar', 1200, () => ({
                     newUpgrades: { heavyBullBar: true },
@@ -919,7 +972,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 }
                 className="py-1.5 px-3 bg-amber-400 hover:bg-amber-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
               >
-                {upgrades.heavyBullBar ? 'INSTALLED' : '₦1,200 • WELD'}
+                {safeUpgrades.heavyBullBar ? 'INSTALLED' : '₦1,200 • WELD'}
               </button>
             </div>
 
@@ -937,7 +990,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={upgrades.customUnderglow || walletNaira < 1800 || isServicing}
+                disabled={safeUpgrades.customUnderglow || safeWalletNaira < 1800 || isServicing}
                 onClick={() =>
                   handleApplyService('Lagos Neon Underglow', 1800, () => ({
                     newUpgrades: { customUnderglow: true },
@@ -945,7 +998,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 }
                 className="py-1.5 px-3 bg-amber-400 hover:bg-amber-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
               >
-                {upgrades.customUnderglow ? 'INSTALLED' : '₦1,800 • FIT'}
+                {safeUpgrades.customUnderglow ? 'INSTALLED' : '₦1,800 • FIT'}
               </button>
             </div>
 
@@ -963,7 +1016,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={upgrades.roofMegaSpeakers || walletNaira < 1500 || isServicing}
+                disabled={safeUpgrades.roofMegaSpeakers || safeWalletNaira < 1500 || isServicing}
                 onClick={() =>
                   handleApplyService('Roof Mega-Speakers', 1500, () => ({
                     newUpgrades: { roofMegaSpeakers: true },
@@ -971,7 +1024,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 }
                 className="py-1.5 px-3 bg-purple-400 hover:bg-purple-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
               >
-                {upgrades.roofMegaSpeakers ? 'INSTALLED' : '₦1,500 • MOUNT'}
+                {safeUpgrades.roofMegaSpeakers ? 'INSTALLED' : '₦1,500 • MOUNT'}
               </button>
             </div>
 
@@ -989,7 +1042,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={upgrades.musicalHorn || walletNaira < 1200 || isServicing}
+                disabled={safeUpgrades.musicalHorn || safeWalletNaira < 1200 || isServicing}
                 onClick={() =>
                   handleApplyService('Musical 3-Tone Horn', 1200, () => ({
                     newUpgrades: { musicalHorn: true },
@@ -997,7 +1050,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 }
                 className="py-1.5 px-3 bg-emerald-400 hover:bg-emerald-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
               >
-                {upgrades.musicalHorn ? 'INSTALLED' : '₦1,200 • FIT'}
+                {safeUpgrades.musicalHorn ? 'INSTALLED' : '₦1,200 • FIT'}
               </button>
             </div>
           </div>

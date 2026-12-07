@@ -11,6 +11,8 @@ import {
   MUILOX_CLUB_LOCATION,
   NURTW_MAJOR_PARK_UIDS,
   PLAYER_HOUSE_LOCATIONS,
+  BLUE_LINE_STATIONS,
+  EYE_FITNESS_GYMS,
 } from './config';
 import { SMALL_STREET_DISTRICTS, SMALL_STREET_SHOP_SPOTS } from './three/smallStreets';
 import { DEALERSHIP_SHOWROOMS } from './dealershipData';
@@ -1157,6 +1159,59 @@ export function buildLagosMapPins(params?: {
       priority: isYokoya ? 82 : isBokuaa ? 76 : 58,
       landmarkTag: isYokoya ? 'YOKOYA' : isBokuaa ? 'BOKUAA' : 'SHOP',
     });
+  });
+
+  // 7. Lagos Blue Line Elevated Rail Stations (5 Hubs across Mainland & Island)
+  BLUE_LINE_STATIONS.forEach((st) => {
+    pins.push({
+      id: st.id,
+      name: st.name,
+      shortLabel: `Blue Line: ${st.shortName}`,
+      district: `${st.stopName} • ${st.corridor === 'ISLAND' ? 'Lagos Island' : 'Mainland'}`,
+      areaGroup: st.corridor === 'ISLAND' ? 'ISLAND' : 'MAINLAND',
+      category: 'LANDMARK',
+      x: st.kioskX,
+      z: st.kioskZ,
+      icon: '🚆',
+      description: `Elevated Lagos Blue Line rail terminal (₦${st.fareNaira} fare) — ride a 3D express train to 4 other hubs (30s ride or Skip Trip).`,
+      fareNaira: st.fareNaira,
+      priority: 84,
+      landmarkTag: 'BLUE LINE',
+    });
+  });
+
+  // 8. 10x Eye-Fitness 3D Gyms across Mainland & Island
+  EYE_FITNESS_GYMS.forEach((gym) => {
+    pins.push({
+      id: gym.id,
+      name: gym.name,
+      shortLabel: `Eye-Fitness ${gym.district.split(' ')[0]}`,
+      district: `${gym.district} • ${gym.corridor === 'ISLAND' ? 'Lagos Island' : 'Mainland'}`,
+      areaGroup: gym.corridor === 'ISLAND' ? 'ISLAND' : 'MAINLAND',
+      category: 'LANDMARK',
+      x: gym.x,
+      z: gym.z,
+      icon: '🏋️',
+      description: `3D Eye-Fitness Gym — Train Strength, Stamina (longer sprint distance!), and Speed on live 3D Treadmills & Olympic Weights!`,
+      priority: 80,
+      landmarkTag: 'GYM',
+    });
+  });
+
+  // 9. Tafawa Balewa Square (TBS) Stadium Landmark
+  pins.push({
+    id: 'landmark-tbs-stadium',
+    name: 'Tafawa Balewa Square (TBS) Stadium',
+    shortLabel: 'TBS Stadium',
+    district: 'Marina / Onikan • Lagos Island',
+    areaGroup: 'ISLAND',
+    category: 'LANDMARK',
+    x: 213,
+    z: 5989,
+    icon: '🏟️',
+    description: 'Historic Tafawa Balewa Square 3D Stadium, Independence Cenotaph, Cenotaph Ceremonial Turf & 400m Track.',
+    priority: 86,
+    landmarkTag: 'TBS STADIUM',
   });
 
   return pins;
