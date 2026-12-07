@@ -1794,13 +1794,13 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
   {
     id: 'j-19',
     uid: 'bustop-20-costain-cms',
-    name: 'CMS / Marina Cathedral',
-    landmark: 'Cathedral Church of Christ (CMS), Marina Jetty & Broad Street Skyscrapers (Island)',
+    name: 'CMS / Marina Cathedral & Terminal',
+    landmark: 'CMS Bus Terminal, Covered Overpass, Red BRT Lane, Marina Ferry Jetty & Cathedral Church of Christ',
     distanceMarkerMeters: 5830,
     xOffsetMeters: 150,
     isOffCorridor: true,
-    waitingPassengersCount: 9,
-    averageFare: 750,
+    waitingPassengersCount: 16,
+    averageFare: 950,
     destinationTag: 'CMS Marina Terminal',
     nextStopUid: 'bustop-tmb-vi-falomo',
     nextStopName: 'Victoria Island (Falomo / Eko Hotel)',
@@ -3801,7 +3801,10 @@ export const NURTW_MAJOR_PARK_UIDS = new Set<string>([
 
 export const NURTW_ENFORCER_STOP_Z_LIST = [700, 1050, 1600, 1900, 2400, 4000, 4350];
 
-export function getDailyNurtwTicketCost(busId: string): number {
+export function getDailyNurtwTicketCost(busId: string, stopUid?: string): number {
+  if (stopUid === 'bustop-20-costain-cms') {
+    return busId === 'KEKE_NAPEP' ? 300 : 400;
+  }
   return busId === 'KEKE_NAPEP' ? 300 : 800;
 }
 

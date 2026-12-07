@@ -1132,6 +1132,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   // LASTMA 70-30 Red-Light Pursuit States
   const prevZForLightsRef = useRef<number>(0);
   const lastmaChaseCooldownRef = useRef<number>(0);
+  const cmsBrtViolationCooldownRef = useRef<number>(0);
   const redLightOffenseCountRef = useRef<number>(0);
   const lastmaChaseRef = useRef<{
     junctionName: string;
@@ -1521,6 +1522,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       setBootCargoPrompt(null);
       terminalNotifiedRef.current = false;
       cmsCathedralNoticeRef.current = false;
+      cmsBrtViolationCooldownRef.current = 0;
       smokeWarnedRef.current = (simRef.current.health ?? 100) <= 30;
       activeCheckpointBribeRef.current = false;
       setActiveCheckpointBribe(null);
@@ -5444,7 +5446,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const promptKey = `${nearJunc.uid}-day-${activeDayNum}`;
           if (!parkTicketPromptedStopsRef.current.has(promptKey)) {
             parkTicketPromptedStopsRef.current.add(promptKey);
-            const ticketFee = getDailyNurtwTicketCost(currentGameState.bus.id);
+            const ticketFee = getDailyNurtwTicketCost(currentGameState.bus.id, nearJunc.uid);
             if (currentGameState.walletNaira >= ticketFee) {
               const nextWallet = currentGameState.walletNaira - ticketFee;
               bribesSettledRef.current += ticketFee;
@@ -5802,6 +5804,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     Math.random() < islandChance
                   ) {
                     targetStop = islandBridgeStops[Math.floor(Math.random() * islandBridgeStops.length)];
+                  } else if (activeJ.uid === 'bustop-20-costain-cms') {
+                    const cmsHubUids = new Set([
+                      'bustop-tmb-obalende',
+                      'bustop-10-oshodi',
+                      'bustop-00-motor-park-terminal',
+                      'bustop-01-airport-toll',
+                      'bustop-isl-ajah',
+                      'bustop-isl-epe-refinery',
+                    ]);
+                    const cmsTransferPool = allStops.filter((j) => cmsHubUids.has(j.uid));
+                    if (cmsTransferPool.length > 0 && Math.random() < 0.72) {
+                      targetStop = cmsTransferPool[Math.floor(Math.random() * cmsTransferPool.length)];
+                    } else {
+                      targetStop = downstreamStops[Math.floor(Math.random() * downstreamStops.length)];
+                    }
                   } else if (isIslandStop) {
                     targetStop = downstreamStops[Math.floor(Math.random() * downstreamStops.length)];
                   }
@@ -6426,7 +6443,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setIsBrakePressed(false);
             activeNurtwEncounterRef.current = true;
             engineRef.current?.setNurtwEncounterActive(true, nearEnforcerZ);
-            const dailyCost = getDailyNurtwTicketCost(currentGameState.bus.id);
+            const dailyCost = getDailyNurtwTicketCost(currentGameState.bus.id, nearJunc?.uid);
             const stopLabel = nearJunc?.name || `Km ${(nearEnforcerZ / 1000).toFixed(1)} Enforcer Zone`;
             setActiveNurtwEncounter({
               stopName: stopLabel,
@@ -6496,6 +6513,76 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               90000
             );
           }
+        }
+      }
+
+      // 5C-2. CMS Marina Red BRT Express Lane Restriction (₦5,000 Instant Fine + LASTMA Pursuit)
+      if (
+        !sim.isSteppedDown &&
+        !isStoryDriveActive &&
+        engineRef.current &&
+        engineRef.current.isOnCmsBrtExpressLane() &&
+        Date.now() > cmsBrtViolationCooldownRef.current
+      ) {
+        cmsBrtViolationCooldownRef.current = Date.now() + 25000;
+        if (hasRoadClearancePassRef.current) {
+          addFeedMessage(
+            '⚠️ LASTMA WARNING: CMS Red BRT Express Lane is restricted — Road Clearance Pass exempted this patrol.'
+          );
+        } else {
+          const brtFine = Math.min(currentGameState.walletNaira, 5000);
+          bribesSettledRef.current += brtFine;
+          const nextWallet = Math.max(0, currentGameState.walletNaira - brtFine);
+          currentGameState.walletNaira = nextWallet;
+          onUpdateSave?.({ walletNaira: nextWallet });
+          setGameState((prev) => ({
+            ...prev,
+            walletNaira: Math.max(0, prev.walletNaira - brtFine),
+          }));
+          appendFinanceLog({
+            title: 'CMS Red BRT Express Lane Fine',
+            amount: brtFine,
+            kind: 'DEBIT',
+            category: 'FINE',
+          });
+          soundEngine.playSiren(false);
+          triggerCashToast(
+            -brtFine,
+            brtFine > 0 ? `-₦${brtFine.toLocaleString()} BRT Express Lane Fine!` : '🚨 CMS Red BRT Lane Alert!'
+          );
+          addFeedMessage(
+            '🚨 CMS BRT LANE VIOLATION: Commercial buses & Kekes are banned from the Red BRT Express Lane! ₦5,000 LASTMA fine issued!'
+          );
+          if (!lastmaChaseRef.current && Date.now() > lastmaChaseCooldownRef.current) {
+            const chaseState = {
+              junctionName: 'CMS Marina BRT Lane',
+              timeLeftSec: 15,
+              escapeDistTarget: sim.distanceTraveled + 185,
+              stopDurationSec: 0,
+              bailAmount: 15000,
+            };
+            lastmaChaseRef.current = chaseState;
+            setLastmaChase(chaseState);
+            engineRef.current.setLastmaChaseActive(true);
+            soundEngine.startChaseSiren();
+          }
+          useDanfoStore.getState().pushTundaPost(
+            {
+              eventKey: 'cms-red-brt-violation',
+              category: 'CRIME & TRAFFIC',
+              statusBadge: 'BREAKING • LIVE',
+              location: 'CMS / Marina Terminal',
+              title: `LASTMA Task Force flags down ${currentGameState.bus.name} inside CMS Red BRT Express Lane!`,
+              content:
+                'Commuters on the CMS covered overpass filmed LASTMA patrol officers issuing an instant ₦5,000 BRT corridor fine beside Marina Waterfront.',
+              comments: [
+                { user: '@marina_commuter', text: 'Red lane no be for Danfo o! ₦5,000 sharp!' },
+                { user: '@island_hustler', text: 'Use the yellow CMS Terminal pull-in bay, leave BRT lane for blue bus!' },
+              ],
+              baseLikes: 2640,
+            },
+            75000
+          );
         }
       }
 

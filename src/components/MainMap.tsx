@@ -689,6 +689,23 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fillRect(portBox.x, portBox.y, portBox.w, portBox.h);
       ctx.strokeRect(portBox.x, portBox.y, portBox.w, portBox.h);
 
+      // CMS Bus Terminal, Red BRT Express Lane, Overpass & Ferry Jetty (z = 5745..5890)
+      const cmsBrtBox = toBox(121, 5745, 126, 5890);
+      ctx.fillStyle = 'rgba(139, 38, 53, 0.85)';
+      ctx.fillRect(cmsBrtBox.x, cmsBrtBox.y, Math.max(3, cmsBrtBox.w), Math.max(8, cmsBrtBox.h));
+      const cmsBayBox = toBox(158, 5782, 165, 5866);
+      ctx.fillStyle = 'rgba(245, 184, 0, 0.72)';
+      ctx.fillRect(cmsBayBox.x, cmsBayBox.y, Math.max(3, cmsBayBox.w), Math.max(8, cmsBayBox.h));
+      const cmsJettyBox = toBox(102, 5755, 118, 5780);
+      ctx.fillStyle = 'rgba(11, 44, 77, 0.78)';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1;
+      ctx.fillRect(cmsJettyBox.x, cmsJettyBox.y, Math.max(6, cmsJettyBox.w), Math.max(5, cmsJettyBox.h));
+      ctx.strokeRect(cmsJettyBox.x, cmsJettyBox.y, Math.max(6, cmsJettyBox.w), Math.max(5, cmsJettyBox.h));
+      const cmsPassBox = toBox(117, 5793, 167, 5799);
+      ctx.fillStyle = '#1B4980';
+      ctx.fillRect(cmsPassBox.x, cmsPassBox.y, Math.max(8, cmsPassBox.w), Math.max(3, cmsPassBox.h));
+
       // Cathedral Church of Christ (CMS Marina) Gothic Landmark Footprint (East Marina z = 5846..5940)
       const cmsChurchBox = toBox(167, 5846, 212, 5940);
       ctx.fillStyle = 'rgba(74, 97, 116, 0.72)';
@@ -702,6 +719,9 @@ export const MainMap: React.FC<MainMapProps> = ({
         ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('⛪ CMS Cathedral', cmsLabel.x, cmsLabel.y + 3);
+        const termLabel = toScreen(142, 5796);
+        ctx.fillStyle = '#fde047';
+        ctx.fillText('🚌 CMS Terminal', termLabel.x, termLabel.y - 6);
       }
 
       // 4. Small Street Districts (Grey Urban Backstreets from smallStreets.ts)

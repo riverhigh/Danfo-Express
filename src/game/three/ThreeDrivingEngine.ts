@@ -78,6 +78,7 @@ import {
 } from '../economyData';
 import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
 import { buildCmsCathedralMarina, CmsCathedralBuildResult } from './CmsCathedral';
+import { buildCmsTerminalMarinaHub, CmsTerminalHubBuildResult } from './CmsTerminalHub';
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -934,6 +935,7 @@ export class ThreeDrivingEngine {
   }> = [];
   private envMapTarget: THREE.WebGLRenderTarget | null = null;
   private cmsCathedral: CmsCathedralBuildResult | null = null;
+  private cmsTerminalHub: CmsTerminalHubBuildResult | null = null;
   private oshodiMarketTraffic: Array<{
     group: THREE.Group;
     speed: number;
@@ -3985,6 +3987,7 @@ export class ThreeDrivingEngine {
       }
     }
     this.cmsCathedral?.setNightMode(isNight);
+    this.cmsTerminalHub?.setNightMode(isNight);
   }
 
   private updateSkyCelestials(worldMinutes?: number) {
@@ -4219,11 +4222,14 @@ export class ThreeDrivingEngine {
       isParkSupervisor: boolean;
       stopZ: number;
     }> = [
-      // Major Motor Parks: Ikeja Bay 02, Oshodi Terminal, Adeniji Adele & Obalende Island Plaza
+      // Major Motor Parks: Ikeja Bay 02, Oshodi Terminal, Adeniji Adele, Obalende Plaza & 3 CMS Marina Terminal Officers
       { x: -17.1, y: 0.22, z: 3.8, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 0 },
       { x: -15.4, y: 0.22, z: 1902.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 1900 },
       { x: 144.5, y: 0.25, z: 5625.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5625 },
       { x: 113.5, y: 0.05, z: 5662.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5660 },
+      { x: 165.4, y: 0.25, z: 5817.5, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5830 },
+      { x: 165.4, y: 0.25, z: 5831.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5830 },
+      { x: 165.4, y: 0.25, z: 5843.5, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5830 },
       // Roadside Enforcer Zones (distinct white shirt + emerald green collar/pants + union ticket booklet)
       { x: -15.2, y: 0.22, z: 702.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 700 },
       { x: -15.2, y: 0.22, z: 1052.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 1050 },
@@ -7443,6 +7449,30 @@ export class ThreeDrivingEngine {
       this.staticStreetLampPositions.push(lp);
     });
     this.cmsCathedral.setNightMode(this.isNightMode);
+
+    // 🚌🌉 CMS BUS TERMINAL, PEDESTRIAN OVERPASS, RED BRT LANE & MARINA WATERFRONT (z = 5720..5890)
+    this.cmsTerminalHub = buildCmsTerminalMarinaHub(maxAniso);
+    tmb.add(this.cmsTerminalHub.group);
+    this.cmsTerminalHub.lampPositions.forEach((lp) => {
+      this.staticStreetLampPositions.push(lp);
+    });
+    this.cmsTerminalHub.setNightMode(this.isNightMode);
+
+    // Parked AI Blue BRT Bus in Red Express Lane + 2 Parked Yellow Danfos in CMS Pull-In Bays
+    const cmsBrtBus = this.createProceduralBRTLongBus('BRT 101 • CMS ➔ OSHODI', 'LAMATA EXPRESS • BRT ONLY', true);
+    cmsBrtBus.position.set(123.4, 0.03, 5774);
+    cmsBrtBus.rotation.y = 0;
+    tmb.add(cmsBrtBus);
+
+    const cmsDanfoNorth = this.createProceduralDanfo(0xfacc15, 'CMS - OBALENDE');
+    cmsDanfoNorth.position.set(161.2, 0.03, 5790);
+    cmsDanfoNorth.rotation.y = Math.PI;
+    tmb.add(cmsDanfoNorth);
+
+    const cmsDanfoSouth = this.createProceduralDanfo(0xf59e0b, 'CMS - OSHODI EXPRESS');
+    cmsDanfoSouth.position.set(161.2, 0.03, 5855);
+    cmsDanfoSouth.rotation.y = Math.PI;
+    tmb.add(cmsDanfoSouth);
 
     this.scene.add(tmb);
     this.thirdMainlandGroup = tmb;
@@ -24217,6 +24247,7 @@ export class ThreeDrivingEngine {
       this.thirdMainlandWaterTex.offset.y = (this.thirdMainlandWaterTex.offset.y + dt * 0.035) % 1;
       this.thirdMainlandWaterTex.offset.x = Math.sin(Date.now() * 0.0005) * 0.02;
     }
+    this.cmsTerminalHub?.update(performance.now() * 0.001, this.isNightMode);
 
     const outboundLanes = [-10.5, -7.0, -3.5];
     const oncomingLanes = [3.5, 7.0, 10.5];
@@ -26535,6 +26566,13 @@ export class ThreeDrivingEngine {
   public rerollLastmaPresence() {
     if (!this.roadManager) return;
     this.roadManager.getTrafficLightSystem().rerollLastmaOfficers();
+  }
+
+  public isOnCmsBrtExpressLane(): boolean {
+    if (!this.busRoot) return false;
+    const x = this.busRoot.position.x;
+    const z = this.busRoot.position.z;
+    return x >= 121.1 && x <= 125.7 && z >= 5745 && z <= 5890;
   }
 
   public getStreetTelemetry() {
@@ -30594,6 +30632,14 @@ export class ThreeDrivingEngine {
         } catch {}
       }
       this.cmsCathedral = null;
+    }
+    if (this.cmsTerminalHub) {
+      for (const tex of this.cmsTerminalHub.disposableTextures) {
+        try {
+          tex.dispose();
+        } catch {}
+      }
+      this.cmsTerminalHub = null;
     }
     this.bridgeMedianLightBulbMat = null;
     this.makokoLanternMat = null;
