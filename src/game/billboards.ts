@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export interface BillboardAd {
   id: string;
-  slot?: 'HIGHWAY' | 'TOLL_GATE' | 'BRIDGE_WATER';
+  slot?: 'HIGHWAY' | 'TOLL_GATE' | 'BRIDGE_WATER' | 'BRT' | 'BUS_STOP';
   brandName: string;
   tagline: string;
   bgColor: string;
@@ -136,9 +136,83 @@ export const DEFAULT_BRIDGE_WATER_ADS: BillboardAd[] = BRIDGE_WATER_BRAND_PRESET
   distanceMarkerMeters: Math.round(2235 + idx * 109.5), // z = 2235m to z = 5410m
 }));
 
+export const DEFAULT_BRT_ADS: BillboardAd[] = [
+  {
+    id: 'brt-ad-blueline',
+    slot: 'BRT',
+    brandName: 'LAGOS BRT EXPRESS',
+    tagline: 'Beat Hold-Up Every Day • Custom BRT Coach Ads in My Ads App!',
+    bgColor: '#0369a1',
+    textColor: '#ffffff',
+    accentColor: '#facc15',
+    distanceMarkerMeters: 0,
+    showLights: true,
+  },
+  {
+    id: 'brt-ad-bangote',
+    slot: 'BRT',
+    brandName: 'BANGOTE REFINERY FUEL',
+    tagline: 'Pure AGO & PMS From Epe Mega Refinery • Powering Lagos Transit',
+    bgColor: '#14532d',
+    textColor: '#ffffff',
+    accentColor: '#4ade80',
+    distanceMarkerMeters: 0,
+    showLights: true,
+  },
+  {
+    id: 'brt-ad-opay',
+    slot: 'BRT',
+    brandName: 'OPAY COWRY TAP',
+    tagline: 'Tap & Ride Instantly Across Ikeja, Oshodi, TBS & Lekki',
+    bgColor: '#065f46',
+    textColor: '#ffffff',
+    accentColor: '#facc15',
+    distanceMarkerMeters: 0,
+    showLights: true,
+  },
+];
+
+export const DEFAULT_BUS_STOP_ADS: BillboardAd[] = [
+  {
+    id: 'busstop-ad-indomie',
+    slot: 'BUS_STOP',
+    brandName: 'INDOMIE ON THE GO',
+    tagline: 'Hot Noodles at Every Stop • Upload Custom Bus Stop Ads in My Ads!',
+    bgColor: '#991b1b',
+    textColor: '#ffffff',
+    accentColor: '#facc15',
+    distanceMarkerMeters: 0,
+    showLights: true,
+  },
+  {
+    id: 'busstop-ad-mtn',
+    slot: 'BUS_STOP',
+    brandName: 'MTN 5G HOTSPOT',
+    tagline: 'Blazing Fast Waiting Zone Wi-Fi Across All Lagos Bus Shelters',
+    bgColor: '#ca8a04',
+    textColor: '#111827',
+    accentColor: '#fef08a',
+    distanceMarkerMeters: 0,
+    showLights: true,
+  },
+  {
+    id: 'busstop-ad-moniepoint',
+    slot: 'BUS_STOP',
+    brandName: 'MONIEPOINT POS',
+    tagline: 'Instant Transfers & Cashout Right Beside Your Bus Stop',
+    bgColor: '#0f172a',
+    textColor: '#ffffff',
+    accentColor: '#38bdf8',
+    distanceMarkerMeters: 0,
+    showLights: true,
+  },
+];
+
 const BILLBOARD_STORAGE_KEY = 'danfo_custom_billboards';
 const TOLL_BILLBOARD_STORAGE_KEY = 'danfo_toll_gate_billboards';
 const BRIDGE_WATER_BILLBOARD_STORAGE_KEY = 'danfo_bridge_water_billboards';
+const BRT_BILLBOARD_STORAGE_KEY = 'danfo_brt_billboards';
+const BUS_STOP_BILLBOARD_STORAGE_KEY = 'danfo_bus_stop_billboards';
 
 // IndexedDB stores uploaded billboard images outside the 5MB localStorage limit so quota errors never discard My Ads images
 const ADS_IDB_NAME = 'lagos_express_ads_db';
@@ -358,6 +432,8 @@ export function hydrateBillboardImageCache(): Promise<void> {
     await migrateStorageKey(BILLBOARD_STORAGE_KEY);
     await migrateStorageKey(TOLL_BILLBOARD_STORAGE_KEY);
     await migrateStorageKey(BRIDGE_WATER_BILLBOARD_STORAGE_KEY);
+    await migrateStorageKey(BRT_BILLBOARD_STORAGE_KEY);
+    await migrateStorageKey(BUS_STOP_BILLBOARD_STORAGE_KEY);
 
     idbHydrated = true;
     dispatchCacheReadyEvent();
@@ -468,12 +544,30 @@ export function saveBridgeWaterBillboards(ads: BillboardAd[]): void {
   saveAdsList(BRIDGE_WATER_BILLBOARD_STORAGE_KEY, ads);
 }
 
+export function getBrtBillboards(): BillboardAd[] {
+  return readAdsList(BRT_BILLBOARD_STORAGE_KEY, DEFAULT_BRT_ADS);
+}
+
+export function saveBrtBillboards(ads: BillboardAd[]): void {
+  saveAdsList(BRT_BILLBOARD_STORAGE_KEY, ads);
+}
+
+export function getBusStopBillboards(): BillboardAd[] {
+  return readAdsList(BUS_STOP_BILLBOARD_STORAGE_KEY, DEFAULT_BUS_STOP_ADS);
+}
+
+export function saveBusStopBillboards(ads: BillboardAd[]): void {
+  saveAdsList(BUS_STOP_BILLBOARD_STORAGE_KEY, ads);
+}
+
 export function resetAllBillboardsToDefault(): void {
   try {
     latestSavedAdsByKey.clear();
     localStorage.removeItem(BILLBOARD_STORAGE_KEY);
     localStorage.removeItem(TOLL_BILLBOARD_STORAGE_KEY);
     localStorage.removeItem(BRIDGE_WATER_BILLBOARD_STORAGE_KEY);
+    localStorage.removeItem(BRT_BILLBOARD_STORAGE_KEY);
+    localStorage.removeItem(BUS_STOP_BILLBOARD_STORAGE_KEY);
     adImageMemoryCache.clear();
     decodedImageCache.clear();
     pendingImageLoads.clear();
@@ -496,14 +590,16 @@ export function resetAllBillboardsToDefault(): void {
 }
 
 /**
- * Returns a combined ordered list of all ad slides across Toll Gate, Highway, and 3rd Mainland Lagoon
- * for the BRT Bus Body Carousel, Bus Shelters, and Roadside Displays, prioritizing slides with custom images/links.
+ * Returns a combined ordered list of all ad slides across Toll Gate, Highway, 3rd Mainland Lagoon,
+ * BRT, and Bus Stops for general roadside LED displays, prioritizing slides with custom images/links.
  */
 export function getAllAdCarouselSlides(): BillboardAd[] {
   const combined = [
     ...getTollGateBillboards(),
     ...getCustomBillboards(),
     ...getBridgeWaterBillboards(),
+    ...getBrtBillboards(),
+    ...getBusStopBillboards(),
   ];
   const seen = new Set<string>();
   const withImages: BillboardAd[] = [];

@@ -837,8 +837,9 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     root.add(bookletGroup);
   }
 
+  let footRing: THREE.Mesh | null = null;
   if (opts.withSelectionRing) {
-    const ring = new THREE.Mesh(
+    footRing = new THREE.Mesh(
       cachedGeo('player_foot_ring', () => new THREE.RingGeometry(0.3, 0.4, 24)),
       new THREE.MeshBasicMaterial({
         color: opts.selectionRingColor ?? 0xfacc15,
@@ -847,9 +848,9 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
         opacity: 0.72,
       })
     );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(0, 0.025, 0);
-    root.add(ring);
+    footRing.rotation.x = -Math.PI / 2;
+    footRing.position.set(0, 0.025, 0);
+    root.add(footRing);
   }
 
   if (opts.scale && opts.scale !== 1) {
@@ -871,6 +872,7 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     armR: rightArm,
     head: headGroup,
     torso: torsoGroup,
+    footRing,
   };
 
   return root;

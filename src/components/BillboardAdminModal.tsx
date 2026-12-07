@@ -12,6 +12,8 @@ import {
   Check,
   ArrowUp,
   ArrowDown,
+  Bus,
+  MapPin,
 } from 'lucide-react';
 import {
   BillboardAd,
@@ -21,6 +23,10 @@ import {
   saveTollGateBillboards,
   getBridgeWaterBillboards,
   saveBridgeWaterBillboards,
+  getBrtBillboards,
+  saveBrtBillboards,
+  getBusStopBillboards,
+  saveBusStopBillboards,
   resetAllBillboardsToDefault,
   saveAdImageToIdb,
   resolveBillboardImageSrc,
@@ -86,10 +92,12 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   onClose,
   onSavedNotice,
 }) => {
-  const [activeTab, setActiveTab] = useState<'TOLL_GATE' | 'BRIDGE_WATER' | 'HIGHWAY'>('TOLL_GATE');
+  const [activeTab, setActiveTab] = useState<'TOLL_GATE' | 'BRIDGE_WATER' | 'HIGHWAY' | 'BRT' | 'BUS_STOP'>('TOLL_GATE');
   const [tollAds, setTollAds] = useState<BillboardAd[]>(() => getTollGateBillboards());
   const [bridgeWaterAds, setBridgeWaterAds] = useState<BillboardAd[]>(() => getBridgeWaterBillboards());
   const [highwayAds, setHighwayAds] = useState<BillboardAd[]>(() => getCustomBillboards());
+  const [brtAds, setBrtAds] = useState<BillboardAd[]>(() => getBrtBillboards());
+  const [busStopAds, setBusStopAds] = useState<BillboardAd[]>(() => getBusStopBillboards());
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [, setCacheVersion] = useState<number>(0);
@@ -102,6 +110,8 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       setTollAds(getTollGateBillboards());
       setBridgeWaterAds(getBridgeWaterBillboards());
       setHighwayAds(getCustomBillboards());
+      setBrtAds(getBrtBillboards());
+      setBusStopAds(getBusStopBillboards());
       setPreviewUseProxy(false);
     }
   }, [isOpen]);
@@ -112,6 +122,8 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       setTollAds(getTollGateBillboards());
       setBridgeWaterAds(getBridgeWaterBillboards());
       setHighwayAds(getCustomBillboards());
+      setBrtAds(getBrtBillboards());
+      setBusStopAds(getBusStopBillboards());
     });
   }, []);
 
@@ -122,6 +134,10 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       ? tollAds
       : activeTab === 'BRIDGE_WATER'
       ? bridgeWaterAds
+      : activeTab === 'BRT'
+      ? brtAds
+      : activeTab === 'BUS_STOP'
+      ? busStopAds
       : highwayAds;
   const safeIdx = Math.min(selectedIdx, Math.max(0, activeList.length - 1));
   const currentAd = activeList[safeIdx] || null;
@@ -137,6 +153,10 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       setTollAds((prev) => updater(prev));
     } else if (activeTab === 'BRIDGE_WATER') {
       setBridgeWaterAds((prev) => updater(prev));
+    } else if (activeTab === 'BRT') {
+      setBrtAds((prev) => updater(prev));
+    } else if (activeTab === 'BUS_STOP') {
+      setBusStopAds((prev) => updater(prev));
     } else {
       setHighwayAds((prev) => updater(prev));
     }
@@ -187,6 +207,30 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
             distanceMarkerMeters: Math.min(5410, 2235 + bridgeWaterAds.length * 105),
             showLights: true,
           }
+        : activeTab === 'BRT'
+        ? {
+            id: `brt-ad-${Date.now()}`,
+            slot: 'BRT',
+            brandName: 'NEW BRT COACH AD',
+            tagline: 'Displayed across all BRT Bus side & rear ad panels',
+            bgColor: '#0369a1',
+            textColor: '#ffffff',
+            accentColor: '#facc15',
+            distanceMarkerMeters: 0,
+            showLights: true,
+          }
+        : activeTab === 'BUS_STOP'
+        ? {
+            id: `busstop-ad-${Date.now()}`,
+            slot: 'BUS_STOP',
+            brandName: 'NEW BUS STOP AD',
+            tagline: 'Illuminated backlit Mupi display at all Lagos Bus Stops',
+            bgColor: '#14532d',
+            textColor: '#ffffff',
+            accentColor: '#4ade80',
+            distanceMarkerMeters: 0,
+            showLights: true,
+          }
         : {
             id: `hw-ad-${Date.now()}`,
             slot: 'HIGHWAY',
@@ -229,14 +273,20 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
     const nToll = norm(tollAds);
     const nBridge = norm(bridgeWaterAds);
     const nHighway = norm(highwayAds);
+    const nBrt = norm(brtAds);
+    const nBusStop = norm(busStopAds);
     setTollAds(nToll);
     setBridgeWaterAds(nBridge);
     setHighwayAds(nHighway);
+    setBrtAds(nBrt);
+    setBusStopAds(nBusStop);
     saveTollGateBillboards(nToll);
     saveBridgeWaterBillboards(nBridge);
     saveCustomBillboards(nHighway);
+    saveBrtBillboards(nBrt);
+    saveBusStopBillboards(nBusStop);
     const msg =
-      'My Ads saved! Toll Gate, 30 Lagoon Pillars, Highway Gantries, BRT Buses, Shelters & Roadside Boards updated live.';
+      'My Ads saved! Toll Gate, 30 Lagoon Pillars, Highway Gantries, BRT Buses & Bus Stop Shelters updated live.';
     setStatusMsg(msg);
     onSavedNotice?.(msg);
   };
@@ -246,8 +296,10 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
     setTollAds(getTollGateBillboards());
     setBridgeWaterAds(getBridgeWaterBillboards());
     setHighwayAds(getCustomBillboards());
+    setBrtAds(getBrtBillboards());
+    setBusStopAds(getBusStopBillboards());
     setSelectedIdx(0);
-    setStatusMsg('Reset all Toll Gate, 3rd Mainland Water & Highway billboards to Lagos Express defaults.');
+    setStatusMsg('Reset Toll Gate, 3MB Lagoon, Highway, BRT Bus & Bus Stop billboards to Lagos Express defaults.');
     onSavedNotice?.('Billboards reset to defaults.');
   };
 
@@ -283,7 +335,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
         </div>
 
         {/* Slot Tabs */}
-        <div className="grid grid-cols-3 gap-2 shrink-0">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -291,7 +343,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
               setSelectedIdx(0);
               setStatusMsg(null);
             }}
-            className={`px-2.5 py-2 rounded-2xl border text-left transition cursor-pointer ${
+            className={`px-2 py-2 rounded-2xl border text-left transition cursor-pointer ${
               activeTab === 'TOLL_GATE'
                 ? 'bg-fuchsia-500/20 border-fuchsia-400 text-white'
                 : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-white'
@@ -302,7 +354,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
               <span className="truncate">Toll Gate</span>
             </div>
             <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
-              7,350m Span ({tollAds.length})
+              Plazas ({tollAds.length})
             </div>
           </button>
 
@@ -313,7 +365,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
               setSelectedIdx(0);
               setStatusMsg(null);
             }}
-            className={`px-2.5 py-2 rounded-2xl border text-left transition cursor-pointer ${
+            className={`px-2 py-2 rounded-2xl border text-left transition cursor-pointer ${
               activeTab === 'BRIDGE_WATER'
                 ? 'bg-sky-500/20 border-sky-400 text-white'
                 : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-white'
@@ -324,7 +376,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
               <span className="truncate">3MB Lagoon</span>
             </div>
             <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
-              30 Water Pillars ({bridgeWaterAds.length})
+              30 Pillars ({bridgeWaterAds.length})
             </div>
           </button>
 
@@ -335,7 +387,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
               setSelectedIdx(0);
               setStatusMsg(null);
             }}
-            className={`px-2.5 py-2 rounded-2xl border text-left transition cursor-pointer ${
+            className={`px-2 py-2 rounded-2xl border text-left transition cursor-pointer ${
               activeTab === 'HIGHWAY'
                 ? 'bg-amber-400/20 border-amber-400 text-white'
                 : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-white'
@@ -346,7 +398,51 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
               <span className="truncate">Highway</span>
             </div>
             <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
-              Mainland ({highwayAds.length})
+              Gantries ({highwayAds.length})
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('BRT');
+              setSelectedIdx(0);
+              setStatusMsg(null);
+            }}
+            className={`px-2 py-2 rounded-2xl border text-left transition cursor-pointer ${
+              activeTab === 'BRT'
+                ? 'bg-cyan-500/20 border-cyan-400 text-white'
+                : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-white'
+            }`}
+          >
+            <div className="text-[11px] font-black flex items-center gap-1">
+              <Bus className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+              <span className="truncate">BRT Buses</span>
+            </div>
+            <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
+              Coach Panels ({brtAds.length})
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('BUS_STOP');
+              setSelectedIdx(0);
+              setStatusMsg(null);
+            }}
+            className={`px-2 py-2 rounded-2xl border text-left transition cursor-pointer col-span-2 sm:col-span-1 ${
+              activeTab === 'BUS_STOP'
+                ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-white'
+            }`}
+          >
+            <div className="text-[11px] font-black flex items-center gap-1">
+              <MapPin className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span className="truncate">Bus Stops</span>
+            </div>
+            <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
+              Shelters ({busStopAds.length})
             </div>
           </button>
         </div>
@@ -475,7 +571,15 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                       className="inline-block self-start px-2 py-0.5 rounded text-[9px] font-black font-mono text-stone-950"
                       style={{ backgroundColor: currentAd.accentColor || '#facc15' }}
                     >
-                      {activeTab === 'TOLL_GATE' ? 'LEKKI TOLL LED PILLAR' : 'HIGHWAY LED GANTRY'}
+                      {activeTab === 'TOLL_GATE'
+                        ? 'LEKKI TOLL LED PILLAR'
+                        : activeTab === 'BRIDGE_WATER'
+                        ? '3MB LAGOON BILLBOARD'
+                        : activeTab === 'BRT'
+                        ? 'LAGOS BRT LIVE WRAP'
+                        : activeTab === 'BUS_STOP'
+                        ? 'BUS STOP SHELTER MUPI'
+                        : 'HIGHWAY LED GANTRY'}
                     </span>
                     <div>
                       <div className="text-sm font-black font-['Bungee'] text-white truncate">

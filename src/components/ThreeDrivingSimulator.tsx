@@ -102,6 +102,8 @@ import {
   LagosWeatherState,
   getMotorParkById,
   getParkSpawnCoords,
+  getBusStopByUid,
+  getBusStopSpawnCoords,
 } from '../game/config';
 import { 
   Fuel, 
@@ -454,12 +456,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [webglInitError, setWebglInitError] = useState<string | null>(null);
   const lookRef = useRef({ yaw: 0, pitch: 0, isDragging: false, startX: 0, startY: 0, startYaw: 0, startPitch: 0 });
 
-  // Start on foot inside Departure Bay 02 of the chosen Motor Park (Career Mode) or inside vehicle in Story Mode
+  // Start on foot inside Departure Bay 02 of the chosen Motor Park or Bus Stop (Career Mode) or inside vehicle in Story Mode
   const initialStoryMode = Boolean(gameState.tutorialSafehouse?.active);
-  const initialSpawnPark = !initialStoryMode && gameState.selectedSpawnParkId
+  const initialSpawnStop = !initialStoryMode && gameState.selectedSpawnStopUid
+    ? getBusStopByUid(gameState.selectedSpawnStopUid)
+    : null;
+  const initialSpawnPark = !initialStoryMode && !initialSpawnStop && gameState.selectedSpawnParkId
     ? getMotorParkById(gameState.selectedSpawnParkId)
     : null;
-  const initialParkCoords = initialSpawnPark ? getParkSpawnCoords(initialSpawnPark) : null;
+  const initialParkCoords = initialSpawnStop
+    ? getBusStopSpawnCoords(initialSpawnStop)
+    : initialSpawnPark
+    ? getParkSpawnCoords(initialSpawnPark)
+    : null;
   const isFreshShiftStart =
     (gameState.distanceTraveledMeters || 0) < 10 ||
     (initialParkCoords !== null && Math.abs((gameState.distanceTraveledMeters || 0) - initialParkCoords.z) < 2.5);
@@ -1458,10 +1467,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   useEffect(() => {
     const storyActive = Boolean(gameState.tutorialSafehouse?.active);
-    const spawnPark = !storyActive && gameState.selectedSpawnParkId
+    const spawnStop = !storyActive && gameState.selectedSpawnStopUid
+      ? getBusStopByUid(gameState.selectedSpawnStopUid)
+      : null;
+    const spawnPark = !storyActive && !spawnStop && gameState.selectedSpawnParkId
       ? getMotorParkById(gameState.selectedSpawnParkId)
       : null;
-    const parkCoords = spawnPark ? getParkSpawnCoords(spawnPark) : null;
+    const parkCoords = spawnStop
+      ? getBusStopSpawnCoords(spawnStop)
+      : spawnPark
+      ? getParkSpawnCoords(spawnPark)
+      : null;
     const isFreshReset =
       (gameState.distanceTraveledMeters || 0) < 10 ||
       (parkCoords !== null && Math.abs((gameState.distanceTraveledMeters || 0) - parkCoords.z) < 2.5);
@@ -1531,12 +1547,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           simRef.current.headingYaw = myMpPlayer.headingYaw || 0;
           engineRef.current.resetPlayerAt(myMpPlayer.x, myMpPlayer.z, myMpPlayer.headingYaw || 0);
         } else {
-          engineRef.current.resetPlayerSpawnAtPark(storyActive, gameState.selectedSpawnParkId);
+          engineRef.current.resetPlayerSpawnAtPark(
+            storyActive,
+            gameState.selectedSpawnParkId,
+            gameState.selectedSpawnStopUid
+          );
         }
       }
     }
     simRef.current.finished = false;
-  }, [gameState.targetDistanceMeters, gameState.tutorialSafehouse?.active, gameState.selectedSpawnParkId]);
+  }, [
+    gameState.targetDistanceMeters,
+    gameState.tutorialSafehouse?.active,
+    gameState.selectedSpawnParkId,
+    gameState.selectedSpawnStopUid,
+  ]);
 
   useEffect(() => {
     if (
@@ -1602,10 +1627,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       engine.setGaragesState(ownedGarageIdsRef.current, garageStoredVehiclesRef.current);
       engine.setActiveCrimeDropBeacon(activeCrimeTargetRef.current);
       const storyActiveMount = Boolean(gameStateRef.current.tutorialSafehouse?.active);
-      const mountPark = !storyActiveMount && gameStateRef.current.selectedSpawnParkId
+      const mountStop = !storyActiveMount && gameStateRef.current.selectedSpawnStopUid
+        ? getBusStopByUid(gameStateRef.current.selectedSpawnStopUid)
+        : null;
+      const mountPark = !storyActiveMount && !mountStop && gameStateRef.current.selectedSpawnParkId
         ? getMotorParkById(gameStateRef.current.selectedSpawnParkId)
         : null;
-      const mountParkCoords = mountPark ? getParkSpawnCoords(mountPark) : null;
+      const mountParkCoords = mountStop
+        ? getBusStopSpawnCoords(mountStop)
+        : mountPark
+        ? getParkSpawnCoords(mountPark)
+        : null;
       const isFreshMountSpawn =
         (gameStateRef.current.distanceTraveledMeters || 0) < 10 ||
         (mountParkCoords !== null && Math.abs((gameStateRef.current.distanceTraveledMeters || 0) - mountParkCoords.z) < 2.5);
@@ -1636,7 +1668,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           simRef.current.headingYaw = myMpPlayer.headingYaw || 0;
           engine.resetPlayerAt(myMpPlayer.x, myMpPlayer.z, myMpPlayer.headingYaw || 0);
         } else {
-          engine.resetPlayerSpawnAtPark(storyActiveMount, gameStateRef.current.selectedSpawnParkId);
+          engine.resetPlayerSpawnAtPark(
+            storyActiveMount,
+            gameStateRef.current.selectedSpawnParkId,
+            gameStateRef.current.selectedSpawnStopUid
+          );
         }
       } else {
         engine.resetPlayerAt(
@@ -4940,7 +4976,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setParkedNachoExport(null);
       }
 
-      // 3B-6C. Bangote Refinery Complex (Epe / Lekki-Epe Island Corridor, z = 8950..9210m)
+      // 3B-6C. Bangote Refinery Complex (Epe Industrial Corridor, z = 11135..11385m)
       const refineryZone = engineRef.current ? engineRef.current.getIntersectingBangoteRefineryZone() : null;
       if (refineryZone && !sim.isSteppedDown) {
         if (!parkedBangoteRefineryRef.current || parkedBangoteRefineryRef.current.id !== refineryZone.id) {
@@ -6610,10 +6646,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         (currentGameState.bus.passengers || []).some((p) => Boolean(p.hasBootCargo)) ||
         Boolean(currentGameState.activeDelivery);
 
-      // Burn player energy when sprinting on foot and prevent sprinting when exhausted
+      // Burn player energy when sprinting on foot (mounted beach/park horses gallop without draining driver stamina!)
+      const isRidingHorseNow = Boolean(engineRef.current?.isRidingBeachHorse());
       const curWalkEnergy = currentGameState.needs?.energy ?? 100;
       const isWalkMoving = sim.isSteppedDown && Math.hypot(walkJoyRef.current.x, walkJoyRef.current.y) > 0.08;
-      if (sim.isSteppedDown && walkSprintRef.current) {
+      if (sim.isSteppedDown && walkSprintRef.current && !isRidingHorseNow) {
         if (curWalkEnergy <= 3) {
           walkSprintRef.current = false;
           setIsWalkSprinting(false);
@@ -6657,7 +6694,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
 
       const activeWalkSprint = Boolean(
-        sim.isSteppedDown && walkSprintRef.current && (gameStateRef.current.needs?.energy ?? 100) > 3
+        sim.isSteppedDown && walkSprintRef.current && (isRidingHorseNow || (gameStateRef.current.needs?.energy ?? 100) > 3)
       );
 
       const coopLoopState = useCoopMatchStore.getState();
@@ -9622,25 +9659,46 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
-      {/* 🐎 BEACH HORSE RIDING STATUS & DISMOUNT PROMPT */}
+      {/* 🐎 BEACH HORSE RIDING STATUS, GALLOP TOGGLE & DISMOUNT PROMPT */}
       {!hideDrivingHud && !isBoutiqueOpen && isSteppedDown && ridingHorseInfo && (
         <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex flex-col items-center gap-1.5">
           <div className="px-3 py-1 rounded-full bg-stone-950/90 border border-amber-400/70 text-[10px] font-mono font-bold text-amber-300 shadow-lg">
             🐎 RIDING {ridingHorseInfo.name.toUpperCase()} • {ridingHorseInfo.beachName.toUpperCase()}
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              engineRef.current?.dismountBeachHorse();
-              ridingHorseInfoRef.current = null;
-              setRidingHorseInfo(null);
-              addFeedMessage('🐎 Dismounted horse on the beach sand.');
-            }}
-            className="px-5 py-2 bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-xl border-2 border-white flex items-center gap-2 cursor-pointer"
-          >
-            <span>🚶 DISMOUNT HORSE</span>
-            <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">[E / F]</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const nextRun = !walkSprintRef.current;
+                walkSprintRef.current = nextRun;
+                setIsWalkSprinting(nextRun);
+              }}
+              className={`px-4 py-2 font-black text-xs font-['Bungee'] rounded-2xl shadow-xl border-2 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                isWalkSprinting
+                  ? 'bg-emerald-400 hover:bg-emerald-300 border-white text-stone-950 shadow-[0_0_20px_rgba(52,211,153,0.65)]'
+                  : 'bg-stone-900 hover:bg-stone-800 border-amber-400 text-amber-300'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>{isWalkSprinting ? 'GALLOP ON' : 'RUN / GALLOP'}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">[Shift]</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                engineRef.current?.dismountBeachHorse();
+                ridingHorseInfoRef.current = null;
+                setRidingHorseInfo(null);
+                walkSprintRef.current = false;
+                setIsWalkSprinting(false);
+                addFeedMessage('🐎 Dismounted horse on the beach sand.');
+              }}
+              className="px-4 py-2 bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-xl border-2 border-white flex items-center gap-2 cursor-pointer"
+            >
+              <span>🚶 DISMOUNT</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">[E / F]</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -10698,8 +10756,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      const isMounted = Boolean(ridingHorseInfoRef.current || engineRef.current?.isRidingBeachHorse());
                       const energyNow = gameStateRef.current.needs?.energy ?? 100;
-                      if (!walkSprintRef.current && energyNow <= 3) {
+                      if (!isMounted && !walkSprintRef.current && energyNow <= 3) {
                         triggerCashToast(0, '😫 Too exhausted to run!');
                         addFeedMessage('😫 TOO TIRED TO RUN: Eat, rest, or drink water to restore energy!');
                         return;
@@ -10711,17 +10770,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     className={`h-9 px-3 rounded-full border text-[10px] font-black tracking-wide shadow-lg flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer ${
                       isWalkSprinting
                         ? 'bg-emerald-400 border-emerald-200 text-stone-950 shadow-[0_0_16px_rgba(52,211,153,0.55)]'
-                        : (gameState.needs?.energy ?? 100) <= 3
+                        : !ridingHorseInfo && (gameState.needs?.energy ?? 100) <= 3
                         ? 'bg-rose-950/90 border-rose-500/40 text-rose-300 opacity-75'
                         : 'bg-stone-950/90 border-white/15 text-stone-200 hover:bg-stone-800'
                     }`}
-                    title="Toggle Run / Walk (Hold Shift)"
+                    title={ridingHorseInfo ? 'Toggle Horse Walk / Gallop (Hold Shift)' : 'Toggle Run / Walk (Hold Shift)'}
                   >
                     <Zap className="w-3.5 h-3.5" />
-                    <span>{isWalkSprinting ? 'RUN' : 'WALK'}</span>
-                    <span className="text-[9px] font-mono opacity-80">
-                      {Math.round(gameState.needs?.energy ?? 100)}%
-                    </span>
+                    <span>{ridingHorseInfo ? (isWalkSprinting ? 'GALLOP' : 'TROT') : isWalkSprinting ? 'RUN' : 'WALK'}</span>
+                    {!ridingHorseInfo && (
+                      <span className="text-[9px] font-mono opacity-80">
+                        {Math.round(gameState.needs?.energy ?? 100)}%
+                      </span>
+                    )}
                   </button>
                 )}
               </div>
@@ -10747,7 +10808,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       transform: `translate(${walkJoyVisual.x}px, ${walkJoyVisual.y}px)`,
                     }}
                   >
-                    {isWalkSprinting ? 'RUN' : 'WALK'}
+                    {ridingHorseInfo ? (isWalkSprinting ? 'GALLOP' : 'TROT') : isWalkSprinting ? 'RUN' : 'WALK'}
                   </div>
                 </div>
               )}

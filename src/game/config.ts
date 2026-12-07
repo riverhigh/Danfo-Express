@@ -3151,13 +3151,13 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
   },
   {
     id: 'gas-isl-5',
-    name: 'NNPC / Bangote Energy Hub · Chevron',
+    name: 'NNPC Mega Station · Chevron',
     brand: 'NNPC',
     distanceMarkerMeters: 9080,
     xOffsetMeters: 69.5,
     roadCenterX: 88,
     side: 'RIGHT',
-    district: 'Chevron / Epe / Ajah • Island',
+    district: 'Chevron / Lekki–Epe • Island',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
   },
@@ -3738,6 +3738,45 @@ export function getParkSpawnCoords(park: MotorParkLocation): {
   const yaw = dirSign === 1 ? 0 : Math.PI;
   const walkX = park.roadCenterX + sideSign * 18.1;
   const walkZ = park.anchorZ + dirSign * 0.4;
+  const walkBaseYaw = Math.atan2(walkX - x, walkZ - z);
+  return {
+    x,
+    z,
+    yaw,
+    walkX,
+    walkZ,
+    walkYaw: walkBaseYaw + Math.PI,
+  };
+}
+
+export function getBusStopByUid(uid?: string | null): JunctionStop | null {
+  if (!uid) return null;
+  return DEFAULT_JUNCTIONS.find((j) => j.uid === uid) || null;
+}
+
+export function getBusStopSpawnCoords(stop: JunctionStop): {
+  x: number;
+  z: number;
+  yaw: number;
+  walkX: number;
+  walkZ: number;
+  walkYaw: number;
+} {
+  if (stop.uid === 'bustop-00-motor-park-terminal') {
+    return getParkSpawnCoords(getMotorParkById('ikeja-central'));
+  }
+  const centerX = stop.xOffsetMeters || 0;
+  const effectiveSide =
+    !stop.isOffCorridor && stop.distanceMarkerMeters >= 1980
+      ? 'RIGHT'
+      : stop.side || 'RIGHT';
+  // RIGHT (-X) = Southbound (+Z, yaw=0); LEFT (+X) = Northbound (-Z, yaw=PI)
+  const sideMult = effectiveSide === 'RIGHT' || effectiveSide === 'BOTH' ? -1 : 1;
+  const x = centerX + 11.2 * sideMult;
+  const z = stop.distanceMarkerMeters;
+  const yaw = sideMult === -1 ? 0 : Math.PI;
+  const walkX = centerX + 13.45 * sideMult;
+  const walkZ = z + (sideMult === -1 ? 0.8 : -0.8);
   const walkBaseYaw = Math.atan2(walkX - x, walkZ - z);
   return {
     x,

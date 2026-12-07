@@ -530,9 +530,9 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
 export const BANGOTE_REFINERY_LANDMARK = {
   id: 'bangote-refinery-epe',
   name: 'BANGOTE REFINERY & Petrochemical Complex',
-  district: 'Epe / Lekki-Epe Corridor (Island)',
+  district: 'Epe Industrial Zone • Lekki–Epe Expressway',
   x: 165,
-  z: 9080,
+  z: 11260,
   entryX: 102,
   description: '650,000 bpd integrated mega-refinery in Epe with cracking towers, storage tank farms, and Bangote tanker loading bays.',
 } as const;

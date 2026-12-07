@@ -68,6 +68,9 @@ import {
   MOTOR_PARK_SPAWN_LOCATIONS,
   getMotorParkById,
   getParkSpawnCoords,
+  getBusStopByUid,
+  getBusStopSpawnCoords,
+  isIslandLocationStop,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
 import { howlerAudio } from './audio/howlerAudio';
@@ -310,6 +313,9 @@ export default function App() {
   const [showPwaModal, setShowPwaModal] = useState<boolean>(false);
   const [selectedTripMode, setSelectedTripMode] = useState<TripTimeMode>('DAY');
   const [selectedSpawnParkId, setSelectedSpawnParkId] = useState<string>('ikeja-central');
+  const [showHomeSpawnStopModal, setShowHomeSpawnStopModal] = useState<boolean>(false);
+  const [homeSpawnStopQuery, setHomeSpawnStopQuery] = useState<string>('');
+  const [homeSpawnCorridorFilter, setHomeSpawnCorridorFilter] = useState<'ALL' | 'MAINLAND' | 'ISLAND'>('ALL');
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
   // Clean 3-tab menu: SINGLE PLAYER | MULTIPLAYER | SETTINGS
@@ -2835,7 +2841,8 @@ export default function App() {
   const handleStartShift = (
     isMultiplayerConvoy: boolean = false,
     joinedServerCode?: string,
-    joinedServerName?: string
+    joinedServerName?: string,
+    overrideSpawnStopUid?: string
   ) => {
     if (!isMultiplayerConvoy && !saveData.tutorialDriveCompleted) {
       addFeedMessage('🔑 STORY MODE: Complete your Story Drive from Kirikiri Jail Yard to your Mushin room first!');
@@ -2891,14 +2898,24 @@ export default function App() {
       updateSave({ fuelStationPrices: priceMap, nextFuelPriceChangeDay: fuelEval.nextChangeDay });
     }
 
+    const chosenStop = !isMultiplayerConvoy && overrideSpawnStopUid
+      ? getBusStopByUid(overrideSpawnStopUid)
+      : null;
     const spawnPark = isMultiplayerConvoy
       ? getMotorParkById('ikeja-central')
       : getMotorParkById(selectedSpawnParkId);
-    const spawnCoords = getParkSpawnCoords(spawnPark);
+    const spawnCoords = chosenStop
+      ? getBusStopSpawnCoords(chosenStop)
+      : getParkSpawnCoords(spawnPark);
     const spawnDistMeters =
-      isMultiplayerConvoy || spawnPark.id === 'ikeja-central' ? 0 : Math.round(spawnCoords.z);
-    const matchedStopIdx = junctions.findIndex((j: { uid: string }) => j.uid === spawnPark.nearestStopUid);
+      isMultiplayerConvoy ||
+      (chosenStop ? chosenStop.uid === 'bustop-00-motor-park-terminal' : spawnPark.id === 'ikeja-central')
+        ? 0
+        : Math.round(spawnCoords.z);
+    const targetStopUid = chosenStop ? chosenStop.uid : spawnPark.nearestStopUid;
+    const matchedStopIdx = junctions.findIndex((j: { uid: string }) => j.uid === targetStopUid);
     const spawnJunctionIdx = matchedStopIdx >= 0 ? matchedStopIdx : 0;
+    const spawnLabel = chosenStop ? `${chosenStop.name} Bus Stop` : spawnPark.name;
 
     setGameState((prev) => ({
       ...prev,
@@ -2928,7 +2945,8 @@ export default function App() {
       tutorialSafehouse: isMultiplayerConvoy
         ? { active: false, targetMeters: SAFEHOUSE_TUTORIAL_METERS, completed: true }
         : prev.tutorialSafehouse,
-      selectedSpawnParkId: spawnPark.id,
+      selectedSpawnParkId: chosenStop ? undefined : spawnPark.id,
+      selectedSpawnStopUid: chosenStop ? chosenStop.uid : undefined,
       distanceTraveledMeters: spawnDistMeters,
       targetDistanceMeters: 5800,
       junctions: junctions,
@@ -2943,10 +2961,33 @@ export default function App() {
       isMultiplayerConvoy
         ? `🌐 LIVE SERVER (${roomLabel}): Compete in real time for Race Rank, Highest Fares & Total Trips!`
         : currentIsNight
-        ? `🌙 NIGHT SHIFT (${currentClock}): Parked at ${spawnPark.name}! Headlights & +20% fares active!`
-        : `☀️ DAY SHIFT (${currentClock}): Parked at ${spawnPark.name}! Start your engine and pull out onto the road.`
+        ? `🌙 NIGHT SHIFT (${currentClock}): Parked at ${spawnLabel}! Headlights & +20% fares active!`
+        : `☀️ DAY SHIFT (${currentClock}): Parked at ${spawnLabel}! Start your engine and pull out onto the road.`
     );
     soundEngine.playHorn(bus.upgrades.musicalHorn, bus.id);
+  };
+
+  const handleRequestHomeGoToWork = () => {
+    if (!saveData.tutorialDriveCompleted) {
+      setIsHome2DOpen(false);
+      handleStartShift(false);
+      return;
+    }
+    if (selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
+      addFeedMessage(
+        '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!'
+      );
+      return;
+    }
+    const activeRental = hiredContracts.find((c) => c.vehicleId === selectedBusId);
+    if (activeRental) {
+      addFeedMessage(
+        `🔒 ${activeRental.vehicleName} is currently rented out for ₦${activeRental.weeklyRateNaira.toLocaleString()}/wk! Switch ride or recall it in Out Drive app.`
+      );
+      return;
+    }
+    setHomeSpawnStopQuery('');
+    setShowHomeSpawnStopModal(true);
   };
 
   // Launch 2-Player Driver & Conductor Co-Op Fare Race (with AI Partner + 3 AI Rivals fallback)
@@ -5242,22 +5283,151 @@ export default function App() {
                 : prev.needs,
             }));
           }}
-          onGoToDrive={() => {
-            setIsHome2DOpen(false);
-            handleStartShift(false);
-          }}
+          onGoToDrive={handleRequestHomeGoToWork}
           onAdvanceTime={handleAdvanceWorldTime}
           onConsumeNoodles={handleConsumeNoodlesFromHome}
           onUpdateNeeds={handleUpdateNeeds}
-          ctaLabel="🚗 Work / Drive"
+          ctaLabel="🚌 Go To Work"
           danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
           onOpenPhone={() => setIsPhoneOpen(true)}
           onOpenMap={() => setIsMapOpen(true)}
           onBackToMenu={() => {
+            setShowHomeSpawnStopModal(false);
             setIsHome2DOpen(false);
             setGameState((prev) => ({ ...prev, screen: 'MENU' }));
           }}
         />
+        {showHomeSpawnStopModal && (
+          <div className="fixed inset-0 z-[130] bg-stone-950/92 flex items-center justify-center p-3 sm:p-5">
+            <div className="w-full max-w-2xl max-h-[88dvh] bg-stone-900 border border-amber-400/40 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-stone-800 flex items-center justify-between gap-3 bg-stone-950/70">
+                <div>
+                  <h2 className="text-sm sm:text-base font-['Bungee'] text-amber-400 tracking-wide flex items-center gap-2">
+                    <MapPin className="w-4 h-4 shrink-0" />
+                    <span>CHOOSE STARTING BUS STOP</span>
+                  </h2>
+                  <p className="text-[11px] text-stone-400 mt-0.5">
+                    Pick any Lagos bus stop to spawn your {activeBusPreset.name} right beside the bay and begin your shift.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowHomeSpawnStopModal(false)}
+                  className="w-8 h-8 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+                  aria-label="Close bus stop picker"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-4 py-3 border-b border-stone-800 space-y-2.5 bg-stone-900">
+                <div className="flex flex-wrap items-center gap-2">
+                  {(
+                    [
+                      { id: 'ALL', label: `All Stops (${DEFAULT_JUNCTIONS.length})` },
+                      {
+                        id: 'MAINLAND',
+                        label: `Mainland (${DEFAULT_JUNCTIONS.filter((j) => !isIslandLocationStop(j)).length})`,
+                      },
+                      {
+                        id: 'ISLAND',
+                        label: `Island & Lekki–Epe (${DEFAULT_JUNCTIONS.filter((j) => isIslandLocationStop(j)).length})`,
+                      },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setHomeSpawnCorridorFilter(tab.id)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                        homeSpawnCorridorFilter === tab.id
+                          ? 'bg-amber-400 text-stone-950'
+                          : 'bg-stone-800 text-stone-300 hover:bg-stone-700'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHomeSpawnStopModal(false);
+                      setIsHome2DOpen(false);
+                      handleStartShift(false);
+                    }}
+                    className="ml-auto px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold cursor-pointer"
+                  >
+                    Motor Park ({getMotorParkById(selectedSpawnParkId).shortName})
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  value={homeSpawnStopQuery}
+                  onChange={(e) => setHomeSpawnStopQuery(e.target.value)}
+                  placeholder="Search bus stop or landmark (e.g. Oshodi, Ojuelegba, Victoria Island, Ajah, Epe)..."
+                  className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-700 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2">
+                {DEFAULT_JUNCTIONS.filter((stop) => {
+                  const onIsland = isIslandLocationStop(stop);
+                  if (homeSpawnCorridorFilter === 'MAINLAND' && onIsland) return false;
+                  if (homeSpawnCorridorFilter === 'ISLAND' && !onIsland) return false;
+                  const q = homeSpawnStopQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    stop.name.toLowerCase().includes(q) ||
+                    stop.landmark.toLowerCase().includes(q) ||
+                    stop.destinationTag.toLowerCase().includes(q)
+                  );
+                }).map((stop) => {
+                  const onIsland = isIslandLocationStop(stop);
+                  const kmLabel =
+                    stop.distanceMarkerMeters <= 0
+                      ? 'Terminal · 0m'
+                      : `${(stop.distanceMarkerMeters / 1000).toFixed(2)} km`;
+                  return (
+                    <button
+                      key={stop.uid}
+                      type="button"
+                      onClick={() => {
+                        setShowHomeSpawnStopModal(false);
+                        setIsHome2DOpen(false);
+                        handleStartShift(false, undefined, undefined, stop.uid);
+                      }}
+                      className="w-full text-left p-3 rounded-xl bg-stone-950/85 hover:bg-stone-800 border border-stone-800 hover:border-amber-400/60 transition-colors flex items-center justify-between gap-3 cursor-pointer group"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs sm:text-sm font-bold text-stone-100 group-hover:text-amber-300 truncate">
+                            {stop.name}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              onIsland
+                                ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
+                                : 'bg-amber-500/15 text-amber-300 border border-amber-400/30'
+                            }`}
+                          >
+                            {onIsland ? 'Island' : 'Mainland'}
+                          </span>
+                          <span className="text-[10px] font-mono text-stone-400">{kmLabel}</span>
+                        </div>
+                        <p className="text-[11px] text-stone-400 truncate mt-0.5">{stop.landmark}</p>
+                      </div>
+                      <span className="px-3 py-1.5 rounded-lg bg-amber-400 group-hover:bg-amber-300 text-stone-950 text-[11px] font-black shrink-0 flex items-center gap-1">
+                        <span>Start Here</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
         <PhoneModal
           isOpen={isPhoneOpen}
           onClose={() => setIsPhoneOpen(false)}

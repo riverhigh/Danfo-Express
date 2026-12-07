@@ -634,8 +634,8 @@ export const MainMap: React.FC<MainMapProps> = ({
         ctx.strokeRect(sandBox.x, sandBox.y, sandBox.w, sandBox.h);
       });
 
-      // Bangote Refinery & Petrochemical Industrial Complex (Epe / Lekki-Epe Corridor)
-      const refBox = toBox(122, 8950, 184, 9210);
+      // Bangote Refinery & Petrochemical Industrial Complex (Epe Industrial Corridor)
+      const refBox = toBox(122, 11135, 184, 11385);
       ctx.fillStyle = 'rgba(249, 115, 22, 0.2)';
       ctx.strokeStyle = 'rgba(251, 146, 60, 0.6)';
       ctx.lineWidth = 1.3;

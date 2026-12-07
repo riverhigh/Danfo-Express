@@ -34,6 +34,8 @@ import {
   getCustomBillboards,
   getTollGateBillboards,
   getBridgeWaterBillboards,
+  getBrtBillboards,
+  getBusStopBillboards,
   getAllAdCarouselSlides,
   drawAdSlideOntoCanvas,
   subscribeBillboardCacheReady,
@@ -59,6 +61,8 @@ import {
   MotorParkLocation,
   getMotorParkById,
   getParkSpawnCoords,
+  getBusStopByUid,
+  getBusStopSpawnCoords,
 } from '../config';
 import { NAMED_MAP_NPCS, NamedMapNpc } from '../npcData';
 import { DEALERSHIP_SHOWROOMS, DEALERSHIP_VEHICLE_MAP, isElectricVehicleId } from '../dealershipData';
@@ -635,6 +639,10 @@ export class ThreeDrivingEngine {
   private brtCarouselCtx: CanvasRenderingContext2D | null = null;
   private brtCarouselTex: THREE.CanvasTexture | null = null;
   private brtCarouselMat: THREE.MeshStandardMaterial | null = null;
+  private brtRearAdCanvas: HTMLCanvasElement | null = null;
+  private brtRearAdCtx: CanvasRenderingContext2D | null = null;
+  private brtRearAdTex: THREE.CanvasTexture | null = null;
+  private brtRearAdMat: THREE.MeshStandardMaterial | null = null;
   private brtCarouselSlideIdx: number = 0;
   private lastBrtCarouselMs: number = 0;
   private highwayAdCycleOffset: number = 0;
@@ -645,6 +653,12 @@ export class ThreeDrivingEngine {
   private roadsideAdMat: THREE.MeshStandardMaterial | null = null;
   private roadsideAdSlideIdx: number = 0;
   private lastRoadsideAdMs: number = 0;
+  private busStopAdCanvas: HTMLCanvasElement | null = null;
+  private busStopAdCtx: CanvasRenderingContext2D | null = null;
+  private busStopAdTex: THREE.CanvasTexture | null = null;
+  private busStopAdMat: THREE.MeshStandardMaterial | null = null;
+  private busStopAdSlideIdx: number = 0;
+  private lastBusStopAdMs: number = 0;
   private unsubscribeBillboardCache: (() => void) | null = null;
   private shopMeshes: THREE.Group[] = [];
   private trafficMeshes: THREE.Group[] = [];
@@ -767,7 +781,7 @@ export class ThreeDrivingEngine {
     apronBox: THREE.Box3;
     officeBox: THREE.Box3;
   } | null = null;
-  // 🏭 Bangote Refinery & Petrochemicals Complex (Epe / Island Corridor z = 8950..9210)
+  // 🏭 Bangote Refinery & Petrochemicals Complex (Epe Corridor z = 11135..11385)
   private bangoteRefineryZone: {
     id: string;
     name: string;
@@ -1510,8 +1524,8 @@ export class ThreeDrivingEngine {
         }
       }
     }
-    // 4j. Bangote Refinery Tanker Pull-In Apron & Epe Complex (z = 8950..9210)
-    if (x >= 101.8 && x <= 135.0 && z >= 9035 && z <= 9125) {
+    // 4j. Bangote Refinery Tanker Pull-In Apron & Epe Complex (z = 11135..11385)
+    if (x >= 101.8 && x <= 135.0 && z >= 11212 && z <= 11308) {
       return 0.03;
     }
     // 4k. 4 Distinct Island Atlantic Beaches: Drive-In Car Parks (0.03), Boardwalk (0.06), & Sand Shore (0.085)
@@ -1984,7 +1998,7 @@ export class ThreeDrivingEngine {
     this.resetPlayerSpawnAtPark(isStoryMode, 'ikeja-central');
   }
 
-  public resetPlayerSpawnAtPark(isStoryMode: boolean, parkId?: string | null) {
+  public resetPlayerSpawnAtPark(isStoryMode: boolean, parkId?: string | null, stopUid?: string | null) {
     this.isStoryModeActive = isStoryMode;
     this.rollNightPolicePresence();
     if (!this.busRoot) return;
@@ -2004,8 +2018,9 @@ export class ThreeDrivingEngine {
         this.roadManager.update(startX, startZ, 0.016);
       }
     } else {
+      const chosenStop = stopUid ? getBusStopByUid(stopUid) : null;
       const park = getMotorParkById(parkId);
-      const spawn = getParkSpawnCoords(park);
+      const spawn = chosenStop ? getBusStopSpawnCoords(chosenStop) : getParkSpawnCoords(park);
       const groundY = 0.85 + this.getSurfaceHeightAt(spawn.x, spawn.z);
       this.busRoot.position.set(spawn.x, groundY, spawn.z);
       this.busRoot.rotation.set(0, spawn.yaw, 0);
@@ -2336,7 +2351,7 @@ export class ThreeDrivingEngine {
         DEFAULT_ROADSIDE_SHOPS.some((s) => s.distanceMarkerMeters > 5400 && Math.abs(z - s.distanceMarkerMeters) <= 14.5);
       const nearIslandBeachPark = ISLAND_BEACHES.some((b) => Math.abs(z - b.parkZ) <= 20);
       const nearLufasoPark = Math.abs(z - LUFASO_PARK_LANDMARK.parkZ) <= 42;
-      const nearBangoteRefinery = z >= 9035 && z <= 9125;
+      const nearBangoteRefinery = z >= 11212 && z <= 11308;
       const nearEastIslandGas = Math.abs(z - 6220) <= 36 || Math.abs(z - 8260) <= 36;
       const nearWestIslandGas =
         Math.abs(z - 6680) <= 36 ||
@@ -2816,7 +2831,7 @@ export class ThreeDrivingEngine {
           const atIslandHotel = LAGOS_HOTELS.some((h) => h.corridor === 'ISLAND' && Math.abs(newZ - h.z) <= 20);
           const atIslandBeachPark = ISLAND_BEACHES.some((b) => Math.abs(newZ - b.parkZ) <= 20);
           const atLufasoParkApron = newZ >= 10408 && newZ <= 10492;
-          const atBangoteRefineryApron = newZ >= 9035 && newZ <= 9125;
+          const atBangoteRefineryApron = newZ >= 11212 && newZ <= 11308;
           const atEastIslandGas = Math.abs(newZ - 6220) <= 34 || Math.abs(newZ - 8260) <= 34;
           const atEastIslandMech = Math.abs(newZ - 8760) <= 24;
           const atMuiloxValet = Math.abs(newZ - MUILOX_CLUB_LOCATION.z) <= 21;
@@ -7204,8 +7219,9 @@ export class ThreeDrivingEngine {
         Math.abs(pz - 7680) <= 22 ||
         Math.abs(pz - 8260) <= 36 ||
         Math.abs(pz - 8760) <= 28 ||
-        (pz >= 8940 && pz <= 9255) ||
+        Math.abs(pz - 9235) <= 26 ||
         (pz >= 10400 && pz <= 10500) ||
+        (pz >= 11130 && pz <= 11390) ||
         ISLAND_BEACHES.some((b) => Math.abs(pz - b.parkZ) <= 24) ||
         MOTOR_PARK_SPAWN_LOCATIONS.some(
           (p) => p.corridor === 'ISLAND' && p.side === 'LEFT' && (pz - p.anchorZ) * p.exitDir >= -32 && (pz - p.anchorZ) * p.exitDir <= 52
@@ -7332,8 +7348,9 @@ export class ThreeDrivingEngine {
         Math.abs(cz - 7680) <= 22 ||
         Math.abs(cz - 8260) <= 36 ||
         Math.abs(cz - 8760) <= 28 ||
-        (cz >= 8940 && cz <= 9255) ||
+        Math.abs(cz - 9235) <= 26 ||
         (cz >= 10400 && cz <= 10500) ||
+        (cz >= 11130 && cz <= 11390) ||
         ISLAND_BEACHES.some((b) => Math.abs(cz - b.parkZ) <= 24) ||
         MOTOR_PARK_SPAWN_LOCATIONS.some(
           (p) => p.corridor === 'ISLAND' && p.side === 'LEFT' && (cz - p.anchorZ) * p.exitDir >= -32 && (cz - p.anchorZ) * p.exitDir <= 52
@@ -7399,7 +7416,7 @@ export class ThreeDrivingEngine {
     // 🛍️🏦 SHOPRITE SUPERSTORE & ACCESS BANK SKYSCRAPER RIGHT AFTER LEKKI TOLL GATE (z = 7660 & 7760, West -X side!)
     this.setupPostTollShopriteAndAccessTower(tmb);
 
-    // 🏭 BANGOTE REFINERY & PETROCHEMICAL COMPLEX (Epe / Lekki-Epe Corridor z = 8950..9210)
+    // 🏭 BANGOTE REFINERY & PETROCHEMICAL COMPLEX (Epe Industrial Corridor z = 11135..11385)
     this.setupBangoteRefineryEpe(tmb);
 
     // 🏖️ 4 DIFFERENT 3D ISLAND BEACHES ALONG ATLANTIC OCEANFRONT
@@ -7646,9 +7663,9 @@ export class ThreeDrivingEngine {
   }
 
   /**
-   * 🏭 Builds the BANGOTE REFINERY industrial complex in Epe (Island corridor z = 8950..9210)
+   * 🏭 Builds the BANGOTE REFINERY industrial complex in Epe (Island corridor z = 11135..11385)
    * with refinery cracking towers, labeled crude/fuel storage tanks, perimeter security gates,
-   * flare stack, and Bangote tanker loading apron off the highway.
+   * flare stack, night floodlights, and Bangote tanker loading apron off the highway.
    */
   private setupBangoteRefineryEpe(parentGroup: THREE.Group) {
     const refZ = BANGOTE_REFINERY_LANDMARK.z;
@@ -7777,6 +7794,20 @@ export class ThreeDrivingEngine {
     parkedTankerB.position.set(123, 0.03, 24);
     refGroup.add(parkedTankerA, parkedTankerB);
 
+    // Tanker Gate & Yard Floodlights for nighttime illumination
+    [-34, 34].forEach((lz) => {
+      this.addStreetLampFixture(refGroup, 104.5, 0.032, lz, 1, 112, lz, true, {
+        x: 112,
+        y: 10.0,
+        z: refZ + lz,
+      });
+      this.addStreetLampFixture(refGroup, 132.0, 0.032, lz, -1, 124, lz, true, {
+        x: 124,
+        y: 10.0,
+        z: refZ + lz,
+      });
+    });
+
     // Layer-1 Minimap Beacon
     const refBeacon = new THREE.Mesh(
       new THREE.PlaneGeometry(38, 120),
@@ -7804,10 +7835,12 @@ export class ThreeDrivingEngine {
   /**
    * 🏖️ Builds 4 distinct 3D Atlantic Beaches along the Island Oceanfront:
    * 1. Bar Beach / Eko Atlantic  2. Oniru Royal Private Beach  3. Elegushi Royal Beach  4. Atican Coconut Beach
-   * All water/sand/apron layers sit strictly ABOVE islandGround (y = -0.05) to eliminate Z-fighting.
+   * All water/sand/apron layers sit strictly ABOVE islandGround (y = -0.05) to eliminate Z-fighting,
+   * with full nighttime beachfront streetlights, warm boardwalk/pier lanterns & PointLight illumination.
    */
   private setupFourIslandBeaches(parentGroup: THREE.Group) {
     this.islandBeachZones = [];
+    this.ensureSharedRoadLightingResources();
     const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82 });
     const boardwalkMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.78 });
     const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
@@ -7828,6 +7861,18 @@ export class ThreeDrivingEngine {
     atlanticSea.rotation.x = -Math.PI / 2;
     atlanticSea.position.set(458, 0.02, 8800);
     parentGroup.add(atlanticSea);
+
+    const beachDummy = new THREE.Object3D();
+    const beachLampBulbMat = this.nightRoadLampBulbMats[0];
+    const beachLampSpecs: Array<{
+      x: number;
+      y: number;
+      z: number;
+      armDir: number;
+      poolX: number;
+      poolZ: number;
+      wide: boolean;
+    }> = [];
 
     ISLAND_BEACHES.forEach((beach) => {
       const lengthZ = beach.zEnd - beach.zStart;
@@ -7866,11 +7911,50 @@ export class ThreeDrivingEngine {
         post.position.set(129.5, 2.9, beach.parkZ + pz);
         beachGroup.add(post);
       });
+      [-6.5, 0, 6.5].forEach((lz) => {
+        const archLight = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), beachLampBulbMat);
+        archLight.position.set(129.1, 6.65, beach.parkZ + lz);
+        beachGroup.add(archLight);
+      });
 
       // Connecting Timber Boardwalk from Car Park to Sand (x = 130..141)
       const boardwalk = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.18, 16), boardwalkMat);
       boardwalk.position.set(135.5, 0.05, beach.parkZ);
       beachGroup.add(boardwalk);
+
+      // Beach Car Park & Boardwalk Streetlights
+      beachLampSpecs.push(
+        { x: 104.0, y: 0.032, z: beach.parkZ - 15, armDir: 1, poolX: 112.0, poolZ: beach.parkZ - 15, wide: true },
+        { x: 104.0, y: 0.032, z: beach.parkZ + 15, armDir: 1, poolX: 112.0, poolZ: beach.parkZ + 15, wide: true },
+        { x: 129.0, y: 0.032, z: beach.parkZ - 12, armDir: -1, poolX: 121.5, poolZ: beach.parkZ - 12, wide: true },
+        { x: 129.0, y: 0.032, z: beach.parkZ + 12, armDir: -1, poolX: 121.5, poolZ: beach.parkZ + 12, wide: true },
+        { x: 136.0, y: 0.085, z: beach.parkZ - 8.5, armDir: 1, poolX: 141.0, poolZ: beach.parkZ - 8.5, wide: false },
+        { x: 136.0, y: 0.085, z: beach.parkZ + 8.5, armDir: 1, poolX: 141.0, poolZ: beach.parkZ + 8.5, wide: false }
+      );
+
+      // Waterfront Promenade Streetlights (x = 143.5) + Mid-Beach Sand Floodlights (x = 180)
+      for (let lz = beach.zStart + 24; lz <= beach.zEnd - 24; lz += 42) {
+        beachLampSpecs.push({
+          x: 143.5,
+          y: 0.085,
+          z: lz,
+          armDir: 1,
+          poolX: 150.5,
+          poolZ: lz,
+          wide: true,
+        });
+      }
+      for (let sz = beach.zStart + 36; sz <= beach.zEnd - 36; sz += 56) {
+        beachLampSpecs.push({
+          x: 180.0,
+          y: 0.085,
+          z: sz,
+          armDir: 1,
+          poolX: 187.5,
+          poolZ: sz,
+          wide: true,
+        });
+      }
 
       // 2. Solid 3D Grounded Sand Shoreline Bank (x = 139..223, top y = 0.085, solid base down to y = -1.515) + Sloped Wet Shoreline Dipping into Ocean
       const sandMat = new THREE.MeshStandardMaterial({ color: beach.sandColor, roughness: 0.94 });
@@ -7911,7 +7995,7 @@ export class ThreeDrivingEngine {
           rock.rotation.set(bz * 0.1, bz * 0.2, 0);
           beachGroup.add(rock);
         }
-        // Red & White Lifeguard Watchtower
+        // Red & White Lifeguard Watchtower + Top Beacon Lamp
         const towerLegs = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.6, 2.6), whiteMat);
         towerLegs.position.set(174, 1.8, centerZ);
         const towerCab = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.2, 3.4), redMat);
@@ -7919,7 +8003,9 @@ export class ThreeDrivingEngine {
         const towerRoof = new THREE.Mesh(new THREE.ConeGeometry(2.8, 1.3, 4), whiteMat);
         towerRoof.rotation.y = Math.PI / 4;
         towerRoof.position.set(174, 6.4, centerZ);
-        beachGroup.add(towerLegs, towerCab, towerRoof);
+        const towerLamp = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), beachLampBulbMat);
+        towerLamp.position.set(174, 7.2, centerZ);
+        beachGroup.add(towerLegs, towerCab, towerRoof, towerLamp);
       } else if (beach.theme === 'ONIRU') {
         // White VIP Cabanas, Blue Umbrellas & Sun Loungers + Timber Pier Anchored by Pilings into Ocean Bed
         for (let oz = beach.zStart + 32; oz <= beach.zEnd - 32; oz += 44) {
@@ -7931,7 +8017,9 @@ export class ThreeDrivingEngine {
           );
           cabRoof.rotation.y = Math.PI / 4;
           cabRoof.position.set(158, 3.9, oz);
-          beachGroup.add(cabana, cabRoof);
+          const cabLantern = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), beachLampBulbMat);
+          cabLantern.position.set(161.1, 2.9, oz);
+          beachGroup.add(cabana, cabRoof, cabLantern);
 
           [-7, 7].forEach((uz) => {
             const umbrella = new THREE.Mesh(
@@ -7946,16 +8034,23 @@ export class ThreeDrivingEngine {
             beachGroup.add(umbrella, pole, lounger);
           });
         }
-        // Wooden Sunset Pier extending over the ocean surf supported by 16 seabed pilings
+        // Wooden Sunset Pier extending over the ocean surf supported by 16 seabed pilings + Bollard Lights
         const pierDeck = new THREE.Mesh(new THREE.BoxGeometry(44, 0.35, 5.4), boardwalkMat);
         pierDeck.position.set(226, 0.95, centerZ);
         beachGroup.add(pierDeck);
         const pierPileGeo = new THREE.CylinderGeometry(0.16, 0.19, 3.3, 8);
-        [206, 212, 218, 224, 230, 236, 242, 247].forEach((px) => {
+        [206, 212, 218, 224, 230, 236, 242, 247].forEach((px, pIdx) => {
           [-2.3, 2.3].forEach((pzOff) => {
             const piling = new THREE.Mesh(pierPileGeo, boardwalkMat);
             piling.position.set(px, -0.65, centerZ + pzOff);
             beachGroup.add(piling);
+            if (pIdx % 2 === 0) {
+              const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 1.35, 6), concreteMat);
+              post.position.set(px, 1.78, centerZ + pzOff);
+              const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), beachLampBulbMat);
+              bulb.position.set(px, 2.52, centerZ + pzOff);
+              beachGroup.add(post, bulb);
+            }
           });
         });
       } else if (beach.theme === 'ELEGUSHI') {
@@ -7971,7 +8066,9 @@ export class ThreeDrivingEngine {
           const shackRoof = new THREE.Mesh(new THREE.ConeGeometry(4.8, 1.5, 4), thatchMat);
           shackRoof.rotation.y = Math.PI / 4;
           shackRoof.position.set(156, 4.0, ez);
-          beachGroup.add(shack, shackRoof);
+          const barLamp = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), beachLampBulbMat);
+          barLamp.position.set(158.9, 3.0, ez);
+          beachGroup.add(shack, shackRoof, barLamp);
         }
         // DJ Canopy Stage with 4 Steel Support Pillars anchored onto stageDeck
         const stageDeck = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.75, 11.0), asphaltMat);
@@ -7987,7 +8084,9 @@ export class ThreeDrivingEngine {
           [-5.1, 5.1].forEach((szOff) => {
             const pillar = new THREE.Mesh(stagePillarGeo, concreteMat);
             pillar.position.set(174 + sxOff, 2.45, centerZ - 26 + szOff);
-            beachGroup.add(pillar);
+            const stageLight = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), beachLampBulbMat);
+            stageLight.position.set(174 + sxOff, 3.95, centerZ - 26 + szOff);
+            beachGroup.add(pillar, stageLight);
           });
         });
         // Volleyball Net with 2 Grounded Steel Posts sunk into sand
@@ -8018,7 +8117,9 @@ export class ThreeDrivingEngine {
           hut.position.set(170, 1.3, hz);
           const cone = new THREE.Mesh(new THREE.ConeGeometry(3.6, 2.1, 8), thatchMat);
           cone.position.set(170, 3.6, hz);
-          beachGroup.add(hut, cone);
+          const hutLamp = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), beachLampBulbMat);
+          hutLamp.position.set(173.1, 2.4, hz);
+          beachGroup.add(hut, cone, hutLamp);
         }
         [centerZ - 42, centerZ, centerZ + 42].forEach((cz) => {
           const canoe = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.65, 1.35), boardwalkMat);
@@ -8093,6 +8194,68 @@ export class ThreeDrivingEngine {
         });
       });
     });
+
+    if (beachLampSpecs.length > 0) {
+      const wideSpecs = beachLampSpecs.filter((s) => s.wide);
+      const narrowSpecs = beachLampSpecs.filter((s) => !s.wide);
+      const bPolesInst = new THREE.InstancedMesh(this.sharedStreetPoleGeo!, this.sharedStreetPoleMat!, beachLampSpecs.length);
+      const bArmsInst = new THREE.InstancedMesh(this.sharedStreetArmGeo!, this.sharedStreetPoleMat!, beachLampSpecs.length);
+      const bHeadsInst = new THREE.InstancedMesh(this.sharedStreetHeadGeo!, beachLampBulbMat, beachLampSpecs.length);
+
+      beachLampSpecs.forEach((bl, idx) => {
+        this.staticStreetLampPositions.push({ x: bl.poolX, y: bl.y + 10.0, z: bl.z });
+        beachDummy.rotation.set(0, 0, 0);
+        beachDummy.scale.set(1, 1, 1);
+        beachDummy.position.set(bl.x, bl.y + 5.1, bl.z);
+        beachDummy.updateMatrix();
+        bPolesInst.setMatrixAt(idx, beachDummy.matrix);
+
+        beachDummy.position.set(bl.x + bl.armDir * 0.95, bl.y + 10.12, bl.z);
+        beachDummy.updateMatrix();
+        bArmsInst.setMatrixAt(idx, beachDummy.matrix);
+
+        beachDummy.position.set(bl.x + bl.armDir * 1.75, bl.y + 10.02, bl.z);
+        beachDummy.updateMatrix();
+        bHeadsInst.setMatrixAt(idx, beachDummy.matrix);
+      });
+      [bPolesInst, bArmsInst, bHeadsInst].forEach((inst) => {
+        inst.instanceMatrix.needsUpdate = true;
+        inst.computeBoundingSphere();
+        parentGroup.add(inst);
+      });
+
+      if (wideSpecs.length > 0) {
+        const bPoolsWide = new THREE.InstancedMesh(this.roadLampPoolGeoWide!, this.roadLampPoolMat!, wideSpecs.length);
+        wideSpecs.forEach((bl, idx) => {
+          beachDummy.rotation.set(0, 0, 0);
+          beachDummy.scale.set(1, 1, 1);
+          beachDummy.position.set(bl.poolX, bl.y + 0.018, bl.poolZ);
+          beachDummy.updateMatrix();
+          bPoolsWide.setMatrixAt(idx, beachDummy.matrix);
+        });
+        bPoolsWide.instanceMatrix.needsUpdate = true;
+        bPoolsWide.computeBoundingSphere();
+        bPoolsWide.visible = this.isNightMode;
+        this.nightRoadPoolMeshes.push(bPoolsWide);
+        parentGroup.add(bPoolsWide);
+      }
+
+      if (narrowSpecs.length > 0) {
+        const bPoolsNarrow = new THREE.InstancedMesh(this.roadLampPoolGeoNarrow!, this.roadLampPoolMat!, narrowSpecs.length);
+        narrowSpecs.forEach((bl, idx) => {
+          beachDummy.rotation.set(0, 0, 0);
+          beachDummy.scale.set(1, 1, 1);
+          beachDummy.position.set(bl.poolX, bl.y + 0.018, bl.poolZ);
+          beachDummy.updateMatrix();
+          bPoolsNarrow.setMatrixAt(idx, beachDummy.matrix);
+        });
+        bPoolsNarrow.instanceMatrix.needsUpdate = true;
+        bPoolsNarrow.computeBoundingSphere();
+        bPoolsNarrow.visible = this.isNightMode;
+        this.nightRoadPoolMeshes.push(bPoolsNarrow);
+        parentGroup.add(bPoolsNarrow);
+      }
+    }
   }
 
   /**
@@ -8574,11 +8737,15 @@ export class ThreeDrivingEngine {
     if (!found) return false;
     this.mountedBeachHorse = found;
     this.horseGallopBlend = 0;
+    this.walkGaitBlend = 0;
     this.driverWalkPos.set(found.group.position.x, found.group.position.y, found.group.position.z);
     this.driverFacingYaw = found.group.rotation.y;
     this.walkBaseYaw = found.group.rotation.y + Math.PI;
     this.walkVelX = 0;
     this.walkVelZ = 0;
+    if (this.driverCharacterGroup?.userData?.footRing) {
+      (this.driverCharacterGroup.userData.footRing as THREE.Object3D).visible = false;
+    }
     return true;
   }
 
@@ -8587,6 +8754,7 @@ export class ThreeDrivingEngine {
     const horse = this.mountedBeachHorse;
     this.mountedBeachHorse = null;
     this.horseGallopBlend = 0;
+    this.walkGaitBlend = 0;
     // Step rider cleanly off to the left flank of the horse on sand or park grass
     const offX = THREE.MathUtils.clamp(
       horse.group.position.x - 1.35,
@@ -8599,6 +8767,8 @@ export class ThreeDrivingEngine {
     this.walkVelX = 0;
     this.walkVelZ = 0;
     // Reset horse pose neatly
+    horse.group.position.y = groundY;
+    horse.group.rotation.x = 0;
     horse.flLeg.rotation.x = 0;
     horse.frLeg.rotation.x = 0;
     horse.blLeg.rotation.x = 0;
@@ -8608,6 +8778,9 @@ export class ThreeDrivingEngine {
     if (this.driverCharacterGroup) {
       this.driverCharacterGroup.rotation.z = 0;
       this.driverCharacterGroup.rotation.x = 0;
+      if (this.driverCharacterGroup.userData?.footRing) {
+        (this.driverCharacterGroup.userData.footRing as THREE.Object3D).visible = true;
+      }
     }
     return true;
   }
@@ -10067,20 +10240,29 @@ export class ThreeDrivingEngine {
       {
         x: 88,
         z: 8780,
-        main: 'EPE -> BANGOTE REFINERY (300M)',
-        left: 'BANGOTE REFINERY GATE',
-        right: 'AJAH JUBILEE BRIDGE',
-        footer: '650,000 BPD REFINERY & TANKER DEPOT RIGHT AHEAD AT 9080M • CHEAPER BULK FUEL',
-        sub: 'EPE INDUSTRIAL CORRIDOR • BANGOTE',
+        main: 'CHEVRON HUB • 2ND TOLL GATE (450M)',
+        left: 'AJAH / SANGOTEDO / EPE',
+        right: 'CHEVRON BUSINESS HUB',
+        footer: 'CHEVRON PLAZA & SHPELL 2ND TOLL GATE AHEAD • CONTINUE TO EPE FOR BANGOTE REFINERY',
+        sub: 'CHEVRON – AJAH CORRIDOR • ISLAND',
       },
       {
         x: 88,
         z: 9875,
         main: 'EPE EXPRESSWAY -> SANGOTEDO',
         left: 'LUFASO NATURE PARK',
-        right: 'EPE LAGOON TERMINUS',
-        footer: 'LUFASO CONSERVATION PARK (450M) • CLEAR HIGHWAY TO EPE TERMINAL',
+        right: 'BANGOTE REFINERY / EPE',
+        footer: 'LUFASO CONSERVATION PARK (450M) • BANGOTE REFINERY & EPE TERMINAL AHEAD',
         sub: 'LEKKI – EPE EASTWARD CORRIDOR',
+      },
+      {
+        x: 88,
+        z: 11010,
+        main: 'EPE -> BANGOTE REFINERY (250M)',
+        left: 'BANGOTE REFINERY GATE',
+        right: 'EPE LAGOON TERMINUS',
+        footer: '650,000 BPD BANGOTE REFINERY & TANKER DEPOT AHEAD AT 11260M • CHEAPER BULK FUEL',
+        sub: 'EPE INDUSTRIAL CORRIDOR • BANGOTE',
       },
     ];
 
@@ -14794,30 +14976,47 @@ export class ThreeDrivingEngine {
 
     this.refreshBrtAdCarousel(true);
     this.refreshRoadsideAdDisplay(true);
+    this.refreshBusStopAdDisplay(true);
   }
 
   private refreshBrtAdCarousel(resetIndex: boolean = false) {
-    const slides = getAllAdCarouselSlides();
+    const slides = getBrtBillboards();
     if (!slides.length) return;
     if (resetIndex) {
       this.brtCarouselSlideIdx = 0;
       this.lastBrtCarouselMs = Date.now();
     }
-    if (!this.brtCarouselCanvas || !this.brtCarouselCtx || !this.brtCarouselTex) return;
     const ad = slides[this.brtCarouselSlideIdx % slides.length];
-    drawAdSlideOntoCanvas(
-      this.brtCarouselCtx,
-      ad,
-      this.brtCarouselCanvas.width,
-      this.brtCarouselCanvas.height,
-      'LAGOS BRT LIVE AD',
-      () => {
-        if (this.brtCarouselTex) {
-          this.brtCarouselTex.needsUpdate = true;
+    if (this.brtCarouselCanvas && this.brtCarouselCtx && this.brtCarouselTex) {
+      drawAdSlideOntoCanvas(
+        this.brtCarouselCtx,
+        ad,
+        this.brtCarouselCanvas.width,
+        this.brtCarouselCanvas.height,
+        'LAGOS BRT LIVE AD',
+        () => {
+          if (this.brtCarouselTex) {
+            this.brtCarouselTex.needsUpdate = true;
+          }
         }
-      }
-    );
-    this.brtCarouselTex.needsUpdate = true;
+      );
+      this.brtCarouselTex.needsUpdate = true;
+    }
+    if (this.brtRearAdCanvas && this.brtRearAdCtx && this.brtRearAdTex) {
+      drawAdSlideOntoCanvas(
+        this.brtRearAdCtx,
+        ad,
+        this.brtRearAdCanvas.width,
+        this.brtRearAdCanvas.height,
+        'LAGOS BRT LIVE AD',
+        () => {
+          if (this.brtRearAdTex) {
+            this.brtRearAdTex.needsUpdate = true;
+          }
+        }
+      );
+      this.brtRearAdTex.needsUpdate = true;
+    }
   }
 
   private getSharedBrtCarouselMaterial(): THREE.MeshStandardMaterial {
@@ -14844,6 +15043,32 @@ export class ThreeDrivingEngine {
     });
     this.refreshBrtAdCarousel(true);
     return this.brtCarouselMat;
+  }
+
+  private getSharedBrtRearAdMaterial(): THREE.MeshStandardMaterial {
+    if (this.brtRearAdMat) return this.brtRearAdMat;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 680;
+    const ctx = canvas.getContext('2d')!;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+
+    this.brtRearAdCanvas = canvas;
+    this.brtRearAdCtx = ctx;
+    this.brtRearAdTex = tex;
+    this.brtRearAdMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissive: 0xffffff,
+      emissiveMap: tex,
+      emissiveIntensity: 0.48,
+      roughness: 0.2,
+    });
+    this.refreshBrtAdCarousel(false);
+    return this.brtRearAdMat;
   }
 
   private refreshRoadsideAdDisplay(resetIndex: boolean = false) {
@@ -14894,6 +15119,56 @@ export class ThreeDrivingEngine {
     });
     this.refreshRoadsideAdDisplay(true);
     return this.roadsideAdMat;
+  }
+
+  private refreshBusStopAdDisplay(resetIndex: boolean = false) {
+    const slides = getBusStopBillboards();
+    if (!slides.length) return;
+    if (resetIndex) {
+      this.busStopAdSlideIdx = 0;
+      this.lastBusStopAdMs = Date.now();
+    }
+    if (!this.busStopAdCanvas || !this.busStopAdCtx || !this.busStopAdTex) return;
+    const ad = slides[this.busStopAdSlideIdx % slides.length];
+    drawAdSlideOntoCanvas(
+      this.busStopAdCtx,
+      ad,
+      this.busStopAdCanvas.width,
+      this.busStopAdCanvas.height,
+      'BUS STOP SHELTER AD',
+      () => {
+        if (this.busStopAdTex) {
+          this.busStopAdTex.needsUpdate = true;
+        }
+      }
+    );
+    this.busStopAdTex.needsUpdate = true;
+  }
+
+  private getSharedBusStopAdMaterial(): THREE.MeshStandardMaterial {
+    if (this.busStopAdMat) return this.busStopAdMat;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 880;
+    const ctx = canvas.getContext('2d')!;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+
+    this.busStopAdCanvas = canvas;
+    this.busStopAdCtx = ctx;
+    this.busStopAdTex = tex;
+    this.busStopAdMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissive: 0xffffff,
+      emissiveMap: tex,
+      emissiveIntensity: 0.52,
+      roughness: 0.2,
+    });
+    this.refreshBusStopAdDisplay(true);
+    return this.busStopAdMat;
   }
 
   public setActiveCrimeDropBeacon(
@@ -18434,10 +18709,10 @@ export class ThreeDrivingEngine {
         if (sideMult < 0) routeMapPanel.rotation.y = Math.PI;
         group.add(routeMapPanel);
 
-        // Tall Backlit Bus Shelter Ad Mupi Panel displaying custom My Ads & campaign slides
+        // Tall Backlit Bus Shelter Ad Mupi Panel displaying custom Bus Stop ads from My Ads
         const shelterAdPanel = new THREE.Mesh(
           new THREE.BoxGeometry(0.12, 2.55, 2.9),
-          this.getSharedRoadsideAdMaterial()
+          this.getSharedBusStopAdMaterial()
         );
         shelterAdPanel.position.set(backWallX - sideMult * 0.08, 1.98, -4.4);
         if (sideMult < 0) shelterAdPanel.rotation.y = Math.PI;
@@ -19013,9 +19288,9 @@ export class ThreeDrivingEngine {
       bus.add(acGrille);
     });
 
-    // 3. Large Body Ad Carousel Panels (cycles all Highway, Toll Gate, Lagoon & My Ads images) + Route Header
+    // 3. Large Body Ad Carousel Panels (driven by dedicated BRT Buses tab in My Ads) + Route Header
     const brtCarouselMat = this.getSharedBrtCarouselMaterial();
-    const rearCarouselMat = this.getSharedRoadsideAdMaterial();
+    const rearCarouselMat = this.getSharedBrtRearAdMaterial();
     const sideBannerTex = createSignboardTexture(routeText, fleetSub, '#0369a1');
     [-busW / 2 - 0.028, busW / 2 + 0.028].forEach((sx) => {
       const adPanel = new THREE.Mesh(
@@ -22513,7 +22788,7 @@ export class ThreeDrivingEngine {
         Math.min(1.0, dt * (wantSprint ? 7.5 : 10.5))
       );
       const walkMaxSpeed = activeHorse
-        ? THREE.MathUtils.lerp(6.8, 14.5, this.walkSprintBlend)
+        ? THREE.MathUtils.lerp(4.8, 17.5, this.walkSprintBlend)
         : THREE.MathUtils.lerp(2.95, 6.45, this.walkSprintBlend);
       let targetVelX = 0;
       let targetVelZ = 0;
@@ -22701,10 +22976,10 @@ export class ThreeDrivingEngine {
           gaitAmp,
           Math.min(1.0, dt * 10)
         );
-        activeHorse.rideTimer += actualStepDist * THREE.MathUtils.lerp(1.9, 1.45, runMix);
+        activeHorse.rideTimer += actualStepDist * THREE.MathUtils.lerp(2.1, 1.35, runMix);
         const gp = activeHorse.rideTimer;
         const gAmp = this.horseGallopBlend;
-        saddleRideBob = Math.abs(Math.sin(gp)) * 0.09 * gAmp;
+        saddleRideBob = Math.abs(Math.sin(gp)) * THREE.MathUtils.lerp(0.045, 0.11, runMix) * gAmp;
 
         activeHorse.group.position.set(
           this.driverWalkPos.x,
@@ -22714,79 +22989,88 @@ export class ThreeDrivingEngine {
         const twoPi = Math.PI * 2;
         const hYawDiff = (((this.driverFacingYaw - activeHorse.group.rotation.y + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
         activeHorse.group.rotation.y += hYawDiff * Math.min(1.0, dt * 10);
-        activeHorse.group.rotation.x = Math.cos(gp) * 0.055 * gAmp;
+        activeHorse.group.rotation.x = Math.cos(gp) * THREE.MathUtils.lerp(0.025, 0.085, runMix) * gAmp;
 
-        // 4-beat trot / canter stride
-        const stride = THREE.MathUtils.lerp(0.55, 0.85, runMix) * gAmp;
+        // 4-beat walk/trot -> asymmetric bounding canter/gallop stride
+        const stride = THREE.MathUtils.lerp(0.46, 1.08, runMix) * gAmp;
         activeHorse.flLeg.rotation.x = Math.sin(gp) * stride;
-        activeHorse.frLeg.rotation.x = Math.sin(gp + 0.7 + (1 - runMix) * 2.4) * stride;
-        activeHorse.blLeg.rotation.x = Math.sin(gp + Math.PI + 0.2) * stride;
-        activeHorse.brLeg.rotation.x = Math.sin(gp + Math.PI + 0.9 + (1 - runMix) * 2.4) * stride;
-        activeHorse.neck.rotation.x = Math.sin(gp) * 0.12 * gAmp;
-        activeHorse.tail.rotation.x = -0.35 * gAmp + Math.sin(gp * 1.5) * 0.12 * gAmp;
+        activeHorse.frLeg.rotation.x = Math.sin(gp + 0.65 + (1 - runMix) * 2.45) * stride;
+        activeHorse.blLeg.rotation.x = Math.sin(gp + Math.PI + 0.18) * stride;
+        activeHorse.brLeg.rotation.x = Math.sin(gp + Math.PI + 0.85 + (1 - runMix) * 2.45) * stride;
+        activeHorse.neck.rotation.x = Math.sin(gp) * THREE.MathUtils.lerp(0.07, 0.21, runMix) * gAmp;
+        activeHorse.tail.rotation.x = -0.25 * gAmp - 0.35 * runMix * gAmp + Math.sin(gp * 1.5) * 0.14 * gAmp;
       }
 
       // Update 3D Stylized Player Character position, smooth turn & articulated limb kinematics
       if (this.driverCharacterGroup) {
         this.driverCharacterGroup.visible = walkCam !== 'EYES';
+        const {
+          leftLeg,
+          rightLeg,
+          leftKnee,
+          rightKnee,
+          leftArm,
+          rightArm,
+          leftElbow,
+          rightElbow,
+          torso,
+          head,
+          footRing,
+        } = this.driverCharacterGroup.userData as {
+          leftLeg?: THREE.Object3D;
+          rightLeg?: THREE.Object3D;
+          leftKnee?: THREE.Object3D;
+          rightKnee?: THREE.Object3D;
+          leftArm?: THREE.Object3D;
+          rightArm?: THREE.Object3D;
+          leftElbow?: THREE.Object3D;
+          rightElbow?: THREE.Object3D;
+          torso?: THREE.Object3D;
+          head?: THREE.Object3D;
+          footRing?: THREE.Object3D | null;
+        };
+        if (footRing) {
+          footRing.visible = !activeHorse;
+        }
         if (activeHorse) {
-          // Seat rider flush in the horse saddle
+          // Seat rider pelvis flush on the horse saddle seat (seat top = 1.61, pelvis bottom = 0.77 + 0.74 = 1.51)
+          const hYaw = activeHorse.group.rotation.y;
+          const saddleOffZ = 0.02;
           this.driverCharacterGroup.position.set(
-            this.driverWalkPos.x,
-            walkGroundY + 1.04 + saddleRideBob,
-            this.driverWalkPos.z
+            this.driverWalkPos.x + Math.sin(hYaw) * saddleOffZ,
+            walkGroundY + 0.74 + saddleRideBob,
+            this.driverWalkPos.z + Math.cos(hYaw) * saddleOffZ
           );
-          this.driverCharacterGroup.rotation.y = activeHorse.group.rotation.y;
-          const {
-            leftLeg,
-            rightLeg,
-            leftKnee,
-            rightKnee,
-            leftArm,
-            rightArm,
-            leftElbow,
-            rightElbow,
-            torso,
-            head,
-          } = this.driverCharacterGroup.userData as {
-            leftLeg?: THREE.Object3D;
-            rightLeg?: THREE.Object3D;
-            leftKnee?: THREE.Object3D;
-            rightKnee?: THREE.Object3D;
-            leftArm?: THREE.Object3D;
-            rightArm?: THREE.Object3D;
-            leftElbow?: THREE.Object3D;
-            rightElbow?: THREE.Object3D;
-            torso?: THREE.Object3D;
-            head?: THREE.Object3D;
-          };
+          this.driverCharacterGroup.rotation.y = hYaw;
+          this.driverCharacterGroup.rotation.x = activeHorse.group.rotation.x * 0.4;
+          // Negative Z spreads left (-X) leg outward; positive Z spreads right (+X) leg outward outside the 0.62m horse barrel
           if (leftLeg) {
-            leftLeg.rotation.x = -0.65;
-            leftLeg.rotation.z = 0.28;
+            leftLeg.rotation.x = -0.46;
+            leftLeg.rotation.z = -0.44;
           }
           if (rightLeg) {
-            rightLeg.rotation.x = -0.65;
-            rightLeg.rotation.z = -0.28;
+            rightLeg.rotation.x = -0.46;
+            rightLeg.rotation.z = 0.44;
           }
-          if (leftKnee) leftKnee.rotation.x = 0.72;
-          if (rightKnee) rightKnee.rotation.x = 0.72;
+          if (leftKnee) leftKnee.rotation.x = 0.76;
+          if (rightKnee) rightKnee.rotation.x = 0.76;
           if (leftArm) {
-            leftArm.rotation.x = -0.58;
-            leftArm.rotation.z = 0.12;
+            leftArm.rotation.x = -0.58 - 0.14 * runMix * this.horseGallopBlend;
+            leftArm.rotation.z = -0.14;
           }
           if (rightArm) {
-            rightArm.rotation.x = -0.58;
-            rightArm.rotation.z = -0.12;
+            rightArm.rotation.x = -0.58 - 0.14 * runMix * this.horseGallopBlend;
+            rightArm.rotation.z = 0.14;
           }
-          if (leftElbow) leftElbow.rotation.x = -0.65;
-          if (rightElbow) rightElbow.rotation.x = -0.65;
+          if (leftElbow) leftElbow.rotation.x = -0.68;
+          if (rightElbow) rightElbow.rotation.x = -0.68;
           if (torso) {
-            torso.rotation.x = 0.14 * this.horseGallopBlend;
+            torso.rotation.x = THREE.MathUtils.lerp(0.08, 0.28, runMix) * this.horseGallopBlend;
             torso.rotation.y = 0;
             torso.rotation.z = 0;
           }
           if (head) {
-            head.rotation.x = -0.05;
+            head.rotation.x = -0.08 * this.horseGallopBlend;
             head.rotation.y = 0;
           }
         } else {
@@ -22795,6 +23079,7 @@ export class ThreeDrivingEngine {
             walkGroundY + stepBounce,
             this.driverWalkPos.z
           );
+          this.driverCharacterGroup.rotation.x = 0;
 
           const twoPi = Math.PI * 2;
           const yawDiff = (((this.driverFacingYaw - this.driverCharacterGroup.rotation.y + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
@@ -22913,7 +23198,7 @@ export class ThreeDrivingEngine {
         this.camera.position.set(camX, camY, camZ);
         this._tmpVecB.set(this.driverWalkPos.x, walkGroundY + 1.18 + rideCamBoost, this.driverWalkPos.z);
         this.camera.lookAt(this._tmpVecB);
-        this.camera.fov = (insideCozyVenue ? 62 : 66 + runMix * 3) + portraitFovBoost;
+        this.camera.fov = (insideCozyVenue ? 62 : 66 + runMix * (activeHorse ? 6.5 : 3)) + portraitFovBoost;
       }
       this.updateCameraProjectionIfNeeded();
     } else {
@@ -23849,13 +24134,13 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // Cycle BRT Body Ad Carousel across all active ads & My Ads images every 4.5s
-    if (this.brtCarouselTex) {
+    // Cycle BRT Body Ad Carousel across dedicated BRT slot ads every 4.5s
+    if (this.brtCarouselTex || this.brtRearAdTex) {
       if (this.lastBrtCarouselMs === 0) {
         this.lastBrtCarouselMs = nowAdMs;
       } else if (nowAdMs - this.lastBrtCarouselMs >= 4500) {
         this.lastBrtCarouselMs = nowAdMs;
-        const slides = getAllAdCarouselSlides();
+        const slides = getBrtBillboards();
         if (slides.length > 1) {
           this.brtCarouselSlideIdx = (this.brtCarouselSlideIdx + 1) % slides.length;
           this.refreshBrtAdCarousel(false);
@@ -23863,7 +24148,21 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // Cycle Roadside Boards, Airport Digital Skyboard & Bus Shelter Mupi Ads every 5.0s
+    // Cycle Bus Stop Shelter Mupi Ads across dedicated Bus Stop slot ads every 5.0s
+    if (this.busStopAdTex) {
+      if (this.lastBusStopAdMs === 0) {
+        this.lastBusStopAdMs = nowAdMs;
+      } else if (nowAdMs - this.lastBusStopAdMs >= 5000) {
+        this.lastBusStopAdMs = nowAdMs;
+        const slides = getBusStopBillboards();
+        if (slides.length > 1) {
+          this.busStopAdSlideIdx = (this.busStopAdSlideIdx + 1) % slides.length;
+          this.refreshBusStopAdDisplay(false);
+        }
+      }
+    }
+
+    // Cycle Roadside Boards & Airport Digital Skyboard every 5.0s
     if (this.roadsideAdTex) {
       if (this.lastRoadsideAdMs === 0) {
         this.lastRoadsideAdMs = nowAdMs;
@@ -30024,11 +30323,21 @@ export class ThreeDrivingEngine {
         this.brtCarouselCanvas.width = 0;
         this.brtCarouselCanvas.height = 0;
       }
+      this.brtRearAdTex?.dispose();
+      this.brtRearAdMat?.dispose();
+      if (this.brtRearAdCanvas) {
+        this.brtRearAdCanvas.width = 0;
+        this.brtRearAdCanvas.height = 0;
+      }
     } catch {}
     this.brtCarouselCanvas = null;
     this.brtCarouselCtx = null;
     this.brtCarouselTex = null;
     this.brtCarouselMat = null;
+    this.brtRearAdCanvas = null;
+    this.brtRearAdCtx = null;
+    this.brtRearAdTex = null;
+    this.brtRearAdMat = null;
     this.outDriveDropoffCar = null;
     if (this.renderer?.domElement) {
       this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglContextLost);
@@ -30220,11 +30529,21 @@ export class ThreeDrivingEngine {
         this.roadsideAdCanvas.width = 0;
         this.roadsideAdCanvas.height = 0;
       }
+      this.busStopAdTex?.dispose();
+      this.busStopAdMat?.dispose();
+      if (this.busStopAdCanvas) {
+        this.busStopAdCanvas.width = 0;
+        this.busStopAdCanvas.height = 0;
+      }
     } catch {}
     this.roadsideAdTex = null;
     this.roadsideAdMat = null;
     this.roadsideAdCanvas = null;
     this.roadsideAdCtx = null;
+    this.busStopAdTex = null;
+    this.busStopAdMat = null;
+    this.busStopAdCanvas = null;
+    this.busStopAdCtx = null;
     this.bankBranchZones = [];
     this.bankBranchZone = null;
     this.hotelZones = [];
