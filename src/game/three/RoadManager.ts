@@ -168,15 +168,76 @@ export class RoadManager {
     this.frontSpawnDist = this.isAndroid ? 175 : RoadManager.FRONT_SPAWN_DISTANCE;
     this.mirrorBufferDist = this.isAndroid ? 95 : RoadManager.MIRROR_BUFFER_DISTANCE;
     this.trafficLights = new TrafficLightSystem(this.scene);
-    // Persistent signalized junction directly in front of the Oworonshoki / 3rd Mainland Bridge entry ramp
+    // Persistent signalized junctions for Bridge Ramp, Mainland U-Turns & Street Exits, and VI/Island U-Turns & Street Turns
     this.trafficLights.registerJunction(
       'tmb-oworo-entry',
       '3rd Mainland Bridge Entry (Oworonshoki)',
       1994,
       16,
       3,
-      14
+      14,
+      { roadCenterX: 0, roadWidth: 28, junctionKind: 'T_JUNCTION', turnSide: 'LEFT' }
     );
+
+    const persistentMainlandSignals: Array<{
+      id: string;
+      name: string;
+      z: number;
+      kind: 'UTURN' | 'STREET_TURN';
+      turnSide?: 'RIGHT' | 'LEFT' | 'BOTH';
+    }> = [
+      { id: 'ml-uturn-ikeja', name: 'Ikeja / Allen U-Turn Signal', z: 420, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'ml-exit-olowu', name: 'Olowu Street Exit Signal', z: 552, kind: 'STREET_TURN', turnSide: 'RIGHT' },
+      { id: 'ml-entry-alausa', name: 'Alausa Secretariat Entry Signal', z: 686, kind: 'STREET_TURN', turnSide: 'LEFT' },
+      { id: 'ml-exit-agidingbi', name: 'Agidingbi Street Exit Signal', z: 892, kind: 'STREET_TURN', turnSide: 'LEFT' },
+      { id: 'ml-exit-mushin', name: 'Mushin / Oshodi Ramp Exit Signal', z: 1532, kind: 'STREET_TURN', turnSide: 'RIGHT' },
+      { id: 'ml-uturn-nahco', name: 'Airport / NAHCO U-Turn Signal', z: 1660, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'ml-exit-western', name: 'Western Ave Street Exit Signal', z: 2875, kind: 'STREET_TURN', turnSide: 'RIGHT' },
+      { id: 'ml-uturn-maryland', name: 'Maryland / Anthony U-Turn Signal', z: 3260, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'ml-uturn-costain', name: 'Surulere / Costain U-Turn Signal', z: 4520, kind: 'UTURN', turnSide: 'BOTH' },
+    ];
+    persistentMainlandSignals.forEach((sig) => {
+      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, 15, 3, 14, {
+        roadCenterX: 0,
+        roadWidth: 28,
+        junctionKind: sig.kind,
+        turnSide: sig.turnSide,
+      });
+    });
+
+    const persistentIslandSignals: Array<{
+      id: string;
+      name: string;
+      z: number;
+      kind: 'INTERSECTION' | 'UTURN' | 'STREET_TURN';
+      turnSide?: 'RIGHT' | 'LEFT' | 'BOTH';
+    }> = [
+      { id: 'isl-vi-civic', name: 'Victoria Island / Civic Centre Turn & U-Turn', z: 5955, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-vi-ahmadu', name: 'Ahmadu Bello / Onikan Crossroad & U-Turn', z: 6155, kind: 'UTURN', turnSide: 'LEFT' },
+      { id: 'isl-sura-ikoyi', name: 'Sura / Ikoyi Link Cross-Boulevard', z: 6360, kind: 'INTERSECTION', turnSide: 'LEFT' },
+      { id: 'isl-vi-adeola-in', name: 'Adeola Odeku Street Turn-In (VI)', z: 6565, kind: 'STREET_TURN', turnSide: 'RIGHT' },
+      { id: 'isl-uturn-6600', name: 'Eko Hotel / Adeola Odeku U-Turn Signal', z: 6600, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-vi-adeola-out', name: 'Kuramo Waters Street Exit (VI)', z: 6895, kind: 'STREET_TURN', turnSide: 'RIGHT' },
+      { id: 'isl-vi-kuramo-in', name: 'Adetokunbo Ademola Turn-In (VI East)', z: 6935, kind: 'STREET_TURN', turnSide: 'LEFT' },
+      { id: 'isl-uturn-7050', name: 'Kuramo / Landmark U-Turn Signal', z: 7050, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-vi-kuramo-out', name: 'Oniru Royal Street Exit (VI East)', z: 7085, kind: 'STREET_TURN', turnSide: 'LEFT' },
+      { id: 'isl-uturn-7440', name: 'Club Muilox / Admiralty U-Turn Signal', z: 7440, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-uturn-7710', name: 'Lekki Phase 1 / Shoprite U-Turn Signal', z: 7710, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-uturn-8060', name: 'Elegushi / Ikate U-Turn Signal', z: 8060, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-uturn-8540', name: 'Jakande Circle Mall U-Turn Signal', z: 8540, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-uturn-9020', name: 'Chevron Business Hub U-Turn Signal', z: 9020, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-uturn-10450', name: 'Lufaso Park / Sangotedo U-Turn Signal', z: 10450, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-uturn-11050', name: 'Epe / Bangote U-Turn Signal', z: 11050, kind: 'UTURN', turnSide: 'BOTH' },
+    ];
+    persistentIslandSignals.forEach((sig) => {
+      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, 16, 3, 14, {
+        roadCenterX: 88,
+        roadWidth: 44,
+        junctionKind: sig.kind,
+        turnSide: sig.turnSide,
+      });
+    });
+
     this.waypointGraph = new WaypointGraph();
     const asphaltTex = createAsphaltTexture();
 
@@ -588,9 +649,9 @@ export class RoadManager {
       return this.lastTelemetry;
     }
     const safeDt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0.016;
-    // 0. Update 3D Traffic Light system & retrieve light telemetry ahead of player
+    // 0. Update 3D Traffic Light system & retrieve light telemetry ahead of player (scoped by corridor X)
     this.trafficLights.update(safeDt);
-    const trafficLightAhead = this.trafficLights.getPlayerTelemetry(playerZ, playerHeadingFwd);
+    const trafficLightAhead = this.trafficLights.getPlayerTelemetry(playerZ, playerHeadingFwd, playerX);
 
     const currentGridZ = Math.round(playerZ / RoadManager.TILE_SIZE);
     this.updateTick++;
@@ -618,10 +679,10 @@ export class RoadManager {
       // strictly on non-compound road land (no side-street tiles inside Motor Park, Gas Stations, Districts, or Lagoon)
       const mainSpec = this.getTileSpec(0, gz);
       const inRightDistrict = SMALL_STREET_DISTRICTS.some(
-        (d) => d.side === 'RIGHT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
+        (d) => (d.roadCenterX ?? 0) === 0 && d.side === 'RIGHT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
       );
       const inLeftDistrict = SMALL_STREET_DISTRICTS.some(
-        (d) => d.side === 'LEFT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
+        (d) => (d.roadCenterX ?? 0) === 0 && d.side === 'LEFT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
       );
       const blockedRightCompound = this.isSpecialCompoundZ(centerZ, 'R');
       const blockedLeftCompound = this.isSpecialCompoundZ(centerZ, 'L');
@@ -754,7 +815,10 @@ export class RoadManager {
       upcomingTurnLabel = '↩ Third Mainland Bridge • Lagos Island / Obalende / VI';
     } else {
       const nextDistrict = SMALL_STREET_DISTRICTS.find(
-        (d) => d.entryZ - playerZ >= -10 && d.entryZ - playerZ <= 140
+        (d) =>
+          Math.abs((d.roadCenterX ?? 0) - playerX) <= (d.expressHalfW ?? 14.2) + 8 &&
+          d.entryZ - playerZ >= -10 &&
+          d.entryZ - playerZ <= 140
       );
       if (nextDistrict) {
         upcomingTurnDistanceM = Math.max(0, Math.round(nextDistrict.entryZ - playerZ));
@@ -1022,8 +1086,13 @@ export class RoadManager {
             new THREE.Vector3(dirSign < 0 ? -12 : 29, 6, worldZ + 18)
           ),
         });
-        // Register with active 3D Traffic Light System
-        this.trafficLights.registerJunction(key, streetName, worldZ, 16, 3, 14);
+        // Register with active 3D Traffic Light System (Street Turn)
+        this.trafficLights.registerJunction(key, streetName, worldZ, 16, 3, 14, {
+          roadCenterX: 0,
+          roadWidth: 28,
+          junctionKind: 'STREET_TURN',
+          turnSide: dirSign < 0 ? 'RIGHT' : 'LEFT',
+        });
         // Streetlights on junction corners & turnoff apron
         [-14.8, 14.8].forEach((lx) => {
           [-15, 15].forEach((lz) => {
@@ -1036,7 +1105,12 @@ export class RoadManager {
       } else if (type === 'FOUR_WAY_INTERSECTION') {
         const isLagoonEast = worldZ >= 1980;
         // Register with active 3D Traffic Light System
-        this.trafficLights.registerJunction(key, streetName, worldZ, 14, 3, 14);
+        this.trafficLights.registerJunction(key, streetName, worldZ, 14, 3, 14, {
+          roadCenterX: 0,
+          roadWidth: 28,
+          junctionKind: 'INTERSECTION',
+          turnSide: isLagoonEast ? 'RIGHT' : 'BOTH',
+        });
 
         // 4-Way Crossroad Aprons strictly outside |x| >= 14.0 (skip +X Lagoon side at z >= 1980)
         const dirSigns = isLagoonEast ? [-1] : [-1, 1];

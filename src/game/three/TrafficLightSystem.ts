@@ -1,11 +1,26 @@
 import * as THREE from 'three';
 
+import { createSignboardTexture } from './textures';
+
 export type TrafficLightState = 'GREEN' | 'YELLOW' | 'RED';
+export type TrafficLightJunctionKind = 'INTERSECTION' | 'T_JUNCTION' | 'UTURN' | 'STREET_TURN';
+
+export interface TrafficLightJunctionOptions {
+  roadCenterX?: number;
+  roadWidth?: number;
+  junctionKind?: TrafficLightJunctionKind;
+  turnSide?: 'RIGHT' | 'LEFT' | 'BOTH';
+  hasLastmaOfficer?: boolean;
+}
 
 export interface TrafficLightJunction {
   id: string;
   name: string;
   worldZ: number;
+  roadCenterX: number;
+  roadWidth: number;
+  junctionKind: TrafficLightJunctionKind;
+  turnSide?: 'RIGHT' | 'LEFT' | 'BOTH';
   // Durations in seconds
   greenDuration: number;
   yellowDuration: number;
@@ -30,6 +45,8 @@ export interface TrafficLightTelemetry {
   hasLightAhead: boolean;
   junctionId: string;
   junctionName: string;
+  junctionKind: TrafficLightJunctionKind;
+  roadCenterX: number;
   state: TrafficLightState;
   timeRemainingSec: number;
   distanceToStopLineM: number;
@@ -38,8 +55,8 @@ export interface TrafficLightTelemetry {
 
 /**
  * TrafficLightSystem
- * Governs all signalized 4-way crossroads and T-junctions along the Lagos corridor.
- * Enforces strict stopping rules for AI traffic NPCs and displays live HUD telemetry.
+ * Governs all signalized 4-way crossroads, T-junctions, street-turn mouths, and U-turn bays
+ * along both the Lagos Mainland (x=0) and Victoria Island / Lekki (x=88) corridors.
  */
 export class TrafficLightSystem {
   private junctions: Map<string, TrafficLightJunction> = new Map();
@@ -55,6 +72,8 @@ export class TrafficLightSystem {
   private gantryMetalMat: THREE.MeshStandardMaterial;
   private hoodMat: THREE.MeshStandardMaterial;
   private stopLineMat: THREE.MeshBasicMaterial;
+  private plaqueMaterials: Map<string, THREE.MeshStandardMaterial> = new Map();
+  private plaqueTextures: THREE.Texture[] = [];
 
   private lastmaSkinMat: THREE.MeshStandardMaterial;
   private lastmaCreamMat: THREE.MeshStandardMaterial;
@@ -114,8 +133,23 @@ export class TrafficLightSystem {
     this.lastmaBeaconMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, toneMapped: false });
   }
 
+  private getPlaqueMaterial(key: string, title: string, subtitle: string, bgColor: string): THREE.MeshStandardMaterial {
+    const existing = this.plaqueMaterials.get(key);
+    if (existing) return existing;
+    const tex = createSignboardTexture(title, subtitle, bgColor);
+    this.plaqueTextures.push(tex);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.35,
+      emissive: 0x222222,
+      emissiveIntensity: 0.25,
+    });
+    this.plaqueMaterials.set(key, mat);
+    return mat;
+  }
+
   /**
-   * Registers a signalized junction along the road corridor
+   * Registers a signalized junction, street turn, or U-turn bay along a road corridor
    */
   public registerJunction(
     id: string,
@@ -123,16 +157,20 @@ export class TrafficLightSystem {
     worldZ: number,
     greenDuration = 16,
     yellowDuration = 3,
-    redDuration = 14
+    _redDuration = 14,
+    options?: TrafficLightJunctionOptions
   ): TrafficLightJunction {
     if (this.junctions.has(id)) {
       return this.junctions.get(id)!;
     }
 
+    const roadCenterX = options?.roadCenterX ?? 0;
+    const roadWidth = options?.roadWidth ?? 28;
+    const junctionKind: TrafficLightJunctionKind = options?.junctionKind ?? 'INTERSECTION';
     const allRedDuration = 0.8;
     const totalCycle =
       greenDuration + yellowDuration + allRedDuration + greenDuration + yellowDuration + allRedDuration;
-    const initialTimer = (Math.abs(worldZ) * 0.17) % totalCycle;
+    const initialTimer = (Math.abs(worldZ) * 0.17 + Math.abs(roadCenterX) * 0.09) % totalCycle;
     const { fwdState, oppState } = this.computePhaseStates(
       initialTimer,
       greenDuration,
@@ -140,10 +178,15 @@ export class TrafficLightSystem {
       allRedDuration
     );
 
+    const stopOffset = junctionKind === 'UTURN' ? 15.5 : 13.5;
     const junction: TrafficLightJunction = {
       id,
       name,
       worldZ,
+      roadCenterX,
+      roadWidth,
+      junctionKind,
+      turnSide: options?.turnSide,
       greenDuration,
       yellowDuration,
       redDuration: greenDuration + yellowDuration + allRedDuration * 2,
@@ -151,17 +194,17 @@ export class TrafficLightSystem {
       timer: initialTimer,
       state: fwdState,
       oppState,
-      stopLineZ: worldZ - 13.5, // 13.5m before junction center (+Z Southbound)
-      oppStopLineZ: worldZ + 13.5, // 13.5m before junction center (-Z Northbound)
-      hasLastmaOfficer: Math.random() < 0.3, // 70-30 in favor of player (LASTMA occasionally stationed)
+      stopLineZ: worldZ - stopOffset, // Stop line Z for +Z Southbound vehicles
+      oppStopLineZ: worldZ + stopOffset, // Stop line Z for -Z Northbound vehicles
+      hasLastmaOfficer: options?.hasLastmaOfficer ?? Math.random() < 0.3,
     };
 
-    // Build 3D Traffic Light Overhanging Gantry + highly visible roadside LASTMA Officer post
+    // Build 3D Traffic Light Overhanging Gantry + roadside LASTMA Officer post
     const gantry = this.buildTrafficLightGantry(junction);
     junction.gantryGroup = gantry;
     const officer = this.buildLastmaOfficerMesh();
-    // Stand clearly on the right-hand curb shoulder right beside the white stop line (clear of -10.5 lane)
-    officer.position.set(-13.35, 0.04, -1.9);
+    const curbX = -(roadWidth * 0.5) + 0.65;
+    officer.position.set(curbX, 0.04, -1.9);
     officer.rotation.y = Math.PI * 0.86;
     officer.scale.setScalar(1.22);
     officer.visible = junction.hasLastmaOfficer;
@@ -240,7 +283,7 @@ export class TrafficLightSystem {
     visor.position.set(0, 1.63, 0.13);
     grp.add(head, cap, capCrest, visor);
 
-    // Roadside LASTMA Traffic Cone + Glowing Amber Beacon beside officer for instant recognition day or night
+    // Roadside LASTMA Traffic Cone + Glowing Amber Beacon
     const coneBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.42), this.lastmaWineMat);
     coneBase.position.set(0.62, 0.03, 0.24);
     const coneBody = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.19, 0.68, 10), this.lastmaConeMat);
@@ -268,60 +311,106 @@ export class TrafficLightSystem {
   }
 
   /**
-   * Creates a realistic Nigerian overhead mast-arm traffic light gantry
+   * Creates an overhead mast-arm / portal traffic light gantry scaled to roadWidth & centered at roadCenterX
    */
   private buildTrafficLightGantry(junction: TrafficLightJunction): THREE.Group {
     const group = new THREE.Group();
-    group.position.set(0, 0, junction.worldZ - 12);
+    const stopOffset = junction.worldZ - junction.stopLineZ; // 13.5 or 15.5
+    group.position.set(junction.roadCenterX, 0, junction.worldZ - 12);
 
-    // 1. Vertical Steel Pole on curb/sidewalk well outside the 28m road (x = 15.4m)
-    const poleHeight = 5.45;
-    const mastPole = new THREE.Mesh(
+    const halfW = junction.roadWidth * 0.5;
+    const isWideHighway = junction.roadWidth > 34;
+    const poleHeight = isWideHighway ? 6.15 : 5.45;
+    const mastXRight = halfW + 1.4;
+
+    // 1. Primary Curb Pole
+    const mastPoleRight = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.22, poleHeight, 12),
       this.gantryMetalMat
     );
-    mastPole.position.set(15.4, poleHeight / 2, 0);
-    group.add(mastPole);
+    mastPoleRight.position.set(mastXRight, poleHeight / 2, 0);
+    group.add(mastPoleRight);
 
-    // 2. Horizontal Cantilever Mast-Arm extending over 28m two-way lanes (from X = 15.4 to X = -10.6)
-    const armLength = 26.0;
-    const mastArm = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.16, armLength, 10),
-      this.gantryMetalMat
-    );
-    mastArm.rotation.z = Math.PI / 2;
-    mastArm.position.set(15.4 - armLength / 2, poleHeight - 0.18, 0);
-    group.add(mastArm);
+    if (isWideHighway) {
+      // Opposite curb pole + full portal overhead truss beam spanning the 44m highway
+      const mastPoleLeft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.22, poleHeight, 12),
+        this.gantryMetalMat
+      );
+      mastPoleLeft.position.set(-mastXRight, poleHeight / 2, 0);
+      group.add(mastPoleLeft);
 
-    // 3. Traffic Light Signal Heads suspended over both oncoming & outbound lanes (bottom clearance ~3.75m)
-    const headXPositions = [10.2, 5.2, -3.8, -9.8];
+      const portalSpan = junction.roadWidth + 2.8;
+      const mastBeam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.14, portalSpan, 10),
+        this.gantryMetalMat
+      );
+      mastBeam.rotation.z = Math.PI / 2;
+      mastBeam.position.set(0, poleHeight - 0.18, 0);
+      group.add(mastBeam);
+    } else {
+      // Cantilever mast-arm over 28m two-way road
+      const armLength = junction.roadWidth - 2.0;
+      const mastArm = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.16, armLength, 10),
+        this.gantryMetalMat
+      );
+      mastArm.rotation.z = Math.PI / 2;
+      mastArm.position.set(mastXRight - armLength / 2, poleHeight - 0.18, 0);
+      group.add(mastArm);
+    }
+
+    // 2. Traffic Light Signal Heads suspended over lanes
+    const headXPositions = isWideHighway
+      ? [17.5, 11.2, 4.8, -4.8, -11.2, -17.5]
+      : [10.2, 5.2, -3.8, -9.8];
     let primaryHead: THREE.Group | null = null;
 
     headXPositions.forEach((hx, idx) => {
       const headGroup = this.buildSignalHead();
       headGroup.position.set(hx, poleHeight - 0.95, 0);
       group.add(headGroup);
-
       if (idx === 0) {
         primaryHead = headGroup;
       }
     });
 
-    // 4. White Solid Stop Lines across both carriageways (+Z stop line at worldZ-13.5 & -Z stop line at worldZ+13.5)
-    const stopLineFwd = new THREE.Mesh(
-      new THREE.PlaneGeometry(13.2, 0.8),
-      this.stopLineMat
-    );
+    // 3. Dedicated U-Turn or Street-Turn Plaque & Median/Turn-Mouth Signal Post
+    if (junction.junctionKind === 'UTURN' || junction.junctionKind === 'STREET_TURN') {
+      const isUturn = junction.junctionKind === 'UTURN';
+      const plaqueKey = isUturn ? 'plaque:uturn' : `plaque:street:${junction.turnSide || 'BOTH'}`;
+      const plaqueTitle = isUturn ? '↩ SIGNALIZED U-TURN BAY' : '↪ STREET TURN SIGNAL';
+      const plaqueSub = isUturn ? 'OBEY RED LIGHT BEFORE CROSSING MEDIAN' : 'YIELD & FOLLOW SIGNAL INTO / OUT OF STREET';
+      const plaqueColor = isUturn ? '#b45309' : '#047857';
+      const plaqueMat = this.getPlaqueMaterial(plaqueKey, plaqueTitle, plaqueSub, plaqueColor);
+      const plaque = new THREE.Mesh(new THREE.BoxGeometry(isWideHighway ? 11.5 : 8.5, 1.35, 0.24), plaqueMat);
+      plaque.position.set(0, poleHeight + 0.55, 0);
+      group.add(plaque);
+
+      // Eye-level median / turn-island auxiliary signal post
+      const postX = isUturn ? 0 : (junction.turnSide === 'LEFT' ? halfW + 0.8 : -(halfW + 0.8));
+      const postZ = isUturn ? 12.0 : 0;
+      const auxPost = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.2, 8), this.gantryMetalMat);
+      auxPost.position.set(postX, 1.6, postZ);
+      const auxHead = this.buildSignalHead();
+      auxHead.scale.setScalar(0.82);
+      auxHead.position.set(postX, 3.45, postZ);
+      group.add(auxPost, auxHead);
+    }
+
+    // 4. White Solid Stop Lines across both carriageways (+Z stop line & -Z stop line)
+    const carriageW = halfW - 0.8;
+    const fwdStopLocalZ = 12 - stopOffset; // worldZ - stopOffset - (worldZ - 12) = 12 - stopOffset
+    const oppStopLocalZ = 12 + stopOffset; // worldZ + stopOffset - (worldZ - 12) = 12 + stopOffset
+
+    const stopLineFwd = new THREE.Mesh(new THREE.PlaneGeometry(carriageW, 0.85), this.stopLineMat);
     stopLineFwd.rotation.x = -Math.PI / 2;
-    stopLineFwd.position.set(-6.9, 0.045, -1.5);
+    stopLineFwd.position.set(-halfW * 0.5, 0.046, fwdStopLocalZ);
     group.add(stopLineFwd);
 
-    const stopLineOpp = new THREE.Mesh(
-      new THREE.PlaneGeometry(13.2, 0.8),
-      this.stopLineMat
-    );
+    const stopLineOpp = new THREE.Mesh(new THREE.PlaneGeometry(carriageW, 0.85), this.stopLineMat);
     stopLineOpp.rotation.x = -Math.PI / 2;
-    stopLineOpp.position.set(6.9, 0.045, 25.5);
+    stopLineOpp.position.set(halfW * 0.5, 0.046, oppStopLocalZ);
     group.add(stopLineOpp);
 
     if (primaryHead) {
@@ -339,19 +428,15 @@ export class TrafficLightSystem {
   private buildSignalHead(): THREE.Group {
     const head = new THREE.Group();
 
-    // Dark Signal Housing Box
     const housing = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.56, 0.44), this.hoodMat);
     head.add(housing);
 
-    // 3 Circular Lenses with top sun hoods on BOTH -Z (approaching +Z traffic) and +Z (oncoming -Z traffic)
     const lensRadius = 0.21;
-    const lensYOffsets = [0.48, 0.0, -0.48]; // Red (top), Yellow (mid), Green (bot)
-
+    const lensYOffsets = [0.48, 0.0, -0.48];
     const lensesFront: THREE.Mesh[] = [];
     const lensesBack: THREE.Mesh[] = [];
 
     lensYOffsets.forEach((ly, i) => {
-      // Front (-Z) top arch visor hood + outward-facing lens (rotation.y = Math.PI -> normal faces -Z)
       const visorFront = new THREE.Mesh(
         new THREE.CylinderGeometry(0.23, 0.23, 0.18, 12, 1, true, -Math.PI / 2, Math.PI),
         this.hoodMat
@@ -367,7 +452,6 @@ export class TrafficLightSystem {
       head.add(lensFront);
       lensesFront.push(lensFront);
 
-      // Rear (+Z) top arch visor hood + outward-facing lens (normal faces +Z)
       const visorBack = new THREE.Mesh(
         new THREE.CylinderGeometry(0.23, 0.23, 0.18, 12, 1, true, -Math.PI / 2, Math.PI),
         this.hoodMat
@@ -439,9 +523,6 @@ export class TrafficLightSystem {
     return { fwdState, oppState, cycleTime, totalCycle };
   }
 
-  /**
-   * Updates all traffic light cycles and visuals (alternating +Z vs -Z so opposing flows never turn red together)
-   */
   public update(dt: number) {
     this.elapsedSec += dt;
     this.junctions.forEach((junction) => {
@@ -477,11 +558,9 @@ export class TrafficLightSystem {
     junction.gantryGroup.traverse((child: any) => {
       if (child.userData?.redLens && child.userData?.yellowLens && child.userData?.greenLens) {
         const { redLens, yellowLens, greenLens, redLensBack, yellowLensBack, greenLensBack } = child.userData;
-        // Front faces -Z (approaching +Z Southbound vehicles)
         redLens.material = junction.state === 'RED' ? this.redOnMat : this.redOffMat;
         yellowLens.material = junction.state === 'YELLOW' ? this.yellowOnMat : this.yellowOffMat;
         greenLens.material = junction.state === 'GREEN' ? this.greenOnMat : this.greenOffMat;
-        // Rear faces +Z (approaching -Z Northbound vehicles)
         if (redLensBack) redLensBack.material = junction.oppState === 'RED' ? this.redOnMat : this.redOffMat;
         if (yellowLensBack) yellowLensBack.material = junction.oppState === 'YELLOW' ? this.yellowOnMat : this.yellowOffMat;
         if (greenLensBack) greenLensBack.material = junction.oppState === 'GREEN' ? this.greenOnMat : this.greenOffMat;
@@ -490,51 +569,76 @@ export class TrafficLightSystem {
   }
 
   /**
-   * Checks if an approaching NPC or player vehicle must stop for a red/amber light
-   * Returns: { mustStop: boolean, targetStopZ: number, junction: TrafficLightJunction | null }
+   * Checks if an approaching NPC or player vehicle must stop for a red/amber light in its corridor
    */
   public getStoppingInstruction(
     vehicleZ: number,
-    headingFwd = true
+    headingFwd = true,
+    vehicleX?: number
   ): { mustStop: boolean; targetStopZ: number; junction: TrafficLightJunction | null } {
+    let bestJunction: TrafficLightJunction | null = null;
+    let bestDist = Infinity;
+    let bestStopZ = 0;
+
     for (const junction of this.junctions.values()) {
+      if (
+        typeof vehicleX === 'number' &&
+        Math.abs(vehicleX - junction.roadCenterX) > junction.roadWidth * 0.6 + 6
+      ) {
+        continue;
+      }
+
       if (headingFwd) {
         const distToStopLine = junction.stopLineZ - vehicleZ;
-        if (distToStopLine >= -1.8 && distToStopLine <= 50) {
+        if (distToStopLine >= -1.8 && distToStopLine <= 50 && distToStopLine < bestDist) {
           if (junction.state === 'RED' || junction.state === 'YELLOW') {
-            return {
-              mustStop: true,
-              targetStopZ: junction.stopLineZ - 2.0,
-              junction,
-            };
+            bestDist = distToStopLine;
+            bestJunction = junction;
+            bestStopZ = junction.stopLineZ - 2.0;
           }
         }
       } else {
         const oppStopLineZ = junction.oppStopLineZ ?? junction.worldZ + 13.5;
         const distToStopLine = vehicleZ - oppStopLineZ;
-        if (distToStopLine >= -1.8 && distToStopLine <= 50) {
+        if (distToStopLine >= -1.8 && distToStopLine <= 50 && distToStopLine < bestDist) {
           if (junction.oppState === 'RED' || junction.oppState === 'YELLOW') {
-            return {
-              mustStop: true,
-              targetStopZ: oppStopLineZ + 2.0,
-              junction,
-            };
+            bestDist = distToStopLine;
+            bestJunction = junction;
+            bestStopZ = oppStopLineZ + 2.0;
           }
         }
       }
+    }
+
+    if (bestJunction) {
+      return {
+        mustStop: true,
+        targetStopZ: bestStopZ,
+        junction: bestJunction,
+      };
     }
 
     return { mustStop: false, targetStopZ: 0, junction: null };
   }
 
   /**
-   * Retrieves telemetry for HUD display based on player position & facing direction
+   * Retrieves telemetry for HUD display based on player corridor X, Z & facing direction
    */
-  public getPlayerTelemetry(playerZ: number, playerHeadingFwd = true): TrafficLightTelemetry | null {
+  public getPlayerTelemetry(
+    playerZ: number,
+    playerHeadingFwd = true,
+    playerX?: number
+  ): TrafficLightTelemetry | null {
     let nearest: TrafficLightJunction | null = null;
     let nearestDist = Infinity;
 
     for (const junction of this.junctions.values()) {
+      if (
+        typeof playerX === 'number' &&
+        Math.abs(playerX - junction.roadCenterX) > junction.roadWidth * 0.6 + 6
+      ) {
+        continue;
+      }
       const stopZ = playerHeadingFwd ? junction.stopLineZ : (junction.oppStopLineZ ?? junction.worldZ + 13.5);
       const dist = playerHeadingFwd ? stopZ - playerZ : playerZ - stopZ;
       if (dist > -8 && dist < 85 && dist < nearestDist) {
@@ -581,6 +685,8 @@ export class TrafficLightSystem {
       hasLightAhead: true,
       junctionId: nearest.id,
       junctionName: nearest.name,
+      junctionKind: nearest.junctionKind,
+      roadCenterX: nearest.roadCenterX,
       state: activeState,
       timeRemainingSec: Math.ceil(timeRemaining),
       distanceToStopLineM: Math.round(nearestDist),
@@ -588,9 +694,6 @@ export class TrafficLightSystem {
     };
   }
 
-  /**
-   * Safely clears junctions outside active range
-   */
   public removeJunction(id: string) {
     const j = this.junctions.get(id);
     if (j) {
@@ -609,6 +712,10 @@ export class TrafficLightSystem {
   public dispose() {
     Array.from(this.junctions.keys()).forEach((id) => this.removeJunction(id));
     this.junctions.clear();
+    this.plaqueMaterials.forEach((m) => m.dispose());
+    this.plaqueMaterials.clear();
+    this.plaqueTextures.forEach((t) => t.dispose());
+    this.plaqueTextures = [];
     this.redOnMat.dispose();
     this.redOffMat.dispose();
     this.yellowOnMat.dispose();

@@ -7007,10 +7007,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const currZ = sim.distanceTraveled;
         prevZForLightsRef.current = currZ;
 
-        if (!lastmaChaseRef.current && Math.abs(sim.laneOffset) <= 15 && Date.now() > lastmaChaseCooldownRef.current) {
+        if (!lastmaChaseRef.current && Date.now() > lastmaChaseCooldownRef.current) {
           const lightJunctions = engineRef.current.getTrafficLightJunctions();
           const blownLight = lightJunctions.find((j) => {
             if (sim.speed <= 5) return false;
+            const centerX = j.roadCenterX ?? 0;
+            const halfSpan = (j.roadWidth ?? 28) * 0.55;
+            if (Math.abs(sim.laneOffset - centerX) > halfSpan) return false;
             if (currZ > prevZ) {
               return j.state === 'RED' && prevZ <= j.stopLineZ && currZ > j.stopLineZ;
             }
@@ -7839,8 +7842,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
 
         if (engineRef.current) {
+          const tlNow = nextStreetTel?.trafficLightAhead;
           const streetKey = nextStreetTel
-            ? `${nextStreetTel.currentTileKey}|${nextStreetTel.upcomingTurnDirection}|${nextStreetTel.upcomingTurnLabel}|${Math.round(nextStreetTel.upcomingTurnDistanceM / 5)}|${nextStreetTel.trafficLightAhead?.state || ''}`
+            ? `${nextStreetTel.currentTileKey}|${nextStreetTel.upcomingTurnDirection}|${nextStreetTel.upcomingTurnLabel}|${Math.round(nextStreetTel.upcomingTurnDistanceM / 5)}|${tlNow?.junctionId || ''}|${tlNow?.state || ''}|${tlNow?.timeRemainingSec ?? ''}|${tlNow ? Math.round(tlNow.distanceToStopLineM / 5) : ''}`
             : 'none';
           if (lastStreetTelemetryKeyRef.current !== streetKey) {
             lastStreetTelemetryKeyRef.current = streetKey;
@@ -8604,6 +8608,35 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           </button>
                         )}
                       </div>
+
+                      {/* Inline Traffic Signal Strip for U-Turns, Street Turns & Intersections */}
+                      {streetTelemetry?.trafficLightAhead?.hasLightAhead &&
+                        streetTelemetry.trafficLightAhead.distanceToStopLineM <= 65 &&
+                        streetTelemetry.trafficLightAhead.distanceToStopLineM >= -6 && (
+                          <div
+                            className={`px-2 py-0.5 border-t flex items-center justify-between gap-1 text-[9.5px] font-mono font-bold ${
+                              streetTelemetry.trafficLightAhead.state === 'RED'
+                                ? 'bg-rose-950/80 border-rose-400/40 text-rose-200'
+                                : streetTelemetry.trafficLightAhead.state === 'YELLOW'
+                                ? 'bg-amber-950/80 border-amber-400/40 text-amber-200'
+                                : 'bg-emerald-950/65 border-emerald-400/30 text-emerald-200'
+                            }`}
+                          >
+                            <span className="truncate">
+                              {streetTelemetry.trafficLightAhead.junctionKind === 'UTURN'
+                                ? '↩🚦'
+                                : streetTelemetry.trafficLightAhead.junctionKind === 'STREET_TURN'
+                                ? '↪🚦'
+                                : '🚦'}{' '}
+                              {streetTelemetry.trafficLightAhead.junctionName}
+                            </span>
+                            <span className="shrink-0 tabular-nums">
+                              {streetTelemetry.trafficLightAhead.state}{' '}
+                              {streetTelemetry.trafficLightAhead.timeRemainingSec}s ·{' '}
+                              {Math.max(0, streetTelemetry.trafficLightAhead.distanceToStopLineM)}m
+                            </span>
+                          </div>
+                        )}
 
                       {/* Inline Side-Street / Dead-End Strip */}
                       {isOnShortcut && !activeGasStation && (

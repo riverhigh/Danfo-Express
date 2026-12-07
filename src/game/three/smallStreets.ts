@@ -44,6 +44,8 @@ export interface SmallStreetDistrict {
   name: string;
   subtitle: string;
   side: 'RIGHT' | 'LEFT'; // RIGHT = -X side of expressway, LEFT = +X side
+  roadCenterX?: number; // Defaults to 0 (Mainland); 88 for Island/VI
+  expressHalfW?: number; // Defaults to 14.2 (Mainland 28m); 22.0 for Island 44m
   corridorType: 'MARKET_ALLEY' | 'COMMERCIAL_LINK' | 'EXPRESS_BYPASS';
   entryZ: number;
   exitZ: number;
@@ -172,6 +174,41 @@ export const SMALL_STREET_SHOP_SPOTS: SmallStreetShopSpot[] = [
     x: -62.6,
     z: 2805,
     rotY: Math.PI / 2,
+  },
+  // Victoria Island Adeola Odeku / Akin Adesola Crescent (West -X)
+  {
+    id: 'spot-vi-adeola-suya',
+    districtId: 'dist-vi-adeola',
+    name: 'Adeola Odeku Late Night Suya',
+    vendorName: 'Danladi (VI Suya Spot)',
+    kind: 'SUYA',
+    subtitle: 'EXOTIC SUYA · SHAWARMA · CHILLED ZOBO',
+    x: 31.6,
+    z: 6635,
+    rotY: Math.PI / 2,
+  },
+  {
+    id: 'spot-vi-adeola-provisions',
+    districtId: 'dist-vi-adeola',
+    name: 'Akin Adesola Mart & Spares',
+    vendorName: 'Madam Ngozi (VI Express Mart)',
+    kind: 'SPARES',
+    subtitle: 'COOLANT · ENERGY DRINKS · OIL',
+    x: 31.6,
+    z: 6815,
+    rotY: Math.PI / 2,
+  },
+  // Victoria Island Kuramo Waters / Adetokunbo Ademola Way (East +X)
+  {
+    id: 'spot-vi-kuramo-bukka',
+    districtId: 'dist-vi-kuramo',
+    name: 'Kuramo Seaside Kitchen & Grill',
+    vendorName: 'Chef Bayo (Kuramo Grill)',
+    kind: 'BUKKA',
+    subtitle: 'SEAFOOD JOLLOF · SUYA · COLD DRINKS',
+    x: 149.4,
+    z: 7050,
+    rotY: -Math.PI / 2,
   },
 ];
 
@@ -320,10 +357,83 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
       { x: -97, z: 2797, axis: 'Z', dirSign: -1, label: '⛔ STADIUM BARRICADE' },
     ],
   },
+  // Victoria Island West Inner Financial & Crescent Network (Adeola Odeku / Akin Adesola)
+  {
+    id: 'dist-vi-adeola',
+    name: 'Adeola Odeku / Akin Adesola Crescent (VI)',
+    subtitle: 'Victoria Island West Inner District · Signalized Turn-In & Rejoin',
+    side: 'RIGHT',
+    roadCenterX: 88,
+    expressHalfW: 22.0,
+    corridorType: 'COMMERCIAL_LINK',
+    entryZ: 6565,
+    exitZ: 6895,
+    minZ: 6550,
+    maxZ: 6910,
+    outerAbsX: 98,
+    speedMultiplier: 1.38,
+    bonusNaira: 750,
+    bypassesCheckpoint: false,
+    rects: [
+      { id: 'vi-ad-entry', name: 'Adeola Odeku Turn-Off', minX: 16, maxX: 68, minZ: 6558, maxZ: 6572, kind: 'ENTRY' },
+      { id: 'vi-ad-dead1', name: 'Financial Gate (Dead End)', minX: -12, maxX: 18, minZ: 6558, maxZ: 6572, kind: 'DEAD_END' },
+      { id: 'vi-ad-dead1-pad', name: 'Gate Turnaround', minX: -12, maxX: 4, minZ: 6555, maxZ: 6575, kind: 'DEAD_END' },
+      { id: 'vi-ad-ns1', name: 'Akin Adesola Inner Cres', minX: 16, maxX: 30, minZ: 6558, maxZ: 6734, kind: 'STREET' },
+      { id: 'vi-ad-ew2', name: 'Sanusi Fafunwa Link', minX: -10, maxX: 30, minZ: 6720, maxZ: 6734, kind: 'INTERSECTION' },
+      { id: 'vi-ad-dead2', name: 'Diplomatic Close (Dead End)', minX: -10, maxX: 4, minZ: 6680, maxZ: 6722, kind: 'DEAD_END' },
+      { id: 'vi-ad-ns2', name: 'Kofo Abayomi Backstreet', minX: 16, maxX: 30, minZ: 6720, maxZ: 6902, kind: 'STREET' },
+      { id: 'vi-ad-exit', name: 'Kuramo Waters Exit Ave', minX: 16, maxX: 68, minZ: 6888, maxZ: 6902, kind: 'EXIT' },
+    ],
+    signs: [
+      { x: 63.0, z: 6552, rotY: 0, title: '↪ ADEOLA ODEKU CRESCENT', subtitle: 'VI INNER BOULEVARD · COMMERCIAL LINK', color: '#0369a1' },
+      { x: 32.0, z: 6576, rotY: Math.PI / 2, title: '← AKIN ADESOLA CRES', subtitle: 'SECURITY GATE STRAIGHT AHEAD', color: '#0284c7' },
+      { x: 32.0, z: 6716, rotY: 0, title: '↪ SANUSI FAFUNWA ST', subtitle: 'CONTINUE TO KURAMO EXIT', color: '#d97706' },
+      { x: 32.0, z: 6883, rotY: -Math.PI / 2, title: '↩ KURAMO EXIT AVE', subtitle: 'REJOIN VI EXPRESSWAY', color: '#15803d' },
+    ],
+    deadEnds: [
+      { x: -11.2, z: 6565, axis: 'X', dirSign: 1, label: '⛔ BANK TOWER SECURITY GATE' },
+      { x: -3, z: 6681, axis: 'Z', dirSign: 1, label: '⛔ DIPLOMATIC CUL-DE-SAC' },
+    ],
+  },
+  // Victoria Island East Kuramo / Oniru Inner Loop
+  {
+    id: 'dist-vi-kuramo',
+    name: 'Adetokunbo Ademola / Kuramo Inner Way (VI)',
+    subtitle: 'Victoria Island East Waterfront Backstreet · Behind Landmark Centre',
+    side: 'LEFT',
+    roadCenterX: 88,
+    expressHalfW: 22.0,
+    corridorType: 'EXPRESS_BYPASS',
+    entryZ: 6935,
+    exitZ: 7085,
+    minZ: 6922,
+    maxZ: 7098,
+    outerAbsX: 108,
+    speedMultiplier: 1.38,
+    bonusNaira: 750,
+    bypassesCheckpoint: false,
+    rects: [
+      { id: 'vi-ku-entry', name: 'Adetokunbo Ademola Turn', minX: 108, maxX: 165, minZ: 6928, maxZ: 6942, kind: 'ENTRY' },
+      { id: 'vi-ku-dead1', name: 'Kuramo Jetty Gate (Dead End)', minX: 163, maxX: 196, minZ: 6928, maxZ: 6942, kind: 'DEAD_END' },
+      { id: 'vi-ku-dead1-pad', name: 'Jetty Turnaround', minX: 180, maxX: 196, minZ: 6925, maxZ: 6945, kind: 'DEAD_END' },
+      { id: 'vi-ku-ns1', name: 'Kuramo Waters Inner Way', minX: 151, maxX: 165, minZ: 6928, maxZ: 7092, kind: 'STREET' },
+      { id: 'vi-ku-dead2', name: 'Landmark Coastal Close', minX: 163, maxX: 194, minZ: 7000, maxZ: 7014, kind: 'DEAD_END' },
+      { id: 'vi-ku-exit', name: 'Oniru Royal Exit Link', minX: 108, maxX: 165, minZ: 7078, maxZ: 7092, kind: 'EXIT' },
+    ],
+    signs: [
+      { x: 113.0, z: 6922, rotY: 0, title: '↩ ADETOKUNBO ADEMOLA WAY', subtitle: 'VI EAST INNER LOOP · KURAMO', color: '#047857' },
+      { x: 149.0, z: 6946, rotY: -Math.PI / 2, title: '→ KURAMO WATERS WAY', subtitle: 'JETTY GATE CLOSED AHEAD', color: '#0284c7' },
+      { x: 149.0, z: 7074, rotY: Math.PI / 2, title: '↪ ONIRU ROYAL EXIT', subtitle: 'REJOIN VI / ONIRU EXPRESSWAY', color: '#15803d' },
+    ],
+    deadEnds: [
+      { x: 195.2, z: 6935, axis: 'X', dirSign: -1, label: '⛔ KURAMO COASTAL GATE' },
+      { x: 193.2, z: 7007, axis: 'X', dirSign: -1, label: '⛔ WATERFRONT PROMENADE DEAD END' },
+    ],
+  },
 ];
 
 /**
- * Checks whether an expressway roadside prop at (wz, side) sits inside a Small Street cutout mouth
+ * Checks whether a Mainland expressway roadside prop at (wz, side) sits inside a Small Street cutout mouth
  * or inside a Small Street district footprint so expressway buildings/curbs never block side-street turns!
  */
 export function getDistrictPropsOcclusion(
@@ -335,6 +445,7 @@ export function getDistrictPropsOcclusion(
   let hideBackBuildings = false;
 
   for (const d of SMALL_STREET_DISTRICTS) {
+    if ((d.roadCenterX ?? 0) !== 0) continue;
     if (d.side !== targetSide) continue;
     if (Math.abs(wz - d.entryZ) <= 13 || Math.abs(wz - d.exitZ) <= 13) {
       hideMouth = true;
@@ -353,10 +464,14 @@ export function getDistrictPropsOcclusion(
 }
 
 export function findSmallStreetDistrictAt(x: number, z: number): SmallStreetDistrict | null {
-  if (Math.abs(x) <= 13.8) return null;
   for (const d of SMALL_STREET_DISTRICTS) {
     if (z < d.minZ - 10 || z > d.maxZ + 10) continue;
-    if ((d.side === 'RIGHT' && x < -13.8) || (d.side === 'LEFT' && x > 13.8)) {
+    const centerX = d.roadCenterX ?? 0;
+    const edgeOffset = (d.expressHalfW ?? 14.2) - 0.4;
+    if (d.side === 'RIGHT' && x < centerX - edgeOffset && x >= centerX - d.outerAbsX - 24) {
+      return d;
+    }
+    if (d.side === 'LEFT' && x > centerX + edgeOffset && x <= centerX + d.outerAbsX + 24) {
       return d;
     }
   }
@@ -399,7 +514,9 @@ export function getSmallStreetStatus(
       }
     }
   }
-  const exitPointX = d.side === 'RIGHT' ? -14 : 14;
+  const centerX = d.roadCenterX ?? 0;
+  const halfW = d.expressHalfW ?? 14;
+  const exitPointX = d.side === 'RIGHT' ? centerX - halfW : centerX + halfW;
   const distToExitM = Math.round(Math.hypot(x - exitPointX, d.exitZ - z));
   return {
     district: d,
@@ -421,12 +538,14 @@ export function resolveDistrict2DContainment(
   nextZ: number,
   margin: number = 1.25
 ): { x: number; z: number; collided: boolean; hitAxis: 'NONE' | 'X' | 'Z' | 'CORNER'; msg: string | null } {
+  const centerX = district.roadCenterX ?? 0;
+  const halfW = district.expressHalfW ?? 14.2;
   // Union includes the main expressway curb transition zone so entry/exit ramps merge seamlessly!
   const expressOverlap: StreetRect = {
     id: 'express-overlap',
     name: 'Expressway',
-    minX: -14.2,
-    maxX: 14.2,
+    minX: centerX - halfW,
+    maxX: centerX + halfW,
     minZ: district.minZ - 30,
     maxZ: district.maxZ + 30,
     kind: 'STREET',
@@ -444,7 +563,6 @@ export function resolveDistrict2DContainment(
   const canSlideZ = isValid(prevX, nextZ);
 
   if (canSlideX && !canSlideZ) {
-    // Clamp Z cleanly to nearest valid rect at nextX
     let clampedZ = prevZ;
     let bestDist = Infinity;
     for (const r of rects) {
