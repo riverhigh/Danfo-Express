@@ -28,6 +28,7 @@ function registerSharedTexture(tex: THREE.CanvasTexture): THREE.CanvasTexture {
 export function isSharedCachedTexture(tex: THREE.Texture | null | undefined): boolean {
   if (!tex) return false;
   return (
+    Boolean((tex as any).__isSharedCachedTex) ||
     tex === cachedAsphaltTex ||
     tex === cachedCurbTex ||
     tex === cachedDashboardTex ||

@@ -188,6 +188,14 @@ export class ThreeDrivingEngine {
   private rightMirrorCanvas: HTMLCanvasElement | null = null;
   private rearMirrorCanvas: HTMLCanvasElement | null = null;
   private miniMapCanvas: HTMLCanvasElement | null = null;
+  private leftMirrorCtx: CanvasRenderingContext2D | null = null;
+  private rightMirrorCtx: CanvasRenderingContext2D | null = null;
+  private rearMirrorCtx: CanvasRenderingContext2D | null = null;
+  private miniMapCtx: CanvasRenderingContext2D | null = null;
+  private _tmpColorA: THREE.Color = new THREE.Color();
+  private _tmpColorB: THREE.Color = new THREE.Color();
+  private _cachedActiveJuncs: JunctionStop[] = [];
+  private _cachedActiveJuncLen: number = -1;
   private lastmaPursuitCar: THREE.Group | null = null;
   private lastmaPursuitActive: boolean = false;
   private lastmaPursuitPosX: number = -7.0;
@@ -850,11 +858,11 @@ export class ThreeDrivingEngine {
     // 2. Camera (Wide-Angle Cockpit View Looking Forward Out Windshield)
     this.camera = new THREE.PerspectiveCamera(70, width / height, 0.45, this.isAndroid ? 360 : 620);
     this.camera.layers.disable(1); // Layer 1 is exclusively for Mini-Map satellite markers
-    this.leftMirrorCamera = new THREE.PerspectiveCamera(56, 220 / 130, 0.4, this.isAndroid ? 140 : 240);
+    this.leftMirrorCamera = new THREE.PerspectiveCamera(56, 220 / 130, 0.45, this.isAndroid ? 95 : 120);
     this.leftMirrorCamera.layers.disable(1);
-    this.rightMirrorCamera = new THREE.PerspectiveCamera(56, 220 / 130, 0.4, this.isAndroid ? 140 : 240);
+    this.rightMirrorCamera = new THREE.PerspectiveCamera(56, 220 / 130, 0.45, this.isAndroid ? 95 : 120);
     this.rightMirrorCamera.layers.disable(1);
-    this.rearMirrorCamera = new THREE.PerspectiveCamera(64, 210 / 74, 0.45, this.isAndroid ? 150 : 240);
+    this.rearMirrorCamera = new THREE.PerspectiveCamera(64, 210 / 74, 0.45, this.isAndroid ? 95 : 120);
     this.rearMirrorCamera.layers.disable(1);
 
     // 2b. Top-Down Orthographic Mini-Map Camera floating high in the sky (Y = 200)
@@ -1234,12 +1242,16 @@ export class ThreeDrivingEngine {
     rearMirror?: HTMLCanvasElement | null
   ) {
     this.leftMirrorCanvas = left;
+    this.leftMirrorCtx = left ? left.getContext('2d') : null;
     this.rightMirrorCanvas = right;
+    this.rightMirrorCtx = right ? right.getContext('2d') : null;
     if (miniMap !== undefined) {
       this.miniMapCanvas = miniMap;
+      this.miniMapCtx = miniMap ? miniMap.getContext('2d') : null;
     }
     if (rearMirror !== undefined) {
       this.rearMirrorCanvas = rearMirror;
+      this.rearMirrorCtx = rearMirror ? rearMirror.getContext('2d') : null;
     }
   }
 
@@ -3776,10 +3788,19 @@ export class ThreeDrivingEngine {
   private applyAtmosphereColors(isNight: boolean, rainIntensity: number) {
     const r = Math.max(0, Math.min(1, rainIntensity));
     if (isNight) {
-      const bg = new THREE.Color(0x02050e).lerp(new THREE.Color(0x010308), r * 0.7);
-      const fogCol = new THREE.Color(0x040814).lerp(new THREE.Color(0x02040a), r * 0.75);
-      this.scene.background = bg;
-      this.scene.fog = new THREE.FogExp2(fogCol.getHex(), (this.isAndroid ? 0.0052 : 0.0042) + r * 0.0024);
+      this._tmpColorA.setHex(0x02050e).lerp(this._tmpColorB.setHex(0x010308), r * 0.7);
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.copy(this._tmpColorA);
+      } else {
+        this.scene.background = this._tmpColorA.clone();
+      }
+      this._tmpColorA.setHex(0x040814).lerp(this._tmpColorB.setHex(0x02040a), r * 0.75);
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.copy(this._tmpColorA);
+        this.scene.fog.density = (this.isAndroid ? 0.0052 : 0.0042) + r * 0.0024;
+      } else {
+        this.scene.fog = new THREE.FogExp2(this._tmpColorA.getHex(), (this.isAndroid ? 0.0052 : 0.0042) + r * 0.0024);
+      }
       if (this.renderer) {
         this.renderer.toneMappingExposure = 0.84 - r * 0.08;
       }
@@ -3787,9 +3808,9 @@ export class ThreeDrivingEngine {
         this.scene.environmentIntensity = 0.05 - r * 0.02;
       }
       if (this.skyDomeMat) {
-        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x010308).lerp(new THREE.Color(0x010205), r);
-        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x030816).lerp(new THREE.Color(0x02050c), r);
-        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x081024).lerp(new THREE.Color(0x050915), r);
+        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x010308).lerp(this._tmpColorB.setHex(0x010205), r);
+        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x030816).lerp(this._tmpColorB.setHex(0x02050c), r);
+        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x081024).lerp(this._tmpColorB.setHex(0x050915), r);
         this.skyDomeMat.uniforms.uSunColor.value.setHex(0xe2e8f0);
         this.skyDomeMat.uniforms.uSunStrength.value = 0.16 * (1 - r * 0.75);
       }
@@ -3807,10 +3828,19 @@ export class ThreeDrivingEngine {
         this.skyLight.intensity = 0.10 - r * 0.02;
       }
     } else {
-      const bg = new THREE.Color(0x0ea5e9).lerp(new THREE.Color(0x475569), r * 0.85);
-      const fogCol = new THREE.Color(0x7dd3fc).lerp(new THREE.Color(0x64748b), r * 0.88);
-      this.scene.background = bg;
-      this.scene.fog = new THREE.FogExp2(fogCol.getHex(), (this.isAndroid ? 0.0024 : 0.0018) + r * 0.0034);
+      this._tmpColorA.setHex(0x0ea5e9).lerp(this._tmpColorB.setHex(0x475569), r * 0.85);
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.copy(this._tmpColorA);
+      } else {
+        this.scene.background = this._tmpColorA.clone();
+      }
+      this._tmpColorA.setHex(0x7dd3fc).lerp(this._tmpColorB.setHex(0x64748b), r * 0.88);
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.copy(this._tmpColorA);
+        this.scene.fog.density = (this.isAndroid ? 0.0024 : 0.0018) + r * 0.0034;
+      } else {
+        this.scene.fog = new THREE.FogExp2(this._tmpColorA.getHex(), (this.isAndroid ? 0.0024 : 0.0018) + r * 0.0034);
+      }
       if (this.renderer) {
         this.renderer.toneMappingExposure = 1.18 - r * 0.16;
       }
@@ -3818,23 +3848,23 @@ export class ThreeDrivingEngine {
         this.scene.environmentIntensity = 0.9 - r * 0.35;
       }
       if (this.skyDomeMat) {
-        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x0284c7).lerp(new THREE.Color(0x1e293b), r * 0.85);
-        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x0ea5e9).lerp(new THREE.Color(0x334155), r * 0.88);
-        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x7dd3fc).lerp(new THREE.Color(0x64748b), r * 0.88);
-        this.skyDomeMat.uniforms.uSunColor.value.setHex(0xfffbeb).lerp(new THREE.Color(0xcbd5e1), r);
+        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x0284c7).lerp(this._tmpColorB.setHex(0x1e293b), r * 0.85);
+        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x0ea5e9).lerp(this._tmpColorB.setHex(0x334155), r * 0.88);
+        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x7dd3fc).lerp(this._tmpColorB.setHex(0x64748b), r * 0.88);
+        this.skyDomeMat.uniforms.uSunColor.value.setHex(0xfffbeb).lerp(this._tmpColorB.setHex(0xcbd5e1), r);
         this.skyDomeMat.uniforms.uSunStrength.value = 1.0 * (1 - r * 0.82);
       }
       if (this.ambientLight) {
-        this.ambientLight.color.setHex(0xf0f9ff).lerp(new THREE.Color(0x94a3b8), r * 0.75);
+        this.ambientLight.color.setHex(0xf0f9ff).lerp(this._tmpColorB.setHex(0x94a3b8), r * 0.75);
         this.ambientLight.intensity = 1.05 - r * 0.28;
       }
       if (this.sunLight) {
-        this.sunLight.color.setHex(0xfffbeb).lerp(new THREE.Color(0xcbd5e1), r);
+        this.sunLight.color.setHex(0xfffbeb).lerp(this._tmpColorB.setHex(0xcbd5e1), r);
         this.sunLight.intensity = 2.25 - r * 1.25;
       }
       if (this.skyLight) {
-        this.skyLight.color.setHex(0x38bdf8).lerp(new THREE.Color(0x64748b), r * 0.8);
-        this.skyLight.groundColor.setHex(0x78716c).lerp(new THREE.Color(0x334155), r * 0.65);
+        this.skyLight.color.setHex(0x38bdf8).lerp(this._tmpColorB.setHex(0x64748b), r * 0.8);
+        this.skyLight.groundColor.setHex(0x78716c).lerp(this._tmpColorB.setHex(0x334155), r * 0.65);
         this.skyLight.intensity = 1.05 - r * 0.25;
       }
     }
@@ -12225,7 +12255,7 @@ export class ThreeDrivingEngine {
         }
 
         // 5. Docked & Moving Blue Long BRT Buses + Commuter Crowds
-        [-34, -12, 10, 32].forEach((bayZ, bIdx) => {
+        [-36, -13, 10, 33].forEach((bayZ, bIdx) => {
           const [routeTitle, routeSub] = brtRouteAssignments[bIdx % brtRouteAssignments.length];
           const brtBus = this.createProceduralBRTLongBus(routeTitle, routeSub, true);
           brtBus.position.set(-20.2, 0.04, bayZ);
@@ -12341,14 +12371,14 @@ export class ThreeDrivingEngine {
         });
 
         // East (+X) LAMATA Blue Long BRT Buses docked in Terminal 2 Bays & Outer Feeder Apron
-        [-29, -8, 15].forEach((bayZ, bIdx) => {
+        [-31, -8, 15].forEach((bayZ, bIdx) => {
           const [routeTitle, routeSub] = brtRouteAssignments[(bIdx + 2) % brtRouteAssignments.length];
           const brtBus = this.createProceduralBRTLongBus(routeTitle, routeSub, true);
           brtBus.position.set(16.1, 0.04, bayZ);
           brtBus.rotation.y = Math.PI; // Facing southbound oncoming lane direction
           group.add(brtBus);
         });
-        [-18, 14].forEach((stageZ, sIdx) => {
+        [-20, 14].forEach((stageZ, sIdx) => {
           const [routeTitle, routeSub] = brtRouteAssignments[(4 + sIdx) % brtRouteAssignments.length];
           const outerBus = this.createProceduralBRTLongBus(routeTitle, routeSub, false);
           outerBus.position.set(44.5, 0.04, stageZ);
@@ -13469,7 +13499,7 @@ export class ThreeDrivingEngine {
       badgeText: 'LEKKI TOLL PLAZA SKYBOARD',
     });
     const lightsOn = ad.showLights !== false;
-    const accentColor = new THREE.Color(ad.accentColor || '#facc15');
+    this._tmpColorA.set(ad.accentColor || '#facc15');
     for (const mat of this.tollGateBillboardMeshes.screenMats) {
       const prevMap = mat.map;
       mat.map = tex;
@@ -13483,8 +13513,8 @@ export class ThreeDrivingEngine {
       }
     }
     for (const rMat of this.tollGateBillboardMeshes.neonRimMats) {
-      rMat.color.copy(accentColor);
-      rMat.emissive.copy(accentColor);
+      rMat.color.copy(this._tmpColorA);
+      rMat.emissive.copy(this._tmpColorA);
       rMat.emissiveIntensity = lightsOn ? (this.isNightMode ? 3.2 : 2.4) : 0.1;
     }
     for (const bMat of this.tollGateBillboardMeshes.lightBulbMats) {
@@ -13551,10 +13581,10 @@ export class ThreeDrivingEngine {
             prevMap.dispose();
           } catch {}
         }
-        const accentCol = new THREE.Color(nextAd.accentColor || '#facc15');
+        this._tmpColorA.set(nextAd.accentColor || '#facc15');
         bwMesh.neonMats.forEach((nm) => {
-          nm.color.copy(accentCol);
-          nm.emissive.copy(accentCol);
+          nm.color.copy(this._tmpColorA);
+          nm.emissive.copy(this._tmpColorA);
           nm.emissiveIntensity = lightsOn ? 2.2 : 0.1;
         });
         bwMesh.bulbMats.forEach((bm) => {
@@ -13594,12 +13624,14 @@ export class ThreeDrivingEngine {
   private getSharedBrtCarouselMaterial(): THREE.MeshStandardMaterial {
     if (this.brtCarouselMat) return this.brtCarouselMat;
     const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 256;
+    canvas.width = 1280;
+    canvas.height = 288;
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
 
     this.brtCarouselCanvas = canvas;
     this.brtCarouselCtx = ctx;
@@ -13608,8 +13640,8 @@ export class ThreeDrivingEngine {
       map: tex,
       emissive: 0xffffff,
       emissiveMap: tex,
-      emissiveIntensity: 0.42,
-      roughness: 0.22,
+      emissiveIntensity: 0.48,
+      roughness: 0.2,
     });
     this.refreshBrtAdCarousel(true);
     return this.brtCarouselMat;
@@ -13647,7 +13679,9 @@ export class ThreeDrivingEngine {
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
 
     this.roadsideAdCanvas = canvas;
     this.roadsideAdCtx = ctx;
@@ -17699,7 +17733,7 @@ export class ThreeDrivingEngine {
     return keke;
   }
 
-  // 2. BRT LONG BUS (LAGOS LAMATA / PRIMERO BLUE HIGH-CAPACITY 15.6M COMMUTER BUS)
+  // 2. BRT LONG BUS (LAGOS LAMATA / PRIMERO BLUE HIGH-CAPACITY 17.8M COMMUTER BUS)
   public createProceduralBRTLongBus(
     routeText: string = 'BRT 101 • OSHODI ➔ TBS / CMS',
     fleetSub: string = 'LAMATA HIGH-CAPACITY BLUE BUS • COWRY CARD',
@@ -17717,7 +17751,7 @@ export class ThreeDrivingEngine {
       roughness: 0.06,
       metalness: 0.18,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.36,
       side: THREE.DoubleSide,
     });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
@@ -17727,95 +17761,96 @@ export class ThreeDrivingEngine {
     const taillightMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
     const cabinGlowMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
 
-    const busW = 2.78;
-    const busL = 15.6;
-    const busH = 3.35;
-    const tireR = 0.56;
+    const busW = 2.92;
+    const busL = 17.8;
+    const busH = 3.92;
+    const tireR = 0.58;
 
-    // 1. Lower Deep-Blue Rocker Skirt & Taller Coach Wall (stops cleanly at window sill tireR + 1.30)
-    const skirt = new THREE.Mesh(new THREE.BoxGeometry(busW + 0.02, 0.42, busL + 0.04), deepBlueSkirtMat);
+    // 1. Lower Deep-Blue Rocker Skirt & Tall Coach Side Body (stops cleanly at raised beltline tireR + 2.28)
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(busW + 0.02, 0.44, busL + 0.04), deepBlueSkirtMat);
     skirt.position.set(0, tireR + 0.24, 0);
     bus.add(skirt);
 
-    const lowerBodyH = 1.02;
+    const lowerBodyH = 1.98;
     const body = new THREE.Mesh(new THREE.BoxGeometry(busW, lowerBodyH, busL), brtBlueMat);
-    body.position.set(0, tireR + 0.28 + lowerBodyH / 2, 0);
+    body.position.set(0, tireR + 0.30 + lowerBodyH / 2, 0);
     bus.add(body);
 
-    // Interior Cabin Floor & Slim Front/Rear End Pillars so cabin opens transparently behind tall panoramic windows
+    // Interior Cabin Floor & Front/Rear End Pillars supporting the raised sleek window band
     const cabinFloor = new THREE.Mesh(new THREE.BoxGeometry(busW - 0.14, 0.08, busL - 0.3), darkTrimMat);
-    cabinFloor.position.set(0, tireR + 1.28, 0);
+    cabinFloor.position.set(0, tireR + 2.24, 0);
     bus.add(cabinFloor);
     [-busL / 2 + 0.28, busL / 2 - 0.28].forEach((ez) => {
-      const endWall = new THREE.Mesh(new THREE.BoxGeometry(busW, 1.82, 0.46), brtBlueMat);
-      endWall.position.set(0, tireR + 2.18, ez);
+      const endWall = new THREE.Mesh(new THREE.BoxGeometry(busW, 1.54, 0.48), brtBlueMat);
+      endWall.position.set(0, tireR + 3.05, ez);
       bus.add(endWall);
     });
 
-    // Crisp White Window Sill Beltline & Red Stripe directly below panoramic cabin glass
+    // Crisp White Window Sill Beltline & Red Stripe directly below sleek upper coach glass
     const upperBelt = new THREE.Mesh(new THREE.BoxGeometry(busW + 0.03, 0.10, busL + 0.02), whiteRoofMat);
-    upperBelt.position.set(0, tireR + 1.32, 0);
+    upperBelt.position.set(0, tireR + 2.29, 0);
     bus.add(upperBelt);
 
     const redRibbon = new THREE.Mesh(new THREE.BoxGeometry(busW + 0.035, 0.07, busL + 0.02), redStripeMat);
-    redRibbon.position.set(0, tireR + 1.22, 0);
+    redRibbon.position.set(0, tireR + 2.18, 0);
     bus.add(redRibbon);
 
     // Upper Blue Window Frame Header & White Roof
-    const upperHeader = new THREE.Mesh(new THREE.BoxGeometry(busW, 0.36, busL), brtBlueMat);
-    upperHeader.position.set(0, tireR + busH - 0.04, 0);
+    const upperHeader = new THREE.Mesh(new THREE.BoxGeometry(busW, 0.42, busL), brtBlueMat);
+    upperHeader.position.set(0, tireR + busH - 0.14, 0);
     bus.add(upperHeader);
 
     const roof = new THREE.Mesh(new THREE.BoxGeometry(busW * 0.96, 0.26, busL * 0.98), whiteRoofMat);
-    roof.position.set(0, tireR + busH + 0.22, 0);
+    roof.position.set(0, tireR + busH + 0.16, 0);
     bus.add(roof);
 
     // 2. Triple Heavy-Duty ThermoKing Rooftop Air-Conditioning Pods
-    [-4.8, 0, 4.8].forEach((pz) => {
-      const acPod = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.28, 2.2), whiteRoofMat);
-      acPod.position.set(0, tireR + busH + 0.44, pz);
+    [-5.6, 0, 5.6].forEach((pz) => {
+      const acPod = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.28, 2.4), whiteRoofMat);
+      acPod.position.set(0, tireR + busH + 0.38, pz);
       bus.add(acPod);
-      const acGrille = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.06, 1.65), darkTrimMat);
-      acGrille.position.set(0, tireR + busH + 0.59, pz);
+      const acGrille = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.06, 1.8), darkTrimMat);
+      acGrille.position.set(0, tireR + busH + 0.53, pz);
       bus.add(acGrille);
     });
 
-    // 3. Animated Body Ad Carousel Panels (cycles all Highway, Toll Gate, Lagoon & My Ads images) + Slim Route Header
+    // 3. Large Body Ad Carousel Panels (cycles all Highway, Toll Gate, Lagoon & My Ads images) + Route Header
     const brtCarouselMat = this.getSharedBrtCarouselMaterial();
+    const rearCarouselMat = this.getSharedRoadsideAdMaterial();
     const sideBannerTex = createSignboardTexture(routeText, fleetSub, '#0369a1');
-    [-busW / 2 - 0.025, busW / 2 + 0.025].forEach((sx) => {
+    [-busW / 2 - 0.028, busW / 2 + 0.028].forEach((sx) => {
       const adPanel = new THREE.Mesh(
-        new THREE.BoxGeometry(0.036, 0.72, 9.6),
+        new THREE.BoxGeometry(0.04, 1.66, 10.6),
         brtCarouselMat
       );
-      adPanel.position.set(sx, tireR + 0.66, 0);
+      adPanel.position.set(sx, tireR + 1.06, 0);
       bus.add(adPanel);
 
       const sideSign = new THREE.Mesh(
-        new THREE.BoxGeometry(0.032, 0.22, 9.6),
+        new THREE.BoxGeometry(0.036, 0.26, 10.6),
         new THREE.MeshStandardMaterial({ map: sideBannerTex, roughness: 0.25 })
       );
-      sideSign.position.set(sx, tireR + 1.08, 0);
+      sideSign.position.set(sx, tireR + 2.02, 0);
       bus.add(sideSign);
     });
 
-    // 4. Tall Panoramic Side Windows + Mullions + Visible Seated Commuters
+    // 4. Sleek Shortened Coach Side Windows + Mullions + Visible Seated Commuters
     [-busW / 2 - 0.01, busW / 2 + 0.01].forEach((px) => {
-      const windowStrip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.68, busL * 0.93), glassMat);
-      windowStrip.position.set(px, tireR + 2.14, 0);
+      const windowStrip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.14, busL * 0.93), glassMat);
+      windowStrip.position.set(px, tireR + 2.93, 0);
       bus.add(windowStrip);
 
       // Vertical Black Window Pillars
-      for (let wz = -6.6; wz <= 6.6; wz += 1.65) {
-        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.70, 0.11), darkTrimMat);
-        mullion.position.set(px, tireR + 2.14, wz);
+      for (let wz = -7.6; wz <= 7.6; wz += 1.9) {
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.16, 0.11), darkTrimMat);
+        mullion.position.set(px, tireR + 2.93, wz);
         bus.add(mullion);
       }
     });
 
-    // Interior Ceiling LED Light Strip & Full-Upper-Body Seated Commuters inside the Long Bus
-    const ceilingLight = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.05, busL * 0.85), cabinGlowMat);
-    ceilingLight.position.set(0, tireR + 2.94, 0);
+    // Interior Ceiling LED Light Strip & Seated Commuters aligned cleanly behind shortened glass
+    const ceilingLight = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.05, busL * 0.85), cabinGlowMat);
+    ceilingLight.position.set(0, tireR + 3.54, 0);
     bus.add(ceilingLight);
 
     const shirtMats = [
@@ -17829,94 +17864,94 @@ export class ThreeDrivingEngine {
     const seatBackMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.6 });
     const paxHeadMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.65 });
     let paxIdx = 0;
-    for (let sz = -6.0; sz <= 5.4; sz += 1.26) {
-      [-0.86, 0.86].forEach((sx) => {
+    for (let sz = -6.8; sz <= 6.4; sz += 1.32) {
+      [-0.92, 0.92].forEach((sx) => {
         const shirtMat = shirtMats[paxIdx % shirtMats.length];
         paxIdx++;
-        const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.6, 0.08), seatBackMat);
-        seatBack.position.set(sx, tireR + 1.62, sz - 0.16);
-        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.48, 0.22), shirtMat);
-        torso.position.set(sx, tireR + 1.63, sz);
+        const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.08), seatBackMat);
+        seatBack.position.set(sx, tireR + 2.58, sz - 0.16);
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.22), shirtMat);
+        torso.position.set(sx, tireR + 2.60, sz);
         const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.14, 0.22), shirtMat);
-        shoulders.position.set(sx, tireR + 1.81, sz);
+        shoulders.position.set(sx, tireR + 2.78, sz);
         const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.08, 8), paxHeadMat);
-        neck.position.set(sx, tireR + 1.92, sz);
+        neck.position.set(sx, tireR + 2.89, sz);
         const seatHead = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), paxHeadMat);
-        seatHead.position.set(sx, tireR + 2.04, sz);
+        seatHead.position.set(sx, tireR + 3.01, sz);
         bus.add(seatBack, torso, shoulders, neck, seatHead);
       });
     }
 
     // 5. Double-Folding Pneumatic Boarding Doors (Front & Mid-Coach)
-    [4.8, -0.8].forEach((dz) => {
+    [5.8, -1.2].forEach((dz) => {
       const doorX = -busW / 2 - (doorsOpen ? 0.16 : 0.02);
       const doorFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(0.06, 2.20, doorsOpen ? 0.48 : 1.24),
+        new THREE.BoxGeometry(0.06, 2.72, doorsOpen ? 0.52 : 1.32),
         yellowSafetyMat
       );
-      doorFrame.position.set(doorX, tireR + 1.38, doorsOpen ? dz - 0.38 : dz);
+      doorFrame.position.set(doorX, tireR + 1.66, doorsOpen ? dz - 0.40 : dz);
       bus.add(doorFrame);
 
       if (doorsOpen) {
         // Illuminated Boarding Step-Well when docked at Oshodi BRT Station!
-        const stepGlow = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.08, 1.12), cabinGlowMat);
-        stepGlow.position.set(-busW / 2 + 0.06, tireR + 1.35, dz);
+        const stepGlow = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.58, 1.2), cabinGlowMat);
+        stepGlow.position.set(-busW / 2 + 0.06, tireR + 1.62, dz);
         bus.add(stepGlow);
       }
     });
 
-    // 6. Panoramic Curved Front Windshield, Framed Rear Coach Window, Oversized Coach Wing Mirrors & Digital LED Matrix Board
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(busW * 0.94, 1.74, 0.06), glassMat);
-    windshield.position.set(0, tireR + 2.14, busL / 2 + 0.02);
+    // 6. Sleek Curved Front Windshield, Framed Rear Coach Window, Coach Wing Mirrors & Digital LED Matrix Board
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(busW * 0.94, 1.18, 0.06), glassMat);
+    windshield.position.set(0, tireR + 2.93, busL / 2 + 0.02);
     windshield.rotation.x = -0.09;
-    const brtRearFrame = new THREE.Mesh(new THREE.BoxGeometry(busW * 0.84, 1.28, 0.04), darkTrimMat);
-    brtRearFrame.position.set(0, tireR + 2.16, -busL / 2 - 0.005);
-    const brtRearGlass = new THREE.Mesh(new THREE.BoxGeometry(busW * 0.78, 1.20, 0.06), glassMat);
-    brtRearGlass.position.set(0, tireR + 2.16, -busL / 2 - 0.018);
+    const brtRearFrame = new THREE.Mesh(new THREE.BoxGeometry(busW * 0.84, 0.94, 0.04), darkTrimMat);
+    brtRearFrame.position.set(0, tireR + 2.96, -busL / 2 - 0.005);
+    const brtRearGlass = new THREE.Mesh(new THREE.BoxGeometry(busW * 0.78, 0.86, 0.06), glassMat);
+    brtRearGlass.position.set(0, tireR + 2.96, -busL / 2 - 0.018);
     bus.add(windshield, brtRearFrame, brtRearGlass);
 
     // Front Digital LED Route Matrix Sign ("BRT 101 • OSHODI ➔ TBS / CMS")
     const frontLedTex = createSignboardTexture(routeText, 'LAMATA BRT • AIR CONDITIONED', '#0f172a');
     const ledSign = new THREE.Mesh(
-      new THREE.BoxGeometry(2.25, 0.42, 0.08),
+      new THREE.BoxGeometry(2.38, 0.44, 0.08),
       new THREE.MeshStandardMaterial({ map: frontLedTex, roughness: 0.2 })
     );
-    ledSign.position.set(0, tireR + busH - 0.04, busL / 2 + 0.03);
+    ledSign.position.set(0, tireR + busH - 0.14, busL / 2 + 0.03);
     bus.add(ledSign);
 
     // Oversized Bug-Eye Transit Coach Mirrors on Front A-Pillars
     [-busW / 2 - 0.18, busW / 2 + 0.18].forEach((mx) => {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.36), darkTrimMat);
-      arm.position.set(mx * 0.92, tireR + 2.58, busL / 2 + 0.15);
-      const pod = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.38, 0.18), brtBlueMat);
-      pod.position.set(mx, tireR + 2.44, busL / 2 + 0.28);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.38), darkTrimMat);
+      arm.position.set(mx * 0.92, tireR + 3.16, busL / 2 + 0.15);
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.40, 0.19), brtBlueMat);
+      pod.position.set(mx, tireR + 3.02, busL / 2 + 0.28);
       bus.add(arm, pod);
     });
 
     // Front Chrome LAMATA Grille & Nigerian Commercial Number Plate
-    const frontGrille = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.44, 0.06), darkTrimMat);
-    frontGrille.position.set(0, tireR + 0.62, busL / 2 + 0.03);
+    const frontGrille = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.56, 0.06), darkTrimMat);
+    frontGrille.position.set(0, tireR + 0.78, busL / 2 + 0.03);
     bus.add(frontGrille);
 
     const brtPlateTex = createLicensePlateTexture('BRT-101LA', 'COMMERCIAL');
     const brtPlateMat = new THREE.MeshStandardMaterial({ map: brtPlateTex, roughness: 0.3 });
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.19, 0.04), brtPlateMat);
-    plate.position.set(0, tireR + 0.26, busL / 2 + 0.04);
-    const rearBrtPlate = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.19, 0.04), brtPlateMat);
-    rearBrtPlate.position.set(0, tireR + 0.36, -busL / 2 - 0.03);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.20, 0.04), brtPlateMat);
+    plate.position.set(0, tireR + 0.32, busL / 2 + 0.04);
+    const rearBrtPlate = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.20, 0.04), brtPlateMat);
+    rearBrtPlate.position.set(0, tireR + 0.34, -busL / 2 - 0.03);
     rearBrtPlate.rotation.y = Math.PI;
     bus.add(plate, rearBrtPlate);
 
     // 7. 6 Heavy-Duty Coach Tires with Chrome Multi-Lug Hubs (Front Steer + Dual Rear Tandem Axles)
-    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.36, 18);
+    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.38, 18);
     wheelGeo.rotateZ(Math.PI / 2);
-    const hubGeo = new THREE.CylinderGeometry(tireR * 0.48, tireR * 0.48, 0.38, 14);
+    const hubGeo = new THREE.CylinderGeometry(tireR * 0.48, tireR * 0.48, 0.40, 14);
     hubGeo.rotateZ(Math.PI / 2);
 
     const wheelZs = [
-      busL / 2 - 2.45,  // Front axle
-      -busL / 2 + 3.95, // Rear drive axle
-      -busL / 2 + 2.15, // Rear tag axle
+      busL / 2 - 2.75,  // Front axle
+      -busL / 2 + 4.35, // Rear drive axle
+      -busL / 2 + 2.35, // Rear tag axle
     ];
 
     const brtWheels: THREE.Object3D[] = [];
@@ -17934,27 +17969,27 @@ export class ThreeDrivingEngine {
     bus.userData.wheelRadius = tireR;
 
     // 8. Quad LED Projector Headlights + DRL Bars, Amber Hazards & Vertical Rear LED Taillight Towers
-    [-1.04, 1.04].forEach((lx) => {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.20, 0.06), headlightMat);
-      hl.position.set(lx, tireR + 0.54, busL / 2 + 0.04);
-      const drl = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.04, 0.065), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
-      drl.position.set(lx, tireR + 0.40, busL / 2 + 0.045);
+    [-1.12, 1.12].forEach((lx) => {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.22, 0.06), headlightMat);
+      hl.position.set(lx, tireR + 0.68, busL / 2 + 0.04);
+      const drl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.045, 0.065), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+      drl.position.set(lx, tireR + 0.52, busL / 2 + 0.045);
       bus.add(hl, drl);
 
-      const blink = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.15, 0.06), amberBlinkMat);
-      blink.position.set(lx * 1.14, tireR + 0.78, busL / 2 + 0.04);
+      const blink = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.16, 0.06), amberBlinkMat);
+      blink.position.set(lx * 1.14, tireR + 0.94, busL / 2 + 0.04);
       bus.add(blink);
 
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.72, 0.06), taillightMat);
-      tl.position.set(lx, tireR + 0.94, -busL / 2 - 0.03);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.86, 0.06), taillightMat);
+      tl.position.set(lx * 1.12, tireR + 1.12, -busL / 2 - 0.03);
       bus.add(tl);
     });
 
     const rearAdPanel = new THREE.Mesh(
-      new THREE.BoxGeometry(1.74, 0.56, 0.036),
-      brtCarouselMat
+      new THREE.BoxGeometry(2.14, 1.42, 0.04),
+      rearCarouselMat
     );
-    rearAdPanel.position.set(0, tireR + 0.94, -busL / 2 - 0.028);
+    rearAdPanel.position.set(0, tireR + 1.36, -busL / 2 - 0.028);
     rearAdPanel.rotation.y = Math.PI;
     bus.add(rearAdPanel);
 
@@ -19373,7 +19408,7 @@ export class ThreeDrivingEngine {
       case 'EV_CAR':
         return { halfW: 1.20, halfL: 2.85 };
       case 'BRT':
-        return { halfW: 1.42, halfL: 7.85 };
+        return { halfW: 1.50, halfL: 9.0 };
       case 'DANFO':
         return { halfW: 1.32, halfL: 2.95 };
       case 'SUV':
@@ -21764,6 +21799,7 @@ export class ThreeDrivingEngine {
 
     // Retain road & building segments up to 220m behind center (160m behind front edge!) so Side Mirrors never lose reflections!
     if (Number.isFinite(streamZ)) {
+      let culledWrappedSegThisFrame = false;
       this.roadSegments.forEach((seg) => {
         if (seg.position.z < streamZ - 220) {
           const steps = Math.ceil((streamZ - 220 - seg.position.z) / 960);
@@ -21800,17 +21836,27 @@ export class ThreeDrivingEngine {
           ? params.tutorialSafehouseZ
           : null;
         if (
-          seg.userData.lastCullZ !== sz ||
-          seg.userData.lastHomeTier !== this.activeHomeTierIndex ||
-          seg.userData.lastSafehouseZ !== safehouseZ
+          !culledWrappedSegThisFrame &&
+          (seg.userData.lastCullZ !== sz ||
+            seg.userData.lastHomeTier !== this.activeHomeTierIndex ||
+            seg.userData.lastSafehouseZ !== safehouseZ)
         ) {
+          culledWrappedSegThisFrame = true;
           seg.userData.lastCullZ = sz;
           seg.userData.lastHomeTier = this.activeHomeTierIndex;
           seg.userData.lastSafehouseZ = safehouseZ;
 
-          const activeJuncs = this.junctionMeshes.length > 0
-            ? this.junctionMeshes.map((jm) => jm.junction)
-            : DEFAULT_JUNCTIONS;
+          let activeJuncs = DEFAULT_JUNCTIONS;
+          if (this.junctionMeshes.length > 0) {
+            if (this._cachedActiveJuncLen !== this.junctionMeshes.length) {
+              this._cachedActiveJuncs.length = 0;
+              for (let ji = 0; ji < this.junctionMeshes.length; ji++) {
+                this._cachedActiveJuncs.push(this.junctionMeshes[ji].junction);
+              }
+              this._cachedActiveJuncLen = this.junctionMeshes.length;
+            }
+            activeJuncs = this._cachedActiveJuncs;
+          }
 
           for (const item of seg.userData.roadPropsToCull) {
             const wz = sz + item.localZ;
@@ -23017,9 +23063,18 @@ export class ThreeDrivingEngine {
 
       if (latDistToPlayer < halfW + playerHalfW + 0.65 && distToPlayerAhead > 0 && distToPlayerAhead < 54) {
         if (u.laneChangeCooldown <= 0 && (u.currentSpeed || 0) >= 3.2 && !u.isWaitingAtRedLight && distToPlayerAhead > minSafePlayerGap + 4.5) {
-          const currLaneIdx = lanes.reduce((best, l, idx) => (Math.abs(l - u.targetLaneX) < Math.abs(lanes[best] - u.targetLaneX) ? idx : best), 0);
-          const candidateIndices = [currLaneIdx + 1, currLaneIdx - 1].filter((idx) => idx >= 0 && idx < lanes.length);
-          for (const cIdx of candidateIndices) {
+          let currLaneIdx = 0;
+          let bestLaneDiff = Math.abs(lanes[0] - u.targetLaneX);
+          for (let li = 1; li < lanes.length; li++) {
+            const ld = Math.abs(lanes[li] - u.targetLaneX);
+            if (ld < bestLaneDiff) {
+              bestLaneDiff = ld;
+              currLaneIdx = li;
+            }
+          }
+          for (let offset = 1; offset >= -1; offset -= 2) {
+            const cIdx = currLaneIdx + offset;
+            if (cIdx < 0 || cIdx >= lanes.length) continue;
             const targetCandX = lanes[cIdx];
             if (isBridgeVeh && !canCrossBridgeServiceCurb(t.position.x, targetCandX, t.position.z)) continue;
             if (isLaneSpotClear(targetCandX, t.position.z + dir * 2, i, 26, dir, u.currentSpeed || 0)) {
@@ -23089,9 +23144,18 @@ export class ThreeDrivingEngine {
             closestLeaderDz > minSafeGap + 4.5 &&
             !(u.isRivalBus && (u.waitTimer || 0) > 0)
           ) {
-            const currLaneIdx = lanes.reduce((best, l, idx) => (Math.abs(l - u.targetLaneX) < Math.abs(lanes[best] - u.targetLaneX) ? idx : best), 0);
-            const candidateIndices = [currLaneIdx + 1, currLaneIdx - 1].filter((idx) => idx >= 0 && idx < lanes.length);
-            for (const cIdx of candidateIndices) {
+            let currLaneIdx = 0;
+            let bestLaneDiff = Math.abs(lanes[0] - u.targetLaneX);
+            for (let li = 1; li < lanes.length; li++) {
+              const ld = Math.abs(lanes[li] - u.targetLaneX);
+              if (ld < bestLaneDiff) {
+                bestLaneDiff = ld;
+                currLaneIdx = li;
+              }
+            }
+            for (let offset = 1; offset >= -1; offset -= 2) {
+              const cIdx = currLaneIdx + offset;
+              if (cIdx < 0 || cIdx >= lanes.length) continue;
               const targetCandX = lanes[cIdx];
               if (isBridgeVeh && !canCrossBridgeServiceCurb(t.position.x, targetCandX, t.position.z)) continue;
               if (isLaneSpotClear(targetCandX, t.position.z + dir * 2, i, 26, dir, u.currentSpeed || 0)) {
@@ -23343,8 +23407,8 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 15c. Dynamic Night PointLight Pool Update (8 forward-biased streetlamps + 2 nearest NPC headlights)
-    if (this.isNightMode) {
+    // 15c. Dynamic Night PointLight Pool Update (throttled to every 3rd frame to save CPU sorting)
+    if (this.isNightMode && this.mirrorRenderTick % 3 === 0) {
       const focusX = this.camera ? this.camera.position.x : this.busRoot.position.x;
       const focusZ = this.camera ? this.camera.position.z : busZ;
       this.camera.getWorldDirection(this._tmpVecA);
@@ -23653,29 +23717,31 @@ export class ThreeDrivingEngine {
     this.miniMapCamera.up.set(0, 0, 1);
     this.miniMapCamera.lookAt(this.busRoot.position.x, 0, this.busRoot.position.z);
 
-    // 17. THROTTLED REAR MIRRORS & SATELLITE HUD PASS
-    const mirrorMod = 30;
+    // 17. THROTTLED REAR MIRRORS & SATELLITE HUD PASS (guarded against slow frames to prevent GPU readback stalls)
+    const mirrorMod = 48;
     this.mirrorRenderTick = (this.mirrorRenderTick + 1) % mirrorMod;
     const isMirrorCameraActive =
       params.cameraMode !== 'TOP_DOWN' &&
       (params.cameraMode as any) !== 'BIRD' &&
       params.cameraMode !== 'ORBIT';
     const renderSideMirrorsOnThisFrame = !this.isAndroid && !this.isSoftwareGl && isMirrorCameraActive;
+    const withinMirrorFrameBudget = !Number.isFinite(rawDt) || rawDt <= 0.032;
     const canRenderMirrorWebGL =
       !this.isDisposed &&
       !this.isContextLost &&
       !isSteppedDown &&
       isMirrorCameraActive &&
+      withinMirrorFrameBudget &&
       fullW > 200 &&
       fullH > 180 &&
       this.renderer.domElement.width > 0 &&
       this.renderer.domElement.height > 0;
 
     if (canRenderMirrorWebGL && this.rearMirrorCanvas && this.rearMirrorCanvas.offsetParent !== null) {
-      const rearCadence = this.isAndroid || this.isSoftwareGl ? 10 : 6;
+      const rearCadence = this.isAndroid || this.isSoftwareGl ? 16 : 12;
       if (this.mirrorRenderTick % rearCadence === 0) {
-        const rmW = 210;
-        const rmH = 74;
+        const rmW = 168;
+        const rmH = 58;
         const dpr = this.renderer.getPixelRatio();
         const glW = this.renderer.domElement.width;
         const glH = this.renderer.domElement.height;
@@ -23705,8 +23771,9 @@ export class ThreeDrivingEngine {
           this.renderer.setScissorTest(false);
           this.renderer.setViewport(0, 0, fullW, fullH);
 
-          const ctxRear = this.rearMirrorCanvas.getContext('2d');
+          const ctxRear = this.rearMirrorCtx || this.rearMirrorCanvas.getContext('2d');
           if (ctxRear && this.rearMirrorCanvas.width > 0 && this.rearMirrorCanvas.height > 0) {
+            this.rearMirrorCtx = ctxRear;
             ctxRear.save();
             ctxRear.scale(-1, 1);
             ctxRear.drawImage(
@@ -23735,8 +23802,8 @@ export class ThreeDrivingEngine {
       ((this.leftMirrorCanvas && this.leftMirrorCanvas.offsetParent !== null) ||
         (this.rightMirrorCanvas && this.rightMirrorCanvas.offsetParent !== null))
     ) {
-      const mW = 220;
-      const mH = 130;
+      const mW = 190;
+      const mH = 112;
       const dpr = this.renderer.getPixelRatio();
       const glW = this.renderer.domElement.width;
       const glH = this.renderer.domElement.height;
@@ -23750,7 +23817,7 @@ export class ThreeDrivingEngine {
       const mirrorLookX = isKekeVehicle ? 0.95 : 1.65;
       const mirrorLookY = isKekeVehicle ? 0.35 : isCompactVehicle ? 0.75 : 1.85;
 
-      if (this.leftMirrorCanvas && this.leftMirrorCanvas.offsetParent !== null && this.mirrorRenderTick === 0) {
+      if (this.leftMirrorCanvas && this.leftMirrorCanvas.offsetParent !== null && this.mirrorRenderTick === 5) {
         this._tmpVecA.set(mirrorCamX, mirrorCamY, mirrorCamZ)
           .applyQuaternion(this.busRoot.quaternion)
           .add(this.busRoot.position);
@@ -23769,8 +23836,9 @@ export class ThreeDrivingEngine {
           this.renderer.setScissorTest(false);
           this.renderer.setViewport(0, 0, fullW, fullH);
 
-          const ctxL = this.leftMirrorCanvas.getContext('2d');
+          const ctxL = this.leftMirrorCtx || this.leftMirrorCanvas.getContext('2d');
           if (ctxL && this.leftMirrorCanvas.width > 0 && this.leftMirrorCanvas.height > 0) {
+            this.leftMirrorCtx = ctxL;
             ctxL.save();
             ctxL.scale(-1, 1);
             ctxL.drawImage(
@@ -23792,8 +23860,7 @@ export class ThreeDrivingEngine {
         }
       }
 
-      const rightTick = this.isAndroid ? 22 : 15;
-      if (this.rightMirrorCanvas && this.rightMirrorCanvas.offsetParent !== null && this.mirrorRenderTick === rightTick) {
+      if (this.rightMirrorCanvas && this.rightMirrorCanvas.offsetParent !== null && this.mirrorRenderTick === 29) {
         this._tmpVecA.set(-mirrorCamX, mirrorCamY, mirrorCamZ)
           .applyQuaternion(this.busRoot.quaternion)
           .add(this.busRoot.position);
@@ -23812,8 +23879,9 @@ export class ThreeDrivingEngine {
           this.renderer.setScissorTest(false);
           this.renderer.setViewport(0, 0, fullW, fullH);
 
-          const ctxR = this.rightMirrorCanvas.getContext('2d');
+          const ctxR = this.rightMirrorCtx || this.rightMirrorCanvas.getContext('2d');
           if (ctxR && this.rightMirrorCanvas.width > 0 && this.rightMirrorCanvas.height > 0) {
+            this.rightMirrorCtx = ctxR;
             ctxR.save();
             ctxR.scale(-1, 1);
             ctxR.drawImage(
@@ -23837,7 +23905,7 @@ export class ThreeDrivingEngine {
     }
 
     // 17b. Ultra-fast 2D Vector Mini-Map Pass (ZERO WebGL GPU-to-CPU readback stalls!)
-    if (this.miniMapCanvas && this.mirrorRenderTick % (this.isAndroid ? 6 : 4) === 0) {
+    if (this.miniMapCanvas && this.mirrorRenderTick % (this.isAndroid ? 8 : 5) === 0) {
       this.drawVectorMiniMap(
         junctions || [],
         params.isNightTrip,
@@ -23891,8 +23959,9 @@ export class ThreeDrivingEngine {
     activeGpsTarget?: { id: string; name: string; x: number; z: number } | null
   ) {
     if (!this.miniMapCanvas || !this.busRoot) return;
-    const ctx = this.miniMapCanvas.getContext('2d');
+    const ctx = this.miniMapCtx || this.miniMapCanvas.getContext('2d');
     if (!ctx) return;
+    this.miniMapCtx = ctx;
 
     const w = this.miniMapCanvas.width;
     const h = this.miniMapCanvas.height;

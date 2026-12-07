@@ -779,9 +779,34 @@ export function useGameSave() {
   const [activeSlotId, setActiveSlotId] = useState<SaveSlotId | null>(null);
   const slotsRef = useRef<SaveSlotsMap>(slots);
   slotsRef.current = slots;
+  const persistTimerRef = useRef<number | null>(null);
+
+  const cancelScheduledPersist = useCallback(() => {
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+  }, []);
+
+  const schedulePersist = useCallback(() => {
+    if (persistTimerRef.current !== null) return;
+    persistTimerRef.current = window.setTimeout(() => {
+      persistTimerRef.current = null;
+      const runFlush = () => persistSlotsNow(slotsRef.current);
+      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      if (typeof ric === 'function') {
+        ric(runFlush, { timeout: 1000 });
+      } else {
+        runFlush();
+      }
+    }, 1800);
+  }, []);
 
   useEffect(() => {
-    const flushNow = () => persistSlotsNow(slotsRef.current);
+    const flushNow = () => {
+      cancelScheduledPersist();
+      persistSlotsNow(slotsRef.current);
+    };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         flushNow();
@@ -796,7 +821,7 @@ export function useGameSave() {
       window.removeEventListener('pagehide', flushNow);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, []);
+  }, [cancelScheduledPersist]);
 
   const saveData: SaveData = (activeSlotId && slots[activeSlotId]) || DEFAULT_SAVE;
 
@@ -814,10 +839,10 @@ export function useGameSave() {
         [activeSlotId]: nextSave,
       };
       slotsRef.current = nextSlots;
-      persistSlotsNow(nextSlots);
       setSlots(nextSlots);
+      schedulePersist();
     },
-    [activeSlotId]
+    [activeSlotId, schedulePersist]
   );
 
   const loadSlot = useCallback((slotId: SaveSlotId): SaveData | null => {
@@ -829,11 +854,12 @@ export function useGameSave() {
       [slotId]: { ...normalized, lastPlayedAt: new Date().toISOString() },
     };
     slotsRef.current = nextSlots;
+    cancelScheduledPersist();
     persistSlotsNow(nextSlots);
     setActiveSlotId(slotId);
     setSlots(nextSlots);
     return normalized;
-  }, []);
+  }, [cancelScheduledPersist]);
 
   const startNewSlot = useCallback(
     (slotId: SaveSlotId, payload: NewGameSlotPayload): SaveData => {
@@ -891,12 +917,13 @@ export function useGameSave() {
         [slotId]: freshSave,
       };
       slotsRef.current = nextSlots;
+      cancelScheduledPersist();
       persistSlotsNow(nextSlots);
       setSlots(nextSlots);
       setActiveSlotId(slotId);
       return freshSave;
     },
-    []
+    [cancelScheduledPersist]
   );
 
   const deleteSlot = useCallback(
@@ -906,19 +933,21 @@ export function useGameSave() {
         [slotId]: null,
       };
       slotsRef.current = nextSlots;
+      cancelScheduledPersist();
       persistSlotsNow(nextSlots);
       setSlots(nextSlots);
       if (activeSlotId === slotId) {
         setActiveSlotId(null);
       }
     },
-    [activeSlotId]
+    [activeSlotId, cancelScheduledPersist]
   );
 
   const exitToSlotMenu = useCallback(() => {
+    cancelScheduledPersist();
     persistSlotsNow(slotsRef.current);
     setActiveSlotId(null);
-  }, []);
+  }, [cancelScheduledPersist]);
 
   const wipeSave = useCallback(() => {
     if (!activeSlotId) return;
@@ -927,10 +956,11 @@ export function useGameSave() {
       [activeSlotId]: null,
     };
     slotsRef.current = nextSlots;
+    cancelScheduledPersist();
     persistSlotsNow(nextSlots);
     setSlots(nextSlots);
     setActiveSlotId(null);
-  }, [activeSlotId]);
+  }, [activeSlotId, cancelScheduledPersist]);
 
   return {
     slots,

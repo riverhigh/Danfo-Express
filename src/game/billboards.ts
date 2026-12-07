@@ -253,7 +253,35 @@ export function getAdProxiedImageSrc(imageUrl?: string): string | undefined {
   return resolved;
 }
 
+const decodedImageCache = new Map<string, HTMLImageElement>();
+const pendingImageLoads = new Map<string, Array<(img: HTMLImageElement) => void>>();
+const renderedSlideCanvasCache = new Map<string, HTMLCanvasElement>();
+const billboardTextureCache = new Map<string, THREE.CanvasTexture>();
+
+function clearBillboardRenderCaches() {
+  renderedSlideCanvasCache.clear();
+  billboardTextureCache.clear();
+}
+
+function getBillboardSlideCacheKey(
+  ad: BillboardAd,
+  w: number,
+  h: number,
+  badgeText: string
+): string {
+  return `${ad.id}|${ad.imageUrl || ''}|${ad.brandName || ''}|${ad.tagline || ''}|${ad.bgColor || ''}|${ad.accentColor || ''}|${ad.textColor || ''}|${badgeText}|${w}x${h}`;
+}
+
+function cacheDecodedImage(src: string, img: HTMLImageElement) {
+  if (decodedImageCache.size >= 64) {
+    const oldestKey = decodedImageCache.keys().next().value;
+    if (oldestKey) decodedImageCache.delete(oldestKey);
+  }
+  decodedImageCache.set(src, img);
+}
+
 function dispatchCacheReadyEvent() {
+  clearBillboardRenderCaches();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(BILLBOARD_CACHE_READY_EVENT));
     window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
@@ -375,6 +403,7 @@ function saveAdsList(storageKey: string, ads: BillboardAd[]): void {
     ad.imageUrl ? { ...ad, imageUrl: normalizeAdUrl(ad.imageUrl) } : ad
   );
   latestSavedAdsByKey.set(storageKey, normalizedAds);
+  clearBillboardRenderCaches();
 
   const hasInlineDataUrl = normalizedAds.some(
     (a) => typeof a.imageUrl === 'string' && a.imageUrl.startsWith('data:')
@@ -434,6 +463,9 @@ export function resetAllBillboardsToDefault(): void {
     localStorage.removeItem(TOLL_BILLBOARD_STORAGE_KEY);
     localStorage.removeItem(BRIDGE_WATER_BILLBOARD_STORAGE_KEY);
     adImageMemoryCache.clear();
+    decodedImageCache.clear();
+    pendingImageLoads.clear();
+    clearBillboardRenderCaches();
     void openAdsDb().then((db) => {
       if (!db) return;
       try {
@@ -539,18 +571,38 @@ export function drawAdSlideOntoCanvas(
   badgeText: string,
   onImageDrawn?: () => void
 ): void {
-  drawFallbackBillboard(ctx, ad, w, h, badgeText);
-
-  const rawUrl = ad.imageUrl?.trim();
-  if (!rawUrl || typeof Image === 'undefined') return;
-
-  const resolvedSrc = resolveBillboardImageSrc(rawUrl);
-  if (!resolvedSrc) {
-    // IndexedDB may still be hydrating; caller also listens to subscribeBillboardCacheReady
+  const cacheKey = getBillboardSlideCacheKey(ad, w, h, badgeText);
+  const cachedSlideCanvas = renderedSlideCanvasCache.get(cacheKey);
+  if (cachedSlideCanvas) {
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(cachedSlideCanvas, 0, 0, w, h);
     return;
   }
 
-  const paintImg = (img: HTMLImageElement) => {
+  const saveSlideSnapshot = () => {
+    try {
+      if (typeof document === 'undefined') return;
+      if (renderedSlideCanvasCache.size >= 48) {
+        const oldestKey = renderedSlideCanvasCache.keys().next().value;
+        if (oldestKey) renderedSlideCanvasCache.delete(oldestKey);
+      }
+      const snap = document.createElement('canvas');
+      snap.width = w;
+      snap.height = h;
+      const snapCtx = snap.getContext('2d');
+      if (snapCtx) {
+        snapCtx.drawImage(ctx.canvas, 0, 0, w, h);
+        renderedSlideCanvasCache.set(cacheKey, snap);
+      }
+    } catch {
+      // ignore snapshot failure on tainted canvas
+    }
+  };
+
+  const rawUrl = ad.imageUrl?.trim();
+  const resolvedSrc = rawUrl && typeof Image !== 'undefined' ? resolveBillboardImageSrc(rawUrl) : '';
+
+  const paintImg = (img: HTMLImageElement): boolean => {
     try {
       const grad = ctx.createLinearGradient(0, 0, w, h);
       grad.addColorStop(0, ad.bgColor || '#1e1b4b');
@@ -591,22 +643,76 @@ export function drawAdSlideOntoCanvas(
       ctx.lineWidth = Math.max(8, Math.round(Math.min(w, h) * 0.022));
       ctx.strokeRect(4, 4, w - 8, h - 8);
 
+      saveSlideSnapshot();
       onImageDrawn?.();
+      return true;
     } catch {
-      // Fallback to proxy if direct image tainted canvas
-      if (/^https?:\/\//i.test(resolvedSrc)) {
+      return false;
+    }
+  };
+
+  if (resolvedSrc) {
+    const cachedImg = decodedImageCache.get(resolvedSrc);
+    if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
+      if (paintImg(cachedImg)) {
+        return;
+      }
+    }
+  }
+
+  drawFallbackBillboard(ctx, ad, w, h, badgeText);
+
+  if (!rawUrl || typeof Image === 'undefined') {
+    saveSlideSnapshot();
+    return;
+  }
+
+  if (!resolvedSrc) {
+    // IndexedDB may still be hydrating; caller also listens to subscribeBillboardCacheReady
+    return;
+  }
+
+  const existingWaiters = pendingImageLoads.get(resolvedSrc);
+  if (existingWaiters) {
+    existingWaiters.push((img) => {
+      paintImg(img);
+    });
+    return;
+  }
+
+  const waiters: Array<(img: HTMLImageElement) => void> = [
+    (img) => {
+      if (!paintImg(img) && /^https?:\/\//i.test(resolvedSrc)) {
         loadViaProxy();
+      }
+    },
+  ];
+  pendingImageLoads.set(resolvedSrc, waiters);
+
+  let triedProxy = false;
+  const finishLoad = (img: HTMLImageElement) => {
+    cacheDecodedImage(resolvedSrc, img);
+    const list = pendingImageLoads.get(resolvedSrc);
+    pendingImageLoads.delete(resolvedSrc);
+    if (list) {
+      for (let i = 0; i < list.length; i++) {
+        list[i](img);
       }
     }
   };
 
-  let triedProxy = false;
   const loadViaProxy = () => {
-    if (triedProxy || !/^https?:\/\//i.test(resolvedSrc)) return;
+    if (triedProxy || !/^https?:\/\//i.test(resolvedSrc)) {
+      pendingImageLoads.delete(resolvedSrc);
+      return;
+    }
     triedProxy = true;
     const proxyImg = new Image();
     proxyImg.crossOrigin = 'anonymous';
-    proxyImg.onload = () => paintImg(proxyImg);
+    proxyImg.onload = () => finishLoad(proxyImg);
+    proxyImg.onerror = () => {
+      pendingImageLoads.delete(resolvedSrc);
+    };
     proxyImg.src = `/api/proxy-image?url=${encodeURIComponent(resolvedSrc)}`;
   };
 
@@ -615,15 +721,17 @@ export function drawAdSlideOntoCanvas(
     resolvedSrc.startsWith('blob:') ||
     resolvedSrc.startsWith('/');
   if (!isLocal && /^https?:\/\//i.test(resolvedSrc)) {
-    // Try direct CORS load first; if blocked or webpage link, fall back to /api/proxy-image automatically
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => paintImg(img);
+    img.onload = () => finishLoad(img);
     img.onerror = () => loadViaProxy();
     img.src = resolvedSrc;
   } else {
     const img = new Image();
-    img.onload = () => paintImg(img);
+    img.onload = () => finishLoad(img);
+    img.onerror = () => {
+      pendingImageLoads.delete(resolvedSrc);
+    };
     img.src = resolvedSrc;
   }
 }
@@ -642,6 +750,13 @@ export function createBillboardTexture(
       ? '3RD MAINLAND WATERWAY LED'
       : 'LAGOS EXPRESSWAY LED');
 
+  const cacheKey = getBillboardSlideCacheKey(ad, w, h, badgeText);
+  const cachedTex = billboardTextureCache.get(cacheKey);
+  if (cachedTex) {
+    (cachedTex as any).__isSharedCachedTex = true;
+    return cachedTex;
+  }
+
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -649,7 +764,16 @@ export function createBillboardTexture(
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  (texture as any).__isSharedCachedTex = true;
+
+  if (billboardTextureCache.size >= 40) {
+    const oldestKey = billboardTextureCache.keys().next().value;
+    if (oldestKey) billboardTextureCache.delete(oldestKey);
+  }
+  billboardTextureCache.set(cacheKey, texture);
 
   drawAdSlideOntoCanvas(ctx, ad, w, h, badgeText, () => {
     texture.needsUpdate = true;

@@ -136,6 +136,8 @@ export class RoadManager {
   private sharedBayHatchGeo: THREE.PlaneGeometry;
   private sharedBaySlabGeo: THREE.PlaneGeometry;
   private sharedBayTaperGeo: THREE.PlaneGeometry;
+  private cachedSharedGeos: Set<THREE.BufferGeometry> | null = null;
+  private cachedSharedMats: Set<THREE.Material> | null = null;
   private isNightMode: boolean = false;
 
   private currentCorridor: StreetCorridor = 'MAIN_EXPRESSWAY';
@@ -598,12 +600,19 @@ export class RoadManager {
     const maxGridZ = Math.ceil((playerZ + this.frontSpawnDist) / RoadManager.TILE_SIZE);
 
     // 1. Spawn tiles ahead & within the mirror buffer (Mainland Expressway terminates cleanly at 5380m before Lagoon)
+    const maxBuildsThisFrame = this.updateTick <= 2 ? 999 : 2;
+    let builtThisFrame = 0;
+
     for (let gz = minGridZ; gz <= maxGridZ; gz++) {
       const centerZ = gz * RoadManager.TILE_SIZE;
       if (centerZ > 5380) continue;
 
       // Always maintain Main Corridor tile (gridX = 0)
-      this.ensureTile(0, gz);
+      if (!this.tiles.has(`0:${gz}`)) {
+        if (builtThisFrame >= maxBuildsThisFrame) continue;
+        this.ensureTile(0, gz);
+        builtThisFrame++;
+      }
 
       // Spawn Right Market Side-Street tiles (-1) and Left Market Side-Street tiles (+1)
       // strictly on non-compound road land (no side-street tiles inside Motor Park, Gas Stations, Districts, or Lagoon)
@@ -641,11 +650,13 @@ export class RoadManager {
           mainSpec.type === 'ROUNDABOUT' ||
           mainSpec.type === 'EXPRESSWAY_INTERCHANGE');
 
-      if (onRightCorridor) {
+      if (onRightCorridor && !this.tiles.has(`-1:${gz}`) && builtThisFrame < maxBuildsThisFrame) {
         this.ensureTile(-1, gz);
+        builtThisFrame++;
       }
-      if (onLeftCorridor) {
+      if (onLeftCorridor && !this.tiles.has(`1:${gz}`) && builtThisFrame < maxBuildsThisFrame) {
         this.ensureTile(1, gz);
+        builtThisFrame++;
       }
     }
 
@@ -670,10 +681,10 @@ export class RoadManager {
     const activeKey = `${activeGridX}:${currentGridZ}`;
     const activeTile = this.tiles.get(activeKey) || this.tiles.get(`0:${currentGridZ}`);
 
-    // Downward Raycast check from vehicle chassis to active tile road surface (throttled on Android)
+    // Downward Raycast check from vehicle chassis to active tile road surface (throttled to reduce CPU overhead)
     let raycastHit = this.lastRaycastHit;
     if (activeTile) {
-      if (!this.isAndroid || this.updateTick % 6 === 0) {
+      if (this.updateTick % (this.isAndroid ? 6 : 4) === 0) {
         this.rayOrigin.set(playerX, 4.0, playerZ);
         this.raycaster.set(this.rayOrigin, this.downVector);
         const hits = this.raycaster.intersectObject(activeTile.roadSurfaceMesh, false);
@@ -1736,56 +1747,62 @@ export class RoadManager {
       this.trafficLights.removeJunction(tile.key);
     }
 
-    const sharedGeos = new Set<THREE.BufferGeometry>([
-      this.sharedLampPoolGeo,
-      this.sharedSideLampPoolGeo,
-      this.sharedLampHaloGeo,
-      this.sharedLampPoleGeo,
-      this.sharedLampArmGeo,
-      this.sharedLampBulbGeo,
-      this.sharedExpresswayPlaneGeo,
-      this.sharedSideStreetPlaneGeo,
-      this.sharedCrossApronGeo,
-      this.sharedRampApronGeo,
-      this.sharedZebraGeo,
-      this.sharedBayHatchGeo,
-      this.sharedBaySlabGeo,
-      this.sharedBayTaperGeo,
-    ]);
-    const sharedMats = new Set<THREE.Material>([
-      this.sharedAsphaltMat,
-      this.sharedSideStreetMat,
-      this.sharedGutterWallMat,
-      this.sharedGutterWaterMat,
-      this.sharedRustedZincMat,
-      this.sharedWeatheredWallMat,
-      this.sharedWoodTableMat,
-      this.sharedConcreteDividerMat,
-      this.sharedEmberMat,
-      this.sharedGrillMetalMat,
-      this.sharedLampPoleMat,
-      this.sharedLampGlowMat,
-      this.sharedLampPoolMat,
-      this.sharedYellowBasicMat,
-      this.sharedWhiteBasicMat,
-      this.sharedGreenMMMat,
-      this.sharedCyanMMMat,
-      this.sharedClockGlowMat,
-      this.sharedDarkSteelMat,
-      this.sharedCanopyGlassMat,
-      this.sharedWindscreenGlassMat,
-      this.sharedYellowAccentMat,
-      this.sharedGrassIslandMat,
-      this.sharedClockTowerMat,
-      this.sharedSpireGoldMat,
-      this.sharedFlagGreenMat,
-      this.sharedRedTruckMat,
-      this.sharedTrailerMat,
-      this.sharedBlueCarMat,
-      this.sharedSkinBrownMat,
-      ...this.sharedTarpMats,
-      ...this.sharedAbegShopMats,
-    ]);
+    if (!this.cachedSharedGeos) {
+      this.cachedSharedGeos = new Set<THREE.BufferGeometry>([
+        this.sharedLampPoolGeo,
+        this.sharedSideLampPoolGeo,
+        this.sharedLampHaloGeo,
+        this.sharedLampPoleGeo,
+        this.sharedLampArmGeo,
+        this.sharedLampBulbGeo,
+        this.sharedExpresswayPlaneGeo,
+        this.sharedSideStreetPlaneGeo,
+        this.sharedCrossApronGeo,
+        this.sharedRampApronGeo,
+        this.sharedZebraGeo,
+        this.sharedBayHatchGeo,
+        this.sharedBaySlabGeo,
+        this.sharedBayTaperGeo,
+      ]);
+    }
+    if (!this.cachedSharedMats) {
+      this.cachedSharedMats = new Set<THREE.Material>([
+        this.sharedAsphaltMat,
+        this.sharedSideStreetMat,
+        this.sharedGutterWallMat,
+        this.sharedGutterWaterMat,
+        this.sharedRustedZincMat,
+        this.sharedWeatheredWallMat,
+        this.sharedWoodTableMat,
+        this.sharedConcreteDividerMat,
+        this.sharedEmberMat,
+        this.sharedGrillMetalMat,
+        this.sharedLampPoleMat,
+        this.sharedLampGlowMat,
+        this.sharedLampPoolMat,
+        this.sharedYellowBasicMat,
+        this.sharedWhiteBasicMat,
+        this.sharedGreenMMMat,
+        this.sharedCyanMMMat,
+        this.sharedClockGlowMat,
+        this.sharedDarkSteelMat,
+        this.sharedCanopyGlassMat,
+        this.sharedWindscreenGlassMat,
+        this.sharedYellowAccentMat,
+        this.sharedGrassIslandMat,
+        this.sharedClockTowerMat,
+        this.sharedSpireGoldMat,
+        this.sharedFlagGreenMat,
+        this.sharedRedTruckMat,
+        this.sharedTrailerMat,
+        this.sharedBlueCarMat,
+        this.sharedSkinBrownMat,
+        ...this.sharedTarpMats,
+        ...this.sharedAbegShopMats,
+      ]);
+    }
+    const sharedGeos = this.cachedSharedGeos;
+    const sharedMats = this.cachedSharedMats;
     const cachedTextures = new Set<THREE.Texture>(this.textureCache.values());
 
     tile.group.traverse((obj: any) => {
