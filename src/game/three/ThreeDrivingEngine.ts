@@ -77,6 +77,7 @@ import {
   NAHCO_EXPORT_TERMINAL,
 } from '../economyData';
 import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
+import { buildCmsCathedralMarina, CmsCathedralBuildResult } from './CmsCathedral';
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -932,6 +933,7 @@ export class ThreeDrivingEngine {
     kind?: SmallStreetSpotKind;
   }> = [];
   private envMapTarget: THREE.WebGLRenderTarget | null = null;
+  private cmsCathedral: CmsCathedralBuildResult | null = null;
   private oshodiMarketTraffic: Array<{
     group: THREE.Group;
     speed: number;
@@ -1614,6 +1616,12 @@ export class ThreeDrivingEngine {
       // Marina / Broad St / TBS / Onikan / Sandgrouse / Sura East Loop (z = 5675..6382, x = 120..166)
       if (x >= 120.0 && x <= 166.0 && z >= 5675 && z <= 6382) {
         return 0.03;
+      }
+      // Cathedral Church of Christ (CMS Marina) Terracotta Forecourt & Sidewalk (x = 166..212, z = 5844..5938)
+      if (x >= 166.0 && x <= 212.0 && z >= 5844 && z <= 5938) {
+        if (x <= 169.5) return 0.14;
+        if (x >= 175.5 && x <= 210.5 && z >= 5865 && z <= 5928) return 0.44;
+        return 0.24;
       }
       // Falomo Canal Arched Bridge (z = 5738..5818)
       if (x >= 73.5 && x <= 104.0 && z > 5738 && z <= 5818) {
@@ -3976,6 +3984,7 @@ export class ThreeDrivingEngine {
         this.bridgeBillboardWhiteLights[i].intensity = 0;
       }
     }
+    this.cmsCathedral?.setNightMode(isNight);
   }
 
   private updateSkyCelestials(worldMinutes?: number) {
@@ -4031,6 +4040,7 @@ export class ThreeDrivingEngine {
         baseCam.z + this.celestialMoonDir.z * orbitDist
       );
     }
+    this.cmsCathedral?.syncClocks(mins);
   }
 
   private applyAtmosphereColors(isNight: boolean, rainIntensity: number) {
@@ -7180,25 +7190,25 @@ export class ThreeDrivingEngine {
       tmb.add(b);
     });
 
-    // Eko Hotel & Suites Iconic Illuminated Tower on Victoria Island (+X side at x = 145, z = 5860)
+    // Eko Hotel & Suites Iconic Illuminated Tower on Victoria Island (+X side at x = 124, z = 6618, cleanly south of VI Garage & north of Bar Beach!)
     const ekoTex = createBuildingFacadeTexture('EKO HOTEL & SUITES • VICTORIA ISLAND', '#0f766e');
     const ekoTower = new THREE.Mesh(
       new THREE.BoxGeometry(22, 34, 48),
       new THREE.MeshStandardMaterial({ map: ekoTex, roughness: 0.45 })
     );
-    ekoTower.position.set(145, 17, 5860);
+    ekoTower.position.set(124, 17, 6618);
     tmb.add(ekoTower);
 
     const ekoBannerTex = createSignboardTexture(
       '🏨 EKO HOTEL & SUITES • VICTORIA ISLAND',
-      'FALOMO • ADETOKUNBO ADEMOLA BOULEVARD • ISLAND HUB',
+      'ADETOKUNBO ADEMOLA • KURAMO WATERS • ISLAND HUB',
       '#047857'
     );
     const ekoBanner = new THREE.Mesh(
       new THREE.BoxGeometry(0.4, 3.2, 24),
       new THREE.MeshStandardMaterial({ map: ekoBannerTex, roughness: 0.3 })
     );
-    ekoBanner.position.set(133.7, 7.5, 5860);
+    ekoBanner.position.set(112.7, 7.5, 6618);
     tmb.add(ekoBanner);
 
     // Coastal Island Palm Trees along VI, Lekki, Ajah, Sangotedo & Epe Curbs (Instanced!)
@@ -7424,6 +7434,15 @@ export class ThreeDrivingEngine {
 
     // 🐊 LUFASO PARK (SANGOTEDO) — CROCODILES, MONKEYS, HORSES & HANGOUTS (z = 10260..10640)
     this.setupLufasoParkSangotedo(tmb);
+
+    // ⛪ CATHEDRAL CHURCH OF CHRIST (CMS), MARINA LAGOS ISLAND (z = 5844..5940, East Marina beside CMS Bus Stop)
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 4);
+    this.cmsCathedral = buildCmsCathedralMarina(maxAniso);
+    tmb.add(this.cmsCathedral.group);
+    this.cmsCathedral.lampPositions.forEach((lp) => {
+      this.staticStreetLampPositions.push(lp);
+    });
+    this.cmsCathedral.setNightMode(this.isNightMode);
 
     this.scene.add(tmb);
     this.thirdMainlandGroup = tmb;
@@ -22884,11 +22903,27 @@ export class ThreeDrivingEngine {
           }
         }
 
-        // Unrestricted Lagos-wide free roam bounds (including Atlantic Beach shorelines & Lufaso Park East reserve)
+        // Cathedral Church of Christ (CMS Marina) masonry wall containment so player explores terracotta forecourt cleanly
+        if (this.driverWalkPos.z >= 5866 && this.driverWalkPos.z <= 5926 && this.driverWalkPos.x >= 176.2 && this.driverWalkPos.x <= 211.0) {
+          const dLeft = Math.abs(this.driverWalkPos.x - 176.2);
+          const dTop = Math.abs(this.driverWalkPos.z - 5866.0);
+          const dBot = Math.abs(this.driverWalkPos.z - 5926.0);
+          if (dLeft <= dTop && dLeft <= dBot) {
+            this.driverWalkPos.x = 176.2;
+          } else if (dTop <= dBot) {
+            this.driverWalkPos.z = 5866.0;
+          } else {
+            this.driverWalkPos.z = 5926.0;
+          }
+        }
+
+        // Unrestricted Lagos-wide free roam bounds (including Atlantic Beach shorelines, CMS Cathedral Court & Lufaso Park East reserve)
         const onBeachLat =
           (this.driverWalkPos.z >= 6540 && this.driverWalkPos.z <= 8930) ||
           (this.driverWalkPos.z >= 10250 && this.driverWalkPos.z <= 10650);
-        const maxWalkX = onBeachLat ? 224.5 : 176;
+        const onCmsCathedralCourt =
+          this.driverWalkPos.z >= 5844 && this.driverWalkPos.z <= 5938;
+        const maxWalkX = onBeachLat ? 224.5 : onCmsCathedralCourt ? 206.0 : 176;
         this.driverWalkPos.x = Math.max(-162, Math.min(maxWalkX, this.driverWalkPos.x));
         this.driverWalkPos.z = Math.max(-22, Math.min(11600, this.driverWalkPos.z));
       } else {
@@ -30552,6 +30587,14 @@ export class ThreeDrivingEngine {
     this.spawnedRusticDanfoGroup = null;
     this.thirdMainlandGroup = null;
     this.thirdMainlandWaterTex = null;
+    if (this.cmsCathedral) {
+      for (const tex of this.cmsCathedral.disposableTextures) {
+        try {
+          tex.dispose();
+        } catch {}
+      }
+      this.cmsCathedral = null;
+    }
     this.bridgeMedianLightBulbMat = null;
     this.makokoLanternMat = null;
     this.lastmaPursuitCar = null;

@@ -689,6 +689,21 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fillRect(portBox.x, portBox.y, portBox.w, portBox.h);
       ctx.strokeRect(portBox.x, portBox.y, portBox.w, portBox.h);
 
+      // Cathedral Church of Christ (CMS Marina) Gothic Landmark Footprint (East Marina z = 5846..5940)
+      const cmsChurchBox = toBox(167, 5846, 212, 5940);
+      ctx.fillStyle = 'rgba(74, 97, 116, 0.72)';
+      ctx.strokeStyle = '#F2F5F8';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(cmsChurchBox.x, cmsChurchBox.y, cmsChurchBox.w, cmsChurchBox.h);
+      ctx.strokeRect(cmsChurchBox.x, cmsChurchBox.y, cmsChurchBox.w, cmsChurchBox.h);
+      if (camera.zoom >= 0.32) {
+        const cmsLabel = toScreen(189, 5895);
+        ctx.fillStyle = '#F2F5F8';
+        ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('⛪ CMS Cathedral', cmsLabel.x, cmsLabel.y + 3);
+      }
+
       // 4. Small Street Districts (Grey Urban Backstreets from smallStreets.ts)
       SMALL_STREET_DISTRICTS.forEach((d) => {
         d.rects.forEach((r) => {

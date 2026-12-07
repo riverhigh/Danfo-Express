@@ -669,6 +669,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   } | null>(null);
   const waybillOfferedStopsRef = useRef<Set<string>>(new Set());
   const terminalNotifiedRef = useRef<boolean>(false);
+  const cmsCathedralNoticeRef = useRef<boolean>(false);
   const collisionDamageCooldownRef = useRef<number>(0);
   const smokeWarnedRef = useRef<boolean>(false);
   const worldMinutesRef = useRef<number>(gameState.worldMinutes ?? 480);
@@ -1519,6 +1520,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       pendingBootCargoRef.current = null;
       setBootCargoPrompt(null);
       terminalNotifiedRef.current = false;
+      cmsCathedralNoticeRef.current = false;
       smokeWarnedRef.current = (simRef.current.health ?? 100) <= 30;
       activeCheckpointBribeRef.current = false;
       setActiveCheckpointBribe(null);
@@ -7246,6 +7248,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               break;
             }
           }
+        }
+
+        // CMS Marina Cathedral Sunday Rush / Hold-Up street callout (once per shift)
+        if (
+          !currentGameState.tutorialSafehouse?.active &&
+          !cmsCathedralNoticeRef.current &&
+          livePlayerX >= 118 &&
+          livePlayerZ >= 5820 &&
+          livePlayerZ <= 5945
+        ) {
+          cmsCathedralNoticeRef.current = true;
+          const wrappedMinNow = ((Math.floor(worldMinutesRef.current) % 1440) + 1440) % 1440;
+          const isMorningService = wrappedMinNow >= 450 && wrappedMinNow <= 720;
+          addFeedMessageRef.current(
+            isMorningService
+              ? '⛪ CATHEDRAL CHURCH OF CHRIST (CMS): Morning service rush along Marina! Mind churchgoers by the terracotta courtyard and pull into CMS Bus Stop!'
+              : '⛪ CATHEDRAL CHURCH OF CHRIST (CMS): Passing historic CMS Marina Cathedral — check the 4-sided Gothic clock tower synced to Lagos time!'
+          );
         }
 
         if (engineRef.current) {

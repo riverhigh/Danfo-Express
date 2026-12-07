@@ -1794,8 +1794,8 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
   {
     id: 'j-19',
     uid: 'bustop-20-costain-cms',
-    name: 'CMS Marina Waterfront Terminal',
-    landmark: 'CMS Marina Jetty, Lagos Lagoon & Broad Street Skyscrapers (Island)',
+    name: 'CMS / Marina Cathedral',
+    landmark: 'Cathedral Church of Christ (CMS), Marina Jetty & Broad Street Skyscrapers (Island)',
     distanceMarkerMeters: 5830,
     xOffsetMeters: 150,
     isOffCorridor: true,
