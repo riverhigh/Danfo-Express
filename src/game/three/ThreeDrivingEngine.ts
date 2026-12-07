@@ -33,7 +33,6 @@ import {
   getCustomBillboards,
   getTollGateBillboards,
   getBridgeWaterBillboards,
-  createBillboardTexture,
   getAllAdCarouselSlides,
   drawAdSlideOntoCanvas,
   subscribeBillboardCacheReady,
@@ -222,6 +221,8 @@ export class ThreeDrivingEngine {
   private rearMirrorScratchCanvas: HTMLCanvasElement | null = null;
   private rearMirrorScratchCtx: CanvasRenderingContext2D | null = null;
   private rearMirrorImageData: ImageData | null = null;
+  private rearMirrorReadbackDisabled: boolean = false;
+  private rearMirrorSlowStrikeCount: number = 0;
   private miniMapZoomFactor: number = 1;
   private _tmpColorA: THREE.Color = new THREE.Color();
   private _tmpColorB: THREE.Color = new THREE.Color();
@@ -466,6 +467,8 @@ export class ThreeDrivingEngine {
   };
   private readonly onWebglContextRestored = () => {
     this.isContextLost = false;
+    this.rearMirrorReadbackDisabled = false;
+    this.rearMirrorSlowStrikeCount = 0;
     try {
       this.rearMirrorTarget?.dispose();
       this.rearMirrorTarget = null;
@@ -559,13 +562,23 @@ export class ThreeDrivingEngine {
   private junctionMeshes: { group: THREE.Group; junction: JunctionStop; passengers: THREE.Group[] }[] = [];
   private junctionMeshMap: Map<string, { group: THREE.Group; junction: JunctionStop; passengers: THREE.Group[] }> = new Map();
   private gasStationMeshes: THREE.Group[] = [];
-  private billboardMeshes: { group: THREE.Group; ad: BillboardAd; boardMat?: THREE.MeshStandardMaterial }[] = [];
+  private billboardMeshes: {
+    group: THREE.Group;
+    ad: BillboardAd;
+    boardMat?: THREE.MeshStandardMaterial;
+    texCanvas?: HTMLCanvasElement;
+    texCtx?: CanvasRenderingContext2D;
+    tex?: THREE.CanvasTexture;
+  }[] = [];
   private bridgeWaterBillboardMeshes: {
     group: THREE.Group;
     ad: BillboardAd;
     boardMat: THREE.MeshStandardMaterial;
     neonMats: THREE.MeshStandardMaterial[];
     bulbMats: THREE.MeshBasicMaterial[];
+    texCanvas: HTMLCanvasElement;
+    texCtx: CanvasRenderingContext2D;
+    tex: THREE.CanvasTexture;
   }[] = [];
   private bridgeWaterWhiteLedMat: THREE.MeshStandardMaterial | null = null;
   private bridgeBillboardWhitePoolMesh: THREE.InstancedMesh | null = null;
@@ -574,8 +587,15 @@ export class ThreeDrivingEngine {
   private bridgeBillboardWhitePositions: Array<{ x: number; y: number; z: number }> = [];
   private tollGateBillboardMeshes: {
     screenMats: THREE.MeshStandardMaterial[];
+    plaza2ScreenMats: THREE.MeshStandardMaterial[];
     neonRimMats: THREE.MeshStandardMaterial[];
     lightBulbMats: THREE.MeshBasicMaterial[];
+    texCanvas: HTMLCanvasElement;
+    texCtx: CanvasRenderingContext2D;
+    tex: THREE.CanvasTexture;
+    tex2Canvas?: HTMLCanvasElement;
+    tex2Ctx?: CanvasRenderingContext2D;
+    tex2?: THREE.CanvasTexture;
   } | null = null;
   private activeCrimeBeaconGroup: THREE.Group | null = null;
   private activeCrimeBeaconTarget: {
@@ -6211,16 +6231,12 @@ export class ThreeDrivingEngine {
       housing.position.set(0, boardCenterY, 0);
       bGroup.add(housing);
 
-      const tex = createBillboardTexture(ad, {
-        width: 1024,
-        height: 720,
-        badgeText: '3RD MAINLAND WATERWAY LED',
-      });
+      const ownedBw = this.createOwnedBillboardTexture(ad, '3RD MAINLAND WATERWAY LED');
       const bwLightsOn = ad.showLights !== false;
       const boardMat = new THREE.MeshStandardMaterial({
-        map: tex,
+        map: ownedBw.tex,
         emissive: 0xffffff,
-        emissiveMap: tex,
+        emissiveMap: ownedBw.tex,
         emissiveIntensity: bwLightsOn ? 0.85 : 0.08,
         roughness: 0.16,
       });
@@ -6263,6 +6279,9 @@ export class ThreeDrivingEngine {
         boardMat,
         neonMats: [],
         bulbMats: [bBulbMat],
+        texCanvas: ownedBw.canvas,
+        texCtx: ownedBw.ctx,
+        tex: ownedBw.tex,
       });
     });
 
@@ -6359,11 +6378,8 @@ export class ThreeDrivingEngine {
       distanceMarkerMeters: 7350,
       showLights: true,
     };
-    const tollTex = createBillboardTexture(firstTollAd, {
-      width: 1024,
-      height: 720,
-      badgeText: 'LEKKI TOLL PLAZA SKYBOARD',
-    });
+    const ownedToll1 = this.createOwnedBillboardTexture(firstTollAd, 'LEKKI TOLL PLAZA SKYBOARD');
+    const tollTex = ownedToll1.tex;
     const lightsOn = firstTollAd.showLights !== false;
     const tollCenterPillarBase = new THREE.Mesh(
       new THREE.BoxGeometry(1.75, 10.6, 6.8),
@@ -6450,8 +6466,12 @@ export class ThreeDrivingEngine {
 
     this.tollGateBillboardMeshes = {
       screenMats,
+      plaza2ScreenMats: [],
       neonRimMats,
       lightBulbMats,
+      texCanvas: ownedToll1.canvas,
+      texCtx: ownedToll1.ctx,
+      tex: ownedToll1.tex,
     };
 
     // Iconic VI, Lekki & Chevron Commercial Towers flanking East Side of Island Expressway
@@ -6635,12 +6655,12 @@ export class ThreeDrivingEngine {
     tmb.add(toll2PillarBase, toll2Crown);
 
     const shpellSlideAd = tollAds.find((a) => a.id === 'toll-ad-shpell') || firstTollAd;
-    const toll2InitTex = createBillboardTexture(shpellSlideAd, {
-      width: 1024,
-      height: 720,
-      badgeText: 'CHEVRON–AJAH 2ND TOLL SKYBOARD',
-    });
+    const ownedToll2 = this.createOwnedBillboardTexture(shpellSlideAd, 'CHEVRON–AJAH 2ND TOLL SKYBOARD');
+    const toll2InitTex = ownedToll2.tex;
     if (this.tollGateBillboardMeshes) {
+      this.tollGateBillboardMeshes.tex2Canvas = ownedToll2.canvas;
+      this.tollGateBillboardMeshes.tex2Ctx = ownedToll2.ctx;
+      this.tollGateBillboardMeshes.tex2 = ownedToll2.tex;
       [-0.82, 0.82].forEach((dzFace) => {
         const sMat = new THREE.MeshStandardMaterial({
           map: toll2InitTex,
@@ -6649,7 +6669,7 @@ export class ThreeDrivingEngine {
           emissiveIntensity: lightsOn ? 0.85 : 0.08,
           roughness: 0.16,
         });
-        this.tollGateBillboardMeshes!.screenMats.push(sMat);
+        this.tollGateBillboardMeshes!.plaza2ScreenMats.push(sMat);
         const screen = new THREE.Mesh(new THREE.PlaneGeometry(26.4, 14.8), sMat);
         screen.position.set(88.0, 17.6, 9235 + dzFace);
         if (dzFace < 0) screen.rotation.y = Math.PI;
@@ -13671,6 +13691,28 @@ export class ThreeDrivingEngine {
     };
   }
 
+  private createOwnedBillboardTexture(
+    ad: BillboardAd,
+    badgeText: string
+  ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture } {
+    const w = this.isAndroid || this.isSoftwareGl ? 512 : 1024;
+    const h = this.isAndroid || this.isSoftwareGl ? 360 : 720;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    drawAdSlideOntoCanvas(ctx, ad, w, h, badgeText, () => {
+      tex.needsUpdate = true;
+    });
+    tex.needsUpdate = true;
+    return { canvas, ctx, tex };
+  }
+
   /**
    * Builds 3D Highway Overhead Gantries & Large Billboards for Brands & Custom Owner Ads
    */
@@ -13699,16 +13741,12 @@ export class ThreeDrivingEngine {
       group.add(truss);
 
       // Large Tall High-Impact Illuminated Billboard LED Board (26.5m x 15.4m so My Ads images show full-height without cropping)
-      const billboardTex = createBillboardTexture(ad, {
-        width: 1024,
-        height: 720,
-        badgeText: 'LAGOS EXPRESSWAY SKYBOARD',
-      });
+      const owned = this.createOwnedBillboardTexture(ad, 'LAGOS EXPRESSWAY SKYBOARD');
       const boardGeo = new THREE.BoxGeometry(26.5, 15.4, 0.48);
       const boardMat = new THREE.MeshStandardMaterial({
-        map: billboardTex,
+        map: owned.tex,
         emissive: 0xffffff,
-        emissiveMap: billboardTex,
+        emissiveMap: owned.tex,
         emissiveIntensity: 0.48,
         roughness: 0.18,
       });
@@ -13717,40 +13755,66 @@ export class ThreeDrivingEngine {
       group.add(board);
 
       this.scene.add(group);
-      this.billboardMeshes.push({ group, ad, boardMat });
+      this.billboardMeshes.push({
+        group,
+        ad,
+        boardMat,
+        texCanvas: owned.canvas,
+        texCtx: owned.ctx,
+        tex: owned.tex,
+      });
     });
   }
 
   private applyTollGateAdSlide(slideIndex: number) {
-    if (!this.tollGateBillboardMeshes) return;
+    const tg = this.tollGateBillboardMeshes;
+    if (!tg) return;
     const tollAds = getTollGateBillboards();
     if (!tollAds.length) return;
     const ad = tollAds[slideIndex % tollAds.length];
-    const tex = createBillboardTexture(ad, {
-      width: 1024,
-      height: 720,
-      badgeText: 'LEKKI TOLL PLAZA SKYBOARD',
-    });
+    drawAdSlideOntoCanvas(
+      tg.texCtx,
+      ad,
+      tg.texCanvas.width,
+      tg.texCanvas.height,
+      'LEKKI TOLL PLAZA SKYBOARD',
+      () => {
+        tg.tex.needsUpdate = true;
+      }
+    );
+    tg.tex.needsUpdate = true;
+
     const lightsOn = ad.showLights !== false;
     this._tmpColorA.set(ad.accentColor || '#facc15');
-    for (const mat of this.tollGateBillboardMeshes.screenMats) {
-      const prevMap = mat.map;
-      mat.map = tex;
-      mat.emissiveMap = tex;
+    for (const mat of tg.screenMats) {
       mat.emissiveIntensity = lightsOn ? (this.isNightMode ? 1.1 : 0.82) : 0.08;
-      mat.needsUpdate = true;
-      if (prevMap && prevMap !== tex && !isSharedCachedTexture(prevMap)) {
-        try {
-          prevMap.dispose();
-        } catch {}
+    }
+
+    if (tg.tex2Ctx && tg.tex2Canvas && tg.tex2) {
+      const ad2 = tollAds[(slideIndex + (tollAds.length > 1 ? 1 : 0)) % tollAds.length];
+      drawAdSlideOntoCanvas(
+        tg.tex2Ctx,
+        ad2,
+        tg.tex2Canvas.width,
+        tg.tex2Canvas.height,
+        'CHEVRON–AJAH 2ND TOLL SKYBOARD',
+        () => {
+          tg.tex2!.needsUpdate = true;
+        }
+      );
+      tg.tex2.needsUpdate = true;
+      const lightsOn2 = ad2.showLights !== false;
+      for (const mat of tg.plaza2ScreenMats) {
+        mat.emissiveIntensity = lightsOn2 ? (this.isNightMode ? 1.1 : 0.85) : 0.08;
       }
     }
-    for (const rMat of this.tollGateBillboardMeshes.neonRimMats) {
+
+    for (const rMat of tg.neonRimMats) {
       rMat.color.copy(this._tmpColorA);
       rMat.emissive.copy(this._tmpColorA);
       rMat.emissiveIntensity = lightsOn ? (this.isNightMode ? 3.2 : 2.4) : 0.1;
     }
-    for (const bMat of this.tollGateBillboardMeshes.lightBulbMats) {
+    for (const bMat of tg.lightBulbMats) {
       bMat.color.setHex(lightsOn ? 0xfef08a : 0x334155);
     }
   }
@@ -13767,25 +13831,22 @@ export class ThreeDrivingEngine {
       this.billboardMeshes.forEach((bMesh, idx) => {
         const adIdx = (idx + this.highwayAdCycleOffset) % highwayAds.length;
         const nextAd = highwayAds[adIdx];
-        if (!nextAd || !bMesh.boardMat) return;
+        if (!nextAd || !bMesh.boardMat || !bMesh.texCtx || !bMesh.texCanvas || !bMesh.tex) return;
         bMesh.ad = nextAd;
         if (idx < highwayAds.length && Number.isFinite(highwayAds[idx].distanceMarkerMeters)) {
           bMesh.group.position.z = highwayAds[idx].distanceMarkerMeters;
         }
-        const nextTex = createBillboardTexture(nextAd, {
-          width: 1024,
-          height: 720,
-          badgeText: 'LAGOS EXPRESSWAY SKYBOARD',
-        });
-        const prevMap = bMesh.boardMat.map;
-        bMesh.boardMat.map = nextTex;
-        bMesh.boardMat.emissiveMap = nextTex;
-        bMesh.boardMat.needsUpdate = true;
-        if (prevMap && prevMap !== nextTex && !isSharedCachedTexture(prevMap)) {
-          try {
-            prevMap.dispose();
-          } catch {}
-        }
+        drawAdSlideOntoCanvas(
+          bMesh.texCtx,
+          nextAd,
+          bMesh.texCanvas.width,
+          bMesh.texCanvas.height,
+          'LAGOS EXPRESSWAY SKYBOARD',
+          () => {
+            bMesh.tex!.needsUpdate = true;
+          }
+        );
+        bMesh.tex.needsUpdate = true;
       });
     }
 
@@ -13798,22 +13859,19 @@ export class ThreeDrivingEngine {
         if (idx < bridgeWaterAds.length && Number.isFinite(nextAd.distanceMarkerMeters)) {
           bwMesh.group.position.z = nextAd.distanceMarkerMeters;
         }
-        const nextTex = createBillboardTexture(nextAd, {
-          width: 1024,
-          height: 720,
-          badgeText: '3RD MAINLAND WATERWAY LED',
-        });
+        drawAdSlideOntoCanvas(
+          bwMesh.texCtx,
+          nextAd,
+          bwMesh.texCanvas.width,
+          bwMesh.texCanvas.height,
+          '3RD MAINLAND WATERWAY LED',
+          () => {
+            bwMesh.tex.needsUpdate = true;
+          }
+        );
+        bwMesh.tex.needsUpdate = true;
         const lightsOn = nextAd.showLights !== false;
-        const prevMap = bwMesh.boardMat.map;
-        bwMesh.boardMat.map = nextTex;
-        bwMesh.boardMat.emissiveMap = nextTex;
         bwMesh.boardMat.emissiveIntensity = lightsOn ? (this.isNightMode ? 0.95 : 0.72) : 0.08;
-        bwMesh.boardMat.needsUpdate = true;
-        if (prevMap && prevMap !== nextTex && !isSharedCachedTexture(prevMap)) {
-          try {
-            prevMap.dispose();
-          } catch {}
-        }
         this._tmpColorA.set(nextAd.accentColor || '#facc15');
         bwMesh.neonMats.forEach((nm) => {
           nm.color.copy(this._tmpColorA);
@@ -22735,22 +22793,19 @@ export class ThreeDrivingEngine {
           this.highwayAdCycleOffset = (this.highwayAdCycleOffset + 1) % highwayAds.length;
           this.billboardMeshes.forEach((bMesh, idx) => {
             const nextAd = highwayAds[(idx + this.highwayAdCycleOffset) % highwayAds.length];
-            if (!nextAd || !bMesh.boardMat) return;
+            if (!nextAd || !bMesh.boardMat || !bMesh.texCtx || !bMesh.texCanvas || !bMesh.tex) return;
             bMesh.ad = nextAd;
-            const nextTex = createBillboardTexture(nextAd, {
-              width: 1024,
-              height: 720,
-              badgeText: 'LAGOS EXPRESSWAY SKYBOARD',
-            });
-            const prevMap = bMesh.boardMat.map;
-            bMesh.boardMat.map = nextTex;
-            bMesh.boardMat.emissiveMap = nextTex;
-            bMesh.boardMat.needsUpdate = true;
-            if (prevMap && prevMap !== nextTex && !isSharedCachedTexture(prevMap)) {
-              try {
-                prevMap.dispose();
-              } catch {}
-            }
+            drawAdSlideOntoCanvas(
+              bMesh.texCtx,
+              nextAd,
+              bMesh.texCanvas.width,
+              bMesh.texCanvas.height,
+              'LAGOS EXPRESSWAY SKYBOARD',
+              () => {
+                bMesh.tex!.needsUpdate = true;
+              }
+            );
+            bMesh.tex.needsUpdate = true;
           });
         }
       }
@@ -23975,14 +24030,17 @@ export class ThreeDrivingEngine {
 
     if (
       canRenderMirrorWebGL &&
+      !this.rearMirrorReadbackDisabled &&
       this.rearMirrorCanvas &&
       this.rearMirrorCanvas.isConnected &&
+      this.rearMirrorCanvas.offsetParent !== null &&
       this.rearMirrorCanvas.clientWidth > 0
     ) {
-      const rearCadence = this.isAndroid || this.isSoftwareGl ? 10 : 5;
+      const baseCadence = this.isAndroid || this.isSoftwareGl ? 15 : 8;
+      const rearCadence = Math.abs(speedKmH) < 1.0 ? 24 : baseCadence;
       if (this.mirrorRenderTick % rearCadence === 0) {
-        const rmW = 256;
-        const rmH = 76;
+        const rmW = 192;
+        const rmH = 58;
 
         if (!this.rearMirrorTarget) {
           this.rearMirrorTarget = new THREE.WebGLRenderTarget(rmW, rmH, {
@@ -24018,6 +24076,7 @@ export class ThreeDrivingEngine {
         this.rearMirrorCamera.up.set(0, 1, 0);
         this.rearMirrorCamera.lookAt(this._tmpVecB);
 
+        const tReadStart = performance.now();
         try {
           const prevTarget = this.renderer.getRenderTarget();
           this.renderer.setRenderTarget(this.rearMirrorTarget);
@@ -24055,7 +24114,27 @@ export class ThreeDrivingEngine {
           }
           this.renderer.setRenderTarget(prevTarget);
           this.renderer.setViewport(0, 0, fullW, fullH);
+          const readElapsed = performance.now() - tReadStart;
+          if (readElapsed > 22) {
+            this.rearMirrorSlowStrikeCount++;
+            if (this.rearMirrorSlowStrikeCount >= 5) {
+              this.rearMirrorReadbackDisabled = true;
+              try {
+                this.rearMirrorTarget?.dispose();
+              } catch {}
+              this.rearMirrorTarget = null;
+              this.rearMirrorPixelBuf = null;
+            }
+          } else if (this.rearMirrorSlowStrikeCount > 0) {
+            this.rearMirrorSlowStrikeCount--;
+          }
         } catch {
+          this.rearMirrorReadbackDisabled = true;
+          try {
+            this.rearMirrorTarget?.dispose();
+          } catch {}
+          this.rearMirrorTarget = null;
+          this.rearMirrorPixelBuf = null;
           try {
             this.renderer.setRenderTarget(null);
             this.renderer.setViewport(0, 0, fullW, fullH);
@@ -28196,6 +28275,8 @@ export class ThreeDrivingEngine {
 
     if (this.outDriveDropoffCar) {
       this.scene.remove(this.outDriveDropoffCar);
+      this.disposeObjectSubtree(this.outDriveDropoffCar);
+      this.outDriveDropoffCar = null;
     }
     const colors = ['#e2e8f0', '#94a3b8', '#1e293b', '#1d4ed8', '#b91c1c', '#ca8a04'];
     const pick = colors[Math.floor(Math.random() * colors.length)];
@@ -28285,6 +28366,34 @@ export class ThreeDrivingEngine {
     };
   }
 
+  private disposeObjectSubtree(root: THREE.Object3D) {
+    try {
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
+      root.traverse((obj: any) => {
+        if (obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite) {
+          if (obj.geometry && !disposedGeos.has(obj.geometry) && !isSharedHumanResource(obj.geometry)) {
+            disposedGeos.add(obj.geometry);
+            obj.geometry.dispose?.();
+          }
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m && !disposedMats.has(m) && !isSharedHumanResource(m)) {
+              disposedMats.add(m);
+              if (m.map && !isSharedCachedTexture(m.map)) {
+                m.map.dispose?.();
+              }
+              if (m.emissiveMap && !isSharedCachedTexture(m.emissiveMap)) {
+                m.emissiveMap.dispose?.();
+              }
+              m.dispose?.();
+            }
+          }
+        }
+      });
+    } catch {}
+  }
+
   private buildRemoteVehicleMesh(busId: string, colorHex: string, playerName: string): THREE.Group {
     const parsedColor = parseInt(colorHex.replace('#', ''), 16);
     const safeColor = Number.isFinite(parsedColor) ? parsedColor : 0xfacc15;
@@ -28372,7 +28481,12 @@ export class ThreeDrivingEngine {
       if (!entry || entry.busId !== p.busId) {
         if (entry) {
           this.scene.remove(entry.group);
+          this.disposeObjectSubtree(entry.group);
           entry.labelTex.dispose();
+          try {
+            entry.labelCanvas.width = 0;
+            entry.labelCanvas.height = 0;
+          } catch {}
         }
 
         const group = new THREE.Group();
@@ -28445,17 +28559,12 @@ export class ThreeDrivingEngine {
     for (const [pid, entry] of this.remotePlayersMap.entries()) {
       if (!activeIds.has(pid)) {
         this.scene.remove(entry.group);
-        entry.group.traverse((obj: any) => {
-          if (obj.geometry) obj.geometry.dispose?.();
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          for (const m of mats) {
-            if (m) {
-              if (m.map && !isSharedCachedTexture(m.map)) m.map.dispose?.();
-              m.dispose?.();
-            }
-          }
-        });
+        this.disposeObjectSubtree(entry.group);
         entry.labelTex.dispose();
+        try {
+          entry.labelCanvas.width = 0;
+          entry.labelCanvas.height = 0;
+        } catch {}
         this.remotePlayersMap.delete(pid);
       }
     }
@@ -28473,11 +28582,16 @@ export class ThreeDrivingEngine {
     try {
       this.brtCarouselTex?.dispose();
       this.brtCarouselMat?.dispose();
+      if (this.brtCarouselCanvas) {
+        this.brtCarouselCanvas.width = 0;
+        this.brtCarouselCanvas.height = 0;
+      }
     } catch {}
     this.brtCarouselCanvas = null;
     this.brtCarouselCtx = null;
     this.brtCarouselTex = null;
     this.brtCarouselMat = null;
+    this.outDriveDropoffCar = null;
     if (this.renderer?.domElement) {
       this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglContextLost);
       this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebglContextRestored);
@@ -28568,6 +28682,30 @@ export class ThreeDrivingEngine {
     this.junctionMeshMap.clear();
     this.conductorSeatedMesh = null;
     this.gasStationMeshes = [];
+    for (const b of this.billboardMeshes) {
+      if (b.texCanvas) {
+        try {
+          b.texCanvas.width = 0;
+          b.texCanvas.height = 0;
+        } catch {}
+      }
+    }
+    for (const bw of this.bridgeWaterBillboardMeshes) {
+      try {
+        bw.texCanvas.width = 0;
+        bw.texCanvas.height = 0;
+      } catch {}
+    }
+    if (this.tollGateBillboardMeshes) {
+      try {
+        this.tollGateBillboardMeshes.texCanvas.width = 0;
+        this.tollGateBillboardMeshes.texCanvas.height = 0;
+        if (this.tollGateBillboardMeshes.tex2Canvas) {
+          this.tollGateBillboardMeshes.tex2Canvas.width = 0;
+          this.tollGateBillboardMeshes.tex2Canvas.height = 0;
+        }
+      } catch {}
+    }
     this.billboardMeshes = [];
     this.bridgeWaterBillboardMeshes = [];
     try {
@@ -28621,6 +28759,10 @@ export class ThreeDrivingEngine {
     try {
       this.roadsideAdTex?.dispose();
       this.roadsideAdMat?.dispose();
+      if (this.roadsideAdCanvas) {
+        this.roadsideAdCanvas.width = 0;
+        this.roadsideAdCanvas.height = 0;
+      }
     } catch {}
     this.roadsideAdTex = null;
     this.roadsideAdMat = null;
@@ -28648,6 +28790,10 @@ export class ThreeDrivingEngine {
     this.miniMapCtx = null;
     try {
       this.rearMirrorTarget?.dispose();
+      if (this.rearMirrorScratchCanvas) {
+        this.rearMirrorScratchCanvas.width = 0;
+        this.rearMirrorScratchCanvas.height = 0;
+      }
     } catch {}
     this.rearMirrorTarget = null;
     this.rearMirrorPixelBuf = null;
@@ -28669,6 +28815,7 @@ export class ThreeDrivingEngine {
       this.scene.environment = null;
       (this.renderer as any).renderLists?.dispose?.();
       this.renderer.dispose();
+      (this.renderer as any).forceContextLoss?.();
     } catch {}
     if (this.container && this.container.contains(this.renderer.domElement)) {
       this.container.removeChild(this.renderer.domElement);

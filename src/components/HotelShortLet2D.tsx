@@ -399,6 +399,9 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       envTex.dispose();
       pmrem.dispose();
       renderer.dispose();
+      try {
+        (renderer as any).forceContextLoss?.();
+      } catch {}
     };
   }, [isOpen, hotel.id, hotel.accentHex, hotel.nightlyRateNaira, isRooftopPoolFloor, playerGender, equippedOutfitId]);
 

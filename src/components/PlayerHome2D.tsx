@@ -561,13 +561,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     }
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
-    renderer.domElement.addEventListener('webglcontextlost', (ev) => {
+    const onContextLost = (ev: Event) => {
       ev.preventDefault();
       isContextLost = true;
-    });
-    renderer.domElement.addEventListener('webglcontextrestored', () => {
+    };
+    const onContextRestored = () => {
       isContextLost = false;
-    });
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -1675,6 +1677,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       window.removeEventListener('resize', onResize);
       if (resizeObserver) resizeObserver.disconnect();
 
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       avatarContainerRef.current = null;
       humanMeshRef.current = null;
       envRenderTarget.dispose();
@@ -1695,6 +1699,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         }
       });
       renderer.dispose();
+      try {
+        (renderer as any).forceContextLoss?.();
+      } catch {}
     };
   }, []);
 

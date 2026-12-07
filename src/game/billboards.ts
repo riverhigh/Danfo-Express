@@ -259,7 +259,19 @@ const renderedSlideCanvasCache = new Map<string, HTMLCanvasElement>();
 const billboardTextureCache = new Map<string, THREE.CanvasTexture>();
 
 function clearBillboardRenderCaches() {
+  for (const canvas of renderedSlideCanvasCache.values()) {
+    try {
+      canvas.width = 0;
+      canvas.height = 0;
+    } catch {}
+  }
   renderedSlideCanvasCache.clear();
+  for (const tex of billboardTextureCache.values()) {
+    try {
+      (tex as any).__isSharedCachedTex = false;
+      tex.dispose();
+    } catch {}
+  }
   billboardTextureCache.clear();
 }
 
@@ -582,9 +594,18 @@ export function drawAdSlideOntoCanvas(
   const saveSlideSnapshot = () => {
     try {
       if (typeof document === 'undefined') return;
-      if (renderedSlideCanvasCache.size >= 48) {
+      if (renderedSlideCanvasCache.size >= 24) {
         const oldestKey = renderedSlideCanvasCache.keys().next().value;
-        if (oldestKey) renderedSlideCanvasCache.delete(oldestKey);
+        if (oldestKey) {
+          const oldestCanvas = renderedSlideCanvasCache.get(oldestKey);
+          if (oldestCanvas) {
+            try {
+              oldestCanvas.width = 0;
+              oldestCanvas.height = 0;
+            } catch {}
+          }
+          renderedSlideCanvasCache.delete(oldestKey);
+        }
       }
       const snap = document.createElement('canvas');
       snap.width = w;
@@ -769,9 +790,18 @@ export function createBillboardTexture(
   texture.magFilter = THREE.LinearFilter;
   (texture as any).__isSharedCachedTex = true;
 
-  if (billboardTextureCache.size >= 40) {
+  if (billboardTextureCache.size >= 24) {
     const oldestKey = billboardTextureCache.keys().next().value;
-    if (oldestKey) billboardTextureCache.delete(oldestKey);
+    if (oldestKey) {
+      const oldestTex = billboardTextureCache.get(oldestKey);
+      if (oldestTex) {
+        try {
+          (oldestTex as any).__isSharedCachedTex = false;
+          oldestTex.dispose();
+        } catch {}
+      }
+      billboardTextureCache.delete(oldestKey);
+    }
   }
   billboardTextureCache.set(cacheKey, texture);
 
