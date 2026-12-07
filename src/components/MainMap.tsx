@@ -23,6 +23,7 @@ import {
   MapPinCategory,
   SMALL_STREET_DISTRICTS,
 } from '../game/worldMapData';
+import { IKOYI_LINK_APEX } from '../game/three/IkoyiLinkBridge';
 
 export interface MainMapProps {
   isOpen?: boolean;
@@ -619,6 +620,18 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fill();
       ctx.stroke();
 
+      // Five Cowrie Creek Water Pocket between Ikoyi & Lekki Phase 1 (spanned by Link Bridge)
+      const creekBox = toBox(160, 6335, 360, 7535);
+      ctx.fillStyle = '#082548';
+      ctx.fillRect(creekBox.x, creekBox.y, creekBox.w, creekBox.h);
+      if (camera.zoom >= 0.2) {
+        const creekLbl = toScreen(232, 6720);
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.28)';
+        ctx.font = '800 9px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('FIVE COWRIE CREEK', creekLbl.x, creekLbl.y);
+      }
+
       // Atlantic Ocean Beachfront Strips (4 Island Beaches along Victoria Island – Lekki coast)
       [
         [6660, 6900],
@@ -760,7 +773,31 @@ export const MainMap: React.FC<MainMapProps> = ({
           if (i === 0) ctx.moveTo(sp.x, sp.y);
           else ctx.lineTo(sp.x, sp.y);
         });
-        if (road.kind === 'EXPRESSWAY' || road.kind === 'BRIDGE' || road.kind === 'RAMP') {
+        if (road.id === 'lekki-ikoyi-link-bridge') {
+          ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+          ctx.lineWidth = pxWidth + 6;
+          ctx.stroke();
+
+          ctx.strokeStyle = '#0891B2';
+          ctx.lineWidth = pxWidth + 2;
+          ctx.stroke();
+
+          ctx.strokeStyle = '#1E293B';
+          ctx.lineWidth = pxWidth;
+          ctx.stroke();
+
+          ctx.strokeStyle = '#22D3EE';
+          ctx.lineWidth = Math.max(1.8, pxWidth * 0.28);
+          ctx.stroke();
+
+          if (camera.zoom >= 0.24) {
+            const apexScreen = toScreen(IKOYI_LINK_APEX.x, IKOYI_LINK_APEX.z);
+            ctx.fillStyle = '#E0F2FE';
+            ctx.font = '800 9px "Plus Jakarta Sans", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('🌉 IKOYI LINK BRIDGE', apexScreen.x - 12, apexScreen.y - 12);
+          }
+        } else if (road.kind === 'EXPRESSWAY' || road.kind === 'BRIDGE' || road.kind === 'RAMP') {
           ctx.strokeStyle = road.kind === 'BRIDGE' ? 'rgba(251, 191, 36, 0.35)' : 'rgba(245, 158, 11, 0.28)';
           ctx.lineWidth = pxWidth + 4;
           ctx.stroke();

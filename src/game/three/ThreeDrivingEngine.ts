@@ -79,6 +79,17 @@ import {
 import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
 import { buildCmsCathedralMarina, CmsCathedralBuildResult } from './CmsCathedral';
 import { buildCmsTerminalMarinaHub, CmsTerminalHubBuildResult } from './CmsTerminalHub';
+import {
+  buildIkoyiLinkBridge,
+  evaluateIkoyiLinkBridgePoint,
+  findClosestIkoyiBridgeSample,
+  IKOYI_LINK_APEX,
+  IKOYI_LINK_CURVE_SAMPLES,
+  IKOYI_LINK_DECK_HALF_WIDTH,
+  IKOYI_LINK_DRIVE_HALF_WIDTH,
+  IkoyiLinkBridgeBuildResult,
+  isPointOnIkoyiLinkBridge,
+} from './IkoyiLinkBridge';
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -456,8 +467,12 @@ export class ThreeDrivingEngine {
   private skyDomeMat: THREE.ShaderMaterial | null = null;
   private sunGroup: THREE.Group | null = null;
   private moonGroup: THREE.Group | null = null;
-  private celestialSunDir: THREE.Vector3 = new THREE.Vector3(0.32, 0.72, 0.61).normalize();
-  private celestialMoonDir: THREE.Vector3 = new THREE.Vector3(-0.32, 0.54, 0.78).normalize();
+  private sunDiscMat: THREE.MeshBasicMaterial | null = null;
+  private sunInnerHaloMat: THREE.SpriteMaterial | null = null;
+  private sunCoronaMat: THREE.SpriteMaterial | null = null;
+  private celestialTextures: THREE.Texture[] = [];
+  private celestialSunDir: THREE.Vector3 = new THREE.Vector3(0, 0.62, 0.78).normalize();
+  private celestialMoonDir: THREE.Vector3 = new THREE.Vector3(0, 0.48, 0.88).normalize();
   private npcBeamGeo: THREE.CylinderGeometry | null = null;
   private npcBeamTex: THREE.CanvasTexture | null = null;
   private npcBeamMat: THREE.MeshBasicMaterial | null = null;
@@ -936,6 +951,7 @@ export class ThreeDrivingEngine {
   private envMapTarget: THREE.WebGLRenderTarget | null = null;
   private cmsCathedral: CmsCathedralBuildResult | null = null;
   private cmsTerminalHub: CmsTerminalHubBuildResult | null = null;
+  private ikoyiLinkBridge: IkoyiLinkBridgeBuildResult | null = null;
   private oshodiMarketTraffic: Array<{
     group: THREE.Group;
     speed: number;
@@ -1630,11 +1646,23 @@ export class ThreeDrivingEngine {
         const f = THREE.MathUtils.clamp((z - 5738) / 80, 0, 1);
         return 0.03 + Math.sin(f * Math.PI) * 2.35;
       }
+      // Lekki-Ikoyi Link Bridge Curved Elevated Span & Plaza (Ikoyi Sura East <-> Admiralty Way Lekki Ph.1)
+      if (x >= 101.0 && x <= 315.0 && z >= 6344 && z <= 7522) {
+        const linkEval = findClosestIkoyiBridgeSample(x, z);
+        if (
+          linkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 0.6 &&
+          (currentY === undefined || currentY >= linkEval.sample.y - 2.6 || linkEval.sample.y <= 1.25)
+        ) {
+          return linkEval.absPerp > IKOYI_LINK_DRIVE_HALF_WIDTH + 0.15
+            ? linkEval.sample.y + 0.25
+            : linkEval.sample.y;
+        }
+      }
       // Victoria Island Boulevard & Falomo-Marina Cross-Link (z = 5818..5975) + Sura Cross-Link (z = 6338..6382)
       if (x >= 73.5 && x <= 166.0 && z > 5818 && z <= 5975) {
         return 0.03;
       }
-      if (x >= 73.5 && x <= 166.0 && z >= 6338 && z <= 6382) {
+      if (x >= 73.5 && x <= 172.0 && z >= 6338 && z <= 6382) {
         return 0.03;
       }
       // Club Muilox VIP Valet Car Park & Terrace (Lekki Toll Gate z = 7435, +X East)
@@ -2418,9 +2446,17 @@ export class ThreeDrivingEngine {
           minX = Math.min(minX, 74.8);
         }
       }
+      const onIkoyiLinkCurve =
+        z >= 6344 && z <= 7522 && busPosX >= 101.0 && isPointOnIkoyiLinkBridge(busPosX, z, 2.2);
+      const nearIkoyiLinkApproach =
+        (z >= 6346 && z <= 6374) || (z >= 7488 && z <= 7520);
       const islandMaxX =
         z < 5595
           ? rampMaxX
+          : onIkoyiLinkCurve
+          ? 315.0
+          : nearIkoyiLinkApproach
+          ? (z <= 6385 ? 174.0 : 124.0)
           : z <= 5739
           ? 164.0
           : z <= 5816
@@ -2471,6 +2507,19 @@ export class ThreeDrivingEngine {
     }
 
     return { minX, maxX };
+  }
+
+  private isHeavyEighteenWheelerPlayer(): boolean {
+    const spec = DEALERSHIP_VEHICLE_MAP[this.currentBusId];
+    return Boolean(
+      spec?.chassisKind === 'EIGHTEEN_WHEELER' ||
+        this.currentBusId === 'MACK_18WHEELER' ||
+        this.currentBusId === 'MAN_DIESEL_18W' ||
+        this.currentBusId === 'DANGOTE_CEMENT_30T' ||
+        this.currentBusId === 'DAF_XF_TRAILER' ||
+        this.currentBusId === 'SCANIA_R500_HAULER' ||
+        this.currentBusId === 'VOLVO_FH16_TANKER'
+    );
   }
 
   public isColliding(): boolean {
@@ -2741,6 +2790,33 @@ export class ThreeDrivingEngine {
           }
         } else if (inThirdMainlandMainDeck) {
           const busGroundRelY = this.busRoot ? Math.max(0, this.busRoot.position.y - 0.85) : 0;
+          const prevLinkEval = findClosestIkoyiBridgeSample(this.lastBusPosX, this.lastBusPosZ);
+          const curLinkEval = findClosestIkoyiBridgeSample(newX, newZ);
+          const onIkoyiBridgeCurvedSpan =
+            (newX >= 102.0 || this.lastBusPosX >= 102.0) &&
+            newZ >= 6342 &&
+            newZ <= 7524 &&
+            ((curLinkEval.t > 0.03 && curLinkEval.t < 0.97 && curLinkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 1.8) ||
+              (prevLinkEval.t > 0.03 && prevLinkEval.t < 0.97 && prevLinkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 1.8)) &&
+            (busGroundRelY >= curLinkEval.sample.y - 2.6 || curLinkEval.sample.y <= 1.4);
+
+          if (onIkoyiBridgeCurvedSpan && this.isHeavyEighteenWheelerPlayer() && (newX > 165.0 || (newZ >= 7486 && newZ <= 7522 && newX > 103.5))) {
+            newX = curLinkEval.t < 0.5 ? 163.5 : 101.0;
+            collided = true;
+            isHardHit = false;
+            collisionMsg = '🚛 18-WHEELER RESTRICTED: Heavy Bangote trailers must use Victoria Island / Lekki–Epe Expressway! Only cars, Kekes & Danfos allowed on Ikoyi Link Bridge!';
+          } else if (onIkoyiBridgeCurvedSpan) {
+            const maxDeckLat = IKOYI_LINK_DRIVE_HALF_WIDTH - 0.45;
+            if (curLinkEval.t > 0.04 && curLinkEval.t < 0.96 && curLinkEval.absPerp > maxDeckLat) {
+              const clampedPerp = THREE.MathUtils.clamp(curLinkEval.perp, -maxDeckLat, maxDeckLat);
+              const excess = curLinkEval.perp - clampedPerp;
+              newX -= excess * curLinkEval.sample.nx;
+              newZ -= excess * curLinkEval.sample.nz;
+              collided = true;
+              isHardHit = false;
+              collisionMsg = '🌉 Lekki–Ikoyi Link Bridge barrier curb! Keep inside the curved carriageway!';
+            }
+          } else {
           const isOnAjahClimbingRamp =
             newZ >= 9415 && newZ <= 9505 && this.lastBusPosX >= 77.7 && this.lastBusPosX <= 98.3;
           const isOnEpeHighBridge =
@@ -2845,6 +2921,8 @@ export class ThreeDrivingEngine {
           const atEastIslandGas = Math.abs(newZ - 6220) <= 34 || Math.abs(newZ - 8260) <= 34;
           const atEastIslandMech = Math.abs(newZ - 8760) <= 24;
           const atMuiloxValet = Math.abs(newZ - MUILOX_CLUB_LOCATION.z) <= 21;
+          const atIkoyiLinkLekkiMouth = newZ >= 7488 && newZ <= 7520;
+          const atIkoyiLinkSuraMouth = newZ >= 6346 && newZ <= 6374;
           const atEastIslandPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
             (p) => p.corridor === 'ISLAND' && p.side === 'LEFT' && (newZ - p.anchorZ) * p.exitDir >= -25 && (newZ - p.anchorZ) * p.exitDir <= 42
           );
@@ -2863,8 +2941,12 @@ export class ThreeDrivingEngine {
               ? 164.0
               : newZ <= 6337
               ? (onMarinaEastLane ? 164.0 : atIslandShopOrBank ? 115.2 : atEastIslandGas ? 110.5 : 101.4)
+              : atIkoyiLinkSuraMouth
+              ? (this.isHeavyEighteenWheelerPlayer() ? 163.5 : 176.0)
               : newZ <= 6382
               ? 164.0
+              : atIkoyiLinkLekkiMouth
+              ? (this.isHeavyEighteenWheelerPlayer() ? 101.0 : 122.0)
               : atBangoteRefineryApron
               ? 130.0
               : atLufasoParkApron
@@ -2899,7 +2981,9 @@ export class ThreeDrivingEngine {
             collided = true;
             isHardHit = false;
             collisionMsg =
-              newZ >= 5675 && newZ <= 6382 && onMarinaEastLane
+              (atIkoyiLinkSuraMouth || atIkoyiLinkLekkiMouth) && this.isHeavyEighteenWheelerPlayer()
+                ? '🚛 18-WHEELER RESTRICTED: Heavy Bangote trailers must use Victoria Island / Lekki–Epe Expressway! Only cars, Kekes & Danfos allowed on Ikoyi Link Bridge!'
+                : newZ >= 5675 && newZ <= 6382 && onMarinaEastLane
                 ? '🏛️ Marina / TBS / Onikan Waterfront seawall!'
                 : inFalomoCreekSplit
                 ? '🌉 Falomo Canal Bridge parapet! Cross ahead at Adeniji or VI!'
@@ -2967,6 +3051,7 @@ export class ThreeDrivingEngine {
             collided = true;
             isHardHit = false;
             collisionMsg = '🚧 Central Concrete Expressway Divider! Use the next U-turn crossover break ahead!';
+          }
           }
         } else {
         // 2.8 Zone 2 Joint Police & LASTMA Compound Containment (z = 589..651, compoundX = 30.5, front visitor car park 13.4..19.4)
@@ -3386,7 +3471,7 @@ export class ThreeDrivingEngine {
    */
   public getThirdMainlandBridgeZone(): {
     onBridge: boolean;
-    zone: 'NONE' | 'OWORONSHOKI_RAMP' | 'BRIDGE_SPAN' | 'ADENIJI_EXIT' | 'CMS_MARINA' | 'OBALENDE' | 'FALOMO_BRIDGE' | 'VICTORIA_ISLAND' | 'RETURN_LOOP';
+    zone: 'NONE' | 'OWORONSHOKI_RAMP' | 'BRIDGE_SPAN' | 'ADENIJI_EXIT' | 'CMS_MARINA' | 'OBALENDE' | 'FALOMO_BRIDGE' | 'IKOYI_LINK_BRIDGE' | 'VICTORIA_ISLAND' | 'RETURN_LOOP';
     isSouthbound: boolean;
     distToExitM: number;
   } {
@@ -3396,6 +3481,28 @@ export class ThreeDrivingEngine {
     const x = this.busRoot.position.x;
     const z = this.busRoot.position.z;
     const isSouthbound = Math.cos(this.busHeadingYaw) >= 0;
+
+    if (x >= 103.5 && x <= 315.0 && z >= 6344 && z <= 7522) {
+      const linkEval = findClosestIkoyiBridgeSample(x, z);
+      const busRelY = Math.max(0, this.busRoot.position.y - 0.85);
+      if (
+        linkEval.t >= 0.03 &&
+        linkEval.t <= 0.97 &&
+        linkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 1.5 &&
+        (busRelY >= linkEval.sample.y - 2.6 || linkEval.sample.y <= 1.4)
+      ) {
+        const headingDot =
+          Math.sin(this.busHeadingYaw) * linkEval.sample.tx +
+          Math.cos(this.busHeadingYaw) * linkEval.sample.tz;
+        const goingToLekki = headingDot >= 0;
+        return {
+          onBridge: true,
+          zone: 'IKOYI_LINK_BRIDGE',
+          isSouthbound: goingToLekki,
+          distToExitM: Math.max(0, Math.round((goingToLekki ? 1 - linkEval.t : linkEval.t) * 1280)),
+        };
+      }
+    }
 
     if (x >= 18 && z >= 1995 && z <= 2190 && x < 61.5) {
       return {
@@ -3633,9 +3740,9 @@ export class ThreeDrivingEngine {
     this.skyLight = new THREE.HemisphereLight(0x38bdf8, 0x78716c, 1.05);
     this.scene.add(this.skyLight);
 
-    // Lightweight Sky Dome (Vivid blue sky gradient + wispy clouds + sun disc in daytime; deep night sky after dusk)
+    // Lightweight Sky Dome (Atmospheric sky gradient + horizon scattering + wispy clouds + stars after dusk)
     const skyRadius = this.isAndroid ? 250 : 420;
-    const skyGeo = new THREE.SphereGeometry(skyRadius, 24, 16);
+    const skyGeo = new THREE.SphereGeometry(skyRadius, 28, 18);
     this.skyDomeMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -3645,9 +3752,10 @@ export class ThreeDrivingEngine {
         uZenithColor: { value: new THREE.Color(0x0284c7) },
         uMidColor: { value: new THREE.Color(0x0ea5e9) },
         uHorizonColor: { value: new THREE.Color(0x7dd3fc) },
-        uSunDir: { value: new THREE.Vector3(42, 68, 28).normalize() },
+        uSunDir: { value: new THREE.Vector3(0, 0.62, 0.78).normalize() },
         uSunColor: { value: new THREE.Color(0xfffbeb) },
         uSunStrength: { value: 1.0 },
+        uGoldenFactor: { value: 0.0 },
       },
       vertexShader: `
         varying vec3 vLocalDir;
@@ -3663,26 +3771,36 @@ export class ThreeDrivingEngine {
         uniform vec3 uSunDir;
         uniform vec3 uSunColor;
         uniform float uSunStrength;
+        uniform float uGoldenFactor;
         varying vec3 vLocalDir;
         void main() {
           vec3 dir = normalize(vLocalDir);
           float h = clamp(dir.y, 0.0, 1.0);
           vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.24, h));
           col = mix(col, uZenithColor, smoothstep(0.18, 0.85, h));
-          // Subtle tropical cloud wisps during daytime
-          float cloudWave = sin(dir.x * 7.5 + dir.z * 5.2) * cos(dir.z * 8.1 - dir.x * 4.3);
-          float clouds = smoothstep(0.32, 0.85, cloudWave) * smoothstep(0.08, 0.35, h) * (1.0 - smoothstep(0.55, 0.95, h));
-          col = mix(col, vec3(0.95, 0.98, 1.0), clouds * 0.26 * uSunStrength);
+
+          // Tropical Lagos cloud wisps lit warmly during golden sunrise/sunset
+          float cloudWave = sin(dir.x * 7.2 + dir.z * 4.8) * cos(dir.z * 7.6 - dir.x * 4.1);
+          float clouds = smoothstep(0.32, 0.85, cloudWave) * smoothstep(0.07, 0.36, h) * (1.0 - smoothstep(0.56, 0.95, h));
+          vec3 cloudTint = mix(vec3(0.95, 0.98, 1.0), vec3(1.0, 0.78, 0.45), uGoldenFactor * 0.85);
+          col = mix(col, cloudTint, clouds * 0.28 * uSunStrength);
+
+          // Rayleigh + Mie atmospheric forward scattering around centered Sun / Moon
           float sunAmt = max(dot(dir, uSunDir), 0.0);
-          float halo = pow(sunAmt, 14.0) * 0.24 * uSunStrength;
-          float disc = smoothstep(0.9965, 0.9992, sunAmt) * 0.95 * uSunStrength;
-          col += uSunColor * (halo + disc);
-          // Subtle starry sky after dusk (fades out completely in daytime)
-          float nightFactor = clamp(1.0 - (uSunStrength - 0.35) * 1.8, 0.0, 1.0);
-          vec3 starCell = floor(dir * 190.0);
+          float wideScatter = pow(sunAmt, 4.5) * (0.14 + uGoldenFactor * 0.34) * uSunStrength;
+          float horizonBand = exp(-h * 7.5) * pow(sunAmt, 2.2) * (0.16 + uGoldenFactor * 0.48) * uSunStrength;
+          float aureole = pow(sunAmt, 24.0) * 0.28 * uSunStrength;
+          float disc = smoothstep(0.9968, 0.9993, sunAmt) * 0.65 * uSunStrength;
+          col += uSunColor * (wideScatter + horizonBand + aureole + disc);
+
+          // Crisp multi-magnitude starry night sky (fades out cleanly in daytime)
+          float nightFactor = clamp(1.0 - (uSunStrength - 0.32) * 1.85, 0.0, 1.0);
+          vec3 starCell = floor(dir * 210.0);
           float starHash = fract(sin(dot(starCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          float starMask = step(0.9945, starHash) * smoothstep(0.14, 0.45, h) * nightFactor;
-          col += vec3(0.85, 0.92, 1.0) * starMask * 0.65;
+          float starMask = step(0.9935, starHash) * smoothstep(0.11, 0.44, h) * nightFactor;
+          float starBright = 0.45 + 0.55 * fract(starHash * 31.7);
+          col += vec3(0.86, 0.93, 1.0) * starMask * starBright * 0.78;
+
           gl_FragColor = vec4(col, 1.0);
           #include <colorspace_fragment>
         }
@@ -3693,79 +3811,216 @@ export class ThreeDrivingEngine {
     this.skyDomeMesh.renderOrder = -10;
     this.scene.add(this.skyDomeMesh);
 
-    // 3D Sun & Moon Celestial Bodies (positioned clearly inside skyDome ahead of Lagos horizon)
-    const makeGlowTexture = (innerRgba: string, midRgba: string) => {
+    // 3D Sun & Moon Celestial Bodies (Centered on main forward sky axis + realistic surface/corona textures)
+    const makeGlowTexture = (stops: Array<[number, string]>) => {
       const c = document.createElement('canvas');
-      c.width = 128;
-      c.height = 128;
+      c.width = 256;
+      c.height = 256;
       const ctx = c.getContext('2d');
       if (ctx) {
-        const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-        g.addColorStop(0, innerRgba);
-        g.addColorStop(0.35, midRgba);
-        g.addColorStop(1, 'rgba(255,255,255,0)');
+        const g = ctx.createRadialGradient(128, 128, 2, 128, 128, 126);
+        for (const [offset, rgba] of stops) {
+          g.addColorStop(offset, rgba);
+        }
         ctx.fillStyle = g;
-        ctx.fillRect(0, 0, 128, 128);
+        ctx.fillRect(0, 0, 256, 256);
       }
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
+      this.celestialTextures.push(tex);
+      return tex;
+    };
+
+    const makeSunPhotosphereTexture = () => {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        const cx = 256;
+        const cy = 256;
+        const grad = ctx.createRadialGradient(cx, cy, 24, cx, cy, 252);
+        grad.addColorStop(0.0, '#ffffff');
+        grad.addColorStop(0.42, '#fffbe6');
+        grad.addColorStop(0.76, '#fde68a');
+        grad.addColorStop(0.94, '#fbbf24');
+        grad.addColorStop(1.0, '#f59e0b');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 512, 512);
+
+        // Subtle solar photosphere granulation / convection shimmer
+        for (let i = 0; i < 160; i++) {
+          const ang = (i * 2.39996) % (Math.PI * 2);
+          const rad = Math.sqrt((i + 0.5) / 160) * 218;
+          const gx = cx + Math.cos(ang) * rad;
+          const gy = cy + Math.sin(ang) * rad;
+          const gr = 10 + (i % 9) * 2.4;
+          const cell = ctx.createRadialGradient(gx, gy, 1, gx, gy, gr);
+          cell.addColorStop(0, i % 2 === 0 ? 'rgba(255,255,255,0.14)' : 'rgba(245,158,11,0.12)');
+          cell.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = cell;
+          ctx.beginPath();
+          ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.celestialTextures.push(tex);
       return tex;
     };
 
     const makeMoonSurfaceTexture = () => {
       const c = document.createElement('canvas');
-      c.width = 128;
-      c.height = 128;
+      c.width = 512;
+      c.height = 512;
       const ctx = c.getContext('2d');
       if (ctx) {
-        ctx.fillStyle = '#f1f5f9';
-        ctx.fillRect(0, 0, 128, 128);
-        const craters: Array<[number, number, number, string]> = [
-          [42, 46, 16, 'rgba(148,163,184,0.45)'],
-          [84, 38, 12, 'rgba(148,163,184,0.38)'],
-          [66, 76, 20, 'rgba(100,116,139,0.34)'],
-          [32, 86, 10, 'rgba(148,163,184,0.4)'],
-          [94, 82, 13, 'rgba(148,163,184,0.42)'],
+        const cx = 256;
+        const cy = 256;
+        // Limb-shaded lunar highland regolith sphere gradient
+        const baseGrad = ctx.createRadialGradient(cx - 28, cy - 28, 30, cx, cy, 256);
+        baseGrad.addColorStop(0.0, '#f8fafc');
+        baseGrad.addColorStop(0.62, '#e2e8f0');
+        baseGrad.addColorStop(0.88, '#cbd5e1');
+        baseGrad.addColorStop(1.0, '#94a3b8');
+        ctx.fillStyle = baseGrad;
+        ctx.fillRect(0, 0, 512, 512);
+
+        // Basaltic Maria (dark volcanic plains resembling real near-side lunar geography)
+        const maria: Array<[number, number, number, number, number, number]> = [
+          [175, 175, 72, 92, -0.35, 0.34], // Mare Imbrium / Oceanus Procellarum
+          [148, 265, 58, 76, 0.25, 0.28],
+          [295, 165, 64, 52, 0.18, 0.32], // Mare Serenitatis
+          [332, 232, 56, 48, -0.2, 0.3], // Mare Tranquillitatis
+          [385, 212, 30, 38, 0.1, 0.32], // Mare Crisium
+          [265, 290, 44, 34, 0.3, 0.24], // Mare Nectaris
         ];
-        craters.forEach(([cx, cy, cr, col]) => {
-          ctx.fillStyle = col;
+        maria.forEach(([mx, my, rx, ry, rot, alpha]) => {
+          ctx.save();
+          ctx.translate(mx, my);
+          ctx.rotate(rot);
+          const mGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, Math.max(rx, ry));
+          mGrad.addColorStop(0, `rgba(71, 85, 105, ${alpha})`);
+          mGrad.addColorStop(0.7, `rgba(100, 116, 139, ${alpha * 0.65})`);
+          mGrad.addColorStop(1, 'rgba(100, 116, 139, 0)');
+          ctx.fillStyle = mGrad;
           ctx.beginPath();
-          ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+          ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
           ctx.fill();
+          ctx.restore();
         });
+
+        // Bright Tycho-style ejecta ray crater near southern highlands
+        ctx.save();
+        ctx.translate(238, 372);
+        for (let r = 0; r < 14; r++) {
+          const ang = (r / 14) * Math.PI * 2 + 0.18;
+          const rayLen = 65 + (r % 3) * 35;
+          const rayGrad = ctx.createLinearGradient(0, 0, Math.cos(ang) * rayLen, Math.sin(ang) * rayLen);
+          rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.36)');
+          rayGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.strokeStyle = rayGrad;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(ang) * rayLen, Math.sin(ang) * rayLen);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Multi-scale shaded impact craters with bright rims & dark floors
+        for (let i = 0; i < 32; i++) {
+          const h1 = Math.abs(Math.sin(i * 12.9898 + 4.14)) % 1;
+          const h2 = Math.abs(Math.cos(i * 78.233 + 1.73)) % 1;
+          const ang = h1 * Math.PI * 2;
+          const dist = Math.sqrt(h2) * 205;
+          const x = cx + Math.cos(ang) * dist;
+          const y = cy + Math.sin(ang) * dist;
+          const r = 6 + (i % 7) * 3.4;
+
+          ctx.fillStyle = 'rgba(71, 85, 105, 0.28)';
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(248, 250, 252, 0.42)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(x - 1, y - 1, r * 0.92, -Math.PI * 0.85, Math.PI * 0.15);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(51, 65, 85, 0.35)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(x + 1, y + 1, r * 0.92, Math.PI * 0.15, Math.PI * 1.15);
+          ctx.stroke();
+        }
       }
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
+      this.celestialTextures.push(tex);
       return tex;
     };
 
     this.sunGroup = new THREE.Group();
+    this.sunDiscMat = new THREE.MeshBasicMaterial({
+      map: makeSunPhotosphereTexture(),
+      color: 0xffffff,
+      fog: false,
+      toneMapped: false,
+    });
     const sunDisc = new THREE.Mesh(
-      new THREE.SphereGeometry(skyRadius * 0.044, 20, 16),
-      new THREE.MeshBasicMaterial({ color: 0xfff8c5, fog: false, toneMapped: false })
+      new THREE.CircleGeometry(skyRadius * 0.044, 36),
+      this.sunDiscMat
     );
     sunDisc.frustumCulled = false;
-    sunDisc.renderOrder = -8;
-    const sunHalo = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: makeGlowTexture('rgba(255,248,195,0.88)', 'rgba(253,224,71,0.34)'),
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        fog: false,
-        toneMapped: false,
-      })
-    );
-    sunHalo.scale.set(skyRadius * 0.24, skyRadius * 0.24, 1);
-    sunHalo.frustumCulled = false;
-    sunHalo.renderOrder = -9;
-    this.sunGroup.add(sunDisc, sunHalo);
+    sunDisc.renderOrder = -7;
+
+    this.sunInnerHaloMat = new THREE.SpriteMaterial({
+      map: makeGlowTexture([
+        [0.0, 'rgba(255,253,235,0.95)'],
+        [0.24, 'rgba(254,240,138,0.68)'],
+        [0.58, 'rgba(251,191,36,0.24)'],
+        [1.0, 'rgba(245,158,11,0)'],
+      ]),
+      color: 0xffffff,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
+    const sunInnerHalo = new THREE.Sprite(this.sunInnerHaloMat);
+    sunInnerHalo.scale.set(skyRadius * 0.19, skyRadius * 0.19, 1);
+    sunInnerHalo.frustumCulled = false;
+    sunInnerHalo.renderOrder = -8;
+
+    this.sunCoronaMat = new THREE.SpriteMaterial({
+      map: makeGlowTexture([
+        [0.0, 'rgba(255,244,195,0.42)'],
+        [0.4, 'rgba(251,146,60,0.18)'],
+        [1.0, 'rgba(249,115,22,0)'],
+      ]),
+      color: 0xffffff,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
+    const sunCorona = new THREE.Sprite(this.sunCoronaMat);
+    sunCorona.scale.set(skyRadius * 0.42, skyRadius * 0.42, 1);
+    sunCorona.frustumCulled = false;
+    sunCorona.renderOrder = -9;
+
+    this.sunGroup.add(sunCorona, sunInnerHalo, sunDisc);
     this.sunGroup.frustumCulled = false;
     this.scene.add(this.sunGroup);
 
     this.moonGroup = new THREE.Group();
     const moonDisc = new THREE.Mesh(
-      new THREE.SphereGeometry(skyRadius * 0.036, 20, 16),
+      new THREE.CircleGeometry(skyRadius * 0.037, 36),
       new THREE.MeshBasicMaterial({
         map: makeMoonSurfaceTexture(),
         color: 0xf8fafc,
@@ -3774,10 +4029,16 @@ export class ThreeDrivingEngine {
       })
     );
     moonDisc.frustumCulled = false;
-    moonDisc.renderOrder = -8;
-    const moonHalo = new THREE.Sprite(
+    moonDisc.renderOrder = -7;
+
+    const moonInnerHalo = new THREE.Sprite(
       new THREE.SpriteMaterial({
-        map: makeGlowTexture('rgba(226,232,240,0.65)', 'rgba(148,163,184,0.22)'),
+        map: makeGlowTexture([
+          [0.0, 'rgba(248,250,252,0.72)'],
+          [0.32, 'rgba(203,213,225,0.34)'],
+          [0.7, 'rgba(148,163,184,0.10)'],
+          [1.0, 'rgba(148,163,184,0)'],
+        ]),
         transparent: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
@@ -3785,10 +4046,29 @@ export class ThreeDrivingEngine {
         toneMapped: false,
       })
     );
-    moonHalo.scale.set(skyRadius * 0.16, skyRadius * 0.16, 1);
-    moonHalo.frustumCulled = false;
-    moonHalo.renderOrder = -9;
-    this.moonGroup.add(moonDisc, moonHalo);
+    moonInnerHalo.scale.set(skyRadius * 0.14, skyRadius * 0.14, 1);
+    moonInnerHalo.frustumCulled = false;
+    moonInnerHalo.renderOrder = -8;
+
+    const moonIceHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: makeGlowTexture([
+          [0.0, 'rgba(191,219,254,0.22)'],
+          [0.5, 'rgba(147,197,253,0.10)'],
+          [1.0, 'rgba(96,165,250,0)'],
+        ]),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+        toneMapped: false,
+      })
+    );
+    moonIceHalo.scale.set(skyRadius * 0.30, skyRadius * 0.30, 1);
+    moonIceHalo.frustumCulled = false;
+    moonIceHalo.renderOrder = -9;
+
+    this.moonGroup.add(moonIceHalo, moonInnerHalo, moonDisc);
     this.moonGroup.visible = false;
     this.moonGroup.frustumCulled = false;
     this.scene.add(this.moonGroup);
@@ -3988,6 +4268,7 @@ export class ThreeDrivingEngine {
     }
     this.cmsCathedral?.setNightMode(isNight);
     this.cmsTerminalHub?.setNightMode(isNight);
+    this.ikoyiLinkBridge?.setNightMode(isNight);
   }
 
   private updateSkyCelestials(worldMinutes?: number) {
@@ -3997,32 +4278,63 @@ export class ThreeDrivingEngine {
       ? 1350
       : 690;
 
-    // Sun arcs across visible forward Lagos sky during daytime (06:00 -> 18:30)
+    // Both Sun and Moon stay centered along the forward horizon axis (x = 0) and rise/descend cleanly in elevation
     const dayProgress = Math.max(0, Math.min(1, (mins - 360) / 750));
-    const sunAz = (0.5 - dayProgress) * 1.45; // East -> Overhead -> West
-    const sunElev = 0.28 + Math.sin(dayProgress * Math.PI) * 0.56;
-    const sunHoriz = Math.cos(sunElev);
-    this.celestialSunDir
-      .set(Math.sin(sunAz) * sunHoriz, Math.sin(sunElev), Math.cos(sunAz) * sunHoriz * 0.85 + 0.25)
-      .normalize();
+    const sunElev = 0.17 + Math.sin(dayProgress * Math.PI) * 0.62;
+    this.celestialSunDir.set(0, Math.sin(sunElev), Math.cos(sunElev)).normalize();
 
-    // Moon arcs gracefully across visible forward sky during night (18:30 -> 06:00)
     const nightMins = mins >= 1080 ? mins - 1080 : mins + 360; // 0..720
     const nightProgress = Math.max(0, Math.min(1, nightMins / 720));
-    const moonAz = (nightProgress - 0.5) * 1.25;
-    const moonElev = 0.30 + Math.sin(nightProgress * Math.PI) * 0.38;
-    const moonHoriz = Math.cos(moonElev);
-    this.celestialMoonDir
-      .set(Math.sin(moonAz) * moonHoriz, Math.sin(moonElev), Math.cos(moonAz) * moonHoriz * 0.88 + 0.28)
-      .normalize();
+    const moonElev = 0.24 + Math.sin(nightProgress * Math.PI) * 0.42;
+    this.celestialMoonDir.set(0, Math.sin(moonElev), Math.cos(moonElev)).normalize();
+
+    // Smooth golden-hour dawn (06:00-07:30) and sunset (16:45-18:30) warmth
+    const dawnWarmth = mins >= 355 && mins <= 455 ? 1 - Math.abs(mins - 395) / 60 : 0;
+    const duskWarmth = mins >= 995 && mins <= 1110 ? 1 - Math.abs(mins - 1065) / 65 : 0;
+    const goldenFactor = this.isNightMode
+      ? 0
+      : Math.max(0, Math.min(1, Math.max(dawnWarmth, duskWarmth))) * (1 - this.currentRainIntensity * 0.85);
 
     const activeDir = this.isNightMode ? this.celestialMoonDir : this.celestialSunDir;
     if (this.skyDomeMat) {
       this.skyDomeMat.uniforms.uSunDir.value.copy(activeDir);
+      this.skyDomeMat.uniforms.uGoldenFactor.value = goldenFactor;
+      if (!this.isNightMode && this.currentRainIntensity < 0.72) {
+        const r = Math.max(0, Math.min(1, this.currentRainIntensity));
+        const g = goldenFactor;
+        this.skyDomeMat.uniforms.uZenithColor.value
+          .setHex(0x0284c7)
+          .lerp(this._tmpColorB.setHex(0x9a3412), g * 0.45)
+          .lerp(this._tmpColorB.setHex(0x1e293b), r * 0.82);
+        this.skyDomeMat.uniforms.uMidColor.value
+          .setHex(0x0ea5e9)
+          .lerp(this._tmpColorB.setHex(0xea580c), g * 0.58)
+          .lerp(this._tmpColorB.setHex(0x334155), r * 0.85);
+        this.skyDomeMat.uniforms.uHorizonColor.value
+          .setHex(0x7dd3fc)
+          .lerp(this._tmpColorB.setHex(0xfbbf24), g * 0.72)
+          .lerp(this._tmpColorB.setHex(0x64748b), r * 0.85);
+        this.skyDomeMat.uniforms.uSunColor.value
+          .setHex(0xfffbeb)
+          .lerp(this._tmpColorB.setHex(0xfdba74), g * 0.65)
+          .lerp(this._tmpColorB.setHex(0xcbd5e1), r);
+      }
     }
     if (this.sunLight) {
       this.sunLight.position.set(activeDir.x * 80, Math.max(24, activeDir.y * 80), activeDir.z * 80);
+      if (!this.isNightMode && this.currentRainIntensity < 0.72) {
+        this.sunLight.color
+          .setHex(0xfffbeb)
+          .lerp(this._tmpColorB.setHex(0xfdba74), goldenFactor * 0.68)
+          .lerp(this._tmpColorB.setHex(0xcbd5e1), this.currentRainIntensity);
+      }
     }
+    if (this.sunDiscMat && this.sunInnerHaloMat && this.sunCoronaMat) {
+      this.sunDiscMat.color.setHex(0xffffff).lerp(this._tmpColorB.setHex(0xffedd5), goldenFactor * 0.45);
+      this.sunInnerHaloMat.color.setHex(0xffffff).lerp(this._tmpColorB.setHex(0xfdba74), goldenFactor * 0.6);
+      this.sunCoronaMat.opacity = 0.72 + goldenFactor * 0.28;
+    }
+
     const skyRadius = this.isAndroid ? 250 : 420;
     const orbitDist = skyRadius * 0.88;
     const baseCam = this.skyDomeMesh ? this.skyDomeMesh.position : this.camera.position;
@@ -4034,6 +4346,7 @@ export class ThreeDrivingEngine {
         baseCam.y + this.celestialSunDir.y * orbitDist,
         baseCam.z + this.celestialSunDir.z * orbitDist
       );
+      this.sunGroup.lookAt(this.camera.position);
     }
     if (this.moonGroup) {
       this.moonGroup.visible = this.isNightMode && this.currentRainIntensity < 0.8;
@@ -4042,6 +4355,7 @@ export class ThreeDrivingEngine {
         baseCam.y + this.celestialMoonDir.y * orbitDist,
         baseCam.z + this.celestialMoonDir.z * orbitDist
       );
+      this.moonGroup.lookAt(this.camera.position);
     }
     this.cmsCathedral?.syncClocks(mins);
   }
@@ -6146,16 +6460,18 @@ export class ThreeDrivingEngine {
     cmsMarinaRoad.position.set(143, -0.27, 6006.5);
     tmb.add(cmsMarinaRoad);
 
-    // East Marina Seawall Curb extended deep into Lagoon water & Double-Yellow Centerline (z = 5675..6382)
-    const marinaSeawall = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.2, 707), concreteMat);
-    marinaSeawall.position.set(165.45, -0.75, 6028.5);
+    // East Marina Seawall Curb extended deep into Lagoon water & Double-Yellow Centerline (gapped z=6346..6374 for Ikoyi Link Bridge!)
+    const marinaSeawallNorth = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.2, 671), concreteMat);
+    marinaSeawallNorth.position.set(165.45, -0.75, 6010.5);
+    const marinaSeawallSouthCap = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.2, 9), concreteMat);
+    marinaSeawallSouthCap.position.set(165.45, -0.75, 6379.5);
     const marinaYellowA = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 650), yellowLineMat);
     marinaYellowA.rotation.x = -Math.PI / 2;
     marinaYellowA.position.set(142.78, 0.044, 6006);
     const marinaYellowB = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 650), yellowLineMat);
     marinaYellowB.rotation.x = -Math.PI / 2;
     marinaYellowB.position.set(143.22, 0.044, 6006);
-    tmb.add(marinaSeawall, marinaYellowA, marinaYellowB);
+    tmb.add(marinaSeawallNorth, marinaSeawallSouthCap, marinaYellowA, marinaYellowB);
 
     // Broad Street & CMS Financial District Skyscrapers along East Marina Skyline (x = 176..196)
     const cmsTowers = [
@@ -7232,6 +7548,7 @@ export class ThreeDrivingEngine {
         Math.abs(pz - 6220) <= 36 ||
         Math.abs(pz - 6420) <= 28 ||
         Math.abs(pz - MUILOX_CLUB_LOCATION.z) <= 26 ||
+        Math.abs(pz - 7504) <= 24 ||
         Math.abs(pz - 7680) <= 22 ||
         Math.abs(pz - 8260) <= 36 ||
         Math.abs(pz - 8760) <= 28 ||
@@ -7361,6 +7678,7 @@ export class ThreeDrivingEngine {
         Math.abs(cz - 6220) <= 36 ||
         Math.abs(cz - 6420) <= 28 ||
         Math.abs(cz - MUILOX_CLUB_LOCATION.z) <= 26 ||
+        Math.abs(cz - 7504) <= 24 ||
         Math.abs(cz - 7680) <= 22 ||
         Math.abs(cz - 8260) <= 36 ||
         Math.abs(cz - 8760) <= 28 ||
@@ -7457,6 +7775,14 @@ export class ThreeDrivingEngine {
       this.staticStreetLampPositions.push(lp);
     });
     this.cmsTerminalHub.setNightMode(this.isNightMode);
+
+    // 🌉 LEKKI–IKOYI LINK BRIDGE (Curved Cable-Stayed Bridge over Five Cowrie Creek: Ikoyi Sura East <-> Lekki Phase 1 Admiralty Way)
+    this.ikoyiLinkBridge = buildIkoyiLinkBridge(maxAniso);
+    tmb.add(this.ikoyiLinkBridge.group);
+    this.ikoyiLinkBridge.lampPositions.forEach((lp) => {
+      this.staticStreetLampPositions.push(lp);
+    });
+    this.ikoyiLinkBridge.setNightMode(this.isNightMode);
 
     // Parked AI Blue BRT Bus in Red Express Lane + 2 Parked Yellow Danfos in CMS Pull-In Bays
     const cmsBrtBus = this.createProceduralBRTLongBus('BRT 101 • CMS ➔ OSHODI', 'LAMATA EXPRESS • BRT ONLY', true);
@@ -21160,6 +21486,9 @@ export class ThreeDrivingEngine {
       isBridgeTraffic?: boolean;
       isIslandTraffic?: boolean;
       isMarinaTraffic?: boolean;
+      isIkoyiLinkTraffic?: boolean;
+      ikoyiT?: number;
+      ikoyiLaneOffset?: number;
     }> = [
       // Outbound Lane -10.5 (Outer Commuter & BRT Lane)
       { type: 'BRT', lane: -10.5, z: 72, speed: 10.6, dir: 1, name: 'BRT Oshodi-TBS 01', slogan: 'BRT 101 • OSHODI ➔ TBS / CMS' },
@@ -21317,6 +21646,33 @@ export class ThreeDrivingEngine {
     ];
     marinaEastFleet.forEach((mv) => {
       trafficFleetConfig.push(mv);
+    });
+
+    // Bidirectional Lekki-Ikoyi Link Bridge Fleet (Cars, Keke & Danfo only — NO heavy 18-wheelers!)
+    const ikoyiLinkBridgeFleet: Array<{
+      type: string;
+      lane: number;
+      z: number;
+      speed: number;
+      dir: 1 | -1;
+      name: string;
+      slogan?: string;
+      color?: number;
+      isIkoyiLinkTraffic: boolean;
+      ikoyiT: number;
+      ikoyiLaneOffset: number;
+    }> = [
+      { type: 'LUXURY_CAR', lane: 240, z: 6520, speed: 17.5, dir: 1, color: 0x0f172a, name: 'Ikoyi Alexander Executive Sedan', isIkoyiLinkTraffic: true, ikoyiT: 0.14, ikoyiLaneOffset: 3.9 },
+      { type: 'DANFO', lane: 268, z: 6820, speed: 14.2, dir: 1, name: 'Obalende-Lekki Phase 1 Danfo', slogan: 'IKOYI LINK ➔ ADMIRALTY', isIkoyiLinkTraffic: true, ikoyiT: 0.36, ikoyiLaneOffset: 4.1 },
+      { type: 'KEKE', lane: 268, z: 7050, speed: 11.4, dir: 1, name: 'Admiralty Link Keke', slogan: 'GRACE OVER WATER', isIkoyiLinkTraffic: true, ikoyiT: 0.58, ikoyiLaneOffset: 4.5 },
+      { type: 'SUV', lane: 210, z: 7340, speed: 18.0, dir: 1, color: 0x1e3a8a, name: 'Lekki Phase 1 G-Wagon', isIkoyiLinkTraffic: true, ikoyiT: 0.80, ikoyiLaneOffset: 3.7 },
+      { type: 'EV_CAR', lane: 210, z: 7280, speed: 18.2, dir: -1, color: 0x38bdf8, name: 'Admiralty Volt EV', isIkoyiLinkTraffic: true, ikoyiT: 0.86, ikoyiLaneOffset: -3.8 },
+      { type: 'SUV', lane: 268, z: 7010, speed: 17.6, dir: -1, color: 0x334155, name: 'Ikoyi Gerrard Rd Range Rover', isIkoyiLinkTraffic: true, ikoyiT: 0.62, ikoyiLaneOffset: -3.9 },
+      { type: 'DANFO', lane: 268, z: 6760, speed: 14.5, dir: -1, name: 'Lekki-Obalende Express Danfo', slogan: 'OBALENDE / 3RD MAINLAND', isIkoyiLinkTraffic: true, ikoyiT: 0.40, ikoyiLaneOffset: -4.1 },
+      { type: 'DISPATCH_BIKE', lane: 225, z: 6480, speed: 16.0, dir: -1, name: 'Link Bridge Rider', isIkoyiLinkTraffic: true, ikoyiT: 0.18, ikoyiLaneOffset: -4.8 },
+    ];
+    ikoyiLinkBridgeFleet.forEach((lv) => {
+      trafficFleetConfig.push(lv);
     });
 
     // Append NPC Buyers Driving Supercars (incl. Ubus Rambo), Milux Pickups, and Electric Cars
@@ -21594,6 +21950,9 @@ export class ThreeDrivingEngine {
         isBridgeTraffic: Boolean(veh.isBridgeTraffic),
         isIslandTraffic: Boolean(veh.isIslandTraffic),
         isMarinaTraffic: Boolean(veh.isMarinaTraffic),
+        isIkoyiLinkTraffic: Boolean(veh.isIkoyiLinkTraffic),
+        ikoyiT: typeof veh.ikoyiT === 'number' ? veh.ikoyiT : 0.5,
+        ikoyiLaneOffset: typeof veh.ikoyiLaneOffset === 'number' ? veh.ikoyiLaneOffset : veh.dir === 1 ? 3.9 : -3.9,
         rivalId: veh.rivalId || null,
         waitTimer: 0,
         lastServicedStopUid: '',
@@ -21607,15 +21966,26 @@ export class ThreeDrivingEngine {
         oworoCooldown: 0,
       };
 
-      const initSurfY = veh.isBridgeTraffic
+      let initX = veh.lane;
+      let initY = veh.isBridgeTraffic
         ? 6.5
         : veh.isIslandTraffic
         ? this.getSurfaceHeightAt(veh.lane, veh.z, Math.abs(veh.lane - 88) < 10.6 && veh.z >= 9415 && veh.z <= 9855 ? 6.80 : 0.03)
         : veh.isMarinaTraffic
         ? 0.03
         : 0;
-      trafficGroup.position.set(veh.lane, initSurfY, veh.z);
-      trafficGroup.rotation.y = baseRotY;
+      let initZ = veh.z;
+      let initRotY = baseRotY;
+      if (veh.isIkoyiLinkTraffic) {
+        const s = evaluateIkoyiLinkBridgePoint(trafficGroup.userData.ikoyiT);
+        const off = trafficGroup.userData.ikoyiLaneOffset;
+        initX = s.x + s.nx * off;
+        initY = s.y;
+        initZ = s.z + s.nz * off;
+        initRotY = Math.atan2(veh.dir * s.tx, veh.dir * s.tz);
+      }
+      trafficGroup.position.set(initX, initY, initZ);
+      trafficGroup.rotation.y = initRotY;
       trafficGroup.visible = isPoliceTraffic ? this.isNightMode : true;
       this.scene.add(trafficGroup);
       this.trafficMeshes.push(trafficGroup);
@@ -24248,6 +24618,7 @@ export class ThreeDrivingEngine {
       this.thirdMainlandWaterTex.offset.x = Math.sin(Date.now() * 0.0005) * 0.02;
     }
     this.cmsTerminalHub?.update(performance.now() * 0.001, this.isNightMode);
+    this.ikoyiLinkBridge?.update(performance.now() * 0.001, params.worldMinutes);
 
     const outboundLanes = [-10.5, -7.0, -3.5];
     const oncomingLanes = [3.5, 7.0, 10.5];
@@ -24457,6 +24828,7 @@ export class ThreeDrivingEngine {
       const isBridgeVeh = Boolean(u.isBridgeTraffic);
       const isIslandVeh = Boolean(u.isIslandTraffic);
       const isMarinaVeh = Boolean(u.isMarinaTraffic);
+      const isIkoyiLinkVeh = Boolean(u.isIkoyiLinkTraffic);
       const lanes = isBridgeVeh
         ? (dir === 1 ? bridgeSouthLanes : bridgeNorthLanes)
         : isMarinaVeh
@@ -24466,7 +24838,7 @@ export class ThreeDrivingEngine {
         : (dir === 1 ? outboundLanes : oncomingLanes);
       const relToStreamFwd = playerFwdZ * (t.position.z - streamZ);
 
-      if ((this.isAndroid || this.isSoftwareGl) && !isBridgeVeh && !isIslandVeh && !isMarinaVeh && !u.streetRoute && !u.oworoRampRoute && Math.abs(t.position.z - streamZ) > 250) {
+      if ((this.isAndroid || this.isSoftwareGl) && !isBridgeVeh && !isIslandVeh && !isMarinaVeh && !isIkoyiLinkVeh && !u.streetRoute && !u.oworoRampRoute && Math.abs(t.position.z - streamZ) > 250) {
         t.visible = false;
         if (relToStreamFwd < -130 || relToStreamFwd > 440 || t.position.z < 40 || t.position.z > 5355) {
           recycleTrafficAhead(t, u, lanes, i, 55, 5330, 0);
@@ -24476,6 +24848,64 @@ export class ThreeDrivingEngine {
 
       const halfW = u.halfW || 1.15;
       const halfL = u.halfL || 2.4;
+
+      if (isIkoyiLinkVeh) {
+        const curT = typeof u.ikoyiT === 'number' ? u.ikoyiT : 0.5;
+        let linkTargetSpeed = u.baseSpeed || 15.5;
+        if (curT >= 0.90 && curT <= 0.96) {
+          linkTargetSpeed = Math.min(linkTargetSpeed, 10.5); // Landmark Toll Plaza chicane slowdown
+        }
+        const fwdSample = evaluateIkoyiLinkBridgePoint(curT);
+        const fDirX = dir * fwdSample.tx;
+        const fDirZ = dir * fwdSample.tz;
+        const pDx = this.busRoot.position.x - t.position.x;
+        const pDz = this.busRoot.position.z - t.position.z;
+        const pProj = pDx * fDirX + pDz * fDirZ;
+        const pLat = Math.abs(-pDx * fDirZ + pDz * fDirX);
+        if (pProj > 0 && pProj < halfL + playerHalfL + 11.0 && pLat < halfW + playerHalfW + 1.1) {
+          linkTargetSpeed = pProj < halfL + playerHalfL + 4.5 ? 0 : Math.min(linkTargetSpeed, 6.5);
+        }
+        for (let j = 0; j < this.trafficMeshes.length; j++) {
+          if (i === j) continue;
+          const other = this.trafficMeshes[j];
+          if (!other.visible || !other.userData?.isIkoyiLinkTraffic) continue;
+          if ((other.userData?.dir || 1) !== dir) continue;
+          const oDx = other.position.x - t.position.x;
+          const oDz = other.position.z - t.position.z;
+          const oProj = oDx * fDirX + oDz * fDirZ;
+          const oLat = Math.abs(-oDx * fDirZ + oDz * fDirX);
+          if (oProj > 0 && oProj < halfL + (other.userData?.halfL || 2.4) + 12.0 && oLat < 2.5) {
+            linkTargetSpeed = oProj < halfL + (other.userData?.halfL || 2.4) + 4.5
+              ? 0
+              : Math.min(linkTargetSpeed, other.userData?.currentSpeed || 8.0);
+          }
+        }
+        u.currentSpeed = THREE.MathUtils.lerp(u.currentSpeed || linkTargetSpeed, linkTargetSpeed, Math.min(1, dt * 4.2));
+        let nextT = curT + dir * ((u.currentSpeed * dt) / 1310);
+        if (nextT > 0.97) nextT = 0.03;
+        if (nextT < 0.03) nextT = 0.97;
+        u.ikoyiT = nextT;
+
+        const nextSample = evaluateIkoyiLinkBridgePoint(nextT);
+        const laneOff = typeof u.ikoyiLaneOffset === 'number' ? u.ikoyiLaneOffset : dir === 1 ? 3.9 : -3.9;
+        t.position.set(
+          nextSample.x + nextSample.nx * laneOff,
+          nextSample.y,
+          nextSample.z + nextSample.nz * laneOff
+        );
+        const desiredYaw = Math.atan2(dir * nextSample.tx, dir * nextSample.tz);
+        const twoPi = Math.PI * 2;
+        const yawDiff = (((desiredYaw - t.rotation.y + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+        t.rotation.y += THREE.MathUtils.clamp(yawDiff, -4.5 * dt, 4.5 * dt);
+        t.rotation.x = -dir * nextSample.pitch;
+        if (Array.isArray(u.wheels) && u.wheels.length > 0 && (u.currentSpeed || 0) > 0.05) {
+          const wRot = (u.currentSpeed * dt) / (u.wheelRadius || 0.38);
+          for (let wi = 0; wi < u.wheels.length; wi++) {
+            u.wheels[wi].rotation.x += wRot;
+          }
+        }
+        continue;
+      }
 
       u.laneChangeCooldown = Math.max(0, (u.laneChangeCooldown || 0) - dt);
       u.streetCooldown = Math.max(0, (u.streetCooldown || 0) - dt);
@@ -25938,6 +26368,60 @@ export class ThreeDrivingEngine {
         ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
         ctx.fillRect(cmsX1, cmsY1, Math.max(10, cmsX2 - cmsX1), Math.max(10, cmsY2 - cmsY1));
       }
+      // Five Cowrie Creek & Curved Lekki–Ikoyi Link Bridge (z=6340..7520, x=101.5..315)
+      if (mapZ >= 6120 && mapZ <= 7760) {
+        const creekX1 = cx - (345 - mapX) * pxPerMeter;
+        const creekX2 = cx - (165 - mapX) * pxPerMeter;
+        const creekY1 = cy - (7535 - mapZ) * pxPerMeter;
+        const creekY2 = cy - (6335 - mapZ) * pxPerMeter;
+        ctx.fillStyle = isNight ? '#082f49' : '#0e7490';
+        ctx.fillRect(creekX1, creekY1, Math.max(8, creekX2 - creekX1), Math.max(10, creekY2 - creekY1));
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let si = 0; si < IKOYI_LINK_CURVE_SAMPLES.length; si += 6) {
+          const smp = IKOYI_LINK_CURVE_SAMPLES[si];
+          const sx = cx - (smp.x - mapX) * pxPerMeter;
+          const sy = cy - (smp.z - mapZ) * pxPerMeter;
+          if (si === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        const endSmp = IKOYI_LINK_CURVE_SAMPLES[IKOYI_LINK_CURVE_SAMPLES.length - 1];
+        ctx.lineTo(cx - (endSmp.x - mapX) * pxPerMeter, cy - (endSmp.z - mapZ) * pxPerMeter);
+
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+        ctx.lineWidth = Math.max(10, 21 * pxPerMeter);
+        ctx.stroke();
+
+        ctx.strokeStyle = isNight ? '#334155' : '#475569';
+        ctx.lineWidth = Math.max(7, 15 * pxPerMeter);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+
+        // Cable-stayed Y-Pylon icon at Apex (268.7, 6930)
+        const apxX = cx - (IKOYI_LINK_APEX.x - mapX) * pxPerMeter;
+        const apxY = cy - (IKOYI_LINK_APEX.z - mapZ) * pxPerMeter;
+        if (apxX > -20 && apxX < w + 20 && apxY > -20 && apxY < h + 20) {
+          ctx.fillStyle = '#0891b2';
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(apxX, apxY, 7.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 7.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('🌉', apxX, apxY + 0.5);
+        }
+      }
       // Post-Toll Shoprite Superstore (z = 7660, West -X) & Access Bank Skyscraper (z = 7760, West -X)
       if (mapZ >= 7460 && mapZ <= 7960) {
         const srX1 = cx - (74 - mapX) * pxPerMeter;
@@ -26629,6 +27113,17 @@ export class ThreeDrivingEngine {
               : ('STRAIGHT' as const),
           upcomingTurnLabel: prompt,
           upcomingTurnDistanceM: tmbZone.distToExitM,
+        };
+      }
+      if (tmbZone.zone === 'IKOYI_LINK_BRIDGE') {
+        return {
+          ...base,
+          currentStreetName: 'Lekki–Ikoyi Link Bridge (Five Cowrie Creek)',
+          upcomingTurnDirection: 'STRAIGHT' as const,
+          upcomingTurnLabel: tmbZone.isSouthbound
+            ? 'Lekki–Ikoyi Link Bridge ➔ Lekki Phase 1 • Ajah • Epe'
+            : 'Lekki–Ikoyi Link Bridge ➔ Ikoyi • Obalende • 3rd Mainland Bridge',
+          upcomingTurnDistanceM: Math.max(0, tmbZone.distToExitM),
         };
       }
       if (tmbZone.zone === 'OBALENDE') {
@@ -30508,6 +31003,15 @@ export class ThreeDrivingEngine {
     this.skyDomeMat = null;
     this.sunGroup = null;
     this.moonGroup = null;
+    this.sunDiscMat = null;
+    this.sunInnerHaloMat = null;
+    this.sunCoronaMat = null;
+    for (const tex of this.celestialTextures) {
+      try {
+        tex.dispose();
+      } catch {}
+    }
+    this.celestialTextures = [];
     this.nightRoadPoolMeshes = [];
     this.nightRoadLampBulbMats = [];
     this.staticStreetLampPositions = [];
@@ -30640,6 +31144,14 @@ export class ThreeDrivingEngine {
         } catch {}
       }
       this.cmsTerminalHub = null;
+    }
+    if (this.ikoyiLinkBridge) {
+      for (const tex of this.ikoyiLinkBridge.disposableTextures) {
+        try {
+          tex.dispose();
+        } catch {}
+      }
+      this.ikoyiLinkBridge = null;
     }
     this.bridgeMedianLightBulbMat = null;
     this.makokoLanternMat = null;

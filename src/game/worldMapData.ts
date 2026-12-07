@@ -24,6 +24,7 @@ import {
   LUFASO_PARK_LANDMARK,
   NAHCO_EXPORT_TERMINAL,
 } from './economyData';
+import { IKOYI_LINK_APEX, IKOYI_LINK_CURVE_SAMPLES } from './three/IkoyiLinkBridge';
 
 export type MapPinCategory =
   | 'PARK'
@@ -249,9 +250,23 @@ export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
       { x: 96, z: 5505 },
       { x: 126, z: 5610 },
       { x: 143, z: 5685 },
-      { x: 143, z: 6280 },
+      { x: 143, z: 6355 },
       { x: 128, z: 6355 },
       { x: 88, z: 6355 },
+    ],
+  },
+  {
+    id: 'lekki-ikoyi-link-bridge',
+    name: 'Lekki–Ikoyi Link Bridge (Five Cowrie Creek)',
+    kind: 'BRIDGE',
+    widthMeters: 22.4,
+    points: [
+      { x: 143, z: 6355 },
+      ...IKOYI_LINK_CURVE_SAMPLES.filter((_, idx) => idx % 10 === 0 || idx === IKOYI_LINK_CURVE_SAMPLES.length - 1).map((s) => ({
+        x: Math.round(s.x * 10) / 10,
+        z: Math.round(s.z * 10) / 10,
+      })),
+      { x: 88, z: 7504 },
     ],
   },
   {
@@ -597,6 +612,21 @@ export function buildLagosMapPins(params?: {
       icon: '🌊',
       description: 'Elevated bridge stretch over Lagos Lagoon overlooking Makoko waterfront.',
       priority: 62,
+      landmarkTag: 'BRIDGE',
+    },
+    {
+      id: 'landmark-lekki-ikoyi-link-bridge',
+      name: 'Lekki–Ikoyi Link Bridge',
+      shortLabel: 'Ikoyi Link Bridge',
+      district: 'Five Cowrie Creek • Ikoyi ↔ Lekki Phase 1',
+      areaGroup: 'BRIDGE',
+      category: 'LANDMARK',
+      x: IKOYI_LINK_APEX.x,
+      z: IKOYI_LINK_APEX.z,
+      icon: '🌉',
+      description:
+        '1.36 km cable-stayed bridge over Five Cowrie Creek connecting Ikoyi (Alexander Rd) to Lekki Phase 1 (Admiralty Way). Open to cars, Keke & Danfo; bypasses VI & Toll Gate traffic!',
+      priority: 91,
       landmarkTag: 'BRIDGE',
     },
     {
@@ -1123,6 +1153,14 @@ export function computeLagosRoutePath(
     pts.push({ x: -8, z: 1668 });
   }
 
+  const linkBridgeForwardPts = IKOYI_LINK_CURVE_SAMPLES.filter(
+    (_, idx) => idx % 12 === 0 || idx === IKOYI_LINK_CURVE_SAMPLES.length - 1
+  ).map((s) => ({ x: s.x, z: s.z }));
+  const linkBridgeReversePts = [...linkBridgeForwardPts].reverse();
+
+  const startOnIkoyiLinkCurve = startX > 155 && startZ >= 6340 && startZ <= 7525;
+  const targetOnIkoyiLinkCurve = targetX > 155 && targetZ >= 6340 && targetZ <= 7525;
+
   if (!startOnIslandOrBridge && targetOnIslandOrBridge) {
     // Mainland -> Oworonshoki Ramp -> Third Mainland Bridge -> Island target
     if (Math.abs(startX) > 14) {
@@ -1136,7 +1174,22 @@ export function computeLagosRoutePath(
       pts.push({ x: 88, z: bridgeExitZ });
     }
     if (targetZ > 5500) {
-      if (targetZ <= 6380 && targetX >= 120) {
+      if (targetOnIkoyiLinkCurve || targetZ >= 7480) {
+        // Fastest airport/mainland -> Lekki/Ajah/Epe path via Ikoyi (Alexander Rd) & Lekki-Ikoyi Link Bridge
+        pts.push({ x: 128, z: 5625 });
+        pts.push({ x: 143, z: 6355 });
+        if (targetOnIkoyiLinkCurve) {
+          for (const lp of linkBridgeForwardPts) {
+            if (lp.z <= targetZ + 12) pts.push(lp);
+          }
+        } else {
+          pts.push(...linkBridgeForwardPts);
+          pts.push({ x: 88, z: 7504 });
+          if (targetZ > 7520) {
+            pts.push({ x: 88, z: targetZ });
+          }
+        }
+      } else if (targetZ <= 6380 && targetX >= 120) {
         pts.push({ x: 128, z: 5625 });
         pts.push({ x: 143, z: Math.min(targetZ, 6350) });
       } else {
@@ -1148,7 +1201,19 @@ export function computeLagosRoutePath(
     }
   } else if (startOnIslandOrBridge && !targetOnIslandOrBridge) {
     // Island/Bridge -> Northbound TMB -> Oworonshoki -> Expressway -> Mainland target
-    if (startZ > 5940) {
+    if (startOnIkoyiLinkCurve) {
+      for (const lp of linkBridgeReversePts) {
+        if (lp.z <= startZ + 10) pts.push(lp);
+      }
+      pts.push({ x: 143, z: 6355 });
+      pts.push({ x: 128, z: 5625 });
+    } else if (startZ >= 7480) {
+      // Fastest Lekki/Ajah/Epe -> Mainland/Airport shortcut via Lekki-Ikoyi Link Bridge
+      pts.push({ x: 88, z: 7504 });
+      pts.push(...linkBridgeReversePts);
+      pts.push({ x: 143, z: 6355 });
+      pts.push({ x: 128, z: 5625 });
+    } else if (startZ > 5940) {
       pts.push({ x: 92, z: 5940 });
     }
     if (startZ > 5500) {
@@ -1165,14 +1230,66 @@ export function computeLagosRoutePath(
     // Both on Bridge / Island corridor
     if (startZ < 5500 && targetZ > 5500) {
       pts.push({ x: 88, z: 5500 });
-      if (targetZ > 5940 && targetX < 120) {
+      if (targetOnIkoyiLinkCurve || targetZ >= 7480) {
+        pts.push({ x: 128, z: 5625 });
+        pts.push({ x: 143, z: 6355 });
+        pts.push(...linkBridgeForwardPts);
+        if (!targetOnIkoyiLinkCurve) {
+          pts.push({ x: 88, z: 7504 });
+          if (targetZ > 7520) pts.push({ x: 88, z: targetZ });
+        }
+      } else if (targetZ > 5940 && targetX < 120) {
         pts.push({ x: 88, z: 5940 });
       }
     } else if (startZ > 5500 && targetZ < 5500) {
-      if (startZ > 5940) pts.push({ x: 92, z: 5940 });
+      if (startOnIkoyiLinkCurve || startZ >= 7480) {
+        if (!startOnIkoyiLinkCurve) pts.push({ x: 88, z: 7504 });
+        for (const lp of linkBridgeReversePts) {
+          if (!startOnIkoyiLinkCurve || lp.z <= startZ + 12) pts.push(lp);
+        }
+        pts.push({ x: 143, z: 6355 });
+        pts.push({ x: 128, z: 5625 });
+      } else if (startZ > 5940) {
+        pts.push({ x: 92, z: 5940 });
+      }
       pts.push({ x: 92, z: 5500 });
     } else if (startZ >= 5500 && targetZ >= 5500) {
-      if (startX > 120 && targetX < 118 && targetZ > 6380) {
+      if (startOnIkoyiLinkCurve && targetZ >= 7480) {
+        for (const lp of linkBridgeForwardPts) {
+          if (lp.z >= startZ - 12) pts.push(lp);
+        }
+        pts.push({ x: 88, z: 7504 });
+        if (targetZ > 7520) pts.push({ x: 88, z: targetZ });
+      } else if (startOnIkoyiLinkCurve && targetZ <= 6380) {
+        for (const lp of linkBridgeReversePts) {
+          if (lp.z <= startZ + 12) pts.push(lp);
+        }
+        pts.push({ x: 143, z: 6355 });
+        if (targetX < 120) pts.push({ x: 88, z: 6355 });
+      } else if (startZ <= 6380 && (targetOnIkoyiLinkCurve || targetZ >= 7480)) {
+        if (startX < 120) pts.push({ x: 88, z: 6355 });
+        pts.push({ x: 143, z: 6355 });
+        if (targetOnIkoyiLinkCurve) {
+          for (const lp of linkBridgeForwardPts) {
+            if (lp.z <= targetZ + 12) pts.push(lp);
+          }
+        } else {
+          pts.push(...linkBridgeForwardPts);
+          pts.push({ x: 88, z: 7504 });
+          if (targetZ > 7520) pts.push({ x: 88, z: targetZ });
+        }
+      } else if (startZ >= 7480 && (targetOnIkoyiLinkCurve || targetZ <= 6380)) {
+        pts.push({ x: 88, z: 7504 });
+        if (targetOnIkoyiLinkCurve) {
+          for (const lp of linkBridgeReversePts) {
+            if (lp.z >= targetZ - 12) pts.push(lp);
+          }
+        } else {
+          pts.push(...linkBridgeReversePts);
+          pts.push({ x: 143, z: 6355 });
+          if (targetX < 120) pts.push({ x: 88, z: 6355 });
+        }
+      } else if (startX > 120 && targetX < 118 && targetZ > 6380) {
         pts.push({ x: 143, z: 6355 });
         pts.push({ x: 88, z: 6355 });
       } else if (startX < 118 && startZ > 6380 && targetX > 120 && targetZ <= 6380) {
@@ -1223,6 +1340,9 @@ export function buildLiveTrafficSegments(isNightTrip?: boolean, worldMinutes?: n
   const isMorningRush = mins >= 390 && mins <= 630;
   const isEveningRush = mins >= 990 && mins <= 1230;
   const isLateNight = mins >= 1290 || mins < 330;
+  const linkTrafficPoints = IKOYI_LINK_CURVE_SAMPLES.filter(
+    (_, idx) => idx % 15 === 0 || idx === IKOYI_LINK_CURVE_SAMPLES.length - 1
+  ).map((s) => ({ x: s.x, z: s.z }));
 
   if (isLateNight) {
     return [
@@ -1231,6 +1351,7 @@ export function buildLiveTrafficSegments(isNightTrip?: boolean, worldMinutes?: n
       { id: 'tr-3', label: 'Ikorodu / Yaba', points: [{ x: 0, z: 2050 }, { x: 0, z: 4500 }], level: 'CLEAR' },
       { id: 'tr-4', label: 'Ojuelegba – Costain', points: [{ x: 0, z: 4500 }, { x: 0, z: 5380 }], level: 'CLEAR' },
       { id: 'tr-5', label: 'Third Mainland Bridge', points: [{ x: 88, z: 2150 }, { x: 88, z: 5500 }], level: 'CLEAR' },
+      { id: 'tr-ikoyi-link-bridge', label: 'Lekki–Ikoyi Link Bridge', points: linkTrafficPoints, level: 'CLEAR' },
       { id: 'tr-6', label: 'VI – Lekki – Ajah – Sangotedo – Epe', points: [{ x: 88, z: 5940 }, { x: 88, z: 11520 }], level: 'CLEAR' },
     ];
   }
@@ -1276,6 +1397,12 @@ export function buildLiveTrafficSegments(isNightTrip?: boolean, worldMinutes?: n
       label: 'Third Mainland (Lagoon – Adeniji)',
       points: [{ x: 88, z: 3800 }, { x: 88, z: 5500 }],
       level: isEveningRush ? 'HEAVY' : isMorningRush ? 'MODERATE' : 'CLEAR',
+    },
+    {
+      id: 'tr-ikoyi-link-bridge',
+      label: 'Lekki–Ikoyi Link Bridge (Free Flow)',
+      points: linkTrafficPoints,
+      level: 'CLEAR',
     },
     {
       id: 'tr-island',
@@ -1449,6 +1576,19 @@ export const LAGOS_DISCOVERY_ZONES: LagosDiscoveryZone[] = [
     maxZ: 6720,
     bonusNaira: 5000,
     bonusXp: 60,
+  },
+  {
+    id: 'lekki_ikoyi_link_bridge',
+    name: 'Lekki–Ikoyi Link Bridge',
+    corridorLabel: 'FIVE COWRIE CREEK · CABLE BRIDGE',
+    subtitle: '1.36 km Y-pylon cable-stayed link between Ikoyi & Lekki Phase 1',
+    icon: '🌉',
+    minX: 155,
+    maxX: 325,
+    minZ: 6340,
+    maxZ: 7520,
+    bonusNaira: 5000,
+    bonusXp: 65,
   },
   {
     id: 'lekki_toll',

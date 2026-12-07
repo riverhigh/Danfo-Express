@@ -144,7 +144,7 @@ export class WaypointGraph {
       x: 142.0,
       z: 5765,
       type: 'BUS_STOP_BAY',
-      nextIds: ['tmb_vi_eko_hotel'],
+      nextIds: ['tmb_vi_eko_hotel', 'ikoyi_alexander_rd'],
       speedLimitMps: 11.0,
     });
     this.nodes.set('tmb_obalende_plaza', {
@@ -152,7 +152,7 @@ export class WaypointGraph {
       x: 105.0,
       z: 5660,
       type: 'BUS_STOP_BAY',
-      nextIds: ['tmb_falomo_bridge'],
+      nextIds: ['tmb_falomo_bridge', 'ikoyi_alexander_rd'],
       speedLimitMps: 11.0,
     });
     this.nodes.set('tmb_falomo_bridge', {
@@ -168,8 +168,40 @@ export class WaypointGraph {
       x: 120.0,
       z: 5860,
       type: 'BUS_STOP_BAY',
-      nextIds: ['tmb_vi_return_loop'],
+      nextIds: ['tmb_vi_return_loop', 'lekki_phase_1_admiralty'],
       speedLimitMps: 10.0,
+    });
+    this.nodes.set('ikoyi_alexander_rd', {
+      id: 'ikoyi_alexander_rd',
+      x: 143.0,
+      z: 6355,
+      type: 'JUNCTION_TURN_LEFT',
+      nextIds: ['lekki_ikoyi_link_bridge', 'tmb_cms_marina', 'tmb_obalende_plaza'],
+      speedLimitMps: 14.0,
+    });
+    this.nodes.set('lekki_ikoyi_link_bridge', {
+      id: 'lekki_ikoyi_link_bridge',
+      x: 268.7,
+      z: 6930,
+      type: 'EXPRESSWAY_LANE',
+      nextIds: ['lekki_phase_1_admiralty', 'ikoyi_alexander_rd'],
+      speedLimitMps: 20.0,
+    });
+    this.nodes.set('lekki_phase_1_admiralty', {
+      id: 'lekki_phase_1_admiralty',
+      x: 88.0,
+      z: 7504,
+      type: 'BUS_STOP_MERGE',
+      nextIds: ['lekki_epe_bangote_corridor', 'lekki_ikoyi_link_bridge', 'tmb_vi_eko_hotel'],
+      speedLimitMps: 16.0,
+    });
+    this.nodes.set('lekki_epe_bangote_corridor', {
+      id: 'lekki_epe_bangote_corridor',
+      x: 88.0,
+      z: 11250,
+      type: 'EXPRESSWAY_LANE',
+      nextIds: ['lekki_phase_1_admiralty'],
+      speedLimitMps: 22.2,
     });
     this.nodes.set('tmb_vi_return_loop', {
       id: 'tmb_vi_return_loop',

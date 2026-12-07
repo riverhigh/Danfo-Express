@@ -6471,7 +6471,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         engineRef.current
       ) {
         const tmbZone = engineRef.current.getThirdMainlandBridgeZone();
-        if (tmbZone.onBridge && Date.now() > kekeBridgeFineCooldownRef.current) {
+        if (
+          tmbZone.onBridge &&
+          (tmbZone.zone === 'OWORONSHOKI_RAMP' || tmbZone.zone === 'BRIDGE_SPAN') &&
+          Date.now() > kekeBridgeFineCooldownRef.current
+        ) {
           kekeBridgeFineCooldownRef.current = Date.now() + 45000;
           if (hasRoadClearancePassRef.current) {
             addFeedMessage(
@@ -7161,7 +7165,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const kekeBridgeWarnNow =
           currentGameState.bus.id === 'KEKE_NAPEP' &&
           !sim.isSteppedDown &&
-          ((sim.laneOffset >= 16 && sim.distanceTraveled >= 1985 && sim.distanceTraveled <= 5860) ||
+          ((sim.laneOffset >= 16 && sim.distanceTraveled >= 1985 && sim.distanceTraveled <= 5610) ||
             (sim.laneOffset > 6 && sim.distanceTraveled >= 1980 && sim.distanceTraveled <= 2120));
         if (kekeBridgeWarnNow !== lastKekeBridgeWarnRef.current) {
           lastKekeBridgeWarnRef.current = kekeBridgeWarnNow;
