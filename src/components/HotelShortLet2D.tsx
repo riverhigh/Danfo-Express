@@ -127,7 +127,14 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
         powerPreference: isMobile ? 'default' : 'high-performance',
       });
     } catch {
-      return;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: false,
+          powerPreference: 'default',
+        });
+      } catch {
+        return;
+      }
     }
     renderer.setSize(width, height);
     renderer.setPixelRatio(isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
@@ -417,9 +424,9 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       });
       envTex?.dispose();
       renderer.dispose();
-      try {
-        (renderer as any).forceContextLoss?.();
-      } catch {}
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     };
   }, [isOpen, hotel.id, hotel.accentHex, hotel.nightlyRateNaira, isRooftopPoolFloor, playerGender, equippedOutfitId]);
 

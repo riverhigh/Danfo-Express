@@ -468,31 +468,37 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     // 3. RENDERER (With mobile + software-WebGL protection, sRGB output, & context loss guard)
     let isSoftwareGl = false;
     let isContextLost = false;
-    try {
-      const probeCanvas = document.createElement('canvas');
-      const probeGl = (probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl')) as WebGLRenderingContext | null;
-      if (probeGl) {
-        const dbg = probeGl.getExtension('WEBGL_debug_renderer_info');
-        const rendererStr = String(
-          (dbg ? probeGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') || probeGl.getParameter(probeGl.RENDERER) || ''
-        );
-        isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
-        probeGl.getExtension('WEBGL_lose_context')?.loseContext();
-      }
-    } catch {}
 
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl && !isMobile,
-        powerPreference: isSoftwareGl || isMobile ? 'default' : 'high-performance',
+        antialias: !isMobile,
+        powerPreference: isMobile ? 'default' : 'high-performance',
       });
       setWebglUnavailable(false);
     } catch {
-      twilightBackdropTex.dispose();
-      setWebglUnavailable(true);
-      return;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: false,
+          powerPreference: 'default',
+        });
+        setWebglUnavailable(false);
+      } catch {
+        twilightBackdropTex.dispose();
+        setWebglUnavailable(true);
+        return;
+      }
     }
+    try {
+      const gl = renderer.getContext();
+      if (gl) {
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        const rendererStr = String(
+          (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') || gl.getParameter(gl.RENDERER) || ''
+        );
+        isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
+      }
+    } catch {}
     renderer.setSize(width, height);
     renderer.setPixelRatio(isSoftwareGl || isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1647,9 +1653,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         }
       });
       renderer.dispose();
-      try {
-        (renderer as any).forceContextLoss?.();
-      } catch {}
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     };
   }, []);
 

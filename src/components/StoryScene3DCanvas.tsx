@@ -369,9 +369,28 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
       (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
         (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
+    const width = Math.max(container.clientWidth, 320);
+    const height = Math.max(container.clientHeight, 220);
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isMobile,
+        powerPreference: isMobile ? 'default' : 'high-performance',
+      });
+    } catch {
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: false,
+          powerPreference: 'default',
+        });
+      } catch {
+        return;
+      }
+    }
     const isSoftwareGl = (() => {
       try {
-        const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl');
+        const gl = renderer.getContext();
         if (!gl) return true;
         const ext = gl.getExtension('WEBGL_debug_renderer_info');
         const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
@@ -381,19 +400,6 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
         return true;
       }
     })();
-
-    const width = Math.max(container.clientWidth, 320);
-    const height = Math.max(container.clientHeight, 220);
-
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl && !isMobile,
-        powerPreference: isMobile || isSoftwareGl ? 'default' : 'high-performance',
-      });
-    } catch {
-      return;
-    }
     let isContextLost = false;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1150,9 +1156,6 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
 
       envTarget?.dispose();
       renderer.dispose();
-      try {
-        (renderer as any).forceContextLoss?.();
-      } catch {}
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }

@@ -471,6 +471,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const miniMapCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rearMirrorCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [webglInitError, setWebglInitError] = useState<string | null>(null);
+  const [engineRetryNonce, setEngineRetryNonce] = useState<number>(0);
   const lookRef = useRef({ yaw: 0, pitch: 0, isDragging: false, startX: 0, startY: 0, startYaw: 0, startPitch: 0 });
 
   // Start on foot inside Departure Bay 02 of the chosen Motor Park or Bus Stop (Career Mode) or inside vehicle in Story Mode
@@ -1847,95 +1848,122 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // Initialize Three.js Engine on mount & connect live rear-view mirror + orthographic mini-map canvases
   useEffect(() => {
-    if (!mountRef.current) return;
+    let cancelled = false;
+    let rafWaitId: number | null = null;
     let engine: ThreeDrivingEngine | null = null;
-    try {
-      engine = new ThreeDrivingEngine(
-        mountRef.current,
-        gameState.bus.id,
-        playerGender,
-        previewOutfitId || equippedOutfitId
-      );
-      engineRef.current = engine;
-      engine.setMirrorCanvases(null, null, miniMapCanvasRef.current, rearMirrorCanvasRef.current);
-      engine.setMiniMapZoom(miniMapZoom === 'WIDE' ? 0.58 : 1.0);
-      engine.setVehicleAppearance(busColorHex, busStripeColorHex);
-      engine.setPlayerOutfit(previewOutfitId || equippedOutfitId);
-      engine.setGaragesState(ownedGarageIdsRef.current, garageStoredVehiclesRef.current);
-      engine.setActiveCrimeDropBeacon(activeCrimeTargetRef.current);
-      const storyActiveMount = Boolean(gameStateRef.current.tutorialSafehouse?.active);
-      const mountStop = !storyActiveMount && gameStateRef.current.selectedSpawnStopUid
-        ? getBusStopByUid(gameStateRef.current.selectedSpawnStopUid)
-        : null;
-      const mountPark = !storyActiveMount && !mountStop && gameStateRef.current.selectedSpawnParkId
-        ? getMotorParkById(gameStateRef.current.selectedSpawnParkId)
-        : null;
-      const mountParkCoords = mountStop
-        ? getBusStopSpawnCoords(mountStop)
-        : mountPark
-        ? getParkSpawnCoords(mountPark)
-        : null;
-      const isFreshMountSpawn =
-        (gameStateRef.current.distanceTraveledMeters || 0) < 10 ||
-        (mountParkCoords !== null && Math.abs((gameStateRef.current.distanceTraveledMeters || 0) - mountParkCoords.z) < 2.5);
-      if (pendingGarageSpawnRef.current) {
-        const gSpawn = pendingGarageSpawnRef.current;
-        pendingGarageSpawnRef.current = null;
-        simRef.current.laneOffset = gSpawn.x;
-        simRef.current.distanceTraveled = gSpawn.z;
-        simRef.current.headingYaw = gSpawn.yaw;
-        simRef.current.speed = 0;
-        simRef.current.isSteppedDown = false;
-        setIsSteppedDown(false);
-        isActiveVehicleParkedInGarageRef.current = false;
-        setIsActiveVehicleParkedInGarage(false);
-        prevZForLightsRef.current = gSpawn.z;
-        setCurrentDist(gSpawn.z);
-        engine.resetPlayerAt(gSpawn.x, gSpawn.z, gSpawn.yaw);
-      } else if (isFreshMountSpawn) {
-        const mpState = useMultiplayerStore.getState();
-        const myMpPlayer = mpState.activeServerId
-          ? mpState.roomSnapshot?.players.find((p) => p.playerId === mpState.localPlayerId)
+    let layoutWaitFrames = 0;
+
+    const initEngine = () => {
+      if (cancelled) return;
+      const mountEl = mountRef.current;
+      if (!mountEl) return;
+
+      if ((mountEl.clientWidth < 16 || mountEl.clientHeight < 16) && layoutWaitFrames < 20) {
+        layoutWaitFrames += 1;
+        rafWaitId = window.requestAnimationFrame(initEngine);
+        return;
+      }
+
+      try {
+        engine = new ThreeDrivingEngine(
+          mountEl,
+          gameState.bus.id,
+          playerGender,
+          previewOutfitId || equippedOutfitId
+        );
+        if (cancelled) {
+          engine.dispose();
+          engine = null;
+          return;
+        }
+        engineRef.current = engine;
+        engine.setMirrorCanvases(null, null, miniMapCanvasRef.current, rearMirrorCanvasRef.current);
+        engine.setMiniMapZoom(miniMapZoom === 'WIDE' ? 0.58 : 1.0);
+        engine.setVehicleAppearance(busColorHex, busStripeColorHex);
+        engine.setPlayerOutfit(previewOutfitId || equippedOutfitId);
+        engine.setGaragesState(ownedGarageIdsRef.current, garageStoredVehiclesRef.current);
+        engine.setActiveCrimeDropBeacon(activeCrimeTargetRef.current);
+        const storyActiveMount = Boolean(gameStateRef.current.tutorialSafehouse?.active);
+        const mountStop = !storyActiveMount && gameStateRef.current.selectedSpawnStopUid
+          ? getBusStopByUid(gameStateRef.current.selectedSpawnStopUid)
           : null;
-        if (myMpPlayer && !storyActiveMount) {
+        const mountPark = !storyActiveMount && !mountStop && gameStateRef.current.selectedSpawnParkId
+          ? getMotorParkById(gameStateRef.current.selectedSpawnParkId)
+          : null;
+        const mountParkCoords = mountStop
+          ? getBusStopSpawnCoords(mountStop)
+          : mountPark
+          ? getParkSpawnCoords(mountPark)
+          : null;
+        const isFreshMountSpawn =
+          (gameStateRef.current.distanceTraveledMeters || 0) < 10 ||
+          (mountParkCoords !== null && Math.abs((gameStateRef.current.distanceTraveledMeters || 0) - mountParkCoords.z) < 2.5);
+        if (pendingGarageSpawnRef.current) {
+          const gSpawn = pendingGarageSpawnRef.current;
+          pendingGarageSpawnRef.current = null;
+          simRef.current.laneOffset = gSpawn.x;
+          simRef.current.distanceTraveled = gSpawn.z;
+          simRef.current.headingYaw = gSpawn.yaw;
+          simRef.current.speed = 0;
           simRef.current.isSteppedDown = false;
           setIsSteppedDown(false);
-          simRef.current.laneOffset = myMpPlayer.x;
-          simRef.current.distanceTraveled = Math.max(0, myMpPlayer.z);
-          simRef.current.headingYaw = myMpPlayer.headingYaw || 0;
-          engine.resetPlayerAt(myMpPlayer.x, myMpPlayer.z, myMpPlayer.headingYaw || 0);
+          isActiveVehicleParkedInGarageRef.current = false;
+          setIsActiveVehicleParkedInGarage(false);
+          prevZForLightsRef.current = gSpawn.z;
+          setCurrentDist(gSpawn.z);
+          engine.resetPlayerAt(gSpawn.x, gSpawn.z, gSpawn.yaw);
+        } else if (isFreshMountSpawn) {
+          const mpState = useMultiplayerStore.getState();
+          const myMpPlayer = mpState.activeServerId
+            ? mpState.roomSnapshot?.players.find((p) => p.playerId === mpState.localPlayerId)
+            : null;
+          if (myMpPlayer && !storyActiveMount) {
+            simRef.current.isSteppedDown = false;
+            setIsSteppedDown(false);
+            simRef.current.laneOffset = myMpPlayer.x;
+            simRef.current.distanceTraveled = Math.max(0, myMpPlayer.z);
+            simRef.current.headingYaw = myMpPlayer.headingYaw || 0;
+            engine.resetPlayerAt(myMpPlayer.x, myMpPlayer.z, myMpPlayer.headingYaw || 0);
+          } else {
+            engine.resetPlayerSpawnAtPark(
+              storyActiveMount,
+              gameStateRef.current.selectedSpawnParkId,
+              gameStateRef.current.selectedSpawnStopUid
+            );
+          }
         } else {
-          engine.resetPlayerSpawnAtPark(
-            storyActiveMount,
-            gameStateRef.current.selectedSpawnParkId,
-            gameStateRef.current.selectedSpawnStopUid
+          engine.resetPlayerAt(
+            simRef.current.laneOffset,
+            simRef.current.distanceTraveled,
+            simRef.current.headingYaw
           );
         }
-      } else {
-        engine.resetPlayerAt(
-          simRef.current.laneOffset,
-          simRef.current.distanceTraveled,
-          simRef.current.headingYaw
-        );
+        const initialPrices: Record<string, number> = {};
+        (gameStateRef.current.gasStations || []).forEach((st) => {
+          initialPrices[st.id] = st.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER;
+        });
+        engine.updateFuelStationPrices(initialPrices);
+        setWebglInitError(null);
+      } catch (err) {
+        console.error('Failed to initialize 3D engine:', err);
+        setWebglInitError('3D road engine could not start right now. Tap Retry below without losing your trip.');
       }
-      const initialPrices: Record<string, number> = {};
-      (gameStateRef.current.gasStations || []).forEach((st) => {
-        initialPrices[st.id] = st.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER;
-      });
-      engine.updateFuelStationPrices(initialPrices);
-      setWebglInitError(null);
-    } catch (err) {
-      console.error('Failed to initialize 3D engine:', err);
-      setWebglInitError('3D graphics could not start on this device. Tap Retry or reload.');
-    }
+    };
+
+    initEngine();
 
     return () => {
+      cancelled = true;
+      if (rafWaitId !== null) {
+        window.cancelAnimationFrame(rafWaitId);
+      }
       if (engine) {
         engine.dispose();
+        engine = null;
       }
       engineRef.current = null;
     };
-  }, [gameState.bus.id]);
+  }, [gameState.bus.id, engineRetryNonce]);
 
   // Execute Out Drive Corolla Drop-Off (leaves player's own vehicle parked where they left it!)
   useEffect(() => {
@@ -7957,16 +7985,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       />
 
       {webglInitError && (
-        <div className="fixed inset-0 z-[100] bg-stone-950 flex flex-col items-center justify-center p-6 text-center pointer-events-auto space-y-3">
+        <div className="fixed inset-0 z-[100] bg-stone-950/95 flex flex-col items-center justify-center p-6 text-center pointer-events-auto space-y-3">
           <div className="text-3xl">🚌</div>
           <p className="text-sm text-stone-200 max-w-xs">{webglInitError}</p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="px-4 py-2.5 rounded-xl bg-amber-400 text-stone-950 font-['Bungee'] text-xs"
-          >
-            RELOAD SIMULATOR
-          </button>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setWebglInitError(null);
+                setEngineRetryNonce((n) => n + 1);
+              }}
+              className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-xs cursor-pointer"
+            >
+              RETRY 3D ENGINE
+            </button>
+            {onGoHome && (
+              <button
+                type="button"
+                onClick={() => onGoHome(getShiftSummary())}
+                className="px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-xs cursor-pointer border border-stone-700"
+              >
+                RETURN TO ROOM
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -11928,47 +11970,49 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* 🏨 2D SHORT-LET HOTEL & ROOFTOP POOL INTERIOR */}
       {activeHotel2DId && (
-        <HotelShortLet2D
-          isOpen={true}
-          hotelId={activeHotel2DId}
-          gameState={gameState}
-          bookedHotel={bookedHotel}
-          playerGender={playerGender}
-          equippedOutfitId={equippedOutfitId}
-          onBookHotel={(hotel, nights, payFrom) =>
-            onBookHotel ? onBookHotel(hotel, nights, payFrom) : false
-          }
-          onUpdateFloor={(floor) => onUpdateHotelFloor?.(floor)}
-          onCheckOut={() => {
-            onCheckOutHotel?.();
-            setActiveHotel2DId(null);
-          }}
-          onUpdateNeeds={(updates) => {
-            setGameState((prev) => ({
-              ...prev,
-              needs: { ...prev.needs, ...updates },
-            }));
-          }}
-          onSpendCash={(amount, reason) => {
-            const snap = gameStateRef.current;
-            if (snap.walletNaira < amount) {
-              addFeedMessage(`⚠️ Need ₦${amount.toLocaleString()} cash for ${reason}!`);
-              return false;
+        <ErrorBoundary fallbackTitle="Hotel suite hiccup" onRecover={() => setActiveHotel2DId(null)}>
+          <HotelShortLet2D
+            isOpen={true}
+            hotelId={activeHotel2DId}
+            gameState={gameState}
+            bookedHotel={bookedHotel}
+            playerGender={playerGender}
+            equippedOutfitId={equippedOutfitId}
+            onBookHotel={(hotel, nights, payFrom) =>
+              onBookHotel ? onBookHotel(hotel, nights, payFrom) : false
             }
-            const nextW = snap.walletNaira - amount;
-            gameStateRef.current = { ...snap, walletNaira: nextW };
-            onUpdateSave?.({ walletNaira: nextW });
-            setGameState((prev) => ({ ...prev, walletNaira: nextW }));
-            return true;
-          }}
-          onOpenPhone={() => {
-            setActiveHotel2DId(null);
-            onOpenPhone();
-          }}
-          onOpenMap={onOpenMap}
-          onExitToStreet={closeAllVenueModals}
-          addFeedMessage={addFeedMessage}
-        />
+            onUpdateFloor={(floor) => onUpdateHotelFloor?.(floor)}
+            onCheckOut={() => {
+              onCheckOutHotel?.();
+              setActiveHotel2DId(null);
+            }}
+            onUpdateNeeds={(updates) => {
+              setGameState((prev) => ({
+                ...prev,
+                needs: { ...prev.needs, ...updates },
+              }));
+            }}
+            onSpendCash={(amount, reason) => {
+              const snap = gameStateRef.current;
+              if (snap.walletNaira < amount) {
+                addFeedMessage(`⚠️ Need ₦${amount.toLocaleString()} cash for ${reason}!`);
+                return false;
+              }
+              const nextW = snap.walletNaira - amount;
+              gameStateRef.current = { ...snap, walletNaira: nextW };
+              onUpdateSave?.({ walletNaira: nextW });
+              setGameState((prev) => ({ ...prev, walletNaira: nextW }));
+              return true;
+            }}
+            onOpenPhone={() => {
+              setActiveHotel2DId(null);
+              onOpenPhone();
+            }}
+            onOpenMap={onOpenMap}
+            onExitToStreet={closeAllVenueModals}
+            addFeedMessage={addFeedMessage}
+          />
+        </ErrorBoundary>
       )}
 
       {/* NPC Modal */}
@@ -12500,132 +12544,134 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       })()}
 
       {/* 🚔 Joint Police & LASTMA Enforcement Command Modal */}
-      <PoliceLastmaModal
-        isOpen={isPoliceModalOpen}
-        onClose={() => setIsPoliceModalOpen(false)}
-        walletNaira={gameState.walletNaira}
-        bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
-        impoundFineDue={impoundFineDue}
-        impoundReason={impoundReason || 'BLOCKING EXTENDED BUS STOP CURB'}
-        hasRoadClearancePass={hasRoadClearancePass}
-        streetHeat={streetHeat}
-        drugCount={
-          Object.values(drugInventory).reduce((s, n) => s + (n || 0), 0) +
-          Object.values(vehicleHiddenStorage[gameState.bus.id] || {}).reduce((s, n) => s + (n || 0), 0)
-        }
-        onConfiscateAndSettle={onConfiscateAndSettle}
-        onPayImpoundFine={(amount) => {
-          const snap = gameStateRef.current;
-          const bankBal = snap.bankBalanceNaira ?? 0;
-          if (snap.walletNaira + bankBal < amount) {
-            addFeedMessage('⚠️ Insufficient Cash + Bank funds to pay impound bail!');
-            return;
+      <ErrorBoundary fallbackTitle="LASTMA desk hiccup" onRecover={() => setIsPoliceModalOpen(false)}>
+        <PoliceLastmaModal
+          isOpen={isPoliceModalOpen}
+          onClose={() => setIsPoliceModalOpen(false)}
+          walletNaira={gameState.walletNaira}
+          bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+          impoundFineDue={impoundFineDue}
+          impoundReason={impoundReason || 'BLOCKING EXTENDED BUS STOP CURB'}
+          hasRoadClearancePass={hasRoadClearancePass}
+          streetHeat={streetHeat}
+          drugCount={
+            Object.values(drugInventory).reduce((s, n) => s + (n || 0), 0) +
+            Object.values(vehicleHiddenStorage[gameState.bus.id] || {}).reduce((s, n) => s + (n || 0), 0)
           }
-          const fromWallet = Math.min(snap.walletNaira, amount);
-          const fromBank = amount - fromWallet;
-          const nextWallet = snap.walletNaira - fromWallet;
-          const nextBank = bankBal - fromBank;
-          bribesSettledRef.current += amount;
-          gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank };
-          soundEngine.playCoin();
-          onUpdateSave?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
-          setGameState((prev) => ({
-            ...prev,
-            walletNaira: nextWallet,
-            bankBalanceNaira: nextBank,
-          }));
-          appendFinanceLog({
-            title: 'LASTMA Vehicle Bail',
-            amount,
-            kind: 'DEBIT',
-            category: 'FINE',
-          });
-          impoundFineDueRef.current = 0;
-          setImpoundFineDue(0);
-          setImpoundReason('');
-          setIsPoliceModalOpen(false);
-          addFeedMessage(`✅ IMPOUND RELEASED: Paid ₦${amount.toLocaleString()} bail to LASTMA! You may now drive your vehicle.`);
-          useDanfoStore.getState().pushTundaPost(
-            {
-              eventKey: 'lastma-bail-paid',
-              category: 'TASK FORCE RAID',
-              statusBadge: 'SPOTTED',
-              location: 'Zone 2 Impound Yard',
-              title: `Driver pays ₦${amount.toLocaleString()} LASTMA bail to free seized ${gameState.bus.name}!`,
-              content: `After settling a ₦${amount.toLocaleString()} enforcement bail at the Zone 2 counter, a relieved driver reclaimed his ${gameState.bus.name} and hit the expressway again.`,
-              comments: [
-                { user: '@danfo_pilot_01', text: '₦' + amount.toLocaleString() + ' gone like play! Watch traffic lights well!' },
-              ],
-              baseLikes: 1940,
-            },
-            45000
-          );
-        }}
-        onBuyRoadClearancePass={() => {
-          const cost = 5000;
-          if (gameStateRef.current.walletNaira < cost) {
-            addFeedMessage('⚠️ Insufficient funds for Road Clearance Pass! Need ₦5,000.');
-            return;
-          }
-          const nextWallet = gameStateRef.current.walletNaira - cost;
-          gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
-          soundEngine.playCoin();
-          onUpdateSave?.({ walletNaira: nextWallet });
-          setGameState((prev) => ({ ...prev, walletNaira: Math.max(0, prev.walletNaira - cost) }));
-          setHasRoadClearancePass(true);
-          addFeedMessage('🛡️ OFFICIAL ROAD CLEARANCE PASS ISSUED: Immune to LASTMA towing & fines for today!');
-        }}
-        onTriggerTestTow={() => {
-          if (!engineRef.current) return;
-          const res = engineRef.current.towPlayerVehicleToStation('ILLEGAL PARKING OUTSIDE EXTENDED BUS STOP', 12000);
-          if (res.success) {
-            if (typeof res.bayX === 'number') {
-              simRef.current.laneOffset = res.bayX;
+          onConfiscateAndSettle={onConfiscateAndSettle}
+          onPayImpoundFine={(amount) => {
+            const snap = gameStateRef.current;
+            const bankBal = snap.bankBalanceNaira ?? 0;
+            if (snap.walletNaira + bankBal < amount) {
+              addFeedMessage('⚠️ Insufficient Cash + Bank funds to pay impound bail!');
+              return;
             }
-            if (typeof res.bayZ === 'number') {
-              simRef.current.distanceTraveled = res.bayZ;
-              prevZForLightsRef.current = res.bayZ;
-            }
-            simRef.current.headingYaw = res.headingYaw ?? 0;
-            simRef.current.speed = 0;
-            setHudSpeed(0);
-            simRef.current.isSteppedDown = true;
-            setIsSteppedDown(true);
-            inputsRef.current.isEngineRunning = false;
-            setIsEngineRunning(false);
-            inputsRef.current.gas = false;
-            inputsRef.current.brake = false;
-            inputsRef.current.steerLeft = false;
-            inputsRef.current.steerRight = false;
-            setIsGasPressed(false);
-            setIsBrakePressed(false);
-            window.setTimeout(() => {
-              soundEngine.playSiren(false);
-            }, 1200);
-            impoundFineDueRef.current = res.fineNaira;
-            setImpoundFineDue(res.fineNaira);
-            setImpoundReason('OBSTRUCTION & ILLEGAL CURB PARKING');
-            addFeedMessage('🚨 LASTMA HEAVY TOW TRUCK DISPATCHED: Your vehicle was towed to Zone 2 Impound Yard! Pay bail to release.');
-            setIsPoliceModalOpen(true);
+            const fromWallet = Math.min(snap.walletNaira, amount);
+            const fromBank = amount - fromWallet;
+            const nextWallet = snap.walletNaira - fromWallet;
+            const nextBank = bankBal - fromBank;
+            bribesSettledRef.current += amount;
+            gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank };
+            soundEngine.playCoin();
+            onUpdateSave?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
+            setGameState((prev) => ({
+              ...prev,
+              walletNaira: nextWallet,
+              bankBalanceNaira: nextBank,
+            }));
+            appendFinanceLog({
+              title: 'LASTMA Vehicle Bail',
+              amount,
+              kind: 'DEBIT',
+              category: 'FINE',
+            });
+            impoundFineDueRef.current = 0;
+            setImpoundFineDue(0);
+            setImpoundReason('');
+            setIsPoliceModalOpen(false);
+            addFeedMessage(`✅ IMPOUND RELEASED: Paid ₦${amount.toLocaleString()} bail to LASTMA! You may now drive your vehicle.`);
             useDanfoStore.getState().pushTundaPost(
               {
-                eventKey: 'lastma-impound-tow',
+                eventKey: 'lastma-bail-paid',
                 category: 'TASK FORCE RAID',
-                statusBadge: 'BREAKING • LIVE',
-                location: 'Zone 2 Compound',
-                title: `LASTMA flatbed drags ${gameState.bus.name} to Zone 2 Yard over curb obstruction!`,
-                content: `Task Force sirens echoed down the expressway as officers hooked a ${gameState.bus.name} for illegal loading. Bail is locked at ₦${res.fineNaira.toLocaleString()} at the station desk.`,
+                statusBadge: 'SPOTTED',
+                location: 'Zone 2 Impound Yard',
+                title: `Driver pays ₦${amount.toLocaleString()} LASTMA bail to free seized ${gameState.bus.name}!`,
+                content: `After settling a ₦${amount.toLocaleString()} enforcement bail at the Zone 2 counter, a relieved driver reclaimed his ${gameState.bus.name} and hit the expressway again.`,
                 comments: [
-                  { user: '@lastma_watcher', text: 'Zone 2 tow truck no dey waste time! Pay bail sharp-sharp!' },
+                  { user: '@danfo_pilot_01', text: '₦' + amount.toLocaleString() + ' gone like play! Watch traffic lights well!' },
                 ],
-                baseLikes: 2860,
+                baseLikes: 1940,
               },
               45000
             );
-          }
-        }}
-        addFeedMessage={addFeedMessage}
-      />
+          }}
+          onBuyRoadClearancePass={() => {
+            const cost = 5000;
+            if (gameStateRef.current.walletNaira < cost) {
+              addFeedMessage('⚠️ Insufficient funds for Road Clearance Pass! Need ₦5,000.');
+              return;
+            }
+            const nextWallet = gameStateRef.current.walletNaira - cost;
+            gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
+            soundEngine.playCoin();
+            onUpdateSave?.({ walletNaira: nextWallet });
+            setGameState((prev) => ({ ...prev, walletNaira: Math.max(0, prev.walletNaira - cost) }));
+            setHasRoadClearancePass(true);
+            addFeedMessage('🛡️ OFFICIAL ROAD CLEARANCE PASS ISSUED: Immune to LASTMA towing & fines for today!');
+          }}
+          onTriggerTestTow={() => {
+            if (!engineRef.current) return;
+            const res = engineRef.current.towPlayerVehicleToStation('ILLEGAL PARKING OUTSIDE EXTENDED BUS STOP', 12000);
+            if (res.success) {
+              if (typeof res.bayX === 'number') {
+                simRef.current.laneOffset = res.bayX;
+              }
+              if (typeof res.bayZ === 'number') {
+                simRef.current.distanceTraveled = res.bayZ;
+                prevZForLightsRef.current = res.bayZ;
+              }
+              simRef.current.headingYaw = res.headingYaw ?? 0;
+              simRef.current.speed = 0;
+              setHudSpeed(0);
+              simRef.current.isSteppedDown = true;
+              setIsSteppedDown(true);
+              inputsRef.current.isEngineRunning = false;
+              setIsEngineRunning(false);
+              inputsRef.current.gas = false;
+              inputsRef.current.brake = false;
+              inputsRef.current.steerLeft = false;
+              inputsRef.current.steerRight = false;
+              setIsGasPressed(false);
+              setIsBrakePressed(false);
+              window.setTimeout(() => {
+                soundEngine.playSiren(false);
+              }, 1200);
+              impoundFineDueRef.current = res.fineNaira;
+              setImpoundFineDue(res.fineNaira);
+              setImpoundReason('OBSTRUCTION & ILLEGAL CURB PARKING');
+              addFeedMessage('🚨 LASTMA HEAVY TOW TRUCK DISPATCHED: Your vehicle was towed to Zone 2 Impound Yard! Pay bail to release.');
+              setIsPoliceModalOpen(true);
+              useDanfoStore.getState().pushTundaPost(
+                {
+                  eventKey: 'lastma-impound-tow',
+                  category: 'TASK FORCE RAID',
+                  statusBadge: 'BREAKING • LIVE',
+                  location: 'Zone 2 Compound',
+                  title: `LASTMA flatbed drags ${gameState.bus.name} to Zone 2 Yard over curb obstruction!`,
+                  content: `Task Force sirens echoed down the expressway as officers hooked a ${gameState.bus.name} for illegal loading. Bail is locked at ₦${res.fineNaira.toLocaleString()} at the station desk.`,
+                  comments: [
+                    { user: '@lastma_watcher', text: 'Zone 2 tow truck no dey waste time! Pay bail sharp-sharp!' },
+                  ],
+                  baseLikes: 2860,
+                },
+                45000
+              );
+            }
+          }}
+          addFeedMessage={addFeedMessage}
+        />
+      </ErrorBoundary>
 
       {/* 🚔 50-50 POLICE CHECKPOINT BRIBE / CITATION ENCOUNTER MODAL */}
       {activeCheckpointBribe && (
@@ -12885,66 +12931,78 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* Live Socket.IO Multiplayer Standings, Race & CB Radio HUD */}
-      {!coopActive && <MultiplayerLiveHud />}
+      {!coopActive && (
+        <ErrorBoundary fallbackTitle="Multiplayer HUD hiccup">
+          <MultiplayerLiveHud />
+        </ErrorBoundary>
+      )}
 
       {/* Driver & Conductor Co-Op Fare Race HUD + Doorway Actions + Shift Receipt */}
-      <CoopRaceHud
-        addFeedMessage={addFeedMessage}
-        onClaimPayout={(amountNaira, resultSummary) => {
-          const nextWallet = (gameStateRef.current.walletNaira || 0) + amountNaira;
-          onUpdateSave?.({ walletNaira: nextWallet });
-          setGameState((prev) => ({
-            ...prev,
-            walletNaira: prev.walletNaira + amountNaira,
-          }));
-          faresCollectedRef.current += amountNaira;
-          triggerCashToast(amountNaira, `🏆 Co-Op Payout +₦${amountNaira.toLocaleString()}`);
-          addFeedMessage(`🏆 CO-OP PAYOUT: +₦${amountNaira.toLocaleString()} credited! ${resultSummary}`);
-          useDanfoStore.getState().pushTundaPost(
-            {
-              eventKey: `coop-race-${Date.now()}`,
-              category: 'PLAYER SPOTLIGHT',
-              statusBadge: 'VIRAL',
-              location: 'Ikeja — CMS Corridor',
-              title: resultSummary,
-              content: `Commuters cheered as the Driver & Conductor duo cleared aisles, dodged Agberos, and stacked ₦${amountNaira.toLocaleString()} in crew payout!`,
-              comments: [
-                { user: '@oshodi_watch', text: 'Conductor voice loud pass horn! Smooth stops at every bay!' },
-              ],
-              baseLikes: 3850,
-            },
-            30000
-          );
-        }}
-        onRematch={() => {
-          const coop = useCoopMatchStore.getState();
-          simRef.current.distanceTraveled = 0;
-          simRef.current.laneOffset = -10.5;
-          simRef.current.headingYaw = 0;
-          simRef.current.speed = 0;
-          const pChassis = engineRef.current?.getPhysicsChassis();
-          if (pChassis) {
-            pChassis.position.set(-10.5, 0, 0);
-          }
-          if (coop.source === 'ONLINE_SOCKET') {
-            useMultiplayerStore.getState().startCoopMatch();
-          } else {
-            const crew = coop.snapshot?.crews[0];
-            coop.startOfflineCoopMatch({
-              role: coop.role,
-              playerName: coop.role === 'DRIVER' ? crew?.driverName || 'Captain' : crew?.conductorName || 'Captain',
-              crewName: crew?.crewName || 'Eko Express Crew',
-              busId: gameState.bus.id || 'RUSTIC_VAN',
-              colorHex: busColorHex || '#facc15',
-            });
-          }
-        }}
-        onExitCoop={() => {
+      <ErrorBoundary
+        fallbackTitle="Co-Op HUD hiccup"
+        onRecover={() => {
           useCoopMatchStore.getState().exitCoopMatch();
           useMultiplayerStore.getState().leaveCoopCrew();
-          onFinishShift(false, getShiftSummary());
         }}
-      />
+      >
+        <CoopRaceHud
+          addFeedMessage={addFeedMessage}
+          onClaimPayout={(amountNaira, resultSummary) => {
+            const nextWallet = (gameStateRef.current.walletNaira || 0) + amountNaira;
+            onUpdateSave?.({ walletNaira: nextWallet });
+            setGameState((prev) => ({
+              ...prev,
+              walletNaira: prev.walletNaira + amountNaira,
+            }));
+            faresCollectedRef.current += amountNaira;
+            triggerCashToast(amountNaira, `🏆 Co-Op Payout +₦${amountNaira.toLocaleString()}`);
+            addFeedMessage(`🏆 CO-OP PAYOUT: +₦${amountNaira.toLocaleString()} credited! ${resultSummary}`);
+            useDanfoStore.getState().pushTundaPost(
+              {
+                eventKey: `coop-race-${Date.now()}`,
+                category: 'PLAYER SPOTLIGHT',
+                statusBadge: 'VIRAL',
+                location: 'Ikeja — CMS Corridor',
+                title: resultSummary,
+                content: `Commuters cheered as the Driver & Conductor duo cleared aisles, dodged Agberos, and stacked ₦${amountNaira.toLocaleString()} in crew payout!`,
+                comments: [
+                  { user: '@oshodi_watch', text: 'Conductor voice loud pass horn! Smooth stops at every bay!' },
+                ],
+                baseLikes: 3850,
+              },
+              30000
+            );
+          }}
+          onRematch={() => {
+            const coop = useCoopMatchStore.getState();
+            simRef.current.distanceTraveled = 0;
+            simRef.current.laneOffset = -10.5;
+            simRef.current.headingYaw = 0;
+            simRef.current.speed = 0;
+            const pChassis = engineRef.current?.getPhysicsChassis();
+            if (pChassis) {
+              pChassis.position.set(-10.5, 0, 0);
+            }
+            if (coop.source === 'ONLINE_SOCKET') {
+              useMultiplayerStore.getState().startCoopMatch();
+            } else {
+              const crew = coop.snapshot?.crews[0];
+              coop.startOfflineCoopMatch({
+                role: coop.role,
+                playerName: coop.role === 'DRIVER' ? crew?.driverName || 'Captain' : crew?.conductorName || 'Captain',
+                crewName: crew?.crewName || 'Eko Express Crew',
+                busId: gameState.bus.id || 'RUSTIC_VAN',
+                colorHex: busColorHex || '#facc15',
+              });
+            }
+          }}
+          onExitCoop={() => {
+            useCoopMatchStore.getState().exitCoopMatch();
+            useMultiplayerStore.getState().leaveCoopCrew();
+            onFinishShift(false, getShiftSummary());
+          }}
+        />
+      </ErrorBoundary>
     </div>
   );
 };

@@ -81,6 +81,7 @@ import { useDanfoStore } from './game/store/useDanfoStore';
 import type { ShiftLedgerSummary } from './components/ThreeDrivingSimulator';
 import { StartMenu } from './components/StartMenu';
 import { SplashLoadingScreen } from './components/SplashLoadingScreen';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { HOME_FURNITURE_CATALOG } from './game/furnitureCatalog';
 import type { BankingHallMode } from './components/BankBuilding2D';
 import type { StoryCutsceneMode } from './components/StoryIntroCutscene';
@@ -366,6 +367,7 @@ export default function App() {
   const [selectedSpawnStopUid, setSelectedSpawnStopUid] = useState<string>('bustop-00-motor-park-terminal');
   const [showHomeSpawnStopModal, setShowHomeSpawnStopModal] = useState<boolean>(false);
   const [homeSpawnCorridorFilter, setHomeSpawnCorridorFilter] = useState<'ALL' | 'MAINLAND' | 'ISLAND'>('ALL');
+  const [simRecoveryNonce, setSimRecoveryNonce] = useState<number>(0);
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
   // Clean 3-tab menu: SINGLE PLAYER | MULTIPLAYER | SETTINGS
@@ -3134,16 +3136,18 @@ export default function App() {
     const requestedStop = isMultiplayerConvoy
       ? WORK_SPAWN_BUS_STOPS[0]
       : getWorkSpawnStopOrDefault(overrideSpawnStopUid || selectedSpawnStopUid);
-    const chosenStop = getBusStopByUid(requestedStop.uid) || junctions[0];
-    const spawnCoords = getBusStopSpawnCoords(chosenStop);
+    const chosenStop = getBusStopByUid(requestedStop.uid) || junctions[0] || DEFAULT_JUNCTIONS[0];
+    const rawSpawnCoords = chosenStop ? getBusStopSpawnCoords(chosenStop) : null;
     const spawnDistMeters =
       isMultiplayerConvoy || requestedStop.uid === 'bustop-00-motor-park-terminal'
         ? 0
-        : Math.round(spawnCoords.z);
-    const targetStopUid = chosenStop.uid;
+        : rawSpawnCoords && Number.isFinite(rawSpawnCoords.z)
+          ? Math.max(0, Math.round(rawSpawnCoords.z))
+          : Math.max(0, Math.round(requestedStop.anchorZ || 0));
+    const targetStopUid = chosenStop?.uid || requestedStop.uid;
     const matchedStopIdx = junctions.findIndex((j: { uid: string }) => j.uid === targetStopUid);
     const spawnJunctionIdx = matchedStopIdx >= 0 ? matchedStopIdx : 0;
-    const spawnLabel = requestedStop.name;
+    const spawnLabel = requestedStop.name || chosenStop?.name || 'Ikeja Central Motor Park';
 
     setGameState((prev) => ({
       ...prev,
@@ -5307,23 +5311,25 @@ export default function App() {
 
   if (pendingNewSlotId !== null) {
     return (
-      <Suspense fallback={<DarkChunkFallback label="Opening Driver Setup..." />}>
-        <CharacterCreation
-          slotId={pendingNewSlotId}
-          onCancel={() => setPendingNewSlotId(null)}
-          onComplete={(payload: NewGameSlotPayload) => {
-            const created = startNewSlot(pendingNewSlotId, payload);
-            setStartMenuScreen('HOME');
-            syncGameStateFromSave(created);
-            setPendingNewSlotId(null);
-            addFeedMessage(
-              `🎉 Slot 0${pendingNewSlotId} ready! Out after 8 years inside — welcome back to Lagos, ${created.playerName}! Your loaned ${
-                (BUS_PRESETS[created.selectedBusId] || BUS_PRESETS.KEKE_NAPEP).name
-              } awaits inside Kirikiri Jail Yard.`
-            );
-          }}
-        />
-      </Suspense>
+      <ErrorBoundary title="Driver Setup Hiccup" onRecover={() => setPendingNewSlotId(null)} recoverLabel="Back to Menu" fullScreen>
+        <Suspense fallback={<DarkChunkFallback label="Opening Driver Setup..." />}>
+          <CharacterCreation
+            slotId={pendingNewSlotId}
+            onCancel={() => setPendingNewSlotId(null)}
+            onComplete={(payload: NewGameSlotPayload) => {
+              const created = startNewSlot(pendingNewSlotId, payload);
+              setStartMenuScreen('HOME');
+              syncGameStateFromSave(created);
+              setPendingNewSlotId(null);
+              addFeedMessage(
+                `🎉 Slot 0${pendingNewSlotId} ready! Out after 8 years inside — welcome back to Lagos, ${created.playerName}! Your loaned ${
+                  (BUS_PRESETS[created.selectedBusId] || BUS_PRESETS.KEKE_NAPEP).name
+                } awaits inside Kirikiri Jail Yard.`
+              );
+            }}
+          />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -5334,41 +5340,47 @@ export default function App() {
     if (startMenuScreen === 'HOME') {
       return (
         <>
-          <StartMenu
-            isMuted={isMuted}
-            onToggleMute={toggleAudio}
-            hasSavedSlots={savedSlotsCount > 0}
-            savedSlotsCount={savedSlotsCount}
-            onNewGame={() => {
-              const firstEmpty = slotIds.find((id) => !slots[id]);
-              if (firstEmpty) {
-                setPendingNewSlotId(firstEmpty);
-              } else {
-                setStartMenuScreen('NEW_SLOT_PICKER');
-              }
-            }}
-            onLoadGame={() => setStartMenuScreen('LOAD_SLOTS')}
-            onCoopRace={() => setIsCoopModalOpen(true)}
-            onOpenPwaInstall={() => setShowPwaModal(true)}
-          />
+          <ErrorBoundary title="Start Menu Hiccup" fullScreen>
+            <StartMenu
+              isMuted={isMuted}
+              onToggleMute={toggleAudio}
+              hasSavedSlots={savedSlotsCount > 0}
+              savedSlotsCount={savedSlotsCount}
+              onNewGame={() => {
+                const firstEmpty = slotIds.find((id) => !slots[id]);
+                if (firstEmpty) {
+                  setPendingNewSlotId(firstEmpty);
+                } else {
+                  setStartMenuScreen('NEW_SLOT_PICKER');
+                }
+              }}
+              onLoadGame={() => setStartMenuScreen('LOAD_SLOTS')}
+              onCoopRace={() => setIsCoopModalOpen(true)}
+              onOpenPwaInstall={() => setShowPwaModal(true)}
+            />
+          </ErrorBoundary>
           {isCoopModalOpen && (
-            <Suspense fallback={null}>
-              <CoopMatchModal
-                isOpen={isCoopModalOpen}
-                onClose={() => setIsCoopModalOpen(false)}
-                playerName={saveData.playerName || 'Captain'}
-                selectedBusId={selectedBusId || 'RUSTIC_VAN'}
-                colorHex={saveData.busColorHex || '#facc15'}
-                onLaunchCoopShift={handleLaunchCoopShift}
-              />
-            </Suspense>
+            <ErrorBoundary title="Co-Op Lobby Hiccup" onRecover={() => setIsCoopModalOpen(false)}>
+              <Suspense fallback={null}>
+                <CoopMatchModal
+                  isOpen={isCoopModalOpen}
+                  onClose={() => setIsCoopModalOpen(false)}
+                  playerName={saveData.playerName || 'Captain'}
+                  selectedBusId={selectedBusId || 'RUSTIC_VAN'}
+                  colorHex={saveData.busColorHex || '#facc15'}
+                  onLaunchCoopShift={handleLaunchCoopShift}
+                />
+              </Suspense>
+            </ErrorBoundary>
           )}
           {showPwaModal && (
             <div className="fixed inset-0 z-[100] bg-stone-950/94 flex items-center justify-center p-4 overflow-y-auto">
               <div className="w-full max-w-2xl">
-                <Suspense fallback={null}>
-                  <PwaInstallBanner forceShow={true} onClose={() => setShowPwaModal(false)} />
-                </Suspense>
+                <ErrorBoundary title="Install Guide Hiccup" onRecover={() => setShowPwaModal(false)}>
+                  <Suspense fallback={null}>
+                    <PwaInstallBanner forceShow={true} onClose={() => setShowPwaModal(false)} />
+                  </Suspense>
+                </ErrorBoundary>
               </div>
             </div>
           )}
@@ -5377,27 +5389,29 @@ export default function App() {
     }
 
     return (
-      <Suspense fallback={<DarkChunkFallback label="Loading Career Slots..." />}>
-        <SaveSlotMenu
-          slots={slots}
-          mode={startMenuScreen === 'NEW_SLOT_PICKER' ? 'NEW' : 'LOAD'}
-          onBackToMenu={() => setStartMenuScreen('HOME')}
-          onLoadSlot={(slotId) => {
-            const loaded = loadSlot(slotId);
-            if (loaded) {
-              setStartMenuScreen('HOME');
-              syncGameStateFromSave(loaded);
-              addFeedMessage(`✅ Resumed Slot 0${slotId}: Welcome back, ${loaded.playerName}!`);
-            }
-          }}
-          onStartNewSlot={(slotId) => {
-            setPendingNewSlotId(slotId);
-          }}
-          onDeleteSlot={(slotId) => {
-            deleteSlot(slotId);
-          }}
-        />
-      </Suspense>
+      <ErrorBoundary title="Save Slots Hiccup" onRecover={() => setStartMenuScreen('HOME')} recoverLabel="Back to Start Menu" fullScreen>
+        <Suspense fallback={<DarkChunkFallback label="Loading Career Slots..." />}>
+          <SaveSlotMenu
+            slots={slots}
+            mode={startMenuScreen === 'NEW_SLOT_PICKER' ? 'NEW' : 'LOAD'}
+            onBackToMenu={() => setStartMenuScreen('HOME')}
+            onLoadSlot={(slotId) => {
+              const loaded = loadSlot(slotId);
+              if (loaded) {
+                setStartMenuScreen('HOME');
+                syncGameStateFromSave(loaded);
+                addFeedMessage(`✅ Resumed Slot 0${slotId}: Welcome back, ${loaded.playerName}!`);
+              }
+            }}
+            onStartNewSlot={(slotId) => {
+              setPendingNewSlotId(slotId);
+            }}
+            onDeleteSlot={(slotId) => {
+              deleteSlot(slotId);
+            }}
+          />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -5439,14 +5453,16 @@ export default function App() {
 
   if (storyCutsceneMode !== null) {
     return (
-      <Suspense fallback={<DarkChunkFallback label="Loading Lagos Story..." />}>
-        <StoryIntroCutscene
-          mode={storyCutsceneMode}
-          playerName={saveData.playerName || 'Captain'}
-          onCompleteIntro={handleCompleteStoryIntro}
-          onCompleteSafehouse={handleCompleteSafehouseArrival}
-        />
-      </Suspense>
+      <ErrorBoundary title="Story Scene Hiccup" onRecover={() => setStoryCutsceneMode(null)} recoverLabel="Continue" fullScreen>
+        <Suspense fallback={<DarkChunkFallback label="Loading Lagos Story..." />}>
+          <StoryIntroCutscene
+            mode={storyCutsceneMode}
+            playerName={saveData.playerName || 'Captain'}
+            onCompleteIntro={handleCompleteStoryIntro}
+            onCompleteSafehouse={handleCompleteSafehouseArrival}
+          />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -5470,6 +5486,17 @@ export default function App() {
 
   if (isHome2DOpen && gameState.screen !== 'SHIFT_ACTIVE') {
     return (
+      <ErrorBoundary
+        title="Room View Hiccup"
+        recoverLabel="🔄 Retry Room"
+        secondaryLabel="Back to Dispatch"
+        onSecondaryRecover={() => {
+          setShowHomeSpawnStopModal(false);
+          setIsHome2DOpen(false);
+          setGameState((prev) => ({ ...prev, screen: 'MENU' }));
+        }}
+        fullScreen
+      >
       <Suspense fallback={<DarkChunkFallback label="Entering Your Room..." />}>
         <PlayerHome2D
           gameState={{
@@ -5663,6 +5690,7 @@ export default function App() {
           </div>
         )}
         {isPhoneOpen && (
+          <ErrorBoundary title="Smartphone Hiccup" onRecover={() => setIsPhoneOpen(false)}>
           <Suspense fallback={null}>
             <PhoneModal
               isOpen={isPhoneOpen}
@@ -5782,8 +5810,10 @@ export default function App() {
               onOpenCoopModal={() => setIsCoopModalOpen(true)}
             />
           </Suspense>
+          </ErrorBoundary>
         )}
         {isBankModalOpen && (
+          <ErrorBoundary title="Bank Hall Hiccup" onRecover={() => setIsBankModalOpen(false)}>
           <Suspense fallback={null}>
             <BankBuilding2D
               isOpen={isBankModalOpen}
@@ -5796,8 +5826,10 @@ export default function App() {
               onUpdateBalances={handleUpdateWalletAndBank}
             />
           </Suspense>
+          </ErrorBoundary>
         )}
         {isLeaderboardOpen && (
+          <ErrorBoundary title="Leaderboard Hiccup" onRecover={() => setIsLeaderboardOpen(false)}>
           <Suspense fallback={null}>
             <LeaderboardModal
               isOpen={isLeaderboardOpen}
@@ -5809,8 +5841,10 @@ export default function App() {
               netWorthBreakdown={netWorthBreakdown}
             />
           </Suspense>
+          </ErrorBoundary>
         )}
         {isMapOpen && (
+          <ErrorBoundary title="Lagos Map Hiccup" onRecover={() => setIsMapOpen(false)}>
           <Suspense fallback={null}>
             <MainMap
               isOpen={isMapOpen}
@@ -5834,8 +5868,10 @@ export default function App() {
               }}
             />
           </Suspense>
+          </ErrorBoundary>
         )}
         {isDealershipOpen && (
+          <ErrorBoundary title="Dealership Hiccup" onRecover={() => setIsDealershipOpen(false)}>
           <Suspense fallback={null}>
             <Dealership
               isOpen={isDealershipOpen}
@@ -5849,8 +5885,10 @@ export default function App() {
               onPurchase={handlePurchaseVehicle}
             />
           </Suspense>
+          </ErrorBoundary>
         )}
       </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -6936,6 +6974,19 @@ export default function App() {
 
         {/* 3D DRIVING SIMULATOR ACTIVE VIEW (Stays mounted & pauses cleanly behind 2D Bank/Home/Modals!) */}
         {gameState.screen === 'SHIFT_ACTIVE' && (
+          <ErrorBoundary
+            key={simRecoveryNonce}
+            title="3D Road Simulator Hit a Pothole"
+            recoverLabel="🔄 Retry 3D Road"
+            onRecover={() => setSimRecoveryNonce((n) => n + 1)}
+            secondaryLabel="🏠 Return to Room"
+            onSecondaryRecover={() => {
+              soundEngine.stopEngine();
+              setGameState((prev) => ({ ...prev, screen: 'MENU' }));
+              setIsHome2DOpen(true);
+            }}
+            fullScreen
+          >
           <Suspense fallback={<DarkChunkFallback label="Starting Lagos 3D Engine..." />}>
             <ThreeDrivingSimulator
             gameState={gameState}
@@ -7084,10 +7135,12 @@ export default function App() {
             onDiscoverLandmark={handleDiscoverLandmark}
           />
           </Suspense>
+          </ErrorBoundary>
         )}
 
         {/* 2D HOME OVERLAY WHEN ENTERED FROM ACTIVE SHIFT (Preserves Bus State & WebGL Context!) */}
         {isHome2DOpen && gameState.screen === 'SHIFT_ACTIVE' && (
+          <ErrorBoundary title="Room View Hiccup" onRecover={() => setIsHome2DOpen(false)} recoverLabel="Back to Bus">
           <Suspense fallback={<DarkChunkFallback label="Entering Your Room..." />}>
             <PlayerHome2D
             gameState={{
@@ -7177,6 +7230,7 @@ export default function App() {
             }}
           />
           </Suspense>
+          </ErrorBoundary>
         )}
 
         {/* END OF DAY RESULTS & MANDATORY BANK DEPOSIT */}
@@ -7327,6 +7381,7 @@ export default function App() {
 
       {/* 2D NIGERIAN BANKING HALL & OUTDOOR POS STAND */}
       {isBankModalOpen && (
+        <ErrorBoundary title="Bank Hall Hiccup" onRecover={() => setIsBankModalOpen(false)}>
         <Suspense fallback={null}>
           <BankBuilding2D
             isOpen={isBankModalOpen}
@@ -7350,10 +7405,12 @@ export default function App() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* DRIVER SMARTPHONE MODAL */}
       {isPhoneOpen && (
+        <ErrorBoundary title="Smartphone Hiccup" onRecover={() => setIsPhoneOpen(false)}>
         <Suspense fallback={null}>
           <PhoneModal
             isOpen={isPhoneOpen}
@@ -7471,10 +7528,12 @@ export default function App() {
             onOpenCoopModal={() => setIsCoopModalOpen(true)}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* LAGOS RICH LIST LEADERBOARD */}
       {isLeaderboardOpen && (
+        <ErrorBoundary title="Leaderboard Hiccup" onRecover={() => setIsLeaderboardOpen(false)}>
         <Suspense fallback={null}>
           <LeaderboardModal
             isOpen={isLeaderboardOpen}
@@ -7486,10 +7545,12 @@ export default function App() {
             netWorthBreakdown={netWorthBreakdown}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* ₦200,000 BANK BALANCE MILESTONE INCOMING GSM CALL */}
       {showIncoming200kCall && (
+        <ErrorBoundary title="Incoming Call Hiccup" onRecover={() => setShowIncoming200kCall(false)}>
         <Suspense fallback={null}>
           <IncomingCallModal
             isOpen={showIncoming200kCall}
@@ -7506,6 +7567,7 @@ export default function App() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* BROTHER CHINEDU FRIEND DANFO OFFER MODAL */}
@@ -7574,6 +7636,7 @@ export default function App() {
 
       {/* DRIVER INVENTORY MODAL */}
       {isInventoryOpen && (
+        <ErrorBoundary title="Bag Inventory Hiccup" onRecover={() => setIsInventoryOpen(false)}>
         <Suspense fallback={null}>
           <InventoryModal
             isOpen={isInventoryOpen}
@@ -7586,6 +7649,7 @@ export default function App() {
             hiddenStorage={(saveData.vehicleHiddenStorage || {})[saveData.selectedBusId || gameState.bus.id] || {}}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* CONDUCTOR HIRING MODAL */}
@@ -7662,6 +7726,7 @@ export default function App() {
 
       {/* CITY MAP */}
       {isMapOpen && (
+        <ErrorBoundary title="Lagos Map Hiccup" onRecover={() => setIsMapOpen(false)}>
         <Suspense fallback={null}>
           <MainMap
             isOpen={isMapOpen}
@@ -7687,9 +7752,11 @@ export default function App() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {isDealershipOpen && (
+        <ErrorBoundary title="Dealership Hiccup" onRecover={() => setIsDealershipOpen(false)}>
         <Suspense fallback={null}>
           <Dealership
             isOpen={isDealershipOpen}
@@ -7703,6 +7770,7 @@ export default function App() {
             onPurchase={handlePurchaseVehicle}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* KOLO POT */}
@@ -7718,6 +7786,7 @@ export default function App() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <ErrorBoundary title="Kolo Savings Hiccup" onRecover={() => setIsKoloOpen(false)}>
             <Suspense fallback={null}>
               <KoloSystem
                 walletNaira={walletNaira}
@@ -7737,6 +7806,7 @@ export default function App() {
                 }}
               />
             </Suspense>
+            </ErrorBoundary>
           </div>
         </div>
       )}
@@ -7754,6 +7824,7 @@ export default function App() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <ErrorBoundary title="Ajo Circle Hiccup" onRecover={() => setIsAjoOpen(false)}>
             <Suspense fallback={null}>
               <AjoApp
                 walletNaira={walletNaira}
@@ -7771,6 +7842,7 @@ export default function App() {
                 }}
               />
             </Suspense>
+            </ErrorBoundary>
           </div>
         </div>
       )}
@@ -7778,15 +7850,18 @@ export default function App() {
       {showPwaModal && (
         <div className="fixed inset-0 z-[100] bg-stone-950/94 flex items-center justify-center p-4 overflow-y-auto">
           <div className="w-full max-w-2xl">
+            <ErrorBoundary title="Install Guide Hiccup" onRecover={() => setShowPwaModal(false)}>
             <Suspense fallback={null}>
               <PwaInstallBanner forceShow={true} onClose={() => setShowPwaModal(false)} />
             </Suspense>
+            </ErrorBoundary>
           </div>
         </div>
       )}
 
       {/* 2D HOTEL SHORT-LET INTERIOR (When entered from Phone Short-Let App) */}
       {isHotel2DOpen && (
+        <ErrorBoundary title="Hotel Suite Hiccup" onRecover={() => setIsHotel2DOpen(null)}>
         <Suspense fallback={<DarkChunkFallback label="Checking Into Hotel..." />}>
           <HotelShortLet2D
             isOpen={true}
@@ -7832,10 +7907,12 @@ export default function App() {
             addFeedMessage={addFeedMessage}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* DRIVER & CONDUCTOR CO-OP MATCH MODAL */}
       {isCoopModalOpen && (
+        <ErrorBoundary title="Co-Op Lobby Hiccup" onRecover={() => setIsCoopModalOpen(false)}>
         <Suspense fallback={null}>
           <CoopMatchModal
             isOpen={isCoopModalOpen}
@@ -7846,6 +7923,7 @@ export default function App() {
             onLaunchCoopShift={handleLaunchCoopShift}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   );

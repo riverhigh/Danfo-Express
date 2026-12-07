@@ -6,6 +6,8 @@ interface ErrorBoundaryProps {
   fallbackTitle?: string;
   onRecover?: () => void;
   recoverLabel?: string;
+  secondaryLabel?: string;
+  onSecondaryRecover?: () => void;
   fullScreen?: boolean;
 }
 
@@ -32,8 +34,13 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     this.setState({ hasError: false, error: null });
     if (this.props.onRecover) {
       this.props.onRecover();
-    } else {
-      window.location.reload();
+    }
+  };
+
+  handleSecondaryRecover = () => {
+    this.setState({ hasError: false, error: null });
+    if (this.props.onSecondaryRecover) {
+      this.props.onSecondaryRecover();
     }
   };
 
@@ -53,13 +60,24 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             <p className="text-xs text-stone-300 leading-relaxed">
               {this.state.error?.message || 'An unexpected UI error occurred inside this venue.'}
             </p>
-            <button
-              type="button"
-              onClick={this.handleRecover}
-              className="w-full py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-sm cursor-pointer transition"
-            >
-              {this.props.recoverLabel || (this.props.onRecover ? '🚪 Leave Venue & Return to Road' : 'Reload Game')}
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                onClick={this.handleRecover}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-sm cursor-pointer transition"
+              >
+                {this.props.recoverLabel || (this.props.onRecover ? '🚪 Return Safely' : '🔄 Retry View')}
+              </button>
+              {this.props.onSecondaryRecover && (
+                <button
+                  type="button"
+                  onClick={this.handleSecondaryRecover}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-sm cursor-pointer transition border border-stone-700"
+                >
+                  {this.props.secondaryLabel || 'Leave Venue'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       );

@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraViewMode, WalkCameraMode, BusUpgrades, JunctionStop, DoorState, GasStationBay, RoadsideShop, DeliveryJob } from '../../types/game';
 import type { CoopConductorSpot, CoopPassengerSeatState, CoopRivalCrewState, MultiplayerPlayerState } from '../../types/multiplayer';
@@ -1094,25 +1092,11 @@ export class ThreeDrivingEngine {
     this.miniMapCamera.lookAt(0, 0, 0);
     this.miniMapCamera.layers.enable(1); // Enable Layer 1 so miniMapCamera sees the bus location beacon!
 
-    // 3. WebGL Renderer (Detect software WebGL cleanly without calling loseContext watchdog)
-    try {
-      const probeCanvas = document.createElement('canvas');
-      probeCanvas.width = 1;
-      probeCanvas.height = 1;
-      const probeGl = (probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl')) as WebGLRenderingContext | null;
-      if (probeGl) {
-        const dbg = probeGl.getExtension('WEBGL_debug_renderer_info');
-        const rendererStr = String(
-          (dbg ? probeGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') || probeGl.getParameter(probeGl.RENDERER) || ''
-        );
-        this.isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
-      }
-    } catch {}
-
+    // 3. WebGL Renderer (Inspect context directly without opening a second probe WebGL context)
     const rendererOpts: THREE.WebGLRendererParameters = {
-      antialias: !this.isSoftwareGl && !this.isAndroid,
+      antialias: !this.isAndroid,
       alpha: false,
-      powerPreference: this.isSoftwareGl || this.isAndroid ? 'default' : 'high-performance',
+      powerPreference: this.isAndroid ? 'default' : 'high-performance',
     };
     try {
       this.renderer = new THREE.WebGLRenderer(rendererOpts);
@@ -1123,6 +1107,16 @@ export class ThreeDrivingEngine {
         powerPreference: 'default',
       });
     }
+    try {
+      const gl = this.renderer.getContext();
+      if (gl) {
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        const rendererStr = String(
+          (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') || gl.getParameter(gl.RENDERER) || ''
+        );
+        this.isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
+      }
+    } catch {}
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(
       this.isSoftwareGl
@@ -2234,14 +2228,25 @@ export class ThreeDrivingEngine {
     } else {
       const chosenStop = stopUid ? getBusStopByUid(stopUid) : null;
       const park = getMotorParkById(parkId);
-      const spawn = chosenStop ? getBusStopSpawnCoords(chosenStop) : getParkSpawnCoords(park);
-      const groundY = 0.85 + this.getSurfaceHeightAt(spawn.x, spawn.z);
+      const rawSpawn = chosenStop ? getBusStopSpawnCoords(chosenStop) : getParkSpawnCoords(park);
+      const fallbackSpawn = getParkSpawnCoords(getMotorParkById('ikeja-central'));
+      const spawn = {
+        x: Number.isFinite(rawSpawn?.x) ? rawSpawn.x : fallbackSpawn.x,
+        z: Number.isFinite(rawSpawn?.z) ? rawSpawn.z : fallbackSpawn.z,
+        yaw: Number.isFinite(rawSpawn?.yaw) ? rawSpawn.yaw : fallbackSpawn.yaw,
+        walkX: Number.isFinite(rawSpawn?.walkX) ? rawSpawn.walkX : fallbackSpawn.walkX,
+        walkZ: Number.isFinite(rawSpawn?.walkZ) ? rawSpawn.walkZ : fallbackSpawn.walkZ,
+        walkYaw: Number.isFinite(rawSpawn?.walkYaw) ? rawSpawn.walkYaw : fallbackSpawn.walkYaw,
+      };
+      const surfY = this.getSurfaceHeightAt(spawn.x, spawn.z);
+      const groundY = 0.85 + (Number.isFinite(surfY) ? surfY : 0);
       this.busRoot.position.set(spawn.x, groundY, spawn.z);
       this.busRoot.rotation.set(0, spawn.yaw, 0);
       this.busHeadingYaw = spawn.yaw;
       this.lastBusPosX = spawn.x;
       this.lastBusPosZ = spawn.z;
-      const walkY = this.getWalkSurfaceHeightAt(spawn.walkX, spawn.walkZ);
+      const rawWalkY = this.getWalkSurfaceHeightAt(spawn.walkX, spawn.walkZ);
+      const walkY = Number.isFinite(rawWalkY) ? rawWalkY : 0;
       this.driverWalkPos.set(spawn.walkX, walkY, spawn.walkZ);
       this.walkBaseYaw = Math.atan2(spawn.walkX - spawn.x, spawn.walkZ - spawn.z);
       this.driverFacingYaw = spawn.walkYaw;
@@ -2261,13 +2266,15 @@ export class ThreeDrivingEngine {
     const safeX = Number.isFinite(targetX) ? targetX : -19.5;
     const safeZ = Number.isFinite(targetZ) ? targetZ : 0;
     const safeYaw = Number.isFinite(headingYaw) ? headingYaw : 0;
-    const groundY = 0.85 + this.getSurfaceHeightAt(safeX, safeZ);
+    const rawSurfY = this.getSurfaceHeightAt(safeX, safeZ);
+    const groundY = 0.85 + (Number.isFinite(rawSurfY) ? rawSurfY : 0);
     this.busRoot.position.set(safeX, groundY, safeZ);
     this.busRoot.rotation.set(0, safeYaw, 0);
     this.busHeadingYaw = safeYaw;
     this.lastBusPosX = safeX;
     this.lastBusPosZ = safeZ;
-    const walkY = this.getWalkSurfaceHeightAt(safeX - 2.0, safeZ);
+    const rawWalkY = this.getWalkSurfaceHeightAt(safeX - 2.0, safeZ);
+    const walkY = Number.isFinite(rawWalkY) ? rawWalkY : 0;
     this.driverWalkPos.set(safeX - 2.0, walkY, safeZ);
     if (this.driverCharacterGroup) {
       this.driverCharacterGroup.position.set(safeX - 2.0, walkY, safeZ);
@@ -33861,11 +33868,16 @@ export class ThreeDrivingEngine {
         this.envMapTarget = null;
       }
       this.scene.environment = null;
+      this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglContextLost);
+      this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebglContextRestored);
       (this.renderer as any).renderLists?.dispose?.();
       this.renderer.dispose();
-      (this.renderer as any).forceContextLoss?.();
     } catch {}
-    if (this.container && this.container.contains(this.renderer.domElement)) {
+    if (
+      this.container &&
+      typeof this.container.contains === 'function' &&
+      this.container.contains(this.renderer.domElement)
+    ) {
       this.container.removeChild(this.renderer.domElement);
     }
   }
