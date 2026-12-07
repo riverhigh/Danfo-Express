@@ -7,6 +7,7 @@ import {
   HOUSING_AGENCY_LOCATION,
   LOUNGE_LOCATION_METERS,
   MOBILE_TOILET_SPOTS,
+  MOTOR_PARK_SPAWN_LOCATIONS,
   MUILOX_CLUB_LOCATION,
   NURTW_MAJOR_PARK_UIDS,
   PLAYER_HOUSE_LOCATIONS,
@@ -438,6 +439,27 @@ export function buildLagosMapPins(params?: {
       fareNaira: j.averageFare,
       waitingPassengers: j.waitingPassengersCount,
       priority: isPark ? 95 : isAirport || z >= 5500 ? 84 : index % 2 === 0 ? 64 : 52,
+    });
+  });
+
+  // 1b. Additional 3D Regional Motor Parks (Mainland & Island Spawn Hubs)
+  MOTOR_PARK_SPAWN_LOCATIONS.forEach((park) => {
+    if (park.id === 'ikeja-central') return;
+    const sideSign = park.side === 'RIGHT' ? -1 : 1;
+    pins.push({
+      id: `park-${park.id}`,
+      name: park.name,
+      shortLabel: park.shortName,
+      district: park.district,
+      areaGroup: park.corridor === 'ISLAND' ? 'ISLAND' : 'MAINLAND',
+      category: 'PARK',
+      x: park.roadCenterX + sideSign * 20.4,
+      z: park.anchorZ,
+      icon: '🚍',
+      description: `3D NURTW Motor Park & Spawn Terminal (${park.destinationBanner}).`,
+      fareNaira: park.corridor === 'ISLAND' ? 1200 : 450,
+      priority: 95,
+      landmarkTag: 'MOTOR_PARK',
     });
   });
 

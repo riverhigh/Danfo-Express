@@ -95,6 +95,8 @@ import {
   evaluateFuelPricesForDay,
   getLagosWeather,
   LagosWeatherState,
+  getMotorParkById,
+  getParkSpawnCoords,
 } from '../game/config';
 import { 
   Fuel, 
@@ -443,9 +445,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [webglInitError, setWebglInitError] = useState<string | null>(null);
   const lookRef = useRef({ yaw: 0, pitch: 0, isDragging: false, startX: 0, startY: 0, startYaw: 0, startPitch: 0 });
 
-  // Start on foot inside Departure Bay 02 Motor Park (Career Mode) or inside vehicle in Story Mode
+  // Start on foot inside Departure Bay 02 of the chosen Motor Park (Career Mode) or inside vehicle in Story Mode
   const initialStoryMode = Boolean(gameState.tutorialSafehouse?.active);
-  const startOnFootInPark = !initialStoryMode && (gameState.distanceTraveledMeters || 0) < 10;
+  const initialSpawnPark = !initialStoryMode && gameState.selectedSpawnParkId
+    ? getMotorParkById(gameState.selectedSpawnParkId)
+    : null;
+  const initialParkCoords = initialSpawnPark ? getParkSpawnCoords(initialSpawnPark) : null;
+  const isFreshShiftStart =
+    (gameState.distanceTraveledMeters || 0) < 10 ||
+    (initialParkCoords !== null && Math.abs((gameState.distanceTraveledMeters || 0) - initialParkCoords.z) < 2.5);
+  const startOnFootInPark = !initialStoryMode && isFreshShiftStart;
 
   // UI Interactive States (Vehicle spawns with engine OFF at Bus Park!)
   const [gear, setGear] = useState<GearPosition>('P');
@@ -455,6 +464,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   );
   const [bootState, setBootState] = useState<'OPEN' | 'CLOSED'>('CLOSED');
   const [isSteppedDown, setIsSteppedDown] = useState<boolean>(startOnFootInPark);
+  const [miniMapZoom, setMiniMapZoom] = useState<'CLOSE' | 'WIDE'>('CLOSE');
   const [isWalkSprinting, setIsWalkSprinting] = useState<boolean>(false);
   const walkSprintRef = useRef<boolean>(false);
   const walkEnergyAccRef = useRef<number>(0);
@@ -1304,7 +1314,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [hudFuel, setHudFuel] = useState<number>(gameState.bus.fuelPercent);
   const [hudHealth, setHudHealth] = useState<number>(Math.round(gameState.bus.durability ?? 100));
   const [hudComfort, setHudComfort] = useState<number>(gameState.bus.comfortMeter);
-  const [currentDist, setCurrentDist] = useState<number>(0);
+  const [currentDist, setCurrentDist] = useState<number>(
+    Math.round(initialStoryMode ? 2 : (initialParkCoords ? initialParkCoords.z : (gameState.distanceTraveledMeters || 0)))
+  );
   const [activeJuncIndex, setActiveJuncIndex] = useState<number>(gameState.activeJunctionIndex || 0);
   const [streetTelemetry, setStreetTelemetry] = useState<StreetNavigationTelemetry | null>(null);
   const lastStreetTelemetryKeyRef = useRef<string>('');
@@ -1322,8 +1334,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     boarding: false,
   });
 
-  // Start parked inside Kirikiri Jail Yard (21.5, 2.0) in Story Mode or Departure Bay 02 Bus Stop (-20.4, 0) in Career Mode
-  const initialLaneOffset = (gameState.distanceTraveledMeters || 0) < 10 ? (initialStoryMode ? 21.5 : -20.4) : 0;
+  // Start parked inside Kirikiri Jail Yard (21.5, 2.0) in Story Mode or chosen Motor Park Departure Bay 02
+  const initialLaneOffset = isFreshShiftStart
+    ? (initialStoryMode ? 21.5 : (initialParkCoords ? initialParkCoords.x : -20.4))
+    : 0;
+  const initialHeadingYaw = isFreshShiftStart
+    ? (initialStoryMode ? -0.16 : (initialParkCoords ? initialParkCoords.yaw : 0))
+    : 0;
+  const initialDistance = initialStoryMode
+    ? 2.0
+    : (initialParkCoords && isFreshShiftStart ? initialParkCoords.z : (gameState.distanceTraveledMeters || 0));
 
   // Mutable Simulation & Physics References
   const simRef = useRef({
@@ -1333,8 +1353,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     health: gameState.bus.durability ?? 100,
     comfort: gameState.bus.comfortMeter,
     laneOffset: initialLaneOffset,
-    headingYaw: (gameState.distanceTraveledMeters || 0) < 10 && initialStoryMode ? -0.16 : 0,
-    distanceTraveled: gameState.distanceTraveledMeters || (initialStoryMode ? 2.0 : 0),
+    headingYaw: initialHeadingYaw,
+    distanceTraveled: initialDistance,
     targetDistance: gameState.targetDistanceMeters,
     steeringAngle: 0,
     doorState: (startOnFootInPark && gameState.bus.id !== 'KEKE_NAPEP'
@@ -1365,13 +1385,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   useEffect(() => {
     const storyActive = Boolean(gameState.tutorialSafehouse?.active);
+    const spawnPark = !storyActive && gameState.selectedSpawnParkId
+      ? getMotorParkById(gameState.selectedSpawnParkId)
+      : null;
+    const parkCoords = spawnPark ? getParkSpawnCoords(spawnPark) : null;
+    const isFreshReset =
+      (gameState.distanceTraveledMeters || 0) < 10 ||
+      (parkCoords !== null && Math.abs((gameState.distanceTraveledMeters || 0) - parkCoords.z) < 2.5);
     simRef.current.targetDistance = gameState.targetDistanceMeters || 5800;
-    simRef.current.distanceTraveled = gameState.distanceTraveledMeters || (storyActive ? 2.0 : 0);
-    if ((gameState.distanceTraveledMeters || 0) < 10) {
-      simRef.current.laneOffset = storyActive ? 21.5 : -20.4;
-      simRef.current.headingYaw = storyActive ? -0.16 : 0;
-      simRef.current.distanceTraveled = storyActive ? 2.0 : 0;
+    simRef.current.distanceTraveled = storyActive
+      ? 2.0
+      : (parkCoords && isFreshReset ? parkCoords.z : (gameState.distanceTraveledMeters || 0));
+    if (isFreshReset) {
+      simRef.current.laneOffset = storyActive ? 21.5 : (parkCoords ? parkCoords.x : -20.4);
+      simRef.current.headingYaw = storyActive ? -0.16 : (parkCoords ? parkCoords.yaw : 0);
+      simRef.current.distanceTraveled = storyActive ? 2.0 : (parkCoords ? parkCoords.z : 0);
       prevZForLightsRef.current = simRef.current.distanceTraveled;
+      setCurrentDist(Math.round(simRef.current.distanceTraveled));
       simRef.current.health = gameState.bus.durability ?? 100;
       setHudHealth(Math.round(simRef.current.health));
       inputsRef.current.isEngineRunning = false;
@@ -1428,12 +1458,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           simRef.current.headingYaw = myMpPlayer.headingYaw || 0;
           engineRef.current.resetPlayerAt(myMpPlayer.x, myMpPlayer.z, myMpPlayer.headingYaw || 0);
         } else {
-          engineRef.current.resetPlayerSpawn(storyActive);
+          engineRef.current.resetPlayerSpawnAtPark(storyActive, gameState.selectedSpawnParkId);
         }
       }
     }
     simRef.current.finished = false;
-  }, [gameState.targetDistanceMeters, gameState.tutorialSafehouse?.active]);
+  }, [gameState.targetDistanceMeters, gameState.tutorialSafehouse?.active, gameState.selectedSpawnParkId]);
 
   useEffect(() => {
     if (
@@ -1493,10 +1523,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       );
       engineRef.current = engine;
       engine.setMirrorCanvases(null, null, miniMapCanvasRef.current, rearMirrorCanvasRef.current);
+      engine.setMiniMapZoom(miniMapZoom === 'WIDE' ? 0.58 : 1.0);
       engine.setVehicleAppearance(busColorHex, busStripeColorHex);
       engine.setPlayerOutfit(previewOutfitId || equippedOutfitId);
       engine.setGaragesState(ownedGarageIdsRef.current, garageStoredVehiclesRef.current);
       engine.setActiveCrimeDropBeacon(activeCrimeTargetRef.current);
+      const storyActiveMount = Boolean(gameStateRef.current.tutorialSafehouse?.active);
+      const mountPark = !storyActiveMount && gameStateRef.current.selectedSpawnParkId
+        ? getMotorParkById(gameStateRef.current.selectedSpawnParkId)
+        : null;
+      const mountParkCoords = mountPark ? getParkSpawnCoords(mountPark) : null;
+      const isFreshMountSpawn =
+        (gameStateRef.current.distanceTraveledMeters || 0) < 10 ||
+        (mountParkCoords !== null && Math.abs((gameStateRef.current.distanceTraveledMeters || 0) - mountParkCoords.z) < 2.5);
       if (pendingGarageSpawnRef.current) {
         const gSpawn = pendingGarageSpawnRef.current;
         pendingGarageSpawnRef.current = null;
@@ -1511,13 +1550,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         prevZForLightsRef.current = gSpawn.z;
         setCurrentDist(gSpawn.z);
         engine.resetPlayerAt(gSpawn.x, gSpawn.z, gSpawn.yaw);
-      } else if ((gameStateRef.current.distanceTraveledMeters || 0) < 10) {
-        const storyActive = Boolean(gameStateRef.current.tutorialSafehouse?.active);
+      } else if (isFreshMountSpawn) {
         const mpState = useMultiplayerStore.getState();
         const myMpPlayer = mpState.activeServerId
           ? mpState.roomSnapshot?.players.find((p) => p.playerId === mpState.localPlayerId)
           : null;
-        if (myMpPlayer && !storyActive) {
+        if (myMpPlayer && !storyActiveMount) {
           simRef.current.isSteppedDown = false;
           setIsSteppedDown(false);
           simRef.current.laneOffset = myMpPlayer.x;
@@ -1525,7 +1563,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           simRef.current.headingYaw = myMpPlayer.headingYaw || 0;
           engine.resetPlayerAt(myMpPlayer.x, myMpPlayer.z, myMpPlayer.headingYaw || 0);
         } else {
-          engine.resetPlayerSpawn(storyActive);
+          engine.resetPlayerSpawnAtPark(storyActiveMount, gameStateRef.current.selectedSpawnParkId);
         }
       } else {
         engine.resetPlayerAt(
@@ -1611,6 +1649,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       engineRef.current.setMirrorCanvases(null, null, miniMapCanvasRef.current, rearMirrorCanvasRef.current);
     }
   }, [cameraMode, isSteppedDown, hideDrivingHud, isDashHidden, isBoutiqueOpen, showTopHUD]);
+
+  useEffect(() => {
+    engineRef.current?.setMiniMapZoom(miniMapZoom === 'WIDE' ? 0.58 : 1.0);
+  }, [miniMapZoom]);
 
   // Sync 3D LASTMA pursuit interceptor car and repeating siren audio with active chase
   const isLastmaChaseActive = Boolean(lastmaChase) && !isSteppedDown;
@@ -7167,22 +7209,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {!isSteppedDown && !isBoutiqueOpen && (
               <div className="flex justify-center pointer-events-none">
                 <div
-                  className={`relative w-[172px] sm:w-[210px] h-[46px] sm:h-[54px] rounded-xl overflow-hidden bg-stone-950 border-2 shadow-[0_8px_22px_rgba(0,0,0,0.85)] pointer-events-auto ${
+                  className={`relative w-[184px] sm:w-[224px] h-[48px] sm:h-[58px] rounded-xl overflow-hidden bg-stone-950 border-2 shadow-[0_10px_24px_rgba(0,0,0,0.88)] pointer-events-auto ring-1 ring-white/10 ${
                     lastmaChase
-                      ? 'border-rose-500 shadow-[0_0_16px_rgba(244,63,94,0.85)]'
-                      : 'border-stone-500/80'
+                      ? 'border-rose-500 shadow-[0_0_18px_rgba(244,63,94,0.85)]'
+                      : 'border-stone-500/85'
                   }`}
-                  title="Rear-View Mirror (Vehicles & LASTMA behind)"
+                  title="Rear-View Mirror (Live traffic & LASTMA behind)"
                 >
                   <canvas
                     ref={rearMirrorCanvasRef}
-                    width={320}
-                    height={92}
+                    width={256}
+                    height={76}
                     className="w-full h-full object-cover block"
                   />
-                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-1.5 py-0.5 bg-gradient-to-b from-black/75 to-transparent">
-                    <span className="text-[7px] font-mono font-bold tracking-widest text-stone-300 uppercase">
-                      Rear Mirror
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/10 via-transparent to-black/25" />
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-2 py-0.5 bg-gradient-to-b from-black/80 to-transparent">
+                    <span className="inline-flex items-center gap-1 text-[7px] font-mono font-bold tracking-widest text-stone-200 uppercase">
+                      <span className={`w-1.5 h-1.5 rounded-full ${lastmaChase ? 'bg-rose-500 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
+                      REAR VIEW
                     </span>
                     {lastmaChase && (
                       <span className="text-[7px] font-mono font-black text-rose-400 animate-pulse">
@@ -9507,26 +9551,61 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           className="absolute inset-x-0 top-[max(106px,calc(env(safe-area-inset-top,8px)+98px))] sm:top-[max(114px,calc(env(safe-area-inset-top,8px)+106px))] bottom-[max(10px,env(safe-area-inset-bottom,10px))] z-50 pointer-events-none px-2.5"
         >
           <div className="max-w-[520px] mx-auto w-full h-full flex flex-col items-end justify-between gap-2">
-            {/* Top-Right: Crisp Rounded-Square Mini-Map */}
+            {/* Top-Right: Tactical Lagos GPS Radar Mini-Map */}
             {!isDashHidden ? (
               <div
                 onClick={onOpenMap}
-                className="relative w-[96px] h-[96px] sm:w-[110px] sm:h-[110px] rounded-2xl overflow-hidden bg-stone-900 border border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.85)] cursor-pointer pointer-events-auto shrink-0 active:scale-95 transition-transform"
-                title="Live Lagos Mini-Map (Tap for Full Map)"
+                className={`relative w-[112px] h-[130px] sm:w-[126px] sm:h-[144px] rounded-2xl overflow-hidden bg-stone-950/95 border shadow-[0_12px_30px_rgba(0,0,0,0.88)] cursor-pointer pointer-events-auto shrink-0 flex flex-col active:scale-[0.98] transition-all ${
+                  lastmaChase
+                    ? 'border-rose-500/90 ring-1 ring-rose-400/50'
+                    : activeGpsTarget
+                    ? 'border-cyan-400/80 ring-1 ring-cyan-400/35'
+                    : 'border-amber-400/45 ring-1 ring-white/10'
+                }`}
+                title="Lagos GPS Radar (Tap for Full Map)"
               >
-                <canvas
-                  ref={miniMapCanvasRef}
-                  width={180}
-                  height={180}
-                  className="w-full h-full object-cover block"
-                />
-                <div className="absolute bottom-0 inset-x-0 bg-stone-950/85 px-1.5 py-0.5 flex items-center justify-between text-[8px] font-mono text-stone-200 border-t border-white/10">
-                  <span className="text-emerald-300 font-bold">
-                    {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
-                      ? 'SIDE ST'
-                      : 'EXP'}
+                <div className="flex items-center justify-between px-2 py-1 bg-stone-950/95 border-b border-white/10 shrink-0">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeGpsTarget ? 'bg-cyan-400 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
+                    <span className="text-[8px] font-mono font-black text-amber-300">N</span>
+                    <span className="text-[8px] font-mono font-bold text-stone-300 truncate">
+                      {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
+                        ? 'SIDE'
+                        : Math.round(currentDist) >= 5400
+                        ? 'ISL'
+                        : 'EXP'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMiniMapZoom((z) => (z === 'CLOSE' ? 'WIDE' : 'CLOSE'));
+                    }}
+                    className="px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[8px] font-mono font-black text-cyan-300 leading-none"
+                    title="Toggle Radar Range (1x / 0.6x)"
+                  >
+                    {miniMapZoom === 'WIDE' ? '0.6x' : '1x'}
+                  </button>
+                </div>
+                <div className="relative flex-1 min-h-0">
+                  <canvas
+                    ref={miniMapCanvasRef}
+                    width={240}
+                    height={240}
+                    className="w-full h-full object-cover block"
+                  />
+                  <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_14px_rgba(0,0,0,0.45)]" />
+                </div>
+                <div className="bg-stone-950/95 px-2 py-1 flex items-center justify-between gap-1 text-[8px] font-mono text-stone-200 border-t border-white/10 shrink-0">
+                  <span className="truncate text-cyan-300 font-bold max-w-[66px]">
+                    {activeGpsTarget
+                      ? activeGpsTarget.name
+                      : gameState.junctions?.[activeJuncIndex]?.name || 'Lagos'}
                   </span>
-                  <span className="tabular-nums font-bold">{Math.round(currentDist)}m</span>
+                  <span className="tabular-nums font-black text-amber-300 shrink-0">
+                    {Math.round(currentDist)}m
+                  </span>
                 </div>
               </div>
             ) : (
@@ -9852,26 +9931,57 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           className="absolute inset-x-0 top-[max(56px,calc(env(safe-area-inset-top,8px)+48px))] bottom-[max(10px,env(safe-area-inset-bottom,10px))] z-50 pointer-events-none px-2.5"
         >
           <div className="max-w-[520px] mx-auto w-full h-full flex flex-col items-end justify-between gap-2">
-            {/* Top-Right: Crisp Rounded-Square Mini-Map */}
+            {/* Top-Right: Tactical Walk Mode GPS Radar Mini-Map */}
             {!isDashHidden ? (
               <div
                 onClick={onOpenMap}
-                className="relative w-[96px] h-[96px] sm:w-[110px] sm:h-[110px] rounded-2xl overflow-hidden bg-stone-900 border border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.85)] cursor-pointer pointer-events-auto shrink-0 active:scale-95 transition-transform"
-                title="Live Lagos Mini-Map (Tap for Full Map)"
+                className={`relative w-[112px] h-[130px] sm:w-[126px] sm:h-[144px] rounded-2xl overflow-hidden bg-stone-950/95 border shadow-[0_12px_30px_rgba(0,0,0,0.88)] cursor-pointer pointer-events-auto shrink-0 flex flex-col active:scale-[0.98] transition-all ${
+                  activeGpsTarget
+                    ? 'border-cyan-400/85 ring-1 ring-cyan-400/35'
+                    : 'border-emerald-400/55 ring-1 ring-white/10'
+                }`}
+                title="Lagos GPS Radar (Tap for Full Map)"
               >
-                <canvas
-                  ref={miniMapCanvasRef}
-                  width={180}
-                  height={180}
-                  className="w-full h-full object-cover block"
-                />
-                <div className="absolute bottom-0 inset-x-0 bg-stone-950/85 px-1.5 py-0.5 flex items-center justify-between text-[8px] font-mono text-stone-200 border-t border-white/10">
-                  <span className="text-emerald-300 font-bold">
-                    {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
-                      ? 'SIDE ST'
-                      : 'EXP'}
+                <div className="flex items-center justify-between px-2 py-1 bg-stone-950/95 border-b border-white/10 shrink-0">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                    <span className="text-[8px] font-mono font-black text-emerald-300">N</span>
+                    <span className="text-[8px] font-mono font-bold text-stone-300 truncate">
+                      {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
+                        ? 'SIDE'
+                        : Math.round(currentDist) >= 5400
+                        ? 'ISL'
+                        : 'EXP'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMiniMapZoom((z) => (z === 'CLOSE' ? 'WIDE' : 'CLOSE'));
+                    }}
+                    className="px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[8px] font-mono font-black text-emerald-300 leading-none"
+                    title="Toggle Radar Range (1x / 0.6x)"
+                  >
+                    {miniMapZoom === 'WIDE' ? '0.6x' : '1x'}
+                  </button>
+                </div>
+                <div className="relative flex-1 min-h-0">
+                  <canvas
+                    ref={miniMapCanvasRef}
+                    width={240}
+                    height={240}
+                    className="w-full h-full object-cover block"
+                  />
+                  <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_14px_rgba(0,0,0,0.45)]" />
+                </div>
+                <div className="bg-stone-950/95 px-2 py-1 flex items-center justify-between gap-1 text-[8px] font-mono text-stone-200 border-t border-white/10 shrink-0">
+                  <span className="truncate text-emerald-300 font-bold max-w-[66px]">
+                    {activeGpsTarget ? activeGpsTarget.name : 'ON FOOT'}
                   </span>
-                  <span className="tabular-nums font-bold">{Math.round(currentDist)}m</span>
+                  <span className="tabular-nums font-black text-stone-100 shrink-0">
+                    {Math.round(currentDist)}m
+                  </span>
                 </div>
               </div>
             ) : (

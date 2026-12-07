@@ -3607,6 +3607,149 @@ export const PLAYER_OUTFITS: import('../types/game').PlayerOutfit[] = [
 ];
 
 // ==========================================
+// 6 LAGOS 3D MOTOR PARKS (SPAWN & TERMINAL HUBS)
+// ==========================================
+export interface MotorParkLocation {
+  id: string;
+  name: string;
+  shortName: string;
+  district: string;
+  corridor: 'MAINLAND' | 'ISLAND';
+  roadCenterX: number;
+  anchorZ: number;
+  side: 'RIGHT' | 'LEFT';
+  exitDir: 1 | -1;
+  nearestStopUid: string;
+  signSubtitle: string;
+  destinationBanner: string;
+  accentColor: string;
+}
+
+export const MOTOR_PARK_SPAWN_LOCATIONS: MotorParkLocation[] = [
+  {
+    id: 'ikeja-central',
+    name: 'Ikeja Central Motor Park',
+    shortName: 'Ikeja Park',
+    district: 'Ikeja / Agege Motor Rd • Mainland North',
+    corridor: 'MAINLAND',
+    roadCenterX: 0,
+    anchorZ: 0,
+    side: 'RIGHT',
+    exitDir: 1,
+    nearestStopUid: 'bustop-00-motor-park-terminal',
+    signSubtitle: 'EXIT TO EXPRESSWAY ➔ DRIVE SAFE',
+    destinationBanner: 'CMS MARINA • OSHODI • MARYLAND (ENTER WITH CHANGE)',
+    accentColor: '#15803d',
+  },
+  {
+    id: 'ojuelegba-park',
+    name: 'Ojuelegba / Yaba Motor Park',
+    shortName: 'Ojuelegba Park',
+    district: 'Ojuelegba / Funsho Williams • Mainland Central',
+    corridor: 'MAINLAND',
+    roadCenterX: 0,
+    anchorZ: 4280,
+    side: 'RIGHT',
+    exitDir: 1,
+    nearestStopUid: 'bustop-18-ojuelegba',
+    signSubtitle: 'FUNSHO WILLIAMS EXP ➔ COSTAIN • STADIUM',
+    destinationBanner: 'OJUELEGBA • SURULERE • COSTAIN • MILE 2',
+    accentColor: '#b45309',
+  },
+  {
+    id: 'mile2-park',
+    name: 'Mile 2 Expressway Motor Park',
+    shortName: 'Mile 2 Park',
+    district: 'Mile 2 / Costain • Mainland South',
+    corridor: 'MAINLAND',
+    roadCenterX: 0,
+    anchorZ: 5320,
+    side: 'RIGHT',
+    exitDir: -1,
+    nearestStopUid: 'bustop-53-mile-2',
+    signSubtitle: 'NORTHBOUND EXPRESS ➔ COSTAIN • 3RD MAINLAND',
+    destinationBanner: 'MILE 2 • ORILE • OJUELEGBA • OSHODI • ISLAND',
+    accentColor: '#0369a1',
+  },
+  {
+    id: 'lekki-phase1-park',
+    name: 'Lekki Phase 1 Motor Park',
+    shortName: 'Lekki Ph.1 Park',
+    district: 'Admiralty Toll Gate • Victoria / Lekki Island',
+    corridor: 'ISLAND',
+    roadCenterX: 88,
+    anchorZ: 7440,
+    side: 'RIGHT',
+    exitDir: 1,
+    nearestStopUid: 'bustop-isl-lekki-toll',
+    signSubtitle: 'ADMIRALTY TOLL EXP ➔ IKATE • CHEVRON • AJAH',
+    destinationBanner: 'LEKKI TOLL • IKATE • CHEVRON • AJAH BRIDGE',
+    accentColor: '#0f766e',
+  },
+  {
+    id: 'ikate-lekki-park',
+    name: 'Ikate / Jakande Motor Park',
+    shortName: 'Ikate Park',
+    district: 'Ikate – Jakande Express • Lekki Island',
+    corridor: 'ISLAND',
+    roadCenterX: 88,
+    anchorZ: 8210,
+    side: 'RIGHT',
+    exitDir: 1,
+    nearestStopUid: 'bustop-isl-jakande',
+    signSubtitle: 'LEKKI-EPE EXPRESS ➔ CHEVRON • AJAH • EPE',
+    destinationBanner: 'JAKANDE • CHEVRON HUB • AJAH • SANGOTEDO',
+    accentColor: '#1d4ed8',
+  },
+  {
+    id: 'sangotedo-epe-park',
+    name: 'Sangotedo / Epe Motor Park',
+    shortName: 'Epe Gateway Park',
+    district: 'Sangotedo – Epe Expressway • Island South',
+    corridor: 'ISLAND',
+    roadCenterX: 88,
+    anchorZ: 11050,
+    side: 'LEFT',
+    exitDir: -1,
+    nearestStopUid: 'bustop-isl-sangotedo',
+    signSubtitle: 'NORTHBOUND EXPRESS ➔ LUFASO • AJAH • LEKKI',
+    destinationBanner: 'LUFASO PARK • AJAH • CHEVRON • VI / MARINA',
+    accentColor: '#047857',
+  },
+];
+
+export function getMotorParkById(parkId?: string | null): MotorParkLocation {
+  if (!parkId) return MOTOR_PARK_SPAWN_LOCATIONS[0];
+  return MOTOR_PARK_SPAWN_LOCATIONS.find((p) => p.id === parkId) || MOTOR_PARK_SPAWN_LOCATIONS[0];
+}
+
+export function getParkSpawnCoords(park: MotorParkLocation): {
+  x: number;
+  z: number;
+  yaw: number;
+  walkX: number;
+  walkZ: number;
+  walkYaw: number;
+} {
+  const sideSign = park.side === 'RIGHT' ? -1 : 1;
+  const dirSign = park.exitDir;
+  const x = park.roadCenterX + sideSign * 20.4;
+  const z = park.anchorZ + dirSign * -1.0;
+  const yaw = dirSign === 1 ? 0 : Math.PI;
+  const walkX = park.roadCenterX + sideSign * 18.1;
+  const walkZ = park.anchorZ + dirSign * 0.4;
+  const walkBaseYaw = Math.atan2(walkX - x, walkZ - z);
+  return {
+    x,
+    z,
+    yaw,
+    walkX,
+    walkZ,
+    walkYaw: walkBaseYaw + Math.PI,
+  };
+}
+
+// ==========================================
 // NURTW / MOTOR PARK UNION & ASSOCIATION FARES
 // ==========================================
 export const NURTW_MAJOR_PARK_UIDS = new Set<string>([

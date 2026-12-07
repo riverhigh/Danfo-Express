@@ -55,6 +55,10 @@ import {
   PlayerHouseLocation,
   HOUSING_AGENCY_LOCATION,
   CIVIL_REGISTRY_LOCATION,
+  MOTOR_PARK_SPAWN_LOCATIONS,
+  MotorParkLocation,
+  getMotorParkById,
+  getParkSpawnCoords,
 } from '../config';
 import { NAMED_MAP_NPCS, NamedMapNpc } from '../npcData';
 import { DEALERSHIP_SHOWROOMS, DEALERSHIP_VEHICLE_MAP, isElectricVehicleId } from '../dealershipData';
@@ -192,6 +196,12 @@ export class ThreeDrivingEngine {
   private rightMirrorCtx: CanvasRenderingContext2D | null = null;
   private rearMirrorCtx: CanvasRenderingContext2D | null = null;
   private miniMapCtx: CanvasRenderingContext2D | null = null;
+  private rearMirrorTarget: THREE.WebGLRenderTarget | null = null;
+  private rearMirrorPixelBuf: Uint8Array | null = null;
+  private rearMirrorScratchCanvas: HTMLCanvasElement | null = null;
+  private rearMirrorScratchCtx: CanvasRenderingContext2D | null = null;
+  private rearMirrorImageData: ImageData | null = null;
+  private miniMapZoomFactor: number = 1;
   private _tmpColorA: THREE.Color = new THREE.Color();
   private _tmpColorB: THREE.Color = new THREE.Color();
   private _cachedActiveJuncs: JunctionStop[] = [];
@@ -436,6 +446,9 @@ export class ThreeDrivingEngine {
   private readonly onWebglContextRestored = () => {
     this.isContextLost = false;
     try {
+      this.rearMirrorTarget?.dispose();
+      this.rearMirrorTarget = null;
+      this.onResize();
       this.refreshAllBillboardTextures();
       this.refreshBrtAdCarousel(true);
     } catch {}
@@ -862,7 +875,7 @@ export class ThreeDrivingEngine {
     this.leftMirrorCamera.layers.disable(1);
     this.rightMirrorCamera = new THREE.PerspectiveCamera(56, 220 / 130, 0.45, this.isAndroid ? 95 : 120);
     this.rightMirrorCamera.layers.disable(1);
-    this.rearMirrorCamera = new THREE.PerspectiveCamera(64, 210 / 74, 0.45, this.isAndroid ? 95 : 120);
+    this.rearMirrorCamera = new THREE.PerspectiveCamera(62, 256 / 76, 0.45, this.isAndroid ? 110 : 140);
     this.rearMirrorCamera.layers.disable(1);
 
     // 2b. Top-Down Orthographic Mini-Map Camera floating high in the sky (Y = 200)
@@ -872,9 +885,11 @@ export class ThreeDrivingEngine {
     this.miniMapCamera.lookAt(0, 0, 0);
     this.miniMapCamera.layers.enable(1); // Enable Layer 1 so miniMapCamera sees the bus location beacon!
 
-    // 3. WebGL Renderer (Detect software WebGL to prevent driver/iFrame crashes)
+    // 3. WebGL Renderer (Detect software WebGL cleanly without calling loseContext watchdog)
     try {
       const probeCanvas = document.createElement('canvas');
+      probeCanvas.width = 1;
+      probeCanvas.height = 1;
       const probeGl = (probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl')) as WebGLRenderingContext | null;
       if (probeGl) {
         const dbg = probeGl.getExtension('WEBGL_debug_renderer_info');
@@ -882,7 +897,6 @@ export class ThreeDrivingEngine {
           (dbg ? probeGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') || probeGl.getParameter(probeGl.RENDERER) || ''
         );
         this.isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
-        probeGl.getExtension('WEBGL_lose_context')?.loseContext();
       }
     } catch {}
 
@@ -1226,14 +1240,18 @@ export class ThreeDrivingEngine {
   }
 
   private onResize = () => {
-    if (!this.container || !this.renderer || !this.camera) return;
+    if (this.isDisposed || this.isContextLost || !this.container || !this.renderer || !this.camera) return;
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
-    if (width <= 0 || height <= 0) return;
-    this.camera.aspect = width / height;
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+    this.camera.aspect = Math.max(0.1, width / height);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
   };
+
+  public setMiniMapZoom(zoom: number) {
+    this.miniMapZoomFactor = Number.isFinite(zoom) ? THREE.MathUtils.clamp(zoom, 0.4, 1.5) : 1;
+  }
 
   public setMirrorCanvases(
     left: HTMLCanvasElement | null,
@@ -1261,9 +1279,14 @@ export class ThreeDrivingEngine {
    * without ever sinking underground or floating.
    */
   public getSurfaceHeightAt(x: number, z: number, currentY?: number): number {
-    // 1. Oshodi Motor Park tarmac (-X, top Y = 0.06)
-    if (z >= -25 && z <= 42 && x <= -13.5) {
-      return 0.06;
+    // 1. All 6 Lagos Motor Park Tarmac Yards (top Y = 0.06)
+    for (const park of MOTOR_PARK_SPAWN_LOCATIONS) {
+      const sideSign = park.side === 'RIGHT' ? -1 : 1;
+      const lx = (x - park.roadCenterX) * -sideSign;
+      const lz = (z - park.anchorZ) * park.exitDir;
+      if (lz >= -25 && lz <= 46 && lx <= -13.5 && lx >= -36.5) {
+        return 0.06;
+      }
     }
     // 2. Kirikiri Jail House concrete yard (+X, top Y = 0.06)
     if (z >= -24 && z <= 35 && x >= 14.4) {
@@ -1613,9 +1636,14 @@ export class ThreeDrivingEngine {
   public getWalkSurfaceHeightAt(x: number, z: number, safehouseZ?: number | null): number {
     const absX = Math.abs(x);
 
-    // 1. Oshodi Motor Park Bay 02 raised boarding platform
-    if (x >= -17.5 && x <= -15.1 && z >= -12.2 && z <= 10.2) {
-      return 0.22;
+    // 1. All 6 Lagos Motor Park Bay 02 raised boarding platforms
+    for (const park of MOTOR_PARK_SPAWN_LOCATIONS) {
+      const sideSign = park.side === 'RIGHT' ? -1 : 1;
+      const lx = (x - park.roadCenterX) * -sideSign;
+      const lz = (z - park.anchorZ) * park.exitDir;
+      if (lx >= -17.5 && lx <= -15.1 && lz >= -12.2 && lz <= 10.2) {
+        return 0.22;
+      }
     }
     // 2. Oshodi BRT Terminal 1 (-X) & Interchange Terminal 2 (+X) / Terminal 3 (-X apron) raised boarding decks (top Y = 0.36)
     if (x >= -26.4 && x <= -22.4 && Math.abs(z - 96) <= 41.5) {
@@ -1772,7 +1800,13 @@ export class ThreeDrivingEngine {
       const isCulledCompound =
         isMainlandLagoonSide ||
         z >= 5375 ||
-        (side === 'R' && z >= -35 && z <= 55) ||
+        MOTOR_PARK_SPAWN_LOCATIONS.some(
+          (p) =>
+            p.corridor === 'MAINLAND' &&
+            ((p.side === 'RIGHT' && side === 'R') || (p.side === 'LEFT' && side === 'L')) &&
+            (z - p.anchorZ) * p.exitDir >= -35 &&
+            (z - p.anchorZ) * p.exitDir <= 55
+        ) ||
         (side === 'L' && z >= -28 && z <= 44) ||
         (side === 'R' && z >= 170 && z <= 250) ||
         (side === 'L' && ((z >= 480 && z <= 560) || (z >= 1710 && z <= 1790))) ||
@@ -1851,6 +1885,10 @@ export class ThreeDrivingEngine {
   }
 
   public resetPlayerSpawn(isStoryMode: boolean) {
+    this.resetPlayerSpawnAtPark(isStoryMode, 'ikeja-central');
+  }
+
+  public resetPlayerSpawnAtPark(isStoryMode: boolean, parkId?: string | null) {
     this.isStoryModeActive = isStoryMode;
     this.rollNightPolicePresence();
     if (!this.busRoot) return;
@@ -1870,26 +1908,24 @@ export class ThreeDrivingEngine {
         this.roadManager.update(startX, startZ, 0.016);
       }
     } else {
-      const startX = -20.4;
-      const startZ = -1.0;
-      const groundY = 0.85 + this.getSurfaceHeightAt(startX, startZ);
-      this.busRoot.position.set(startX, groundY, startZ);
-      this.busRoot.rotation.set(0, 0, 0);
-      this.busHeadingYaw = 0;
-      this.lastBusPosX = startX;
-      this.lastBusPosZ = startZ;
-      const walkX = -18.1;
-      const walkZ = 0.4;
-      const walkY = this.getWalkSurfaceHeightAt(walkX, walkZ);
-      this.driverWalkPos.set(walkX, walkY, walkZ);
-      this.walkBaseYaw = Math.atan2(walkX - startX, walkZ - startZ);
-      this.driverFacingYaw = this.walkBaseYaw + Math.PI;
+      const park = getMotorParkById(parkId);
+      const spawn = getParkSpawnCoords(park);
+      const groundY = 0.85 + this.getSurfaceHeightAt(spawn.x, spawn.z);
+      this.busRoot.position.set(spawn.x, groundY, spawn.z);
+      this.busRoot.rotation.set(0, spawn.yaw, 0);
+      this.busHeadingYaw = spawn.yaw;
+      this.lastBusPosX = spawn.x;
+      this.lastBusPosZ = spawn.z;
+      const walkY = this.getWalkSurfaceHeightAt(spawn.walkX, spawn.walkZ);
+      this.driverWalkPos.set(spawn.walkX, walkY, spawn.walkZ);
+      this.walkBaseYaw = Math.atan2(spawn.walkX - spawn.x, spawn.walkZ - spawn.z);
+      this.driverFacingYaw = spawn.walkYaw;
       if (this.driverCharacterGroup) {
-        this.driverCharacterGroup.position.set(walkX, walkY, walkZ);
+        this.driverCharacterGroup.position.set(spawn.walkX, walkY, spawn.walkZ);
         this.driverCharacterGroup.rotation.y = this.driverFacingYaw;
       }
       if (this.roadManager) {
-        this.roadManager.update(startX, startZ, 0.016);
+        this.roadManager.update(spawn.x, spawn.z, 0.016);
       }
     }
   }
@@ -2035,9 +2071,14 @@ export class ThreeDrivingEngine {
     let minX = -12.8;
     let maxX = 12.8;
 
-    // 1. Starting Oshodi Bus Park (z = -22..38 on Right -X side; terminal building is at x = -28.5)
-    if (z >= -25 && z <= 38) {
-      minX = -26.5;
+    // 1. Mainland 3D Motor Parks (Ikeja, Ojuelegba, Mile 2)
+    for (const park of MOTOR_PARK_SPAWN_LOCATIONS) {
+      if (park.corridor !== 'MAINLAND') continue;
+      const lz = (z - park.anchorZ) * park.exitDir;
+      if (lz >= -25 && lz <= 42) {
+        if (park.side === 'RIGHT') minX = Math.min(minX, -26.5);
+        else maxX = Math.max(maxX, 26.5);
+      }
     }
     // 1a. Kirikiri Jail House Compound (z = -22..36 on Left +X side; cellblock at x = +28.5)
     if (z >= -24 && z <= 36) {
@@ -2213,6 +2254,12 @@ export class ThreeDrivingEngine {
       const nearWestIslandGarage = Math.abs(z - 8900) <= 13;
       const nearEastIslandGarage = Math.abs(z - 6565) <= 13;
       const nearMuiloxClub = Math.abs(z - MUILOX_CLUB_LOCATION.z) <= 22;
+      const nearWestIslandPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
+        (p) => p.corridor === 'ISLAND' && p.side === 'RIGHT' && (z - p.anchorZ) * p.exitDir >= -25 && (z - p.anchorZ) * p.exitDir <= 42
+      );
+      const nearEastIslandPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
+        (p) => p.corridor === 'ISLAND' && p.side === 'LEFT' && (z - p.anchorZ) * p.exitDir >= -25 && (z - p.anchorZ) * p.exitDir <= 42
+      );
       if (z <= 5500 && z >= 2155 && (!this.busRoot || this.busRoot.position.x >= 55.0)) {
         minX = Math.min(minX, 62.2);
       } else if (z > 5500) {
@@ -2222,6 +2269,8 @@ export class ThreeDrivingEngine {
           minX = Math.min(minX, 53.0);
         } else if (nearChevronBusinessHub) {
           minX = Math.min(minX, 58.5);
+        } else if (nearWestIslandPark) {
+          minX = Math.min(minX, 61.5);
         } else if (nearWestIslandDealership) {
           minX = Math.min(minX, 63.0);
         } else if (nearWestIslandGas) {
@@ -2249,6 +2298,8 @@ export class ThreeDrivingEngine {
           ? 116.5
           : nearIslandShopOrBank
           ? 115.2
+          : nearEastIslandPark
+          ? 114.5
           : nearIslandHotel
           ? 112.0
           : nearEastIslandGas
@@ -2352,7 +2403,7 @@ export class ThreeDrivingEngine {
         collisionMsg = '🚧 Kirikiri Cellblock wall!';
       }
     } else if (targetZ < 40) {
-      // 1b. Starting Motor Park Terminal Grounds (targetZ < 40, expressway & -X park)
+      // 1b. Starting Ikeja Motor Park Terminal Grounds (targetZ < 40, expressway & -X park)
       if (newZ < -16.5) {
         newZ = -16.5;
         collided = true;
@@ -2387,6 +2438,48 @@ export class ThreeDrivingEngine {
         collisionMsg = '🚧 Kirikiri Prison outer perimeter wall!';
       }
     } else {
+      // 1c. Other 5 Lagos Motor Park Terminal Grounds (Ojuelegba, Mile 2, Lekki Ph.1, Ikate, Sangotedo/Epe)
+      for (const park of MOTOR_PARK_SPAWN_LOCATIONS) {
+        if (park.id === 'ikeja-central') continue;
+        const sideSign = park.side === 'RIGHT' ? -1 : 1;
+        const dirSign = park.exitDir;
+        let lx = (newX - park.roadCenterX) * -sideSign;
+        let lz = (newZ - park.anchorZ) * dirSign;
+        const prevLx = (this.lastBusPosX - park.roadCenterX) * -sideSign;
+        if (Math.abs(newX - park.roadCenterX) <= 44 && lz >= -25 && lz <= 44 && lx < -13.1) {
+          if (lz < -16.5 && lx < -14.2) {
+            lz = -16.5;
+            collided = true;
+            isHardHit = true;
+            collisionMsg = `🚧 ${park.shortName} back wall! Shift to D to drive forward!`;
+          }
+          if (lz < 8.5 && lx > -14.8 && lx < -13.2) {
+            lx = prevLx >= -13.6 ? -13.2 : -14.5;
+            collided = true;
+            collisionMsg = `🚧 ${park.shortName} Departure Platform curb! Drive through the Exit Gate!`;
+          }
+          if (lz > 36.5 && lx < -14.2) {
+            lz = 36.5;
+            collided = true;
+            isHardHit = true;
+            collisionMsg = `🚧 ${park.shortName} boundary fence! Merge onto the highway via the Exit Gate!`;
+          }
+          if (lx < -25.0 && lz < 26.0) {
+            lx = -25.0;
+            collided = true;
+            isHardHit = speedMps > 5.5;
+            collisionMsg = `💥 Watch out! You bumped a parked Danfo bus in ${park.shortName}!`;
+          }
+          if (lx < -26.5) {
+            lx = -26.5;
+            collided = true;
+            collisionMsg = `💥 ${park.shortName} boundary wall!`;
+          }
+          newX = park.roadCenterX + -sideSign * lx;
+          newZ = park.anchorZ + dirSign * lz;
+          break;
+        }
+      }
       // 2. Gbagada Service Spur Roadblock Barricade (z = 600 Right; Oworonshoki z = 2020 is OPEN!)
       if (targetZ >= 586 && targetZ <= 614 && newX <= -12.8) {
         newX = -12.6;
@@ -2538,6 +2631,9 @@ export class ThreeDrivingEngine {
           const atChevronHub = newZ >= 8975 && newZ <= 9042;
           const atWestIslandMech = Math.abs(newZ - 6960) <= 24;
           const atWestIslandDealership = Math.abs(newZ - 5850) <= 18 || Math.abs(newZ - 6500) <= 18;
+          const atWestIslandPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
+            (p) => p.corridor === 'ISLAND' && p.side === 'RIGHT' && (newZ - p.anchorZ) * p.exitDir >= -25 && (newZ - p.anchorZ) * p.exitDir <= 42
+          );
           const westMinX =
             newZ <= 5500
               ? 62.4
@@ -2551,6 +2647,8 @@ export class ThreeDrivingEngine {
               ? 51.5
               : atChevronHub
               ? 58.5
+              : atWestIslandPark
+              ? 61.5
               : atWestIslandDealership
               ? 63.0
               : atWestIslandGas
@@ -2592,6 +2690,9 @@ export class ThreeDrivingEngine {
           const atEastIslandGas = Math.abs(newZ - 6220) <= 34 || Math.abs(newZ - 8260) <= 34;
           const atEastIslandMech = Math.abs(newZ - 8760) <= 24;
           const atMuiloxValet = Math.abs(newZ - MUILOX_CLUB_LOCATION.z) <= 21;
+          const atEastIslandPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
+            (p) => p.corridor === 'ISLAND' && p.side === 'LEFT' && (newZ - p.anchorZ) * p.exitDir >= -25 && (newZ - p.anchorZ) * p.exitDir <= 42
+          );
           const eastMaxX =
             newZ <= 5500
               ? 113.6
@@ -2621,6 +2722,8 @@ export class ThreeDrivingEngine {
               ? 116.5
               : atIslandShopOrBank
               ? 115.2
+              : atEastIslandPark
+              ? 114.5
               : atIslandHotel
               ? 112.0
               : atEastIslandGas
@@ -4389,9 +4492,9 @@ export class ThreeDrivingEngine {
     islandNorthGround.rotation.x = -Math.PI / 2;
     islandNorthGround.position.set(502, -0.05, 5638);
     islandNorthGround.receiveShadow = true;
-    const islandSouthGround = new THREE.Mesh(new THREE.PlaneGeometry(156, 6100), urbanGroundMat);
+    const islandSouthGround = new THREE.Mesh(new THREE.PlaneGeometry(180, 6100), urbanGroundMat);
     islandSouthGround.rotation.x = -Math.PI / 2;
-    islandSouthGround.position.set(142, -0.05, 8800);
+    islandSouthGround.position.set(130, -0.05, 8800);
     islandSouthGround.receiveShadow = true;
     // Vast Atlantic / Urban DeepHorizon Floor (y = -2.05) preventing any sky-void below horizon anywhere in Lagos
     const horizonFloorMat = new THREE.MeshStandardMaterial({
@@ -4404,7 +4507,9 @@ export class ThreeDrivingEngine {
     deepHorizonSkirt.position.set(140, -2.05, 6050);
     this.scene.add(westGround, eastNorthGround, eastMainlandShoreApron, oworoCornerApron, islandNorthGround, islandSouthGround, deepHorizonSkirt);
 
-    this.buildBusPark();
+    for (const parkCfg of MOTOR_PARK_SPAWN_LOCATIONS) {
+      this.buildSingleBusPark(parkCfg);
+    }
     this.buildJailHouse();
     this.buildSmallStreetDistricts();
     this.buildBranchingShortcuts();
@@ -6849,13 +6954,19 @@ export class ThreeDrivingEngine {
         Math.abs(pz - 8760) <= 28 ||
         (pz >= 8940 && pz <= 9255) ||
         (pz >= 10400 && pz <= 10500) ||
-        ISLAND_BEACHES.some((b) => Math.abs(pz - b.parkZ) <= 24);
+        ISLAND_BEACHES.some((b) => Math.abs(pz - b.parkZ) <= 24) ||
+        MOTOR_PARK_SPAWN_LOCATIONS.some(
+          (p) => p.corridor === 'ISLAND' && p.side === 'LEFT' && (pz - p.anchorZ) * p.exitDir >= -32 && (pz - p.anchorZ) * p.exitDir <= 52
+        );
       const blocksWestCurb =
         inAjahBridgeSpan ||
         Math.abs(pz - 6680) <= 36 ||
         Math.abs(pz - 6960) <= 28 ||
         Math.abs(pz - 7580) <= 36 ||
-        (pz >= 8965 && pz <= 9335);
+        (pz >= 8965 && pz <= 9335) ||
+        MOTOR_PARK_SPAWN_LOCATIONS.some(
+          (p) => p.corridor === 'ISLAND' && p.side === 'RIGHT' && (pz - p.anchorZ) * p.exitDir >= -32 && (pz - p.anchorZ) * p.exitDir <= 52
+        );
       if (!blocksEastCurb) {
         palmSpots.push({ x: 103.5, z: pz });
       }
@@ -7876,20 +7987,33 @@ export class ThreeDrivingEngine {
    * Player spawns parked in Departure Bay 02 (-19.5, 0) and drives forward + steers LEFT
    * through the Motor Park Exit Gate onto the main expressway!
    */
-  private buildBusPark() {
+  private buildSingleBusPark(parkCfg: MotorParkLocation) {
     const park = new THREE.Group();
     park.position.set(0, 0, 0);
 
-    // 1. Concrete Tarmac Yard on right-hand side of expressway (-X is right side when looking down +Z)
+    const sideSign = parkCfg.side === 'RIGHT' ? -1 : 1;
+    const dirSign = parkCfg.exitDir;
+    const toWorldX = (lx: number) => parkCfg.roadCenterX + -sideSign * lx;
+    const toWorldZ = (lz: number) => parkCfg.anchorZ + dirSign * lz;
+    const parkedRotY = (absAngle: number) => {
+      const fx = -sideSign * Math.sin(absAngle);
+      const fz = dirSign * Math.cos(absAngle);
+      return Math.atan2(fx, fz);
+    };
+    const commuterBaseYaw = sideSign < 0 ? -Math.PI / 2 : Math.PI / 2;
+    const mergeSteerDir = sideSign * dirSign < 0 ? 'LEFT' : 'RIGHT';
+    const isOriginPark = parkCfg.id === 'ikeja-central';
+
+    // 1. Concrete Tarmac Yard
     const tarmacMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.88, metalness: 0.05 });
     const tarmac = new THREE.Mesh(new THREE.BoxGeometry(22, 0.06, 85), tarmacMat);
-    tarmac.position.set(-24.5, 0.03, 12);
+    tarmac.position.set(toWorldX(-24.5), 0.03, toWorldZ(12));
     park.add(tarmac);
 
     // Smooth Asphalt Driveway Merge Apron connecting Park to Expressway
     const apron = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 42), new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.85 }));
     apron.rotation.x = -Math.PI / 2;
-    apron.position.set(-14.5, 0.02, 22);
+    apron.position.set(toWorldX(-14.5), 0.02, toWorldZ(22));
     park.add(apron);
 
     // 2. Yellow Painted Parking Bays & Departure Lane Striping
@@ -7900,176 +8024,196 @@ export class ThreeDrivingEngine {
     [-14, -4, 6, 16].forEach((bz) => {
       const bayLine = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.2), lineMat);
       bayLine.rotation.x = -Math.PI / 2;
-      bayLine.position.set(-26.0, 0.07, bz);
+      bayLine.position.set(toWorldX(-26.0), 0.07, toWorldZ(bz));
       park.add(bayLine);
     });
 
-    // Player Starting Bay Frame (Bay 02 centered at x = -20.4, z = 0, clear of platform & sign)
+    // Player Starting Bay Frame (Bay 02 centered at lx = -20.4, lz = 0, clear of platform & sign)
     [-22.1, -18.7].forEach((bx) => {
       const sideStripe = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 7.5), greenGlowMat);
       sideStripe.rotation.x = -Math.PI / 2;
-      sideStripe.position.set(bx, 0.07, 0);
+      sideStripe.position.set(toWorldX(bx), 0.07, toWorldZ(0));
       park.add(sideStripe);
     });
 
-    // Directional Exit Arrows / Chevrons guiding player forward and LEFT out the Exit Gate onto Expressway
-    const chevronWaypoints: [number, number, number][] = [
-      [-20.4, 7, 0],
-      [-19.8, 13, 0.15],
-      [-18.2, 19, 0.45],
-      [-16.6, 24, 0.75],
-      [-14.4, 28, 0.95],
-      [-11.8, 32, 0.65],
+    // Directional Exit Arrows / Chevrons guiding player out the Exit Gate onto Expressway
+    const chevronLocalPts: [number, number][] = [
+      [-20.4, 7],
+      [-19.8, 13],
+      [-18.2, 19],
+      [-16.6, 24],
+      [-14.4, 28],
+      [-11.8, 32],
     ];
-    chevronWaypoints.forEach(([cx, cz, rotY], idx) => {
+    chevronLocalPts.forEach(([lx, lz], idx) => {
+      const wx = toWorldX(lx);
+      const wz = toWorldZ(lz);
+      const nextPt = chevronLocalPts[idx + 1] ?? [-9.2, 36];
+      const dx = toWorldX(nextPt[0]) - wx;
+      const dz = toWorldZ(nextPt[1]) - wz;
+      const rotY = Math.atan2(dx, dz);
       const chev = new THREE.Mesh(
         new THREE.ConeGeometry(0.75, 1.8, 3),
         new THREE.MeshBasicMaterial({ color: idx % 2 === 0 ? 0xfacc15 : 0x4ade80 })
       );
       chev.rotation.x = Math.PI / 2;
       chev.rotation.z = -rotY;
-      chev.position.set(cx, 0.09, cz);
+      chev.position.set(wx, 0.09, wz);
       park.add(chev);
     });
 
-    // 3. Grand Motor Park Exit Archway Gate (at driveway exit x = -15.2, z = 14..36)
+    // 3. Grand Motor Park Exit Archway Gate (at driveway exit lx = -15.2, lz = 14..36)
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.4, metalness: 0.3 });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 });
     [14, 36].forEach((gz) => {
       const pCol = new THREE.Mesh(new THREE.BoxGeometry(0.8, 6.2, 0.8), pillarMat);
-      pCol.position.set(-15.2, 3.1, gz);
+      pCol.position.set(toWorldX(-15.2), 3.1, toWorldZ(gz));
       park.add(pCol);
       const pBase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.2, 1.1), trimMat);
-      pBase.position.set(-15.2, 0.6, gz);
+      pBase.position.set(toWorldX(-15.2), 0.6, toWorldZ(gz));
       park.add(pBase);
     });
 
     // Overhead Archway Signboard facing the player inside the park
-    const gateSignTex = createSignboardTexture('IKEJA CENTRAL DANFO PARK', 'EXIT TO EXPRESSWAY ➔ DRIVE SAFE', '#15803d');
+    const gateSignTex = createSignboardTexture(
+      parkCfg.name.toUpperCase(),
+      parkCfg.signSubtitle,
+      parkCfg.accentColor
+    );
     const gateBeam = new THREE.Mesh(
       new THREE.BoxGeometry(0.6, 2.0, 23.5),
       new THREE.MeshStandardMaterial({ map: gateSignTex, roughness: 0.3 })
     );
-    gateBeam.position.set(-15.2, 5.8, 25);
+    gateBeam.position.set(toWorldX(-15.2), 5.8, toWorldZ(25));
     park.add(gateBeam);
 
-    // Second Overhead Signboard directly in front of player's starting bay (outer left post only; right edge rests cleanly on -15.2 gate pillar)
-    const frontExitSignTex = createSignboardTexture('⬅ EXPRESSWAY EXIT GATE', 'STEER LEFT TO MERGE ONTO HIGHWAY', '#ca8a04');
+    // Second Overhead Signboard directly in front of player's starting bay
+    const frontExitSignTex = createSignboardTexture(
+      mergeSteerDir === 'LEFT' ? '⬅ EXPRESSWAY EXIT GATE' : 'EXPRESSWAY EXIT GATE ➡',
+      `STEER ${mergeSteerDir} TO MERGE ONTO HIGHWAY`,
+      '#ca8a04'
+    );
     const frontExitBoard = new THREE.Mesh(
       new THREE.BoxGeometry(8.4, 1.8, 0.3),
       new THREE.MeshStandardMaterial({ map: frontExitSignTex, roughness: 0.3 })
     );
-    frontExitBoard.position.set(-19.4, 4.8, 36);
+    frontExitBoard.position.set(toWorldX(-19.4), 4.8, toWorldZ(36));
     park.add(frontExitBoard);
     const frontLeftPost = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 4.8), pillarMat);
-    frontLeftPost.position.set(-23.4, 2.4, 36);
+    frontLeftPost.position.set(toWorldX(-23.4), 2.4, toWorldZ(36));
     park.add(frontLeftPost);
 
     // 4. Parked Fellow Danfo Buses & Keke Napep in Adjacent Terminal Bays
     const parkedDanfo1 = this.createProceduralDanfo(0xfacc15, 'GOD DEY');
-    parkedDanfo1.position.set(-25.5, 0.06, -9);
-    parkedDanfo1.rotation.y = 0.25;
+    parkedDanfo1.position.set(toWorldX(-25.5), 0.06, toWorldZ(-9));
+    parkedDanfo1.rotation.y = parkedRotY(0.25);
     park.add(parkedDanfo1);
 
     const parkedDanfo2 = this.createProceduralDanfo(0xf59e0b, 'NO KING AS GOD');
-    parkedDanfo2.position.set(-25.5, 0.06, 1);
-    parkedDanfo2.rotation.y = 0.22;
+    parkedDanfo2.position.set(toWorldX(-25.5), 0.06, toWorldZ(1));
+    parkedDanfo2.rotation.y = parkedRotY(0.22);
     park.add(parkedDanfo2);
 
-    const parkedDanfo3 = this.createProceduralDanfo(0xeab308, 'OSHODI EXPRESS');
-    parkedDanfo3.position.set(-25.5, 0.06, 11);
-    parkedDanfo3.rotation.y = 0.2;
+    const parkedDanfo3 = this.createProceduralDanfo(0xeab308, parkCfg.shortName.toUpperCase());
+    parkedDanfo3.position.set(toWorldX(-25.5), 0.06, toWorldZ(11));
+    parkedDanfo3.rotation.y = parkedRotY(0.2);
     park.add(parkedDanfo3);
 
     const parkedBehind = this.createProceduralDanfo(0xfacc15, 'LAGOS HUSTLER');
-    parkedBehind.position.set(-25.5, 0.06, -18);
-    parkedBehind.rotation.y = 0.22;
+    parkedBehind.position.set(toWorldX(-25.5), 0.06, toWorldZ(-18));
+    parkedBehind.rotation.y = parkedRotY(0.22);
     park.add(parkedBehind);
 
     const parkedKeke = this.createProceduralKeke('BLESSING');
-    parkedKeke.position.set(-25.5, 0.06, 21);
-    parkedKeke.rotation.y = 0.4;
+    parkedKeke.position.set(toWorldX(-25.5), 0.06, toWorldZ(21));
+    parkedKeke.rotation.y = parkedRotY(0.4);
     park.add(parkedKeke);
 
-    // 4b. Brother Chinedu's Delivered Rustic Danfo (Spawns here after player completes Keke trip & goes home)
-    const chineduDanfo = this.createProceduralDanfo(0xfacc15, 'CHINEDU WORK & PAY');
-    chineduDanfo.position.set(-19.5, 0.06, 5.2);
-    chineduDanfo.rotation.y = 0.04;
-    const danfoTagCanvas = document.createElement('canvas');
-    danfoTagCanvas.width = 420;
-    danfoTagCanvas.height = 96;
-    const dtCtx = danfoTagCanvas.getContext('2d');
-    if (dtCtx) {
-      dtCtx.fillStyle = 'rgba(12, 10, 9, 0.9)';
-      dtCtx.beginPath();
-      dtCtx.roundRect(6, 6, 408, 84, 16);
-      dtCtx.fill();
-      dtCtx.lineWidth = 4;
-      dtCtx.strokeStyle = '#facc15';
-      dtCtx.stroke();
-      dtCtx.textAlign = 'center';
-      dtCtx.fillStyle = '#facc15';
-      dtCtx.font = 'bold 26px sans-serif';
-      dtCtx.fillText('🚐 YOUR RUSTIC DANFO READY!', 210, 40);
-      dtCtx.fillStyle = '#34d399';
-      dtCtx.font = 'bold 20px monospace';
-      dtCtx.fillText('WALK CLOSE & PRESS [E] TO DRIVE', 210, 72);
+    // 4b. Brother Chinedu's Delivered Rustic Danfo (strictly at origin Ikeja Motor Park)
+    if (isOriginPark) {
+      const chineduDanfo = this.createProceduralDanfo(0xfacc15, 'CHINEDU WORK & PAY');
+      chineduDanfo.position.set(toWorldX(-19.5), 0.06, toWorldZ(5.2));
+      chineduDanfo.rotation.y = parkedRotY(0.04);
+      const danfoTagCanvas = document.createElement('canvas');
+      danfoTagCanvas.width = 420;
+      danfoTagCanvas.height = 96;
+      const dtCtx = danfoTagCanvas.getContext('2d');
+      if (dtCtx) {
+        dtCtx.fillStyle = 'rgba(12, 10, 9, 0.9)';
+        dtCtx.beginPath();
+        dtCtx.roundRect(6, 6, 408, 84, 16);
+        dtCtx.fill();
+        dtCtx.lineWidth = 4;
+        dtCtx.strokeStyle = '#facc15';
+        dtCtx.stroke();
+        dtCtx.textAlign = 'center';
+        dtCtx.fillStyle = '#facc15';
+        dtCtx.font = 'bold 26px sans-serif';
+        dtCtx.fillText('🚐 YOUR RUSTIC DANFO READY!', 210, 40);
+        dtCtx.fillStyle = '#34d399';
+        dtCtx.font = 'bold 20px monospace';
+        dtCtx.fillText('WALK CLOSE & PRESS [E] TO DRIVE', 210, 72);
+      }
+      const danfoTagTex = new THREE.CanvasTexture(danfoTagCanvas);
+      const danfoTagSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: danfoTagTex, transparent: true, depthTest: false })
+      );
+      danfoTagSprite.position.set(0, 3.6, 0);
+      danfoTagSprite.scale.set(4.8, 1.1, 1);
+      chineduDanfo.add(danfoTagSprite);
+      chineduDanfo.visible = this.danfoSpawnedAtBusStop && this.currentBusId !== 'RUSTIC_VAN';
+      park.add(chineduDanfo);
+      this.spawnedRusticDanfoGroup = chineduDanfo;
     }
-    const danfoTagTex = new THREE.CanvasTexture(danfoTagCanvas);
-    const danfoTagSprite = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: danfoTagTex, transparent: true, depthTest: false })
-    );
-    danfoTagSprite.position.set(0, 3.6, 0);
-    danfoTagSprite.scale.set(4.8, 1.1, 1);
-    chineduDanfo.add(danfoTagSprite);
-    chineduDanfo.visible = this.danfoSpawnedAtBusStop && this.currentBusId !== 'RUSTIC_VAN';
-    park.add(chineduDanfo);
-    this.spawnedRusticDanfoGroup = chineduDanfo;
 
     // 5. Motor Park Dispatch Shed, Union Ticket Booth & Waiting Shelter
     const shedRoof = new THREE.Mesh(
       new THREE.BoxGeometry(5.5, 0.35, 38),
       new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 })
     );
-    shedRoof.position.set(-30.8, 4.2, 2);
+    shedRoof.position.set(toWorldX(-30.8), 4.2, toWorldZ(2));
     park.add(shedRoof);
 
     const terminalBuilding = new THREE.Mesh(
       new THREE.BoxGeometry(4.5, 4.0, 36),
       new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 })
     );
-    terminalBuilding.position.set(-32.5, 2.0, 2);
+    terminalBuilding.position.set(toWorldX(-32.5), 2.0, toWorldZ(2));
     park.add(terminalBuilding);
 
-    const unionSignTex = createSignboardTexture('NURTW MOTOR PARK TERMINAL', 'TICKETS • DISPATCH • WAYBILL OFFICE', '#b45309');
+    const unionSignTex = createSignboardTexture(
+      `${parkCfg.shortName.toUpperCase()} TERMINAL`,
+      'NURTW TICKETS • DISPATCH • WAYBILL',
+      '#b45309'
+    );
     const unionSign = new THREE.Mesh(
       new THREE.BoxGeometry(0.25, 1.6, 18),
       new THREE.MeshStandardMaterial({ map: unionSignTex })
     );
-    unionSign.position.set(-28.2, 4.4, 2);
+    unionSign.position.set(toWorldX(-28.2), 4.4, toWorldZ(2));
     park.add(unionSign);
 
-    // 6. 🚏 Starting Bus Stop & Passenger Boarding Platform (Bay 02 - Strictly inside curb bounds z = -12..+10 so Exit Gate z >= 12 is 100% clear!)
+    // 6. Bus Stop & Passenger Boarding Platform (Bay 02)
     const platformMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 });
     const safetyYellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     const platform = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 22), platformMat);
-    platform.position.set(-16.3, 0.11, -1);
+    platform.position.set(toWorldX(-16.3), 0.11, toWorldZ(-1));
     park.add(platform);
 
     const platformSafetyEdge = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 22), safetyYellowMat);
     platformSafetyEdge.rotation.x = -Math.PI / 2;
-    platformSafetyEdge.position.set(-17.28, 0.228, -1);
+    platformSafetyEdge.position.set(toWorldX(-17.28), 0.228, toWorldZ(-1));
     park.add(platformSafetyEdge);
 
-    // Protective Steel Curb Bollards keeping boarding passengers safely behind the platform edge
+    // Protective Steel Curb Bollards
     const bollardGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.9, 10);
     const bollardMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
     const bollardBandMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     [-10.5, -6.5, -2.5, 1.5, 5.5, 9.2].forEach((bz) => {
       const bollard = new THREE.Mesh(bollardGeo, bollardMat);
-      bollard.position.set(-17.2, 0.67, bz);
+      bollard.position.set(toWorldX(-17.2), 0.67, toWorldZ(bz));
       const band = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.16, 10), bollardBandMat);
-      band.position.set(-17.2, 0.96, bz);
+      band.position.set(toWorldX(-17.2), 0.96, toWorldZ(bz));
       park.add(bollard, band);
     });
 
@@ -8078,20 +8222,20 @@ export class ThreeDrivingEngine {
       new THREE.BoxGeometry(2.6, 0.16, 17),
       new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.3 })
     );
-    bayCanopy.position.set(-16.1, 3.65, -1);
+    bayCanopy.position.set(toWorldX(-16.1), 3.65, toWorldZ(-1));
     park.add(bayCanopy);
     const bayLedStrip = new THREE.Mesh(
       new THREE.BoxGeometry(0.18, 0.06, 16.4),
       new THREE.MeshBasicMaterial({ color: 0xfef08a })
     );
-    bayLedStrip.position.set(-16.4, 3.55, -1);
+    bayLedStrip.position.set(toWorldX(-16.4), 3.55, toWorldZ(-1));
     park.add(bayLedStrip);
     [-8.5, -1, 6.5].forEach((pz) => {
       const col = new THREE.Mesh(
         new THREE.BoxGeometry(0.16, 3.55, 0.16),
         new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 })
       );
-      col.position.set(-15.4, 1.85, pz);
+      col.position.set(toWorldX(-15.4), 1.85, toWorldZ(pz));
       park.add(col);
     });
 
@@ -8099,19 +8243,23 @@ export class ThreeDrivingEngine {
     const benchMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
     [-6, 0, 6].forEach((bz) => {
       const bench = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.45, 2.6), benchMat);
-      bench.position.set(-15.8, 0.45, bz);
+      bench.position.set(toWorldX(-15.8), 0.45, toWorldZ(bz));
       park.add(bench);
     });
 
-    const platformSignTex = createSignboardTexture('🚏 DEPARTURE BAY 02', 'CMS MARINA • OSHODI • MARYLAND (ENTER WITH CHANGE)', '#15803d');
+    const platformSignTex = createSignboardTexture(
+      `🚏 ${parkCfg.shortName.toUpperCase()} BAY 02`,
+      parkCfg.destinationBanner,
+      parkCfg.accentColor
+    );
     const platformSign = new THREE.Mesh(
       new THREE.BoxGeometry(0.2, 1.35, 11),
       new THREE.MeshStandardMaterial({ map: platformSignTex })
     );
-    platformSign.position.set(-15.4, 3.85, -1);
+    platformSign.position.set(toWorldX(-15.4), 3.85, toWorldZ(-1));
     park.add(platformSign);
 
-    // 7. Lively 3D Nigerian Commuters Waiting Strictly on the Raised Bay 02 Platform (Exit Corridor z = 11..42 100% CLEAR!)
+    // 7. Lively 3D Nigerian Commuters Waiting on Raised Bay 02 Platform
     const startingCommuters = [
       { role: 'Market Woman (Mama Nkechi)', isWoman: true, outfitColor: 0x16a34a, capColor: 0xfacc15, hasBasket: true, waving: true, x: -16.6, z: -0.6, rotY: 0.0 },
       { role: 'Conductor Tout (Segun)', isWoman: false, outfitColor: 0xfacc15, capColor: 0x09090b, waving: true, x: -16.75, z: 1.2, rotY: 0.05 },
@@ -8127,36 +8275,46 @@ export class ThreeDrivingEngine {
 
     startingCommuters.forEach((c) => {
       const commuter = this.createProceduralCommuter(c);
-      commuter.position.set(c.x, 0.22, c.z);
-      commuter.rotation.y = c.rotY - Math.PI / 2;
+      commuter.position.set(toWorldX(c.x), 0.22, toWorldZ(c.z));
+      commuter.rotation.y = commuterBaseYaw + c.rotY * dirSign * -sideSign;
       park.add(commuter);
     });
 
-    // Piles of passenger luggage & yam baskets safely behind platform bench line
+    // Piles of passenger luggage & yam baskets behind platform bench line
     const crateMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
     [-4.5, 2, 7.6].forEach((lz) => {
       const crate = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.5, 0.75), crateMat);
-      crate.position.set(-15.75, 0.47, lz);
+      crate.position.set(toWorldX(-15.75), 0.47, toWorldZ(lz));
       park.add(crate);
     });
 
-    // Perimeter low concrete wall at back & far end of park (leaving z=11..42 exit wide open)
+    // Perimeter low concrete wall at back & far end of park
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(20, 1.1, 0.6), wallMat);
-    backWall.position.set(-24.5, 0.55, -24);
+    backWall.position.set(toWorldX(-24.5), 0.55, toWorldZ(-24));
     park.add(backWall);
 
     const frontWall = new THREE.Mesh(new THREE.BoxGeometry(18, 1.1, 0.6), wallMat);
-    frontWall.position.set(-24.5, 0.55, 46);
+    frontWall.position.set(toWorldX(-24.5), 0.55, toWorldZ(46));
     park.add(frontWall);
 
     const curbWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 34), wallMat);
-    curbWall.position.set(-15.1, 0.45, -6.5);
+    curbWall.position.set(toWorldX(-15.1), 0.45, toWorldZ(-6.5));
     park.add(curbWall);
 
-    // Motor Park Yard Floodlights so Departure Bay & Merge Gate are well lit at night
+    // Motor Park Yard Floodlights (spotlights kept exclusively on origin Ikeja park to stay within WebGL shader light budget)
     [-12, 8, 28].forEach((pz) => {
-      this.addStreetLampFixture(park, -33.5, 0.06, pz, 1, -24.5, pz, true, { x: -24.5, y: 10.0, z: pz });
+      this.addStreetLampFixture(
+        park,
+        toWorldX(-33.5),
+        0.06,
+        toWorldZ(pz),
+        -sideSign,
+        toWorldX(-24.5),
+        toWorldZ(pz),
+        isOriginPark,
+        isOriginPark ? { x: toWorldX(-24.5), y: 10.0, z: toWorldZ(pz) } : undefined
+      );
     });
 
     this.scene.add(park);
@@ -21875,7 +22033,13 @@ export class ThreeDrivingEngine {
                 Math.abs(wz - g.z) <= 13
             );
             const blockedByYabaShortcut = item.side === 'R' && wz >= 2948 && wz <= 3472;
-            const blockedByPark = item.side === 'R' && wz >= -35 && wz <= 55;
+            const blockedByPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
+              (p) =>
+                p.corridor === 'MAINLAND' &&
+                ((p.side === 'RIGHT' && item.side === 'R') || (p.side === 'LEFT' && item.side === 'L')) &&
+                (wz - p.anchorZ) * p.exitDir >= -35 &&
+                (wz - p.anchorZ) * p.exitDir <= 55
+            );
             const blockedByJail = item.side === 'L' && wz >= -28 && wz <= 44;
             const blockedByBrtTerminal =
               (item.side === 'R' && (Math.abs(wz - 96) <= 48 || Math.abs(wz - 1830) <= 50)) ||
@@ -23717,40 +23881,56 @@ export class ThreeDrivingEngine {
     this.miniMapCamera.up.set(0, 0, 1);
     this.miniMapCamera.lookAt(this.busRoot.position.x, 0, this.busRoot.position.z);
 
-    // 17. THROTTLED REAR MIRRORS & SATELLITE HUD PASS (guarded against slow frames to prevent GPU readback stalls)
-    const mirrorMod = 48;
+    // 17. THROTTLED OFFSCREEN REAR-VIEW MIRROR PASS (Isolated non-MSAA RenderTarget prevents GPU pipeline stalls)
+    const mirrorMod = 60;
     this.mirrorRenderTick = (this.mirrorRenderTick + 1) % mirrorMod;
     const isMirrorCameraActive =
       params.cameraMode !== 'TOP_DOWN' &&
       (params.cameraMode as any) !== 'BIRD' &&
       params.cameraMode !== 'ORBIT';
-    const renderSideMirrorsOnThisFrame = !this.isAndroid && !this.isSoftwareGl && isMirrorCameraActive;
-    const withinMirrorFrameBudget = !Number.isFinite(rawDt) || rawDt <= 0.032;
     const canRenderMirrorWebGL =
       !this.isDisposed &&
       !this.isContextLost &&
       !isSteppedDown &&
       isMirrorCameraActive &&
-      withinMirrorFrameBudget &&
-      fullW > 200 &&
-      fullH > 180 &&
+      fullW > 160 &&
+      fullH > 160 &&
       this.renderer.domElement.width > 0 &&
       this.renderer.domElement.height > 0;
 
-    if (canRenderMirrorWebGL && this.rearMirrorCanvas && this.rearMirrorCanvas.offsetParent !== null) {
-      const rearCadence = this.isAndroid || this.isSoftwareGl ? 16 : 12;
+    if (
+      canRenderMirrorWebGL &&
+      this.rearMirrorCanvas &&
+      this.rearMirrorCanvas.isConnected &&
+      this.rearMirrorCanvas.clientWidth > 0
+    ) {
+      const rearCadence = this.isAndroid || this.isSoftwareGl ? 10 : 5;
       if (this.mirrorRenderTick % rearCadence === 0) {
-        const rmW = 168;
-        const rmH = 58;
-        const dpr = this.renderer.getPixelRatio();
-        const glW = this.renderer.domElement.width;
-        const glH = this.renderer.domElement.height;
-        const srcW = Math.min(glW, Math.max(1, Math.round(rmW * dpr)));
-        const srcH = Math.min(glH, Math.max(1, Math.round(rmH * dpr)));
-        const srcY = Math.max(0, glH - srcH);
+        const rmW = 256;
+        const rmH = 76;
 
-        const rearCamY = isKekeVehicle ? 1.55 : isCompactVehicle ? 1.52 : 2.65;
-        const rearCamZ = isKekeVehicle ? -1.45 : isCompactVehicle ? -2.35 : -3.15;
+        if (!this.rearMirrorTarget) {
+          this.rearMirrorTarget = new THREE.WebGLRenderTarget(rmW, rmH, {
+            minFilter: THREE.LinearFilter,
+            magFilter: THREE.LinearFilter,
+            format: THREE.RGBAFormat,
+            type: THREE.UnsignedByteType,
+            depthBuffer: true,
+            stencilBuffer: false,
+            samples: 0,
+          });
+          this.rearMirrorPixelBuf = new Uint8Array(rmW * rmH * 4);
+          this.rearMirrorScratchCanvas = document.createElement('canvas');
+          this.rearMirrorScratchCanvas.width = rmW;
+          this.rearMirrorScratchCanvas.height = rmH;
+          this.rearMirrorScratchCtx = this.rearMirrorScratchCanvas.getContext('2d');
+          this.rearMirrorImageData = this.rearMirrorScratchCtx
+            ? this.rearMirrorScratchCtx.createImageData(rmW, rmH)
+            : null;
+        }
+
+        const rearCamY = isKekeVehicle ? 1.68 : isCompactVehicle ? 1.62 : 2.75;
+        const rearCamZ = isKekeVehicle ? -1.68 : isCompactVehicle ? -2.45 : -3.35;
         this._tmpVecA
           .set(0, rearCamY, rearCamZ)
           .applyQuaternion(this.busRoot.quaternion)
@@ -23764,142 +23944,47 @@ export class ThreeDrivingEngine {
         this.rearMirrorCamera.lookAt(this._tmpVecB);
 
         try {
-          this.renderer.setScissorTest(true);
-          this.renderer.setViewport(0, 0, Math.min(fullW, rmW), Math.min(fullH, rmH));
-          this.renderer.setScissor(0, 0, Math.min(fullW, rmW), Math.min(fullH, rmH));
+          const prevTarget = this.renderer.getRenderTarget();
+          this.renderer.setRenderTarget(this.rearMirrorTarget);
+          this.renderer.clear();
           this.renderer.render(this.scene, this.rearMirrorCamera);
-          this.renderer.setScissorTest(false);
-          this.renderer.setViewport(0, 0, fullW, fullH);
 
-          const ctxRear = this.rearMirrorCtx || this.rearMirrorCanvas.getContext('2d');
-          if (ctxRear && this.rearMirrorCanvas.width > 0 && this.rearMirrorCanvas.height > 0) {
-            this.rearMirrorCtx = ctxRear;
-            ctxRear.save();
-            ctxRear.scale(-1, 1);
-            ctxRear.drawImage(
-              this.renderer.domElement,
-              0,
-              srcY,
-              srcW,
-              srcH,
-              -this.rearMirrorCanvas.width,
-              0,
-              this.rearMirrorCanvas.width,
-              this.rearMirrorCanvas.height
-            );
-            ctxRear.restore();
+          if (this.rearMirrorPixelBuf && this.rearMirrorScratchCtx && this.rearMirrorImageData && this.rearMirrorScratchCanvas) {
+            this.renderer.readRenderTargetPixels(this.rearMirrorTarget, 0, 0, rmW, rmH, this.rearMirrorPixelBuf);
+            const src = this.rearMirrorPixelBuf;
+            const dst = this.rearMirrorImageData.data;
+            for (let y = 0; y < rmH; y++) {
+              const srcRowOffset = y * rmW * 4;
+              const dstRowOffset = (rmH - 1 - y) * rmW * 4;
+              for (let x = 0; x < rmW; x++) {
+                const sIdx = srcRowOffset + x * 4;
+                const dIdx = dstRowOffset + (rmW - 1 - x) * 4;
+                dst[dIdx] = src[sIdx];
+                dst[dIdx + 1] = src[sIdx + 1];
+                dst[dIdx + 2] = src[sIdx + 2];
+                dst[dIdx + 3] = 255;
+              }
+            }
+            this.rearMirrorScratchCtx.putImageData(this.rearMirrorImageData, 0, 0);
+            const ctxRear = this.rearMirrorCtx || this.rearMirrorCanvas.getContext('2d');
+            if (ctxRear && this.rearMirrorCanvas.width > 0 && this.rearMirrorCanvas.height > 0) {
+              this.rearMirrorCtx = ctxRear;
+              ctxRear.drawImage(
+                this.rearMirrorScratchCanvas,
+                0,
+                0,
+                this.rearMirrorCanvas.width,
+                this.rearMirrorCanvas.height
+              );
+            }
           }
+          this.renderer.setRenderTarget(prevTarget);
+          this.renderer.setViewport(0, 0, fullW, fullH);
         } catch {
-          this.renderer.setScissorTest(false);
-          this.renderer.setViewport(0, 0, fullW, fullH);
-        }
-      }
-    }
-
-    if (
-      canRenderMirrorWebGL &&
-      renderSideMirrorsOnThisFrame &&
-      ((this.leftMirrorCanvas && this.leftMirrorCanvas.offsetParent !== null) ||
-        (this.rightMirrorCanvas && this.rightMirrorCanvas.offsetParent !== null))
-    ) {
-      const mW = 190;
-      const mH = 112;
-      const dpr = this.renderer.getPixelRatio();
-      const glW = this.renderer.domElement.width;
-      const glH = this.renderer.domElement.height;
-      const srcW = Math.min(glW, Math.max(1, Math.round(mW * dpr)));
-      const srcH = Math.min(glH, Math.max(1, Math.round(mH * dpr)));
-      const srcY = Math.max(0, glH - srcH);
-
-      const mirrorCamX = isKekeVehicle ? 0.68 : isCompactVehicle ? 1.08 : 1.28;
-      const mirrorCamY = isKekeVehicle ? 0.42 : isCompactVehicle ? 0.85 : 2.15;
-      const mirrorCamZ = isKekeVehicle ? 0.65 : isCompactVehicle ? 0.75 : 2.05;
-      const mirrorLookX = isKekeVehicle ? 0.95 : 1.65;
-      const mirrorLookY = isKekeVehicle ? 0.35 : isCompactVehicle ? 0.75 : 1.85;
-
-      if (this.leftMirrorCanvas && this.leftMirrorCanvas.offsetParent !== null && this.mirrorRenderTick === 5) {
-        this._tmpVecA.set(mirrorCamX, mirrorCamY, mirrorCamZ)
-          .applyQuaternion(this.busRoot.quaternion)
-          .add(this.busRoot.position);
-        this._tmpVecB.set(mirrorLookX, mirrorLookY, -35.0)
-          .applyQuaternion(this.busRoot.quaternion)
-          .add(this.busRoot.position);
-        this.leftMirrorCamera.position.copy(this._tmpVecA);
-        this.leftMirrorCamera.up.set(0, 1, 0);
-        this.leftMirrorCamera.lookAt(this._tmpVecB);
-
-        try {
-          this.renderer.setScissorTest(true);
-          this.renderer.setViewport(0, 0, Math.min(fullW, mW), Math.min(fullH, mH));
-          this.renderer.setScissor(0, 0, Math.min(fullW, mW), Math.min(fullH, mH));
-          this.renderer.render(this.scene, this.leftMirrorCamera);
-          this.renderer.setScissorTest(false);
-          this.renderer.setViewport(0, 0, fullW, fullH);
-
-          const ctxL = this.leftMirrorCtx || this.leftMirrorCanvas.getContext('2d');
-          if (ctxL && this.leftMirrorCanvas.width > 0 && this.leftMirrorCanvas.height > 0) {
-            this.leftMirrorCtx = ctxL;
-            ctxL.save();
-            ctxL.scale(-1, 1);
-            ctxL.drawImage(
-              this.renderer.domElement,
-              0,
-              srcY,
-              srcW,
-              srcH,
-              -this.leftMirrorCanvas.width,
-              0,
-              this.leftMirrorCanvas.width,
-              this.leftMirrorCanvas.height
-            );
-            ctxL.restore();
-          }
-        } catch {
-          this.renderer.setScissorTest(false);
-          this.renderer.setViewport(0, 0, fullW, fullH);
-        }
-      }
-
-      if (this.rightMirrorCanvas && this.rightMirrorCanvas.offsetParent !== null && this.mirrorRenderTick === 29) {
-        this._tmpVecA.set(-mirrorCamX, mirrorCamY, mirrorCamZ)
-          .applyQuaternion(this.busRoot.quaternion)
-          .add(this.busRoot.position);
-        this._tmpVecB.set(-mirrorLookX, mirrorLookY, -35.0)
-          .applyQuaternion(this.busRoot.quaternion)
-          .add(this.busRoot.position);
-        this.rightMirrorCamera.position.copy(this._tmpVecA);
-        this.rightMirrorCamera.up.set(0, 1, 0);
-        this.rightMirrorCamera.lookAt(this._tmpVecB);
-
-        try {
-          this.renderer.setScissorTest(true);
-          this.renderer.setViewport(0, 0, Math.min(fullW, mW), Math.min(fullH, mH));
-          this.renderer.setScissor(0, 0, Math.min(fullW, mW), Math.min(fullH, mH));
-          this.renderer.render(this.scene, this.rightMirrorCamera);
-          this.renderer.setScissorTest(false);
-          this.renderer.setViewport(0, 0, fullW, fullH);
-
-          const ctxR = this.rightMirrorCtx || this.rightMirrorCanvas.getContext('2d');
-          if (ctxR && this.rightMirrorCanvas.width > 0 && this.rightMirrorCanvas.height > 0) {
-            this.rightMirrorCtx = ctxR;
-            ctxR.save();
-            ctxR.scale(-1, 1);
-            ctxR.drawImage(
-              this.renderer.domElement,
-              0,
-              srcY,
-              srcW,
-              srcH,
-              -this.rightMirrorCanvas.width,
-              0,
-              this.rightMirrorCanvas.width,
-              this.rightMirrorCanvas.height
-            );
-            ctxR.restore();
-          }
-        } catch {
-          this.renderer.setScissorTest(false);
-          this.renderer.setViewport(0, 0, fullW, fullH);
+          try {
+            this.renderer.setRenderTarget(null);
+            this.renderer.setViewport(0, 0, fullW, fullH);
+          } catch {}
         }
       }
     }
@@ -23971,23 +24056,34 @@ export class ThreeDrivingEngine {
     const busZ = this.busRoot.position.z;
     const mapX = isSteppedDown ? this.driverWalkPos.x : busX;
     const mapZ = isSteppedDown ? this.driverWalkPos.z : busZ;
-    const pxPerMeter = isSteppedDown ? 1.35 : Math.abs(mapX) > 14 ? 0.85 : 1.18;
+    const basePxPerMeter = isSteppedDown ? 1.35 : Math.abs(mapX) > 14 ? 0.85 : 1.18;
+    const pxPerMeter = basePxPerMeter * this.miniMapZoomFactor;
+    const viewAheadM = Math.max(125, Math.ceil((cy + 24) / pxPerMeter));
+    const viewBehindM = Math.max(45, Math.ceil((h - cy + 24) / pxPerMeter));
 
-    // Map Background
-    ctx.fillStyle = isNight ? '#070b18' : '#e5e0d4';
+    // Tactical GPS Radar Backdrop
+    const bgGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(w, h) * 0.72);
+    if (isNight) {
+      bgGrad.addColorStop(0, '#0f172a');
+      bgGrad.addColorStop(1, '#050814');
+    } else {
+      bgGrad.addColorStop(0, '#ebe6da');
+      bgGrad.addColorStop(1, '#d6cfc0');
+    }
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
     // Adjacent Side City Blocks & Cross-Streets
-    ctx.fillStyle = isNight ? '#0f172a' : '#d2ccbc';
-    for (let zGrid = Math.floor((mapZ - 70) / 36) * 36; zGrid < mapZ + 150; zGrid += 36) {
+    ctx.fillStyle = isNight ? 'rgba(30, 41, 59, 0.55)' : 'rgba(180, 173, 157, 0.65)';
+    for (let zGrid = Math.floor((mapZ - viewBehindM - 24) / 36) * 36; zGrid < mapZ + viewAheadM + 24; zGrid += 36) {
       const sy = cy - (zGrid - mapZ) * pxPerMeter;
       const leftEdge = cx - (14.5 - mapX) * pxPerMeter;
       const rightStart = cx - (-14.5 - mapX) * pxPerMeter;
       if (leftEdge > 4) {
-        ctx.fillRect(2, sy - 20, Math.max(0, leftEdge - 6), 24);
+        ctx.fillRect(2, sy - 20 * this.miniMapZoomFactor, Math.max(0, leftEdge - 6), 22 * this.miniMapZoomFactor);
       }
       if (rightStart < w - 4) {
-        ctx.fillRect(rightStart + 4, sy - 20, Math.max(0, w - rightStart - 6), 24);
+        ctx.fillRect(rightStart + 4, sy - 20 * this.miniMapZoomFactor, Math.max(0, w - rightStart - 6), 22 * this.miniMapZoomFactor);
       }
     }
 
@@ -24255,6 +24351,43 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // All 6 Lagos 3D Motor Park Terminal Compounds ("P" Terminal Badges)
+    MOTOR_PARK_SPAWN_LOCATIONS.forEach((park) => {
+      const dz = park.anchorZ - mapZ;
+      if (dz < -viewBehindM - 45 || dz > viewAheadM + 45) return;
+      const sideSign = park.side === 'RIGHT' ? -1 : 1;
+      const innerX = park.roadCenterX + sideSign * 14;
+      const outerX = park.roadCenterX + sideSign * 34;
+      const zMin = Math.min(park.anchorZ - 24 * park.exitDir, park.anchorZ + 44 * park.exitDir);
+      const zMax = Math.max(park.anchorZ - 24 * park.exitDir, park.anchorZ + 44 * park.exitDir);
+      const sxLeft = cx - (Math.max(innerX, outerX) - mapX) * pxPerMeter;
+      const sxRight = cx - (Math.min(innerX, outerX) - mapX) * pxPerMeter;
+      const syTop = cy - (zMax - mapZ) * pxPerMeter;
+      const syBot = cy - (zMin - mapZ) * pxPerMeter;
+      ctx.fillStyle = 'rgba(21, 128, 61, 0.36)';
+      ctx.fillRect(sxLeft, syTop, Math.max(10, sxRight - sxLeft), Math.max(14, syBot - syTop));
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(sxLeft, syTop, Math.max(10, sxRight - sxLeft), Math.max(14, syBot - syTop));
+
+      const pxBadge = Math.min(w - 14, Math.max(14, cx - (park.roadCenterX + sideSign * 21 - mapX) * pxPerMeter));
+      const pyBadge = cy - dz * pxPerMeter;
+      if (pyBadge >= 10 && pyBadge <= h - 10) {
+        ctx.fillStyle = '#15803d';
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(pxBadge, pyBadge, 7.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 8.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('P', pxBadge, pyBadge + 0.5);
+      }
+    });
+
     // Bus Stop Markers with Numbered Badges (Hidden in Story Mode so no passengers/stops distract)
     const destSet = new Set(activePassengerDestUids || []);
     if (!isStoryMode) {
@@ -24268,8 +24401,8 @@ export class ThreeDrivingEngine {
           (activeDelivery.destinationJunctionUid === j.uid ||
             activeDelivery.destinationName.toLowerCase().includes(j.name.toLowerCase()));
 
-        if (dz < -45 || dz > 125) {
-          if ((isPaxDropDest || isDelivDest) && dz > 125) {
+        if (dz < -viewBehindM || dz > viewAheadM) {
+          if ((isPaxDropDest || isDelivDest) && dz > viewAheadM) {
             const pinX = Math.min(w - 14, Math.max(14, jStopX));
             ctx.fillStyle = isPaxDropDest ? '#10b981' : '#a855f7';
             ctx.beginPath();
@@ -24683,11 +24816,36 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // Tactical Radar Concentric Range Rings + View FOV Cone
+    ctx.save();
+    ctx.strokeStyle = isNight ? 'rgba(56, 189, 248, 0.22)' : 'rgba(15, 23, 42, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 4]);
+    [34, 68, 102].forEach((r) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    // Heading FOV cone
+    const headingYaw = isSteppedDown ? this.driverFacingYaw : this.busHeadingYaw;
+    const coneAngle = -headingYaw - Math.PI / 2;
+    const fovGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 56);
+    fovGrad.addColorStop(0, isSteppedDown ? 'rgba(52, 211, 153, 0.28)' : 'rgba(250, 204, 21, 0.28)');
+    fovGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = fovGrad;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, 56, coneAngle - 0.42, coneAngle + 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
     // When on foot, always draw the parked player vehicle beacon (or off-radar edge pointer) so you can find your ride
     if (isSteppedDown) {
       const dzBus = busZ - mapZ;
       const vx = Math.min(w - 10, Math.max(10, cx - (busX - mapX) * pxPerMeter));
-      if (dzBus > 115) {
+      if (dzBus > viewAheadM) {
         ctx.fillStyle = '#facc15';
         ctx.strokeStyle = '#09090b';
         ctx.lineWidth = 1.2;
@@ -24698,7 +24856,7 @@ export class ThreeDrivingEngine {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-      } else if (dzBus < -42) {
+      } else if (dzBus < -viewBehindM) {
         ctx.fillStyle = '#facc15';
         ctx.strokeStyle = '#09090b';
         ctx.lineWidth = 1.2;
@@ -28406,9 +28564,21 @@ export class ThreeDrivingEngine {
     this.lastmaPursuitCar = null;
     this.lastmaPursuitActive = false;
     this.rearMirrorCanvas = null;
+    this.rearMirrorCtx = null;
     this.leftMirrorCanvas = null;
+    this.leftMirrorCtx = null;
     this.rightMirrorCanvas = null;
+    this.rightMirrorCtx = null;
     this.miniMapCanvas = null;
+    this.miniMapCtx = null;
+    try {
+      this.rearMirrorTarget?.dispose();
+    } catch {}
+    this.rearMirrorTarget = null;
+    this.rearMirrorPixelBuf = null;
+    this.rearMirrorScratchCanvas = null;
+    this.rearMirrorScratchCtx = null;
+    this.rearMirrorImageData = null;
     for (const p of this.gasStationPylons) {
       try {
         p.tex.dispose();

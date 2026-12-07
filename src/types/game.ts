@@ -826,6 +826,7 @@ export interface GameState {
   comboStreak: number;
   distanceTraveledMeters: number;
   targetDistanceMeters: number;
+  selectedSpawnParkId?: string;
 
   // Lagos Junctions & Bus Stops along Route
   junctions: JunctionStop[];

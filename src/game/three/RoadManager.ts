@@ -412,8 +412,10 @@ export class RoadManager {
       if (z >= 3790 && z <= 3850) return true; // Bokuaa 6 (3820)
       if (z >= 3940 && z <= 4020) return true; // Ardova Express Hub Palmgrove (3980)
       if (z >= 4175 && z <= 4235) return true; // Yokoya Bukka 3 (4205)
+      if (z >= 4248 && z <= 4334) return true; // Ojuelegba / Yaba 3D Motor Park (4280)
       if (z >= 4650 && z <= 4710) return true; // Bokuaa 7 (4680)
       if (z >= 5040 && z <= 5120) return true; // MRS Costain Highway Station (5080)
+      if (z >= 5268 && z <= 5354) return true; // Mile 2 Expressway 3D Motor Park (5320)
       return false;
     } else {
       // Kirikiri Jail, Mechanic 0, Boutique, Lounge, Gas 1, Police HQ, Zenith Bank, Bokuaa 2, Shops, Flat House, Custom Shop, NAHCO, Gas 2, Bokuaa 3, Lagos Lagoon

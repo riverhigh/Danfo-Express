@@ -117,13 +117,26 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = true;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.shadowMap.enabled = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
 
+    let isContextLost = false;
+    const onContextLost = (ev: Event) => {
+      ev.preventDefault();
+      isContextLost = true;
+    };
+    const onContextRestored = () => {
+      isContextLost = false;
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnv = new RoomEnvironment();
+    const envTex = pmrem.fromScene(roomEnv, 0.04).texture;
+    roomEnv.dispose();
     scene.environment = envTex;
 
     container.innerHTML = '';
@@ -347,14 +360,18 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       if (waterMesh) {
         waterMesh.position.y = 0.09 + Math.sin(t * 2.2) * 0.015;
       }
-      renderer.render(scene, camera);
+      if (!isContextLost) {
+        try {
+          renderer.render(scene, camera);
+        } catch {}
+      }
     };
     renderLoop();
 
     const onResize = () => {
-      if (!container) return;
-      const w = container.clientWidth || 600;
-      const h = container.clientHeight || 420;
+      if (!container || isContextLost) return;
+      const w = Math.max(1, container.clientWidth || 600);
+      const h = Math.max(1, container.clientHeight || 420);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -364,6 +381,8 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;

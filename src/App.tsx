@@ -65,6 +65,9 @@ import {
   REPAIR_KIT_ITEM_ID,
   SAFEHOUSE_TUTORIAL_METERS,
   evaluateFuelPricesForDay,
+  MOTOR_PARK_SPAWN_LOCATIONS,
+  getMotorParkById,
+  getParkSpawnCoords,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
 import { howlerAudio } from './audio/howlerAudio';
@@ -308,6 +311,7 @@ export default function App() {
   const [startMenuScreen, setStartMenuScreen] = useState<'HOME' | 'LOAD_SLOTS' | 'NEW_SLOT_PICKER'>('HOME');
   const [showPwaModal, setShowPwaModal] = useState<boolean>(false);
   const [selectedTripMode, setSelectedTripMode] = useState<TripTimeMode>('DAY');
+  const [selectedSpawnParkId, setSelectedSpawnParkId] = useState<string>('ikeja-central');
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
   // Clean 3-tab menu: SINGLE PLAYER | MULTIPLAYER | SETTINGS
@@ -2774,6 +2778,7 @@ export default function App() {
         nickname: isKeke ? 'Owner-Rider' : prev.conductor.nickname,
         collectedCash: 0,
       },
+      selectedSpawnParkId: undefined,
       distanceTraveledMeters: 0,
       targetDistanceMeters: mission.targetDistanceMeters,
       junctions: junctions,
@@ -2850,6 +2855,15 @@ export default function App() {
       updateSave({ fuelStationPrices: priceMap, nextFuelPriceChangeDay: fuelEval.nextChangeDay });
     }
 
+    const spawnPark = isMultiplayerConvoy
+      ? getMotorParkById('ikeja-central')
+      : getMotorParkById(selectedSpawnParkId);
+    const spawnCoords = getParkSpawnCoords(spawnPark);
+    const spawnDistMeters =
+      isMultiplayerConvoy || spawnPark.id === 'ikeja-central' ? 0 : Math.round(spawnCoords.z);
+    const matchedStopIdx = junctions.findIndex((j: { uid: string }) => j.uid === spawnPark.nearestStopUid);
+    const spawnJunctionIdx = matchedStopIdx >= 0 ? matchedStopIdx : 0;
+
     setGameState((prev) => ({
       ...prev,
       screen: 'SHIFT_ACTIVE',
@@ -2878,10 +2892,11 @@ export default function App() {
       tutorialSafehouse: isMultiplayerConvoy
         ? { active: false, targetMeters: SAFEHOUSE_TUTORIAL_METERS, completed: true }
         : prev.tutorialSafehouse,
-      distanceTraveledMeters: 0,
+      selectedSpawnParkId: spawnPark.id,
+      distanceTraveledMeters: spawnDistMeters,
       targetDistanceMeters: 5800,
       junctions: junctions,
-      activeJunctionIndex: 0,
+      activeJunctionIndex: isMultiplayerConvoy ? 0 : spawnJunctionIdx,
       activeDelivery: null,
       availableDelivery: null,
       activeCabinEvent: null,
@@ -2892,8 +2907,8 @@ export default function App() {
       isMultiplayerConvoy
         ? `🌐 LIVE SERVER (${roomLabel}): Compete in real time for Race Rank, Highest Fares & Total Trips!`
         : currentIsNight
-        ? `🌙 NIGHT SHIFT (${currentClock}): Headlights & +20% fares active! Start engine to move.`
-        : `☀️ DAY SHIFT (${currentClock}): Parked at Oshodi Motor Park! Start your engine and pull out onto the road.`
+        ? `🌙 NIGHT SHIFT (${currentClock}): Parked at ${spawnPark.name}! Headlights & +20% fares active!`
+        : `☀️ DAY SHIFT (${currentClock}): Parked at ${spawnPark.name}! Start your engine and pull out onto the road.`
     );
     soundEngine.playHorn(bus.upgrades.musicalHorn, bus.id);
   };
@@ -5572,6 +5587,59 @@ export default function App() {
                         </button>
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* 6-Location 3D Motor Park Spawn Selector */}
+                {saveData.tutorialDriveCompleted && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-mono text-stone-300 font-bold uppercase tracking-wider flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-emerald-400" />
+                        Choose Starting 3D Motor Park (6 Hubs):
+                      </span>
+                      <span className="text-[11px] font-mono text-amber-300 font-bold">
+                        {getMotorParkById(selectedSpawnParkId).shortName}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {MOTOR_PARK_SPAWN_LOCATIONS.map((park) => {
+                        const isSelected = selectedSpawnParkId === park.id;
+                        return (
+                          <button
+                            key={park.id}
+                            type="button"
+                            onClick={() => setSelectedSpawnParkId(park.id)}
+                            className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between ${
+                              isSelected
+                                ? 'bg-emerald-500/15 border-emerald-400 text-white shadow-[0_6px_20px_rgba(16,185,129,0.22)]'
+                                : 'bg-stone-950/80 border-stone-800 text-stone-400 hover:border-stone-600'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span
+                                className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md ${
+                                  park.corridor === 'ISLAND'
+                                    ? 'bg-cyan-500/20 text-cyan-300'
+                                    : 'bg-amber-500/20 text-amber-300'
+                                }`}
+                              >
+                                {park.corridor}
+                              </span>
+                              <span className="text-[10px] font-mono text-stone-400 tabular-nums">
+                                {park.anchorZ}m · {park.exitDir === 1 ? 'SB ➔' : '⬅ NB'}
+                              </span>
+                            </div>
+                            <div className="font-bold text-sm text-white mt-1.5 leading-snug">
+                              {park.name}
+                            </div>
+                            <div className="text-[11px] text-stone-400 mt-0.5 truncate">
+                              {park.district}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
