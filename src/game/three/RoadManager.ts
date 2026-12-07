@@ -5,6 +5,7 @@ import {
   createHighwayGantrySignTexture,
   createRoundaboutSignTexture,
   createCurbTexture,
+  createStaticDataTexture,
   isSharedCachedTexture,
 } from './textures';
 import { TrafficLightSystem, TrafficLightTelemetry } from './TrafficLightSystem';
@@ -88,7 +89,7 @@ export class RoadManager {
   private tmpPlayerPoint: THREE.Vector3 = new THREE.Vector3();
 
   // Shared materials & textures for fast tile instantiation (disposed only when manager disposes)
-  private textureCache: Map<string, THREE.CanvasTexture> = new Map();
+  private textureCache: Map<string, THREE.Texture> = new Map();
   private sharedAsphaltMat: THREE.MeshStandardMaterial;
   private sharedSideStreetMat: THREE.MeshStandardMaterial;
   private sharedGutterWallMat: THREE.MeshStandardMaterial;
@@ -103,7 +104,7 @@ export class RoadManager {
   private sharedGrillMetalMat: THREE.MeshStandardMaterial;
   private sharedLampPoleMat: THREE.MeshStandardMaterial;
   private sharedLampGlowMat: THREE.MeshStandardMaterial;
-  private sharedLampPoolTex: THREE.CanvasTexture;
+  private sharedLampPoolTex: THREE.Texture;
   private sharedLampPoolMat: THREE.MeshBasicMaterial;
   private sharedLampPoolGeo: THREE.PlaneGeometry;
   private sharedSideLampPoolGeo: THREE.PlaneGeometry;
@@ -249,21 +250,20 @@ export class RoadManager {
       roughness: 0.2,
     });
 
-    const poolCanvas = document.createElement('canvas');
-    poolCanvas.width = 128;
-    poolCanvas.height = 128;
-    const pCtx = poolCanvas.getContext('2d');
-    if (pCtx) {
-      const grad = pCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
-      grad.addColorStop(0, 'rgba(255, 244, 206, 0.88)');
-      grad.addColorStop(0.42, 'rgba(253, 218, 128, 0.46)');
-      grad.addColorStop(0.78, 'rgba(245, 182, 60, 0.14)');
-      grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
-      pCtx.fillStyle = grad;
-      pCtx.fillRect(0, 0, 128, 128);
-    }
-    this.sharedLampPoolTex = new THREE.CanvasTexture(poolCanvas);
-    this.sharedLampPoolTex.colorSpace = THREE.SRGBColorSpace;
+    this.sharedLampPoolTex = createStaticDataTexture(
+      128,
+      128,
+      (pCtx) => {
+        const grad = pCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
+        grad.addColorStop(0, 'rgba(255, 244, 206, 0.88)');
+        grad.addColorStop(0.42, 'rgba(253, 218, 128, 0.46)');
+        grad.addColorStop(0.78, 'rgba(245, 182, 60, 0.14)');
+        grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        pCtx.fillStyle = grad;
+        pCtx.fillRect(0, 0, 128, 128);
+      },
+      { srgb: true }
+    );
     this.sharedLampPoolMat = new THREE.MeshBasicMaterial({
       map: this.sharedLampPoolTex,
       transparent: true,
@@ -365,7 +365,7 @@ export class RoadManager {
     });
   }
 
-  private getCachedTexture(key: string, factory: () => THREE.CanvasTexture): THREE.CanvasTexture {
+  private getCachedTexture(key: string, factory: () => THREE.Texture): THREE.Texture {
     const existing = this.textureCache.get(key);
     if (existing) return existing;
     const tex = factory();

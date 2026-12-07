@@ -434,6 +434,12 @@ export function getAdProxiedImageSrc(imageUrl?: string): string | undefined {
   return resolved;
 }
 
+const IS_MOBILE_BILLBOARD =
+  typeof navigator !== 'undefined' &&
+  (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+const MAX_SLIDE_CANVAS_CACHE = IS_MOBILE_BILLBOARD ? 6 : 24;
+
 const decodedImageCache = new Map<string, HTMLImageElement>();
 const pendingImageLoads = new Map<string, Array<(img: HTMLImageElement) => void>>();
 const renderedSlideCanvasCache = new Map<string, HTMLCanvasElement>();
@@ -882,7 +888,7 @@ export function drawAdSlideOntoCanvas(
   const saveSlideSnapshot = () => {
     try {
       if (typeof document === 'undefined') return;
-      if (renderedSlideCanvasCache.size >= 24) {
+      if (renderedSlideCanvasCache.size >= MAX_SLIDE_CANVAS_CACHE) {
         const oldestKey = renderedSlideCanvasCache.keys().next().value;
         if (oldestKey) {
           const oldestCanvas = renderedSlideCanvasCache.get(oldestKey);
@@ -1053,8 +1059,8 @@ export function createBillboardTexture(
   ad: BillboardAd,
   options?: { width?: number; height?: number; badgeText?: string }
 ): THREE.CanvasTexture {
-  const w = options?.width ?? 512;
-  const h = options?.height ?? 360;
+  const w = options?.width ?? (IS_MOBILE_BILLBOARD ? 256 : 512);
+  const h = options?.height ?? (IS_MOBILE_BILLBOARD ? 180 : 360);
   const badgeText =
     options?.badgeText ??
     (ad.slot === 'MALL_NETWORK'

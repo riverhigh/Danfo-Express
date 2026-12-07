@@ -1850,26 +1850,63 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   // Initialize Three.js Engine on mount & connect live rear-view mirror + orthographic mini-map canvases
   useEffect(() => {
     let cancelled = false;
+    let initStarted = false;
+    let initCompleted = false;
     let rafWaitId: number | null = null;
     let rafWaitId2: number | null = null;
     let startupTimeoutId: number | null = null;
+    let fallbackStartId: number | null = null;
+    let mountRetryTimeoutId: number | null = null;
+    let watchdogTimeoutId: number | null = null;
     let engine: ThreeDrivingEngine | null = null;
     let layoutWaitFrames = 0;
 
     setIsEngineReady(false);
 
+    const clearWatchdog = () => {
+      if (watchdogTimeoutId !== null) {
+        window.clearTimeout(watchdogTimeoutId);
+        watchdogTimeoutId = null;
+      }
+    };
+
     const initEngine = () => {
-      if (cancelled) return;
+      if (cancelled || initCompleted) return;
+      initStarted = true;
+      if (fallbackStartId !== null) {
+        window.clearTimeout(fallbackStartId);
+        fallbackStartId = null;
+      }
+      if (mountRetryTimeoutId !== null) {
+        window.clearTimeout(mountRetryTimeoutId);
+        mountRetryTimeoutId = null;
+      }
+      if (rafWaitId !== null) {
+        window.cancelAnimationFrame(rafWaitId);
+        rafWaitId = null;
+      }
+
       const mountEl = mountRef.current;
-      if (!mountEl) return;
+      if (!mountEl) {
+        if (layoutWaitFrames < 30) {
+          layoutWaitFrames += 1;
+          mountRetryTimeoutId = window.setTimeout(initEngine, 50);
+          return;
+        }
+        clearWatchdog();
+        setWebglInitError('3D viewport did not mount in time. Tap Retry below without losing your trip.');
+        return;
+      }
 
       if ((mountEl.clientWidth < 16 || mountEl.clientHeight < 16) && layoutWaitFrames < 20) {
         layoutWaitFrames += 1;
         rafWaitId = window.requestAnimationFrame(initEngine);
+        mountRetryTimeoutId = window.setTimeout(initEngine, 80);
         return;
       }
 
       try {
+        initCompleted = true;
         engine = new ThreeDrivingEngine(
           mountEl,
           gameState.bus.id,
@@ -1948,13 +1985,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           initialPrices[st.id] = st.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER;
         });
         engine.updateFuelStationPrices(initialPrices);
+        clearWatchdog();
         setWebglInitError(null);
         setIsEngineReady(true);
       } catch (err) {
+        clearWatchdog();
         console.error('Failed to initialize 3D engine:', err);
         setWebglInitError('3D road engine could not start right now. Tap Retry below without losing your trip.');
       }
     };
+
+    watchdogTimeoutId = window.setTimeout(() => {
+      watchdogTimeoutId = null;
+      if (!cancelled && !engineRef.current) {
+        setWebglInitError('3D road engine took too long to start on this device. Tap Retry below without losing your trip.');
+      }
+    }, 12000);
+
+    // Fallback in case nested requestAnimationFrame is throttled during transition
+    fallbackStartId = window.setTimeout(() => {
+      fallbackStartId = null;
+      if (!cancelled && !initStarted) {
+        initEngine();
+      }
+    }, 250);
 
     // Allow unmounting 3D scenes (PlayerHome2D / StoryScene3DCanvas) to release WebGL GPU memory
     // and let the loading state paint before synchronous Three.js world construction runs.
@@ -1964,13 +2018,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         if (cancelled) return;
         startupTimeoutId = window.setTimeout(() => {
           startupTimeoutId = null;
-          initEngine();
+          if (!initStarted) {
+            initEngine();
+          }
         }, 60);
       });
     });
 
     return () => {
       cancelled = true;
+      clearWatchdog();
       if (rafWaitId !== null) {
         window.cancelAnimationFrame(rafWaitId);
       }
@@ -1979,6 +2036,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
       if (startupTimeoutId !== null) {
         window.clearTimeout(startupTimeoutId);
+      }
+      if (fallbackStartId !== null) {
+        window.clearTimeout(fallbackStartId);
+      }
+      if (mountRetryTimeoutId !== null) {
+        window.clearTimeout(mountRetryTimeoutId);
       }
       if (engine) {
         engine.dispose();

@@ -27,6 +27,7 @@ import {
   createLagoonWaterTexture,
   createSpeedLimitSignTexture,
   createWideBannerTexture,
+  createStaticDataTexture,
   isSharedCachedTexture
 } from './textures';
 import {
@@ -409,7 +410,7 @@ export class ThreeDrivingEngine {
   private oshodiBrtAmberGlassMats: THREE.MeshStandardMaterial[] = [];
   private oshodiBrtNeonPurpleMats: THREE.MeshStandardMaterial[] = [];
   private oshodiBrtNightGlowMats: THREE.MeshStandardMaterial[] = [];
-  private oshodiBrtTextures: THREE.CanvasTexture[] = [];
+  private oshodiBrtTextures: THREE.Texture[] = [];
   private airportSpurGroup: THREE.Group | null = null;
   private airportTowerRadar: THREE.Object3D | null = null;
   private airportBeaconLight: THREE.Mesh | null = null;
@@ -423,7 +424,7 @@ export class ThreeDrivingEngine {
     strobeMats: THREE.MeshBasicMaterial[];
   }> = [];
   private thirdMainlandGroup: THREE.Group | null = null;
-  private thirdMainlandWaterTex: THREE.CanvasTexture | null = null;
+  private thirdMainlandWaterTex: THREE.Texture | null = null;
   private bridgeMedianLightBulbMat: THREE.MeshStandardMaterial | null = null;
   private makokoLanternMat: THREE.MeshStandardMaterial | null = null;
   private renderer: THREE.WebGLRenderer;
@@ -12206,104 +12207,98 @@ export class ThreeDrivingEngine {
     const roofCanopyMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.55, roughness: 0.3 });
 
     const makeAirportBoardTex = (title: string, badgeBg: string, rows: Array<[string, string, string, string, string]>) => {
-      const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 256;
-      const ctx = c.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#090d16';
-        ctx.fillRect(0, 0, 512, 256);
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 4;
-        ctx.strokeRect(4, 4, 504, 248);
+      return createStaticDataTexture(
+        512,
+        256,
+        (ctx) => {
+          ctx.fillStyle = '#090d16';
+          ctx.fillRect(0, 0, 512, 256);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(4, 4, 504, 248);
 
-        ctx.fillStyle = badgeBg;
-        ctx.fillRect(8, 8, 496, 46);
-        ctx.fillStyle = '#facc15';
-        ctx.font = 'bold 28px sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(title, 20, 40);
-        ctx.fillStyle = '#fde047';
-        ctx.font = 'bold 22px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText('13:53', 492, 39);
-
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = 'bold 13px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText('TIME   FLIGHT       TO                    GATE  REMARKS', 18, 72);
-
-        rows.forEach((r, idx) => {
-          const y = 104 + idx * 36;
-          ctx.fillStyle = idx % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.01)';
-          ctx.fillRect(12, y - 22, 488, 30);
+          ctx.fillStyle = badgeBg;
+          ctx.fillRect(8, 8, 496, 46);
           ctx.fillStyle = '#facc15';
-          ctx.font = 'bold 18px monospace';
+          ctx.font = 'bold 28px sans-serif';
           ctx.textAlign = 'left';
-          ctx.fillText(r[0], 18, y);
-          ctx.fillStyle = '#e2e8f0';
-          ctx.font = 'bold 14px monospace';
-          ctx.fillText(r[1], 80, y);
-          ctx.fillStyle = '#fbbf24';
-          ctx.font = 'bold 18px sans-serif';
-          ctx.fillText(r[2], 168, y);
-          ctx.fillStyle = '#f8fafc';
-          ctx.font = 'bold 18px monospace';
-          ctx.fillText(r[3], 376, y);
-          ctx.fillStyle = r[4].includes('BOARD') || r[4].includes('OPEN') ? '#4ade80' : '#facc15';
-          ctx.font = 'bold 13px sans-serif';
-          ctx.fillText(r[4], 408, y);
-        });
-      }
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
+          ctx.fillText(title, 20, 40);
+          ctx.fillStyle = '#fde047';
+          ctx.font = 'bold 22px monospace';
+          ctx.textAlign = 'right';
+          ctx.fillText('13:53', 492, 39);
+
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = 'bold 13px monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText('TIME   FLIGHT       TO                    GATE  REMARKS', 18, 72);
+
+          rows.forEach((r, idx) => {
+            const y = 104 + idx * 36;
+            ctx.fillStyle = idx % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.01)';
+            ctx.fillRect(12, y - 22, 488, 30);
+            ctx.fillStyle = '#facc15';
+            ctx.font = 'bold 18px monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText(r[0], 18, y);
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = 'bold 14px monospace';
+            ctx.fillText(r[1], 80, y);
+            ctx.fillStyle = '#fbbf24';
+            ctx.font = 'bold 18px sans-serif';
+            ctx.fillText(r[2], 168, y);
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 18px monospace';
+            ctx.fillText(r[3], 376, y);
+            ctx.fillStyle = r[4].includes('BOARD') || r[4].includes('OPEN') ? '#4ade80' : '#facc15';
+            ctx.font = 'bold 13px sans-serif';
+            ctx.fillText(r[4], 408, y);
+          });
+        },
+        { srgb: true }
+      );
     };
 
     const makeTerminalBannerTex = () => {
-      const c = document.createElement('canvas');
-      c.width = 1024;
-      c.height = 128;
-      const ctx = c.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#064e3b';
-        ctx.fillRect(0, 0, 1024, 128);
-        ctx.fillStyle = '#eab308';
-        ctx.fillRect(0, 0, 1024, 8);
-        ctx.fillRect(0, 120, 1024, 8);
-        ctx.fillStyle = '#facc15';
-        ctx.font = 'bold 34px sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText('LAGOS  ◆', 34, 76);
-        ctx.textAlign = 'right';
-        ctx.fillText('◆  LOS', 990, 76);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 40px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('MURTALA MUHAMMED INTERNATIONAL AIRPORT', 512, 78);
-      }
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
+      return createStaticDataTexture(
+        1024,
+        128,
+        (ctx) => {
+          ctx.fillStyle = '#064e3b';
+          ctx.fillRect(0, 0, 1024, 128);
+          ctx.fillStyle = '#eab308';
+          ctx.fillRect(0, 0, 1024, 8);
+          ctx.fillRect(0, 120, 1024, 8);
+          ctx.fillStyle = '#facc15';
+          ctx.font = 'bold 34px sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText('LAGOS  ◆', 34, 76);
+          ctx.textAlign = 'right';
+          ctx.fillText('◆  LOS', 990, 76);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 40px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('MURTALA MUHAMMED INTERNATIONAL AIRPORT', 512, 78);
+        },
+        { srgb: true }
+      );
     };
 
     const makeRunwayNumTex = (numStr: string) => {
-      const c = document.createElement('canvas');
-      c.width = 256;
-      c.height = 256;
-      const ctx = c.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#111827';
-        ctx.fillRect(0, 0, 256, 256);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 150px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(numStr, 128, 134);
-      }
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
+      return createStaticDataTexture(
+        256,
+        256,
+        (ctx) => {
+          ctx.fillStyle = '#111827';
+          ctx.fillRect(0, 0, 256, 256);
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 150px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(numStr, 128, 134);
+        },
+        { srgb: true }
+      );
     };
 
     // 1. Expressway Overhead Gantry Sign just ahead of Airport Exit (z = 1582) + Green Shoulder Turn-In Chevrons
@@ -13320,38 +13315,38 @@ export class ThreeDrivingEngine {
 
     // Helper: Crisp painted pavement arrow texture for IN / OUT lanes
     const makeLaneStencilTex = (label: string, accent: string) => {
-      const c = document.createElement('canvas');
-      c.width = 256;
-      c.height = 512;
-      const g = c.getContext('2d')!;
-      g.clearRect(0, 0, 256, 512);
-      g.fillStyle = 'rgba(24,24,27,0.65)';
-      g.fillRect(28, 16, 200, 480);
-      g.strokeStyle = accent;
-      g.lineWidth = 10;
-      g.strokeRect(34, 22, 188, 468);
-      // Chevron arrow pointing up (+Z)
-      g.fillStyle = accent;
-      g.beginPath();
-      g.moveTo(128, 70);
-      g.lineTo(196, 175);
-      g.lineTo(154, 175);
-      g.lineTo(154, 290);
-      g.lineTo(102, 290);
-      g.lineTo(102, 175);
-      g.lineTo(60, 175);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#ffffff';
-      g.font = 'bold 44px sans-serif';
-      g.textAlign = 'center';
-      g.fillText(label, 128, 375);
-      g.fillStyle = accent;
-      g.font = 'bold 26px monospace';
-      g.fillText('SLOW 15', 128, 425);
-      const t = new THREE.CanvasTexture(c);
-      t.colorSpace = THREE.SRGBColorSpace;
-      return t;
+      return createStaticDataTexture(
+        256,
+        512,
+        (g) => {
+          g.clearRect(0, 0, 256, 512);
+          g.fillStyle = 'rgba(24,24,27,0.65)';
+          g.fillRect(28, 16, 200, 480);
+          g.strokeStyle = accent;
+          g.lineWidth = 10;
+          g.strokeRect(34, 22, 188, 468);
+          // Chevron arrow pointing up (+Z)
+          g.fillStyle = accent;
+          g.beginPath();
+          g.moveTo(128, 70);
+          g.lineTo(196, 175);
+          g.lineTo(154, 175);
+          g.lineTo(154, 290);
+          g.lineTo(102, 290);
+          g.lineTo(102, 175);
+          g.lineTo(60, 175);
+          g.closePath();
+          g.fill();
+          g.fillStyle = '#ffffff';
+          g.font = 'bold 44px sans-serif';
+          g.textAlign = 'center';
+          g.fillText(label, 128, 375);
+          g.fillStyle = accent;
+          g.font = 'bold 26px monospace';
+          g.fillText('SLOW 15', 128, 425);
+        },
+        { srgb: true }
+      );
     };
     const inStencilTex = makeLaneStencilTex('DRIVE IN', '#22c55e');
     const outStencilTex = makeLaneStencilTex('EXIT', '#facc15');
@@ -14628,131 +14623,135 @@ export class ThreeDrivingEngine {
     ];
 
     // Procedural Textures (SRGBColorSpace)
-    const makeAmberGlassTex = (): THREE.CanvasTexture => {
-      const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 256;
-      const ctx = c.getContext('2d')!;
-      const bg = ctx.createLinearGradient(0, 0, 512, 256);
-      bg.addColorStop(0.0, '#d97706');
-      bg.addColorStop(0.35, '#fbbf24');
-      bg.addColorStop(0.7, '#f59e0b');
-      bg.addColorStop(1.0, '#92400e');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, 512, 256);
+    const makeAmberGlassTex = (): THREE.Texture => {
+      const tex = createStaticDataTexture(
+        512,
+        256,
+        (ctx) => {
+          const bg = ctx.createLinearGradient(0, 0, 512, 256);
+          bg.addColorStop(0.0, '#d97706');
+          bg.addColorStop(0.35, '#fbbf24');
+          bg.addColorStop(0.7, '#f59e0b');
+          bg.addColorStop(1.0, '#92400e');
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, 512, 256);
 
-      // Subtle architectural interior window bay glow & steel truss reflections
-      const cols = 16;
-      const rows = 8;
-      const cw = 512 / cols;
-      const rh = 256 / rows;
-      for (let r = 0; r < rows; r++) {
-        for (let col = 0; col < cols; col++) {
-          const seed = (r * 19 + col * 11) % 7;
-          ctx.fillStyle =
-            seed === 0
-              ? 'rgba(254, 249, 195, 0.52)'
-              : seed <= 2
-              ? 'rgba(253, 224, 71, 0.28)'
-              : seed === 5
-              ? 'rgba(69, 26, 3, 0.34)'
-              : 'rgba(180, 83, 9, 0.16)';
-          ctx.fillRect(col * cw + 2, r * rh + 2, cw - 4, rh - 4);
+          // Subtle architectural interior window bay glow & steel truss reflections
+          const cols = 16;
+          const rows = 8;
+          const cw = 512 / cols;
+          const rh = 256 / rows;
+          for (let r = 0; r < rows; r++) {
+            for (let col = 0; col < cols; col++) {
+              const seed = (r * 19 + col * 11) % 7;
+              ctx.fillStyle =
+                seed === 0
+                  ? 'rgba(254, 249, 195, 0.52)'
+                  : seed <= 2
+                  ? 'rgba(253, 224, 71, 0.28)'
+                  : seed === 5
+                  ? 'rgba(69, 26, 3, 0.34)'
+                  : 'rgba(180, 83, 9, 0.16)';
+              ctx.fillRect(col * cw + 2, r * rh + 2, cw - 4, rh - 4);
+            }
+          }
+
+          // Subtle diagonal truss reflection streak across the curtain wall
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+          ctx.lineWidth = 7;
+          for (let sx = -120; sx < 560; sx += 95) {
+            ctx.beginPath();
+            ctx.moveTo(sx, 256);
+            ctx.lineTo(sx + 160, 0);
+            ctx.stroke();
+          }
+
+          // Crisp dark curtain-wall steel mullions
+          ctx.fillStyle = '#0f172a';
+          for (let col = 0; col <= cols; col++) {
+            ctx.fillRect(Math.round(col * cw) - 1, 0, 3, 256);
+          }
+          for (let r = 0; r <= rows; r++) {
+            ctx.fillRect(0, Math.round(r * rh) - 1, 512, r % 2 === 0 ? 4 : 2);
+          }
+        },
+        {
+          srgb: true,
+          wrapS: THREE.RepeatWrapping,
+          wrapT: THREE.ClampToEdgeWrapping,
+          repeatX: 2,
+          repeatY: 1,
         }
-      }
-
-      // Subtle diagonal truss reflection streak across the curtain wall
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
-      ctx.lineWidth = 7;
-      for (let sx = -120; sx < 560; sx += 95) {
-        ctx.beginPath();
-        ctx.moveTo(sx, 256);
-        ctx.lineTo(sx + 160, 0);
-        ctx.stroke();
-      }
-
-      // Crisp dark curtain-wall steel mullions
-      ctx.fillStyle = '#0f172a';
-      for (let col = 0; col <= cols; col++) {
-        ctx.fillRect(Math.round(col * cw) - 1, 0, 3, 256);
-      }
-      for (let r = 0; r <= rows; r++) {
-        ctx.fillRect(0, Math.round(r * rh) - 1, 512, r % 2 === 0 ? 4 : 2);
-      }
-
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.ClampToEdgeWrapping;
-      tex.repeat.set(2, 1);
+      );
       this.oshodiBrtTextures.push(tex);
       return tex;
     };
 
-    const makeOshodiStationRedSignTex = (): THREE.CanvasTexture => {
-      const c = document.createElement('canvas');
-      c.width = 1024;
-      c.height = 192;
-      const ctx = c.getContext('2d')!;
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillRect(0, 0, 1024, 192);
-      ctx.fillStyle = '#0284c7';
-      ctx.fillRect(0, 0, 1024, 10);
-      ctx.fillRect(0, 182, 1024, 10);
+    const makeOshodiStationRedSignTex = (): THREE.Texture => {
+      const tex = createStaticDataTexture(
+        1024,
+        192,
+        (ctx) => {
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(0, 0, 1024, 192);
+          ctx.fillStyle = '#0284c7';
+          ctx.fillRect(0, 0, 1024, 10);
+          ctx.fillRect(0, 182, 1024, 10);
 
-      // Left Lagos crest roundel
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.arc(82, 96, 46, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#15803d';
-      ctx.lineWidth = 7;
-      ctx.stroke();
-      ctx.fillStyle = '#0f172a';
-      ctx.font = 'bold 26px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('LASG', 82, 98);
+          // Left Lagos crest roundel
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath();
+          ctx.arc(82, 96, 46, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#15803d';
+          ctx.lineWidth = 7;
+          ctx.stroke();
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 26px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('LASG', 82, 98);
 
-      // Right Blue LAMATA roundel
-      ctx.fillStyle = '#0284c7';
-      ctx.beginPath();
-      ctx.arc(942, 96, 44, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 26px sans-serif';
-      ctx.fillText('BRT', 942, 98);
+          // Right Blue LAMATA roundel
+          ctx.fillStyle = '#0284c7';
+          ctx.beginPath();
+          ctx.arc(942, 96, 44, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 26px sans-serif';
+          ctx.fillText('BRT', 942, 98);
 
-      // Bold red "OSHODI STATION" 3D drop-shadow lettering
-      ctx.font = '900 88px sans-serif';
-      ctx.fillStyle = '#7f1d1d';
-      ctx.fillText('OSHODI STATION', 516, 104);
-      ctx.fillStyle = '#dc2626';
-      ctx.fillText('OSHODI STATION', 512, 98);
-
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
+          // Bold red "OSHODI STATION" 3D drop-shadow lettering
+          ctx.font = '900 88px sans-serif';
+          ctx.fillStyle = '#7f1d1d';
+          ctx.fillText('OSHODI STATION', 516, 104);
+          ctx.fillStyle = '#dc2626';
+          ctx.fillText('OSHODI STATION', 512, 98);
+        },
+        { srgb: true }
+      );
       this.oshodiBrtTextures.push(tex);
       return tex;
     };
 
-    const makeTerminalBadgeTex = (label: string): THREE.CanvasTexture => {
-      const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 128;
-      const ctx = c.getContext('2d')!;
-      ctx.fillStyle = '#1c1917';
-      ctx.fillRect(0, 0, 512, 128);
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(4, 4, 504, 120);
-      ctx.fillStyle = '#fde047';
-      ctx.font = 'bold 68px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, 256, 66);
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
+    const makeTerminalBadgeTex = (label: string): THREE.Texture => {
+      const tex = createStaticDataTexture(
+        512,
+        128,
+        (ctx) => {
+          ctx.fillStyle = '#1c1917';
+          ctx.fillRect(0, 0, 512, 128);
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 6;
+          ctx.strokeRect(4, 4, 504, 120);
+          ctx.fillStyle = '#fde047';
+          ctx.font = 'bold 68px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, 256, 66);
+        },
+        { srgb: true }
+      );
       this.oshodiBrtTextures.push(tex);
       return tex;
     };
@@ -16632,8 +16631,8 @@ export class ThreeDrivingEngine {
     ad: BillboardAd,
     badgeText: string
   ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture } {
-    const w = this.isAndroid || this.isSoftwareGl ? 384 : 512;
-    const h = this.isAndroid || this.isSoftwareGl ? 270 : 360;
+    const w = this.isAndroid || this.isSoftwareGl ? 256 : 512;
+    const h = this.isAndroid || this.isSoftwareGl ? 180 : 360;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -17262,47 +17261,43 @@ export class ThreeDrivingEngine {
     mallGroup.add(topNeonBar, midNeonBar, southEdgeNeon, northEdgeNeon);
 
     // Upper fascia tenant signboard strip + 'purplemaryland' illuminated lettering (facing +X Ikorodu Road)
-    const fasciaCanvas = document.createElement('canvas');
-    fasciaCanvas.width = 1024;
-    fasciaCanvas.height = 160;
-    const fCtx = fasciaCanvas.getContext('2d')!;
-    fCtx.scale(0.5, 0.5);
-    fCtx.fillStyle = '#0d0f13';
-    fCtx.fillRect(0, 0, 2048, 320);
-    const tenants: Array<{ text: string; bg: string; fg: string; x: number; w: number }> = [
-      { text: 'SHOPRITE U-SAVE', bg: '#e2e8f0', fg: '#b91c1c', x: 34, w: 230 },
-      { text: 'GENESIS CINEMAS', bg: '#111827', fg: '#ef4444', x: 286, w: 250 },
-      { text: 'MINISO', bg: '#dc2626', fg: '#ffffff', x: 558, w: 120 },
-      { text: 'PEP', bg: '#0284c7', fg: '#fde047', x: 702, w: 140 },
-      { text: 'THE PLACE', bg: '#7f1d1d', fg: '#fef3c7', x: 866, w: 165 },
-      { text: 'EPSON', bg: '#1d4ed8', fg: '#ffffff', x: 1054, w: 155 },
-      { text: 'MARKET SQUARE', bg: '#065f46', fg: '#ffffff', x: 1232, w: 205 },
-    ];
-    tenants.forEach((tn) => {
-      fCtx.fillStyle = tn.bg;
-      fCtx.beginPath();
-      drawRoundedRect(fCtx, tn.x, 76, tn.w, 168, 16);
-      fCtx.fill();
-      fCtx.fillStyle = tn.fg;
-      fCtx.font = '900 32px system-ui, sans-serif';
-      fCtx.textAlign = 'center';
-      fCtx.textBaseline = 'middle';
-      fCtx.fillText(tn.text, tn.x + tn.w / 2, 160, tn.w - 20);
-    });
-    fCtx.fillStyle = '#f8fafc';
-    fCtx.font = '800 72px system-ui, sans-serif';
-    fCtx.textAlign = 'left';
-    fCtx.fillText('purple', 1485, 162);
-    fCtx.fillStyle = '#c084fc';
-    fCtx.font = '300 72px system-ui, sans-serif';
-    fCtx.fillText('maryland', 1718, 162);
-
-    const fasciaTex = new THREE.CanvasTexture(fasciaCanvas);
-    fasciaTex.colorSpace = THREE.SRGBColorSpace;
-    fasciaTex.generateMipmaps = true;
-    fasciaTex.minFilter = THREE.LinearMipmapLinearFilter;
-    fasciaTex.magFilter = THREE.LinearFilter;
-    fasciaTex.anisotropy = 2;
+    const fasciaTex = createStaticDataTexture(
+      1024,
+      160,
+      (fCtx) => {
+        fCtx.scale(0.5, 0.5);
+        fCtx.fillStyle = '#0d0f13';
+        fCtx.fillRect(0, 0, 2048, 320);
+        const tenants: Array<{ text: string; bg: string; fg: string; x: number; w: number }> = [
+          { text: 'SHOPRITE U-SAVE', bg: '#e2e8f0', fg: '#b91c1c', x: 34, w: 230 },
+          { text: 'GENESIS CINEMAS', bg: '#111827', fg: '#ef4444', x: 286, w: 250 },
+          { text: 'MINISO', bg: '#dc2626', fg: '#ffffff', x: 558, w: 120 },
+          { text: 'PEP', bg: '#0284c7', fg: '#fde047', x: 702, w: 140 },
+          { text: 'THE PLACE', bg: '#7f1d1d', fg: '#fef3c7', x: 866, w: 165 },
+          { text: 'EPSON', bg: '#1d4ed8', fg: '#ffffff', x: 1054, w: 155 },
+          { text: 'MARKET SQUARE', bg: '#065f46', fg: '#ffffff', x: 1232, w: 205 },
+        ];
+        tenants.forEach((tn) => {
+          fCtx.fillStyle = tn.bg;
+          fCtx.beginPath();
+          drawRoundedRect(fCtx, tn.x, 76, tn.w, 168, 16);
+          fCtx.fill();
+          fCtx.fillStyle = tn.fg;
+          fCtx.font = '900 32px system-ui, sans-serif';
+          fCtx.textAlign = 'center';
+          fCtx.textBaseline = 'middle';
+          fCtx.fillText(tn.text, tn.x + tn.w / 2, 160, tn.w - 20);
+        });
+        fCtx.fillStyle = '#f8fafc';
+        fCtx.font = '800 72px system-ui, sans-serif';
+        fCtx.textAlign = 'left';
+        fCtx.fillText('purple', 1485, 162);
+        fCtx.fillStyle = '#c084fc';
+        fCtx.font = '300 72px system-ui, sans-serif';
+        fCtx.fillText('maryland', 1718, 162);
+      },
+      { srgb: true }
+    );
 
     const fasciaStrip = new THREE.Mesh(
       new THREE.PlaneGeometry(58.0, 3.6),
@@ -17453,22 +17448,17 @@ export class ThreeDrivingEngine {
     tunnelGroup.add(tunnelRoadMesh);
 
     // Central sunken divider curb + lane markings following tunnel curve
-    const bwCurbCanvas = document.createElement('canvas');
-    bwCurbCanvas.width = 512;
-    bwCurbCanvas.height = 128;
-    const bwCtx = bwCurbCanvas.getContext('2d')!;
-    for (let k = 0; k < 8; k++) {
-      bwCtx.fillStyle = k % 2 === 0 ? '#111827' : '#f8fafc';
-      bwCtx.fillRect(k * 64, 0, 64, 128);
-    }
-    const bwCurbTex = new THREE.CanvasTexture(bwCurbCanvas);
-    bwCurbTex.colorSpace = THREE.SRGBColorSpace;
-    bwCurbTex.wrapS = THREE.RepeatWrapping;
-    bwCurbTex.wrapT = THREE.RepeatWrapping;
-    bwCurbTex.repeat.set(12, 1);
-    bwCurbTex.generateMipmaps = true;
-    bwCurbTex.minFilter = THREE.LinearMipmapLinearFilter;
-    bwCurbTex.anisotropy = 2;
+    const bwCurbTex = createStaticDataTexture(
+      512,
+      128,
+      (bwCtx) => {
+        for (let k = 0; k < 8; k++) {
+          bwCtx.fillStyle = k % 2 === 0 ? '#111827' : '#f8fafc';
+          bwCtx.fillRect(k * 64, 0, 64, 128);
+        }
+      },
+      { srgb: true, wrapRepeat: true, repeatX: 12, repeatY: 1 }
+    );
     const bwCurbMat = new THREE.MeshStandardMaterial({ map: bwCurbTex, roughness: 0.72 });
 
     const medianLineMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
@@ -17515,75 +17505,71 @@ export class ThreeDrivingEngine {
     }
 
     // 2b. Bold Red & Cream-Pink Street-Art Retaining Walls + Bright Golden-Yellow Tunnel Interior Walls
-    const wallCanvas = document.createElement('canvas');
-    wallCanvas.width = 1024;
-    wallCanvas.height = 256;
-    const wCtx = wallCanvas.getContext('2d')!;
-    wCtx.scale(0.5, 0.5);
-    wCtx.fillStyle = '#d93829';
-    wCtx.fillRect(0, 0, 2048, 512);
+    const wallTex = createStaticDataTexture(
+      1024,
+      256,
+      (wCtx) => {
+        wCtx.scale(0.5, 0.5);
+        wCtx.fillStyle = '#d93829';
+        wCtx.fillRect(0, 0, 2048, 512);
 
-    // Cream-pink mural diagonal blocks on approach ramp sections (0..680 & 1368..2048)
-    wCtx.fillStyle = '#f3c6be';
-    wCtx.beginPath();
-    wCtx.moveTo(0, 0);
-    wCtx.lineTo(360, 0);
-    wCtx.lineTo(190, 512);
-    wCtx.lineTo(0, 512);
-    wCtx.closePath();
-    wCtx.fill();
-    wCtx.beginPath();
-    wCtx.moveTo(1660, 0);
-    wCtx.lineTo(2048, 0);
-    wCtx.lineTo(2048, 512);
-    wCtx.lineTo(1820, 512);
-    wCtx.closePath();
-    wCtx.fill();
+        // Cream-pink mural diagonal blocks on approach ramp sections (0..680 & 1368..2048)
+        wCtx.fillStyle = '#f3c6be';
+        wCtx.beginPath();
+        wCtx.moveTo(0, 0);
+        wCtx.lineTo(360, 0);
+        wCtx.lineTo(190, 512);
+        wCtx.lineTo(0, 512);
+        wCtx.closePath();
+        wCtx.fill();
+        wCtx.beginPath();
+        wCtx.moveTo(1660, 0);
+        wCtx.lineTo(2048, 0);
+        wCtx.lineTo(2048, 512);
+        wCtx.lineTo(1820, 512);
+        wCtx.closePath();
+        wCtx.fill();
 
-    // Stylized striding silhouettes & street-art geometric accents
-    [230, 500, 1520, 1800].forEach((sx, si) => {
-      wCtx.fillStyle = si % 2 === 0 ? '#111827' : '#fde047';
-      wCtx.beginPath();
-      wCtx.arc(sx, 150, 22, 0, Math.PI * 2);
-      wCtx.fill();
-      wCtx.lineWidth = 22;
-      wCtx.strokeStyle = si % 2 === 0 ? '#111827' : '#fde047';
-      wCtx.beginPath();
-      wCtx.moveTo(sx, 174);
-      wCtx.lineTo(sx - 18, 285);
-      wCtx.lineTo(sx - 56, 395);
-      wCtx.moveTo(sx - 18, 285);
-      wCtx.lineTo(sx + 48, 390);
-      wCtx.moveTo(sx - 6, 210);
-      wCtx.lineTo(sx + 54, 180);
-      wCtx.stroke();
-    });
+        // Stylized striding silhouettes & street-art geometric accents
+        [230, 500, 1520, 1800].forEach((sx, si) => {
+          wCtx.fillStyle = si % 2 === 0 ? '#111827' : '#fde047';
+          wCtx.beginPath();
+          wCtx.arc(sx, 150, 22, 0, Math.PI * 2);
+          wCtx.fill();
+          wCtx.lineWidth = 22;
+          wCtx.strokeStyle = si % 2 === 0 ? '#111827' : '#fde047';
+          wCtx.beginPath();
+          wCtx.moveTo(sx, 174);
+          wCtx.lineTo(sx - 18, 285);
+          wCtx.lineTo(sx - 56, 395);
+          wCtx.moveTo(sx - 18, 285);
+          wCtx.lineTo(sx + 48, 390);
+          wCtx.moveTo(sx - 6, 210);
+          wCtx.lineTo(sx + 54, 180);
+          wCtx.stroke();
+        });
 
-    // Bright Golden-Yellow covered interior tunnel walls (682..1366)
-    wCtx.fillStyle = '#eab308';
-    wCtx.fillRect(682, 0, 684, 512);
-    wCtx.fillStyle = '#ca8a04';
-    for (let rx = 700; rx < 1350; rx += 85) {
-      wCtx.fillRect(rx, 0, 12, 512);
-    }
-    wCtx.fillStyle = '#111827';
-    wCtx.fillRect(682, 430, 684, 82);
-    wCtx.fillStyle = '#f8fafc';
-    for (let cx = 696; cx < 1350; cx += 56) {
-      wCtx.fillRect(cx, 444, 28, 36);
-    }
-    wCtx.fillStyle = '#ffffff';
-    wCtx.font = '900 44px system-ui, sans-serif';
-    wCtx.textAlign = 'center';
-    wCtx.fillText('KEEP WALKING NIGERIA', 360, 118);
-    wCtx.fillText('HUSTLE FORWARD', 1690, 118);
-
-    const wallTex = new THREE.CanvasTexture(wallCanvas);
-    wallTex.colorSpace = THREE.SRGBColorSpace;
-    wallTex.generateMipmaps = true;
-    wallTex.minFilter = THREE.LinearMipmapLinearFilter;
-    wallTex.magFilter = THREE.LinearFilter;
-    wallTex.anisotropy = 2;
+        // Bright Golden-Yellow covered interior tunnel walls (682..1366)
+        wCtx.fillStyle = '#eab308';
+        wCtx.fillRect(682, 0, 684, 512);
+        wCtx.fillStyle = '#ca8a04';
+        for (let rx = 700; rx < 1350; rx += 85) {
+          wCtx.fillRect(rx, 0, 12, 512);
+        }
+        wCtx.fillStyle = '#111827';
+        wCtx.fillRect(682, 430, 684, 82);
+        wCtx.fillStyle = '#f8fafc';
+        for (let cx = 696; cx < 1350; cx += 56) {
+          wCtx.fillRect(cx, 444, 28, 36);
+        }
+        wCtx.fillStyle = '#ffffff';
+        wCtx.font = '900 44px system-ui, sans-serif';
+        wCtx.textAlign = 'center';
+        wCtx.fillText('KEEP WALKING NIGERIA', 360, 118);
+        wCtx.fillText('HUSTLE FORWARD', 1690, 118);
+      },
+      { srgb: true }
+    );
     const retainingWallMat = new THREE.MeshStandardMaterial({
       map: wallTex,
       roughness: 0.65,

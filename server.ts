@@ -1808,8 +1808,8 @@ async function startServer() {
     app.use((req, res, next) => {
       const originalEnd = res.end.bind(res);
       const isHtmlAccept = (req.headers.accept || '').includes('text/html');
-      const isNonHtmlAsset = /\.(?:js|mjs|cjs|css|map|wasm|glb|gltf|png|jpg|jpeg|svg|webp|ico|webmanifest)$/i.test(req.path);
-      if (isNonHtmlAsset && !req.path.startsWith('/src/') && !req.path.startsWith('/node_modules/') && !req.path.startsWith('/@')) {
+      const isNonHtmlAsset = /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|json|wasm|glb|gltf|png|jpg|jpeg|svg|webp|ico|webmanifest)$/i.test(req.path);
+      if (isNonHtmlAsset && !isHtmlAccept) {
         (res as any).__rejectHtmlFallback = true;
       }
       if (!isNonHtmlAsset && isHtmlAccept) {

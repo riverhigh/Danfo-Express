@@ -87,6 +87,58 @@ import type { BankingHallMode } from './components/BankBuilding2D';
 import type { StoryCutsceneMode } from './components/StoryIntroCutscene';
 import { evaluateBillboardCampaignsForDay } from './game/billboards';
 
+import { SaveSlotMenu } from './components/SaveSlotMenu';
+import { CharacterCreation } from './components/CharacterCreation';
+import { PwaInstallBanner } from './components/PwaInstallBanner';
+import { IncomingCallModal } from './components/IncomingCallModal';
+import { LeaderboardModal } from './components/LeaderboardModal';
+import { CoopMatchModal } from './components/CoopMatchModal';
+
+function isChunkLoadOrMimeError(err: unknown): boolean {
+  const msg = String((err as { message?: string } | null)?.message || err || '');
+  return (
+    msg.includes('MIME type') ||
+    msg.includes('text/html') ||
+    msg.includes('Importing a module script failed') ||
+    msg.includes('dynamically imported module') ||
+    msg.includes('Failed to fetch') ||
+    msg.includes('Loading chunk')
+  );
+}
+
+function triggerOneTimeChunkReload(): void {
+  try {
+    if (sessionStorage.getItem('lagos_chunk_reload_once')) return;
+    sessionStorage.setItem('lagos_chunk_reload_once', '1');
+    const tasks: Promise<unknown>[] = [];
+    if ('serviceWorker' in navigator) {
+      tasks.push(
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => Promise.all(regs.map((r) => r.unregister().catch(() => false))))
+          .catch(() => {})
+      );
+    }
+    if ('caches' in window) {
+      tasks.push(
+        caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((k) => caches.delete(k).catch(() => false))))
+          .catch(() => {})
+      );
+    }
+    Promise.all(tasks).finally(() => {
+      try {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('_reload', String(Date.now()));
+        window.location.replace(nextUrl.toString());
+      } catch {
+        window.location.reload();
+      }
+    });
+  } catch {}
+}
+
 function lazyWithRetry<T extends React.ComponentType<any>>(
   loader: () => Promise<{ default: T }>,
   retries: number = 3
@@ -102,6 +154,9 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
           await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
         }
       }
+    }
+    if (isChunkLoadOrMimeError(lastError)) {
+      triggerOneTimeChunkReload();
     }
     throw lastError;
   });
@@ -120,20 +175,11 @@ const InventoryModal = lazyWithRetry(() =>
 const MainMap = lazyWithRetry(() =>
   import('./components/MainMap').then((m) => ({ default: m.MainMap }))
 );
-const CharacterCreation = lazyWithRetry(() =>
-  import('./components/CharacterCreation').then((m) => ({ default: m.CharacterCreation }))
-);
-const SaveSlotMenu = lazyWithRetry(() =>
-  import('./components/SaveSlotMenu').then((m) => ({ default: m.SaveSlotMenu }))
-);
 const AjoApp = lazyWithRetry(() =>
   import('./components/SavingsSystems').then((m) => ({ default: m.AjoApp }))
 );
 const KoloSystem = lazyWithRetry(() =>
   import('./components/SavingsSystems').then((m) => ({ default: m.KoloSystem }))
-);
-const PwaInstallBanner = lazyWithRetry(() =>
-  import('./components/PwaInstallBanner').then((m) => ({ default: m.PwaInstallBanner }))
 );
 const PlayerHome2D = lazyWithRetry(() =>
   import('./components/PlayerHome2D').then((m) => ({ default: m.PlayerHome2D }))
@@ -144,20 +190,11 @@ const BankBuilding2D = lazyWithRetry(() =>
 const StoryIntroCutscene = lazyWithRetry(() =>
   import('./components/StoryIntroCutscene').then((m) => ({ default: m.StoryIntroCutscene }))
 );
-const IncomingCallModal = lazyWithRetry(() =>
-  import('./components/IncomingCallModal').then((m) => ({ default: m.IncomingCallModal }))
-);
-const LeaderboardModal = lazyWithRetry(() =>
-  import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal }))
-);
 const Dealership = lazyWithRetry(() =>
   import('./components/Dealership').then((m) => ({ default: m.Dealership }))
 );
 const HotelShortLet2D = lazyWithRetry(() =>
   import('./components/HotelShortLet2D').then((m) => ({ default: m.HotelShortLet2D }))
-);
-const CoopMatchModal = lazyWithRetry(() =>
-  import('./components/CoopMatchModal').then((m) => ({ default: m.CoopMatchModal }))
 );
 import {
   AGENCY_BUSINESS_LISTINGS,

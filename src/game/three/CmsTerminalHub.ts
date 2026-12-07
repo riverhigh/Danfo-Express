@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildStylizedHuman } from './ProceduralHuman';
-import { createHighwayGantrySignTexture, createSignboardTexture } from './textures';
+import { createHighwayGantrySignTexture, createSignboardTexture, createStaticDataTexture } from './textures';
 
 export interface CmsTerminalHubBuildResult {
   group: THREE.Group;
@@ -23,103 +23,102 @@ interface AnimatedFerry {
   phase: number;
 }
 
-function createRedBrtLaneTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#8B2635';
-    ctx.fillRect(0, 0, 256, 512);
+function createRedBrtLaneTexture(maxAnisotropy: number): THREE.Texture {
+  return createStaticDataTexture(
+    256,
+    512,
+    (ctx) => {
+      ctx.fillStyle = '#8B2635';
+      ctx.fillRect(0, 0, 256, 512);
 
-    // Subtle aggregate micro-grain
-    for (let i = 0; i < 420; i++) {
-      const gx = (Math.abs(Math.sin(i * 12.9898)) * 256) % 256;
-      const gy = (Math.abs(Math.sin(i * 78.233)) * 512) % 512;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(15,23,42,0.12)';
-      ctx.fillRect(gx, gy, 3, 3);
+      // Subtle aggregate micro-grain
+      for (let i = 0; i < 420; i++) {
+        const gx = (Math.abs(Math.sin(i * 12.9898)) * 256) % 256;
+        const gy = (Math.abs(Math.sin(i * 78.233)) * 512) % 512;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(15,23,42,0.12)';
+        ctx.fillRect(gx, gy, 3, 3);
+      }
+
+      // Crisp white lane boundary lines
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(6, 0, 10, 512);
+      ctx.fillRect(240, 0, 10, 512);
+
+      // Bold pavement stencil: BRT ONLY / NO KEKE & DANFO
+      ctx.save();
+      ctx.translate(128, 256);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.font = '900 44px "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('BRT ONLY', 0, -18);
+      ctx.fillStyle = '#FDE047';
+      ctx.font = '800 22px sans-serif';
+      ctx.fillText('FINE ₦5,000', 0, 26);
+      ctx.restore();
+    },
+    {
+      srgb: true,
+      wrapS: THREE.ClampToEdgeWrapping,
+      wrapT: THREE.RepeatWrapping,
+      repeatX: 1,
+      repeatY: 5,
+      anisotropy: Math.max(1, maxAnisotropy),
     }
-
-    // Crisp white lane boundary lines
-    ctx.fillStyle = '#F8FAFC';
-    ctx.fillRect(6, 0, 10, 512);
-    ctx.fillRect(240, 0, 10, 512);
-
-    // Bold pavement stencil: BRT ONLY / NO KEKE & DANFO
-    ctx.save();
-    ctx.translate(128, 256);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = '900 44px "Arial Black", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('BRT ONLY', 0, -18);
-    ctx.fillStyle = '#FDE047';
-    ctx.font = '800 22px sans-serif';
-    ctx.fillText('FINE ₦5,000', 0, 26);
-    ctx.restore();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 5);
-  tex.anisotropy = Math.max(1, maxAnisotropy);
-  tex.needsUpdate = true;
-  return tex;
+  );
 }
 
-function createYellowBusBayTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 1024;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#1E2229';
-    ctx.fillRect(0, 0, 512, 1024);
+function createYellowBusBayTexture(maxAnisotropy: number): THREE.Texture {
+  return createStaticDataTexture(
+    512,
+    1024,
+    (ctx) => {
+      ctx.fillStyle = '#1E2229';
+      ctx.fillRect(0, 0, 512, 1024);
 
-    // Outer yellow commercial bay frame
-    ctx.strokeStyle = '#F5B800';
-    ctx.lineWidth = 18;
-    ctx.strokeRect(16, 16, 480, 992);
+      // Outer yellow commercial bay frame
+      ctx.strokeStyle = '#F5B800';
+      ctx.lineWidth = 18;
+      ctx.strokeRect(16, 16, 480, 992);
 
-    // Diagonal hatched yellow warning bars inside bay edges
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(28, 28, 456, 968);
-    ctx.clip();
-    ctx.strokeStyle = 'rgba(245, 184, 0, 0.34)';
-    ctx.lineWidth = 22;
-    for (let y = -512; y < 1536; y += 68) {
+      // Diagonal hatched yellow warning bars inside bay edges
+      ctx.save();
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(512, y + 320);
-      ctx.stroke();
+      ctx.rect(28, 28, 456, 968);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(245, 184, 0, 0.34)';
+      ctx.lineWidth = 22;
+      for (let y = -512; y < 1536; y += 68) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(512, y + 320);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Inner dark parking box so text stays crystal clear
+      ctx.fillStyle = 'rgba(30, 34, 41, 0.78)';
+      ctx.fillRect(88, 180, 336, 664);
+
+      ctx.save();
+      ctx.translate(256, 512);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = '#F5B800';
+      ctx.font = '900 66px "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('CMS BUS STOP', 0, -24);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.font = '800 30px sans-serif';
+      ctx.fillText('COMMERCIAL LOADING BAY', 0, 34);
+      ctx.restore();
+    },
+    {
+      srgb: true,
+      anisotropy: Math.max(1, maxAnisotropy),
     }
-    ctx.restore();
-
-    // Inner dark parking box so text stays crystal clear
-    ctx.fillStyle = 'rgba(30, 34, 41, 0.78)';
-    ctx.fillRect(88, 180, 336, 664);
-
-    ctx.save();
-    ctx.translate(256, 512);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = '#F5B800';
-    ctx.font = '900 66px "Arial Black", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('CMS BUS STOP', 0, -24);
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = '800 30px sans-serif';
-    ctx.fillText('COMMERCIAL LOADING BAY', 0, 34);
-    ctx.restore();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.max(1, maxAnisotropy);
-  tex.needsUpdate = true;
-  return tex;
+  );
 }
 
 export function buildCmsTerminalMarinaHub(maxAnisotropy: number = 4): CmsTerminalHubBuildResult {

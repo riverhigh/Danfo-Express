@@ -4,27 +4,128 @@ import * as THREE from 'three';
  * Procedural texture generators with memory caching for ultra-crisp, zero-crash Lagos 3D rendering
  */
 
-let cachedAsphaltTex: THREE.CanvasTexture | null = null;
-let cachedCurbTex: THREE.CanvasTexture | null = null;
-let cachedDashboardTex: THREE.CanvasTexture | null = null;
-let cachedNairaTex: THREE.CanvasTexture | null = null;
-const facadeTextureCache = new Map<string, THREE.CanvasTexture>();
-const signboardTextureCache = new Map<string, THREE.CanvasTexture>();
-const busStopSignTextureCache = new Map<string, THREE.CanvasTexture>();
-const bankSignTextureCache = new Map<string, THREE.CanvasTexture>();
-const highwayGantryTextureCache = new Map<string, THREE.CanvasTexture>();
-const roundaboutSignTextureCache = new Map<string, THREE.CanvasTexture>();
-const boutiqueSignTextureCache = new Map<string, THREE.CanvasTexture>();
-const policeLastmaSignTextureCache = new Map<string, THREE.CanvasTexture>();
-let cachedHardwoodFloorTex: THREE.CanvasTexture | null = null;
-let cachedBoutiqueRugTex: THREE.CanvasTexture | null = null;
+let cachedAsphaltTex: THREE.Texture | null = null;
+let cachedCurbTex: THREE.Texture | null = null;
+let cachedDashboardTex: THREE.Texture | null = null;
+let cachedNairaTex: THREE.Texture | null = null;
+const facadeTextureCache = new Map<string, THREE.Texture>();
+const signboardTextureCache = new Map<string, THREE.Texture>();
+const busStopSignTextureCache = new Map<string, THREE.Texture>();
+const bankSignTextureCache = new Map<string, THREE.Texture>();
+const highwayGantryTextureCache = new Map<string, THREE.Texture>();
+const roundaboutSignTextureCache = new Map<string, THREE.Texture>();
+const boutiqueSignTextureCache = new Map<string, THREE.Texture>();
+const policeLastmaSignTextureCache = new Map<string, THREE.Texture>();
+let cachedHardwoodFloorTex: THREE.Texture | null = null;
+let cachedBoutiqueRugTex: THREE.Texture | null = null;
 const sharedTextureSet = new Set<THREE.Texture>();
 
-function registerSharedTexture(tex: THREE.CanvasTexture): THREE.CanvasTexture {
+const IS_MOBILE_VIEWPORT =
+  typeof navigator !== 'undefined' &&
+  (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+
+let sharedScratchCanvas: HTMLCanvasElement | null = null;
+
+export function getScratchCanvas(width: number, height: number): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+} {
+  if (!sharedScratchCanvas) {
+    sharedScratchCanvas = document.createElement('canvas');
+  }
+  sharedScratchCanvas.width = Math.max(1, Math.round(width));
+  sharedScratchCanvas.height = Math.max(1, Math.round(height));
+  const ctx = sharedScratchCanvas.getContext('2d', { willReadFrequently: true }) || sharedScratchCanvas.getContext('2d')!;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, sharedScratchCanvas.width, sharedScratchCanvas.height);
+  return { canvas: sharedScratchCanvas, ctx };
+}
+
+export interface FinalizeTextureOptions {
+  srgb?: boolean;
+  wrapRepeat?: boolean;
+  wrapS?: THREE.Wrapping;
+  wrapT?: THREE.Wrapping;
+  repeatX?: number;
+  repeatY?: number;
+  anisotropy?: number;
+}
+
+export function finalizeCanvasToTexture(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  options: FinalizeTextureOptions = {}
+): THREE.Texture {
+  const {
+    srgb = true,
+    wrapRepeat = false,
+    wrapS,
+    wrapT,
+    repeatX = 1,
+    repeatY = 1,
+    anisotropy = 2,
+  } = options;
+
+  let tex: THREE.Texture;
+  try {
+    const w = Math.max(1, canvas.width);
+    const h = Math.max(1, canvas.height);
+    const img = ctx.getImageData(0, 0, w, h);
+    const dataCopy = new Uint8Array(img.data.buffer.slice(0));
+    const dataTex = new THREE.DataTexture(dataCopy, w, h, THREE.RGBAFormat);
+    dataTex.flipY = true;
+    tex = dataTex;
+    if (canvas === sharedScratchCanvas) {
+      sharedScratchCanvas.width = 1;
+      sharedScratchCanvas.height = 1;
+    }
+  } catch {
+    const fallbackCanvas = document.createElement('canvas');
+    fallbackCanvas.width = Math.max(1, canvas.width);
+    fallbackCanvas.height = Math.max(1, canvas.height);
+    const fbCtx = fallbackCanvas.getContext('2d');
+    if (fbCtx) fbCtx.drawImage(canvas, 0, 0);
+    tex = new THREE.CanvasTexture(fallbackCanvas);
+  }
+
+  if (srgb) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  if (wrapRepeat) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+  } else {
+    if (wrapS !== undefined) tex.wrapS = wrapS;
+    if (wrapT !== undefined) tex.wrapT = wrapT;
+    if (repeatX !== 1 || repeatY !== 1) tex.repeat.set(repeatX, repeatY);
+  }
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.max(1, anisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createStaticDataTexture(
+  width: number,
+  height: number,
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  options: FinalizeTextureOptions = {}
+): THREE.Texture {
+  const { canvas, ctx } = getScratchCanvas(width, height);
+  draw(ctx, canvas.width, canvas.height);
+  return finalizeCanvasToTexture(canvas, ctx, options);
+}
+
+function registerSharedTexture(tex: THREE.Texture): THREE.Texture {
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 2;
+  (tex as any).__isSharedCachedTex = true;
   sharedTextureSet.add(tex);
   return tex;
 }
@@ -41,13 +142,10 @@ export function isSharedCachedTexture(tex: THREE.Texture | null | undefined): bo
   );
 }
 
-export function createAsphaltTexture(): THREE.CanvasTexture {
+export function createAsphaltTexture(): THREE.Texture {
   if (cachedAsphaltTex) return cachedAsphaltTex;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
+  const { canvas, ctx } = getScratchCanvas(256, 256);
 
   // Base worn Lagos asphalt (avoids crushing into pure black under tone mapping)
   ctx.fillStyle = '#2b2927';
@@ -72,22 +170,21 @@ export function createAsphaltTexture(): THREE.CanvasTexture {
   ctx.lineTo(185, 256);
   ctx.stroke();
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(2, 16);
+  const texture = finalizeCanvasToTexture(canvas, ctx, {
+    srgb: false,
+    wrapRepeat: true,
+    repeatX: 2,
+    repeatY: 16,
+  });
   cachedAsphaltTex = registerSharedTexture(texture);
-  return texture;
+  return cachedAsphaltTex;
 }
 
-export function createCurbTexture(): THREE.CanvasTexture {
+export function createCurbTexture(): THREE.Texture {
   if (cachedCurbTex) return cachedCurbTex;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.scale(2, 2);
+  const { canvas, ctx } = getScratchCanvas(512, 128);
+  ctx.setTransform(2, 0, 0, 2, 0, 0);
 
   // Alternating Lagos Yellow and Black hazard stripes
   const stripeWidth = 32;
@@ -98,24 +195,25 @@ export function createCurbTexture(): THREE.CanvasTexture {
     ctx.fillRect(x + stripeWidth, 0, stripeWidth, 64);
   }
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(16, 1);
+  const texture = finalizeCanvasToTexture(canvas, ctx, {
+    srgb: true,
+    wrapRepeat: true,
+    repeatX: 16,
+    repeatY: 1,
+  });
   cachedCurbTex = registerSharedTexture(texture);
-  return texture;
+  return cachedCurbTex;
 }
 
-export function createBuildingFacadeTexture(name: string, accentColor: string): THREE.CanvasTexture {
+export function createBuildingFacadeTexture(name: string, accentColor: string): THREE.Texture {
   const cacheKey = `${name}::${accentColor}`;
   const existing = facadeTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
+  const w = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const h = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 256, 0, 0, h / 256, 0, 0);
 
   // Concrete building base
   ctx.fillStyle = '#292524';
@@ -147,23 +245,22 @@ export function createBuildingFacadeTexture(name: string, accentColor: string): 
   ctx.textAlign = 'center';
   ctx.fillText(name, 128, 35, 244);
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  facadeTextureCache.set(cacheKey, registerSharedTexture(texture));
+  const texture = registerSharedTexture(
+    finalizeCanvasToTexture(canvas, ctx, { srgb: true, wrapRepeat: true })
+  );
+  facadeTextureCache.set(cacheKey, texture);
   return texture;
 }
 
-export function createSignboardTexture(text: string, subtext: string, bgColor: string): THREE.CanvasTexture {
+export function createSignboardTexture(text: string, subtext: string, bgColor: string): THREE.Texture {
   const cacheKey = `${text}::${subtext}::${bgColor}`;
   const existing = signboardTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 160;
-  const ctx = canvas.getContext('2d')!;
+  const w = IS_MOBILE_VIEWPORT ? 288 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 90 : 160;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 512, 0, 0, h / 160, 0, 0);
 
   ctx.fillStyle = bgColor;
   ctx.fillRect(0, 0, 512, 160);
@@ -182,22 +279,20 @@ export function createSignboardTexture(text: string, subtext: string, bgColor: s
   ctx.font = '600 20px sans-serif';
   ctx.fillText(subtext, 256, 120, 480);
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  signboardTextureCache.set(cacheKey, registerSharedTexture(texture));
+  const texture = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
+  signboardTextureCache.set(cacheKey, texture);
   return texture;
 }
 
-export function createWideBannerTexture(text: string, subtext: string, bgColor: string): THREE.CanvasTexture {
+export function createWideBannerTexture(text: string, subtext: string, bgColor: string): THREE.Texture {
   const cacheKey = `WIDE::${text}::${subtext}::${bgColor}`;
   const existing = signboardTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d')!;
-  ctx.scale(0.5, 0.5);
+  const w = IS_MOBILE_VIEWPORT ? 512 : 768;
+  const h = IS_MOBILE_VIEWPORT ? 48 : 64;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 1536, 0, 0, h / 128, 0, 0);
 
   const grad = ctx.createLinearGradient(0, 0, 1536, 0);
   grad.addColorStop(0, bgColor);
@@ -230,9 +325,8 @@ export function createWideBannerTexture(text: string, subtext: string, bgColor: 
   ctx.font = '700 26px sans-serif';
   ctx.fillText(subtext, 768, 94, 1380);
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  signboardTextureCache.set(cacheKey, registerSharedTexture(texture));
+  const texture = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
+  signboardTextureCache.set(cacheKey, texture);
   return texture;
 }
 
@@ -241,15 +335,15 @@ export function createBusStopSignTexture(
   nextStopLabel: string,
   stopUid?: string,
   isOppositeSide: boolean = false
-): THREE.CanvasTexture {
+): THREE.Texture {
   const cacheKey = `${stopName}::${nextStopLabel}::${stopUid || ''}::${isOppositeSide ? '1' : '0'}`;
   const existing = busStopSignTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
+  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 512, 0, 0, h / 256, 0, 0);
 
   // Lagos Yellow Header with Stop UID & Corridor Direction
   ctx.fillStyle = '#facc15';
@@ -298,19 +392,15 @@ export function createBusStopSignTexture(
     480
   );
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  busStopSignTextureCache.set(cacheKey, registerSharedTexture(texture));
+  const texture = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
+  busStopSignTextureCache.set(cacheKey, texture);
   return texture;
 }
 
-export function createDashboardClusterTexture(): THREE.CanvasTexture {
+export function createDashboardClusterTexture(): THREE.Texture {
   if (cachedDashboardTex) return cachedDashboardTex;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
+  const { canvas, ctx } = getScratchCanvas(512, 256);
 
   // Dark textured dashboard background
   ctx.fillStyle = '#090d16';
@@ -444,18 +534,14 @@ export function createDashboardClusterTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#38bdf8';
   ctx.fillText('BEAM', 325, 36);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  cachedDashboardTex = registerSharedTexture(tex);
-  return tex;
+  cachedDashboardTex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: false }));
+  return cachedDashboardTex;
 }
 
-export function createNairaNoteTexture(): THREE.CanvasTexture {
+export function createNairaNoteTexture(): THREE.Texture {
   if (cachedNairaTex) return cachedNairaTex;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
+  const { canvas, ctx } = getScratchCanvas(256, 128);
 
   // Crisp Central Bank of Nigeria ₦1000 note gradient
   const grad = ctx.createLinearGradient(0, 0, 256, 128);
@@ -488,23 +574,22 @@ export function createNairaNoteTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#e2e8f0';
   ctx.fillRect(80, 6, 14, 116);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  cachedNairaTex = registerSharedTexture(tex);
-  return tex;
+  cachedNairaTex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: false }));
+  return cachedNairaTex;
 }
 
 export function createBankCorporateTexture(
   bankName: string = 'EKO ZENITH BANK',
   subText: string = 'COMMERCIAL BANKING • BULK CASH • DUAL TELLER'
-): THREE.CanvasTexture {
+): THREE.Texture {
   const cacheKey = `${bankName}::${subText}`;
   const existing = bankSignTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 120 : 192;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 512, 0, 0, h / 192, 0, 0);
 
   // Deep corporate navy blue gradient
   const grad = ctx.createLinearGradient(0, 0, 512, 192);
@@ -540,16 +625,16 @@ export function createBankCorporateTexture(
   ctx.font = '600 14px sans-serif';
   ctx.fillText('WALK-IN TELLER WITHDRAWAL (>₦100,000) • SAFE & SECURE', 256, 150);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  bankSignTextureCache.set(cacheKey, registerSharedTexture(tex));
+  const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: false }));
+  bankSignTextureCache.set(cacheKey, tex);
   return tex;
 }
 
-export function createBankQueueDisplayTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 384;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
+export function createBankQueueDisplayTexture(): THREE.Texture {
+  const w = IS_MOBILE_VIEWPORT ? 256 : 384;
+  const h = IS_MOBILE_VIEWPORT ? 86 : 128;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 384, 0, 0, h / 128, 0, 0);
 
   // Dark LED display panel
   ctx.fillStyle = '#05070c';
@@ -573,17 +658,17 @@ export function createBankQueueDisplayTexture(): THREE.CanvasTexture {
   ctx.font = '11px sans-serif';
   ctx.fillText('PLEASE WAIT FOR CHIME BEFORE APPROACHING TELLER', 192, 112);
 
-  return new THREE.CanvasTexture(canvas);
+  return finalizeCanvasToTexture(canvas, ctx, { srgb: false });
 }
 
 export function createPosUmbrellaSignTexture(
   agentName: string = 'AUNTY BUKKY',
   themeColor: string = '#16a34a'
-): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 384;
-  canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+): THREE.Texture {
+  const w = IS_MOBILE_VIEWPORT ? 256 : 384;
+  const h = IS_MOBILE_VIEWPORT ? 128 : 192;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 384, 0, 0, h / 192, 0, 0);
 
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, 384, 192);
@@ -614,17 +699,17 @@ export function createPosUmbrellaSignTexture(
   ctx.lineWidth = 6;
   ctx.strokeRect(3, 3, 378, 186);
 
-  return new THREE.CanvasTexture(canvas);
+  return finalizeCanvasToTexture(canvas, ctx, { srgb: false });
 }
 
 export function createCustomCarShopTexture(
   shopName: string = 'ALABA CUSTOM DANFO & SPRAY',
   subText: string = 'PAINT • BODY KITS • ARTWORK • HORNS'
-): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+): THREE.Texture {
+  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 120 : 192;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 512, 0, 0, h / 192, 0, 0);
 
   const grad = ctx.createLinearGradient(0, 0, 512, 192);
   grad.addColorStop(0, '#78350f');
@@ -656,21 +741,21 @@ export function createCustomCarShopTexture(
   ctx.font = '700 14px sans-serif';
   ctx.fillText(subText, 256, 148);
 
-  return new THREE.CanvasTexture(canvas);
+  return finalizeCanvasToTexture(canvas, ctx, { srgb: false });
 }
 
 export function createPoliceLastmaSignTexture(
   stationTitle: string = 'NIGERIA POLICE FORCE & LASTMA JOINT ENFORCEMENT COMMAND',
   subText: string = 'ZONE 2 AREA HEADQUARTERS • TRAFFIC COMPLIANCE & IMPOUND YARD'
-): THREE.CanvasTexture {
+): THREE.Texture {
   const key = `policeLastma:${stationTitle}:${subText}`;
   const cached = policeLastmaSignTextureCache.get(key);
   if (cached) return cached;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 120 : 192;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 512, 0, 0, h / 192, 0, 0);
 
   // Left half police dark navy blue, Right half LASTMA wine / burgundy
   const grad = ctx.createLinearGradient(0, 0, 512, 0);
@@ -711,9 +796,7 @@ export function createPoliceLastmaSignTexture(
   ctx.font = '800 11px sans-serif';
   ctx.fillText('ONE-WAY & OBSTRUCTION OFFENDERS WILL BE TOWED • FINES ENFORCED', 256, 172);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  registerSharedTexture(tex);
+  const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
   policeLastmaSignTextureCache.set(key, tex);
   return tex;
 }
@@ -724,15 +807,15 @@ export function createHighwayGantrySignTexture(
   rightDest: string = 'AIRPORT RD / IKEJA ALONG',
   footerText: string = '🚦 MAINTAIN 50 KM/H SPEED LIMIT • COMPLY WITH TRAFFIC SIGNALS',
   subtitleText: string = 'LAGOS EXPRESSWAY CORRIDOR • FED. MINISTRY OF WORKS'
-): THREE.CanvasTexture {
+): THREE.Texture {
   const cacheKey = `${mainDest}::${leftDest}::${rightDest}::${footerText}::${subtitleText}`;
   const existing = highwayGantryTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 280;
-  const ctx = canvas.getContext('2d')!;
+  const w = IS_MOBILE_VIEWPORT ? 640 : 1024;
+  const h = IS_MOBILE_VIEWPORT ? 175 : 280;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 1024, 0, 0, h / 280, 0, 0);
 
   // Authentic Federal Ministry of Works / Lagos State Highway Green
   const bgGrad = ctx.createLinearGradient(0, 0, 0, 280);
@@ -802,23 +885,21 @@ export function createHighwayGantrySignTexture(
   ctx.textAlign = 'center';
   ctx.fillText(footerText, 512, 241, 968);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  registerSharedTexture(tex);
+  const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
   highwayGantryTextureCache.set(cacheKey, tex);
   return tex;
 }
 
 export function createRoundaboutSignTexture(
   name: string = 'MARYLAND INDEPENDENCE ROUNDABOUT'
-): THREE.CanvasTexture {
+): THREE.Texture {
   const existing = roundaboutSignTextureCache.get(name);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
+  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 512, 0, 0, h / 256, 0, 0);
 
   // Blue traffic circle background
   ctx.fillStyle = '#1d4ed8';
@@ -855,20 +936,17 @@ export function createRoundaboutSignTexture(
   ctx.font = 'bold 16px sans-serif';
   ctx.fillText('YIELD TO TRAFFIC ON ROUNDABOUT RING', 256, 220);
 
-  const rawTex = new THREE.CanvasTexture(canvas);
-  rawTex.colorSpace = THREE.SRGBColorSpace;
-  const tex = registerSharedTexture(rawTex);
+  const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
   roundaboutSignTextureCache.set(name, tex);
   return tex;
 }
 
-export function createHardwoodFloorTexture(): THREE.CanvasTexture {
+export function createHardwoodFloorTexture(): THREE.Texture {
   if (cachedHardwoodFloorTex) return cachedHardwoodFloorTex;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
+  const size = IS_MOBILE_VIEWPORT ? 256 : 512;
+  const { canvas, ctx } = getScratchCanvas(size, size);
+  ctx.setTransform(size / 512, 0, 0, size / 512, 0, 0);
 
   ctx.fillStyle = '#8b5a2b';
   ctx.fillRect(0, 0, 512, 512);
@@ -903,23 +981,23 @@ export function createHardwoodFloorTexture(): THREE.CanvasTexture {
     }
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3.5, 4.5);
-  cachedHardwoodFloorTex = registerSharedTexture(tex);
+  cachedHardwoodFloorTex = registerSharedTexture(
+    finalizeCanvasToTexture(canvas, ctx, {
+      srgb: true,
+      wrapRepeat: true,
+      repeatX: 3.5,
+      repeatY: 4.5,
+    })
+  );
   return cachedHardwoodFloorTex;
 }
 
-export function createBoutiqueRugTexture(): THREE.CanvasTexture {
+export function createBoutiqueRugTexture(): THREE.Texture {
   if (cachedBoutiqueRugTex) return cachedBoutiqueRugTex;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, 512, 512);
+  const size = IS_MOBILE_VIEWPORT ? 256 : 512;
+  const { canvas, ctx } = getScratchCanvas(size, size);
+  ctx.setTransform(size / 512, 0, 0, size / 512, 0, 0);
 
   // Outer mint/emerald rim
   ctx.beginPath();
@@ -950,25 +1028,22 @@ export function createBoutiqueRugTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#facc15';
   ctx.fill();
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  cachedBoutiqueRugTex = registerSharedTexture(tex);
+  cachedBoutiqueRugTex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
   return cachedBoutiqueRugTex;
 }
 
 export function createBoutiqueSignTexture(
   title: string = 'EKO DRIP BOUTIQUE',
   sub: string = 'LAGOS STREETWEAR • SUITS • AGBADA'
-): THREE.CanvasTexture {
+): THREE.Texture {
   const key = `${title}|${sub}`;
   const existing = boutiqueSignTextureCache.get(key);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.scale(0.5, 0.5);
+  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 80 : 128;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 1024, 0, 0, h / 256, 0, 0);
 
   const grad = ctx.createLinearGradient(0, 0, 1024, 0);
   grad.addColorStop(0, '#09090b');
@@ -990,28 +1065,25 @@ export function createBoutiqueSignTexture(
   ctx.font = 'bold 28px monospace';
   ctx.fillText(sub, 512, 188);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  registerSharedTexture(tex);
+  const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
   boutiqueSignTextureCache.set(key, tex);
   return tex;
 }
 
-const loungeSignTextureCache = new Map<string, THREE.CanvasTexture>();
+const loungeSignTextureCache = new Map<string, THREE.Texture>();
 
 export function createLoungeSignTexture(
   title: string = "EKO PALM WINE & CHILL LOUNGE",
   sub: string = 'FRESH PALM WINE • ICE COLD BEER • PEPPER SOUP'
-): THREE.CanvasTexture {
+): THREE.Texture {
   const key = `${title}|${sub}`;
   const existing = loungeSignTextureCache.get(key);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.scale(0.5, 0.5);
+  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 80 : 128;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 1024, 0, 0, h / 256, 0, 0);
 
   const grad = ctx.createLinearGradient(0, 0, 1024, 0);
   grad.addColorStop(0, '#1c1008');
@@ -1037,22 +1109,20 @@ export function createLoungeSignTexture(
   ctx.font = 'bold 26px monospace';
   ctx.fillText(sub, 512, 186, 960);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  registerSharedTexture(tex);
+  const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
   loungeSignTextureCache.set(key, tex);
   return tex;
 }
 
-let cachedMobileWcTex: THREE.CanvasTexture | null = null;
+let cachedMobileWcTex: THREE.Texture | null = null;
 
-export function createMobileToiletSignTexture(): THREE.CanvasTexture {
+export function createMobileToiletSignTexture(): THREE.Texture {
   if (cachedMobileWcTex) return cachedMobileWcTex;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
+  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 120 : 192;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 512, 0, 0, h / 192, 0, 0);
 
   ctx.fillStyle = '#0369a1';
   ctx.fillRect(0, 0, 512, 192);
@@ -1070,26 +1140,24 @@ export function createMobileToiletSignTexture(): THREE.CanvasTexture {
   ctx.font = 'bold 26px monospace';
   ctx.fillText('CLEAN & FRESH · ₦100 USE', 256, 146, 480);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  cachedMobileWcTex = registerSharedTexture(tex);
+  cachedMobileWcTex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
   return cachedMobileWcTex;
 }
 
-const licensePlateTextureCache = new Map<string, THREE.CanvasTexture>();
+const licensePlateTextureCache = new Map<string, THREE.Texture>();
 
 export function createLicensePlateTexture(
   plateText: string = 'KTU-419XY',
   variant: 'COMMERCIAL' | 'PRIVATE' | 'POLICE' | 'ARMY' = 'COMMERCIAL'
-): THREE.CanvasTexture {
+): THREE.Texture {
   const key = `${plateText}::${variant}`;
   const existing = licensePlateTextureCache.get(key);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 96;
-  const ctx = canvas.getContext('2d')!;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 256;
+  const h = IS_MOBILE_VIEWPORT ? 72 : 96;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 256, 0, 0, h / 96, 0, 0);
 
   const bgHex =
     variant === 'COMMERCIAL'
@@ -1137,28 +1205,25 @@ export function createLicensePlateTexture(
   ctx.arc(238, 48, 3.5, 0, Math.PI * 2);
   ctx.fill();
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  registerSharedTexture(tex);
+  const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
   licensePlateTextureCache.set(key, tex);
   return tex;
 }
 
-const airportSignTextureCache = new Map<string, THREE.CanvasTexture>();
+const airportSignTextureCache = new Map<string, THREE.Texture>();
 
 export function createAirportGantrySignTexture(
   title: string = 'MURTALA MUHAMMED INT’L AIRPORT (MMIA)',
   sub: string = 'IKEJA TERMINALS • DEPARTURES & ARRIVALS'
-): THREE.CanvasTexture {
+): THREE.Texture {
   const key = `${title}::${sub}`;
   const existing = airportSignTextureCache.get(key);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.scale(0.5, 0.5);
+  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 80 : 128;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 1024, 0, 0, h / 256, 0, 0);
 
   const grad = ctx.createLinearGradient(0, 0, 1024, 0);
   grad.addColorStop(0, '#0c4a6e');
@@ -1187,22 +1252,19 @@ export function createAirportGantrySignTexture(
   ctx.font = '900 22px sans-serif';
   ctx.fillText('RIGHT EXIT ➔ AIRPORT SPUR BOULEVARD (1645M) • MAX SPEED 40 KM/H', 512, 219, 960);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  registerSharedTexture(tex);
+  const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
   airportSignTextureCache.set(key, tex);
   return tex;
 }
 
-let cachedLagoonWaterTex: THREE.CanvasTexture | null = null;
+let cachedLagoonWaterTex: THREE.Texture | null = null;
 
-export function createLagoonWaterTexture(): THREE.CanvasTexture {
+export function createLagoonWaterTexture(): THREE.Texture {
   if (cachedLagoonWaterTex) return cachedLagoonWaterTex;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
+  const size = IS_MOBILE_VIEWPORT ? 256 : 512;
+  const { canvas, ctx } = getScratchCanvas(size, size);
+  ctx.setTransform(size / 512, 0, 0, size / 512, 0, 0);
 
   const grad = ctx.createLinearGradient(0, 0, 512, 512);
   grad.addColorStop(0, '#041c2c');
@@ -1226,26 +1288,26 @@ export function createLagoonWaterTexture(): THREE.CanvasTexture {
     ctx.fillRect(x, y, w, 3);
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(18, 125);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  registerSharedTexture(tex);
-  cachedLagoonWaterTex = tex;
-  return tex;
+  cachedLagoonWaterTex = registerSharedTexture(
+    finalizeCanvasToTexture(canvas, ctx, {
+      srgb: true,
+      wrapRepeat: true,
+      repeatX: 18,
+      repeatY: 125,
+    })
+  );
+  return cachedLagoonWaterTex;
 }
 
-const speedSignTextureCache = new Map<string, THREE.CanvasTexture>();
+const speedSignTextureCache = new Map<string, THREE.Texture>();
 
-export function createSpeedLimitSignTexture(limitText: string = '80'): THREE.CanvasTexture {
+export function createSpeedLimitSignTexture(limitText: string = '80'): THREE.Texture {
   const existing = speedSignTextureCache.get(limitText);
   if (existing) return existing;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
+  const size = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const { canvas, ctx } = getScratchCanvas(size, size);
+  ctx.setTransform(size / 256, 0, 0, size / 256, 0, 0);
 
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, 256, 256);
@@ -1263,9 +1325,7 @@ export function createSpeedLimitSignTexture(limitText: string = '80'): THREE.Can
   ctx.font = 'bold 28px sans-serif';
   ctx.fillText('KM/H', 128, 186);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  registerSharedTexture(tex);
+  const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
   speedSignTextureCache.set(limitText, tex);
   return tex;
 }
