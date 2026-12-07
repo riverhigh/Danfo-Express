@@ -1200,6 +1200,23 @@ async function startServer() {
   let viteServer: { close: () => Promise<void> } | null = null;
 
   if (isDev) {
+    // Prevent stale HTML / Service Worker caching and never return 200 text/html for missing hashed /assets/* chunks
+    app.use((req, res, next) => {
+      if (req.path === '/' || req.path === '/index.html' || req.path === '/sw.js') {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      }
+      if (
+        req.path.startsWith('/assets/') &&
+        !fs.existsSync(path.join(import.meta.dirname, 'public', req.path))
+      ) {
+        res.status(404).type('text/plain').send('Asset not found');
+        return;
+      }
+      next();
+    });
+
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false, watch: null },
@@ -1223,7 +1240,70 @@ async function startServer() {
         next();
       }
     });
-    app.use(vite.middlewares);
+    app.use((req, res, next) => {
+      const originalEnd = res.end.bind(res);
+      const isHtmlAccept = (req.headers.accept || '').includes('text/html');
+      const isNonHtmlAsset = /\.(?:js|mjs|cjs|css|map|wasm|glb|gltf|png|jpg|jpeg|svg|webp|ico|webmanifest)$/i.test(req.path);
+      if (isNonHtmlAsset && !req.path.startsWith('/src/') && !req.path.startsWith('/node_modules/') && !req.path.startsWith('/@')) {
+        (res as any).__rejectHtmlFallback = true;
+      }
+      if (!isNonHtmlAsset && isHtmlAccept) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      }
+      if ((res as any).__rejectHtmlFallback) {
+        const setHeaderOrig = res.setHeader.bind(res);
+        const writeHeadOrig = res.writeHead.bind(res);
+        res.setHeader = ((name: string, value: any) => {
+          if (
+            String(name).toLowerCase() === 'content-type' &&
+            String(value).toLowerCase().includes('text/html') &&
+            res.statusCode < 400
+          ) {
+            (res as any).__blockedHtmlFallback = true;
+            res.statusCode = 404;
+            return setHeaderOrig('Content-Type', 'text/plain; charset=utf-8');
+          }
+          return setHeaderOrig(name, value);
+        }) as any;
+        res.writeHead = ((statusCode: number, statusMessage?: any, headers?: any) => {
+          const hdrs = typeof statusMessage === 'object' ? statusMessage : headers;
+          let isHtmlHeader = false;
+          if (hdrs) {
+            for (const [k, v] of Object.entries(hdrs)) {
+              if (k.toLowerCase() === 'content-type' && String(v).toLowerCase().includes('text/html')) {
+                isHtmlHeader = true;
+                hdrs[k] = 'text/plain; charset=utf-8';
+              }
+            }
+          }
+          if (isHtmlHeader && statusCode < 400) {
+            (res as any).__blockedHtmlFallback = true;
+            res.statusCode = 404;
+            return typeof statusMessage === 'object'
+              ? writeHeadOrig(404, hdrs)
+              : writeHeadOrig(404, 'Not Found', hdrs);
+          }
+          return typeof statusMessage === 'object'
+            ? writeHeadOrig(statusCode, statusMessage)
+            : writeHeadOrig(statusCode, statusMessage, headers);
+        }) as any;
+        res.end = ((chunk?: any, ...rest: any[]) => {
+          const textSample =
+            typeof chunk === 'string'
+              ? chunk.slice(0, 64).toLowerCase()
+              : Buffer.isBuffer(chunk)
+              ? chunk.subarray(0, 64).toString('utf8').toLowerCase()
+              : '';
+          if ((res as any).__blockedHtmlFallback || (textSample.includes('<!doctype html') || textSample.includes('<html'))) {
+            if (res.statusCode < 400) res.statusCode = 404;
+            setHeaderOrig('Content-Type', 'text/plain; charset=utf-8');
+            return originalEnd('Asset not found');
+          }
+          return originalEnd(chunk, ...rest);
+        }) as any;
+      }
+      vite.middlewares(req, res, next);
+    });
   } else {
     app.use(
       express.static(distDir, {

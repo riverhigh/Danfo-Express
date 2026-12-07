@@ -32,11 +32,41 @@
       }
     </style>
     <script>
+      function lagosHardResetAndReload() {
+        var tasks = [];
+        if ('serviceWorker' in navigator) {
+          try {
+            tasks.push(
+              navigator.serviceWorker.getRegistrations().then(function(registrations) {
+                return Promise.all(registrations.map(function(r) { return r.unregister().catch(function() {}); }));
+              }).catch(function() {})
+            );
+          } catch (e) {}
+        }
+        if ('caches' in window) {
+          try {
+            tasks.push(
+              caches.keys().then(function(keys) {
+                return Promise.all(keys.map(function(key) { return caches.delete(key).catch(function() {}); }));
+              }).catch(function() {})
+            );
+          } catch (e) {}
+        }
+        Promise.all(tasks).finally(function() {
+          try {
+            var u = new URL(window.location.href);
+            u.searchParams.set('_reload', String(Date.now()));
+            window.location.replace(u.toString());
+          } catch (err) {
+            window.location.reload();
+          }
+        });
+      }
       if ('serviceWorker' in navigator) {
         try {
           navigator.serviceWorker.getRegistrations().then(function(registrations) {
-            for(let registration of registrations) {
-              registration.unregister().catch(function() {});
+            for (var i = 0; i < registrations.length; i++) {
+              registrations[i].unregister().catch(function() {});
             }
           }).catch(function() {});
         } catch (e) {}
@@ -49,14 +79,41 @@
         } catch (e) {}
       }
       window.addEventListener('error', function(e) {
-        console.error('Lagos Express Runtime Error:', e.error || e.message);
+        var msg = String((e && e.error && e.error.message) || (e && e.message) || '');
+        console.error('Lagos Express Runtime Error:', (e && e.error) || msg);
+        if (
+          msg.indexOf('MIME type') !== -1 ||
+          msg.indexOf('Importing a module script failed') !== -1 ||
+          msg.indexOf('dynamically imported module') !== -1
+        ) {
+          try {
+            if (!sessionStorage.getItem('lagos_chunk_reload_once')) {
+              sessionStorage.setItem('lagos_chunk_reload_once', '1');
+              lagosHardResetAndReload();
+              return;
+            }
+          } catch (err) {}
+        }
         var root = document.getElementById('root');
         if (root && root.childElementCount === 0) {
-          root.innerHTML = '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#0c0a09;color:#f5f5f4;font-family:sans-serif;text-align:center"><h2 style="color:#facc15;margin-bottom:8px">Lagos Express failed to start</h2><p style="color:#a8a29e;font-size:14px;max-width:420px;margin-bottom:16px">' + String((e.error && e.error.message) || e.message || 'Initialization error') + '</p><button onclick="location.reload()" style="padding:10px 18px;border:none;border-radius:10px;background:#facc15;color:#0c0a09;font-weight:700;cursor:pointer">Reload App</button></div>';
+          root.innerHTML = '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#0c0a09;color:#f5f5f4;font-family:sans-serif;text-align:center"><h2 style="color:#facc15;margin-bottom:8px">Lagos Express failed to start</h2><p style="color:#a8a29e;font-size:14px;max-width:420px;margin-bottom:16px">' + (msg || 'Initialization error') + '</p><button onclick="lagosHardResetAndReload()" style="padding:10px 18px;border:none;border-radius:10px;background:#facc15;color:#0c0a09;font-weight:700;cursor:pointer">Reload App</button></div>';
         }
       });
       window.addEventListener('unhandledrejection', function(e) {
-        console.warn('Lagos Express Unhandled Rejection:', e.reason);
+        var reasonMsg = String((e && e.reason && e.reason.message) || (e && e.reason) || '');
+        console.warn('Lagos Express Unhandled Rejection:', e && e.reason);
+        if (
+          reasonMsg.indexOf('MIME type') !== -1 ||
+          reasonMsg.indexOf('Importing a module script failed') !== -1 ||
+          reasonMsg.indexOf('dynamically imported module') !== -1
+        ) {
+          try {
+            if (!sessionStorage.getItem('lagos_chunk_reload_once')) {
+              sessionStorage.setItem('lagos_chunk_reload_once', '1');
+              lagosHardResetAndReload();
+            }
+          } catch (err) {}
+        }
       });
     </script>
 </head>

@@ -73,6 +73,27 @@ import {
   NAHCO_EXPORT_TERMINAL,
 } from '../economyData';
 import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number
+) {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, width, height, radius);
+    return;
+  }
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + width, y, x + width, y + height, r);
+  ctx.arcTo(x + width, y + height, x, y + height, r);
+  ctx.arcTo(x, y + height, x, y, r);
+  ctx.arcTo(x, y, x + width, y, r);
+  ctx.closePath();
+}
 import {
   SMALL_STREET_DISTRICTS,
   SMALL_STREET_SHOP_SPOTS,
@@ -7987,9 +8008,75 @@ export class ThreeDrivingEngine {
    * Player spawns parked in Departure Bay 02 (-19.5, 0) and drives forward + steers LEFT
    * through the Motor Park Exit Gate onto the main expressway!
    */
+  private sharedParkPalette: {
+    tarmacMat: THREE.MeshStandardMaterial;
+    apronMat: THREE.MeshStandardMaterial;
+    lineMat: THREE.MeshBasicMaterial;
+    greenGlowMat: THREE.MeshBasicMaterial;
+    pillarMat: THREE.MeshStandardMaterial;
+    trimMat: THREE.MeshStandardMaterial;
+    shedRoofMat: THREE.MeshStandardMaterial;
+    terminalMat: THREE.MeshStandardMaterial;
+    platformMat: THREE.MeshStandardMaterial;
+    bollardMat: THREE.MeshStandardMaterial;
+    canopyMat: THREE.MeshStandardMaterial;
+    ledMat: THREE.MeshBasicMaterial;
+    colMat: THREE.MeshStandardMaterial;
+    benchMat: THREE.MeshStandardMaterial;
+    crateMat: THREE.MeshStandardMaterial;
+    wallMat: THREE.MeshStandardMaterial;
+    tarmacGeo: THREE.BoxGeometry;
+    apronGeo: THREE.PlaneGeometry;
+    bayLineGeo: THREE.PlaneGeometry;
+    sideStripeGeo: THREE.PlaneGeometry;
+    chevGeo: THREE.ConeGeometry;
+    pColGeo: THREE.BoxGeometry;
+    pBaseGeo: THREE.BoxGeometry;
+    bollardGeo: THREE.CylinderGeometry;
+    bollardBandGeo: THREE.CylinderGeometry;
+    benchGeo: THREE.BoxGeometry;
+    crateGeo: THREE.BoxGeometry;
+  } | null = null;
+
+  private getSharedParkPalette() {
+    if (!this.sharedParkPalette) {
+      this.sharedParkPalette = {
+        tarmacMat: new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.88, metalness: 0.05 }),
+        apronMat: new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.85 }),
+        lineMat: new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+        greenGlowMat: new THREE.MeshBasicMaterial({ color: 0x22c55e }),
+        pillarMat: new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.4, metalness: 0.3 }),
+        trimMat: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 }),
+        shedRoofMat: new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 }),
+        terminalMat: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 }),
+        platformMat: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 }),
+        bollardMat: new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 }),
+        canopyMat: new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.3 }),
+        ledMat: new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+        colMat: new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 }),
+        benchMat: new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 }),
+        crateMat: new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 }),
+        wallMat: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 }),
+        tarmacGeo: new THREE.BoxGeometry(22, 0.06, 85),
+        apronGeo: new THREE.PlaneGeometry(6.5, 42),
+        bayLineGeo: new THREE.PlaneGeometry(5.5, 0.2),
+        sideStripeGeo: new THREE.PlaneGeometry(0.22, 7.5),
+        chevGeo: new THREE.ConeGeometry(0.75, 1.8, 3),
+        pColGeo: new THREE.BoxGeometry(0.8, 6.2, 0.8),
+        pBaseGeo: new THREE.BoxGeometry(1.1, 1.2, 1.1),
+        bollardGeo: new THREE.CylinderGeometry(0.08, 0.08, 0.9, 8),
+        bollardBandGeo: new THREE.CylinderGeometry(0.085, 0.085, 0.16, 8),
+        benchGeo: new THREE.BoxGeometry(0.65, 0.45, 2.6),
+        crateGeo: new THREE.BoxGeometry(0.55, 0.5, 0.75),
+      };
+    }
+    return this.sharedParkPalette;
+  }
+
   private buildSingleBusPark(parkCfg: MotorParkLocation) {
     const park = new THREE.Group();
     park.position.set(0, 0, 0);
+    const pal = this.getSharedParkPalette();
 
     const sideSign = parkCfg.side === 'RIGHT' ? -1 : 1;
     const dirSign = parkCfg.exitDir;
@@ -8005,24 +8092,19 @@ export class ThreeDrivingEngine {
     const isOriginPark = parkCfg.id === 'ikeja-central';
 
     // 1. Concrete Tarmac Yard
-    const tarmacMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.88, metalness: 0.05 });
-    const tarmac = new THREE.Mesh(new THREE.BoxGeometry(22, 0.06, 85), tarmacMat);
+    const tarmac = new THREE.Mesh(pal.tarmacGeo, pal.tarmacMat);
     tarmac.position.set(toWorldX(-24.5), 0.03, toWorldZ(12));
     park.add(tarmac);
 
     // Smooth Asphalt Driveway Merge Apron connecting Park to Expressway
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 42), new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.85 }));
+    const apron = new THREE.Mesh(pal.apronGeo, pal.apronMat);
     apron.rotation.x = -Math.PI / 2;
     apron.position.set(toWorldX(-14.5), 0.02, toWorldZ(22));
     park.add(apron);
 
     // 2. Yellow Painted Parking Bays & Departure Lane Striping
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    const greenGlowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-
-    // Parking bay dividers
     [-14, -4, 6, 16].forEach((bz) => {
-      const bayLine = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.2), lineMat);
+      const bayLine = new THREE.Mesh(pal.bayLineGeo, pal.lineMat);
       bayLine.rotation.x = -Math.PI / 2;
       bayLine.position.set(toWorldX(-26.0), 0.07, toWorldZ(bz));
       park.add(bayLine);
@@ -8030,7 +8112,7 @@ export class ThreeDrivingEngine {
 
     // Player Starting Bay Frame (Bay 02 centered at lx = -20.4, lz = 0, clear of platform & sign)
     [-22.1, -18.7].forEach((bx) => {
-      const sideStripe = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 7.5), greenGlowMat);
+      const sideStripe = new THREE.Mesh(pal.sideStripeGeo, pal.greenGlowMat);
       sideStripe.rotation.x = -Math.PI / 2;
       sideStripe.position.set(toWorldX(bx), 0.07, toWorldZ(0));
       park.add(sideStripe);
@@ -8053,8 +8135,8 @@ export class ThreeDrivingEngine {
       const dz = toWorldZ(nextPt[1]) - wz;
       const rotY = Math.atan2(dx, dz);
       const chev = new THREE.Mesh(
-        new THREE.ConeGeometry(0.75, 1.8, 3),
-        new THREE.MeshBasicMaterial({ color: idx % 2 === 0 ? 0xfacc15 : 0x4ade80 })
+        pal.chevGeo,
+        idx % 2 === 0 ? pal.lineMat : pal.greenGlowMat
       );
       chev.rotation.x = Math.PI / 2;
       chev.rotation.z = -rotY;
@@ -8063,13 +8145,11 @@ export class ThreeDrivingEngine {
     });
 
     // 3. Grand Motor Park Exit Archway Gate (at driveway exit lx = -15.2, lz = 14..36)
-    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.4, metalness: 0.3 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 });
     [14, 36].forEach((gz) => {
-      const pCol = new THREE.Mesh(new THREE.BoxGeometry(0.8, 6.2, 0.8), pillarMat);
+      const pCol = new THREE.Mesh(pal.pColGeo, pal.pillarMat);
       pCol.position.set(toWorldX(-15.2), 3.1, toWorldZ(gz));
       park.add(pCol);
-      const pBase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.2, 1.1), trimMat);
+      const pBase = new THREE.Mesh(pal.pBaseGeo, pal.trimMat);
       pBase.position.set(toWorldX(-15.2), 0.6, toWorldZ(gz));
       park.add(pBase);
     });
@@ -8099,30 +8179,32 @@ export class ThreeDrivingEngine {
     );
     frontExitBoard.position.set(toWorldX(-19.4), 4.8, toWorldZ(36));
     park.add(frontExitBoard);
-    const frontLeftPost = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 4.8), pillarMat);
+    const frontLeftPost = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 4.8), pal.pillarMat);
     frontLeftPost.position.set(toWorldX(-23.4), 2.4, toWorldZ(36));
     park.add(frontLeftPost);
 
-    // 4. Parked Fellow Danfo Buses & Keke Napep in Adjacent Terminal Bays
+    // 4. Parked Fellow Danfo Buses & Keke Napep in Adjacent Terminal Bays (lighter count for satellite hubs to save mobile GPU memory)
     const parkedDanfo1 = this.createProceduralDanfo(0xfacc15, 'GOD DEY');
     parkedDanfo1.position.set(toWorldX(-25.5), 0.06, toWorldZ(-9));
     parkedDanfo1.rotation.y = parkedRotY(0.25);
     park.add(parkedDanfo1);
 
-    const parkedDanfo2 = this.createProceduralDanfo(0xf59e0b, 'NO KING AS GOD');
+    const parkedDanfo2 = this.createProceduralDanfo(0xf59e0b, parkCfg.shortName.toUpperCase());
     parkedDanfo2.position.set(toWorldX(-25.5), 0.06, toWorldZ(1));
     parkedDanfo2.rotation.y = parkedRotY(0.22);
     park.add(parkedDanfo2);
 
-    const parkedDanfo3 = this.createProceduralDanfo(0xeab308, parkCfg.shortName.toUpperCase());
-    parkedDanfo3.position.set(toWorldX(-25.5), 0.06, toWorldZ(11));
-    parkedDanfo3.rotation.y = parkedRotY(0.2);
-    park.add(parkedDanfo3);
+    if (isOriginPark) {
+      const parkedDanfo3 = this.createProceduralDanfo(0xeab308, 'OSHODI EXPRESS');
+      parkedDanfo3.position.set(toWorldX(-25.5), 0.06, toWorldZ(11));
+      parkedDanfo3.rotation.y = parkedRotY(0.2);
+      park.add(parkedDanfo3);
 
-    const parkedBehind = this.createProceduralDanfo(0xfacc15, 'LAGOS HUSTLER');
-    parkedBehind.position.set(toWorldX(-25.5), 0.06, toWorldZ(-18));
-    parkedBehind.rotation.y = parkedRotY(0.22);
-    park.add(parkedBehind);
+      const parkedBehind = this.createProceduralDanfo(0xfacc15, 'LAGOS HUSTLER');
+      parkedBehind.position.set(toWorldX(-25.5), 0.06, toWorldZ(-18));
+      parkedBehind.rotation.y = parkedRotY(0.22);
+      park.add(parkedBehind);
+    }
 
     const parkedKeke = this.createProceduralKeke('BLESSING');
     parkedKeke.position.set(toWorldX(-25.5), 0.06, toWorldZ(21));
@@ -8141,7 +8223,7 @@ export class ThreeDrivingEngine {
       if (dtCtx) {
         dtCtx.fillStyle = 'rgba(12, 10, 9, 0.9)';
         dtCtx.beginPath();
-        dtCtx.roundRect(6, 6, 408, 84, 16);
+        drawRoundedRect(dtCtx, 6, 6, 408, 84, 16);
         dtCtx.fill();
         dtCtx.lineWidth = 4;
         dtCtx.strokeStyle = '#facc15';
@@ -8169,14 +8251,14 @@ export class ThreeDrivingEngine {
     // 5. Motor Park Dispatch Shed, Union Ticket Booth & Waiting Shelter
     const shedRoof = new THREE.Mesh(
       new THREE.BoxGeometry(5.5, 0.35, 38),
-      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 })
+      pal.shedRoofMat
     );
     shedRoof.position.set(toWorldX(-30.8), 4.2, toWorldZ(2));
     park.add(shedRoof);
 
     const terminalBuilding = new THREE.Mesh(
       new THREE.BoxGeometry(4.5, 4.0, 36),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 })
+      pal.terminalMat
     );
     terminalBuilding.position.set(toWorldX(-32.5), 2.0, toWorldZ(2));
     park.add(terminalBuilding);
@@ -8194,25 +8276,20 @@ export class ThreeDrivingEngine {
     park.add(unionSign);
 
     // 6. Bus Stop & Passenger Boarding Platform (Bay 02)
-    const platformMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 });
-    const safetyYellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    const platform = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 22), platformMat);
+    const platform = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 22), pal.platformMat);
     platform.position.set(toWorldX(-16.3), 0.11, toWorldZ(-1));
     park.add(platform);
 
-    const platformSafetyEdge = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 22), safetyYellowMat);
+    const platformSafetyEdge = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 22), pal.lineMat);
     platformSafetyEdge.rotation.x = -Math.PI / 2;
     platformSafetyEdge.position.set(toWorldX(-17.28), 0.228, toWorldZ(-1));
     park.add(platformSafetyEdge);
 
     // Protective Steel Curb Bollards
-    const bollardGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.9, 10);
-    const bollardMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
-    const bollardBandMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     [-10.5, -6.5, -2.5, 1.5, 5.5, 9.2].forEach((bz) => {
-      const bollard = new THREE.Mesh(bollardGeo, bollardMat);
+      const bollard = new THREE.Mesh(pal.bollardGeo, pal.bollardMat);
       bollard.position.set(toWorldX(-17.2), 0.67, toWorldZ(bz));
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.16, 10), bollardBandMat);
+      const band = new THREE.Mesh(pal.bollardBandGeo, pal.lineMat);
       band.position.set(toWorldX(-17.2), 0.96, toWorldZ(bz));
       park.add(bollard, band);
     });
@@ -8220,29 +8297,28 @@ export class ThreeDrivingEngine {
     // Sleek Modern Departure Canopy over Bay 02
     const bayCanopy = new THREE.Mesh(
       new THREE.BoxGeometry(2.6, 0.16, 17),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.3 })
+      pal.canopyMat
     );
     bayCanopy.position.set(toWorldX(-16.1), 3.65, toWorldZ(-1));
     park.add(bayCanopy);
     const bayLedStrip = new THREE.Mesh(
       new THREE.BoxGeometry(0.18, 0.06, 16.4),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      pal.ledMat
     );
     bayLedStrip.position.set(toWorldX(-16.4), 3.55, toWorldZ(-1));
     park.add(bayLedStrip);
     [-8.5, -1, 6.5].forEach((pz) => {
       const col = new THREE.Mesh(
         new THREE.BoxGeometry(0.16, 3.55, 0.16),
-        new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 })
+        pal.colMat
       );
       col.position.set(toWorldX(-15.4), 1.85, toWorldZ(pz));
       park.add(col);
     });
 
     // Waiting Benches & Departure Sign
-    const benchMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
     [-6, 0, 6].forEach((bz) => {
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.45, 2.6), benchMat);
+      const bench = new THREE.Mesh(pal.benchGeo, pal.benchMat);
       bench.position.set(toWorldX(-15.8), 0.45, toWorldZ(bz));
       park.add(bench);
     });
@@ -8272,8 +8348,9 @@ export class ThreeDrivingEngine {
       { role: 'Elderly Commuter (Pa Johnson)', isWoman: false, outfitColor: 0x334155, pantsColor: 0x0f172a, x: -15.9, z: -8.6, rotY: 0.25 },
       { role: 'Youth Corp Member (Corper Bisi)', isWoman: true, outfitColor: 0x15803d, capColor: 0x15803d, hasBag: true, waving: true, x: -16.0, z: 3.9, rotY: -0.1 },
     ];
+    const parkCommuterSlice = isOriginPark ? startingCommuters : startingCommuters.slice(0, 5);
 
-    startingCommuters.forEach((c) => {
+    parkCommuterSlice.forEach((c) => {
       const commuter = this.createProceduralCommuter(c);
       commuter.position.set(toWorldX(c.x), 0.22, toWorldZ(c.z));
       commuter.rotation.y = commuterBaseYaw + c.rotY * dirSign * -sideSign;
@@ -8281,24 +8358,22 @@ export class ThreeDrivingEngine {
     });
 
     // Piles of passenger luggage & yam baskets behind platform bench line
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
     [-4.5, 2, 7.6].forEach((lz) => {
-      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.5, 0.75), crateMat);
+      const crate = new THREE.Mesh(pal.crateGeo, pal.crateMat);
       crate.position.set(toWorldX(-15.75), 0.47, toWorldZ(lz));
       park.add(crate);
     });
 
     // Perimeter low concrete wall at back & far end of park
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(20, 1.1, 0.6), wallMat);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(20, 1.1, 0.6), pal.wallMat);
     backWall.position.set(toWorldX(-24.5), 0.55, toWorldZ(-24));
     park.add(backWall);
 
-    const frontWall = new THREE.Mesh(new THREE.BoxGeometry(18, 1.1, 0.6), wallMat);
+    const frontWall = new THREE.Mesh(new THREE.BoxGeometry(18, 1.1, 0.6), pal.wallMat);
     frontWall.position.set(toWorldX(-24.5), 0.55, toWorldZ(46));
     park.add(frontWall);
 
-    const curbWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 34), wallMat);
+    const curbWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 34), pal.wallMat);
     curbWall.position.set(toWorldX(-15.1), 0.45, toWorldZ(-6.5));
     park.add(curbWall);
 
@@ -27886,7 +27961,7 @@ export class ThreeDrivingEngine {
       if (ctx) {
         ctx.fillStyle = 'rgba(12, 10, 9, 0.86)';
         ctx.beginPath();
-        ctx.roundRect(6, 6, 348, 76, 14);
+        drawRoundedRect(ctx, 6, 6, 348, 76, 14);
         ctx.fill();
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#10b981';
@@ -28258,7 +28333,7 @@ export class ThreeDrivingEngine {
 
     ctx.fillStyle = 'rgba(12, 10, 9, 0.85)';
     ctx.beginPath();
-    ctx.roundRect(6, 6, w - 12, h - 12, 16);
+    drawRoundedRect(ctx, 6, 6, w - 12, h - 12, 16);
     ctx.fill();
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#34d399';

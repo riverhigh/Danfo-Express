@@ -3,6 +3,47 @@ import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
 
+function forceCacheBustedReload(): void {
+  const tasks: Promise<unknown>[] = [];
+  try {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      tasks.push(
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => Promise.all(regs.map((r) => r.unregister().catch(() => false))))
+          .catch(() => {})
+      );
+    }
+    if (typeof caches !== 'undefined') {
+      tasks.push(
+        caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((k) => caches.delete(k).catch(() => false))))
+          .catch(() => {})
+      );
+    }
+  } catch {}
+
+  Promise.all(tasks).finally(() => {
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('_reload', String(Date.now()));
+      window.location.replace(nextUrl.toString());
+    } catch {
+      window.location.reload();
+    }
+  });
+}
+
+// Clean up temporary cache-buster param after successful boot
+try {
+  const curUrl = new URL(window.location.href);
+  if (curUrl.searchParams.has('_reload')) {
+    curUrl.searchParams.delete('_reload');
+    window.history.replaceState(null, '', curUrl.toString());
+  }
+} catch {}
+
 interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
@@ -31,13 +72,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, Error
       try {
         if (!sessionStorage.getItem('lagos_chunk_reload_once')) {
           sessionStorage.setItem('lagos_chunk_reload_once', '1');
-          if (typeof caches !== 'undefined') {
-            caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).finally(() => {
-              window.location.reload();
-            });
-          } else {
-            window.location.reload();
-          }
+          forceCacheBustedReload();
         }
       } catch {}
     }
@@ -46,14 +81,8 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, Error
   handleManualReload = () => {
     try {
       sessionStorage.removeItem('lagos_chunk_reload_once');
-      if (typeof caches !== 'undefined') {
-        caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).finally(() => {
-          window.location.reload();
-        });
-        return;
-      }
     } catch {}
-    window.location.reload();
+    forceCacheBustedReload();
   };
 
   render() {
