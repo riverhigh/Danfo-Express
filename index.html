@@ -41,6 +41,13 @@
           }).catch(function() {});
         } catch (e) {}
       }
+      if ('caches' in window) {
+        try {
+          caches.keys().then(function(keys) {
+            keys.forEach(function(key) { caches.delete(key).catch(function() {}); });
+          }).catch(function() {});
+        } catch (e) {}
+      }
       window.addEventListener('error', function(e) {
         console.error('Lagos Express Runtime Error:', e.error || e.message);
         var root = document.getElementById('root');

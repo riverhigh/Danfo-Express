@@ -1225,12 +1225,28 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          }
+        },
+      })
+    );
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/') || req.path.startsWith('/socket.io')) {
         next();
         return;
       }
+      if (
+        req.path.startsWith('/assets/') ||
+        /\.(?:js|mjs|cjs|css|map|json|wasm|glb|gltf|png|jpg|jpeg|svg|webp|ico|txt|webmanifest)$/i.test(req.path)
+      ) {
+        res.status(404).type('text/plain').send('Asset not found');
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

@@ -22,7 +22,39 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, Error
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     this.setState({ errorInfo });
     console.error('React Error Boundary caught:', error, errorInfo);
+    const msg = String(error?.message || error || '');
+    if (
+      msg.includes('MIME type') ||
+      msg.includes('dynamically imported module') ||
+      msg.includes('Importing a module script failed')
+    ) {
+      try {
+        if (!sessionStorage.getItem('lagos_chunk_reload_once')) {
+          sessionStorage.setItem('lagos_chunk_reload_once', '1');
+          if (typeof caches !== 'undefined') {
+            caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).finally(() => {
+              window.location.reload();
+            });
+          } else {
+            window.location.reload();
+          }
+        }
+      } catch {}
+    }
   }
+
+  handleManualReload = () => {
+    try {
+      sessionStorage.removeItem('lagos_chunk_reload_once');
+      if (typeof caches !== 'undefined') {
+        caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).finally(() => {
+          window.location.reload();
+        });
+        return;
+      }
+    } catch {}
+    window.location.reload();
+  };
 
   render() {
     if (this.state.hasError) {
@@ -31,7 +63,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, Error
           <h2 style={{ color: '#facc15' }}>Lagos Express encountered an error</h2>
           <button
             type="button"
-            onClick={() => window.location.reload()}
+            onClick={this.handleManualReload}
             style={{ marginTop: '12px', padding: '8px 16px', background: '#facc15', color: '#0c0a09', fontWeight: 700, border: 'none', borderRadius: '8px', cursor: 'pointer' }}
           >
             Reload Game

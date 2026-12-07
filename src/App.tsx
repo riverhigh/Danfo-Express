@@ -73,10 +73,7 @@ import { soundEngine } from './audio/soundEngine';
 import { howlerAudio } from './audio/howlerAudio';
 import { afrobeatRadio } from './audio/afrobeatRadio';
 import { useDanfoStore } from './game/store/useDanfoStore';
-import type { ShiftLedgerSummary } from './components/ThreeDrivingSimulator';
-const ThreeDrivingSimulator = React.lazy(() =>
-  import('./components/ThreeDrivingSimulator').then((m) => ({ default: m.ThreeDrivingSimulator }))
-);
+import { ThreeDrivingSimulator, type ShiftLedgerSummary } from './components/ThreeDrivingSimulator';
 import { MissionSelector } from './components/MissionSelector';
 import { PhoneModal } from './components/PhoneModal';
 import { InventoryModal } from './components/InventoryModal';
@@ -6308,18 +6305,6 @@ export default function App() {
 
         {/* 3D DRIVING SIMULATOR ACTIVE VIEW (Stays mounted & pauses cleanly behind 2D Bank/Home/Modals!) */}
         {gameState.screen === 'SHIFT_ACTIVE' && (
-          <React.Suspense
-            fallback={
-              <div className="fixed inset-0 z-50 bg-stone-950 flex flex-col items-center justify-center text-stone-100">
-                <div className="w-12 h-12 rounded-2xl bg-yellow-400 text-stone-950 font-black text-xl flex items-center justify-center animate-pulse">
-                  LE
-                </div>
-                <p className="mt-4 text-sm font-black uppercase tracking-widest text-yellow-400">
-                  Loading Lagos 3D Corridor...
-                </p>
-              </div>
-            }
-          >
           <ThreeDrivingSimulator
             gameState={gameState}
             setGameState={setGameState}
@@ -6452,7 +6437,6 @@ export default function App() {
             civilRegistry={saveData.civilRegistry}
             onRegisterCivilDocument={handleRegisterCivilDocument}
           />
-          </React.Suspense>
         )}
 
         {/* 2D HOME OVERLAY WHEN ENTERED FROM ACTIVE SHIFT (Preserves Bus State & WebGL Context!) */}
