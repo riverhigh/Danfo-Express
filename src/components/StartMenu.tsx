@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Volume2,
   VolumeX,
@@ -16,10 +16,7 @@ import {
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { afrobeatRadio } from '../audio/afrobeatRadio';
-
-const BillboardAdminModal = lazy(() =>
-  import('./BillboardAdminModal').then((m) => ({ default: m.BillboardAdminModal }))
-);
+import { BillboardAdminModal } from './BillboardAdminModal';
 
 interface StartMenuProps {
   isMuted: boolean;
@@ -651,12 +648,10 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       )}
 
       {showBillboardAdmin && (
-        <Suspense fallback={null}>
-          <BillboardAdminModal
-            isOpen={showBillboardAdmin}
-            onClose={() => setShowBillboardAdmin(false)}
-          />
-        </Suspense>
+        <BillboardAdminModal
+          isOpen={showBillboardAdmin}
+          onClose={() => setShowBillboardAdmin(false)}
+        />
       )}
     </div>
   );

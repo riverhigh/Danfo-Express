@@ -1808,8 +1808,16 @@ async function startServer() {
     app.use((req, res, next) => {
       const originalEnd = res.end.bind(res);
       const isHtmlAccept = (req.headers.accept || '').includes('text/html');
-      const isNonHtmlAsset = /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|json|wasm|glb|gltf|png|jpg|jpeg|svg|webp|ico|webmanifest)$/i.test(req.path);
-      if (isNonHtmlAsset && !isHtmlAccept) {
+      const isAssetExt = /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|json|wasm|glb|gltf|png|jpg|jpeg|svg|webp|ico|webmanifest|mp3|wav|ogg|woff2?|ttf)$/i.test(req.path);
+      const isModulePrefix =
+        req.path.startsWith('/src/') ||
+        req.path.startsWith('/@') ||
+        req.path.startsWith('/node_modules/') ||
+        req.path.startsWith('/assets/') ||
+        req.path.startsWith('/models/') ||
+        req.path.startsWith('/lagos-danfo-bus/');
+      const isNonHtmlAsset = isAssetExt || isModulePrefix;
+      if (isNonHtmlAsset && req.path !== '/' && req.path !== '/index.html') {
         (res as any).__rejectHtmlFallback = true;
       }
       if (!isNonHtmlAsset && isHtmlAccept) {
@@ -1873,8 +1881,10 @@ async function startServer() {
     app.use(
       express.static(distDir, {
         setHeaders: (res, filePath) => {
-          if (filePath.endsWith('index.html')) {
-            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
           }
         },
       })
@@ -1886,12 +1896,19 @@ async function startServer() {
       }
       if (
         req.path.startsWith('/assets/') ||
-        /\.(?:js|mjs|cjs|css|map|json|wasm|glb|gltf|png|jpg|jpeg|svg|webp|ico|txt|webmanifest)$/i.test(req.path)
+        req.path.startsWith('/src/') ||
+        req.path.startsWith('/@') ||
+        req.path.startsWith('/node_modules/') ||
+        req.path.startsWith('/models/') ||
+        req.path.startsWith('/lagos-danfo-bus/') ||
+        /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|json|wasm|glb|gltf|png|jpg|jpeg|svg|webp|ico|txt|webmanifest|mp3|wav|ogg|woff2?|ttf)$/i.test(req.path)
       ) {
         res.status(404).type('text/plain').send('Asset not found');
         return;
       }
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

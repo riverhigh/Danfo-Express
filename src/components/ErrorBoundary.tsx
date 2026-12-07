@@ -30,7 +30,30 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     console.error('Lagos Express ErrorBoundary caught:', error, errorInfo);
   }
 
+  private isStaleModuleError(): boolean {
+    const msg = String(this.state.error?.message || '');
+    return (
+      msg.includes('MIME type') ||
+      msg.includes('text/html') ||
+      msg.includes('Importing a module script failed') ||
+      msg.includes('dynamically imported module') ||
+      msg.includes('Loading chunk')
+    );
+  }
+
   handleRecover = () => {
+    if (this.isStaleModuleError()) {
+      try {
+        sessionStorage.removeItem('lagos_chunk_reload_once');
+      } catch {}
+      const hardReload = (window as unknown as { lagosHardResetAndReload?: () => void }).lagosHardResetAndReload;
+      if (typeof hardReload === 'function') {
+        hardReload();
+      } else {
+        window.location.reload();
+      }
+      return;
+    }
     this.setState({ hasError: false, error: null });
     if (this.props.onRecover) {
       this.props.onRecover();

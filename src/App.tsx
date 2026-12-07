@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import {
   useGameSave,
   SaveData,
@@ -93,109 +93,16 @@ import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { IncomingCallModal } from './components/IncomingCallModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { CoopMatchModal } from './components/CoopMatchModal';
-
-function isChunkLoadOrMimeError(err: unknown): boolean {
-  const msg = String((err as { message?: string } | null)?.message || err || '');
-  return (
-    msg.includes('MIME type') ||
-    msg.includes('text/html') ||
-    msg.includes('Importing a module script failed') ||
-    msg.includes('dynamically imported module') ||
-    msg.includes('Failed to fetch') ||
-    msg.includes('Loading chunk')
-  );
-}
-
-function triggerOneTimeChunkReload(): void {
-  try {
-    if (sessionStorage.getItem('lagos_chunk_reload_once')) return;
-    sessionStorage.setItem('lagos_chunk_reload_once', '1');
-    const tasks: Promise<unknown>[] = [];
-    if ('serviceWorker' in navigator) {
-      tasks.push(
-        navigator.serviceWorker
-          .getRegistrations()
-          .then((regs) => Promise.all(regs.map((r) => r.unregister().catch(() => false))))
-          .catch(() => {})
-      );
-    }
-    if ('caches' in window) {
-      tasks.push(
-        caches
-          .keys()
-          .then((keys) => Promise.all(keys.map((k) => caches.delete(k).catch(() => false))))
-          .catch(() => {})
-      );
-    }
-    Promise.all(tasks).finally(() => {
-      try {
-        const nextUrl = new URL(window.location.href);
-        nextUrl.searchParams.set('_reload', String(Date.now()));
-        window.location.replace(nextUrl.toString());
-      } catch {
-        window.location.reload();
-      }
-    });
-  } catch {}
-}
-
-function lazyWithRetry<T extends React.ComponentType<any>>(
-  loader: () => Promise<{ default: T }>,
-  retries: number = 3
-): React.LazyExoticComponent<T> {
-  return lazy(async () => {
-    let lastError: unknown;
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      try {
-        return await loader();
-      } catch (err) {
-        lastError = err;
-        if (attempt < retries) {
-          await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
-        }
-      }
-    }
-    if (isChunkLoadOrMimeError(lastError)) {
-      triggerOneTimeChunkReload();
-    }
-    throw lastError;
-  });
-}
-
-const loadThreeDrivingSimulator = () =>
-  import('./components/ThreeDrivingSimulator').then((m) => ({ default: m.ThreeDrivingSimulator }));
-
-const ThreeDrivingSimulator = lazyWithRetry(loadThreeDrivingSimulator);
-const PhoneModal = lazyWithRetry(() =>
-  import('./components/PhoneModal').then((m) => ({ default: m.PhoneModal }))
-);
-const InventoryModal = lazyWithRetry(() =>
-  import('./components/InventoryModal').then((m) => ({ default: m.InventoryModal }))
-);
-const MainMap = lazyWithRetry(() =>
-  import('./components/MainMap').then((m) => ({ default: m.MainMap }))
-);
-const AjoApp = lazyWithRetry(() =>
-  import('./components/SavingsSystems').then((m) => ({ default: m.AjoApp }))
-);
-const KoloSystem = lazyWithRetry(() =>
-  import('./components/SavingsSystems').then((m) => ({ default: m.KoloSystem }))
-);
-const PlayerHome2D = lazyWithRetry(() =>
-  import('./components/PlayerHome2D').then((m) => ({ default: m.PlayerHome2D }))
-);
-const BankBuilding2D = lazyWithRetry(() =>
-  import('./components/BankBuilding2D').then((m) => ({ default: m.BankBuilding2D }))
-);
-const StoryIntroCutscene = lazyWithRetry(() =>
-  import('./components/StoryIntroCutscene').then((m) => ({ default: m.StoryIntroCutscene }))
-);
-const Dealership = lazyWithRetry(() =>
-  import('./components/Dealership').then((m) => ({ default: m.Dealership }))
-);
-const HotelShortLet2D = lazyWithRetry(() =>
-  import('./components/HotelShortLet2D').then((m) => ({ default: m.HotelShortLet2D }))
-);
+import { ThreeDrivingSimulator } from './components/ThreeDrivingSimulator';
+import { PhoneModal } from './components/PhoneModal';
+import { InventoryModal } from './components/InventoryModal';
+import { MainMap } from './components/MainMap';
+import { AjoApp, KoloSystem } from './components/SavingsSystems';
+import { PlayerHome2D } from './components/PlayerHome2D';
+import { BankBuilding2D } from './components/BankBuilding2D';
+import { StoryIntroCutscene } from './components/StoryIntroCutscene';
+import { Dealership } from './components/Dealership';
+import { HotelShortLet2D } from './components/HotelShortLet2D';
 import {
   AGENCY_BUSINESS_LISTINGS,
   AGENCY_RENTAL_LISTINGS,
@@ -428,14 +335,15 @@ export default function App() {
   const [simRecoveryNonce, setSimRecoveryNonce] = useState<number>(0);
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
-  // Preload 3D driving simulator chunk in background once a career slot is active
+  // Clear one-time chunk reload guard once app remains healthy after mount
   useEffect(() => {
-    if (activeSlotId === null) return;
     const timer = window.setTimeout(() => {
-      loadThreeDrivingSimulator().catch(() => {});
-    }, 300);
+      try {
+        sessionStorage.removeItem('lagos_chunk_reload_once');
+      } catch {}
+    }, 2500);
     return () => window.clearTimeout(timer);
-  }, [activeSlotId]);
+  }, []);
 
   // Clean 3-tab menu: SINGLE PLAYER | MULTIPLAYER | SETTINGS
   const [mainMenuTab, setMainMenuTab] = useState<MainMenuSection>('SINGLE_PLAYER');
