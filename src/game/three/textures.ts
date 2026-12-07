@@ -1144,29 +1144,31 @@ export function createLagoonWaterTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 512, 512);
-  grad.addColorStop(0, '#0b3b49');
-  grad.addColorStop(0.5, '#0f525e');
-  grad.addColorStop(1, '#083344');
+  grad.addColorStop(0, '#041c2c');
+  grad.addColorStop(0.5, '#072f42');
+  grad.addColorStop(1, '#031524');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < 240; i++) {
     const x = (Math.sin(i * 19.3) * 0.5 + 0.5) * 512;
     const y = (Math.cos(i * 43.7) * 0.5 + 0.5) * 512;
-    const w = 18 + (i % 5) * 10;
+    const w = 20 + (i % 6) * 12;
     ctx.fillStyle =
-      i % 3 === 0
-        ? 'rgba(56, 189, 248, 0.14)'
+      i % 4 === 0
+        ? 'rgba(56, 189, 248, 0.16)'
+        : i % 3 === 0
+        ? 'rgba(14, 116, 144, 0.22)'
         : i % 2 === 0
-        ? 'rgba(20, 184, 166, 0.16)'
-        : 'rgba(6, 24, 38, 0.22)';
+        ? 'rgba(20, 184, 166, 0.14)'
+        : 'rgba(2, 12, 24, 0.34)';
     ctx.fillRect(x, y, w, 3);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(16, 120);
+  tex.repeat.set(18, 125);
   tex.colorSpace = THREE.SRGBColorSpace;
   registerSharedTexture(tex);
   cachedLagoonWaterTex = tex;
