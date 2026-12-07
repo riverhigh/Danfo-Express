@@ -63,7 +63,12 @@ import { ApapaPortModal } from './ApapaPortModal';
 import { NachoExportModal } from './NachoExportModal';
 import { HotelShortLet2D } from './HotelShortLet2D';
 import { MultiplayerLiveHud } from './MultiplayerLiveHud';
+import { CoopRaceHud } from './CoopRaceHud';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
+import {
+  useCoopMatchStore,
+  COOP_CORRIDOR_STOPS,
+} from '../game/multiplayer/coopMatchEngine';
 import {
   BUS_PRESETS,
   PASSENGER_NAMES,
@@ -1158,6 +1163,56 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const mpRoomSnapshot = useMultiplayerStore((s) => s.roomSnapshot);
   const latestStopClaimed = useMultiplayerStore((s) => s.latestStopClaimed);
   const latestMpInteraction = useMultiplayerStore((s) => s.latestInteraction);
+  const coopActive = useCoopMatchStore((s) => s.active);
+  const coopRole = useCoopMatchStore((s) => s.role);
+  const coopSmoothStopTriggeredRef = useRef<Set<string>>(new Set());
+  const coopLastHealthRef = useRef<number>(100);
+  const coopAiStopHoldUntilRef = useRef<number>(0);
+  const coopAiVisitedStopsRef = useRef<Set<string>>(new Set());
+  const coopSyncAccRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!coopActive) {
+      coopSmoothStopTriggeredRef.current.clear();
+      coopAiVisitedStopsRef.current.clear();
+      coopAiStopHoldUntilRef.current = 0;
+      return;
+    }
+    coopSmoothStopTriggeredRef.current.clear();
+    coopAiVisitedStopsRef.current.clear();
+    coopAiStopHoldUntilRef.current = 0;
+    coopLastHealthRef.current = simRef.current.health;
+    simRef.current.distanceTraveled = 0;
+    simRef.current.laneOffset = -10.5;
+    simRef.current.headingYaw = 0;
+    simRef.current.speed = 0;
+    const coopStartChassis = engineRef.current?.getPhysicsChassis();
+    if (coopStartChassis) {
+      coopStartChassis.position.set(-10.5, 0, 0);
+    }
+    inputsRef.current.isEngineRunning = true;
+    inputsRef.current.gear = 'D';
+    setIsEngineRunning(true);
+    setGear('D');
+    simRef.current.doorState = 'OPEN';
+    setDoorState('OPEN');
+    simRef.current.isSteppedDown = false;
+    setIsSteppedDown(false);
+    if (coopRole === 'CONDUCTOR') {
+      cameraModeRef.current = 'CONDUCTOR_HYBRID';
+      setCameraMode('CONDUCTOR_HYBRID');
+      lookRef.current.yaw = 0;
+      lookRef.current.pitch = 0;
+      addFeedMessage(
+        '🧑🏾‍🦱 CONDUCTOR CO-OP: Tap 3D passengers in the cabin to collect fares or use the Side Door action bar!'
+      );
+    } else {
+      addFeedMessage(
+        '🚌 DRIVER CO-OP: Stop smoothly inside bus bays for +2x boarding speed! First crew to ₦15,000 wins!'
+      );
+    }
+  }, [coopActive, coopRole, addFeedMessage]);
+
   const lastHandledInteractionIdRef = useRef<string | null>(null);
   const lastHandledStopClaimRef = useRef<typeof latestStopClaimed>(null);
   const activeGpsTarget = useDanfoStore((s) => s.activeGpsTarget);
@@ -2457,11 +2512,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
     const prev = cameraModeRef.current;
     let next: CameraViewMode = 'FIRST_PERSON';
-    if (prev === 'FIRST_PERSON') next = 'CABIN_VIEW';
-    else if (prev === 'CABIN_VIEW') next = 'THIRD_PERSON';
-    else if (prev === 'THIRD_PERSON') next = 'TOP_DOWN';
-    else if (prev === 'TOP_DOWN') next = 'ORBIT';
-    else next = 'FIRST_PERSON';
+    if (useCoopMatchStore.getState().active) {
+      if (prev === 'FIRST_PERSON') next = 'CONDUCTOR_HYBRID';
+      else if (prev === 'CONDUCTOR_HYBRID') next = 'CABIN_VIEW';
+      else if (prev === 'CABIN_VIEW') next = 'THIRD_PERSON';
+      else if (prev === 'THIRD_PERSON') next = 'TOP_DOWN';
+      else if (prev === 'TOP_DOWN') next = 'ORBIT';
+      else next = 'FIRST_PERSON';
+    } else {
+      if (prev === 'FIRST_PERSON') next = 'CABIN_VIEW';
+      else if (prev === 'CABIN_VIEW') next = 'THIRD_PERSON';
+      else if (prev === 'THIRD_PERSON') next = 'TOP_DOWN';
+      else if (prev === 'TOP_DOWN') next = 'ORBIT';
+      else next = 'FIRST_PERSON';
+    }
 
     cameraModeRef.current = next;
     setCameraMode(next);
@@ -2472,6 +2536,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
     const labels: Record<string, string> = {
       FIRST_PERSON: '🎥 1ST PERSON (DR. DRIVING BUS DASH)',
+      CONDUCTOR_HYBRID: '🚪 CONDUCTOR HYBRID (CABIN + OPEN DOOR)',
       CABIN_VIEW: '🚌 CABIN INTERIOR (PASSENGER SEATS VIEW)',
       THIRD_PERSON: '🚗 3RD PERSON (CHASE CAM)',
       TOP_DOWN: '🦅 TOP-DOWN (BIRD EYE)',
@@ -4036,15 +4101,104 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (!Number.isFinite(sim.fuel)) sim.fuel = 0;
       if (!Number.isFinite(sim.health)) sim.health = 100;
 
+      // 0B. Driver & Conductor Co-Op AI Driver Autopilot (when player is Conductor)
+      const coopStateForPilot = useCoopMatchStore.getState();
+      const myCoopCrewForPilot =
+        coopStateForPilot.snapshot?.crews.find((c) => c.crewId === coopStateForPilot.crewId) ||
+        coopStateForPilot.snapshot?.crews[0] ||
+        null;
+      const isCoopAiDriverActive = Boolean(
+        coopStateForPilot.active &&
+          coopStateForPilot.snapshot?.matchStatus === 'ACTIVE' &&
+          coopStateForPilot.role === 'CONDUCTOR' &&
+          (coopStateForPilot.source === 'OFFLINE_AI' || myCoopCrewForPilot?.driverIsAi !== false)
+      );
+
+      if (isCoopAiDriverActive) {
+        const nowPilotMs = Date.now();
+        sim.isSteppedDown = false;
+        sim.doorState = 'OPEN';
+        sim.fuel = Math.max(45, sim.fuel);
+        sim.health = Math.max(75, sim.health);
+        inp.isEngineRunning = true;
+        inp.gear = 'D';
+        inp.steerLeft = false;
+        inp.steerRight = false;
+
+        if (sim.distanceTraveled > 5720) {
+          sim.distanceTraveled = 80;
+          sim.laneOffset = -10.5;
+          coopAiVisitedStopsRef.current.clear();
+          const pChassis = engineRef.current?.getPhysicsChassis();
+          if (pChassis) {
+            pChassis.position.z = 80;
+            pChassis.position.x = -10.5;
+          }
+        }
+
+        const nextCoopStop = COOP_CORRIDOR_STOPS.find(
+          (st) =>
+            !coopAiVisitedStopsRef.current.has(st.uid) &&
+            st.z >= sim.distanceTraveled - 10 &&
+            st.z <= sim.distanceTraveled + 62
+        );
+
+        if (nowPilotMs < coopAiStopHoldUntilRef.current) {
+          inp.gas = false;
+          inp.brake = true;
+          sim.speed = Math.max(0, sim.speed - 95 * dt);
+        } else if (nextCoopStop) {
+          const distToBay = nextCoopStop.z - sim.distanceTraveled;
+          if (distToBay <= 26) {
+            inp.gas = false;
+            inp.brake = true;
+            if (sim.speed < 4) {
+              sim.speed = 0;
+              coopAiStopHoldUntilRef.current = nowPilotMs + 4200;
+              coopAiVisitedStopsRef.current.add(nextCoopStop.uid);
+            }
+          } else {
+            inp.brake = false;
+            inp.gas = sim.speed < 34;
+          }
+        } else {
+          inp.brake = false;
+          inp.gas = sim.speed < 54;
+        }
+
+        const laneErr = -10.5 - sim.laneOffset;
+        const targetSteer = THREE.MathUtils.clamp(laneErr * 12 - sim.headingYaw * 95, -52, 52);
+        sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, targetSteer, 7.5, dt);
+      } else if (
+        coopStateForPilot.active &&
+        coopStateForPilot.role === 'CONDUCTOR' &&
+        coopStateForPilot.source === 'ONLINE_SOCKET' &&
+        myCoopCrewForPilot &&
+        !myCoopCrewForPilot.driverIsAi
+      ) {
+        // Remote human Driver controls the Danfo: mirror their live transform cleanly
+        sim.isSteppedDown = false;
+        sim.speed = myCoopCrewForPilot.speedKmH;
+        sim.laneOffset = THREE.MathUtils.damp(sim.laneOffset, myCoopCrewForPilot.x, 10, dt);
+        sim.distanceTraveled = THREE.MathUtils.damp(sim.distanceTraveled, myCoopCrewForPilot.z, 10, dt);
+        sim.headingYaw = myCoopCrewForPilot.headingYaw;
+        sim.doorState = myCoopCrewForPilot.doorOpen ? 'OPEN' : 'CLOSED';
+        inp.isEngineRunning = true;
+        inp.gas = false;
+        inp.brake = false;
+      }
+
       // 1. Snappy Steering Input & Responsive Return-to-Center Spring ([-100, 100])
       const steerRate = sim.speed > 55 ? 190 : sim.speed > 25 ? 235 : 270;
-      if (inp.steerLeft) {
-        sim.steeringAngle = Math.max(-100, sim.steeringAngle - steerRate * dt);
-      } else if (inp.steerRight) {
-        sim.steeringAngle = Math.min(100, sim.steeringAngle + steerRate * dt);
-      } else {
-        sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, 11.5, dt);
-        if (Math.abs(sim.steeringAngle) < 0.25) sim.steeringAngle = 0;
+      if (!isCoopAiDriverActive) {
+        if (inp.steerLeft) {
+          sim.steeringAngle = Math.max(-100, sim.steeringAngle - steerRate * dt);
+        } else if (inp.steerRight) {
+          sim.steeringAngle = Math.min(100, sim.steeringAngle + steerRate * dt);
+        } else {
+          sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, 11.5, dt);
+          if (Math.abs(sim.steeringAngle) < 0.25) sim.steeringAngle = 0;
+        }
       }
       const rawSteer = sim.steeringAngle / 100;
       const steerFactor = Math.sign(rawSteer) * Math.pow(Math.abs(rawSteer), 1.15);
@@ -6208,6 +6362,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           (currentGameState.dailyTicketPaidDay ?? ticketDayNow) === ticketDayNow
       );
       if (
+        !useCoopMatchStore.getState().active &&
         !isStoryDriveActive &&
         !sim.isSteppedDown &&
         !activeCheckpointBribeRef.current &&
@@ -6505,6 +6660,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         sim.isSteppedDown && walkSprintRef.current && (gameStateRef.current.needs?.energy ?? 100) > 3
       );
 
+      const coopLoopState = useCoopMatchStore.getState();
+      const myCoopLoopCrew =
+        coopLoopState.snapshot?.crews.find((c) => c.crewId === coopLoopState.crewId) ||
+        coopLoopState.snapshot?.crews[0] ||
+        null;
+
       if (engineRef.current) {
         try {
           engineRef.current.update(
@@ -6563,12 +6724,85 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               activeGpsTarget: useDanfoStore.getState().activeGpsTarget,
               isRaining: weatherStateRef.current.isRaining,
               rainIntensity: weatherStateRef.current.rainIntensity,
+              coopActive: Boolean(coopLoopState.active),
+              coopRole: coopLoopState.role,
+              coopConductorSpot: myCoopLoopCrew?.conductorSpot ?? 'DOORWAY',
+              coopPassengers: myCoopLoopCrew?.passengers ?? [],
+              coopAisleCargoCleared: myCoopLoopCrew?.aisleCargoCleared ?? true,
+              coopNurtwAlertActive: Boolean(myCoopLoopCrew?.nurtwAlertActive),
             },
             dt
           );
 
+          // Driver & Conductor Co-Op Simulation & Socket Sync
+          if (coopLoopState.active && coopLoopState.snapshot?.matchStatus === 'ACTIVE') {
+            const nearCoopStop =
+              COOP_CORRIDOR_STOPS.find((s) => Math.abs(sim.distanceTraveled - s.z) <= 34) || null;
+            for (const visitedUid of Array.from(coopSmoothStopTriggeredRef.current)) {
+              const sObj = COOP_CORRIDOR_STOPS.find((s) => s.uid === visitedUid);
+              if (sObj && Math.abs(sim.distanceTraveled - sObj.z) > 120) {
+                coopSmoothStopTriggeredRef.current.delete(visitedUid);
+              }
+            }
+            const smoothStopBonusActive = Boolean(nearCoopStop && sim.speed < 8);
+            let smoothStopDelta = 0;
+            if (smoothStopBonusActive && nearCoopStop && !coopSmoothStopTriggeredRef.current.has(nearCoopStop.uid)) {
+              coopSmoothStopTriggeredRef.current.add(nearCoopStop.uid);
+              smoothStopDelta = 1;
+              if (coopLoopState.role === 'DRIVER') {
+                triggerCashToast(0, `⭐ Smooth Stop @ ${nearCoopStop.shortName}! (+2x Boarding)`);
+              }
+            }
+            let harshIncidentDelta = 0;
+            if (sim.health < coopLastHealthRef.current - 2.5) {
+              harshIncidentDelta = 1;
+            }
+            coopLastHealthRef.current = sim.health;
+
+            if (coopLoopState.source === 'OFFLINE_AI') {
+              coopLoopState.tickOfflineSimulation(dt, {
+                x: sim.laneOffset,
+                z: sim.distanceTraveled,
+                headingYaw: sim.headingYaw,
+                speedKmH: sim.speed,
+                doorOpen: sim.doorState === 'OPEN',
+                nearStopUid: nearCoopStop?.uid ?? null,
+                nearStopName: nearCoopStop?.shortName ?? null,
+                smoothStopBonusActive,
+                smoothStopDelta,
+                harshIncidentDelta,
+                nurtwAlertStopName: null,
+              });
+            } else if (
+              myCoopLoopCrew &&
+              (coopLoopState.role === 'DRIVER' || myCoopLoopCrew.driverIsAi)
+            ) {
+              coopSyncAccRef.current += dt;
+              if (coopSyncAccRef.current >= 0.085 || smoothStopDelta > 0 || harshIncidentDelta > 0) {
+                coopSyncAccRef.current = 0;
+                useMultiplayerStore.getState().sendCoopDriverSync({
+                  crewId: myCoopLoopCrew.crewId,
+                  x: sim.laneOffset,
+                  z: sim.distanceTraveled,
+                  headingYaw: sim.headingYaw,
+                  speedKmH: sim.speed,
+                  doorOpen: sim.doorState === 'OPEN',
+                  nearStopUid: nearCoopStop?.uid ?? null,
+                  nearStopName: nearCoopStop?.shortName ?? null,
+                  smoothStopBonusActive,
+                  smoothStopDelta,
+                  harshIncidentDelta,
+                });
+              }
+            }
+
+            engineRef.current.syncCoopRivals(coopLoopState.snapshot?.rivals || [], dt);
+          } else {
+            engineRef.current.syncCoopRivals([], dt);
+          }
+
           const mpState = useMultiplayerStore.getState();
-          if (mpState.activeServerId) {
+          if (mpState.activeServerId && !coopLoopState.active) {
             const tx = engineRef.current.getPlayerTransform();
             const liveNav = engineRef.current.getStreetNavigationTelemetry();
             const activeJ = (currentGameState.junctions || [])[sim.activeJunctionIndex];
@@ -7119,6 +7353,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           } else if (cameraMode === 'FIRST_PERSON') {
             lookRef.current.yaw = Math.max(-0.75, Math.min(0.75, lookRef.current.startYaw + dx * 0.003));
             lookRef.current.pitch = Math.max(-0.35, Math.min(0.25, lookRef.current.startPitch - dy * 0.003));
+          } else if (cameraMode === 'CONDUCTOR_HYBRID' || cameraMode === 'CABIN_VIEW') {
+            lookRef.current.yaw = Math.max(-1.05, Math.min(1.05, lookRef.current.startYaw + dx * 0.0035));
+            lookRef.current.pitch = Math.max(-0.38, Math.min(0.35, lookRef.current.startPitch - dy * 0.003));
           } else if (cameraMode === 'THIRD_PERSON') {
             lookRef.current.yaw = Math.max(-1.1, Math.min(1.1, lookRef.current.startYaw + dx * 0.004));
             lookRef.current.pitch = Math.max(-0.35, Math.min(0.35, lookRef.current.startPitch - dy * 0.003));
@@ -7127,7 +7364,81 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             lookRef.current.pitch = Math.max(-0.6, Math.min(0.6, lookRef.current.startPitch - dy * 0.005));
           }
         }}
-        onPointerUp={() => { lookRef.current.isDragging = false; }}
+        onPointerUp={(e) => {
+          lookRef.current.isDragging = false;
+          const moveDist = Math.hypot(e.clientX - lookRef.current.startX, e.clientY - lookRef.current.startY);
+          const coop = useCoopMatchStore.getState();
+          if (
+            moveDist < 10 &&
+            coop.active &&
+            coop.role === 'CONDUCTOR' &&
+            coop.snapshot?.matchStatus === 'ACTIVE' &&
+            mountRef.current &&
+            engineRef.current
+          ) {
+            const rect = mountRef.current.getBoundingClientRect();
+            const ndcX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+            const ndcY = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+            const hit = engineRef.current.pickConductorTargetAtNdc(ndcX, ndcY);
+            const crew =
+              coop.snapshot.crews.find((c) => c.crewId === coop.crewId) || coop.snapshot.crews[0];
+            if (!hit || !crew) return;
+
+            if (hit.kind === 'CARGO') {
+              soundEngine.playDoorSlap();
+              if (coop.source === 'ONLINE_SOCKET') {
+                useMultiplayerStore.getState().sendCoopConductorAction({
+                  crewId: crew.crewId,
+                  kind: 'CLEAR_CARGO',
+                });
+                addFeedMessage(`📦 Cleared ${crew.aisleCargoTitle} from the aisle! (+₦200)`);
+                triggerCashToast(200, '📦 Aisle Cleared!');
+              } else {
+                const res = coop.clearAisleCargo();
+                addFeedMessage(res.msg);
+                if (res.ok) triggerCashToast(200, '📦 Aisle Cleared!');
+              }
+              return;
+            }
+
+            if (hit.kind === 'PASSENGER') {
+              const pax = crew.passengers.find((p) => p.id === hit.passengerId);
+              if (!pax || pax.paid) return;
+              if (pax.blockedByCargo && !crew.aisleCargoCleared) {
+                soundEngine.playPotholeThud();
+                addFeedMessage('📦 Clear the aisle cargo bundle first to reach that passenger!');
+                triggerCashToast(0, '📦 Clear Aisle Cargo First!');
+                return;
+              }
+              if (pax.needsChangeDrama) {
+                soundEngine.playCoin();
+                if (coop.source === 'ONLINE_SOCKET') {
+                  useCoopMatchStore.setState({ activeChangeModalPassengerId: pax.id });
+                } else {
+                  coop.collectPassengerFare(pax.id);
+                }
+                return;
+              }
+              soundEngine.playCoin();
+              if (coop.source === 'ONLINE_SOCKET') {
+                useMultiplayerStore.getState().sendCoopConductorAction({
+                  crewId: crew.crewId,
+                  kind: 'COLLECT_FARE',
+                  passengerId: pax.id,
+                });
+                addFeedMessage(`💵 Collected ₦${pax.fareNaira} from ${pax.name}!`);
+                triggerCashToast(pax.fareNaira, `💵 ${pax.name}`);
+              } else {
+                const res = coop.collectPassengerFare(pax.id);
+                if (res.status === 'COLLECTED') {
+                  const amt = res.amount ?? pax.fareNaira;
+                  addFeedMessage(`💵 Collected ₦${amt} from ${pax.name}!`);
+                  triggerCashToast(amt, `💵 ${pax.name}`);
+                }
+              }
+            }
+          }
+        }}
         onPointerCancel={() => { lookRef.current.isDragging = false; }}
         className="absolute inset-0 w-full h-full pointer-events-auto cursor-grab active:cursor-grabbing touch-none"
       />
@@ -9696,7 +10007,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             )}
 
             {/* Bottom-Right Aligned Cluster: Vertical Action Rail + Telemetry Card + D/R + BRAKE/GAS */}
-            {!isDashHidden && (
+            {!isDashHidden && !(coopActive && coopRole === 'CONDUCTOR') && (
               <div className="flex flex-col items-end gap-2 min-h-0 flex-1 justify-end">
                 {/* Vertical Action Rail (Aligned neatly right above telemetry with zero gap/overlap) */}
                 <div className="pointer-events-auto w-11 rounded-2xl bg-stone-950/92 border border-white/15 shadow-2xl py-1.5 flex flex-col items-center gap-1 min-h-0 overflow-y-auto">
@@ -10002,6 +10313,35 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Slim Camera + Audio Pill + AI Pilot Badge in Conductor Co-Op Mode */}
+            {!isDashHidden && coopActive && coopRole === 'CONDUCTOR' && (
+              <div className="pointer-events-auto flex flex-col items-end gap-1.5 mb-auto">
+                <div className="flex items-center gap-1.5 rounded-xl bg-stone-950/92 border border-white/15 px-2 py-1 shadow-xl">
+                  <button
+                    type="button"
+                    onClick={cycleCameraMode}
+                    className="w-7 h-7 rounded-lg text-stone-200 hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    title="Switch Camera Angle (V)"
+                  >
+                    <Camera className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleAudioMute}
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer ${
+                      isAudioMuted ? 'text-rose-400 bg-rose-950/50' : 'text-stone-200 hover:bg-white/10'
+                    }`}
+                    title={isAudioMuted ? 'Unmute Audio' : 'Mute Audio'}
+                  >
+                    {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+                </div>
+                <div className="px-2.5 py-1 rounded-xl bg-stone-950/92 border border-amber-400/40 text-[10px] font-mono font-bold text-amber-300 shadow-lg">
+                  AI Driver Pilot · {hudSpeed} km/h
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -10240,7 +10580,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* ═══════ PORTRAIT BOTTOM-LEFT CONTROL DOCK (STEERING OR WALK JOYSTICK) ═══════ */}
-      {!hideDrivingHud && !isBoutiqueOpen && (
+      {!hideDrivingHud && !isBoutiqueOpen && !(coopActive && coopRole === 'CONDUCTOR') && (
       <div
         onPointerDown={(e) => e.stopPropagation()}
         onPointerMove={(e) => e.stopPropagation()}
@@ -11717,7 +12057,66 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* Live Socket.IO Multiplayer Standings, Race & CB Radio HUD */}
-      <MultiplayerLiveHud />
+      {!coopActive && <MultiplayerLiveHud />}
+
+      {/* Driver & Conductor Co-Op Fare Race HUD + Doorway Actions + Shift Receipt */}
+      <CoopRaceHud
+        addFeedMessage={addFeedMessage}
+        onClaimPayout={(amountNaira, resultSummary) => {
+          const nextWallet = (gameStateRef.current.walletNaira || 0) + amountNaira;
+          onUpdateSave?.({ walletNaira: nextWallet });
+          setGameState((prev) => ({
+            ...prev,
+            walletNaira: prev.walletNaira + amountNaira,
+          }));
+          faresCollectedRef.current += amountNaira;
+          triggerCashToast(amountNaira, `🏆 Co-Op Payout +₦${amountNaira.toLocaleString()}`);
+          addFeedMessage(`🏆 CO-OP PAYOUT: +₦${amountNaira.toLocaleString()} credited! ${resultSummary}`);
+          useDanfoStore.getState().pushTundaPost(
+            {
+              eventKey: `coop-race-${Date.now()}`,
+              category: 'PLAYER SPOTLIGHT',
+              statusBadge: 'VIRAL',
+              location: 'Ikeja — CMS Corridor',
+              title: resultSummary,
+              content: `Commuters cheered as the Driver & Conductor duo cleared aisles, dodged Agberos, and stacked ₦${amountNaira.toLocaleString()} in crew payout!`,
+              comments: [
+                { user: '@oshodi_watch', text: 'Conductor voice loud pass horn! Smooth stops at every bay!' },
+              ],
+              baseLikes: 3850,
+            },
+            30000
+          );
+        }}
+        onRematch={() => {
+          const coop = useCoopMatchStore.getState();
+          simRef.current.distanceTraveled = 0;
+          simRef.current.laneOffset = -10.5;
+          simRef.current.headingYaw = 0;
+          simRef.current.speed = 0;
+          const pChassis = engineRef.current?.getPhysicsChassis();
+          if (pChassis) {
+            pChassis.position.set(-10.5, 0, 0);
+          }
+          if (coop.source === 'ONLINE_SOCKET') {
+            useMultiplayerStore.getState().startCoopMatch();
+          } else {
+            const crew = coop.snapshot?.crews[0];
+            coop.startOfflineCoopMatch({
+              role: coop.role,
+              playerName: coop.role === 'DRIVER' ? crew?.driverName || 'Captain' : crew?.conductorName || 'Captain',
+              crewName: crew?.crewName || 'Eko Express Crew',
+              busId: gameState.bus.id || 'RUSTIC_VAN',
+              colorHex: busColorHex || '#facc15',
+            });
+          }
+        }}
+        onExitCoop={() => {
+          useCoopMatchStore.getState().exitCoopMatch();
+          useMultiplayerStore.getState().leaveCoopCrew();
+          onFinishShift(false, getShiftSummary());
+        }}
+      />
     </div>
   );
 };

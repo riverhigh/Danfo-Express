@@ -1,6 +1,12 @@
 import { io, Socket } from 'socket.io-client';
 import { create } from 'zustand';
 import type {
+  CoopConductorActionPayload,
+  CoopDriverSyncPayload,
+  CoopRole,
+  CoopRoomSnapshot,
+  JoinCoopCrewAck,
+  JoinCoopCrewPayload,
   JoinServerAck,
   JoinServerPayload,
   MultiplayerChatMessage,
@@ -12,6 +18,7 @@ import type {
   PlayerTelemetryPayload,
   StopClaimedEvent,
 } from '../../types/multiplayer';
+import { useCoopMatchStore } from './coopMatchEngine';
 
 interface MultiplayerStoreState {
   connected: boolean;
@@ -41,11 +48,21 @@ interface MultiplayerStoreState {
   dismissLatestInteraction: () => void;
   sendChat: (text: string) => void;
   clearJoinError: () => void;
+  coopSnapshot: CoopRoomSnapshot | null;
+  coopCrewId: string | null;
+  coopRole: CoopRole | null;
+  fetchCoopState: (serverId?: string) => void;
+  joinCoopCrew: (payload: JoinCoopCrewPayload) => Promise<JoinCoopCrewAck>;
+  leaveCoopCrew: () => void;
+  startCoopMatch: (serverId?: string) => void;
+  sendCoopDriverSync: (payload: CoopDriverSyncPayload) => void;
+  sendCoopConductorAction: (payload: Omit<CoopConductorActionPayload, 'eventId'>) => void;
 }
 
 let socketInstance: Socket | null = null;
 let lastJoinPayload: JoinServerPayload | null = null;
 let lastTelemetrySentAt = 0;
+let lastCoopSyncSentAt = 0;
 
 function mergeChatIdempotent(
   existing: MultiplayerChatMessage[],
@@ -210,6 +227,24 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
       set({ latestStopClaimed: ev });
     });
 
+    socket.on('coop:state', (coopSnap: CoopRoomSnapshot) => {
+      if (!coopSnap) return;
+      set({ coopSnapshot: coopSnap });
+      const st = get();
+      if (st.coopCrewId && st.coopRole) {
+        const myCrew = coopSnap.crews.find((c) => c.crewId === st.coopCrewId);
+        if (myCrew) {
+          useCoopMatchStore.getState().setOnlineCoopSnapshot({
+            snapshot: coopSnap,
+            crewId: st.coopCrewId,
+            role: st.coopRole,
+            playerName:
+              st.coopRole === 'DRIVER' ? myCrew.driverName : myCrew.conductorName,
+          });
+        }
+      }
+    });
+
     socketInstance = socket;
     return socket;
   };
@@ -229,6 +264,9 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
     latestInteraction: null,
     latestStopClaimed: null,
     lastJoinError: null,
+    coopSnapshot: null,
+    coopCrewId: null,
+    coopRole: null,
 
     connect: (force?: boolean) => ensureSocket(Boolean(force)),
 
@@ -402,5 +440,90 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
     },
 
     clearJoinError: () => set({ lastJoinError: null }),
+
+    fetchCoopState: (serverId?: string) => {
+      const sock = ensureSocket(false);
+      if (sock.connected) {
+        sock.emit('coop:get_state', { serverId: serverId || get().activeServerId || 'server-1' });
+      }
+    },
+
+    joinCoopCrew: (payload: JoinCoopCrewPayload) => {
+      return new Promise<JoinCoopCrewAck>((resolve) => {
+        let socket = ensureSocket(false);
+        let settled = false;
+        const finish = (ack: JoinCoopCrewAck) => {
+          if (settled) return;
+          settled = true;
+          resolve(ack);
+        };
+
+        const emitCoopJoin = (s: Socket) => {
+          const timer = window.setTimeout(() => {
+            finish({ ok: false, error: 'Timed out pairing with Co-Op crew.' });
+          }, 9000);
+          s.emit('coop:join_crew', payload, (ack: JoinCoopCrewAck) => {
+            window.clearTimeout(timer);
+            if (ack?.ok && ack.snapshot && ack.crewId && ack.role) {
+              set({
+                activeServerId: ack.snapshot.serverId,
+                localPlayerId: ack.playerId || s.id || null,
+                coopSnapshot: ack.snapshot,
+                coopCrewId: ack.crewId,
+                coopRole: ack.role,
+              });
+              useCoopMatchStore.getState().setOnlineCoopSnapshot({
+                snapshot: ack.snapshot,
+                crewId: ack.crewId,
+                role: ack.role,
+                playerName: payload.playerName,
+              });
+            }
+            finish(ack || { ok: false, error: 'Unable to join Co-Op crew.' });
+          });
+        };
+
+        if (socket.connected) {
+          emitCoopJoin(socket);
+        } else {
+          socket = ensureSocket(true);
+          const onConn = () => {
+            window.clearTimeout(connTimer);
+            emitCoopJoin(socket);
+          };
+          const connTimer = window.setTimeout(() => {
+            socket.off('connect', onConn);
+            finish({ ok: false, error: 'Offline or server unreachable.' });
+          }, 7000);
+          socket.once('connect', onConn);
+        }
+      });
+    },
+
+    leaveCoopCrew: () => {
+      if (socketInstance?.connected) {
+        socketInstance.emit('coop:leave_crew');
+      }
+      set({ coopCrewId: null, coopRole: null, coopSnapshot: null });
+    },
+
+    startCoopMatch: (serverId?: string) => {
+      if (!socketInstance?.connected) return;
+      socketInstance.emit('coop:start_match', { serverId: serverId || get().activeServerId || 'server-1' });
+    },
+
+    sendCoopDriverSync: (payload: CoopDriverSyncPayload) => {
+      if (!socketInstance?.connected || !get().coopCrewId) return;
+      const now = performance.now();
+      if (now - lastCoopSyncSentAt < 85) return;
+      lastCoopSyncSentAt = now;
+      socketInstance.emit('coop:driver_sync', payload);
+    },
+
+    sendCoopConductorAction: (payload: Omit<CoopConductorActionPayload, 'eventId'>) => {
+      if (!socketInstance?.connected) return;
+      const eventId = `ce-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      socketInstance.emit('coop:conductor_action', { ...payload, eventId });
+    },
   };
 });

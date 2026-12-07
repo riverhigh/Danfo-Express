@@ -136,7 +136,8 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useMultiplayerStore } from './game/multiplayer/socketClient';
-import type { MultiplayerCompetitionMode } from './types/multiplayer';
+import type { CoopRole, MultiplayerCompetitionMode } from './types/multiplayer';
+import { CoopMatchModal } from './components/CoopMatchModal';
 import { NAMED_MAP_NPCS, NamedMapNpc } from './game/npcData';
 import {
   DealershipId,
@@ -349,6 +350,7 @@ export default function App() {
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState<boolean>(false);
   const [isDealershipOpen, setIsDealershipOpen] = useState<boolean>(false);
   const [dealershipModalId, setDealershipModalId] = useState<DealershipId>('LADIPO');
+  const [isCoopModalOpen, setIsCoopModalOpen] = useState<boolean>(false);
 
   // 2D Banking Hall & POS Stand
   const [isBankModalOpen, setIsBankModalOpen] = useState<boolean>(false);
@@ -2947,6 +2949,109 @@ export default function App() {
     soundEngine.playHorn(bus.upgrades.musicalHorn, bus.id);
   };
 
+  // Launch 2-Player Driver & Conductor Co-Op Fare Race (with AI Partner + 3 AI Rivals fallback)
+  const handleLaunchCoopShift = useCallback(
+    (params: {
+      role: CoopRole;
+      mode: 'AI_PARTNER' | 'LIVE_SOCKET';
+      serverCode?: string;
+      serverName?: string;
+    }) => {
+      if (activeSlotId === null) {
+        const slotIds: SaveSlotId[] = [1, 2, 3];
+        const firstUsed = slotIds.find((id) => Boolean(slots[id]));
+        if (firstUsed) {
+          const loaded = loadSlot(firstUsed);
+          if (loaded) syncGameStateFromSave(loaded);
+        } else {
+          const created = startNewSlot(1, {
+            playerName: 'Captain',
+            playerGender: 'MALE',
+            selectedBusId: 'RUSTIC_VAN',
+            busColorHex: '#facc15',
+            busStripeColorHex: '#dc2626',
+            drivingControlMode: 'STEERING_WHEEL',
+          });
+          syncGameStateFromSave(created);
+        }
+      }
+
+      const coopBusId =
+        selectedBusId === 'KEKE_NAPEP' || !BUS_PRESETS[selectedBusId]
+          ? 'RUSTIC_VAN'
+          : selectedBusId;
+      const baseBus = BUS_PRESETS[coopBusId] || BUS_PRESETS['RUSTIC_VAN'];
+      const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
+      bus.id = coopBusId;
+      bus.upgrades = { ...bus.upgrades, ...(saveData.busUpgrades || {}) };
+      bus.durability = 100;
+      bus.passengers = [];
+
+      const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
+      const shift = TRIP_CONFIGS['DAY'];
+      const spawnPark = getMotorParkById('ikeja-central');
+
+      setIsPhoneOpen(false);
+      setIsHome2DOpen(false);
+      setIsMapOpen(false);
+      setIsCoopModalOpen(false);
+      setStartMenuScreen('HOME');
+
+      setGameState((prev) => ({
+        ...prev,
+        screen: 'SHIFT_ACTIVE',
+        activeShift: {
+          ...shift,
+          title:
+            params.mode === 'LIVE_SOCKET'
+              ? `${params.serverCode || 'CO-OP'} · ${params.serverName || 'Driver + Conductor Race'}`
+              : 'DRIVER + CONDUCTOR CO-OP FARE RACE',
+          baseTrafficDensity: 0.72,
+        },
+        isNightTrip: false,
+        needsEndOfDayDeposit: false,
+        shiftTimeRemaining: 300,
+        shiftClockDisplay: '08:30 AM',
+        bus,
+        conductor: {
+          ...prev.conductor,
+          hasConductor: params.role === 'DRIVER',
+          name: params.role === 'DRIVER' ? 'AI Conductor Segun' : saveData.playerName || 'Captain',
+          nickname: params.role === 'DRIVER' ? 'Co-Op Partner' : 'Side-Door Hustler',
+          collectedCash: 0,
+        },
+        tutorialSafehouse: { active: false, targetMeters: SAFEHOUSE_TUTORIAL_METERS, completed: true },
+        selectedSpawnParkId: spawnPark.id,
+        distanceTraveledMeters: 0,
+        targetDistanceMeters: 5800,
+        junctions,
+        activeJunctionIndex: 0,
+        activeDelivery: null,
+        availableDelivery: null,
+        activeCabinEvent: null,
+        lastShiftResult: null,
+      }));
+
+      addFeedMessage(
+        params.role === 'CONDUCTOR'
+          ? '🧑🏾‍🦱 CO-OP RACE LAUNCHED (CONDUCTOR): Tap seated 3D commuters, clear aisle cargo, and shout at stops!'
+          : '🚌 CO-OP RACE LAUNCHED (DRIVER): Smooth-brake inside bus bays while your Conductor stacks fares!'
+      );
+      soundEngine.playHorn(bus.upgrades.musicalHorn, bus.id);
+    },
+    [
+      activeSlotId,
+      slots,
+      loadSlot,
+      startNewSlot,
+      syncGameStateFromSave,
+      selectedBusId,
+      saveData.busUpgrades,
+      saveData.playerName,
+      addFeedMessage,
+    ]
+  );
+
   // Finish Day / Route — 100% Exact Ledger (Wallet already updated in real time; requires Bank Deposit at End of Day!)
   const handleFinishShift = useCallback(
     (terminalReached: boolean = true, summary?: ShiftLedgerSummary) => {
@@ -4953,7 +5058,16 @@ export default function App() {
               }
             }}
             onLoadGame={() => setStartMenuScreen('LOAD_SLOTS')}
+            onCoopRace={() => setIsCoopModalOpen(true)}
             onOpenPwaInstall={() => setShowPwaModal(true)}
+          />
+          <CoopMatchModal
+            isOpen={isCoopModalOpen}
+            onClose={() => setIsCoopModalOpen(false)}
+            playerName={saveData.playerName || 'Captain'}
+            selectedBusId={selectedBusId || 'RUSTIC_VAN'}
+            colorHex={saveData.busColorHex || '#facc15'}
+            onLaunchCoopShift={handleLaunchCoopShift}
           />
           {showPwaModal && (
             <div className="fixed inset-0 z-[100] bg-stone-950/94 flex items-center justify-center p-4 overflow-y-auto">
@@ -5049,6 +5163,7 @@ export default function App() {
     isAjoOpen ||
     isLeaderboardOpen ||
     isDealershipOpen ||
+    isCoopModalOpen ||
     isHotel2DOpen !== null ||
     showIncoming200kCall ||
     showDanfoOfferModal;
@@ -5245,6 +5360,7 @@ export default function App() {
           onAcceptDarkwebOrder={handleAcceptDarkwebOrder}
           onRefreshDarkwebOrders={handleRefreshDarkwebOrders}
           onHireStreetDealer={handleHireStreetDealer}
+          onOpenCoopModal={() => setIsCoopModalOpen(true)}
         />
         <BankBuilding2D
           isOpen={isBankModalOpen}
@@ -5776,6 +5892,25 @@ export default function App() {
                     <ArrowRight className="w-6 h-6" />
                   </button>
                 )}
+
+                {/* Driver & Conductor Co-Op Fare Race Card */}
+                <div className="rounded-2xl bg-gradient-to-r from-emerald-950/80 via-stone-900 to-amber-950/70 border border-emerald-400/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-black font-['Bungee'] text-amber-300">
+                      🚌 DRIVER + CONDUCTOR CO-OP RACE
+                    </div>
+                    <p className="text-xs text-stone-300 mt-0.5">
+                      Team up inside one Danfo (or with an AI partner) — collect fares, dodge Agberos &amp; beat 3 rival crews to ₦15,000!
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsCoopModalOpen(true)}
+                    className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black font-['Bungee'] text-xs shrink-0 cursor-pointer"
+                  >
+                    PLAY CO-OP
+                  </button>
+                </div>
               </div>
             )}
 
@@ -5814,6 +5949,28 @@ export default function App() {
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                   {/* Left 7 Cols: 10 Live Lagos Servers (Max 30 Drivers Each) */}
                   <div className="lg:col-span-7 space-y-4">
+                    {/* Prominent Co-Op Driver + Conductor Arena Card */}
+                    <div className="bg-gradient-to-r from-amber-500/20 via-stone-900 to-emerald-500/20 border-2 border-amber-400/70 rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <Users className="w-5 h-5 text-amber-400 shrink-0" />
+                          <h2 className="text-base sm:text-lg font-black font-['Bungee'] text-amber-300 leading-tight">
+                            DRIVER + CONDUCTOR CO-OP FARE RACE
+                          </h2>
+                        </div>
+                        <p className="text-xs text-stone-200 mt-1">
+                          Pair up in one shared Danfo (Driver steers &amp; smooth-brakes; Conductor shouts stops, collects 3D fares &amp; settles NURTW checks) with instant AI partner fallback.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsCoopModalOpen(true)}
+                        className="px-4 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-xs shrink-0 cursor-pointer shadow-lg"
+                      >
+                        OPEN CO-OP LOBBY
+                      </button>
+                    </div>
+
                     <div className="bg-stone-900 border border-stone-800 rounded-3xl p-4 sm:p-5 space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -6840,6 +6997,7 @@ export default function App() {
         onAcceptDarkwebOrder={handleAcceptDarkwebOrder}
         onRefreshDarkwebOrders={handleRefreshDarkwebOrders}
         onHireStreetDealer={handleHireStreetDealer}
+        onOpenCoopModal={() => setIsCoopModalOpen(true)}
       />
 
       {/* LAGOS RICH LIST LEADERBOARD */}
@@ -7174,6 +7332,16 @@ export default function App() {
           addFeedMessage={addFeedMessage}
         />
       )}
+
+      {/* DRIVER & CONDUCTOR CO-OP MATCH MODAL */}
+      <CoopMatchModal
+        isOpen={isCoopModalOpen}
+        onClose={() => setIsCoopModalOpen(false)}
+        playerName={saveData.playerName || 'Captain'}
+        selectedBusId={selectedBusId || 'RUSTIC_VAN'}
+        colorHex={saveData.busColorHex || '#facc15'}
+        onLaunchCoopShift={handleLaunchCoopShift}
+      />
     </div>
   );
 }

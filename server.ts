@@ -4,6 +4,16 @@ import path from 'path';
 import express from 'express';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import type {
+  CoopConductorActionPayload,
+  CoopCrewState,
+  CoopDriverSyncPayload,
+  CoopMatchResult,
+  CoopMatchStatus,
+  CoopPassengerSeatState,
+  CoopRivalCrewState,
+  CoopRoomSnapshot,
+  JoinCoopCrewAck,
+  JoinCoopCrewPayload,
   JoinServerAck,
   JoinServerPayload,
   MultiplayerChatMessage,
@@ -136,6 +146,18 @@ const SERVER_DEFINITIONS: ServerDefinition[] = [
   },
 ];
 
+interface CoopRoomState {
+  matchStatus: CoopMatchStatus;
+  targetFaresNaira: number;
+  durationSeconds: number;
+  startedAtMs: number | null;
+  crews: Map<string, CoopCrewState>;
+  rivals: CoopRivalCrewState[];
+  processedEventIds: Set<string>;
+  result: CoopMatchResult | null;
+  dirty: boolean;
+}
+
 interface RoomState {
   def: ServerDefinition;
   mode: MultiplayerCompetitionMode;
@@ -147,6 +169,7 @@ interface RoomState {
   players: Map<string, MultiplayerPlayerState>;
   stops: Map<string, MultiplayerStopState>;
   chat: MultiplayerChatMessage[];
+  coop: CoopRoomState;
   dirty: boolean;
 }
 
@@ -402,6 +425,204 @@ function formatTime(): string {
   return new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 }
 
+const COOP_RIVAL_PRESETS: Array<{
+  crewId: string;
+  crewName: string;
+  driverName: string;
+  conductorName: string;
+  colorHex: string;
+  busId: string;
+  x: number;
+  z: number;
+  speedKmH: number;
+  earnPerSec: number;
+}> = [
+  {
+    crewId: 'rival-oshodi-bullet',
+    crewName: 'Oshodi Bullet Crew',
+    driverName: 'Wasiu Turbo',
+    conductorName: 'Omo-Iya',
+    colorHex: '#f59e0b',
+    busId: 'RUSTIC_VAN',
+    x: -6.8,
+    z: 45,
+    speedKmH: 54,
+    earnPerSec: 44,
+  },
+  {
+    crewId: 'rival-yaba-express',
+    crewName: 'Yaba Starlight Crew',
+    driverName: 'Segun Wire',
+    conductorName: 'Small Pepper',
+    colorHex: '#38bdf8',
+    busId: 'TURBO_SPRINTER',
+    x: -10.5,
+    z: 110,
+    speedKmH: 58,
+    earnPerSec: 47,
+  },
+  {
+    crewId: 'rival-ikorodu-kings',
+    crewName: 'Ikorodu Road Kings',
+    driverName: 'Baba Risi',
+    conductorName: 'Samson Voice',
+    colorHex: '#10b981',
+    busId: 'RUSTIC_VAN',
+    x: -14.2,
+    z: 18,
+    speedKmH: 50,
+    earnPerSec: 39,
+  },
+];
+
+function createServerCoopRivals(): CoopRivalCrewState[] {
+  return COOP_RIVAL_PRESETS.map((r) => ({
+    crewId: r.crewId,
+    crewName: r.crewName,
+    driverName: r.driverName,
+    conductorName: r.conductorName,
+    colorHex: r.colorHex,
+    busId: r.busId,
+    x: r.x,
+    z: r.z,
+    headingYaw: 0,
+    speedKmH: r.speedKmH,
+    faresNaira: 0,
+    passengersDelivered: 0,
+    isHumanCrew: false,
+    currentStopName: 'Ikeja Along',
+  }));
+}
+
+function createServerCoopPassengers(currentZ: number): CoopPassengerSeatState[] {
+  const names = ['Mama Sikira', 'Broda Tunde', 'Iya Basira', 'Chinedu', 'Seyi Tech', 'Aunty Bisi'];
+  const dests = [
+    { uid: 'bustop-02-ikeja-along', name: 'Ikeja Along', fare: 400 },
+    { uid: 'bustop-06-maryland', name: 'Maryland', fare: 500 },
+    { uid: 'bustop-10-oshodi', name: 'Oshodi', fare: 600 },
+    { uid: 'bustop-34-palmgrove', name: 'Palmgrove', fare: 550 },
+    { uid: 'bustop-37-mushin-olosa', name: 'Mushin Olosa', fare: 600 },
+    { uid: 'bustop-18-ojuelegba', name: 'Ojuelegba', fare: 750 },
+  ];
+  const now = Date.now();
+  return [0, 1, 2, 3, 4, 5].map((seatIdx) => {
+    const dest = dests[(seatIdx + (currentZ > 1000 ? 2 : 0)) % dests.length];
+    const needsChange = seatIdx === 1 || seatIdx === 4;
+    return {
+      id: `spax-${now}-${seatIdx}-${Math.random().toString(36).slice(2, 6)}`,
+      seatIdx,
+      name: names[seatIdx % names.length],
+      destStopUid: dest.uid,
+      destStopName: dest.name,
+      fareNaira: dest.fare,
+      paid: false,
+      needsChangeDrama: needsChange,
+      changeAmountNaira: needsChange ? Math.max(200, 1000 - dest.fare) : 0,
+      blockedByCargo: seatIdx === 4,
+      mood: 'HAPPY',
+      patience: 88,
+      boardedAtMs: now,
+    };
+  });
+}
+
+function createInitialCoopRoomState(): CoopRoomState {
+  return {
+    matchStatus: 'LOBBY',
+    targetFaresNaira: 15000,
+    durationSeconds: 300,
+    startedAtMs: null,
+    crews: new Map(),
+    rivals: createServerCoopRivals(),
+    processedEventIds: new Set(),
+    result: null,
+    dirty: false,
+  };
+}
+
+function buildCoopRoomSnapshot(room: RoomState): CoopRoomSnapshot {
+  const now = Date.now();
+  const elapsedSec =
+    room.coop.startedAtMs && room.coop.matchStatus === 'ACTIVE'
+      ? Math.floor((now - room.coop.startedAtMs) / 1000)
+      : room.coop.matchStatus === 'FINISHED'
+        ? room.coop.durationSeconds
+        : 0;
+  const timeRemainingSec = Math.max(0, room.coop.durationSeconds - elapsedSec);
+  return {
+    serverId: room.def.id,
+    matchStatus: room.coop.matchStatus,
+    targetFaresNaira: room.coop.targetFaresNaira,
+    durationSeconds: room.coop.durationSeconds,
+    timeRemainingSec,
+    startedAtMs: room.coop.startedAtMs,
+    crews: Array.from(room.coop.crews.values()),
+    rivals: room.coop.rivals,
+    result: room.coop.result,
+  };
+}
+
+function finishServerCoopMatch(room: RoomState, winReason: 'TARGET_15000' | 'TIME_EXPIRED') {
+  if (room.coop.matchStatus === 'FINISHED') return;
+  const crewsArr = Array.from(room.coop.crews.values());
+  const standings = [
+    ...crewsArr.map((c) => ({
+      crewId: c.crewId,
+      crewName: c.crewName,
+      driverName: c.driverName,
+      conductorName: c.conductorName,
+      faresNaira: Math.round(c.faresNaira),
+      passengersDelivered: c.passengersDelivered,
+      isPlayerCrew: true,
+      isHumanCrew: true,
+    })),
+    ...room.coop.rivals.map((r) => ({
+      crewId: r.crewId,
+      crewName: r.crewName,
+      driverName: r.driverName,
+      conductorName: r.conductorName,
+      faresNaira: Math.round(r.faresNaira),
+      passengersDelivered: r.passengersDelivered,
+      isPlayerCrew: false,
+      isHumanCrew: false,
+    })),
+  ].sort((a, b) => b.faresNaira - a.faresNaira || b.passengersDelivered - a.passengersDelivered);
+
+  const primaryCrew = crewsArr[0];
+  const winner = standings[0];
+  const elapsedSec = room.coop.startedAtMs
+    ? Math.min(room.coop.durationSeconds, Math.max(1, Math.round((Date.now() - room.coop.startedAtMs) / 1000)))
+    : room.coop.durationSeconds;
+
+  const smoothStops = primaryCrew?.smoothStopsCount || 0;
+  const harshCount = primaryCrew?.harshIncidentsCount || 0;
+  const collected = primaryCrew?.collectedCount || 0;
+  const unpaid = primaryCrew?.unpaidFleeCount || 0;
+  const driverRating = Math.max(1.5, Math.min(5.0, Number((3.9 + smoothStops * 0.25 - harshCount * 0.35).toFixed(1))));
+  const conductorRating = Math.max(
+    1.5,
+    Math.min(5.0, Number((3.6 + (collected / Math.max(1, collected + unpaid)) * 1.1).toFixed(1)))
+  );
+
+  room.coop.matchStatus = 'FINISHED';
+  room.coop.result = {
+    winnerCrewId: winner?.crewId || primaryCrew?.crewId || 'coop',
+    winnerCrewName: winner?.crewName || primaryCrew?.crewName || 'Lagos Crew',
+    winReason,
+    durationSec: elapsedSec,
+    targetNaira: room.coop.targetFaresNaira,
+    standings,
+    driverRating,
+    conductorRating,
+    smoothStopsCount: smoothStops,
+    harshIncidentsCount: harshCount,
+    collectedCount: collected,
+    unpaidFleeCount: unpaid,
+    playerShareNaira: Math.round((primaryCrew?.faresNaira || 0) * 0.55 + (standings[0]?.crewId === primaryCrew?.crewId ? 2500 : 800)),
+  };
+  room.coop.dirty = true;
+}
+
 const rooms = new Map<string, RoomState>();
 for (let i = 0; i < TOTAL_SERVERS; i++) {
   const def = SERVER_DEFINITIONS[i];
@@ -426,6 +647,7 @@ for (let i = 0; i < TOTAL_SERVERS; i++) {
         isSystem: true,
       },
     ],
+    coop: createInitialCoopRoomState(),
     dirty: false,
   });
 }
@@ -566,7 +788,37 @@ async function startServer() {
     io.emit('servers:list', getAllServerSummaries());
   };
 
+  const leaveCoopCrewForSocket = (socket: Socket) => {
+    for (const [serverId, room] of rooms.entries()) {
+      let changed = false;
+      for (const [crewId, crew] of room.coop.crews.entries()) {
+        if (crew.driverPlayerId === socket.id) {
+          crew.driverPlayerId = null;
+          crew.driverIsAi = true;
+          crew.driverName = 'Chuks (AI Pilot)';
+          changed = true;
+        }
+        if (crew.conductorPlayerId === socket.id) {
+          crew.conductorPlayerId = null;
+          crew.conductorIsAi = true;
+          crew.conductorName = 'Tunde (AI Conductor)';
+          changed = true;
+        }
+        if (!crew.driverPlayerId && !crew.conductorPlayerId) {
+          room.coop.crews.delete(crewId);
+        }
+      }
+      if (changed) {
+        if (room.coop.crews.size === 0) {
+          room.coop = createInitialCoopRoomState();
+        }
+        io.to(serverId).emit('coop:state', buildCoopRoomSnapshot(room));
+      }
+    }
+  };
+
   const leaveCurrentRoom = (socket: Socket) => {
+    leaveCoopCrewForSocket(socket);
     const prevServerId = socketToServer.get(socket.id);
     if (!prevServerId) return;
     socketToServer.delete(socket.id);
@@ -981,14 +1233,297 @@ async function startServer() {
       io.to(serverId).emit('room:state', buildRoomSnapshot(room));
     });
 
+    // ════════════ DRIVER & CONDUCTOR CO-OP FARE RACE HANDLERS ════════════
+    socket.on('coop:get_state', (raw: { serverId?: string }) => {
+      const sid = typeof raw?.serverId === 'string' ? raw.serverId : socketToServer.get(socket.id) || 'server-1';
+      const room = rooms.get(sid);
+      if (!room) return;
+      socket.emit('coop:state', buildCoopRoomSnapshot(room));
+    });
+
+    socket.on('coop:join_crew', (raw: JoinCoopCrewPayload, ack?: (res: JoinCoopCrewAck) => void) => {
+      try {
+        const serverId = typeof raw?.serverId === 'string' ? raw.serverId.trim() : 'server-1';
+        const room = rooms.get(serverId);
+        if (!room) {
+          ack?.({ ok: false, error: 'Server does not exist.' });
+          return;
+        }
+        const role = raw.role === 'DRIVER' ? 'DRIVER' : 'CONDUCTOR';
+        const playerName = sanitizeText(raw.playerName, 'Lagos Captain', 24);
+        const busId =
+          typeof raw.busId === 'string' && VALID_BUS_IDS.has(raw.busId) && raw.busId !== 'KEKE_NAPEP'
+            ? raw.busId
+            : 'RUSTIC_VAN';
+        const colorHex = sanitizeColorHex(raw.colorHex);
+
+        leaveCoopCrewForSocket(socket);
+        socket.join(serverId);
+        socketToServer.set(socket.id, serverId);
+
+        let targetCrew: CoopCrewState | undefined;
+        if (raw.crewId && room.coop.crews.has(raw.crewId)) {
+          const candidate = room.coop.crews.get(raw.crewId)!;
+          if (role === 'DRIVER' && candidate.driverIsAi) targetCrew = candidate;
+          if (role === 'CONDUCTOR' && candidate.conductorIsAi) targetCrew = candidate;
+        }
+        if (!targetCrew && !raw.crewId) {
+          // Pair into an open crew waiting for that role if one exists!
+          for (const existingCrew of room.coop.crews.values()) {
+            if (role === 'DRIVER' && existingCrew.driverIsAi && !existingCrew.conductorIsAi) {
+              targetCrew = existingCrew;
+              break;
+            }
+            if (role === 'CONDUCTOR' && existingCrew.conductorIsAi && !existingCrew.driverIsAi) {
+              targetCrew = existingCrew;
+              break;
+            }
+          }
+        }
+
+        if (!targetCrew) {
+          const newCrewId = `crew-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const crewLabel = sanitizeText(raw.crewName, `${playerName} Crew`, 28);
+          targetCrew = {
+            crewId: newCrewId,
+            crewName: crewLabel,
+            busId,
+            driverPlayerId: role === 'DRIVER' ? socket.id : null,
+            driverName: role === 'DRIVER' ? playerName : 'Chuks (AI Pilot)',
+            driverIsAi: role !== 'DRIVER',
+            conductorPlayerId: role === 'CONDUCTOR' ? socket.id : null,
+            conductorName: role === 'CONDUCTOR' ? playerName : 'Tunde (AI Conductor)',
+            conductorIsAi: role !== 'CONDUCTOR',
+            colorHex,
+            x: -10.5,
+            z: 20,
+            headingYaw: 0,
+            speedKmH: 0,
+            doorOpen: true,
+            conductorSpot: role === 'CONDUCTOR' ? 'AISLE' : 'DOORWAY',
+            faresNaira: 0,
+            passengersDelivered: 0,
+            smoothStopsCount: 0,
+            harshIncidentsCount: 0,
+            passengerSatisfaction: 92,
+            shoutScore: 0,
+            collectedCount: 0,
+            unpaidFleeCount: 0,
+            ticketPaid: true,
+            aisleCargoCleared: false,
+            aisleCargoTitle: 'Bespoke Aso-Ebi Fabric Bundle',
+            passengers: createServerCoopPassengers(20),
+            nearStopUid: null,
+            nearStopName: null,
+            smoothStopBonusActive: false,
+            nurtwAlertActive: false,
+            nurtwStopName: null,
+            shoutPromptActive: false,
+            shoutPromptText: 'Oshodi! Enter with your change!',
+          };
+          room.coop.crews.set(newCrewId, targetCrew);
+        } else {
+          if (role === 'DRIVER') {
+            targetCrew.driverPlayerId = socket.id;
+            targetCrew.driverName = playerName;
+            targetCrew.driverIsAi = false;
+            targetCrew.busId = busId;
+          } else {
+            targetCrew.conductorPlayerId = socket.id;
+            targetCrew.conductorName = playerName;
+            targetCrew.conductorIsAi = false;
+          }
+        }
+
+        if (room.coop.matchStatus === 'LOBBY') {
+          room.coop.matchStatus = 'ACTIVE';
+          room.coop.startedAtMs = Date.now();
+          room.coop.rivals = createServerCoopRivals();
+          room.coop.result = null;
+        }
+
+        const snap = buildCoopRoomSnapshot(room);
+        io.to(serverId).emit('coop:state', snap);
+        ack?.({
+          ok: true,
+          playerId: socket.id,
+          crewId: targetCrew.crewId,
+          role,
+          snapshot: snap,
+        });
+      } catch {
+        ack?.({ ok: false, error: 'Failed to join Co-Op crew.' });
+      }
+    });
+
+    socket.on('coop:leave_crew', () => {
+      leaveCoopCrewForSocket(socket);
+    });
+
+    socket.on('coop:start_match', (raw?: { serverId?: string }) => {
+      const serverId = typeof raw?.serverId === 'string' ? raw.serverId : socketToServer.get(socket.id);
+      if (!serverId) return;
+      const room = rooms.get(serverId);
+      if (!room) return;
+      room.coop.matchStatus = 'ACTIVE';
+      room.coop.startedAtMs = Date.now();
+      room.coop.rivals = createServerCoopRivals();
+      room.coop.processedEventIds.clear();
+      room.coop.result = null;
+      for (const c of room.coop.crews.values()) {
+        c.x = -10.5;
+        c.z = 20;
+        c.speedKmH = 0;
+        c.faresNaira = 0;
+        c.passengersDelivered = 0;
+        c.smoothStopsCount = 0;
+        c.harshIncidentsCount = 0;
+        c.passengerSatisfaction = 92;
+        c.shoutScore = 0;
+        c.collectedCount = 0;
+        c.unpaidFleeCount = 0;
+        c.aisleCargoCleared = false;
+        c.nurtwAlertActive = false;
+        c.passengers = createServerCoopPassengers(20);
+      }
+      room.coop.dirty = true;
+      io.to(serverId).emit('coop:state', buildCoopRoomSnapshot(room));
+    });
+
+    socket.on('coop:driver_sync', (raw: CoopDriverSyncPayload) => {
+      const serverId = socketToServer.get(socket.id);
+      if (!serverId || !raw || typeof raw !== 'object') return;
+      const room = rooms.get(serverId);
+      if (!room || room.coop.matchStatus !== 'ACTIVE') return;
+      const crew = room.coop.crews.get(raw.crewId);
+      if (!crew) return;
+      if (crew.driverPlayerId && crew.driverPlayerId !== socket.id) return;
+
+      crew.x = clampFinite(raw.x, -400, 400, crew.x);
+      crew.z = clampFinite(raw.z, -500, 12000, crew.z);
+      crew.headingYaw = clampFinite(raw.headingYaw, -Math.PI * 4, Math.PI * 4, crew.headingYaw);
+      crew.speedKmH = Math.round(clampFinite(raw.speedKmH, 0, 220, crew.speedKmH));
+      crew.doorOpen = Boolean(raw.doorOpen);
+      crew.nearStopUid = typeof raw.nearStopUid === 'string' ? raw.nearStopUid : null;
+      crew.nearStopName = typeof raw.nearStopName === 'string' ? sanitizeText(raw.nearStopName, '', 48) : null;
+      crew.smoothStopBonusActive = Boolean(raw.smoothStopBonusActive);
+      if (typeof raw.nurtwAlertActive === 'boolean') {
+        crew.nurtwAlertActive = raw.nurtwAlertActive;
+        crew.nurtwStopName = raw.nurtwStopName ? sanitizeText(raw.nurtwStopName, '', 48) : null;
+      }
+      if (typeof raw.harshIncidentDelta === 'number' && raw.harshIncidentDelta > 0) {
+        crew.harshIncidentsCount += Math.min(3, Math.floor(raw.harshIncidentDelta));
+        crew.passengerSatisfaction = Math.max(20, crew.passengerSatisfaction - 8);
+      }
+      if (typeof raw.smoothStopDelta === 'number' && raw.smoothStopDelta > 0) {
+        crew.smoothStopsCount += Math.min(2, Math.floor(raw.smoothStopDelta));
+        crew.passengerSatisfaction = Math.min(100, crew.passengerSatisfaction + 5);
+      }
+      if (Array.isArray(raw.passengers) && crew.conductorIsAi) {
+        crew.passengers = raw.passengers.slice(0, 14);
+      }
+      if (typeof raw.faresDelta === 'number' && raw.faresDelta > 0 && raw.faresDelta <= 5000) {
+        crew.faresNaira += Math.round(raw.faresDelta);
+      }
+      if (typeof raw.deliveredDelta === 'number' && raw.deliveredDelta > 0 && raw.deliveredDelta <= 10) {
+        crew.passengersDelivered += Math.floor(raw.deliveredDelta);
+      }
+      crew.shoutPromptActive = Boolean(crew.nearStopUid || crew.speedKmH < 24);
+      if (crew.nearStopName) {
+        crew.shoutPromptText = `${crew.nearStopName.split(' ')[0].toUpperCase()}! Enter with your change!`;
+      }
+
+      if (crew.faresNaira >= room.coop.targetFaresNaira) {
+        finishServerCoopMatch(room, 'TARGET_15000');
+      }
+      room.coop.dirty = true;
+    });
+
+    socket.on('coop:conductor_action', (raw: CoopConductorActionPayload) => {
+      const serverId = socketToServer.get(socket.id);
+      if (!serverId || !raw || typeof raw !== 'object' || !raw.eventId) return;
+      const room = rooms.get(serverId);
+      if (!room || room.coop.matchStatus !== 'ACTIVE') return;
+      if (room.coop.processedEventIds.has(raw.eventId)) return;
+      room.coop.processedEventIds.add(raw.eventId);
+      if (room.coop.processedEventIds.size > 400) {
+        room.coop.processedEventIds.clear();
+      }
+
+      const crew = room.coop.crews.get(raw.crewId);
+      if (!crew) return;
+      if (crew.conductorPlayerId && crew.conductorPlayerId !== socket.id) return;
+
+      if (raw.kind === 'SET_SPOT' && (raw.spot === 'DOORWAY' || raw.spot === 'AISLE')) {
+        crew.conductorSpot = raw.spot;
+      } else if (raw.kind === 'SHOUT_ROUTE') {
+        if (crew.conductorSpot !== 'DOORWAY') return;
+        const occ = new Set(crew.passengers.map((p) => p.seatIdx));
+        let added = 0;
+        for (let s = 0; s < 12 && added < (crew.smoothStopBonusActive ? 2 : 1); s++) {
+          if (!occ.has(s)) {
+            crew.passengers.push(...createServerCoopPassengers(crew.z).slice(0, 1).map((p) => ({ ...p, seatIdx: s })));
+            added++;
+          }
+        }
+        crew.shoutScore += added > 0 ? 3 : 1;
+        crew.faresNaira += added > 0 ? 150 * added : 75;
+      } else if (raw.kind === 'COLLECT_FARE' && raw.passengerId) {
+        const pax = crew.passengers.find((p) => p.id === raw.passengerId);
+        if (pax && !pax.paid && (!pax.blockedByCargo || crew.aisleCargoCleared) && !pax.needsChangeDrama) {
+          crew.conductorSpot = 'AISLE';
+          pax.paid = true;
+          pax.mood = 'HAPPY';
+          crew.faresNaira += pax.fareNaira + 50;
+          crew.collectedCount += 1;
+        }
+      } else if (raw.kind === 'RESOLVE_CHANGE' && raw.passengerId) {
+        const pax = crew.passengers.find((p) => p.id === raw.passengerId);
+        if (pax && !pax.paid) {
+          const exact = raw.changeChosenNaira === pax.changeAmountNaira;
+          crew.conductorSpot = 'AISLE';
+          pax.paid = true;
+          pax.needsChangeDrama = false;
+          pax.mood = exact ? 'HAPPY' : 'ANNOYED';
+          crew.faresNaira += pax.fareNaira + (exact ? 150 : 0);
+          crew.collectedCount += 1;
+        }
+      } else if (raw.kind === 'CLEAR_CARGO') {
+        if (!crew.aisleCargoCleared) {
+          crew.conductorSpot = 'AISLE';
+          crew.aisleCargoCleared = true;
+          crew.passengers.forEach((p) => {
+            p.blockedByCargo = false;
+          });
+          crew.faresNaira += 200;
+        }
+      } else if (raw.kind === 'SHOW_TICKET' || raw.kind === 'PAY_AGBERO') {
+        if (crew.conductorSpot === 'DOORWAY') {
+          crew.ticketPaid = true;
+          crew.nurtwAlertActive = false;
+          crew.nurtwStopName = null;
+          crew.faresNaira = Math.max(0, crew.faresNaira + (raw.kind === 'SHOW_TICKET' ? 250 : -400));
+        }
+      }
+
+      if (crew.faresNaira >= room.coop.targetFaresNaira) {
+        finishServerCoopMatch(room, 'TARGET_15000');
+      }
+      room.coop.dirty = true;
+      io.to(serverId).emit('coop:state', buildCoopRoomSnapshot(room));
+    });
+
     socket.on('disconnect', () => {
       leaveCurrentRoom(socket);
     });
   });
 
-  // 12Hz delta broadcast loop for active rooms with movement & bus stop queue respawns
+  // 12Hz delta broadcast loop for active rooms with movement, Co-Op rivals & bus stop queue respawns
+  let lastLoopMs = Date.now();
   const broadcastInterval = setInterval(() => {
     const now = Date.now();
+    const dtSec = Math.min(0.25, Math.max(0.02, (now - lastLoopMs) / 1000));
+    lastLoopMs = now;
     let anyActive = false;
     for (const [serverId, room] of rooms.entries()) {
       for (const stop of room.stops.values()) {
@@ -1001,6 +1536,36 @@ async function startServer() {
           room.dirty = true;
         }
       }
+
+      if (room.coop.matchStatus === 'ACTIVE' && room.coop.crews.size > 0) {
+        room.coop.rivals.forEach((r, idx) => {
+          const tpl = COOP_RIVAL_PRESETS[idx] || COOP_RIVAL_PRESETS[0];
+          const wave = Math.sin(now * 0.0007 + idx * 2.1);
+          const spd = Math.max(24, Math.min(76, tpl.speedKmH + wave * 14));
+          r.speedKmH = Math.round(spd);
+          r.z += (spd / 3.6) * dtSec * 0.72;
+          if (r.z > 5650) r.z = 80;
+          const prevF = r.faresNaira;
+          r.faresNaira = Math.round(prevF + (tpl.earnPerSec + (wave > 0.35 ? 16 : 0)) * dtSec);
+          if (Math.floor(r.faresNaira / 520) > Math.floor(prevF / 520)) {
+            r.passengersDelivered += 1;
+          }
+          if (r.faresNaira >= room.coop.targetFaresNaira) {
+            finishServerCoopMatch(room, 'TARGET_15000');
+          }
+        });
+        const elapsedSec = room.coop.startedAtMs ? (now - room.coop.startedAtMs) / 1000 : 0;
+        if (elapsedSec >= room.coop.durationSeconds) {
+          finishServerCoopMatch(room, 'TIME_EXPIRED');
+        }
+        room.coop.dirty = true;
+      }
+
+      if (room.coop.dirty && room.coop.crews.size > 0) {
+        room.coop.dirty = false;
+        io.to(serverId).emit('coop:state', buildCoopRoomSnapshot(room));
+      }
+
       if (room.dirty && room.players.size > 0) {
         room.dirty = false;
         anyActive = true;

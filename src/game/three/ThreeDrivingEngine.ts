@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraViewMode, WalkCameraMode, BusUpgrades, JunctionStop, DoorState, GasStationBay, RoadsideShop, DeliveryJob } from '../../types/game';
-import type { MultiplayerPlayerState } from '../../types/multiplayer';
+import type { CoopConductorSpot, CoopPassengerSeatState, CoopRivalCrewState, MultiplayerPlayerState } from '../../types/multiplayer';
 import { soundEngine } from '../../audio/soundEngine';
 import { 
   createAsphaltTexture, 
@@ -159,6 +159,12 @@ export interface SceneUpdateParams {
   activeGpsTarget?: { id: string; name: string; x: number; z: number } | null;
   isRaining?: boolean;
   rainIntensity?: number;
+  coopActive?: boolean;
+  coopRole?: 'DRIVER' | 'CONDUCTOR';
+  coopConductorSpot?: CoopConductorSpot;
+  coopPassengers?: CoopPassengerSeatState[];
+  coopAisleCargoCleared?: boolean;
+  coopNurtwAlertActive?: boolean;
 }
 
 export class ThreeDrivingEngine {
@@ -646,6 +652,34 @@ export class ThreeDrivingEngine {
     }
   > = new Map();
   private remotePlayersList: MultiplayerPlayerState[] = [];
+  private coopPassengerHitboxes: Array<{
+    seatIdx: number;
+    hitbox: THREE.Mesh;
+    badgeSprite: THREE.Sprite;
+    passengerId: string | null;
+  }> = [];
+  private coopBadgeTextureCache: Map<string, THREE.CanvasTexture> = new Map();
+  private coopAisleCargoGroup: THREE.Group | null = null;
+  private coopAisleCargoHitbox: THREE.Mesh | null = null;
+  private coopRivalMeshes: Map<
+    string,
+    {
+      group: THREE.Group;
+      labelSprite: THREE.Sprite;
+      labelCanvas: HTMLCanvasElement;
+      labelCtx: CanvasRenderingContext2D;
+      labelTex: THREE.CanvasTexture;
+      lastLabelKey: string;
+      targetX: number;
+      targetZ: number;
+      targetYaw: number;
+    }
+  > = new Map();
+  private coopRaycaster: THREE.Raycaster = new THREE.Raycaster();
+  private _coopPointerVec: THREE.Vector2 = new THREE.Vector2();
+  private _coopCamLookVec: THREE.Vector3 = new THREE.Vector3();
+  private readonly _upAxisVec: THREE.Vector3 = new THREE.Vector3(0, 1, 0);
+  private lastCoopPaxSignature: string = '';
   private rivalBoardingEvents: Array<{ stopUid: string; stopName: string; driverName: string; slogan: string; count: number }> = [];
   // 🏛️ Commercial Bank Walk-In Branches (Mainland + Victoria Island) & 💳 Junction POS Umbrella Ladies
   private bankBranchZone: { id: string; name: string; box: THREE.Box3; bankX: number; bankZ: number } | null = null;
@@ -998,6 +1032,7 @@ export class ThreeDrivingEngine {
     this.underglowMeshGroup = busComponents.underglowMeshGroup || null;
     this.playerDriverMesh = busComponents.driverMesh || null;
     this.playerSeatedMount = busComponents.driverMount || null;
+    this.initCoopCabinTargets();
 
     // 6a. Distinct Bright Green/Red Sphere & Arrow Beacon on top of the Player's Bus (Layer 1 ONLY for Mini-Map!)
     this.miniMapPlayerBeacon = new THREE.Group();
@@ -21671,7 +21706,8 @@ export class ThreeDrivingEngine {
         this.doorStepLight.intensity = 0;
       }
     } else {
-      const targetDoorPos = doorState === 'OPEN' ? 1.0 : 0.0;
+      const coopKeepDoorOpen = Boolean(params.coopActive && (params.coopRole === 'CONDUCTOR' || params.coopConductorSpot === 'DOORWAY'));
+      const targetDoorPos = doorState === 'OPEN' || coopKeepDoorOpen ? 1.0 : 0.0;
       this.doorSlidePos = THREE.MathUtils.lerp(this.doorSlidePos, targetDoorPos, dt * 8.5);
       if (isCompactVehicle) {
         const baseDoorX =
@@ -21694,11 +21730,22 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 6a. Dynamically show/hide 3D Seated Passengers inside the Danfo cabin matching exact passengerCount!
-    const currentPaxCount = params.passengerCount || 0;
-    this.cabinPassengerMeshes.forEach((pMesh, idx) => {
-      pMesh.visible = idx < currentPaxCount;
-    });
+    // 6a. Dynamically show/hide 3D Seated Passengers & Co-Op Floating Fare/Mood Badges + Aisle Cargo Obstacle!
+    if (params.coopActive && params.coopPassengers) {
+      this.syncCoopCabinVisuals(params.coopPassengers, Boolean(params.coopAisleCargoCleared));
+    } else {
+      const currentPaxCount = params.passengerCount || 0;
+      this.cabinPassengerMeshes.forEach((pMesh, idx) => {
+        pMesh.visible = idx < currentPaxCount;
+      });
+      for (let i = 0; i < this.coopPassengerHitboxes.length; i++) {
+        this.coopPassengerHitboxes[i].badgeSprite.visible = false;
+        this.coopPassengerHitboxes[i].passengerId = null;
+      }
+      if (this.coopAisleCargoGroup) {
+        this.coopAisleCargoGroup.visible = false;
+      }
+    }
 
     // 6b. Rear Boot (Trunk) Door Animation & Load Check (Disabled on open Keke)
     if (isKekeVehicle) {
@@ -21710,7 +21757,7 @@ export class ThreeDrivingEngine {
       const targetBootAngle = params.bootState === 'OPEN' ? Math.PI * 0.58 : 0.0;
       this.bootDoorAngle = THREE.MathUtils.lerp(this.bootDoorAngle, targetBootAngle, dt * 6.5);
       this.bootDoorGroup.rotation.x = this.bootDoorAngle;
-      const hasCargoLoad = Boolean(params.activeDelivery) || Boolean(params.hasBootCargo) || currentPaxCount > 0;
+      const hasCargoLoad = Boolean(params.activeDelivery) || Boolean(params.hasBootCargo) || (params.passengerCount || 0) > 0;
       if (this.bootLuggageGroup) {
         this.bootLuggageGroup.visible = this.bootDoorAngle > 0.12 && hasCargoLoad;
       }
@@ -21729,6 +21776,7 @@ export class ThreeDrivingEngine {
 
     // 7. Conductor Character Positioning:
     // - On foot when player steps out;
+    // - In Co-Op AISLE mode: steps inside cabin aisle facing seated passengers & collecting fares;
     // - Mounted firmly on the RIGHT (-X) step-well holding the yellow grab pole whenever door is open;
     // - Seated inside on curbside jump seat whenever sliding door is closed!
     const condArmL = this.conductorMesh.userData?.leftArm as THREE.Object3D | undefined;
@@ -21760,11 +21808,29 @@ export class ThreeDrivingEngine {
         } else if (this.conductorMesh.children.length >= 5) {
           this.conductorMesh.children[4].rotation.z = waveSwing;
         }
+      } else if (params.coopActive && params.coopConductorSpot === 'AISLE') {
+        if (this.conductorSeatedMesh) this.conductorSeatedMesh.visible = false;
+        this.conductorMesh.visible = true;
+        this.conductorMesh.position.set(
+          THREE.MathUtils.lerp(this.conductorMesh.position.x, -0.14, expAlpha(10)),
+          0.77,
+          THREE.MathUtils.lerp(this.conductorMesh.position.z, 0.72, expAlpha(10))
+        );
+        this.conductorMesh.rotation.set(0, Math.PI * 0.88, 0);
+        this.conductorClapTimer += dt * 4.2;
+        const reachSwing = Math.sin(this.conductorClapTimer) * 0.22;
+        if (condArmR) condArmR.rotation.set(-0.95 + reachSwing, 0, -0.18);
+        if (condElbowR) condElbowR.rotation.x = -0.55;
+        if (condArmL) condArmL.rotation.set(-0.4, 0, 0.2);
       } else if (this.doorSlidePos > 0.25) {
         if (this.conductorSeatedMesh) this.conductorSeatedMesh.visible = false;
         this.conductorMesh.visible = true;
         // Feet planted firmly on stepPlate (-1.06, 0.77, 0.38); leans slightly out holding grabPole (-1.09, 1.48, 0.98)
-        this.conductorMesh.position.set(-1.04, 0.77, 0.56);
+        this.conductorMesh.position.set(
+          THREE.MathUtils.lerp(this.conductorMesh.position.x, -1.04, expAlpha(10)),
+          0.77,
+          THREE.MathUtils.lerp(this.conductorMesh.position.z, 0.56, expAlpha(10))
+        );
         this.conductorMesh.rotation.set(0, -Math.PI * 0.22, 0.08);
         this.conductorClapTimer += dt * (speedKmH > 12 ? 4.5 : 6.2);
 
@@ -21776,8 +21842,11 @@ export class ThreeDrivingEngine {
           condElbowR.rotation.x = -0.62;
         }
 
-        // Left arm (curb-side) calls/slaps bus side when slow, or braces upper door frame at speed
-        if (speedKmH < 18) {
+        // Left arm (curb-side) calls/slaps bus side when slow, or flashes ticket when NURTW alert is active
+        if (params.coopNurtwAlertActive) {
+          if (condArmL) condArmL.rotation.set(-1.45, 0, -0.45 + Math.sin(this.conductorClapTimer) * 0.25);
+          if (condElbowL) condElbowL.rotation.x = -0.25;
+        } else if (speedKmH < 18 || params.coopActive) {
           const slapSwing = Math.sin(this.conductorClapTimer) * 0.32;
           if (condArmL) {
             condArmL.rotation.set(-0.32, 0, -1.15 + slapSwing);
@@ -22379,22 +22448,50 @@ export class ThreeDrivingEngine {
           this.smoothedCamZ + Math.cos(this.smoothedLookYaw) * lookAheadDist
         );
         this.updateCameraProjectionIfNeeded();
+      } else if (params.cameraMode === 'CONDUCTOR_HYBRID') {
+        this.camera.up.set(0, 1, 0);
+        const headBob = speedKmH > 8 ? Math.sin(Date.now() * 0.018) * 0.006 : 0;
+        const spotShiftX = params.coopConductorSpot === 'DOORWAY' ? -0.18 : 0.0;
+        const spotShiftZ = params.coopConductorSpot === 'DOORWAY' ? -0.14 : 0.0;
+        const cabX = (isKekeVehicle ? 0.0 : isCompactVehicle ? 0.42 : 0.62) + spotShiftX;
+        const cabY = isKekeVehicle ? 0.68 : isCompactVehicle ? 0.88 : 1.18;
+        const cabZ = (isKekeVehicle ? 0.32 : isCompactVehicle ? 0.68 : 1.46) + spotShiftZ;
+        this._tmpVecA
+          .set(cabX, cabY + headBob, cabZ)
+          .applyQuaternion(this.busRoot.quaternion)
+          .add(this.busRoot.position);
+        this.camera.position.copy(this._tmpVecA);
+
+        const userYaw = Math.max(-0.95, Math.min(0.95, params.cameraLookYaw || 0));
+        const userPitch = Math.max(-0.42, Math.min(0.35, params.cameraLookPitch || 0));
+        const baseLookX = params.coopConductorSpot === 'DOORWAY' ? -1.45 : -0.34;
+        const baseLookZ = params.coopConductorSpot === 'DOORWAY' ? -0.25 : -1.05;
+        this._coopCamLookVec
+          .set(baseLookX, 0.38 + userPitch * 1.6, baseLookZ)
+          .applyAxisAngle(this._upAxisVec, userYaw)
+          .applyQuaternion(this.busRoot.quaternion)
+          .add(this.busRoot.position);
+        this.camera.lookAt(this._coopCamLookVec);
+        this.camera.fov = 80 + portraitFovBoost * 0.45;
+        this.updateCameraProjectionIfNeeded();
       } else if (params.cameraMode === 'CABIN_VIEW' || (params.cameraMode as any) === 'CABIN_1ST') {
         this.camera.up.set(0, 1, 0);
         const headBob = speedKmH > 10 ? Math.sin(Date.now() * 0.02) * 0.005 : 0;
-        const cabX = isKekeVehicle ? 0.0 : isCompactVehicle ? 0.38 : 0.48;
-        const cabY = isKekeVehicle ? 0.56 : isCompactVehicle ? 0.65 : 1.72;
-        const cabZ = isKekeVehicle ? -0.02 : isCompactVehicle ? 0.1 : 1.85;
+        const cabX = isKekeVehicle ? 0.0 : isCompactVehicle ? 0.38 : 0.56;
+        const cabY = isKekeVehicle ? 0.56 : isCompactVehicle ? 0.65 : 1.18;
+        const cabZ = isKekeVehicle ? -0.02 : isCompactVehicle ? 0.1 : 1.44;
         this._tmpVecA.set(cabX, cabY + headBob, cabZ).applyQuaternion(this.busRoot.quaternion).add(this.busRoot.position);
         this.camera.position.copy(this._tmpVecA);
 
         const userYaw = params.cameraLookYaw || 0;
         const userPitch = Math.max(-0.45, Math.min(0.45, params.cameraLookPitch || 0));
 
-        this.camera.rotation.order = 'YXZ';
-        this.camera.rotation.y = this.busHeadingYaw + userYaw;
-        this.camera.rotation.x = userPitch;
-        this.camera.rotation.z = 0;
+        this._coopCamLookVec
+          .set(-0.28, 0.42 + userPitch * 1.4, -0.95)
+          .applyAxisAngle(this._upAxisVec, userYaw)
+          .applyQuaternion(this.busRoot.quaternion)
+          .add(this.busRoot.position);
+        this.camera.lookAt(this._coopCamLookVec);
         this.camera.fov = 78 + portraitFovBoost * 0.5;
         this.updateCameraProjectionIfNeeded();
       } else if (params.cameraMode === 'ORBIT') {
@@ -24315,7 +24412,11 @@ export class ThreeDrivingEngine {
 
     // 16b. Update Glowing Road Navigation Chevrons Ahead of Bus (Bright Emerald Green in Story Mode!)
     if (this.navChevronsGroup) {
-      const showNavPath = !isSteppedDown && params.cameraMode !== 'CABIN_VIEW' && (params.cameraMode as any) !== 'CABIN_1ST';
+      const showNavPath =
+        !isSteppedDown &&
+        params.cameraMode !== 'CABIN_VIEW' &&
+        params.cameraMode !== 'CONDUCTOR_HYBRID' &&
+        (params.cameraMode as any) !== 'CABIN_1ST';
       this.navChevronsGroup.visible = showNavPath;
       if (showNavPath) {
         const nowSec = performance.now() * 0.005;
@@ -28943,6 +29044,345 @@ export class ThreeDrivingEngine {
     }
   }
 
+  private getCoopBadgeTexture(
+    key: string,
+    topText: string,
+    subText: string,
+    bgColor: string,
+    borderColor: string
+  ): THREE.CanvasTexture {
+    const cached = this.coopBadgeTextureCache.get(key);
+    if (cached) return cached;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 112;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = bgColor;
+    ctx.beginPath();
+    drawRoundedRect(ctx, 8, 8, canvas.width - 16, canvas.height - 16, 22);
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = borderColor;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
+    ctx.fillText(topText, canvas.width / 2, 54);
+
+    ctx.fillStyle = '#fef08a';
+    ctx.font = 'bold 24px monospace';
+    ctx.fillText(subText, canvas.width / 2, 88);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    this.coopBadgeTextureCache.set(key, tex);
+    return tex;
+  }
+
+  private initCoopCabinTargets() {
+    this.coopPassengerHitboxes = [];
+    const hitGeo = new THREE.BoxGeometry(0.46, 0.92, 0.46);
+    const hitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+
+    for (let seatIdx = 0; seatIdx < this.cabinPassengerMeshes.length; seatIdx++) {
+      const paxGroup = this.cabinPassengerMeshes[seatIdx];
+      const hitbox = new THREE.Mesh(hitGeo, hitMat);
+      hitbox.position.set(0, 0.72, 0);
+      hitbox.userData.coopSeatIdx = seatIdx;
+      paxGroup.add(hitbox);
+
+      const defaultTex = this.getCoopBadgeTexture('init', '₦500', 'TAP FARE', 'rgba(12,10,9,0.9)', '#facc15');
+      const spriteMat = new THREE.SpriteMaterial({
+        map: defaultTex,
+        transparent: true,
+        depthTest: false,
+      });
+      const badgeSprite = new THREE.Sprite(spriteMat);
+      badgeSprite.position.set(0, 1.44, 0);
+      badgeSprite.scale.set(0.48, 0.22, 1);
+      badgeSprite.renderOrder = 18;
+      badgeSprite.visible = false;
+      paxGroup.add(badgeSprite);
+
+      this.coopPassengerHitboxes.push({
+        seatIdx,
+        hitbox,
+        badgeSprite,
+        passengerId: null,
+      });
+    }
+
+    // 3D Aisle Cargo Obstacle (Bespoke Aso-Ebi Fabric Bundle + Market Crate blocking rear passengers)
+    if (this.busBody) {
+      const cargoGroup = new THREE.Group();
+      cargoGroup.position.set(-0.22, 0.92, -0.05);
+
+      const clothMat1 = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.7 });
+      const clothMat2 = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.65 });
+      const ropeMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.8 });
+      const crateMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.78 });
+
+      const baseCrate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.46), crateMat);
+      const roll1 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.56, 12), clothMat1);
+      roll1.rotation.z = Math.PI / 2;
+      roll1.position.set(0, 0.26, 0.08);
+      const roll2 = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.54, 12), clothMat2);
+      roll2.rotation.z = Math.PI / 2;
+      roll2.position.set(0, 0.28, -0.14);
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 0.5), ropeMat);
+      strap.position.set(0, 0.14, 0);
+
+      const cargoBadgeTex = this.getCoopBadgeTexture(
+        'aisle_cargo',
+        '📦 CARGO',
+        'TAP TO MOVE',
+        'rgba(124,45,18,0.94)',
+        '#fb923c'
+      );
+      const cargoSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: cargoBadgeTex, transparent: true, depthTest: false })
+      );
+      cargoSprite.position.set(0, 0.68, 0);
+      cargoSprite.scale.set(0.62, 0.27, 1);
+      cargoSprite.renderOrder = 19;
+
+      const cargoHitbox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.62, 0.76, 0.62),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      cargoHitbox.position.set(0, 0.22, 0);
+      cargoHitbox.userData.coopCargoTarget = true;
+
+      cargoGroup.add(baseCrate, roll1, roll2, strap, cargoSprite, cargoHitbox);
+      cargoGroup.visible = false;
+      this.busBody.add(cargoGroup);
+      this.coopAisleCargoGroup = cargoGroup;
+      this.coopAisleCargoHitbox = cargoHitbox;
+    }
+  }
+
+  private syncCoopCabinVisuals(passengers: CoopPassengerSeatState[], aisleCargoCleared: boolean) {
+    if (this.coopAisleCargoGroup) {
+      this.coopAisleCargoGroup.visible = !aisleCargoCleared;
+    }
+    const sig =
+      (aisleCargoCleared ? '1' : '0') +
+      '|' +
+      passengers
+        .map((p) => `${p.seatIdx}:${p.id}:${p.paid ? 1 : 0}:${p.needsChangeDrama ? 1 : 0}:${p.blockedByCargo ? 1 : 0}:${p.mood}:${p.fareNaira}`)
+        .join(',');
+    if (sig === this.lastCoopPaxSignature) return;
+    this.lastCoopPaxSignature = sig;
+
+    const bySeat = new Map<number, CoopPassengerSeatState>();
+    for (const p of passengers) {
+      bySeat.set(p.seatIdx, p);
+    }
+
+    for (let i = 0; i < this.cabinPassengerMeshes.length; i++) {
+      const pMesh = this.cabinPassengerMeshes[i];
+      const pax = bySeat.get(i);
+      const hitEntry = this.coopPassengerHitboxes[i];
+      if (!pax) {
+        pMesh.visible = false;
+        if (hitEntry) {
+          hitEntry.badgeSprite.visible = false;
+          hitEntry.passengerId = null;
+        }
+        continue;
+      }
+
+      pMesh.visible = true;
+      if (!hitEntry) continue;
+      hitEntry.passengerId = pax.id;
+      hitEntry.hitbox.userData.coopPassengerId = pax.id;
+      hitEntry.badgeSprite.visible = true;
+
+      let key = '';
+      let top = '';
+      let sub = '';
+      let bg = 'rgba(12,10,9,0.92)';
+      let border = '#facc15';
+
+      if (pax.paid) {
+        key = `paid|${pax.mood}`;
+        top = pax.mood === 'ANNOYED' ? '😠 PAID' : '✅ PAID';
+        sub = pax.destStopName.slice(0, 11);
+        bg = pax.mood === 'ANNOYED' ? 'rgba(127,29,29,0.9)' : 'rgba(6,78,59,0.9)';
+        border = pax.mood === 'ANNOYED' ? '#f87171' : '#34d399';
+      } else if (pax.blockedByCargo && !aisleCargoCleared) {
+        key = 'blocked';
+        top = '📦 BLOCKED';
+        sub = 'CLEAR AISLE';
+        bg = 'rgba(124,45,18,0.94)';
+        border = '#fb923c';
+      } else if (pax.needsChangeDrama) {
+        key = `chg|${pax.fareNaira}`;
+        top = `₦${pax.fareNaira} 💰`;
+        sub = '₦1K CHANGE!';
+        bg = 'rgba(113,63,18,0.95)';
+        border = '#fbbf24';
+      } else if (pax.mood === 'ANNOYED') {
+        key = `ann|${pax.fareNaira}`;
+        top = `😠 ₦${pax.fareNaira}`;
+        sub = 'TAP NOW!';
+        bg = 'rgba(127,29,29,0.95)';
+        border = '#ef4444';
+      } else if (pax.mood === 'IMPATIENT') {
+        key = `imp|${pax.fareNaira}`;
+        top = `😤 ₦${pax.fareNaira}`;
+        sub = 'COLLECT!';
+        bg = 'rgba(146,64,14,0.95)';
+        border = '#f59e0b';
+      } else {
+        key = `hap|${pax.fareNaira}`;
+        top = `₦${pax.fareNaira} 💵`;
+        sub = 'TAP FARE';
+        bg = 'rgba(12,10,9,0.92)';
+        border = '#facc15';
+      }
+
+      const tex = this.getCoopBadgeTexture(key, top, sub, bg, border);
+      const mat = hitEntry.badgeSprite.material as THREE.SpriteMaterial;
+      if (mat.map !== tex) {
+        mat.map = tex;
+        mat.needsUpdate = true;
+      }
+    }
+  }
+
+  public pickConductorTargetAtNdc(
+    ndcX: number,
+    ndcY: number
+  ): { kind: 'CARGO' } | { kind: 'PASSENGER'; seatIdx: number; passengerId: string } | null {
+    if (this.isDisposed || !this.camera) return null;
+    this.camera.updateMatrixWorld();
+    this._coopPointerVec.set(ndcX, ndcY);
+    this.coopRaycaster.setFromCamera(this._coopPointerVec, this.camera);
+
+    const targets: THREE.Object3D[] = [];
+    if (this.coopAisleCargoGroup?.visible && this.coopAisleCargoHitbox) {
+      targets.push(this.coopAisleCargoHitbox);
+    }
+    for (let i = 0; i < this.coopPassengerHitboxes.length; i++) {
+      const h = this.coopPassengerHitboxes[i];
+      if (h.passengerId && this.cabinPassengerMeshes[i]?.visible) {
+        targets.push(h.hitbox);
+      }
+    }
+    if (targets.length === 0) return null;
+
+    const hits = this.coopRaycaster.intersectObjects(targets, false);
+    if (hits.length === 0) return null;
+    const hitObj = hits[0].object;
+    if (hitObj.userData?.coopCargoTarget) {
+      return { kind: 'CARGO' };
+    }
+    if (typeof hitObj.userData?.coopPassengerId === 'string') {
+      return {
+        kind: 'PASSENGER',
+        seatIdx: Number(hitObj.userData.coopSeatIdx || 0),
+        passengerId: hitObj.userData.coopPassengerId,
+      };
+    }
+    return null;
+  }
+
+  public syncCoopRivals(rivals: CoopRivalCrewState[], dt: number) {
+    if (this.isDisposed) return;
+    const activeIds = new Set<string>();
+    const clampedDt = Math.min(0.1, Math.max(0.008, dt));
+    const lerpAlpha = 1 - Math.exp(-clampedDt * 8);
+
+    for (const r of rivals) {
+      activeIds.add(r.crewId);
+      let entry = this.coopRivalMeshes.get(r.crewId);
+      if (!entry) {
+        const group = new THREE.Group();
+        const parsedColor = parseInt((r.colorHex || '#f59e0b').replace('#', ''), 16);
+        const vehicleMesh = this.buildRemoteVehicleMesh(
+          r.busId || 'RUSTIC_VAN',
+          r.colorHex || '#f59e0b',
+          r.crewName
+        );
+        group.add(vehicleMesh);
+
+        const beacon = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.24, 0),
+          new THREE.MeshBasicMaterial({ color: Number.isFinite(parsedColor) ? parsedColor : 0xf59e0b })
+        );
+        beacon.position.set(0, 2.75, 0);
+        group.add(beacon);
+
+        const labelCanvas = document.createElement('canvas');
+        labelCanvas.width = 360;
+        labelCanvas.height = 92;
+        const labelCtx = labelCanvas.getContext('2d')!;
+        const labelTex = new THREE.CanvasTexture(labelCanvas);
+        labelTex.colorSpace = THREE.SRGBColorSpace;
+        labelTex.minFilter = THREE.LinearFilter;
+        const labelSprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false })
+        );
+        labelSprite.position.set(0, 3.65, 0);
+        labelSprite.scale.set(4.5, 1.15, 1);
+        labelSprite.renderOrder = 12;
+        group.add(labelSprite);
+
+        const groundY = this.getSurfaceHeightAt(r.x, r.z);
+        group.position.set(r.x, groundY, r.z);
+        group.rotation.y = r.headingYaw || 0;
+        this.scene.add(group);
+
+        entry = {
+          group,
+          labelSprite,
+          labelCanvas,
+          labelCtx,
+          labelTex,
+          lastLabelKey: '',
+          targetX: r.x,
+          targetZ: r.z,
+          targetYaw: r.headingYaw || 0,
+        };
+        this.coopRivalMeshes.set(r.crewId, entry);
+      }
+
+      entry.targetX = r.x;
+      entry.targetZ = r.z;
+      entry.targetYaw = r.headingYaw || 0;
+      const targetY = this.getSurfaceHeightAt(entry.targetX, entry.targetZ);
+      entry.group.position.x += (entry.targetX - entry.group.position.x) * lerpAlpha;
+      entry.group.position.z += (entry.targetZ - entry.group.position.z) * lerpAlpha;
+      entry.group.position.y = targetY;
+      entry.group.rotation.y += (entry.targetYaw - entry.group.rotation.y) * lerpAlpha;
+
+      this.updateRemoteLabelCanvas(entry, r.crewName, r.faresNaira, r.passengersDelivered);
+    }
+
+    for (const [cid, entry] of this.coopRivalMeshes.entries()) {
+      if (!activeIds.has(cid)) {
+        this.scene.remove(entry.group);
+        this.disposeObjectSubtree(entry.group);
+        entry.labelTex.dispose();
+        try {
+          entry.labelCanvas.width = 0;
+          entry.labelCanvas.height = 0;
+        } catch {}
+        this.coopRivalMeshes.delete(cid);
+      }
+    }
+  }
+
   public dispose() {
     if (this.isDisposed) return;
     this.isDisposed = true;
@@ -28978,6 +29418,25 @@ export class ThreeDrivingEngine {
     }
     this.remotePlayersMap.clear();
     this.remotePlayersList = [];
+    for (const r of this.coopRivalMeshes.values()) {
+      try {
+        this.scene.remove(r.group);
+        this.disposeObjectSubtree(r.group);
+        r.labelTex.dispose();
+        r.labelCanvas.width = 0;
+        r.labelCanvas.height = 0;
+      } catch {}
+    }
+    this.coopRivalMeshes.clear();
+    for (const tex of this.coopBadgeTextureCache.values()) {
+      try {
+        tex.dispose();
+      } catch {}
+    }
+    this.coopBadgeTextureCache.clear();
+    this.coopPassengerHitboxes = [];
+    this.coopAisleCargoGroup = null;
+    this.coopAisleCargoHitbox = null;
     try {
       const disposedGeos = new Set<THREE.BufferGeometry>();
       const disposedMats = new Set<THREE.Material>();

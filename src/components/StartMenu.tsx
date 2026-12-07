@@ -12,6 +12,7 @@ import {
   ArrowRight,
   Award,
   Megaphone,
+  Users,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { afrobeatRadio } from '../audio/afrobeatRadio';
@@ -24,6 +25,7 @@ interface StartMenuProps {
   savedSlotsCount: number;
   onNewGame: () => void;
   onLoadGame: () => void;
+  onCoopRace?: () => void;
   onOpenPwaInstall: () => void;
 }
 
@@ -130,6 +132,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   savedSlotsCount,
   onNewGame,
   onLoadGame,
+  onCoopRace,
   onOpenPwaInstall,
 }) => {
   const [musicOn, setMusicOn] = useState<boolean>(() => afrobeatRadio.isRadioPlaying());
@@ -319,6 +322,23 @@ export const StartMenu: React.FC<StartMenuProps> = ({
               <FolderOpen className="w-5 h-5 sm:w-6 sm:h-6 text-sky-400 drop-shadow-[0_2px_0_rgba(0,0,0,0.85)]" />
             }
           />
+
+          {onCoopRace && (
+            <ArcadePlaqueButton
+              label="Co-Op Race"
+              onClick={() => {
+                soundEngine.playHorn(false);
+                onCoopRace();
+              }}
+              widthClass="w-[228px] sm:w-[274px]"
+              heightClass="h-[56px] sm:h-[64px]"
+              textSizeClass="text-lg sm:text-xl"
+              accentColor="#34d399"
+              icon={
+                <Users className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-400 drop-shadow-[0_2px_0_rgba(0,0,0,0.85)]" />
+              }
+            />
+          )}
 
           <ArcadePlaqueButton
             label="Settings"

@@ -203,6 +203,7 @@ interface PhoneModalProps {
   onRefreshDarkwebOrders?: () => void;
   onHireStreetDealer?: (candidate: StreetDealerCandidate) => boolean;
   civilRegistry?: CivilRegistryState;
+  onOpenCoopModal?: () => void;
 }
 
 type PhoneApp = 
@@ -248,6 +249,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onRequestTow,
   onOpenLeaderboard,
   ownedVehicles = ['KEKE_NAPEP'],
+  onOpenCoopModal,
   isUberRegistered = false,
   uberTripsCompleted = 0,
   uberEarningsTotal = 0,
@@ -1091,6 +1093,34 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           className="px-2 py-1 rounded-lg bg-rose-500/30 hover:bg-rose-500/45 text-white font-bold text-[10px] shrink-0 cursor-pointer"
                         >
                           Retry
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Driver & Conductor Co-Op Fare Race Banner */}
+                    {onOpenCoopModal && (
+                      <div className="p-3 rounded-2xl bg-gradient-to-br from-amber-500/20 to-emerald-500/15 border border-amber-400/50 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-black font-['Bungee'] text-amber-300 leading-tight">
+                              DRIVER + CONDUCTOR CO-OP
+                            </div>
+                            <div className="text-[10px] text-stone-200 mt-0.5">
+                              Share 1 Danfo with a friend or AI teammate · First crew to ₦15,000 wins!
+                            </div>
+                          </div>
+                          <Users className="w-5 h-5 text-amber-300 shrink-0" />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playHorn(false);
+                            onClose();
+                            onOpenCoopModal();
+                          }}
+                          className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-[11px] cursor-pointer"
+                        >
+                          LAUNCH CO-OP FARE RACE
                         </button>
                       </div>
                     )}

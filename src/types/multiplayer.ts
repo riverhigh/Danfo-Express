@@ -123,3 +123,177 @@ export interface PlayerTelemetryPayload {
   passengersDelivered: number;
   placeName?: string;
 }
+
+export type CoopRole = 'DRIVER' | 'CONDUCTOR';
+export type CoopConductorSpot = 'DOORWAY' | 'AISLE';
+export type CoopPassengerMood = 'HAPPY' | 'IMPATIENT' | 'ANNOYED';
+export type CoopMatchStatus = 'LOBBY' | 'ACTIVE' | 'FINISHED';
+
+export interface CoopPassengerSeatState {
+  id: string;
+  seatIdx: number;
+  name: string;
+  destStopUid: string;
+  destStopName: string;
+  fareNaira: number;
+  paid: boolean;
+  needsChangeDrama: boolean;
+  changeAmountNaira: number;
+  blockedByCargo: boolean;
+  mood: CoopPassengerMood;
+  patience: number;
+  boardedAtMs: number;
+}
+
+export interface CoopRivalCrewState {
+  crewId: string;
+  crewName: string;
+  driverName: string;
+  conductorName: string;
+  colorHex: string;
+  busId: string;
+  x: number;
+  z: number;
+  headingYaw: number;
+  speedKmH: number;
+  faresNaira: number;
+  passengersDelivered: number;
+  isHumanCrew: boolean;
+  currentStopName: string;
+}
+
+export interface CoopCrewState {
+  crewId: string;
+  crewName: string;
+  busId: string;
+  driverPlayerId: string | null;
+  driverName: string;
+  driverIsAi: boolean;
+  conductorPlayerId: string | null;
+  conductorName: string;
+  conductorIsAi: boolean;
+  colorHex: string;
+  x: number;
+  z: number;
+  headingYaw: number;
+  speedKmH: number;
+  doorOpen: boolean;
+  conductorSpot: CoopConductorSpot;
+  faresNaira: number;
+  passengersDelivered: number;
+  smoothStopsCount: number;
+  harshIncidentsCount: number;
+  passengerSatisfaction: number;
+  shoutScore: number;
+  collectedCount: number;
+  unpaidFleeCount: number;
+  ticketPaid: boolean;
+  aisleCargoCleared: boolean;
+  aisleCargoTitle: string;
+  passengers: CoopPassengerSeatState[];
+  nearStopUid: string | null;
+  nearStopName: string | null;
+  smoothStopBonusActive: boolean;
+  nurtwAlertActive: boolean;
+  nurtwStopName: string | null;
+  shoutPromptActive: boolean;
+  shoutPromptText: string;
+}
+
+export interface CoopStandingEntry {
+  crewId: string;
+  crewName: string;
+  driverName: string;
+  conductorName: string;
+  faresNaira: number;
+  passengersDelivered: number;
+  isPlayerCrew: boolean;
+  isHumanCrew: boolean;
+}
+
+export interface CoopMatchResult {
+  winnerCrewId: string;
+  winnerCrewName: string;
+  winReason: 'TARGET_15000' | 'TIME_EXPIRED';
+  durationSec: number;
+  targetNaira: number;
+  standings: CoopStandingEntry[];
+  driverRating: number;
+  conductorRating: number;
+  smoothStopsCount: number;
+  harshIncidentsCount: number;
+  collectedCount: number;
+  unpaidFleeCount: number;
+  playerShareNaira: number;
+}
+
+export interface CoopRoomSnapshot {
+  serverId: string;
+  matchStatus: CoopMatchStatus;
+  targetFaresNaira: number;
+  durationSeconds: number;
+  timeRemainingSec: number;
+  startedAtMs: number | null;
+  crews: CoopCrewState[];
+  rivals: CoopRivalCrewState[];
+  result: CoopMatchResult | null;
+}
+
+export interface JoinCoopCrewPayload {
+  serverId: string;
+  crewId?: string;
+  crewName?: string;
+  playerName: string;
+  role: CoopRole;
+  busId?: string;
+  colorHex?: string;
+}
+
+export interface JoinCoopCrewAck {
+  ok: boolean;
+  error?: string;
+  playerId?: string;
+  crewId?: string;
+  role?: CoopRole;
+  snapshot?: CoopRoomSnapshot;
+}
+
+export interface CoopDriverSyncPayload {
+  crewId: string;
+  x: number;
+  z: number;
+  headingYaw: number;
+  speedKmH: number;
+  doorOpen: boolean;
+  nearStopUid: string | null;
+  nearStopName: string | null;
+  smoothStopBonusActive?: boolean;
+  nurtwAlertActive?: boolean;
+  nurtwStopName?: string | null;
+  harshIncidentDelta?: number;
+  smoothStopDelta?: number;
+  faresDelta?: number;
+  deliveredDelta?: number;
+  passengers?: CoopPassengerSeatState[];
+  aisleCargoCleared?: boolean;
+  aisleCargoTitle?: string;
+}
+
+export interface CoopConductorActionPayload {
+  eventId: string;
+  crewId: string;
+  kind:
+    | 'SET_SPOT'
+    | 'SHOUT_ROUTE'
+    | 'COLLECT_FARE'
+    | 'RESOLVE_CHANGE'
+    | 'CLEAR_CARGO'
+    | 'SHOW_TICKET'
+    | 'PAY_AGBERO';
+  spot?: CoopConductorSpot;
+  passengerId?: string;
+  changeChosenNaira?: number;
+  stopUid?: string;
+  stopName?: string;
+}
+
