@@ -664,56 +664,91 @@ export function createPoliceLastmaSignTexture(
 export function createHighwayGantrySignTexture(
   mainDest: string = 'THIRD MAINLAND BRIDGE • CMS • VI',
   leftDest: string = 'IKORODU / OJOTA',
-  rightDest: string = 'AIRPORT RD / IKEJA ALONG'
+  rightDest: string = 'AIRPORT RD / IKEJA ALONG',
+  footerText: string = '🚦 MAINTAIN 50 KM/H SPEED LIMIT • COMPLY WITH TRAFFIC SIGNALS',
+  subtitleText: string = 'LAGOS EXPRESSWAY CORRIDOR • FED. MINISTRY OF WORKS'
 ): THREE.CanvasTexture {
-  const cacheKey = `${mainDest}::${leftDest}::${rightDest}`;
+  const cacheKey = `${mainDest}::${leftDest}::${rightDest}::${footerText}::${subtitleText}`;
   const existing = highwayGantryTextureCache.get(cacheKey);
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = 256;
+  canvas.height = 280;
   const ctx = canvas.getContext('2d')!;
 
-  // Federal Ministry of Works / Lagos State Highway Green
-  ctx.fillStyle = '#065f46';
-  ctx.fillRect(0, 0, 1024, 256);
+  // Authentic Federal Ministry of Works / Lagos State Highway Green
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, 280);
+  bgGrad.addColorStop(0, '#065f46');
+  bgGrad.addColorStop(0.75, '#047857');
+  bgGrad.addColorStop(1, '#064e3b');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, 1024, 280);
 
-  // Reflective white border
+  // Reflective double white highway sign frame
   ctx.strokeStyle = '#f8fafc';
   ctx.lineWidth = 10;
-  ctx.strokeRect(10, 10, 1004, 236);
+  ctx.strokeRect(10, 10, 1004, 260);
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(20, 20, 984, 240);
 
-  // Left Section (Exit left)
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '900 24px sans-serif';
+  // Subtle vertical lane dividers separating left / center / right exits
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(275, 26);
+  ctx.lineTo(275, 198);
+  ctx.moveTo(749, 26);
+  ctx.lineTo(749, 198);
+  ctx.stroke();
+
+  // Left Exit Section (with crisp directional arrow)
+  ctx.fillStyle = '#a7f3d0';
+  ctx.font = '800 15px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('↖ ' + leftDest, 36, 68);
+  ctx.fillText('LEFT / SERVICE EXIT', 34, 48);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 25px sans-serif';
+  ctx.fillText('↖ ' + leftDest, 32, 92, 232);
 
   // Center Main Expressway Section
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#facc15';
-  ctx.font = '900 36px sans-serif';
-  ctx.fillText('↑ ' + mainDest, 512, 110);
-  ctx.font = 'bold 22px sans-serif';
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillText('LAGOS MAINLAND EXPRESSWAY CORRIDOR • FREEWAY', 512, 155);
-
-  // Right Section (Exit right)
-  ctx.textAlign = 'right';
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '900 24px sans-serif';
-  ctx.fillText(rightDest + ' ↗', 988, 68);
+  ctx.fillRect(420, 24, 184, 24);
+  ctx.fillStyle = '#064e3b';
+  ctx.font = '900 14px sans-serif';
+  ctx.fillText('LAGOS STATE HWY', 512, 41);
 
-  // Bottom hazard / distance stripe
-  ctx.fillStyle = '#047857';
-  ctx.fillRect(16, 185, 992, 50);
   ctx.fillStyle = '#facc15';
-  ctx.font = '800 20px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('🚦 MAINTAIN 50 KM/H SPEED LIMIT • COMPLY WITH TRAFFIC SIGNALS', 512, 218);
+  ctx.font = '900 38px sans-serif';
+  ctx.fillText('↑ ' + mainDest, 512, 114, 456);
 
-  const tex = registerSharedTexture(new THREE.CanvasTexture(canvas));
+  ctx.font = '800 20px sans-serif';
+  ctx.fillStyle = '#ecfdf5';
+  ctx.fillText(subtitleText, 512, 162, 460);
+
+  // Right Exit Section (with crisp directional arrow)
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#a7f3d0';
+  ctx.font = '800 15px sans-serif';
+  ctx.fillText('RIGHT EXIT / SPUR', 990, 48);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 25px sans-serif';
+  ctx.fillText(rightDest + ' ↗', 992, 92, 232);
+
+  // High-contrast Footer Distance / Advisory Strip
+  ctx.fillStyle = '#022c22';
+  ctx.fillRect(16, 206, 992, 54);
+  ctx.fillStyle = '#facc15';
+  ctx.font = '900 21px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(footerText, 512, 241, 968);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  registerSharedTexture(tex);
   highwayGantryTextureCache.set(cacheKey, tex);
   return tex;
 }

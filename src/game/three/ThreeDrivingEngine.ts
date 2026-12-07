@@ -25,6 +25,7 @@ import {
   createMobileToiletSignTexture,
   createLicensePlateTexture,
   createAirportGantrySignTexture,
+  createHighwayGantrySignTexture,
   createLagoonWaterTexture,
   createSpeedLimitSignTexture,
   isSharedCachedTexture
@@ -4196,13 +4197,15 @@ export class ThreeDrivingEngine {
     const sharedGantryMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65 });
     const sharedGantryCrossbarGeo = new THREE.CylinderGeometry(0.16, 0.16, 31.4, 10);
     const sharedGantryPillarGeo = new THREE.CylinderGeometry(0.24, 0.28, 13.8, 10);
-    const sharedGantrySignGeo = new THREE.BoxGeometry(22, 3.0, 0.35);
-    const sharedGantrySignTex = createSignboardTexture(
-      'LAGOS MAINLAND CORRIDOR',
-      'IKEJA • OSHODI • IKORODU RD • WESTERN AVE',
-      '#047857'
+    const sharedGantrySignGeo = new THREE.BoxGeometry(22.5, 3.4, 0.35);
+    const sharedGantrySignTex = createHighwayGantrySignTexture(
+      'IKEJA • OSHODI • OJUELEGBA',
+      '3RD MAINLAND -> ISLAND',
+      'MMIA AIRPORT / MILE 2',
+      '🚦 MAINTAIN 50 KM/H SPEED LIMIT • OBEY TRAFFIC SIGNALS',
+      'LAGOS MAINLAND EXPRESSWAY • FED. MINISTRY OF WORKS'
     );
-    const sharedGantrySignMat = new THREE.MeshStandardMaterial({ map: sharedGantrySignTex, roughness: 0.35 });
+    const sharedGantrySignMat = new THREE.MeshStandardMaterial({ map: sharedGantrySignTex, roughness: 0.32 });
     const buildingBoxCache = new Map<string, THREE.BoxGeometry>();
     const getBoxGeo = (w: number, h: number, d: number) => {
       const k = `${w}x${h}x${d}`;
@@ -4559,9 +4562,12 @@ export class ThreeDrivingEngine {
     this.buildIkejaArea();
     this.buildOshodiArea();
     this.buildOshodiMarketShortcut();
+    this.buildMushinOlosaMarket();
+    this.buildOjuelegbaUnderbridge();
     this.buildSurulereArea();
     this.buildAirportCorridorAndPlanes();
     this.buildPedestrianHighBridges();
+    this.buildLandmarkHighwayGantries();
   }
 
   /**
@@ -5405,25 +5411,66 @@ export class ThreeDrivingEngine {
     tmb.add(waterfrontWall);
 
     // 2. OWORONSHOKI MAINLAND APPROACH GANTRY & INCLINED CURVED RAMP (z = 2020 -> 2160, x = 22 -> 88)
-    const entryGantryTex = createSignboardTexture(
-      '🌉 THIRD MAINLAND BRIDGE ➔ ISLAND / OBALENDE / VI',
-      'KEEP LEFT AT OWORONSHOKI (2020M) • 6 LANES + SERVICE LANES • MAX 80 KM/H',
-      '#047857'
+    const entryGantryTex = createHighwayGantrySignTexture(
+      'THIRD MAINLAND BRIDGE -> ISLAND',
+      'OWORONSHOKI -> VI',
+      'OSHODI / MILE 2',
+      'KEEP LEFT AT OWORONSHOKI (2020M) • MAX 80 KM/H • NO KEKE ON BRIDGE',
+      'LAGOS LAGOON CROSSING • ADENIJI • OBALENDE • CMS MARINA'
     );
     const entryGantrySign = new THREE.Mesh(
-      new THREE.BoxGeometry(22, 3.1, 0.45),
-      new THREE.MeshStandardMaterial({ map: entryGantryTex, roughness: 0.3 })
+      new THREE.BoxGeometry(23.5, 3.5, 0.45),
+      new THREE.MeshStandardMaterial({ map: entryGantryTex, roughness: 0.28 })
     );
     entryGantrySign.position.set(0, 12.1, 1990);
     tmb.add(entryGantrySign);
     const entryBar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 31.4, 10), steelMat);
     entryBar.rotation.z = Math.PI / 2;
-    entryBar.position.set(0, 13.7, 1990);
+    entryBar.position.set(0, 13.85, 1990);
     tmb.add(entryBar);
     [-15.4, 15.4].forEach((px) => {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 13.8, 10), steelMat);
-      col.position.set(px, 6.9, 1990);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 13.9, 10), steelMat);
+      col.position.set(px, 6.95, 1990);
       tmb.add(col);
+    });
+
+    // Bridge-Deck Overhead Green Highway Gantries (Southbound Island Entry z=2215 & Northbound Return z=5435)
+    [
+      {
+        z: 2215,
+        rotY: 0,
+        main: '3RD MAINLAND BRIDGE -> ISLAND',
+        left: 'ADENIJI / CMS MARINA',
+        right: 'OBALENDE / FALOMO / VI',
+        footer: 'LAGOS LAGOON VIADUCT (3.3 KM) • NEXT EXIT: ADENIJI ADELE RAMP (5500M)',
+        sub: 'THIRD MAINLAND BRIDGE • LAGOS ISLAND CORRIDOR',
+      },
+      {
+        z: 5435,
+        rotY: Math.PI,
+        main: '3RD MAINLAND -> MAINLAND',
+        left: 'OSHODI / IKEJA',
+        right: 'OJUELEGBA / YABA',
+        footer: 'OVER-WATER CROSSING TO OWORONSHOKI, MMIA AIRPORT & MAINLAND',
+        sub: 'THIRD MAINLAND BRIDGE • MAINLAND BOUND',
+      },
+    ].forEach((bg) => {
+      const deckTex = createHighwayGantrySignTexture(bg.main, bg.left, bg.right, bg.footer, bg.sub);
+      const deckSign = new THREE.Mesh(
+        new THREE.BoxGeometry(26.0, 3.6, 0.45),
+        new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.28 })
+      );
+      deckSign.position.set(88.0, 18.4, bg.z);
+      deckSign.rotation.y = bg.rotY;
+      const deckBar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 53.6, 10), steelMat);
+      deckBar.rotation.z = Math.PI / 2;
+      deckBar.position.set(88.0, 20.1, bg.z);
+      tmb.add(deckSign, deckBar);
+      [61.5, 114.5].forEach((px) => {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 13.8, 10), steelMat);
+        col.position.set(px, 13.4, bg.z);
+        tmb.add(col);
+      });
     });
 
     // Wide level throat apron connecting Expressway (+13.0m edge) cleanly into ramp mouth (z = 1998..2044)
@@ -9213,6 +9260,312 @@ export class ThreeDrivingEngine {
     parent.add(stall);
   }
 
+  /**
+   * MUSHIN OLOSA MARKET — Bustling roadside awnings, parasols, and produce stalls along
+   * Agege Motor Rd / Mushin (z = 3716..3902), carefully spaced around bus stops & shops.
+   */
+  private buildMushinOlosaMarket() {
+    const mushin = new THREE.Group();
+    const bannerTex = createSignboardTexture(
+      'MUSHIN OLOSA MARKET • AGEGE MOTOR RD',
+      'TEXTILES • PRODUCE • PROVISIONS • STREET HUSTLE',
+      '#b45309'
+    );
+    const bannerMat = new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.35 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35 });
+    const awningStripColors = [0xdc2626, 0xfacc15, 0x16a34a, 0x2563eb, 0xea580c, 0x9333ea];
+
+    // Archway Market Banners on Right & Left Curbs at Mushin Olosa entrance (z = 3760)
+    [-20.5, 20.5].forEach((bx) => {
+      [-3.5, 3.5].forEach((dz) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 4.6, 8), poleMat);
+        post.position.set(bx, 2.3, 3760 + dz);
+        mushin.add(post);
+      });
+      const board = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.15, 7.6), bannerMat);
+      board.position.set(bx, 4.2, 3760);
+      mushin.add(board);
+    });
+
+    const stallTemplates = [
+      { name: 'IYA OLOSA PEPPERS', specialty: 'Rodo · Tatashe · Onions', color: 0xdc2626, goodsType: 'PEPPERS', isWoman: true, outfitColor: 0xec4899 },
+      { name: 'MUSHIN YAM & PLANTAIN', specialty: 'Dodo · Garri · Palm Oil', color: 0xf59e0b, goodsType: 'PLANTAIN', isWoman: true, outfitColor: 0x16a34a },
+      { name: 'ALHAJI ANKARA PALACE', specialty: 'Lace · Guinea · Adire', color: 0x2563eb, goodsType: 'ANKARA', isWoman: false, outfitColor: 0x1e40af },
+      { name: 'OLOSA COLD DRINKS', specialty: 'Pure Water · Gala · Malt', color: 0x0ea5e9, goodsType: 'PROVISIONS', isWoman: true, outfitColor: 0xf97316 },
+    ];
+
+    const mushinZs = [3722, 3736, 3748, 3772, 3784, 3796, 3868, 3880, 3892, 3902];
+    mushinZs.forEach((sz, idx) => {
+      // Right (-X) sidewalk stalls: skip bus stops (3700, 3850) and roadside shop (3820)
+      if (Math.abs(sz - 3700) > 14 && Math.abs(sz - 3850) > 14 && Math.abs(sz - 3820) > 16) {
+        const tmpl = stallTemplates[idx % stallTemplates.length];
+        this.createMarketStallUnit(
+          mushin,
+          -20.6,
+          sz,
+          0,
+          tmpl,
+          awningStripColors[idx % awningStripColors.length]
+        );
+      }
+      // Left (+X) sidewalk stalls: skip bus stop bays (3700)
+      if (Math.abs(sz - 3700) > 14 && Math.abs(sz - 3850) > 14) {
+        const tmplL = stallTemplates[(idx + 2) % stallTemplates.length];
+        this.createMarketStallUnit(
+          mushin,
+          20.6,
+          sz,
+          Math.PI,
+          tmplL,
+          awningStripColors[(idx + 3) % awningStripColors.length]
+        );
+      }
+    });
+
+    this.scene.add(mushin);
+  }
+
+  /**
+   * OJUELEGBA UNDERBRIDGE — Iconic Funsho Williams Ave cross-flyover spanning cleanly over the
+   * 28m expressway & Ojuelegba Bus Stop (z = 4350), with flared concrete viaduct piers outside curb bays,
+   * yellow-and-black Ojuelegba fascia boards, upper flyover traffic, and warm sodium underbridge lamps.
+   */
+  private buildOjuelegbaUnderbridge() {
+    const oju = new THREE.Group();
+    oju.position.set(0, 0, 4350);
+
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.86, metalness: 0.08 });
+    const darkConcreteMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9, metalness: 0.08 });
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88 });
+    const hazardYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
+    const hazardBlackMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.55 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.35 });
+
+    // 1. Main Overhead Funsho Williams Ave Flyover Deck (bottom at y = 7.25m, road top y = 8.45m, spans x = -80..+80)
+    const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(160, 1.2, 16.4), concreteMat);
+    bridgeDeck.position.set(0, 7.85, 0);
+    bridgeDeck.receiveShadow = true;
+    const upperRoad = new THREE.Mesh(new THREE.BoxGeometry(160, 0.14, 14.2), asphaltMat);
+    upperRoad.position.set(0, 8.5, 0);
+    oju.add(bridgeDeck, upperRoad);
+
+    // Side Box-Girder Beams & Concrete Parapets
+    [-8.0, 8.0].forEach((bz) => {
+      const parapet = new THREE.Mesh(new THREE.BoxGeometry(160, 1.15, 0.72), concreteMat);
+      parapet.position.set(0, 9.0, bz);
+      const girder = new THREE.Mesh(new THREE.BoxGeometry(160, 0.85, 1.2), darkConcreteMat);
+      girder.position.set(0, 6.95, bz * 0.82);
+      oju.add(parapet, girder);
+    });
+
+    // Upper Flyover Center Yellow Divider + Approach Lamps
+    const centerLine = new THREE.Mesh(new THREE.BoxGeometry(156, 0.05, 0.32), hazardYellowMat);
+    centerLine.position.set(0, 8.58, 0);
+    oju.add(centerLine);
+
+    for (let lx = -60; lx <= 60; lx += 30) {
+      const topPole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 5.4, 8), poleMat);
+      topPole.position.set(lx, 11.2, 0);
+      oju.add(topPole);
+      [-1.0, 1.0].forEach((az) => {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 2.0), poleMat);
+        arm.position.set(lx, 13.85, az);
+        const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.65), this.nightRoadLampBulbMats[0]);
+        bulb.position.set(lx, 13.75, az * 1.85);
+        oju.add(arm, bulb);
+      });
+    }
+
+    // 2. Heavy Flared Concrete Viaduct Columns OUTSIDE the 28m road & Ojuelegba Bus Stop bays (x = ±19.8m, ±34.5m)
+    const pierXs = [-34.5, -19.8, 19.8, 34.5];
+    const pierColGeo = new THREE.CylinderGeometry(0.82, 1.02, 7.15, 12);
+    const pierCapGeo = new THREE.BoxGeometry(2.6, 0.9, 15.8);
+    const pierBaseGeo = new THREE.BoxGeometry(2.4, 0.7, 2.4);
+    const safetyBandGeo = new THREE.CylinderGeometry(0.95, 1.06, 0.85, 12);
+    pierXs.forEach((px) => {
+      const cap = new THREE.Mesh(pierCapGeo, darkConcreteMat);
+      cap.position.set(px, 6.85, 0);
+      oju.add(cap);
+      [-4.8, 4.8].forEach((pz) => {
+        const col = new THREE.Mesh(pierColGeo, concreteMat);
+        col.position.set(px, 3.55, pz);
+        const base = new THREE.Mesh(pierBaseGeo, darkConcreteMat);
+        base.position.set(px, 0.35, pz);
+        const yBand = new THREE.Mesh(safetyBandGeo, hazardYellowMat);
+        yBand.position.set(px, 1.25, pz);
+        const bBand = new THREE.Mesh(safetyBandGeo, hazardBlackMat);
+        bBand.position.set(px, 2.1, pz);
+        oju.add(col, base, yBand, bBand);
+      });
+    });
+
+    // 3. Dual Iconic Yellow-and-Black OJUELEGBA UNDERBRIDGE Fascia Signs (facing North & South traffic)
+    const ojuSignTex = createSignboardTexture(
+      'OJUELEGBA UNDERBRIDGE • WESTERN AVE',
+      'YABA · SURULERE · LAWANSON · FUNSHO WILLIAMS FLYOVER',
+      '#b45309'
+    );
+    const ojuSignMat = new THREE.MeshStandardMaterial({ map: ojuSignTex, roughness: 0.3 });
+    [-8.48, 8.48].forEach((sz) => {
+      const signBoard = new THREE.Mesh(new THREE.BoxGeometry(23.5, 2.45, 0.28), ojuSignMat);
+      signBoard.position.set(0, 7.95, sz);
+      if (sz > 0) signBoard.rotation.y = Math.PI;
+      oju.add(signBoard);
+    });
+
+    // 4. Warm Underbridge Ceiling Lamps & Subtle Upper-Flyover Vehicles for Authentic Lagos Silhouette
+    [-9.5, 0, 9.5].forEach((ux) => {
+      [-4.5, 4.5].forEach((uz) => {
+        const underBulb = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 0.42), this.nightRoadLampBulbMats[0]);
+        underBulb.position.set(ux, 7.18, uz);
+        oju.add(underBulb);
+      });
+    });
+
+    const flyoverDanfo = this.createProceduralDanfo(0xfacc15, 'OJUELEGBA - CMS');
+    flyoverDanfo.position.set(-22, 8.58, -3.2);
+    flyoverDanfo.rotation.y = Math.PI / 2;
+    const flyoverCar = this.createProceduralLuxuryCar(0x1e3a8a);
+    flyoverCar.position.set(16, 8.58, 3.2);
+    flyoverCar.rotation.y = -Math.PI / 2;
+    const flyoverKeke = this.createProceduralKeke('SURULERE');
+    flyoverKeke.position.set(36, 8.58, -3.4);
+    flyoverKeke.rotation.y = Math.PI / 2;
+    oju.add(flyoverDanfo, flyoverCar, flyoverKeke);
+
+    this.scene.add(oju);
+  }
+
+  /**
+   * Builds authentic Lagos State / Federal Highway green-and-white overhead gantry signs
+   * ahead of major Mainland and Island exits, bridges, Airport spur, and Bangote Refinery.
+   */
+  private buildLandmarkHighwayGantries() {
+    const root = new THREE.Group();
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.35 });
+    const signGeo = new THREE.BoxGeometry(23.5, 3.5, 0.42);
+    const barGeo = new THREE.CylinderGeometry(0.16, 0.16, 31.6, 10);
+    const colGeo = new THREE.CylinderGeometry(0.24, 0.28, 13.9, 10);
+
+    const specs: Array<{
+      x: number;
+      z: number;
+      rotY?: number;
+      main: string;
+      left: string;
+      right: string;
+      footer: string;
+      sub: string;
+    }> = [
+      // Mainland Corridor Gantries (x = 0)
+      {
+        x: 0,
+        z: 1480,
+        main: 'IKEJA ALONG • OSHODI / MILE 2',
+        left: 'ALAUSA / MARYLAND',
+        right: 'MMIA AIRPORT (160M)',
+        footer: "KEEP RIGHT FOR MURTALA MUHAMMED INT'L AIRPORT SPUR AT 1638M",
+        sub: 'IKEJA – AIRPORT CORRIDOR • FED. HIGHWAYS',
+      },
+      {
+        x: 0,
+        z: 1740,
+        main: 'OSHODI INTERCHANGE • MILE 2',
+        left: '3RD MAINLAND -> ISLAND',
+        right: 'OSHODI MARKET LOOP',
+        footer: 'OWORONSHOKI 3RD MAINLAND RAMP AHEAD (280M LEFT) • HEAVY BUS ZONE',
+        sub: 'OSHODI TRANSPORT INTERCHANGE • LAGOS',
+      },
+      {
+        x: 0,
+        z: 2520,
+        main: 'PALMGROVE • MUSHIN • YABA',
+        left: 'SHOMOLU / BARIGA',
+        right: 'IKORODU RD SERVICE',
+        footer: 'PEDESTRIAN OVERPASSES AHEAD (2620M & 3320M) • WATCH BUS LANES',
+        sub: 'IKORODU ROAD EXPRESSWAY • MAINLAND CORE',
+      },
+      {
+        x: 0,
+        z: 3620,
+        main: 'MUSHIN OLOSA MARKET • YABA',
+        left: 'ONIPANU / FADEYI',
+        right: 'AGEGE MOTOR RD',
+        footer: 'BUSY ROADSIDE MARKET STALLS AHEAD (3720M–3900M) • REDUCE SPEED',
+        sub: 'MUSHIN COMMERCIAL ZONE • LAGOS',
+      },
+      {
+        x: 0,
+        z: 4230,
+        main: 'OJUELEGBA • YABA • SURULERE',
+        left: 'TEJUOSHO / YABA TECH',
+        right: 'COSTAIN / MILE 2',
+        footer: 'OJUELEGBA UNDERBRIDGE FLYOVER AHEAD (120M) • STADIUM AT 4700M',
+        sub: 'FUNSHO WILLIAMS / WESTERN AVE CORRIDOR',
+      },
+      // Island & Lekki–Epe Corridor Gantries (x = 88)
+      {
+        x: 88,
+        z: 6420,
+        main: 'LEKKI • AJAH • EPE CORRIDOR',
+        left: 'IKOYI / ONIRU',
+        right: 'VICTORIA ISLAND / BAR BEACH',
+        footer: 'VI SKYLINE BOULEVARD TO LEKKI TOLL PLAZA, AJAH & BANGOTE REFINERY',
+        sub: 'LAGOS ISLAND – LEKKI EXPRESSWAY',
+      },
+      {
+        x: 88,
+        z: 7240,
+        main: 'LEKKI TOLL -> AJAH / EPE',
+        left: 'ADMIRALTY WAY',
+        right: 'ELEGUSHI / CHEVRON',
+        footer: 'LEKKI PHASE 1 TOLL PLAZA AHEAD • BULK CARGO ROUTE TO EPE REFINERY',
+        sub: 'LEKKI – EPE EXPRESSWAY • ISLAND',
+      },
+      {
+        x: 88,
+        z: 8780,
+        main: 'EPE -> BANGOTE REFINERY (300M)',
+        left: 'BANGOTE REFINERY GATE',
+        right: 'AJAH JUBILEE BRIDGE',
+        footer: '650,000 BPD REFINERY & TANKER DEPOT RIGHT AHEAD AT 9080M • CHEAPER BULK FUEL',
+        sub: 'EPE INDUSTRIAL CORRIDOR • BANGOTE',
+      },
+      {
+        x: 88,
+        z: 9875,
+        main: 'EPE EXPRESSWAY -> SANGOTEDO',
+        left: 'LUFASO NATURE PARK',
+        right: 'EPE LAGOON TERMINUS',
+        footer: 'LUFASO CONSERVATION PARK (450M) • CLEAR HIGHWAY TO EPE TERMINAL',
+        sub: 'LEKKI – EPE EASTWARD CORRIDOR',
+      },
+    ];
+
+    specs.forEach((sp) => {
+      const tex = createHighwayGantrySignTexture(sp.main, sp.left, sp.right, sp.footer, sp.sub);
+      const sign = new THREE.Mesh(
+        signGeo,
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.28 })
+      );
+      sign.position.set(sp.x, 12.15, sp.z);
+      if (sp.rotY) sign.rotation.y = sp.rotY;
+
+      const bar = new THREE.Mesh(barGeo, steelMat);
+      bar.rotation.z = Math.PI / 2;
+      bar.position.set(sp.x, 13.85, sp.z);
+      root.add(sign, bar);
+
+      [-15.4, 15.4].forEach((ox) => {
+        const col = new THREE.Mesh(colGeo, steelMat);
+        col.position.set(sp.x + ox, 6.95, sp.z);
+        root.add(col);
+      });
+    });
+
+    this.scene.add(root);
+  }
+
   /** SURULERE — Residential + Teslim Balogun stadium area */
   private buildSurulereArea() {
     const group = new THREE.Group();
@@ -9404,25 +9757,37 @@ export class ThreeDrivingEngine {
       return tex;
     };
 
-    // 1. Expressway Overhead Gantry Sign just ahead of Airport Exit (z = 1582)
-    const gantryTex = createAirportGantrySignTexture(
-      'MMIA AIRPORT SPUR ➔ RIGHT EXIT',
-      'Murtala Muhammed Intl Airport (Ikeja) · Departures & Arrivals · Spur Loop'
+    // 1. Expressway Overhead Gantry Sign just ahead of Airport Exit (z = 1582) + Green Shoulder Turn-In Chevrons
+    const gantryTex = createHighwayGantrySignTexture(
+      'IKEJA • OSHODI / MILE 2',
+      '3RD MAINLAND -> ISLAND',
+      'MMIA AIRPORT EXIT ↗',
+      "TURN RIGHT NOW (1580M–1698M) FOR MURTALA MUHAMMED INT'L AIRPORT TERMINAL LOOP",
+      'MMIA IKEJA AIRPORT SPUR • DEPARTURES & ARRIVALS'
     );
     const gantrySign = new THREE.Mesh(
-      new THREE.BoxGeometry(16.5, 2.7, 0.38),
-      new THREE.MeshStandardMaterial({ map: gantryTex, roughness: 0.25 })
+      new THREE.BoxGeometry(23.0, 3.4, 0.4),
+      new THREE.MeshStandardMaterial({ map: gantryTex, roughness: 0.26 })
     );
     gantrySign.position.set(0, 12.2, 1582);
     const gantryBar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 31.4, 10), steelMat);
     gantryBar.rotation.z = Math.PI / 2;
-    gantryBar.position.set(0, 12.2, 1582);
+    gantryBar.position.set(0, 13.85, 1582);
     airportGroup.add(gantrySign, gantryBar);
     [-15.4, 15.4].forEach((px) => {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 12.6, 10), steelMat);
-      col.position.set(px, 6.3, 1582);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 13.9, 10), steelMat);
+      col.position.set(px, 6.95, 1582);
       airportGroup.add(col);
     });
+
+    // Green Turn-In Guide Strips connecting Expressway (-13.5) seamlessly onto the Airport Access Throat
+    for (let az = 1592; az <= 1688; az += 16) {
+      if (az >= 1628 && az <= 1650) continue;
+      const guideStrip = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.75), greenGuideMat);
+      guideStrip.rotation.x = -Math.PI / 2;
+      guideStrip.position.set(-16.0, 0.042, az);
+      airportGroup.add(guideStrip);
+    }
 
     // 2. Drivable Airport Ground Deck (Throat + Forecourt + Parking Lots: x = -142.5..-13.5, z = 1525..1722)
     const airportThroatRoad = new THREE.Mesh(new THREE.PlaneGeometry(34, 122), roadMat);
@@ -10157,7 +10522,8 @@ export class ThreeDrivingEngine {
       { id: 'ped-bridge-maryland', name: 'ANTHONY • MARYLAND', centerX: 0, z: 1005, color: '#15803d' },
       { id: 'ped-bridge-ladipo', name: 'LADIPO • PAPA AJAO', centerX: 0, z: 1415, color: '#b45309' },
       { id: 'ped-bridge-oshodi', name: 'OSHODI INTERCHANGE', centerX: 0, z: 1955, color: '#dc2626' },
-      { id: 'ped-bridge-palmgrove', name: 'PALMGROVE • FADEYI', centerX: 0, z: 2620, color: '#15803d' },
+      { id: 'ped-bridge-palmgrove', name: 'PALMGROVE • ONIPANU', centerX: 0, z: 2620, color: '#15803d' },
+      { id: 'ped-bridge-palmgrove-bus', name: 'PALMGROVE BUS STOP', centerX: 0, z: 3320, color: '#15803d' },
       { id: 'ped-bridge-yaba', name: 'JIBOWU • YABA TECH', centerX: 0, z: 3925, color: '#0369a1' },
       { id: 'ped-bridge-stadium', name: 'SURULERE • STADIUM', centerX: 0, z: 4620, color: '#15803d' },
       { id: 'ped-bridge-vi', name: 'VI • ADMIRALTY WAY', centerX: 88, z: 6520, color: '#0f766e' },
@@ -22106,8 +22472,15 @@ export class ThreeDrivingEngine {
         const nearCustomGantry =
           (gantryWorldZ >= -35 && gantryWorldZ <= 55) ||
           Math.abs(gantryWorldZ - 584) <= 42 ||
+          Math.abs(gantryWorldZ - 1480) <= 42 ||
           Math.abs(gantryWorldZ - 1582) <= 38 ||
+          Math.abs(gantryWorldZ - 1740) <= 42 ||
           Math.abs(gantryWorldZ - 1990) <= 45 ||
+          Math.abs(gantryWorldZ - 2520) <= 42 ||
+          Math.abs(gantryWorldZ - 3320) <= 35 ||
+          Math.abs(gantryWorldZ - 3620) <= 42 ||
+          Math.abs(gantryWorldZ - 4230) <= 42 ||
+          Math.abs(gantryWorldZ - 4350) <= 45 ||
           gantryWorldZ >= 5300 ||
           (this.roadManager
             ? ['ROUNDABOUT', 'EXPRESSWAY_INTERCHANGE', 'FOUR_WAY_INTERSECTION'].includes(

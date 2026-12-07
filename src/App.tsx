@@ -2549,6 +2549,43 @@ export default function App() {
     [saveData.encounteredNpcIds, saveData.npcRapport, updateSave, addFeedMessage]
   );
 
+  const handleDiscoverLandmark = useCallback(
+    (zone: {
+      id: string;
+      name: string;
+      corridorLabel: string;
+      bonusNaira: number;
+      bonusXp: number;
+    }) => {
+      const prevDiscovered = saveData.discoveredLandmarks || [];
+      if (prevDiscovered.includes(zone.id)) return;
+      const nextDiscovered = [...prevDiscovered, zone.id];
+      const nextWallet = (saveData.walletNaira || 0) + zone.bonusNaira;
+      const nextCred = (saveData.streetCred || 0) + zone.bonusXp;
+      updateSave({
+        discoveredLandmarks: nextDiscovered,
+        walletNaira: nextWallet,
+        streetCred: nextCred,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        streetCred: nextCred,
+      }));
+      appendFinanceLog({
+        title: `Landmark Discovery: ${zone.name}`,
+        amount: zone.bonusNaira,
+        kind: 'CREDIT',
+        category: 'HUSTLE',
+      });
+      soundEngine.playCoin();
+      addFeedMessage(
+        `📍 LANDMARK DISCOVERED: ${zone.name} (${zone.corridorLabel}) — +₦${zone.bonusNaira.toLocaleString()} & +${zone.bonusXp} XP!`
+      );
+    },
+    [saveData.discoveredLandmarks, saveData.walletNaira, saveData.streetCred, updateSave, appendFinanceLog, addFeedMessage]
+  );
+
   const handleChatWithNamedNpc = useCallback(
     (npcId: string, rapportGain: number = 8) => {
       const npc = NAMED_MAP_NPCS.find((n) => n.id === npcId);
@@ -6436,6 +6473,8 @@ export default function App() {
             pourJerrycanSignal={pourJerrycanSignal}
             civilRegistry={saveData.civilRegistry}
             onRegisterCivilDocument={handleRegisterCivilDocument}
+            discoveredLandmarks={saveData.discoveredLandmarks || []}
+            onDiscoverLandmark={handleDiscoverLandmark}
           />
         )}
 

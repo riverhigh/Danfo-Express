@@ -42,7 +42,7 @@ import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
 import { afrobeatRadio } from '../audio/afrobeatRadio';
 import { useDanfoStore } from '../game/store/useDanfoStore';
-import { computeLagosRoutePath } from '../game/worldMapData';
+import { computeLagosRoutePath, LAGOS_DISCOVERY_ZONES, LagosDiscoveryZone } from '../game/worldMapData';
 import { LAGOS_NPCS, LagosNpc, NamedMapNpc } from '../game/npcData';
 import {
   DEALERSHIP_VEHICLE_MAP,
@@ -341,6 +341,8 @@ interface ThreeDrivingSimulatorProps {
     feeNaira: number,
     payFrom: 'WALLET' | 'BANK'
   ) => boolean;
+  discoveredLandmarks?: string[];
+  onDiscoverLandmark?: (zone: LagosDiscoveryZone) => void;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -437,6 +439,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   pourJerrycanSignal = null,
   civilRegistry,
   onRegisterCivilDocument,
+  discoveredLandmarks = [],
+  onDiscoverLandmark,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -782,6 +786,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [activeNamedNpc, setActiveNamedNpc] = useState<NamedMapNpc | null>(null);
   const [cashToast, setCashToast] = useState<{ amount: number; text: string; id: number } | null>(null);
   const cashToastTimerRef = useRef<number | null>(null);
+  const [landmarkBanner, setLandmarkBanner] = useState<LagosDiscoveryZone | null>(null);
+  const landmarkBannerTimerRef = useRef<number | null>(null);
+  const discoveredLandmarksSetRef = useRef<Set<string>>(new Set(discoveredLandmarks));
+  const onDiscoverLandmarkRef = useRef(onDiscoverLandmark);
+  useEffect(() => {
+    discoveredLandmarks.forEach((id) => discoveredLandmarksSetRef.current.add(id));
+  }, [discoveredLandmarks]);
+  useEffect(() => {
+    onDiscoverLandmarkRef.current = onDiscoverLandmark;
+  }, [onDiscoverLandmark]);
   const conductorShoutTimerRef = useRef<number | null>(null);
   const jerrycanPourIntervalRef = useRef<number | null>(null);
 
@@ -958,6 +972,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (owaCalloutTimerRef.current !== null) {
         window.clearTimeout(owaCalloutTimerRef.current);
         owaCalloutTimerRef.current = null;
+      }
+      if (landmarkBannerTimerRef.current !== null) {
+        window.clearTimeout(landmarkBannerTimerRef.current);
+        landmarkBannerTimerRef.current = null;
       }
       soundEngine.stopChaseSiren();
       soundEngine.stopEngine();
@@ -6933,6 +6951,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
         }
 
+        // First-time Landmark Discovery Banner + Exploration XP / Cash Bonus
+        if (!currentGameState.tutorialSafehouse?.active) {
+          for (let li = 0; li < LAGOS_DISCOVERY_ZONES.length; li++) {
+            const zone = LAGOS_DISCOVERY_ZONES[li];
+            if (discoveredLandmarksSetRef.current.has(zone.id)) continue;
+            if (
+              livePlayerX >= zone.minX &&
+              livePlayerX <= zone.maxX &&
+              livePlayerZ >= zone.minZ &&
+              livePlayerZ <= zone.maxZ
+            ) {
+              discoveredLandmarksSetRef.current.add(zone.id);
+              onDiscoverLandmarkRef.current?.(zone);
+              if (landmarkBannerTimerRef.current !== null) {
+                window.clearTimeout(landmarkBannerTimerRef.current);
+              }
+              setLandmarkBanner(zone);
+              landmarkBannerTimerRef.current = window.setTimeout(() => {
+                setLandmarkBanner(null);
+                landmarkBannerTimerRef.current = null;
+              }, 3000);
+              break;
+            }
+          }
+        }
+
         if (engineRef.current) {
           const streetKey = nextStreetTel
             ? `${nextStreetTel.currentTileKey}|${nextStreetTel.upcomingTurnDirection}|${nextStreetTel.upcomingTurnLabel}|${Math.round(nextStreetTel.upcomingTurnDistanceM / 5)}|${nextStreetTel.trafficLightAhead?.state || ''}`
@@ -7099,6 +7143,45 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           >
             RELOAD SIMULATOR
           </button>
+        </div>
+      )}
+
+      {/* ═══════ TOP-CENTER LANDMARK DISCOVERY BANNER (3-SECOND CLIP-FRIENDLY POPUP) ═══════ */}
+      {!hideDrivingHud && landmarkBanner && (
+        <div
+          key={landmarkBanner.id}
+          className={`fixed left-1/2 -translate-x-1/2 z-[65] pointer-events-none w-[min(92vw,390px)] animate-in fade-in slide-in-from-top-3 duration-200 ${
+            !isDashHidden && showTopHUD
+              ? 'top-[max(56px,calc(env(safe-area-inset-top,8px)+48px))]'
+              : 'top-[max(14px,env(safe-area-inset-top,14px))]'
+          }`}
+        >
+          <div className="rounded-xl bg-stone-950/95 border border-amber-400/75 shadow-2xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-lg bg-emerald-950 border border-emerald-400/60 flex items-center justify-center text-lg shrink-0">
+                {landmarkBanner.icon}
+              </div>
+              <div className="min-w-0">
+                <div className="text-[9px] font-mono font-black uppercase tracking-widest text-emerald-300 truncate">
+                  Landmark Discovered · {landmarkBanner.corridorLabel}
+                </div>
+                <div className="text-xs sm:text-sm font-black text-white leading-tight truncate">
+                  {landmarkBanner.name}
+                </div>
+                <div className="text-[10px] text-stone-300 leading-tight truncate">
+                  {landmarkBanner.subtitle}
+                </div>
+              </div>
+            </div>
+            <div className="shrink-0 flex flex-col items-end gap-0.5 rounded-lg bg-amber-400/15 border border-amber-400/50 px-2 py-1 text-right">
+              <span className="text-[11px] font-mono font-black text-amber-300 tabular-nums">
+                +₦{landmarkBanner.bonusNaira.toLocaleString()}
+              </span>
+              <span className="text-[9px] font-mono font-bold text-emerald-300 tabular-nums">
+                +{landmarkBanner.bonusXp} XP
+              </span>
+            </div>
+          </div>
         </div>
       )}
 

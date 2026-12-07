@@ -1292,4 +1292,164 @@ export function buildLiveTrafficSegments(isNightTrip?: boolean, worldMinutes?: n
   ];
 }
 
+export interface LagosDiscoveryZone {
+  id: string;
+  name: string;
+  corridorLabel: string;
+  subtitle: string;
+  icon: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  bonusNaira: number;
+  bonusXp: number;
+}
+
+export const LAGOS_DISCOVERY_ZONES: LagosDiscoveryZone[] = [
+  {
+    id: 'ikeja_core',
+    name: 'Ikeja Central & Computer Village',
+    corridorLabel: 'MAINLAND HUSTLE CORE',
+    subtitle: 'Alausa Expressway · High commuter turnover',
+    icon: '🏙️',
+    minX: -60,
+    maxX: 60,
+    minZ: 210,
+    maxZ: 390,
+    bonusNaira: 3500,
+    bonusXp: 40,
+  },
+  {
+    id: 'mmia_airport',
+    name: "Murtala Muhammed Int'l Airport",
+    corridorLabel: 'AIRPORT CORRIDOR · LOS',
+    subtitle: 'International Terminal Forecourt · Departures & Arrivals',
+    icon: '✈️',
+    minX: -165,
+    maxX: -15,
+    minZ: 1550,
+    maxZ: 1720,
+    bonusNaira: 6000,
+    bonusXp: 75,
+  },
+  {
+    id: 'oshodi_interchange',
+    name: 'Oshodi Transport Interchange',
+    corridorLabel: 'MAINLAND HUSTLE CORE',
+    subtitle: 'BRT Terminals, Overhead Footbridge & Motor Parks',
+    icon: '🚌',
+    minX: -55,
+    maxX: 55,
+    minZ: 1760,
+    maxZ: 1995,
+    bonusNaira: 3500,
+    bonusXp: 45,
+  },
+  {
+    id: 'palmgrove_overpass',
+    name: 'Palmgrove Pedestrian Corridor',
+    corridorLabel: 'IKORODU RD EXPRESSWAY',
+    subtitle: 'Elevated footbridges spanning busy Ikorodu Road',
+    icon: '🌉',
+    minX: -35,
+    maxX: 35,
+    minZ: 2595,
+    maxZ: 2660,
+    bonusNaira: 3000,
+    bonusXp: 35,
+  },
+  {
+    id: 'mushin_olosa',
+    name: 'Mushin Olosa Market',
+    corridorLabel: 'AGEGE MOTOR RD · MAINLAND',
+    subtitle: 'Vibrant roadside market stalls & street commerce',
+    icon: '🛍️',
+    minX: -45,
+    maxX: 45,
+    minZ: 3710,
+    maxZ: 3910,
+    bonusNaira: 4000,
+    bonusXp: 50,
+  },
+  {
+    id: 'ojuelegba_underbridge',
+    name: 'Ojuelegba Underbridge',
+    corridorLabel: 'FUNSHO WILLIAMS FLYOVER',
+    subtitle: 'Iconic Mainland cross-flyover & Surulere nexus',
+    icon: '🛣️',
+    minX: -45,
+    maxX: 45,
+    minZ: 4305,
+    maxZ: 4395,
+    bonusNaira: 5000,
+    bonusXp: 65,
+  },
+  {
+    id: 'third_mainland_bridge',
+    name: 'Third Mainland Bridge',
+    corridorLabel: 'LAGOS LAGOON VIADUCT',
+    subtitle: 'Over-water highway linking Mainland to Lagos Island',
+    icon: '🌊',
+    minX: 58,
+    maxX: 118,
+    minZ: 2170,
+    maxZ: 5480,
+    bonusNaira: 7500,
+    bonusXp: 90,
+  },
+  {
+    id: 'cms_marina',
+    name: 'CMS Marina & Obalende Plaza',
+    corridorLabel: 'LAGOS ISLAND WATERFRONT',
+    subtitle: 'Financial skyline towers & Island bus hub',
+    icon: '🏦',
+    minX: 68,
+    maxX: 170,
+    minZ: 5610,
+    maxZ: 6020,
+    bonusNaira: 5500,
+    bonusXp: 65,
+  },
+  {
+    id: 'victoria_island',
+    name: 'Victoria Island Boulevard',
+    corridorLabel: 'ISLAND BUSINESS DISTRICT',
+    subtitle: 'Glass corporate towers & palm-lined avenues',
+    icon: '🌴',
+    minX: 60,
+    maxX: 120,
+    minZ: 6340,
+    maxZ: 6720,
+    bonusNaira: 5000,
+    bonusXp: 60,
+  },
+  {
+    id: 'lekki_toll',
+    name: 'Lekki Phase 1 Toll Plaza',
+    corridorLabel: 'LEKKI–EPE EXPRESSWAY',
+    subtitle: 'Gateway to Lekki, Chevron, Ajah & Epe Corridor',
+    icon: '🚧',
+    minX: 60,
+    maxX: 120,
+    minZ: 7440,
+    maxZ: 7620,
+    bonusNaira: 5000,
+    bonusXp: 60,
+  },
+  {
+    id: 'bangote_refinery_epe',
+    name: 'Bangote Refinery & Petrochemicals',
+    corridorLabel: 'EPE INDUSTRIAL CORRIDOR',
+    subtitle: '650,000 BPD refinery towers, tanks & bulk depot fuel',
+    icon: '🏭',
+    minX: 60,
+    maxX: 245,
+    minZ: 8960,
+    maxZ: 9220,
+    bonusNaira: 10000,
+    bonusXp: 120,
+  },
+];
+
 export { SMALL_STREET_DISTRICTS };

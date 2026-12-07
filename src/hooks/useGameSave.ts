@@ -121,6 +121,7 @@ export interface SaveData {
   ownedGarageIds?: string[];
   garageStoredVehicles?: Record<string, BusModelId | null>;
   civilRegistry?: CivilRegistryState;
+  discoveredLandmarks?: string[];
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -293,6 +294,7 @@ export const DEFAULT_SAVE: SaveData = {
   exportShipments: [],
   ownedGarageIds: [],
   garageStoredVehicles: {},
+  discoveredLandmarks: [],
   civilRegistry: {
     birthCertificate: null,
     nin: null,
@@ -500,6 +502,9 @@ function normalizeSave(raw: any): SaveData {
         : 0,
     ownedGarageIds: Array.isArray(parsed.ownedGarageIds)
       ? Array.from(new Set(parsed.ownedGarageIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)))
+      : [],
+    discoveredLandmarks: Array.isArray(parsed.discoveredLandmarks)
+      ? Array.from(new Set(parsed.discoveredLandmarks.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)))
       : [],
     garageStoredVehicles:
       parsed.garageStoredVehicles && typeof parsed.garageStoredVehicles === 'object'
