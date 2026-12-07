@@ -87,55 +87,76 @@ import type { BankingHallMode } from './components/BankBuilding2D';
 import type { StoryCutsceneMode } from './components/StoryIntroCutscene';
 import { evaluateBillboardCampaignsForDay } from './game/billboards';
 
-const ThreeDrivingSimulator = lazy(() =>
-  import('./components/ThreeDrivingSimulator').then((m) => ({ default: m.ThreeDrivingSimulator }))
-);
-const PhoneModal = lazy(() =>
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  loader: () => Promise<{ default: T }>,
+  retries: number = 3
+): React.LazyExoticComponent<T> {
+  return lazy(async () => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await loader();
+      } catch (err) {
+        lastError = err;
+        if (attempt < retries) {
+          await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+        }
+      }
+    }
+    throw lastError;
+  });
+}
+
+const loadThreeDrivingSimulator = () =>
+  import('./components/ThreeDrivingSimulator').then((m) => ({ default: m.ThreeDrivingSimulator }));
+
+const ThreeDrivingSimulator = lazyWithRetry(loadThreeDrivingSimulator);
+const PhoneModal = lazyWithRetry(() =>
   import('./components/PhoneModal').then((m) => ({ default: m.PhoneModal }))
 );
-const InventoryModal = lazy(() =>
+const InventoryModal = lazyWithRetry(() =>
   import('./components/InventoryModal').then((m) => ({ default: m.InventoryModal }))
 );
-const MainMap = lazy(() =>
+const MainMap = lazyWithRetry(() =>
   import('./components/MainMap').then((m) => ({ default: m.MainMap }))
 );
-const CharacterCreation = lazy(() =>
+const CharacterCreation = lazyWithRetry(() =>
   import('./components/CharacterCreation').then((m) => ({ default: m.CharacterCreation }))
 );
-const SaveSlotMenu = lazy(() =>
+const SaveSlotMenu = lazyWithRetry(() =>
   import('./components/SaveSlotMenu').then((m) => ({ default: m.SaveSlotMenu }))
 );
-const AjoApp = lazy(() =>
+const AjoApp = lazyWithRetry(() =>
   import('./components/SavingsSystems').then((m) => ({ default: m.AjoApp }))
 );
-const KoloSystem = lazy(() =>
+const KoloSystem = lazyWithRetry(() =>
   import('./components/SavingsSystems').then((m) => ({ default: m.KoloSystem }))
 );
-const PwaInstallBanner = lazy(() =>
+const PwaInstallBanner = lazyWithRetry(() =>
   import('./components/PwaInstallBanner').then((m) => ({ default: m.PwaInstallBanner }))
 );
-const PlayerHome2D = lazy(() =>
+const PlayerHome2D = lazyWithRetry(() =>
   import('./components/PlayerHome2D').then((m) => ({ default: m.PlayerHome2D }))
 );
-const BankBuilding2D = lazy(() =>
+const BankBuilding2D = lazyWithRetry(() =>
   import('./components/BankBuilding2D').then((m) => ({ default: m.BankBuilding2D }))
 );
-const StoryIntroCutscene = lazy(() =>
+const StoryIntroCutscene = lazyWithRetry(() =>
   import('./components/StoryIntroCutscene').then((m) => ({ default: m.StoryIntroCutscene }))
 );
-const IncomingCallModal = lazy(() =>
+const IncomingCallModal = lazyWithRetry(() =>
   import('./components/IncomingCallModal').then((m) => ({ default: m.IncomingCallModal }))
 );
-const LeaderboardModal = lazy(() =>
+const LeaderboardModal = lazyWithRetry(() =>
   import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal }))
 );
-const Dealership = lazy(() =>
+const Dealership = lazyWithRetry(() =>
   import('./components/Dealership').then((m) => ({ default: m.Dealership }))
 );
-const HotelShortLet2D = lazy(() =>
+const HotelShortLet2D = lazyWithRetry(() =>
   import('./components/HotelShortLet2D').then((m) => ({ default: m.HotelShortLet2D }))
 );
-const CoopMatchModal = lazy(() =>
+const CoopMatchModal = lazyWithRetry(() =>
   import('./components/CoopMatchModal').then((m) => ({ default: m.CoopMatchModal }))
 );
 import {
@@ -369,6 +390,15 @@ export default function App() {
   const [homeSpawnCorridorFilter, setHomeSpawnCorridorFilter] = useState<'ALL' | 'MAINLAND' | 'ISLAND'>('ALL');
   const [simRecoveryNonce, setSimRecoveryNonce] = useState<number>(0);
   const [isMuted, setIsMuted] = useState<boolean>(false);
+
+  // Preload 3D driving simulator chunk in background once a career slot is active
+  useEffect(() => {
+    if (activeSlotId === null) return;
+    const timer = window.setTimeout(() => {
+      loadThreeDrivingSimulator().catch(() => {});
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [activeSlotId]);
 
   // Clean 3-tab menu: SINGLE PLAYER | MULTIPLAYER | SETTINGS
   const [mainMenuTab, setMainMenuTab] = useState<MainMenuSection>('SINGLE_PLAYER');

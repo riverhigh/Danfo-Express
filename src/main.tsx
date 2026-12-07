@@ -63,19 +63,6 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, Error
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     this.setState({ errorInfo });
     console.error('React Error Boundary caught:', error, errorInfo);
-    const msg = String(error?.message || error || '');
-    if (
-      msg.includes('MIME type') ||
-      msg.includes('dynamically imported module') ||
-      msg.includes('Importing a module script failed')
-    ) {
-      try {
-        if (!sessionStorage.getItem('lagos_chunk_reload_once')) {
-          sessionStorage.setItem('lagos_chunk_reload_once', '1');
-          forceCacheBustedReload();
-        }
-      } catch {}
-    }
   }
 
   handleManualReload = () => {

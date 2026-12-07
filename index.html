@@ -99,6 +99,7 @@
       window.addEventListener('error', function(e) {
         var msg = String((e && e.error && e.error.message) || (e && e.message) || '');
         console.error('Lagos Express Runtime Error:', (e && e.error) || msg);
+        if (window.__lagosBooted) return;
         if (
           msg.indexOf('MIME type') !== -1 ||
           msg.indexOf('Importing a module script failed') !== -1 ||
@@ -117,6 +118,7 @@
       window.addEventListener('unhandledrejection', function(e) {
         var reasonMsg = String((e && e.reason && e.reason.message) || (e && e.reason) || '');
         console.warn('Lagos Express Unhandled Rejection:', e && e.reason);
+        if (window.__lagosBooted) return;
         if (
           reasonMsg.indexOf('MIME type') !== -1 ||
           reasonMsg.indexOf('Importing a module script failed') !== -1 ||

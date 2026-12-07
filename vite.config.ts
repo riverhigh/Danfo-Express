@@ -85,6 +85,22 @@ export default defineConfig(() => {
       },
       dedupe: ['react', 'react-dom', 'three'],
     },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'three',
+        'three/examples/jsm/environments/RoomEnvironment.js',
+        'lucide-react',
+        'howler',
+        'zustand',
+        'zustand/middleware',
+        'socket.io-client',
+        '@dimforge/rapier3d-compat',
+        'nipplejs',
+      ],
+    },
     build: {
       chunkSizeWarningLimit: 5000,
       rollupOptions: {
