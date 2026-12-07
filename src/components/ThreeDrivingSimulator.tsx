@@ -10550,33 +10550,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* On-Foot Interaction Prompt (Positioned cleanly above Walk Action Bar, never overlapping Top HUD/Waybill) */}
       {!hideDrivingHud && isSteppedDown && !activeNpc && !walkInteractTarget && (() => {
-        const currentX = simRef.current.laneOffset;
-        const nearJ = gameState.junctions.find((j) =>
-          j.isOffCorridor
-            ? Math.hypot(currentX - (j.xOffsetMeters || 0), j.distanceMarkerMeters - currentDist) <= 22
-            : Math.abs(currentX) <= 28 && Math.abs(j.distanceMarkerMeters - currentDist) <= 18
-        );
         const nearG = (gameState.gasStations || []).find((g) => Math.abs(g.distanceMarkerMeters - currentDist) <= 22);
-        if (nearJ) {
-          return (
-            <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-amber-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">
-              <span className="text-xl">🗣️</span>
-              <div className="min-w-0">
-                <div className="text-[10px] font-mono font-black text-amber-400 truncate">BUS STOP: {nearJ.name}</div>
-                <div className="text-[11px] text-white font-semibold">Commuters waiting on roadside</div>
-              </div>
-              <button
-                onClick={() => {
-                  const relevantNpc = LAGOS_NPCS.find(n => n.category === 'COMMUTER' || n.category === 'MARKET_WOMAN' || n.category === 'AREA_BOY') || LAGOS_NPCS[0];
-                  setActiveNpc(relevantNpc);
-                }}
-                className="px-3 py-1.5 bg-amber-400 text-stone-950 font-black text-xs font-['Bungee'] rounded-xl active:scale-95 shadow-md shrink-0 cursor-pointer"
-              >
-                TALK
-              </button>
-            </div>
-          );
-        }
         if (nearG) {
           return (
             <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-emerald-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">

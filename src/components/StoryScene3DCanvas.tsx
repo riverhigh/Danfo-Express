@@ -364,14 +364,18 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
     const container = containerRef.current;
     if (!container) return;
 
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+        (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+
     const isSoftwareGl = (() => {
       try {
-        const gl = document.createElement('canvas').getContext('webgl2');
+        const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl');
         if (!gl) return true;
         const ext = gl.getExtension('WEBGL_debug_renderer_info');
         const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-        const gpu = String(gl.getParameter(param));
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        const gpu = String(gl.getParameter(param) || '');
         return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
       } catch {
         return true;
@@ -384,8 +388,8 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
+        antialias: !isSoftwareGl && !isMobile,
+        powerPreference: isMobile || isSoftwareGl ? 'default' : 'high-performance',
       });
     } catch {
       return;
@@ -394,9 +398,9 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(isSoftwareGl || isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobile;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -414,14 +418,16 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
 
     const scene = new THREE.Scene();
     let envTarget: THREE.WebGLRenderTarget | null = null;
-    try {
-      const pmremGenerator = new THREE.PMREMGenerator(renderer);
-      const envRoom = new RoomEnvironment();
-      envTarget = pmremGenerator.fromScene(envRoom, 0.04);
-      scene.environment = envTarget.texture;
-      envRoom.dispose();
-      pmremGenerator.dispose();
-    } catch {}
+    if (!isMobile && !isSoftwareGl) {
+      try {
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        const envRoom = new RoomEnvironment();
+        envTarget = pmremGenerator.fromScene(envRoom, 0.04);
+        scene.environment = envTarget.texture;
+        envRoom.dispose();
+        pmremGenerator.dispose();
+      } catch {}
+    }
 
     const camera = new THREE.PerspectiveCamera(46, width / height, 0.1, 140);
 

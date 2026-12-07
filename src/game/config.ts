@@ -3116,7 +3116,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     name: '11Plc / Mobil Victoria Island Plaza',
     brand: 'MOBIL',
     distanceMarkerMeters: 6220,
-    xOffsetMeters: 106.5,
+    xOffsetMeters: 114.5,
     roadCenterX: 88,
     side: 'LEFT',
     district: 'Victoria Island / Ikoyi • Island',
@@ -3128,7 +3128,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     name: 'Total Energies Ozumba / Bar Beach',
     brand: 'TOTAL',
     distanceMarkerMeters: 6680,
-    xOffsetMeters: 69.5,
+    xOffsetMeters: 61.5,
     roadCenterX: 88,
     side: 'RIGHT',
     district: 'Ozumba Mbadiwe / VI • Island',
@@ -3140,7 +3140,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     name: 'Eterna Oil Lekki Phase 1 Mega Bay',
     brand: 'ETERNA',
     distanceMarkerMeters: 7580,
-    xOffsetMeters: 69.5,
+    xOffsetMeters: 61.5,
     roadCenterX: 88,
     side: 'RIGHT',
     district: 'Lekki Phase 1 • Island',
@@ -3152,7 +3152,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     name: 'Oando Ikate / Chisco Service Station',
     brand: 'OANDO',
     distanceMarkerMeters: 8260,
-    xOffsetMeters: 106.5,
+    xOffsetMeters: 114.5,
     roadCenterX: 88,
     side: 'LEFT',
     district: 'Ikate / Chisco • Island',
@@ -3164,7 +3164,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     name: 'NNPC Mega Station · Chevron',
     brand: 'NNPC',
     distanceMarkerMeters: 9080,
-    xOffsetMeters: 69.5,
+    xOffsetMeters: 61.5,
     roadCenterX: 88,
     side: 'RIGHT',
     district: 'Chevron / Lekki–Epe • Island',
@@ -3176,7 +3176,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     name: 'Shpell Petroleum · Chevron–Ajah Toll',
     brand: 'SHPELL',
     distanceMarkerMeters: 9295,
-    xOffsetMeters: 69.5,
+    xOffsetMeters: 61.5,
     roadCenterX: 88,
     side: 'RIGHT',
     district: 'Chevron–Ajah 2nd Toll Gate • Island',
@@ -3280,7 +3280,7 @@ export const BOKUAA_SUPERMARKETS: import('../types/game').RoadsideShop[] = [
     name: 'Bokuaa Supermarket · Lagos Island',
     locationName: 'VI / Adeola Odeku Car Park',
     distanceMarkerMeters: 6025,
-    xOffsetMeters: 121.0,
+    xOffsetMeters: 129.0,
     side: 'LEFT',
     brand: 'BOKUAA',
     category: 'SUPERMARKET',
@@ -3339,7 +3339,7 @@ export const YOKOYA_BUKKAS: import('../types/game').RoadsideShop[] = [
     name: 'Yokoya Bukka Express · Victoria Island',
     locationName: 'Ikoyi / Bourdillon Car Park (1-Story)',
     distanceMarkerMeters: 6120,
-    xOffsetMeters: 121.0,
+    xOffsetMeters: 129.0,
     side: 'LEFT',
     brand: 'YOKOYA',
     category: 'BUKKA',
@@ -3351,7 +3351,7 @@ export const YOKOYA_BUKKAS: import('../types/game').RoadsideShop[] = [
     name: 'Yokoya Bukka Flagship · Lekki Phase 1',
     locationName: 'Admiralty Way Car Park (2-Story)',
     distanceMarkerMeters: 7680,
-    xOffsetMeters: 121.0,
+    xOffsetMeters: 129.0,
     side: 'LEFT',
     brand: 'YOKOYA',
     category: 'BUKKA',
@@ -3435,9 +3435,9 @@ export const MUILOX_CLUB_LOCATION = {
   name: 'Club Muilox VIP Nightclub & Lounge',
   shortLabel: 'Muilox Club',
   district: 'Lekki Toll Gate / Admiralty • Island',
-  x: 121.0,
+  x: 129.0,
   z: 7435,
-  parkX: 108.5,
+  parkX: 116.5,
 };
 
 export interface MobileToiletSpot {
@@ -3743,10 +3743,11 @@ export function getParkSpawnCoords(park: MotorParkLocation): {
 } {
   const sideSign = park.side === 'RIGHT' ? -1 : 1;
   const dirSign = park.exitDir;
-  const x = park.roadCenterX + sideSign * 20.4;
+  const extraIslandOffset = park.corridor === 'ISLAND' ? 8.0 : 0;
+  const x = park.roadCenterX + sideSign * (20.4 + extraIslandOffset);
   const z = park.anchorZ + dirSign * -1.0;
   const yaw = dirSign === 1 ? 0 : Math.PI;
-  const walkX = park.roadCenterX + sideSign * 18.1;
+  const walkX = park.roadCenterX + sideSign * (18.1 + extraIslandOffset);
   const walkZ = park.anchorZ + dirSign * 0.4;
   const walkBaseYaw = Math.atan2(walkX - x, walkZ - z);
   return {
@@ -3858,22 +3859,24 @@ export function getBlueTrainTrackX(z: number): number {
   if (z < 2260) {
     const t = Math.max(0, Math.min(1, (z - 1940) / 320));
     const s = t * t * (3 - 2 * t);
-    return -29 + (38 - -29) * s;
+    return -29 + (37.5 - -29) * s;
   }
-  // Opposite (-X) side of Third Mainland Bridge (61..115) & opposite the 30 East Water Billboards (154..167)
-  if (z <= 5520) return 38;
+  // Runs clearly alongside widened 86m Third Mainland Bridge West parapet (x=45..131) & visible from every lane
+  if (z <= 5520) return 37.5;
   if (z < 5810) {
     const t = Math.max(0, Math.min(1, (z - 5520) / 290));
     const s = t * t * (3 - 2 * t);
-    return 38 + (112 - 38) * s;
+    return 37.5 + (115 - 37.5) * s;
   }
-  if (z <= 5860) return 112;
+  // Passes prominently across CMS Marina waterfront corridor (between Island expressway x=110 & Marina loop x=120..166)
+  if (z <= 5860) return 115;
   if (z < 6140) {
     const t = Math.max(0, Math.min(1, (z - 5860) / 280));
     const s = t * t * (3 - 2 * t);
-    return 112 + (62 - 112) * s;
+    return 115 + (56 - 115) * s;
   }
-  return 62;
+  // Runs cleanly west of widened 44m Island Expressway (x=66..110) all the way through Lekki, Jakande & Ajah
+  return 56;
 }
 
 export const BLUE_LINE_STATIONS: BlueLineStation[] = [
@@ -3911,7 +3914,7 @@ export const BLUE_LINE_STATIONS: BlueLineStation[] = [
     stopName: 'Ojuelegba Underbridge',
     corridor: 'MAINLAND',
     z: 4350,
-    trackX: 38,
+    trackX: 37.5,
     kioskX: 25.5,
     kioskZ: 4326,
     fareNaira: 600,
@@ -3924,8 +3927,8 @@ export const BLUE_LINE_STATIONS: BlueLineStation[] = [
     stopName: 'CMS / Marina Cathedral & Terminal',
     corridor: 'ISLAND',
     z: 5830,
-    trackX: 112,
-    kioskX: 116.5,
+    trackX: 115,
+    kioskX: 119.5,
     kioskZ: 5830,
     fareNaira: 800,
   },
@@ -3937,10 +3940,23 @@ export const BLUE_LINE_STATIONS: BlueLineStation[] = [
     stopName: 'Lekki Phase 1 Toll Gate',
     corridor: 'ISLAND',
     z: 7510,
-    trackX: 62,
-    kioskX: 69.5,
+    trackX: 56,
+    kioskX: 62.5,
     kioskZ: 7510,
     fareNaira: 1000,
+  },
+  {
+    id: 'blue-jakande-ajah',
+    name: 'Jakande / ShopRite Blue Line Station',
+    shortName: 'Jakande Rail',
+    stopUid: 'bustop-isl-jakande',
+    stopName: 'Jakande / Igbo Efon Junction',
+    corridor: 'ISLAND',
+    z: 8540,
+    trackX: 56,
+    kioskX: 62.5,
+    kioskZ: 8540,
+    fareNaira: 1200,
   },
 ];
 
@@ -4051,7 +4067,7 @@ export const EYE_FITNESS_GYMS: EyeFitnessGymSpec[] = [
     shortName: 'Eye-Fitness VI',
     district: 'Adeola Odeku / VI • Island',
     corridor: 'ISLAND',
-    x: 62.5,
+    x: 54.5,
     z: 6395,
     roadCenterX: 88,
     side: 'RIGHT',
@@ -4064,7 +4080,7 @@ export const EYE_FITNESS_GYMS: EyeFitnessGymSpec[] = [
     shortName: 'Eye-Fitness Ikoyi',
     district: 'Bourdillon / Oniru • Island',
     corridor: 'ISLAND',
-    x: 115.5,
+    x: 123.5,
     z: 6895,
     roadCenterX: 88,
     side: 'LEFT',
@@ -4077,7 +4093,7 @@ export const EYE_FITNESS_GYMS: EyeFitnessGymSpec[] = [
     shortName: 'Eye-Fitness Lekki Ph 1',
     district: 'Admiralty Way / Lekki • Island',
     corridor: 'ISLAND',
-    x: 62.5,
+    x: 54.5,
     z: 7745,
     roadCenterX: 88,
     side: 'RIGHT',
@@ -4090,7 +4106,7 @@ export const EYE_FITNESS_GYMS: EyeFitnessGymSpec[] = [
     shortName: 'Eye-Fitness Chevron',
     district: 'Igbo Efon / Chevron • Island',
     corridor: 'ISLAND',
-    x: 115.5,
+    x: 123.5,
     z: 8655,
     roadCenterX: 88,
     side: 'LEFT',
@@ -4122,10 +4138,11 @@ export function getBusStopSpawnCoords(stop: JunctionStop): {
       : stop.side || 'RIGHT';
   // RIGHT (-X) = Southbound (+Z, yaw=0); LEFT (+X) = Northbound (-Z, yaw=PI)
   const sideMult = effectiveSide === 'RIGHT' || effectiveSide === 'BOTH' ? -1 : 1;
-  const x = centerX + 11.2 * sideMult;
+  const extraIslandOffset = centerX === 88 ? 8.0 : 0;
+  const x = centerX + (11.2 + extraIslandOffset) * sideMult;
   const z = stop.distanceMarkerMeters;
   const yaw = sideMult === -1 ? 0 : Math.PI;
-  const walkX = centerX + 13.45 * sideMult;
+  const walkX = centerX + (13.45 + extraIslandOffset) * sideMult;
   const walkZ = z + (sideMult === -1 ? 0.8 : -0.8);
   const walkBaseYaw = Math.atan2(walkX - x, walkZ - z);
   return {

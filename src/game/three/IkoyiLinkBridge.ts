@@ -31,11 +31,11 @@ export interface IkoyiLinkBridgeBuildResult {
 
 // Cubic Bezier control points spanning Five Cowrie Creek between
 // Ikoyi (Alexander Rd / Sura Cross-Link East at x=158, z=6360)
-// and Lekki Phase 1 (Admiralty Way at x=101.5, z=7504)
+// and Lekki Phase 1 (Admiralty Way at x=109.5, z=7504)
 const P0 = { x: 158.0, z: 6360.0 };
 const P1 = { x: 315.0, z: 6430.0 };
 const P2 = { x: 315.0, z: 7430.0 };
-const P3 = { x: 101.5, z: 7504.0 };
+const P3 = { x: 109.5, z: 7504.0 };
 
 export const IKOYI_LINK_DECK_HALF_WIDTH = 11.2; // 22.4m total deck width (16.4m drivable carriageway + twin 2.6m walkways + curbs)
 export const IKOYI_LINK_DRIVE_HALF_WIDTH = 8.4; // +/- 8.4m clear asphalt carriageway between pedestrian walkway curbs
