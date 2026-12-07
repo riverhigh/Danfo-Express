@@ -2182,6 +2182,8 @@ export const MISSIONS_CATALOG = [
     rewardNaira: 15000,
     badge: 'Precision Parking Badge',
     type: 'PARK_OUT' as const,
+    gpsX: 0,
+    gpsZ: 760,
   },
   {
     id: 'mission-2',
@@ -2193,6 +2195,8 @@ export const MISSIONS_CATALOG = [
     rewardNaira: 18000,
     badge: 'Expressway Pilot',
     type: 'LANE_DISCIPLINE' as const,
+    gpsX: 88,
+    gpsZ: 2800,
   },
   {
     id: 'mission-3',
@@ -2204,6 +2208,8 @@ export const MISSIONS_CATALOG = [
     rewardNaira: 16500,
     badge: 'Comfort Chauffeur',
     type: 'SMOOTH_STOP' as const,
+    gpsX: -12,
+    gpsZ: 1820,
   },
   {
     id: 'mission-4',
@@ -2215,6 +2221,8 @@ export const MISSIONS_CATALOG = [
     rewardNaira: 20000,
     badge: 'Master Economizer',
     type: 'FUEL_SAVER' as const,
+    gpsX: 0,
+    gpsZ: 3320,
   },
   {
     id: 'mission-5',
@@ -2226,6 +2234,8 @@ export const MISSIONS_CATALOG = [
     rewardNaira: 22000,
     badge: 'Alleyway Surgeon',
     type: 'NARROW_SQUEEZE' as const,
+    gpsX: -49,
+    gpsZ: 440,
   },
 ];
 

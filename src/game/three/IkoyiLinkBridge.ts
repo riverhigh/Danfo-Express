@@ -152,7 +152,7 @@ export function findClosestIkoyiBridgeSample(x: number, z: number): IkoyiLinkClo
 }
 
 export function isPointOnIkoyiLinkBridge(x: number, z: number, marginMeters = 1.6): boolean {
-  if (x < 98 || x > 310 || z < 6340 || z > 7522) return false;
+  if (x < 98 || x > 326 || z < 6338 || z > 7526) return false;
   const closest = findClosestIkoyiBridgeSample(x, z);
   return closest.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + marginMeters;
 }

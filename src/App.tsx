@@ -41,6 +41,8 @@ import {
   CivilRegistryDocType,
   DocumentValidityYears,
   CivilRegistryDocument,
+  ActiveNamedNpcTask,
+  CIVIL_REGISTRY_FEES,
 } from './types/game';
 import {
   BUS_PRESETS,
@@ -346,6 +348,7 @@ export default function App() {
   const mpClearJoinError = useMultiplayerStore((s) => s.clearJoinError);
 
   const [selectedMissionId, setSelectedMissionId] = useState<string>(MISSIONS_CATALOG[0].id);
+  const [activeNamedNpcTask, setActiveNamedNpcTask] = useState<ActiveNamedNpcTask | null>(null);
   const [isConductorModalOpen, setIsConductorModalOpen] = useState<boolean>(false);
   const [isPhoneOpen, setIsPhoneOpen] = useState<boolean>(false);
   const [isInventoryOpen, setIsInventoryOpen] = useState<boolean>(false);
@@ -681,7 +684,16 @@ export default function App() {
         activeCabinEvent: null,
         lastShiftResult: null,
       }));
-      addFeedMessage('🔑 CHINEDU: "Keys are in! Follow the green [H] marker (380m) to your new room."');
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: 'tutorial-safehouse',
+        uid: 'tutorial-safehouse',
+        name: 'Mushin Safehouse (Story Room)',
+        district: 'Mushin / Alakara',
+        category: 'HOME',
+        x: -20,
+        z: SAFEHOUSE_TUTORIAL_METERS,
+      });
+      addFeedMessage('🔑 CHINEDU: "Keys are in! Follow the green [H] marker & GPS beam (380m) to your new room."');
     },
     [saveData, addFeedMessage]
   );
@@ -1750,6 +1762,7 @@ export default function App() {
         nin: null,
         driverLicense: null,
         internationalPassport: null,
+        islandWorkPass: null,
       };
 
       const nextWallet = payFrom === 'WALLET' ? walletNaira - cleanFee : walletNaira;
@@ -1825,6 +1838,23 @@ export default function App() {
         };
         nextRegistry.internationalPassport = doc;
         docTitle = `International Passport (${yrs} Yrs)`;
+      } else if (docType === 'ISLAND_WORK_PASS') {
+        const yrs: DocumentValidityYears = 1;
+        const existing = existingRegistry.islandWorkPass;
+        const baseDay =
+          existing && existing.expiresDay && existing.expiresDay > currentDay
+            ? existing.expiresDay
+            : currentDay;
+        expiresDay = baseDay + yrs * 365;
+        idNumber = existing?.idNumber || `LAG-IWP-${randomDigits(6)}`;
+        const doc: CivilRegistryDocument = {
+          idNumber,
+          issuedDay: currentDay,
+          validityYears: yrs,
+          expiresDay,
+        };
+        nextRegistry.islandWorkPass = doc;
+        docTitle = 'Lagos Island Work Pass (1 Yr)';
       }
 
       updateSave({
@@ -2711,6 +2741,91 @@ export default function App() {
     [addFeedMessage]
   );
 
+  const handleStartNamedNpcTask = useCallback(
+    (npc: NamedMapNpc, alreadyAtNpc: boolean = false): boolean => {
+      const completed = saveData.completedNpcTaskIds || [];
+      if (completed.includes(npc.task.id)) {
+        addFeedMessage(`✅ Task "${npc.task.title}" with ${npc.name} is already completed!`);
+        return false;
+      }
+      const cost = npc.task.costNaira || 0;
+      if (cost > 0 && walletNaira < cost) {
+        addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} pocket cash to accept "${npc.task.title}" for ${npc.name}!`);
+        return false;
+      }
+      const startPhase = alreadyAtNpc ? 'GO_TO_DEST' : 'GO_TO_NPC';
+      const taskState: ActiveNamedNpcTask = {
+        phase: startPhase,
+        npcId: npc.id,
+        npcName: npc.name,
+        npcAvatar: npc.avatar,
+        taskId: npc.task.id,
+        taskTitle: npc.task.title,
+        taskDescription: npc.task.description,
+        npcX: npc.x,
+        npcZ: npc.z,
+        destName: npc.task.destName,
+        destX: npc.task.destX,
+        destZ: npc.task.destZ,
+        rewardNaira: npc.task.rewardNaira,
+        rewardCred: npc.task.rewardCred,
+        rapportGain: npc.task.rapportGain,
+        costNaira: npc.task.costNaira,
+      };
+      setActiveNamedNpcTask(taskState);
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: `npc-task-${npc.task.id}`,
+        uid: `npc-task-${npc.task.id}`,
+        name: alreadyAtNpc ? `${npc.task.destName} (${npc.task.title})` : `${npc.name} (${npc.district})`,
+        district: alreadyAtNpc ? npc.task.destName : npc.district,
+        category: 'NPC_TASK',
+        x: alreadyAtNpc ? npc.task.destX : npc.x,
+        z: alreadyAtNpc ? npc.task.destZ : npc.z,
+      });
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        alreadyAtNpc
+          ? `🚗 HUSTLE TASK STARTED: Drive from ${npc.name} to ${npc.task.destName} for "${npc.task.title}" (+₦${npc.task.rewardNaira.toLocaleString()})!`
+          : `🚗 HUSTLE TASK ACCEPTED: GPS locked to ${npc.name} (${npc.district}) — pick up job and deliver to ${npc.task.destName}!`
+      );
+      return true;
+    },
+    [saveData.completedNpcTaskIds, walletNaira, addFeedMessage]
+  );
+
+  const handleAdvanceNamedNpcTask = useCallback(() => {
+    if (!activeNamedNpcTask) return;
+    if (activeNamedNpcTask.phase === 'GO_TO_NPC') {
+      setActiveNamedNpcTask((prev) => (prev ? { ...prev, phase: 'GO_TO_DEST' } : null));
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: `npc-task-${activeNamedNpcTask.taskId}`,
+        uid: `npc-task-${activeNamedNpcTask.taskId}`,
+        name: `${activeNamedNpcTask.destName} (${activeNamedNpcTask.taskTitle})`,
+        district: activeNamedNpcTask.destName,
+        category: 'NPC_TASK',
+        x: activeNamedNpcTask.destX,
+        z: activeNamedNpcTask.destZ,
+      });
+      soundEngine.playCoin();
+      addFeedMessage(
+        `🤝 MET ${activeNamedNpcTask.npcName.toUpperCase()}! Now drive to ${activeNamedNpcTask.destName} to finish "${activeNamedNpcTask.taskTitle}"!`
+      );
+      return;
+    }
+    const npc = NAMED_MAP_NPCS.find((n) => n.id === activeNamedNpcTask.npcId);
+    if (npc) {
+      handleCompleteNamedNpcTask(npc);
+    }
+    setActiveNamedNpcTask(null);
+    useDanfoStore.getState().clearActiveGpsTarget();
+  }, [activeNamedNpcTask, handleCompleteNamedNpcTask, addFeedMessage]);
+
+  const handleCancelNamedNpcTask = useCallback(() => {
+    setActiveNamedNpcTask(null);
+    useDanfoStore.getState().clearActiveGpsTarget();
+    addFeedMessage('🚫 Active NPC hustle task cancelled.');
+  }, [addFeedMessage]);
+
   const handleBoardSpawnedDanfo = useCallback(() => {
     const nextOwned = Array.from(
       new Set([...(saveData.ownedVehicles || ['KEKE_NAPEP']), 'RUSTIC_VAN'])
@@ -2831,8 +2946,17 @@ export default function App() {
       lastShiftResult: null,
     }));
 
+    useDanfoStore.getState().setActiveGpsTarget({
+      id: `mission-${mission.id}`,
+      uid: `mission-${mission.id}`,
+      name: `${mission.title} (${mission.location})`,
+      district: mission.location,
+      category: 'MISSION',
+      x: mission.gpsX ?? 0,
+      z: mission.gpsZ ?? mission.targetDistanceMeters,
+    });
     addFeedMessage(
-      `🎯 MISSION STARTED: ${mission.title} (${tripCfg.title})! Take off for ${mission.location}!`
+      `🎯 MISSION STARTED: ${mission.title} (${tripCfg.title})! GPS way-marker locked to ${mission.location}!`
     );
     soundEngine.playHorn(bus.upgrades.musicalHorn, bus.id);
   };
@@ -2898,17 +3022,20 @@ export default function App() {
       updateSave({ fuelStationPrices: priceMap, nextFuelPriceChangeDay: fuelEval.nextChangeDay });
     }
 
-    const chosenStop = !isMultiplayerConvoy && overrideSpawnStopUid
-      ? getBusStopByUid(overrideSpawnStopUid)
-      : null;
-    const spawnPark = isMultiplayerConvoy
-      ? getMotorParkById('ikeja-central')
-      : getMotorParkById(selectedSpawnParkId);
+    const chosenStop =
+      !isMultiplayerConvoy && !isKeke && overrideSpawnStopUid
+        ? getBusStopByUid(overrideSpawnStopUid)
+        : null;
+    const spawnPark =
+      isMultiplayerConvoy || isKeke
+        ? getMotorParkById('ikeja-central')
+        : getMotorParkById(selectedSpawnParkId);
     const spawnCoords = chosenStop
       ? getBusStopSpawnCoords(chosenStop)
       : getParkSpawnCoords(spawnPark);
     const spawnDistMeters =
       isMultiplayerConvoy ||
+      isKeke ||
       (chosenStop ? chosenStop.uid === 'bustop-00-motor-park-terminal' : spawnPark.id === 'ikeja-central')
         ? 0
         : Math.round(spawnCoords.z);
@@ -2984,6 +3111,12 @@ export default function App() {
       addFeedMessage(
         `🔒 ${activeRental.vehicleName} is currently rented out for ₦${activeRental.weeklyRateNaira.toLocaleString()}/wk! Switch ride or recall it in Out Drive app.`
       );
+      return;
+    }
+    if (selectedBusId === 'KEKE_NAPEP') {
+      setIsHome2DOpen(false);
+      addFeedMessage('🛺 Keke Napep spawns at Ikeja Central Park only — upgrade to a bus to start from any Lagos bus stop!');
+      handleStartShift(false);
       return;
     }
     setHomeSpawnStopQuery('');
@@ -5471,6 +5604,19 @@ export default function App() {
           completedNpcTaskIds={saveData.completedNpcTaskIds || []}
           onChatWithNamedNpc={handleChatWithNamedNpc}
           onCompleteNamedNpcTask={handleCompleteNamedNpcTask}
+          activeNamedNpcTask={activeNamedNpcTask}
+          onStartNamedNpcTask={(npc) => {
+            const ok = handleStartNamedNpcTask(npc, false);
+            if (ok) {
+              setIsPhoneOpen(false);
+              setIsHome2DOpen(false);
+              if (gameState.screen !== 'SHIFT_ACTIVE') {
+                handleStartShift(false);
+              }
+            }
+            return ok;
+          }}
+          onCancelNamedNpcTask={handleCancelNamedNpcTask}
           onPinNamedNpc={(npc) => {
             handlePinNamedNpc(npc);
             setIsHome2DOpen(false);
@@ -5910,7 +6056,7 @@ export default function App() {
                   </div>
                 )}
 
-                {/* 6-Location 3D Motor Park Spawn Selector */}
+                {/* 6-Location 3D Motor Park Spawn Selector (Bus only; Keke starts at default Ikeja Central Park) */}
                 {saveData.tutorialDriveCompleted && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
@@ -5919,21 +6065,37 @@ export default function App() {
                         Choose Starting 3D Motor Park (6 Hubs):
                       </span>
                       <span className="text-[11px] font-mono text-amber-300 font-bold">
-                        {getMotorParkById(selectedSpawnParkId).shortName}
+                        {selectedBusId === 'KEKE_NAPEP'
+                          ? 'Ikeja Park (Keke Default)'
+                          : getMotorParkById(selectedSpawnParkId).shortName}
                       </span>
                     </div>
+                    {selectedBusId === 'KEKE_NAPEP' && (
+                      <div className="px-3 py-2 rounded-xl bg-amber-950/50 border border-amber-400/40 text-[11px] text-amber-200 flex items-center justify-between gap-2">
+                        <span>🛺 Keke Napep can only spawn at default Ikeja Central Park. Own/select a Danfo or Bus to spawn at any hub or bus stop!</span>
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                       {MOTOR_PARK_SPAWN_LOCATIONS.map((park) => {
-                        const isSelected = selectedSpawnParkId === park.id;
+                        const isKekeLocked = selectedBusId === 'KEKE_NAPEP' && park.id !== 'ikeja-central';
+                        const isSelected =
+                          selectedBusId === 'KEKE_NAPEP'
+                            ? park.id === 'ikeja-central'
+                            : selectedSpawnParkId === park.id;
                         return (
                           <button
                             key={park.id}
                             type="button"
-                            onClick={() => setSelectedSpawnParkId(park.id)}
-                            className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between ${
-                              isSelected
-                                ? 'bg-emerald-500/15 border-emerald-400 text-white shadow-[0_6px_20px_rgba(16,185,129,0.22)]'
-                                : 'bg-stone-950/80 border-stone-800 text-stone-400 hover:border-stone-600'
+                            disabled={isKekeLocked}
+                            onClick={() => {
+                              if (!isKekeLocked) setSelectedSpawnParkId(park.id);
+                            }}
+                            className={`p-3 rounded-2xl border-2 text-left transition-all flex flex-col justify-between ${
+                              isKekeLocked
+                                ? 'bg-stone-950/40 border-stone-900 text-stone-600 opacity-55 cursor-not-allowed'
+                                : isSelected
+                                ? 'bg-emerald-500/15 border-emerald-400 text-white shadow-[0_6px_20px_rgba(16,185,129,0.22)] cursor-pointer'
+                                : 'bg-stone-950/80 border-stone-800 text-stone-400 hover:border-stone-600 cursor-pointer'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1.5">
@@ -5947,7 +6109,7 @@ export default function App() {
                                 {park.corridor}
                               </span>
                               <span className="text-[10px] font-mono text-stone-400 tabular-nums">
-                                {park.anchorZ}m · {park.exitDir === 1 ? 'SB ➔' : '⬅ NB'}
+                                {isKekeLocked ? 'BUS ONLY' : `${park.anchorZ}m · ${park.exitDir === 1 ? 'SB ➔' : '⬅ NB'}`}
                               </span>
                             </div>
                             <div className="font-bold text-sm text-white mt-1.5 leading-snug">
@@ -6800,6 +6962,18 @@ export default function App() {
             pourJerrycanSignal={pourJerrycanSignal}
             civilRegistry={saveData.civilRegistry}
             onRegisterCivilDocument={handleRegisterCivilDocument}
+            hasValidIslandWorkPass={Boolean(
+              saveData.civilRegistry?.islandWorkPass &&
+                (saveData.civilRegistry.islandWorkPass.expiresDay === null ||
+                  saveData.civilRegistry.islandWorkPass.expiresDay >= (saveData.dayNumber || gameState.dayNumber || 1))
+            )}
+            onQuickBuyIslandWorkPass={(payFrom = 'WALLET') =>
+              handleRegisterCivilDocument('ISLAND_WORK_PASS', 1, CIVIL_REGISTRY_FEES.ISLAND_WORK_PASS, payFrom)
+            }
+            activeNamedNpcTask={activeNamedNpcTask}
+            onStartNamedNpcTask={handleStartNamedNpcTask}
+            onAdvanceNamedNpcTask={handleAdvanceNamedNpcTask}
+            onCancelNamedNpcTask={handleCancelNamedNpcTask}
             discoveredLandmarks={saveData.discoveredLandmarks || []}
             onDiscoverLandmark={handleDiscoverLandmark}
           />
@@ -7108,6 +7282,18 @@ export default function App() {
         completedNpcTaskIds={saveData.completedNpcTaskIds || []}
         onChatWithNamedNpc={handleChatWithNamedNpc}
         onCompleteNamedNpcTask={handleCompleteNamedNpcTask}
+        activeNamedNpcTask={activeNamedNpcTask}
+        onStartNamedNpcTask={(npc) => {
+          const ok = handleStartNamedNpcTask(npc, false);
+          if (ok) {
+            setIsPhoneOpen(false);
+            if (gameState.screen !== 'SHIFT_ACTIVE') {
+              handleStartShift(false);
+            }
+          }
+          return ok;
+        }}
+        onCancelNamedNpcTask={handleCancelNamedNpcTask}
         onPinNamedNpc={(npc) => {
           handlePinNamedNpc(npc);
           if (gameState.screen !== 'SHIFT_ACTIVE') {

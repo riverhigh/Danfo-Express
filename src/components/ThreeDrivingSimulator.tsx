@@ -36,6 +36,7 @@ import {
   CivilRegistryDocType,
   CivilRegistryState,
   DocumentValidityYears,
+  ActiveNamedNpcTask,
 } from '../types/game';
 import { LagosGarageSpec } from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
@@ -348,6 +349,12 @@ interface ThreeDrivingSimulatorProps {
     feeNaira: number,
     payFrom: 'WALLET' | 'BANK'
   ) => boolean;
+  hasValidIslandWorkPass?: boolean;
+  onQuickBuyIslandWorkPass?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  activeNamedNpcTask?: ActiveNamedNpcTask | null;
+  onStartNamedNpcTask?: (npc: NamedMapNpc, alreadyAtNpc?: boolean) => boolean;
+  onAdvanceNamedNpcTask?: () => void;
+  onCancelNamedNpcTask?: () => void;
   discoveredLandmarks?: string[];
   onDiscoverLandmark?: (zone: LagosDiscoveryZone) => void;
 }
@@ -446,6 +453,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   pourJerrycanSignal = null,
   civilRegistry,
   onRegisterCivilDocument,
+  hasValidIslandWorkPass = false,
+  onQuickBuyIslandWorkPass,
+  activeNamedNpcTask = null,
+  onStartNamedNpcTask,
+  onAdvanceNamedNpcTask,
+  onCancelNamedNpcTask,
   discoveredLandmarks = [],
   onDiscoverLandmark,
 }) => {
@@ -913,6 +926,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   } | null>(null);
   const nearbyDrivingCrimeDropKeyRef = useRef<string>('');
   const lastPourSignalNonceRef = useRef<number>(0);
+  const hasValidIslandWorkPassRef = useRef<boolean>(hasValidIslandWorkPass);
+  const activeNamedNpcTaskRef = useRef<ActiveNamedNpcTask | null>(activeNamedNpcTask);
+  const onAdvanceNamedNpcTaskRef = useRef(onAdvanceNamedNpcTask);
+  const islandPassWarnAtRef = useRef<number>(0);
+  const slowDropWarnAtRef = useRef<number>(0);
+  const npcTaskAdvanceAtRef = useRef<number>(0);
+  const [islandPassPromptStop, setIslandPassPromptStop] = useState<string | null>(null);
+  const [activeBoatJetty, setActiveBoatJetty] = useState<{
+    id: string;
+    name: string;
+    dockName: string;
+    destId: string;
+    destName: string;
+    fareNaira: number;
+  } | null>(null);
+  const activeBoatJettyRef = useRef<{
+    id: string;
+    name: string;
+    dockName: string;
+    destId: string;
+    destName: string;
+    fareNaira: number;
+  } | null>(null);
 
   useEffect(() => {
     onFinishShiftRef.current = onFinishShift;
@@ -938,6 +974,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     onCompleteDarkwebDeliveryRef.current = onCompleteDarkwebDelivery;
     activeCrimeTargetRef.current = activeCrimeTarget;
     engineRef.current?.setActiveCrimeDropBeacon(activeCrimeTarget);
+    hasValidIslandWorkPassRef.current = hasValidIslandWorkPass;
+    activeNamedNpcTaskRef.current = activeNamedNpcTask;
+    onAdvanceNamedNpcTaskRef.current = onAdvanceNamedNpcTask;
   }, [
     onFinishShift,
     onGoHome,
@@ -964,6 +1003,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     activeCrimeTarget?.kind,
     activeCrimeTarget?.x,
     activeCrimeTarget?.z,
+    hasValidIslandWorkPass,
+    activeNamedNpcTask,
+    onAdvanceNamedNpcTask,
   ]);
 
   useEffect(() => {
@@ -997,6 +1039,57 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       afrobeatRadio.stop();
     };
   }, []);
+
+  const handleBoardFerryCrossing = useCallback(() => {
+    const jetty = activeBoatJettyRef.current;
+    if (!jetty || !engineRef.current) return;
+    const snap = gameStateRef.current;
+    const fare = jetty.fareNaira || 1500;
+    const curWallet = snap.walletNaira || 0;
+    const curBank = snap.bankBalanceNaira || 0;
+    let nextWallet = curWallet;
+    let nextBank = curBank;
+    if (curWallet >= fare) {
+      nextWallet -= fare;
+    } else if (curBank >= fare) {
+      nextBank -= fare;
+    } else {
+      addFeedMessage(`⚠️ Need ₦${fare.toLocaleString()} cash or bank balance to board the lagoon ferry!`);
+      return;
+    }
+    const crossed = engineRef.current.boardFerryCrossing(jetty.id);
+    if (!crossed?.success) return;
+    const sim = simRef.current;
+    sim.speed = 0;
+    sim.isSteppedDown = false;
+    sim.laneOffset = crossed.destX;
+    sim.distanceTraveled = crossed.destZ;
+    sim.headingYaw = Math.PI;
+    setIsSteppedDown(false);
+    setCurrentDist(Math.round(crossed.destZ));
+    bribesSettledRef.current += fare;
+    gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank };
+    onUpdateSaveRef.current?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
+    setGameStateRef.current((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+    }));
+    appendFinanceLogRef.current({
+      title: `Lagoon Ferry (${jetty.name} ➔ ${crossed.arrivedAtName})`,
+      amount: fare,
+      kind: 'DEBIT',
+      category: 'TRANSPORT',
+    });
+    activeBoatJettyRef.current = null;
+    setActiveBoatJetty(null);
+    soundEngine.playHorn(false);
+    soundEngine.playCoin();
+    triggerCashToast(-fare, `⛴️ Ferry to ${crossed.arrivedAtName} (-₦${fare.toLocaleString()})`);
+    addFeedMessage(
+      `⛴️ FERRY LANDED AT ${crossed.arrivedAtName.toUpperCase()}: Crossed the lagoon (-₦${fare.toLocaleString()})!`
+    );
+  }, [addFeedMessage, triggerCashToast]);
 
   // Physical Drive-In Parking Bay & On-Foot Walk Service States
   const [parkedBay, setParkedBay] = useState<{
@@ -2268,6 +2361,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           effectSummary = `🍀 Roadside Hail on foot! +1 commuter walking to wait at ${summonStop.name} (get your ride over!)`;
           triggerCashToast(0, `📢 +1 Hailed at ${summonStop.name}!`);
           addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
+        } else if (
+          ((sim.distanceTraveled >= 5400 && sim.laneOffset > 22) || (targetStop && isIslandLocationStop(targetStop))) &&
+          !hasValidIslandWorkPassRef.current
+        ) {
+          setIslandPassPromptStop(targetStop?.name || 'Lagos Island');
+          effectSummary = '🪪 Island Work Pass (₦15,000) required to pick up commuters on Lagos Island!';
+          triggerCashToast(0, '🪪 Buy Island Work Pass (₦15k)');
+          addFeedMessage('🪪 ISLAND WORK PASS REQUIRED: Buy your Lagos Island Work Pass (₦15,000) before picking up Island passengers!');
         } else {
           const hailFare = Math.max(
             300,
@@ -2286,7 +2387,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             changeNeeded: 0,
             changeGiven: 0,
             seatsTaken: 1,
-            paid: true,
+            paid: false,
             patience: 96,
             maxPatience: 100,
             hasBigBill: false,
@@ -2303,38 +2404,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
 
           soundEngine.playPassengerBoarding();
-          soundEngine.playCoin();
-          faresCollectedRef.current += hailFare;
           const nextPax = [...curPax, newHailPax];
-          const nextWallet = snap.walletNaira + hailFare;
           passengersCountRef.current = nextPax.length;
           gameStateRef.current = {
             ...snap,
-            walletNaira: nextWallet,
             bus: { ...snap.bus, passengers: nextPax },
-            conductor: { ...snap.conductor, collectedCash: snap.conductor.collectedCash + hailFare },
             hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 5),
             needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 3) },
           };
-          onUpdateSave?.({ walletNaira: nextWallet });
           setGameState((prev) => {
             const pPax = prev.bus.passengers || [];
             const pCap = prev.bus.capacity || 14;
             if (pPax.length >= pCap) return prev;
             return {
               ...prev,
-              walletNaira: prev.walletNaira + hailFare,
-              conductor: { ...prev.conductor, collectedCash: prev.conductor.collectedCash + hailFare },
               bus: { ...prev.bus, passengers: [...pPax, newHailPax] },
               hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 5),
               needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 3) },
             };
           });
           effectSummary = sim.isSteppedDown
-            ? `🍀 Foot Tout Score! ${hailName} boarded your parked ride → ${destStop.name} (+₦${hailFare})!`
-            : `🍀 Lucky Shout! ${hailName} hailed your bus → ${destStop.name} (+₦${hailFare})!`;
-          triggerCashToast(hailFare, `+₦${hailFare} Shout Pickup (${hailName})`);
-          addFeedMessage(`🙋 LUCKY SHOUT PICKUP: ${hailName} boarded → ${destStop.name} (+₦${hailFare})!`);
+            ? `🍀 Foot Tout Score! ${hailName} boarded → ${destStop.name} (₦${hailFare} paid at drop-off)!`
+            : `🍀 Lucky Shout! ${hailName} hailed your bus → ${destStop.name} (₦${hailFare} paid at drop-off)!`;
+          triggerCashToast(0, `🙋 +1 Boarded (${hailName} · ₦${hailFare} at drop-off)`);
+          addFeedMessage(`🙋 LUCKY SHOUT PICKUP: ${hailName} boarded → ${destStop.name} (pays ₦${hailFare} at drop-off)!`);
         }
       } else {
         if (canHailRoadsideNow) {
@@ -2932,6 +3025,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         addFeedMessage(`🚏 No commuters queued in ${parkStop.name} bay right now.`);
         return;
       }
+      if (isIslandLocationStop(parkStop) && !hasValidIslandWorkPassRef.current) {
+        setIslandPassPromptStop(parkStop.name);
+        triggerCashToast(0, '🪪 Island Work Pass Required (₦15k)');
+        addFeedMessage(`🪪 ISLAND WORK PASS REQUIRED: Buy your Lagos Island Work Pass (₦15,000) to pick up passengers at ${parkStop.name}!`);
+        return;
+      }
       const bayFee = getParkBayLoadingFee(parkStop, snap.bus.id);
       if (snap.walletNaira < bayFee) {
         addFeedMessage(`⚠️ Need ₦${bayFee.toLocaleString()} cash to pay NURTW Load & Pay bay fee!`);
@@ -2949,7 +3048,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       const boardCount = Math.min(openSeats, Math.max(1, parkStop.waitingPassengersCount));
       const addedPassengers: Passenger[] = [];
-      let totalFaresEarned = 0;
+      let totalExpectedFares = 0;
 
       for (let i = 0; i < boardCount; i++) {
         const destStop = fallbackStops[Math.floor(Math.random() * Math.min(8, fallbackStops.length))];
@@ -2974,7 +3073,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           changeNeeded: 0,
           changeGiven: 0,
           seatsTaken: 1,
-          paid: true,
+          paid: false,
           patience: 96,
           maxPatience: 100,
           hasBigBill: false,
@@ -2983,12 +3082,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           seatedAt: currentPax.length + i,
           satisfaction: 'HAPPY',
         });
-        totalFaresEarned += fare;
+        totalExpectedFares += fare;
       }
 
       const nextPaxList = [...currentPax, ...addedPassengers];
       const nextWaiting = Math.max(0, parkStop.waitingPassengersCount - boardCount);
-      const nextWallet = snap.walletNaira - bayFee + totalFaresEarned;
+      const nextWallet = snap.walletNaira - bayFee;
       const curDay = snap.dayNumber || 1;
 
       if (!isKeke && simRef.current.doorState === 'CLOSED') {
@@ -2996,9 +3095,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setDoorState('OPEN');
       }
       soundEngine.playPassengerBoarding();
-      soundEngine.playCoin();
 
-      faresCollectedRef.current += totalFaresEarned;
       bribesSettledRef.current += bayFee;
       passengersCountRef.current = nextPaxList.length;
 
@@ -3029,10 +3126,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         dailyTicketPaid: true,
         dailyTicketPaidDay: curDay,
         bus: { ...prev.bus, passengers: nextPaxList },
-        conductor: {
-          ...prev.conductor,
-          collectedCash: prev.conductor.collectedCash + totalFaresEarned,
-        },
         junctions: updatedJuncs,
       }));
 
@@ -3043,11 +3136,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         category: 'NURTW',
       });
       triggerCashToast(
-        totalFaresEarned - bayFee,
-        `🟩 Load & Pay (-₦${bayFee} fee): +${boardCount} Pax (+₦${totalFaresEarned.toLocaleString()})`
+        -bayFee,
+        `🟩 Load & Pay (-₦${bayFee} fee): +${boardCount} Pax (₦${totalExpectedFares.toLocaleString()} paid at stops)`
       );
       addFeedMessage(
-        `🟩 PARK LOAD & PAY (${parkStop.name}): Paid ₦${bayFee.toLocaleString()} bay fee ➔ Boarded ${boardCount} passengers (+₦${totalFaresEarned.toLocaleString()} fares)!`
+        `🟩 PARK LOAD & PAY (${parkStop.name}): Paid ₦${bayFee.toLocaleString()} bay fee ➔ Boarded ${boardCount} passengers (₦${totalExpectedFares.toLocaleString()} fares paid at drop-off)!`
       );
     },
     [onUpdateSave, setGameState, appendFinanceLog, triggerCashToast, addFeedMessage]
@@ -4523,7 +4616,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               downstreamStops.length > 0
                 ? downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))]
                 : currentGameState.junctions[currentGameState.junctions.length - 1];
-            if (targetStop) {
+            const onIslandStreet = sim.distanceTraveled >= 5400 && sim.laneOffset > 22;
+            if (targetStop && onIslandStreet && !hasValidIslandWorkPassRef.current) {
+              setIslandPassPromptStop(shortcutInfo.streetName || shortcutInfo.name);
+            } else if (targetStop) {
               const mpNowHail = useMultiplayerStore.getState();
               const onlineHailMult = mpNowHail.connected && mpNowHail.activeServerId ? 1.15 : 1.0;
               const baseHail = shortcutInfo.corridorType === 'MARKET_ALLEY' ? 450 : 400;
@@ -4541,7 +4637,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 changeNeeded: 0,
                 changeGiven: 0,
                 seatsTaken: 1,
-                paid: true,
+                paid: false,
                 patience: 95,
                 maxPatience: 100,
                 hasBigBill: false,
@@ -4551,31 +4647,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 satisfaction: 'HAPPY',
               };
               soundEngine.playPassengerBoarding();
-              soundEngine.playCoin();
-              faresCollectedRef.current += hailFare;
-              triggerCashToast(hailFare, `+₦${hailFare} Side-Street Hail (${hailName})`);
+              triggerCashToast(0, `🙋 +1 Hailed (${hailName} · ₦${hailFare} at drop-off)`);
               addFeedMessage(
-                `🙋 STREET HAIL (${shortcutInfo.name}): ${hailName} jumped aboard → ${targetStop.name} (+₦${hailFare})!`
+                `🙋 STREET HAIL (${shortcutInfo.name}): ${hailName} jumped aboard → ${targetStop.name} (₦${hailFare} paid at drop-off)!`
               );
               const cap = currentGameState.bus.capacity || 14;
               const curPax = currentGameState.bus.passengers || [];
               if (curPax.length < cap) {
-                const nextWallet = currentGameState.walletNaira + hailFare;
-                currentGameState.walletNaira = nextWallet;
                 currentGameState.bus = { ...currentGameState.bus, passengers: [...curPax, newHailPax] };
                 passengersCountRef.current = curPax.length + 1;
-                onUpdateSave?.({ walletNaira: nextWallet });
                 setGameState((prev) => {
                   const pCap = prev.bus.capacity || 14;
                   const pPax = prev.bus.passengers || [];
                   if (pPax.length >= pCap) return prev;
                   return {
                     ...prev,
-                    walletNaira: prev.walletNaira + hailFare,
-                    conductor: {
-                      ...prev.conductor,
-                      collectedCash: prev.conductor.collectedCash + hailFare,
-                    },
                     bus: {
                       ...prev.bus,
                       passengers: [...pPax, newHailPax],
@@ -4681,7 +4767,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyGasAttendant,
           };
           nextWalkKey = `GAS|${entities.nearbyGasAttendant.id}|${entities.nearbyGasAttendant.brand}`;
-        } else if (entities.nearbyMechanic && entities.nearbyMechanic.dist < 4.5) {
+        } else if (entities.nearbyMechanic && entities.nearbyMechanic.dist < 5.8) {
           nextWalkTarget = {
             type: 'MECHANIC' as const,
             name: entities.nearbyMechanic.name,
@@ -5091,6 +5177,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setActiveBrtStation(null);
       }
 
+      // 3C-2. Ajah Waterside & Ikorodu Lagoon Boat Jetty Ferry Crossing Detection
+      const jettyZone = engineRef.current ? engineRef.current.getIntersectingBoatJettyZone() : null;
+      if (jettyZone) {
+        if (!activeBoatJettyRef.current || activeBoatJettyRef.current.id !== jettyZone.id) {
+          activeBoatJettyRef.current = jettyZone;
+          setActiveBoatJetty(jettyZone);
+        }
+      } else if (activeBoatJettyRef.current) {
+        activeBoatJettyRef.current = null;
+        setActiveBoatJetty(null);
+      }
+
       // 4. Bokuaa Supermarket & Roadside Shop Detection (Pulling up near shop curb)
       const shops = currentGameState.roadsideShops || [];
       const zoneShop = engineRef.current ? engineRef.current.getIntersectingShopZone() : null;
@@ -5222,6 +5320,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const isStoryDriveActive = Boolean(currentGameState.tutorialSafehouse?.active);
       if (!isStoryDriveActive && !sim.finished && (currentGameState.bus.passengers || []).length > 0) {
         const matchedDrops: Array<{ p: Passenger; stop: JunctionStop }> = [];
+        let sawTooFastDropStop: string | null = null;
         for (const p of currentGameState.bus.passengers || []) {
           if (alightedProcessedIdsRef.current.has(p.id) || overrunProcessedRef.current.has(p.id)) continue;
           const destJ = juncs.find((j) =>
@@ -5236,9 +5335,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             : Math.abs(sim.laneOffset) <= 32
             ? Math.abs(destJ.distanceMarkerMeters - sim.distanceTraveled)
             : Infinity;
-          if (distToStop <= 55 && (sim.speed <= 48 || sim.doorState === 'OPEN' || sim.isSteppedDown)) {
-            matchedDrops.push({ p, stop: destJ });
+          if (distToStop <= 55) {
+            if (sim.speed < 15 || sim.isSteppedDown) {
+              matchedDrops.push({ p, stop: destJ });
+            } else {
+              sawTooFastDropStop = destJ.name;
+            }
           }
+        }
+
+        if (sawTooFastDropStop && matchedDrops.length === 0 && Date.now() - slowDropWarnAtRef.current > 3500) {
+          slowDropWarnAtRef.current = Date.now();
+          triggerCashToast(0, `⚠️ Slow under 15 km/h to drop at ${sawTooFastDropStop}!`);
         }
 
         if (matchedDrops.length > 0) {
@@ -5263,21 +5371,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             if (p.archetypeLabel === '🚘 Out Drive VIP') {
               onRecordUberTripRef.current?.(p.fare);
             }
+            const baseFareDue = !p.paid ? Math.max(0, Math.round(p.fare)) : 0;
             let tipBonus = 0;
-            if (p.archetypeLabel?.includes('Flight Rush') && p.patience >= 45 && p.paid) {
+            if (p.archetypeLabel?.includes('Flight Rush') && p.patience >= 45) {
               tipBonus = 300;
               alightedLogs.push(`✈️ FLIGHT RUSH TIP: ${p.name} tipped +₦300 for catching their flight on time!`);
-            } else if (p.patience >= 75 && p.paid) {
+            } else if (p.patience >= 75) {
               tipBonus = p.archetype === 'PREACHER' ? 100 : 50;
               alightedLogs.push(`😊 SATISFACTION TIP: ${p.name} tipped +₦${tipBonus} for a smooth, safe trip!`);
-            } else if (p.patience < 30 && p.paid) {
+            } else if (p.patience < 30) {
               tipBonus = -Math.min(50, Math.round(p.fare * 0.25));
               alightedLogs.push(`😤 ROUGH RIDE DEDUCTION: ${p.name} complained about reckless driving (-₦${Math.abs(tipBonus)}).`);
             }
-            cashCollected += tipBonus;
+            const dropTotal = Math.max(0, baseFareDue + tipBonus);
+            cashCollected += dropTotal;
             alightedLogs.push(
-              tipBonus > 0
-                ? `🚶 ALIGHTED: ${p.name} dropped at ${stop.name}! (+₦${tipBonus} tip)`
+              dropTotal > 0
+                ? `💵 ALIGHTED & PAID: ${p.name} dropped at ${stop.name} (+₦${dropTotal.toLocaleString()})!`
                 : `🚶 ALIGHTED: ${p.name} dropped off at ${stop.name}.`
             );
           }
@@ -5287,8 +5397,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           credDropBufferRef.current %= 5;
 
           if (cashCollected > 0) {
+            soundEngine.playCoin();
             faresCollectedRef.current += cashCollected;
-            triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Drop-Off Tip`);
+            triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Drop-Off Fare!`);
           }
           if (credEarnedNow > 0) {
             alightedLogs.push(`⭐ STREET CRED +${credEarnedNow} (${matchedDrops.length > 1 ? '5+ passengers dropped!' : '5th passenger dropped!'})`);
@@ -5441,8 +5552,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             (currentGameState.dailyTicketPaidDay ?? activeDayNum) === activeDayNum
         );
 
-        // NURTW Daily Park Ticket auto-issue when entering a Major Motor Park (Ikeja Bay 02, Oshodi, Obalende)
-        if (isAtStop && NURTW_MAJOR_PARK_UIDS.has(nearJunc.uid) && !hasValidDailyTicket) {
+        const isPickingUpPassengersNow = !nearJunc.cleared && nearJunc.waitingPassengersCount > 0 && seatsFree;
+
+        // NURTW Daily Park Ticket auto-issue ONLY when picking up at a Major Motor Park (never on drop-off only!)
+        if (isAtStop && isPickingUpPassengersNow && NURTW_MAJOR_PARK_UIDS.has(nearJunc.uid) && !hasValidDailyTicket) {
           const promptKey = `${nearJunc.uid}-day-${activeDayNum}`;
           if (!parkTicketPromptedStopsRef.current.has(promptKey)) {
             parkTicketPromptedStopsRef.current.add(promptKey);
@@ -5483,11 +5596,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
         }
 
-        // Occasional Bus-Stop NURTW Union Dispatch Levy at busy roadside stops
+        // Occasional Bus-Stop NURTW Union Dispatch Levy ONLY when picking up passengers (never on drop-off only!)
         if (
           isAtStop &&
           doorReady &&
-          !nearJunc.cleared &&
+          isPickingUpPassengersNow &&
           !NURTW_MAJOR_PARK_UIDS.has(nearJunc.uid) &&
           !stopLevyChargedUidsRef.current.has(nearJunc.uid)
         ) {
@@ -5612,7 +5725,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     ? p.destinationUid === activeJ.uid
                     : p.destination === activeJ.destinationTag);
 
-                if (isDropOffHere) {
+                if (isDropOffHere && (sim.speed < 15 || sim.isSteppedDown)) {
                   alightedProcessedIdsRef.current.add(p.id);
                   alightedIdsHere.add(p.id);
                   alightedCount++;
@@ -5621,21 +5734,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   if (p.archetypeLabel === '🚘 Out Drive VIP') {
                     onRecordUberTripRef.current?.(p.fare);
                   }
+                  const baseFareDue = !p.paid ? Math.max(0, Math.round(p.fare)) : 0;
                   let tipBonus = 0;
-                  if (p.archetypeLabel?.includes('Flight Rush') && p.patience >= 45 && p.paid) {
+                  if (p.archetypeLabel?.includes('Flight Rush') && p.patience >= 45) {
                     tipBonus = 300;
                     feedMsgs.push(`✈️ FLIGHT RUSH TIP: ${p.name} tipped +₦300 for catching their flight on time!`);
-                  } else if (p.archetype === 'CORPORATE' && p.patience >= 55 && p.paid) {
+                  } else if (p.archetype === 'CORPORATE' && p.patience >= 55) {
                     tipBonus = 50;
                     feedMsgs.push(`💼 FAST DROP TIP: Office Worker ${p.name} tipped +₦50 for arriving on time!`);
-                  } else if (p.archetype === 'PREACHER' && sim.comfort >= 70 && p.paid) {
+                  } else if (p.archetype === 'PREACHER' && sim.comfort >= 70) {
                     tipBonus = 100;
                     feedMsgs.push(`🤰 SMOOTH RIDE BONUS: VIP Mama ${p.name} tipped +₦100 for a smooth ride!`);
                   }
-                  cashCollected += tipBonus;
+                  const dropTotal = Math.max(0, baseFareDue + tipBonus);
+                  cashCollected += dropTotal;
                   feedMsgs.push(
-                    tipBonus > 0
-                      ? `🚶 ALIGHTED: ${p.name} dropped at ${activeJ.name}! (+₦${tipBonus} tip)`
+                    dropTotal > 0
+                      ? `💵 ALIGHTED & PAID: ${p.name} dropped at ${activeJ.name} (+₦${dropTotal.toLocaleString()})!`
                       : `🚶 ALIGHTED: ${p.name} dropped off at ${activeJ.name}.`
                   );
                 } else {
@@ -5714,7 +5829,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               let blockedForBoot = false;
               let newlyBoarded: Passenger | null = null;
 
-              if (seatsUsed < busCapacity && remainingWaiting > 0 && downstreamStops.length > 0) {
+              const blockedByIslandPass = isIslandLocationStop(activeJ) && !hasValidIslandWorkPassRef.current;
+              if (blockedByIslandPass && Date.now() - islandPassWarnAtRef.current > 6000) {
+                islandPassWarnAtRef.current = Date.now();
+                setIslandPassPromptStop(activeJ.name);
+                triggerCashToast(0, '🪪 Buy Island Work Pass (₦15k)');
+                feedMsgs.push(
+                  `🪪 ISLAND WORK PASS REQUIRED: Buy your Lagos Island Work Pass (₦15,000) to pick up commuters at ${activeJ.name}!`
+                );
+              }
+
+              if (!blockedByIslandPass && seatsUsed < busCapacity && remainingWaiting > 0 && downstreamStops.length > 0) {
                 const pendingCargo =
                   !isKekeNow && pendingBootCargoRef.current && pendingBootCargoRef.current.stopUid === activeJ.uid
                     ? pendingBootCargoRef.current
@@ -5887,26 +6012,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     : Math.max(600, Math.min(2500, rawSeatFare));
                   const fareToCharge = seatFare + cargoFee;
 
-                  const noteRoll = Math.random();
-                  let amountTendered = fareToCharge;
-                  if (fareToCharge <= 500) {
-                    if (noteRoll >= 0.5 && noteRoll < 0.82) {
-                      amountTendered = 500;
-                    } else if (noteRoll >= 0.82) {
-                      amountTendered = 1000;
-                    }
-                  } else if (fareToCharge <= 1000) {
-                    if (noteRoll >= 0.65) {
-                      amountTendered = 1000;
-                    }
-                  } else if (noteRoll >= 0.65 && fareToCharge <= 2000) {
-                    amountTendered = 2000;
-                  } else if (noteRoll >= 0.72 && fareToCharge <= 4500) {
-                    amountTendered = Math.min(5000, Math.ceil(fareToCharge / 500) * 500);
-                  }
-
-                  const changeNeeded = Math.max(0, amountTendered - fareToCharge);
-                  const needsChange = changeNeeded > 0;
+                  const amountTendered = fareToCharge;
+                  const changeNeeded = 0;
+                  const needsChange = false;
                   const isReturnTripPax = targetStop.distanceMarkerMeters < activeJ.distanceMarkerMeters;
 
                   newlyBoarded = {
@@ -5921,7 +6029,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     changeNeeded,
                     changeGiven: 0,
                     seatsTaken: 1,
-                    paid: !needsChange,
+                    paid: false,
                     patience: chosenArch === 'CORPORATE' ? 80 : 100,
                     maxPatience: 100,
                     hasBigBill: needsChange,
@@ -5938,22 +6046,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     mpNowStop.claimStopPassengers(activeJ.uid, 1);
                   }
 
-                  if (!needsChange) {
-                    cashCollected += fareToCharge;
-                    feedMsgs.push(
-                      hasBootCargo
-                        ? `🧳 [${remainingPassengers.length}/${busCapacity}] ${newlyBoarded.name} loaded ${luggageItem} in boot → ${targetStop.name} (₦${seatFare} + ₦${cargoFee} load = ₦${fareToCharge})`
-                        : `🎟️ [${remainingPassengers.length}/${busCapacity}] ${archLabel} ${newlyBoarded.name} boarded → ${targetStop.name} (Exact ₦${fareToCharge})`
-                    );
-                  } else {
-                    feedMsgs.push(
-                      hasBootCargo
-                        ? `🧳💵 [${remainingPassengers.length}/${busCapacity}] ${newlyBoarded.name} loaded ${luggageItem} & gave ₦${amountTendered.toLocaleString()} for ₦${fareToCharge} (Change: ₦${changeNeeded.toLocaleString()})`
-                        : `💵 [${remainingPassengers.length}/${busCapacity}] ${newlyBoarded.name} gave ₦${amountTendered.toLocaleString()} for ₦${fareToCharge} fare (Change due: ₦${changeNeeded.toLocaleString()})!`
-                    );
-                  }
+                  feedMsgs.push(
+                    hasBootCargo
+                      ? `🧳 [${remainingPassengers.length}/${busCapacity}] ${newlyBoarded.name} loaded ${luggageItem} → ${targetStop.name} (₦${fareToCharge} paid at drop-off)`
+                      : `🎟️ [${remainingPassengers.length}/${busCapacity}] ${archLabel} ${newlyBoarded.name} boarded → ${targetStop.name} (₦${fareToCharge} paid at drop-off)`
+                  );
                   soundEngine.playPassengerBoarding();
-                  soundEngine.playCoin();
                 }
               }
 
@@ -6431,7 +6529,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           (z) => Math.abs(sim.distanceTraveled - z) <= 38
         );
         const insideMajorBay = Boolean(nearJunc && NURTW_MAJOR_PARK_UIDS.has(nearJunc.uid));
-        if (nearEnforcerZ !== undefined && !insideMajorBay) {
+        const hasPickupActivity = Boolean(
+          nearJunc &&
+            !nearJunc.cleared &&
+            nearJunc.waitingPassengersCount > 0 &&
+            (currentGameState.bus.passengers?.length || 0) < (currentGameState.bus.capacity || 14)
+        );
+        if (nearEnforcerZ !== undefined && !insideMajorBay && hasPickupActivity) {
           roadsideDwellSecRef.current += dt;
           if (roadsideDwellSecRef.current >= 4.5) {
             roadsideDwellSecRef.current = 0;
@@ -7312,6 +7416,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             soundEngine.playCoin();
             triggerCashToastRef.current(0, `🎯 Arrived: ${lockedGps.name}`);
             addFeedMessageRef.current(`🎯 GPS ARRIVED: You have reached ${lockedGps.name}!`);
+          }
+        }
+
+        // 2-Phase Real Driving Tracker for Active Named NPC Task
+        const npcTaskNow = activeNamedNpcTaskRef.current;
+        if (npcTaskNow && Date.now() - npcTaskAdvanceAtRef.current > 1800) {
+          if (npcTaskNow.phase === 'GO_TO_NPC') {
+            if (Math.hypot(livePlayerX - npcTaskNow.npcX, livePlayerZ - npcTaskNow.npcZ) <= 28) {
+              npcTaskAdvanceAtRef.current = Date.now();
+              onAdvanceNamedNpcTaskRef.current?.();
+            }
+          } else if (npcTaskNow.phase === 'GO_TO_DEST') {
+            if (
+              Math.hypot(livePlayerX - npcTaskNow.destX, livePlayerZ - npcTaskNow.destZ) <= 30 &&
+              (sim.speed < 20 || sim.isSteppedDown)
+            ) {
+              npcTaskAdvanceAtRef.current = Date.now();
+              onAdvanceNamedNpcTaskRef.current?.();
+            }
           }
         }
 
@@ -8611,6 +8734,67 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           })()}
 
+          {/* Active Named NPC Real-Driving Task Tracker */}
+          {activeNamedNpcTask && (
+            <div className="w-full rounded-2xl px-3 py-2 shadow-xl flex items-center justify-between gap-2 bg-teal-950/95 border border-teal-400/80 text-white pointer-events-auto">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-lg shrink-0">{activeNamedNpcTask.npcAvatar}</span>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black uppercase tracking-wider text-teal-300 truncate">
+                    {activeNamedNpcTask.phase === 'GO_TO_NPC'
+                      ? `STEP 1/2 · PICK UP JOB FROM ${activeNamedNpcTask.npcName.toUpperCase()}`
+                      : `STEP 2/2 · DELIVER TO ${activeNamedNpcTask.destName.toUpperCase()}`}
+                  </div>
+                  <div className="text-[11px] font-bold truncate">
+                    {activeNamedNpcTask.taskTitle} (+₦{activeNamedNpcTask.rewardNaira.toLocaleString()})
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => onCancelNamedNpcTask?.()}
+                className="px-2 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[9px] font-mono font-bold text-stone-300 shrink-0 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {/* Island Work Pass Required Prompt */}
+          {islandPassPromptStop && !hasValidIslandWorkPass && (
+            <div className="w-full rounded-2xl px-3 py-2 shadow-2xl flex items-center justify-between gap-2 bg-cyan-950/95 border-2 border-cyan-400 text-white pointer-events-auto">
+              <div className="min-w-0 flex-1">
+                <div className="text-[9.5px] font-mono font-black text-cyan-300 uppercase truncate">
+                  🪪 ISLAND WORK PASS NEEDED ({islandPassPromptStop})
+                </div>
+                <div className="text-[10px] text-stone-200 truncate">
+                  You can drop passengers, but need an Island Pass (₦15,000) to pick up here.
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onQuickBuyIslandWorkPass && (
+                  <button
+                    onClick={() => {
+                      const ok = onQuickBuyIslandWorkPass(
+                        gameState.walletNaira >= 15000 ? 'WALLET' : 'BANK'
+                      );
+                      if (ok) setIslandPassPromptStop(null);
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[9px] font-['Bungee'] cursor-pointer"
+                  >
+                    BUY PASS ₦15k
+                  </button>
+                )}
+                <button
+                  onClick={() => setIslandPassPromptStop(null)}
+                  className="p-1 rounded-lg bg-stone-800 text-stone-300 hover:text-white cursor-pointer"
+                  aria-label="Dismiss Island Pass prompt"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Fallback Toast/Shout placement only when Top HUD is hidden */}
           {(!showTopHUD || isDashHidden) && cashToast && (
             <div
@@ -8668,12 +8852,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   onClick={() => {
                     const job = gameState.availableDelivery!;
                     soundEngine.playCoin();
+                    const destJ = (gameState.junctions || []).find((j) => j.uid === job.destinationJunctionUid);
+                    useDanfoStore.getState().setActiveGpsTarget({
+                      id: `waybill-${job.id}`,
+                      uid: `waybill-${job.id}`,
+                      name: `Waybill: ${job.destinationName}`,
+                      district: job.destinationName,
+                      category: 'WAYBILL',
+                      x: destJ?.xOffsetMeters ?? 0,
+                      z: destJ?.distanceMarkerMeters ?? job.destinationMarkerMeters,
+                    });
                     setGameState((prev) => ({
                       ...prev,
                       activeDelivery: { ...job, accepted: true },
                       availableDelivery: null,
                     }));
-                    addFeedMessage(`📦 WAYBILL ACCEPTED: Loaded ${job.itemName}! Deliver to ${job.destinationName} for ₦${job.rewardNaira.toLocaleString()}.`);
+                    addFeedMessage(`📦 WAYBILL ACCEPTED: Loaded ${job.itemName}! GPS way-marker locked to ${job.destinationName} (+₦${job.rewardNaira.toLocaleString()}).`);
                   }}
                   className="flex-1 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl transition-all shadow-md text-center"
                 >
@@ -9239,7 +9433,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       fare: brtFare,
                       amountTendered: brtFare,
                       seatsTaken: 1,
-                      paid: true,
+                      paid: false,
                       patience: 90,
                       maxPatience: 100,
                       hasBigBill: false,
@@ -9248,15 +9442,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       seatedAt: curr + idx,
                       satisfaction: 'HAPPY',
                     }));
-                    const totalEarned = poachedCount * brtFare;
-                    faresCollectedRef.current += totalEarned;
+                    const totalExpected = poachedCount * brtFare;
                     passengersCountRef.current = Math.min(cap, curr + poachedCount);
-                    const nextWallet = gameStateRef.current.walletNaira + totalEarned;
-                    gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
                     soundEngine.playHorn(false);
-                    soundEngine.playCoin();
-                    triggerCashToast(totalEarned, `+₦${totalEarned.toLocaleString()} BRT Queue Fares!`);
-                    onUpdateSave?.({ walletNaira: nextWallet });
+                    soundEngine.playPassengerBoarding();
+                    triggerCashToast(0, `📢 +${poachedCount} BRT Queue Boarded (₦${totalExpected.toLocaleString()} at CMS)!`);
                     setGameState((prev) => {
                       const pCap = prev.bus.capacity || 14;
                       const prevPax = prev.bus.passengers || [];
@@ -9266,7 +9456,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       passengersCountRef.current = nextPax.length;
                       return {
                         ...prev,
-                        walletNaira: prev.walletNaira + totalEarned,
                         bus: {
                           ...prev.bus,
                           passengers: nextPax,
@@ -9274,7 +9463,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       };
                     });
                     addFeedMessage(
-                      `📢 "NO QUEUE FOR BRT, ENTER DANFO!" Poached +${poachedCount} commuters from Oshodi BRT Station (${Math.min(cap, curr + poachedCount)}/${cap} seats, +₦${totalEarned})!`
+                      `📢 "NO QUEUE FOR BRT, ENTER DANFO!" Poached +${poachedCount} commuters from Oshodi BRT Station (${Math.min(cap, curr + poachedCount)}/${cap} seats, ₦${totalExpected} paid at CMS drop-off)!`
                     );
                   }}
                   className="px-2.5 py-1.5 bg-yellow-400 hover:bg-yellow-300 active:scale-95 text-stone-950 font-black text-[9px] font-['Bungee'] rounded-xl shadow shrink-0"
@@ -9402,6 +9591,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             );
           })()}
+
+          {/* Ajah Waterside & Ikorodu Lagoon Boat Jetty Ferry Crossing Banner */}
+          {activeBoatJetty && (
+            <div className="w-full bg-cyan-950/95 border-2 border-cyan-400 rounded-2xl px-3 py-2 shadow-2xl flex items-center justify-between gap-2.5 pointer-events-auto">
+              <div className="flex items-center gap-2 min-w-0">
+                <Waves className="w-5 h-5 text-cyan-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[9.5px] font-mono font-black text-cyan-300 uppercase truncate">
+                    ⛴️ {activeBoatJetty.name}
+                  </div>
+                  <div className="text-[10px] text-stone-200 truncate">
+                    Lagoon Crossing ➔ {activeBoatJetty.destName} (₦{activeBoatJetty.fareNaira.toLocaleString()})
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={handleBoardFerryCrossing}
+                className="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] shadow shrink-0 cursor-pointer"
+              >
+                BOARD FERRY
+              </button>
+            </div>
+          )}
 
           {/* Eko Zenith Bank Notification (Walk-In Hall Only, Min ₦60k Deposit; Use POS in Vehicle) */}
           {Math.abs(currentDist - 950) <= 32 && !isSteppedDown && (
@@ -11031,6 +11243,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               nin: null,
               driverLicense: null,
               internationalPassport: null,
+              islandWorkPass: null,
             }
           }
           onRegisterDocument={(docType, validityYears, feeNaira, payFrom) =>
@@ -11442,24 +11655,33 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     </div>
                     <div className="text-sm font-black text-white">{activeNamedNpc.task.title}</div>
                     <p className="text-xs text-stone-300 leading-relaxed">{activeNamedNpc.task.description}</p>
+                    <div className="text-[11px] font-mono text-cyan-300">
+                      📍 Route: {activeNamedNpc.district} ➔ {activeNamedNpc.task.destName}
+                    </div>
                     {taskDone ? (
                       <div className="w-full py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-center font-mono font-black text-xs">
                         ✅ TASK COMPLETED &amp; REWARDED
+                      </div>
+                    ) : activeNamedNpcTask?.taskId === activeNamedNpc.task.id ? (
+                      <div className="w-full py-2.5 rounded-xl bg-teal-500/20 border border-teal-400/50 text-teal-200 text-center font-mono font-bold text-xs">
+                        🚗 ACTIVE: Drive to {activeNamedNpcTask.destName} to finish this job!
                       </div>
                     ) : (
                       <button
                         type="button"
                         onClick={() => {
-                          onCompleteNamedNpcTask?.(activeNamedNpc);
-                          soundEngine.playUpgradeChime();
-                          triggerCashToast(
-                            activeNamedNpc.task.rewardNaira,
-                            `🤝 +₦${activeNamedNpc.task.rewardNaira.toLocaleString()} · +${activeNamedNpc.task.rewardCred} Cred`
-                          );
+                          const ok = onStartNamedNpcTask
+                            ? onStartNamedNpcTask(activeNamedNpc, true)
+                            : false;
+                          if (ok) {
+                            closeAllVenueModals();
+                          } else if (!onStartNamedNpcTask) {
+                            onCompleteNamedNpcTask?.(activeNamedNpc);
+                          }
                         }}
                         className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-xs cursor-pointer active:scale-95"
                       >
-                        COMPLETE TASK (+₦{activeNamedNpc.task.rewardNaira.toLocaleString()} &amp; +{activeNamedNpc.task.rapportGain} RAPPORT)
+                        🚗 ACCEPT &amp; DRIVE TO {activeNamedNpc.task.destName.toUpperCase()} (+₦{activeNamedNpc.task.rewardNaira.toLocaleString()})
                       </button>
                     )}
                   </div>

@@ -44,6 +44,53 @@ interface BillboardAdminModalProps {
 const ACCENT_PRESETS = ['#facc15', '#f472b6', '#38bdf8', '#4ade80', '#fb923c', '#a855f7'];
 const BG_PRESETS = ['#4c1d95', '#0f172a', '#14532d', '#7c2d12', '#1e3a8a', '#991b1b'];
 
+const FRAME_SPEC_BY_TAB: Record<
+  'TOLL_GATE' | 'BRIDGE_WATER' | 'HIGHWAY' | 'BRT' | 'BUS_STOP',
+  {
+    recommendedPx: string;
+    aspectLabel: string;
+    worldSize: string;
+    aspectRatioCss: string;
+    note: string;
+  }
+> = {
+  TOLL_GATE: {
+    recommendedPx: '1024 × 720 px',
+    aspectLabel: '16:11 Landscape (~1.42:1)',
+    worldSize: '27m × 16m Gantry',
+    aspectRatioCss: '1024 / 720',
+    note: 'Best for horizontal toll plaza skyline visuals & wide logos.',
+  },
+  BRIDGE_WATER: {
+    recommendedPx: '1024 × 720 px',
+    aspectLabel: '16:11 Landscape (~1.42:1)',
+    worldSize: '24m × 15m Lagoon Pillar',
+    aspectRatioCss: '1024 / 720',
+    note: 'Displayed on 30 Third Mainland Lagoon water pillars (both sides).',
+  },
+  HIGHWAY: {
+    recommendedPx: '1024 × 720 px',
+    aspectLabel: '16:11 Landscape (~1.42:1)',
+    worldSize: '26.5m × 15.4m Overhead',
+    aspectRatioCss: '1024 / 720',
+    note: 'Illuminated highway gantry boards visible down the expressway.',
+  },
+  BRT: {
+    recommendedPx: '1536 × 256 px',
+    aspectLabel: '6:1 Ultra-Wide Coach Wrap',
+    worldSize: '10.6m × 1.75m Side (Rear 1024 × 680 px)',
+    aspectRatioCss: '1536 / 320',
+    note: 'Ultra-wide horizontal coach banner recommended for crisp BRT sides.',
+  },
+  BUS_STOP: {
+    recommendedPx: '1024 × 880 px',
+    aspectLabel: '7:6 Near-Square Mupi (~1.16:1)',
+    worldSize: '1.5m × 1.3m Shelter Panel',
+    aspectRatioCss: '1024 / 880',
+    note: 'Near-square backlit shelter posters at bus stops.',
+  },
+};
+
 /**
  * Resizes uploaded images onto a compact canvas (max 1024x512 JPEG)
  * so custom ad uploads fit cleanly inside browser localStorage and look crisp on 3D billboards.
@@ -139,6 +186,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       : activeTab === 'BUS_STOP'
       ? busStopAds
       : highwayAds;
+  const currentFrameSpec = FRAME_SPEC_BY_TAB[activeTab];
   const safeIdx = Math.min(selectedIdx, Math.max(0, activeList.length - 1));
   const currentAd = activeList[safeIdx] || null;
   const currentResolvedImage =
@@ -528,10 +576,26 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
           {/* Editor & Live Preview */}
           {currentAd && (
             <div className="sm:col-span-8 space-y-3 bg-stone-950 border border-stone-800 rounded-2xl p-3">
+              {/* Recommended Frame Size Guide */}
+              <div className="px-3 py-2 rounded-xl bg-stone-900 border border-amber-400/35 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono font-black text-amber-300 uppercase">
+                    Recommended Frame Size: {currentFrameSpec.recommendedPx}
+                  </div>
+                  <div className="text-[10px] text-stone-400 truncate">
+                    {currentFrameSpec.aspectLabel} · {currentFrameSpec.worldSize}
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded bg-amber-400/15 border border-amber-400/40 text-[10px] font-mono font-bold text-amber-200 shrink-0">
+                  {currentFrameSpec.recommendedPx}
+                </span>
+              </div>
+
               {/* Live LED Board Preview */}
               <div
-                className="relative h-48 rounded-xl overflow-hidden flex flex-col justify-between p-2 border-2 shadow-inner"
+                className="relative w-full max-h-52 rounded-xl overflow-hidden flex flex-col justify-between p-2 border-2 shadow-inner"
                 style={{
+                  aspectRatio: currentFrameSpec.aspectRatioCss,
                   background: `linear-gradient(135deg, ${currentAd.bgColor || '#1e1b4b'}, #09090b)`,
                   borderColor: currentAd.accentColor || '#facc15',
                   boxShadow:
@@ -612,7 +676,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                     className="flex-1 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Upload Image File</span>
+                    <span>Upload Image ({currentFrameSpec.recommendedPx})</span>
                   </button>
                   {currentAd.imageUrl && (
                     <button

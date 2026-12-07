@@ -20,6 +20,7 @@ import {
   DarkwebCustomerOrder,
   HiredStreetDealer,
   CivilRegistryState,
+  ActiveNamedNpcTask,
 } from '../types/game';
 import { formatGameDate } from '../hooks/useGameSave';
 import { BUS_PRESETS, CHOWDECK_MENU, DEFAULT_JUNCTIONS } from '../game/config';
@@ -102,6 +103,7 @@ import {
   Waves,
   Package,
   Download,
+  KeyRound,
 } from 'lucide-react';
 
 interface DanfoLoanPhoneState {
@@ -156,6 +158,9 @@ interface PhoneModalProps {
   completedNpcTaskIds?: string[];
   onChatWithNamedNpc?: (npcId: string, rapportGain?: number) => void;
   onCompleteNamedNpcTask?: (npc: NamedMapNpc) => void;
+  activeNamedNpcTask?: ActiveNamedNpcTask | null;
+  onStartNamedNpcTask?: (npc: NamedMapNpc) => boolean;
+  onCancelNamedNpcTask?: () => void;
   onPinNamedNpc?: (npc: NamedMapNpc) => void;
   vehicleMaintenance?: Record<string, VehicleMaintenanceState>;
   drugInventory?: Partial<Record<DrugItemId, number>>;
@@ -224,7 +229,8 @@ type PhoneApp =
   | 'CAR_IMPORT'
   | 'SHORT_LET'
   | 'STREET_PLUG'
-  | 'DARKWEB';
+  | 'DARKWEB'
+  | 'FLEET_HIRE';
 
 export const PhoneModal: React.FC<PhoneModalProps> = ({
   isOpen,
@@ -266,6 +272,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   completedNpcTaskIds = [],
   onChatWithNamedNpc,
   onCompleteNamedNpcTask,
+  activeNamedNpcTask = null,
+  onStartNamedNpcTask,
+  onCancelNamedNpcTask,
   onPinNamedNpc,
   vehicleMaintenance = {},
   drugInventory = {},
@@ -937,6 +946,35 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </div>
                   <span className="text-[11px] font-semibold text-amber-200 truncate max-w-[76px]">My Ads</span>
                 </button>
+
+                {/* 15. Fleet Hire & Retrieve (Hire Out Owned Vehicles or Retrieve Them) */}
+                {(() => {
+                  const activeFleetHires =
+                    hiredVehicles && hiredVehicles.length > 0
+                      ? hiredVehicles.length
+                      : hiredOutBus
+                        ? 1
+                        : 0;
+                  return (
+                    <button
+                      onClick={() => {
+                        soundEngine.playCoin();
+                        setActiveApp('FLEET_HIRE');
+                      }}
+                      className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
+                    >
+                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-800 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+                        <KeyRound className="w-7 h-7 text-white" />
+                      </div>
+                      {activeFleetHires > 0 && (
+                        <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                          {activeFleetHires}
+                        </span>
+                      )}
+                      <span className="text-[11px] font-semibold text-emerald-200 truncate max-w-[76px]">Fleet Hire</span>
+                    </button>
+                  );
+                })()}
               </div>
 
               {/* Bottom App Dock (Tow Service, Chowdeck, Bank, Out Drive) */}
@@ -2435,7 +2473,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           : 'Not Issued'}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between py-1 gap-2">
+                    <div className="flex items-center justify-between py-1 border-b border-stone-800/80 gap-2">
                       <span className="text-stone-300">Int&apos;l Passport</span>
                       <span className={civilRegistry?.internationalPassport ? 'text-emerald-300 font-bold' : 'text-stone-500'}>
                         {civilRegistry?.internationalPassport
@@ -2443,14 +2481,213 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           : 'Not Issued'}
                       </span>
                     </div>
+                    <div className="flex items-center justify-between py-1 gap-2">
+                      <span className="text-stone-300">Island Work Pass</span>
+                      <span className={civilRegistry?.islandWorkPass ? 'text-cyan-300 font-bold' : 'text-stone-500'}>
+                        {civilRegistry?.islandWorkPass
+                          ? `1 Yr · Exp ${formatGameDate(civilRegistry.islandWorkPass.expiresDay || 1, 'short')}`
+                          : 'Not Issued'}
+                      </span>
+                    </div>
                   </div>
                   <p className="text-[11px] text-stone-400 leading-relaxed pt-1">
-                    Drive to <strong className="text-emerald-300">Lagos Civil Registry &amp; Passport Office (800m, Right Side -X)</strong> to register or renew (3 or 5 years; only NIN needs no renewal).
+                    Drive to <strong className="text-emerald-300">Lagos Civil Registry &amp; Passport Office (800m, Right Side -X)</strong> to register or renew (1, 3, or 5 years; only NIN needs no renewal).
                   </p>
                 </div>
               </div>
             </div>
           )}
+
+          {/* ======================================================== */}
+          {/* APP: FLEET HIRE & RETRIEVE (OWNED VEHICLE RENTALS)       */}
+          {/* ======================================================== */}
+          {activeApp === 'FLEET_HIRE' && (() => {
+            const activeContracts: HiredBusContract[] =
+              hiredVehicles && hiredVehicles.length > 0
+                ? hiredVehicles
+                : hiredOutBus
+                  ? [hiredOutBus]
+                  : [];
+            const rentedOutIds = new Set<string>(activeContracts.map((c) => c.vehicleId));
+            const hireableVehicles = ownedVehicles.filter((id) => !rentedOutIds.has(id));
+            const lesseePresets: Array<{ name: string; label: string; relation: HiredBusContract['lesseeRelation'] }> = [
+              { name: 'Segun (My Close Friend)', label: 'Friend · Trusted', relation: 'FRIEND' },
+              { name: 'Emeka (Friend of a Friend)', label: 'Friend of Friend · Hustler', relation: 'FRIEND_OF_FRIEND' },
+              { name: 'Sikiru (Park Line Driver)', label: 'Park Driver · Veteran', relation: 'PARK_DRIVER' },
+            ];
+            const effectiveHireBusId = hireableVehicles.includes(selectedHireBusId)
+              ? selectedHireBusId
+              : hireableVehicles[0] || '';
+            const selectedWeeklyRate = effectiveHireBusId ? getVehicleWeeklyRentalRate(effectiveHireBusId) : 10000;
+            const totalWeeklyIncome = activeContracts.reduce((sum, c) => sum + (c.weeklyRateNaira || 0), 0);
+
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between shrink-0 bg-gradient-to-r from-emerald-950/60 to-stone-950">
+                  <div className="flex items-center gap-3">
+                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
+                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    </button>
+                    <div>
+                      <h2 className="font-black text-sm text-emerald-400">Fleet Hire &amp; Retrieve</h2>
+                      <div className="text-[9px] font-mono text-stone-400">
+                        {ownedVehicles.length} Owned · {activeContracts.length} Out on Hire
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold text-emerald-300">
+                    ₦{totalWeeklyIncome.toLocaleString()}/wk
+                  </span>
+                </div>
+
+                <div className="flex-1 p-3 overflow-y-auto space-y-3">
+                  <div className="p-3 bg-emerald-950/30 border border-emerald-400/40 rounded-xl space-y-1">
+                    <div className="text-xs font-black text-emerald-300">Hire Out or Retrieve Your Fleet</div>
+                    <p className="text-[11px] text-stone-300 leading-snug">
+                      Put idle vehicles to work on weekly hire contracts or retrieve any hired-out vehicle back to your garage whenever you want to drive it yourself.
+                    </p>
+                  </div>
+
+                  {/* Currently Rented / Retrieve List */}
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-mono font-bold text-amber-300 uppercase">
+                      Hired Out Vehicles ({activeContracts.length})
+                    </div>
+                    {activeContracts.length === 0 ? (
+                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl text-[11px] text-stone-400">
+                        No vehicles are currently hired out. Rent out an extra vehicle below to earn weekly payouts!
+                      </div>
+                    ) : (
+                      activeContracts.map((contract) => (
+                        <div
+                          key={contract.vehicleId}
+                          className="p-3 bg-stone-900 border-2 border-emerald-400/50 rounded-xl space-y-1.5 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-black text-white truncate">
+                              {BUS_PRESETS[contract.vehicleId]?.name ||
+                                DEALERSHIP_VEHICLE_MAP[contract.vehicleId]?.name ||
+                                contract.vehicleName}
+                            </span>
+                            <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded shrink-0">
+                              ₦{contract.weeklyRateNaira.toLocaleString()}/wk
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-stone-400">Driver / Lessee</span>
+                            <span className="font-bold text-amber-300">{contract.lesseeName}</span>
+                          </div>
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-stone-400">Next Payout</span>
+                            <span className="font-mono text-white">{formatGameDate(contract.nextPayDay, 'short')}</span>
+                          </div>
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-stone-400">Total Earned</span>
+                            <span className="font-mono font-bold text-emerald-400">
+                              ₦{(contract.totalEarnedNaira || 0).toLocaleString()}
+                            </span>
+                          </div>
+                          <button
+                            onClick={() => {
+                              soundEngine.playCoin();
+                              onRecallHiredBus?.(contract.vehicleId);
+                            }}
+                            className="w-full py-2 mt-1 rounded-xl bg-rose-900/75 hover:bg-rose-800 border border-rose-500/60 text-rose-100 font-black text-[11px] cursor-pointer"
+                          >
+                            🔑 RETRIEVE VEHICLE TO GARAGE
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* Hire Out Available Vehicles */}
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-mono font-bold text-cyan-300 uppercase">
+                      Available in Garage ({hireableVehicles.length})
+                    </div>
+                    {hireableVehicles.length <= 1 ? (
+                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl text-[11px] text-stone-400">
+                        You need at least 2 unrented owned vehicles so you still have one ride left for yourself before hiring another out.
+                      </div>
+                    ) : (
+                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2.5 text-xs">
+                        <div>
+                          <label className="text-[10px] font-mono text-stone-400 uppercase block mb-1">
+                            Select Owned Vehicle
+                          </label>
+                          <select
+                            value={effectiveHireBusId}
+                            onChange={(e) => setSelectedHireBusId(e.target.value)}
+                            className="w-full bg-stone-950 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white"
+                          >
+                            {hireableVehicles.map((id) => {
+                              const rate = getVehicleWeeklyRentalRate(id);
+                              const label = BUS_PRESETS[id]?.name || DEALERSHIP_VEHICLE_MAP[id]?.name || id;
+                              return (
+                                <option key={id} value={id}>
+                                  {label} (₦{rate.toLocaleString()}/wk)
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="text-[10px] font-mono text-stone-400 uppercase block mb-1">
+                            Choose Trusted Driver
+                          </label>
+                          <div className="space-y-1.5">
+                            {lesseePresets.map((lp, idx) => (
+                              <button
+                                key={lp.relation}
+                                onClick={() => setSelectedLesseePreset(idx)}
+                                className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
+                                  selectedLesseePreset === idx
+                                    ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                                    : 'bg-stone-950 border-stone-800 text-stone-300'
+                                }`}
+                              >
+                                <div>
+                                  <div className="font-bold text-xs">{lp.name}</div>
+                                  <div className="text-[10px] text-stone-400">{lp.label}</div>
+                                </div>
+                                <span className="font-mono font-black text-emerald-400 text-[11px]">
+                                  ₦{selectedWeeklyRate.toLocaleString()}/wk
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <button
+                          onClick={() => {
+                            if (!effectiveHireBusId || !ownedVehicles.includes(effectiveHireBusId)) {
+                              addFeedMessage('⚠️ You can only rent out vehicles you own!');
+                              return;
+                            }
+                            const remainingDriveable = ownedVehicles.filter(
+                              (v) => v !== effectiveHireBusId && !rentedOutIds.has(v)
+                            );
+                            if (remainingDriveable.length === 0) {
+                              addFeedMessage('⚠️ Keep at least 1 other vehicle available for yourself before renting this one out!');
+                              return;
+                            }
+                            const preset = lesseePresets[selectedLesseePreset] || lesseePresets[0];
+                            soundEngine.playUpgradeChime();
+                            onHireOutBus?.(effectiveHireBusId as BusModelId, preset.name, preset.relation);
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer"
+                        >
+                          🤝 HIRE OUT (₦{selectedWeeklyRate.toLocaleString()} / WK)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* ======================================================== */}
           {/* APP 5: OUT DRIVE (RIDE HAILING, COROLLA UBER & BUS HIRE) */}
@@ -3854,21 +4091,42 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           </span>
                         </div>
                         <p className="text-[11px] text-stone-300">{selectedContact.task.description}</p>
+                        <div className="text-[10px] font-mono text-cyan-300">
+                          📍 Route: {selectedContact.district} ➔ {selectedContact.task.destName}
+                        </div>
                         {taskDone ? (
                           <div className="text-[11px] font-bold text-emerald-400 flex items-center gap-1">
                             <CheckCircle2 className="w-3.5 h-3.5" /> Task Completed!
                           </div>
+                        ) : activeNamedNpcTask?.taskId === selectedContact.task.id ? (
+                          <div className="space-y-1.5">
+                            <div className="p-2 rounded-xl bg-emerald-950/60 border border-emerald-400/50 text-[11px] text-emerald-200 font-bold">
+                              {activeNamedNpcTask.phase === 'GO_TO_NPC'
+                                ? `🧭 IN PROGRESS: Drive to ${selectedContact.name} at ${selectedContact.district} to pick up this task!`
+                                : `🚗 IN PROGRESS: Drive to ${selectedContact.task.destName} to complete delivery!`}
+                            </div>
+                            <button
+                              onClick={() => {
+                                onCancelNamedNpcTask?.();
+                              }}
+                              className="w-full py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 font-bold text-[10px] cursor-pointer"
+                            >
+                              Cancel Active Task
+                            </button>
+                          </div>
                         ) : (
                           <button
                             onClick={() => {
-                              soundEngine.playUpgradeChime();
-                              onCompleteNamedNpcTask?.(selectedContact);
+                              const ok = onStartNamedNpcTask?.(selectedContact);
+                              if (!ok && !onStartNamedNpcTask) {
+                                onCompleteNamedNpcTask?.(selectedContact);
+                              }
                             }}
                             className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
                           >
                             {selectedContact.task.costNaira
-                              ? `⚡ DO TASK (Cost ₦${selectedContact.task.costNaira.toLocaleString()} → Win ₦${selectedContact.task.rewardNaira.toLocaleString()})`
-                              : `⚡ COMPLETE HUSTLE TASK (+₦${selectedContact.task.rewardNaira.toLocaleString()})`}
+                              ? `🚗 DRIVE FOR TASK (Cost ₦${selectedContact.task.costNaira.toLocaleString()} → Win ₦${selectedContact.task.rewardNaira.toLocaleString()})`
+                              : `🚗 ACCEPT & DRIVE TO ${selectedContact.district.toUpperCase()} (+₦${selectedContact.task.rewardNaira.toLocaleString()})`}
                           </button>
                         )}
                       </div>

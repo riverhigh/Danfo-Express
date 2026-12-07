@@ -23,6 +23,7 @@ import {
   ExportShipmentRecord,
   CivilRegistryState,
   CivilRegistryDocument,
+  DocumentValidityYears,
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 
@@ -300,6 +301,7 @@ export const DEFAULT_SAVE: SaveData = {
     nin: null,
     driverLicense: null,
     internationalPassport: null,
+    islandWorkPass: null,
   },
 };
 
@@ -691,7 +693,8 @@ function normalizeSave(raw: any): SaveData {
             expiresDay: null,
           };
         }
-        const years = rawDoc.validityYears === 5 ? 5 : 3;
+        const years: DocumentValidityYears =
+          rawDoc.validityYears === 5 ? 5 : rawDoc.validityYears === 1 ? 1 : 3;
         const expiresDay =
           typeof rawDoc.expiresDay === 'number' && Number.isFinite(rawDoc.expiresDay)
             ? Math.max(issuedDay + 1, Math.round(rawDoc.expiresDay))
@@ -708,6 +711,7 @@ function normalizeSave(raw: any): SaveData {
         nin: normDoc(cr.nin, true),
         driverLicense: normDoc(cr.driverLicense, false),
         internationalPassport: normDoc(cr.internationalPassport, false),
+        islandWorkPass: normDoc(cr.islandWorkPass, false),
       };
     })(),
   };

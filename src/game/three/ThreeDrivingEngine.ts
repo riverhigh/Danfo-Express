@@ -28,6 +28,7 @@ import {
   createHighwayGantrySignTexture,
   createLagoonWaterTexture,
   createSpeedLimitSignTexture,
+  createWideBannerTexture,
   isSharedCachedTexture
 } from './textures';
 import {
@@ -806,6 +807,22 @@ export class ThreeDrivingEngine {
     z: number;
     apronBox: THREE.Box3;
   } | null = null;
+  private playerRoofCargoGroup: THREE.Group | null = null;
+  private boatJettyZones: Array<{
+    id: string;
+    name: string;
+    dockName: string;
+    destId: string;
+    destName: string;
+    x: number;
+    z: number;
+    dockX: number;
+    dockZ: number;
+    parkX: number;
+    parkZ: number;
+    parkYaw: number;
+    fareNaira: number;
+  }> = [];
   // 🏖️ 4 Distinct Island Atlantic Beaches (Bar Beach, Oniru, Elegushi, Atican)
   private islandBeachZones: Array<{
     id: string;
@@ -1063,6 +1080,7 @@ export class ThreeDrivingEngine {
     this.slidingDoorGroup = busComponents.slidingDoor;
     this.bootDoorGroup = busComponents.bootDoor;
     this.bootLuggageGroup = busComponents.bootLuggage;
+    this.playerRoofCargoGroup = busComponents.roofCargoGroup || null;
     this.conductorMesh = busComponents.conductor as any;
     this.conductorSeatedMesh = (busComponents as any).conductorSeated || null;
     this.leftFrontWheel = busComponents.lfWheel as any;
@@ -1548,6 +1566,27 @@ export class ThreeDrivingEngine {
     if (x >= 101.8 && x <= 135.0 && z >= 11212 && z <= 11308) {
       return 0.03;
     }
+    // 4j2. Lekki-Ikoyi Link Bridge Curved Elevated Span & Plaza (evaluated ABOVE beaches so Bar/Oniru sand never overrides bridge deck)
+    if (x >= 100.5 && x <= 326.0 && z >= 6338 && z <= 7526) {
+      const linkEval = findClosestIkoyiBridgeSample(x, z);
+      if (
+        linkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 1.2 &&
+        (currentY === undefined || currentY >= linkEval.sample.y - 4.5 || linkEval.sample.y <= 2.4)
+      ) {
+        return linkEval.absPerp > IKOYI_LINK_DRIVE_HALF_WIDTH + 0.15
+          ? linkEval.sample.y + 0.25
+          : linkEval.sample.y;
+      }
+    }
+    // 4j3. Ajah Waterside Ferry Jetty & Ikorodu Lagoon Ferry Terminal Aprons & Wooden Piers
+    if (z >= 9368 && z <= 9416) {
+      if (x >= 101.8 && x <= 136.0) return 0.03;
+      if (x > 136.0 && x <= 162.0 && z >= 9382 && z <= 9406) return 0.18;
+    }
+    if (z >= 2232 && z <= 2278) {
+      if (x >= 13.0 && x <= 35.0) return 0.03;
+      if (x > 35.0 && x <= 60.0 && z >= 2246 && z <= 2264) return 0.18;
+    }
     // 4k. 4 Distinct Island Atlantic Beaches: Drive-In Car Parks (0.03), Boardwalk (0.06), & Sand Shore (0.085)
     for (const beach of ISLAND_BEACHES) {
       if (Math.abs(z - beach.parkZ) <= 21 && x >= 101.8 && x <= 132.5) {
@@ -1645,18 +1684,6 @@ export class ThreeDrivingEngine {
       if (x >= 73.5 && x <= 104.0 && z > 5738 && z <= 5818) {
         const f = THREE.MathUtils.clamp((z - 5738) / 80, 0, 1);
         return 0.03 + Math.sin(f * Math.PI) * 2.35;
-      }
-      // Lekki-Ikoyi Link Bridge Curved Elevated Span & Plaza (Ikoyi Sura East <-> Admiralty Way Lekki Ph.1)
-      if (x >= 101.0 && x <= 315.0 && z >= 6344 && z <= 7522) {
-        const linkEval = findClosestIkoyiBridgeSample(x, z);
-        if (
-          linkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 0.6 &&
-          (currentY === undefined || currentY >= linkEval.sample.y - 2.6 || linkEval.sample.y <= 1.25)
-        ) {
-          return linkEval.absPerp > IKOYI_LINK_DRIVE_HALF_WIDTH + 0.15
-            ? linkEval.sample.y + 0.25
-            : linkEval.sample.y;
-        }
       }
       // Victoria Island Boulevard & Falomo-Marina Cross-Link (z = 5818..5975) + Sura Cross-Link (z = 6338..6382)
       if (x >= 73.5 && x <= 166.0 && z > 5818 && z <= 5975) {
@@ -2376,10 +2403,15 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // 14f3. Ikorodu Lagoon Ferry Terminal Drive-In Car Park (Mainland Lagoon waterfront, z = 2232..2278 on +X side)
+    if (z >= 2232 && z <= 2278 && (!this.busRoot || this.busRoot.position.x < 48.0)) {
+      maxX = Math.max(maxX, 30.8);
+    }
+
     // 14g. Third Mainland Bridge Ramps, Widened 54m Elevated Span + Service Lanes, Island Boulevards, Ajah-Epe Bridge & Sangotedo–Epe (+X side)
     if (
       (z >= 1994 && z <= 2195) ||
-      (this.busRoot && this.busRoot.position.x >= 28.0 && z >= 2135 && z <= 11600)
+      (this.busRoot && this.busRoot.position.x >= 55.0 && z >= 2135 && z <= 11600)
     ) {
       const rampEval = this.evaluateOworoRampAt(Math.max(14, this.busRoot?.position.x ?? 22), z);
       const rampMaxX = z >= 1994 && z <= 2195 && rampEval.onRamp ? Math.min(113.8, rampEval.centerX + rampEval.halfW + 6) : 113.8;
@@ -2390,6 +2422,7 @@ export class ThreeDrivingEngine {
       const nearIslandBeachPark = ISLAND_BEACHES.some((b) => Math.abs(z - b.parkZ) <= 20);
       const nearLufasoPark = Math.abs(z - LUFASO_PARK_LANDMARK.parkZ) <= 42;
       const nearBangoteRefinery = z >= 11212 && z <= 11308;
+      const nearAjahJetty = z >= 9368 && z <= 9416;
       const nearEastIslandGas = Math.abs(z - 6220) <= 36 || Math.abs(z - 8260) <= 36;
       const nearWestIslandGas =
         Math.abs(z - 6680) <= 36 ||
@@ -2447,16 +2480,16 @@ export class ThreeDrivingEngine {
         }
       }
       const onIkoyiLinkCurve =
-        z >= 6344 && z <= 7522 && busPosX >= 101.0 && isPointOnIkoyiLinkBridge(busPosX, z, 2.2);
+        z >= 6338 && z <= 7526 && busPosX >= 100.5 && isPointOnIkoyiLinkBridge(busPosX, z, 3.0);
       const nearIkoyiLinkApproach =
-        (z >= 6346 && z <= 6374) || (z >= 7488 && z <= 7520);
+        (z >= 6338 && z <= 6388) || (z >= 7475 && z <= 7526);
       const islandMaxX =
         z < 5595
           ? rampMaxX
           : onIkoyiLinkCurve
-          ? 315.0
+          ? 326.0
           : nearIkoyiLinkApproach
-          ? (z <= 6385 ? 174.0 : 124.0)
+          ? (z <= 6388 ? 184.0 : 128.0)
           : z <= 5739
           ? 164.0
           : z <= 5816
@@ -2465,8 +2498,10 @@ export class ThreeDrivingEngine {
           ? 164.0
           : z <= 6337
           ? (onMarinaEastBound ? 164.0 : nearIslandShopOrBank ? 115.2 : nearEastIslandGas ? 110.5 : 101.4)
-          : z <= 6385
+          : z <= 6388
           ? 164.0
+          : nearAjahJetty
+          ? 132.5
           : nearBangoteRefinery
           ? 130.0
           : nearLufasoPark
@@ -2793,21 +2828,21 @@ export class ThreeDrivingEngine {
           const prevLinkEval = findClosestIkoyiBridgeSample(this.lastBusPosX, this.lastBusPosZ);
           const curLinkEval = findClosestIkoyiBridgeSample(newX, newZ);
           const onIkoyiBridgeCurvedSpan =
-            (newX >= 102.0 || this.lastBusPosX >= 102.0) &&
-            newZ >= 6342 &&
-            newZ <= 7524 &&
-            ((curLinkEval.t > 0.03 && curLinkEval.t < 0.97 && curLinkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 1.8) ||
-              (prevLinkEval.t > 0.03 && prevLinkEval.t < 0.97 && prevLinkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 1.8)) &&
-            (busGroundRelY >= curLinkEval.sample.y - 2.6 || curLinkEval.sample.y <= 1.4);
+            (newX >= 100.5 || this.lastBusPosX >= 100.5) &&
+            newZ >= 6338 &&
+            newZ <= 7526 &&
+            ((curLinkEval.t >= 0.005 && curLinkEval.t <= 0.995 && curLinkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 2.5) ||
+              (prevLinkEval.t >= 0.005 && prevLinkEval.t <= 0.995 && prevLinkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 2.5)) &&
+            (busGroundRelY >= curLinkEval.sample.y - 4.5 || curLinkEval.sample.y <= 2.6);
 
-          if (onIkoyiBridgeCurvedSpan && this.isHeavyEighteenWheelerPlayer() && (newX > 165.0 || (newZ >= 7486 && newZ <= 7522 && newX > 103.5))) {
+          if (onIkoyiBridgeCurvedSpan && this.isHeavyEighteenWheelerPlayer() && (newX > 165.0 || (newZ >= 7475 && newZ <= 7526 && newX > 103.5))) {
             newX = curLinkEval.t < 0.5 ? 163.5 : 101.0;
             collided = true;
             isHardHit = false;
             collisionMsg = '🚛 18-WHEELER RESTRICTED: Heavy Bangote trailers must use Victoria Island / Lekki–Epe Expressway! Only cars, Kekes & Danfos allowed on Ikoyi Link Bridge!';
           } else if (onIkoyiBridgeCurvedSpan) {
-            const maxDeckLat = IKOYI_LINK_DRIVE_HALF_WIDTH - 0.45;
-            if (curLinkEval.t > 0.04 && curLinkEval.t < 0.96 && curLinkEval.absPerp > maxDeckLat) {
+            const maxDeckLat = IKOYI_LINK_DRIVE_HALF_WIDTH - 0.35;
+            if (curLinkEval.t > 0.025 && curLinkEval.t < 0.975 && curLinkEval.absPerp > maxDeckLat) {
               const clampedPerp = THREE.MathUtils.clamp(curLinkEval.perp, -maxDeckLat, maxDeckLat);
               const excess = curLinkEval.perp - clampedPerp;
               newX -= excess * curLinkEval.sample.nx;
@@ -2918,11 +2953,12 @@ export class ThreeDrivingEngine {
           const atIslandBeachPark = ISLAND_BEACHES.some((b) => Math.abs(newZ - b.parkZ) <= 20);
           const atLufasoParkApron = newZ >= 10408 && newZ <= 10492;
           const atBangoteRefineryApron = newZ >= 11212 && newZ <= 11308;
+          const atAjahJetty = newZ >= 9368 && newZ <= 9416;
           const atEastIslandGas = Math.abs(newZ - 6220) <= 34 || Math.abs(newZ - 8260) <= 34;
           const atEastIslandMech = Math.abs(newZ - 8760) <= 24;
           const atMuiloxValet = Math.abs(newZ - MUILOX_CLUB_LOCATION.z) <= 21;
-          const atIkoyiLinkLekkiMouth = newZ >= 7488 && newZ <= 7520;
-          const atIkoyiLinkSuraMouth = newZ >= 6346 && newZ <= 6374;
+          const atIkoyiLinkLekkiMouth = newZ >= 7475 && newZ <= 7526;
+          const atIkoyiLinkSuraMouth = newZ >= 6338 && newZ <= 6388;
           const atEastIslandPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
             (p) => p.corridor === 'ISLAND' && p.side === 'LEFT' && (newZ - p.anchorZ) * p.exitDir >= -25 && (newZ - p.anchorZ) * p.exitDir <= 42
           );
@@ -2942,11 +2978,13 @@ export class ThreeDrivingEngine {
               : newZ <= 6337
               ? (onMarinaEastLane ? 164.0 : atIslandShopOrBank ? 115.2 : atEastIslandGas ? 110.5 : 101.4)
               : atIkoyiLinkSuraMouth
-              ? (this.isHeavyEighteenWheelerPlayer() ? 163.5 : 176.0)
-              : newZ <= 6382
+              ? (this.isHeavyEighteenWheelerPlayer() ? 163.5 : 184.0)
+              : newZ <= 6388
               ? 164.0
               : atIkoyiLinkLekkiMouth
-              ? (this.isHeavyEighteenWheelerPlayer() ? 101.0 : 122.0)
+              ? (this.isHeavyEighteenWheelerPlayer() ? 101.0 : 128.0)
+              : atAjahJetty
+              ? 132.5
               : atBangoteRefineryApron
               ? 130.0
               : atLufasoParkApron
@@ -3268,6 +3306,47 @@ export class ThreeDrivingEngine {
       }
     }
     return null;
+  }
+
+  public getIntersectingBoatJettyZone(): {
+    id: string;
+    name: string;
+    dockName: string;
+    destId: string;
+    destName: string;
+    fareNaira: number;
+  } | null {
+    const pos = this.wasSteppedDown ? this.driverWalkPos : this.busRoot?.position;
+    if (!pos) return null;
+    for (const jz of this.boatJettyZones) {
+      const dist = Math.hypot(pos.x - jz.parkX, pos.z - jz.parkZ);
+      const pierDist = Math.hypot(pos.x - jz.dockX, pos.z - jz.dockZ);
+      if (dist < 18.0 || pierDist < 18.0) {
+        return {
+          id: jz.id,
+          name: jz.name,
+          dockName: jz.dockName,
+          destId: jz.destId,
+          destName: jz.destName,
+          fareNaira: jz.fareNaira,
+        };
+      }
+    }
+    return null;
+  }
+
+  public boardFerryCrossing(fromJettyId: string): { success: boolean; arrivedAtName: string; destX: number; destZ: number } | null {
+    const src = this.boatJettyZones.find((j) => j.id === fromJettyId);
+    if (!src) return null;
+    const dest = this.boatJettyZones.find((j) => j.id === src.destId);
+    if (!dest) return null;
+    this.resetPlayerAt(dest.parkX, dest.parkZ, dest.parkYaw);
+    return {
+      success: true,
+      arrivedAtName: dest.name,
+      destX: dest.parkX,
+      destZ: dest.parkZ,
+    };
   }
 
   /**
@@ -5873,10 +5952,70 @@ export class ThreeDrivingEngine {
     creekWater.position.set(80, -2.15, 5760);
     tmb.add(creekWater);
 
-    // Mainland Waterfront Retaining Embankment Wall plunged deep into lagoon bed along x = +31.8 (z = 2165..5405)
-    const waterfrontWall = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.5, 3240), darkConcreteMat);
-    waterfrontWall.position.set(31.8, -3.05, 3785);
-    tmb.add(waterfrontWall);
+    // Mainland Waterfront Retaining Embankment Wall plunged deep into lagoon bed along x = +31.8 (split cleanly at Ikorodu Jetty z=2232..2278)
+    const waterfrontWallSouth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.5, 67), darkConcreteMat);
+    waterfrontWallSouth.position.set(31.8, -3.05, 2198.5);
+    const waterfrontWallNorth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.5, 3127), darkConcreteMat);
+    waterfrontWallNorth.position.set(31.8, -3.05, 3841.5);
+    tmb.add(waterfrontWallSouth, waterfrontWallNorth);
+
+    // ⛴️ IKORODU LAGOON FERRY TERMINAL & JETTY (Mainland East Waterfront z = 2232..2278, x = 13..58)
+    this.boatJettyZones = [];
+    const woodPierMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+    const jettyTealMat = new THREE.MeshStandardMaterial({ color: 0x0e7490, roughness: 0.45 });
+    const ikoroduApron = new THREE.Mesh(new THREE.BoxGeometry(20.5, 0.55, 46), roadMat);
+    ikoroduApron.position.set(23.0, -0.245, 2255);
+    const ikoroduPier = new THREE.Mesh(new THREE.BoxGeometry(25.0, 0.36, 14.0), woodPierMat);
+    ikoroduPier.position.set(45.5, 0.0, 2255);
+    const ikoroduRoof = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.25, 16.0), jettyTealMat);
+    ikoroduRoof.position.set(27.0, 3.8, 2255);
+    [2248, 2262].forEach((pz) => {
+      [23.0, 31.0].forEach((px) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.8, 8), steelMat);
+        post.position.set(px, 1.9, pz);
+        tmb.add(post);
+      });
+    });
+    [39, 48, 56].forEach((px) => {
+      [2249, 2261].forEach((pz) => {
+        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 4.8, 8), darkConcreteMat);
+        pile.position.set(px, -2.15, pz);
+        tmb.add(pile);
+      });
+    });
+    const ikoroduBoat = new THREE.Mesh(
+      new THREE.BoxGeometry(11.5, 1.6, 5.2),
+      new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.6, metalness: 0.3 })
+    );
+    ikoroduBoat.position.set(62.5, -1.75, 2255);
+    const ikoroduCabin = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.4, 3.6), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 }));
+    ikoroduCabin.position.set(61.5, -0.4, 2255);
+    const ikoroduJettySignTex = createSignboardTexture(
+      '⛴️ IKORODU FERRY TERMINAL ➔ AJAH JETTY',
+      'LASWA WATERWAY ROLL-ON/PASSENGER FERRY TO AJAH WATERSIDE • ₦1,500',
+      '#0e7490'
+    );
+    const ikoroduJettySign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 2.2, 14.0),
+      new THREE.MeshStandardMaterial({ map: ikoroduJettySignTex, roughness: 0.3 })
+    );
+    ikoroduJettySign.position.set(27.0, 5.05, 2255);
+    tmb.add(ikoroduApron, ikoroduPier, ikoroduRoof, ikoroduBoat, ikoroduCabin, ikoroduJettySign);
+    this.boatJettyZones.push({
+      id: 'jetty-ikorodu',
+      name: 'Ikorodu Lagoon Ferry Terminal',
+      dockName: 'Ikorodu / Oworonshoki Waterfront',
+      destId: 'jetty-ajah',
+      destName: 'Ajah Waterside Ferry Jetty',
+      x: 27.0,
+      z: 2255,
+      dockX: 44.0,
+      dockZ: 2255,
+      parkX: 22.0,
+      parkZ: 2255,
+      parkYaw: Math.PI,
+      fareNaira: 1500,
+    });
 
     // 2. OWORONSHOKI MAINLAND APPROACH GANTRY & INCLINED CURVED RAMP (z = 2020 -> 2160, x = 22 -> 88)
     const entryGantryTex = createHighwayGantrySignTexture(
@@ -7248,21 +7387,32 @@ export class ThreeDrivingEngine {
     tmb.add(shpellPole, shpellHousing);
 
     // 🌉 AJAH -> EPE ELEVATED OVERPASS BRIDGE (z = 9415..9855) & UNDER-BRIDGE GROUND U-TURN RETURN LOOP (z = 9505..9615)
-    // Ground Under-Bridge Curbs + Back Boundary + Painted U-Turn Stripes
+    // Ground Under-Bridge Curbs + Back Boundary + Painted Curved U-Turn Lane Loops (split East curb before z=9420 for Ajah Ferry Jetty entry!)
     const uturnWestCurb = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.9, 276), concreteMat);
     uturnWestCurb.position.set(62.4, 0.45, 9478);
-    const uturnEastCurb = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.9, 276), concreteMat);
-    uturnEastCurb.position.set(114.6, 0.45, 9478);
+    const uturnEastCurb = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.9, 196), concreteMat);
+    uturnEastCurb.position.set(114.6, 0.45, 9518);
     const uturnBackWall = new THREE.Mesh(new THREE.BoxGeometry(52.5, 1.2, 1.0), concreteMat);
     uturnBackWall.position.set(88.5, 0.6, 9614.5);
     tmb.add(uturnWestCurb, uturnEastCurb, uturnBackWall);
 
     [9535, 9565, 9595].forEach((uz) => {
-      const uturnStripe = new THREE.Mesh(new THREE.PlaneGeometry(24.0, 0.42), yellowLineMat);
+      const uturnStripe = new THREE.Mesh(new THREE.PlaneGeometry(34.0, 0.44), yellowLineMat);
       uturnStripe.rotation.x = -Math.PI / 2;
       uturnStripe.position.set(88.5, 0.052, uz);
       tmb.add(uturnStripe);
     });
+    // Painted U-Turn Arc Markers leading West under-pass (x=70) -> under span -> East return slip lane (x=105)
+    for (let uStep = 0; uStep <= 10; uStep++) {
+      const theta = (uStep / 10) * Math.PI;
+      const ux = 88.0 - Math.cos(theta) * 16.8;
+      const uz = 9522 + Math.sin(theta) * 24.0;
+      const arcMarker = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2.2), yellowLineMat);
+      arcMarker.rotation.x = -Math.PI / 2;
+      arcMarker.rotation.z = theta - Math.PI / 2;
+      arcMarker.position.set(ux, 0.054, uz);
+      tmb.add(arcMarker);
+    }
     const underBridgeSignTex = createSignboardTexture(
       '↩ AJAH UNDER-BRIDGE U-TURN ➔ TOLL GATE & SHPELL',
       'DRIVE UNDER BRIDGE ARCH TO RETURN NORTHBOUND TO SHPELL, 2ND TOLL GATE & LEKKI',
@@ -7274,6 +7424,64 @@ export class ThreeDrivingEngine {
     );
     underBridgeSign.position.set(88.5, 4.75, 9545);
     tmb.add(underBridgeSign);
+
+    // ⛴️ AJAH WATERSIDE FERRY JETTY TO IKORODU (East of Ajah Slip Road z = 9372..9418, x = 114..160)
+    const ajahChannelWater = new THREE.Mesh(new THREE.PlaneGeometry(240, 260), lagoonMat);
+    ajahChannelWater.rotation.x = -Math.PI / 2;
+    ajahChannelWater.position.set(255, -2.25, 9395);
+    const ajahChannelBed = new THREE.Mesh(new THREE.PlaneGeometry(240, 260), deepBedMat);
+    ajahChannelBed.rotation.x = -Math.PI / 2;
+    ajahChannelBed.position.set(255, -9.0, 9395);
+    const ajahJettyApron = new THREE.Mesh(new THREE.BoxGeometry(24.0, 0.55, 46.0), roadMat);
+    ajahJettyApron.position.set(123.5, -0.245, 9395);
+    const ajahPier = new THREE.Mesh(new THREE.BoxGeometry(26.0, 0.36, 15.0), woodPierMat);
+    ajahPier.position.set(147.0, 0.0, 9395);
+    const ajahJettyRoof = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.25, 18.0), jettyTealMat);
+    ajahJettyRoof.position.set(129.0, 3.8, 9395);
+    [9387, 9403].forEach((pz) => {
+      [125.0, 133.0].forEach((px) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.8, 8), steelMat);
+        post.position.set(px, 1.9, pz);
+        tmb.add(post);
+      });
+    });
+    [140, 149, 158].forEach((px) => {
+      [9389, 9401].forEach((pz) => {
+        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 4.8, 8), darkConcreteMat);
+        pile.position.set(px, -2.15, pz);
+        tmb.add(pile);
+      });
+    });
+    const ajahBoat = new THREE.Mesh(new THREE.BoxGeometry(12.0, 1.6, 5.4), bargeMat);
+    ajahBoat.position.set(164.5, -1.75, 9395);
+    const ajahBoatCabin = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.4, 3.8), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 }));
+    ajahBoatCabin.position.set(163.5, -0.4, 9395);
+    const ajahJettySignTex = createSignboardTexture(
+      '⛴️ AJAH WATERSIDE JETTY ➔ IKORODU FERRY',
+      'DIRECT LAGOON FERRY TO IKORODU TERMINAL (OWORONSHOKI MAINLAND) • ₦1,500',
+      '#0e7490'
+    );
+    const ajahJettySign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 2.2, 15.0),
+      new THREE.MeshStandardMaterial({ map: ajahJettySignTex, roughness: 0.3 })
+    );
+    ajahJettySign.position.set(129.0, 5.05, 9395);
+    tmb.add(ajahChannelBed, ajahChannelWater, ajahJettyApron, ajahPier, ajahJettyRoof, ajahBoat, ajahBoatCabin, ajahJettySign);
+    this.boatJettyZones.push({
+      id: 'jetty-ajah',
+      name: 'Ajah Waterside Ferry Jetty',
+      dockName: 'Ajah Creek Pier',
+      destId: 'jetty-ikorodu',
+      destName: 'Ikorodu Lagoon Ferry Terminal',
+      x: 129.0,
+      z: 9395,
+      dockX: 147.0,
+      dockZ: 9395,
+      parkX: 124.0,
+      parkZ: 9395,
+      parkYaw: Math.PI,
+      fareNaira: 1500,
+    });
 
     // Climbing Ramp (z = 9415..9505, x = 78..98, rising y = 0.03 -> 6.80m)
     const ajahEpeSteps = 10;
@@ -7486,6 +7694,11 @@ export class ThreeDrivingEngine {
     epePlazaEastWall.position.set(115.6, 0.58, 11555);
     const epePlazaBackWall = new THREE.Mesh(new THREE.BoxGeometry(42.0, 1.25, 0.9), concreteMat);
     epePlazaBackWall.position.set(95.0, 0.62, 11594.5);
+    const epeCenterIsland = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.6, 0.42, 24), concreteMat);
+    epeCenterIsland.position.set(95.0, 0.21, 11555);
+    const epeCenterRing = new THREE.Mesh(new THREE.RingGeometry(10.5, 11.2, 32), yellowLineMat);
+    epeCenterRing.rotation.x = -Math.PI / 2;
+    epeCenterRing.position.set(95.0, 0.052, 11555);
     const epePlazaSignTex = createSignboardTexture(
       '🏁 EPE EXPRESSWAY TERMINUS ↩ RETURN TO SANGOTEDO (LUFASO PARK) & AJAH',
       'LOOP AROUND PLAZA TO HEAD NORTHBOUND TOWARD LUFASO PARK, AJAH BRIDGE & LEKKI',
@@ -7496,7 +7709,7 @@ export class ThreeDrivingEngine {
       new THREE.MeshStandardMaterial({ map: epePlazaSignTex, roughness: 0.3 })
     );
     epePlazaSign.position.set(95.0, 5.2, 11588);
-    tmb.add(epePlazaDeck, epePlazaWestWall, epePlazaEastWall, epePlazaBackWall, epePlazaSign);
+    tmb.add(epePlazaDeck, epePlazaWestWall, epePlazaEastWall, epePlazaBackWall, epeCenterIsland, epeCenterRing, epePlazaSign);
 
     // Sangotedo & Epe Landmark Buildings flanking the new corridor
     [
@@ -11625,8 +11838,14 @@ export class ThreeDrivingEngine {
       { id: 'ped-bridge-palmgrove-bus', name: 'PALMGROVE BUS STOP', centerX: 0, z: 3320, color: '#15803d' },
       { id: 'ped-bridge-yaba', name: 'JIBOWU • YABA TECH', centerX: 0, z: 3925, color: '#0369a1' },
       { id: 'ped-bridge-stadium', name: 'SURULERE • STADIUM', centerX: 0, z: 4620, color: '#15803d' },
+      { id: 'ped-bridge-marina', name: 'IKOYI • FALOMO VI', centerX: 88, z: 6160, color: '#0369a1' },
       { id: 'ped-bridge-vi', name: 'VI • ADMIRALTY WAY', centerX: 88, z: 6520, color: '#0f766e' },
+      { id: 'ped-bridge-oniru', name: 'ONIRU • MARWA LINK', centerX: 88, z: 7210, color: '#15803d' },
       { id: 'ped-bridge-lekki', name: 'LEKKI • IKATE CHEVRON', centerX: 88, z: 7820, color: '#0369a1' },
+      { id: 'ped-bridge-jakande', name: 'JAKANDE • AGUNGI', centerX: 88, z: 8510, color: '#15803d' },
+      { id: 'ped-bridge-chevron', name: 'CHEVRON • VGC GATE', centerX: 88, z: 9140, color: '#b45309' },
+      { id: 'ped-bridge-sangotedo', name: 'SANGOTEDO • NOVARE', centerX: 88, z: 10360, color: '#0369a1' },
+      { id: 'ped-bridge-awoyaya', name: 'AWOYAYA • EPE CORRIDOR', centerX: 88, z: 11120, color: '#15803d' },
     ];
 
     const root = new THREE.Group();
@@ -15397,8 +15616,8 @@ export class ThreeDrivingEngine {
   private getSharedBrtCarouselMaterial(): THREE.MeshStandardMaterial {
     if (this.brtCarouselMat) return this.brtCarouselMat;
     const canvas = document.createElement('canvas');
-    canvas.width = 1280;
-    canvas.height = 288;
+    canvas.width = 1536;
+    canvas.height = 256;
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -16213,7 +16432,9 @@ export class ThreeDrivingEngine {
     });
     roofRack.add(ladderGroup);
 
-    // Colorful "Ghana-Must-Go" Bags, Market Sacks & Strapped Spare Tire on Roof Rack
+    // Colorful "Ghana-Must-Go" Bags & Market Sacks on Roof Rack (ONLY shown when customer load/delivery exists!)
+    const roofCargoGroup = new THREE.Group();
+    roofCargoGroup.visible = false;
     const sackColors = [0xdc2626, 0x2563eb, 0x16a34a, 0xd97706];
     [-0.48, 0.48].forEach((sx, idx) => {
       const sack1 = new THREE.Mesh(
@@ -16221,15 +16442,16 @@ export class ThreeDrivingEngine {
         new THREE.MeshStandardMaterial({ color: sackColors[idx], roughness: 0.7 })
       );
       sack1.position.set(sx, 2.86, -0.85 + idx * 0.35);
-      roofRack.add(sack1);
+      roofCargoGroup.add(sack1);
 
       const sack2 = new THREE.Mesh(
         new THREE.BoxGeometry(0.62, 0.3, 0.85),
         new THREE.MeshStandardMaterial({ color: sackColors[idx + 2], roughness: 0.75 })
       );
       sack2.position.set(sx, 2.84, 0.35 - idx * 0.25);
-      roofRack.add(sack2);
+      roofCargoGroup.add(sack2);
     });
+    roofRack.add(roofCargoGroup);
 
     // Spare Tire Strapped Flat on Front of Roof Rack
     const roofSpareTire = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.2, 20), tireMat);
@@ -16804,6 +17026,7 @@ export class ThreeDrivingEngine {
       slidingDoor,
       bootDoor,
       bootLuggage,
+      roofCargoGroup,
       conductor,
       conductorSeated,
       lfWheel,
@@ -19663,23 +19886,23 @@ export class ThreeDrivingEngine {
       bus.add(acGrille);
     });
 
-    // 3. Large Body Ad Carousel Panels (driven by dedicated BRT Buses tab in My Ads) + Route Header
+    // 3. Large Body Ad Carousel Panels (driven by dedicated BRT Buses tab in My Ads) + Crisp Panoramic Route Header
     const brtCarouselMat = this.getSharedBrtCarouselMaterial();
     const rearCarouselMat = this.getSharedBrtRearAdMaterial();
-    const sideBannerTex = createSignboardTexture(routeText, fleetSub, '#0369a1');
+    const sideBannerTex = createWideBannerTexture(routeText, fleetSub, '#0369a1');
     [-busW / 2 - 0.028, busW / 2 + 0.028].forEach((sx) => {
       const adPanel = new THREE.Mesh(
-        new THREE.BoxGeometry(0.04, 1.66, 10.6),
+        new THREE.BoxGeometry(0.04, 1.48, 10.6),
         brtCarouselMat
       );
-      adPanel.position.set(sx, tireR + 1.06, 0);
+      adPanel.position.set(sx, tireR + 0.98, 0);
       bus.add(adPanel);
 
       const sideSign = new THREE.Mesh(
-        new THREE.BoxGeometry(0.036, 0.26, 10.6),
+        new THREE.BoxGeometry(0.04, 0.50, 10.6),
         new THREE.MeshStandardMaterial({ map: sideBannerTex, roughness: 0.25 })
       );
-      sideSign.position.set(sx, tireR + 2.02, 0);
+      sideSign.position.set(sx, tireR + 1.94, 0);
       bus.add(sideSign);
     });
 
@@ -19841,6 +20064,14 @@ export class ThreeDrivingEngine {
     rearAdPanel.position.set(0, tireR + 1.36, -busL / 2 - 0.028);
     rearAdPanel.rotation.y = Math.PI;
     bus.add(rearAdPanel);
+
+    const rearLedSign = new THREE.Mesh(
+      new THREE.BoxGeometry(2.26, 0.36, 0.05),
+      new THREE.MeshStandardMaterial({ map: frontLedTex, roughness: 0.2 })
+    );
+    rearLedSign.position.set(0, tireR + 3.62, -busL / 2 - 0.032);
+    rearLedSign.rotation.y = Math.PI;
+    bus.add(rearLedSign);
 
     return bus;
   }
@@ -23007,9 +23238,12 @@ export class ThreeDrivingEngine {
       const targetBootAngle = params.bootState === 'OPEN' ? Math.PI * 0.58 : 0.0;
       this.bootDoorAngle = THREE.MathUtils.lerp(this.bootDoorAngle, targetBootAngle, dt * 6.5);
       this.bootDoorGroup.rotation.x = this.bootDoorAngle;
-      const hasCargoLoad = Boolean(params.activeDelivery) || Boolean(params.hasBootCargo) || (params.passengerCount || 0) > 0;
+      const hasCargoLoad = Boolean(params.activeDelivery) || Boolean(params.hasBootCargo);
       if (this.bootLuggageGroup) {
         this.bootLuggageGroup.visible = this.bootDoorAngle > 0.12 && hasCargoLoad;
+      }
+      if (this.playerRoofCargoGroup) {
+        this.playerRoofCargoGroup.visible = hasCargoLoad;
       }
       if (this.bootInteriorLight) {
         this.bootInteriorLight.intensity = Math.max(0, this.bootDoorAngle) * 2.4;
@@ -24731,6 +24965,8 @@ export class ThreeDrivingEngine {
       u.oworoRampRoute = null;
       u.oworoRampDir = null;
       u.oworoWpIdx = 0;
+      u.uturnRoute = null;
+      u.uturnWpIdx = 0;
     };
 
     const sideStreetPaths: Array<{
@@ -24910,6 +25146,84 @@ export class ThreeDrivingEngine {
       u.laneChangeCooldown = Math.max(0, (u.laneChangeCooldown || 0) - dt);
       u.streetCooldown = Math.max(0, (u.streetCooldown || 0) - dt);
       u.oworoCooldown = Math.max(0, (u.oworoCooldown || 0) - dt);
+      u.uturnCooldown = Math.max(0, (u.uturnCooldown || 0) - dt);
+
+      // 0a-U. AJAH UNDER-BRIDGE & EPE TERMINUS PLAZA U-TURN NAVIGATION FOR ISLAND NPCs
+      if (isIslandVeh && !u.uturnRoute && !u.streetRoute && !u.oworoRampRoute && dir === 1 && u.uturnCooldown <= 0) {
+        if (t.position.z >= 9375 && t.position.z <= 9415 && (i % 5 === 0 || i % 5 === 3)) {
+          u.uturnWpIdx = 0;
+          u.uturnRoute = [
+            { x: 70.5, z: 9440 },
+            { x: 70.5, z: 9522 },
+            { x: 88.0, z: 9542 },
+            { x: 105.5, z: 9522 },
+            { x: 105.5, z: 9435 },
+            { x: 94.8, z: 9370 },
+          ];
+        } else if (t.position.z >= 11485 && t.position.z <= 11525) {
+          u.uturnWpIdx = 0;
+          u.uturnRoute = [
+            { x: 81.2, z: 11525 },
+            { x: 82.0, z: 11564 },
+            { x: 95.0, z: 11576 },
+            { x: 108.0, z: 11564 },
+            { x: 105.0, z: 11520 },
+            { x: 94.8, z: 11492 },
+          ];
+        }
+      }
+
+      if (u.uturnRoute && Array.isArray(u.uturnRoute)) {
+        const route = u.uturnRoute as Array<{ x: number; z: number }>;
+        const wp = route[u.uturnWpIdx] || route[route.length - 1];
+        const dx = wp.x - t.position.x;
+        const dz = wp.z - t.position.z;
+        const distToWp = Math.hypot(dx, dz);
+
+        const desiredYaw = Math.atan2(dx, dz);
+        const twoPi = Math.PI * 2;
+        const yawDiff = (((desiredYaw - t.rotation.y + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+        t.rotation.y += THREE.MathUtils.clamp(yawDiff, -4.6 * dt, 4.6 * dt);
+
+        const fwdX = Math.sin(t.rotation.y);
+        const fwdZ = Math.cos(t.rotation.y);
+        let uSpeed = Math.min(u.baseSpeed || 18.0, 14.5);
+        if (Math.hypot(this.busRoot.position.x - t.position.x, this.busRoot.position.z - t.position.z) < 11) {
+          const dotP = (this.busRoot.position.x - t.position.x) * fwdX + (this.busRoot.position.z - t.position.z) * fwdZ;
+          if (dotP > 0 && dotP < halfL + playerHalfL + 4.0) {
+            uSpeed = 0;
+          }
+        }
+        const absYaw = Math.abs(yawDiff);
+        const alignMove = absYaw > 0.42 ? 0.2 : Math.max(0.45, Math.cos(absYaw));
+        u.currentSpeed = THREE.MathUtils.lerp(u.currentSpeed || uSpeed, uSpeed * alignMove, Math.min(1, dt * 4.5));
+
+        const moveStep = Math.min(distToWp, u.currentSpeed * dt);
+        t.position.x += fwdX * moveStep;
+        t.position.z += fwdZ * moveStep;
+        t.position.y = 0.03;
+        t.rotation.x = 0;
+        if (Array.isArray(u.wheels) && u.wheels.length > 0 && (u.currentSpeed || 0) > 0.05) {
+          const wRot = moveStep / (u.wheelRadius || 0.38);
+          for (let wi = 0; wi < u.wheels.length; wi++) {
+            u.wheels[wi].rotation.x += wRot;
+          }
+        }
+        if (distToWp < 2.8) {
+          u.uturnWpIdx += 1;
+          if (u.uturnWpIdx >= route.length) {
+            u.uturnRoute = null;
+            u.uturnWpIdx = 0;
+            u.uturnCooldown = 14.0;
+            u.dir = -1;
+            u.baseRotY = Math.PI;
+            u.targetLaneX = 94.8;
+            u.baseLaneX = 94.8;
+            u.lateralVelX = 0;
+          }
+        }
+        continue;
+      }
 
       // 0a0. BIDIRECTIONAL MAINLAND <-> 3RD MAINLAND BRIDGE OWORONSHOKI RAMP TRANSITION
       if (!u.streetRoute && !u.oworoRampRoute && !u.isRivalBus && !u.isPoliceTraffic && u.type !== 'KEKE' && u.oworoCooldown <= 0) {
@@ -25417,9 +25731,9 @@ export class ThreeDrivingEngine {
         }
       } else if (isIslandVeh) {
         const onIslandZone = streamZ >= 5750;
-        if (onIslandZone && (relToStreamFwd < -145 || relToStreamFwd > 480 || t.position.z > 11480 || t.position.z < 5880)) {
+        if (onIslandZone && (relToStreamFwd < -145 || relToStreamFwd > 480 || t.position.z > 11585 || t.position.z < 5880)) {
           recycleTrafficAhead(t, u, lanes, i, 5900, 11460, 0.03);
-        } else if (t.position.z > 11480) {
+        } else if (t.position.z > 11585) {
           t.position.z = 5900 + (i % 6) * 40;
           t.position.y = this.getSurfaceHeightAt(t.position.x, t.position.z, 0.03);
           u.currentSpeed = u.baseSpeed || 25.0;
@@ -27208,6 +27522,7 @@ export class ThreeDrivingEngine {
     nearbyGarage: { garage: LagosGarageSpec; dist: number; insideBay: boolean } | null;
     nearbyCrimeDrop: { id: string; kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER'; label: string; x: number; z: number; dist: number } | null;
     nearbyBeachHorse: { id: string; name: string; beachName: string; dist: number } | null;
+    nearbyBoatJetty: { id: string; name: string; dockName: string; destId: string; destName: string; fareNaira: number; dist: number } | null;
     busDistance: number;
   } {
     const p = this.driverWalkPos;
@@ -27283,25 +27598,28 @@ export class ThreeDrivingEngine {
 
     let nearbyMech: { id: string; name: string; mechanicName: string; specialty: string; x: number; z: number; dist: number } | null = null;
     const mechanicCompounds = [
-      { id: 'mech-0', mechanicName: 'Baba Suwe', name: 'Baba Suwe Drive-In Mechanic Compound', specialty: 'Engine Overhaul & Radiator', z: 95, x: 20.5, roadCenterX: 0 },
-      { id: 'mech-1', mechanicName: 'Baba Kazeem', name: 'Ladipo Auto Parts & Mechanic Village', specialty: 'Chassis & Suspension Repair', z: 1160, x: -20.5, roadCenterX: 0 },
-      { id: 'mech-2', mechanicName: 'Master Kabiru', name: 'Surulere / Costain Express Mechanic Yard', specialty: 'Heavy Duty Shocks & Body Work', z: 2295, x: -20.5, roadCenterX: 0 },
-      { id: 'mech-isl-1', mechanicName: 'Engr. Tobi', name: 'VI / Ozumba Mbadiwe Auto Clinic & Diagnostics', specialty: 'Hybrid & AC Servicing & Overhaul', z: 6960, x: 67.5, roadCenterX: 88 },
-      { id: 'mech-isl-2', mechanicName: 'Master Femi', name: 'Lekki / Jakande Express Autocare Village', specialty: 'Heavy Duty Brakes & Gearboxes', z: 8760, x: 108.5, roadCenterX: 88 },
+      { id: 'mech-0', mechanicName: 'Baba Suwe', name: 'Baba Suwe Drive-In Mechanic Compound', specialty: 'Engine Overhaul & Radiator', z: 95, x: 29.5, roadCenterX: 0 },
+      { id: 'mech-1', mechanicName: 'Baba Kazeem', name: 'Ladipo Auto Parts & Mechanic Village', specialty: 'Chassis & Suspension Repair', z: 1160, x: -29.5, roadCenterX: 0 },
+      { id: 'mech-2', mechanicName: 'Master Kabiru', name: 'Surulere / Costain Express Mechanic Yard', specialty: 'Heavy Duty Shocks & Body Work', z: 2295, x: -29.5, roadCenterX: 0 },
+      { id: 'mech-isl-1', mechanicName: 'Engr. Tobi', name: 'VI / Ozumba Mbadiwe Auto Clinic & Diagnostics', specialty: 'Hybrid & AC Servicing & Overhaul', z: 6960, x: 58.5, roadCenterX: 88 },
+      { id: 'mech-isl-2', mechanicName: 'Master Femi', name: 'Lekki / Jakande Express Autocare Village', specialty: 'Heavy Duty Brakes & Gearboxes', z: 8760, x: 117.5, roadCenterX: 88 },
     ];
     for (const mc of mechanicCompounds) {
       const isLeft = mc.x - mc.roadCenterX > 0;
       const roadEdgeSign = isLeft ? -1 : 1;
-      const mechX = mc.x - roadEdgeSign * 2.2;
+      const padX = mc.x - roadEdgeSign * 2.2;
+      const npcX = mc.x - roadEdgeSign * 4.15;
       const mechZ = mc.z + 5.8;
-      const dist = Math.hypot(p.x - mechX, p.z - mechZ);
-      if (dist < 30) {
+      const distToPad = Math.hypot(p.x - padX, p.z - mechZ);
+      const distToNpc = Math.hypot(p.x - npcX, p.z - mechZ);
+      const dist = Math.min(distToPad, distToNpc);
+      if (dist < 34) {
         nearbyMech = {
           id: mc.id,
           name: mc.name,
           mechanicName: mc.mechanicName,
           specialty: mc.specialty,
-          x: mechX,
+          x: padX,
           z: mechZ,
           dist,
         };
@@ -27682,6 +28000,23 @@ export class ThreeDrivingEngine {
       }
     }
 
+    let nearbyBoatJetty: { id: string; name: string; dockName: string; destId: string; destName: string; fareNaira: number; dist: number } | null = null;
+    for (const jz of this.boatJettyZones) {
+      const d = Math.min(Math.hypot(p.x - jz.parkX, p.z - jz.parkZ), Math.hypot(p.x - jz.dockX, p.z - jz.dockZ));
+      if (d < 22) {
+        nearbyBoatJetty = {
+          id: jz.id,
+          name: jz.name,
+          dockName: jz.dockName,
+          destId: jz.destId,
+          destName: jz.destName,
+          fareNaira: jz.fareNaira,
+          dist: d,
+        };
+        break;
+      }
+    }
+
     return {
       nearbyGasAttendant: nearbyGas,
       nearbyFuelPump,
@@ -27709,6 +28044,7 @@ export class ThreeDrivingEngine {
       nearbyGarage,
       nearbyCrimeDrop,
       nearbyBeachHorse: this.getNearbyBeachHorse(),
+      nearbyBoatJetty,
       busDistance: busDist,
     };
   }

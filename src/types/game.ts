@@ -221,6 +221,8 @@ export interface MissionGoal {
   rewardNaira: number;
   badge: string;
   type: 'PARK_OUT' | 'LANE_DISCIPLINE' | 'SMOOTH_STOP' | 'FUEL_SAVER' | 'NARROW_SQUEEZE';
+  gpsX?: number;
+  gpsZ?: number;
 }
 
 export type BusModelId =
@@ -732,13 +734,14 @@ export interface BookedHotelRecord {
   currentFloor: number;
 }
 
-export type DocumentValidityYears = 3 | 5;
+export type DocumentValidityYears = 1 | 3 | 5;
 
 export type CivilRegistryDocType =
   | 'BIRTH_CERTIFICATE'
   | 'NIN'
   | 'DRIVER_LICENSE'
-  | 'INTERNATIONAL_PASSPORT';
+  | 'INTERNATIONAL_PASSPORT'
+  | 'ISLAND_WORK_PASS';
 
 export interface CivilRegistryDocument {
   idNumber: string;
@@ -752,6 +755,26 @@ export interface CivilRegistryState {
   nin: CivilRegistryDocument | null;
   driverLicense: CivilRegistryDocument | null;
   internationalPassport: CivilRegistryDocument | null;
+  islandWorkPass: CivilRegistryDocument | null;
+}
+
+export interface ActiveNamedNpcTask {
+  npcId: string;
+  npcName: string;
+  npcAvatar?: string;
+  taskId: string;
+  taskTitle: string;
+  taskDescription?: string;
+  phase: 'GO_TO_NPC' | 'GO_TO_DEST';
+  npcX: number;
+  npcZ: number;
+  destName: string;
+  destX: number;
+  destZ: number;
+  costNaira?: number;
+  rewardNaira: number;
+  rewardCred: number;
+  rapportGain: number;
 }
 
 export const CIVIL_REGISTRY_FEES = {
@@ -761,6 +784,7 @@ export const CIVIL_REGISTRY_FEES = {
   DRIVER_LICENSE_5YR: 40000,
   PASSPORT_3YR: 55000,
   PASSPORT_5YR: 85000,
+  ISLAND_WORK_PASS: 15000,
 } as const;
 
 export interface FinanceLogEntry {

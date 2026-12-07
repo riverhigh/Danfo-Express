@@ -134,6 +134,30 @@ const CATEGORY_BADGE_META: Record<
     pinBorder: 'border-slate-100',
     badgeClass: 'bg-slate-400/20 text-slate-200 border-slate-400/40',
   },
+  HOME: {
+    label: 'Player Home',
+    pinBg: 'bg-emerald-400 text-stone-950',
+    pinBorder: 'border-emerald-200',
+    badgeClass: 'bg-emerald-400/20 text-emerald-300 border-emerald-400/40',
+  },
+  MISSION: {
+    label: 'Mission Target',
+    pinBg: 'bg-amber-400 text-stone-950',
+    pinBorder: 'border-amber-200',
+    badgeClass: 'bg-amber-400/20 text-amber-300 border-amber-400/40',
+  },
+  WAYBILL: {
+    label: 'Waybill Route',
+    pinBg: 'bg-cyan-400 text-stone-950',
+    pinBorder: 'border-cyan-200',
+    badgeClass: 'bg-cyan-400/20 text-cyan-300 border-cyan-400/40',
+  },
+  NPC_TASK: {
+    label: 'VIP Dispatch',
+    pinBg: 'bg-teal-400 text-stone-950',
+    pinBorder: 'border-teal-200',
+    badgeClass: 'bg-teal-400/20 text-teal-300 border-teal-400/40',
+  },
 };
 
 // Lateral scale multiplier makes cross-streets, Airport Spur (-146m), Lagoon & 3rd Mainland Bridge (+164m)
@@ -736,6 +760,36 @@ export const MainMap: React.FC<MainMapProps> = ({
         ctx.fillStyle = '#fde047';
         ctx.fillText('🚌 CMS Terminal', termLabel.x, termLabel.y - 6);
       }
+
+      // Ajah <-> Ikorodu Lagoon Ferry Boat Crossing Line & Jetty Piers
+      const ikoroduDockPt = toScreen(44, 2255);
+      const ajahDockPt = toScreen(147, 9395);
+      ctx.save();
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ikoroduDockPt.x, ikoroduDockPt.y);
+      ctx.quadraticCurveTo(ikoroduDockPt.x + 120 * camera.zoom, (ikoroduDockPt.y + ajahDockPt.y) * 0.5, ajahDockPt.x, ajahDockPt.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const ikoJettyBox = toBox(16, 2236, 56, 2274);
+      const ajahJettyBox = toBox(115, 9376, 158, 9414);
+      ctx.fillStyle = 'rgba(14, 116, 144, 0.75)';
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 1.2;
+      [ikoJettyBox, ajahJettyBox].forEach((jb) => {
+        ctx.fillRect(jb.x, jb.y, Math.max(6, jb.w), Math.max(5, jb.h));
+        ctx.strokeRect(jb.x, jb.y, Math.max(6, jb.w), Math.max(5, jb.h));
+      });
+      if (camera.zoom >= 0.25) {
+        ctx.fillStyle = '#67e8f9';
+        ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('⛴️ Ikorodu Ferry', ikoroduDockPt.x + 8, ikoroduDockPt.y + 3);
+        ctx.fillText('⛴️ Ajah Jetty', ajahDockPt.x + 8, ajahDockPt.y + 3);
+      }
+      ctx.restore();
 
       // 4. Small Street Districts (Grey Urban Backstreets from smallStreets.ts)
       SMALL_STREET_DISTRICTS.forEach((d) => {

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import { Trophy, X, Crown, MapPin, Briefcase, Wallet, Landmark, Car, Home } from 'lucide-react';
 import { NAIJA_RICH_LIST_BILLIONAIRES } from '../game/config';
 
@@ -86,6 +86,18 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     });
   }, [playerName, cleanPlayerWorth, playerVehicleName, playerStreetCred]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const playerRankIndex = rankedEntries.findIndex((e) => e.isPlayer);
@@ -95,10 +107,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[130] bg-stone-950/95 flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-[250] bg-stone-950/95 flex items-center justify-center p-3 sm:p-5 pointer-events-auto"
       onPointerDown={(e) => e.stopPropagation()}
+      onClick={onClose}
     >
-      <div className="w-full max-w-2xl max-h-[92dvh] bg-stone-900 border-2 border-amber-400/70 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl max-h-[92dvh] bg-stone-900 border-2 border-amber-400/70 rounded-3xl shadow-2xl flex flex-col overflow-hidden"
+      >
         {/* Header */}
         <div className="px-4 sm:px-6 py-4 border-b border-stone-800 bg-stone-950 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">

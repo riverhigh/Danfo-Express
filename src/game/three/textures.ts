@@ -180,6 +180,53 @@ export function createSignboardTexture(text: string, subtext: string, bgColor: s
   return texture;
 }
 
+export function createWideBannerTexture(text: string, subtext: string, bgColor: string): THREE.CanvasTexture {
+  const cacheKey = `WIDE::${text}::${subtext}::${bgColor}`;
+  const existing = signboardTextureCache.get(cacheKey);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1536;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 1536, 0);
+  grad.addColorStop(0, bgColor);
+  grad.addColorStop(0.5, '#0284c7');
+  grad.addColorStop(1, bgColor);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1536, 128);
+
+  // Subtle diagonal Lagos BRT stripes
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.92)';
+  ctx.fillRect(0, 0, 26, 128);
+  ctx.fillRect(1510, 0, 26, 128);
+  ctx.fillStyle = 'rgba(239, 68, 68, 0.92)';
+  ctx.fillRect(26, 0, 12, 128);
+  ctx.fillRect(1498, 0, 12, 128);
+
+  // Crisp top & bottom trim border
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 1536, 5);
+  ctx.fillRect(0, 123, 1536, 5);
+
+  // Route Headline & Fleet Subtext cleanly laid out with wide aspect ratio
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 42px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 768, 48, 1380);
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = '700 26px sans-serif';
+  ctx.fillText(subtext, 768, 94, 1380);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  signboardTextureCache.set(cacheKey, registerSharedTexture(texture));
+  return texture;
+}
+
 export function createBusStopSignTexture(
   stopName: string,
   nextStopLabel: string,

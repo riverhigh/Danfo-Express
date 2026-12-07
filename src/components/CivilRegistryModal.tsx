@@ -428,6 +428,56 @@ export const CivilRegistryModal: React.FC<CivilRegistryModalProps> = ({
               </button>
             </div>
           </div>
+
+          {/* 5. Lagos Island Commercial Work Pass (1 Year) */}
+          {(() => {
+            const passDoc = civilRegistry.islandWorkPass;
+            const passStatus = passDoc ? renderExpiryStatus(passDoc.expiresDay) : null;
+            return (
+              <div className="sm:col-span-2 bg-stone-950 border border-amber-500/45 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
+                      <h3 className="text-sm font-black text-white">Lagos Island Commercial Work Pass (1 Year)</h3>
+                    </div>
+                    <span className="text-[10px] font-mono font-bold text-amber-300">
+                      ₦{CIVIL_REGISTRY_FEES.ISLAND_WORK_PASS.toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-stone-400">
+                    Mandatory LASG permit required to pick up passengers at Obalende, CMS Marina, VI, Ikoyi, Lekki, Ajah &amp; Epe bus stops.
+                  </p>
+                  {passDoc && passStatus && (
+                    <div
+                      className={`mt-1.5 p-2 rounded-xl border text-[11px] ${
+                        passStatus.expired
+                          ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
+                          : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-200'
+                      }`}
+                    >
+                      <span className="font-mono font-bold">{passDoc.idNumber}</span> · {passStatus.text}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleAction(
+                      'ISLAND_WORK_PASS',
+                      1,
+                      CIVIL_REGISTRY_FEES.ISLAND_WORK_PASS,
+                      'Lagos Island Commercial Work Pass (1 Year)'
+                    )
+                  }
+                  className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer transition shrink-0"
+                >
+                  {passDoc ? 'Renew Island Pass (1 Yr)' : 'Buy Island Work Pass'} · ₦
+                  {CIVIL_REGISTRY_FEES.ISLAND_WORK_PASS.toLocaleString()}
+                </button>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Footer */}

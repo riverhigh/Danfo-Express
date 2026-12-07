@@ -38,7 +38,11 @@ export type MapPinCategory =
   | 'NPC'
   | 'PORT'
   | 'HOTEL'
-  | 'LANDMARK';
+  | 'LANDMARK'
+  | 'HOME'
+  | 'MISSION'
+  | 'WAYBILL'
+  | 'NPC_TASK';
 
 export type MapFilterCategory =
   | 'ALL'
@@ -936,6 +940,34 @@ export function buildLagosMapPins(params?: {
       description: 'Ground-level U-turn beneath the Ajah–Epe Overpass Bridge returning straight onto Northbound lanes toward the Toll Gate.',
       priority: 85,
       landmarkTag: 'UTURN',
+    },
+    {
+      id: 'landmark-ajah-ikorodu-jetty',
+      name: 'Ajah Waterside Ferry Jetty ↔ Ikorodu',
+      shortLabel: 'Ajah Boat Jetty',
+      district: 'Ajah Creek Pier • Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 129,
+      z: 9395,
+      icon: '⛴️',
+      description: 'Drive onto the Ajah Waterside jetty pier to board the LASWA roll-on boat crossing straight to Ikorodu Lagoon Terminal (Mainland).',
+      priority: 87,
+      landmarkTag: 'JETTY',
+    },
+    {
+      id: 'landmark-ikorodu-ferry-terminal',
+      name: 'Ikorodu Lagoon Ferry Terminal ↔ Ajah',
+      shortLabel: 'Ikorodu Ferry Jetty',
+      district: 'Mainland Lagoon Waterfront • Ikorodu/Oworo',
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: 27,
+      z: 2255,
+      icon: '⛴️',
+      description: 'Mainland Lagoon boat jetty linking straight across Lagos Lagoon to Ajah Waterside Ferry Jetty.',
+      priority: 87,
+      landmarkTag: 'JETTY',
     },
     {
       id: 'landmark-epe-bridge-terminus',
