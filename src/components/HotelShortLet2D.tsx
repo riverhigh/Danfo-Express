@@ -423,7 +423,14 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
         }
       });
       envTex?.dispose();
+      scene.environment = null;
+      scene.background = null;
       renderer.dispose();
+      if (!isContextLost) {
+        try {
+          renderer.forceContextLoss();
+        } catch {}
+      }
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }

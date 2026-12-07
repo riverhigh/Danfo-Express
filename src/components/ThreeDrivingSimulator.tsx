@@ -472,6 +472,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const rearMirrorCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [webglInitError, setWebglInitError] = useState<string | null>(null);
   const [engineRetryNonce, setEngineRetryNonce] = useState<number>(0);
+  const [isEngineReady, setIsEngineReady] = useState<boolean>(false);
   const lookRef = useRef({ yaw: 0, pitch: 0, isDragging: false, startX: 0, startY: 0, startYaw: 0, startPitch: 0 });
 
   // Start on foot inside Departure Bay 02 of the chosen Motor Park or Bus Stop (Career Mode) or inside vehicle in Story Mode
@@ -1850,8 +1851,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   useEffect(() => {
     let cancelled = false;
     let rafWaitId: number | null = null;
+    let rafWaitId2: number | null = null;
+    let startupTimeoutId: number | null = null;
     let engine: ThreeDrivingEngine | null = null;
     let layoutWaitFrames = 0;
+
+    setIsEngineReady(false);
 
     const initEngine = () => {
       if (cancelled) return;
@@ -1944,18 +1949,36 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         });
         engine.updateFuelStationPrices(initialPrices);
         setWebglInitError(null);
+        setIsEngineReady(true);
       } catch (err) {
         console.error('Failed to initialize 3D engine:', err);
         setWebglInitError('3D road engine could not start right now. Tap Retry below without losing your trip.');
       }
     };
 
-    initEngine();
+    // Allow unmounting 3D scenes (PlayerHome2D / StoryScene3DCanvas) to release WebGL GPU memory
+    // and let the loading state paint before synchronous Three.js world construction runs.
+    rafWaitId = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      rafWaitId2 = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        startupTimeoutId = window.setTimeout(() => {
+          startupTimeoutId = null;
+          initEngine();
+        }, 60);
+      });
+    });
 
     return () => {
       cancelled = true;
       if (rafWaitId !== null) {
         window.cancelAnimationFrame(rafWaitId);
+      }
+      if (rafWaitId2 !== null) {
+        window.cancelAnimationFrame(rafWaitId2);
+      }
+      if (startupTimeoutId !== null) {
+        window.clearTimeout(startupTimeoutId);
       }
       if (engine) {
         engine.dispose();
@@ -7983,6 +8006,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         onPointerCancel={() => { lookRef.current.isDragging = false; }}
         className="absolute inset-0 w-full h-full pointer-events-auto cursor-grab active:cursor-grabbing touch-none"
       />
+
+      {!isEngineReady && !webglInitError && (
+        <div className="fixed inset-0 z-[95] bg-stone-950/95 flex flex-col items-center justify-center p-6 text-center pointer-events-auto space-y-3">
+          <div className="w-10 h-10 rounded-full border-4 border-amber-400/25 border-t-amber-400 animate-spin" />
+          <div className="font-['Bungee'] text-sm tracking-wider text-amber-400">
+            DEPLOYING TO LAGOS CORRIDOR...
+          </div>
+          <p className="text-xs text-stone-400 max-w-xs">
+            Loading vehicles, bustops, and Lagos expressway traffic.
+          </p>
+        </div>
+      )}
 
       {webglInitError && (
         <div className="fixed inset-0 z-[100] bg-stone-950/95 flex flex-col items-center justify-center p-6 text-center pointer-events-auto space-y-3">

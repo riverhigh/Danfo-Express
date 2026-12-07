@@ -24,7 +24,7 @@ function registerSharedTexture(tex: THREE.CanvasTexture): THREE.CanvasTexture {
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 8;
+  tex.anisotropy = 2;
   sharedTextureSet.add(tex);
   return tex;
 }
@@ -113,10 +113,9 @@ export function createBuildingFacadeTexture(name: string, accentColor: string): 
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
-  ctx.scale(2, 2);
 
   // Concrete building base
   ctx.fillStyle = '#292524';
@@ -162,10 +161,9 @@ export function createSignboardTexture(text: string, subtext: string, bgColor: s
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 320;
+  canvas.width = 512;
+  canvas.height = 160;
   const ctx = canvas.getContext('2d')!;
-  ctx.scale(2, 2);
 
   ctx.fillStyle = bgColor;
   ctx.fillRect(0, 0, 512, 160);
@@ -196,9 +194,10 @@ export function createWideBannerTexture(text: string, subtext: string, bgColor: 
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 1536;
-  canvas.height = 128;
+  canvas.width = 768;
+  canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
   const grad = ctx.createLinearGradient(0, 0, 1536, 0);
   grad.addColorStop(0, bgColor);
@@ -248,10 +247,9 @@ export function createBusStopSignTexture(
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 512;
+  canvas.width = 512;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
-  ctx.scale(2, 2);
 
   // Lagos Yellow Header with Stop UID & Corridor Direction
   ctx.fillStyle = '#facc15';
@@ -732,10 +730,9 @@ export function createHighwayGantrySignTexture(
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 2048;
-  canvas.height = 560;
+  canvas.width = 1024;
+  canvas.height = 280;
   const ctx = canvas.getContext('2d')!;
-  ctx.scale(2, 2);
 
   // Authentic Federal Ministry of Works / Lagos State Highway Green
   const bgGrad = ctx.createLinearGradient(0, 0, 0, 280);
@@ -819,10 +816,9 @@ export function createRoundaboutSignTexture(
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 512;
+  canvas.width = 512;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
-  ctx.scale(2, 2);
 
   // Blue traffic circle background
   ctx.fillStyle = '#1d4ed8';
@@ -969,9 +965,10 @@ export function createBoutiqueSignTexture(
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
   const grad = ctx.createLinearGradient(0, 0, 1024, 0);
   grad.addColorStop(0, '#09090b');
@@ -1011,9 +1008,10 @@ export function createLoungeSignTexture(
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
   const grad = ctx.createLinearGradient(0, 0, 1024, 0);
   grad.addColorStop(0, '#1c1008');
@@ -1157,9 +1155,10 @@ export function createAirportGantrySignTexture(
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
   const grad = ctx.createLinearGradient(0, 0, 1024, 0);
   grad.addColorStop(0, '#0c4a6e');

@@ -16632,8 +16632,8 @@ export class ThreeDrivingEngine {
     ad: BillboardAd,
     badgeText: string
   ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture } {
-    const w = this.isAndroid || this.isSoftwareGl ? 1536 : 2048;
-    const h = this.isAndroid || this.isSoftwareGl ? 1080 : 1440;
+    const w = this.isAndroid || this.isSoftwareGl ? 384 : 512;
+    const h = this.isAndroid || this.isSoftwareGl ? 270 : 360;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -16643,7 +16643,7 @@ export class ThreeDrivingEngine {
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 8;
+    tex.anisotropy = 2;
     drawAdSlideOntoCanvas(ctx, ad, w, h, badgeText, () => {
       tex.needsUpdate = true;
     });
@@ -16871,15 +16871,15 @@ export class ThreeDrivingEngine {
   private getSharedBrtCarouselMaterial(): THREE.MeshStandardMaterial {
     if (this.brtCarouselMat) return this.brtCarouselMat;
     const canvas = document.createElement('canvas');
-    canvas.width = 1536;
-    canvas.height = 256;
+    canvas.width = 768;
+    canvas.height = 128;
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 8;
+    tex.anisotropy = 2;
 
     this.brtCarouselCanvas = canvas;
     this.brtCarouselCtx = ctx;
@@ -16898,15 +16898,15 @@ export class ThreeDrivingEngine {
   private getSharedBrtRearAdMaterial(): THREE.MeshStandardMaterial {
     if (this.brtRearAdMat) return this.brtRearAdMat;
     const canvas = document.createElement('canvas');
-    canvas.width = 1536;
-    canvas.height = 1020;
+    canvas.width = 512;
+    canvas.height = 340;
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 8;
+    tex.anisotropy = 2;
 
     this.brtRearAdCanvas = canvas;
     this.brtRearAdCtx = ctx;
@@ -16949,15 +16949,15 @@ export class ThreeDrivingEngine {
   private getSharedRoadsideAdMaterial(): THREE.MeshStandardMaterial {
     if (this.roadsideAdMat) return this.roadsideAdMat;
     const canvas = document.createElement('canvas');
-    canvas.width = 1536;
-    canvas.height = 1080;
+    canvas.width = 512;
+    canvas.height = 360;
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 8;
+    tex.anisotropy = 2;
 
     this.roadsideAdCanvas = canvas;
     this.roadsideAdCtx = ctx;
@@ -17000,15 +17000,15 @@ export class ThreeDrivingEngine {
   private getSharedBusStopAdMaterial(): THREE.MeshStandardMaterial {
     if (this.busStopAdMat) return this.busStopAdMat;
     const canvas = document.createElement('canvas');
-    canvas.width = 1280;
-    canvas.height = 1100;
+    canvas.width = 512;
+    canvas.height = 440;
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 8;
+    tex.anisotropy = 2;
 
     this.busStopAdCanvas = canvas;
     this.busStopAdCtx = ctx;
@@ -17051,15 +17051,15 @@ export class ThreeDrivingEngine {
   private getSharedMallMegaBannerMaterial(): THREE.MeshStandardMaterial {
     if (this.mallNetworkMat) return this.mallNetworkMat;
     const canvas = document.createElement('canvas');
-    canvas.width = 2048;
-    canvas.height = 512;
+    canvas.width = 1024;
+    canvas.height = 256;
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 8;
+    tex.anisotropy = 2;
 
     this.mallNetworkCanvas = canvas;
     this.mallNetworkCtx = ctx;
@@ -17263,9 +17263,10 @@ export class ThreeDrivingEngine {
 
     // Upper fascia tenant signboard strip + 'purplemaryland' illuminated lettering (facing +X Ikorodu Road)
     const fasciaCanvas = document.createElement('canvas');
-    fasciaCanvas.width = 2048;
-    fasciaCanvas.height = 320;
+    fasciaCanvas.width = 1024;
+    fasciaCanvas.height = 160;
     const fCtx = fasciaCanvas.getContext('2d')!;
+    fCtx.scale(0.5, 0.5);
     fCtx.fillStyle = '#0d0f13';
     fCtx.fillRect(0, 0, 2048, 320);
     const tenants: Array<{ text: string; bg: string; fg: string; x: number; w: number }> = [
@@ -17301,7 +17302,7 @@ export class ThreeDrivingEngine {
     fasciaTex.generateMipmaps = true;
     fasciaTex.minFilter = THREE.LinearMipmapLinearFilter;
     fasciaTex.magFilter = THREE.LinearFilter;
-    fasciaTex.anisotropy = 8;
+    fasciaTex.anisotropy = 2;
 
     const fasciaStrip = new THREE.Mesh(
       new THREE.PlaneGeometry(58.0, 3.6),
@@ -17385,7 +17386,7 @@ export class ThreeDrivingEngine {
     clockTex.generateMipmaps = true;
     clockTex.minFilter = THREE.LinearMipmapLinearFilter;
     clockTex.magFilter = THREE.LinearFilter;
-    clockTex.anisotropy = 8;
+    clockTex.anisotropy = 2;
     this.marylandClockCanvas = clockCanvas;
     this.marylandClockCtx = clockCtx;
     this.marylandClockTex = clockTex;
@@ -17467,7 +17468,7 @@ export class ThreeDrivingEngine {
     bwCurbTex.repeat.set(12, 1);
     bwCurbTex.generateMipmaps = true;
     bwCurbTex.minFilter = THREE.LinearMipmapLinearFilter;
-    bwCurbTex.anisotropy = 8;
+    bwCurbTex.anisotropy = 2;
     const bwCurbMat = new THREE.MeshStandardMaterial({ map: bwCurbTex, roughness: 0.72 });
 
     const medianLineMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
@@ -17515,9 +17516,10 @@ export class ThreeDrivingEngine {
 
     // 2b. Bold Red & Cream-Pink Street-Art Retaining Walls + Bright Golden-Yellow Tunnel Interior Walls
     const wallCanvas = document.createElement('canvas');
-    wallCanvas.width = 2048;
-    wallCanvas.height = 512;
+    wallCanvas.width = 1024;
+    wallCanvas.height = 256;
     const wCtx = wallCanvas.getContext('2d')!;
+    wCtx.scale(0.5, 0.5);
     wCtx.fillStyle = '#d93829';
     wCtx.fillRect(0, 0, 2048, 512);
 
@@ -17581,7 +17583,7 @@ export class ThreeDrivingEngine {
     wallTex.generateMipmaps = true;
     wallTex.minFilter = THREE.LinearMipmapLinearFilter;
     wallTex.magFilter = THREE.LinearFilter;
-    wallTex.anisotropy = 8;
+    wallTex.anisotropy = 2;
     const retainingWallMat = new THREE.MeshStandardMaterial({
       map: wallTex,
       roughness: 0.65,
@@ -33868,10 +33870,14 @@ export class ThreeDrivingEngine {
         this.envMapTarget = null;
       }
       this.scene.environment = null;
+      this.scene.background = null;
       this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglContextLost);
       this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebglContextRestored);
       (this.renderer as any).renderLists?.dispose?.();
       this.renderer.dispose();
+      if (!this.isContextLost) {
+        (this.renderer as any).forceContextLoss?.();
+      }
     } catch {}
     if (
       this.container &&

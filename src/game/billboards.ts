@@ -1053,8 +1053,8 @@ export function createBillboardTexture(
   ad: BillboardAd,
   options?: { width?: number; height?: number; badgeText?: string }
 ): THREE.CanvasTexture {
-  const w = options?.width ?? 1536;
-  const h = options?.height ?? 1080;
+  const w = options?.width ?? 512;
+  const h = options?.height ?? 360;
   const badgeText =
     options?.badgeText ??
     (ad.slot === 'MALL_NETWORK'
@@ -1082,7 +1082,7 @@ export function createBillboardTexture(
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = 8;
+  texture.anisotropy = 2;
   (texture as any).__isSharedCachedTex = true;
 
   if (billboardTextureCache.size >= 24) {

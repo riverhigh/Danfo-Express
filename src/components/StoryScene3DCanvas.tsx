@@ -1155,7 +1155,14 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
       });
 
       envTarget?.dispose();
+      scene.environment = null;
+      scene.background = null;
       renderer.dispose();
+      if (!isContextLost) {
+        try {
+          renderer.forceContextLoss();
+        } catch {}
+      }
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
