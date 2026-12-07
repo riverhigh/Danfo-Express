@@ -28,6 +28,9 @@ import { PLAYER_OUTFITS } from '../game/config';
 import { buildStylizedHuman, isSharedHumanResource } from '../game/three/ProceduralHuman';
 import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
+import { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem } from '../game/furnitureCatalog';
+
+export { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem };
 
 interface PlayerHome2DProps {
   gameState: GameState;
@@ -75,73 +78,6 @@ const HOME_UPGRADE_TIERS = [
     name: 'Lekki Phase 1 Waterfront Duplex',
     location: 'Admiralty Way, Lekki (3680m) · 7-Room Penthouse',
     purchaseCostNaira: 110000,
-  },
-];
-
-export interface FurnitureCatalogItem {
-  id: string;
-  name: string;
-  priceNaira: number;
-  perk: string;
-  category: 'SLEEP' | 'UTILITY' | 'COMFORT';
-}
-
-export const HOME_FURNITURE_CATALOG: FurnitureCatalogItem[] = [
-  {
-    id: 'mattress_foam',
-    name: 'Vitafoam Floor Mattress',
-    priceNaira: 45000,
-    perk: 'Replaces thin floor mat · Sleep restores 88% Energy',
-    category: 'SLEEP',
-  },
-  {
-    id: 'bed_frame_wooden',
-    name: 'Wooden Single Bed & Bedding',
-    priceNaira: 120000,
-    perk: 'Proper bed frame + pillows · Sleep restores 100% Energy',
-    category: 'SLEEP',
-  },
-  {
-    id: 'nightstand_lamp',
-    name: 'Bedside Nightstand & Warm Lamp',
-    priceNaira: 55000,
-    perk: 'Warm bedside lighting & storage beside your mat/bed',
-    category: 'COMFORT',
-  },
-  {
-    id: 'standing_fan',
-    name: 'OX Standing Pedestal Fan',
-    priceNaira: 80000,
-    perk: 'Beats Lagos heat · +10% bonus rest efficiency',
-    category: 'UTILITY',
-  },
-  {
-    id: 'lounge_rug_chair',
-    name: 'Cozy Area Rug & Armchair',
-    priceNaira: 95000,
-    perk: 'Turns concrete corner into a warm sitting nook',
-    category: 'COMFORT',
-  },
-  {
-    id: 'wardrobe_cabinet',
-    name: 'Twin-Door Wooden Wardrobe',
-    priceNaira: 110000,
-    perk: 'Keep fresh shirts pressed (+3 Street Cred after sleep)',
-    category: 'COMFORT',
-  },
-  {
-    id: 'mini_fridge_cooker',
-    name: 'Camp Gas Cooker & Mini Fridge',
-    priceNaira: 145000,
-    perk: 'Unlocks Home Cooking (₦800 Indomie/Jollof) in your room!',
-    category: 'UTILITY',
-  },
-  {
-    id: 'tv_stand_console',
-    name: '32" LED TV & Wooden Stand',
-    priceNaira: 180000,
-    perk: 'Unlocks Watch TV relaxation right inside your single room!',
-    category: 'UTILITY',
   },
 ];
 
@@ -524,7 +460,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     updateCameraTransformRef.current = updateCameraTransform;
     updateCameraTransform();
 
-    // 3. RENDERER (With software-WebGL protection, sRGB output, & context loss guard)
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+        (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+
+    // 3. RENDERER (With mobile + software-WebGL protection, sRGB output, & context loss guard)
     let isSoftwareGl = false;
     let isContextLost = false;
     try {
@@ -543,8 +484,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
-        powerPreference: isSoftwareGl ? 'default' : 'high-performance',
+        antialias: !isSoftwareGl && !isMobile,
+        powerPreference: isSoftwareGl || isMobile ? 'default' : 'high-performance',
       });
       setWebglUnavailable(false);
     } catch {
@@ -553,10 +494,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       return;
     }
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(isSoftwareGl || isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    if (!isSoftwareGl) {
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobile;
+    if (!isSoftwareGl && !isMobile) {
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     }
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -573,12 +514,19 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Procedural Studio Environment Map for crisp PBR highlights
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envRenderTarget.texture;
-    scene.environmentIntensity = 0.65;
-    pmremGenerator.dispose();
+    // Procedural Studio Environment Map for crisp PBR highlights (desktop GPU only)
+    let envRenderTarget: THREE.WebGLRenderTarget | null = null;
+    if (!isSoftwareGl && !isMobile) {
+      try {
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        const roomEnv = new RoomEnvironment();
+        envRenderTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+        scene.environment = envRenderTarget.texture;
+        scene.environmentIntensity = 0.65;
+        roomEnv.dispose();
+        pmremGenerator.dispose();
+      } catch {}
+    }
 
     // 4. BRIGHT TWILIGHT & WARM INTERIOR LIGHTING RIG
     const ambientLight = new THREE.AmbientLight('#dce7ff', 1.15);
@@ -590,8 +538,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
     const dirLight = new THREE.DirectionalLight('#fff5e4', 1.35);
     dirLight.position.set(16, 28, 18);
-    dirLight.castShadow = !isSoftwareGl;
-    if (!isSoftwareGl) {
+    dirLight.castShadow = !isSoftwareGl && !isMobile;
+    if (!isSoftwareGl && !isMobile) {
       dirLight.shadow.mapSize.set(1024, 1024);
       dirLight.shadow.bias = -0.0008;
       dirLight.shadow.normalBias = 0.02;
@@ -1681,7 +1629,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       avatarContainerRef.current = null;
       humanMeshRef.current = null;
-      envRenderTarget.dispose();
+      envRenderTarget?.dispose();
       texturesToDispose.forEach((t) => t.dispose());
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;

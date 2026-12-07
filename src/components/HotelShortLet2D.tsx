@@ -115,9 +115,22 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     camera.position.set(13, 12.5, 13);
     camera.lookAt(0, 0.8, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+        (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isMobile,
+        powerPreference: isMobile ? 'default' : 'high-performance',
+      });
+    } catch {
+      return;
+    }
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
@@ -133,11 +146,17 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTex = pmrem.fromScene(roomEnv, 0.04).texture;
-    roomEnv.dispose();
-    scene.environment = envTex;
+    let envTex: THREE.Texture | null = null;
+    if (!isMobile) {
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const roomEnv = new RoomEnvironment();
+        envTex = pmrem.fromScene(roomEnv, 0.04).texture;
+        roomEnv.dispose();
+        pmrem.dispose();
+        scene.environment = envTex;
+      } catch {}
+    }
 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -147,7 +166,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
 
     const sun = new THREE.DirectionalLight('#fffbeb', isRooftopPoolFloor ? 1.7 : 1.35);
     sun.position.set(10, 16, 8);
-    sun.castShadow = true;
+    sun.castShadow = !isMobile;
     scene.add(sun);
 
     const accentHex = hotel.accentHex || '#f59e0b';
@@ -396,8 +415,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
           }
         }
       });
-      envTex.dispose();
-      pmrem.dispose();
+      envTex?.dispose();
       renderer.dispose();
       try {
         (renderer as any).forceContextLoss?.();

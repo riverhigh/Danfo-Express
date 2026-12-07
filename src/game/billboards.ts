@@ -368,7 +368,7 @@ function cacheDecodedImage(src: string, img: HTMLImageElement) {
 
 function dispatchCacheReadyEvent() {
   clearBillboardRenderCaches();
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
     window.dispatchEvent(new CustomEvent(BILLBOARD_CACHE_READY_EVENT));
     window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
   }
@@ -441,12 +441,9 @@ export function hydrateBillboardImageCache(): Promise<void> {
   return idbHydrationPromise;
 }
 
-if (typeof window !== 'undefined') {
-  void hydrateBillboardImageCache();
-}
-
 export function subscribeBillboardCacheReady(listener: () => void): () => void {
   if (typeof window === 'undefined') return () => {};
+  void hydrateBillboardImageCache();
   if (idbHydrated) {
     queueMicrotask(listener);
   }
@@ -456,6 +453,9 @@ export function subscribeBillboardCacheReady(listener: () => void): () => void {
 }
 
 function readAdsList(storageKey: string, defaults: BillboardAd[]): BillboardAd[] {
+  if (typeof window !== 'undefined' && !idbHydrationPromise) {
+    void hydrateBillboardImageCache();
+  }
   const cached = latestSavedAdsByKey.get(storageKey);
   if (cached && cached.length > 0) return cached;
   try {
@@ -502,12 +502,12 @@ function saveAdsList(storageKey: string, ads: BillboardAd[]): void {
     } catch {
       // ignore storage quota errors; in-memory latestSavedAdsByKey still holds them
     }
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
       window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
     }
     return;
   }
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
     window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
   }
   void (async () => {
@@ -515,7 +515,7 @@ function saveAdsList(storageKey: string, ads: BillboardAd[]): void {
       const compact = await compactAdsForLocalStorage(normalizedAds);
       latestSavedAdsByKey.set(storageKey, compact);
       localStorage.setItem(storageKey, JSON.stringify(compact));
-      if (typeof window !== 'undefined') {
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
         window.dispatchEvent(new CustomEvent(BILLBOARD_UPDATED_EVENT));
       }
     } catch {

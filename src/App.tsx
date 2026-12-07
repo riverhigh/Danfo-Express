@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import {
   useGameSave,
   SaveData,
@@ -78,24 +78,64 @@ import { soundEngine } from './audio/soundEngine';
 import { howlerAudio } from './audio/howlerAudio';
 import { afrobeatRadio } from './audio/afrobeatRadio';
 import { useDanfoStore } from './game/store/useDanfoStore';
-import { ThreeDrivingSimulator, type ShiftLedgerSummary } from './components/ThreeDrivingSimulator';
-import { MissionSelector } from './components/MissionSelector';
-import { PhoneModal } from './components/PhoneModal';
-import { InventoryModal } from './components/InventoryModal';
-import { MainMap } from './components/MainMap';
-import { CharacterCreation } from './components/CharacterCreation';
-import { SaveSlotMenu } from './components/SaveSlotMenu';
+import type { ShiftLedgerSummary } from './components/ThreeDrivingSimulator';
 import { StartMenu } from './components/StartMenu';
-import { AjoApp, KoloSystem } from './components/SavingsSystems';
 import { SplashLoadingScreen } from './components/SplashLoadingScreen';
-import { PwaInstallBanner } from './components/PwaInstallBanner';
-import { PlayerHome2D, HOME_FURNITURE_CATALOG } from './components/PlayerHome2D';
-import { BankBuilding2D, BankingHallMode } from './components/BankBuilding2D';
-import { StoryIntroCutscene, StoryCutsceneMode } from './components/StoryIntroCutscene';
-import { IncomingCallModal } from './components/IncomingCallModal';
-import { LeaderboardModal } from './components/LeaderboardModal';
-import { Dealership } from './components/Dealership';
-import { HotelShortLet2D } from './components/HotelShortLet2D';
+import { HOME_FURNITURE_CATALOG } from './game/furnitureCatalog';
+import type { BankingHallMode } from './components/BankBuilding2D';
+import type { StoryCutsceneMode } from './components/StoryIntroCutscene';
+
+const ThreeDrivingSimulator = lazy(() =>
+  import('./components/ThreeDrivingSimulator').then((m) => ({ default: m.ThreeDrivingSimulator }))
+);
+const PhoneModal = lazy(() =>
+  import('./components/PhoneModal').then((m) => ({ default: m.PhoneModal }))
+);
+const InventoryModal = lazy(() =>
+  import('./components/InventoryModal').then((m) => ({ default: m.InventoryModal }))
+);
+const MainMap = lazy(() =>
+  import('./components/MainMap').then((m) => ({ default: m.MainMap }))
+);
+const CharacterCreation = lazy(() =>
+  import('./components/CharacterCreation').then((m) => ({ default: m.CharacterCreation }))
+);
+const SaveSlotMenu = lazy(() =>
+  import('./components/SaveSlotMenu').then((m) => ({ default: m.SaveSlotMenu }))
+);
+const AjoApp = lazy(() =>
+  import('./components/SavingsSystems').then((m) => ({ default: m.AjoApp }))
+);
+const KoloSystem = lazy(() =>
+  import('./components/SavingsSystems').then((m) => ({ default: m.KoloSystem }))
+);
+const PwaInstallBanner = lazy(() =>
+  import('./components/PwaInstallBanner').then((m) => ({ default: m.PwaInstallBanner }))
+);
+const PlayerHome2D = lazy(() =>
+  import('./components/PlayerHome2D').then((m) => ({ default: m.PlayerHome2D }))
+);
+const BankBuilding2D = lazy(() =>
+  import('./components/BankBuilding2D').then((m) => ({ default: m.BankBuilding2D }))
+);
+const StoryIntroCutscene = lazy(() =>
+  import('./components/StoryIntroCutscene').then((m) => ({ default: m.StoryIntroCutscene }))
+);
+const IncomingCallModal = lazy(() =>
+  import('./components/IncomingCallModal').then((m) => ({ default: m.IncomingCallModal }))
+);
+const LeaderboardModal = lazy(() =>
+  import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal }))
+);
+const Dealership = lazy(() =>
+  import('./components/Dealership').then((m) => ({ default: m.Dealership }))
+);
+const HotelShortLet2D = lazy(() =>
+  import('./components/HotelShortLet2D').then((m) => ({ default: m.HotelShortLet2D }))
+);
+const CoopMatchModal = lazy(() =>
+  import('./components/CoopMatchModal').then((m) => ({ default: m.CoopMatchModal }))
+);
 import {
   AGENCY_BUSINESS_LISTINGS,
   AGENCY_RENTAL_LISTINGS,
@@ -142,7 +182,6 @@ import {
 } from 'lucide-react';
 import { useMultiplayerStore } from './game/multiplayer/socketClient';
 import type { CoopRole, MultiplayerCompetitionMode } from './types/multiplayer';
-import { CoopMatchModal } from './components/CoopMatchModal';
 import { NAMED_MAP_NPCS, NamedMapNpc } from './game/npcData';
 import {
   DealershipId,
@@ -154,6 +193,15 @@ import {
 
 type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
 type SinglePlayerSubView = 'SHIFT_DISPATCH' | 'MISSIONS' | 'GARAGE';
+
+const DarkChunkFallback: React.FC<{ label?: string }> = ({ label = 'Loading Lagos Express...' }) => (
+  <div className="fixed inset-0 z-[120] bg-stone-950 text-stone-100 flex flex-col items-center justify-center p-6 select-none">
+    <div className="w-12 h-12 rounded-2xl bg-amber-400 text-stone-950 flex items-center justify-center font-black font-['Bungee'] text-lg animate-pulse shadow-lg shadow-amber-400/20">
+      LE
+    </div>
+    <p className="mt-3 text-xs font-mono font-bold tracking-widest uppercase text-amber-400">{label}</p>
+  </div>
+);
 
 function computeOverdueRentInterest(params: {
   rentDue: number;
@@ -615,9 +663,11 @@ export default function App() {
   gameStateRef.current = gameState;
 
   useEffect(() => {
+    if (showSplash) return;
+    if (activeSlotId === null && mainMenuTab !== 'MULTIPLAYER' && !isCoopModalOpen) return;
     mpConnect();
     void mpRefreshServers();
-  }, [mpConnect, mpRefreshServers]);
+  }, [showSplash, activeSlotId, mainMenuTab, isCoopModalOpen, mpConnect, mpRefreshServers]);
 
   useEffect(() => {
     if (mainMenuTab === 'MULTIPLAYER' && gameState.screen === 'MENU') {
@@ -5199,21 +5249,23 @@ export default function App() {
 
   if (pendingNewSlotId !== null) {
     return (
-      <CharacterCreation
-        slotId={pendingNewSlotId}
-        onCancel={() => setPendingNewSlotId(null)}
-        onComplete={(payload: NewGameSlotPayload) => {
-          const created = startNewSlot(pendingNewSlotId, payload);
-          setStartMenuScreen('HOME');
-          syncGameStateFromSave(created);
-          setPendingNewSlotId(null);
-          addFeedMessage(
-            `🎉 Slot 0${pendingNewSlotId} ready! Out after 8 years inside — welcome back to Lagos, ${created.playerName}! Your loaned ${
-              (BUS_PRESETS[created.selectedBusId] || BUS_PRESETS.KEKE_NAPEP).name
-            } awaits inside Kirikiri Jail Yard.`
-          );
-        }}
-      />
+      <Suspense fallback={<DarkChunkFallback label="Opening Driver Setup..." />}>
+        <CharacterCreation
+          slotId={pendingNewSlotId}
+          onCancel={() => setPendingNewSlotId(null)}
+          onComplete={(payload: NewGameSlotPayload) => {
+            const created = startNewSlot(pendingNewSlotId, payload);
+            setStartMenuScreen('HOME');
+            syncGameStateFromSave(created);
+            setPendingNewSlotId(null);
+            addFeedMessage(
+              `🎉 Slot 0${pendingNewSlotId} ready! Out after 8 years inside — welcome back to Lagos, ${created.playerName}! Your loaned ${
+                (BUS_PRESETS[created.selectedBusId] || BUS_PRESETS.KEKE_NAPEP).name
+              } awaits inside Kirikiri Jail Yard.`
+            );
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -5241,18 +5293,24 @@ export default function App() {
             onCoopRace={() => setIsCoopModalOpen(true)}
             onOpenPwaInstall={() => setShowPwaModal(true)}
           />
-          <CoopMatchModal
-            isOpen={isCoopModalOpen}
-            onClose={() => setIsCoopModalOpen(false)}
-            playerName={saveData.playerName || 'Captain'}
-            selectedBusId={selectedBusId || 'RUSTIC_VAN'}
-            colorHex={saveData.busColorHex || '#facc15'}
-            onLaunchCoopShift={handleLaunchCoopShift}
-          />
+          {isCoopModalOpen && (
+            <Suspense fallback={null}>
+              <CoopMatchModal
+                isOpen={isCoopModalOpen}
+                onClose={() => setIsCoopModalOpen(false)}
+                playerName={saveData.playerName || 'Captain'}
+                selectedBusId={selectedBusId || 'RUSTIC_VAN'}
+                colorHex={saveData.busColorHex || '#facc15'}
+                onLaunchCoopShift={handleLaunchCoopShift}
+              />
+            </Suspense>
+          )}
           {showPwaModal && (
             <div className="fixed inset-0 z-[100] bg-stone-950/94 flex items-center justify-center p-4 overflow-y-auto">
               <div className="w-full max-w-2xl">
-                <PwaInstallBanner forceShow={true} onClose={() => setShowPwaModal(false)} />
+                <Suspense fallback={null}>
+                  <PwaInstallBanner forceShow={true} onClose={() => setShowPwaModal(false)} />
+                </Suspense>
               </div>
             </div>
           )}
@@ -5261,25 +5319,27 @@ export default function App() {
     }
 
     return (
-      <SaveSlotMenu
-        slots={slots}
-        mode={startMenuScreen === 'NEW_SLOT_PICKER' ? 'NEW' : 'LOAD'}
-        onBackToMenu={() => setStartMenuScreen('HOME')}
-        onLoadSlot={(slotId) => {
-          const loaded = loadSlot(slotId);
-          if (loaded) {
-            setStartMenuScreen('HOME');
-            syncGameStateFromSave(loaded);
-            addFeedMessage(`✅ Resumed Slot 0${slotId}: Welcome back, ${loaded.playerName}!`);
-          }
-        }}
-        onStartNewSlot={(slotId) => {
-          setPendingNewSlotId(slotId);
-        }}
-        onDeleteSlot={(slotId) => {
-          deleteSlot(slotId);
-        }}
-      />
+      <Suspense fallback={<DarkChunkFallback label="Loading Career Slots..." />}>
+        <SaveSlotMenu
+          slots={slots}
+          mode={startMenuScreen === 'NEW_SLOT_PICKER' ? 'NEW' : 'LOAD'}
+          onBackToMenu={() => setStartMenuScreen('HOME')}
+          onLoadSlot={(slotId) => {
+            const loaded = loadSlot(slotId);
+            if (loaded) {
+              setStartMenuScreen('HOME');
+              syncGameStateFromSave(loaded);
+              addFeedMessage(`✅ Resumed Slot 0${slotId}: Welcome back, ${loaded.playerName}!`);
+            }
+          }}
+          onStartNewSlot={(slotId) => {
+            setPendingNewSlotId(slotId);
+          }}
+          onDeleteSlot={(slotId) => {
+            deleteSlot(slotId);
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -5321,12 +5381,14 @@ export default function App() {
 
   if (storyCutsceneMode !== null) {
     return (
-      <StoryIntroCutscene
-        mode={storyCutsceneMode}
-        playerName={saveData.playerName || 'Captain'}
-        onCompleteIntro={handleCompleteStoryIntro}
-        onCompleteSafehouse={handleCompleteSafehouseArrival}
-      />
+      <Suspense fallback={<DarkChunkFallback label="Loading Lagos Story..." />}>
+        <StoryIntroCutscene
+          mode={storyCutsceneMode}
+          playerName={saveData.playerName || 'Captain'}
+          onCompleteIntro={handleCompleteStoryIntro}
+          onCompleteSafehouse={handleCompleteSafehouseArrival}
+        />
+      </Suspense>
     );
   }
 
@@ -5350,7 +5412,7 @@ export default function App() {
 
   if (isHome2DOpen && gameState.screen !== 'SHIFT_ACTIVE') {
     return (
-      <>
+      <Suspense fallback={<DarkChunkFallback label="Entering Your Room..." />}>
         <PlayerHome2D
           gameState={{
             ...gameState,
@@ -5542,175 +5604,195 @@ export default function App() {
             </div>
           </div>
         )}
-        <PhoneModal
-          isOpen={isPhoneOpen}
-          onClose={() => setIsPhoneOpen(false)}
-          gameState={gameState}
-          setGameState={setGameState}
-          addFeedMessage={addFeedMessage}
-          onUpdateBalances={handleUpdateWalletAndBank}
-          onPayMonthlyBill={handlePayMonthlyBill}
-          onMarkSolarNepaPaid={handleMarkSolarNepaPaid}
-          onAppendFinanceLog={appendFinanceLog}
-          onPeerTip={handlePeerTipFromBank}
-          playerName={saveData.playerName || 'Captain'}
-          selectedBusId={saveData.selectedBusId || 'KEKE_NAPEP'}
-          busColorHex={saveData.busColorHex || '#facc15'}
-          currentPlaceName={
-            useDanfoStore.getState().currentStreetName ||
-            gameState.junctions[gameState.activeJunctionIndex]?.name ||
-            'Oshodi Motor Park'
-          }
-          danfoLoanState={danfoLoanState}
-          onAcceptDanfoOffer={handleAcceptFriendDanfoOffer}
-          onPayDanfoWeekly={handlePayDanfoWeeklyInstallment}
-          currentDistanceMeters={useDanfoStore.getState().distanceTraveledMeters || gameState.distanceTraveledMeters}
-          onRequestTow={handleRequestTow}
-          onStartShift={() => {
-            setIsPhoneOpen(false);
-            setIsHome2DOpen(false);
-            handleStartShift(false);
-          }}
-          onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
-          ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
-          isUberRegistered={Boolean(saveData.isUberRegistered)}
-          uberTripsCompleted={saveData.uberTripsCompleted ?? 0}
-          uberEarningsTotal={saveData.uberEarningsTotal ?? 0}
-          hiredOutBus={saveData.hiredOutBus ?? null}
-          hiredVehicles={hiredContracts}
-          readMessageIds={saveData.readMessageIds || []}
-          onMarkMessageRead={handleMarkMessageRead}
-          encounteredNpcIds={saveData.encounteredNpcIds || []}
-          npcRapport={saveData.npcRapport || {}}
-          completedNpcTaskIds={saveData.completedNpcTaskIds || []}
-          onChatWithNamedNpc={handleChatWithNamedNpc}
-          onCompleteNamedNpcTask={handleCompleteNamedNpcTask}
-          activeNamedNpcTask={activeNamedNpcTask}
-          onStartNamedNpcTask={(npc) => {
-            const ok = handleStartNamedNpcTask(npc, false);
-            if (ok) {
-              setIsPhoneOpen(false);
-              setIsHome2DOpen(false);
-              if (gameState.screen !== 'SHIFT_ACTIVE') {
-                handleStartShift(false);
+        {isPhoneOpen && (
+          <Suspense fallback={null}>
+            <PhoneModal
+              isOpen={isPhoneOpen}
+              onClose={() => setIsPhoneOpen(false)}
+              gameState={gameState}
+              setGameState={setGameState}
+              addFeedMessage={addFeedMessage}
+              onUpdateBalances={handleUpdateWalletAndBank}
+              onPayMonthlyBill={handlePayMonthlyBill}
+              onMarkSolarNepaPaid={handleMarkSolarNepaPaid}
+              onAppendFinanceLog={appendFinanceLog}
+              onPeerTip={handlePeerTipFromBank}
+              playerName={saveData.playerName || 'Captain'}
+              selectedBusId={saveData.selectedBusId || 'KEKE_NAPEP'}
+              busColorHex={saveData.busColorHex || '#facc15'}
+              currentPlaceName={
+                useDanfoStore.getState().currentStreetName ||
+                gameState.junctions[gameState.activeJunctionIndex]?.name ||
+                'Oshodi Motor Park'
               }
-            }
-            return ok;
-          }}
-          onCancelNamedNpcTask={handleCancelNamedNpcTask}
-          onPinNamedNpc={(npc) => {
-            handlePinNamedNpc(npc);
-            setIsHome2DOpen(false);
-            handleStartShift(false);
-          }}
-          onBookOutDriveRide={(stopUid, stopName, fareNaira) => {
-            const ok = handleBookOutDriveRide(stopUid, stopName, fareNaira);
-            if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
-              handleStartShift(false);
-            }
-            return ok;
-          }}
-          onRegisterUber={handleRegisterUber}
-          onHireOutBus={handleHireOutBus}
-          onRecallHiredBus={handleRecallHiredBus}
-          vehicleMaintenance={saveData.vehicleMaintenance || {}}
-          drugInventory={saveData.drugInventory || {}}
-          streetHeat={saveData.streetHeat ?? 0}
-          importOrders={saveData.importOrders || []}
-          bookedHotel={saveData.bookedHotel ?? null}
-          acActive={acActive}
-          onToggleAc={handleToggleAc}
-          onPlaceImportOrder={handlePlaceImportOrder}
-          onBookHotel={handleBookHotel}
-          onEnterBookedHotel={(hotelId) => {
-            setIsPhoneOpen(false);
-            setIsHome2DOpen(false);
-            setIsHotel2DOpen(hotelId);
-          }}
-          onBuyDrug={handleBuyDrug}
-          onSellDrug={handleSellDrug}
-          onStartOutDriveJob={(stopUid, stopName, fareNaira, tier) => {
-            const ok = handleStartOutDriveJob(stopUid, stopName, fareNaira, tier);
-            if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
-              handleStartShift(false);
-            }
-            return ok;
-          }}
-          activeOutDriveJob={activeOutDriveJob}
-          ownedBusinesses={saveData.ownedBusinesses || []}
-          rentedCommercial={saveData.rentedCommercial || []}
-          crimeChoice={saveData.crimeChoice || 'UNDECIDED'}
-          civilRegistry={saveData.civilRegistry}
-          supplierUnlocked={Boolean(saveData.supplierUnlocked)}
-          supplierTrust={saveData.supplierTrust ?? 0}
-          supplierErrand={saveData.supplierErrand ?? null}
-          activeSupplierDrop={saveData.activeSupplierDrop ?? null}
-          vehicleHiddenStorage={saveData.vehicleHiddenStorage || {}}
-          darkwebUnlocked={Boolean(saveData.darkwebUnlocked)}
-          darkwebDownloaded={Boolean(saveData.darkwebDownloaded)}
-          darkwebDeliveriesCompleted={saveData.darkwebDeliveriesCompleted ?? 0}
-          darkwebOrders={saveData.darkwebOrders || []}
-          hiredDealers={saveData.hiredDealers || []}
-          onPinWorldCoords={handlePinWorldCoords}
-          onOrderSupplierCart={handleOrderSupplierCart}
-          onDownloadDarkweb={handleDownloadDarkweb}
-          onAcceptDarkwebOrder={handleAcceptDarkwebOrder}
-          onRefreshDarkwebOrders={handleRefreshDarkwebOrders}
-          onHireStreetDealer={handleHireStreetDealer}
-          onOpenCoopModal={() => setIsCoopModalOpen(true)}
-        />
-        <BankBuilding2D
-          isOpen={isBankModalOpen}
-          initialMode={bankModalMode}
-          allowBankHall={bankAllowHall}
-          onClose={() => setIsBankModalOpen(false)}
-          walletNaira={walletNaira}
-          bankBalanceNaira={bankBalanceNaira}
-          playerName={saveData.playerName || 'Captain'}
-          onUpdateBalances={handleUpdateWalletAndBank}
-        />
-        <LeaderboardModal
-          isOpen={isLeaderboardOpen}
-          onClose={() => setIsLeaderboardOpen(false)}
-          playerName={saveData.playerName || 'Captain'}
-          playerNetWorthNaira={playerNetWorthNaira}
-          playerVehicleName={activeBusPreset.name}
-          playerStreetCred={streetCred}
-          netWorthBreakdown={netWorthBreakdown}
-        />
-        <MainMap
-          isOpen={isMapOpen}
-          onClose={() => setIsMapOpen(false)}
-          walletNaira={walletNaira}
-          junctions={gameState.junctions}
-          gasStations={gameState.gasStations}
-          homeTierIndex={saveData.homeTierIndex ?? 0}
-          currentDistanceMeters={gameState.distanceTraveledMeters}
-          isNightTrip={gameState.isNightTrip}
-          worldMinutes={gameState.worldMinutes}
-          ownedGarageIds={saveData.ownedGarageIds || []}
-          garageStoredVehicles={saveData.garageStoredVehicles || {}}
-          supplierErrand={saveData.supplierErrand ?? null}
-          activeSupplierDrop={saveData.activeSupplierDrop ?? null}
-          darkwebOrders={saveData.darkwebOrders || []}
-          onNavigateTo={(loc) => {
-            setIsHome2DOpen(false);
-            handleStartShift(false);
-            addFeedMessage(`📍 GPS Route Locked: ${loc.name} (${loc.district})`);
-          }}
-        />
-        <Dealership
-          isOpen={isDealershipOpen}
-          onClose={() => setIsDealershipOpen(false)}
-          walletNaira={walletNaira}
-          bankBalanceNaira={bankBalanceNaira}
-          streetCred={streetCred}
-          ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
-          initialDealershipId={dealershipModalId}
-          npcPurchases={saveData.npcDealershipPurchases || []}
-          onPurchase={handlePurchaseVehicle}
-        />
-      </>
+              danfoLoanState={danfoLoanState}
+              onAcceptDanfoOffer={handleAcceptFriendDanfoOffer}
+              onPayDanfoWeekly={handlePayDanfoWeeklyInstallment}
+              currentDistanceMeters={useDanfoStore.getState().distanceTraveledMeters || gameState.distanceTraveledMeters}
+              onRequestTow={handleRequestTow}
+              onStartShift={() => {
+                setIsPhoneOpen(false);
+                setIsHome2DOpen(false);
+                handleStartShift(false);
+              }}
+              onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+              ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+              isUberRegistered={Boolean(saveData.isUberRegistered)}
+              uberTripsCompleted={saveData.uberTripsCompleted ?? 0}
+              uberEarningsTotal={saveData.uberEarningsTotal ?? 0}
+              hiredOutBus={saveData.hiredOutBus ?? null}
+              hiredVehicles={hiredContracts}
+              readMessageIds={saveData.readMessageIds || []}
+              onMarkMessageRead={handleMarkMessageRead}
+              encounteredNpcIds={saveData.encounteredNpcIds || []}
+              npcRapport={saveData.npcRapport || {}}
+              completedNpcTaskIds={saveData.completedNpcTaskIds || []}
+              onChatWithNamedNpc={handleChatWithNamedNpc}
+              onCompleteNamedNpcTask={handleCompleteNamedNpcTask}
+              activeNamedNpcTask={activeNamedNpcTask}
+              onStartNamedNpcTask={(npc) => {
+                const ok = handleStartNamedNpcTask(npc, false);
+                if (ok) {
+                  setIsPhoneOpen(false);
+                  setIsHome2DOpen(false);
+                  if (gameState.screen !== 'SHIFT_ACTIVE') {
+                    handleStartShift(false);
+                  }
+                }
+                return ok;
+              }}
+              onCancelNamedNpcTask={handleCancelNamedNpcTask}
+              onPinNamedNpc={(npc) => {
+                handlePinNamedNpc(npc);
+                setIsHome2DOpen(false);
+                handleStartShift(false);
+              }}
+              onBookOutDriveRide={(stopUid, stopName, fareNaira) => {
+                const ok = handleBookOutDriveRide(stopUid, stopName, fareNaira);
+                if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
+                  handleStartShift(false);
+                }
+                return ok;
+              }}
+              onRegisterUber={handleRegisterUber}
+              onHireOutBus={handleHireOutBus}
+              onRecallHiredBus={handleRecallHiredBus}
+              vehicleMaintenance={saveData.vehicleMaintenance || {}}
+              drugInventory={saveData.drugInventory || {}}
+              streetHeat={saveData.streetHeat ?? 0}
+              importOrders={saveData.importOrders || []}
+              bookedHotel={saveData.bookedHotel ?? null}
+              acActive={acActive}
+              onToggleAc={handleToggleAc}
+              onPlaceImportOrder={handlePlaceImportOrder}
+              onBookHotel={handleBookHotel}
+              onEnterBookedHotel={(hotelId) => {
+                setIsPhoneOpen(false);
+                setIsHome2DOpen(false);
+                setIsHotel2DOpen(hotelId);
+              }}
+              onBuyDrug={handleBuyDrug}
+              onSellDrug={handleSellDrug}
+              onStartOutDriveJob={(stopUid, stopName, fareNaira, tier) => {
+                const ok = handleStartOutDriveJob(stopUid, stopName, fareNaira, tier);
+                if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
+                  handleStartShift(false);
+                }
+                return ok;
+              }}
+              activeOutDriveJob={activeOutDriveJob}
+              ownedBusinesses={saveData.ownedBusinesses || []}
+              rentedCommercial={saveData.rentedCommercial || []}
+              crimeChoice={saveData.crimeChoice || 'UNDECIDED'}
+              civilRegistry={saveData.civilRegistry}
+              supplierUnlocked={Boolean(saveData.supplierUnlocked)}
+              supplierTrust={saveData.supplierTrust ?? 0}
+              supplierErrand={saveData.supplierErrand ?? null}
+              activeSupplierDrop={saveData.activeSupplierDrop ?? null}
+              vehicleHiddenStorage={saveData.vehicleHiddenStorage || {}}
+              darkwebUnlocked={Boolean(saveData.darkwebUnlocked)}
+              darkwebDownloaded={Boolean(saveData.darkwebDownloaded)}
+              darkwebDeliveriesCompleted={saveData.darkwebDeliveriesCompleted ?? 0}
+              darkwebOrders={saveData.darkwebOrders || []}
+              hiredDealers={saveData.hiredDealers || []}
+              onPinWorldCoords={handlePinWorldCoords}
+              onOrderSupplierCart={handleOrderSupplierCart}
+              onDownloadDarkweb={handleDownloadDarkweb}
+              onAcceptDarkwebOrder={handleAcceptDarkwebOrder}
+              onRefreshDarkwebOrders={handleRefreshDarkwebOrders}
+              onHireStreetDealer={handleHireStreetDealer}
+              onOpenCoopModal={() => setIsCoopModalOpen(true)}
+            />
+          </Suspense>
+        )}
+        {isBankModalOpen && (
+          <Suspense fallback={null}>
+            <BankBuilding2D
+              isOpen={isBankModalOpen}
+              initialMode={bankModalMode}
+              allowBankHall={bankAllowHall}
+              onClose={() => setIsBankModalOpen(false)}
+              walletNaira={walletNaira}
+              bankBalanceNaira={bankBalanceNaira}
+              playerName={saveData.playerName || 'Captain'}
+              onUpdateBalances={handleUpdateWalletAndBank}
+            />
+          </Suspense>
+        )}
+        {isLeaderboardOpen && (
+          <Suspense fallback={null}>
+            <LeaderboardModal
+              isOpen={isLeaderboardOpen}
+              onClose={() => setIsLeaderboardOpen(false)}
+              playerName={saveData.playerName || 'Captain'}
+              playerNetWorthNaira={playerNetWorthNaira}
+              playerVehicleName={activeBusPreset.name}
+              playerStreetCred={streetCred}
+              netWorthBreakdown={netWorthBreakdown}
+            />
+          </Suspense>
+        )}
+        {isMapOpen && (
+          <Suspense fallback={null}>
+            <MainMap
+              isOpen={isMapOpen}
+              onClose={() => setIsMapOpen(false)}
+              walletNaira={walletNaira}
+              junctions={gameState.junctions}
+              gasStations={gameState.gasStations}
+              homeTierIndex={saveData.homeTierIndex ?? 0}
+              currentDistanceMeters={gameState.distanceTraveledMeters}
+              isNightTrip={gameState.isNightTrip}
+              worldMinutes={gameState.worldMinutes}
+              ownedGarageIds={saveData.ownedGarageIds || []}
+              garageStoredVehicles={saveData.garageStoredVehicles || {}}
+              supplierErrand={saveData.supplierErrand ?? null}
+              activeSupplierDrop={saveData.activeSupplierDrop ?? null}
+              darkwebOrders={saveData.darkwebOrders || []}
+              onNavigateTo={(loc) => {
+                setIsHome2DOpen(false);
+                handleStartShift(false);
+                addFeedMessage(`📍 GPS Route Locked: ${loc.name} (${loc.district})`);
+              }}
+            />
+          </Suspense>
+        )}
+        {isDealershipOpen && (
+          <Suspense fallback={null}>
+            <Dealership
+              isOpen={isDealershipOpen}
+              onClose={() => setIsDealershipOpen(false)}
+              walletNaira={walletNaira}
+              bankBalanceNaira={bankBalanceNaira}
+              streetCred={streetCred}
+              ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+              initialDealershipId={dealershipModalId}
+              npcPurchases={saveData.npcDealershipPurchases || []}
+              onPurchase={handlePurchaseVehicle}
+            />
+          </Suspense>
+        )}
+      </Suspense>
     );
   }
 
@@ -6796,7 +6878,8 @@ export default function App() {
 
         {/* 3D DRIVING SIMULATOR ACTIVE VIEW (Stays mounted & pauses cleanly behind 2D Bank/Home/Modals!) */}
         {gameState.screen === 'SHIFT_ACTIVE' && (
-          <ThreeDrivingSimulator
+          <Suspense fallback={<DarkChunkFallback label="Starting Lagos 3D Engine..." />}>
+            <ThreeDrivingSimulator
             gameState={gameState}
             setGameState={setGameState}
             onFinishShift={handleFinishShift}
@@ -6942,11 +7025,13 @@ export default function App() {
             discoveredLandmarks={saveData.discoveredLandmarks || []}
             onDiscoverLandmark={handleDiscoverLandmark}
           />
+          </Suspense>
         )}
 
         {/* 2D HOME OVERLAY WHEN ENTERED FROM ACTIVE SHIFT (Preserves Bus State & WebGL Context!) */}
         {isHome2DOpen && gameState.screen === 'SHIFT_ACTIVE' && (
-          <PlayerHome2D
+          <Suspense fallback={<DarkChunkFallback label="Entering Your Room..." />}>
+            <PlayerHome2D
             gameState={{
               ...gameState,
               walletNaira: saveData.walletNaira,
@@ -7033,6 +7118,7 @@ export default function App() {
               setGameState((prev) => ({ ...prev, screen: 'MENU' }));
             }}
           />
+          </Suspense>
         )}
 
         {/* END OF DAY RESULTS & MANDATORY BANK DEPOSIT */}
@@ -7182,171 +7268,187 @@ export default function App() {
       </main>
 
       {/* 2D NIGERIAN BANKING HALL & OUTDOOR POS STAND */}
-      <BankBuilding2D
-        isOpen={isBankModalOpen}
-        initialMode={bankModalMode}
-        allowBankHall={bankAllowHall}
-        onClose={() => setIsBankModalOpen(false)}
-        walletNaira={walletNaira}
-        bankBalanceNaira={bankBalanceNaira}
-        playerName={saveData.playerName || 'Captain'}
-        onUpdateBalances={(newW, newB, msg) => {
-          const bankDiff = Math.round(newB - bankBalanceNaira);
-          if (bankDiff !== 0) {
-            appendFinanceLog({
-              title: bankDiff > 0 ? 'Cash Deposit to Bank' : 'POS / Bank Withdrawal',
-              amount: Math.abs(bankDiff),
-              kind: bankDiff > 0 ? 'CREDIT' : 'DEBIT',
-              category: 'BANK',
-            });
-          }
-          handleUpdateWalletAndBank(newW, newB, msg);
-        }}
-      />
+      {isBankModalOpen && (
+        <Suspense fallback={null}>
+          <BankBuilding2D
+            isOpen={isBankModalOpen}
+            initialMode={bankModalMode}
+            allowBankHall={bankAllowHall}
+            onClose={() => setIsBankModalOpen(false)}
+            walletNaira={walletNaira}
+            bankBalanceNaira={bankBalanceNaira}
+            playerName={saveData.playerName || 'Captain'}
+            onUpdateBalances={(newW, newB, msg) => {
+              const bankDiff = Math.round(newB - bankBalanceNaira);
+              if (bankDiff !== 0) {
+                appendFinanceLog({
+                  title: bankDiff > 0 ? 'Cash Deposit to Bank' : 'POS / Bank Withdrawal',
+                  amount: Math.abs(bankDiff),
+                  kind: bankDiff > 0 ? 'CREDIT' : 'DEBIT',
+                  category: 'BANK',
+                });
+              }
+              handleUpdateWalletAndBank(newW, newB, msg);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* DRIVER SMARTPHONE MODAL */}
-      <PhoneModal
-        isOpen={isPhoneOpen}
-        onClose={() => setIsPhoneOpen(false)}
-        gameState={gameState}
-        setGameState={setGameState}
-        addFeedMessage={addFeedMessage}
-        onUpdateBalances={handleUpdateWalletAndBank}
-        onPayMonthlyBill={handlePayMonthlyBill}
-        onMarkSolarNepaPaid={handleMarkSolarNepaPaid}
-        onAppendFinanceLog={appendFinanceLog}
-        onPeerTip={handlePeerTipFromBank}
-        playerName={saveData.playerName || 'Captain'}
-        selectedBusId={saveData.selectedBusId || 'KEKE_NAPEP'}
-        busColorHex={saveData.busColorHex || '#facc15'}
-        currentPlaceName={
-          useDanfoStore.getState().currentStreetName ||
-          gameState.junctions[gameState.activeJunctionIndex]?.name ||
-          'Lagos Expressway'
-        }
-        danfoLoanState={danfoLoanState}
-        onAcceptDanfoOffer={handleAcceptFriendDanfoOffer}
-        onPayDanfoWeekly={handlePayDanfoWeeklyInstallment}
-        currentDistanceMeters={useDanfoStore.getState().distanceTraveledMeters || gameState.distanceTraveledMeters}
-        onRequestTow={handleRequestTow}
-        onStartShift={() => {
-          setIsPhoneOpen(false);
-          handleStartShift(false);
-        }}
-        onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
-        ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
-        isUberRegistered={Boolean(saveData.isUberRegistered)}
-        uberTripsCompleted={saveData.uberTripsCompleted ?? 0}
-        uberEarningsTotal={saveData.uberEarningsTotal ?? 0}
-        hiredOutBus={saveData.hiredOutBus ?? null}
-        hiredVehicles={hiredContracts}
-        readMessageIds={saveData.readMessageIds || []}
-        onMarkMessageRead={handleMarkMessageRead}
-        encounteredNpcIds={saveData.encounteredNpcIds || []}
-        npcRapport={saveData.npcRapport || {}}
-        completedNpcTaskIds={saveData.completedNpcTaskIds || []}
-        onChatWithNamedNpc={handleChatWithNamedNpc}
-        onCompleteNamedNpcTask={handleCompleteNamedNpcTask}
-        activeNamedNpcTask={activeNamedNpcTask}
-        onStartNamedNpcTask={(npc) => {
-          const ok = handleStartNamedNpcTask(npc, false);
-          if (ok) {
-            setIsPhoneOpen(false);
-            if (gameState.screen !== 'SHIFT_ACTIVE') {
-              handleStartShift(false);
+      {isPhoneOpen && (
+        <Suspense fallback={null}>
+          <PhoneModal
+            isOpen={isPhoneOpen}
+            onClose={() => setIsPhoneOpen(false)}
+            gameState={gameState}
+            setGameState={setGameState}
+            addFeedMessage={addFeedMessage}
+            onUpdateBalances={handleUpdateWalletAndBank}
+            onPayMonthlyBill={handlePayMonthlyBill}
+            onMarkSolarNepaPaid={handleMarkSolarNepaPaid}
+            onAppendFinanceLog={appendFinanceLog}
+            onPeerTip={handlePeerTipFromBank}
+            playerName={saveData.playerName || 'Captain'}
+            selectedBusId={saveData.selectedBusId || 'KEKE_NAPEP'}
+            busColorHex={saveData.busColorHex || '#facc15'}
+            currentPlaceName={
+              useDanfoStore.getState().currentStreetName ||
+              gameState.junctions[gameState.activeJunctionIndex]?.name ||
+              'Lagos Expressway'
             }
-          }
-          return ok;
-        }}
-        onCancelNamedNpcTask={handleCancelNamedNpcTask}
-        onPinNamedNpc={(npc) => {
-          handlePinNamedNpc(npc);
-          if (gameState.screen !== 'SHIFT_ACTIVE') {
-            handleStartShift(false);
-          }
-        }}
-        onBookOutDriveRide={(stopUid, stopName, fareNaira) => {
-          const ok = handleBookOutDriveRide(stopUid, stopName, fareNaira);
-          if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
-            handleStartShift(false);
-          }
-          return ok;
-        }}
-        onRegisterUber={handleRegisterUber}
-        onHireOutBus={handleHireOutBus}
-        onRecallHiredBus={handleRecallHiredBus}
-        vehicleMaintenance={saveData.vehicleMaintenance || {}}
-        drugInventory={saveData.drugInventory || {}}
-        streetHeat={saveData.streetHeat ?? 0}
-        importOrders={saveData.importOrders || []}
-        bookedHotel={saveData.bookedHotel ?? null}
-        acActive={acActive}
-        onToggleAc={handleToggleAc}
-        onPlaceImportOrder={handlePlaceImportOrder}
-        onBookHotel={handleBookHotel}
-        onEnterBookedHotel={(hotelId) => {
-          setIsPhoneOpen(false);
-          setIsHotel2DOpen(hotelId);
-        }}
-        onBuyDrug={handleBuyDrug}
-        onSellDrug={handleSellDrug}
-        onStartOutDriveJob={(stopUid, stopName, fareNaira, tier) => {
-          const ok = handleStartOutDriveJob(stopUid, stopName, fareNaira, tier);
-          if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
-            handleStartShift(false);
-          }
-          return ok;
-        }}
-        activeOutDriveJob={activeOutDriveJob}
-        ownedBusinesses={saveData.ownedBusinesses || []}
-        rentedCommercial={saveData.rentedCommercial || []}
-        crimeChoice={saveData.crimeChoice || 'UNDECIDED'}
-        civilRegistry={saveData.civilRegistry}
-        supplierUnlocked={Boolean(saveData.supplierUnlocked)}
-        supplierTrust={saveData.supplierTrust ?? 0}
-        supplierErrand={saveData.supplierErrand ?? null}
-        activeSupplierDrop={saveData.activeSupplierDrop ?? null}
-        vehicleHiddenStorage={saveData.vehicleHiddenStorage || {}}
-        darkwebUnlocked={Boolean(saveData.darkwebUnlocked)}
-        darkwebDownloaded={Boolean(saveData.darkwebDownloaded)}
-        darkwebDeliveriesCompleted={saveData.darkwebDeliveriesCompleted ?? 0}
-        darkwebOrders={saveData.darkwebOrders || []}
-        hiredDealers={saveData.hiredDealers || []}
-        onPinWorldCoords={handlePinWorldCoords}
-        onOrderSupplierCart={handleOrderSupplierCart}
-        onDownloadDarkweb={handleDownloadDarkweb}
-        onAcceptDarkwebOrder={handleAcceptDarkwebOrder}
-        onRefreshDarkwebOrders={handleRefreshDarkwebOrders}
-        onHireStreetDealer={handleHireStreetDealer}
-        onOpenCoopModal={() => setIsCoopModalOpen(true)}
-      />
+            danfoLoanState={danfoLoanState}
+            onAcceptDanfoOffer={handleAcceptFriendDanfoOffer}
+            onPayDanfoWeekly={handlePayDanfoWeeklyInstallment}
+            currentDistanceMeters={useDanfoStore.getState().distanceTraveledMeters || gameState.distanceTraveledMeters}
+            onRequestTow={handleRequestTow}
+            onStartShift={() => {
+              setIsPhoneOpen(false);
+              handleStartShift(false);
+            }}
+            onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+            ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+            isUberRegistered={Boolean(saveData.isUberRegistered)}
+            uberTripsCompleted={saveData.uberTripsCompleted ?? 0}
+            uberEarningsTotal={saveData.uberEarningsTotal ?? 0}
+            hiredOutBus={saveData.hiredOutBus ?? null}
+            hiredVehicles={hiredContracts}
+            readMessageIds={saveData.readMessageIds || []}
+            onMarkMessageRead={handleMarkMessageRead}
+            encounteredNpcIds={saveData.encounteredNpcIds || []}
+            npcRapport={saveData.npcRapport || {}}
+            completedNpcTaskIds={saveData.completedNpcTaskIds || []}
+            onChatWithNamedNpc={handleChatWithNamedNpc}
+            onCompleteNamedNpcTask={handleCompleteNamedNpcTask}
+            activeNamedNpcTask={activeNamedNpcTask}
+            onStartNamedNpcTask={(npc) => {
+              const ok = handleStartNamedNpcTask(npc, false);
+              if (ok) {
+                setIsPhoneOpen(false);
+                if (gameState.screen !== 'SHIFT_ACTIVE') {
+                  handleStartShift(false);
+                }
+              }
+              return ok;
+            }}
+            onCancelNamedNpcTask={handleCancelNamedNpcTask}
+            onPinNamedNpc={(npc) => {
+              handlePinNamedNpc(npc);
+              if (gameState.screen !== 'SHIFT_ACTIVE') {
+                handleStartShift(false);
+              }
+            }}
+            onBookOutDriveRide={(stopUid, stopName, fareNaira) => {
+              const ok = handleBookOutDriveRide(stopUid, stopName, fareNaira);
+              if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
+                handleStartShift(false);
+              }
+              return ok;
+            }}
+            onRegisterUber={handleRegisterUber}
+            onHireOutBus={handleHireOutBus}
+            onRecallHiredBus={handleRecallHiredBus}
+            vehicleMaintenance={saveData.vehicleMaintenance || {}}
+            drugInventory={saveData.drugInventory || {}}
+            streetHeat={saveData.streetHeat ?? 0}
+            importOrders={saveData.importOrders || []}
+            bookedHotel={saveData.bookedHotel ?? null}
+            acActive={acActive}
+            onToggleAc={handleToggleAc}
+            onPlaceImportOrder={handlePlaceImportOrder}
+            onBookHotel={handleBookHotel}
+            onEnterBookedHotel={(hotelId) => {
+              setIsPhoneOpen(false);
+              setIsHotel2DOpen(hotelId);
+            }}
+            onBuyDrug={handleBuyDrug}
+            onSellDrug={handleSellDrug}
+            onStartOutDriveJob={(stopUid, stopName, fareNaira, tier) => {
+              const ok = handleStartOutDriveJob(stopUid, stopName, fareNaira, tier);
+              if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
+                handleStartShift(false);
+              }
+              return ok;
+            }}
+            activeOutDriveJob={activeOutDriveJob}
+            ownedBusinesses={saveData.ownedBusinesses || []}
+            rentedCommercial={saveData.rentedCommercial || []}
+            crimeChoice={saveData.crimeChoice || 'UNDECIDED'}
+            civilRegistry={saveData.civilRegistry}
+            supplierUnlocked={Boolean(saveData.supplierUnlocked)}
+            supplierTrust={saveData.supplierTrust ?? 0}
+            supplierErrand={saveData.supplierErrand ?? null}
+            activeSupplierDrop={saveData.activeSupplierDrop ?? null}
+            vehicleHiddenStorage={saveData.vehicleHiddenStorage || {}}
+            darkwebUnlocked={Boolean(saveData.darkwebUnlocked)}
+            darkwebDownloaded={Boolean(saveData.darkwebDownloaded)}
+            darkwebDeliveriesCompleted={saveData.darkwebDeliveriesCompleted ?? 0}
+            darkwebOrders={saveData.darkwebOrders || []}
+            hiredDealers={saveData.hiredDealers || []}
+            onPinWorldCoords={handlePinWorldCoords}
+            onOrderSupplierCart={handleOrderSupplierCart}
+            onDownloadDarkweb={handleDownloadDarkweb}
+            onAcceptDarkwebOrder={handleAcceptDarkwebOrder}
+            onRefreshDarkwebOrders={handleRefreshDarkwebOrders}
+            onHireStreetDealer={handleHireStreetDealer}
+            onOpenCoopModal={() => setIsCoopModalOpen(true)}
+          />
+        </Suspense>
+      )}
 
       {/* LAGOS RICH LIST LEADERBOARD */}
-      <LeaderboardModal
-        isOpen={isLeaderboardOpen}
-        onClose={() => setIsLeaderboardOpen(false)}
-        playerName={saveData.playerName || 'Captain'}
-        playerNetWorthNaira={playerNetWorthNaira}
-        playerVehicleName={activeBusPreset.name}
-        playerStreetCred={streetCred}
-        netWorthBreakdown={netWorthBreakdown}
-      />
+      {isLeaderboardOpen && (
+        <Suspense fallback={null}>
+          <LeaderboardModal
+            isOpen={isLeaderboardOpen}
+            onClose={() => setIsLeaderboardOpen(false)}
+            playerName={saveData.playerName || 'Captain'}
+            playerNetWorthNaira={playerNetWorthNaira}
+            playerVehicleName={activeBusPreset.name}
+            playerStreetCred={streetCred}
+            netWorthBreakdown={netWorthBreakdown}
+          />
+        </Suspense>
+      )}
 
       {/* ₦200,000 BANK BALANCE MILESTONE INCOMING GSM CALL */}
-      <IncomingCallModal
-        isOpen={showIncoming200kCall}
-        playerName={saveData.playerName || 'Captain'}
-        totalCashNaira={bankBalanceNaira}
-        onAnswerCall={() => {
-          setShowIncoming200kCall(false);
-          unlockDanfoOfferAndMessage(true);
-        }}
-        onDismissLater={() => {
-          setShowIncoming200kCall(false);
-          setDismissed200kCallThisSession(true);
-          unlockDanfoOfferAndMessage(false);
-        }}
-      />
+      {showIncoming200kCall && (
+        <Suspense fallback={null}>
+          <IncomingCallModal
+            isOpen={showIncoming200kCall}
+            playerName={saveData.playerName || 'Captain'}
+            totalCashNaira={bankBalanceNaira}
+            onAnswerCall={() => {
+              setShowIncoming200kCall(false);
+              unlockDanfoOfferAndMessage(true);
+            }}
+            onDismissLater={() => {
+              setShowIncoming200kCall(false);
+              setDismissed200kCallThisSession(true);
+              unlockDanfoOfferAndMessage(false);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* BROTHER CHINEDU FRIEND DANFO OFFER MODAL */}
       {showDanfoOfferModal && !isHome2DOpen && !saveData.danfoDealAccepted && (
@@ -7413,16 +7515,20 @@ export default function App() {
       )}
 
       {/* DRIVER INVENTORY MODAL */}
-      <InventoryModal
-        isOpen={isInventoryOpen}
-        onClose={() => setIsInventoryOpen(false)}
-        gameState={gameState}
-        setGameState={setGameState}
-        onUpdateSave={updateSave}
-        addFeedMessage={addFeedMessage}
-        onPourJerrycan={handlePourJerrycanFromInventory}
-        hiddenStorage={(saveData.vehicleHiddenStorage || {})[saveData.selectedBusId || gameState.bus.id] || {}}
-      />
+      {isInventoryOpen && (
+        <Suspense fallback={null}>
+          <InventoryModal
+            isOpen={isInventoryOpen}
+            onClose={() => setIsInventoryOpen(false)}
+            gameState={gameState}
+            setGameState={setGameState}
+            onUpdateSave={updateSave}
+            addFeedMessage={addFeedMessage}
+            onPourJerrycan={handlePourJerrycanFromInventory}
+            hiddenStorage={(saveData.vehicleHiddenStorage || {})[saveData.selectedBusId || gameState.bus.id] || {}}
+          />
+        </Suspense>
+      )}
 
       {/* CONDUCTOR HIRING MODAL */}
       {isConductorModalOpen && (
@@ -7497,41 +7603,49 @@ export default function App() {
 
 
       {/* CITY MAP */}
-      <MainMap
-        isOpen={isMapOpen}
-        onClose={() => setIsMapOpen(false)}
-        walletNaira={walletNaira}
-        junctions={gameState.junctions}
-        gasStations={gameState.gasStations}
-        homeTierIndex={saveData.homeTierIndex ?? 0}
-        currentDistanceMeters={gameState.distanceTraveledMeters}
-        isNightTrip={gameState.isNightTrip}
-        worldMinutes={gameState.worldMinutes}
-        ownedGarageIds={saveData.ownedGarageIds || []}
-        garageStoredVehicles={saveData.garageStoredVehicles || {}}
-        supplierErrand={saveData.supplierErrand ?? null}
-        activeSupplierDrop={saveData.activeSupplierDrop ?? null}
-        darkwebOrders={saveData.darkwebOrders || []}
-        onNavigateTo={(loc) => {
-          setIsHome2DOpen(false);
-          if (gameState.screen !== 'SHIFT_ACTIVE') {
-            handleStartShift(false);
-          }
-          addFeedMessage(`📍 GPS Route Locked: ${loc.name} (${loc.district})`);
-        }}
-      />
+      {isMapOpen && (
+        <Suspense fallback={null}>
+          <MainMap
+            isOpen={isMapOpen}
+            onClose={() => setIsMapOpen(false)}
+            walletNaira={walletNaira}
+            junctions={gameState.junctions}
+            gasStations={gameState.gasStations}
+            homeTierIndex={saveData.homeTierIndex ?? 0}
+            currentDistanceMeters={gameState.distanceTraveledMeters}
+            isNightTrip={gameState.isNightTrip}
+            worldMinutes={gameState.worldMinutes}
+            ownedGarageIds={saveData.ownedGarageIds || []}
+            garageStoredVehicles={saveData.garageStoredVehicles || {}}
+            supplierErrand={saveData.supplierErrand ?? null}
+            activeSupplierDrop={saveData.activeSupplierDrop ?? null}
+            darkwebOrders={saveData.darkwebOrders || []}
+            onNavigateTo={(loc) => {
+              setIsHome2DOpen(false);
+              if (gameState.screen !== 'SHIFT_ACTIVE') {
+                handleStartShift(false);
+              }
+              addFeedMessage(`📍 GPS Route Locked: ${loc.name} (${loc.district})`);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <Dealership
-        isOpen={isDealershipOpen}
-        onClose={() => setIsDealershipOpen(false)}
-        walletNaira={walletNaira}
-        bankBalanceNaira={bankBalanceNaira}
-        streetCred={streetCred}
-        ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
-        initialDealershipId={dealershipModalId}
-        npcPurchases={saveData.npcDealershipPurchases || []}
-        onPurchase={handlePurchaseVehicle}
-      />
+      {isDealershipOpen && (
+        <Suspense fallback={null}>
+          <Dealership
+            isOpen={isDealershipOpen}
+            onClose={() => setIsDealershipOpen(false)}
+            walletNaira={walletNaira}
+            bankBalanceNaira={bankBalanceNaira}
+            streetCred={streetCred}
+            ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+            initialDealershipId={dealershipModalId}
+            npcPurchases={saveData.npcDealershipPurchases || []}
+            onPurchase={handlePurchaseVehicle}
+          />
+        </Suspense>
+      )}
 
       {/* KOLO POT */}
       {isKoloOpen && (
@@ -7546,23 +7660,25 @@ export default function App() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <KoloSystem
-              walletNaira={walletNaira}
-              hasKolo={saveData.hasKolo}
-              koloBalanceNaira={saveData.koloBalanceNaira}
-              onBuyKolo={() => updateSave({ hasKolo: true, walletNaira: walletNaira - 500 })}
-              onDeposit={(amount) =>
-                updateSave({ koloBalanceNaira: saveData.koloBalanceNaira + amount, walletNaira: walletNaira - amount })
-              }
-              onBreakKolo={() => {
-                const collected = saveData.koloBalanceNaira;
-                updateSave({ hasKolo: false, koloBalanceNaira: 0, walletNaira: walletNaira + collected });
-                addFeedMessage(
-                  `🔨 KOLO SMASHED! Collected ₦${collected.toLocaleString()}. Buy a new one from the market.`
-                );
-                setIsKoloOpen(false);
-              }}
-            />
+            <Suspense fallback={null}>
+              <KoloSystem
+                walletNaira={walletNaira}
+                hasKolo={saveData.hasKolo}
+                koloBalanceNaira={saveData.koloBalanceNaira}
+                onBuyKolo={() => updateSave({ hasKolo: true, walletNaira: walletNaira - 500 })}
+                onDeposit={(amount) =>
+                  updateSave({ koloBalanceNaira: saveData.koloBalanceNaira + amount, walletNaira: walletNaira - amount })
+                }
+                onBreakKolo={() => {
+                  const collected = saveData.koloBalanceNaira;
+                  updateSave({ hasKolo: false, koloBalanceNaira: 0, walletNaira: walletNaira + collected });
+                  addFeedMessage(
+                    `🔨 KOLO SMASHED! Collected ₦${collected.toLocaleString()}. Buy a new one from the market.`
+                  );
+                  setIsKoloOpen(false);
+                }}
+              />
+            </Suspense>
           </div>
         </div>
       )}
@@ -7580,21 +7696,23 @@ export default function App() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <AjoApp
-              walletNaira={walletNaira}
-              ajoBalanceNaira={saveData.ajoContributionsNaira}
-              onContribute={(amount) =>
-                updateSave({
-                  ajoContributionsNaira: saveData.ajoContributionsNaira + amount,
-                  walletNaira: walletNaira - amount,
-                })
-              }
-              onCollect={(amount) => {
-                updateSave({ ajoContributionsNaira: 0, walletNaira: walletNaira + amount });
-                addFeedMessage(`💰 AJO COLLECTED: ₦${amount.toLocaleString()} received from your savings circle!`);
-                setIsAjoOpen(false);
-              }}
-            />
+            <Suspense fallback={null}>
+              <AjoApp
+                walletNaira={walletNaira}
+                ajoBalanceNaira={saveData.ajoContributionsNaira}
+                onContribute={(amount) =>
+                  updateSave({
+                    ajoContributionsNaira: saveData.ajoContributionsNaira + amount,
+                    walletNaira: walletNaira - amount,
+                  })
+                }
+                onCollect={(amount) => {
+                  updateSave({ ajoContributionsNaira: 0, walletNaira: walletNaira + amount });
+                  addFeedMessage(`💰 AJO COLLECTED: ₦${amount.toLocaleString()} received from your savings circle!`);
+                  setIsAjoOpen(false);
+                }}
+              />
+            </Suspense>
           </div>
         </div>
       )}
@@ -7602,67 +7720,75 @@ export default function App() {
       {showPwaModal && (
         <div className="fixed inset-0 z-[100] bg-stone-950/94 flex items-center justify-center p-4 overflow-y-auto">
           <div className="w-full max-w-2xl">
-            <PwaInstallBanner forceShow={true} onClose={() => setShowPwaModal(false)} />
+            <Suspense fallback={null}>
+              <PwaInstallBanner forceShow={true} onClose={() => setShowPwaModal(false)} />
+            </Suspense>
           </div>
         </div>
       )}
 
       {/* 2D HOTEL SHORT-LET INTERIOR (When entered from Phone Short-Let App) */}
       {isHotel2DOpen && (
-        <HotelShortLet2D
-          isOpen={true}
-          hotelId={isHotel2DOpen}
-          gameState={{
-            ...gameState,
-            walletNaira: saveData.walletNaira,
-            bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
-            streetCred: saveData.streetCred,
-          }}
-          bookedHotel={saveData.bookedHotel ?? null}
-          playerGender={saveData.playerGender || 'MALE'}
-          equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
-          onBookHotel={handleBookHotel}
-          onUpdateFloor={handleUpdateHotelFloor}
-          onCheckOut={handleCheckOutHotel}
-          onAdvanceTime={handleAdvanceWorldTime}
-          onUpdateNeeds={handleUpdateNeeds}
-          onSpendCash={(amount, reason) => {
-            if (walletNaira < amount) {
-              addFeedMessage(`⚠️ Need ₦${amount.toLocaleString()} cash for ${reason}!`);
-              return false;
-            }
-            const nextW = walletNaira - amount;
-            updateSave({ walletNaira: nextW });
-            setGameState((prev) => ({ ...prev, walletNaira: nextW }));
-            return true;
-          }}
-          onOpenPhone={() => {
-            setIsHotel2DOpen(null);
-            setIsPhoneOpen(true);
-          }}
-          onOpenMap={() => {
-            setIsHotel2DOpen(null);
-            setIsMapOpen(true);
-          }}
-          onExitToStreet={() => {
-            setIsHotel2DOpen(null);
-            if (gameState.screen !== 'SHIFT_ACTIVE') {
-              handleStartShift(false);
-            }
-          }}
-          addFeedMessage={addFeedMessage}
-        />
+        <Suspense fallback={<DarkChunkFallback label="Checking Into Hotel..." />}>
+          <HotelShortLet2D
+            isOpen={true}
+            hotelId={isHotel2DOpen}
+            gameState={{
+              ...gameState,
+              walletNaira: saveData.walletNaira,
+              bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
+              streetCred: saveData.streetCred,
+            }}
+            bookedHotel={saveData.bookedHotel ?? null}
+            playerGender={saveData.playerGender || 'MALE'}
+            equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
+            onBookHotel={handleBookHotel}
+            onUpdateFloor={handleUpdateHotelFloor}
+            onCheckOut={handleCheckOutHotel}
+            onAdvanceTime={handleAdvanceWorldTime}
+            onUpdateNeeds={handleUpdateNeeds}
+            onSpendCash={(amount, reason) => {
+              if (walletNaira < amount) {
+                addFeedMessage(`⚠️ Need ₦${amount.toLocaleString()} cash for ${reason}!`);
+                return false;
+              }
+              const nextW = walletNaira - amount;
+              updateSave({ walletNaira: nextW });
+              setGameState((prev) => ({ ...prev, walletNaira: nextW }));
+              return true;
+            }}
+            onOpenPhone={() => {
+              setIsHotel2DOpen(null);
+              setIsPhoneOpen(true);
+            }}
+            onOpenMap={() => {
+              setIsHotel2DOpen(null);
+              setIsMapOpen(true);
+            }}
+            onExitToStreet={() => {
+              setIsHotel2DOpen(null);
+              if (gameState.screen !== 'SHIFT_ACTIVE') {
+                handleStartShift(false);
+              }
+            }}
+            addFeedMessage={addFeedMessage}
+          />
+        </Suspense>
       )}
 
       {/* DRIVER & CONDUCTOR CO-OP MATCH MODAL */}
-      <CoopMatchModal
-        isOpen={isCoopModalOpen}
-        onClose={() => setIsCoopModalOpen(false)}
-        playerName={saveData.playerName || 'Captain'}
-        selectedBusId={selectedBusId || 'RUSTIC_VAN'}
-        colorHex={saveData.busColorHex || '#facc15'}
-        onLaunchCoopShift={handleLaunchCoopShift}
-      />
+      {isCoopModalOpen && (
+        <Suspense fallback={null}>
+          <CoopMatchModal
+            isOpen={isCoopModalOpen}
+            onClose={() => setIsCoopModalOpen(false)}
+            playerName={saveData.playerName || 'Captain'}
+            selectedBusId={selectedBusId || 'RUSTIC_VAN'}
+            colorHex={saveData.busColorHex || '#facc15'}
+            onLaunchCoopShift={handleLaunchCoopShift}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -78,6 +78,24 @@
           }).catch(function() {});
         } catch (e) {}
       }
+      function showLagosBootFailure(msg) {
+        try {
+          if (window.__lagosBooted) return;
+          var root = document.getElementById('root');
+          var splash = document.getElementById('lagos-boot-splash');
+          if (root && (root.childElementCount === 0 || splash)) {
+            var safeMsg = String(msg || 'Initialization error').replace(/[<>&]/g, function(ch) {
+              return ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : '&amp;';
+            });
+            root.innerHTML = '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#0c0a09;color:#f5f5f4;font-family:sans-serif;text-align:center"><h2 style="color:#facc15;margin-bottom:8px">Lagos Express failed to start</h2><p style="color:#a8a29e;font-size:14px;max-width:420px;margin-bottom:16px">' + safeMsg + '</p><button onclick="lagosHardResetAndReload()" style="padding:10px 18px;border:none;border-radius:10px;background:#facc15;color:#0c0a09;font-weight:700;cursor:pointer">Reload App</button></div>';
+          }
+        } catch (err) {}
+      }
+      window.__lagosBootWatchdog = setTimeout(function() {
+        if (!window.__lagosBooted && document.getElementById('lagos-boot-splash')) {
+          showLagosBootFailure('Startup took longer than expected on this device. Tap Reload App to retry.');
+        }
+      }, 15000);
       window.addEventListener('error', function(e) {
         var msg = String((e && e.error && e.error.message) || (e && e.message) || '');
         console.error('Lagos Express Runtime Error:', (e && e.error) || msg);
@@ -94,10 +112,7 @@
             }
           } catch (err) {}
         }
-        var root = document.getElementById('root');
-        if (root && root.childElementCount === 0) {
-          root.innerHTML = '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#0c0a09;color:#f5f5f4;font-family:sans-serif;text-align:center"><h2 style="color:#facc15;margin-bottom:8px">Lagos Express failed to start</h2><p style="color:#a8a29e;font-size:14px;max-width:420px;margin-bottom:16px">' + (msg || 'Initialization error') + '</p><button onclick="lagosHardResetAndReload()" style="padding:10px 18px;border:none;border-radius:10px;background:#facc15;color:#0c0a09;font-weight:700;cursor:pointer">Reload App</button></div>';
-        }
+        showLagosBootFailure(msg || 'Initialization error');
       });
       window.addEventListener('unhandledrejection', function(e) {
         var reasonMsg = String((e && e.reason && e.reason.message) || (e && e.reason) || '');
@@ -111,15 +126,17 @@
             if (!sessionStorage.getItem('lagos_chunk_reload_once')) {
               sessionStorage.setItem('lagos_chunk_reload_once', '1');
               lagosHardResetAndReload();
+              return;
             }
           } catch (err) {}
         }
+        showLagosBootFailure(reasonMsg || 'Startup module rejected');
       });
     </script>
 </head>
   <body class="bg-stone-950 text-stone-100 antialiased overflow-hidden select-none" style="background-color:#09090b;color:#f5f5f4;">
     <div id="root">
-      <div style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at center,#18181b 0%,#09090b 75%);color:#f5f5f4;font-family:system-ui,-apple-system,sans-serif;z-index:9999;">
+      <div id="lagos-boot-splash" style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at center,#18181b 0%,#09090b 75%);color:#f5f5f4;font-family:system-ui,-apple-system,sans-serif;z-index:9999;">
         <div style="width:58px;height:58px;border-radius:16px;background:linear-gradient(135deg,#facc15,#f97316);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:24px;color:#09090b;box-shadow:0 12px 35px rgba(250,204,21,0.28);animation:lagosBootPulse 1.4s ease-in-out infinite;">LE</div>
         <div style="margin-top:16px;font-size:20px;font-weight:900;letter-spacing:0.14em;color:#facc15;">LAGOS EXPRESS</div>
         <div style="margin-top:6px;font-size:11px;font-weight:700;letter-spacing:0.2em;color:#a1a1aa;text-transform:uppercase;">Starting Corridor Engine...</div>

@@ -116,4 +116,9 @@ if (rootElement) {
       <App />
     </ErrorBoundary>
   );
+  const w = window as unknown as { __lagosBooted?: boolean; __lagosBootWatchdog?: ReturnType<typeof setTimeout> };
+  w.__lagosBooted = true;
+  if (w.__lagosBootWatchdog) {
+    clearTimeout(w.__lagosBootWatchdog);
+  }
 }

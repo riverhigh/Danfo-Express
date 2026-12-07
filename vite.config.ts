@@ -87,6 +87,31 @@ export default defineConfig(() => {
     },
     build: {
       chunkSizeWarningLimit: 5000,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return;
+            if (id.includes('/react-dom/') || id.includes('/react/') || id.includes('/scheduler/')) {
+              return 'react-vendor';
+            }
+            if (id.includes('/three/')) {
+              return 'three-vendor';
+            }
+            if (id.includes('/lucide-react/')) {
+              return 'icons-vendor';
+            }
+            if (id.includes('/socket.io-client/') || id.includes('/engine.io-client/')) {
+              return 'socket-vendor';
+            }
+            if (id.includes('/howler/')) {
+              return 'audio-vendor';
+            }
+            if (id.includes('/zustand/') || id.includes('/nipplejs/') || id.includes('/motion/')) {
+              return 'ui-vendor';
+            }
+          },
+        },
+      },
     },
     server: {
       host: '0.0.0.0',
