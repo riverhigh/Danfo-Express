@@ -8441,13 +8441,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Parked outside 3D Palm Wine Lounge or Club Muilox VIP Prompt */}
+          {/* Parked outside 3D Palm Wine Lounge, Club Muilox VIP, or Lufaso Park Hangout */}
           {parkedLounge && !isSteppedDown && (() => {
             const isMuilox = parkedLounge.name.toLowerCase().includes('muilox');
+            const isLufaso = parkedLounge.id === 'lounge-lufaso-park' || parkedLounge.name.toLowerCase().includes('lufaso');
             return (
               <div
                 className={`w-full pointer-events-auto bg-stone-950/95 border rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2 ${
-                  isMuilox ? 'border-fuchsia-400' : 'border-amber-400'
+                  isMuilox ? 'border-fuchsia-400' : isLufaso ? 'border-emerald-400' : 'border-amber-400'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -8455,21 +8456,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     className={`w-8 h-8 rounded-xl border flex items-center justify-center text-lg shrink-0 ${
                       isMuilox
                         ? 'bg-fuchsia-500/20 border-fuchsia-400/40'
+                        : isLufaso
+                        ? 'bg-emerald-500/20 border-emerald-400/40'
                         : 'bg-amber-500/20 border-amber-400/40'
                     }`}
                   >
-                    {isMuilox ? '🪩' : '🌴'}
+                    {isMuilox ? '🪩' : isLufaso ? '🐊' : '🌴'}
                   </div>
                   <div className="min-w-0">
                     <div
                       className={`text-[9px] font-mono font-black uppercase tracking-wide truncate ${
-                        isMuilox ? 'text-fuchsia-300' : 'text-amber-400'
+                        isMuilox ? 'text-fuchsia-300' : isLufaso ? 'text-emerald-300' : 'text-amber-400'
                       }`}
                     >
-                      {isMuilox ? '🪩' : '🌴'} {parkedLounge.name} ({isMuilox ? 'Lekki Toll Gate · Island' : `${LOUNGE_LOCATION_METERS}m`})
+                      {isMuilox ? '🪩' : isLufaso ? '🐊🌿' : '🌴'} {parkedLounge.name} ({isMuilox ? 'Lekki Toll Gate · Island' : isLufaso ? 'Sangotedo · 10,450m' : `${LOUNGE_LOCATION_METERS}m`})
                     </div>
                     <div className="text-[11px] text-white font-bold truncate">
-                      {isMuilox ? 'VIP Nightclub, Bottles & Afrobeats Lounge' : 'Cold Palm Wine, Beer & Chill Lounge'}
+                      {isMuilox
+                        ? 'VIP Nightclub, Bottles & Afrobeats Lounge'
+                        : isLufaso
+                        ? 'Crocodiles, Monkeys, Horses & Lakefront Gazebos'
+                        : 'Cold Palm Wine, Beer & Chill Lounge'}
                     </div>
                   </div>
                 </div>
@@ -8480,15 +8487,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       setIsLoungeOpen(true);
                     }}
                     className={`px-2.5 py-1.5 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer ${
-                      isMuilox ? 'bg-fuchsia-400 hover:bg-fuchsia-300' : 'bg-amber-400 hover:bg-amber-300'
+                      isMuilox ? 'bg-fuchsia-400 hover:bg-fuchsia-300' : isLufaso ? 'bg-emerald-400 hover:bg-emerald-300' : 'bg-amber-400 hover:bg-amber-300'
                     }`}
                   >
-                    <span>{isMuilox ? '🪩 ENTER' : '🍺 CHILL'}</span>
+                    <span>{isMuilox ? '🪩 ENTER' : isLufaso ? '🌿 HANGOUT' : '🍺 CHILL'}</span>
                   </button>
                   <button
                     onClick={toggleStepDown}
                     className={`px-2.5 py-1.5 bg-stone-800 hover:bg-stone-700 active:scale-95 border font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer ${
-                      isMuilox ? 'text-fuchsia-300 border-fuchsia-400/40' : 'text-amber-300 border-amber-400/40'
+                      isMuilox ? 'text-fuchsia-300 border-fuchsia-400/40' : isLufaso ? 'text-emerald-300 border-emerald-400/40' : 'text-amber-300 border-amber-400/40'
                     }`}
                   >
                     <span>🚶 WALK</span>
@@ -8844,6 +8851,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           )}
           {walkInteractTarget.type === 'LOUNGE' && (() => {
             const isMuilox = (walkInteractTarget.name || '').toLowerCase().includes('muilox');
+            const isLufaso = (walkInteractTarget.name || '').toLowerCase().includes('lufaso');
             return (
               <button
                 onClick={() => {
@@ -8853,10 +8861,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 className={`px-6 py-3 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl border-2 flex items-center gap-2.5 tracking-wide cursor-pointer ${
                   isMuilox
                     ? 'bg-gradient-to-r from-fuchsia-500 via-purple-400 to-amber-400 hover:from-fuchsia-400 hover:to-amber-300 shadow-[0_8px_30px_rgba(217,70,239,0.75)] border-fuchsia-100'
+                    : isLufaso
+                    ? 'bg-gradient-to-r from-emerald-500 via-green-400 to-lime-400 hover:from-emerald-400 hover:to-lime-300 shadow-[0_8px_30px_rgba(16,185,129,0.75)] border-emerald-100'
                     : 'bg-gradient-to-r from-amber-500 via-orange-500 to-amber-400 hover:from-amber-400 hover:to-yellow-300 shadow-[0_8px_30px_rgba(245,158,11,0.7)] border-amber-100'
                 }`}
               >
-                <span>{isMuilox ? '🪩 ENTER CLUB MUILOX VIP' : '🌴 HANG OUT · PALM WINE & BEER LOUNGE'}</span>
+                <span>
+                  {isMuilox
+                    ? '🪩 ENTER CLUB MUILOX VIP'
+                    : isLufaso
+                    ? '🐊🌿 LUFASO PARK HANGOUT & REFRESHMENTS'
+                    : '🌴 HANG OUT · PALM WINE & BEER LOUNGE'}
+                </span>
                 <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
               </button>
             );
@@ -9899,21 +9915,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   >
                     <Car className="w-3.5 h-3.5" />
                     <span className="text-[7px] font-bold leading-none mt-0.5">{isKekeRide ? 'Keke' : 'Bus'}</span>
-                  </button>
-
-                  {/* Boutique Wardrobe */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWalkCameraMode('THIRD_PERSON');
-                      walkCameraModeRef.current = 'THIRD_PERSON';
-                      setIsBoutiqueOpen(true);
-                    }}
-                    className="w-8 h-8 rounded-xl text-emerald-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
-                    title="Open Wardrobe & Outfits"
-                  >
-                    <Shirt className="w-3.5 h-3.5" />
-                    <span className="text-[7px] font-bold leading-none mt-0.5">Drip</span>
                   </button>
 
                   {/* Door & Boot Toggles (for Buses/Cars) */}

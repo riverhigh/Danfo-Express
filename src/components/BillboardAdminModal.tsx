@@ -56,7 +56,7 @@ function resizeImageFileToDataUrl(file: File): Promise<string> {
       img.onerror = () => reject(new Error('Unsupported image format.'));
       img.onload = () => {
         const maxW = 1024;
-        const maxH = 512;
+        const maxH = 768;
         const ratio = Math.min(1, maxW / Math.max(1, img.width), maxH / Math.max(1, img.height));
         const w = Math.max(64, Math.round(img.width * ratio));
         const h = Math.max(64, Math.round(img.height * ratio));
@@ -434,7 +434,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
             <div className="sm:col-span-8 space-y-3 bg-stone-950 border border-stone-800 rounded-2xl p-3">
               {/* Live LED Board Preview */}
               <div
-                className="relative h-32 rounded-xl overflow-hidden flex flex-col justify-between p-3 border-2 shadow-inner"
+                className="relative h-48 rounded-xl overflow-hidden flex flex-col justify-between p-2 border-2 shadow-inner"
                 style={{
                   background: `linear-gradient(135deg, ${currentAd.bgColor || '#1e1b4b'}, #09090b)`,
                   borderColor: currentAd.accentColor || '#facc15',
@@ -445,19 +445,21 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                 }}
               >
                 {currentAd.imageUrl ? (
-                  <>
-                    <img
-                      src={currentResolvedImage}
-                      alt={currentAd.brandName}
-                      onError={() => {
-                        if (!previewUseProxy) {
-                          setPreviewUseProxy(true);
-                        }
-                      }}
-                      className="absolute inset-0 w-full h-full object-cover"
-                    />
+                  <div className="flex flex-col w-full h-full gap-1.5">
+                    <div className="relative flex-1 min-h-0 flex items-center justify-center rounded-lg overflow-hidden bg-black/40">
+                      <img
+                        src={currentResolvedImage}
+                        alt={currentAd.brandName}
+                        onError={() => {
+                          if (!previewUseProxy) {
+                            setPreviewUseProxy(true);
+                          }
+                        }}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
                     {currentAd.brandName?.trim() && (
-                      <div className="relative z-10 mt-auto bg-stone-950/80 px-2.5 py-1 rounded-lg border border-white/10">
+                      <div className="shrink-0 bg-stone-950/90 px-2.5 py-1 rounded-lg border border-white/10">
                         <div
                           className="text-xs font-black font-['Bungee'] truncate"
                           style={{ color: currentAd.accentColor || '#facc15' }}
@@ -466,7 +468,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                         </div>
                       </div>
                     )}
-                  </>
+                  </div>
                 ) : (
                   <>
                     <span

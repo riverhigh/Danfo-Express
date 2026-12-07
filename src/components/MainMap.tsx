@@ -293,7 +293,7 @@ export const MainMap: React.FC<MainMapProps> = ({
     }
     setCamera({
       centerX: playerX + 12,
-      centerZ: Math.max(250, Math.min(9250, playerZ + 380)),
+      centerZ: Math.max(250, Math.min(11450, playerZ + 380)),
       zoom: 0.28,
     });
   }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -560,12 +560,12 @@ export const MainMap: React.FC<MainMapProps> = ({
       }
 
       // 3. Deep Blue Lagos Lagoon (#0B2545) + Atlantic Ocean + Makoko + Expanded Island Peninsula
-      const lagBox = toBox(24, 1980, 520, 9950);
+      const lagBox = toBox(24, 1980, 520, 12000);
       ctx.fillStyle = '#0B2545';
       ctx.fillRect(lagBox.x, lagBox.y, lagBox.w, lagBox.h);
 
       // Southern Lagos Creek / Atlantic Harbour south of Mainland
-      const southSeaBox = toBox(-320, 5440, 520, 9950);
+      const southSeaBox = toBox(-320, 5440, 520, 12000);
       ctx.fillStyle = '#0B2545';
       ctx.fillRect(southSeaBox.x, southSeaBox.y, southSeaBox.w, southSeaBox.h);
 
@@ -605,8 +605,8 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fillRect(mkBox.x, mkBox.y, mkBox.w, mkBox.h);
       ctx.strokeRect(mkBox.x, mkBox.y, mkBox.w, mkBox.h);
 
-      // Lagos Island, Marina, TBS & Victoria Island – Lekki – Ajah Corridor Landmass
-      const islBox = toBox(46, 5480, 190, 9560);
+      // Lagos Island, Marina, TBS & Victoria Island – Lekki – Ajah – Sangotedo – Epe Corridor Landmass
+      const islBox = toBox(46, 5480, 224, 11700);
       ctx.fillStyle = '#182232';
       ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
       ctx.lineWidth = 1.5;
@@ -641,6 +641,17 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.lineWidth = 1.3;
       ctx.fillRect(refBox.x, refBox.y, refBox.w, refBox.h);
       ctx.strokeRect(refBox.x, refBox.y, refBox.w, refBox.h);
+
+      // Lufaso Park Wildlife Reserve & Hangout Sanctuary (Sangotedo, z = 10260..10640)
+      const lufasoBox = toBox(112, 10260, 218, 10640);
+      ctx.fillStyle = 'rgba(22, 163, 74, 0.24)';
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.65)';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(lufasoBox.x, lufasoBox.y, lufasoBox.w, lufasoBox.h);
+      ctx.strokeRect(lufasoBox.x, lufasoBox.y, lufasoBox.w, lufasoBox.h);
+      const lufasoPond = toBox(162, 10310, 204, 10395);
+      ctx.fillStyle = 'rgba(14, 116, 144, 0.48)';
+      ctx.fillRect(lufasoPond.x, lufasoPond.y, lufasoPond.w, lufasoPond.h);
 
       // MMIA Airport Forecourt, Apron & Runway 09/27 (West -X)
       const runwayBox = toBox(-265, 280, -223, 2200);
@@ -774,6 +785,8 @@ export const MainMap: React.FC<MainMapProps> = ({
         { x: 118, z: 6600, text: 'VICTORIA ISLAND' },
         { x: 118, z: 7750, text: 'LEKKI PHASE 1' },
         { x: 118, z: 8950, text: 'CHEVRON / AJAH' },
+        { x: 145, z: 10450, text: 'SANGOTEDO • LUFASO' },
+        { x: 122, z: 11380, text: 'EPE EXPRESSWAY' },
       ];
       ctx.fillStyle = 'rgba(203, 213, 225, 0.28)';
       ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
@@ -972,7 +985,7 @@ export const MainMap: React.FC<MainMapProps> = ({
   const handleRecenter = () => {
     setCamera({
       centerX: playerX + 12,
-      centerZ: Math.max(200, Math.min(9250, playerZ + 220)),
+      centerZ: Math.max(200, Math.min(11450, playerZ + 220)),
       zoom: 0.36,
     });
   };
@@ -1059,7 +1072,7 @@ export const MainMap: React.FC<MainMapProps> = ({
     setCamera((prev) => ({
       ...prev,
       centerX: Math.max(-240, Math.min(280, start.centerX + dx / (prev.zoom * X_ASPECT_BOOST))),
-      centerZ: Math.max(-180, Math.min(9600, start.centerZ + dy / prev.zoom)),
+      centerZ: Math.max(-180, Math.min(11750, start.centerZ + dy / prev.zoom)),
     }));
   };
 

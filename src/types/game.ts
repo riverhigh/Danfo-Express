@@ -130,6 +130,8 @@ export type LagosDestination =
   | 'Chevron Drive / Conservation'
   | 'Chevron Business Hub'
   | 'Ajah Jubilee Bridge Terminal'
+  | 'Sangotedo / Lufaso Park'
+  | 'Epe Expressway Terminal'
   | 'Apapa Wharf & Tin Can Port';
 
 export type WalkCameraMode = 'THIRD_PERSON' | 'ABOVE' | 'EYES';

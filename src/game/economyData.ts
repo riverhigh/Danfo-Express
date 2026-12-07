@@ -537,6 +537,21 @@ export const BANGOTE_REFINERY_LANDMARK = {
   description: '650,000 bpd integrated mega-refinery in Epe with cracking towers, storage tank farms, and Bangote tanker loading bays.',
 } as const;
 
+export const LUFASO_PARK_LANDMARK = {
+  id: 'lufaso-park-sangotedo',
+  name: 'Lufaso Park (Sangotedo)',
+  shortName: 'Lufaso Park',
+  district: 'Sangotedo • Lekki–Epe Expressway',
+  zStart: 10260,
+  zEnd: 10640,
+  parkZ: 10450,
+  parkX: 118,
+  x: 168,
+  z: 10450,
+  description:
+    'Sangotedo lakeside nature park with animated 3D crocodiles, canopy monkeys, rideable 3D horses, and thatched hangout gazebos.',
+} as const;
+
 export interface IslandBeachSpec {
   id: string;
   name: string;

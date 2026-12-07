@@ -552,36 +552,43 @@ export function drawAdSlideOntoCanvas(
 
   const paintImg = (img: HTMLImageElement) => {
     try {
-      ctx.fillStyle = '#09090b';
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, ad.bgColor || '#1e1b4b');
+      grad.addColorStop(1, '#09090b');
+      ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      const pad = Math.max(8, Math.round(Math.min(w, h) * 0.022));
+      const pad = Math.max(10, Math.round(Math.min(w, h) * 0.022));
       const innerW = w - pad * 2;
       const innerH = h - pad * 2;
-      const scale = Math.max(innerW / Math.max(1, img.width), innerH / Math.max(1, img.height));
+      const hasBrand = Boolean(ad.brandName?.trim());
+      const stripH = hasBrand ? Math.max(40, Math.round(h * 0.11)) : 0;
+      const imgAreaH = Math.max(64, innerH - (hasBrand ? stripH + 6 : 0));
+
+      // Contain-fit so custom billboard images are NEVER cropped on tall/wide screens
+      const scale = Math.min(innerW / Math.max(1, img.width), imgAreaH / Math.max(1, img.height));
       const dw = img.width * scale;
       const dh = img.height * scale;
       const dx = pad + (innerW - dw) * 0.5;
-      const dy = pad + (innerH - dh) * 0.5;
+      const dy = pad + (imgAreaH - dh) * 0.5;
 
       ctx.save();
       ctx.beginPath();
-      ctx.rect(pad, pad, innerW, innerH);
+      ctx.rect(pad, pad, innerW, imgAreaH);
       ctx.clip();
       ctx.drawImage(img, dx, dy, dw, dh);
       ctx.restore();
 
-      if (ad.brandName?.trim()) {
-        const stripH = Math.max(36, Math.round(h * 0.12));
-        ctx.fillStyle = 'rgba(9, 9, 11, 0.72)';
+      if (hasBrand) {
+        ctx.fillStyle = 'rgba(9, 9, 11, 0.88)';
         ctx.fillRect(pad, h - pad - stripH, innerW, stripH);
         ctx.fillStyle = ad.accentColor || '#facc15';
-        ctx.font = `900 ${Math.max(16, Math.round(stripH * 0.5))}px "Bungee", sans-serif`;
-        ctx.fillText(ad.brandName, pad + 14, h - pad - Math.round(stripH * 0.32), innerW - 28);
+        ctx.font = `900 ${Math.max(18, Math.round(stripH * 0.54))}px "Bungee", sans-serif`;
+        ctx.fillText(ad.brandName, pad + 16, h - pad - Math.round(stripH * 0.3), innerW - 32);
       }
 
       ctx.strokeStyle = ad.accentColor || '#facc15';
-      ctx.lineWidth = Math.max(8, Math.round(Math.min(w, h) * 0.024));
+      ctx.lineWidth = Math.max(8, Math.round(Math.min(w, h) * 0.022));
       ctx.strokeRect(4, 4, w - 8, h - 8);
 
       onImageDrawn?.();
@@ -626,7 +633,7 @@ export function createBillboardTexture(
   options?: { width?: number; height?: number; badgeText?: string }
 ): THREE.CanvasTexture {
   const w = options?.width ?? 1024;
-  const h = options?.height ?? 512;
+  const h = options?.height ?? 720;
   const badgeText =
     options?.badgeText ??
     (ad.slot === 'TOLL_GATE'

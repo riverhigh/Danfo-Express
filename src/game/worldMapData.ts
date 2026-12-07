@@ -20,6 +20,7 @@ import {
   ISLAND_BEACHES,
   LAGOS_GARAGES,
   LAGOS_HOTELS,
+  LUFASO_PARK_LANDMARK,
   NAHCO_EXPORT_TERMINAL,
 } from './economyData';
 
@@ -293,10 +294,20 @@ export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
     widthMeters: 20,
     points: [
       { x: 88, z: 9415 },
-      { x: 88, z: 9835 },
-      { x: 106, z: 9835 },
-      { x: 106, z: 9785 },
-      { x: 88, z: 9785 },
+      { x: 88, z: 9855 },
+    ],
+  },
+  {
+    id: 'island-sangotedo-epe',
+    name: 'Ajah – Sangotedo (Lufaso Park) – Epe Expressway',
+    kind: 'EXPRESSWAY',
+    widthMeters: 28,
+    points: [
+      { x: 88, z: 9855 },
+      { x: 88, z: 11540 },
+      { x: 106, z: 11540 },
+      { x: 106, z: 11490 },
+      { x: 88, z: 11490 },
     ],
   },
   {
@@ -332,6 +343,12 @@ export function getDistrictForJunction(j: JunctionStop): {
   const z = j.distanceMarkerMeters;
   if (j.uid.includes('airport')) {
     return { district: 'MMIA Airport • Ikeja', areaGroup: 'AIRPORT' };
+  }
+  if (z >= 10950) {
+    return { district: 'Epe • Lekki–Epe Corridor', areaGroup: 'ISLAND' };
+  }
+  if (z >= 9950) {
+    return { district: 'Sangotedo / Lufaso Park • Island', areaGroup: 'ISLAND' };
   }
   if (z >= 8000) {
     return { district: 'Chevron / Ajah • Island', areaGroup: 'ISLAND' };
@@ -631,6 +648,20 @@ export function buildLagosMapPins(params?: {
       landmarkTag: 'BEACH',
     })),
     {
+      id: 'landmark-lufaso-park',
+      name: LUFASO_PARK_LANDMARK.name,
+      shortLabel: LUFASO_PARK_LANDMARK.shortName,
+      district: LUFASO_PARK_LANDMARK.district,
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: LUFASO_PARK_LANDMARK.x,
+      z: LUFASO_PARK_LANDMARK.z,
+      icon: '🐊',
+      description: LUFASO_PARK_LANDMARK.description,
+      priority: 92,
+      landmarkTag: 'PARK_RESERVE',
+    },
+    {
       id: 'landmark-housing-agency',
       name: HOUSING_AGENCY_LOCATION.name,
       shortLabel: 'Eko Homes Agency',
@@ -856,16 +887,30 @@ export function buildLagosMapPins(params?: {
     },
     {
       id: 'landmark-epe-bridge-terminus',
-      name: 'Ajah–Epe Overpass & Epe Expressway Gate',
-      shortLabel: 'Epe Bridge Terminus',
-      district: 'Epe / Sangotedo Corridor • Island',
+      name: 'Ajah–Epe Overpass Bridge',
+      shortLabel: 'Ajah–Epe Bridge',
+      district: 'Ajah / Sangotedo Link • Island',
       areaGroup: 'ISLAND',
       category: 'LANDMARK',
       x: 88,
-      z: 9810,
+      z: 9650,
       icon: '🌉',
-      description: 'Elevated Ajah–Epe bridge leading toward Sangotedo & Epe with high-level return turnaround.',
+      description: 'Elevated Ajah–Epe overpass bridge descending directly onto the Sangotedo & Epe Expressway.',
       priority: 83,
+      landmarkTag: 'EPE',
+    },
+    {
+      id: 'landmark-epe-express-terminus',
+      name: 'Epe Expressway Gateway & U-Turn Terminus',
+      shortLabel: 'Epe Terminus',
+      district: 'Epe • Lekki–Epe Expressway',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 88,
+      z: 11520,
+      icon: '🏁',
+      description: 'Southern terminus in Epe past Sangotedo & Lufaso Park with full highway return loop toward Ajah & Lekki.',
+      priority: 89,
       landmarkTag: 'EPE',
     },
     {
@@ -1164,7 +1209,7 @@ export function buildLiveTrafficSegments(isNightTrip?: boolean, worldMinutes?: n
       { id: 'tr-3', label: 'Ikorodu / Yaba', points: [{ x: 0, z: 2050 }, { x: 0, z: 4500 }], level: 'CLEAR' },
       { id: 'tr-4', label: 'Ojuelegba – Costain', points: [{ x: 0, z: 4500 }, { x: 0, z: 5380 }], level: 'CLEAR' },
       { id: 'tr-5', label: 'Third Mainland Bridge', points: [{ x: 88, z: 2150 }, { x: 88, z: 5500 }], level: 'CLEAR' },
-      { id: 'tr-6', label: 'VI – Lekki – Ajah – Epe Express', points: [{ x: 88, z: 5940 }, { x: 88, z: 9810 }], level: 'CLEAR' },
+      { id: 'tr-6', label: 'VI – Lekki – Ajah – Sangotedo – Epe', points: [{ x: 88, z: 5940 }, { x: 88, z: 11520 }], level: 'CLEAR' },
     ];
   }
 
@@ -1218,8 +1263,8 @@ export function buildLiveTrafficSegments(isNightTrip?: boolean, worldMinutes?: n
     },
     {
       id: 'tr-lekki-ajah',
-      label: 'Lekki – Chevron Toll – Ajah – Epe',
-      points: [{ x: 88, z: 7550 }, { x: 88, z: 9810 }],
+      label: 'Lekki – Chevron Toll – Ajah – Sangotedo – Epe',
+      points: [{ x: 88, z: 7550 }, { x: 88, z: 11520 }],
       level: isEveningRush ? 'MODERATE' : 'CLEAR',
     },
   ];
