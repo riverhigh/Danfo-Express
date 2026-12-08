@@ -41,9 +41,11 @@ interface DealershipProps {
   bankBalanceNaira?: number;
   streetCred: number;
   ownedVehicles: string[];
+  selectedBusId?: string;
   initialDealershipId?: DealershipId;
   npcPurchases?: NpcPurchaseRecord[];
   onPurchase: (vehicle: { id: string; name: string; price: number }) => void;
+  onEquipVehicle?: (vehicleId: string) => void;
 }
 
 const DEALER_GRADIENTS: Record<DealershipId, string> = {
@@ -71,9 +73,11 @@ export const Dealership: React.FC<DealershipProps> = ({
   walletNaira,
   bankBalanceNaira = 0,
   ownedVehicles,
+  selectedBusId,
   initialDealershipId = 'LADIPO',
   npcPurchases = [],
   onPurchase,
+  onEquipVehicle,
 }) => {
   const [activeDealershipId, setActiveDealershipId] = useState<DealershipId>(initialDealershipId);
   const [showNpcFeed, setShowNpcFeed] = useState(false);
@@ -290,6 +294,7 @@ export const Dealership: React.FC<DealershipProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {showroomVehicles.map((vehicle) => {
                 const isOwned = ownedVehicles.includes(vehicle.id);
+                const isEquipped = selectedBusId === vehicle.id;
                 const canAfford = totalAvailableFunds >= vehicle.price;
                 const isSelected = selectedVehicle?.id === vehicle.id;
                 const icon = VEHICLE_ICONS[vehicle.category] || '🚘';
@@ -307,11 +312,13 @@ export const Dealership: React.FC<DealershipProps> = ({
                     key={vehicle.id}
                     onClick={() => setSelectedVehicle(isSelected ? null : vehicle)}
                     className={`rounded-2xl border-2 overflow-hidden transition-all cursor-pointer ${
-                      isOwned
-                        ? 'border-emerald-500/60 bg-stone-900/90'
-                        : isSelected
-                          ? 'border-amber-400 bg-stone-900 shadow-lg shadow-amber-400/10'
-                          : 'border-stone-800 bg-stone-900/70 hover:border-stone-600'
+                      isEquipped
+                        ? 'border-amber-400 bg-stone-900 shadow-lg shadow-amber-400/15'
+                        : isOwned
+                          ? 'border-emerald-500/60 bg-stone-900/90'
+                          : isSelected
+                            ? 'border-amber-400 bg-stone-900 shadow-lg shadow-amber-400/10'
+                            : 'border-stone-800 bg-stone-900/70 hover:border-stone-600'
                     }`}
                   >
                     <div className="p-4 flex items-center gap-3.5">
@@ -341,7 +348,7 @@ export const Dealership: React.FC<DealershipProps> = ({
                           )}
                           {vehicle.isElectric && (
                             <span className="text-[9px] font-bold px-1.5 py-0.5 bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 rounded flex items-center gap-0.5">
-                              <Zap className="w-2.5 h-2.5" /> EV
+                              <Zap className="w-2.5 h-2.5" /> EV · SOLAR GEN
                             </span>
                           )}
                         </div>
@@ -364,15 +371,26 @@ export const Dealership: React.FC<DealershipProps> = ({
                             {vehicle.hasAC !== false ? 'Factory AC' : 'No AC'}
                           </span>
                           <span className="flex items-center gap-1">
-                            <Fuel className="w-3 h-3 text-amber-400" />
-                            {vehicle.isElectric ? '0 L/100km' : `${vehicle.fuelLitersPer100km ?? 11} L/100km`}
+                            {vehicle.isElectric ? (
+                              <>
+                                <Zap className="w-3 h-3 text-cyan-400" />
+                                <span className="text-cyan-300">
+                                  {vehicle.fuelCapacityLiters || 85} kWh Battery · Solar Gen
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <Fuel className="w-3 h-3 text-amber-400" />
+                                <span>{vehicle.fuelLitersPer100km ?? 11} L/100km</span>
+                              </>
+                            )}
                           </span>
                         </div>
                         <div className="text-[11px] text-stone-400 mt-1 line-clamp-1">{vehicle.desc}</div>
                       </div>
                       {isOwned && (
-                        <div className="flex items-center gap-1 text-[10px] text-emerald-400 font-black shrink-0">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> OWNED
+                        <div className={`flex items-center gap-1 text-[10px] font-black shrink-0 ${isEquipped ? 'text-amber-300' : 'text-emerald-400'}`}>
+                          <CheckCircle2 className="w-3.5 h-3.5" /> {isEquipped ? 'EQUIPPED' : 'OWNED'}
                         </div>
                       )}
                     </div>
@@ -404,8 +422,27 @@ export const Dealership: React.FC<DealershipProps> = ({
                         </div>
 
                         {isOwned ? (
-                          <div className="w-full py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold text-center">
-                            ✅ Already in your Garage — Drive or Rent Out for ₦{vehicle.weeklyRentalRate.toLocaleString()}/week!
+                          <div className="space-y-2">
+                            <div className="w-full py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold text-center">
+                              {isEquipped
+                                ? '✅ Currently Equipped — Ready to Drive!'
+                                : `✅ In your Garage — Rent Out for ₦${vehicle.weeklyRentalRate.toLocaleString()}/week!`}
+                            </div>
+                            {!isEquipped && onEquipVehicle && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  soundEngine.playUpgradeChime();
+                                  onEquipVehicle(vehicle.id);
+                                  onClose();
+                                }}
+                                className="w-full py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs font-['Bungee'] flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-4 h-4" />
+                                <span>EQUIP &amp; DRIVE NOW</span>
+                              </button>
+                            )}
                           </div>
                         ) : vehicle.importOnly ? (
                           <div className="w-full p-3 rounded-xl bg-cyan-950/50 border border-cyan-400/50 text-cyan-200 text-xs text-center space-y-1">

@@ -325,7 +325,40 @@ export type BusModelId =
   | 'TAYCAN_TURBO_EV'
   | 'LUCID_AIR_EKO'
   | 'BYD_DOLPHIN_LAG'
-  | 'RIVIAN_R1S_EV';
+  | 'RIVIAN_R1S_EV'
+  | 'TESLA_MODEL_S'
+  | 'TESLA_MODEL_3';
+
+export type PowerBandId = 'A' | 'B' | 'C' | 'D';
+
+export interface PowerBandConfig {
+  id: PowerBandId;
+  label: string;
+  tariffPerUnitNaira: number;
+  dailyHours: number;
+  uptimeProbability: number;
+  feederTag: string;
+  description: string;
+}
+
+export interface HomePowerSummary {
+  band: PowerBandId;
+  bandConfig: PowerBandConfig;
+  baseHomeUnits: number;
+  applianceUnits: number;
+  evChargingUnits: number;
+  totalDailyUnits: number;
+  monthlyUnits: number;
+  rawMonthlyCostNaira: number;
+  solarPackageId: string | null;
+  solarCoveragePercent: number;
+  effectiveMonthlyBillNaira: number;
+  gridOnlineNow: boolean;
+  solarPoweredNow: boolean;
+  effectivePowerOn: boolean;
+  canEvHomeSolarCharge: boolean;
+  powerSourceLabel: string;
+}
 
 export interface DeliveryJob {
   id: string;
@@ -834,6 +867,10 @@ export interface GameState {
   selectedJerrycanId?: string | null;
   messages: PhoneMessage[];
   nepaBillDue: number;
+  powerBand?: PowerBandId;
+  solarPackageId?: string | null;
+  solarBatteryPercent?: number;
+  hasPortableSolarGen?: boolean;
   rentDue: number;
   nextNepaDueDay?: number;
   nextRentDueDay?: number;

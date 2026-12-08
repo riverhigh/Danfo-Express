@@ -906,6 +906,46 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     tag: 'SUPERTRUCK EV',
     desc: '1,000HP zero-emission megatruck turning heads from Victoria Island to Ikeja.',
   },
+  {
+    id: 'TESLA_MODEL_3',
+    name: '2024 Tesla Model 3 Highland',
+    dealershipId: 'ELECTRIC',
+    category: 'ELECTRIC',
+    chassisKind: 'ELECTRIC',
+    price: 44000000,
+    weeklyRentalRate: 620000,
+    speed: 242,
+    acceleration: 0.86,
+    handling: 0.94,
+    capacity: 5,
+    maxDurability: 175,
+    fuelCapacityLiters: 82,
+    isElectric: true,
+    defaultColorHex: '#f8fafc',
+    defaultStripeHex: '#dc2626',
+    tag: 'TESLA HIGHLAND EV',
+    desc: '2024 Tesla Model 3 Highland dual-motor EV. Charges free on Home or Portable Solar Gen.',
+  },
+  {
+    id: 'TESLA_MODEL_S',
+    name: '2024 Tesla Model S Plaid',
+    dealershipId: 'ELECTRIC',
+    category: 'ELECTRIC',
+    chassisKind: 'ELECTRIC',
+    price: 98000000,
+    weeklyRentalRate: 1320000,
+    speed: 312,
+    acceleration: 0.97,
+    handling: 0.95,
+    capacity: 5,
+    maxDurability: 190,
+    fuelCapacityLiters: 100,
+    isElectric: true,
+    defaultColorHex: '#dc2626',
+    defaultStripeHex: '#111827',
+    tag: '1020HP TESLA PLAID',
+    desc: 'Tri-motor 1,020HP Tesla Model S Plaid. Instant silent acceleration & Solar Gen compatible.',
+  },
 ];
 
 const ENRICHED_BASE_39: DealershipVehicleSpec[] = BASE_39_VEHICLES.map((v) => {
@@ -958,11 +998,24 @@ export function isElectricVehicleId(vehicleId: string): boolean {
 }
 
 export function isThreeWheelerId(vehicleId: string): boolean {
-  return DEALERSHIP_VEHICLE_MAP[vehicleId]?.chassisKind === 'KEKE';
+  return (
+    DEALERSHIP_VEHICLE_MAP[vehicleId]?.chassisKind === 'KEKE' ||
+    vehicleId === 'KEKE_NAPEP' ||
+    vehicleId === 'KEKE_EV' ||
+    vehicleId === 'BOLT_RIDE' ||
+    vehicleId === 'TVS_KING_KEKE' ||
+    vehicleId === 'BAJAJ_RE_KEKE' ||
+    vehicleId === 'BAJAJ_QUTE_MICRO'
+  );
 }
 
 export function isDanfoBusId(vehicleId: string): boolean {
   return DEALERSHIP_VEHICLE_MAP[vehicleId]?.chassisKind === 'DANFO';
+}
+
+export function isBusVehicleId(vehicleId: string): boolean {
+  const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
+  return Boolean(spec && (spec.category === 'DANFO' || spec.chassisKind === 'DANFO'));
 }
 
 export function getOutDriveEligibility(

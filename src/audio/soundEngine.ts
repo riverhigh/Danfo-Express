@@ -3,6 +3,8 @@
  * Synthesizes Danfo air horn, engine revs, conductor door slap, coins, and sirens.
  */
 
+import { isElectricVehicleId, isThreeWheelerId } from '../game/dealershipData';
+
 export interface EngineIgnitionOptions {
   vehicleId?: string;
   fuelPercent?: number;
@@ -964,14 +966,15 @@ class DanfoSoundEngine {
 
     try {
       this.activeVehicleId = vehicleId;
-      const isKeke = vehicleId === 'KEKE_NAPEP';
-      const isElectric = vehicleId === 'KEKE_EV' || vehicleId === 'BOLT_RIDE';
+      const isKeke = isThreeWheelerId(vehicleId);
+      const isElectric = isElectricVehicleId(vehicleId);
       const isLuxury =
-        vehicleId === 'BENZ_E' ||
-        vehicleId === 'TOKUNBO_CRV' ||
-        vehicleId === 'TOYOTA_FORTUNER' ||
-        vehicleId === 'KIA_CARNIVAL' ||
-        vehicleId === 'HONDA_CIVIC';
+        !isElectric &&
+        (vehicleId === 'BENZ_E' ||
+          vehicleId === 'TOKUNBO_CRV' ||
+          vehicleId === 'TOYOTA_FORTUNER' ||
+          vehicleId === 'KIA_CARNIVAL' ||
+          vehicleId === 'HONDA_CIVIC');
       const t = this.ctx.currentTime;
 
       this.engineOsc = this.ctx.createOscillator();
@@ -1075,14 +1078,15 @@ class DanfoSoundEngine {
 
       const t = this.ctx.currentTime;
       const normSpeed = Math.max(0, Math.min(220, speedKmH));
-      const isKeke = vehicleId === 'KEKE_NAPEP';
-      const isElectric = vehicleId === 'KEKE_EV' || vehicleId === 'BOLT_RIDE';
+      const isKeke = isThreeWheelerId(vehicleId);
+      const isElectric = isElectricVehicleId(vehicleId);
       const isLuxury =
-        vehicleId === 'BENZ_E' ||
-        vehicleId === 'TOKUNBO_CRV' ||
-        vehicleId === 'TOYOTA_FORTUNER' ||
-        vehicleId === 'KIA_CARNIVAL' ||
-        vehicleId === 'HONDA_CIVIC';
+        !isElectric &&
+        (vehicleId === 'BENZ_E' ||
+          vehicleId === 'TOKUNBO_CRV' ||
+          vehicleId === 'TOYOTA_FORTUNER' ||
+          vehicleId === 'KIA_CARNIVAL' ||
+          vehicleId === 'HONDA_CIVIC');
       const revLift = isRevving ? 1 : 0;
 
       if (isElectric) {

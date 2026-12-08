@@ -1,4 +1,4 @@
-import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   useGameSave,
   SaveData,
@@ -43,6 +43,8 @@ import {
   CivilRegistryDocument,
   ActiveNamedNpcTask,
   CIVIL_REGISTRY_FEES,
+  PowerBandId,
+  HomePowerSummary,
 } from './types/game';
 import {
   BUS_PRESETS,
@@ -73,6 +75,9 @@ import {
   getBusStopByUid,
   getBusStopSpawnCoords,
   isIslandLocationStop,
+  POWER_BAND_CONFIGS,
+  PORTABLE_SOLAR_GEN_PRICE,
+  computeHomePowerSummary,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
 import { howlerAudio } from './audio/howlerAudio';
@@ -156,6 +161,9 @@ import {
   getVehicleWeeklyRentalRate,
   generateNpcPurchaseEvent,
   NpcPurchaseRecord,
+  isBusVehicleId,
+  isThreeWheelerId,
+  isElectricVehicleId,
 } from './game/dealershipData';
 
 type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
@@ -445,6 +453,40 @@ export default function App() {
     vehiclesValueNaira +
     homeUpgradesValueNaira +
     businessesValueNaira;
+
+  const homePowerSummary = useMemo<HomePowerSummary>(
+    () =>
+      computeHomePowerSummary({
+        band: saveData.powerBand ?? 'C',
+        homeTierIndex: saveData.homeTierIndex ?? 0,
+        ownedFurniture: saveData.ownedFurniture ?? [],
+        ownedVehicles: saveData.ownedVehicles ?? ['KEKE_NAPEP'],
+        solarPackageId: saveData.solarPackageId ?? null,
+        dayNumber: saveData.dayNumber || 1,
+        worldMinutes: saveData.worldMinutes ?? 480,
+        nepaBillDue: saveData.nepaBillDue ?? 0,
+      }),
+    [
+      saveData.powerBand,
+      saveData.homeTierIndex,
+      saveData.ownedFurniture,
+      saveData.ownedVehicles,
+      saveData.solarPackageId,
+      saveData.dayNumber,
+      saveData.worldMinutes,
+      saveData.nepaBillDue,
+    ]
+  );
+
+  const hasUnlockedBusSpawning = useMemo(
+    () => (saveData.ownedVehicles || ['KEKE_NAPEP']).some((id) => isBusVehicleId(id)),
+    [saveData.ownedVehicles]
+  );
+  const activeSelectedVehicleId = saveData.selectedBusId || 'KEKE_NAPEP';
+  const isUsingKekeNow = isThreeWheelerId(activeSelectedVehicleId);
+  const canChooseMultiSpawn = Boolean(
+    saveData.tutorialDriveCompleted && hasUnlockedBusSpawning && !isUsingKekeNow
+  );
   const isDanfoOverdue = Boolean(
     saveData.danfoDealAccepted &&
       !saveData.danfoPaidOff &&
@@ -614,6 +656,10 @@ export default function App() {
       nextRentDueDay: saveData.nextRentDueDay ?? 1,
       lastRentInterestDay: saveData.lastRentInterestDay ?? 1,
       rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? 0,
+      powerBand: saveData.powerBand ?? 'C',
+      solarPackageId: saveData.solarPackageId ?? null,
+      solarBatteryPercent: saveData.solarBatteryPercent ?? 100,
+      hasPortableSolarGen: Boolean(saveData.hasPortableSolarGen),
       dailyTicketPaid: Boolean(
         saveData.dailyTicketPaid &&
           (saveData.dailyTicketPaidDay ?? (saveData.dayNumber || 1)) === (saveData.dayNumber || 1)
@@ -800,6 +846,10 @@ export default function App() {
         nextRentDueDay: loaded.nextRentDueDay ?? 1,
         lastRentInterestDay: rentInterestEval.lastRentInterestDay,
         rentInterestTotalNaira: rentInterestEval.rentInterestTotalNaira,
+        powerBand: loaded.powerBand ?? 'C',
+        solarPackageId: loaded.solarPackageId ?? null,
+        solarBatteryPercent: loaded.solarBatteryPercent ?? 100,
+        hasPortableSolarGen: Boolean(loaded.hasPortableSolarGen),
         messages: reconcileBillMessages(DEFAULT_MESSAGES, {
           rentDue: rentInterestEval.rentDue,
           nepaBillDue: loaded.nepaBillDue ?? 4500,
@@ -844,7 +894,7 @@ export default function App() {
 
       const dueNepa =
         nextDayNumber >= (saveData.nextNepaDueDay ?? 1) && (saveData.nepaBillDue ?? 0) === 0
-          ? 4500
+          ? homePowerSummary.effectiveMonthlyBillNaira
           : saveData.nepaBillDue ?? gameState.nepaBillDue;
       const baseDueRent =
         nextDayNumber >= (saveData.nextRentDueDay ?? 1) && (saveData.rentDue ?? 0) === 0
@@ -1318,9 +1368,13 @@ export default function App() {
         nextRentDueDay: nextRentDay,
         lastRentInterestDay: saveData.lastRentInterestDay ?? prev.lastRentInterestDay,
         rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? prev.rentInterestTotalNaira,
+        powerBand: saveData.powerBand ?? prev.powerBand ?? 'C',
+        solarPackageId: saveData.solarPackageId ?? prev.solarPackageId ?? null,
+        solarBatteryPercent: saveData.solarBatteryPercent ?? prev.solarBatteryPercent ?? 100,
+        hasPortableSolarGen: Boolean(saveData.hasPortableSolarGen ?? prev.hasPortableSolarGen),
         house: {
           ...prev.house,
-          nepaActive: (saveData.homeTierIndex ?? 0) >= 2 || nextNepaDue === 0,
+          nepaActive: Boolean(saveData.solarPackageId) || (saveData.homeTierIndex ?? 0) >= 2 || nextNepaDue === 0,
         },
         messages: reconcileBillMessages(prev.messages, {
           rentDue: nextRentDue,
@@ -1351,6 +1405,10 @@ export default function App() {
     saveData.nextRentDueDay,
     saveData.lastRentInterestDay,
     saveData.rentInterestTotalNaira,
+    saveData.powerBand,
+    saveData.solarPackageId,
+    saveData.solarBatteryPercent,
+    saveData.hasPortableSolarGen,
     saveData.homeTierIndex,
     saveData.danfoDealAccepted,
     saveData.readMessageIds,
@@ -1435,7 +1493,7 @@ export default function App() {
 
     const dueNepa =
       nextDay >= (saveData.nextNepaDueDay ?? 1) && (saveData.nepaBillDue ?? 0) === 0
-        ? 4500
+        ? homePowerSummary.effectiveMonthlyBillNaira
         : saveData.nepaBillDue ?? gameState.nepaBillDue;
     const baseDueRent =
       nextDay >= (saveData.nextRentDueDay ?? 1) && (saveData.rentDue ?? 0) === 0
@@ -1756,6 +1814,164 @@ export default function App() {
       nextNepaDueDay: nextDueDay,
     });
   }, [saveData.dayNumber, gameState.dayNumber, updateSave]);
+
+  const handleSelectPowerBand = useCallback(
+    (band: PowerBandId) => {
+      const cfg = POWER_BAND_CONFIGS[band] || POWER_BAND_CONFIGS.C;
+      updateSave({ powerBand: band });
+      setGameState((prev) => ({ ...prev, powerBand: band }));
+      soundEngine.playCoin();
+      addFeedMessage(
+        `⚡ ELECTRICITY BAND UPDATED: Switched home to Band ${band} (₦${cfg.tariffPerUnitNaira}/kWh · ~${cfg.dailyHours}h/day).`
+      );
+    },
+    [updateSave, addFeedMessage]
+  );
+
+  const handleInstallSolarPackage = useCallback(
+    (pkgId: string, pkgName: string, costNaira: number): boolean => {
+      const due = Math.max(0, Math.round(costNaira));
+      if (bankBalanceNaira < due && walletNaira < due) {
+        addFeedMessage(`⚠️ Need ₦${due.toLocaleString()} in Bank or Wallet to install ${pkgName}!`);
+        return false;
+      }
+      const payBank = bankBalanceNaira >= due;
+      const nextBank = payBank ? bankBalanceNaira - due : bankBalanceNaira;
+      const nextWallet = payBank ? walletNaira : walletNaira - due;
+      const nextDueDay = (saveData.dayNumber || gameState.dayNumber || 1) + MONTHLY_BILL_CYCLE_DAYS;
+      const solarLog: FinanceLogEntry = {
+        id: `fin-solar-${Date.now()}`,
+        title: `SolarFirst Installed: ${pkgName}`,
+        amount: due,
+        kind: 'DEBIT',
+        category: 'BILL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+      };
+      const nextLogs = [solarLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        solarPackageId: pkgId,
+        solarBatteryPercent: 100,
+        nepaBillDue: 0,
+        nextNepaDueDay: nextDueDay,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        solarPackageId: pkgId,
+        solarBatteryPercent: 100,
+        nepaBillDue: 0,
+        nextNepaDueDay: nextDueDay,
+        financeLogs: nextLogs,
+        house: {
+          ...prev.house,
+          nepaActive: true,
+          hasGenerator: true,
+          comfortRating: Math.min(100, (prev.house.comfortRating || 20) + 15),
+        },
+      }));
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        `☀️ SOLARFIRST ACTIVE: ${pkgName} installed! Enjoy 24/7 blackout-proof power, lower NEPA bills & home EV solar charging!`
+      );
+      return true;
+    },
+    [bankBalanceNaira, walletNaira, saveData.dayNumber, saveData.financeLogs, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleBuyPortableSolarGen = useCallback((): boolean => {
+    if (saveData.hasPortableSolarGen || gameStateRef.current.hasPortableSolarGen) {
+      addFeedMessage('✅ You already carry a Portable EV Solar Gen Kit in your boot!');
+      return true;
+    }
+    const cost = PORTABLE_SOLAR_GEN_PRICE;
+    if (walletNaira < cost && bankBalanceNaira < cost) {
+      addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} (Wallet or Bank) to buy the Portable EV Solar Gen Kit.`);
+      return false;
+    }
+    const payWallet = walletNaira >= cost;
+    const nextWallet = payWallet ? walletNaira - cost : walletNaira;
+    const nextBank = payWallet ? bankBalanceNaira : bankBalanceNaira - cost;
+    const solarGenLog: FinanceLogEntry = {
+      id: `fin-solargen-${Date.now()}`,
+      title: 'Portable EV Solar Gen Kit',
+      amount: cost,
+      kind: 'DEBIT',
+      category: 'BILL',
+      time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+      dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+    };
+    const nextLogs = [solarGenLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+    updateSave({
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      hasPortableSolarGen: true,
+      financeLogs: nextLogs,
+    });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      hasPortableSolarGen: true,
+      financeLogs: nextLogs,
+    }));
+    soundEngine.playUpgradeChime();
+    addFeedMessage('⚡ PORTABLE EV SOLAR GEN READY: Charge any Electric Vehicle anywhere on the Lagos road for ₦0!');
+    return true;
+  }, [
+    saveData.hasPortableSolarGen,
+    saveData.dayNumber,
+    saveData.financeLogs,
+    walletNaira,
+    bankBalanceNaira,
+    gameState.dayNumber,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  const handleChargeEvWithSolar = useCallback((nextFuelPct: number) => {
+    const clamped = Math.max(0, Math.min(100, nextFuelPct));
+    setGameState((prev) => ({
+      ...prev,
+      bus: {
+        ...prev.bus,
+        fuelPercent: clamped,
+      },
+    }));
+  }, []);
+
+  const handleChargeEvAtHome = useCallback(() => {
+    const activeId = saveData.selectedBusId || gameStateRef.current.bus.id;
+    const ownedEvs = (saveData.ownedVehicles || []).filter(isElectricVehicleId);
+    const targetIsEv = isElectricVehicleId(activeId) || ownedEvs.length > 0;
+    if (!targetIsEv) return;
+    if (!homePowerSummary.canEvHomeSolarCharge) {
+      addFeedMessage('🌑 Home grid is in blackout! Switch feeder band or install SolarFirst to charge your EV at home.');
+      return;
+    }
+    const nextCharge = saveData.solarPackageId === 'sf-1500'
+      ? Math.min(100, (gameStateRef.current.bus.fuelPercent ?? 40) + 45)
+      : 100;
+    setGameState((prev) => ({
+      ...prev,
+      bus: {
+        ...prev.bus,
+        fuelPercent: nextCharge,
+      },
+    }));
+    soundEngine.playUpgradeChime();
+    addFeedMessage(
+      homePowerSummary.solarPoweredNow
+        ? `☀️ EV SOLAR CHARGED AT HOME: Battery boosted to ${Math.round(nextCharge)}% for ₦0 via SolarFirst!`
+        : `⚡ EV CHARGED AT HOME: Battery boosted to ${Math.round(nextCharge)}% via Band ${homePowerSummary.band} feeder.`
+    );
+  }, [saveData.selectedBusId, saveData.ownedVehicles, saveData.solarPackageId, homePowerSummary, addFeedMessage]);
 
   // Rent another house via Eko Homes & Tenancy Agency (855m, ₦10,000 agency fee)
   const handleRentHouseViaAgency = useCallback(
@@ -2362,7 +2578,7 @@ export default function App() {
       nextBus.upgrades = { ...nextBus.upgrades, ...(saveData.busUpgrades || {}) };
       nextBus.durability = saveData.busDurability ?? 100;
       nextBus.passengers = [];
-      const isKeke = vId === 'KEKE_NAPEP' || vId === 'KEKE_EV' || vId === 'BOLT_RIDE' || nextBus.capacity <= 5;
+      const isKeke = isThreeWheelerId(vId) || nextBus.capacity <= 4;
       const spec = DEALERSHIP_VEHICLE_MAP[vId];
       const existingMaint = saveData.vehicleMaintenance || {};
       const hasMaint = Boolean(existingMaint[vId]);
@@ -2411,6 +2627,14 @@ export default function App() {
     ]
   );
 
+  const handleEquipVehicleFromDealership = useCallback(
+    (vehicleId: string) => {
+      handleSelectVehicle(vehicleId as BusModelId);
+      setIsDealershipOpen(false);
+    },
+    [handleSelectVehicle]
+  );
+
   const handlePurchaseVehicle = useCallback(
     (vehicle: { id: string; name: string; price: number }) => {
       if (walletNaira + bankBalanceNaira < vehicle.price) {
@@ -2432,8 +2656,9 @@ export default function App() {
       nextBus.id = targetId;
       nextBus.upgrades = { ...nextBus.upgrades, ...(saveData.busUpgrades || {}) };
       nextBus.durability = 100;
+      nextBus.fuelPercent = 100;
       nextBus.passengers = [];
-      const isKeke = targetId === 'KEKE_NAPEP' || targetId === 'KEKE_EV' || targetId === 'BOLT_RIDE' || nextBus.capacity <= 5;
+      const isKeke = isThreeWheelerId(targetId) || nextBus.capacity <= 4;
       const spec = DEALERSHIP_VEHICLE_MAP[targetId];
       const nextMaintMap: Record<string, VehicleMaintenanceState> = {
         ...(saveData.vehicleMaintenance || {}),
@@ -2482,7 +2707,7 @@ export default function App() {
       }));
       soundEngine.playUpgradeChime();
       addFeedMessage(
-        `🚘 DEALERSHIP PURCHASE: Bought & equipped ${vehicle.name} (Rent rate: ₦${getVehicleWeeklyRentalRate(targetId).toLocaleString()}/wk)${targetId === 'COROLLA_2007' ? ' — open Out Drive app to register as an Out Drive Pro Driver!' : '!'}`
+        `🚘 DEALERSHIP PURCHASE: Bought & equipped ${vehicle.name} (Rent rate: ₦${getVehicleWeeklyRentalRate(targetId).toLocaleString()}/wk)${targetId === 'COROLLA_2007' ? ' — open Out Drive app to register as an Out Drive Pro Driver!' : isElectricVehicleId(targetId) ? ' — Electric EV ready! Charge with Solar Gen or EV Solar Bay!' : '!'}`
       );
     },
     [
@@ -3090,7 +3315,7 @@ export default function App() {
     bus.upgrades = { ...bus.upgrades, ...(saveData.busUpgrades || {}), ...gameState.bus.upgrades };
     bus.durability = saveData.busDurability ?? gameState.bus.durability ?? 100;
     bus.passengers = createInitialPassengers();
-    const isKeke = bus.id === 'KEKE_NAPEP';
+    const isKeke = isThreeWheelerId(bus.id);
     const junctions = JSON.parse(JSON.stringify(DEFAULT_JUNCTIONS));
     const roomLabel = joinedServerCode || selectedServerId.toUpperCase();
     const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
@@ -3108,9 +3333,10 @@ export default function App() {
       updateSave({ fuelStationPrices: priceMap, nextFuelPriceChangeDay: fuelEval.nextChangeDay });
     }
 
-    const requestedStop = isMultiplayerConvoy
-      ? WORK_SPAWN_BUS_STOPS[0]
-      : getWorkSpawnStopOrDefault(overrideSpawnStopUid || selectedSpawnStopUid);
+    const allowHubSelection = !isMultiplayerConvoy && hasUnlockedBusSpawning && !isThreeWheelerId(bus.id);
+    const requestedStop = allowHubSelection
+      ? getWorkSpawnStopOrDefault(overrideSpawnStopUid || selectedSpawnStopUid)
+      : WORK_SPAWN_BUS_STOPS[0];
     const chosenStop = getBusStopByUid(requestedStop.uid) || junctions[0] || DEFAULT_JUNCTIONS[0];
     const rawSpawnCoords = chosenStop ? getBusStopSpawnCoords(chosenStop) : null;
     const spawnDistMeters =
@@ -3190,6 +3416,17 @@ export default function App() {
     if (activeRental) {
       addFeedMessage(
         `🔒 ${activeRental.vehicleName} is currently rented out for ₦${activeRental.weeklyRateNaira.toLocaleString()}/wk! Switch ride or recall it in Out Drive app.`
+      );
+      return;
+    }
+    if (!canChooseMultiSpawn) {
+      setIsHome2DOpen(false);
+      setSelectedSpawnStopUid(WORK_SPAWN_BUS_STOPS[0].uid);
+      handleStartShift(false, undefined, undefined, WORK_SPAWN_BUS_STOPS[0].uid);
+      addFeedMessage(
+        isUsingKekeNow
+          ? '🛵 Keke riders spawn at Motor Park Terminal (0m). Switch to an owned Danfo Bus to unlock 5-hub spawning!'
+          : '🔒 Multi-hub spawning unlocks after you own a Danfo Bus. Launching from Motor Park Terminal!'
       );
       return;
     }
@@ -5550,6 +5787,13 @@ export default function App() {
           onUpdateNeeds={handleUpdateNeeds}
           ctaLabel="🚌 Go To Work"
           danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
+          powerBand={saveData.powerBand ?? 'C'}
+          solarPackageId={saveData.solarPackageId ?? null}
+          homePowerSummary={homePowerSummary}
+          ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+          activeVehicleId={activeSelectedVehicleId}
+          onSelectPowerBand={handleSelectPowerBand}
+          onChargeEvAtHome={handleChargeEvAtHome}
           onOpenPhone={() => setIsPhoneOpen(true)}
           onOpenMap={() => setIsMapOpen(true)}
           onBackToMenu={() => {
@@ -5783,6 +6027,13 @@ export default function App() {
               onRefreshDarkwebOrders={handleRefreshDarkwebOrders}
               onHireStreetDealer={handleHireStreetDealer}
               onOpenCoopModal={() => setIsCoopModalOpen(true)}
+              powerBand={saveData.powerBand ?? 'C'}
+              solarPackageId={saveData.solarPackageId ?? null}
+              hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
+              homePowerSummary={homePowerSummary}
+              onSelectPowerBand={handleSelectPowerBand}
+              onInstallSolarPackage={handleInstallSolarPackage}
+              onBuyPortableSolarGen={handleBuyPortableSolarGen}
             />
           </Suspense>
           </ErrorBoundary>
@@ -6190,41 +6441,63 @@ export default function App() {
                   </div>
                 )}
 
-                {/* 5-Bus-Stop Work Spawn Selector (Max 3 Mainland • Max 2 Island incl. CMS) */}
+                {/* 5-Bus-Stop Work Spawn Selector (Locked to 1 Terminal for Keke / unlocks 5 hubs once Bus is owned & selected) */}
                 {saveData.tutorialDriveCompleted && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs font-mono text-stone-300 font-bold uppercase tracking-wider flex items-center gap-1.5">
                         <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-                        Choose Work Spawn Bus Stop (5 Max: 3 Mainland • 2 Island incl. CMS):
+                        {canChooseMultiSpawn
+                          ? 'Choose Work Spawn Bus Stop (5 Hubs: Mainland & Island):'
+                          : isUsingKekeNow
+                          ? 'Spawn Location (Keke Limited to 1 Hub — Switch to a Bus to Unlock 5 Hubs):'
+                          : 'Spawn Location (Own a Danfo Bus to Unlock All 5 Hubs):'}
                       </span>
                       <span className="text-[11px] font-mono text-amber-300 font-bold">
-                        {getWorkSpawnStopOrDefault(selectedSpawnStopUid).shortName}
+                        {canChooseMultiSpawn
+                          ? getWorkSpawnStopOrDefault(selectedSpawnStopUid).shortName
+                          : `${WORK_SPAWN_BUS_STOPS[0].shortName} (Single Spawn)`}
                       </span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                      {WORK_SPAWN_BUS_STOPS.map((hub) => {
-                        const isSelected = getWorkSpawnStopOrDefault(selectedSpawnStopUid).uid === hub.uid;
+                      {WORK_SPAWN_BUS_STOPS.map((hub, hubIndex) => {
+                        const isHubUnlocked = hubIndex === 0 || canChooseMultiSpawn;
+                        const activeStopUid = canChooseMultiSpawn
+                          ? getWorkSpawnStopOrDefault(selectedSpawnStopUid).uid
+                          : WORK_SPAWN_BUS_STOPS[0].uid;
+                        const isSelected = activeStopUid === hub.uid;
                         return (
                           <button
                             key={hub.uid}
                             type="button"
-                            onClick={() => setSelectedSpawnStopUid(hub.uid)}
-                            className={`p-3 rounded-2xl border-2 text-left transition-all flex flex-col justify-between cursor-pointer ${
-                              isSelected
-                                ? 'bg-emerald-500/15 border-emerald-400 text-white shadow-[0_6px_20px_rgba(16,185,129,0.22)]'
-                                : 'bg-stone-950/80 border-stone-800 text-stone-400 hover:border-stone-600'
+                            disabled={!isHubUnlocked}
+                            onClick={() => {
+                              if (!isHubUnlocked) return;
+                              setSelectedSpawnStopUid(hub.uid);
+                            }}
+                            className={`p-3 rounded-2xl border-2 text-left transition-all flex flex-col justify-between ${
+                              !isHubUnlocked
+                                ? 'bg-stone-950/40 border-stone-900 text-stone-600 opacity-55 cursor-not-allowed'
+                                : isSelected
+                                ? 'bg-emerald-500/15 border-emerald-400 text-white shadow-[0_6px_20px_rgba(16,185,129,0.22)] cursor-pointer'
+                                : 'bg-stone-950/80 border-stone-800 text-stone-400 hover:border-stone-600 cursor-pointer'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1.5">
                               <span
                                 className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md ${
-                                  hub.corridor === 'ISLAND'
+                                  !isHubUnlocked
+                                    ? 'bg-stone-800 text-stone-500'
+                                    : hub.corridor === 'ISLAND'
                                     ? 'bg-cyan-500/20 text-cyan-300'
                                     : 'bg-amber-500/20 text-amber-300'
                                 }`}
                               >
-                                {hub.isCms ? 'ISLAND • CMS' : hub.corridor}
+                                {!isHubUnlocked
+                                  ? '🔒 BUS ONLY'
+                                  : hub.isCms
+                                  ? 'ISLAND • CMS'
+                                  : hub.corridor}
                               </span>
                               <span className="text-[10px] font-mono text-stone-400 tabular-nums">
                                 {hub.anchorZ}m
@@ -6234,7 +6507,11 @@ export default function App() {
                               {hub.name}
                             </div>
                             <div className="text-[11px] text-stone-400 mt-0.5 truncate">
-                              {hub.district}
+                              {!isHubUnlocked
+                                ? isUsingKekeNow
+                                  ? 'Keke can only spawn at Motor Park Terminal'
+                                  : 'Buy & select a Bus to unlock this spawn'
+                                : hub.district}
                             </div>
                           </button>
                         );
@@ -7108,6 +7385,11 @@ export default function App() {
             onCancelNamedNpcTask={handleCancelNamedNpcTask}
             discoveredLandmarks={saveData.discoveredLandmarks || []}
             onDiscoverLandmark={handleDiscoverLandmark}
+            solarPackageId={saveData.solarPackageId ?? null}
+            hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
+            solarBatteryPercent={saveData.solarBatteryPercent ?? 100}
+            onBuyPortableSolarGen={handleBuyPortableSolarGen}
+            onChargeEvWithSolar={handleChargeEvWithSolar}
           />
           </Suspense>
           </ErrorBoundary>
@@ -7196,6 +7478,13 @@ export default function App() {
             onUpdateNeeds={handleUpdateNeeds}
             ctaLabel="🚌 Back to Bus"
             danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
+            powerBand={saveData.powerBand ?? 'C'}
+            solarPackageId={saveData.solarPackageId ?? null}
+            homePowerSummary={homePowerSummary}
+            ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+            activeVehicleId={activeSelectedVehicleId}
+            onSelectPowerBand={handleSelectPowerBand}
+            onChargeEvAtHome={handleChargeEvAtHome}
             onOpenPhone={() => setIsPhoneOpen(true)}
             onOpenMap={() => setIsMapOpen(true)}
             onBackToMenu={() => {
@@ -7501,6 +7790,13 @@ export default function App() {
             onRefreshDarkwebOrders={handleRefreshDarkwebOrders}
             onHireStreetDealer={handleHireStreetDealer}
             onOpenCoopModal={() => setIsCoopModalOpen(true)}
+            powerBand={saveData.powerBand ?? 'C'}
+            solarPackageId={saveData.solarPackageId ?? null}
+            hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
+            homePowerSummary={homePowerSummary}
+            onSelectPowerBand={handleSelectPowerBand}
+            onInstallSolarPackage={handleInstallSolarPackage}
+            onBuyPortableSolarGen={handleBuyPortableSolarGen}
           />
         </Suspense>
         </ErrorBoundary>
@@ -7740,9 +8036,11 @@ export default function App() {
             bankBalanceNaira={bankBalanceNaira}
             streetCred={streetCred}
             ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+            selectedBusId={activeSelectedVehicleId}
             initialDealershipId={dealershipModalId}
             npcPurchases={saveData.npcDealershipPurchases || []}
             onPurchase={handlePurchaseVehicle}
+            onEquipVehicle={handleEquipVehicleFromDealership}
           />
         </Suspense>
         </ErrorBoundary>

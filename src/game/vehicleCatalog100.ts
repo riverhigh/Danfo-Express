@@ -1574,4 +1574,6 @@ export const LEGACY_39_METADATA: Record<
   LEKKI_CYBER_EV: { year: 2024, hasAC: true, fuelLitersPer100km: 0, outDriveTier: 'OUTDRIVE_X', importOnly: true, engineLocalStock: false },
   ISLAND_SEAL_EV: { year: 2023, hasAC: true, fuelLitersPer100km: 0, outDriveTier: 'OUTDRIVE_X', importOnly: false, engineLocalStock: true },
   EKO_HUMMER_EV: { year: 2024, hasAC: true, fuelLitersPer100km: 0, outDriveTier: 'OUTDRIVE_X', importOnly: true, engineLocalStock: false },
+  TESLA_MODEL_S: { year: 2024, hasAC: true, fuelLitersPer100km: 0, outDriveTier: 'OUTDRIVE_X', importOnly: false, engineLocalStock: false },
+  TESLA_MODEL_3: { year: 2024, hasAC: true, fuelLitersPer100km: 0, outDriveTier: 'OUTDRIVE_X', importOnly: false, engineLocalStock: true },
 };

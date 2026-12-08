@@ -317,6 +317,7 @@ export class ThreeDrivingEngine {
   private lastmaPursuitPosX: number = -7.0;
   private lastmaPursuitPosZ: number = -20.0;
   private lastmaPursuitYaw: number = 0;
+  private lastmaPursuitSpeedMps: number = 0;
   private lastmaPursuitWheelRad: number = 0;
   private gasStationPylons: Array<{
     stationId: string;
@@ -3636,6 +3637,18 @@ export class ThreeDrivingEngine {
     for (const gz of this.garageZones) {
       if (gz.box.intersectsBox(this._tmpBox3)) {
         return { garage: gz.garage };
+      }
+    }
+    return null;
+  }
+
+  public getIntersectingDealershipZone(): { id: string; name: string } | null {
+    if (!this.busRoot) return null;
+    const p = this.busRoot.position;
+    this._tmpBox3.setFromCenterAndSize(p, this._tmpBoxSize);
+    for (const dz of this.dealershipShowroomZones) {
+      if (dz.box.intersectsBox(this._tmpBox3) || Math.hypot(p.x - dz.x, p.z - dz.z) < 15.0) {
+        return { id: dz.id, name: dz.name };
       }
     }
     return null;
@@ -21447,7 +21460,18 @@ export class ThreeDrivingEngine {
     const isCyber = busId === 'LEKKI_CYBER_EV';
     const isHummer = busId === 'EKO_HUMMER_EV';
     const isSeal = busId === 'ISLAND_SEAL_EV';
-    const fallbackEvHex = isCyber ? 0xcbd5e1 : isHummer ? 0xf8fafc : isSeal ? 0x06b6d4 : 0x0ea5e9;
+    const isTesla = busId === 'TESLA_MODEL_S' || busId === 'TESLA_MODEL_3';
+    const fallbackEvHex = isCyber
+      ? 0xcbd5e1
+      : isHummer
+      ? 0xf8fafc
+      : isSeal
+      ? 0x06b6d4
+      : busId === 'TESLA_MODEL_S'
+      ? 0xdc2626
+      : busId === 'TESLA_MODEL_3'
+      ? 0xf8fafc
+      : 0x0ea5e9;
     const paintHex = spec ? this.parseCatalogHex(spec.defaultColorHex, fallbackEvHex) : fallbackEvHex;
     const paintMat = new THREE.MeshPhysicalMaterial({
       color: paintHex,
@@ -21455,7 +21479,7 @@ export class ThreeDrivingEngine {
       metalness: isCyber ? 0.85 : 0.62,
       clearcoat: isCyber ? 0.4 : 0.9,
     });
-    const evAccentMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const evAccentMat = new THREE.MeshBasicMaterial({ color: isTesla ? 0xf8fafc : 0x38bdf8 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.55 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.85 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.12, metalness: 0.92 });
@@ -23708,14 +23732,69 @@ export class ThreeDrivingEngine {
     return truck;
   }
 
+  private clampToPursuitCorridor(x: number, z: number, playerX: number, hintY: number = 0): { x: number; clamped: boolean } {
+    let minX = -12.2;
+    let maxX = 12.2;
+    if (z >= 2150 && z <= 5500 && playerX >= 25) {
+      // Third Mainland Bridge main elevated span
+      minX = 47.5;
+      maxX = 128.5;
+    } else if (z >= 1994 && z < 2160 && playerX >= 14) {
+      // Oworonshoki Bridge Entry/Exit ramp
+      minX = 13.5;
+      maxX = 128.5;
+    } else if (z > 5500) {
+      if (z > 5738 && z <= 5818) {
+        // Falomo Canal Arched Bridge
+        minX = 67.5;
+        maxX = 108.5;
+      } else if (z > 9415 && z <= 9855 && hintY > 2.2) {
+        // Ajah Elevated Overpass deck
+        minX = 73.0;
+        maxX = 103.0;
+      } else if (playerX >= 112 && z >= 5595 && z <= 6385) {
+        // Adeniji / CMS Marina / TBS East loop
+        minX = 67.5;
+        maxX = 163.0;
+      } else if (playerX < 67.5 && (Math.abs(z - 5850) <= 28 || Math.abs(z - 6500) <= 28)) {
+        // Island Dealership west aprons
+        minX = 45.0;
+        maxX = 108.5;
+      } else {
+        minX = 67.5;
+        maxX = 108.5;
+      }
+    } else if (Math.abs(playerX) > 13.5) {
+      // Player escaped onto a side street / market bypass
+      minX = -145.0;
+      maxX = 45.0;
+    }
+    const clampedX = THREE.MathUtils.clamp(x, minX, maxX);
+    return { x: clampedX, clamped: Math.abs(clampedX - x) > 0.01 };
+  }
+
+  public getLastmaPursuitDistance(): number {
+    if (!this.lastmaPursuitActive || !this.busRoot) return 9999;
+    return Math.hypot(
+      this.busRoot.position.x - this.lastmaPursuitPosX,
+      this.busRoot.position.z - this.lastmaPursuitPosZ
+    );
+  }
+
   public setLastmaChaseActive(active: boolean) {
     const next = Boolean(active);
     if (next && !this.lastmaPursuitActive && this.busRoot) {
       const bx = Number.isFinite(this.busRoot.position.x) ? this.busRoot.position.x : -7.0;
       const bz = Number.isFinite(this.busRoot.position.z) ? this.busRoot.position.z : 0;
-      this.lastmaPursuitPosX = THREE.MathUtils.clamp(bx, -12.0, 175.0);
-      this.lastmaPursuitPosZ = bz - 16.5;
+      const by = Math.max(0, (this.busRoot.position.y || 0.85) - 0.85);
+      // Spawn 17.5m BEHIND the player's actual heading (works in +Z, -Z, or any turn!)
+      const rawSpawnX = bx - Math.sin(this.busHeadingYaw) * 17.5;
+      const rawSpawnZ = bz - Math.cos(this.busHeadingYaw) * 17.5;
+      const clampedSpawn = this.clampToPursuitCorridor(rawSpawnX, rawSpawnZ, bx, by);
+      this.lastmaPursuitPosX = clampedSpawn.x;
+      this.lastmaPursuitPosZ = rawSpawnZ;
       this.lastmaPursuitYaw = this.busHeadingYaw;
+      this.lastmaPursuitSpeedMps = Math.max(8.0, Math.min(25.0, this.getPhysicalSpeedKmH() / 3.6));
     }
     this.lastmaPursuitActive = next;
     if (this.lastmaPursuitCar) {
@@ -25768,35 +25847,75 @@ export class ThreeDrivingEngine {
     this.busRoot.position.z = safeZ;
     this.busRoot.position.y = 0.85 + groundOffsetY;
 
-    // 2b. Animate LASTMA Pursuit Car behind player during active chase
+    // 2b. Realistic Forward-Kinematics LASTMA Pursuit (steers along heading, respects bridges & never blocks front)
     if (this.lastmaPursuitActive && this.lastmaPursuitCar) {
       this.lastmaPursuitCar.visible = true;
-      const followOffset = 9.5 + Math.sin(performance.now() * 0.0024) * 1.8;
-      const targetPursuitZ = safeZ - Math.max(6.2, followOffset);
-      const targetPursuitX =
-        safeZ >= 2000
-          ? safeX
-          : THREE.MathUtils.clamp(safeX, -11.5, 11.5);
       if (!Number.isFinite(this.lastmaPursuitPosX) || !Number.isFinite(this.lastmaPursuitPosZ)) {
-        this.lastmaPursuitPosX = targetPursuitX;
-        this.lastmaPursuitPosZ = targetPursuitZ;
+        const initX = safeX - Math.sin(this.busHeadingYaw) * 16.0;
+        const initZ = safeZ - Math.cos(this.busHeadingYaw) * 16.0;
+        this.lastmaPursuitPosX = this.clampToPursuitCorridor(initX, initZ, safeX, groundOffsetY).x;
+        this.lastmaPursuitPosZ = initZ;
+        this.lastmaPursuitYaw = this.busHeadingYaw;
       }
-      this.lastmaPursuitPosX = THREE.MathUtils.lerp(this.lastmaPursuitPosX, targetPursuitX, expAlpha(3.6));
-      this.lastmaPursuitPosZ = THREE.MathUtils.lerp(this.lastmaPursuitPosZ, targetPursuitZ, expAlpha(5.2));
+
+      const dx = safeX - this.lastmaPursuitPosX;
+      const dz = safeZ - this.lastmaPursuitPosZ;
+      const pursuitDist = Math.hypot(dx, dz);
+
+      // Chase toward player from ANY compass direction; if very close (< 6.5m), align with road instead of orbiting
+      const desiredYaw = pursuitDist > 6.5 ? Math.atan2(dx, dz) : this.busHeadingYaw;
+      const twoPi = Math.PI * 2;
+      const yawDiff = (((desiredYaw - this.lastmaPursuitYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+      const maxTurnRate = 2.35; // rad/s realistic car steering lock
+      const maxTurnStep = maxTurnRate * Math.min(0.05, dt);
+      this.lastmaPursuitYaw =
+        (((this.lastmaPursuitYaw + THREE.MathUtils.clamp(yawDiff, -maxTurnStep, maxTurnStep) + Math.PI) % twoPi + twoPi) % twoPi) -
+        Math.PI;
+
+      // Speed control: pursue briskly (~98 km/h top cap), NEVER pass or block player's front bumper
+      let targetSpeedMps = 27.2; // ~98 km/h max LASTMA pursuit speed (fast cars & tuned buses can outrun!)
+      if (pursuitDist < 7.2) {
+        // Hold safe trailing distance behind player — never overtake or front-block
+        targetSpeedMps = Math.max(0, speedMps - 4.5);
+      } else if (pursuitDist < 13.5) {
+        targetSpeedMps = Math.min(26.5, Math.max(8.0, speedMps + 1.5));
+      } else {
+        targetSpeedMps = Math.min(27.8, Math.max(16.0, speedMps + 4.0));
+      }
+      this.lastmaPursuitSpeedMps = THREE.MathUtils.lerp(
+        this.lastmaPursuitSpeedMps,
+        targetSpeedMps,
+        expAlpha(3.4)
+      );
+
+      // Integrate strictly along vehicle forward nose vector (zero sideways crabbing!)
+      const moveStep = this.lastmaPursuitSpeedMps * Math.min(0.05, dt);
+      const rawNextX = this.lastmaPursuitPosX + Math.sin(this.lastmaPursuitYaw) * moveStep;
+      const nextZ = this.lastmaPursuitPosZ + Math.cos(this.lastmaPursuitYaw) * moveStep;
+      const corridorCheck = this.clampToPursuitCorridor(rawNextX, nextZ, safeX, groundOffsetY);
+      this.lastmaPursuitPosX = corridorCheck.x;
+      this.lastmaPursuitPosZ = nextZ;
+
+      if (corridorCheck.clamped) {
+        // Nudge car heading parallel to guardrail/bridge curb rather than sliding sideways
+        const roadAxisYaw = Math.cos(this.lastmaPursuitYaw) >= 0 ? 0 : Math.PI;
+        const axisDiff = (((roadAxisYaw - this.lastmaPursuitYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+        this.lastmaPursuitYaw += axisDiff * 0.35;
+      }
+
       const pGroundY = this.getSurfaceHeightAt(
         this.lastmaPursuitPosX,
         this.lastmaPursuitPosZ,
-        this.lastmaPursuitCar.position.y
+        groundOffsetY
       );
       this.lastmaPursuitCar.position.set(
         this.lastmaPursuitPosX,
-        Number.isFinite(pGroundY) ? pGroundY : 0,
+        Number.isFinite(pGroundY) ? pGroundY : groundOffsetY,
         this.lastmaPursuitPosZ
       );
-      const desiredYaw = Math.atan2(safeX - this.lastmaPursuitPosX, Math.max(2.5, safeZ - this.lastmaPursuitPosZ));
-      this.lastmaPursuitYaw = THREE.MathUtils.lerp(this.lastmaPursuitYaw, desiredYaw, expAlpha(6.0));
       this.lastmaPursuitCar.rotation.set(0, this.lastmaPursuitYaw, 0);
-      this.lastmaPursuitWheelRad = (this.lastmaPursuitWheelRad + Math.max(6, speedMps) * dt * 2.6) % (Math.PI * 200);
+      this.lastmaPursuitWheelRad =
+        (this.lastmaPursuitWheelRad + Math.max(0.5, this.lastmaPursuitSpeedMps) * dt * 2.6) % (Math.PI * 200);
       const pWheels = this.lastmaPursuitCar.userData?.wheels as THREE.Group[] | undefined;
       if (pWheels) {
         for (let i = 0; i < pWheels.length; i++) {
@@ -33696,7 +33815,7 @@ export class ThreeDrivingEngine {
     DEALERSHIP_SHOWROOMS.forEach((dealer) => {
       const z = dealer.z;
       const x = dealer.x;
-      const isRightSide = x < 0 || (x > 60 && x < 90);
+      const isRightSide = x < 0 || (x > 30 && x < 88);
       const roadFaceSign = isRightSide ? 1 : -1;
       const accentInt = parseInt(dealer.accentColor.replace('#', ''), 16) || 0xfacc15;
       const accentMat = new THREE.MeshStandardMaterial({ color: accentInt, roughness: 0.28, metalness: 0.45 });

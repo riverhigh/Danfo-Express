@@ -21,9 +21,19 @@ import {
   HiredStreetDealer,
   CivilRegistryState,
   ActiveNamedNpcTask,
+  PowerBandId,
+  HomePowerSummary,
 } from '../types/game';
 import { formatGameDate } from '../hooks/useGameSave';
-import { BUS_PRESETS, CHOWDECK_MENU, DEFAULT_JUNCTIONS } from '../game/config';
+import {
+  BUS_PRESETS,
+  CHOWDECK_MENU,
+  DEFAULT_JUNCTIONS,
+  POWER_BAND_CONFIGS,
+  SOLAR_PACKAGE_SPECS,
+  PORTABLE_SOLAR_GEN_PRICE,
+  computeHomePowerSummary,
+} from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
@@ -209,6 +219,13 @@ interface PhoneModalProps {
   onHireStreetDealer?: (candidate: StreetDealerCandidate) => boolean;
   civilRegistry?: CivilRegistryState;
   onOpenCoopModal?: () => void;
+  powerBand?: PowerBandId;
+  solarPackageId?: string | null;
+  hasPortableSolarGen?: boolean;
+  homePowerSummary?: HomePowerSummary;
+  onSelectPowerBand?: (band: PowerBandId) => void;
+  onInstallSolarPackage?: (pkgId: string, name: string, costNaira: number) => boolean;
+  onBuyPortableSolarGen?: () => boolean;
 }
 
 type PhoneApp = 
@@ -310,6 +327,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onRefreshDarkwebOrders,
   onHireStreetDealer,
   civilRegistry,
+  powerBand,
+  solarPackageId,
+  hasPortableSolarGen,
+  homePowerSummary,
+  onSelectPowerBand,
+  onInstallSolarPackage,
+  onBuyPortableSolarGen,
 }) => {
   const storePlayerX = useDanfoStore((s) => s.playerX);
   const storePlayerZ = useDanfoStore((s) => s.playerZ);
@@ -335,9 +359,23 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [importSearch, setImportSearch] = useState<string>('');
   const [shortLetNights, setShortLetNights] = useState<number>(1);
   const [shortLetPayFrom, setShortLetPayFrom] = useState<'WALLET' | 'BANK'>('BANK');
-  const [solarGridOnline, setSolarGridOnline] = useState<boolean>(false);
   const [solarPlanTerm, setSolarPlanTerm] = useState<'OUTRIGHT' | '3M' | '12M' | '24M'>('OUTRIGHT');
-  const [installedSolarPkg, setInstalledSolarPkg] = useState<string | null>(null);
+  const activePowerBand: PowerBandId = powerBand || gameState.powerBand || 'C';
+  const activeSolarPkgId: string | null = solarPackageId !== undefined ? solarPackageId : (gameState.solarPackageId ?? null);
+  const activePortableSolarGen = Boolean(hasPortableSolarGen ?? gameState.hasPortableSolarGen);
+  const computedPowerSummary = useMemo<HomePowerSummary>(
+    () =>
+      homePowerSummary ||
+      computeHomePowerSummary({
+        band: activePowerBand,
+        ownedVehicles,
+        solarPackageId: activeSolarPkgId,
+        dayNumber: gameState.dayNumber || 1,
+        worldMinutes: gameState.worldMinutes ?? 480,
+        nepaBillDue: gameState.nepaBillDue ?? 0,
+      }),
+    [homePowerSummary, activePowerBand, ownedVehicles, activeSolarPkgId, gameState.dayNumber, gameState.worldMinutes, gameState.nepaBillDue]
+  );
   const [agsTab, setAgsTab] = useState<'OVERVIEW' | 'PORTAL' | 'FEES'>('OVERVIEW');
   const [scTab, setScTab] = useState<'PLAYERS' | 'COMPETE' | 'CHAT'>('PLAYERS');
   const [joinMode, setJoinMode] = useState<MultiplayerCompetitionMode>('RACE');
@@ -2136,6 +2174,61 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       Monthly Bills &amp; Taxes (Bank Pay Only)
                     </div>
 
+                    {/* Electricity Tariff Band Selector (Band A / B / C / D) & Consumption Summary */}
+                    <div className="p-3 bg-stone-900 border border-amber-400/30 rounded-xl space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
+                          <Zap className="w-3.5 h-3.5 shrink-0" />
+                          <span>DisCo Tariff Feeder · {computedPowerSummary.powerSourceLabel}</span>
+                        </div>
+                        <span className="text-[10px] font-mono text-stone-300 font-bold shrink-0">
+                          {computedPowerSummary.totalDailyUnits} kWh/day
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1">
+                        {(['A', 'B', 'C', 'D'] as PowerBandId[]).map((bId) => {
+                          const cfg = POWER_BAND_CONFIGS[bId];
+                          const isSelected = activePowerBand === bId;
+                          return (
+                            <button
+                              key={bId}
+                              type="button"
+                              onClick={() => {
+                                if (onSelectPowerBand) {
+                                  onSelectPowerBand(bId);
+                                } else {
+                                  setGameState((prev) => ({ ...prev, powerBand: bId }));
+                                  addFeedMessage(`⚡ Switched home feeder to Band ${bId} (₦${cfg.tariffPerUnitNaira}/kWh · ~${cfg.dailyHours}h/day).`);
+                                }
+                              }}
+                              className={`py-1.5 px-1 rounded-lg border text-center font-mono transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-amber-400 text-stone-950 border-amber-300 font-black'
+                                  : 'bg-stone-950 text-stone-300 border-stone-800 hover:border-amber-400/50'
+                              }`}
+                            >
+                              <div className="text-[10px] font-black">Band {bId}</div>
+                              <div className="text-[8px] opacity-85">₦{cfg.tariffPerUnitNaira}/u</div>
+                              <div className="text-[8px] opacity-75">{cfg.dailyHours}h/d</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="text-[10px] font-mono text-stone-400 flex flex-wrap items-center justify-between gap-1 pt-0.5 border-t border-stone-800/80">
+                        <span>
+                          Home {computedPowerSummary.baseHomeUnits}u + Items {computedPowerSummary.applianceUnits}u
+                          {computedPowerSummary.evChargingUnits > 0 ? ` + EV ${computedPowerSummary.evChargingUnits}u` : ''}
+                        </span>
+                        <span className={computedPowerSummary.solarPoweredNow ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
+                          {computedPowerSummary.solarPoweredNow
+                            ? `☀️ Solar -${computedPowerSummary.solarCoveragePercent}% → ₦${computedPowerSummary.effectiveMonthlyBillNaira.toLocaleString()}/mo`
+                            : `Est. ₦${computedPowerSummary.effectiveMonthlyBillNaira.toLocaleString()}/mo`}
+                        </span>
+                      </div>
+                    </div>
+
                     {/* 1. Monthly NEPA Electricity Bill */}
                     {(() => {
                       const nepaDue = Math.max(0, gameState.nepaBillDue ?? 0);
@@ -2146,7 +2239,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           <div className="min-w-0">
                             <div className="font-bold text-xs text-white flex items-center gap-1.5">
                               <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                              <span className="truncate">EKEDC / NEPA Power</span>
+                              <span className="truncate">EKEDC / NEPA Power (Band {activePowerBand})</span>
                             </div>
                             <div className="text-[10px] text-stone-400 font-mono truncate">
                               {nepaDue > 0
@@ -3240,30 +3333,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const realDomain = isAgs ? 'myags.school' : 'getsolarfirst.com';
             const targetUrl = isAgs ? 'https://www.myags.school' : 'https://getsolarfirst.com';
 
-            const solarPackages = [
-              {
-                id: 'sf-1500',
-                name: 'SolarFirst 1.5 kVA Mini Kit',
-                spec: '2× Solar Panels · Lithium Inverter · Lights & Fans',
-                outright: 45000,
-                badge: 'STARTER',
-              },
-              {
-                id: 'sf-3500',
-                name: 'SolarFirst 3.5 kVA Home Pro',
-                spec: '4× Panels · 5 kWh Lithium · Fridge, TV & Lights 24/7',
-                outright: 115000,
-                badge: 'POPULAR',
-              },
-              {
-                id: 'sf-5000',
-                name: 'SolarFirst 5 kVA Duplex Max',
-                spec: '8× Panels · 10 kWh Lithium · Full AC & Security Backup',
-                outright: 240000,
-                badge: 'HEAVY DUTY',
-              },
-            ];
-
             const getPlanCost = (fullPrice: number) => {
               if (solarPlanTerm === '3M') return Math.round(fullPrice / 3);
               if (solarPlanTerm === '12M') return Math.round((fullPrice * 1.1) / 12);
@@ -3271,8 +3340,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               return fullPrice;
             };
 
-            const handleBuySolarPackage = (pkg: typeof solarPackages[0]) => {
-              const dueNow = getPlanCost(pkg.outright);
+            const handleBuySolarPackage = (pkg: typeof SOLAR_PACKAGE_SPECS[0]) => {
+              const dueNow = getPlanCost(pkg.priceNaira);
+              if (onInstallSolarPackage) {
+                const ok = onInstallSolarPackage(pkg.id, pkg.name, dueNow);
+                if (ok) {
+                  setBankLogs((prev) => [
+                    {
+                      id: `tx-solar-${Date.now()}`,
+                      title: `SolarFirst: ${pkg.name}`,
+                      amount: dueNow,
+                      kind: 'DEBIT',
+                      time: gameState.shiftClockDisplay || '08:00 AM',
+                    },
+                    ...prev.slice(0, 9),
+                  ]);
+                }
+                return;
+              }
               const bankBal = gameState.bankBalanceNaira || 0;
               const walletBal = gameState.walletNaira;
               if (bankBal < dueNow && walletBal < dueNow) {
@@ -3287,7 +3372,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               onUpdateBalances?.(
                 nextWallet,
                 nextBank,
-                `☀️ SOLARFIRST INSTALLED: ${pkg.name} activated for your home (₦${dueNow.toLocaleString()} paid)! 24/7 power active.`
+                `☀️ SOLARFIRST INSTALLED: ${pkg.name} activated for your home (₦${dueNow.toLocaleString()} paid)! 24/7 power & EV charging unlocked.`
               );
               onMarkSolarNepaPaid?.();
               setGameState((prev) => ({
@@ -3295,6 +3380,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 walletNaira: nextWallet,
                 bankBalanceNaira: nextBank,
                 nepaBillDue: 0,
+                solarPackageId: pkg.id,
+                solarBatteryPercent: 100,
                 house: {
                   ...prev.house,
                   nepaActive: true,
@@ -3302,11 +3389,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   comfortRating: Math.min(100, (prev.house.comfortRating || 20) + 15),
                 },
               }));
-              setInstalledSolarPkg(pkg.id);
-              if (!onUpdateBalances) {
-                addFeedMessage(`☀️ SOLARFIRST INSTALLED: ${pkg.name} now powers your Lagos home 24/7!`);
-              }
             };
+
+            const monthlySavings = Math.max(
+              0,
+              computedPowerSummary.rawMonthlyCostNaira - computedPowerSummary.effectiveMonthlyBillNaira
+            );
 
             return (
               <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
@@ -3363,7 +3451,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           </div>
                           <div>
                             <div className="text-xs font-black text-white tracking-tight">SolarFirst Nigeria</div>
-                            <div className="text-[10px] font-mono text-emerald-400">Clean 24/7 Power · Lagos</div>
+                            <div className="text-[10px] font-mono text-emerald-400">Clean 24/7 Power · EV Solar Charging</div>
                           </div>
                         </div>
                         <a
@@ -3377,48 +3465,115 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </a>
                       </div>
                       <h3 className="text-sm font-black text-amber-300 leading-snug">
-                        Zero Bills, Own Your Power.
+                        Kill Blackouts, Slash Band {activePowerBand} Bills &amp; Charge EVs Free.
                       </h3>
                       <p className="text-[11px] text-stone-300 leading-relaxed">
-                        Replace generator fuel costs with 24/7 Tier-1 lithium solar backup for your Lagos residence. Trusted brands: SolarFirst, Felicity, Cworth &amp; Itel Energy.
+                        Band {activePowerBand} costs ₦{computedPowerSummary.bandConfig.tariffPerUnitNaira}/kWh (~{computedPowerSummary.bandConfig.dailyHours}h/day). Installing Solar keeps lights, appliances &amp; TV running 24/7 even during NEPA blackouts.
                       </p>
                     </div>
 
-                    {/* Interactive Live Grid vs Solar Demo */}
+                    {/* Live Home Power & Band Monitor */}
                     <div className="p-3 rounded-2xl bg-stone-900/95 border border-stone-800 space-y-2.5">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-mono font-bold uppercase text-stone-400">
-                          Home Power Simulator
+                          Live Residence Power (Band {activePowerBand})
                         </span>
-                        <button
-                          onClick={() => setSolarGridOnline((v) => !v)}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
-                            solarGridOnline
+                        <span
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold border ${
+                            computedPowerSummary.solarPoweredNow
                               ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                              : computedPowerSummary.gridOnlineNow
+                              ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
                               : 'bg-rose-500/20 border-rose-400/50 text-rose-300'
                           }`}
                         >
-                          {solarGridOnline ? '⚡ NEPA Grid: ON' : '❌ NEPA Grid: OFFLINE'}
-                        </button>
+                          {computedPowerSummary.powerSourceLabel}
+                        </span>
                       </div>
                       <div className="grid grid-cols-3 gap-2 text-center font-mono">
                         <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
-                          <div className="text-[9px] text-stone-500">SOLAR OUTPUT</div>
-                          <div className="text-xs font-black text-amber-400 mt-0.5">3.8 kW</div>
-                        </div>
-                        <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
-                          <div className="text-[9px] text-stone-500">BATTERY</div>
-                          <div className="text-xs font-black text-emerald-400 mt-0.5">
-                            {installedSolarPkg || gameState.house.nepaActive ? '100%' : '88%'}
+                          <div className="text-[9px] text-stone-500">DAILY LOAD</div>
+                          <div className="text-xs font-black text-amber-400 mt-0.5">
+                            {computedPowerSummary.totalDailyUnits} kWh
                           </div>
                         </div>
                         <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
-                          <div className="text-[9px] text-stone-500">HOME STATUS</div>
+                          <div className="text-[9px] text-stone-500">SOLAR OFFSET</div>
+                          <div className="text-xs font-black text-emerald-400 mt-0.5">
+                            {computedPowerSummary.solarCoveragePercent}%
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
+                          <div className="text-[9px] text-stone-500">NEPA / MONTH</div>
                           <div className="text-xs font-black text-sky-400 mt-0.5">
-                            {solarGridOnline ? 'CHARGING' : 'SOLAR ON'}
+                            ₦{computedPowerSummary.effectiveMonthlyBillNaira.toLocaleString()}
                           </div>
                         </div>
                       </div>
+                      {monthlySavings > 0 && (
+                        <div className="text-[10px] font-mono text-emerald-300 bg-emerald-950/50 border border-emerald-500/30 rounded-xl px-2.5 py-1.5 text-center">
+                          ☀️ Solar saves you ₦{monthlySavings.toLocaleString()}/month on Band {activePowerBand}!
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Portable EV Solar Gen Kit Card (Roadside EV Charging) */}
+                    <div className="p-3 rounded-2xl bg-gradient-to-r from-cyan-950/70 to-emerald-950/60 border border-cyan-400/40 space-y-2 shadow">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-black text-cyan-200">⚡ Portable EV Solar Gen Kit</span>
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-400/15 text-cyan-300 border border-cyan-400/30 text-[8px] font-mono font-bold">
+                              ROAD CHARGER
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-stone-300 mt-0.5">
+                            Foldable 1.2 kW boot solar panel + LiFePO4 pack to charge Teslas &amp; Electric Vehicles anywhere on the Lagos road for ₦0!
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0 font-mono">
+                          <div className="text-xs font-black text-emerald-300">
+                            ₦{PORTABLE_SOLAR_GEN_PRICE.toLocaleString()}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={activePortableSolarGen}
+                        onClick={() => {
+                          if (onBuyPortableSolarGen) {
+                            onBuyPortableSolarGen();
+                            return;
+                          }
+                          if (activePortableSolarGen) return;
+                          const bankBal = gameState.bankBalanceNaira || 0;
+                          const walletBal = gameState.walletNaira || 0;
+                          if (walletBal < PORTABLE_SOLAR_GEN_PRICE && bankBal < PORTABLE_SOLAR_GEN_PRICE) {
+                            addFeedMessage(`⚠️ Need ₦${PORTABLE_SOLAR_GEN_PRICE.toLocaleString()} in Wallet or Bank for Portable EV Solar Gen Kit.`);
+                            return;
+                          }
+                          const payWallet = walletBal >= PORTABLE_SOLAR_GEN_PRICE;
+                          const nextWallet = payWallet ? walletBal - PORTABLE_SOLAR_GEN_PRICE : walletBal;
+                          const nextBank = payWallet ? bankBal : bankBal - PORTABLE_SOLAR_GEN_PRICE;
+                          soundEngine.playUpgradeChime();
+                          onUpdateBalances?.(nextWallet, nextBank, '⚡ Bought Portable EV Solar Gen Kit! Charge EVs anywhere on the road.');
+                          setGameState((prev) => ({
+                            ...prev,
+                            walletNaira: nextWallet,
+                            bankBalanceNaira: nextBank,
+                            hasPortableSolarGen: true,
+                          }));
+                        }}
+                        className={`w-full py-2 rounded-xl text-[11px] font-mono font-black transition-colors cursor-pointer ${
+                          activePortableSolarGen
+                            ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 cursor-default'
+                            : 'bg-cyan-400 hover:bg-cyan-300 text-stone-950'
+                        }`}
+                      >
+                        {activePortableSolarGen
+                          ? '✓ PORTABLE SOLAR GEN OWNED (FREE EV CHARGE)'
+                          : `BUY PORTABLE EV SOLAR GEN (₦${PORTABLE_SOLAR_GEN_PRICE.toLocaleString()})`}
+                      </button>
                     </div>
 
                     {/* Payment Plan Selector */}
@@ -3428,7 +3583,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           Flexible Financing Plan
                         </span>
                         <span className="text-[10px] font-mono text-emerald-400">
-                          Wallet: ₦{gameState.walletNaira.toLocaleString()}
+                          Bank: ₦{(gameState.bankBalanceNaira || 0).toLocaleString()}
                         </span>
                       </div>
                       <div className="grid grid-cols-4 gap-1 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
@@ -3453,23 +3608,27 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                     {/* Solar Packages */}
                     <div className="space-y-2">
-                      {solarPackages.map((pkg) => {
-                        const dueNow = getPlanCost(pkg.outright);
-                        const isInstalled = installedSolarPkg === pkg.id;
+                      {SOLAR_PACKAGE_SPECS.map((pkg) => {
+                        const dueNow = getPlanCost(pkg.priceNaira);
+                        const isInstalled = activeSolarPkgId === pkg.id;
                         return (
                           <div
                             key={pkg.id}
-                            className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2 shadow"
+                            className={`p-3 rounded-2xl border space-y-2 shadow ${
+                              isInstalled ? 'bg-emerald-950/40 border-emerald-500/50' : 'bg-stone-900 border-stone-800'
+                            }`}
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div>
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
                                   <span className="text-xs font-black text-white">{pkg.name}</span>
                                   <span className="px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30 text-[8px] font-mono font-bold">
                                     {pkg.badge}
                                   </span>
                                 </div>
-                                <div className="text-[10px] text-stone-400 mt-0.5">{pkg.spec}</div>
+                                <div className="text-[10px] text-stone-400 mt-0.5">
+                                  {pkg.capacityLabel} · -{pkg.billReductionPercent}% NEPA · {pkg.evChargeRateLabel}
+                                </div>
                               </div>
                               <div className="text-right shrink-0 font-mono">
                                 <div className="text-xs font-black text-emerald-400">

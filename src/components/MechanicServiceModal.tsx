@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { REPAIR_KIT_PRICE_NAIRA, REPAIR_KIT_REPAIR_PERCENT } from '../game/config';
-import { DEALERSHIP_VEHICLE_MAP } from '../game/dealershipData';
+import { DEALERSHIP_VEHICLE_MAP, isBusVehicleId, isThreeWheelerId } from '../game/dealershipData';
 import { REPAIR_PART_MAP } from '../game/economyData';
 import { BusUpgrades, VehicleMaintenanceState } from '../types/game';
 
@@ -162,38 +162,8 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   );
   const fullRepairCost = Math.max(400, Math.round((100 - conditionPct) * 10));
 
-  const isKeke = busId === 'KEKE_NAPEP' || busId === 'KEKE_EV' || busId === 'BOLT_RIDE';
-  const isCar =
-    busId === 'HONDA_CIVIC' ||
-    busId === 'POLICE_CAR' ||
-    busId === 'ARMY_JEEP' ||
-    busId === 'TOKUNBO_CRV' ||
-    busId === 'BENZ_E' ||
-    busId === 'TOYOTA_FORTUNER' ||
-    busId === 'KIA_CARNIVAL' ||
-    busId === 'COROLLA_2007' ||
-    busId === 'UBUS_RAMBO' ||
-    busId === 'FERARI_EKO' ||
-    busId === 'BUGATI_LAGOS' ||
-    busId === 'MCLAGOS_720' ||
-    busId === 'PORCHE_911_VI' ||
-    busId === 'ASTON_ISLAND' ||
-    busId === 'KOENIG_3MB' ||
-    busId === 'PAGANI_LEKKI' ||
-    busId === 'MASERATI_IKOYI' ||
-    busId === 'GTR_OSHODI' ||
-    busId === 'SAND_TIPPER_911' ||
-    busId === 'HOWO_TIPPER_PRO' ||
-    busId === 'MACK_18WHEELER' ||
-    busId === 'MAN_DIESEL_18W' ||
-    busId === 'MILUX_PICKUP' ||
-    busId === 'MILUX_GR_4X4' ||
-    busId === 'EKO_RANGER_XLT' ||
-    busId === 'LAGOS_TUNDRA_V8' ||
-    busId === 'VOLT_EKO_S' ||
-    busId === 'LEKKI_CYBER_EV' ||
-    busId === 'ISLAND_SEAL_EV' ||
-    busId === 'EKO_HUMMER_EV';
+  const isKeke = isThreeWheelerId(busId);
+  const isCar = !isKeke && !isBusVehicleId(busId);
   const bodyColorChanged = draftBodyColor.toLowerCase() !== (bodyColorHex || '#facc15').toLowerCase();
   const stripeColorChanged = draftStripeColor.toLowerCase() !== (stripeColorHex || '#111317').toLowerCase();
 

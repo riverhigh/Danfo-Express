@@ -24,6 +24,7 @@ import {
   CivilRegistryState,
   CivilRegistryDocument,
   DocumentValidityYears,
+  PowerBandId,
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 
@@ -128,6 +129,10 @@ export interface SaveData {
   garageStoredVehicles?: Record<string, BusModelId | null>;
   civilRegistry?: CivilRegistryState;
   discoveredLandmarks?: string[];
+  powerBand?: PowerBandId;
+  solarPackageId?: string | null;
+  solarBatteryPercent?: number;
+  hasPortableSolarGen?: boolean;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -256,6 +261,10 @@ export const DEFAULT_SAVE: SaveData = {
   ownedOutfitIds: ['lagos_hustler'],
   equippedOutfitId: 'lagos_hustler',
   nepaBillDue: 4500,
+  powerBand: 'C',
+  solarPackageId: null,
+  solarBatteryPercent: 100,
+  hasPortableSolarGen: false,
   rentDue: 10000,
   nextNepaDueDay: 1,
   nextRentDueDay: 1,
@@ -502,6 +511,19 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.nepaBillDue === 'number' && Number.isFinite(parsed.nepaBillDue)
         ? Math.max(0, Math.round(parsed.nepaBillDue))
         : DEFAULT_SAVE.nepaBillDue,
+    powerBand:
+      parsed.powerBand === 'A' || parsed.powerBand === 'B' || parsed.powerBand === 'C' || parsed.powerBand === 'D'
+        ? parsed.powerBand
+        : 'C',
+    solarPackageId:
+      typeof parsed.solarPackageId === 'string' && parsed.solarPackageId.trim().length > 0
+        ? parsed.solarPackageId
+        : null,
+    solarBatteryPercent:
+      typeof parsed.solarBatteryPercent === 'number' && Number.isFinite(parsed.solarBatteryPercent)
+        ? Math.max(0, Math.min(100, Math.round(parsed.solarBatteryPercent)))
+        : 100,
+    hasPortableSolarGen: Boolean(parsed.hasPortableSolarGen),
     rentDue:
       typeof parsed.rentDue === 'number' && Number.isFinite(parsed.rentDue)
         ? Math.max(0, Math.round(parsed.rentDue))

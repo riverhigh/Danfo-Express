@@ -18,13 +18,15 @@ import {
   ShoppingBag,
   Smartphone,
   Sparkles,
+  Sun,
   Tv,
   User,
   Utensils,
   Zap,
 } from 'lucide-react';
-import { GameState, PlayerOutfit } from '../types/game';
-import { PLAYER_OUTFITS } from '../game/config';
+import { GameState, PlayerOutfit, PowerBandId, HomePowerSummary } from '../types/game';
+import { PLAYER_OUTFITS, POWER_BAND_CONFIGS, computeHomePowerSummary } from '../game/config';
+import { isElectricVehicleId } from '../game/dealershipData';
 import { buildStylizedHuman, isSharedHumanResource } from '../game/three/ProceduralHuman';
 import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
@@ -52,6 +54,13 @@ interface PlayerHome2DProps {
   onUpdateNeeds?: (updates: Partial<GameState['needs']>) => void;
   ctaLabel?: string;
   danfoSpawnedAtBusStop?: boolean;
+  powerBand?: PowerBandId;
+  solarPackageId?: string | null;
+  homePowerSummary?: HomePowerSummary;
+  ownedVehicles?: string[];
+  activeVehicleId?: string;
+  onSelectPowerBand?: (band: PowerBandId) => void;
+  onChargeEvAtHome?: () => void;
 }
 
 const HOME_UPGRADE_TIERS = [
@@ -266,6 +275,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onUpdateNeeds,
   ctaLabel,
   danfoSpawnedAtBusStop = false,
+  powerBand,
+  solarPackageId,
+  homePowerSummary,
+  ownedVehicles = ['KEKE_NAPEP'],
+  activeVehicleId,
+  onSelectPowerBand,
+  onChargeEvAtHome,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -284,7 +300,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [showAllRoomsUnveiled, setShowAllRoomsUnveiled] = useState<boolean>(false);
   const [activeRoom, setActiveRoom] = useState<RoomId>('bedroom_minor');
   const [statusToast, setStatusToast] = useState<string>('Single Room · Floor mat only');
-  const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE'>('NONE');
+  const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER'>('NONE');
   const [showSleepPicker, setShowSleepPicker] = useState<boolean>(false);
   const [showTopStatsDropdown, setShowTopStatsDropdown] = useState<boolean>(false);
   const [homeNoodleQty, setHomeNoodleQty] = useState<number>(1);
@@ -297,6 +313,54 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const playerGenderRef = useRef<'MALE' | 'FEMALE'>(playerGender);
   equippedOutfitIdRef.current = equippedOutfitId;
   playerGenderRef.current = playerGender;
+
+  const activePowerBand: PowerBandId = powerBand || gameState.powerBand || 'C';
+  const activeSolarPkgId: string | null =
+    solarPackageId !== undefined ? solarPackageId : (gameState.solarPackageId ?? null);
+  const powerSummary = React.useMemo<HomePowerSummary>(
+    () =>
+      homePowerSummary ||
+      computeHomePowerSummary({
+        band: activePowerBand,
+        homeTierIndex: unlockedTierIndex,
+        ownedFurniture: furnitureIds,
+        ownedVehicles,
+        solarPackageId: activeSolarPkgId,
+        dayNumber: gameState.dayNumber || 1,
+        worldMinutes: gameState.worldMinutes ?? 480,
+        nepaBillDue: gameState.nepaBillDue ?? 0,
+      }),
+    [
+      homePowerSummary,
+      activePowerBand,
+      unlockedTierIndex,
+      furnitureIds,
+      ownedVehicles,
+      activeSolarPkgId,
+      gameState.dayNumber,
+      gameState.worldMinutes,
+      gameState.nepaBillDue,
+    ]
+  );
+  const isPowerOnline = powerSummary.effectivePowerOn;
+  const isSolarPowered = powerSummary.solarPoweredNow;
+  const lightingRigRef = useRef<{
+    ambientLight: THREE.AmbientLight;
+    hemiLight: THREE.HemisphereLight;
+    dirLight: THREE.DirectionalLight;
+    rimLight: THREE.DirectionalLight;
+    globes: Array<{
+      ptLight: THREE.PointLight;
+      baseIntensity: number;
+      bulbMat: THREE.MeshStandardMaterial;
+      baseEmissive: number;
+    }>;
+    poweredScreens: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number }>;
+  } | null>(null);
+  const isPowerOnlineRef = useRef<boolean>(isPowerOnline);
+  const isSolarPoweredRef = useRef<boolean>(isSolarPowered);
+  isPowerOnlineRef.current = isPowerOnline;
+  isSolarPoweredRef.current = isSolarPowered;
 
   useEffect(() => {
     setUnlockedTierIndex(homeTierIndex);
@@ -385,6 +449,42 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       }
     });
   }, [furnitureIds]);
+
+  // Apply live 3D room blackout vs grid vs solar brightness whenever power state changes
+  const applyLightingPowerState = React.useCallback((powerOn: boolean, solarOn: boolean) => {
+    const rig = lightingRigRef.current;
+    if (!rig) return;
+    if (powerOn) {
+      const solarBoost = solarOn ? 1.12 : 1.0;
+      rig.ambientLight.intensity = 1.15 * solarBoost;
+      rig.hemiLight.intensity = 1.25 * solarBoost;
+      rig.dirLight.intensity = 1.35 * solarBoost;
+      rig.rimLight.intensity = 0.45;
+      rig.globes.forEach((g) => {
+        g.ptLight.intensity = g.baseIntensity * solarBoost;
+        g.bulbMat.emissiveIntensity = g.baseEmissive * solarBoost;
+      });
+      rig.poweredScreens.forEach((s) => {
+        s.mat.emissiveIntensity = s.baseEmissive;
+      });
+    } else {
+      rig.ambientLight.intensity = 0.42;
+      rig.hemiLight.intensity = 0.45;
+      rig.dirLight.intensity = 0.5;
+      rig.rimLight.intensity = 0.35;
+      rig.globes.forEach((g) => {
+        g.ptLight.intensity = 0;
+        g.bulbMat.emissiveIntensity = 0.04;
+      });
+      rig.poweredScreens.forEach((s) => {
+        s.mat.emissiveIntensity = 0.02;
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    applyLightingPowerState(isPowerOnline, isSolarPowered);
+  }, [isPowerOnline, isSolarPowered, applyLightingPowerState]);
 
   // Sync stylized 3D player avatar inside the house when outfit or gender changes
   useEffect(() => {
@@ -780,6 +880,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     addWallSegment(6.5, 9.5, 11, 9.5, 'bathroom_major');
 
     // 8. WALL-MOUNTED POINT LIGHT FIXTURES (Assigned per room so locked lights stay off)
+    const sceneGlobes: Array<{
+      ptLight: THREE.PointLight;
+      baseIntensity: number;
+      bulbMat: THREE.MeshStandardMaterial;
+      baseEmissive: number;
+    }> = [];
+    const poweredScreens: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number }> = [];
+
     const addWallGlobeLight = (
       x: number,
       z: number,
@@ -820,6 +928,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       ptLight.position.set(armDirX * 0.45, -0.05, armDirZ * 0.45);
       fixtureGroup.add(ptLight);
 
+      sceneGlobes.push({ ptLight, baseIntensity: intensity, bulbMat, baseEmissive: 2.2 });
       roomGroups[roomId].add(fixtureGroup);
     };
 
@@ -1008,14 +1117,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       tvPanel.position.set(-0.05, 1.4, 0);
       tvGroup.add(tvPanel);
 
+      const tvScreenMat = new THREE.MeshStandardMaterial({
+        color: '#1e293b',
+        emissive: '#0ea5e9',
+        emissiveIntensity: 0.35,
+        roughness: 0.2,
+      });
+      poweredScreens.push({ mat: tvScreenMat, baseEmissive: 0.35 });
       const tvScreen = new THREE.Mesh(
         new THREE.BoxGeometry(0.04, 1.22, 2.36),
-        new THREE.MeshStandardMaterial({
-          color: '#1e293b',
-          emissive: '#0ea5e9',
-          emissiveIntensity: 0.35,
-          roughness: 0.2,
-        })
+        tvScreenMat
       );
       tvScreen.position.set(-0.1, 1.4, 0);
       tvGroup.add(tvScreen);
@@ -1191,14 +1302,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       stem.position.y = 1.15;
       ringGroup.add(stem);
 
+      const ringMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        emissive: '#e0f2fe',
+        emissiveIntensity: 3.0,
+        roughness: 0.1,
+      });
       const ringTorus = new THREE.Mesh(
         new THREE.TorusGeometry(0.42, 0.055, 8, 24),
-        new THREE.MeshStandardMaterial({
-          color: '#ffffff',
-          emissive: '#e0f2fe',
-          emissiveIntensity: 3.0,
-          roughness: 0.1,
-        })
+        ringMat
       );
       ringTorus.position.y = 2.15;
       ringTorus.rotation.y = -0.5;
@@ -1207,6 +1319,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const ringPointLight = new THREE.PointLight('#e0f2fe', 8.0, 10, 1.4);
       ringPointLight.position.set(0, 2.15, 0);
       ringGroup.add(ringPointLight);
+      sceneGlobes.push({ ptLight: ringPointLight, baseIntensity: 8.0, bulbMat: ringMat, baseEmissive: 3.0 });
       roomGroups.bedroom_major_studio.add(ringGroup);
     }
 
@@ -1293,9 +1406,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       nsGroup.add(nightstand);
       const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.2, 8), flatMat('#1e293b'));
       lampBase.position.y = 0.71;
+      const lampShadeMat = new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 0.9 });
+      poweredScreens.push({ mat: lampShadeMat, baseEmissive: 0.9 });
       const lampShade = new THREE.Mesh(
         new THREE.ConeGeometry(0.24, 0.32, 10, 1, false),
-        new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 0.9 })
+        lampShadeMat
       );
       lampShade.position.y = 0.97;
       nsGroup.add(lampBase, lampShade);
@@ -1375,9 +1490,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       standMesh.castShadow = true;
       const tvBody = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.85, 1.35), flatMat('#09090b'));
       tvBody.position.set(0.05, 1.01, 0);
+      const tvGlowMat = new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#38bdf8', emissiveIntensity: 0.55 });
+      poweredScreens.push({ mat: tvGlowMat, baseEmissive: 0.55 });
       const tvGlow = new THREE.Mesh(
         new THREE.BoxGeometry(0.04, 0.76, 1.25),
-        new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#38bdf8', emissiveIntensity: 0.55 })
+        tvGlowMat
       );
       tvGlow.position.set(0.0, 1.01, 0);
       roomTvGroup.add(standMesh, tvBody, tvGlow);
@@ -1388,6 +1505,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       furnitureGroupsRef.current = fMap;
     }
+
+    lightingRigRef.current = {
+      ambientLight,
+      hemiLight,
+      dirLight,
+      rimLight,
+      globes: sceneGlobes,
+      poweredScreens,
+    };
+    applyLightingPowerState(isPowerOnlineRef.current, isSolarPoweredRef.current);
 
     // 14. ROOM 6: BATHROOM MAJOR (White bathtub + standing toilet & sink unit)
     {
@@ -1635,6 +1762,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       avatarContainerRef.current = null;
       humanMeshRef.current = null;
+      lightingRigRef.current = null;
       envRenderTarget?.dispose();
       texturesToDispose.forEach((t) => t.dispose());
       scene.traverse((obj) => {
@@ -1739,6 +1867,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       setStatusToast('Buy the 32" LED TV in Furniture to watch TV at home');
       return;
     }
+    if (!isPowerOnline) {
+      setDrawerTab('POWER');
+      setShowSleepPicker(false);
+      setStatusToast(`🌑 NEPA Blackout on Band ${activePowerBand}! Switch Band, pay NEPA, or install SolarFirst.`);
+      return;
+    }
     jumpToRoom(unlockedTierIndex >= 2 ? 'main_living_recreation_room' : 'bedroom_minor');
     const nextFun = Math.min(100, fun + 30);
     onUpdateWalletAndCred(0, 0, Math.min(100, energy + 18));
@@ -1795,7 +1929,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     onUpdateWalletAndCred(-item.priceNaira, 0);
     onUpdateHomeState?.({ ownedFurniture: nextOwned });
     soundEngine.playUpgradeChime();
-    setStatusToast(`Placed ${item.name} in your room`);
+    const wattHint = item.wattageUnits ? ` (+${item.wattageUnits} units/day power)` : '';
+    setStatusToast(`Placed ${item.name} in your room${wattHint}`);
   };
 
   const resetIsoCamera = () => {
@@ -2190,7 +2325,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-white">{item.name}</div>
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
+                      <span>{item.name}</span>
+                      {item.wattageUnits ? (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-[9px] font-mono text-amber-300">
+                          ⚡ {item.wattageUnits}u/d
+                        </span>
+                      ) : null}
+                    </div>
                     <div className="text-[11px] text-sky-200/75 leading-tight mt-0.5">{item.perk}</div>
                   </div>
                   {isOwned ? (
@@ -2211,6 +2353,147 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* POWER BAND & SOLAR DRAWER */}
+      {drawerTab === 'POWER' && (
+        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] inset-x-3 mx-auto sm:inset-x-auto sm:right-3 sm:mx-0 z-50 w-auto sm:w-96 max-w-md max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/98 border border-amber-400/45 rounded-2xl p-4 shadow-2xl space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-['Bungee'] text-amber-300 flex items-center gap-1.5">
+              {isSolarPowered ? <Sun className="w-4 h-4 text-emerald-300 shrink-0" /> : <Zap className="w-4 h-4 shrink-0" />}
+              <span>LIGHT POWER &amp; SOLAR</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setDrawerTab('NONE')}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer"
+              aria-label="Close power drawer"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div
+            className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+              isSolarPowered
+                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                : isPowerOnline
+                ? 'bg-amber-500/15 border-amber-400/45 text-amber-100'
+                : 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold truncate">{powerSummary.powerSourceLabel}</div>
+              <div className="text-[10px] opacity-85 mt-0.5">
+                {isSolarPowered
+                  ? `24/7 uninterrupted solar inverter (${powerSummary.solarCoveragePercent}% bill reduction)`
+                  : isPowerOnline
+                  ? `Band ${activePowerBand} light active · ₦${powerSummary.bandConfig.tariffPerUnitNaira}/kWh`
+                  : 'Blackout! Lights & TV are down until grid returns or you install Solar.'}
+              </div>
+            </div>
+          </div>
+
+          {/* Band A / B / C / D Picker */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-sky-200">Select DisCo Tariff Band</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['A', 'B', 'C', 'D'] as PowerBandId[]).map((bId) => {
+                const cfg = POWER_BAND_CONFIGS[bId];
+                const selected = activePowerBand === bId;
+                return (
+                  <button
+                    key={bId}
+                    type="button"
+                    onClick={() => {
+                      onSelectPowerBand?.(bId);
+                      setStatusToast(`⚡ Feeder switched to Band ${bId} (₦${cfg.tariffPerUnitNaira}/kWh · ~${cfg.dailyHours}h/day)`);
+                    }}
+                    className={`p-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                      selected
+                        ? 'bg-amber-400 text-stone-950 border-amber-300'
+                        : 'bg-[#111836] text-sky-100 border-white/10 hover:border-amber-400/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs font-black">
+                      <span>Band {bId}</span>
+                      <span className="font-mono">₦{cfg.tariffPerUnitNaira}/u</span>
+                    </div>
+                    <div className={`text-[10px] mt-0.5 ${selected ? 'text-stone-900 font-semibold' : 'text-sky-200/70'}`}>
+                      ~{cfg.dailyHours}h/day light
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Consumption & Monthly Bill Summary */}
+          <div className="p-3 rounded-xl bg-[#111836] border border-white/10 space-y-1 text-[11px] font-mono">
+            <div className="flex justify-between">
+              <span className="text-sky-200/70">Base Home Load</span>
+              <span className="text-white">{powerSummary.baseHomeUnits} kWh/day</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-sky-200/70">Electrical Appliances</span>
+              <span className="text-amber-300">+{powerSummary.applianceUnits} kWh/day</span>
+            </div>
+            {powerSummary.evChargingUnits > 0 && (
+              <div className="flex justify-between">
+                <span className="text-sky-200/70">Owned EV Charger Load</span>
+                <span className="text-cyan-300">+{powerSummary.evChargingUnits} kWh/day</span>
+              </div>
+            )}
+            <div className="flex justify-between pt-1 border-t border-white/10 font-bold">
+              <span className="text-sky-100">Est. Monthly NEPA Bill</span>
+              <span className={isSolarPowered ? 'text-emerald-400' : 'text-amber-300'}>
+                ₦{powerSummary.effectiveMonthlyBillNaira.toLocaleString()}/mo
+              </span>
+            </div>
+          </div>
+
+          {/* EV Home Solar Charging Button */}
+          {(() => {
+            const hasAnyEv = ownedVehicles.some(isElectricVehicleId) || (activeVehicleId ? isElectricVehicleId(activeVehicleId) : false);
+            if (!hasAnyEv) return null;
+            return (
+              <button
+                type="button"
+                disabled={!powerSummary.canEvHomeSolarCharge || !onChargeEvAtHome}
+                onClick={() => {
+                  onChargeEvAtHome?.();
+                  setStatusToast(
+                    isSolarPowered
+                      ? '☀️ EV Charged via Home SolarFirst Inverter!'
+                      : `⚡ EV Charged on Band ${activePowerBand} Home Line!`
+                  );
+                }}
+                className="w-full min-h-[38px] rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:bg-stone-700 disabled:text-stone-400 text-stone-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Zap className="w-4 h-4 shrink-0" />
+                <span>
+                  {powerSummary.canEvHomeSolarCharge
+                    ? isSolarPowered
+                      ? '☀️ Free Solar-Charge Active EV'
+                      : `⚡ Charge Active EV (Band ${activePowerBand})`
+                    : '🌑 EV Home Charge Offline (Blackout)'}
+                </span>
+              </button>
+            );
+          })()}
+
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerTab('NONE');
+              onOpenPhone();
+            }}
+            className="w-full min-h-[38px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Sun className="w-4 h-4 shrink-0" />
+            <span>{isSolarPowered ? 'Manage SolarFirst in Phone' : 'Install SolarFirst in Phone (24/7 Power)'}</span>
+          </button>
         </div>
       )}
 
@@ -2320,6 +2603,38 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
               <span>
                 Furniture ({furnitureIds.length}/{HOME_FURNITURE_CATALOG.length})
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowSleepPicker(false);
+                setShowTopStatsDropdown(false);
+                setDrawerTab((t) => (t === 'POWER' ? 'NONE' : 'POWER'));
+              }}
+              className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors ${
+                drawerTab === 'POWER'
+                  ? 'bg-emerald-400 text-stone-950 border-emerald-300'
+                  : isSolarPowered
+                  ? 'bg-emerald-950/90 hover:bg-emerald-900 border-emerald-400/50 text-emerald-200'
+                  : isPowerOnline
+                  ? 'bg-[#1B244C]/88 hover:bg-[#243063] border-amber-400/40 text-amber-200'
+                  : 'bg-rose-950/90 hover:bg-rose-900 border-rose-400/50 text-rose-200'
+              }`}
+              title="Light Power Band & Solar Status"
+            >
+              {isSolarPowered ? (
+                <Sun className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Zap className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {isSolarPowered
+                  ? 'Solar ON'
+                  : isPowerOnline
+                  ? `Band ${activePowerBand} ON`
+                  : `Band ${activePowerBand} Out`}
               </span>
             </button>
 

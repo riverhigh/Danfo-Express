@@ -49,6 +49,7 @@ import { LAGOS_NPCS, LagosNpc, NamedMapNpc } from '../game/npcData';
 import {
   DEALERSHIP_VEHICLE_MAP,
   isElectricVehicleId,
+  isThreeWheelerId,
   getOutDriveEligibility,
   computeOutDriveTripFare,
 } from '../game/dealershipData';
@@ -109,6 +110,7 @@ import {
   getBusStopSpawnCoords,
   BLUE_LINE_STATIONS,
   BlueLineStation,
+  PORTABLE_SOLAR_GEN_PRICE,
 } from '../game/config';
 import { 
   Fuel, 
@@ -232,10 +234,116 @@ const getVehicleTankCapacityLiters = (busId?: string): number => {
     case 'LEKKI_CYBER_EV':
     case 'ISLAND_SEAL_EV':
     case 'EKO_HUMMER_EV':
+    case 'TESLA_MODEL_S':
       return 100;
+    case 'TESLA_MODEL_3':
+      return 82;
+    case 'TAYCAN_TURBO_EV':
+      return 94;
+    case 'LUCID_AIR_EKO':
+      return 118;
+    case 'BYD_DOLPHIN_LAG':
+      return 60;
+    case 'RIVIAN_R1S_EV':
+      return 135;
     default:
       return 50;
   }
+};
+
+// Determine bus-stop pickup direction based on which part/side of the stop the driver pulled into:
+// true = Left/Northbound (-Z toward Mainland/Oshodi), false = Right/Southbound (+Z toward CMS/Island/Ajah/Epe)
+const resolveStopPickupSideDirection = (
+  stop: JunctionStop,
+  playerX: number,
+  headingYaw: number
+): boolean => {
+  if (stop.side === 'LEFT') return true;
+  if (stop.side === 'RIGHT') return false;
+  const roadCenterX = stop.isOffCorridor ? (stop.xOffsetMeters || 0) : 0;
+  const lateralOffset = playerX - roadCenterX;
+  if (lateralOffset >= 0.8) return true;
+  if (lateralOffset <= -0.8) return false;
+  return Math.cos(headingYaw) < -0.15;
+};
+
+// Keep Island pickups Island-bound in the stop's travel direction (Mainland returns only on Left/Northbound gateway stops)
+const getDirectionalTargetStops = (
+  allStops: JunctionStop[],
+  fromStop: JunctionStop,
+  goingLeftNorth: boolean,
+  isKeke: boolean
+): JunctionStop[] => {
+  const fromIsIsland = isIslandLocationStop(fromStop);
+  if (fromIsIsland) {
+    const directionalIsland = allStops
+      .filter(
+        (j) =>
+          j.uid !== fromStop.uid &&
+          isIslandLocationStop(j) &&
+          (goingLeftNorth
+            ? j.distanceMarkerMeters < fromStop.distanceMarkerMeters - 25
+            : j.distanceMarkerMeters > fromStop.distanceMarkerMeters + 25)
+      )
+      .sort((a, b) =>
+        goingLeftNorth
+          ? b.distanceMarkerMeters - a.distanceMarkerMeters
+          : a.distanceMarkerMeters - b.distanceMarkerMeters
+      );
+
+    if (!goingLeftNorth) {
+      return directionalIsland.length > 0
+        ? directionalIsland
+        : allStops.filter((j) => j.uid !== fromStop.uid && isIslandLocationStop(j));
+    }
+
+    const canBridgeReturnMainland =
+      !isKeke && (fromStop.distanceMarkerMeters <= 5960 || directionalIsland.length === 0);
+    const mainlandReturnStops = canBridgeReturnMainland
+      ? allStops
+          .filter(
+            (j) =>
+              !j.isOffCorridor &&
+              !isIslandLocationStop(j) &&
+              j.distanceMarkerMeters >= 380 &&
+              j.distanceMarkerMeters <= 5400
+          )
+          .sort((a, b) => b.distanceMarkerMeters - a.distanceMarkerMeters)
+      : [];
+
+    const combined = [...directionalIsland, ...mainlandReturnStops];
+    return combined.length > 0
+      ? combined
+      : allStops.filter((j) => j.uid !== fromStop.uid && isIslandLocationStop(j));
+  }
+
+  const mainlandDirectional = allStops
+    .filter(
+      (j) =>
+        j.uid !== fromStop.uid &&
+        !j.isOffCorridor &&
+        !isIslandLocationStop(j) &&
+        (goingLeftNorth
+          ? j.distanceMarkerMeters < fromStop.distanceMarkerMeters - 25
+          : j.distanceMarkerMeters > fromStop.distanceMarkerMeters + 25)
+    )
+    .sort((a, b) =>
+      goingLeftNorth
+        ? b.distanceMarkerMeters - a.distanceMarkerMeters
+        : a.distanceMarkerMeters - b.distanceMarkerMeters
+    );
+
+  if (!goingLeftNorth && !isKeke) {
+    const islandAhead = allStops
+      .filter((j) => j.uid !== fromStop.uid && isIslandLocationStop(j))
+      .sort((a, b) => a.distanceMarkerMeters - b.distanceMarkerMeters);
+    return [...mainlandDirectional, ...islandAhead];
+  }
+
+  if (mainlandDirectional.length > 0) return mainlandDirectional;
+  return allStops.filter(
+    (j) => !j.isOffCorridor && !isIslandLocationStop(j) && j.uid !== fromStop.uid
+  );
 };
 
 type RadioStationId = 'WAZOBIA_95' | 'EKO_FUJI' | 'HIGHLIFE';
@@ -361,6 +469,11 @@ interface ThreeDrivingSimulatorProps {
   onCancelNamedNpcTask?: () => void;
   discoveredLandmarks?: string[];
   onDiscoverLandmark?: (zone: LagosDiscoveryZone) => void;
+  solarPackageId?: string | null;
+  hasPortableSolarGen?: boolean;
+  solarBatteryPercent?: number;
+  onBuyPortableSolarGen?: () => boolean;
+  onChargeEvWithSolar?: (nextFuelPct: number) => void;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -465,6 +578,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onCancelNamedNpcTask,
   discoveredLandmarks = [],
   onDiscoverLandmark,
+  solarPackageId = null,
+  hasPortableSolarGen = false,
+  solarBatteryPercent = 100,
+  onBuyPortableSolarGen,
+  onChargeEvWithSolar,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -497,7 +615,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [gear, setGear] = useState<GearPosition>('P');
   const [isEngineRunning, setIsEngineRunning] = useState<boolean>(false);
   const [doorState, setDoorState] = useState<DoorState>(
-    startOnFootInPark && gameState.bus.id !== 'KEKE_NAPEP' ? 'OPEN' : (gameState.bus.doorState || 'CLOSED')
+    startOnFootInPark && !isThreeWheelerId(gameState.bus.id) ? 'OPEN' : (gameState.bus.doorState || 'CLOSED')
   );
   const [bootState, setBootState] = useState<'OPEN' | 'CLOSED'>('CLOSED');
   const [isSteppedDown, setIsSteppedDown] = useState<boolean>(startOnFootInPark);
@@ -1099,7 +1217,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // Physical Drive-In Parking Bay & On-Foot Walk Service States
   const [parkedBay, setParkedBay] = useState<{
-    type: 'GAS' | 'MECHANIC';
+    type: 'GAS' | 'MECHANIC' | 'DEALERSHIP';
     id: string;
     name: string;
     brand?: string;
@@ -1107,7 +1225,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     mechanicName?: string;
   } | null>(null);
   const parkedBayRef = useRef<{
-    type: 'GAS' | 'MECHANIC';
+    type: 'GAS' | 'MECHANIC' | 'DEALERSHIP';
     id: string;
     name: string;
     brand?: string;
@@ -1128,6 +1246,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'FUEL_PUMP'
       | 'BLACK_MARKET_FUEL'
       | 'FUEL_CAP'
+      | 'EV_SOLAR_CHARGE'
       | 'BOUTIQUE'
       | 'LOUNGE'
       | 'MOBILE_TOILET'
@@ -1162,6 +1281,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'FUEL_PUMP'
       | 'BLACK_MARKET_FUEL'
       | 'FUEL_CAP'
+      | 'EV_SOLAR_CHARGE'
       | 'BOUTIQUE'
       | 'LOUNGE'
       | 'MOBILE_TOILET'
@@ -1375,14 +1495,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const lastmaChaseRef = useRef<{
     junctionName: string;
     timeLeftSec: number;
-    escapeDistTarget: number;
+    originX: number;
+    originZ: number;
+    escapeRadius: number;
+    lastEscapeRemMeters: number;
     stopDurationSec: number;
     bailAmount: number;
   } | null>(null);
   const [lastmaChase, setLastmaChase] = useState<{
     junctionName: string;
     timeLeftSec: number;
-    escapeDistTarget: number;
+    originX: number;
+    originZ: number;
+    escapeRadius: number;
+    lastEscapeRemMeters: number;
     stopDurationSec: number;
     bailAmount: number;
   } | null>(null);
@@ -1706,7 +1832,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     distanceTraveled: initialDistance,
     targetDistance: gameState.targetDistanceMeters,
     steeringAngle: 0,
-    doorState: (startOnFootInPark && gameState.bus.id !== 'KEKE_NAPEP'
+    doorState: (startOnFootInPark && !isThreeWheelerId(gameState.bus.id)
       ? 'OPEN'
       : (gameState.bus.doorState || 'CLOSED')) as DoorState,
     isSteppedDown: startOnFootInPark,
@@ -1745,13 +1871,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       : spawnPark
       ? getParkSpawnCoords(spawnPark)
       : null;
+    const savedDist = Math.max(
+      gameState.distanceTraveledMeters || 0,
+      simRef.current.distanceTraveled || 0
+    );
     const isFreshReset =
-      (gameState.distanceTraveledMeters || 0) < 10 ||
-      (parkCoords !== null && Math.abs((gameState.distanceTraveledMeters || 0) - parkCoords.z) < 2.5);
+      savedDist < 10 ||
+      (parkCoords !== null && Math.abs(savedDist - parkCoords.z) < 2.5);
     simRef.current.targetDistance = gameState.targetDistanceMeters || 5800;
     simRef.current.distanceTraveled = storyActive
       ? 2.0
-      : (parkCoords && isFreshReset ? parkCoords.z : (gameState.distanceTraveledMeters || 0));
+      : (parkCoords && isFreshReset ? parkCoords.z : savedDist);
     if (isFreshReset) {
       simRef.current.laneOffset = storyActive ? 21.5 : (parkCoords ? parkCoords.x : -20.4);
       simRef.current.headingYaw = storyActive ? -0.16 : (parkCoords ? parkCoords.yaw : 0);
@@ -1803,7 +1933,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const shouldWalkInPark = !storyActive && !myMpPlayer;
       simRef.current.isSteppedDown = shouldWalkInPark;
       setIsSteppedDown(shouldWalkInPark);
-      if (shouldWalkInPark && gameStateRef.current.bus.id !== 'KEKE_NAPEP') {
+      if (shouldWalkInPark && !isThreeWheelerId(gameStateRef.current.bus.id)) {
         simRef.current.doorState = 'OPEN';
         setDoorState('OPEN');
       }
@@ -1823,7 +1953,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           );
         }
       }
-    } else if (!storyActive && simRef.current.distanceTraveled >= 2150 && Math.abs(simRef.current.laneOffset) < 25) {
+    } else if (
+      !storyActive &&
+      simRef.current.distanceTraveled >= 2150 &&
+      Math.abs(simRef.current.laneOffset) < 25 &&
+      Math.abs(simRef.current.laneOffset - (initialLaneOffset || 0)) < 0.01
+    ) {
       const resumed = resolveResumedVehicleCoords(simRef.current.distanceTraveled, parkCoords, spawnStop);
       simRef.current.laneOffset = resumed.laneOffset;
       simRef.current.headingYaw = resumed.headingYaw;
@@ -1974,9 +2109,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           : mountPark
           ? getParkSpawnCoords(mountPark)
           : null;
+        const savedMountDist = Math.max(
+          gameStateRef.current.distanceTraveledMeters || 0,
+          simRef.current.distanceTraveled || 0
+        );
         const isFreshMountSpawn =
-          (gameStateRef.current.distanceTraveledMeters || 0) < 10 ||
-          (mountParkCoords !== null && Math.abs((gameStateRef.current.distanceTraveledMeters || 0) - mountParkCoords.z) < 2.5);
+          savedMountDist < 10 ||
+          (mountParkCoords !== null && Math.abs(savedMountDist - mountParkCoords.z) < 2.5);
+        simRef.current.fuel = Number.isFinite(gameStateRef.current.bus.fuelPercent)
+          ? gameStateRef.current.bus.fuelPercent
+          : 100;
+        setHudFuel(Math.round(simRef.current.fuel));
         if (pendingGarageSpawnRef.current) {
           const gSpawn = pendingGarageSpawnRef.current;
           pendingGarageSpawnRef.current = null;
@@ -2011,7 +2154,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           }
         } else {
-          if (!storyActiveMount && simRef.current.distanceTraveled >= 2150 && Math.abs(simRef.current.laneOffset) < 25) {
+          if (
+            !storyActiveMount &&
+            simRef.current.distanceTraveled >= 2150 &&
+            Math.abs(simRef.current.laneOffset) < 25 &&
+            Math.abs(simRef.current.laneOffset) < 0.01
+          ) {
             const mountResumed = resolveResumedVehicleCoords(
               simRef.current.distanceTraveled,
               mountParkCoords,
@@ -2194,7 +2342,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       setIsEngineRunning(false);
       crankUntilRef.current = performance.now() + 960;
       soundEngine.playEngineIgnition(true, { vehicleId, fuelPercent: 0, healthPercent });
-      addFeedMessage('⛽ OUT OF FUEL! Starter cranking with dry tank (0%) — refuel at a Gas Station!');
+      addFeedMessage(
+        isElectricVehicleId(vehicleId)
+          ? '🔋 BATTERY 0%! Charge your EV with Portable Solar Gen or pull into an EV Solar Bay!'
+          : '⛽ OUT OF FUEL! Starter cranking with dry tank (0%) — refuel at a Gas Station!'
+      );
       return;
     }
     const activeMaint = vehicleMaintenanceRef.current?.[vehicleId];
@@ -2226,7 +2378,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       addFeedMessage(
         healthPercent < 30
           ? '⚠️ ENGINE WEAK (<30%): Extended crank before catching — visit a Mechanic soon!'
-          : vehicleId === 'KEKE_NAPEP'
+          : isElectricVehicleId(vehicleId)
+          ? '⚡ EV MOTOR ENGAGED: Whisper-quiet electric drive ready! (Braking regenerates charge)'
+          : isThreeWheelerId(vehicleId)
           ? '🔑 ENGINE STARTED: Keke Napep single-cylinder idling smoothly!'
           : '🔑 ENGINE STARTED: Danfo diesel engine cranked and idling smoothly!'
       );
@@ -2513,10 +2667,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       juncs[sim.activeJunctionIndex] ||
       juncs[juncs.length - 1];
     const targetStop = nearStop || upcomingStop;
-    const targetIdx = targetStop ? juncs.findIndex((j) => j.uid === targetStop.uid) : -1;
-    const hasDownstreamStops = targetIdx >= 0 && targetIdx < juncs.length - 1;
-
-    const isOnOppositeSide = refX > 1.5;
+    const isOnOppositeSide = targetStop
+      ? resolveStopPickupSideDirection(targetStop, refX, sim.headingYaw)
+      : refX > 1.5;
+    const hasDownstreamStops = targetStop
+      ? getDirectionalTargetStops(
+          juncs,
+          targetStop,
+          isOnOppositeSide,
+          isThreeWheelerId(snap.bus.id)
+        ).length > 0
+      : false;
     const stopName = targetStop ? targetStop.name : 'CMS Marina';
     const followingStopName = targetStop
       ? isOnOppositeSide
@@ -2536,7 +2697,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const curPax = snap.bus.passengers || [];
     const cap = snap.bus.capacity || 14;
     const seatsFree = curPax.length < cap;
-    const isKekeVehicle = snap.bus.id === 'KEKE_NAPEP';
+    const isKekeVehicle = isThreeWheelerId(snap.bus.id);
     const mpStateNow = useMultiplayerStore.getState();
     const isOnlineNow = Boolean(mpStateNow.connected && mpStateNow.activeServerId);
     const onlineFareMult = isOnlineNow ? 1.15 : 1.0;
@@ -2627,7 +2788,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
     } else {
       // Case B: Between stops -> luck-based roadside hail when rolling slowly (<35 km/h) or shouting on foot
-      const downstreamStops = juncs.filter((j) => !j.isOffCorridor && j.distanceMarkerMeters > refZ + 90);
+      const goingLeftNorthHail = Math.cos(sim.headingYaw) < -0.15;
+      const inIslandCorridor = refZ >= 5400 && refX > 22;
+      const downstreamStops = juncs.filter((j) => {
+        if (j.isOffCorridor) return false;
+        if (inIslandCorridor && !isIslandLocationStop(j)) return false;
+        if (!inIslandCorridor && isIslandLocationStop(j) && goingLeftNorthHail) return false;
+        return goingLeftNorthHail
+          ? j.distanceMarkerMeters < refZ - 90
+          : j.distanceMarkerMeters > refZ + 90;
+      });
       const canHailRoadsideNow =
         (sim.isSteppedDown || sim.speed <= 35) &&
         downstreamStops.length > 0 &&
@@ -2891,7 +3061,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   }, [onUpdateSave, addFeedMessage, handleBuyBoost, setGameState]);
 
   const toggleDoor = () => {
-    if (gameStateRef.current.bus.id === 'KEKE_NAPEP') return;
+    if (isThreeWheelerId(gameStateRef.current.bus.id)) return;
     const nextDoor: DoorState = doorState === 'CLOSED' ? 'OPEN' : 'CLOSED';
     setDoorState(nextDoor); simRef.current.doorState = nextDoor;
     soundEngine.playDoorSlide(nextDoor === 'OPEN');
@@ -2996,7 +3166,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       ridingHorseInfoRef.current = null;
       setRidingHorseInfo(null);
     }
-    const isKeke = gameStateRef.current.bus.id === 'KEKE_NAPEP';
+    const isKeke = isThreeWheelerId(gameStateRef.current.bus.id);
     if (!simRef.current.isSteppedDown && simRef.current.speed > 14) {
       addFeedMessage(
         isKeke
@@ -3085,14 +3255,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       lookRef.current.yaw = 0;
       lookRef.current.pitch = 0;
       const rideLabel = isKeke ? 'KEKE SADDLE' : 'DRIVER SEAT';
+      const isEvRideNow = isElectricVehicleId(gameStateRef.current.bus.id);
       addFeedMessage(
         !hasFuel
-          ? `⛽ OUT OF FUEL: Back in ${rideLabel.toLowerCase()}, but tank is empty (0%)! Refuel before driving.`
+          ? isEvRideNow
+            ? `🔋 BATTERY 0%: Back in ${rideLabel.toLowerCase()}, charge via Solar Gen or EV Solar Bay!`
+            : `⛽ OUT OF FUEL: Back in ${rideLabel.toLowerCase()}, but tank is empty (0%)! Refuel before driving.`
           : !isHealthy
           ? '🔧 ENGINE DEAD (0% Health): Back in seat, repair engine at Mechanic before starting.'
           : inputsRef.current.isEngineRunning
-          ? `${isKeke ? '🛺' : '🚌'} BACK IN ${rideLabel}: Engine idling, ready to roll!`
-          : `${isKeke ? '🛺' : '🚌'} BACK IN ${rideLabel}: Tap 🔑 START ENGINE (or press K) to crank the engine!`
+          ? `${isKeke ? '🛺' : isEvRideNow ? '⚡' : '🚌'} BACK IN ${rideLabel}: Ready to roll!`
+          : `${isKeke ? '🛺' : isEvRideNow ? '⚡' : '🚌'} BACK IN ${rideLabel}: Tap 🔑 START ENGINE (or press K) to power up!`
       );
     }
   }, [gameState.junctions, gameState.gasStations, addFeedMessage]);
@@ -3149,7 +3322,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // Rear Boot (Luggage Trunk) Door Toggle — Opens outwards!
   const toggleBoot = () => {
-    if (gameStateRef.current.bus.id === 'KEKE_NAPEP') return;
+    if (isThreeWheelerId(gameStateRef.current.bus.id)) return;
     const nextBoot = bootState === 'CLOSED' ? 'OPEN' : 'CLOSED';
     setBootState(nextBoot);
     soundEngine.playBootDoorSound(nextBoot === 'OPEN');
@@ -3243,7 +3416,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const currentPassengers = snap.bus.passengers || [];
     if (currentPassengers.length === 0) {
       const cap = snap.bus.capacity || 3;
-      const isKeke = snap.bus.id === 'KEKE_NAPEP';
+      const isKeke = isThreeWheelerId(snap.bus.id);
       addFeedMessage(
         isKeke
           ? `🛺 KEKE IS EMPTY (0/${cap}): Pull up to a bus stop to load passengers!`
@@ -3313,7 +3486,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const handleParkBayLoadAndPay = useCallback(
     (parkStop: JunctionStop) => {
       const snap = gameStateRef.current;
-      const isKeke = snap.bus.id === 'KEKE_NAPEP';
+      const isKeke = isThreeWheelerId(snap.bus.id);
       const cap = snap.bus.capacity || (isKeke ? 3 : 14);
       const currentPax = snap.bus.passengers || [];
       const openSeats = Math.max(0, cap - currentPax.length);
@@ -3337,13 +3510,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         return;
       }
 
-      const currIdx = snap.junctions.findIndex((j) => j.uid === parkStop.uid);
-      const downstreamStops = snap.junctions
-        .slice(Math.max(0, currIdx + 1))
-        .filter((j) => !j.isOffCorridor);
-      const fallbackStops = downstreamStops.length > 0
-        ? downstreamStops
-        : snap.junctions.filter((j) => !j.isOffCorridor && j.uid !== parkStop.uid);
+      const goingLeftNorthBay = resolveStopPickupSideDirection(
+        parkStop,
+        simRef.current.laneOffset,
+        simRef.current.headingYaw
+      );
+      const fallbackStops = getDirectionalTargetStops(
+        snap.junctions || [],
+        parkStop,
+        goingLeftNorthBay,
+        isKeke
+      );
       if (fallbackStops.length === 0) return;
 
       const boardCount = Math.min(openSeats, Math.max(1, parkStop.waitingPassengersCount));
@@ -3624,8 +3801,103 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     [addFeedMessage, handleFillJerrycan, onUpdateSave, setGameState, triggerCashToast]
   );
 
+  const handleChargeEvWithSolarGen = useCallback(
+    (mode: 'SOLAR_GEN' | 'BUY_AND_CHARGE' | 'GRID_BOOST' = 'SOLAR_GEN'): boolean => {
+      const snap = gameStateRef.current;
+      if (!isElectricVehicleId(snap.bus.id)) {
+        addFeedMessage('⛽ Petrol vehicle uses fuel pumps or jerrycans, not EV Solar Gen.');
+        return false;
+      }
+      if (simRef.current.fuel >= 99) {
+        addFeedMessage('🔋 EV battery is already 100% charged!');
+        return false;
+      }
+
+      const hasSolar = Boolean(solarPackageId || hasPortableSolarGen);
+      if (!hasSolar && mode === 'SOLAR_GEN') {
+        if (onBuyPortableSolarGen && (snap.walletNaira + (snap.bankBalanceNaira ?? 0)) >= PORTABLE_SOLAR_GEN_PRICE) {
+          const ok = onBuyPortableSolarGen();
+          if (!ok) return false;
+        } else {
+          addFeedMessage(
+            `☀️ Need Portable EV Solar Gen Kit (₦${PORTABLE_SOLAR_GEN_PRICE.toLocaleString()}) or Home SolarFirst package to solar-charge anywhere!`
+          );
+          return false;
+        }
+      } else if (!hasSolar && mode === 'BUY_AND_CHARGE') {
+        const ok = onBuyPortableSolarGen?.();
+        if (!ok) return false;
+      } else if (mode === 'GRID_BOOST') {
+        const boostCost = 1500;
+        if (snap.walletNaira < boostCost) {
+          addFeedMessage(`⚠️ Need ₦${boostCost.toLocaleString()} cash for roadside EV boost!`);
+          return false;
+        }
+        const nextW = snap.walletNaira - boostCost;
+        fuelAndRepairsCostRef.current += boostCost;
+        gameStateRef.current = { ...snap, walletNaira: nextW };
+        onUpdateSave?.({ walletNaira: nextW });
+        setGameState((prev) => ({ ...prev, walletNaira: Math.max(0, prev.walletNaira - boostCost) }));
+      }
+
+      const gain = mode === 'GRID_BOOST' ? 28 : solarPackageId ? 85 : 65;
+      const nextCharge = Math.min(100, Math.round(simRef.current.fuel + gain));
+      simRef.current.fuel = nextCharge;
+      setHudFuel(nextCharge);
+      soundEngine.playUpgradeChime();
+      onChargeEvWithSolar?.(nextCharge);
+      gameStateRef.current = {
+        ...gameStateRef.current,
+        bus: { ...gameStateRef.current.bus, fuelPercent: nextCharge },
+      };
+      setGameState((prev) => ({
+        ...prev,
+        bus: { ...prev.bus, fuelPercent: nextCharge },
+      }));
+      triggerCashToast(
+        0,
+        mode === 'GRID_BOOST'
+          ? `⚡ +${gain}% Fast Boost (${nextCharge}%)`
+          : `☀️ Solar Charged EV to ${nextCharge}% (₦0 FREE)`
+      );
+      addFeedMessage(
+        mode === 'GRID_BOOST'
+          ? `⚡ ROADSIDE FAST BOOST: EV battery charged to ${nextCharge}% (-₦1,500)!`
+          : `☀️ SOLAR GEN CHARGED EV: ${solarPackageId ? 'Home SolarFirst Inverter' : 'Portable EV Solar Gen'} topped battery up to ${nextCharge}% (₦0 fuel cost)!`
+      );
+      return true;
+    },
+    [
+      solarPackageId,
+      hasPortableSolarGen,
+      onBuyPortableSolarGen,
+      onChargeEvWithSolar,
+      onUpdateSave,
+      setGameState,
+      addFeedMessage,
+      triggerCashToast,
+    ]
+  );
+
+  const syncLivePositionToGameStateBeforeDealer = useCallback(() => {
+    const liveDist = Math.max(0, simRef.current.distanceTraveled || 0);
+    gameStateRef.current = {
+      ...gameStateRef.current,
+      distanceTraveledMeters: liveDist,
+    };
+    setGameState((prev) => ({
+      ...prev,
+      distanceTraveledMeters: liveDist,
+    }));
+  }, [setGameState]);
+
   const handleStartPourJerrycan = useCallback(
     (jerrycanId?: string): boolean => {
+      if (isElectricVehicleId(gameStateRef.current.bus.id)) {
+        triggerCashToast(0, '🔋 EV uses Solar Charge, not petrol!');
+        addFeedMessage('⚡ ELECTRIC VEHICLE: Never pour petrol into an EV! Use your EV Solar Gen or pull into an EV Solar Bay.');
+        return false;
+      }
       if (isPouringJerrycanRef.current) return false;
       if (!simRef.current.isSteppedDown) {
         triggerCashToast(0, '🚪 Step out of vehicle first to pour fuel!');
@@ -3932,7 +4204,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     addFeedMessage(
       isMusical
         ? '🎶 3-TONE FANFARE: Pon-Pon-Pon!'
-        : vehicleId === 'KEKE_NAPEP'
+        : isElectricVehicleId(vehicleId)
+        ? '🔔 EV CHIME: Soft electric horn!'
+        : isThreeWheelerId(vehicleId)
         ? '🛵 KEKE HORN: Peep-Peep!'
         : '📯 HORN: PON-PON!'
     );
@@ -4123,6 +4397,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             onBoardSpawnedDanfo?.();
             return;
           } else if (target?.type === 'DEALERSHIP') {
+            syncLivePositionToGameStateBeforeDealer();
             onOpenDealership?.(target.data?.id);
             return;
           } else if (target?.type === 'APAPA_PORT') {
@@ -4136,6 +4411,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             return;
           } else if (target?.type === 'GARAGE' && target.data) {
             setActiveGarageModal(target.data);
+            return;
+          } else if (target?.type === 'EV_SOLAR_CHARGE') {
+            handleChargeEvWithSolarGen('SOLAR_GEN');
             return;
           } else if (target?.type === 'FUEL_CAP') {
             handleStartPourJerrycan();
@@ -4303,7 +4581,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         if (simRef.current.fuel <= 0) {
           inputsRef.current.gas = false;
           setIsGasPressed(false);
-          addFeedMessage('⛽ OUT OF FUEL! Vehicle stalled at 0% — refuel at a Gas Station!');
+          addFeedMessage(
+            isElectricVehicleId(gameStateRef.current.bus.id)
+              ? '🔋 BATTERY 0%! Charge your EV with Solar Gen or EV Solar Bay!'
+              : '⛽ OUT OF FUEL! Vehicle stalled at 0% — refuel at a Gas Station!'
+          );
           return;
         }
         if (simRef.current.health <= 0) {
@@ -4334,7 +4616,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setIsBrakePressed(true);
           addFeedMessage(
             simRef.current.fuel <= 0
-              ? '⛽ OUT OF FUEL! Tank is empty (0%)!'
+              ? isElectricVehicleId(gameStateRef.current.bus.id)
+                ? '🔋 BATTERY 0%! Charge via Solar Gen!'
+                : '⛽ OUT OF FUEL! Tank is empty (0%)!'
               : '🔑 ENGINE IS OFF! Turn on the engine (K / E) before driving.'
           );
           return;
@@ -4522,7 +4806,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const inp = inputsRef.current;
       const currentGameState = gameStateRef.current;
       const isStoryDriveActive = Boolean(currentGameState.tutorialSafehouse?.active);
-      const isKekeVehicle = currentGameState.bus.id === 'KEKE_NAPEP';
+      const isKekeVehicle = isThreeWheelerId(currentGameState.bus.id);
       const liveWeather = getLagosWeather(currentGameState.dayNumber || 1, worldMinutesRef.current);
       if (
         liveWeather.isRaining !== weatherStateRef.current.isRaining ||
@@ -4677,8 +4961,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       const activeVehSpec = DEALERSHIP_VEHICLE_MAP[currentGameState.bus.id];
       const activeVehMaint = vehicleMaintenanceRef.current?.[currentGameState.bus.id];
+      const isEvVehicleNow = Boolean(activeVehSpec?.isElectric || isElectricVehicleId(currentGameState.bus.id));
       const engineKnockedNow = Boolean(activeVehMaint?.engineKnocked);
-      const lPer100 = activeVehSpec?.isElectric ? 7.5 : (activeVehSpec?.fuelLitersPer100km ?? 11);
+      const lPer100 = isEvVehicleNow ? 4.8 : (activeVehSpec?.fuelLitersPer100km ?? 11);
       const acFuelMult =
         acActiveRef.current && activeVehSpec?.hasAC !== false && activeVehMaint?.acWorking !== false
           ? 1.18
@@ -4707,19 +4992,35 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setIsBoosting(false);
           setHudFuel(0);
           soundEngine.playEngineIgnition(false);
-          triggerCashToast(0, '⛽ OUT OF FUEL! Vehicle Stalled!');
-          addFeedMessage('⛽ OUT OF FUEL! Your fuel finished and the vehicle has stopped!');
+          triggerCashToast(
+            0,
+            isEvVehicleNow ? '🔋 BATTERY 0%! EV Stopped!' : '⛽ OUT OF FUEL! Vehicle Stalled!'
+          );
+          addFeedMessage(
+            isEvVehicleNow
+              ? '🔋 BATTERY DEPLETED (0%)! Use your Solar Gen or pull into an EV Solar Bay to recharge!'
+              : '⛽ OUT OF FUEL! Your fuel finished and the vehicle has stopped!'
+          );
           const stallStreet = engineRef.current?.getStreetTelemetry()?.currentStreetName || 'Lagos Expressway';
           useDanfoStore.getState().pushTundaPost(
             {
               eventKey: 'fuel-stall',
-              category: 'FUEL WATCH',
+              category: isEvVehicleNow ? 'STREET GIST' : 'FUEL WATCH',
               statusBadge: 'SPOTTED',
               location: stallStreet,
-              title: `Commercial ${currentGameState.bus.name} dries out on ${stallStreet} — passengers stranded!`,
-              content: `Traffic slowed behind a dead-stopped ${currentGameState.bus.name} after its tank hit 0% along ${stallStreet}. Driver is scrambling for a jerrycan or roadside tow.`,
+              title: isEvVehicleNow
+                ? `Electric ${currentGameState.bus.name} hits 0% battery on ${stallStreet} — deploying solar charger!`
+                : `Commercial ${currentGameState.bus.name} dries out on ${stallStreet} — passengers stranded!`,
+              content: isEvVehicleNow
+                ? `Commuters watched an electric ${currentGameState.bus.name} coast to a quiet stop on ${stallStreet} after battery hit 0%.`
+                : `Traffic slowed behind a dead-stopped ${currentGameState.bus.name} after its tank hit 0% along ${stallStreet}. Driver is scrambling for a jerrycan or roadside tow.`,
               comments: [
-                { user: '@jerrycan_king', text: 'Always keep spare fuel for trunk before expressway hold-up catch you!' },
+                {
+                  user: isEvVehicleNow ? '@lagos_ev_club' : '@jerrycan_king',
+                  text: isEvVehicleNow
+                    ? 'Always keep Portable Solar Gen in the frunk for emergency Lagos hold-ups!'
+                    : 'Always keep spare fuel for trunk before expressway hold-up catch you!',
+                },
               ],
               baseLikes: 1120,
             },
@@ -4742,12 +5043,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         sim.speed = Math.max(0, sim.speed - 85 * dt);
         if (sim.speed < 0.3) sim.speed = 0;
       } else {
-        // Idle fuel consumption scaled by vehicle L/100km + AC state
-        sim.fuel = Math.max(0, sim.fuel - 0.035 * fuelConsumeMult * dt);
+        // Idle fuel consumption (EV barely sips standby battery at idle)
+        sim.fuel = Math.max(0, sim.fuel - (isEvVehicleNow ? 0.006 : 0.035) * fuelConsumeMult * dt);
 
         if (inp.brake) {
-          // Responsive braking (slightly longer stopping distance on wet rainy asphalt)
+          // Responsive braking (EV harvests gentle regenerative charge!)
           const wetBrakeMult = 1 - 0.25 * activeRainIntensity;
+          if (isEvVehicleNow && sim.speed > 12) {
+            sim.fuel = Math.min(100, sim.fuel + 0.16 * dt);
+          }
           sim.speed = Math.max(0, sim.speed - 125 * wetBrakeMult * dt);
           if (sim.speed < 0.2) sim.speed = 0;
           sim.comfort = Math.max(20, sim.comfort - 4 * dt);
@@ -4816,19 +5120,35 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setIsBoosting(false);
           setHudFuel(0);
           soundEngine.playEngineIgnition(false);
-          triggerCashToast(0, '⛽ OUT OF FUEL! Vehicle Stalled!');
-          addFeedMessage('⛽ OUT OF FUEL! Your fuel finished and the vehicle has stopped!');
+          triggerCashToast(
+            0,
+            isEvVehicleNow ? '🔋 BATTERY 0%! EV Stopped!' : '⛽ OUT OF FUEL! Vehicle Stalled!'
+          );
+          addFeedMessage(
+            isEvVehicleNow
+              ? '🔋 BATTERY DEPLETED (0%)! Charge via Portable Solar Gen or pull into an EV Solar Bay!'
+              : '⛽ OUT OF FUEL! Your fuel finished and the vehicle has stopped!'
+          );
           const stallStreet = engineRef.current?.getStreetTelemetry()?.currentStreetName || 'Lagos Expressway';
           useDanfoStore.getState().pushTundaPost(
             {
               eventKey: 'fuel-stall',
-              category: 'FUEL WATCH',
+              category: isEvVehicleNow ? 'STREET GIST' : 'FUEL WATCH',
               statusBadge: 'SPOTTED',
               location: stallStreet,
-              title: `Commercial ${currentGameState.bus.name} dries out on ${stallStreet} — passengers stranded!`,
-              content: `Traffic slowed behind a dead-stopped ${currentGameState.bus.name} after its tank hit 0% along ${stallStreet}. Driver is scrambling for a jerrycan or roadside tow.`,
+              title: isEvVehicleNow
+                ? `Electric ${currentGameState.bus.name} hits 0% battery on ${stallStreet} — deploying solar charger!`
+                : `Commercial ${currentGameState.bus.name} dries out on ${stallStreet} — passengers stranded!`,
+              content: isEvVehicleNow
+                ? `Commuters watched an electric ${currentGameState.bus.name} coast to a quiet stop on ${stallStreet} after battery hit 0%.`
+                : `Traffic slowed behind a dead-stopped ${currentGameState.bus.name} after its tank hit 0% along ${stallStreet}. Driver is scrambling for a jerrycan or roadside tow.`,
               comments: [
-                { user: '@jerrycan_king', text: 'Always keep spare fuel for trunk before expressway hold-up catch you!' },
+                {
+                  user: isEvVehicleNow ? '@lagos_ev_club' : '@jerrycan_king',
+                  text: isEvVehicleNow
+                    ? 'Always keep Portable Solar Gen in the frunk for emergency Lagos hold-ups!'
+                    : 'Always keep spare fuel for trunk before expressway hold-up catch you!',
+                },
               ],
               baseLikes: 1120,
             },
@@ -4852,7 +5172,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const speedMps = (sim.speed * 1000) / 3600;
         const isReversing = inp.gear === 'R';
         const wheelbase =
-          currentGameState.bus.id === 'KEKE_NAPEP'
+          isThreeWheelerId(currentGameState.bus.id)
             ? 1.85
             : currentGameState.bus.id === 'HIGH_RISER_COASTER'
             ? 3.25
@@ -4930,14 +5250,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             (currentGameState.bus.passengers?.length || 0) < (currentGameState.bus.capacity || 14)
           ) {
             streetHailCooldownRef.current = 11;
-            const downstreamStops = (currentGameState.junctions || []).filter(
-              (j) => !j.isOffCorridor && j.distanceMarkerMeters > sim.distanceTraveled + 120
-            );
+            const goingLeftStreet = Math.cos(sim.headingYaw) < -0.15;
+            const onIslandStreet = sim.distanceTraveled >= 5400 && sim.laneOffset > 22;
+            const downstreamStops = (currentGameState.junctions || []).filter((j) => {
+              if (j.isOffCorridor) return false;
+              if (onIslandStreet && !isIslandLocationStop(j)) return false;
+              if (!onIslandStreet && isIslandLocationStop(j) && goingLeftStreet) return false;
+              return goingLeftStreet
+                ? j.distanceMarkerMeters < sim.distanceTraveled - 120
+                : j.distanceMarkerMeters > sim.distanceTraveled + 120;
+            });
             const targetStop =
               downstreamStops.length > 0
                 ? downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))]
-                : currentGameState.junctions[currentGameState.junctions.length - 1];
-            const onIslandStreet = sim.distanceTraveled >= 5400 && sim.laneOffset > 22;
+                : null;
             if (targetStop && onIslandStreet && !hasValidIslandWorkPassRef.current) {
               setIslandPassPromptStop(shortcutInfo.streetName || shortcutInfo.name);
             } else if (targetStop) {
@@ -4995,9 +5321,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // 3. PHYSICAL DRIVE-IN PARKING BAY DETECTION (Drive into forecourt/compound and slow down)
+      // 3. PHYSICAL DRIVE-IN PARKING BAY DETECTION (Drive into forecourt/compound/dealership and slow down)
       const boxGasZone = engineRef.current ? engineRef.current.getIntersectingGasStationZone() : null;
       const boxMechZone = engineRef.current ? engineRef.current.getIntersectingMechanicCompoundZone() : null;
+      const boxDealerZone = engineRef.current ? engineRef.current.getIntersectingDealershipZone() : null;
       const isCompletelyParked = sim.speed < 2.2;
 
       if (boxGasZone && isCompletelyParked && !sim.isSteppedDown) {
@@ -5010,7 +5337,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           };
           parkedBayRef.current = newBay;
           setParkedBay(newBay);
-          addFeedMessage(`⛽ PARKED AT ${boxGasZone.name.toUpperCase()}: Ask the pump attendant to pump fuel or auto-mark full tank!`);
+          addFeedMessage(
+            isEvVehicleNow
+              ? `⚡ PARKED AT ${boxGasZone.name.toUpperCase()} EV SOLAR BAY: Charge with Solar Gen or grid fast-charger!`
+              : `⛽ PARKED AT ${boxGasZone.name.toUpperCase()}: Ask the pump attendant to pump fuel or auto-mark full tank!`
+          );
         }
       } else if (boxMechZone && isCompletelyParked && !sim.isSteppedDown) {
         if (!parkedBayRef.current || parkedBayRef.current.id !== boxMechZone.id) {
@@ -5027,12 +5358,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             `🔧 PARKED AT ${boxMechZone.name.toUpperCase()}: Step out (F / E) to talk to ${boxMechZone.mechanicName || 'the Mechanic'} at the kiosk!`
           );
         }
-      } else if (parkedBayRef.current && (!isCompletelyParked || (!boxGasZone && !boxMechZone))) {
+      } else if (boxDealerZone && isCompletelyParked && !sim.isSteppedDown) {
+        if (!parkedBayRef.current || parkedBayRef.current.id !== boxDealerZone.id) {
+          const newBay = {
+            type: 'DEALERSHIP' as const,
+            id: boxDealerZone.id,
+            name: boxDealerZone.name,
+          };
+          parkedBayRef.current = newBay;
+          setParkedBay(newBay);
+          addFeedMessage(
+            `🚘 PARKED AT ${boxDealerZone.name.toUpperCase()}: Open Showroom to browse, buy, or equip vehicles!`
+          );
+        }
+      } else if (parkedBayRef.current && (!isCompletelyParked || (!boxGasZone && !boxMechZone && !boxDealerZone))) {
         parkedBayRef.current = null;
         setParkedBay(null);
       }
 
-      // Proximity check in Walk Mode for Fuel Cap, Pump, Black Market, Bank, POS, Gas, Mechanic and parked vehicle
+      // Proximity check in Walk Mode for Fuel/EV Solar Charge, Pump, Black Market, Bank, POS, Gas, Mechanic and parked vehicle
       if (sim.isSteppedDown && engineRef.current) {
         const activeHorse = engineRef.current.getActiveBeachHorseInfo();
         if (activeHorse?.id !== ridingHorseInfoRef.current?.id) {
@@ -5046,21 +5390,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         let nextWalkTarget: typeof walkInteractTargetRef.current = null;
         let nextWalkKey = '';
 
-        if (entities.nearbyVehicleFuelCap && hasFilledCan && sim.fuel < 99.5) {
+        if (isEvVehicleNow && (entities.nearbyVehicleFuelCap || entities.busDistance <= 6.8) && sim.fuel < 99) {
+          nextWalkTarget = {
+            type: 'EV_SOLAR_CHARGE' as const,
+            name: 'EV Solar Charge Port',
+            data: { busId: currentGameState.bus.id },
+          };
+          nextWalkKey = 'EV_SOLAR_CHARGE';
+        } else if (!isEvVehicleNow && entities.nearbyVehicleFuelCap && hasFilledCan && sim.fuel < 99.5) {
           nextWalkTarget = {
             type: 'FUEL_CAP' as const,
             name: 'Vehicle Fuel Cap',
             data: entities.nearbyVehicleFuelCap,
           };
           nextWalkKey = 'FUEL_CAP';
-        } else if (entities.nearbyFuelPump && hasRefillableCan) {
+        } else if (!isEvVehicleNow && entities.nearbyFuelPump && hasRefillableCan) {
           nextWalkTarget = {
             type: 'FUEL_PUMP' as const,
             name: entities.nearbyFuelPump.brand,
             data: entities.nearbyFuelPump,
           };
           nextWalkKey = `FUEL_PUMP|${entities.nearbyFuelPump.stationId}|${entities.nearbyFuelPump.brand}`;
-        } else if (entities.nearbyBlackMarketFuel) {
+        } else if (!isEvVehicleNow && entities.nearbyBlackMarketFuel) {
           nextWalkTarget = {
             type: 'BLACK_MARKET_FUEL' as const,
             name: entities.nearbyBlackMarketFuel.name,
@@ -5869,8 +6220,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           ? Math.hypot(sim.laneOffset - (nearJunc.xOffsetMeters || 0), nearJunc.distanceMarkerMeters - sim.distanceTraveled)
           : nearJunc.distanceMarkerMeters - sim.distanceTraveled;
         const isAtStop = Math.abs(distToJunc) <= 45 && sim.speed <= 24;
-        const currIndexInList = juncs.findIndex((j) => j.uid === nearJunc!.uid);
-        const hasDownstreamStops = currIndexInList >= 0 && juncs.length > 1;
+        const goingLeftNorthStop = resolveStopPickupSideDirection(nearJunc, sim.laneOffset, sim.headingYaw);
+        const hasDownstreamStops =
+          getDirectionalTargetStops(juncs, nearJunc, goingLeftNorthStop, isKekeVehicle).length > 0;
         const seatsFree = (currentGameState.bus.passengers?.length || 0) < (currentGameState.bus.capacity || 14);
         const waitingBootOpen =
           !isKekeVehicle &&
@@ -6063,7 +6415,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (boardingTimer >= boardingInterval) {
             boardingTimer = 0;
 
-            const isKekeNow = currentGameState.bus.id === 'KEKE_NAPEP';
+            const isKekeNow = isThreeWheelerId(currentGameState.bus.id);
             const activeJ = currentGameState.junctions.find((j) => j.uid === nearJunc!.uid);
             if (activeJ && !activeJ.cleared) {
               const currentPassengers = [...(currentGameState.bus.passengers || [])];
@@ -6125,63 +6477,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               const busCapacity = currentGameState.bus.capacity || 14;
               const seatsUsed = remainingPassengers.length;
               let remainingWaiting = activeJ.waitingPassengersCount;
-              const isHeadingNorthNow = Math.cos(sim.headingYaw) < -0.15;
+              const goingLeftNorthNow = resolveStopPickupSideDirection(activeJ, sim.laneOffset, sim.headingYaw);
               const allStops = currentGameState.junctions || [];
-              const islandBridgeStops = allStops.filter(
-                (j) =>
-                  (j.isOffCorridor && (j.xOffsetMeters || 0) > 22) ||
-                  j.uid === 'bustop-tmb-obalende' ||
-                  j.uid === 'bustop-tmb-vi-falomo' ||
-                  j.uid === 'bustop-55-adeniji-adele' ||
-                  j.uid === 'bustop-20-costain-cms'
+              const islandBridgeStops = allStops.filter((j) => isIslandLocationStop(j));
+              const isIslandStop = isIslandLocationStop(activeJ);
+              const downstreamStops = getDirectionalTargetStops(
+                allStops,
+                activeJ,
+                goingLeftNorthNow,
+                isKekeNow
               );
-              const isIslandStop = Boolean(
-                (activeJ.isOffCorridor && (activeJ.xOffsetMeters || 0) > 22) ||
-                activeJ.uid === 'bustop-tmb-obalende' ||
-                activeJ.uid === 'bustop-tmb-vi-falomo' ||
-                activeJ.uid === 'bustop-55-adeniji-adele' ||
-                activeJ.uid === 'bustop-20-costain-cms'
-              );
-              const mainlandStops = allStops.filter((j) => !j.isOffCorridor && j.uid !== activeJ.uid);
-              const directionalMainland = mainlandStops
-                .filter((j) =>
-                  isHeadingNorthNow
-                    ? j.distanceMarkerMeters < activeJ.distanceMarkerMeters - 30
-                    : j.distanceMarkerMeters > activeJ.distanceMarkerMeters + 30
-                )
-                .sort((a, b) =>
-                  isHeadingNorthNow
-                    ? b.distanceMarkerMeters - a.distanceMarkerMeters
-                    : a.distanceMarkerMeters - b.distanceMarkerMeters
-                );
-              const regularDownstream =
-                directionalMainland.length > 0
-                  ? directionalMainland
-                  : mainlandStops.filter((j) => Math.abs(j.distanceMarkerMeters - activeJ.distanceMarkerMeters) > 40);
-              const directionalIsland = islandBridgeStops
-                .filter(
-                  (j) =>
-                    j.uid !== activeJ.uid &&
-                    (isHeadingNorthNow
-                      ? j.distanceMarkerMeters < activeJ.distanceMarkerMeters - 30
-                      : j.distanceMarkerMeters > activeJ.distanceMarkerMeters + 30)
-                )
-                .sort((a, b) =>
-                  isHeadingNorthNow
-                    ? b.distanceMarkerMeters - a.distanceMarkerMeters
-                    : a.distanceMarkerMeters - b.distanceMarkerMeters
-                );
-              const mainlandReturnStops = mainlandStops.filter(
-                (j) => j.distanceMarkerMeters >= 380 && j.distanceMarkerMeters <= 3800
-              );
-              const downstreamStops = isIslandStop
-                ? [
-                    ...(directionalIsland.length > 0
-                      ? directionalIsland
-                      : islandBridgeStops.filter((j) => j.uid !== activeJ.uid)),
-                    ...mainlandReturnStops,
-                  ]
-                : regularDownstream;
               let blockedForBoot = false;
               let newlyBoarded: Passenger | null = null;
 
@@ -6272,36 +6577,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   }
 
                   let targetStop = downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))];
-                  // Mainland stops spawn high-fare Island commuters bound across Third Mainland Bridge
+                  // Mainland southbound stops also attract high-fare Island commuters across Third Mainland Bridge
                   const islandChance = rushHourModeRef.current === 'MORNING_ISLAND' ? 0.45 : 0.32;
-                  if (isAirportStop && islandBridgeStops.length > 0 && Math.random() < 0.6) {
+                  if (
+                    isAirportStop &&
+                    !goingLeftNorthNow &&
+                    islandBridgeStops.length > 0 &&
+                    Math.random() < 0.6
+                  ) {
                     targetStop = islandBridgeStops[Math.floor(Math.random() * islandBridgeStops.length)];
                   } else if (
                     !isKekeNow &&
                     !isIslandStop &&
-                    !isHeadingNorthNow &&
+                    !goingLeftNorthNow &&
                     activeJ.distanceMarkerMeters <= 5250 &&
                     islandBridgeStops.length > 0 &&
                     Math.random() < islandChance
                   ) {
                     targetStop = islandBridgeStops[Math.floor(Math.random() * islandBridgeStops.length)];
                   } else if (activeJ.uid === 'bustop-20-costain-cms') {
-                    const cmsHubUids = new Set([
-                      'bustop-tmb-obalende',
-                      'bustop-10-oshodi',
-                      'bustop-00-motor-park-terminal',
-                      'bustop-01-airport-toll',
-                      'bustop-isl-ajah',
-                      'bustop-isl-epe-refinery',
-                    ]);
-                    const cmsTransferPool = allStops.filter((j) => cmsHubUids.has(j.uid));
-                    if (cmsTransferPool.length > 0 && Math.random() < 0.72) {
-                      targetStop = cmsTransferPool[Math.floor(Math.random() * cmsTransferPool.length)];
-                    } else {
-                      targetStop = downstreamStops[Math.floor(Math.random() * downstreamStops.length)];
+                    const cmsPool = downstreamStops;
+                    if (cmsPool.length > 0) {
+                      targetStop = cmsPool[Math.floor(Math.random() * cmsPool.length)];
                     }
                   } else if (isIslandStop) {
-                    targetStop = downstreamStops[Math.floor(Math.random() * downstreamStops.length)];
+                    targetStop = downstreamStops[Math.floor(Math.random() * Math.min(8, downstreamStops.length))];
                   }
 
                   if (isAirportStop) {
@@ -6909,7 +7209,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               stopName: stopLabel,
               stopZ: nearEnforcerZ,
               dailyCost,
-              isKeke: currentGameState.bus.id === 'KEKE_NAPEP',
+              isKeke: isThreeWheelerId(currentGameState.bus.id),
             });
             soundEngine.playHorn(false);
             addFeedMessageRef.current(
@@ -6927,7 +7227,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (
         !sim.isSteppedDown &&
         !isStoryDriveActive &&
-        currentGameState.bus.id === 'KEKE_NAPEP' &&
+        isThreeWheelerId(currentGameState.bus.id) &&
         engineRef.current
       ) {
         const tmbZone = engineRef.current.getThirdMainlandBridgeZone();
@@ -7021,7 +7321,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const chaseState = {
               junctionName: 'CMS Marina BRT Lane',
               timeLeftSec: 15,
-              escapeDistTarget: sim.distanceTraveled + 185,
+              originX: sim.laneOffset,
+              originZ: sim.distanceTraveled,
+              escapeRadius: 185,
+              lastEscapeRemMeters: 185,
               stopDurationSec: 0,
               bailAmount: 15000,
             };
@@ -7081,7 +7384,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               const chaseState = {
                 junctionName: blownLight.name,
                 timeLeftSec: 16,
-                escapeDistTarget: currZ + 190,
+                originX: sim.laneOffset,
+                originZ: currZ,
+                escapeRadius: 190,
+                lastEscapeRemMeters: 190,
                 stopDurationSec: 0,
                 bailAmount,
               };
@@ -7089,9 +7395,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               setLastmaChase(chaseState);
               engineRef.current.setLastmaChaseActive(true);
               soundEngine.startChaseSiren();
-              triggerCashToast(0, `🚨 LASTMA PURSUIT! Outrun 190m or face ₦${bailAmount.toLocaleString()} bail!`);
+              triggerCashToast(0, `🚨 LASTMA PURSUIT! Outrun 190m in ANY direction! Bail: ₦${bailAmount.toLocaleString()}`);
               addFeedMessage(
-                `🚨 LASTMA RED-LIGHT CHASE (${blownLight.name}): Officers spotted your plate! Floor it 190m or duck onto a side street to escape (₦${bailAmount.toLocaleString()} bail risk)!`
+                `🚨 LASTMA RED-LIGHT CHASE (${blownLight.name}): Officers spotted your plate! Outrun 190m in ANY direction or turn onto a side street (₦${bailAmount.toLocaleString()} bail risk)!`
               );
               useDanfoStore.getState().pushTundaPost(
                 {
@@ -7122,7 +7428,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             chase.stopDurationSec = 0;
           }
 
-          if (currZ >= chase.escapeDistTarget || activeShortcutMetaRef.current !== null) {
+          const distFromOrigin = Math.hypot(sim.laneOffset - chase.originX, currZ - chase.originZ);
+          const pursuitGap = engineRef.current?.getLastmaPursuitDistance() ?? 0;
+          chase.lastEscapeRemMeters = Math.max(0, Math.round(chase.escapeRadius - distFromOrigin));
+
+          if (
+            distFromOrigin >= chase.escapeRadius ||
+            pursuitGap >= 145 ||
+            activeShortcutMetaRef.current !== null
+          ) {
             lastmaChaseRef.current = null;
             setLastmaChase(null);
             engineRef.current.setLastmaChaseActive(false);
@@ -7131,7 +7445,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             soundEngine.playCoin();
             triggerCashToast(0, '💨 ESCAPED LASTMA PURSUIT!');
             addFeedMessage(
-              `💨 CLEAN GETAWAY: Shook off the LASTMA patrol after ${chase.junctionName}! Vehicle safe.`
+              `💨 CLEAN GETAWAY: Outran the LASTMA patrol after ${chase.junctionName}! Vehicle safe.`
             );
           } else if (chase.timeLeftSec <= 0 || chase.stopDurationSec >= 2.2) {
             const bail = Math.min(100000, Math.max(10000, chase.bailAmount));
@@ -7632,7 +7946,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setLastmaChase({ ...lastmaChaseRef.current });
         }
         const kekeBridgeWarnNow =
-          currentGameState.bus.id === 'KEKE_NAPEP' &&
+          isThreeWheelerId(currentGameState.bus.id) &&
           !sim.isSteppedDown &&
           ((sim.laneOffset >= 16 && sim.distanceTraveled >= 1985 && sim.distanceTraveled <= 5610) ||
             (sim.laneOffset > 6 && sim.distanceTraveled >= 1980 && sim.distanceTraveled <= 2120));
@@ -7953,7 +8267,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
 
   // ── Retractable panel & Portrait HUD Helpers ──────────────────────────────────────
-  const isKekeRide = gameState.bus.id === 'KEKE_NAPEP';
+  const isKekeRide = isThreeWheelerId(gameState.bus.id);
+  const isElectricRide = isElectricVehicleId(gameState.bus.id);
   const passengersList = gameState.bus.passengers || [];
   const busCapacity = gameState.bus.capacity || 14;
   const distDisplay =
@@ -9163,7 +9478,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   🚨 LASTMA PURSUIT · {lastmaChase.junctionName}
                 </div>
                 <div className="text-[11px] font-bold truncate">
-                  Escape {Math.max(0, Math.round(lastmaChase.escapeDistTarget - currentDist))}m or turn off! Bail: ₦{lastmaChase.bailAmount.toLocaleString()}
+                  Escape {lastmaChase.lastEscapeRemMeters}m any way or turn off! Bail: ₦{lastmaChase.bailAmount.toLocaleString()}
                 </div>
               </div>
               <div className="px-2.5 py-1 rounded-xl bg-black/50 border border-rose-400 font-mono font-black text-sm text-amber-300 shrink-0 tabular-nums">
@@ -9783,12 +10098,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Parked in Service Bay Prompt */}
+          {/* Parked in Service Bay / Dealership Prompt */}
           {parkedBay && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-3">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shrink-0">
-                  {parkedBay.type === 'GAS' ? '⛽' : '🔧'}
+                  {parkedBay.type === 'GAS' ? (isElectricRide ? '⚡' : '⛽') : parkedBay.type === 'DEALERSHIP' ? '🚘' : '🔧'}
                 </div>
                 <div className="min-w-0">
                   <div className="text-[9px] font-mono font-black text-amber-400 uppercase tracking-wide truncate">
@@ -9796,7 +10111,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </div>
                   <div className="text-[11px] text-white font-bold truncate">
                     {parkedBay.type === 'GAS'
-                      ? 'Ask Fuel Attendant or Step Out'
+                      ? isElectricRide
+                        ? 'Charge EV via Solar Bay or Step Out'
+                        : 'Ask Fuel Attendant or Step Out'
+                      : parkedBay.type === 'DEALERSHIP'
+                      ? 'Browse showrooms, buy Tesla/EVs, or swap vehicle'
                       : `Step out to talk to ${parkedBay.mechanicName || 'the Mechanic'} at the kiosk`}
                   </div>
                 </div>
@@ -9807,7 +10126,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     onClick={() => setIsGasModalOpen(true)}
                     className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
                   >
-                    <span>⛽ REFUEL</span>
+                    <span>{isElectricRide ? '⚡ CHARGE EV' : '⛽ REFUEL'}</span>
+                  </button>
+                )}
+                {parkedBay.type === 'DEALERSHIP' && (
+                  <button
+                    onClick={() => {
+                      syncLivePositionToGameStateBeforeDealer();
+                      onOpenDealership?.(parkedBay.id);
+                    }}
+                    className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <span>🚘 SHOWROOM</span>
                   </button>
                 )}
                 <button
@@ -9816,6 +10146,47 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 >
                   <span>🚶 STEP OUT</span>
                 </button>
+              </div>
+            </div>
+          )}
+
+          {/* Portable EV Solar Gen Quick-Charge Banner when pulled over in an EV */}
+          {!isSteppedDown && isElectricRide && hudSpeed < 5 && hudFuel < 85 && (!parkedBay || parkedBay.type !== 'GAS') && (
+            <div className="w-full pointer-events-auto bg-emerald-950/95 border border-emerald-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2 animate-in fade-in">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-lg shrink-0">
+                  ☀️
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-emerald-300 uppercase tracking-wide truncate">
+                    🔋 EV BATTERY AT {hudFuel}% · {(solarPackageId || hasPortableSolarGen) ? 'SOLAR GEN READY' : 'PORTABLE SOLAR GEN'}
+                  </div>
+                  <div className="text-[11px] text-white font-bold truncate">
+                    {solarPackageId
+                      ? 'Home SolarFirst Inverter Link · Free Charge'
+                      : hasPortableSolarGen
+                      ? 'Deploy Portable Solar Gen Panel (Free Charge)'
+                      : `Buy Portable EV Solar Gen (₦${PORTABLE_SOLAR_GEN_PRICE.toLocaleString()}) or Fast Boost`}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => handleChargeEvWithSolarGen(solarPackageId || hasPortableSolarGen ? 'SOLAR_GEN' : 'BUY_AND_CHARGE')}
+                  className="px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg transition cursor-pointer"
+                >
+                  {solarPackageId || hasPortableSolarGen
+                    ? '☀️ SOLAR CHARGE'
+                    : `☀️ BUY GEN ₦${(PORTABLE_SOLAR_GEN_PRICE / 1000).toFixed(0)}K`}
+                </button>
+                {!solarPackageId && !hasPortableSolarGen && (
+                  <button
+                    onClick={() => handleChargeEvWithSolarGen('GRID_BOOST')}
+                    className="px-2 py-1.5 bg-stone-800 hover:bg-stone-700 text-amber-300 border border-amber-400/40 font-black text-[10px] font-mono rounded-xl shadow transition cursor-pointer"
+                  >
+                    +28% ₦1.5k
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -10234,6 +10605,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/40 text-[10px] font-mono text-amber-300">[E]</span>
             </button>
           )}
+          {walkInteractTarget.type === 'EV_SOLAR_CHARGE' && (
+            <button
+              onClick={() => handleChargeEvWithSolarGen(solarPackageId || hasPortableSolarGen ? 'SOLAR_GEN' : 'BUY_AND_CHARGE')}
+              className="px-6 py-3 bg-gradient-to-r from-emerald-400 via-teal-400 to-lime-400 hover:from-emerald-300 hover:to-lime-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(16,185,129,0.75)] border-2 border-white flex items-center gap-2.5 tracking-wide cursor-pointer"
+            >
+              <span>
+                {solarPackageId || hasPortableSolarGen
+                  ? '☀️ SOLAR GEN CHARGE EV BATTERY (FREE)'
+                  : `☀️ BUY SOLAR GEN (₦${PORTABLE_SOLAR_GEN_PRICE.toLocaleString()}) & CHARGE`}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
           {walkInteractTarget.type === 'FUEL_CAP' && (
             <button
               onClick={() => handleStartPourJerrycan()}
@@ -10344,7 +10728,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           )}
           {walkInteractTarget.type === 'DEALERSHIP' && (
             <button
-              onClick={() => onOpenDealership?.(walkInteractTarget.data?.id)}
+              onClick={() => {
+                syncLivePositionToGameStateBeforeDealer();
+                onOpenDealership?.(walkInteractTarget.data?.id);
+              }}
               className="px-6 py-3 bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300 hover:from-amber-400 hover:to-yellow-200 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(245,158,11,0.7)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
             >
               <span>🚘 ENTER {walkInteractTarget.name.toUpperCase()}</span>
@@ -10608,7 +10995,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             (gameState.gasStations || []).find((s) => s.id === (parkedBay?.id || activeGasStation?.id)) ||
             gameState.gasStations?.[0];
           return (
-            <GasStationServiceModal
+              <GasStationServiceModal
               station={{
                 id: parkedBay?.id || liveStation?.id || 'gas-station',
                 name: parkedBay?.name || liveStation?.name || 'Conoil Express Service Bay',
@@ -10621,6 +11008,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               walletNaira={gameState.walletNaira}
               jerrycans={gameState.jerrycans || []}
               isOpen={isGasModalOpen}
+              isElectric={isElectricRide}
+              hasSolarPackage={Boolean(solarPackageId)}
+              hasPortableSolarGen={Boolean(hasPortableSolarGen)}
+              onBuyPortableSolarGen={onBuyPortableSolarGen}
               onClose={() => setIsGasModalOpen(false)}
               onBuyEmptyJerrycan={handleBuyEmptyJerrycan}
               onFillJerrycan={handleFillJerrycan}
@@ -10641,14 +11032,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     fuelPercent: Math.round(nextFuel),
                   },
                 }));
-                triggerCashToast(-cost, `-₦${cost.toLocaleString()} Refueled ${liters.toFixed(1)}L`);
-                appendFinanceLog({
-                  title: `Petrol Fill (${liters.toFixed(1)}L @ ${liveStation?.brand || 'Station'})`,
-                  amount: cost,
-                  kind: 'DEBIT',
-                  category: 'FUEL',
-                });
-                addFeedMessage(`⛽ REFUEL COMPLETE: Added +${liters.toFixed(1)}L of fuel for ₦${cost.toLocaleString()}!`);
+                if (isElectricRide) {
+                  onChargeEvWithSolar?.(Math.round(nextFuel));
+                  triggerCashToast(-cost, cost > 0 ? `-₦${cost.toLocaleString()} EV Fast Charge` : `☀️ Solar Charged +${liters.toFixed(1)} kWh`);
+                  if (cost > 0) {
+                    appendFinanceLog({
+                      title: `EV Solar Bay Charge (${liters.toFixed(1)} kWh @ ${liveStation?.brand || 'Solar Bay'})`,
+                      amount: cost,
+                      kind: 'DEBIT',
+                      category: 'FUEL',
+                    });
+                  }
+                  addFeedMessage(`⚡ EV CHARGE COMPLETE: Added +${liters.toFixed(1)} kWh (${Math.round(nextFuel)}%)${cost > 0 ? ` for ₦${cost.toLocaleString()}` : ' FREE via Solar Gen'}!`);
+                } else {
+                  triggerCashToast(-cost, `-₦${cost.toLocaleString()} Refueled ${liters.toFixed(1)}L`);
+                  appendFinanceLog({
+                    title: `Petrol Fill (${liters.toFixed(1)}L @ ${liveStation?.brand || 'Station'})`,
+                    amount: cost,
+                    kind: 'DEBIT',
+                    category: 'FUEL',
+                  });
+                  addFeedMessage(`⛽ REFUEL COMPLETE: Added +${liters.toFixed(1)}L of fuel for ₦${cost.toLocaleString()}!`);
+                }
               }}
             />
           );
@@ -10823,16 +11228,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         if (nearG) {
           return (
             <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-emerald-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">
-              <span className="text-xl">⛽</span>
+              <span className="text-xl">{isElectricRide ? '⚡' : '⛽'}</span>
               <div className="min-w-0">
-                <div className="text-[10px] font-mono font-black text-emerald-400 truncate">FILLING STATION: {nearG.name}</div>
-                <div className="text-[11px] text-white font-semibold">Ask attendant to pump fuel</div>
+                <div className="text-[10px] font-mono font-black text-emerald-400 truncate">
+                  {isElectricRide ? 'EV SOLAR BAY' : 'FILLING STATION'}: {nearG.name}
+                </div>
+                <div className="text-[11px] text-white font-semibold">
+                  {isElectricRide ? 'Charge battery via Solar Gen / grid' : 'Ask attendant to pump fuel'}
+                </div>
               </div>
               <button
                 onClick={() => setIsGasModalOpen(true)}
                 className="px-3 py-1.5 bg-emerald-400 text-stone-950 font-black text-xs font-['Bungee'] rounded-xl active:scale-95 shadow-md shrink-0 cursor-pointer"
               >
-                REFUEL
+                {isElectricRide ? 'CHARGE' : 'REFUEL'}
               </button>
             </div>
           );
@@ -11082,7 +11491,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     {roadLabel}
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold mt-0.5 tabular-nums">
-                    <span className={hudFuel < 20 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'}>⛽ {hudFuel}%</span>
+                    <span className={hudFuel < 20 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'}>
+                      {isElectricRide ? '🔋' : '⛽'} {hudFuel}%
+                    </span>
                     <span className="text-stone-500">·</span>
                     <span
                       className={
@@ -11172,7 +11583,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
                       if (simRef.current.fuel <= 0) {
                         soundEngine.playStarterDeadClick();
-                        addFeedMessage('⛽ OUT OF FUEL! Tank is empty (0%). Walk to a Fuel Station to refuel!');
+                        addFeedMessage(
+                          isElectricRide
+                            ? '🔋 BATTERY 0%! Charge via EV Solar Gen or pull into an EV Solar Bay!'
+                            : '⛽ OUT OF FUEL! Tank is empty (0%). Walk to a Fuel Station to refuel!'
+                        );
                         return;
                       }
                       if (simRef.current.health <= 0) {

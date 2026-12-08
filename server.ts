@@ -401,6 +401,8 @@ const VALID_BUS_IDS = new Set([
   'LUCID_AIR_EKO',
   'BYD_DOLPHIN_LAG',
   'RIVIAN_R1S_EV',
+  'TESLA_MODEL_S',
+  'TESLA_MODEL_3',
 ]);
 
 function sanitizeText(raw: unknown, fallback: string, maxLen: number): string {

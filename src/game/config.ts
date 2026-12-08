@@ -1,5 +1,7 @@
-import { Bus, BusModelId, ShiftConfig, TripTimeMode, PassengerArchetype, LagosDestination, DeliveryJob, JunctionStop, HouseTierId } from '../types/game';
+import { Bus, BusModelId, ShiftConfig, TripTimeMode, PassengerArchetype, LagosDestination, DeliveryJob, JunctionStop, HouseTierId, PowerBandId, PowerBandConfig, HomePowerSummary } from '../types/game';
 import { LEGACY_39_METADATA, NEW_61_VEHICLES } from './vehicleCatalog100';
+import { HOME_FURNITURE_CATALOG } from './furnitureCatalog';
+import { isElectricVehicleId } from './dealershipData';
 
 export const BUS_PRESETS: Record<string, Bus> = {
   RUSTIC_VAN: {
@@ -1089,6 +1091,56 @@ export const BUS_PRESETS: Record<string, Bus> = {
     passengers: [],
     upgrades: { dualRadiatorFan: true, heavyBullBar: true, roofMegaSpeakers: false, musicalHorn: false, offroadSuspension: true, customUnderglow: true },
     soundSystemVolume: 88,
+    fuelPercent: 100,
+    comfortMeter: 100,
+    turnSignal: 'OFF',
+    hazardLights: false,
+    wipersActive: false,
+    isEngineRunning: false,
+    doorState: 'CLOSED',
+  },
+  TESLA_MODEL_3: {
+    id: 'TESLA_MODEL_3',
+    name: '2024 Tesla Model 3 Highland',
+    speed: 0,
+    maxSpeed: 242,
+    acceleration: 52,
+    handling: 0.94,
+    heat: 2,
+    maxHeat: 100,
+    heatDissipationRate: 12.0,
+    brakeHealth: 100,
+    durability: 175,
+    maxDurability: 175,
+    capacity: 5,
+    passengers: [],
+    upgrades: { dualRadiatorFan: true, heavyBullBar: false, roofMegaSpeakers: false, musicalHorn: false, offroadSuspension: false, customUnderglow: true },
+    soundSystemVolume: 86,
+    fuelPercent: 100,
+    comfortMeter: 100,
+    turnSignal: 'OFF',
+    hazardLights: false,
+    wipersActive: false,
+    isEngineRunning: false,
+    doorState: 'CLOSED',
+  },
+  TESLA_MODEL_S: {
+    id: 'TESLA_MODEL_S',
+    name: '2024 Tesla Model S Plaid',
+    speed: 0,
+    maxSpeed: 312,
+    acceleration: 62,
+    handling: 0.95,
+    heat: 2,
+    maxHeat: 100,
+    heatDissipationRate: 12.5,
+    brakeHealth: 100,
+    durability: 190,
+    maxDurability: 190,
+    capacity: 5,
+    passengers: [],
+    upgrades: { dualRadiatorFan: true, heavyBullBar: false, roofMegaSpeakers: false, musicalHorn: false, offroadSuspension: false, customUnderglow: true },
+    soundSystemVolume: 92,
     fuelPercent: 100,
     comfortMeter: 100,
     turnSignal: 'OFF',
@@ -4354,4 +4406,187 @@ export function getLagosWeather(dayNumber: number, worldMinutes: number): LagosW
     label: !isRaining ? 'CLEAR' : maxIntensity >= 0.7 ? 'TROPICAL DOWNPOUR' : 'LIGHT RAIN',
   };
 }
+
+// ==========================================
+// NIGERIAN ELECTRICITY BANDS (A/B/C/D) & SOLAR SYSTEM
+// ==========================================
+export const POWER_BAND_CONFIGS: Record<PowerBandId, PowerBandConfig> = {
+  A: {
+    id: 'A',
+    label: 'Band A · Premium Feeder',
+    tariffPerUnitNaira: 225,
+    dailyHours: 20,
+    uptimeProbability: 0.92,
+    feederTag: '₦225/kWh · 20h+ Daily',
+    description: 'High-tariff Ikeja/Eko DisCo Band A feeder. Very reliable grid light (20+ hrs/day), highest unit cost.',
+  },
+  B: {
+    id: 'B',
+    label: 'Band B · Commercial Corridor',
+    tariffPerUnitNaira: 115,
+    dailyHours: 16,
+    uptimeProbability: 0.7,
+    feederTag: '₦115/kWh · ~16h Daily',
+    description: 'Balanced Band B line. Good daily power windows with moderate tariff rates.',
+  },
+  C: {
+    id: 'C',
+    label: 'Band C · Mainland Standard',
+    tariffPerUnitNaira: 75,
+    dailyHours: 12,
+    uptimeProbability: 0.5,
+    feederTag: '₦75/kWh · ~12h Daily',
+    description: 'Default residential Band C. Frequent afternoon & midnight NEPA blackouts unless you have Solar.',
+  },
+  D: {
+    id: 'D',
+    label: 'Band D · Economy / Rural',
+    tariffPerUnitNaira: 50,
+    dailyHours: 8,
+    uptimeProbability: 0.32,
+    feederTag: '₦50/kWh · ~8h Daily',
+    description: 'Cheapest tariff per unit, but frequent long blackouts! Pair with SolarFirst to stay 24/7 bright for peanuts.',
+  },
+};
+
+export interface SolarPackageSpec {
+  id: 'sf-1500' | 'sf-3500' | 'sf-5000';
+  name: string;
+  capacityLabel: string;
+  priceNaira: number;
+  dailyCapacityUnits: number;
+  billReductionPercent: number;
+  supportsEvCharging: boolean;
+  evChargeRateLabel: string;
+  warrantyLabel: string;
+  badge: string;
+}
+
+export const SOLAR_PACKAGE_SPECS: SolarPackageSpec[] = [
+  {
+    id: 'sf-1500',
+    name: '1.5 kVA Essential Inverter + 2 Panels',
+    capacityLabel: '20 units/day',
+    priceNaira: 450000,
+    dailyCapacityUnits: 20,
+    billReductionPercent: 80,
+    supportsEvCharging: true,
+    evChargeRateLabel: 'Trickle EV Solar (+35%/session)',
+    warrantyLabel: '2-Yr Inverter + 10-Yr Panel Warranty',
+    badge: 'STARTER HOME SOLAR',
+  },
+  {
+    id: 'sf-3500',
+    name: '3.5 kVA Home & AC Solar Hybrid',
+    capacityLabel: '55 units/day',
+    priceNaira: 1150000,
+    dailyCapacityUnits: 55,
+    billReductionPercent: 92,
+    supportsEvCharging: true,
+    evChargeRateLabel: 'Fast EV Solar Gen (+75%/session)',
+    warrantyLabel: '5-Yr Lithium + 15-Yr Panel Warranty',
+    badge: 'POPULAR · EV READY',
+  },
+  {
+    id: 'sf-5000',
+    name: '5.0 kVA Lekki Estate Full Off-Grid',
+    capacityLabel: 'Unlimited',
+    priceNaira: 2250000,
+    dailyCapacityUnits: 999,
+    billReductionPercent: 100,
+    supportsEvCharging: true,
+    evChargeRateLabel: 'Full 100% Free EV Solar Super-Gen',
+    warrantyLabel: '10-Yr Lithium Bank + Zero NEPA Bill',
+    badge: '100% OFF-GRID · ₦0 NEPA',
+  },
+];
+
+export const PORTABLE_SOLAR_GEN_PRICE = 18000;
+
+export const BASE_HOME_DAILY_UNITS_BY_TIER = [4.0, 9.5, 16.0, 26.0] as const;
+
+export function isNepaGridOnlineAtTime(dayNumber: number, worldMinutes: number, band: PowerBandId): boolean {
+  const cfg = POWER_BAND_CONFIGS[band] || POWER_BAND_CONFIGS.C;
+  const safeDay = Math.max(1, Math.floor(dayNumber || 1));
+  const safeHour = Math.floor(((((worldMinutes || 480) % 1440) + 1440) % 1440) / 60);
+  // Deterministic pseudo-random hour schedule per day & band matching cfg.uptimeProbability
+  const hash = Math.abs(Math.sin(safeDay * 17.3 + Math.floor(safeHour) * 31.7 + band.charCodeAt(0) * 7.1) * 10000) % 1;
+  return hash < cfg.uptimeProbability;
+}
+
+export function computeHomePowerSummary(params: {
+  band?: PowerBandId | null;
+  homeTierIndex?: number;
+  ownedFurniture?: string[];
+  ownedVehicles?: string[];
+  solarPackageId?: string | null;
+  dayNumber?: number;
+  worldMinutes?: number;
+  nepaBillDue?: number;
+}): HomePowerSummary {
+  const band: PowerBandId =
+    params.band === 'A' || params.band === 'B' || params.band === 'C' || params.band === 'D' ? params.band : 'C';
+  const bandConfig = POWER_BAND_CONFIGS[band];
+  const tierIdx = Math.max(0, Math.min(3, Math.floor(params.homeTierIndex || 0)));
+  const baseHomeUnits = BASE_HOME_DAILY_UNITS_BY_TIER[tierIdx];
+
+  const ownedSet = new Set(params.ownedFurniture || []);
+  const applianceUnits = HOME_FURNITURE_CATALOG.reduce((sum, item) => {
+    if (!ownedSet.has(item.id)) return sum;
+    return sum + (item.wattageUnits || 0);
+  }, 0);
+
+  const evCount = (params.ownedVehicles || []).filter((id) => isElectricVehicleId(id)).length;
+  const evChargingUnits = evCount * 5.0;
+
+  const totalDailyUnits = Number((baseHomeUnits + applianceUnits + evChargingUnits).toFixed(1));
+  const monthlyUnits = Math.round(totalDailyUnits * 15); // Scaled monthly cycle so bills feel impactful & realistic
+  const rawMonthlyCostNaira = Math.round((monthlyUnits * bandConfig.tariffPerUnitNaira) / 50) * 50;
+
+  const solarPkg = SOLAR_PACKAGE_SPECS.find((p) => p.id === params.solarPackageId) || null;
+  let solarCoveragePercent = 0;
+  if (solarPkg) {
+    const capFraction = Math.min(1, solarPkg.dailyCapacityUnits / Math.max(1, totalDailyUnits));
+    solarCoveragePercent = Math.round(solarPkg.billReductionPercent * capFraction);
+  }
+
+  const effectiveMonthlyBillNaira = solarPkg
+    ? Math.max(0, Math.round((rawMonthlyCostNaira * (1 - solarCoveragePercent / 100)) / 50) * 50)
+    : rawMonthlyCostNaira;
+
+  const gridOnlineNow = isNepaGridOnlineAtTime(params.dayNumber || 1, params.worldMinutes ?? 480, band);
+  const solarPoweredNow = Boolean(solarPkg);
+  const nepaDisconnected = !solarPoweredNow && (params.nepaBillDue || 0) >= 25000;
+  const effectivePowerOn = solarPoweredNow || (gridOnlineNow && !nepaDisconnected);
+
+  const powerSourceLabel = solarPoweredNow
+    ? gridOnlineNow
+      ? `☀️ Solar + Band ${band} Hybrid`
+      : `☀️ 100% Solar Backup (NEPA Out)`
+    : nepaDisconnected
+      ? `🔌 Disconnected (Pay NEPA Bill)`
+      : gridOnlineNow
+        ? `⚡ Band ${band} Grid ON`
+        : `🌑 NEPA Blackout (Band ${band})`;
+
+  return {
+    band,
+    bandConfig,
+    baseHomeUnits,
+    applianceUnits: Number(applianceUnits.toFixed(1)),
+    evChargingUnits,
+    totalDailyUnits,
+    monthlyUnits,
+    rawMonthlyCostNaira,
+    solarPackageId: solarPkg ? solarPkg.id : null,
+    solarCoveragePercent,
+    effectiveMonthlyBillNaira,
+    gridOnlineNow,
+    solarPoweredNow,
+    effectivePowerOn,
+    canEvHomeSolarCharge: Boolean(solarPkg?.supportsEvCharging) || gridOnlineNow,
+    powerSourceLabel,
+  };
+}
+
 
