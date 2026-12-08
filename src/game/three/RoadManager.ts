@@ -178,7 +178,17 @@ export class RoadManager {
       14,
       { roadCenterX: 0, roadWidth: 28, junctionKind: 'T_JUNCTION', turnSide: 'LEFT' }
     );
+    this.trafficLights.registerJunction(
+      'tmb-adeniji-island-exit',
+      '3rd Mainland Bridge Island End (Adeniji / Obalende)',
+      5624,
+      19,
+      3,
+      14,
+      { roadCenterX: 115, roadWidth: 94, junctionKind: 'INTERSECTION', turnSide: 'BOTH' }
+    );
 
+    const mainlandGreenDurations = [12, 19, 14, 21, 16, 13, 18, 15, 22];
     const persistentMainlandSignals: Array<{
       id: string;
       name: string;
@@ -196,8 +206,9 @@ export class RoadManager {
       { id: 'ml-uturn-maryland', name: 'Maryland / Anthony U-Turn Signal', z: 3260, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'ml-uturn-costain', name: 'Surulere / Costain U-Turn Signal', z: 4520, kind: 'UTURN', turnSide: 'BOTH' },
     ];
-    persistentMainlandSignals.forEach((sig) => {
-      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, 15, 3, 14, {
+    persistentMainlandSignals.forEach((sig, idx) => {
+      const greenDur = mainlandGreenDurations[idx % mainlandGreenDurations.length];
+      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, greenDur, 3, 14, {
         roadCenterX: 0,
         roadWidth: 28,
         junctionKind: sig.kind,
@@ -205,6 +216,7 @@ export class RoadManager {
       });
     });
 
+    const islandGreenDurations = [18, 13, 21, 15, 19, 12, 17, 23, 14, 20, 16, 11, 22, 15, 19, 13];
     const persistentIslandSignals: Array<{
       id: string;
       name: string;
@@ -229,8 +241,9 @@ export class RoadManager {
       { id: 'isl-uturn-10450', name: 'Lufaso Park / Sangotedo U-Turn Signal', z: 10450, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-11050', name: 'Epe / Bangote U-Turn Signal', z: 11050, kind: 'UTURN', turnSide: 'BOTH' },
     ];
-    persistentIslandSignals.forEach((sig) => {
-      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, 16, 3, 14, {
+    persistentIslandSignals.forEach((sig, idx) => {
+      const greenDur = islandGreenDurations[idx % islandGreenDurations.length];
+      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, greenDur, 3, 14, {
         roadCenterX: 88,
         roadWidth: 44,
         junctionKind: sig.kind,
@@ -1471,11 +1484,19 @@ export class RoadManager {
           });
         });
 
-        // 5. Massive Green Lagos State Highway Overhead Gantry (spanning expressway + service lanes)
+        // 5. Massive Green Lagos State Highway Overhead Gantry (spanning expressway + expanded turnoffs cleanly)
         const gantryGroup = new THREE.Group();
         gantryGroup.position.set(0, 0, -14.5);
 
-        [-24.6, isLagoonEastFlyover ? 15.2 : 24.6].forEach((gx) => {
+        const gantryCorridorBounds = this.getCorridorBoundsAtZ(worldZ - 14.5);
+        const leftColX = gantryCorridorBounds.canTurnRight ? -37.2 : -24.6;
+        const rightColX = isLagoonEastFlyover
+          ? 14.4
+          : gantryCorridorBounds.canTurnLeft
+            ? 37.2
+            : 24.6;
+
+        [leftColX, rightColX].forEach((gx) => {
           const pole = new THREE.Mesh(
             new THREE.CylinderGeometry(0.18, 0.24, 14.0, 10),
             this.sharedConcreteDividerMat
@@ -1484,8 +1505,8 @@ export class RoadManager {
           gantryGroup.add(pole);
         });
 
-        const crossbarSpan = isLagoonEastFlyover ? 41.0 : 50.2;
-        const crossbarCenterX = isLagoonEastFlyover ? -4.7 : 0;
+        const crossbarSpan = Math.abs(rightColX - leftColX) + 1.0;
+        const crossbarCenterX = (leftColX + rightColX) * 0.5;
         const crossbar = new THREE.Mesh(
           new THREE.CylinderGeometry(0.14, 0.14, crossbarSpan, 10),
           this.sharedConcreteDividerMat

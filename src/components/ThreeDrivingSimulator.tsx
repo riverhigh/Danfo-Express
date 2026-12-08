@@ -1657,13 +1657,39 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     boarding: false,
   });
 
+  // Resolve resumed lateral coordinate safely on Mainland, CMS Cathedral Marina apron, or Island corridor
+  const resolveResumedVehicleCoords = (
+    distMeters: number,
+    parkCoords: { x: number; z: number; yaw: number } | null,
+    spawnStop: { uid?: string; xOffsetMeters?: number; distanceMarkerMeters?: number } | null
+  ): { laneOffset: number; headingYaw: number } => {
+    if (
+      spawnStop?.uid === 'bustop-20-costain-cms' ||
+      (distMeters >= 5740 && distMeters <= 6340 && spawnStop?.xOffsetMeters === 150)
+    ) {
+      return { laneOffset: 161.2, headingYaw: Math.PI };
+    }
+    if (parkCoords && Math.abs(distMeters - parkCoords.z) <= 600) {
+      return { laneOffset: parkCoords.x, headingYaw: parkCoords.yaw };
+    }
+    if (distMeters >= 2150) {
+      return { laneOffset: 80.0, headingYaw: 0 };
+    }
+    return { laneOffset: 0, headingYaw: 0 };
+  };
+
   // Start parked inside Kirikiri Jail Yard (21.5, 2.0) in Story Mode or chosen Motor Park Departure Bay 02
+  const resumedCoords = resolveResumedVehicleCoords(
+    gameState.distanceTraveledMeters || 0,
+    initialParkCoords,
+    initialSpawnStop
+  );
   const initialLaneOffset = isFreshShiftStart
     ? (initialStoryMode ? 21.5 : (initialParkCoords ? initialParkCoords.x : -20.4))
-    : 0;
+    : resumedCoords.laneOffset;
   const initialHeadingYaw = isFreshShiftStart
     ? (initialStoryMode ? -0.16 : (initialParkCoords ? initialParkCoords.yaw : 0))
-    : 0;
+    : resumedCoords.headingYaw;
   const initialDistance = initialStoryMode
     ? 2.0
     : (initialParkCoords && isFreshShiftStart ? initialParkCoords.z : (gameState.distanceTraveledMeters || 0));
@@ -1796,6 +1822,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             gameState.selectedSpawnStopUid
           );
         }
+      }
+    } else if (!storyActive && simRef.current.distanceTraveled >= 2150 && Math.abs(simRef.current.laneOffset) < 25) {
+      const resumed = resolveResumedVehicleCoords(simRef.current.distanceTraveled, parkCoords, spawnStop);
+      simRef.current.laneOffset = resumed.laneOffset;
+      simRef.current.headingYaw = resumed.headingYaw;
+      if (engineRef.current) {
+        engineRef.current.resetPlayerAt(resumed.laneOffset, simRef.current.distanceTraveled, resumed.headingYaw);
       }
     }
     simRef.current.finished = false;
@@ -1978,6 +2011,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           }
         } else {
+          if (!storyActiveMount && simRef.current.distanceTraveled >= 2150 && Math.abs(simRef.current.laneOffset) < 25) {
+            const mountResumed = resolveResumedVehicleCoords(
+              simRef.current.distanceTraveled,
+              mountParkCoords,
+              mountStop
+            );
+            simRef.current.laneOffset = mountResumed.laneOffset;
+            simRef.current.headingYaw = mountResumed.headingYaw;
+          }
           engine.resetPlayerAt(
             simRef.current.laneOffset,
             simRef.current.distanceTraveled,
@@ -4506,7 +4548,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       // NaN safety guards to prevent physics blowups or crashes over long sessions
       if (!Number.isFinite(sim.speed)) sim.speed = 0;
       if (!Number.isFinite(sim.distanceTraveled)) sim.distanceTraveled = 0;
-      if (!Number.isFinite(sim.laneOffset)) sim.laneOffset = 0;
+      if (!Number.isFinite(sim.laneOffset)) {
+        sim.laneOffset = sim.distanceTraveled >= 2150 ? 80.0 : 0;
+      }
       if (!Number.isFinite(sim.headingYaw)) sim.headingYaw = 0;
       if (!Number.isFinite(sim.fuel)) sim.fuel = 0;
       if (!Number.isFinite(sim.health)) sim.health = 100;

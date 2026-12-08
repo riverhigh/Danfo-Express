@@ -170,7 +170,14 @@ export class TrafficLightSystem {
     const allRedDuration = 0.8;
     const totalCycle =
       greenDuration + yellowDuration + allRedDuration + greenDuration + yellowDuration + allRedDuration;
-    const initialTimer = (Math.abs(worldZ) * 0.17 + Math.abs(roadCenterX) * 0.09) % totalCycle;
+    let hash = 2166136261;
+    const hashKey = `${id}:${Math.round(worldZ)}:${Math.round(roadCenterX)}`;
+    for (let i = 0; i < hashKey.length; i++) {
+      hash ^= hashKey.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const phaseRatio = (((hash >>> 0) % 1000) / 1000 + 0.6180339887 * ((hash >>> 8) & 15)) % 1;
+    const initialTimer = phaseRatio * totalCycle;
     const { fwdState, oppState } = this.computePhaseStates(
       initialTimer,
       greenDuration,
@@ -320,10 +327,12 @@ export class TrafficLightSystem {
 
     const halfW = junction.roadWidth * 0.5;
     const isWideHighway = junction.roadWidth > 34;
-    const poleHeight = isWideHighway ? 6.15 : 5.45;
-    const mastXRight = halfW + 1.4;
+    const poleHeight = isWideHighway ? 6.15 : 5.65;
+    const isLagoonEastClamped = Math.abs(junction.roadCenterX) < 1 && junction.worldZ >= 1980;
+    const mastXRight = isLagoonEastClamped ? Math.min(halfW + 1.4, 14.4) : halfW + 1.4;
+    const mastXLeft = -(halfW + 1.4);
 
-    // 1. Primary Curb Pole
+    // 1. Unified Twin-Pole Overhead Portal Gantry (28m, 44m, and 94m corridors)
     const mastPoleRight = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.22, poleHeight, 12),
       this.gantryMetalMat
@@ -331,39 +340,32 @@ export class TrafficLightSystem {
     mastPoleRight.position.set(mastXRight, poleHeight / 2, 0);
     group.add(mastPoleRight);
 
-    if (isWideHighway) {
-      // Opposite curb pole + full portal overhead truss beam spanning the 44m highway
-      const mastPoleLeft = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.22, poleHeight, 12),
-        this.gantryMetalMat
-      );
-      mastPoleLeft.position.set(-mastXRight, poleHeight / 2, 0);
-      group.add(mastPoleLeft);
+    const mastPoleLeft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.22, poleHeight, 12),
+      this.gantryMetalMat
+    );
+    mastPoleLeft.position.set(mastXLeft, poleHeight / 2, 0);
+    group.add(mastPoleLeft);
 
-      const portalSpan = junction.roadWidth + 2.8;
-      const mastBeam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.14, portalSpan, 10),
-        this.gantryMetalMat
-      );
-      mastBeam.rotation.z = Math.PI / 2;
-      mastBeam.position.set(0, poleHeight - 0.18, 0);
-      group.add(mastBeam);
-    } else {
-      // Cantilever mast-arm over 28m two-way road
-      const armLength = junction.roadWidth - 2.0;
-      const mastArm = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.12, 0.16, armLength, 10),
-        this.gantryMetalMat
-      );
-      mastArm.rotation.z = Math.PI / 2;
-      mastArm.position.set(mastXRight - armLength / 2, poleHeight - 0.18, 0);
-      group.add(mastArm);
-    }
+    const portalSpan = Math.abs(mastXRight - mastXLeft) + 0.4;
+    const mastBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.14, portalSpan, 10),
+      this.gantryMetalMat
+    );
+    mastBeam.rotation.z = Math.PI / 2;
+    mastBeam.position.set((mastXLeft + mastXRight) * 0.5, poleHeight - 0.18, 0);
+    group.add(mastBeam);
 
     // 2. Traffic Light Signal Heads suspended over lanes
-    const headXPositions = isWideHighway
-      ? [17.5, 11.2, 4.8, -4.8, -11.2, -17.5]
-      : [10.2, 5.2, -3.8, -9.8];
+    const baseHeadXPositions =
+      junction.roadWidth >= 70
+        ? [28.0, 14.0, 0, -14.0, -28.0]
+        : isWideHighway
+          ? [17.5, 11.2, 4.8, -4.8, -11.2, -17.5]
+          : [10.2, 5.2, -3.8, -9.8];
+    const headXPositions = baseHeadXPositions.map((hx) =>
+      Math.max(mastXLeft + 1.5, Math.min(mastXRight - 1.5, hx))
+    );
     let primaryHead: THREE.Group | null = null;
 
     headXPositions.forEach((hx, idx) => {

@@ -9,6 +9,7 @@ let cachedCurbTex: THREE.Texture | null = null;
 let cachedDashboardTex: THREE.Texture | null = null;
 let cachedNairaTex: THREE.Texture | null = null;
 const facadeTextureCache = new Map<string, THREE.Texture>();
+const nightEmissiveCache = new Map<string, THREE.Texture>();
 const signboardTextureCache = new Map<string, THREE.Texture>();
 const busStopSignTextureCache = new Map<string, THREE.Texture>();
 const bankSignTextureCache = new Map<string, THREE.Texture>();
@@ -251,6 +252,53 @@ export function createBuildingFacadeTexture(name: string, accentColor: string): 
     finalizeCanvasToTexture(canvas, ctx, { srgb: true, wrapRepeat: true })
   );
   facadeTextureCache.set(cacheKey, texture);
+  return texture;
+}
+
+export function createBuildingNightEmissiveTexture(name: string, accentColor: string): THREE.Texture {
+  const cacheKey = `${name}::${accentColor}`;
+  const existing = nightEmissiveCache.get(cacheKey);
+  if (existing) return existing;
+
+  const w = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const h = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const { canvas, ctx } = getScratchCanvas(w, h);
+  ctx.setTransform(w / 256, 0, 0, h / 256, 0, 0);
+
+  // Black non-emissive concrete mask
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Glowing night apartment/office windows matching createBuildingFacadeTexture grid
+  for (let y = 70; y < 240; y += 35) {
+    for (let x = 15; x < 240; x += 40) {
+      const isLit = ((x + y + name.length) % 3) !== 0;
+      if (isLit) {
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#fef08a' : '#fde68a';
+        ctx.fillRect(x + 2, y + 2, 24, 18);
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.35;
+        ctx.fillRect(x + 5, y + 4, 18, 12);
+        ctx.globalAlpha = 1.0;
+      }
+    }
+  }
+
+  // Illuminated ground-floor signboard band & lettering
+  ctx.fillStyle = accentColor;
+  ctx.globalAlpha = 0.55;
+  ctx.fillRect(0, 10, 256, 40);
+  ctx.globalAlpha = 0.92;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(name, 128, 35, 244);
+  ctx.globalAlpha = 1.0;
+
+  const texture = registerSharedTexture(
+    finalizeCanvasToTexture(canvas, ctx, { srgb: true, wrapRepeat: true })
+  );
+  nightEmissiveCache.set(cacheKey, texture);
   return texture;
 }
 
