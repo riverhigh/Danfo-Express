@@ -17,11 +17,16 @@ import {
   buildLagosMapPins,
   buildLiveTrafficSegments,
   computeLagosRoutePath,
+  LAGOS_COASTLINE_POLYGONS,
+  LAGOS_MAP_THEME,
+  LAGOS_MAP_ZONE_LABELS,
+  LAGOS_PARK_ZONES,
   LAGOS_ROAD_POLYLINES,
   LagosMapPin,
   MapFilterCategory,
   MapPinCategory,
   SMALL_STREET_DISTRICTS,
+  WorldPoint,
 } from '../game/worldMapData';
 import { IKOYI_LINK_APEX } from '../game/three/IkoyiLinkBridge';
 
@@ -517,13 +522,24 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // 1. Obsidian / Charcoal Map Background
-      ctx.fillStyle = '#0E1117';
+      const traceWorldPoly = (pts: ReadonlyArray<WorldPoint>) => {
+        if (pts.length === 0) return;
+        ctx.beginPath();
+        pts.forEach((pt, idx) => {
+          const sp = toScreen(pt.x, pt.z);
+          if (idx === 0) ctx.moveTo(sp.x, sp.y);
+          else ctx.lineTo(sp.x, sp.y);
+        });
+        ctx.closePath();
+      };
+
+      // 1. Deep Lagoon / Atlantic Water Base (#0B1E36)
+      ctx.fillStyle = LAGOS_MAP_THEME.lagoonWater;
       ctx.fillRect(0, 0, w, h);
 
-      // Subtle map coordinate grid
+      // Subtle map coordinate grid over water
       const gridStepZ = camera.zoom < 0.2 ? 500 : camera.zoom < 0.5 ? 250 : 100;
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.04)';
       ctx.lineWidth = 1;
       const minVisZ = Math.floor((camera.centerZ - h / (2 * camera.zoom)) / gridStepZ) * gridStepZ;
       const maxVisZ = Math.ceil((camera.centerZ + h / (2 * camera.zoom)) / gridStepZ) * gridStepZ;
@@ -545,116 +561,98 @@ export const MainMap: React.FC<MainMapProps> = ({
         ctx.stroke();
       }
 
-      // 2. Mainland & Island Dark-Slate Urban Landmass + City Blocks
-      const mainlandBox = toBox(-280, -250, 32, 5440);
-      ctx.fillStyle = '#141923';
-      ctx.fillRect(mainlandBox.x, mainlandBox.y, mainlandBox.w, mainlandBox.h);
-      // North of Lagoon (z < 1980 extends east too)
-      const northEastBox = toBox(32, -250, 280, 1980);
-      ctx.fillStyle = '#141923';
-      ctx.fillRect(northEastBox.x, northEastBox.y, northEastBox.w, northEastBox.h);
+      // 2. Five Cowrie Creek Channel Shading (#091A30)
+      ctx.fillStyle = LAGOS_MAP_THEME.creekWater;
+      traceWorldPoly(LAGOS_COASTLINE_POLYGONS.fiveCowrieCreekChannel);
+      ctx.fill();
+      const eastCreekBox = toBox(152, 6335, 380, 7535);
+      ctx.fillRect(eastCreekBox.x, eastCreekBox.y, eastCreekBox.w, eastCreekBox.h);
 
-      // Procedural Crisp Dark-Slate City Blocks on Mainland (visible at moderate/close zoom)
+      // 3. Curved Lagos Coastline Landmasses (Mainland, Lagos Island & Ikoyi, Banana Island, VI & Lekki)
+      const landmassPolygons: Array<{ id: string; pts: WorldPoint[]; blockMode: 'MAINLAND' | 'ISLAND' | 'BANANA' }> = [
+        { id: 'mainland', pts: LAGOS_COASTLINE_POLYGONS.mainland, blockMode: 'MAINLAND' },
+        { id: 'lagosIslandAndIkoyi', pts: LAGOS_COASTLINE_POLYGONS.lagosIslandAndIkoyi, blockMode: 'ISLAND' },
+        { id: 'bananaIsland', pts: LAGOS_COASTLINE_POLYGONS.bananaIsland, blockMode: 'BANANA' },
+        { id: 'victoriaIslandAndLekki', pts: LAGOS_COASTLINE_POLYGONS.victoriaIslandAndLekki, blockMode: 'ISLAND' },
+      ];
+
       const blockW = 28 * camera.zoom * X_ASPECT_BOOST;
       const blockH = 74 * camera.zoom;
-      if (blockH > 6) {
-        ctx.fillStyle = '#1A2230';
-        ctx.strokeStyle = '#222C3D';
-        ctx.lineWidth = 1;
-        const startBZ = Math.max(-100, Math.floor((camera.centerZ - h / (2 * camera.zoom)) / 95) * 95);
-        const endBZ = Math.min(5350, Math.ceil((camera.centerZ + h / (2 * camera.zoom)) / 95) * 95);
-        for (let bz = startBZ; bz <= endBZ; bz += 95) {
-          // West blocks (-X)
-          [-52, -92, -132].forEach((bx, idx) => {
-            if (Math.abs(bz - 1645) < 95 && bx < -35) return; // Airport runway clearing
-            const p = toScreen(bx, bz);
-            const bh = blockH * (idx % 2 === 0 ? 0.92 : 0.78);
-            ctx.fillRect(p.x - blockW * 0.45, p.y - bh, blockW * 0.9, bh);
-            ctx.strokeRect(p.x - blockW * 0.45, p.y - bh, blockW * 0.9, bh);
-          });
-          // East blocks (+X, only north of Lagoon z < 1920)
-          if (bz < 1920) {
-            [42, 80, 118].forEach((bx, idx) => {
+
+      landmassPolygons.forEach(({ pts, blockMode }) => {
+        ctx.save();
+        traceWorldPoly(pts);
+        ctx.fillStyle = LAGOS_MAP_THEME.landmassBase;
+        ctx.fill();
+        ctx.clip();
+
+        // Clip procedural city blocks strictly inside curved coastlines so blocks never bleed into Lagoon
+        if (blockH > 6) {
+          ctx.fillStyle = LAGOS_MAP_THEME.landmassBlock;
+          ctx.strokeStyle = LAGOS_MAP_THEME.landmassBlockStroke;
+          ctx.lineWidth = 1;
+          const minZBound = blockMode === 'MAINLAND' ? -180 : 5520;
+          const maxZBound = blockMode === 'MAINLAND' ? 5420 : blockMode === 'BANANA' ? 5840 : 11520;
+          const startBZ = Math.max(minZBound, Math.floor((camera.centerZ - h / (2 * camera.zoom)) / 95) * 95);
+          const endBZ = Math.min(maxZBound, Math.ceil((camera.centerZ + h / (2 * camera.zoom)) / 95) * 95);
+          const xCols =
+            blockMode === 'MAINLAND'
+              ? [-132, -92, -52, 44, 84, 124]
+              : blockMode === 'BANANA'
+                ? [266, 304, 340]
+                : [56, 134, 174, 214];
+          for (let bz = startBZ; bz <= endBZ; bz += 95) {
+            xCols.forEach((bx, idx) => {
+              if (blockMode === 'MAINLAND' && Math.abs(bz - 1645) < 110 && bx < -25) return;
               const p = toScreen(bx, bz);
-              const bh = blockH * (idx % 2 === 0 ? 0.85 : 0.95);
-              ctx.fillRect(p.x - blockW * 0.45, p.y - bh, blockW * 0.9, bh);
-              ctx.strokeRect(p.x - blockW * 0.45, p.y - bh, blockW * 0.9, bh);
+              const bh = blockH * (idx % 2 === 0 ? 0.9 : 0.78);
+              ctx.fillRect(p.x - blockW * 0.44, p.y - bh, blockW * 0.88, bh);
+              ctx.strokeRect(p.x - blockW * 0.44, p.y - bh, blockW * 0.88, bh);
             });
           }
         }
-      }
+        ctx.restore();
 
-      // 3. Deep Blue Lagos Lagoon (#0B2545) + Atlantic Ocean + Makoko + Expanded Island Peninsula
-      const lagBox = toBox(24, 1980, 520, 12000);
-      ctx.fillStyle = '#0B2545';
-      ctx.fillRect(lagBox.x, lagBox.y, lagBox.w, lagBox.h);
+        // Crisp dark shoreline edge stroke (#132C4A) + subtle coastal rim
+        ctx.save();
+        traceWorldPoly(pts);
+        ctx.strokeStyle = LAGOS_MAP_THEME.coastlineEdgeStroke;
+        ctx.lineWidth = 3;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+      });
 
-      // Southern Lagos Creek / Atlantic Harbour south of Mainland
-      const southSeaBox = toBox(-320, 5440, 520, 12000);
-      ctx.fillStyle = '#0B2545';
-      ctx.fillRect(southSeaBox.x, southSeaBox.y, southSeaBox.w, southSeaBox.h);
+      // 4. Park Green Zones (UNILAG, National Theatre, Tinubu Square, Freedom Park, Ikoyi, Lufaso)
+      LAGOS_PARK_ZONES.forEach((pz) => {
+        ctx.save();
+        traceWorldPoly(pz.polygon);
+        ctx.fillStyle = LAGOS_MAP_THEME.parkGreenZone;
+        ctx.fill();
+        ctx.strokeStyle = LAGOS_MAP_THEME.parkGreenStroke;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      });
 
-      // Subtle shoreline border along Lagoon edge
-      ctx.strokeStyle = '#1D4ED8';
-      ctx.globalAlpha = 0.28;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      const sh1 = toScreen(24, -200);
-      const sh2 = toScreen(24, 1980);
-      const sh3 = toScreen(280, 1980);
-      ctx.moveTo(sh2.x, sh2.y);
-      ctx.lineTo(sh3.x, sh3.y);
-      ctx.moveTo(sh2.x, sh2.y);
-      const sh4 = toScreen(24, 5440);
-      const sh5 = toScreen(-280, 5440);
-      ctx.lineTo(sh4.x, sh4.y);
-      ctx.lineTo(sh5.x, sh5.y);
-      ctx.stroke();
-      void sh1;
-      ctx.globalAlpha = 1;
-
-      // Water label "LAGOS LAGOON"
-      const lagLabel = toScreen(148, 3600);
-      if (lagLabel.x > 0 && lagLabel.x < w && lagLabel.y > 0 && lagLabel.y < h) {
-        ctx.fillStyle = 'rgba(147, 197, 253, 0.22)';
-        ctx.font = '800 13px "Plus Jakarta Sans", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('LAGOS LAGOON', lagLabel.x, lagLabel.y);
-      }
+      // Lufaso Conservation Pond
+      const lufasoPond = toBox(162, 10310, 204, 10395);
+      ctx.fillStyle = LAGOS_MAP_THEME.creekWater;
+      ctx.strokeStyle = LAGOS_MAP_THEME.coastlineEdgeStroke;
+      ctx.lineWidth = 1;
+      ctx.fillRect(lufasoPond.x, lufasoPond.y, lufasoPond.w, lufasoPond.h);
+      ctx.strokeRect(lufasoPond.x, lufasoPond.y, lufasoPond.w, lufasoPond.h);
 
       // Makoko Stilt Waterfront Village on Lagoon edge
-      const mkBox = toBox(36, 3350, 68, 4500);
-      ctx.fillStyle = 'rgba(180, 83, 9, 0.28)';
+      const mkBox = toBox(34, 3350, 62, 4480);
+      ctx.fillStyle = 'rgba(180, 83, 9, 0.24)';
       ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
       ctx.lineWidth = 1;
       ctx.fillRect(mkBox.x, mkBox.y, mkBox.w, mkBox.h);
       ctx.strokeRect(mkBox.x, mkBox.y, mkBox.w, mkBox.h);
-
-      // Lagos Island, Marina, TBS & Victoria Island – Lekki – Ajah – Sangotedo – Epe Corridor Landmass
-      const islBox = toBox(46, 5480, 224, 11700);
-      ctx.fillStyle = '#182232';
-      ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      if (typeof ctx.roundRect === 'function') {
-        ctx.roundRect(islBox.x, islBox.y, islBox.w, islBox.h, 14);
-      } else {
-        ctx.rect(islBox.x, islBox.y, islBox.w, islBox.h);
-      }
-      ctx.fill();
-      ctx.stroke();
-
-      // Five Cowrie Creek Water Pocket between Ikoyi & Lekki Phase 1 (spanned by Link Bridge)
-      const creekBox = toBox(160, 6335, 360, 7535);
-      ctx.fillStyle = '#082548';
-      ctx.fillRect(creekBox.x, creekBox.y, creekBox.w, creekBox.h);
-      if (camera.zoom >= 0.2) {
-        const creekLbl = toScreen(232, 6720);
-        ctx.fillStyle = 'rgba(125, 211, 252, 0.28)';
-        ctx.font = '800 9px "Plus Jakarta Sans", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('FIVE COWRIE CREEK', creekLbl.x, creekLbl.y);
-      }
 
       // Atlantic Ocean Beachfront Strips (4 Island Beaches along Victoria Island – Lekki coast)
       [
@@ -664,8 +662,8 @@ export const MainMap: React.FC<MainMapProps> = ({
         [8410, 8640],
       ].forEach(([bz0, bz1]) => {
         const sandBox = toBox(132, bz0, 186, bz1);
-        ctx.fillStyle = 'rgba(245, 208, 128, 0.28)';
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.fillStyle = 'rgba(245, 208, 128, 0.2)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
         ctx.lineWidth = 1.1;
         ctx.fillRect(sandBox.x, sandBox.y, sandBox.w, sandBox.h);
         ctx.strokeRect(sandBox.x, sandBox.y, sandBox.w, sandBox.h);
@@ -673,34 +671,23 @@ export const MainMap: React.FC<MainMapProps> = ({
 
       // Bangote Refinery & Petrochemical Industrial Complex (Epe Industrial Corridor)
       const refBox = toBox(122, 11135, 184, 11385);
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.2)';
-      ctx.strokeStyle = 'rgba(251, 146, 60, 0.6)';
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.18)';
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.55)';
       ctx.lineWidth = 1.3;
       ctx.fillRect(refBox.x, refBox.y, refBox.w, refBox.h);
       ctx.strokeRect(refBox.x, refBox.y, refBox.w, refBox.h);
 
-      // Lufaso Park Wildlife Reserve & Hangout Sanctuary (Sangotedo, z = 10260..10640)
-      const lufasoBox = toBox(112, 10260, 218, 10640);
-      ctx.fillStyle = 'rgba(22, 163, 74, 0.24)';
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.65)';
-      ctx.lineWidth = 1.4;
-      ctx.fillRect(lufasoBox.x, lufasoBox.y, lufasoBox.w, lufasoBox.h);
-      ctx.strokeRect(lufasoBox.x, lufasoBox.y, lufasoBox.w, lufasoBox.h);
-      const lufasoPond = toBox(162, 10310, 204, 10395);
-      ctx.fillStyle = 'rgba(14, 116, 144, 0.48)';
-      ctx.fillRect(lufasoPond.x, lufasoPond.y, lufasoPond.w, lufasoPond.h);
-
       // MMIA Airport Forecourt, Apron & Runway 09/27 (West -X)
       const runwayBox = toBox(-265, 280, -223, 2200);
-      ctx.fillStyle = '#0F172A';
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+      ctx.fillStyle = '#131A26';
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.32)';
       ctx.lineWidth = 1.2;
       ctx.fillRect(runwayBox.x, runwayBox.y, runwayBox.w, runwayBox.h);
       ctx.strokeRect(runwayBox.x, runwayBox.y, runwayBox.w, runwayBox.h);
 
       const rwBox = toBox(-220, 1480, -14, 1790);
-      ctx.fillStyle = '#1E293B';
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+      ctx.fillStyle = LAGOS_MAP_THEME.landmassBlock;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
       ctx.lineWidth = 1.3;
       ctx.fillRect(rwBox.x, rwBox.y, rwBox.w, rwBox.h);
       ctx.strokeRect(rwBox.x, rwBox.y, rwBox.w, rwBox.h);
@@ -720,8 +707,8 @@ export const MainMap: React.FC<MainMapProps> = ({
 
       // Apapa Wharf & Tin Can Customs Port (West -X at z=4850)
       const portBox = toBox(-122, 4806, -16, 4894);
-      ctx.fillStyle = 'rgba(6, 182, 212, 0.22)';
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.18)';
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.5)';
       ctx.lineWidth = 1.4;
       ctx.fillRect(portBox.x, portBox.y, portBox.w, portBox.h);
       ctx.strokeRect(portBox.x, portBox.y, portBox.w, portBox.h);
@@ -734,8 +721,8 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fillStyle = 'rgba(245, 184, 0, 0.72)';
       ctx.fillRect(cmsBayBox.x, cmsBayBox.y, Math.max(3, cmsBayBox.w), Math.max(8, cmsBayBox.h));
       const cmsJettyBox = toBox(102, 5755, 118, 5780);
-      ctx.fillStyle = 'rgba(11, 44, 77, 0.78)';
-      ctx.strokeStyle = '#38bdf8';
+      ctx.fillStyle = 'rgba(11, 44, 77, 0.82)';
+      ctx.strokeStyle = LAGOS_MAP_THEME.activeGpsRoute;
       ctx.lineWidth = 1;
       ctx.fillRect(cmsJettyBox.x, cmsJettyBox.y, Math.max(6, cmsJettyBox.w), Math.max(5, cmsJettyBox.h));
       ctx.strokeRect(cmsJettyBox.x, cmsJettyBox.y, Math.max(6, cmsJettyBox.w), Math.max(5, cmsJettyBox.h));
@@ -745,9 +732,9 @@ export const MainMap: React.FC<MainMapProps> = ({
 
       // Cathedral Church of Christ (CMS Marina) Gothic Landmark Footprint (East Marina z = 5846..5940)
       const cmsChurchBox = toBox(167, 5846, 212, 5940);
-      ctx.fillStyle = 'rgba(74, 97, 116, 0.72)';
-      ctx.strokeStyle = '#F2F5F8';
-      ctx.lineWidth = 1.4;
+      ctx.fillStyle = 'rgba(74, 97, 116, 0.62)';
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 1.3;
       ctx.fillRect(cmsChurchBox.x, cmsChurchBox.y, cmsChurchBox.w, cmsChurchBox.h);
       ctx.strokeRect(cmsChurchBox.x, cmsChurchBox.y, cmsChurchBox.w, cmsChurchBox.h);
       if (camera.zoom >= 0.32) {
@@ -766,8 +753,8 @@ export const MainMap: React.FC<MainMapProps> = ({
       const ajahDockPt = toScreen(147, 9395);
       ctx.save();
       ctx.setLineDash([6, 6]);
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.52)';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(ikoroduDockPt.x, ikoroduDockPt.y);
       ctx.quadraticCurveTo(ikoroduDockPt.x + 120 * camera.zoom, (ikoroduDockPt.y + ajahDockPt.y) * 0.5, ajahDockPt.x, ajahDockPt.y);
@@ -775,15 +762,15 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.setLineDash([]);
       const ikoJettyBox = toBox(16, 2236, 56, 2274);
       const ajahJettyBox = toBox(115, 9376, 158, 9414);
-      ctx.fillStyle = 'rgba(14, 116, 144, 0.75)';
-      ctx.strokeStyle = '#22d3ee';
+      ctx.fillStyle = 'rgba(14, 116, 144, 0.72)';
+      ctx.strokeStyle = LAGOS_MAP_THEME.activeGpsRoute;
       ctx.lineWidth = 1.2;
       [ikoJettyBox, ajahJettyBox].forEach((jb) => {
         ctx.fillRect(jb.x, jb.y, Math.max(6, jb.w), Math.max(5, jb.h));
         ctx.strokeRect(jb.x, jb.y, Math.max(6, jb.w), Math.max(5, jb.h));
       });
       if (camera.zoom >= 0.25) {
-        ctx.fillStyle = '#67e8f9';
+        ctx.fillStyle = '#7DD3FC';
         ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText('⛴️ Ikorodu Ferry', ikoroduDockPt.x + 8, ikoroduDockPt.y + 3);
@@ -791,93 +778,96 @@ export const MainMap: React.FC<MainMapProps> = ({
       }
       ctx.restore();
 
-      // 4. Small Street Districts (Grey Urban Backstreets from smallStreets.ts)
+      // 5. Small Street Districts (#2E3A4B secondary streets with Dead-End & Exit indicators)
       SMALL_STREET_DISTRICTS.forEach((d) => {
         d.rects.forEach((r) => {
           const sb = toBox(r.minX, r.minZ, r.maxX, r.maxZ, 2, 2);
           ctx.fillStyle =
             r.kind === 'DEAD_END'
-              ? 'rgba(239, 68, 68, 0.28)'
+              ? 'rgba(239, 68, 68, 0.24)'
               : r.kind === 'EXIT'
-                ? 'rgba(16, 185, 129, 0.25)'
-                : '#2E394B';
+                ? 'rgba(16, 185, 129, 0.24)'
+                : LAGOS_MAP_THEME.secondaryStreet;
           ctx.fillRect(sb.x, sb.y, sb.w, sb.h);
-          ctx.strokeStyle = r.kind === 'DEAD_END' ? 'rgba(248, 113, 113, 0.45)' : '#475569';
-          ctx.lineWidth = 1;
+          ctx.strokeStyle = r.kind === 'DEAD_END' ? 'rgba(248, 113, 113, 0.45)' : '#3E4D63';
+          ctx.lineWidth = 0.9;
           ctx.strokeRect(sb.x, sb.y, sb.w, sb.h);
         });
       });
 
-      // 5. Actual Game Road Network (Expressways in Amber/Gold, Major Roads in Clean Grey, Bridges over Water)
+      // 6. Primary Highways, Bridges & Secondary Connectors (#4B5D75 highways/bridges, #36465B casing, #2E3A4B secondary)
       LAGOS_ROAD_POLYLINES.forEach((road) => {
         if (road.points.length < 2) return;
+        const isPrimary = road.kind === 'EXPRESSWAY' || road.kind === 'BRIDGE' || road.kind === 'RAMP';
         const pxWidth = Math.max(
-          road.kind === 'MARKET_CORRIDOR' ? 3 : 6,
-          road.widthMeters * camera.zoom * (road.kind === 'EXPRESSWAY' ? 0.65 : 0.45)
+          road.kind === 'MARKET_CORRIDOR' ? 3 : isPrimary ? 6.5 : 4.5,
+          road.widthMeters * camera.zoom * (road.kind === 'EXPRESSWAY' ? 0.62 : 0.44)
         );
 
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        // Road Casing / Glow
         ctx.beginPath();
         road.points.forEach((pt, i) => {
           const sp = toScreen(pt.x, pt.z);
           if (i === 0) ctx.moveTo(sp.x, sp.y);
           else ctx.lineTo(sp.x, sp.y);
         });
+
         if (road.id === 'lekki-ikoyi-link-bridge') {
-          ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
           ctx.lineWidth = pxWidth + 6;
           ctx.stroke();
 
-          ctx.strokeStyle = '#0891B2';
-          ctx.lineWidth = pxWidth + 2;
+          ctx.strokeStyle = LAGOS_MAP_THEME.highwayCasing;
+          ctx.lineWidth = pxWidth + 2.5;
           ctx.stroke();
 
-          ctx.strokeStyle = '#1E293B';
+          ctx.strokeStyle = LAGOS_MAP_THEME.primaryHighwayAndBridge;
           ctx.lineWidth = pxWidth;
           ctx.stroke();
 
-          ctx.strokeStyle = '#22D3EE';
-          ctx.lineWidth = Math.max(1.8, pxWidth * 0.28);
+          ctx.strokeStyle = '#38BDF8';
+          ctx.lineWidth = Math.max(1.8, pxWidth * 0.25);
           ctx.stroke();
 
-          if (camera.zoom >= 0.24) {
+          if (camera.zoom >= 0.22) {
             const apexScreen = toScreen(IKOYI_LINK_APEX.x, IKOYI_LINK_APEX.z);
             ctx.fillStyle = '#E0F2FE';
             ctx.font = '800 9px "Plus Jakarta Sans", sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('🌉 IKOYI LINK BRIDGE', apexScreen.x - 12, apexScreen.y - 12);
+            ctx.fillText('🌉 LEKKI-IKOYI LINK BRIDGE', apexScreen.x - 10, apexScreen.y - 12);
           }
-        } else if (road.kind === 'EXPRESSWAY' || road.kind === 'BRIDGE' || road.kind === 'RAMP') {
-          ctx.strokeStyle = road.kind === 'BRIDGE' ? 'rgba(251, 191, 36, 0.35)' : 'rgba(245, 158, 11, 0.28)';
-          ctx.lineWidth = pxWidth + 4;
+        } else if (isPrimary) {
+          // Outer dark casing
+          ctx.strokeStyle = LAGOS_MAP_THEME.highwayCasing;
+          ctx.lineWidth = pxWidth + 3;
           ctx.stroke();
 
-          // Dark asphalt core
-          ctx.strokeStyle = road.kind === 'BRIDGE' ? '#253145' : '#1E2634';
+          // Slate-blue primary highway / bridge surface (#4B5D75)
+          ctx.strokeStyle = LAGOS_MAP_THEME.primaryHighwayAndBridge;
           ctx.lineWidth = pxWidth;
           ctx.stroke();
 
-          // Crisp amber/gold expressway spine
-          ctx.strokeStyle = road.kind === 'BRIDGE' ? '#FBBF24' : '#F59E0B';
-          ctx.lineWidth = Math.max(1.8, pxWidth * 0.24);
+          // Crisp subtle lane centerline
+          ctx.strokeStyle = road.kind === 'BRIDGE' ? 'rgba(226, 232, 240, 0.38)' : 'rgba(226, 232, 240, 0.24)';
+          ctx.lineWidth = Math.max(1.1, pxWidth * 0.16);
           ctx.stroke();
         } else {
-          // Major roads & spurs in clean grey lines
-          ctx.strokeStyle = '#334155';
-          ctx.lineWidth = pxWidth + 2;
+          // Secondary streets, spurs & Island connectors (#2E3A4B / #3A495E)
+          ctx.strokeStyle = LAGOS_MAP_THEME.highwayCasing;
+          ctx.lineWidth = pxWidth + 1.5;
           ctx.stroke();
-          ctx.strokeStyle = road.kind === 'SPUR' ? '#94A3B8' : '#64748B';
-          ctx.lineWidth = Math.max(1.6, pxWidth * 0.36);
+
+          ctx.strokeStyle = road.kind === 'ISLAND_ROAD' ? '#3B4B61' : LAGOS_MAP_THEME.secondaryStreet;
+          ctx.lineWidth = pxWidth;
           ctx.stroke();
         }
         ctx.restore();
       });
 
-      // 6. Live Traffic Color Overlay (Green = clear, Yellow = slow, Red = heavy hold-up)
+      // 7. Live Traffic Color Overlay (Green = clear, Yellow = slow, Red = heavy hold-up)
       if (showTraffic) {
         trafficSegments.forEach((seg) => {
           if (seg.points.length < 2) return;
@@ -895,65 +885,69 @@ export const MainMap: React.FC<MainMapProps> = ({
               : seg.level === 'MODERATE'
                 ? '#FACC15'
                 : '#22C55E';
-          ctx.globalAlpha = seg.level === 'HEAVY' ? 0.9 : 0.72;
-          ctx.lineWidth = Math.max(2.5, Math.min(5, camera.zoom * 11));
+          ctx.globalAlpha = seg.level === 'HEAVY' ? 0.88 : 0.68;
+          ctx.lineWidth = Math.max(2.2, Math.min(4.5, camera.zoom * 10));
           ctx.stroke();
           ctx.restore();
         });
       }
 
-      // 7. District Watermark Labels (Mainland / Ikeja / Oshodi / Yaba / Island / Lekki / Ajah)
-      const districtLabels = [
-        { x: -75, z: 420, text: 'IKEJA / AGEGE' },
-        { x: -75, z: 1850, text: 'OSHODI HUB' },
-        { x: -75, z: 3650, text: 'YABA / SURULERE' },
-        { x: 118, z: 5820, text: 'LAGOS ISLAND / TBS' },
-        { x: 118, z: 6600, text: 'VICTORIA ISLAND' },
-        { x: 118, z: 7750, text: 'LEKKI PHASE 1' },
-        { x: 118, z: 8950, text: 'CHEVRON / AJAH' },
-        { x: 145, z: 10450, text: 'SANGOTEDO • LUFASO' },
-        { x: 122, z: 11380, text: 'EPE EXPRESSWAY' },
-      ];
-      ctx.fillStyle = 'rgba(203, 213, 225, 0.28)';
-      ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
-      ctx.textAlign = 'center';
-      districtLabels.forEach((dl) => {
-        const sp = toScreen(dl.x, dl.z);
-        if (sp.x > -80 && sp.x < w + 80 && sp.y > -40 && sp.y < h + 40) {
-          ctx.fillText(dl.text, sp.x, sp.y);
+      // 8. Geographic Water, District & Landmark Sub-Zone Labels
+      LAGOS_MAP_ZONE_LABELS.forEach((zl) => {
+        if (zl.minZoom && camera.zoom < zl.minZoom) return;
+        const sp = toScreen(zl.x, zl.z);
+        if (sp.x < -120 || sp.x > w + 120 || sp.y < -40 || sp.y > h + 40) return;
+
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if (zl.kind === 'WATER') {
+          ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
+          ctx.fillStyle = 'rgba(125, 211, 252, 0.34)';
+          ctx.fillText(zl.label, sp.x, sp.y);
+        } else if (zl.kind === 'DISTRICT') {
+          ctx.font = '800 10.5px "Plus Jakarta Sans", sans-serif';
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(11, 30, 54, 0.72)';
+          ctx.strokeText(zl.label, sp.x, sp.y);
+          ctx.fillStyle = 'rgba(226, 232, 240, 0.56)';
+          ctx.fillText(zl.label, sp.x, sp.y);
+        } else {
+          ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = 'rgba(11, 30, 54, 0.85)';
+          ctx.strokeText(zl.label, sp.x, sp.y);
+          ctx.fillStyle = 'rgba(203, 213, 225, 0.78)';
+          ctx.fillText(zl.label, sp.x, sp.y);
         }
+        ctx.restore();
       });
 
-      // 8. Active Emerald/Cyan GPS Route Line from Player to Selected/Locked Pin
+      // 9. Active Sky-Blue GPS Route Line (#38BDF8) following Bridges & Ramp Junctions
       if (activeRoute && activeRoute.points.length >= 2) {
         const dashOffset = -(timeMs * 0.03) % 24;
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        // Outer neon emerald glow
         ctx.beginPath();
         activeRoute.points.forEach((pt, idx) => {
           const sp = toScreen(pt.x, pt.z);
           if (idx === 0) ctx.moveTo(sp.x, sp.y);
           else ctx.lineTo(sp.x, sp.y);
         });
-        ctx.strokeStyle = 'rgba(16, 185, 129, 0.42)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
         ctx.lineWidth = 10;
         ctx.stroke();
 
-        // Bright cyan-emerald core line
-        const grad = ctx.createLinearGradient(0, 0, w, h);
-        grad.addColorStop(0, '#10B981');
-        grad.addColorStop(1, '#22D3EE');
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = LAGOS_MAP_THEME.activeGpsRoute;
+        ctx.lineWidth = 4.6;
         ctx.stroke();
 
-        // Animated flow chevrons / dashes
+        // Animated direction chevrons / dashes
         ctx.setLineDash([8, 16]);
         ctx.lineDashOffset = dashOffset;
-        ctx.strokeStyle = '#ECFEFF';
+        ctx.strokeStyle = '#F0F9FF';
         ctx.lineWidth = 2;
         ctx.stroke();
         ctx.restore();
@@ -1227,12 +1221,12 @@ export const MainMap: React.FC<MainMapProps> = ({
   const isSelectedAlreadyActive = Boolean(selectedPin && activeGpsTarget?.id === selectedPin.id);
 
   return (
-    <div className="fixed inset-0 z-[90] bg-[#0E1117] text-stone-100 flex flex-col overflow-hidden select-none">
+    <div className="fixed inset-0 z-[90] bg-[#0B1E36] text-stone-100 flex flex-col overflow-hidden select-none">
       {/* Top Bar: Title, Traffic Toggle, Wallet & Close */}
-      <div className="bg-[#111620] border-b border-slate-800/90 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0 z-30">
+      <div className="bg-[#0F1B2D] border-b border-[#1E3350] px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
-            <Navigation className="w-4 h-4 text-amber-400" />
+          <div className="w-8 h-8 rounded-xl bg-sky-400/15 border border-sky-400/40 flex items-center justify-center shrink-0">
+            <Navigation className="w-4 h-4 text-sky-400" />
           </div>
           <div className="min-w-0">
             <h2 className="text-sm sm:text-lg font-black font-['Bungee'] text-white tracking-wide truncate leading-none">
@@ -1277,7 +1271,7 @@ export const MainMap: React.FC<MainMapProps> = ({
       </div>
 
       {/* Quick Search & Category Filter Strip */}
-      <div className="bg-[#141923] border-b border-slate-800/80 px-3 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center gap-2 shrink-0 z-30">
+      <div className="bg-[#121F33] border-b border-[#1E3350] px-3 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center gap-2 shrink-0 z-30">
         <div className="flex items-center gap-2 flex-1 max-w-md">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1289,7 +1283,7 @@ export const MainMap: React.FC<MainMapProps> = ({
                 if (e.target.value.trim()) setShowListDrawer(true);
               }}
               placeholder="Search Oshodi, Ikeja, VI, Fuel, Mechanic..."
-              className="w-full bg-[#0E1117] border border-slate-700/90 focus:border-emerald-400 rounded-xl pl-9 pr-8 py-1.5 text-xs sm:text-sm text-white placeholder:text-slate-500 outline-none"
+              className="w-full bg-[#0B1E36] border border-[#223958] focus:border-sky-400 rounded-xl pl-9 pr-8 py-1.5 text-xs sm:text-sm text-white placeholder:text-slate-500 outline-none"
             />
             {searchQuery && (
               <button
@@ -1307,7 +1301,7 @@ export const MainMap: React.FC<MainMapProps> = ({
             className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
               showListDrawer
                 ? 'bg-amber-400 text-stone-950 border-amber-300'
-                : 'bg-[#0E1117] text-slate-200 border-slate-700 hover:border-slate-500'
+                : 'bg-[#0B1E36] text-slate-200 border-[#223958] hover:border-slate-500'
             }`}
           >
             <List className="w-3.5 h-3.5" />
@@ -1325,8 +1319,8 @@ export const MainMap: React.FC<MainMapProps> = ({
                 onClick={() => setActiveFilter(opt.id)}
                 className={`px-2.5 py-1 rounded-full text-xs font-bold border whitespace-nowrap flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
                   active
-                    ? 'bg-emerald-400 text-stone-950 border-emerald-300 shadow'
-                    : 'bg-[#0E1117] text-slate-300 border-slate-700/80 hover:border-slate-500'
+                    ? 'bg-sky-400 text-stone-950 border-sky-300 shadow'
+                    : 'bg-[#0B1E36] text-slate-300 border-[#223958] hover:border-slate-500'
                 }`}
               >
                 <span>{opt.icon}</span>
@@ -1345,7 +1339,7 @@ export const MainMap: React.FC<MainMapProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="flex-1 relative overflow-hidden bg-[#0E1117] cursor-grab active:cursor-grabbing touch-none"
+        className="flex-1 relative overflow-hidden bg-[#0B1E36] cursor-grab active:cursor-grabbing touch-none"
       >
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />
 

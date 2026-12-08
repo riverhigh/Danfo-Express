@@ -94,6 +94,246 @@ export interface TrafficSegment {
   level: 'CLEAR' | 'MODERATE' | 'HEAVY';
 }
 
+export interface WorldPoint {
+  x: number;
+  z: number;
+}
+
+export interface ParkZoneDef {
+  id: string;
+  label: string;
+  center: WorldPoint;
+  polygon: WorldPoint[];
+}
+
+export interface MapZoneLabelDef {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  kind: 'WATER' | 'DISTRICT' | 'SUBZONE';
+  minZoom?: number;
+}
+
+export const LAGOS_MAP_THEME = {
+  lagoonWater: '#0B1E36',
+  creekWater: '#091A30',
+  landmassBase: '#1E2631',
+  landmassBlock: '#242E3D',
+  landmassBlockStroke: '#2E3A4B',
+  parkGreenZone: '#17362D',
+  parkGreenStroke: '#235344',
+  primaryHighwayAndBridge: '#4B5D75',
+  highwayCasing: '#36465B',
+  secondaryStreet: '#2E3A4B',
+  coastlineEdgeStroke: '#132C4A',
+  activeGpsRoute: '#38BDF8',
+} as const;
+
+/**
+ * True-to-Lagos curved coastline polygons in world (x, z) meters.
+ * Calibrated so all playable corridors, roads, bridges, airports, ports, beaches,
+ * and buildings remain cleanly supported while matching real Lagos geography.
+ */
+export const LAGOS_COASTLINE_POLYGONS: {
+  mainland: WorldPoint[];
+  lagosIslandAndIkoyi: WorldPoint[];
+  bananaIsland: WorldPoint[];
+  victoriaIslandAndLekki: WorldPoint[];
+  fiveCowrieCreekChannel: WorldPoint[];
+} = {
+  mainland: [
+    { x: -340, z: -260 },
+    { x: 340, z: -260 },
+    { x: 340, z: 1992 },
+    { x: 118, z: 1992 },
+    { x: 32, z: 1994 },
+    { x: 31, z: 2225 },
+    { x: 31, z: 2305 },
+    { x: 37, z: 2560 },
+    { x: 39, z: 2740 },
+    { x: 24, z: 2880 },
+    { x: 38, z: 3060 },
+    { x: 37, z: 3260 },
+    { x: 22, z: 3360 },
+    { x: 21, z: 3920 },
+    { x: 22, z: 4480 },
+    { x: 36, z: 4650 },
+    { x: 41, z: 4860 },
+    { x: 39, z: 5120 },
+    { x: 30, z: 5340 },
+    { x: 18, z: 5435 },
+    { x: -75, z: 5450 },
+    { x: -165, z: 5440 },
+    { x: -255, z: 5420 },
+    { x: -340, z: 5390 },
+  ],
+  lagosIslandAndIkoyi: [
+    { x: 60, z: 5714 },
+    { x: 56, z: 5650 },
+    { x: 64, z: 5595 },
+    { x: 96, z: 5568 },
+    { x: 146, z: 5565 },
+    { x: 184, z: 5592 },
+    { x: 204, z: 5645 },
+    { x: 206, z: 5718 },
+    { x: 168, z: 5736 },
+    { x: 168, z: 5794 },
+    { x: 206, z: 5816 },
+    { x: 234, z: 5868 },
+    { x: 266, z: 5935 },
+    { x: 268, z: 6045 },
+    { x: 242, z: 6165 },
+    { x: 208, z: 6285 },
+    { x: 172, z: 6368 },
+    { x: 148, z: 6386 },
+    { x: 118, z: 6384 },
+    { x: 118, z: 5714 },
+  ],
+  bananaIsland: [
+    { x: 200, z: 5648 },
+    { x: 248, z: 5638 },
+    { x: 274, z: 5560 },
+    { x: 318, z: 5528 },
+    { x: 356, z: 5565 },
+    { x: 364, z: 5655 },
+    { x: 348, z: 5765 },
+    { x: 312, z: 5835 },
+    { x: 264, z: 5820 },
+    { x: 246, z: 5735 },
+    { x: 244, z: 5672 },
+    { x: 200, z: 5678 },
+  ],
+  victoriaIslandAndLekki: [
+    { x: 48, z: 5806 },
+    { x: 120, z: 5806 },
+    { x: 122, z: 6380 },
+    { x: 158, z: 6415 },
+    { x: 168, z: 6560 },
+    { x: 236, z: 6640 },
+    { x: 236, z: 7345 },
+    { x: 154, z: 7375 },
+    { x: 138, z: 7490 },
+    { x: 176, z: 7535 },
+    { x: 236, z: 7660 },
+    { x: 242, z: 8680 },
+    { x: 215, z: 9120 },
+    { x: 146, z: 9355 },
+    { x: 144, z: 9440 },
+    { x: 218, z: 9540 },
+    { x: 256, z: 10240 },
+    { x: 258, z: 11520 },
+    { x: 196, z: 11685 },
+    { x: 58, z: 11685 },
+    { x: 42, z: 10850 },
+    { x: 40, z: 9420 },
+    { x: 36, z: 8300 },
+    { x: 34, z: 7150 },
+    { x: 34, z: 6250 },
+    { x: 36, z: 5850 },
+  ],
+  fiveCowrieCreekChannel: [
+    { x: -120, z: 5714 },
+    { x: 120, z: 5714 },
+    { x: 120, z: 5804 },
+    { x: 44, z: 5804 },
+    { x: 34, z: 5840 },
+    { x: -120, z: 5840 },
+  ],
+};
+
+export const LAGOS_PARK_ZONES: ParkZoneDef[] = [
+  {
+    id: 'unilag_green',
+    label: 'UNILAG Lagoon Park',
+    center: { x: 28, z: 3110 },
+    polygon: [
+      { x: 18, z: 3010 },
+      { x: 36, z: 3045 },
+      { x: 35, z: 3205 },
+      { x: 18, z: 3215 },
+    ],
+  },
+  {
+    id: 'national_theatre_green',
+    label: 'National Theatre Grounds',
+    center: { x: -46, z: 4945 },
+    polygon: [
+      { x: -72, z: 4895 },
+      { x: -20, z: 4895 },
+      { x: -20, z: 5005 },
+      { x: -72, z: 5005 },
+    ],
+  },
+  {
+    id: 'tinubu_square_green',
+    label: 'Tinubu Square',
+    center: { x: 186, z: 5672 },
+    polygon: [
+      { x: 168, z: 5652 },
+      { x: 204, z: 5652 },
+      { x: 204, z: 5692 },
+      { x: 168, z: 5692 },
+    ],
+  },
+  {
+    id: 'freedom_park_green',
+    label: 'Freedom Park Lagos',
+    center: { x: 186, z: 6102 },
+    polygon: [
+      { x: 168, z: 6062 },
+      { x: 214, z: 6068 },
+      { x: 206, z: 6146 },
+      { x: 168, z: 6140 },
+    ],
+  },
+  {
+    id: 'ikoyi_park_green',
+    label: 'Ikoyi Green Belt',
+    center: { x: 192, z: 6235 },
+    polygon: [
+      { x: 168, z: 6180 },
+      { x: 222, z: 6188 },
+      { x: 198, z: 6290 },
+      { x: 168, z: 6285 },
+    ],
+  },
+  {
+    id: 'lufaso_park_green',
+    label: 'Lufaso Park Reserve',
+    center: { x: 180, z: 10450 },
+    polygon: [
+      { x: 140, z: 10260 },
+      { x: 228, z: 10260 },
+      { x: 228, z: 10640 },
+      { x: 140, z: 10640 },
+    ],
+  },
+];
+
+export const LAGOS_MAP_ZONE_LABELS: MapZoneLabelDef[] = [
+  { id: 'lbl-lagoon', label: 'LAGOS LAGOON', x: 168, z: 3650, kind: 'WATER', minZoom: 0.08 },
+  { id: 'lbl-creek', label: 'FIVE COWRIE CREEK', x: 245, z: 6880, kind: 'WATER', minZoom: 0.16 },
+  { id: 'lbl-ikeja', label: 'IKEJA / AGEGE', x: -75, z: 420, kind: 'DISTRICT', minZoom: 0.08 },
+  { id: 'lbl-oshodi', label: 'OSHODI HUB', x: -75, z: 1850, kind: 'DISTRICT', minZoom: 0.08 },
+  { id: 'lbl-unilag', label: 'University of Lagos', x: 16, z: 3120, kind: 'SUBZONE', minZoom: 0.18 },
+  { id: 'lbl-yaba', label: 'YABA / SURULERE', x: -75, z: 3650, kind: 'DISTRICT', minZoom: 0.08 },
+  { id: 'lbl-ebute', label: 'Ebute-Metta', x: 16, z: 4680, kind: 'SUBZONE', minZoom: 0.16 },
+  { id: 'lbl-nat-theatre', label: 'National Theatre', x: -58, z: 4940, kind: 'SUBZONE', minZoom: 0.16 },
+  { id: 'lbl-banana', label: 'BANANA ISLAND', x: 304, z: 5685, kind: 'DISTRICT', minZoom: 0.11 },
+  { id: 'lbl-lagos-island', label: 'Lagos Island', x: 148, z: 5890, kind: 'DISTRICT', minZoom: 0.11 },
+  { id: 'lbl-ikoyi', label: 'Ikoyi', x: 192, z: 6200, kind: 'DISTRICT', minZoom: 0.14 },
+  { id: 'lbl-freedom', label: 'Freedom Park Lagos', x: 186, z: 6102, kind: 'SUBZONE', minZoom: 0.24 },
+  { id: 'lbl-tinubu', label: 'Tinubu Square', x: 186, z: 5672, kind: 'SUBZONE', minZoom: 0.24 },
+  { id: 'lbl-idumota', label: 'Idumota Market', x: 150, z: 5605, kind: 'SUBZONE', minZoom: 0.24 },
+  { id: 'lbl-vi', label: 'VICTORIA ISLAND', x: 96, z: 6520, kind: 'DISTRICT', minZoom: 0.08 },
+  { id: 'lbl-eko-hotel', label: 'Eko Hotel And Suites', x: 132, z: 6618, kind: 'SUBZONE', minZoom: 0.22 },
+  { id: 'lbl-lekki', label: 'LEKKI PHASE 1', x: 96, z: 7750, kind: 'DISTRICT', minZoom: 0.08 },
+  { id: 'lbl-ajah', label: 'CHEVRON / AJAH', x: 96, z: 8950, kind: 'DISTRICT', minZoom: 0.08 },
+  { id: 'lbl-sangotedo', label: 'SANGOTEDO • LUFASO', x: 160, z: 10450, kind: 'DISTRICT', minZoom: 0.1 },
+  { id: 'lbl-epe', label: 'EPE EXPRESSWAY', x: 112, z: 11380, kind: 'DISTRICT', minZoom: 0.1 },
+];
+
 export const WORLD_GAS_STATION_COORDS: Record<string, { x: number; z: number; brand: string }> = {
   'gas-0': { x: -18.5, z: 210, brand: 'CONOIL' },
   'gas-1': { x: 18.5, z: 520, brand: 'TOTAL' },
@@ -238,6 +478,18 @@ export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
     ],
   },
   {
+    id: 'oworonshoki-clover-loop',
+    name: 'Oworonshoki Mainland Interchange Loops',
+    kind: 'RAMP',
+    widthMeters: 10,
+    points: [
+      { x: 0, z: 1965 },
+      { x: 26, z: 1985 },
+      { x: 30, z: 2042 },
+      { x: 10, z: 2070 },
+    ],
+  },
+  {
     id: 'third-mainland-bridge',
     name: 'Third Mainland Bridge',
     kind: 'BRIDGE',
@@ -248,13 +500,52 @@ export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
     ],
   },
   {
+    id: 'eko-bridge-approach',
+    name: 'Eko Bridge & Costain Interchange Approach',
+    kind: 'BRIDGE',
+    widthMeters: 18,
+    points: [
+      { x: 0, z: 5000 },
+      { x: 28, z: 5065 },
+      { x: 40, z: 5185 },
+      { x: 76, z: 5405 },
+      { x: 112, z: 5560 },
+      { x: 128, z: 5625 },
+    ],
+  },
+  {
+    id: 'carter-bridge-approach',
+    name: 'Carter Bridge (Ebute-Metta → Idumota)',
+    kind: 'BRIDGE',
+    widthMeters: 16,
+    points: [
+      { x: 14, z: 4720 },
+      { x: 38, z: 4860 },
+      { x: 74, z: 5260 },
+      { x: 128, z: 5545 },
+      { x: 148, z: 5605 },
+    ],
+  },
+  {
+    id: 'banana-island-link',
+    name: 'Banana Island Access Road',
+    kind: 'ISLAND_ROAD',
+    widthMeters: 12,
+    points: [
+      { x: 166, z: 5665 },
+      { x: 222, z: 5665 },
+      { x: 282, z: 5665 },
+      { x: 318, z: 5620 },
+    ],
+  },
+  {
     id: 'island-adeniji-cms',
     name: 'Adeniji Adele – Marina – TBS – Onikan Loop',
     kind: 'ISLAND_ROAD',
     widthMeters: 24,
     points: [
       { x: 96, z: 5505 },
-      { x: 126, z: 5610 },
+      { x: 128, z: 5625 },
       { x: 143, z: 5685 },
       { x: 143, z: 6355 },
       { x: 128, z: 6355 },
@@ -277,7 +568,7 @@ export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
   },
   {
     id: 'island-obalende-vi',
-    name: 'Obalende – Falomo – Ikoyi – VI Boulevard',
+    name: 'Obalende Underbridge – Falomo Bridge – VI Boulevard',
     kind: 'ISLAND_ROAD',
     widthMeters: 44,
     points: [
@@ -456,7 +747,10 @@ export function buildLagosMapPins(params?: {
       x,
       z,
       icon: isAirport ? '✈️' : isPark ? '🚍' : z >= 5500 ? '🏝️' : '🚏',
-      description: j.landmark,
+      description:
+        j.uid === 'bustop-tmb-obalende'
+          ? `Obalende Underbridge Ramp Junction — ${j.landmark}`
+          : j.landmark,
       fareNaira: j.averageFare,
       waitingPassengers: j.waitingPassengersCount,
       priority: isPark ? 95 : isAirport || z >= 5500 ? 84 : index % 2 === 0 ? 64 : 52,
@@ -619,6 +913,118 @@ export function buildLagosMapPins(params?: {
       description: 'Elevated bridge stretch over Lagos Lagoon overlooking Makoko waterfront.',
       priority: 62,
       landmarkTag: 'BRIDGE',
+    },
+    {
+      id: 'landmark-unilag-waterfront',
+      name: 'University of Lagos (UNILAG Waterfront)',
+      shortLabel: 'UNILAG',
+      district: 'Akoka / Yaba Cove • Mainland',
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: 24,
+      z: 3120,
+      icon: '🎓',
+      description: 'University of Lagos Akoka waterfront overlooking Lagos Lagoon & Third Mainland Bridge.',
+      priority: 85,
+      landmarkTag: 'CAMPUS',
+    },
+    {
+      id: 'landmark-ebute-metta',
+      name: 'Ebute-Metta Waterfront & Bridge Approach',
+      shortLabel: 'Ebute-Metta',
+      district: 'Ebute-Metta • Mainland Coast',
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: 26,
+      z: 4680,
+      icon: '🛤️',
+      description: 'Historic Mainland railway district & multi-loop highway feeder into Carter & Eko Bridges.',
+      priority: 83,
+      landmarkTag: 'LANDMARK',
+    },
+    {
+      id: 'landmark-national-theatre',
+      name: 'National Arts Theatre (Iganmu)',
+      shortLabel: 'National Theatre',
+      district: 'Iganmu / Costain • Mainland',
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: -46,
+      z: 4945,
+      icon: '🎭',
+      description: 'Iconic cultural dome & performing arts monument beside Costain & Eko Bridge interchange.',
+      priority: 86,
+      landmarkTag: 'CULTURE',
+    },
+    {
+      id: 'landmark-banana-island',
+      name: 'Banana Island (Ikoyi Lagoon Peninsula)',
+      shortLabel: 'Banana Island',
+      district: 'Ikoyi North • Lagos Lagoon',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 304,
+      z: 5685,
+      icon: '🏝️',
+      description: 'Exclusive curved luxury island peninsula jutting into Lagos Lagoon off northern Ikoyi.',
+      priority: 89,
+      landmarkTag: 'ISLAND_VIP',
+    },
+    {
+      id: 'landmark-idumota-market',
+      name: 'Idumota Market (Bridge Foot)',
+      shortLabel: 'Idumota Market',
+      district: 'Lagos Island Core',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 152,
+      z: 5598,
+      icon: '🛒',
+      description: 'Bustling wholesale hub at the Lagos Island foot of Carter & Third Mainland Bridges.',
+      priority: 84,
+      landmarkTag: 'MARKET',
+    },
+    {
+      id: 'landmark-tinubu-square',
+      name: 'Tinubu Square (Independence Fountain)',
+      shortLabel: 'Tinubu Square',
+      district: 'Lagos Island • Marina',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 186,
+      z: 5672,
+      icon: '⛲',
+      description: 'Historic landscaped civic green square & fountain plaza in the heart of Lagos Island.',
+      priority: 82,
+      landmarkTag: 'PARK_ZONE',
+    },
+    {
+      id: 'landmark-freedom-park',
+      name: 'Freedom Park Lagos',
+      shortLabel: 'Freedom Park',
+      district: 'Broad St / Onikan • Lagos Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 184,
+      z: 6102,
+      icon: '🌳',
+      description: 'Heritage memorial amphitheatre, lush emerald park lawns & cultural hub near TBS.',
+      priority: 85,
+      landmarkTag: 'PARK_ZONE',
+    },
+    {
+      id: 'landmark-eko-hotel',
+      name: 'Eko Hotel And Suites (Victoria Island)',
+      shortLabel: 'Eko Hotel VI',
+      district: 'Adetokunbo Ademola • Victoria Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 132,
+      z: 6618,
+      icon: '🏨',
+      description: 'Landmark Victoria Island luxury convention resort & skyline tower.',
+      priority: 86,
+      landmarkTag: 'HOTEL_LANDMARK',
     },
     {
       id: 'landmark-lekki-ikoyi-link-bridge',
@@ -1263,8 +1669,9 @@ export function buildLagosMapPins(params?: {
 
 /**
  * Computes a realistic road-network path from the player's current (x, z) to any target (tx, tz),
- * routing via Oworonshoki Interchange when crossing between Mainland and Lagos Island / 3rd Mainland Bridge,
- * or via Opebi Link when heading to MMIA Airport.
+ * strictly following bridges & ramp junctions (Oworonshoki Interchange, Third Mainland Bridge,
+ * Adeniji Adele ramp, Obalende Underbridge, Falomo Bridge, Lekki-Ikoyi Link Bridge, Banana Island causeway)
+ * so GPS paths never cut straight across Lagos Lagoon or Five Cowrie Creek water.
  */
 export function computeLagosRoutePath(
   startX: number,
@@ -1274,14 +1681,21 @@ export function computeLagosRoutePath(
 ): { points: Array<{ x: number; z: number }>; routeDistanceMeters: number } {
   const pts: Array<{ x: number; z: number }> = [{ x: startX, z: startZ }];
 
-  const startOnIslandOrBridge = startX > 30 && startZ >= 2000;
-  const targetOnIslandOrBridge = targetX > 30 && targetZ >= 2000;
+  const isBananaIsland = (x: number, z: number) => x >= 210 && z >= 5500 && z <= 5865;
+  const isIslandOrBridge = (x: number, z: number) => x > 38 && z >= 2000;
+  const startOnIslandOrBridge = isIslandOrBridge(startX, startZ);
+  const targetOnIslandOrBridge = isIslandOrBridge(targetX, targetZ);
   const startOnAirportSpur = startX < -22 && startZ >= 1530 && startZ <= 1735;
   const targetOnAirportSpur = targetX < -22 && targetZ >= 1530 && targetZ <= 1735;
+  const startOnApapaPort = startX < -22 && startZ >= 4790 && startZ <= 4910;
+  const targetOnApapaPort = targetX < -22 && targetZ >= 4790 && targetZ <= 4910;
 
   if (startOnAirportSpur && !targetOnAirportSpur) {
     pts.push({ x: -124, z: 1668 });
     pts.push({ x: -8, z: 1668 });
+  }
+  if (startOnApapaPort && !targetOnApapaPort) {
+    pts.push({ x: -8, z: 4850 });
   }
 
   const linkBridgeForwardPts = IKOYI_LINK_CURVE_SAMPLES.filter(
@@ -1289,12 +1703,24 @@ export function computeLagosRoutePath(
   ).map((s) => ({ x: s.x, z: s.z }));
   const linkBridgeReversePts = [...linkBridgeForwardPts].reverse();
 
-  const startOnIkoyiLinkCurve = startX > 155 && startZ >= 6340 && startZ <= 7525;
-  const targetOnIkoyiLinkCurve = targetX > 155 && targetZ >= 6340 && targetZ <= 7525;
+  const startOnIkoyiLinkCurve = startX > 155 && startZ >= 6340 && startZ <= 7525 && !isBananaIsland(startX, startZ);
+  const targetOnIkoyiLinkCurve = targetX > 155 && targetZ >= 6340 && targetZ <= 7525 && !isBananaIsland(targetX, targetZ);
+
+  const pushBananaAccessFromAdeniji = (toIsland: boolean) => {
+    if (toIsland) {
+      pts.push({ x: 143, z: 5665 });
+      pts.push({ x: 222, z: 5665 });
+      pts.push({ x: 282, z: 5665 });
+    } else {
+      pts.push({ x: 282, z: 5665 });
+      pts.push({ x: 222, z: 5665 });
+      pts.push({ x: 143, z: 5665 });
+    }
+  };
 
   if (!startOnIslandOrBridge && targetOnIslandOrBridge) {
-    // Mainland -> Oworonshoki Ramp -> Third Mainland Bridge -> Island target
-    if (Math.abs(startX) > 14) {
+    // Mainland -> Oworonshoki Ramp -> Third Mainland Bridge -> Adeniji Adele / Obalende Underbridge -> Island target
+    if (!startOnAirportSpur && !startOnApapaPort && Math.abs(startX) > 14) {
       pts.push({ x: startX > 0 ? 6 : -6, z: startZ });
     }
     pts.push({ x: 8, z: 2020 });
@@ -1305,8 +1731,11 @@ export function computeLagosRoutePath(
       pts.push({ x: 88, z: bridgeExitZ });
     }
     if (targetZ > 5500) {
-      if (targetOnIkoyiLinkCurve || targetZ >= 7480) {
-        // Fastest airport/mainland -> Lekki/Ajah/Epe path via Ikoyi (Alexander Rd) & Lekki-Ikoyi Link Bridge
+      if (isBananaIsland(targetX, targetZ)) {
+        pts.push({ x: 128, z: 5625 }); // Adeniji Adele Ramp Junction
+        pushBananaAccessFromAdeniji(true);
+      } else if (targetOnIkoyiLinkCurve || targetZ >= 7480) {
+        // Fastest Mainland -> Lekki/Ajah/Epe path via Adeniji Adele -> Ikoyi (Alexander Rd) & Lekki-Ikoyi Link Bridge
         pts.push({ x: 128, z: 5625 });
         pts.push({ x: 143, z: 6355 });
         if (targetOnIkoyiLinkCurve) {
@@ -1320,32 +1749,47 @@ export function computeLagosRoutePath(
             pts.push({ x: 88, z: targetZ });
           }
         }
-      } else if (targetZ <= 6380 && targetX >= 120) {
+      } else if (targetZ <= 6380 && targetX >= 118) {
+        // Adeniji Adele Ramp -> Marina / Tinubu / Freedom Park / TBS / Ikoyi
         pts.push({ x: 128, z: 5625 });
         pts.push({ x: 143, z: Math.min(targetZ, 6350) });
       } else {
-        pts.push({ x: 88, z: Math.min(targetZ, 5940) });
+        // Obalende Underbridge Ramp -> Falomo Bridge -> Victoria Island
+        pts.push({ x: 88, z: 5720 }); // Obalende Underbridge Ramp Junction
+        if (targetZ > 5738) {
+          pts.push({ x: 88, z: Math.min(targetZ, 5818) }); // Falomo Bridge across Five Cowrie Creek
+        }
+        if (targetZ > 5818) {
+          pts.push({ x: 88, z: Math.min(targetZ, 5940) });
+        }
         if (targetZ > 5940) {
           pts.push({ x: 88, z: targetZ });
         }
       }
     }
   } else if (startOnIslandOrBridge && !targetOnIslandOrBridge) {
-    // Island/Bridge -> Northbound TMB -> Oworonshoki -> Expressway -> Mainland target
-    if (startOnIkoyiLinkCurve) {
+    // Island/Bridge -> Ramp Junctions -> Northbound TMB -> Oworonshoki -> Expressway -> Mainland target
+    if (isBananaIsland(startX, startZ)) {
+      pushBananaAccessFromAdeniji(false);
+      pts.push({ x: 128, z: 5625 });
+    } else if (startOnIkoyiLinkCurve) {
       for (const lp of linkBridgeReversePts) {
         if (lp.z <= startZ + 10) pts.push(lp);
       }
       pts.push({ x: 143, z: 6355 });
       pts.push({ x: 128, z: 5625 });
     } else if (startZ >= 7480) {
-      // Fastest Lekki/Ajah/Epe -> Mainland/Airport shortcut via Lekki-Ikoyi Link Bridge
       pts.push({ x: 88, z: 7504 });
       pts.push(...linkBridgeReversePts);
       pts.push({ x: 143, z: 6355 });
       pts.push({ x: 128, z: 5625 });
-    } else if (startZ > 5940) {
-      pts.push({ x: 92, z: 5940 });
+    } else if (startZ <= 6380 && startX >= 118) {
+      pts.push({ x: 143, z: Math.min(startZ, 6350) });
+      pts.push({ x: 128, z: 5625 }); // Adeniji Adele Ramp Junction
+    } else if (startZ > 5720) {
+      if (startZ > 5940) pts.push({ x: 92, z: 5940 });
+      if (startZ > 5818) pts.push({ x: 92, z: 5818 });
+      pts.push({ x: 92, z: 5720 }); // Obalende Underbridge Ramp Junction
     }
     if (startZ > 5500) {
       pts.push({ x: 94, z: 5500 });
@@ -1356,12 +1800,19 @@ export function computeLagosRoutePath(
     if (targetOnAirportSpur) {
       pts.push({ x: -8, z: 1612 });
       pts.push({ x: -124, z: 1612 });
+    } else if (targetOnApapaPort) {
+      pts.push({ x: -8, z: 4850 });
+    } else if (Math.abs(targetX) > 14) {
+      pts.push({ x: targetX > 0 ? 5 : -5, z: targetZ });
     }
   } else if (startOnIslandOrBridge && targetOnIslandOrBridge) {
-    // Both on Bridge / Island corridor
+    // Both on Bridge / Island corridor — never cut across Five Cowrie Creek or Lagos Lagoon
     if (startZ < 5500 && targetZ > 5500) {
       pts.push({ x: 88, z: 5500 });
-      if (targetOnIkoyiLinkCurve || targetZ >= 7480) {
+      if (isBananaIsland(targetX, targetZ)) {
+        pts.push({ x: 128, z: 5625 });
+        pushBananaAccessFromAdeniji(true);
+      } else if (targetOnIkoyiLinkCurve || targetZ >= 7480) {
         pts.push({ x: 128, z: 5625 });
         pts.push({ x: 143, z: 6355 });
         pts.push(...linkBridgeForwardPts);
@@ -1369,23 +1820,59 @@ export function computeLagosRoutePath(
           pts.push({ x: 88, z: 7504 });
           if (targetZ > 7520) pts.push({ x: 88, z: targetZ });
         }
-      } else if (targetZ > 5940 && targetX < 120) {
-        pts.push({ x: 88, z: 5940 });
+      } else if (targetZ <= 6380 && targetX >= 118) {
+        pts.push({ x: 128, z: 5625 });
+        pts.push({ x: 143, z: Math.min(targetZ, 6350) });
+      } else {
+        pts.push({ x: 88, z: 5720 }); // Obalende Underbridge
+        if (targetZ > 5738) pts.push({ x: 88, z: Math.min(targetZ, 5818) });
+        if (targetZ > 5940 && targetX < 120) pts.push({ x: 88, z: 5940 });
       }
     } else if (startZ > 5500 && targetZ < 5500) {
-      if (startOnIkoyiLinkCurve || startZ >= 7480) {
+      if (isBananaIsland(startX, startZ)) {
+        pushBananaAccessFromAdeniji(false);
+        pts.push({ x: 128, z: 5625 });
+      } else if (startOnIkoyiLinkCurve || startZ >= 7480) {
         if (!startOnIkoyiLinkCurve) pts.push({ x: 88, z: 7504 });
         for (const lp of linkBridgeReversePts) {
           if (!startOnIkoyiLinkCurve || lp.z <= startZ + 12) pts.push(lp);
         }
         pts.push({ x: 143, z: 6355 });
         pts.push({ x: 128, z: 5625 });
-      } else if (startZ > 5940) {
-        pts.push({ x: 92, z: 5940 });
+      } else if (startZ <= 6380 && startX >= 118) {
+        pts.push({ x: 143, z: Math.min(startZ, 6350) });
+        pts.push({ x: 128, z: 5625 });
+      } else {
+        if (startZ > 5940) pts.push({ x: 92, z: 5940 });
+        if (startZ > 5720) pts.push({ x: 92, z: 5720 });
       }
       pts.push({ x: 92, z: 5500 });
     } else if (startZ >= 5500 && targetZ >= 5500) {
-      if (startOnIkoyiLinkCurve && targetZ >= 7480) {
+      if (isBananaIsland(startX, startZ) && !isBananaIsland(targetX, targetZ)) {
+        pushBananaAccessFromAdeniji(false);
+        if (targetZ >= 7480 || targetOnIkoyiLinkCurve) {
+          pts.push({ x: 143, z: 6355 });
+          pts.push(...linkBridgeForwardPts);
+          if (!targetOnIkoyiLinkCurve) {
+            pts.push({ x: 88, z: 7504 });
+            if (targetZ > 7520) pts.push({ x: 88, z: targetZ });
+          }
+        } else if (targetX < 120) {
+          pts.push({ x: 128, z: 5625 });
+          pts.push({ x: 88, z: 5720 });
+          if (targetZ > 5738) pts.push({ x: 88, z: Math.min(targetZ, 5940) });
+        }
+      } else if (!isBananaIsland(startX, startZ) && isBananaIsland(targetX, targetZ)) {
+        if (startOnIkoyiLinkCurve || startZ >= 7480) {
+          if (!startOnIkoyiLinkCurve) pts.push({ x: 88, z: 7504 });
+          pts.push(...linkBridgeReversePts);
+          pts.push({ x: 143, z: 6355 });
+        } else if (startX < 120) {
+          if (startZ > 5720) pts.push({ x: 88, z: 5720 });
+          pts.push({ x: 128, z: 5625 });
+        }
+        pushBananaAccessFromAdeniji(true);
+      } else if (startOnIkoyiLinkCurve && targetZ >= 7480) {
         for (const lp of linkBridgeForwardPts) {
           if (lp.z >= startZ - 12) pts.push(lp);
         }
@@ -1426,16 +1913,25 @@ export function computeLagosRoutePath(
       } else if (startX < 118 && startZ > 6380 && targetX > 120 && targetZ <= 6380) {
         pts.push({ x: 88, z: 6355 });
         pts.push({ x: 143, z: 6355 });
+      } else if (startZ < 5720 && targetZ > 5818 && startX < 120 && targetX < 120) {
+        // Obalende Underbridge -> Falomo Bridge across Five Cowrie Creek
+        pts.push({ x: 88, z: 5720 });
+        pts.push({ x: 88, z: 5818 });
+      } else if (startZ > 5818 && targetZ < 5720 && startX < 120 && targetX < 120) {
+        pts.push({ x: 88, z: 5818 });
+        pts.push({ x: 88, z: 5720 });
       }
     }
   } else {
     // Both on Mainland
-    if (!startOnAirportSpur && Math.abs(startX) > 14 && Math.abs(targetZ - startZ) > 35) {
+    if (!startOnAirportSpur && !startOnApapaPort && Math.abs(startX) > 14 && Math.abs(targetZ - startZ) > 35) {
       pts.push({ x: startX > 0 ? 5 : -5, z: startZ });
     }
     if (targetOnAirportSpur && !startOnAirportSpur) {
       pts.push({ x: -8, z: 1612 });
       pts.push({ x: -124, z: 1612 });
+    } else if (targetOnApapaPort && !startOnApapaPort) {
+      pts.push({ x: -8, z: 4850 });
     } else if (Math.abs(targetX) > 14 && Math.abs(targetZ - startZ) > 35) {
       pts.push({ x: targetX > 0 ? 5 : -5, z: targetZ });
     }

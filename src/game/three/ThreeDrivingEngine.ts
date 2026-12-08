@@ -130,6 +130,37 @@ import {
   getSmallStreetStatus,
   resolveDistrict2DContainment,
 } from './smallStreets';
+import {
+  computeLagosRoutePath,
+  LAGOS_COASTLINE_POLYGONS,
+  LAGOS_MAP_THEME,
+  LAGOS_PARK_ZONES,
+  LAGOS_ROAD_POLYLINES,
+} from '../worldMapData';
+
+function buildExtrudedCoastlineMesh(
+  points: ReadonlyArray<{ x: number; z: number }>,
+  topY: number,
+  depth: number,
+  topMat: THREE.Material,
+  seawallMat: THREE.Material
+): THREE.Mesh {
+  const shapePts = points.map((p) => new THREE.Vector2(p.x, -p.z));
+  if (THREE.ShapeUtils.isClockWise(shapePts)) {
+    shapePts.reverse();
+  }
+  const shape = new THREE.Shape(shapePts);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: false,
+    curveSegments: 1,
+  });
+  const mesh = new THREE.Mesh(geo, [topMat, seawallMat]);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(0, topY - depth, 0);
+  mesh.receiveShadow = true;
+  return mesh;
+}
 
 // Shared Island Median segments with 36m Two-Way Crossover / U-Turn Breaks (6155, 6600, 7050, 7440, 7710, 8060, 8540, 9020, 10450, 11050)
 const ISLAND_CROSSOVER_ZS: readonly number[] = [6155, 6600, 7050, 7440, 7710, 8060, 8540, 9020, 10450, 11050];
@@ -1760,6 +1791,17 @@ export class ThreeDrivingEngine {
       if (x >= 166.0 && x <= 258.0 && z >= 5940 && z <= 6038) {
         if (x <= 170.5) return 0.14;
         return 0.18;
+      }
+      // Tinubu Square (168..204, 5652..5692), Freedom Park (168..214, 6062..6146), & Banana Island (200..364, 5528..5835)
+      if (x >= 168.0 && x <= 204.0 && z >= 5652 && z <= 5692) {
+        return 0.05;
+      }
+      if (x >= 168.0 && x <= 214.0 && z >= 6062 && z <= 6146) {
+        return 0.05;
+      }
+      if (x >= 166.0 && x <= 364.0 && z >= 5528 && z <= 5835) {
+        if (x <= 246.0 && z >= 5655 && z <= 5675) return 0.18; // Banana Island Causeway
+        if (x >= 246.0) return 0.04;
       }
       // Falomo Canal Arched Bridge (z = 5738..5818, 44m wide x = 66..110)
       if (x >= 65.5 && x <= 110.5 && z > 5738 && z <= 5818) {
@@ -5342,52 +5384,112 @@ export class ThreeDrivingEngine {
     // ================================================
     // STARTING MOTOR PARK, KIRIKIRI JAIL HOUSE, INTERSECTIONS & LANDMARKS
     // ================================================
-    // Continuous Mainland & Island Urban Ground Terrain Slabs + Deep Horizon Skirt (eliminates exposed blue sky voids beside any road or curb!)
+    // Curved Mainland & Island Urban Ground Terrain Slabs + Maritime Seawall Cliffs + Deep Horizon Skirt
     const urbanGroundMat = new THREE.MeshStandardMaterial({
-      color: 0x28292e,
-      roughness: 0.96,
+      color: 0x1e2631,
+      roughness: 0.94,
+      metalness: 0.04,
+    });
+    const coastalSeawallMat = new THREE.MeshStandardMaterial({
+      color: 0x132c4a,
+      roughness: 0.88,
+      metalness: 0.08,
+    });
+    const parkGrassMat = new THREE.MeshStandardMaterial({
+      color: 0x17362d,
+      roughness: 0.92,
       metalness: 0.02,
     });
-    const westGround = new THREE.Mesh(new THREE.PlaneGeometry(1200, 6800), urbanGroundMat);
-    westGround.rotation.x = -Math.PI / 2;
-    westGround.position.set(-614.2, -0.06, 2850);
-    westGround.receiveShadow = true;
+    const westGroundPoly: Array<{ x: number; z: number }> = [
+      { x: -1214.2, z: -550 },
+      { x: -14.2, z: -550 },
+      { x: -14.2, z: 5435 },
+      { x: -75, z: 5450 },
+      { x: -165, z: 5440 },
+      { x: -255, z: 5420 },
+      { x: -340, z: 5390 },
+      { x: -1214.2, z: 5390 },
+    ];
+    const westGround = buildExtrudedCoastlineMesh(westGroundPoly, -0.06, 3.2, urbanGroundMat, coastalSeawallMat);
     // East Mainland terminates cleanly at Oworonshoki Bridge Entry (z = 1995) so Lagos Lagoon water is 100% exposed beneath the bridge!
     const eastNorthGround = new THREE.Mesh(new THREE.PlaneGeometry(1200, 2245), urbanGroundMat);
     eastNorthGround.rotation.x = -Math.PI / 2;
     eastNorthGround.position.set(614.2, -0.06, 872.5);
     eastNorthGround.receiveShadow = true;
-    // Narrow shore apron strictly inside Mainland seawall, split cleanly around the sunken Maryland Underpass (z = 2760..2820)
-    const eastMainlandShoreSouth = new THREE.Mesh(new THREE.PlaneGeometry(19.5, 770), urbanGroundMat);
-    eastMainlandShoreSouth.rotation.x = -Math.PI / 2;
-    eastMainlandShoreSouth.position.set(22.0, -0.04, 2375);
-    eastMainlandShoreSouth.receiveShadow = true;
-    const eastMainlandShoreMaryland = new THREE.Mesh(new THREE.PlaneGeometry(17.5, 62), urbanGroundMat);
-    eastMainlandShoreMaryland.rotation.x = -Math.PI / 2;
-    eastMainlandShoreMaryland.position.set(23.0, -0.04, 2790);
-    eastMainlandShoreMaryland.receiveShadow = true;
-    const eastMainlandShoreNorth = new THREE.Mesh(new THREE.PlaneGeometry(19.5, 2600), urbanGroundMat);
-    eastMainlandShoreNorth.rotation.x = -Math.PI / 2;
-    eastMainlandShoreNorth.position.set(22.0, -0.04, 4120);
-    eastMainlandShoreNorth.receiveShadow = true;
-    // Compact ramp mouth throat apron (z = 1994..2042) so open lagoon water flows directly beneath the curved bridge ramp
-    const oworoCornerApron = new THREE.Mesh(new THREE.PlaneGeometry(15, 48), urbanGroundMat);
+    // Curved East Mainland Lagoon Shoreline (x >= 14.8, z = 2040..5435) — clears Maryland Tunnel (|x|<=14.5) & sculpts UNILAG Cove, Makoko Bay & Ebute-Metta Peninsula!
+    const eastMainlandCoastPoly: Array<{ x: number; z: number }> = [
+      { x: 14.8, z: 2040 },
+      ...LAGOS_COASTLINE_POLYGONS.mainland.filter((p) => p.x >= 14.8 && p.z >= 2040 && p.z <= 5435),
+      { x: 14.8, z: 5435 },
+    ];
+    const eastMainlandCoastMesh = buildExtrudedCoastlineMesh(
+      eastMainlandCoastPoly,
+      -0.06,
+      3.2,
+      urbanGroundMat,
+      coastalSeawallMat
+    );
+    // Compact ramp mouth throat apron (z = 1994..2044) so open lagoon water flows directly beneath the curved bridge ramp
+    const oworoCornerApron = new THREE.Mesh(new THREE.PlaneGeometry(16, 50), urbanGroundMat);
     oworoCornerApron.rotation.x = -Math.PI / 2;
-    oworoCornerApron.position.set(20.0, -0.02, 2018);
+    oworoCornerApron.position.set(22.0, -0.02, 2019);
     oworoCornerApron.receiveShadow = true;
-    // Split Island Peninsula Ground cleanly around Five Cowrie Creek (z = 5716..5804) & Marina East Seawall (x = 166) so Lagoon + Creek deep water stay open!
-    const islandNorthGround = new THREE.Mesh(new THREE.PlaneGeometry(118, 156), urbanGroundMat);
-    islandNorthGround.rotation.x = -Math.PI / 2;
-    islandNorthGround.position.set(107, -0.05, 5638);
-    islandNorthGround.receiveShadow = true;
-    const islandMarinaSouthGround = new THREE.Mesh(new THREE.PlaneGeometry(126, 610), urbanGroundMat);
-    islandMarinaSouthGround.rotation.x = -Math.PI / 2;
-    islandMarinaSouthGround.position.set(103, -0.05, 6111);
-    islandMarinaSouthGround.receiveShadow = true;
-    const islandSouthGround = new THREE.Mesh(new THREE.PlaneGeometry(240, 5440), urbanGroundMat);
-    islandSouthGround.rotation.x = -Math.PI / 2;
-    islandSouthGround.position.set(155, -0.05, 9130);
-    islandSouthGround.receiveShadow = true;
+
+    // 🎭 NATIONAL ARTS THEATRE DOME & CULTURAL GROUNDS (Iganmu / Costain x = -46, z = 4945)
+    const natTheatreGround = buildExtrudedCoastlineMesh(
+      LAGOS_PARK_ZONES.find((p) => p.id === 'national_theatre_green')!.polygon,
+      0.015,
+      0.1,
+      parkGrassMat,
+      coastalSeawallMat
+    );
+    const natTheatreGroup = new THREE.Group();
+    natTheatreGroup.position.set(-46, 0, 4945);
+    const natBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(20, 23, 3.2, 24),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 })
+    );
+    natBase.position.y = 1.6;
+    const natDrum = new THREE.Mesh(
+      new THREE.CylinderGeometry(16.5, 19.5, 10.5, 24),
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.65 })
+    );
+    natDrum.position.y = 8.4;
+    const natCrown = new THREE.Mesh(
+      new THREE.CylinderGeometry(21.5, 15.0, 5.2, 16),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.48 })
+    );
+    natCrown.position.y = 16.0;
+    const natDome = new THREE.Mesh(
+      new THREE.SphereGeometry(12.5, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.45),
+      new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.42, metalness: 0.2 })
+    );
+    natDome.position.y = 16.5;
+    const natSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 2.8, 22),
+      new THREE.MeshStandardMaterial({
+        map: createSignboardTexture('🎭 NATIONAL ARTS THEATRE', 'IGANMU / COSTAIN • LAGOS CULTURAL MONUMENT', '#0f766e'),
+      })
+    );
+    natSign.position.set(22, 6.2, 0);
+    natTheatreGroup.add(natBase, natDrum, natCrown, natDome, natSign);
+
+    // 🎓 UNIVERSITY OF LAGOS (UNILAG) LAGOON WATERFRONT PARK & SENATE ARCH (x = 26, z = 3110)
+    const unilagGround = buildExtrudedCoastlineMesh(
+      LAGOS_PARK_ZONES.find((p) => p.id === 'unilag_green')!.polygon,
+      0.015,
+      0.1,
+      parkGrassMat,
+      coastalSeawallMat
+    );
+    const unilagGateSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 2.6, 18),
+      new THREE.MeshStandardMaterial({
+        map: createSignboardTexture('🎓 UNIVERSITY OF LAGOS (UNILAG)', 'AKOKA WATERFRONT • LAGOS LAGOON FRONT', '#14532d'),
+      })
+    );
+    unilagGateSign.position.set(22, 5.8, 3110);
+
     // Vast Atlantic / Urban DeepHorizon Floor (y = -9.8) beneath deep lagoon bed preventing any sky-void below horizon
     const horizonFloorMat = new THREE.MeshStandardMaterial({
       color: 0x031120,
@@ -5400,13 +5502,12 @@ export class ThreeDrivingEngine {
     this.scene.add(
       westGround,
       eastNorthGround,
-      eastMainlandShoreSouth,
-      eastMainlandShoreMaryland,
-      eastMainlandShoreNorth,
+      eastMainlandCoastMesh,
       oworoCornerApron,
-      islandNorthGround,
-      islandMarinaSouthGround,
-      islandSouthGround,
+      natTheatreGround,
+      natTheatreGroup,
+      unilagGround,
+      unilagGateSign,
       deepHorizonSkirt
     );
 
@@ -6239,70 +6340,130 @@ export class ThreeDrivingEngine {
     });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.35 });
 
-    // 1. DEEP LAGOS LAGOON & FIVE COWRIE CREEK WATER PLANES (Abyssal seabed + deep-water volume under 3rd Mainland Bridge & Falomo!)
-    const deepBedMat = new THREE.MeshStandardMaterial({ color: 0x020c1b, roughness: 0.95, metalness: 0.05 });
-    const deepLagoonBed = new THREE.Mesh(new THREE.PlaneGeometry(1100, 3650), deepBedMat);
+    // 1. DEEP LAGOS LAGOON & FIVE COWRIE CREEK WATER PLANES (Abyssal seabed + deep-water volume under 3rd Mainland Bridge, Banana Island, & Falomo!)
+    const deepBedMat = new THREE.MeshStandardMaterial({ color: 0x051122, roughness: 0.95, metalness: 0.05 });
+    const deepLagoonBed = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), deepBedMat);
     deepLagoonBed.rotation.x = -Math.PI / 2;
-    deepLagoonBed.position.set(581, -9.5, 3810);
-    const marinaDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(260, 880), deepBedMat);
+    deepLagoonBed.position.set(581, -9.5, 4050);
+    const marinaDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(620, 2650), deepBedMat);
     marinaDeepBed.rotation.x = -Math.PI / 2;
-    marinaDeepBed.position.set(295, -9.5, 5980);
-    const creekDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(80, 92), deepBedMat);
+    marinaDeepBed.position.set(340, -9.5, 6550);
+    const southHarborDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(520, 1100), deepBedMat);
+    southHarborDeepBed.rotation.x = -Math.PI / 2;
+    southHarborDeepBed.position.set(-140, -9.5, 5950);
+    const creekDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(220, 130), deepBedMat);
     creekDeepBed.rotation.x = -Math.PI / 2;
-    creekDeepBed.position.set(80, -7.8, 5760);
+    creekDeepBed.position.set(20, -7.8, 5760);
 
     const deepVolumeMat = new THREE.MeshStandardMaterial({
-      color: 0x032138,
-      emissive: 0x021627,
-      emissiveIntensity: 0.22,
+      color: 0x0b1e36,
+      emissive: 0x061529,
+      emissiveIntensity: 0.25,
       roughness: 0.35,
       metalness: 0.3,
     });
-    const deepWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(1100, 3650), deepVolumeMat);
+    const deepWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), deepVolumeMat);
     deepWaterUnderlay.rotation.x = -Math.PI / 2;
-    deepWaterUnderlay.position.set(581, -5.2, 3810);
-    const marinaWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(260, 880), deepVolumeMat);
+    deepWaterUnderlay.position.set(581, -5.2, 4050);
+    const marinaWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(620, 2650), deepVolumeMat);
     marinaWaterUnderlay.rotation.x = -Math.PI / 2;
-    marinaWaterUnderlay.position.set(295, -5.2, 5980);
-    const creekWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(80, 92), deepVolumeMat);
+    marinaWaterUnderlay.position.set(340, -5.2, 6550);
+    const southHarborUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(520, 1100), deepVolumeMat);
+    southHarborUnderlay.rotation.x = -Math.PI / 2;
+    southHarborUnderlay.position.set(-140, -5.2, 5950);
+    const creekWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(220, 130), deepVolumeMat);
     creekWaterUnderlay.rotation.x = -Math.PI / 2;
-    creekWaterUnderlay.position.set(80, -4.6, 5760);
-    tmb.add(deepLagoonBed, marinaDeepBed, creekDeepBed, deepWaterUnderlay, marinaWaterUnderlay, creekWaterUnderlay);
+    creekWaterUnderlay.position.set(20, -4.6, 5760);
+    tmb.add(
+      deepLagoonBed,
+      marinaDeepBed,
+      southHarborDeepBed,
+      creekDeepBed,
+      deepWaterUnderlay,
+      marinaWaterUnderlay,
+      southHarborUnderlay,
+      creekWaterUnderlay
+    );
 
     const waterTex = createLagoonWaterTexture();
     this.thirdMainlandWaterTex = waterTex;
     const lagoonMat = new THREE.MeshStandardMaterial({
       map: waterTex,
-      color: 0x0369a1,
-      emissive: 0x042f49,
-      emissiveIntensity: 0.30,
+      color: 0x0b3a60,
+      emissive: 0x071d38,
+      emissiveIntensity: 0.35,
       roughness: 0.16,
-      metalness: 0.56,
+      metalness: 0.54,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.86,
     });
-    const lagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(1100, 3650), lagoonMat);
+    const lagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), lagoonMat);
     lagoonWater.rotation.x = -Math.PI / 2;
-    lagoonWater.position.set(581, -2.25, 3810);
+    lagoonWater.position.set(581, -2.25, 4050);
     tmb.add(lagoonWater);
 
-    // East Marina Jetty Lagoon water (east of CMS Marina seawall x >= 165)
-    const marinaLagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(260, 880), lagoonMat);
+    // East Marina, Banana Island & Five Cowrie Creek Lagoon water basin
+    const marinaLagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(620, 2650), lagoonMat);
     marinaLagoonWater.rotation.x = -Math.PI / 2;
-    marinaLagoonWater.position.set(295, -2.25, 5980);
+    marinaLagoonWater.position.set(340, -2.25, 6550);
     tmb.add(marinaLagoonWater);
 
-    // Five Cowrie Creek channel under Falomo Bridge (x = 40..120, z = 5716..5804)
-    const creekWater = new THREE.Mesh(new THREE.PlaneGeometry(80, 92), lagoonMat);
+    // South Harbor / Commodore Channel West of Island & South of Mainland (z = 5400..6500, x = -400..120)
+    const southHarborWater = new THREE.Mesh(new THREE.PlaneGeometry(520, 1100), lagoonMat);
+    southHarborWater.rotation.x = -Math.PI / 2;
+    southHarborWater.position.set(-140, -2.25, 5950);
+    tmb.add(southHarborWater);
+
+    // Five Cowrie Creek channel under Falomo Bridge (x = -90..130, z = 5695..5825)
+    const creekWater = new THREE.Mesh(new THREE.PlaneGeometry(220, 130), lagoonMat);
     creekWater.rotation.x = -Math.PI / 2;
-    creekWater.position.set(80, -2.15, 5760);
+    creekWater.position.set(20, -2.15, 5760);
     tmb.add(creekWater);
 
-    // Mainland Waterfront Retaining Embankment Wall plunged deep into lagoon bed along x = +31.8 (split cleanly at Ikorodu Jetty z=2232..2278)
+    // Scenic Eko Bridge & Carter Bridge Elevated Lagoon Approach Viaducts (Mainland Ebute-Metta/Costain -> Idumota/Adeniji)
+    const buildScenicBridgeSpan = (pts: ReadonlyArray<{ x: number; z: number }>, deckW: number) => {
+      for (let idx = 0; idx < pts.length - 1; idx++) {
+        const p0 = pts[idx];
+        const p1 = pts[idx + 1];
+        const dx = p1.x - p0.x;
+        const dz = p1.z - p0.z;
+        const segLen = Math.hypot(dx, dz);
+        if (segLen < 1) continue;
+        const y0 = idx === 0 ? 0.5 : 5.4;
+        const y1 = idx === pts.length - 2 ? 0.5 : 5.4;
+        const dy = y1 - y0;
+        const pitch = -Math.atan2(dy, segLen);
+        const yaw = Math.atan2(dx, dz);
+        const spanGrp = new THREE.Group();
+        spanGrp.position.set((p0.x + p1.x) * 0.5, (y0 + y1) * 0.5, (p0.z + p1.z) * 0.5);
+        spanGrp.rotation.order = 'YXZ';
+        spanGrp.rotation.y = yaw;
+        spanGrp.rotation.x = pitch;
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(deckW, 0.85, segLen + 0.5), roadMat);
+        deck.position.y = -0.425;
+        const leftP = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, segLen + 0.5), concreteMat);
+        leftP.position.set(-deckW * 0.5 + 0.3, 0.45, 0);
+        const rightP = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, segLen + 0.5), concreteMat);
+        rightP.position.set(deckW * 0.5 - 0.3, 0.45, 0);
+        spanGrp.add(deck, leftP, rightP);
+        tmb.add(spanGrp);
+        if (idx > 0 && idx < pts.length - 1) {
+          const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.3, 10.5, 10), darkConcreteMat);
+          pier.position.set(p0.x, 0.2, p0.z);
+          tmb.add(pier);
+        }
+      }
+    };
+    const ekoBridgeRoad = LAGOS_ROAD_POLYLINES.find((r) => r.id === 'eko-bridge-approach');
+    const carterBridgeRoad = LAGOS_ROAD_POLYLINES.find((r) => r.id === 'carter-bridge-approach');
+    if (ekoBridgeRoad) buildScenicBridgeSpan(ekoBridgeRoad.points.slice(1), 14.5);
+    if (carterBridgeRoad) buildScenicBridgeSpan(carterBridgeRoad.points.slice(1), 13.5);
+
+    // Mainland Waterfront Retaining Embankment Wall plunged deep into lagoon bed along Ikorodu Jetty (split z=2232..2278)
     const waterfrontWallSouth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.5, 67), darkConcreteMat);
     waterfrontWallSouth.position.set(31.8, -3.05, 2198.5);
-    const waterfrontWallNorth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.5, 3127), darkConcreteMat);
-    waterfrontWallNorth.position.set(31.8, -3.05, 3841.5);
+    const waterfrontWallNorth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.5, 58), darkConcreteMat);
+    waterfrontWallNorth.position.set(31.8, -3.05, 2307);
     tmb.add(waterfrontWallSouth, waterfrontWallNorth);
 
     // ⛴️ IKORODU LAGOON FERRY TERMINAL & JETTY (Mainland East Waterfront z = 2232..2278, x = 13..58)
@@ -7049,17 +7210,103 @@ export class ThreeDrivingEngine {
       tmb.add(segGroup);
     }
 
-    // Thick Warm Urban Stone Island Terrain Slabs covering BOTH -X (West) & +X (East) sides so there is zero dark-blue ocean ground
-    const islandLandMat = new THREE.MeshStandardMaterial({ color: 0x44403c, roughness: 0.92 });
-    const islandLandNorth = new THREE.Mesh(new THREE.BoxGeometry(160, 4.5, 136), islandLandMat);
-    islandLandNorth.position.set(88, -2.30, 5648);
-    const islandLandMarinaBridge = new THREE.Mesh(new THREE.BoxGeometry(64, 4.5, 88), islandLandMat);
-    islandLandMarinaBridge.position.set(134, -2.30, 5760);
-    const islandLandSouth = new THREE.Mesh(new THREE.BoxGeometry(280, 4.5, 610), islandLandMat);
-    islandLandSouth.position.set(96, -2.30, 6111);
-    const islandLandLekki = new THREE.Mesh(new THREE.BoxGeometry(340, 4.5, 5440), islandLandMat);
-    islandLandLekki.position.set(100, -2.30, 9130);
-    tmb.add(islandLandNorth, islandLandMarinaBridge, islandLandSouth, islandLandLekki);
+    // Curved Lagos Island / Ikoyi, Banana Island & Victoria Island / Lekki Coastlines with Dark Maritime Seawalls
+    const islandLandMat = new THREE.MeshStandardMaterial({ color: 0x262e3a, roughness: 0.92, metalness: 0.04 });
+    const islandSeawallMat = new THREE.MeshStandardMaterial({ color: 0x132c4a, roughness: 0.88, metalness: 0.08 });
+    const islandParkMat = new THREE.MeshStandardMaterial({ color: 0x17362d, roughness: 0.92, metalness: 0.02 });
+
+    const lagosIslandCoastMesh = buildExtrudedCoastlineMesh(
+      LAGOS_COASTLINE_POLYGONS.lagosIslandAndIkoyi,
+      -0.05,
+      3.4,
+      islandLandMat,
+      islandSeawallMat
+    );
+    const bananaIslandCoastMesh = buildExtrudedCoastlineMesh(
+      LAGOS_COASTLINE_POLYGONS.bananaIsland,
+      -0.05,
+      3.4,
+      islandLandMat,
+      islandSeawallMat
+    );
+    const viLekkiCoastMesh = buildExtrudedCoastlineMesh(
+      LAGOS_COASTLINE_POLYGONS.victoriaIslandAndLekki,
+      -0.05,
+      3.4,
+      islandLandMat,
+      islandSeawallMat
+    );
+    tmb.add(lagosIslandCoastMesh, bananaIslandCoastMesh, viLekkiCoastMesh);
+
+    // 🏝️ BANANA ISLAND CAUSEWAY BRIDGE & LUXURY WATERFRONT VILLAS (x = 166..355, z = 5540..5825)
+    const bananaCausewayDeck = new THREE.Mesh(new THREE.BoxGeometry(86, 0.35, 14), roadMat);
+    bananaCausewayDeck.position.set(209, 0.02, 5665);
+    const bananaYellow = new THREE.Mesh(new THREE.PlaneGeometry(82, 0.25), yellowLineMat);
+    bananaYellow.rotation.x = -Math.PI / 2;
+    bananaYellow.position.set(209, 0.21, 5665);
+    const bananaGateSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 2.8, 16),
+      new THREE.MeshStandardMaterial({
+        map: createSignboardTexture('🏝️ BANANA ISLAND ESTATE', 'IKOYI LAGOON PENINSULA • PRIVATE WATERFRONT', '#0f766e'),
+      })
+    );
+    bananaGateSign.position.set(246, 5.2, 5665);
+    tmb.add(bananaCausewayDeck, bananaYellow, bananaGateSign);
+    const villaCreamMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.38 });
+    const villaGlassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.16, metalness: 0.6 });
+    [
+      { x: 288, z: 5590, w: 18, h: 12, d: 22 },
+      { x: 325, z: 5625, w: 20, h: 16, d: 24 },
+      { x: 328, z: 5715, w: 18, h: 14, d: 24 },
+      { x: 285, z: 5765, w: 22, h: 11, d: 20 },
+    ].forEach((v) => {
+      const villa = new THREE.Mesh(new THREE.BoxGeometry(v.w, v.h, v.d), villaCreamMat);
+      villa.position.set(v.x, v.h * 0.5, v.z);
+      const terrace = new THREE.Mesh(new THREE.BoxGeometry(v.w + 1.2, 0.8, v.d + 1.2), villaGlassMat);
+      terrace.position.set(v.x, v.h + 0.4, v.z);
+      tmb.add(villa, terrace);
+    });
+
+    // 🌳 FREEDOM PARK LAGOS & TINUBU SQUARE EMERALD PARK ZONES (#17362D)
+    const freedomParkZone = LAGOS_PARK_ZONES.find((p) => p.id === 'freedom_park_green');
+    const tinubuParkZone = LAGOS_PARK_ZONES.find((p) => p.id === 'tinubu_square_green');
+    if (freedomParkZone) {
+      const fpLawn = buildExtrudedCoastlineMesh(freedomParkZone.polygon, 0.04, 0.12, islandParkMat, concreteMat);
+      const fpMonument = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.2, 4.0, 5.5, 16),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 })
+      );
+      fpMonument.position.set(188, 2.75, 6102);
+      const fpSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 2.4, 16),
+        new THREE.MeshStandardMaterial({
+          map: createSignboardTexture('🌳 FREEDOM PARK LAGOS', 'HERITAGE MEMORIAL AMPHITHEATRE • BROAD STREET', '#17362D'),
+        })
+      );
+      fpSign.position.set(170, 5.2, 6102);
+      tmb.add(fpLawn, fpMonument, fpSign);
+    }
+    if (tinubuParkZone) {
+      const tsLawn = buildExtrudedCoastlineMesh(tinubuParkZone.polygon, 0.04, 0.12, islandParkMat, concreteMat);
+      const tsFountainBasin = new THREE.Mesh(
+        new THREE.CylinderGeometry(6.8, 7.2, 0.9, 24),
+        concreteMat
+      );
+      tsFountainBasin.position.set(186, 0.45, 5672);
+      const tsFountainWater = new THREE.Mesh(
+        new THREE.CylinderGeometry(5.8, 5.8, 0.25, 24),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.5 })
+      );
+      tsFountainWater.position.set(186, 0.88, 5672);
+      const tsSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 2.4, 15),
+        new THREE.MeshStandardMaterial({
+          map: createSignboardTexture('⛲ TINUBU SQUARE', 'LAGOS ISLAND CIVIC FOUNTAIN PLAZA', '#17362D'),
+        })
+      );
+      tsSign.position.set(170, 5.0, 5672);
+      tmb.add(tsLawn, tsFountainBasin, tsFountainWater, tsSign);
+    }
 
     // Victoria Island Boulevard West/Center Lanes (z = 5818..5975, x = 66..120 — abuts Marina East 120..166 cleanly)
     const viGround = new THREE.Mesh(new THREE.BoxGeometry(54, 0.6, 157), roadMat);
@@ -28909,43 +29156,137 @@ export class ThreeDrivingEngine {
     const viewAheadM = Math.max(125, Math.ceil((cy + 24) / pxPerMeter));
     const viewBehindM = Math.max(45, Math.ceil((h - cy + 24) / pxPerMeter));
 
-    // Tactical GPS Radar Backdrop
-    const bgGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(w, h) * 0.72);
-    if (isNight) {
-      bgGrad.addColorStop(0, '#0f172a');
-      bgGrad.addColorStop(1, '#050814');
-    } else {
-      bgGrad.addColorStop(0, '#ebe6da');
-      bgGrad.addColorStop(1, '#d6cfc0');
-    }
-    ctx.fillStyle = bgGrad;
+    const traceMiniPoly = (pts: ReadonlyArray<{ x: number; z: number }>) => {
+      if (pts.length === 0) return;
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const sx = cx - (pts[i].x - mapX) * pxPerMeter;
+        const sy = cy - (pts[i].z - mapZ) * pxPerMeter;
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
+    };
+
+    // Dark-mode Lagos Lagoon Water Backdrop (#0B1E36)
+    ctx.fillStyle = LAGOS_MAP_THEME.lagoonWater;
     ctx.fillRect(0, 0, w, h);
 
-    // Adjacent Side City Blocks & Cross-Streets
-    ctx.fillStyle = isNight ? 'rgba(30, 41, 59, 0.55)' : 'rgba(180, 173, 157, 0.65)';
-    for (let zGrid = Math.floor((mapZ - viewBehindM - 24) / 36) * 36; zGrid < mapZ + viewAheadM + 24; zGrid += 36) {
-      const sy = cy - (zGrid - mapZ) * pxPerMeter;
-      const leftEdge = cx - (14.5 - mapX) * pxPerMeter;
-      const rightStart = cx - (-14.5 - mapX) * pxPerMeter;
-      if (leftEdge > 4) {
-        ctx.fillRect(2, sy - 20 * this.miniMapZoomFactor, Math.max(0, leftEdge - 6), 22 * this.miniMapZoomFactor);
+    // Five Cowrie Creek Channel Shading (#091A30)
+    if (mapZ >= 5400 && mapZ <= 7800) {
+      ctx.fillStyle = LAGOS_MAP_THEME.creekWater;
+      traceMiniPoly(LAGOS_COASTLINE_POLYGONS.fiveCowrieCreekChannel);
+      ctx.fill();
+      const ecX1 = cx - (380 - mapX) * pxPerMeter;
+      const ecX2 = cx - (152 - mapX) * pxPerMeter;
+      const ecY1 = cy - (7535 - mapZ) * pxPerMeter;
+      const ecY2 = cy - (6335 - mapZ) * pxPerMeter;
+      ctx.fillRect(ecX1, ecY1, Math.max(4, ecX2 - ecX1), Math.max(4, ecY2 - ecY1));
+    }
+
+    // Curved Lagos Coastline Landmasses (#1E2631) + Clipped City Blocks (#242E3D) + Coastline Stroke (#132C4A)
+    const miniLandPolys: Array<{ pts: ReadonlyArray<{ x: number; z: number }>; blocks: number[] }> = [
+      { pts: LAGOS_COASTLINE_POLYGONS.mainland, blocks: [-92, -52, 42, 82] },
+      { pts: LAGOS_COASTLINE_POLYGONS.lagosIslandAndIkoyi, blocks: [134, 174, 214] },
+      { pts: LAGOS_COASTLINE_POLYGONS.bananaIsland, blocks: [268, 308, 344] },
+      { pts: LAGOS_COASTLINE_POLYGONS.victoriaIslandAndLekki, blocks: [54, 134, 176] },
+    ];
+    for (let li = 0; li < miniLandPolys.length; li++) {
+      const { pts, blocks } = miniLandPolys[li];
+      if (li === 0 && mapZ > 5650) continue;
+      if (li > 0 && mapZ < 5250) continue;
+      ctx.save();
+      traceMiniPoly(pts);
+      ctx.fillStyle = LAGOS_MAP_THEME.landmassBase;
+      ctx.fill();
+      ctx.clip();
+
+      ctx.fillStyle = LAGOS_MAP_THEME.landmassBlock;
+      ctx.strokeStyle = LAGOS_MAP_THEME.landmassBlockStroke;
+      ctx.lineWidth = 0.8;
+      const zStart = Math.floor((mapZ - viewBehindM - 36) / 36) * 36;
+      const zEnd = mapZ + viewAheadM + 36;
+      const bW = 24 * pxPerMeter;
+      const bH = 22 * pxPerMeter;
+      for (let zGrid = zStart; zGrid < zEnd; zGrid += 36) {
+        const sy = cy - (zGrid - mapZ) * pxPerMeter;
+        for (let bi = 0; bi < blocks.length; bi++) {
+          const bx = blocks[bi];
+          if (li === 0 && zGrid >= 1980 && bx > 18) continue;
+          if (li === 0 && Math.abs(zGrid - 1638) < 110 && bx < -20) continue;
+          const bsx = cx - (bx - mapX) * pxPerMeter;
+          ctx.fillRect(bsx - bW * 0.5, sy - bH * 0.5, bW, bH);
+          ctx.strokeRect(bsx - bW * 0.5, sy - bH * 0.5, bW, bH);
+        }
       }
-      if (rightStart < w - 4) {
-        ctx.fillRect(rightStart + 4, sy - 20 * this.miniMapZoomFactor, Math.max(0, w - rightStart - 6), 22 * this.miniMapZoomFactor);
+      ctx.restore();
+
+      ctx.save();
+      traceMiniPoly(pts);
+      ctx.strokeStyle = LAGOS_MAP_THEME.coastlineEdgeStroke;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Green Park Zones (#17362D)
+    for (let pi = 0; pi < LAGOS_PARK_ZONES.length; pi++) {
+      const pz = LAGOS_PARK_ZONES[pi];
+      if (Math.abs(pz.center.z - mapZ) > 360) continue;
+      ctx.save();
+      traceMiniPoly(pz.polygon);
+      ctx.fillStyle = LAGOS_MAP_THEME.parkGreenZone;
+      ctx.fill();
+      ctx.strokeStyle = LAGOS_MAP_THEME.parkGreenStroke;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Secondary Bridges, Connectors & Spurs from Road Network
+    for (let ri = 0; ri < LAGOS_ROAD_POLYLINES.length; ri++) {
+      const road = LAGOS_ROAD_POLYLINES[ri];
+      if (road.points.length < 2) continue;
+      if (road.id === 'ikeja-oshodi-yaba-expressway' || road.id === 'third-mainland-bridge' || road.id === 'vi-lekki-ajah-epe-expressway' || road.id === 'lekki-ikoyi-link-bridge') continue;
+      const minZ = road.points.reduce((m, p) => Math.min(m, p.z), Infinity);
+      const maxZ = road.points.reduce((m, p) => Math.max(m, p.z), -Infinity);
+      if (maxZ < mapZ - viewBehindM - 60 || minZ > mapZ + viewAheadM + 60) continue;
+      const isPrimary = road.kind === 'BRIDGE' || road.kind === 'RAMP' || road.kind === 'EXPRESSWAY';
+      const rw = Math.max(3, Math.min(18, road.widthMeters * pxPerMeter * 0.52));
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let k = 0; k < road.points.length; k++) {
+        const rx = cx - (road.points[k].x - mapX) * pxPerMeter;
+        const ry = cy - (road.points[k].z - mapZ) * pxPerMeter;
+        if (k === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
       }
+      ctx.strokeStyle = LAGOS_MAP_THEME.highwayCasing;
+      ctx.lineWidth = rw + 1.8;
+      ctx.stroke();
+      ctx.strokeStyle = isPrimary ? LAGOS_MAP_THEME.primaryHighwayAndBridge : LAGOS_MAP_THEME.secondaryStreet;
+      ctx.lineWidth = rw;
+      ctx.stroke();
+      ctx.restore();
     }
 
     // 28m Bidirectional Expressway Asphalt Strip (world X in [-14..14]; +X is LEFT on screen, -X is RIGHT)
     const roadLeftX = cx - (14 - mapX) * pxPerMeter;
     const roadRightX = cx - (-14 - mapX) * pxPerMeter;
     const roadW = Math.max(20, roadRightX - roadLeftX);
-    ctx.fillStyle = isNight ? '#1e293b' : '#475569';
-    ctx.fillRect(roadLeftX, 0, roadW, h);
+    if (mapZ <= 5620) {
+      const expBotY = cy - (-200 - mapZ) * pxPerMeter;
+      const expTopY = cy - (5440 - mapZ) * pxPerMeter;
+      ctx.fillStyle = LAGOS_MAP_THEME.primaryHighwayAndBridge;
+      ctx.fillRect(roadLeftX, Math.max(0, expTopY), roadW, Math.min(h, expBotY) - Math.max(0, expTopY));
 
-    // Curbs
-    ctx.fillStyle = isNight ? '#334155' : '#cbd5e1';
-    ctx.fillRect(roadLeftX - 2, 0, 2, h);
-    ctx.fillRect(roadRightX, 0, 2, h);
+      // Curbs
+      ctx.fillStyle = LAGOS_MAP_THEME.highwayCasing;
+      ctx.fillRect(roadLeftX - 2, Math.max(0, expTopY), 2, Math.min(h, expBotY) - Math.max(0, expTopY));
+      ctx.fillRect(roadRightX, Math.max(0, expTopY), 2, Math.min(h, expBotY) - Math.max(0, expTopY));
+    }
 
     // 2D Branching Small-Street Neighborhood Districts
     SMALL_STREET_DISTRICTS.forEach((d) => {
@@ -29103,49 +29444,23 @@ export class ThreeDrivingEngine {
       ctx.fillText('✈', termX, termY);
     }
 
-    // Third Mainland Bridge, Lagos Lagoon, Makoko Waterfront, Marina, VI, Lekki, Ajah, Sangotedo (Lufaso Park) & Epe Expressway on Mini-Map
+    // Third Mainland Bridge, Makoko Waterfront, Marina, VI, Lekki, Ajah, Sangotedo (Lufaso Park) & Epe Expressway on Mini-Map
     if (mapZ >= 1900 && mapZ <= 11680) {
-      // Lagos Lagoon & Atlantic Ocean (+X side, left on screen)
-      const lagRightEdge = cx - (32 - mapX) * pxPerMeter;
-      if (lagRightEdge > 0) {
-        const lagTop = cy - (11700 - mapZ) * pxPerMeter;
-        const lagBot = cy - (2050 - mapZ) * pxPerMeter;
-        ctx.fillStyle = isNight ? '#082f49' : '#0e7490';
-        ctx.fillRect(0, Math.max(0, lagTop), Math.min(w, lagRightEdge), Math.min(h, lagBot) - Math.max(0, lagTop));
-      }
-      // Warm Island Urban Land across West & East sides (z = 5560..11680, x = -65..147) so no dark-blue ground appears beside Island roads
-      if (mapZ >= 5300) {
-        const islLandLeft = cx - (147 - mapX) * pxPerMeter;
-        const islLandRight = cx - (-65 - mapX) * pxPerMeter;
-        const islLandTop = cy - (11680 - mapZ) * pxPerMeter;
-        const islLandBot = cy - (5560 - mapZ) * pxPerMeter;
-        if (islLandBot > 0 && islLandTop < h) {
-          ctx.fillStyle = isNight ? '#292524' : '#57534e';
-          ctx.fillRect(
-            Math.max(0, islLandLeft),
-            Math.max(0, islLandTop),
-            Math.min(w, islLandRight) - Math.max(0, islLandLeft),
-            Math.min(h, islLandBot) - Math.max(0, islLandTop)
-          );
-        }
-      }
       // Makoko Stilt Waterfront Village (x = 34..56)
       if (mapZ >= 3250 && mapZ <= 4600) {
         const mkX1 = cx - (56 - mapX) * pxPerMeter;
         const mkX2 = cx - (34 - mapX) * pxPerMeter;
         const mkY1 = cy - (4500 - mapZ) * pxPerMeter;
         const mkY2 = cy - (3350 - mapZ) * pxPerMeter;
-        ctx.fillStyle = 'rgba(217, 119, 6, 0.45)';
+        ctx.fillStyle = 'rgba(217, 119, 6, 0.36)';
         ctx.fillRect(mkX1, mkY1, Math.max(8, mkX2 - mkX1), Math.max(12, mkY2 - mkY1));
       }
-      // Lufaso Park Conservation Reserve (Sangotedo z = 10260..10640, x = 140..228)
+      // Lufaso Park Conservation Reserve Wildlife Icon (Sangotedo z = 10260..10640, x = 140..228)
       if (mapZ >= 10050 && mapZ <= 10850) {
         const lpX1 = cx - (228 - mapX) * pxPerMeter;
         const lpX2 = cx - (140 - mapX) * pxPerMeter;
         const lpY1 = cy - (10640 - mapZ) * pxPerMeter;
         const lpY2 = cy - (10260 - mapZ) * pxPerMeter;
-        ctx.fillStyle = 'rgba(34, 197, 94, 0.48)';
-        ctx.fillRect(lpX1, lpY1, Math.max(12, lpX2 - lpX1), Math.max(18, lpY2 - lpY1));
         ctx.font = 'bold 10px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -29157,7 +29472,7 @@ export class ThreeDrivingEngine {
         const ry1 = cy - (2020 - mapZ) * pxPerMeter;
         const rx2 = cx - (88 - mapX) * pxPerMeter;
         const ry2 = cy - (2160 - mapZ) * pxPerMeter;
-        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeStyle = LAGOS_MAP_THEME.primaryHighwayAndBridge;
         ctx.lineWidth = Math.max(8, 22 * pxPerMeter);
         ctx.beginPath();
         ctx.moveTo(rx1, ry1);
@@ -29170,10 +29485,13 @@ export class ThreeDrivingEngine {
       const brYTop = cy - (5500 - mapZ) * pxPerMeter;
       const brYBot = cy - (2160 - mapZ) * pxPerMeter;
       if (brYBot > 0 && brYTop < h) {
-        ctx.fillStyle = isNight ? '#334155' : '#475569';
+        ctx.fillStyle = LAGOS_MAP_THEME.primaryHighwayAndBridge;
         ctx.fillRect(brX1, brYTop, Math.max(28, brX2 - brX1), brYBot - brYTop);
+        ctx.strokeStyle = LAGOS_MAP_THEME.highwayCasing;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(brX1, brYTop, Math.max(28, brX2 - brX1), brYBot - brYTop);
         ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 0.9;
+        ctx.lineWidth = 0.8;
         const svcNbX = cx - (123 - mapX) * pxPerMeter;
         const svcSbX = cx - (53 - mapX) * pxPerMeter;
         ctx.beginPath();
@@ -29195,8 +29513,11 @@ export class ThreeDrivingEngine {
       const islYTop = cy - (11560 - mapZ) * pxPerMeter;
       const islYBot = cy - (5500 - mapZ) * pxPerMeter;
       if (islYBot > 0 && islYTop < h) {
-        ctx.fillStyle = isNight ? '#334155' : '#475569';
+        ctx.fillStyle = LAGOS_MAP_THEME.primaryHighwayAndBridge;
         ctx.fillRect(islX1, islYTop, Math.max(18, islX2 - islX1), islYBot - islYTop);
+        ctx.strokeStyle = LAGOS_MAP_THEME.highwayCasing;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(islX1, islYTop, Math.max(18, islX2 - islX1), islYBot - islYTop);
         ctx.strokeStyle = '#facc15';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
@@ -29210,18 +29531,11 @@ export class ThreeDrivingEngine {
         const cmsX2 = cx - (120 - mapX) * pxPerMeter;
         const cmsY1 = cy - (6382 - mapZ) * pxPerMeter;
         const cmsY2 = cy - (5620 - mapZ) * pxPerMeter;
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.fillStyle = LAGOS_MAP_THEME.secondaryStreet;
         ctx.fillRect(cmsX1, cmsY1, Math.max(10, cmsX2 - cmsX1), Math.max(10, cmsY2 - cmsY1));
       }
-      // Five Cowrie Creek & Curved Lekki–Ikoyi Link Bridge (z=6340..7520, x=101.5..315)
+      // Curved Lekki–Ikoyi Link Bridge over Five Cowrie Creek (z=6340..7520, x=101.5..315)
       if (mapZ >= 6120 && mapZ <= 7760) {
-        const creekX1 = cx - (345 - mapX) * pxPerMeter;
-        const creekX2 = cx - (165 - mapX) * pxPerMeter;
-        const creekY1 = cy - (7535 - mapZ) * pxPerMeter;
-        const creekY2 = cy - (6335 - mapZ) * pxPerMeter;
-        ctx.fillStyle = isNight ? '#082f49' : '#0e7490';
-        ctx.fillRect(creekX1, creekY1, Math.max(8, creekX2 - creekX1), Math.max(10, creekY2 - creekY1));
-
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -29729,26 +30043,39 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // Locked GPS Route Guidance Line & Destination Beacon from Lagos Life Map
+    // Locked GPS Route Guidance Polyline & Destination Beacon (follows bridges & ramp junctions)
     if (activeGpsTarget) {
+      const gpsRoute = computeLagosRoutePath(mapX, mapZ, activeGpsTarget.x, activeGpsTarget.z);
       const gx = cx - (activeGpsTarget.x - mapX) * pxPerMeter;
       const gy = cy - (activeGpsTarget.z - mapZ) * pxPerMeter;
       const clampedX = Math.min(w - 10, Math.max(10, gx));
       const clampedY = Math.min(h - 10, Math.max(10, gy));
 
-      ctx.save();
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 2.6;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(clampedX, clampedY);
-      ctx.stroke();
-      ctx.restore();
+      if (gpsRoute.points.length >= 2) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < gpsRoute.points.length; i++) {
+          const rx = cx - (gpsRoute.points[i].x - mapX) * pxPerMeter;
+          const ry = cy - (gpsRoute.points[i].z - mapZ) * pxPerMeter;
+          if (i === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        }
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.34)';
+        ctx.lineWidth = 5.5;
+        ctx.stroke();
+
+        ctx.strokeStyle = LAGOS_MAP_THEME.activeGpsRoute;
+        ctx.lineWidth = 2.8;
+        ctx.setLineDash([6, 4]);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       const dzGps = activeGpsTarget.z - mapZ;
-      if (dzGps > 120) {
-        ctx.fillStyle = '#22d3ee';
+      if (dzGps > viewAheadM) {
+        ctx.fillStyle = LAGOS_MAP_THEME.activeGpsRoute;
         ctx.strokeStyle = '#09090b';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
@@ -29758,8 +30085,8 @@ export class ThreeDrivingEngine {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-      } else if (dzGps < -42) {
-        ctx.fillStyle = '#22d3ee';
+      } else if (dzGps < -viewBehindM) {
+        ctx.fillStyle = LAGOS_MAP_THEME.activeGpsRoute;
         ctx.strokeStyle = '#09090b';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
@@ -29770,12 +30097,12 @@ export class ThreeDrivingEngine {
         ctx.fill();
         ctx.stroke();
       } else {
-        ctx.strokeStyle = '#10b981';
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = '#E0F2FE';
+        ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(clampedX, clampedY, 8.5, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = '#22d3ee';
+        ctx.fillStyle = LAGOS_MAP_THEME.activeGpsRoute;
         ctx.beginPath();
         ctx.arc(clampedX, clampedY, 4.5, 0, Math.PI * 2);
         ctx.fill();
@@ -29784,7 +30111,7 @@ export class ThreeDrivingEngine {
 
     // Tactical Radar Concentric Range Rings + View FOV Cone
     ctx.save();
-    ctx.strokeStyle = isNight ? 'rgba(56, 189, 248, 0.22)' : 'rgba(15, 23, 42, 0.16)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 4]);
     [34, 68, 102].forEach((r) => {
