@@ -705,8 +705,8 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fillRect(kkBox.x, kkBox.y, kkBox.w, kkBox.h);
       ctx.strokeRect(kkBox.x, kkBox.y, kkBox.w, kkBox.h);
 
-      // Apapa Wharf & Tin Can Customs Port (West -X at z=4850)
-      const portBox = toBox(-122, 4806, -16, 4894);
+      // Apapa Wharf & Tin Can Customs Port (West -X at z=5270, past Mile 2)
+      const portBox = toBox(-122, 5226, -16, 5314);
       ctx.fillStyle = 'rgba(6, 182, 212, 0.18)';
       ctx.strokeStyle = 'rgba(34, 211, 238, 0.5)';
       ctx.lineWidth = 1.4;

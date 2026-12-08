@@ -50,6 +50,7 @@ export interface FinalizeTextureOptions {
   repeatX?: number;
   repeatY?: number;
   anisotropy?: number;
+  generateMipmaps?: boolean;
 }
 
 export function finalizeCanvasToTexture(
@@ -65,6 +66,7 @@ export function finalizeCanvasToTexture(
     repeatX = 1,
     repeatY = 1,
     anisotropy = 2,
+    generateMipmaps = true,
   } = options;
 
   let tex: THREE.Texture;
@@ -101,10 +103,10 @@ export function finalizeCanvasToTexture(
     if (wrapT !== undefined) tex.wrapT = wrapT;
     if (repeatX !== 1 || repeatY !== 1) tex.repeat.set(repeatX, repeatY);
   }
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = generateMipmaps;
+  tex.minFilter = generateMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = Math.max(1, anisotropy);
+  tex.anisotropy = generateMipmaps ? Math.max(1, anisotropy) : 1;
   tex.needsUpdate = true;
   return tex;
 }
@@ -120,11 +122,11 @@ export function createStaticDataTexture(
   return finalizeCanvasToTexture(canvas, ctx, options);
 }
 
-function registerSharedTexture(tex: THREE.Texture): THREE.Texture {
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
+function registerSharedTexture(tex: THREE.Texture, keepMipmaps: boolean = true): THREE.Texture {
+  tex.generateMipmaps = keepMipmaps;
+  tex.minFilter = keepMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 2;
+  tex.anisotropy = keepMipmaps ? 2 : 1;
   (tex as any).__isSharedCachedTex = true;
   sharedTextureSet.add(tex);
   return tex;
@@ -325,7 +327,10 @@ export function createWideBannerTexture(text: string, subtext: string, bgColor: 
   ctx.font = '700 26px sans-serif';
   ctx.fillText(subtext, 768, 94, 1380);
 
-  const texture = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
+  const texture = registerSharedTexture(
+    finalizeCanvasToTexture(canvas, ctx, { srgb: true, generateMipmaps: false }),
+    false
+  );
   signboardTextureCache.set(cacheKey, texture);
   return texture;
 }
@@ -885,7 +890,10 @@ export function createHighwayGantrySignTexture(
   ctx.textAlign = 'center';
   ctx.fillText(footerText, 512, 241, 968);
 
-  const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
+  const tex = registerSharedTexture(
+    finalizeCanvasToTexture(canvas, ctx, { srgb: true, generateMipmaps: false }),
+    false
+  );
   highwayGantryTextureCache.set(cacheKey, tex);
   return tex;
 }
@@ -1252,7 +1260,10 @@ export function createAirportGantrySignTexture(
   ctx.font = '900 22px sans-serif';
   ctx.fillText('RIGHT EXIT ➔ AIRPORT SPUR BOULEVARD (1645M) • MAX SPEED 40 KM/H', 512, 219, 960);
 
-  const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
+  const tex = registerSharedTexture(
+    finalizeCanvasToTexture(canvas, ctx, { srgb: true, generateMipmaps: false }),
+    false
+  );
   airportSignTextureCache.set(key, tex);
   return tex;
 }

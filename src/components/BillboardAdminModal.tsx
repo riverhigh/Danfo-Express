@@ -295,7 +295,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
             bgColor: '#111317',
             textColor: '#ffffff',
             accentColor: '#a855f7',
-            distanceMarkerMeters: 2730,
+            distanceMarkerMeters: 2708,
             showLights: true,
             isPlayerCampaign: true,
             durationDays: AD_CAMPAIGN_DURATION_DAYS,

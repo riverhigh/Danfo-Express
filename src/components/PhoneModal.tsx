@@ -4541,7 +4541,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <div className="space-y-2">
                       {importOrders.length === 0 ? (
                         <div className="p-5 text-center text-xs text-stone-400 bg-stone-900 rounded-xl border border-stone-800">
-                          No shipments yet. Order a car, container, or replacement engine, then drive to Apapa Wharf (4850m) to clear customs!
+                          No shipments yet. Order a car, container, or replacement engine, then drive to Apapa Wharf (5270m) to clear customs!
                         </div>
                       ) : (
                         importOrders.map((ord) => (
@@ -4565,7 +4565,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               </span>
                             </div>
                             <div className="text-[10px] font-mono text-stone-400">
-                              Drive to Apapa Wharf (4850m) to clear customs (₦{ord.clearingFeeNaira.toLocaleString()}).
+                              Drive to Apapa Wharf (5270m) to clear customs (₦{ord.clearingFeeNaira.toLocaleString()}).
                             </div>
                           </div>
                         ))

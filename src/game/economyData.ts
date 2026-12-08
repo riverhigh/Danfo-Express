@@ -248,8 +248,8 @@ export const SUPPLIER_DROP_LOCATIONS: SupplierDropLocationSpec[] = [
     id: 'drop-costain-dock',
     name: 'Apapa / Costain Container Yard',
     x: -24,
-    z: 4860,
-    hint: 'Dropped inside the rusted container stack along the Apapa spur.',
+    z: 5270,
+    hint: 'Dropped inside the rusted container stack along the Apapa spur past Mile 2.',
   },
   {
     id: 'drop-lekki-jetty',
@@ -403,9 +403,9 @@ export const LAGOS_HOTELS: HotelDefinition[] = [
 export const APAPA_PORT_TERMINAL = {
   id: 'apapa-port-wharf',
   name: 'Apapa Wharf & Tin Can Customs Port',
-  district: 'Apapa Western Spur (z: 4850m, Left -X)',
+  district: 'Apapa Western Spur (z: 5270m, Left -X)',
   x: -54,
-  z: 4850,
+  z: 5270,
   entryX: -14,
 };
 
@@ -690,7 +690,7 @@ export const LAGOS_GARAGES: LagosGarageSpec[] = [
     name: 'Costain / Apapa Link Vault',
     shortName: 'Costain Garage',
     district: 'Costain / Apapa • Mainland',
-    z: 5240,
+    z: 5005,
     x: -29.5,
     roadCenterX: 0,
     side: 'RIGHT',

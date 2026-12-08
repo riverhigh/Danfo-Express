@@ -1201,7 +1201,7 @@ export const NAMED_MAP_NPCS: NamedMapNpc[] = [
       rapportGain: 25,
       destName: 'Apapa Wharf & Tin Can Port',
       destX: -65,
-      destZ: 4850,
+      destZ: 5270,
     },
   },
   {
@@ -1551,7 +1551,7 @@ export const NAMED_MAP_NPCS: NamedMapNpc[] = [
       rapportGain: 28,
       destName: 'Apapa Wharf & Tin Can Customs Quay',
       destX: -65,
-      destZ: 4850,
+      destZ: 5270,
     },
   },
 ];

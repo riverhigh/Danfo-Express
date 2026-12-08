@@ -335,12 +335,12 @@ export const LAGOS_MAP_ZONE_LABELS: MapZoneLabelDef[] = [
 ];
 
 export const WORLD_GAS_STATION_COORDS: Record<string, { x: number; z: number; brand: string }> = {
-  'gas-0': { x: -18.5, z: 210, brand: 'CONOIL' },
-  'gas-1': { x: 18.5, z: 520, brand: 'TOTAL' },
-  'gas-2': { x: 18.5, z: 1750, brand: 'OANDO' },
-  'gas-3': { x: -18.5, z: 2660, brand: 'NNPC' },
-  'gas-4': { x: -18.5, z: 3980, brand: 'ARDOVA' },
-  'gas-5': { x: -18.5, z: 5080, brand: 'MRS' },
+  'gas-0': { x: -27.0, z: 210, brand: 'CONOIL' },
+  'gas-1': { x: 27.0, z: 520, brand: 'TOTAL' },
+  'gas-2': { x: 27.0, z: 1750, brand: 'OANDO' },
+  'gas-3': { x: -27.0, z: 2660, brand: 'NNPC' },
+  'gas-4': { x: -27.0, z: 3980, brand: 'ARDOVA' },
+  'gas-5': { x: -27.0, z: 4910, brand: 'MRS' },
   'gas-isl-1': { x: 114.5, z: 6220, brand: 'MOBIL' },
   'gas-isl-2': { x: 61.5, z: 6680, brand: 'TOTAL' },
   'gas-isl-3': { x: 61.5, z: 7580, brand: 'ETERNA' },
@@ -462,8 +462,8 @@ export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
     kind: 'SPUR',
     widthMeters: 18,
     points: [
-      { x: -12, z: 4850 },
-      { x: -115, z: 4850 },
+      { x: -12, z: 5270 },
+      { x: -115, z: 5270 },
     ],
   },
   {
@@ -1189,7 +1189,7 @@ export function buildLagosMapPins(params?: {
       areaGroup: 'MAINLAND',
       category: 'LANDMARK',
       x: -32,
-      z: 2727,
+      z: 2708,
       icon: '🛍️',
       description:
         'Iconic matte-black Purple Maryland Mall with wrap-around Mega LED billboard wired live to My Ads, digital Lagos clock tower, rooftop solar panels & Bus Stop forecourt.',
@@ -1204,10 +1204,10 @@ export function buildLagosMapPins(params?: {
       areaGroup: 'MAINLAND',
       category: 'LANDMARK',
       x: 0,
-      z: 2792,
+      z: 2845,
       icon: '🚇',
       description:
-        'Sunken Ikorodu Road highway underpass with bold red & cream street-art murals, golden-yellow tunnel interior, KEEP WALKING NIGERIA overpass beam & highway gantry.',
+        'Long sunken Ikorodu Road highway underpass with bold red & cream street-art murals, golden-yellow tunnel interior, KEEP WALKING NIGERIA overpass beam & tall highway gantry.',
       priority: 89,
       landmarkTag: 'TUNNEL',
     },
@@ -1687,15 +1687,15 @@ export function computeLagosRoutePath(
   const targetOnIslandOrBridge = isIslandOrBridge(targetX, targetZ);
   const startOnAirportSpur = startX < -22 && startZ >= 1530 && startZ <= 1735;
   const targetOnAirportSpur = targetX < -22 && targetZ >= 1530 && targetZ <= 1735;
-  const startOnApapaPort = startX < -22 && startZ >= 4790 && startZ <= 4910;
-  const targetOnApapaPort = targetX < -22 && targetZ >= 4790 && targetZ <= 4910;
+  const startOnApapaPort = startX < -22 && startZ >= 5215 && startZ <= 5325;
+  const targetOnApapaPort = targetX < -22 && targetZ >= 5215 && targetZ <= 5325;
 
   if (startOnAirportSpur && !targetOnAirportSpur) {
     pts.push({ x: -124, z: 1668 });
     pts.push({ x: -8, z: 1668 });
   }
   if (startOnApapaPort && !targetOnApapaPort) {
-    pts.push({ x: -8, z: 4850 });
+    pts.push({ x: -8, z: 5270 });
   }
 
   const linkBridgeForwardPts = IKOYI_LINK_CURVE_SAMPLES.filter(
@@ -1801,7 +1801,7 @@ export function computeLagosRoutePath(
       pts.push({ x: -8, z: 1612 });
       pts.push({ x: -124, z: 1612 });
     } else if (targetOnApapaPort) {
-      pts.push({ x: -8, z: 4850 });
+      pts.push({ x: -8, z: 5270 });
     } else if (Math.abs(targetX) > 14) {
       pts.push({ x: targetX > 0 ? 5 : -5, z: targetZ });
     }
@@ -1931,7 +1931,7 @@ export function computeLagosRoutePath(
       pts.push({ x: -8, z: 1612 });
       pts.push({ x: -124, z: 1612 });
     } else if (targetOnApapaPort && !startOnApapaPort) {
-      pts.push({ x: -8, z: 4850 });
+      pts.push({ x: -8, z: 5270 });
     } else if (Math.abs(targetX) > 14 && Math.abs(targetZ - startZ) > 35) {
       pts.push({ x: targetX > 0 ? 5 : -5, z: targetZ });
     }
@@ -2009,10 +2009,10 @@ export function buildLiveTrafficSegments(isNightTrip?: boolean, worldMinutes?: n
     {
       id: 'tr-ojuelegba',
       label: 'Ojuelegba – Surulere – Costain',
-      points: [{ x: 0, z: 4250 }, { x: 0, z: 5080 }],
+      points: [{ x: 0, z: 4250 }, { x: 0, z: 4910 }],
       level: isMorningRush || isEveningRush ? 'HEAVY' : 'MODERATE',
     },
-    { id: 'tr-mile2', label: 'Costain – Mile 2', points: [{ x: 0, z: 5080 }, { x: 0, z: 5380 }], level: 'CLEAR' },
+    { id: 'tr-mile2', label: 'Costain – Mile 2', points: [{ x: 0, z: 4910 }, { x: 0, z: 5380 }], level: 'CLEAR' },
     {
       id: 'tr-tmb-north',
       label: 'Third Mainland (Oworonshoki – Makoko)',

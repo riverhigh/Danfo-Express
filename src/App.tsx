@@ -1073,7 +1073,7 @@ export default function App() {
         addFeedMessage(`🧾 COMMERCIAL RENT: -₦${rentCharged.toLocaleString()} auto-debited for monthly shop/office leases.`);
       }
       arrivingShips.forEach((ship) => {
-        addFeedMessage(`⚓ APAPA PORT ARRIVAL: "${ship.title}" docked at Apapa Wharf (4850m) ready for customs clearing!`);
+        addFeedMessage(`⚓ APAPA PORT ARRIVAL: "${ship.title}" docked at Apapa Wharf (5270m) ready for customs clearing!`);
       });
       arrivingExports.forEach((exp) => {
         addFeedMessage(`🛫 NAHCO EXPORT WIRE READY: "${exp.title}" reached ${exp.targetMarket}! Pull into Nacho Bus Stop (1650m) to collect ₦${exp.payoutNaira.toLocaleString()}.`);
@@ -1600,7 +1600,7 @@ export default function App() {
       addFeedMessage(`🧾 COMMERCIAL RENT: -₦${rentCharged.toLocaleString()} auto-debited for monthly shop/office leases.`);
     }
     arrivingShips.forEach((ship) => {
-      addFeedMessage(`⚓ APAPA PORT ARRIVAL: "${ship.title}" docked at Apapa Wharf (4850m) ready for customs clearing!`);
+      addFeedMessage(`⚓ APAPA PORT ARRIVAL: "${ship.title}" docked at Apapa Wharf (5270m) ready for customs clearing!`);
     });
     (saveData.exportShipments || [])
       .filter((s) => !s.collected && s.arrivalDay === nextDay)
@@ -3786,7 +3786,7 @@ export default function App() {
       }));
       soundEngine.playCoin();
       addFeedMessage(
-        `🚢 SHIPPING ORDERED: ${order.title} arrives at Apapa Port (4850m) on Day ${newOrder.arrivalDay} (or expedite at port)!`
+        `🚢 SHIPPING ORDERED: ${order.title} arrives at Apapa Port (5270m) on Day ${newOrder.arrivalDay} (or expedite at port)!`
       );
       return true;
     },

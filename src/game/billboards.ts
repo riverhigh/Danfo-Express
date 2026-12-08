@@ -141,16 +141,34 @@ const BRIDGE_WATER_BRAND_PRESETS: Array<Omit<BillboardAd, 'id' | 'slot' | 'dista
   { brandName: 'UBA AFRICASH', tagline: 'Africa’s Global Bank • Fast FX & Business Credit', bgColor: '#991b1b', textColor: '#ffffff', accentColor: '#ffffff', showLights: true },
   { brandName: 'INNOSON MOTORS NIGERIA', tagline: 'Pride of African Roads • Tough Pickups & Coaches', bgColor: '#0f172a', textColor: '#ffffff', accentColor: '#22c55e', showLights: true },
   { brandName: 'PALMPAY NIGERIA', tagline: 'Smart Cashback on Airtime, NEPA & Fuel Bills', bgColor: '#4338ca', textColor: '#ffffff', accentColor: '#a78bfa', showLights: true },
-  { brandName: 'GOLDEN PENNY PASTA', tagline: 'Feeding Lagos Hustlers Since Day One', bgColor: '#b45309', textColor: '#ffffff', accentColor: '#fef08a', showLights: true },
+  { brandName: 'GOLDEN PENNY PASTA', tagline: 'Feeding Lagos Hustlers Since Day One', bgColor: '#b45309', textColor: '#fef08a', accentColor: '#fef08a', showLights: true },
   { brandName: 'LAGOS EXPRESS MEDIA', tagline: 'Put Your Brand on Third Mainland • Book in My Ads App!', bgColor: '#09090b', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
+  { brandName: 'FLUTTERWAVE AFRICA', tagline: 'Endless Possibilities • Global Payments for Nigerian Businesses', bgColor: '#0a0e27', textColor: '#ffffff', accentColor: '#f59e0b', showLights: true },
+  { brandName: 'FIRSTBANK NIGERIA', tagline: 'You First Since 1894 • FirstMobile & FastMonie Across Lagos', bgColor: '#002b5c', textColor: '#ffffff', accentColor: '#eab308', showLights: true },
+  { brandName: 'PEPSI NAIJA REFRESH', tagline: 'No Chill Like Naija Chill • Grab Ice-Cold Longthroat', bgColor: '#1d4ed8', textColor: '#ffffff', accentColor: '#ef4444', showLights: true },
+  { brandName: 'GUINNESS FOREIGN EXTRA', tagline: 'Black Shines Brightest • Enjoy Responsibly Off the Wheel', bgColor: '#111827', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
+  { brandName: 'INDOMIE BELLEFULL', tagline: 'No One Does It Better • Fuel Up Before Third Mainland', bgColor: '#b91c1c', textColor: '#ffffff', accentColor: '#fde047', showLights: true },
+  { brandName: 'AIR PEACE AIRLINES', tagline: 'Fly London, Johannesburg & Abuja Direct from MMIA Ikeja', bgColor: '#0f172a', textColor: '#ffffff', accentColor: '#38bdf8', showLights: true },
+  { brandName: 'SPAR NIGERIA HYPERMARKET', tagline: 'Better Choices Every Day • VI, Lekki & Ilupeju Stores', bgColor: '#15803d', textColor: '#ffffff', accentColor: '#ef4444', showLights: true },
+  { brandName: 'FIDELITY BANK PLC', tagline: 'We Are Fidelity • We Keep Our Word on Mainland & Island', bgColor: '#1e3a8a', textColor: '#ffffff', accentColor: '#22c55e', showLights: true },
+  { brandName: 'LAGOS RIDE • LAG-RIDE', tagline: 'Clean AC Sedans • Regulated Fares Across Every LGA', bgColor: '#1d4ed8', textColor: '#ffffff', accentColor: '#fbbf24', showLights: true },
+  { brandName: 'AMSTEL MALTA', tagline: 'Live Life Golden • Zero Alcohol Malt Refreshment', bgColor: '#991b1b', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
+  { brandName: 'BOLT LAGOS EXPRESS', tagline: 'Tap, Ride & Earn • Low Commission Drives for Hustlers', bgColor: '#065f46', textColor: '#ffffff', accentColor: '#34d399', showLights: true },
+  { brandName: 'BOKUAA SUPERMARKETS', tagline: 'Fresh Agege Bread, Gala & Groceries at 8 Lagos Stops!', bgColor: '#1e293b', textColor: '#ffffff', accentColor: '#f59e0b', showLights: true },
+  { brandName: 'YOKOYA BUKKA PALACE', tagline: 'Authentic Firewood Amala, Abula & Pounded Yam Hot Daily', bgColor: '#7c2d12', textColor: '#fef08a', accentColor: '#fbbf24', showLights: true },
+  { brandName: 'ACCESS PENSION & WEALTH', tagline: 'Retire Strong • Grow Your Naira With Automated Yields', bgColor: '#0f766e', textColor: '#ffffff', accentColor: '#a7f3d0', showLights: true },
+  { brandName: 'PURPLE MARYLAND MALL', tagline: 'Luxury Shopping, Genesis Cinema & Ikorodu Rd Dining Hub', bgColor: '#3b0764', textColor: '#ffffff', accentColor: '#c084fc', showLights: true },
+  { brandName: 'DANO FULL CREAM MILK', tagline: 'Go For It • Wholesome Dairy Nutrition Every Morning', bgColor: '#0284c7', textColor: '#ffffff', accentColor: '#fde047', showLights: true },
+  { brandName: 'CHI EXOTIC NECTAR', tagline: 'Pineapple & Coconut Goodness • Ice Cold All Day', bgColor: '#166534', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
+  { brandName: 'LUSAKA TO LEKKI MOTORS', tagline: 'Certified Tokunbo & Brand-New Rides With Warranty', bgColor: '#18181b', textColor: '#ffffff', accentColor: '#38bdf8', showLights: true },
 ];
 
-// 30 tall illuminated billboards mounted on deep water pillars along the left (+X) Lagoon side of 3rd Mainland Bridge
+// 48 giant illuminated billboards mounted on deep water pillars along the left (+X) Lagoon side of 3rd Mainland Bridge
 export const DEFAULT_BRIDGE_WATER_ADS: BillboardAd[] = BRIDGE_WATER_BRAND_PRESETS.map((preset, idx) => ({
   id: `tmb-water-${idx + 1}`,
   slot: 'BRIDGE_WATER',
   ...preset,
-  distanceMarkerMeters: Math.round(2235 + idx * 109.5), // z = 2235m to z = 5410m
+  distanceMarkerMeters: Math.round(2210 + idx * 69.5), // z = 2210m to z = 5476m
 }));
 
 export const DEFAULT_BRT_ADS: BillboardAd[] = [
@@ -234,7 +252,7 @@ export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
     bgColor: '#111317',
     textColor: '#ffffff',
     accentColor: '#a855f7',
-    distanceMarkerMeters: 2730,
+    distanceMarkerMeters: 2708,
     showLights: true,
     durationDays: AD_CAMPAIGN_DURATION_DAYS,
     startDay: 1,
@@ -248,7 +266,7 @@ export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
     bgColor: '#14532d',
     textColor: '#ffffff',
     accentColor: '#facc15',
-    distanceMarkerMeters: 2730,
+    distanceMarkerMeters: 2708,
     showLights: true,
     durationDays: AD_CAMPAIGN_DURATION_DAYS,
     startDay: 1,
@@ -262,7 +280,7 @@ export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
     bgColor: '#4c1d95',
     textColor: '#ffffff',
     accentColor: '#f472b6',
-    distanceMarkerMeters: 2730,
+    distanceMarkerMeters: 2708,
     showLights: true,
     durationDays: AD_CAMPAIGN_DURATION_DAYS,
     startDay: 1,
@@ -276,7 +294,7 @@ export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
     bgColor: '#0f172a',
     textColor: '#ffffff',
     accentColor: '#38bdf8',
-    distanceMarkerMeters: 2730,
+    distanceMarkerMeters: 2708,
     showLights: true,
     durationDays: AD_CAMPAIGN_DURATION_DAYS,
     startDay: 1,
@@ -533,22 +551,36 @@ export function subscribeBillboardCacheReady(listener: () => void): () => void {
 
 function readAdsList(storageKey: string, defaults: BillboardAd[], currentDay: number = 1): BillboardAd[] {
   purgeLegacyAdsDb();
+  const mergeMissingBridgeDefaults = (list: BillboardAd[]): BillboardAd[] => {
+    if (storageKey !== BRIDGE_WATER_BILLBOARD_STORAGE_KEY) return list;
+    const defaultById = new Map(defaults.map((d) => [d.id, d]));
+    const updated = list.map((ad) => {
+      const def = defaultById.get(ad.id);
+      return def ? { ...ad, distanceMarkerMeters: def.distanceMarkerMeters } : ad;
+    });
+    const existingIds = new Set(updated.map((a) => a.id));
+    for (const def of defaults) {
+      if (!existingIds.has(def.id)) {
+        updated.push(def);
+      }
+    }
+    return updated;
+  };
   const cached = latestSavedAdsByKey.get(storageKey);
   if (cached && cached.length > 0) {
-    return cached.map((ad) => normalizeAdLifecycle(ad, currentDay));
+    return mergeMissingBridgeDefaults(cached).map((ad) => normalizeAdLifecycle(ad, currentDay));
   }
   try {
     const raw = localStorage.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((ad: BillboardAd) => {
-          const clean =
-            ad && typeof ad.imageUrl === 'string' && isNonPersistentImageRef(ad.imageUrl)
-              ? { ...ad, imageUrl: undefined }
-              : ad;
-          return normalizeAdLifecycle(clean, currentDay);
-        });
+        const cleanedList = parsed.map((ad: BillboardAd) =>
+          ad && typeof ad.imageUrl === 'string' && isNonPersistentImageRef(ad.imageUrl)
+            ? { ...ad, imageUrl: undefined }
+            : ad
+        );
+        return mergeMissingBridgeDefaults(cleanedList).map((ad) => normalizeAdLifecycle(ad, currentDay));
       }
     }
   } catch {

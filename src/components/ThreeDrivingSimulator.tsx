@@ -1188,6 +1188,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [isGasModalOpen, setIsGasModalOpen] = useState<boolean>(false);
   const [isMechanicModalOpen, setIsMechanicModalOpen] = useState<boolean>(false);
   const [isPoliceModalOpen, setIsPoliceModalOpen] = useState<boolean>(false);
+  const isPoliceModalOpenRef = useRef<boolean>(false);
+  useEffect(() => {
+    isPoliceModalOpenRef.current = isPoliceModalOpen;
+  }, [isPoliceModalOpen]);
   const [selectedShopModal, setSelectedShopModal] = useState<RoadsideShop | null>(null);
   const [activeTrainStation, setActiveTrainStation] = useState<{
     id: string;
@@ -4475,6 +4479,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const sim = simRef.current;
       const inp = inputsRef.current;
       const currentGameState = gameStateRef.current;
+      const isStoryDriveActive = Boolean(currentGameState.tutorialSafehouse?.active);
+      const isKekeVehicle = currentGameState.bus.id === 'KEKE_NAPEP';
       const liveWeather = getLagosWeather(currentGameState.dayNumber || 1, worldMinutesRef.current);
       if (
         liveWeather.isRaining !== weatherStateRef.current.isRaining ||
@@ -5347,7 +5353,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setParkedCivilRegistry(null);
       }
 
-      // 3B-6. Apapa Port Terminal Detection (z = 4850m, Left -X)
+      // 3B-6. Apapa Port Terminal Detection (z = 5270m, Left -X past Mile 2)
       const portZone = engineRef.current ? engineRef.current.getIntersectingApapaPort() : null;
       if (portZone && !sim.isSteppedDown && sim.speed < 10) {
         if (!parkedApapaPortRef.current || parkedApapaPortRef.current.id !== portZone.id) {
@@ -5623,9 +5629,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       // 5A-0. DIRECT DESTINATION BUS-STOP ALIGHTING CHECK (Disabled in Story Mode)
       // Runs independently of nearJunc/boardingTimer/cleared state so passengers ALWAYS drop off cleanly at their stop!
-      const isKekeVehicle = currentGameState.bus.id === 'KEKE_NAPEP';
-      const isStoryDriveActive = Boolean(currentGameState.tutorialSafehouse?.active);
-      if (!isStoryDriveActive && !sim.finished && (currentGameState.bus.passengers || []).length > 0) {
+      const isImpoundedNow = isPoliceModalOpenRef.current || impoundFineDueRef.current > 0;
+      if (!isStoryDriveActive && !sim.finished && !isImpoundedNow && (currentGameState.bus.passengers || []).length > 0) {
         const matchedDrops: Array<{ p: Passenger; stop: JunctionStop }> = [];
         let sawTooFastDropStop: string | null = null;
         for (const p of currentGameState.bus.passengers || []) {
@@ -6032,7 +6037,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     ? p.destinationUid === activeJ.uid
                     : p.destination === activeJ.destinationTag);
 
-                if (isDropOffHere && (sim.speed < 15 || sim.isSteppedDown)) {
+                if (isDropOffHere && !isImpoundedNow && (sim.speed < 15 || sim.isSteppedDown)) {
                   alightedProcessedIdsRef.current.add(p.id);
                   alightedIdsHere.add(p.id);
                   alightedCount++;
@@ -6521,7 +6526,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
 
       // 5A-3. PASSENGER BUS-STOP DELAY -> ANGST & PIDGIN CURSING (Onboard + Waiting Commuters)
-      if (!isStoryDriveActive && !sim.finished) {
+      if (!isStoryDriveActive && !sim.finished && !isImpoundedNow) {
         const onboardList = currentGameState.bus.passengers || [];
         const tlAhead = engineRef.current?.getStreetNavigationTelemetry()?.trafficLightAhead;
         const waitingAtTrafficLight = Boolean(
@@ -7119,6 +7124,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               impoundFineDueRef.current = bail;
               setImpoundFineDue(bail);
               setImpoundReason(`CAUGHT BY LASTMA: RED LIGHT OFFENSE AT ${jName.toUpperCase()}`);
+              isPoliceModalOpenRef.current = true;
               setIsPoliceModalOpen(true);
               addFeedMessage(
                 `🚔 VEHICLE TOWED TO ZONE 2 IMPOUND: Caught after running red light at ${jName}! Pay ₦${bail.toLocaleString()} bail to release.`
@@ -12678,7 +12684,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       <ErrorBoundary fallbackTitle="LASTMA desk hiccup" onRecover={() => setIsPoliceModalOpen(false)}>
         <PoliceLastmaModal
           isOpen={isPoliceModalOpen}
-          onClose={() => setIsPoliceModalOpen(false)}
+          onClose={() => {
+            isPoliceModalOpenRef.current = false;
+            setIsPoliceModalOpen(false);
+          }}
           walletNaira={gameState.walletNaira}
           bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
           impoundFineDue={impoundFineDue}
@@ -12719,6 +12728,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             impoundFineDueRef.current = 0;
             setImpoundFineDue(0);
             setImpoundReason('');
+            isPoliceModalOpenRef.current = false;
             setIsPoliceModalOpen(false);
             addFeedMessage(`✅ IMPOUND RELEASED: Paid ₦${amount.toLocaleString()} bail to LASTMA! You may now drive your vehicle.`);
             useDanfoStore.getState().pushTundaPost(
@@ -12782,6 +12792,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               setImpoundFineDue(res.fineNaira);
               setImpoundReason('OBSTRUCTION & ILLEGAL CURB PARKING');
               addFeedMessage('🚨 LASTMA HEAVY TOW TRUCK DISPATCHED: Your vehicle was towed to Zone 2 Impound Yard! Pay bail to release.');
+              isPoliceModalOpenRef.current = true;
               setIsPoliceModalOpen(true);
               useDanfoStore.getState().pushTundaPost(
                 {
