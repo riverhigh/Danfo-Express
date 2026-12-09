@@ -362,10 +362,10 @@ export const LAGOS_HOTELS: HotelDefinition[] = [
   {
     id: 'hotel-vi-lagoon',
     name: 'Victoria Island Lagoon Suites',
-    district: 'Adeola Odeku, Victoria Island',
+    district: 'Ikate Waterfront, Lekki',
     corridor: 'ISLAND',
     x: 126.5,
-    z: 5980,
+    z: 8355,
     floors: 5,
     hasRooftopPool: true,
     nightlyRateNaira: 145_000,

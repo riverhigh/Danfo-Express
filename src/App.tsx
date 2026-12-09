@@ -5829,14 +5829,14 @@ export default function App() {
                 <div className="flex flex-wrap items-center gap-2">
                   {(
                     [
-                      { id: 'ALL', label: `All 5 Hubs (${WORK_SPAWN_BUS_STOPS.length})` },
+                      { id: 'ALL', label: `All ${WORK_SPAWN_BUS_STOPS.length} Hubs (${WORK_SPAWN_BUS_STOPS.length})` },
                       {
                         id: 'MAINLAND',
                         label: `Mainland (${WORK_SPAWN_BUS_STOPS.filter((s) => s.corridor === 'MAINLAND').length}/3)`,
                       },
                       {
                         id: 'ISLAND',
-                        label: `Island incl. CMS (${WORK_SPAWN_BUS_STOPS.filter((s) => s.corridor === 'ISLAND').length}/2)`,
+                        label: `Island incl. CMS & Epe (${WORK_SPAWN_BUS_STOPS.filter((s) => s.corridor === 'ISLAND').length}/3)`,
                       },
                     ] as const
                   ).map((tab) => (
@@ -6441,17 +6441,17 @@ export default function App() {
                   </div>
                 )}
 
-                {/* 5-Bus-Stop Work Spawn Selector (Locked to 1 Terminal for Keke / unlocks 5 hubs once Bus is owned & selected) */}
+                {/* 6-Bus-Stop Work Spawn Selector (Locked to 1 Terminal for Keke / unlocks 6 hubs once Bus is owned & selected) */}
                 {saveData.tutorialDriveCompleted && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs font-mono text-stone-300 font-bold uppercase tracking-wider flex items-center gap-1.5">
                         <MapPin className="w-3.5 h-3.5 text-emerald-400" />
                         {canChooseMultiSpawn
-                          ? 'Choose Work Spawn Bus Stop (5 Hubs: Mainland & Island):'
+                          ? 'Choose Work Spawn Bus Stop (6 Hubs: Mainland, Island & Epe):'
                           : isUsingKekeNow
-                          ? 'Spawn Location (Keke Limited to 1 Hub — Switch to a Bus to Unlock 5 Hubs):'
-                          : 'Spawn Location (Own a Danfo Bus to Unlock All 5 Hubs):'}
+                          ? 'Spawn Location (Keke Limited to 1 Hub — Switch to a Bus to Unlock 6 Hubs):'
+                          : 'Spawn Location (Own a Danfo Bus to Unlock All 6 Hubs):'}
                       </span>
                       <span className="text-[11px] font-mono text-amber-300 font-bold">
                         {canChooseMultiSpawn

@@ -1555,7 +1555,7 @@ export class ThreeDrivingEngine {
           Math.abs(z - 3980) <= 34 ||
           Math.abs(z - 4910) <= 34)) ||
       (x >= 13.0 && (Math.abs(z - 520) <= 34 || Math.abs(z - 1750) <= 34)) ||
-      (x >= 109.5 && x <= 125.0 && (Math.abs(z - 6220) <= 34 || Math.abs(z - 8260) <= 34)) ||
+      (x >= 109.5 && x <= 125.0 && (Math.abs(z - 8920) <= 34 || Math.abs(z - 8260) <= 34)) ||
       (x >= 50.5 &&
         x <= 66.5 &&
         (Math.abs(z - 6680) <= 34 ||
@@ -1848,6 +1848,13 @@ export class ThreeDrivingEngine {
       }
       // Club Muilox VIP Valet Car Park & Terrace (Lekki Toll Gate z = 7435, +X East)
       if (x >= 109.5 && x <= 141.5 && Math.abs(z - MUILOX_CLUB_LOCATION.z) <= 24) {
+        return 0.03;
+      }
+      // Civic Centre Dark-Green Tower Car Park (z = 5892..5938, x = 40..66) & Twin Towers Sky Dining Car Park (z = 6062..6118, x = 34..66)
+      if (x >= 40.0 && x < 66.5 && z >= 5892 && z <= 5938) {
+        return 0.03;
+      }
+      if (x >= 34.0 && x < 66.5 && z >= 6062 && z <= 6118) {
         return 0.03;
       }
       // Island West Dealership Showrooms & Car Parks (Eko Exotic 5850m & Volt Electric 6500m)
@@ -2680,13 +2687,15 @@ export class ThreeDrivingEngine {
       const nearLufasoPark = Math.abs(z - LUFASO_PARK_LANDMARK.parkZ) <= 42;
       const nearBangoteRefinery = z >= 11212 && z <= 11308;
       const nearAjahJetty = z >= 9368 && z <= 9416;
-      const nearEastIslandGas = Math.abs(z - 6220) <= 36 || Math.abs(z - 8260) <= 36;
+      const nearEastIslandGas = Math.abs(z - 8920) <= 36 || Math.abs(z - 8260) <= 36;
       const nearWestIslandGas =
         Math.abs(z - 6680) <= 36 ||
         Math.abs(z - 7580) <= 36 ||
         Math.abs(z - 9080) <= 36 ||
         Math.abs(z - 9295) <= 36;
       const nearChevronBusinessHub = z >= 8975 && z <= 9042;
+      const nearCivicCentrePark = z >= 5892 && z <= 5938;
+      const nearTwinTowersPark = z >= 6062 && z <= 6118;
       const nearWestIslandMech = Math.abs(z - 6960) <= 25;
       const nearEastIslandMech = Math.abs(z - 8760) <= 25;
       const nearWestIslandDealership = Math.abs(z - 5850) <= 18 || Math.abs(z - 6500) <= 18;
@@ -2728,6 +2737,10 @@ export class ThreeDrivingEngine {
           minX = Math.min(minX, 120.8);
         } else if (atViAdeolaDistrict) {
           minX = Math.min(minX, -11.0);
+        } else if (nearTwinTowersPark) {
+          minX = Math.min(minX, 36.5);
+        } else if (nearCivicCentrePark) {
+          minX = Math.min(minX, 42.5);
         } else if (nearWestIslandMech) {
           minX = Math.min(minX, 43.5);
         } else if (nearWestIslandGarage) {
@@ -3172,6 +3185,8 @@ export class ThreeDrivingEngine {
             Math.abs(newZ - 7580) <= 34 ||
             Math.abs(newZ - 9080) <= 34 ||
             Math.abs(newZ - 9295) <= 34;
+          const atCivicCentrePark = newZ >= 5892 && newZ <= 5938;
+          const atTwinTowersPark = newZ >= 6062 && newZ <= 6118;
           const atChevronHub = newZ >= 8975 && newZ <= 9042;
           const atShopriteOrAccess = newZ >= 7622 && newZ <= 7798;
           const atWestIslandMech = Math.abs(newZ - 6960) <= 24;
@@ -3192,6 +3207,10 @@ export class ThreeDrivingEngine {
               ? 120.8
               : atViAdeolaMouth
               ? 16.0
+              : atTwinTowersPark
+              ? 36.5
+              : atCivicCentrePark
+              ? 42.5
               : atWestIslandMech
               ? 43.5
               : atWestIslandGarage
@@ -3223,6 +3242,10 @@ export class ThreeDrivingEngine {
             isHardHit = false;
             collisionMsg = onMarinaEastLane
               ? '🌊 Marina / TBS / Boulevard curb!'
+              : atTwinTowersPark
+              ? '🍽️ Twin Towers Sky Dining car park curb!'
+              : atCivicCentrePark
+              ? '🏛️ Civic Centre car park curb!'
               : atChevronHub
               ? '💼 Chevron Business Hub Plaza curb!'
               : atWestIslandEyeGym
@@ -3239,6 +3262,19 @@ export class ThreeDrivingEngine {
               ? '🌉 Ajah–Epe Overpass Bridge parapet wall!'
               : '🌉 Third Mainland Bridge outer Service Lane parapet!';
           }
+          // Twin Towers & Club Muilox car park entrance gate pillars (wide central mouth open, side pillars solid)
+          if (atTwinTowersPark && newX >= 60.8 && newX <= 64.2 && (newZ <= 6076.8 || newZ >= 6103.2)) {
+            newX = this.lastBusPosX >= 62.5 ? 64.3 : 60.7;
+            collided = true;
+            isHardHit = false;
+            collisionMsg = '🍽️ Twin Towers entrance gate pillar — drive through the open center gate!';
+          }
+          if (Math.abs(newZ - MUILOX_CLUB_LOCATION.z) <= 21 && newX >= 110.2 && newX <= 113.0 && (newZ <= MUILOX_CLUB_LOCATION.z - 9.2 || newZ >= MUILOX_CLUB_LOCATION.z + 9.2)) {
+            newX = this.lastBusPosX <= 111.6 ? 110.1 : 113.1;
+            collided = true;
+            isHardHit = false;
+            collisionMsg = '🪩 Club Muilox VIP entrance gate pillar — use the open center valet entry!';
+          }
           const atIslandShopOrBank =
             Math.abs(newZ - 6420) <= 24 ||
             DEFAULT_ROADSIDE_SHOPS.some((s) => s.distanceMarkerMeters > 5400 && Math.abs(newZ - s.distanceMarkerMeters) <= 14.5);
@@ -3247,7 +3283,7 @@ export class ThreeDrivingEngine {
           const atLufasoParkApron = newZ >= 10408 && newZ <= 10492;
           const atBangoteRefineryApron = newZ >= 11212 && newZ <= 11308;
           const atAjahJetty = newZ >= 9368 && newZ <= 9416;
-          const atEastIslandGas = Math.abs(newZ - 6220) <= 34 || Math.abs(newZ - 8260) <= 34;
+          const atEastIslandGas = Math.abs(newZ - 8920) <= 34 || Math.abs(newZ - 8260) <= 34;
           const atEastIslandMech = Math.abs(newZ - 8760) <= 24;
           const atEastIslandGarage = Math.abs(newZ - 6565) <= 13;
           const atEastIslandEyeGym = EYE_FITNESS_GYMS.some(
@@ -6157,15 +6193,35 @@ export class ThreeDrivingEngine {
       });
 
       // 6. Complete Neighborhood Buildings, Outer Perimeter Skyline & Courtyard Compound Blocks
-      const minBlockX = d.side === 'RIGHT' ? -(d.outerAbsX + 18) : 20;
-      const maxBlockX = d.side === 'RIGHT' ? -20 : d.outerAbsX + 18;
+      const rc = d.roadCenterX ?? 0;
+      const eh = d.expressHalfW ?? 13;
+      const minBlockX = d.side === 'RIGHT' ? rc - (d.outerAbsX + 18) : rc + eh + 8;
+      const maxBlockX = d.side === 'RIGHT' ? rc - (eh + 8) : rc + d.outerAbsX + 18;
       for (let bx = minBlockX; bx <= maxBlockX; bx += 14) {
-        if (Math.abs(bx) < 19.5) continue;
+        if (Math.abs(bx - rc) < eh + 6.0) continue;
         for (let bz = d.minZ - 8; bz <= d.maxZ + 8; bz += 14) {
           const overlapsStreet = d.rects.some((r) => isPointInsideRect(bx, bz, r, -5.0));
           if (overlapsStreet) continue;
           // Never spawn district buildings inside Purple Maryland Mall, NNPC Anthony, or Maryland Tunnel
-          if (bx > -52 && bz >= 2615 && bz <= 2935) continue;
+          if (rc === 0 && bx > -52 && bz >= 2615 && bz <= 2935) continue;
+          // Never spawn Island small-street blocks on Island Expressway or inside Island landmarks/beaches/gas/garages
+          if (rc === 88) {
+            if (bx >= 64.0 && bx <= 112.0) continue;
+            if (bx >= 30 && bx <= 66 && (Math.abs(bz - 6680) <= 38 || Math.abs(bz - 6820) <= 28 || Math.abs(bz - 6960) <= 28)) continue;
+            if (
+              bx >= 110 &&
+              bx <= 156 &&
+              (Math.abs(bz - 6565) <= 20 ||
+                Math.abs(bz - 6610) <= 28 ||
+                Math.abs(bz - 6725) <= 26 ||
+                Math.abs(bz - 6780) <= 24 ||
+                Math.abs(bz - 6845) <= 20 ||
+                Math.abs(bz - 7020) <= 34)
+            ) {
+              continue;
+            }
+            if (bx >= 110 && ISLAND_BEACHES.some((b) => bz >= b.zStart - 16 && bz <= b.zEnd + 16)) continue;
+          }
           const overlapsShop = districtSpots.some((sp) => Math.hypot(bx - sp.x, bz - sp.z) < 8.0);
           if (overlapsShop) continue;
           const overlapsHouse = PLAYER_HOUSE_LOCATIONS.some(
@@ -6175,7 +6231,7 @@ export class ThreeDrivingEngine {
 
           const seed = Math.abs(Math.round(bx * 17 + bz * 31));
           const mat = facadeMaterials[seed % facadeMaterials.length];
-          const isOuterRing = Math.abs(bx) > d.outerAbsX - 2 || bz < d.minZ || bz > d.maxZ;
+          const isOuterRing = Math.abs(bx - rc) > d.outerAbsX - 2 || bz < d.minZ || bz > d.maxZ;
           const bh = isOuterRing ? 14 + (seed % 14) : 8 + (seed % 11);
           const bldg = new THREE.Mesh(new THREE.BoxGeometry(8.8, bh, 9.6), mat);
           bldg.position.set(bx, bh / 2, bz);
@@ -7566,9 +7622,17 @@ export class ThreeDrivingEngine {
     // Victoria Island Boulevard West/Center Lanes (z = 5818..5975, x = 66..120 — abuts Marina East 120..166 cleanly)
     const viGround = new THREE.Mesh(new THREE.BoxGeometry(54, 0.6, 157), roadMat);
     viGround.position.set(93, -0.27, 5896.5);
-    const viWestCurb = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.78, 157), concreteMat);
-    viWestCurb.position.set(65.6, 0.36, 5896.5);
-    tmb.add(viGround, viWestCurb);
+    tmb.add(viGround);
+    [
+      { zStart: 5818, zEnd: 5832 },
+      { zStart: 5868, zEnd: 5892 },
+      { zStart: 5938, zEnd: 5975 },
+    ].forEach((cSeg) => {
+      const len = cSeg.zEnd - cSeg.zStart;
+      const viWestCurb = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.78, len), concreteMat);
+      viWestCurb.position.set(65.6, 0.36, (cSeg.zStart + cSeg.zEnd) * 0.5);
+      tmb.add(viWestCurb);
+    });
 
     // Ahmadu Bello / Onikan Signalized Cross-Boulevard joining Victoria Island Expressway to Marina East (z = 6138..6172, x = 102..166)
     const ahmaduCrossDeck = new THREE.Mesh(new THREE.BoxGeometry(64, 0.6, 34), roadMat);
@@ -8262,7 +8326,7 @@ export class ThreeDrivingEngine {
     // Iconic VI, Lekki & Chevron Commercial Towers flanking East Side of Island Expressway
     const viLekkiBuildings = [
       { z: 6520, x: 128, w: 22, h: 38, d: 36, name: 'ADEOLA ODEKU TOWER • VI', accent: '#1d4ed8' },
-      { z: 6820, x: 130, w: 24, h: 42, d: 38, name: 'EKO ATLANTIC • BAR BEACH', accent: '#0284c7' },
+      { z: 6725, x: 128, w: 20, h: 42, d: 34, name: 'EKO ATLANTIC • BAR BEACH', accent: '#0284c7' },
       { z: 7020, x: 132, w: 26, h: 28, d: 44, name: 'LANDMARK CENTRE • ONIRU', accent: '#047857' },
       { z: 7565, x: 130, w: 22, h: 26, d: 38, name: 'ADMIRALTY WAY • LEKKI PH 1', accent: '#b45309' },
       { z: 8060, x: 130, w: 24, h: 24, d: 44, name: 'SPAR / CHISCO PLAZA • LEKKI', accent: '#dc2626' },
@@ -8376,82 +8440,191 @@ export class ThreeDrivingEngine {
     }
 
     // 🏙️ Real Lagos Island Landmark Complexes along the West & Waterfront Corridor (Civic Centre, Twin Towers, Oriental, Palms, etc.)
-    const glassBlueMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.16, metalness: 0.65 });
-    const whiteStoneMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.42 });
     const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.72 });
 
-    // 1. Radisson Blu Anchorage Waterfront (z = 5840, x = 47)
+    // 1. Radisson Blu Anchorage Waterfront (z = 6005, x = 44 — cleanly between Civic Centre 5915 & Twin Towers 6090)
     const radissonTex = createBuildingFacadeTexture('RADISSON BLU ANCHORAGE • VI', '#0284c7');
     const radissonEmTex = createBuildingNightEmissiveTexture('RADISSON BLU ANCHORAGE • VI', '#0284c7');
     const radissonBldg = new THREE.Mesh(
-      new THREE.BoxGeometry(20, 26, 36),
+      new THREE.BoxGeometry(18, 26, 34),
       this.registerNightBuildingMat(
         new THREE.MeshStandardMaterial({ map: radissonTex, emissive: 0xffffff, emissiveMap: radissonEmTex, roughness: 0.4 }),
         0.08,
         1.3
       )
     );
-    radissonBldg.position.set(47, 13, 5840);
+    radissonBldg.position.set(44, 13, 6005);
     tmb.add(radissonBldg);
 
-    // 2. Civic Centre Dome & Civic Towers (z = 5915, x = 47..50)
-    const civicTowerTex = createBuildingFacadeTexture('CIVIC TOWERS & CIVIC CENTRE • VI', '#0369a1');
-    const civicTowerEmTex = createBuildingNightEmissiveTexture('CIVIC TOWERS & CIVIC CENTRE • VI', '#0369a1');
-    const civicTower = new THREE.Mesh(
-      new THREE.BoxGeometry(18, 38, 22),
-      this.registerNightBuildingMat(
-        new THREE.MeshStandardMaterial({ map: civicTowerTex, emissive: 0xffffff, emissiveMap: civicTowerEmTex, roughness: 0.35 }),
+    // 2. Civic Centre — Dark Green Glass Skyscraper with Pointed Top Antenna + Pushed Back Behind Drive-In Car Park (z = 5915)
+    {
+      const civicGroup = new THREE.Group();
+      const darkGreenGlassMat = this.registerNightBuildingMat(
+        new THREE.MeshStandardMaterial({
+          map: createBuildingFacadeTexture('CIVIC CENTRE • VI', '#064e3b'),
+          emissive: 0xffffff,
+          emissiveMap: createBuildingNightEmissiveTexture('CIVIC CENTRE • VI', '#047857'),
+          color: 0x065f46,
+          roughness: 0.14,
+          metalness: 0.72,
+        }),
         0.08,
-        1.3
-      )
-    );
-    civicTower.position.set(47, 19, 5905);
-    const civicHallBase = new THREE.Mesh(new THREE.CylinderGeometry(12, 13, 8, 20), whiteStoneMat);
-    civicHallBase.position.set(50, 4, 5930);
-    const civicDome = new THREE.Mesh(
-      new THREE.SphereGeometry(10.5, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
-      glassBlueMat
-    );
-    civicDome.position.set(50, 8, 5930);
-    const civicSign = new THREE.Mesh(
-      new THREE.BoxGeometry(0.4, 2.6, 22),
-      new THREE.MeshStandardMaterial({
-        map: createSignboardTexture('🏛️ CIVIC CENTRE & TOWERS', 'OZUMBA MBADIWE • VICTORIA ISLAND', '#0369a1'),
-      })
-    );
-    civicSign.position.set(61.5, 6.5, 5918);
-    tmb.add(civicTower, civicHallBase, civicDome, civicSign);
+        1.25
+      );
+      const emeraldCurtainMat = new THREE.MeshStandardMaterial({
+        color: 0x064e3b,
+        roughness: 0.12,
+        metalness: 0.8,
+      });
+      const silverMullionMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.85 });
+      const carParkPadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88 });
+      const wheelStopMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75 });
 
-    // 3. Victoria Island Twin Towers with Elevated Skybridge (z = 6090, x = 46)
-    const twinTex = createBuildingFacadeTexture('VICTORIA ISLAND TWIN TOWERS', '#1d4ed8');
-    const twinEmTex = createBuildingNightEmissiveTexture('VICTORIA ISLAND TWIN TOWERS', '#1d4ed8');
-    const twinMat = this.registerNightBuildingMat(
-      new THREE.MeshStandardMaterial({
-        map: twinTex,
-        emissive: 0xffffff,
-        emissiveMap: twinEmTex,
-        roughness: 0.28,
-        metalness: 0.35,
-      }),
-      0.08,
-      1.32
-    );
-    const twinSouth = new THREE.Mesh(new THREE.BoxGeometry(18, 48, 16), twinMat);
-    twinSouth.position.set(46, 24, 6076);
-    const twinNorth = new THREE.Mesh(new THREE.BoxGeometry(18, 48, 16), twinMat);
-    twinNorth.position.set(46, 24, 6104);
-    const twinBridge = new THREE.Mesh(new THREE.BoxGeometry(12, 4.5, 14), glassBlueMat);
-    twinBridge.position.set(46, 30, 6090);
-    const twinSpireS = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 9, 8), goldTrimMat);
-    twinSpireS.position.set(46, 52.5, 6076);
-    const twinSpireN = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 9, 8), goldTrimMat);
-    twinSpireN.position.set(46, 52.5, 6104);
-    tmb.add(twinSouth, twinNorth, twinBridge, twinSpireS, twinSpireN);
+      const civicFoundation = new THREE.Mesh(new THREE.BoxGeometry(56, 4.5, 52), islandLandMat);
+      civicFoundation.position.set(39, -2.28, 5915);
+      const civicCarPark = new THREE.Mesh(new THREE.BoxGeometry(25.5, 0.12, 46), carParkPadMat);
+      civicCarPark.position.set(53.25, -0.02, 5915);
+      civicGroup.add(civicFoundation, civicCarPark);
+
+      [-17, -10, -3, 4, 11, 18].forEach((cz) => {
+        const bayStripe = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 0.18), whiteLineMat);
+        bayStripe.rotation.x = -Math.PI / 2;
+        bayStripe.position.set(49.0, 0.05, 5915 + cz);
+        const wheelStop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 2.2), wheelStopMat);
+        wheelStop.position.set(46.0, 0.1, 5915 + cz);
+        civicGroup.add(bayStripe, wheelStop);
+      });
+
+      const civicMainTower = new THREE.Mesh(new THREE.BoxGeometry(18, 48, 30), darkGreenGlassMat);
+      civicMainTower.position.set(27, 24, 5915);
+      const civicUpperSetback = new THREE.Mesh(new THREE.BoxGeometry(13, 12, 22), emeraldCurtainMat);
+      civicUpperSetback.position.set(27, 54, 5915);
+      const civicCrownCap = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 12), emeraldCurtainMat);
+      civicCrownCap.position.set(27, 62.5, 5915);
+      const civicAtrium = new THREE.Mesh(new THREE.BoxGeometry(6, 7.5, 22), emeraldCurtainMat);
+      civicAtrium.position.set(38.5, 3.75, 5915);
+      const civicSpireBase = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.8, 3.5, 8), silverMullionMat);
+      civicSpireBase.position.set(27, 66.75, 5915);
+      const civicPointedAntenna = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.65, 22, 10), silverMullionMat);
+      civicPointedAntenna.position.set(27, 79.5, 5915);
+      const civicBeacon = new THREE.Mesh(
+        new THREE.SphereGeometry(0.55, 10, 10),
+        new THREE.MeshBasicMaterial({ color: 0xef4444 })
+      );
+      civicBeacon.position.set(27, 90.8, 5915);
+
+      const civicSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 2.6, 20),
+        new THREE.MeshStandardMaterial({
+          map: createSignboardTexture('🏛️ CIVIC CENTRE • GREEN TOWER', 'OZUMBA MBADIWE • DRIVE-IN CAR PARK', '#065f46'),
+        })
+      );
+      civicSign.position.set(39.8, 6.4, 5915);
+      civicGroup.add(civicMainTower, civicUpperSetback, civicCrownCap, civicAtrium, civicSpireBase, civicPointedAntenna, civicBeacon, civicSign);
+      tmb.add(civicGroup);
+    }
+
+    // 3. Twin Towers — High-End Restaurant Skyscraper, Pushed Back with Drive-In Car Park & Entrance Gate (z = 6090)
+    {
+      const twinGroup = new THREE.Group();
+      const restaurantTex = createBuildingFacadeTexture('TWIN TOWERS • SKY DINING & GRILL', '#78350f');
+      const restaurantEmTex = createBuildingNightEmissiveTexture('TWIN TOWERS • SKY DINING & GRILL', '#f59e0b');
+      const twinMat = this.registerNightBuildingMat(
+        new THREE.MeshStandardMaterial({
+          map: restaurantTex,
+          emissive: 0xffffff,
+          emissiveMap: restaurantEmTex,
+          roughness: 0.24,
+          metalness: 0.45,
+        }),
+        0.1,
+        1.35
+      );
+      const bronzeGlassMat = new THREE.MeshStandardMaterial({
+        color: 0x451a03,
+        emissive: 0xd97706,
+        emissiveIntensity: this.isNightMode ? 0.42 : 0.14,
+        roughness: 0.16,
+        metalness: 0.65,
+      });
+      const gateStoneMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.5, metalness: 0.25 });
+      const carParkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88 });
+      const wheelStopMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.6 });
+
+      const twinFoundation = new THREE.Mesh(new THREE.BoxGeometry(64, 4.5, 62), islandLandMat);
+      twinFoundation.position.set(35, -2.28, 6090);
+      const twinCarPark = new THREE.Mesh(new THREE.BoxGeometry(31.5, 0.12, 56), carParkMat);
+      twinCarPark.position.set(50.25, -0.02, 6090);
+      twinGroup.add(twinFoundation, twinCarPark);
+
+      [-21, -14, -7, 0, 7, 14, 21].forEach((tz) => {
+        const bayLine = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 0.18), yellowLineMat);
+        bayLine.rotation.x = -Math.PI / 2;
+        bayLine.position.set(44.5, 0.05, 6090 + tz);
+        const stop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 2.2), wheelStopMat);
+        stop.position.set(41.2, 0.1, 6090 + tz);
+        twinGroup.add(bayLine, stop);
+      });
+
+      const twinSouth = new THREE.Mesh(new THREE.BoxGeometry(16, 46, 16), twinMat);
+      twinSouth.position.set(25, 23, 6076);
+      const twinNorth = new THREE.Mesh(new THREE.BoxGeometry(16, 46, 16), twinMat);
+      twinNorth.position.set(25, 23, 6104);
+      const twinDiningPodium = new THREE.Mesh(new THREE.BoxGeometry(8, 7.5, 44), bronzeGlassMat);
+      twinDiningPodium.position.set(35.5, 3.75, 6090);
+      const twinSkyRestaurantBridge = new THREE.Mesh(new THREE.BoxGeometry(14, 5.5, 16), bronzeGlassMat);
+      twinSkyRestaurantBridge.position.set(25, 31, 6090);
+      const twinRoofDeckS = new THREE.Mesh(new THREE.BoxGeometry(14, 1.4, 14), goldTrimMat);
+      twinRoofDeckS.position.set(25, 46.7, 6076);
+      const twinRoofDeckN = new THREE.Mesh(new THREE.BoxGeometry(14, 1.4, 14), goldTrimMat);
+      twinRoofDeckN.position.set(25, 46.7, 6104);
+      const twinSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 2.6, 28),
+        new THREE.MeshStandardMaterial({
+          map: createSignboardTexture('🍽️ TWIN TOWERS • SKY DINING', 'LUXURY FINE-DINING RESTAURANT & ROOFTOP LOUNGE', '#78350f'),
+        })
+      );
+      twinSign.position.set(38.0, 9.2, 6090);
+      twinGroup.add(twinSouth, twinNorth, twinDiningPodium, twinSkyRestaurantBridge, twinRoofDeckS, twinRoofDeckN, twinSign);
+
+      // Entrance Gate along Twin Towers Car Park Frontage (x = 62.5, wide open 26m center mouth 6077..6103)
+      const gateHouse = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.2, 5.2), gateStoneMat);
+      gateHouse.position.set(62.5, 1.6, 6066.5);
+      const gateHouseTrim = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.35, 5.5), goldTrimMat);
+      gateHouseTrim.position.set(62.5, 3.3, 6066.5);
+      const pillarS = new THREE.Mesh(new THREE.BoxGeometry(1.8, 5.4, 1.8), gateStoneMat);
+      pillarS.position.set(62.5, 2.7, 6075.8);
+      const pillarN = new THREE.Mesh(new THREE.BoxGeometry(1.8, 5.4, 1.8), gateStoneMat);
+      pillarN.position.set(62.5, 2.7, 6104.2);
+      const pillarCapS = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.45, 2.1), goldTrimMat);
+      pillarCapS.position.set(62.5, 5.5, 6075.8);
+      const pillarCapN = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.45, 2.1), goldTrimMat);
+      pillarCapN.position.set(62.5, 5.5, 6104.2);
+      const gateArch = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.5, 30.2), gateStoneMat);
+      gateArch.position.set(62.5, 5.85, 6090);
+      const gateBanner = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 1.25, 24.0),
+        new THREE.MeshStandardMaterial({
+          map: createSignboardTexture('🍽️ TWIN TOWERS RESTAURANT GATE', 'VIP CAR PARK & VALET ENTRANCE', '#92400e'),
+          emissive: 0xf59e0b,
+          emissiveIntensity: 0.16,
+        })
+      );
+      gateBanner.position.set(62.5, 5.85, 6090);
+      const boomS = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 4.4), goldTrimMat);
+      boomS.position.set(62.5, 3.2, 6078.2);
+      boomS.rotation.x = Math.PI * 0.36;
+      const boomN = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 4.4), goldTrimMat);
+      boomN.position.set(62.5, 3.2, 6101.8);
+      boomN.rotation.x = -Math.PI * 0.36;
+      twinGroup.add(gateHouse, gateHouseTrim, pillarS, pillarN, pillarCapS, pillarCapN, gateArch, gateBanner, boomS, boomN);
+      tmb.add(twinGroup);
+    }
 
     // 4. Additional West-Side Real Lagos Island Business Towers & Malls
     const westIslandLandmarks = [
       { z: 6310, x: 47, w: 20, h: 28, d: 38, name: 'MEGA PLAZA & SILVERBIRD GALLERIA • VI', accent: '#7c3aed' },
-      { z: 6485, x: 47, w: 22, h: 42, d: 36, name: 'ZENITH HEIGHTS & SAKA TINUBU TOWER • VI', accent: '#dc2626' },
+      { z: 6395, x: 46, w: 20, h: 42, d: 32, name: 'ZENITH HEIGHTS & SAKA TINUBU TOWER • VI', accent: '#dc2626' },
       { z: 6820, x: 46, w: 20, h: 46, d: 36, name: 'EKO PEARL TOWERS • VICTORIA ISLAND', accent: '#0284c7' },
       { z: 7120, x: 46, w: 22, h: 32, d: 42, name: 'ORIENTAL HOTEL & GRAND BALLROOM • VI', accent: '#d97706' },
       { z: 7250, x: 46, w: 24, h: 20, d: 48, name: 'ADMIRALTY PLAZA & GALLERY • LEKKI', accent: '#b91c1c' },
@@ -8977,18 +9150,18 @@ export class ThreeDrivingEngine {
       }
     });
 
-    // Eko Hotel & Suites Iconic Illuminated Tower on Victoria Island (+X side at x = 132, z = 6618, cleanly south of VI Garage & north of Bar Beach!)
+    // Eko Hotel & Suites Iconic Illuminated Tower on Victoria Island (+X side at x = 132, z = 6610, cleanly south of VI Garage & north of Bar Beach!)
     const ekoTex = createBuildingFacadeTexture('EKO HOTEL & SUITES • VICTORIA ISLAND', '#0f766e');
     const ekoEmTex = createBuildingNightEmissiveTexture('EKO HOTEL & SUITES • VICTORIA ISLAND', '#0f766e');
     const ekoTower = new THREE.Mesh(
-      new THREE.BoxGeometry(22, 34, 48),
+      new THREE.BoxGeometry(22, 34, 40),
       this.registerNightBuildingMat(
         new THREE.MeshStandardMaterial({ map: ekoTex, emissive: 0xffffff, emissiveMap: ekoEmTex, roughness: 0.45 }),
         0.08,
         1.32
       )
     );
-    ekoTower.position.set(132, 17, 6618);
+    ekoTower.position.set(132, 17, 6610);
     tmb.add(ekoTower);
 
     const ekoBannerTex = createSignboardTexture(
@@ -9000,14 +9173,15 @@ export class ThreeDrivingEngine {
       new THREE.BoxGeometry(0.4, 3.2, 24),
       new THREE.MeshStandardMaterial({ map: ekoBannerTex, roughness: 0.3 })
     );
-    ekoBanner.position.set(120.7, 7.5, 6618);
+    ekoBanner.position.set(120.7, 7.5, 6610);
     tmb.add(ekoBanner);
 
-    // Segmented Concrete Sidewalks & Grass Verges flanking the 44m Island Expressway (gapped at VI cross-links & side-street mouths)
+    // Segmented Concrete Sidewalks & Grass Verges flanking the 44m Island Expressway (gapped at VI cross-links, car parks & side-street mouths)
     const islandSidewalkMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
     const islandVergeMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.92 });
     [
-      { zStart: 5980, zEnd: 6553 },
+      { zStart: 5980, zEnd: 6062 },
+      { zStart: 6118, zEnd: 6553 },
       { zStart: 6577, zEnd: 6883 },
       { zStart: 6907, zEnd: 9335 },
       { zStart: 9865, zEnd: 11510 },
@@ -9025,7 +9199,12 @@ export class ThreeDrivingEngine {
       { zStart: 6172, zEnd: 6338 },
       { zStart: 6382, zEnd: 6923 },
       { zStart: 6947, zEnd: 7073 },
-      { zStart: 7097, zEnd: 9335 },
+      { zStart: 7097, zEnd: 7414 },
+      { zStart: 7456, zEnd: 7745 },
+      { zStart: 7775, zEnd: 8335 },
+      { zStart: 8375, zEnd: 8886 },
+      { zStart: 8954, zEnd: 9095 },
+      { zStart: 9125, zEnd: 9335 },
       { zStart: 9865, zEnd: 11510 },
     ].forEach((seg) => {
       const len = seg.zEnd - seg.zStart;
@@ -9038,20 +9217,26 @@ export class ThreeDrivingEngine {
     });
 
     const isEastIslandOccupied = (pz: number) =>
-      Math.abs(pz - 6025) <= 28 ||
-      Math.abs(pz - 6120) <= 28 ||
       Math.abs(pz - 6155) <= 24 ||
-      Math.abs(pz - 6220) <= 40 ||
+      Math.abs(pz - 6220) <= 22 ||
       Math.abs(pz - 6360) <= 26 ||
       Math.abs(pz - 6420) <= 32 ||
-      Math.abs(pz - 6618) <= 34 ||
+      Math.abs(pz - 6610) <= 34 ||
+      Math.abs(pz - 6725) <= 28 ||
       (pz >= 6915 && pz <= 7105) ||
       Math.abs(pz - MUILOX_CLUB_LOCATION.z) <= 32 ||
       Math.abs(pz - 7504) <= 28 ||
+      Math.abs(pz - 7560) <= 22 ||
       Math.abs(pz - 7680) <= 28 ||
+      Math.abs(pz - 7760) <= 28 ||
+      Math.abs(pz - 8060) <= 26 ||
       Math.abs(pz - 8260) <= 40 ||
+      Math.abs(pz - 8355) <= 30 ||
       Math.abs(pz - 8540) <= 62 ||
       Math.abs(pz - 8760) <= 32 ||
+      Math.abs(pz - 8920) <= 40 ||
+      Math.abs(pz - 9020) <= 22 ||
+      Math.abs(pz - 9110) <= 28 ||
       Math.abs(pz - 9235) <= 30 ||
       Math.abs(pz - 9395) <= 30 ||
       (pz >= 10250 && pz <= 10650) ||
@@ -9062,12 +9247,23 @@ export class ThreeDrivingEngine {
         (p) => p.corridor === 'ISLAND' && p.side === 'LEFT' && (pz - p.anchorZ) * p.exitDir >= -38 && (pz - p.anchorZ) * p.exitDir <= 56
       );
     const isWestIslandOccupied = (pz: number) =>
+      Math.abs(pz - 5850) <= 24 ||
+      Math.abs(pz - 5915) <= 30 ||
+      Math.abs(pz - 6005) <= 24 ||
+      Math.abs(pz - 6090) <= 34 ||
       Math.abs(pz - 6155) <= 18 ||
+      Math.abs(pz - 6220) <= 22 ||
+      Math.abs(pz - 6395) <= 24 ||
+      Math.abs(pz - 6500) <= 24 ||
       (pz >= 6545 && pz <= 6915) ||
       Math.abs(pz - 6680) <= 40 ||
       Math.abs(pz - 6960) <= 34 ||
+      Math.abs(pz - 7050) <= 22 ||
+      Math.abs(pz - 7560) <= 22 ||
       Math.abs(pz - 7580) <= 40 ||
       (pz >= 7610 && pz <= 7810) ||
+      Math.abs(pz - 8060) <= 22 ||
+      Math.abs(pz - 8540) <= 22 ||
       (pz >= 8960 && pz <= 9340) ||
       EYE_FITNESS_GYMS.some((gym) => gym.roadCenterX === 88 && gym.side === 'RIGHT' && Math.abs(pz - gym.z) <= 18) ||
       MOTOR_PARK_SPAWN_LOCATIONS.some(
@@ -9112,10 +9308,10 @@ export class ThreeDrivingEngine {
     const islandBuildingSpots: Array<{ x: number; z: number; h: number; side: 'W' | 'E' }> = [];
     for (let bz = 6200; bz <= 11380; bz += 130) {
       if (bz >= 9310 && bz <= 9880) continue;
-      if (!isWestIslandOccupied(bz) && ![6310, 6485, 6820, 7120, 7250, 7960, 8380, 8780, 8940, 10320].some((lz) => Math.abs(bz - lz) < 42)) {
+      if (!isWestIslandOccupied(bz) && ![6310, 6395, 6820, 7120, 7250, 7960, 8380, 8780, 8940, 10320].some((lz) => Math.abs(bz - lz) < 42)) {
         islandBuildingSpots.push({ x: 39.0, z: bz, h: 14 + ((bz / 130) % 4) * 5, side: 'W' });
       }
-      if (!isEastIslandOccupied(bz) && ![6520, 6820, 7020, 7565, 8060, 8820, 9280, 11440].some((lz) => Math.abs(bz - lz) < 42)) {
+      if (bz > 6388 && !isEastIslandOccupied(bz) && ![6520, 6725, 7020, 7565, 8060, 8820, 9280, 11440].some((lz) => Math.abs(bz - lz) < 42)) {
         islandBuildingSpots.push({ x: 139.0, z: bz, h: 14 + (((bz + 65) / 130) % 4) * 5, side: 'E' });
       }
     }
@@ -9488,7 +9684,7 @@ export class ThreeDrivingEngine {
 
     const stepZ = 34;
     const startZ = -40;
-    const endZ = 9450;
+    const endZ = 5470;
     const segCount = Math.ceil((endZ - startZ) / stepZ);
 
     const deckSpanGeo = new THREE.BoxGeometry(10.8, 1.35, stepZ + 1.2);
@@ -9685,7 +9881,22 @@ export class ThreeDrivingEngine {
       railGroup.add(stGroup);
     });
 
-    // Spawn 9 continuous ambient AI 3D Blue Line trains cruising Mainland -> 3MB -> CMS Marina -> VI -> Lekki -> Jakande -> Ajah
+    // Viaduct South Buffer Terminus at end of Third Mainland Bridge (stops cleanly before Lagos Island)
+    const endStopX = getBlueTrainTrackX(endZ);
+    const endBuffer = new THREE.Mesh(new THREE.BoxGeometry(11.4, 2.2, 2.6), yellowTrimMat);
+    endBuffer.position.set(endStopX, deckY + 0.5, endZ);
+    const endPier = new THREE.Mesh(pierColGeo, pierMat);
+    endPier.position.set(endStopX, 4.75, endZ);
+    const endSign = new THREE.Mesh(
+      new THREE.BoxGeometry(10.8, 1.4, 0.35),
+      new THREE.MeshStandardMaterial({
+        map: createSignboardTexture('🚆 BLUE LINE VIADUCT TERMINUS', '3RD MAINLAND CORRIDOR • DOES NOT CROSS ONTO ISLAND', '#0369a1'),
+      })
+    );
+    endSign.position.set(endStopX, deckY + 2.5, endZ);
+    railGroup.add(endBuffer, endPier, endSign);
+
+    // Spawn 5 continuous ambient AI 3D Blue Line trains cruising Mainland -> 3rd Mainland Bridge viaduct (stops before Island)
     this.blueLineAmbientTrains = [];
     const ambientConfigs: Array<{ z: number; speed: number; dir: 1 | -1 }> = [
       { z: 420, speed: 38, dir: 1 },
@@ -9693,10 +9904,6 @@ export class ThreeDrivingEngine {
       { z: 2480, speed: 44, dir: 1 },
       { z: 3550, speed: 42, dir: -1 },
       { z: 4620, speed: 40, dir: 1 },
-      { z: 5680, speed: 36, dir: -1 },
-      { z: 6750, speed: 40, dir: 1 },
-      { z: 7850, speed: 42, dir: -1 },
-      { z: 8920, speed: 38, dir: 1 },
     ];
     ambientConfigs.forEach((cfg) => {
       const tMesh = this.createLagosBlueTrainMesh();
@@ -28058,8 +28265,8 @@ export class ThreeDrivingEngine {
     for (let ti = 0; ti < this.blueLineAmbientTrains.length; ti++) {
       const tr = this.blueLineAmbientTrains[ti];
       tr.z += tr.dir * tr.speed * dt;
-      if (tr.dir > 0 && tr.z > 9490) tr.z = -80;
-      if (tr.dir < 0 && tr.z < -80) tr.z = 9490;
+      if (tr.dir > 0 && tr.z > 5430) tr.z = -80;
+      if (tr.dir < 0 && tr.z < -80) tr.z = 5430;
       const lat = tr.dir > 0 ? -2.65 : 2.65;
       const tx = getBlueTrainTrackX(tr.z) + lat;
       const aheadX = getBlueTrainTrackX(tr.z + tr.dir * 8) + lat;
@@ -32344,6 +32551,49 @@ export class ThreeDrivingEngine {
       stop.position.set(-6.8, 0.1, vz);
       group.add(bayLine, stop);
     });
+
+    // 1b. Club Muilox VIP Valet Car Park Entrance Gate (x = 111.5 -> local -17.5, wide 21m central opening)
+    const muiloxGateHouse = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.0, 4.6), obsidianMat);
+    muiloxGateHouse.position.set(-17.4, 1.5, -14.8);
+    const muiloxGateRoof = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.3, 5.0), goldMat);
+    muiloxGateRoof.position.set(-17.4, 3.1, -14.8);
+    const muiloxGatePillarS = new THREE.Mesh(new THREE.BoxGeometry(1.6, 5.2, 1.6), obsidianMat);
+    muiloxGatePillarS.position.set(-17.5, 2.6, -10.5);
+    const muiloxGatePillarN = new THREE.Mesh(new THREE.BoxGeometry(1.6, 5.2, 1.6), obsidianMat);
+    muiloxGatePillarN.position.set(-17.5, 2.6, 10.5);
+    const muiloxGateNeonS = new THREE.Mesh(new THREE.BoxGeometry(1.75, 4.4, 0.25), magentaNeonMat);
+    muiloxGateNeonS.position.set(-17.5, 2.5, -10.5);
+    const muiloxGateNeonN = new THREE.Mesh(new THREE.BoxGeometry(1.75, 4.4, 0.25), cyanNeonMat);
+    muiloxGateNeonN.position.set(-17.5, 2.5, 10.5);
+    const muiloxGateArch = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.35, 22.8), obsidianMat);
+    muiloxGateArch.position.set(-17.5, 5.5, 0);
+    const muiloxGateArchSign = new THREE.Mesh(
+      new THREE.BoxGeometry(1.25, 1.15, 18.0),
+      new THREE.MeshStandardMaterial({
+        map: createSignboardTexture('🪩 CLUB MUILOX • VIP GATE', 'VALET CAR PARK ENTRANCE', '#701a75'),
+        emissive: 0xd946ef,
+        emissiveIntensity: 0.22,
+      })
+    );
+    muiloxGateArchSign.position.set(-17.5, 5.5, 0);
+    const muiloxBoomS = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 3.8), goldMat);
+    muiloxBoomS.position.set(-17.5, 3.0, -8.3);
+    muiloxBoomS.rotation.x = Math.PI * 0.36;
+    const muiloxBoomN = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 3.8), goldMat);
+    muiloxBoomN.position.set(-17.5, 3.0, 8.3);
+    muiloxBoomN.rotation.x = -Math.PI * 0.36;
+    group.add(
+      muiloxGateHouse,
+      muiloxGateRoof,
+      muiloxGatePillarS,
+      muiloxGatePillarN,
+      muiloxGateNeonS,
+      muiloxGateNeonN,
+      muiloxGateArch,
+      muiloxGateArchSign,
+      muiloxBoomS,
+      muiloxBoomN
+    );
 
     // 2. Main Club Muilox Obsidian & Gold Multi-Tiered Building
     const clubBody = new THREE.Mesh(new THREE.BoxGeometry(12.5, 8.2, 26), obsidianMat);

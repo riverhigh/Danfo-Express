@@ -3167,11 +3167,11 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     id: 'gas-isl-1',
     name: '11Plc / Mobil Victoria Island Plaza',
     brand: 'MOBIL',
-    distanceMarkerMeters: 6220,
+    distanceMarkerMeters: 8920,
     xOffsetMeters: 114.5,
     roadCenterX: 88,
     side: 'LEFT',
-    district: 'Victoria Island / Ikoyi • Island',
+    district: 'Chevron / Ikate East • Island',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
   },
@@ -3330,8 +3330,8 @@ export const BOKUAA_SUPERMARKETS: import('../types/game').RoadsideShop[] = [
   {
     id: 'bokuaa-8-island',
     name: 'Bokuaa Supermarket · Lagos Island',
-    locationName: 'VI / Adeola Odeku Car Park',
-    distanceMarkerMeters: 6025,
+    locationName: 'Lekki Phase 1 East Car Park',
+    distanceMarkerMeters: 7760,
     xOffsetMeters: 133.5,
     side: 'LEFT',
     brand: 'BOKUAA',
@@ -3388,9 +3388,9 @@ export const YOKOYA_BUKKAS: import('../types/game').RoadsideShop[] = [
   },
   {
     id: 'yokoya-4-vi',
-    name: 'Yokoya Bukka Express · Victoria Island',
-    locationName: 'Ikoyi / Bourdillon Car Park (1-Story)',
-    distanceMarkerMeters: 6120,
+    name: 'Yokoya Bukka Express · Chevron East',
+    locationName: 'Chevron / Lekki–Epe East Car Park (1-Story)',
+    distanceMarkerMeters: 9110,
     xOffsetMeters: 133.5,
     side: 'LEFT',
     brand: 'YOKOYA',
@@ -3828,9 +3828,9 @@ export interface WorkSpawnBusStop {
 }
 
 /**
- * Strictly 5 starting work spawn bus stops:
- * - Max 3 on the Mainland (Ikeja Central, Oshodi, Ojuelegba)
- * - Max 2 on the Island including CMS (CMS Marina Cathedral & Terminal, Lekki Phase 1 Toll Gate)
+ * 6 starting work spawn bus stops:
+ * - 3 on the Mainland (Ikeja Central, Oshodi, Ojuelegba)
+ * - 3 on the Island including CMS & Epe (CMS Marina Cathedral & Terminal, Lekki Phase 1 Toll Gate, Epe Expressway Terminal)
  */
 export const WORK_SPAWN_BUS_STOPS: WorkSpawnBusStop[] = [
   {
@@ -3874,6 +3874,14 @@ export const WORK_SPAWN_BUS_STOPS: WorkSpawnBusStop[] = [
     district: 'Admiralty Circle Toll • Victoria / Lekki Island',
     anchorZ: 7560,
   },
+  {
+    uid: 'bustop-isl-epe',
+    name: 'Epe Expressway Terminal',
+    shortName: 'Epe Terminal',
+    corridor: 'ISLAND',
+    district: 'Epe Waterfront Gateway • Island South',
+    anchorZ: 11460,
+  },
 ];
 
 export function isAllowedWorkSpawnStopUid(uid?: string | null): boolean {
@@ -3913,22 +3921,8 @@ export function getBlueTrainTrackX(z: number): number {
     const s = t * t * (3 - 2 * t);
     return -29 + (37.5 - -29) * s;
   }
-  // Runs clearly alongside widened 86m Third Mainland Bridge West parapet (x=45..131) & visible from every lane
-  if (z <= 5520) return 37.5;
-  if (z < 5810) {
-    const t = Math.max(0, Math.min(1, (z - 5520) / 290));
-    const s = t * t * (3 - 2 * t);
-    return 37.5 + (115 - 37.5) * s;
-  }
-  // Passes prominently across CMS Marina waterfront corridor (between Island expressway x=110 & Marina loop x=120..166)
-  if (z <= 5860) return 115;
-  if (z < 6140) {
-    const t = Math.max(0, Math.min(1, (z - 5860) / 280));
-    const s = t * t * (3 - 2 * t);
-    return 115 + (56 - 115) * s;
-  }
-  // Runs cleanly west of widened 44m Island Expressway (x=66..110) all the way through Lekki, Jakande & Ajah
-  return 56;
+  // Runs clearly alongside widened 86m Third Mainland Bridge West parapet (x=45..131) & terminates before Lagos Island
+  return 37.5;
 }
 
 export const BLUE_LINE_STATIONS: BlueLineStation[] = [
@@ -3970,45 +3964,6 @@ export const BLUE_LINE_STATIONS: BlueLineStation[] = [
     kioskX: 25.5,
     kioskZ: 4326,
     fareNaira: 600,
-  },
-  {
-    id: 'blue-cms',
-    name: 'CMS / Marina Blue Line Terminus',
-    shortName: 'CMS Marina Rail',
-    stopUid: 'bustop-20-costain-cms',
-    stopName: 'CMS / Marina Cathedral & Terminal',
-    corridor: 'ISLAND',
-    z: 5830,
-    trackX: 115,
-    kioskX: 119.5,
-    kioskZ: 5830,
-    fareNaira: 800,
-  },
-  {
-    id: 'blue-lekki',
-    name: 'Lekki Phase 1 / VI Blue Station',
-    shortName: 'Lekki Toll Rail',
-    stopUid: 'bustop-isl-lekki-toll',
-    stopName: 'Lekki Phase 1 Toll Gate',
-    corridor: 'ISLAND',
-    z: 7510,
-    trackX: 56,
-    kioskX: 62.5,
-    kioskZ: 7510,
-    fareNaira: 1000,
-  },
-  {
-    id: 'blue-jakande-ajah',
-    name: 'Jakande / ShopRite Blue Line Station',
-    shortName: 'Jakande Rail',
-    stopUid: 'bustop-isl-jakande',
-    stopName: 'Jakande / Igbo Efon Junction',
-    corridor: 'ISLAND',
-    z: 8540,
-    trackX: 56,
-    kioskX: 62.5,
-    kioskZ: 8540,
-    fareNaira: 1200,
   },
 ];
 

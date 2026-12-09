@@ -908,10 +908,10 @@ export class RoadManager {
     const gz = Math.round(z / RoadManager.TILE_SIZE);
     const spec = this.getTileSpec(0, gz);
     const hasRightDistrict = SMALL_STREET_DISTRICTS.some(
-      (d) => d.side === 'RIGHT' && z >= d.minZ && z <= d.maxZ
+      (d) => (d.roadCenterX ?? 0) === 0 && d.side === 'RIGHT' && z >= d.minZ && z <= d.maxZ
     );
     const hasLeftDistrict = SMALL_STREET_DISTRICTS.some(
-      (d) => d.side === 'LEFT' && z >= d.minZ && z <= d.maxZ
+      (d) => (d.roadCenterX ?? 0) === 0 && d.side === 'LEFT' && z >= d.minZ && z <= d.maxZ
     );
     const hasRightTile =
       hasRightDistrict ||
