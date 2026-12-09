@@ -16,10 +16,16 @@ import { soundEngine } from '../audio/soundEngine';
 import {
   DEALERSHIP_SHOWROOMS,
   DEALERSHIP_VEHICLES,
+  DEALERSHIP_VEHICLE_MAP,
   DealershipId,
   DealershipVehicleSpec,
   NpcPurchaseRecord,
+  getVehicleTankCapacityGallons,
+  getVehicleTankCapacityLiters,
+  getAcCompressorReplacementPrice,
+  AC_COMPRESSOR_FAIL_THRESHOLD,
 } from '../game/dealershipData';
+import { VehicleMaintenanceState } from '../types/game';
 
 export const VEHICLES = DEALERSHIP_VEHICLES;
 
@@ -44,8 +50,10 @@ interface DealershipProps {
   selectedBusId?: string;
   initialDealershipId?: DealershipId;
   npcPurchases?: NpcPurchaseRecord[];
+  vehicleMaintenance?: Record<string, VehicleMaintenanceState>;
   onPurchase: (vehicle: { id: string; name: string; price: number }) => void;
   onEquipVehicle?: (vehicleId: string) => void;
+  onBuyAcCompressorAtLadipo?: (vehicleId?: string) => boolean;
 }
 
 const DEALER_GRADIENTS: Record<DealershipId, string> = {
@@ -76,8 +84,10 @@ export const Dealership: React.FC<DealershipProps> = ({
   selectedBusId,
   initialDealershipId = 'LADIPO',
   npcPurchases = [],
+  vehicleMaintenance = {},
   onPurchase,
   onEquipVehicle,
+  onBuyAcCompressorAtLadipo,
 }) => {
   const [activeDealershipId, setActiveDealershipId] = useState<DealershipId>(initialDealershipId);
   const [showNpcFeed, setShowNpcFeed] = useState(false);
@@ -291,7 +301,65 @@ export const Dealership: React.FC<DealershipProps> = ({
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="space-y-3">
+              {activeDealershipId === 'LADIPO' && onBuyAcCompressorAtLadipo && (() => {
+                const acOwnedIds = ownedVehicles.filter((id) => DEALERSHIP_VEHICLE_MAP[id]?.hasAC !== false);
+                const priorityId =
+                  (selectedBusId && DEALERSHIP_VEHICLE_MAP[selectedBusId]?.hasAC !== false ? selectedBusId : acOwnedIds[0]) ||
+                  selectedBusId ||
+                  'COROLLA_2007';
+                const targetSpec = DEALERSHIP_VEHICLE_MAP[priorityId];
+                const maint = vehicleMaintenance[priorityId];
+                const compHealth = Math.round(maint?.acCompressorHealth ?? (maint?.acWorking === false ? 0 : 100));
+                const isBlown = maint?.acWorking === false || compHealth <= AC_COMPRESSOR_FAIL_THRESHOLD;
+                const price = getAcCompressorReplacementPrice(priorityId);
+                const canAffordComp = totalAvailableFunds >= price;
+                return (
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-r from-sky-950/70 to-stone-900 border border-sky-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Snowflake className="w-4 h-4 text-sky-300 shrink-0" />
+                        <span className="text-xs font-black font-['Bungee'] text-sky-300">
+                          LADIPO AC COMPRESSOR SPARES
+                        </span>
+                        <span
+                          className={`text-[10px] font-mono font-black px-2 py-0.5 rounded ${
+                            isBlown
+                              ? 'bg-rose-500/25 text-rose-300 border border-rose-400/50'
+                              : compHealth < 60
+                              ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                          }`}
+                        >
+                          {targetSpec?.name || priorityId}: {compHealth}%
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-stone-300 mt-1">
+                        {isBlown
+                          ? 'Compressor is blown! Replace it with a brand-new OEM AC Compressor to restore cabin cooling.'
+                          : compHealth < 95
+                          ? 'Keep an eye on your compressor wear — swap in a brand-new Ladipo compressor anytime.'
+                          : 'Your active vehicle AC compressor is in top condition (100%).'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canAffordComp || (compHealth >= 98 && !isBlown)}
+                      onClick={() => {
+                        if (onBuyAcCompressorAtLadipo(priorityId)) {
+                          soundEngine.playUpgradeChime();
+                        }
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[11px] font-['Bungee'] shrink-0 cursor-pointer"
+                    >
+                      {compHealth >= 98 && !isBlown
+                        ? 'AC 100% READY'
+                        : `BUY NEW · ₦${price.toLocaleString()}`}
+                    </button>
+                  </div>
+                );
+              })()}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {showroomVehicles.map((vehicle) => {
                 const isOwned = ownedVehicles.includes(vehicle.id);
                 const isEquipped = selectedBusId === vehicle.id;
@@ -381,7 +449,10 @@ export const Dealership: React.FC<DealershipProps> = ({
                             ) : (
                               <>
                                 <Fuel className="w-3 h-3 text-amber-400" />
-                                <span>{vehicle.fuelLitersPer100km ?? 11} L/100km</span>
+                                <span className="text-amber-300 font-bold">
+                                  {getVehicleTankCapacityGallons(vehicle.id).toFixed(1)} gal ({getVehicleTankCapacityLiters(vehicle.id)}L)
+                                </span>
+                                <span>· {vehicle.fuelLitersPer100km ?? 11} L/100km</span>
                               </>
                             )}
                           </span>
@@ -478,6 +549,7 @@ export const Dealership: React.FC<DealershipProps> = ({
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
         </div>

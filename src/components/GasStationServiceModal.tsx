@@ -8,8 +8,8 @@ import {
   JERRYCAN_EMPTY_STATION_PRICE,
   PORTABLE_SOLAR_GEN_PRICE,
 } from '../game/config';
+import { LITERS_PER_GALLON } from '../game/dealershipData';
 
-const LITERS_PER_GALLON = 3.78541;
 const EV_GRID_PRICE_PER_KWH = 180;
 
 interface GasStationServiceModalProps {
@@ -496,7 +496,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                 ) : (
                   <>
                     <Fuel className="w-4 h-4" />
-                    <span>PAY ₦{totalCost.toLocaleString()} &amp; PUMP {selectedLiters.toFixed(1)}L</span>
+                    <span>PAY ₦{totalCost.toLocaleString()} &amp; PUMP {selectedGallons.toFixed(2)} GAL ({selectedLiters.toFixed(1)}L)</span>
                   </>
                 )}
               </button>
@@ -576,7 +576,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                     <div>
                       <div className="font-bold text-white">{jc.label}</div>
                       <div className="text-[10px] font-mono text-stone-400">
-                        {jc.filledLiters.toFixed(1)} / {jc.capacityLiters}L filled
+                        {jc.filledLiters.toFixed(1)} / {jc.capacityLiters}L ({(jc.filledLiters / LITERS_PER_GALLON).toFixed(2)} gal) filled
                       </div>
                     </div>
                     {neededL > 0.1 && onFillJerrycan ? (

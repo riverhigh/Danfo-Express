@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Fuel,
   Home as HomeIcon,
   Layers,
   LogOut,
@@ -25,8 +26,14 @@ import {
   Zap,
 } from 'lucide-react';
 import { GameState, PlayerOutfit, PowerBandId, HomePowerSummary } from '../types/game';
-import { PLAYER_OUTFITS, POWER_BAND_CONFIGS, computeHomePowerSummary } from '../game/config';
-import { isElectricVehicleId } from '../game/dealershipData';
+import {
+  PLAYER_OUTFITS,
+  POWER_BAND_CONFIGS,
+  HOME_GENERATOR_MODELS,
+  HomeGeneratorModelId,
+  computeHomePowerSummary,
+} from '../game/config';
+import { isElectricVehicleId, litersToGallons } from '../game/dealershipData';
 import { buildStylizedHuman, isSharedHumanResource } from '../game/three/ProceduralHuman';
 import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
@@ -61,6 +68,9 @@ interface PlayerHome2DProps {
   activeVehicleId?: string;
   onSelectPowerBand?: (band: PowerBandId) => void;
   onChargeEvAtHome?: () => void;
+  onBuyGenerator?: (modelId: HomeGeneratorModelId, payFrom?: 'WALLET' | 'BANK') => boolean;
+  onToggleGenerator?: () => boolean;
+  onRefuelGeneratorWithJerrycan?: (jerrycanId?: string) => boolean;
 }
 
 const HOME_UPGRADE_TIERS = [
@@ -282,6 +292,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   activeVehicleId,
   onSelectPowerBand,
   onChargeEvAtHome,
+  onBuyGenerator,
+  onToggleGenerator,
+  onRefuelGeneratorWithJerrycan,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -326,6 +339,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         ownedFurniture: furnitureIds,
         ownedVehicles,
         solarPackageId: activeSolarPkgId,
+        hasGenerator: gameState.house.hasGenerator,
+        generatorModel: gameState.house.generatorModel,
+        generatorFuelLiters: gameState.house.generatorFuelLiters,
+        generatorFuelCapacityLiters: gameState.house.generatorFuelCapacityLiters,
+        generatorOn: gameState.house.generatorOn,
         dayNumber: gameState.dayNumber || 1,
         worldMinutes: gameState.worldMinutes ?? 480,
         nepaBillDue: gameState.nepaBillDue ?? 0,
@@ -337,6 +355,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       furnitureIds,
       ownedVehicles,
       activeSolarPkgId,
+      gameState.house.hasGenerator,
+      gameState.house.generatorModel,
+      gameState.house.generatorFuelLiters,
+      gameState.house.generatorFuelCapacityLiters,
+      gameState.house.generatorOn,
       gameState.dayNumber,
       gameState.worldMinutes,
       gameState.nepaBillDue,
@@ -344,6 +367,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   );
   const isPowerOnline = powerSummary.effectivePowerOn;
   const isSolarPowered = powerSummary.solarPoweredNow;
+  const isGenPowered = Boolean(powerSummary.generatorPoweredNow);
+  const hasHomeGen = Boolean(powerSummary.hasGenerator ?? gameState.house.hasGenerator);
+  const homeGenOn = Boolean(powerSummary.generatorOn ?? gameState.house.generatorOn);
+  const homeGenFuelL = powerSummary.generatorFuelLiters ?? gameState.house.generatorFuelLiters ?? 0;
+  const homeGenCapL = powerSummary.generatorFuelCapacityLiters ?? gameState.house.generatorFuelCapacityLiters ?? 12;
+  const homeGenModel = (gameState.house.generatorModel || 'BETTER_PASS') as HomeGeneratorModelId;
   const lightingRigRef = useRef<{
     ambientLight: THREE.AmbientLight;
     hemiLight: THREE.HemisphereLight;
@@ -2378,6 +2407,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
               isSolarPowered
                 ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                : isGenPowered
+                ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
                 : isPowerOnline
                 ? 'bg-amber-500/15 border-amber-400/45 text-amber-100'
                 : 'bg-rose-950/60 border-rose-500/50 text-rose-200'
@@ -2388,9 +2419,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <div className="text-[10px] opacity-85 mt-0.5">
                 {isSolarPowered
                   ? `24/7 uninterrupted solar inverter (${powerSummary.solarCoveragePercent}% bill reduction)`
+                  : isGenPowered
+                  ? `Backup Generator running · ${homeGenFuelL.toFixed(1)}/${homeGenCapL}L (${litersToGallons(homeGenFuelL).toFixed(2)} gal)`
                   : isPowerOnline
                   ? `Band ${activePowerBand} light active · ₦${powerSummary.bandConfig.tariffPerUnitNaira}/kWh`
-                  : 'Blackout! Lights & TV are down until grid returns or you install Solar.'}
+                  : hasHomeGen
+                  ? homeGenFuelL > 0.05
+                    ? 'Blackout! Start your Generator below or install Solar.'
+                    : 'Blackout & Generator empty! Pour Petrol Jerrycan fuel below.'
+                  : 'Blackout! Buy a Home Generator below or install Solar.'}
               </div>
             </div>
           </div>
@@ -2451,6 +2488,112 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 ₦{powerSummary.effectiveMonthlyBillNaira.toLocaleString()}/mo
               </span>
             </div>
+          </div>
+
+          {/* Home Generator Purchase, Switch & Jerrycan Refuel */}
+          <div className="p-3 rounded-xl bg-[#111836] border border-amber-400/35 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black text-amber-300 flex items-center gap-1.5">
+                <Fuel className="w-3.5 h-3.5 shrink-0" />
+                <span>HOME GENERATOR</span>
+              </span>
+              {hasHomeGen && (
+                <span className="text-[10px] font-mono font-bold text-emerald-300 tabular-nums">
+                  {homeGenFuelL.toFixed(1)}/{homeGenCapL}L ({litersToGallons(homeGenFuelL).toFixed(2)} gal)
+                </span>
+              )}
+            </div>
+
+            {hasHomeGen ? (
+              <>
+                <div className="text-[10px] text-sky-200/80 flex items-center justify-between">
+                  <span>{HOME_GENERATOR_MODELS[homeGenModel]?.name || 'Home Generator'}</span>
+                  <span className="font-mono text-amber-200">
+                    ~{Math.max(0, Math.floor(homeGenFuelL / (HOME_GENERATOR_MODELS[homeGenModel]?.litersPerGameHour || 0.65)))}h left
+                  </span>
+                </div>
+                <div className="w-full h-2.5 bg-stone-950 rounded-full overflow-hidden border border-white/10">
+                  <div
+                    className={`h-full transition-all ${homeGenFuelL <= 1 ? 'bg-rose-500' : 'bg-amber-400'}`}
+                    style={{ width: `${Math.min(100, Math.round((homeGenFuelL / Math.max(1, homeGenCapL)) * 100))}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!onToggleGenerator}
+                    onClick={() => {
+                      const ok = onToggleGenerator?.();
+                      if (ok) {
+                        setStatusToast(homeGenOn ? '🔌 Generator turned OFF' : '🔌 Generator started!');
+                      }
+                    }}
+                    className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                      homeGenOn
+                        ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                        : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                    }`}
+                  >
+                    {homeGenOn ? '🔌 GEN: ON' : '🔌 START GEN'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!onRefuelGeneratorWithJerrycan || homeGenFuelL >= homeGenCapL - 0.1 || !(gameState.jerrycans || []).some((j) => j.filledLiters > 0.1)}
+                    onClick={() => {
+                      if (onRefuelGeneratorWithJerrycan?.()) {
+                        setStatusToast('⛽ Generator tank topped up from Jerrycan!');
+                      }
+                    }}
+                    className="min-h-[34px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
+                  >
+                    🛢️ POUR JERRYCAN
+                  </button>
+                </div>
+                {!(gameState.jerrycans || []).some((j) => j.filledLiters > 0.1) && homeGenFuelL < homeGenCapL - 0.1 && (
+                  <div className="text-[10px] text-amber-200/80">
+                    Fill a Petrol Jerrycan at any Gas Station to refuel your generator.
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="text-[11px] text-sky-200/80">
+                Stay powered during NEPA blackouts! Refuel anytime using filled Petrol Jerrycans.
+              </div>
+            )}
+
+            {onBuyGenerator && (!hasHomeGen || homeGenModel === 'BETTER_PASS') && (
+              <div className="space-y-1.5 pt-1 border-t border-white/10">
+                {(['BETTER_PASS', 'SOUNDPROOF_5KVA'] as HomeGeneratorModelId[]).map((mId) => {
+                  const spec = HOME_GENERATOR_MODELS[mId];
+                  const ownedThis = hasHomeGen && homeGenModel === mId;
+                  if (ownedThis) return null;
+                  const canAfford = (gameState.walletNaira + (gameState.bankBalanceNaira ?? 0)) >= spec.priceNaira;
+                  return (
+                    <button
+                      key={mId}
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => {
+                        if (onBuyGenerator(mId, 'WALLET')) {
+                          setStatusToast(`🔌 Installed ${spec.name}!`);
+                        }
+                      }}
+                      className="w-full p-2 rounded-lg bg-stone-900/90 hover:bg-stone-800 disabled:opacity-45 border border-amber-400/30 flex items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold text-white truncate">{spec.name}</div>
+                        <div className="text-[9.5px] font-mono text-stone-400">
+                          {spec.tankCapacityLiters}L ({litersToGallons(spec.tankCapacityLiters).toFixed(1)} gal) tank · {spec.litersPerGameHour} L/hr
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-mono font-black text-amber-300 shrink-0">
+                        ₦{spec.priceNaira.toLocaleString()}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* EV Home Solar Charging Button */}
@@ -2632,6 +2775,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <span>
                 {isSolarPowered
                   ? 'Solar ON'
+                  : isGenPowered
+                  ? 'Gen ON'
                   : isPowerOnline
                   ? `Band ${activePowerBand} ON`
                   : `Band ${activePowerBand} Out`}

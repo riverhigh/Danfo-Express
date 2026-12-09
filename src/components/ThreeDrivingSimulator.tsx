@@ -52,6 +52,9 @@ import {
   isThreeWheelerId,
   getOutDriveEligibility,
   computeOutDriveTripFare,
+  getVehicleTankCapacityLiters,
+  litersToGallons,
+  AC_COMPRESSOR_FAIL_THRESHOLD,
 } from '../game/dealershipData';
 import { ErrorBoundary } from './ErrorBoundary';
 import { NpcInteractionModal } from './NpcInteractionModal';
@@ -176,80 +179,6 @@ export interface ShiftLedgerSummary {
   bribesSettled: number;
 }
 
-const getVehicleTankCapacityLiters = (busId?: string): number => {
-  switch (busId) {
-    case 'RUSTIC_VAN':
-    case 'SHARP_DANFO':
-      return 50;
-    case 'TOYOTA_TOWNACE':
-      return 55;
-    case 'TURBO_SPRINTER':
-      return 65;
-    case 'HIGH_RISER_COASTER':
-    case 'OSHODI_BEAST':
-      return 80;
-    case 'KEKE_NAPEP':
-    case 'KEKE_EV':
-    case 'BOLT_RIDE':
-      return 15;
-    case 'HONDA_CIVIC':
-      return 45;
-    case 'COROLLA_2007':
-      return 50;
-    case 'TOKUNBO_CRV':
-      return 58;
-    case 'BENZ_E':
-      return 66;
-    case 'TOYOTA_FORTUNER':
-      return 74;
-    case 'KIA_CARNIVAL':
-      return 72;
-    case 'POLICE_CAR':
-      return 60;
-    case 'ARMY_JEEP':
-      return 75;
-    case 'MILUX_PICKUP':
-    case 'MILUX_GR_4X4':
-    case 'EKO_RANGER_XLT':
-    case 'LAGOS_TUNDRA_V8':
-      return 85;
-    case 'SAND_TIPPER_911':
-    case 'HOWO_TIPPER_PRO':
-      return 180;
-    case 'MACK_18WHEELER':
-    case 'MAN_DIESEL_18W':
-      return 260;
-    case 'UBUS_RAMBO':
-    case 'FERARI_EKO':
-    case 'BUGATI_LAGOS':
-    case 'MCLAGOS_720':
-    case 'PORCHE_911_VI':
-    case 'ASTON_ISLAND':
-    case 'KOENIG_3MB':
-    case 'PAGANI_LEKKI':
-    case 'MASERATI_IKOYI':
-    case 'GTR_OSHODI':
-      return 80;
-    case 'VOLT_EKO_S':
-    case 'LEKKI_CYBER_EV':
-    case 'ISLAND_SEAL_EV':
-    case 'EKO_HUMMER_EV':
-    case 'TESLA_MODEL_S':
-      return 100;
-    case 'TESLA_MODEL_3':
-      return 82;
-    case 'TAYCAN_TURBO_EV':
-      return 94;
-    case 'LUCID_AIR_EKO':
-      return 118;
-    case 'BYD_DOLPHIN_LAG':
-      return 60;
-    case 'RIVIAN_R1S_EV':
-      return 135;
-    default:
-      return 50;
-  }
-};
 
 // Determine bus-stop pickup direction based on which part/side of the stop the driver pulled into:
 // true = Left/Northbound (-Z toward Mainland/Oshodi), false = Right/Southbound (+Z toward CMS/Island/Ajah/Epe)
@@ -418,7 +347,9 @@ interface ThreeDrivingSimulatorProps {
   onBuyBusiness?: (bizId: string, payFrom: 'WALLET' | 'BANK') => boolean;
   onRentCommercial?: (propId: string, payFrom: 'WALLET' | 'BANK') => boolean;
   onRepairAccidentPart?: (partId: string, costNaira: number) => void;
-  onRepairAC?: (costNaira: number) => void;
+  onRepairAC?: (costNaira: number, mode?: 'RECHARGE' | 'REPLACE_COMPRESSOR') => void;
+  onBuyLadipoAcCompressor?: (targetBusId?: string, payFrom?: 'WALLET' | 'BANK') => boolean;
+  onUpdateAcCompressorHealth?: (busId: string, nextHealth: number, failedNow?: boolean) => void;
   onMonthlyEngineService?: (costNaira: number) => void;
   onReplaceEngineLocal?: (costNaira: number) => void;
   onDegradeEngineHealth?: (delta: number, knockOut: boolean) => void;
@@ -537,6 +468,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onRentCommercial,
   onRepairAccidentPart,
   onRepairAC,
+  onBuyLadipoAcCompressor,
+  onUpdateAcCompressorHealth,
   onMonthlyEngineService,
   onReplaceEngineLocal,
   onDegradeEngineHealth,
@@ -1003,6 +936,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const onCompleteOutDriveJobRef = useRef(onCompleteOutDriveJob);
   const onDegradeEngineHealthRef = useRef(onDegradeEngineHealth);
   const engineWearAccumRef = useRef<number>(0);
+  const onUpdateAcCompressorHealthRef = useRef(onUpdateAcCompressorHealth);
+  const acWearAccumRef = useRef<number>(0);
+  const acLiveHealthRef = useRef<Record<string, number>>({});
 
   const vehicleHiddenStorageRef = useRef(vehicleHiddenStorage);
   const onCompleteSupplierErrandRef = useRef(onCompleteSupplierErrand);
@@ -1092,6 +1028,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     activeOutDriveJobRef.current = activeOutDriveJob;
     onCompleteOutDriveJobRef.current = onCompleteOutDriveJob;
     onDegradeEngineHealthRef.current = onDegradeEngineHealth;
+    onUpdateAcCompressorHealthRef.current = onUpdateAcCompressorHealth;
     vehicleHiddenStorageRef.current = vehicleHiddenStorage;
     onCompleteSupplierErrandRef.current = onCompleteSupplierErrand;
     onRetrieveSupplierDropRef.current = onRetrieveSupplierDrop;
@@ -3899,20 +3836,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         return false;
       }
       if (isPouringJerrycanRef.current) return false;
+      let justSteppedOut = false;
       if (!simRef.current.isSteppedDown) {
-        triggerCashToast(0, '🚪 Step out of vehicle first to pour fuel!');
-        addFeedMessage(
-          '⚠️ POUR BLOCKED: You cannot pour a jerrycan from inside the vehicle! Step out [F] and stand near your fuel cap.'
-        );
-        return false;
+        if (simRef.current.speed > 12) {
+          triggerCashToast(0, '🛑 Stop vehicle first to pour fuel!');
+          addFeedMessage('⚠️ SLOW DOWN FIRST: Pull over and brake below 12 km/h to step out and pour your Jerrycan.');
+          return false;
+        }
+        toggleStepDown();
+        justSteppedOut = true;
       }
-      const entities = engineRef.current?.getNearbyServiceEntities();
-      if (entities && !entities.nearbyVehicleFuelCap && entities.busDistance > 6.8) {
-        triggerCashToast(0, '⛽ Walk closer to your vehicle fuel cap!');
-        addFeedMessage(
-          '⚠️ TOO FAR FROM TANK: Walk beside your parked vehicle fuel cap to pour the jerrycan.'
-        );
-        return false;
+      if (!justSteppedOut) {
+        const entities = engineRef.current?.getNearbyServiceEntities();
+        if (entities && !entities.nearbyVehicleFuelCap && entities.busDistance > 10.5) {
+          triggerCashToast(0, '⛽ Walk closer to your vehicle fuel cap!');
+          addFeedMessage(
+            '⚠️ TOO FAR FROM TANK: Walk beside your parked vehicle fuel cap to pour the jerrycan.'
+          );
+          return false;
+        }
       }
       const jcs = gameStateRef.current.jerrycans || [];
       const chosen =
@@ -3973,14 +3915,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             bus: { ...prev.bus, fuelPercent: Math.round(nextFuel) },
           }));
           soundEngine.playCoin();
-          triggerCashToast(0, `⛽ Poured +${pourLiters.toFixed(1)}L into tank!`);
-          addFeedMessage(`⛽ POURED FROM JERRYCAN: Transferred +${pourLiters.toFixed(1)}L into ${gameStateRef.current.bus.name}!`);
+          triggerCashToast(
+            0,
+            `⛽ Poured +${pourLiters.toFixed(1)}L (${litersToGallons(pourLiters).toFixed(2)} gal) into tank!`
+          );
+          addFeedMessage(
+            `⛽ POURED FROM JERRYCAN: Transferred +${pourLiters.toFixed(1)}L (${litersToGallons(pourLiters).toFixed(2)} gal) into ${gameStateRef.current.bus.name}!`
+          );
         }
       }, 220);
       jerrycanPourIntervalRef.current = iv;
       return true;
     },
-    [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]
+    [addFeedMessage, onUpdateSave, setGameState, triggerCashToast, toggleStepDown]
   );
 
   useEffect(() => {
@@ -4112,6 +4059,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           fun: Math.min(100, currNeeds.fun + funGain),
         }
       : currNeeds;
+
+    const isDirectAcInstall = consumeImmediately && targetInvId === 'item-ac-compressor';
+    if (isDirectAcInstall) {
+      const busIdNow = snap.bus.id;
+      const specNow = DEALERSHIP_VEHICLE_MAP[busIdNow];
+      if (specNow && specNow.hasAC === false) {
+        addFeedMessage(`🌡️ ${snap.bus.name} has no factory AC system for an AC compressor.`);
+        return;
+      }
+      gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank };
+      soundEngine.playUpgradeChime();
+      onUpdateSave?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
+      setGameState((prev) => ({ ...prev, walletNaira: nextWallet, bankBalanceNaira: nextBank }));
+      acLiveHealthRef.current[busIdNow] = 100;
+      onUpdateAcCompressorHealthRef.current?.(busIdNow, 100, false);
+      appendFinanceLog({
+        title: `Ladipo AC Compressor (${snap.bus.name})`,
+        amount: item.price,
+        kind: 'DEBIT',
+        category: 'VEHICLE',
+      });
+      triggerCashToast(-item.price, `❄️ AC Compressor 100% (-₦${item.price.toLocaleString()})`);
+      addFeedMessage(`❄️✅ BRAND-NEW AC COMPRESSOR INSTALLED: ${snap.bus.name} AC restored to 100%!`);
+      return;
+    }
 
     const bagQtyToAdd = shouldEatNow ? Math.max(0, unitsAdded - 1) : unitsAdded;
     const isIndomieTarget = targetInvId === 'item-indomie';
@@ -5106,6 +5078,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 soundEngine.playStarterDeadClick();
                 triggerCashToast(0, '💥 ENGINE KNOCKED OUT!');
               }
+            }
+          }
+        }
+
+        // AC Compressor progressive wear while AC runs (accelerated when radiator overheats >= 82°C)
+        const busIdAc = currentGameState.bus.id;
+        if (acActiveRef.current && activeVehSpec?.hasAC !== false && activeVehMaint?.acWorking !== false) {
+          if (acLiveHealthRef.current[busIdAc] === undefined) {
+            acLiveHealthRef.current[busIdAc] = activeVehMaint?.acCompressorHealth ?? 100;
+          }
+          const heatWearMult = sim.heat >= 82 ? 3.5 : 1.0;
+          acWearAccumRef.current += dt * heatWearMult;
+          if (acWearAccumRef.current >= 3.5) {
+            acWearAccumRef.current = 0;
+            const prevComp = acLiveHealthRef.current[busIdAc] ?? 100;
+            const nextComp = Math.max(0, Number((prevComp - 0.7).toFixed(1)));
+            acLiveHealthRef.current[busIdAc] = nextComp;
+            const failedNow = nextComp <= AC_COMPRESSOR_FAIL_THRESHOLD;
+            onUpdateAcCompressorHealthRef.current?.(busIdAc, nextComp, failedNow);
+            if (failedNow) {
+              acActiveRef.current = false;
+              triggerCashToast(0, '❄️💥 AC COMPRESSOR BLOWN! Visit Ladipo!');
             }
           }
         }
@@ -7807,6 +7801,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               const nextRoundedHealth = Math.round(sim.health);
               setHudHealth(nextRoundedHealth);
               onUpdateSave?.({ busDurability: nextRoundedHealth });
+
+              // Front/body impact can also shake/damage the AC condenser & compressor
+              const crashBusId = currentGameState.bus.id;
+              const crashSpec = DEALERSHIP_VEHICLE_MAP[crashBusId];
+              const crashMaint = vehicleMaintenanceRef.current?.[crashBusId];
+              if (impactSpeedKmH >= 24 && crashSpec?.hasAC !== false && crashMaint?.acWorking !== false) {
+                const curComp = acLiveHealthRef.current[crashBusId] ?? crashMaint?.acCompressorHealth ?? 100;
+                const compDmg = impactSpeedKmH >= 48 ? 9 : impactSpeedKmH >= 34 ? 5 : 2.5;
+                const nextComp = Math.max(0, Number((curComp - compDmg).toFixed(1)));
+                acLiveHealthRef.current[crashBusId] = nextComp;
+                const failedNow = nextComp <= AC_COMPRESSOR_FAIL_THRESHOLD;
+                onUpdateAcCompressorHealthRef.current?.(crashBusId, nextComp, failedNow);
+                if (failedNow) {
+                  acActiveRef.current = false;
+                  triggerCashToast(0, '❄️💥 CRASH DAMAGED AC COMPRESSOR! Buy at Ladipo!');
+                }
+              }
+
               setGameState((prev) => ({
                 ...prev,
                 bus: {
@@ -7921,6 +7933,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         if (lastHudRef.current.fuel !== rFuel) {
           lastHudRef.current.fuel = rFuel;
           setHudFuel(rFuel);
+          setGameStateRef.current?.((prev) =>
+            prev.bus.fuelPercent === rFuel
+              ? prev
+              : {
+                  ...prev,
+                  bus: {
+                    ...prev.bus,
+                    fuelPercent: rFuel,
+                  },
+                }
+          );
         }
         if (lastHudRef.current.health !== rHealth) {
           lastHudRef.current.health = rHealth;
@@ -9187,30 +9210,42 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                   {!isSteppedDown &&
                     DEALERSHIP_VEHICLE_MAP[gameState.bus.id]?.hasAC !== false &&
-                    onToggleAc && (
-                      <button
-                        type="button"
-                        disabled={vehicleMaintenance[gameState.bus.id]?.acWorking === false}
-                        onClick={onToggleAc}
-                        className={`h-[22px] px-2 rounded-lg border shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap active:scale-95 transition-transform cursor-pointer ${
-                          vehicleMaintenance[gameState.bus.id]?.acWorking === false
-                            ? 'bg-rose-950/90 border-rose-500/50 text-rose-300'
-                            : acActive
-                              ? 'bg-sky-500/90 border-sky-300 text-stone-950'
-                              : 'bg-stone-950/90 border-white/15 text-stone-300'
-                        }`}
-                        title="Toggle Cabin AC (Required for OutDrive; turning OFF saves fuel)"
-                      >
-                        <Snowflake className="w-2.5 h-2.5 shrink-0" />
-                        <span>
-                          {vehicleMaintenance[gameState.bus.id]?.acWorking === false
-                            ? 'AC Faulty'
-                            : acActive
-                              ? 'AC ON'
-                              : 'AC OFF'}
-                        </span>
-                      </button>
-                    )}
+                    onToggleAc && (() => {
+                      const compHealth = Math.round(
+                        vehicleMaintenance[gameState.bus.id]?.acCompressorHealth ??
+                          (vehicleMaintenance[gameState.bus.id]?.acWorking === false ? 0 : 100)
+                      );
+                      const isAcBlown =
+                        vehicleMaintenance[gameState.bus.id]?.acWorking === false ||
+                        compHealth <= AC_COMPRESSOR_FAIL_THRESHOLD;
+                      return (
+                        <button
+                          type="button"
+                          onClick={onToggleAc}
+                          className={`h-[22px] px-2 rounded-lg border shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap active:scale-95 transition-transform cursor-pointer ${
+                            isAcBlown
+                              ? 'bg-rose-950/90 border-rose-500/50 text-rose-300'
+                              : acActive
+                                ? 'bg-sky-500/90 border-sky-300 text-stone-950'
+                                : 'bg-stone-950/90 border-white/15 text-stone-300'
+                          }`}
+                          title={
+                            isAcBlown
+                              ? 'AC Compressor Blown — Buy a brand-new AC Compressor at Ladipo (1210m)'
+                              : `Toggle Cabin AC (Compressor Health: ${compHealth}%)`
+                          }
+                        >
+                          <Snowflake className="w-2.5 h-2.5 shrink-0" />
+                          <span className="tabular-nums">
+                            {isAcBlown
+                              ? 'AC Blown (Ladipo)'
+                              : acActive
+                                ? `AC ON ${compHealth}%`
+                                : `AC OFF ${compHealth}%`}
+                          </span>
+                        </button>
+                      );
+                    })()}
                 </div>
 
                 {activeOutDriveJob && (
@@ -11492,7 +11527,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold mt-0.5 tabular-nums">
                     <span className={hudFuel < 20 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'}>
-                      {isElectricRide ? '🔋' : '⛽'} {hudFuel}%
+                      {isElectricRide
+                        ? `🔋 ${hudFuel}%`
+                        : (() => {
+                            const capGal = litersToGallons(getVehicleTankCapacityLiters(gameState.bus.id));
+                            const curGal = (hudFuel / 100) * capGal;
+                            return `⛽ ${hudFuel}% · ${curGal.toFixed(1)}/${capGal.toFixed(0)}g`;
+                          })()}
                     </span>
                     <span className="text-stone-500">·</span>
                     <span
@@ -13084,14 +13125,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           </span>
                         </div>
                         <div className="flex gap-2">
-                          {isEdible && (
+                          {(isEdible || item.id === 'item-ac-compressor') && (
                             <button
                               type="button"
                               disabled={!canAfford}
                               onClick={() => handleBuyShopItem(item, true)}
                               className={`flex-1 py-1.5 px-2.5 rounded-xl font-mono font-black text-[11px] transition-all cursor-pointer ${
                                 canAfford
-                                  ? isBokuaa
+                                  ? item.id === 'item-ac-compressor'
+                                    ? 'bg-sky-400 hover:bg-sky-300 text-stone-950'
+                                    : isBokuaa
                                     ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950'
                                     : isYokoya
                                     ? 'bg-orange-400 hover:bg-orange-300 text-stone-950'
@@ -13099,7 +13142,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                                   : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                               }`}
                             >
-                              {isYokoya ? '🍲 EAT SWALLOW INSIDE' : 'BUY & EAT NOW'}
+                              {item.id === 'item-ac-compressor'
+                                ? '❄️ BUY & INSTALL'
+                                : isYokoya
+                                ? '🍲 EAT SWALLOW INSIDE'
+                                : 'BUY & EAT NOW'}
                             </button>
                           )}
                           <button

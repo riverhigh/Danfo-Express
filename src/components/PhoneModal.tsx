@@ -32,6 +32,9 @@ import {
   POWER_BAND_CONFIGS,
   SOLAR_PACKAGE_SPECS,
   PORTABLE_SOLAR_GEN_PRICE,
+  HOME_GENERATOR_MODELS,
+  HomeGeneratorModelId,
+  REPAIR_KIT_ITEM_ID,
   computeHomePowerSummary,
 } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
@@ -52,6 +55,12 @@ import {
   getVehicleWeeklyRentalRate,
   getOutDriveEligibility,
   computeOutDriveTripFare,
+  getVehicleTankCapacityLiters,
+  getVehicleTankCapacityGallons,
+  litersToGallons,
+  AC_COMPRESSOR_FAIL_THRESHOLD,
+  getAcCompressorReplacementPrice,
+  isElectricVehicleId,
 } from '../game/dealershipData';
 import {
   DRUG_CATALOG,
@@ -114,6 +123,9 @@ import {
   Package,
   Download,
   KeyRound,
+  Gauge,
+  Activity,
+  Thermometer,
 } from 'lucide-react';
 
 interface DanfoLoanPhoneState {
@@ -226,6 +238,11 @@ interface PhoneModalProps {
   onSelectPowerBand?: (band: PowerBandId) => void;
   onInstallSolarPackage?: (pkgId: string, name: string, costNaira: number) => boolean;
   onBuyPortableSolarGen?: () => boolean;
+  onBuyGenerator?: (modelId: HomeGeneratorModelId, payFrom?: 'WALLET' | 'BANK') => boolean;
+  onToggleGenerator?: () => boolean;
+  onRefuelGeneratorWithJerrycan?: (jerrycanId?: string) => boolean;
+  onBuyLadipoAcCompressor?: (targetBusId?: string, payFrom?: 'WALLET' | 'BANK') => boolean;
+  onUseRepairKit?: () => boolean;
 }
 
 type PhoneApp = 
@@ -247,7 +264,8 @@ type PhoneApp =
   | 'SHORT_LET'
   | 'STREET_PLUG'
   | 'DARKWEB'
-  | 'FLEET_HIRE';
+  | 'FLEET_HIRE'
+  | 'VEHICLE_CARE';
 
 export const PhoneModal: React.FC<PhoneModalProps> = ({
   isOpen,
@@ -334,6 +352,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onSelectPowerBand,
   onInstallSolarPackage,
   onBuyPortableSolarGen,
+  onBuyGenerator,
+  onToggleGenerator,
+  onRefuelGeneratorWithJerrycan,
+  onBuyLadipoAcCompressor,
+  onUseRepairKit,
 }) => {
   const storePlayerX = useDanfoStore((s) => s.playerX);
   const storePlayerZ = useDanfoStore((s) => s.playerZ);
@@ -360,6 +383,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [shortLetNights, setShortLetNights] = useState<number>(1);
   const [shortLetPayFrom, setShortLetPayFrom] = useState<'WALLET' | 'BANK'>('BANK');
   const [solarPlanTerm, setSolarPlanTerm] = useState<'OUTRIGHT' | '3M' | '12M' | '24M'>('OUTRIGHT');
+  const [careVehicleId, setCareVehicleId] = useState<string>(selectedBusId || 'KEKE_NAPEP');
   const activePowerBand: PowerBandId = powerBand || gameState.powerBand || 'C';
   const activeSolarPkgId: string | null = solarPackageId !== undefined ? solarPackageId : (gameState.solarPackageId ?? null);
   const activePortableSolarGen = Boolean(hasPortableSolarGen ?? gameState.hasPortableSolarGen);
@@ -370,11 +394,29 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         band: activePowerBand,
         ownedVehicles,
         solarPackageId: activeSolarPkgId,
+        hasGenerator: gameState.house.hasGenerator,
+        generatorModel: gameState.house.generatorModel,
+        generatorFuelLiters: gameState.house.generatorFuelLiters,
+        generatorFuelCapacityLiters: gameState.house.generatorFuelCapacityLiters,
+        generatorOn: gameState.house.generatorOn,
         dayNumber: gameState.dayNumber || 1,
         worldMinutes: gameState.worldMinutes ?? 480,
         nepaBillDue: gameState.nepaBillDue ?? 0,
       }),
-    [homePowerSummary, activePowerBand, ownedVehicles, activeSolarPkgId, gameState.dayNumber, gameState.worldMinutes, gameState.nepaBillDue]
+    [
+      homePowerSummary,
+      activePowerBand,
+      ownedVehicles,
+      activeSolarPkgId,
+      gameState.house.hasGenerator,
+      gameState.house.generatorModel,
+      gameState.house.generatorFuelLiters,
+      gameState.house.generatorFuelCapacityLiters,
+      gameState.house.generatorOn,
+      gameState.dayNumber,
+      gameState.worldMinutes,
+      gameState.nepaBillDue,
+    ]
   );
   const [agsTab, setAgsTab] = useState<'OVERVIEW' | 'PORTAL' | 'FEES'>('OVERVIEW');
   const [scTab, setScTab] = useState<'PLAYERS' | 'COMPETE' | 'CHAT'>('PLAYERS');
@@ -1010,6 +1052,44 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </span>
                       )}
                       <span className="text-[11px] font-semibold text-emerald-200 truncate max-w-[76px]">Fleet Hire</span>
+                    </button>
+                  );
+                })()}
+
+                {/* 16. AutoCare (Vehicle Health Monitor: Engine, AC Compressor, Fuel Tank Gallons, Brakes & Damage) */}
+                {(() => {
+                  const activeMaint = vehicleMaintenance[selectedBusId];
+                  const activeSpec = DEALERSHIP_VEHICLE_MAP[selectedBusId];
+                  const hasAc = activeSpec ? activeSpec.hasAC !== false : true;
+                  const compHp = activeMaint?.acCompressorHealth ?? (activeMaint?.acWorking === false ? 0 : 100);
+                  const engHp = activeMaint?.engineHealth ?? 100;
+                  const bodyHp = gameState.bus.durability ?? 100;
+                  const fuelPct = gameState.bus.fuelPercent ?? 100;
+                  const acFault = hasAc && (activeMaint?.acWorking === false || compHp <= AC_COMPRESSOR_FAIL_THRESHOLD);
+                  const alertCount =
+                    (engHp < 65 || activeMaint?.engineKnocked ? 1 : 0) +
+                    (acFault || (hasAc && compHp < 45) ? 1 : 0) +
+                    (bodyHp < 55 ? 1 : 0) +
+                    (fuelPct < 20 ? 1 : 0) +
+                    ((activeMaint?.damagedParts?.length || 0) > 0 ? 1 : 0);
+                  return (
+                    <button
+                      onClick={() => {
+                        soundEngine.playCoin();
+                        setCareVehicleId(selectedBusId || 'KEKE_NAPEP');
+                        setActiveApp('VEHICLE_CARE');
+                      }}
+                      className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
+                    >
+                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-800 border border-sky-300/60 flex items-center justify-center shadow-lg shadow-sky-950/50">
+                        <Gauge className="w-7 h-7 text-white" />
+                      </div>
+                      {alertCount > 0 && (
+                        <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                          {alertCount}
+                        </span>
+                      )}
+                      <span className="text-[11px] font-semibold text-sky-200 truncate max-w-[76px]">AutoCare</span>
                     </button>
                   );
                 })()}
@@ -2472,8 +2552,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <div className="grid grid-cols-2 gap-2 text-[11px] font-mono pt-1">
                     <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
                       <span className="text-stone-400 block text-[9px]">NEPA / ELECTRICITY</span>
-                      <strong className={gameState.house.nepaActive ? 'text-emerald-400' : 'text-rose-400'}>
-                        {gameState.house.nepaActive ? '⚡ Active' : '❌ Disconnected'}
+                      <strong className={computedPowerSummary.effectivePowerOn ? 'text-emerald-400' : 'text-rose-400'}>
+                        {computedPowerSummary.solarPoweredNow
+                          ? '☀️ Solar ON'
+                          : computedPowerSummary.generatorPoweredNow
+                          ? '🔌 Gen ON'
+                          : computedPowerSummary.gridOnlineNow
+                          ? `⚡ Band ${activePowerBand} ON`
+                          : '🌑 Blackout'}
                       </strong>
                     </div>
 
@@ -2481,7 +2567,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <span className="text-stone-400 block text-[9px]">GENERATOR</span>
                       <strong className={gameState.house.hasGenerator ? 'text-emerald-400' : 'text-stone-500'}>
                         {gameState.house.hasGenerator
-                          ? `🔌 ${gameState.house.generatorFuelLiters}L Fuel`
+                          ? `🔌 ${(gameState.house.generatorFuelLiters ?? 0).toFixed(1)}/${gameState.house.generatorFuelCapacityLiters ?? 12}L (${litersToGallons(gameState.house.generatorFuelLiters ?? 0).toFixed(1)}g)`
                           : 'Not Installed'}
                       </strong>
                     </div>
@@ -2499,6 +2585,97 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Home Generator Control & Jerrycan Refuel Card */}
+                {(() => {
+                  const hasGen = Boolean(gameState.house.hasGenerator);
+                  const genModel = (gameState.house.generatorModel || 'BETTER_PASS') as HomeGeneratorModelId;
+                  const genSpec = HOME_GENERATOR_MODELS[genModel] || HOME_GENERATOR_MODELS.BETTER_PASS;
+                  const genFuel = gameState.house.generatorFuelLiters ?? 0;
+                  const genCap = gameState.house.generatorFuelCapacityLiters ?? genSpec.tankCapacityLiters;
+                  const genOn = Boolean(gameState.house.generatorOn);
+                  const filledCan = (gameState.jerrycans || []).find((j) => j.filledLiters > 0.1);
+                  return (
+                    <div className="p-3.5 bg-stone-900 border border-amber-400/35 rounded-2xl space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300">
+                          🔌 Home Generator &amp; Petrol Backup
+                        </span>
+                        {hasGen && (
+                          <span className="text-[10px] font-mono font-bold text-emerald-300 tabular-nums">
+                            {genFuel.toFixed(1)}/{genCap}L · {litersToGallons(genFuel).toFixed(2)} gal
+                          </span>
+                        )}
+                      </div>
+                      {hasGen ? (
+                        <>
+                          <div className="text-[11px] text-stone-300 flex items-center justify-between">
+                            <span>{genSpec.name}</span>
+                            <span className="text-[10px] font-mono text-stone-400">{genSpec.litersPerGameHour} L/hr</span>
+                          </div>
+                          <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden border border-stone-800">
+                            <div
+                              className={`h-full ${genFuel <= 1 ? 'bg-rose-500' : 'bg-amber-400'}`}
+                              style={{ width: `${Math.min(100, Math.round((genFuel / Math.max(1, genCap)) * 100))}%` }}
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              disabled={!onToggleGenerator}
+                              onClick={() => onToggleGenerator?.()}
+                              className={`py-2 px-2.5 rounded-xl text-[11px] font-black cursor-pointer ${
+                                genOn ? 'bg-emerald-400 text-stone-950' : 'bg-amber-400 text-stone-950'
+                              }`}
+                            >
+                              {genOn ? '🔌 GEN: ON' : '🔌 START GEN'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!onRefuelGeneratorWithJerrycan || !filledCan || genFuel >= genCap - 0.1}
+                              onClick={() => onRefuelGeneratorWithJerrycan?.(filledCan?.id)}
+                              className="py-2 px-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
+                            >
+                              🛢️ POUR JERRYCAN
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text-[11px] text-stone-400">
+                          Buy a backup petrol generator to keep home lights on during NEPA blackouts.
+                        </div>
+                      )}
+                      {onBuyGenerator && (!hasGen || genModel === 'BETTER_PASS') && (
+                        <div className="space-y-1.5 pt-1 border-t border-stone-800">
+                          {(['BETTER_PASS', 'SOUNDPROOF_5KVA'] as HomeGeneratorModelId[]).map((mId) => {
+                            if (hasGen && genModel === mId) return null;
+                            const spec = HOME_GENERATOR_MODELS[mId];
+                            const canAfford = gameState.walletNaira + (gameState.bankBalanceNaira ?? 0) >= spec.priceNaira;
+                            return (
+                              <button
+                                key={mId}
+                                type="button"
+                                disabled={!canAfford}
+                                onClick={() => onBuyGenerator(mId, 'WALLET')}
+                                className="w-full p-2.5 rounded-xl bg-stone-950 hover:bg-stone-800 disabled:opacity-45 border border-stone-800 flex items-center justify-between gap-2 text-left cursor-pointer"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-bold text-white truncate">{spec.name}</div>
+                                  <div className="text-[10px] font-mono text-stone-400">
+                                    {spec.tankCapacityLiters}L ({litersToGallons(spec.tankCapacityLiters).toFixed(1)} gal) · {spec.litersPerGameHour} L/hr
+                                  </div>
+                                </div>
+                                <span className="text-xs font-mono font-black text-amber-300 shrink-0">
+                                  ₦{spec.priceNaira.toLocaleString()}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Bills & Tenancy Info Card */}
                 <div className="p-3.5 bg-stone-900 border border-stone-800 rounded-2xl space-y-2">
@@ -3259,6 +3436,324 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       )}
                     </div>
                   )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ======================================================== */}
+          {/* APP: AUTOCARE (VEHICLE HEALTH DIAGNOSTICS & CARE) */}
+          {/* ======================================================== */}
+          {activeApp === 'VEHICLE_CARE' && (() => {
+            const fleetIds = ownedVehicles && ownedVehicles.length > 0 ? ownedVehicles : [selectedBusId];
+            const inspectId = fleetIds.includes(careVehicleId) ? careVehicleId : (selectedBusId || fleetIds[0]);
+            const isActiveCar = inspectId === selectedBusId;
+            const spec = DEALERSHIP_VEHICLE_MAP[inspectId];
+            const preset = BUS_PRESETS[inspectId];
+            const vName = spec?.name || preset?.name || inspectId;
+            const isEv = Boolean(spec?.isElectric || isElectricVehicleId(inspectId));
+            const hasAc = spec ? spec.hasAC !== false : Boolean(preset?.hasAC);
+            const maint = vehicleMaintenance[inspectId];
+            const currentDay = gameState.dayNumber || 1;
+            const daysSinceSvc = Math.max(0, currentDay - (maint?.lastServicedDay ?? 1));
+            const engineHealth = Math.round(maint?.engineHealth ?? 100);
+            const engineKnocked = Boolean(maint?.engineKnocked);
+            const compHealth = hasAc ? Math.round(maint?.acCompressorHealth ?? (maint?.acWorking === false ? 0 : 100)) : 0;
+            const acBlown = hasAc && (maint?.acWorking === false || compHealth <= AC_COMPRESSOR_FAIL_THRESHOLD);
+            const bodyDurability = Math.round(isActiveCar ? (gameState.bus.durability ?? 100) : 100);
+            const radiatorHeat = Math.round(isActiveCar ? (gameState.bus.heat ?? 35) : 30);
+            const fuelPct = Math.round(isActiveCar ? (gameState.bus.fuelPercent ?? 100) : 100);
+            const tankCapL = getVehicleTankCapacityLiters(inspectId);
+            const tankCapGal = getVehicleTankCapacityGallons(inspectId);
+            const curTankL = (fuelPct / 100) * tankCapL;
+            const curTankGal = litersToGallons(curTankL);
+            const damagedParts = maint?.damagedParts || [];
+            const repairKitsCount =
+              gameState.inventory.find((i) => i.id === REPAIR_KIT_ITEM_ID || i.id.includes('repair-kit'))?.quantity ?? 0;
+            const compReplacePrice = getAcCompressorReplacementPrice(inspectId);
+            const overallScore = Math.round(
+              (engineHealth * 0.35) +
+                (bodyDurability * 0.25) +
+                ((hasAc ? compHealth : 100) * 0.2) +
+                (Math.max(0, 100 - Math.max(0, radiatorHeat - 45) * 1.6) * 0.2)
+            );
+            const upgrades = isActiveCar ? gameState.bus.upgrades : undefined;
+
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
+                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    </button>
+                    <h2 className="font-bold text-sm text-sky-400 truncate flex items-center gap-1.5">
+                      <Activity className="w-4 h-4 shrink-0" />
+                      <span>AutoCare Diagnostics</span>
+                    </h2>
+                  </div>
+                  <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded bg-stone-900 border border-stone-700 text-stone-300 shrink-0">
+                    Day {currentDay}
+                  </span>
+                </div>
+
+                <div className="flex-1 p-3 overflow-y-auto space-y-3">
+                  {/* Fleet Switcher */}
+                  <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                    {fleetIds.map((vid) => {
+                      const label = DEALERSHIP_VEHICLE_MAP[vid]?.name || BUS_PRESETS[vid]?.name || vid;
+                      const sel = vid === inspectId;
+                      return (
+                        <button
+                          key={vid}
+                          type="button"
+                          onClick={() => setCareVehicleId(vid)}
+                          className={`px-2.5 py-1.5 rounded-xl text-[10px] font-bold whitespace-nowrap shrink-0 border cursor-pointer ${
+                            sel
+                              ? 'bg-sky-400 text-stone-950 border-sky-300'
+                              : 'bg-stone-900 text-stone-300 border-stone-800 hover:border-stone-600'
+                          }`}
+                        >
+                          {vid === selectedBusId ? `★ ${label}` : label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Composite Vehicle Score Card */}
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-950/60 via-stone-900 to-stone-950 border border-sky-400/40 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-mono text-sky-300 uppercase font-bold">
+                        {isActiveCar ? 'Active Vehicle Telemetry' : 'Garage Fleet Diagnostics'}
+                      </div>
+                      <div className="text-sm font-black text-white truncate mt-0.5">{vName}</div>
+                      <div className="text-[10px] font-mono text-stone-400 mt-0.5">
+                        {isEv ? `${tankCapL} kWh Pack` : `${tankCapGal.toFixed(1)} gal (${tankCapL}L) Tank`} · {hasAc ? 'Factory AC' : 'No Factory AC'}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className={`text-2xl font-black font-mono tabular-nums ${
+                        overallScore >= 75 ? 'text-emerald-400' : overallScore >= 45 ? 'text-amber-300' : 'text-rose-400'
+                      }`}>
+                        {engineKnocked ? 'KNOCK' : `${overallScore}%`}
+                      </div>
+                      <div className="text-[9px] font-mono text-stone-400 uppercase">Overall Health</div>
+                    </div>
+                  </div>
+
+                  {/* Core Telemetry Bars */}
+                  <div className="space-y-2">
+                    {/* Engine Health & 30-Day Service */}
+                    <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-white flex items-center gap-1.5">
+                          <Wrench className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Engine Block &amp; Oil Service</span>
+                        </span>
+                        <span className={`font-mono font-black tabular-nums ${
+                          engineKnocked || engineHealth <= 35 ? 'text-rose-400' : engineHealth < 70 ? 'text-amber-300' : 'text-emerald-400'
+                        }`}>
+                          {engineKnocked ? 'KNOCKED OUT' : `${engineHealth}%`}
+                        </span>
+                      </div>
+                      <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${engineKnocked || engineHealth <= 35 ? 'bg-rose-500' : engineHealth < 70 ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                          style={{ width: `${engineHealth}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-mono text-stone-400">
+                        <span>Oil Cycle: {daysSinceSvc} / 30 days</span>
+                        <span className={daysSinceSvc >= 30 ? 'text-rose-400 font-bold' : 'text-emerald-400'}>
+                          {daysSinceSvc >= 30 ? 'OVERDUE — SERVICE AT MECHANIC!' : `${30 - daysSinceSvc}d remaining`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* AC Compressor Health */}
+                    <div className={`p-3 rounded-xl bg-stone-900 border space-y-2 ${acBlown ? 'border-rose-500/60' : 'border-stone-800'}`}>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-white flex items-center gap-1.5">
+                          <Snowflake className="w-3.5 h-3.5 text-sky-400" />
+                          <span>AC Compressor Health</span>
+                        </span>
+                        <span className={`font-mono font-black tabular-nums ${
+                          !hasAc ? 'text-stone-500' : acBlown ? 'text-rose-400' : compHealth < 55 ? 'text-amber-300' : 'text-sky-300'
+                        }`}>
+                          {!hasAc ? 'NO AC' : acBlown ? `BLOWN (${compHealth}%)` : `${compHealth}%`}
+                        </span>
+                      </div>
+                      {hasAc ? (
+                        <>
+                          <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full ${acBlown ? 'bg-rose-500' : compHealth < 55 ? 'bg-amber-400' : 'bg-sky-400'}`}
+                              style={{ width: `${compHealth}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[10px]">
+                            <span className="text-stone-400">
+                              {acBlown
+                                ? `AC disabled — buy a new compressor at Ladipo (~₦${compReplacePrice.toLocaleString()}).`
+                                : isActiveCar
+                                ? acActive
+                                  ? 'Compressor active & cooling cabin.'
+                                  : 'AC switched OFF (saves fuel & compressor wear).'
+                                : 'Healthy compressor ready for OutDrive.'}
+                            </span>
+                            {isActiveCar && !acBlown && onToggleAc && (
+                              <button
+                                type="button"
+                                onClick={onToggleAc}
+                                className={`px-2 py-1 rounded-lg font-mono font-black shrink-0 cursor-pointer ${
+                                  acActive ? 'bg-sky-400 text-stone-950' : 'bg-stone-800 text-stone-200 border border-stone-700'
+                                }`}
+                              >
+                                {acActive ? 'TURN OFF' : 'TURN ON'}
+                              </button>
+                            )}
+                          </div>
+                          {(acBlown || compHealth < 55) && onPinWorldCoords && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onPinWorldCoords({
+                                  id: 'ladipo-ac-spares',
+                                  name: 'Ladipo Auto Market & AC Spares',
+                                  district: 'Ladipo / Mushin',
+                                  x: 0,
+                                  z: 1210,
+                                  category: 'DEALERSHIP',
+                                });
+                              }}
+                              className="w-full py-1.5 px-3 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-[10px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <MapPin className="w-3 h-3" />
+                              <span>GPS TO LADIPO FOR NEW AC COMPRESSOR (1210m)</span>
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <div className="text-[10px] text-stone-400">Open-cabin / starter build without factory AC.</div>
+                      )}
+                    </div>
+
+                    {/* Fuel Tank (Gallons & Liters) */}
+                    <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-white flex items-center gap-1.5">
+                          <Fuel className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>{isEv ? 'EV Battery Pack' : 'Fuel Tank Capacity'}</span>
+                        </span>
+                        <span className={`font-mono font-black tabular-nums ${fuelPct < 20 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                          {isEv
+                            ? `${fuelPct}% · ${curTankL.toFixed(1)}/${tankCapL} kWh`
+                            : `${fuelPct}% · ${curTankGal.toFixed(1)}/${tankCapGal.toFixed(1)} gal (${curTankL.toFixed(0)}/${tankCapL}L)`}
+                        </span>
+                      </div>
+                      <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${fuelPct < 20 ? 'bg-rose-500' : fuelPct < 55 ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                          style={{ width: `${fuelPct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Body Durability & Radiator Temp */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1">
+                        <div className="text-[10px] text-stone-400 font-mono">CHASSIS &amp; BODY</div>
+                        <div className={`text-base font-black font-mono tabular-nums ${
+                          bodyDurability <= 30 ? 'text-rose-400' : bodyDurability < 70 ? 'text-amber-300' : 'text-emerald-400'
+                        }`}>
+                          {bodyDurability}%
+                        </div>
+                        {isActiveCar && bodyDurability < 100 && repairKitsCount > 0 && onUseRepairKit && (
+                          <button
+                            type="button"
+                            onClick={onUseRepairKit}
+                            className="w-full py-1 px-2 rounded-lg bg-amber-400 text-stone-950 font-black text-[10px] cursor-pointer"
+                          >
+                            🧰 Use Kit ({repairKitsCount})
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1">
+                        <div className="text-[10px] text-stone-400 font-mono flex items-center gap-1">
+                          <Thermometer className="w-3 h-3 text-orange-400" />
+                          <span>RADIATOR TEMP</span>
+                        </div>
+                        <div className={`text-base font-black font-mono tabular-nums ${
+                          radiatorHeat >= 82 ? 'text-rose-400' : radiatorHeat >= 65 ? 'text-amber-300' : 'text-sky-300'
+                        }`}>
+                          {radiatorHeat}°C
+                        </div>
+                        <div className="text-[9.5px] text-stone-400">
+                          {radiatorHeat >= 82 ? 'Overheating wears AC fast!' : 'Operating normal'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Salvage Parts / Installed Upgrades */}
+                    {damagedParts.length > 0 && (
+                      <div className="p-3 rounded-xl bg-rose-950/35 border border-rose-500/40 space-y-1.5">
+                        <div className="text-[10px] font-mono font-bold text-rose-300 uppercase">
+                          ⚠️ Damaged Salvage Components ({damagedParts.length})
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {damagedParts.map((pid) => (
+                            <span key={pid} className="text-[10px] px-2 py-0.5 rounded bg-stone-950 border border-rose-500/40 text-rose-200">
+                              {REPAIR_PART_MAP[pid]?.icon || '🔩'} {REPAIR_PART_MAP[pid]?.name || pid}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {upgrades && (
+                      <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1.5">
+                        <div className="text-[10px] font-mono font-bold text-stone-400 uppercase">Installed Mods</div>
+                        <div className="flex flex-wrap gap-1 text-[10px]">
+                          {upgrades.dualRadiatorFan && <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">❄️ Dual Radiator Fan</span>}
+                          {upgrades.offroadSuspension && <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">🛞 Heavy Suspension</span>}
+                          {upgrades.heavyBullBar && <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">🛡️ Bull Bar</span>}
+                          {upgrades.roofMegaSpeakers && <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300">🔊 Mega Speakers</span>}
+                          {!upgrades.dualRadiatorFan && !upgrades.offroadSuspension && !upgrades.heavyBullBar && !upgrades.roofMegaSpeakers && (
+                            <span className="text-stone-500">Stock factory configuration — visit Mechanic Yard to upgrade.</span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Quick Mechanic / Tow Dispatch */}
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    {onPinWorldCoords && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPinWorldCoords({
+                            id: 'mech-1-ladipo',
+                            name: 'Ladipo Auto Parts & Mechanic Village',
+                            district: 'Ladipo / Mushin',
+                            x: -14,
+                            z: 1160,
+                            category: 'MECHANIC',
+                          })
+                        }
+                        className="py-2.5 px-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-200 text-[10px] font-black cursor-pointer"
+                      >
+                        📍 GPS Ladipo Mechanic
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveApp('TOW')}
+                      className="py-2.5 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-[10px] font-black cursor-pointer"
+                    >
+                      🚚 Call Tow Truck
+                    </button>
+                  </div>
                 </div>
               </div>
             );

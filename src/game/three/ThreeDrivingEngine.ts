@@ -31344,9 +31344,9 @@ export class ThreeDrivingEngine {
     const capWorldX = busPos.x + localCapX * cosY + localCapZ * sinY;
     const capWorldZ = busPos.z - localCapX * sinY + localCapZ * cosY;
     const capDist = Math.hypot(p.x - capWorldX, p.z - capWorldZ);
-    const maxCapRange = isLongBody ? 6.2 : 4.8;
+    const maxCapRange = isLongBody ? 8.5 : 6.6;
     const nearbyVehicleFuelCap =
-      isBusVisible && (capDist < maxCapRange || busDist < (isLongBody ? 7.5 : 5.2))
+      isBusVisible && (capDist < maxCapRange || busDist < (isLongBody ? 10.5 : 8.2))
         ? { dist: Math.min(capDist, busDist), capX: capWorldX, capZ: capWorldZ }
         : null;
 

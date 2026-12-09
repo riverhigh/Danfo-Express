@@ -133,6 +133,11 @@ export interface SaveData {
   solarPackageId?: string | null;
   solarBatteryPercent?: number;
   hasPortableSolarGen?: boolean;
+  hasGenerator?: boolean;
+  generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
+  generatorFuelLiters?: number;
+  generatorFuelCapacityLiters?: number;
+  generatorOn?: boolean;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -265,6 +270,11 @@ export const DEFAULT_SAVE: SaveData = {
   solarPackageId: null,
   solarBatteryPercent: 100,
   hasPortableSolarGen: false,
+  hasGenerator: false,
+  generatorModel: 'BETTER_PASS',
+  generatorFuelLiters: 0,
+  generatorFuelCapacityLiters: 12,
+  generatorOn: false,
   rentDue: 10000,
   nextNepaDueDay: 1,
   nextRentDueDay: 1,
@@ -524,6 +534,19 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.min(100, Math.round(parsed.solarBatteryPercent)))
         : 100,
     hasPortableSolarGen: Boolean(parsed.hasPortableSolarGen),
+    hasGenerator: typeof parsed.hasGenerator === 'boolean' ? parsed.hasGenerator : (typeof parsed.homeTierIndex === 'number' && parsed.homeTierIndex >= 1),
+    generatorModel: parsed.generatorModel === 'SOUNDPROOF_5KVA' ? 'SOUNDPROOF_5KVA' : 'BETTER_PASS',
+    generatorFuelCapacityLiters:
+      typeof parsed.generatorFuelCapacityLiters === 'number' && Number.isFinite(parsed.generatorFuelCapacityLiters) && parsed.generatorFuelCapacityLiters > 0
+        ? Math.round(parsed.generatorFuelCapacityLiters)
+        : parsed.generatorModel === 'SOUNDPROOF_5KVA'
+          ? 25
+          : 12,
+    generatorFuelLiters:
+      typeof parsed.generatorFuelLiters === 'number' && Number.isFinite(parsed.generatorFuelLiters)
+        ? Math.max(0, Number(parsed.generatorFuelLiters.toFixed(1)))
+        : (typeof parsed.homeTierIndex === 'number' && parsed.homeTierIndex >= 1 ? 8 : 0),
+    generatorOn: typeof parsed.generatorOn === 'boolean' ? parsed.generatorOn : false,
     rentDue:
       typeof parsed.rentDue === 'number' && Number.isFinite(parsed.rentDue)
         ? Math.max(0, Math.round(parsed.rentDue))
@@ -596,7 +619,22 @@ function normalizeSave(raw: any): SaveData {
       : [],
     vehicleMaintenance:
       parsed.vehicleMaintenance && typeof parsed.vehicleMaintenance === 'object'
-        ? parsed.vehicleMaintenance
+        ? Object.fromEntries(
+            Object.entries(parsed.vehicleMaintenance).map(([k, v]: [string, any]) => [
+              k,
+              v && typeof v === 'object'
+                ? {
+                    ...v,
+                    acCompressorHealth:
+                      typeof v.acCompressorHealth === 'number' && Number.isFinite(v.acCompressorHealth)
+                        ? Math.max(0, Math.min(100, Number(v.acCompressorHealth.toFixed(1))))
+                        : v.acWorking === false
+                          ? 0
+                          : 100,
+                  }
+                : v,
+            ])
+          )
         : {},
     ownedBusinesses: Array.isArray(parsed.ownedBusinesses) ? parsed.ownedBusinesses : [],
     rentedCommercial: Array.isArray(parsed.rentedCommercial) ? parsed.rentedCommercial : [],

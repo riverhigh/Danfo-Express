@@ -67,6 +67,7 @@ import {
   DEFAULT_ROADSIDE_SHOPS,
   REPAIR_KIT_INVENTORY_TEMPLATE,
   REPAIR_KIT_ITEM_ID,
+  REPAIR_KIT_REPAIR_PERCENT,
   SAFEHOUSE_TUTORIAL_METERS,
   evaluateFuelPricesForDay,
   WORK_SPAWN_BUS_STOPS,
@@ -77,6 +78,8 @@ import {
   isIslandLocationStop,
   POWER_BAND_CONFIGS,
   PORTABLE_SOLAR_GEN_PRICE,
+  HOME_GENERATOR_MODELS,
+  HomeGeneratorModelId,
   computeHomePowerSummary,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
@@ -164,6 +167,10 @@ import {
   isBusVehicleId,
   isThreeWheelerId,
   isElectricVehicleId,
+  getVehicleTankCapacityLiters,
+  litersToGallons,
+  AC_COMPRESSOR_FAIL_THRESHOLD,
+  getAcCompressorReplacementPrice,
 } from './game/dealershipData';
 
 type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
@@ -219,8 +226,29 @@ function computeOverdueRentInterest(params: {
   };
 }
 
-function buildHouseFromTierIndex(tierIndex: number, nepaDue: number) {
+function buildHouseFromTierIndex(
+  tierIndex: number,
+  nepaDue: number,
+  savedGen?: {
+    hasGenerator?: boolean;
+    generatorModel?: HomeGeneratorModelId;
+    generatorFuelLiters?: number;
+    generatorFuelCapacityLiters?: number;
+    generatorOn?: boolean;
+  }
+) {
   const tier = HOUSE_TIERS[tierIndex] || HOUSE_TIERS[0];
+  const hasGen = savedGen?.hasGenerator !== undefined ? Boolean(savedGen.hasGenerator) : Boolean(tier.hasGenerator);
+  const genModel: HomeGeneratorModelId =
+    savedGen?.generatorModel || (tierIndex >= 2 ? 'SOUNDPROOF_5KVA' : 'BETTER_PASS');
+  const genSpec = HOME_GENERATOR_MODELS[genModel] || HOME_GENERATOR_MODELS.BETTER_PASS;
+  const genCap = savedGen?.generatorFuelCapacityLiters ?? genSpec.tankCapacityLiters;
+  const genFuel =
+    savedGen?.generatorFuelLiters !== undefined
+      ? savedGen.generatorFuelLiters
+      : hasGen
+        ? Math.min(genCap, 10)
+        : 0;
   return {
     id: tier.id,
     title: tier.title,
@@ -228,8 +256,11 @@ function buildHouseFromTierIndex(tierIndex: number, nepaDue: number) {
     rentCost: tier.rentCost,
     purchaseCost: tier.purchaseCost,
     isOwned: false,
-    hasGenerator: tier.hasGenerator,
-    generatorFuelLiters: tier.hasGenerator ? 10 : 0,
+    hasGenerator: hasGen,
+    generatorModel: genModel,
+    generatorFuelLiters: Number(Math.max(0, Math.min(genCap, genFuel)).toFixed(2)),
+    generatorFuelCapacityLiters: genCap,
+    generatorOn: Boolean(hasGen && genFuel > 0.05 && savedGen?.generatorOn),
     nepaActive: tierIndex >= 2 || nepaDue === 0,
     hasStove: tier.hasStove,
     description: tier.description,
@@ -462,6 +493,11 @@ export default function App() {
         ownedFurniture: saveData.ownedFurniture ?? [],
         ownedVehicles: saveData.ownedVehicles ?? ['KEKE_NAPEP'],
         solarPackageId: saveData.solarPackageId ?? null,
+        hasGenerator: saveData.hasGenerator,
+        generatorModel: saveData.generatorModel,
+        generatorFuelLiters: saveData.generatorFuelLiters,
+        generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
+        generatorOn: saveData.generatorOn,
         dayNumber: saveData.dayNumber || 1,
         worldMinutes: saveData.worldMinutes ?? 480,
         nepaBillDue: saveData.nepaBillDue ?? 0,
@@ -472,6 +508,11 @@ export default function App() {
       saveData.ownedFurniture,
       saveData.ownedVehicles,
       saveData.solarPackageId,
+      saveData.hasGenerator,
+      saveData.generatorModel,
+      saveData.generatorFuelLiters,
+      saveData.generatorFuelCapacityLiters,
+      saveData.generatorOn,
       saveData.dayNumber,
       saveData.worldMinutes,
       saveData.nepaBillDue,
@@ -628,7 +669,13 @@ export default function App() {
       activeJunctionIndex: 0,
       activeDelivery: null,
       availableDelivery: null,
-      house: buildHouseFromTierIndex(saveData.homeTierIndex ?? 0, saveData.nepaBillDue ?? 4500),
+      house: buildHouseFromTierIndex(saveData.homeTierIndex ?? 0, saveData.nepaBillDue ?? 4500, {
+        hasGenerator: saveData.hasGenerator,
+        generatorModel: saveData.generatorModel,
+        generatorFuelLiters: saveData.generatorFuelLiters,
+        generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
+        generatorOn: saveData.generatorOn,
+      }),
       inventory: [
         ...DEFAULT_INVENTORY,
         ...((saveData.repairKits ?? 0) > 0
@@ -789,7 +836,13 @@ export default function App() {
       setDismissed200kCallThisSession(false);
 
       const loadedDay = loaded.dayNumber || 1;
-      const loadedHouse = buildHouseFromTierIndex(loaded.homeTierIndex ?? 0, loaded.nepaBillDue ?? 4500);
+      const loadedHouse = buildHouseFromTierIndex(loaded.homeTierIndex ?? 0, loaded.nepaBillDue ?? 4500, {
+        hasGenerator: loaded.hasGenerator,
+        generatorModel: loaded.generatorModel,
+        generatorFuelLiters: loaded.generatorFuelLiters,
+        generatorFuelCapacityLiters: loaded.generatorFuelCapacityLiters,
+        generatorOn: loaded.generatorOn,
+      });
       const rentInterestEval = computeOverdueRentInterest({
         rentDue: loaded.rentDue ?? loadedHouse.rentCost,
         nextRentDueDay: loaded.nextRentDueDay ?? 1,
@@ -1050,6 +1103,25 @@ export default function App() {
         });
       }
 
+      const elapsedMins = isAbsoluteTarget
+        ? advanceDay
+          ? Math.max(240, ((nextMins - currentMins + 1440) % 1440) || 480)
+          : Math.max(0, (nextMins - currentMins + 1440) % 1440)
+        : Math.max(0, deltaOrTargetMinutes);
+      const genOwned = Boolean(saveData.hasGenerator ?? gameStateRef.current.house.hasGenerator);
+      const genModel: HomeGeneratorModelId =
+        saveData.generatorModel || gameStateRef.current.house.generatorModel || 'BETTER_PASS';
+      const genSpec = HOME_GENERATOR_MODELS[genModel] || HOME_GENERATOR_MODELS.BETTER_PASS;
+      const curGenFuel = saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0;
+      const curGenOn = Boolean(saveData.generatorOn ?? gameStateRef.current.house.generatorOn);
+      const shouldBurnGen = genOwned && curGenOn && curGenFuel > 0.05 && !homePowerSummary.solarPoweredNow;
+      const genBurnedLiters = shouldBurnGen ? genSpec.litersPerGameHour * (elapsedMins / 60) : 0;
+      const nextGenFuel = shouldBurnGen
+        ? Math.max(0, Number((curGenFuel - genBurnedLiters).toFixed(2)))
+        : curGenFuel;
+      const genRanDry = shouldBurnGen && nextGenFuel <= 0.05;
+      const nextGenOn = genRanDry ? false : curGenOn;
+
       const nextFinanceLogs =
         rolloverLogs.length > 0
           ? [...rolloverLogs, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40)
@@ -1065,6 +1137,7 @@ export default function App() {
         rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
         fuelStationPrices: priceMap,
         nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+        ...(shouldBurnGen ? { generatorFuelLiters: nextGenFuel, generatorOn: nextGenOn } : {}),
         ...(didRollDay
           ? {
               dailyTicketPaid: false,
@@ -1091,6 +1164,15 @@ export default function App() {
         rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
         gasStations: fuelEval.stations,
         nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+        ...(shouldBurnGen
+          ? {
+              house: {
+                ...prev.house,
+                generatorFuelLiters: nextGenFuel,
+                generatorOn: nextGenOn,
+              },
+            }
+          : {}),
         ...(didRollDay
           ? {
               dailyTicketPaid: false,
@@ -1101,6 +1183,9 @@ export default function App() {
             }
           : {}),
       }));
+      if (genRanDry) {
+        addFeedMessage('⛽⚠️ HOME GENERATOR OUT OF PETROL: Refill it with a Petrol Jerrycan!');
+      }
       if (adCampaignSettlement && adCampaignSettlement.dailyPayoutNaira > 0) {
         addFeedMessage(
           `📺 MY ADS PAYOUT: +₦${adCampaignSettlement.dailyPayoutNaira.toLocaleString()} & +${adCampaignSettlement.dailyCred} Cred from ${adCampaignSettlement.activeCustomCount} active 7-day campaign(s)!`
@@ -1153,6 +1238,11 @@ export default function App() {
       saveData.nextRentDueDay,
       saveData.lastRentInterestDay,
       saveData.rentInterestTotalNaira,
+      saveData.hasGenerator,
+      saveData.generatorModel,
+      saveData.generatorFuelLiters,
+      saveData.generatorOn,
+      homePowerSummary.solarPoweredNow,
       saveData.nepaBillDue,
       saveData.rentDue,
       updateSave,
@@ -1973,6 +2063,180 @@ export default function App() {
     );
   }, [saveData.selectedBusId, saveData.ownedVehicles, saveData.solarPackageId, homePowerSummary, addFeedMessage]);
 
+  const handleBuyHomeGenerator = useCallback(
+    (modelId: HomeGeneratorModelId = 'BETTER_PASS', payFrom: 'WALLET' | 'BANK' = 'WALLET'): boolean => {
+      const spec = HOME_GENERATOR_MODELS[modelId] || HOME_GENERATOR_MODELS.BETTER_PASS;
+      const alreadyHasSame =
+        Boolean(saveData.hasGenerator ?? gameStateRef.current.house.hasGenerator) &&
+        (saveData.generatorModel || gameStateRef.current.house.generatorModel) === modelId;
+      if (alreadyHasSame) {
+        addFeedMessage(`🔌 You already have the ${spec.name} installed at home!`);
+        return false;
+      }
+      const cost = spec.priceNaira;
+      if (payFrom === 'BANK' ? bankBalanceNaira < cost : walletNaira + bankBalanceNaira < cost) {
+        addFeedMessage(
+          `⚠️ Need ₦${cost.toLocaleString()} to buy ${spec.name} (${spec.tankCapacityLiters}L / ${litersToGallons(spec.tankCapacityLiters).toFixed(1)} gal tank).`
+        );
+        return false;
+      }
+      const fromWallet = payFrom === 'BANK' ? 0 : Math.min(walletNaira, cost);
+      const fromBank = cost - fromWallet;
+      const nextWallet = walletNaira - fromWallet;
+      const nextBank = bankBalanceNaira - fromBank;
+      const existingFuel = saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0;
+      const starterFuel = Math.min(spec.tankCapacityLiters, Math.max(existingFuel, 2.0));
+      const genLog: FinanceLogEntry = {
+        id: `fin-gen-${Date.now()}`,
+        title: `Home Generator: ${spec.name}`,
+        amount: cost,
+        kind: 'DEBIT',
+        category: 'BILL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+      };
+      const nextLogs = [genLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        hasGenerator: true,
+        generatorModel: modelId,
+        generatorFuelCapacityLiters: spec.tankCapacityLiters,
+        generatorFuelLiters: starterFuel,
+        generatorOn: true,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+        house: {
+          ...prev.house,
+          hasGenerator: true,
+          generatorModel: modelId,
+          generatorFuelCapacityLiters: spec.tankCapacityLiters,
+          generatorFuelLiters: starterFuel,
+          generatorOn: true,
+          comfortRating: Math.min(100, (prev.house.comfortRating || 20) + 10),
+        },
+      }));
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        `🔌 GENERATOR INSTALLED: ${spec.name} (${spec.tankCapacityLiters}L / ${litersToGallons(spec.tankCapacityLiters).toFixed(1)} gal tank) ready with ${starterFuel.toFixed(1)}L starter petrol! Refill anytime with a Petrol Jerrycan.`
+      );
+      return true;
+    },
+    [
+      saveData.hasGenerator,
+      saveData.generatorModel,
+      saveData.generatorFuelLiters,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      walletNaira,
+      bankBalanceNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleToggleHomeGenerator = useCallback((): boolean => {
+    const hasGen = Boolean(saveData.hasGenerator ?? gameStateRef.current.house.hasGenerator);
+    if (!hasGen) {
+      addFeedMessage('🔌 No Home Generator installed yet! Buy one in Light Power & Solar or the Housing app.');
+      return false;
+    }
+    const curFuel = saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0;
+    const curOn = Boolean(saveData.generatorOn ?? gameStateRef.current.house.generatorOn);
+    if (!curOn && curFuel <= 0.05) {
+      soundEngine.playStarterDeadClick();
+      addFeedMessage('⛽ GENERATOR TANK EMPTY (0L): Pour fuel from a filled Petrol Jerrycan first!');
+      return false;
+    }
+    const nextOn = !curOn;
+    updateSave({ generatorOn: nextOn });
+    setGameState((prev) => ({
+      ...prev,
+      house: {
+        ...prev.house,
+        generatorOn: nextOn,
+      },
+    }));
+    soundEngine.playEngineIgnition(nextOn);
+    addFeedMessage(
+      nextOn
+        ? `🔌 HOME GENERATOR STARTED: Backup power ON (${curFuel.toFixed(1)}L / ${litersToGallons(curFuel).toFixed(2)} gal in tank).`
+        : '🔌 HOME GENERATOR SWITCHED OFF: Saving petrol.'
+    );
+    return true;
+  }, [saveData.hasGenerator, saveData.generatorFuelLiters, saveData.generatorOn, updateSave, addFeedMessage]);
+
+  const handleRefuelHomeGenerator = useCallback(
+    (jerrycanId?: string): boolean => {
+      const hasGen = Boolean(saveData.hasGenerator ?? gameStateRef.current.house.hasGenerator);
+      if (!hasGen) {
+        addFeedMessage('🔌 Buy a Home Generator first before pouring Jerrycan fuel into it!');
+        return false;
+      }
+      const genModel: HomeGeneratorModelId =
+        saveData.generatorModel || gameStateRef.current.house.generatorModel || 'BETTER_PASS';
+      const genCap =
+        saveData.generatorFuelCapacityLiters ??
+        gameStateRef.current.house.generatorFuelCapacityLiters ??
+        HOME_GENERATOR_MODELS[genModel].tankCapacityLiters;
+      const curFuel = saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0;
+      const spaceLiters = Math.max(0, Number((genCap - curFuel).toFixed(2)));
+      if (spaceLiters <= 0.08) {
+        addFeedMessage(`🔌 Home Generator tank is already full (${genCap}L / ${litersToGallons(genCap).toFixed(1)} gal)!`);
+        return false;
+      }
+      const cans = saveData.jerrycans || gameStateRef.current.jerrycans || [];
+      const chosen =
+        (jerrycanId ? cans.find((j) => j.id === jerrycanId && j.filledLiters > 0.1) : null) ||
+        cans.find((j) => j.filledLiters > 0.1);
+      if (!chosen) {
+        addFeedMessage('🛢️ No filled Petrol Jerrycan found! Fill a Jerrycan at any Petrol Station or black-market hawker.');
+        return false;
+      }
+      const pourLiters = Math.min(chosen.filledLiters, spaceLiters);
+      const nextGenFuel = Math.min(genCap, Number((curFuel + pourLiters).toFixed(2)));
+      const nextJcs = cans.map((jc) =>
+        jc.id === chosen.id
+          ? { ...jc, filledLiters: Math.max(0, Number((jc.filledLiters - pourLiters).toFixed(1))) }
+          : jc
+      );
+      updateSave({
+        jerrycans: nextJcs,
+        generatorFuelLiters: nextGenFuel,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        jerrycans: nextJcs,
+        house: {
+          ...prev.house,
+          generatorFuelLiters: nextGenFuel,
+        },
+      }));
+      soundEngine.playSplash();
+      soundEngine.playCoin();
+      addFeedMessage(
+        `⛽ GENERATOR REFUELED: Poured +${pourLiters.toFixed(1)}L (${litersToGallons(pourLiters).toFixed(2)} gal) from ${chosen.label} · Tank now ${nextGenFuel.toFixed(1)}/${genCap}L!`
+      );
+      return true;
+    },
+    [
+      saveData.hasGenerator,
+      saveData.generatorModel,
+      saveData.generatorFuelCapacityLiters,
+      saveData.generatorFuelLiters,
+      saveData.jerrycans,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
   // Rent another house via Eko Homes & Tenancy Agency (855m, ₦10,000 agency fee)
   const handleRentHouseViaAgency = useCallback(
     (houseId: string, payFrom: 'WALLET' | 'BANK'): boolean => {
@@ -1997,7 +2261,13 @@ export default function App() {
       const nextBank = payFrom === 'BANK' ? bankBalanceNaira - fee : bankBalanceNaira;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const nextDueDay = currentDay + MONTHLY_BILL_CYCLE_DAYS;
-      const nextHouse = buildHouseFromTierIndex(loc.tierIndex, saveData.nepaBillDue ?? 0);
+      const nextHouse = buildHouseFromTierIndex(loc.tierIndex, saveData.nepaBillDue ?? 0, {
+        hasGenerator: saveData.hasGenerator,
+        generatorModel: saveData.generatorModel,
+        generatorFuelLiters: saveData.generatorFuelLiters,
+        generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
+        generatorOn: saveData.generatorOn,
+      });
 
       updateSave({
         walletNaira: nextWallet,
@@ -2591,6 +2861,7 @@ export default function App() {
               engineHealth: 100,
               engineKnocked: false,
               acWorking: Boolean(spec ? spec.hasAC : nextBus.hasAC),
+              acCompressorHealth: Boolean(spec ? spec.hasAC : nextBus.hasAC) ? 100 : 0,
               isAccidented: false,
               damagedParts: [],
             },
@@ -2667,6 +2938,7 @@ export default function App() {
           engineHealth: 100,
           engineKnocked: false,
           acWorking: Boolean(spec ? spec.hasAC : nextBus.hasAC),
+          acCompressorHealth: Boolean(spec ? spec.hasAC : nextBus.hasAC) ? 100 : 0,
           isAccidented: false,
           damagedParts: [],
         },
@@ -3808,14 +4080,15 @@ export default function App() {
       return;
     }
     const maint = (saveData.vehicleMaintenance || {})[busId];
-    if (maint && maint.acWorking === false) {
+    const compHealth = maint?.acCompressorHealth ?? (maint?.acWorking === false ? 0 : 100);
+    if ((maint && maint.acWorking === false) || compHealth <= AC_COMPRESSOR_FAIL_THRESHOLD) {
       setAcActive(false);
-      addFeedMessage('❄️⚠️ AC fault! Visit a Mechanic Bay to repair your AC compressor.');
+      addFeedMessage('❄️⚠️ AC Compressor failed! Buy a brand-new AC Compressor from Ladipo Auto Market (1210m) or Express Auto Parts.');
       return;
     }
     setAcActive((prev) => {
       const next = !prev;
-      addFeedMessage(next ? '❄️ AC ON: Cabin cooling active (+18% fuel burn).' : '🌬️ AC OFF: Saving fuel.');
+      addFeedMessage(next ? `❄️ AC ON: Cabin cooling active (Compressor ${Math.round(compHealth)}% · +18% fuel burn).` : '🌬️ AC OFF: Saving fuel & compressor.');
       return next;
     });
   }, [saveData.selectedBusId, saveData.vehicleMaintenance, addFeedMessage]);
@@ -5063,12 +5336,7 @@ export default function App() {
         return true;
       }
       const busId = saveData.selectedBusId || gameState.bus.id || 'KEKE_NAPEP';
-      const tankCap =
-        busId === 'KEKE_NAPEP' || busId === 'KEKE_EV' || busId === 'BOLT_RIDE'
-          ? 15
-          : busId === 'OSHODI_BEAST' || busId === 'HIGH_RISER_COASTER'
-          ? 80
-          : 55;
+      const tankCap = getVehicleTankCapacityLiters(busId);
       const curFuel = gameState.bus.fuelPercent ?? 100;
       const spaceLiters = Math.max(0, tankCap - (Math.max(0, Math.min(100, curFuel)) / 100) * tankCap);
       if (spaceLiters <= 0.2) {
@@ -5088,8 +5356,11 @@ export default function App() {
         jerrycans: nextJcs,
         bus: { ...prev.bus, fuelPercent: Math.round(nextFuel) },
       }));
+      soundEngine.playSplash();
       soundEngine.playCoin();
-      addFeedMessage(`⛽ POURED FROM JERRYCAN: Added +${pourLiters.toFixed(1)}L into ${gameState.bus.name}!`);
+      addFeedMessage(
+        `⛽ POURED FROM JERRYCAN: Added +${pourLiters.toFixed(1)}L (${litersToGallons(pourLiters).toFixed(2)} gal) into ${gameState.bus.name}!`
+      );
       return true;
     },
     [saveData.jerrycans, saveData.selectedBusId, gameState.jerrycans, gameState.screen, gameState.bus.id, gameState.bus.fuelPercent, gameState.bus.name, updateSave, addFeedMessage]
@@ -5155,14 +5426,14 @@ export default function App() {
   );
 
   const handleRepairAC = useCallback(
-    (costNaira: number) => {
+    (costNaira: number, mode: 'RECHARGE' | 'REPLACE_COMPRESSOR' = 'RECHARGE', targetBusId?: string) => {
       const safeCost = Number.isFinite(costNaira) ? Math.max(0, Math.round(costNaira)) : 0;
       const safeWallet = Number.isFinite(walletNaira) ? walletNaira : 0;
       if (safeWallet < safeCost) {
-        addFeedMessage(`⚠️ Need ₦${safeCost.toLocaleString()} cash to repair AC compressor!`);
+        addFeedMessage(`⚠️ Need ₦${safeCost.toLocaleString()} cash to service AC!`);
         return;
       }
-      const busId = saveData.selectedBusId || 'KEKE_NAPEP';
+      const busId = targetBusId || saveData.selectedBusId || 'KEKE_NAPEP';
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const maintMap = { ...(saveData.vehicleMaintenance || {}) };
       const cur = maintMap[busId] || {
@@ -5170,16 +5441,29 @@ export default function App() {
         engineHealth: 100,
         engineKnocked: false,
         acWorking: false,
+        acCompressorHealth: 0,
         isAccidented: false,
         damagedParts: [],
       };
+      const curComp = cur.acCompressorHealth ?? (cur.acWorking ? 80 : 0);
+      if (mode !== 'REPLACE_COMPRESSOR' && curComp <= AC_COMPRESSOR_FAIL_THRESHOLD) {
+        addFeedMessage('❄️⚠️ Compressor is completely blown! Buy a brand-new AC Compressor at Ladipo (1210m).');
+        return;
+      }
       const nextWallet = Math.max(0, safeWallet - safeCost);
-      maintMap[busId] = { ...cur, acWorking: true };
+      const nextCompHealth = mode === 'REPLACE_COMPRESSOR' ? 100 : Math.min(88, Math.max(curComp + 25, 65));
+      maintMap[busId] = { ...cur, acWorking: true, acCompressorHealth: nextCompHealth };
       updateSave({ walletNaira: nextWallet, vehicleMaintenance: maintMap });
       setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
-      setAcActive(true);
+      if (busId === (saveData.selectedBusId || gameStateRef.current.bus.id)) {
+        setAcActive(true);
+      }
       try { soundEngine.playUpgradeChime(); } catch {}
-      addFeedMessage(`❄️ AC FIXED (-₦${safeCost.toLocaleString()}): Chilling compressor restored for OutDrive / OutDrive X!`);
+      addFeedMessage(
+        mode === 'REPLACE_COMPRESSOR'
+          ? `❄️ LADIPO COMPRESSOR FITTED (-₦${safeCost.toLocaleString()}): Brand-new AC compressor at 100% health!`
+          : `❄️ AC GAS TOPPED UP (-₦${safeCost.toLocaleString()}): AC Compressor refreshed to ${Math.round(nextCompHealth)}%.`
+      );
     },
     [walletNaira, saveData.selectedBusId, saveData.dayNumber, saveData.vehicleMaintenance, gameState.dayNumber, updateSave, addFeedMessage]
   );
@@ -5286,6 +5570,141 @@ export default function App() {
     },
     [saveData.selectedBusId, saveData.dayNumber, saveData.vehicleMaintenance, updateSave, addFeedMessage]
   );
+
+  const handleUpdateAcCompressorHealth = useCallback(
+    (busId: string, nextHealth: number, failedNow?: boolean) => {
+      const clamped = Math.max(0, Math.min(100, Number(nextHealth.toFixed(1))));
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const maintMap = { ...(saveData.vehicleMaintenance || {}) };
+      const cur = maintMap[busId] || {
+        lastServicedDay: currentDay,
+        engineHealth: 100,
+        engineKnocked: false,
+        acWorking: DEALERSHIP_VEHICLE_MAP[busId]?.hasAC ?? true,
+        acCompressorHealth: 100,
+        isAccidented: false,
+        damagedParts: [],
+      };
+      const broken = Boolean(failedNow || clamped <= AC_COMPRESSOR_FAIL_THRESHOLD);
+      maintMap[busId] = {
+        ...cur,
+        acCompressorHealth: clamped,
+        acWorking: !broken,
+      };
+      updateSave({ vehicleMaintenance: maintMap });
+      if (broken && busId === (saveData.selectedBusId || gameStateRef.current.bus.id)) {
+        setAcActive(false);
+        addFeedMessage(
+          `❄️💥 AC COMPRESSOR BLOWN (${Math.round(clamped)}%)! Cabin AC shut down — visit Ladipo Auto Market (1210m) or Express Auto Parts to buy a new compressor.`
+        );
+      }
+    },
+    [saveData.dayNumber, saveData.vehicleMaintenance, saveData.selectedBusId, updateSave, addFeedMessage]
+  );
+
+  const handleBuyLadipoAcCompressor = useCallback(
+    (targetBusId?: string, payFrom: 'WALLET' | 'BANK' = 'WALLET'): boolean => {
+      const busId = targetBusId || saveData.selectedBusId || gameStateRef.current.bus.id || 'KEKE_NAPEP';
+      const spec = DEALERSHIP_VEHICLE_MAP[busId];
+      if (spec && spec.hasAC === false) {
+        addFeedMessage(`🌡️ ${spec.name} does not use an AC compressor.`);
+        return false;
+      }
+      const price = getAcCompressorReplacementPrice(busId);
+      const canCover = payFrom === 'BANK' ? bankBalanceNaira >= price : walletNaira + bankBalanceNaira >= price;
+      if (!canCover) {
+        addFeedMessage(`⚠️ Need ₦${price.toLocaleString()} for a brand-new Ladipo AC Compressor for ${spec?.name || busId}!`);
+        return false;
+      }
+      const fromWallet = payFrom === 'BANK' ? 0 : Math.min(walletNaira, price);
+      const fromBank = price - fromWallet;
+      const nextWallet = walletNaira - fromWallet;
+      const nextBank = bankBalanceNaira - fromBank;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const maintMap = { ...(saveData.vehicleMaintenance || {}) };
+      const cur = maintMap[busId] || {
+        lastServicedDay: currentDay,
+        engineHealth: 100,
+        engineKnocked: false,
+        acWorking: false,
+        acCompressorHealth: 0,
+        isAccidented: false,
+        damagedParts: [],
+      };
+      maintMap[busId] = {
+        ...cur,
+        acWorking: true,
+        acCompressorHealth: 100,
+      };
+      const compLog: FinanceLogEntry = {
+        id: `fin-ac-comp-${Date.now()}`,
+        title: `Ladipo New AC Compressor (${spec?.name || busId})`,
+        amount: price,
+        kind: 'DEBIT',
+        category: 'VEHICLE',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [compLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        vehicleMaintenance: maintMap,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      if (busId === (saveData.selectedBusId || gameStateRef.current.bus.id)) {
+        setAcActive(true);
+      }
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        `❄️✅ LADIPO NEW AC COMPRESSOR INSTALLED (-₦${price.toLocaleString()}): ${spec?.name || busId} AC restored to 100%!`
+      );
+      return true;
+    },
+    [
+      saveData.selectedBusId,
+      saveData.dayNumber,
+      saveData.vehicleMaintenance,
+      saveData.financeLogs,
+      walletNaira,
+      bankBalanceNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleUseRepairKitFromPhone = useCallback((): boolean => {
+    const kits = saveData.repairKits ?? gameStateRef.current.inventory.find((i) => i.id === REPAIR_KIT_ITEM_ID)?.quantity ?? 0;
+    const currentHealth = Math.round(gameStateRef.current.bus.durability ?? 100);
+    if (kits <= 0) {
+      addFeedMessage('🧰 No Roadside Repair Kits in bag! Buy one at a Mechanic Workshop.');
+      return false;
+    }
+    if (currentHealth >= 100) {
+      addFeedMessage('🔧 Active vehicle is already at 100% body health!');
+      return false;
+    }
+    const nextHealth = Math.min(100, currentHealth + REPAIR_KIT_REPAIR_PERCENT);
+    const nextKitCount = Math.max(0, kits - 1);
+    updateSave({ busDurability: nextHealth, repairKits: nextKitCount });
+    setGameState((prev) => ({
+      ...prev,
+      inventory: prev.inventory
+        .map((i) => (i.id === REPAIR_KIT_ITEM_ID || i.id.includes('repair-kit') ? { ...i, quantity: i.quantity - 1 } : i))
+        .filter((i) => i.quantity > 0),
+      bus: { ...prev.bus, durability: nextHealth },
+    }));
+    soundEngine.playUpgradeChime();
+    addFeedMessage(`🧰 REPAIR KIT APPLIED (+${REPAIR_KIT_REPAIR_PERCENT}%): Vehicle health restored to ${nextHealth}%!`);
+    return true;
+  }, [saveData.repairKits, updateSave, addFeedMessage]);
 
   const handleStartOutDriveJob = useCallback(
     (stopUid: string, stopName: string, fareNaira: number, tier: OutDriveTier): boolean => {
@@ -5794,6 +6213,9 @@ export default function App() {
           activeVehicleId={activeSelectedVehicleId}
           onSelectPowerBand={handleSelectPowerBand}
           onChargeEvAtHome={handleChargeEvAtHome}
+          onBuyGenerator={handleBuyHomeGenerator}
+          onToggleGenerator={handleToggleHomeGenerator}
+          onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
           onOpenPhone={() => setIsPhoneOpen(true)}
           onOpenMap={() => setIsMapOpen(true)}
           onBackToMenu={() => {
@@ -6034,6 +6456,11 @@ export default function App() {
               onSelectPowerBand={handleSelectPowerBand}
               onInstallSolarPackage={handleInstallSolarPackage}
               onBuyPortableSolarGen={handleBuyPortableSolarGen}
+              onBuyGenerator={handleBuyHomeGenerator}
+              onToggleGenerator={handleToggleHomeGenerator}
+              onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
+              onBuyLadipoAcCompressor={handleBuyLadipoAcCompressor}
+              onUseRepairKit={handleUseRepairKitFromPhone}
             />
           </Suspense>
           </ErrorBoundary>
@@ -6106,9 +6533,13 @@ export default function App() {
               bankBalanceNaira={bankBalanceNaira}
               streetCred={streetCred}
               ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+              selectedBusId={activeSelectedVehicleId}
               initialDealershipId={dealershipModalId}
               npcPurchases={saveData.npcDealershipPurchases || []}
+              vehicleMaintenance={saveData.vehicleMaintenance || {}}
               onPurchase={handlePurchaseVehicle}
+              onEquipVehicle={handleEquipVehicleFromDealership}
+              onBuyAcCompressorAtLadipo={handleBuyLadipoAcCompressor}
             />
           </Suspense>
           </ErrorBoundary>
@@ -7336,6 +7767,8 @@ export default function App() {
             onRentCommercial={handleRentCommercial}
             onRepairAccidentPart={handleRepairAccidentPart}
             onRepairAC={handleRepairAC}
+            onBuyLadipoAcCompressor={handleBuyLadipoAcCompressor}
+            onUpdateAcCompressorHealth={handleUpdateAcCompressorHealth}
             onMonthlyEngineService={handleMonthlyEngineService}
             onReplaceEngineLocal={handleReplaceEngineLocal}
             onDegradeEngineHealth={handleDegradeEngineHealth}
@@ -7485,6 +7918,9 @@ export default function App() {
             activeVehicleId={activeSelectedVehicleId}
             onSelectPowerBand={handleSelectPowerBand}
             onChargeEvAtHome={handleChargeEvAtHome}
+            onBuyGenerator={handleBuyHomeGenerator}
+            onToggleGenerator={handleToggleHomeGenerator}
+            onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
             onOpenPhone={() => setIsPhoneOpen(true)}
             onOpenMap={() => setIsMapOpen(true)}
             onBackToMenu={() => {
@@ -7797,6 +8233,11 @@ export default function App() {
             onSelectPowerBand={handleSelectPowerBand}
             onInstallSolarPackage={handleInstallSolarPackage}
             onBuyPortableSolarGen={handleBuyPortableSolarGen}
+            onBuyGenerator={handleBuyHomeGenerator}
+            onToggleGenerator={handleToggleHomeGenerator}
+            onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
+            onBuyLadipoAcCompressor={handleBuyLadipoAcCompressor}
+            onUseRepairKit={handleUseRepairKitFromPhone}
           />
         </Suspense>
         </ErrorBoundary>
@@ -7917,6 +8358,29 @@ export default function App() {
             onUpdateSave={updateSave}
             addFeedMessage={addFeedMessage}
             onPourJerrycan={handlePourJerrycanFromInventory}
+            onInstallAcCompressor={() => {
+              const busId = saveData.selectedBusId || gameStateRef.current.bus.id || 'KEKE_NAPEP';
+              const spec = DEALERSHIP_VEHICLE_MAP[busId];
+              if (spec && spec.hasAC === false) {
+                addFeedMessage(`🌡️ ${spec.name} does not use an AC compressor.`);
+                return false;
+              }
+              const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+              const maintMap = { ...(saveData.vehicleMaintenance || {}) };
+              const cur = maintMap[busId] || {
+                lastServicedDay: currentDay,
+                engineHealth: 100,
+                engineKnocked: false,
+                acWorking: false,
+                acCompressorHealth: 0,
+                isAccidented: false,
+                damagedParts: [],
+              };
+              maintMap[busId] = { ...cur, acWorking: true, acCompressorHealth: 100 };
+              updateSave({ vehicleMaintenance: maintMap });
+              setAcActive(true);
+              return true;
+            }}
             hiddenStorage={(saveData.vehicleHiddenStorage || {})[saveData.selectedBusId || gameState.bus.id] || {}}
           />
         </Suspense>
@@ -8039,8 +8503,10 @@ export default function App() {
             selectedBusId={activeSelectedVehicleId}
             initialDealershipId={dealershipModalId}
             npcPurchases={saveData.npcDealershipPurchases || []}
+            vehicleMaintenance={saveData.vehicleMaintenance || {}}
             onPurchase={handlePurchaseVehicle}
             onEquipVehicle={handleEquipVehicleFromDealership}
+            onBuyAcCompressorAtLadipo={handleBuyLadipoAcCompressor}
           />
         </Suspense>
         </ErrorBoundary>

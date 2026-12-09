@@ -984,6 +984,61 @@ export const DEALERSHIP_VEHICLE_MAP: Record<string, DealershipVehicleSpec> = Obj
   DEALERSHIP_VEHICLES.map((v) => [v.id, v])
 );
 
+export const LITERS_PER_GALLON = 3.78541;
+export const AC_COMPRESSOR_FAIL_THRESHOLD = 15;
+
+export function litersToGallons(liters: number): number {
+  if (!Number.isFinite(liters)) return 0;
+  return Number((Math.max(0, liters) / LITERS_PER_GALLON).toFixed(1));
+}
+
+export function getVehicleTankCapacityLiters(vehicleId?: string): number {
+  if (!vehicleId) return 52;
+  const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
+  if (spec && Number.isFinite(spec.fuelCapacityLiters) && spec.fuelCapacityLiters > 0) {
+    return spec.fuelCapacityLiters;
+  }
+  switch (vehicleId) {
+    case 'KEKE_NAPEP':
+      return 18;
+    case 'KEKE_EV':
+      return 22;
+    case 'BOLT_RIDE':
+      return 20;
+    case 'RUSTIC_VAN':
+      return 60;
+    case 'SHARP_DANFO':
+      return 65;
+    case 'TOYOTA_TOWNACE':
+      return 65;
+    case 'TURBO_SPRINTER':
+      return 75;
+    case 'HIGH_RISER_COASTER':
+      return 95;
+    case 'OSHODI_BEAST':
+      return 110;
+    default:
+      return 52;
+  }
+}
+
+export function getVehicleTankCapacityGallons(vehicleId?: string): number {
+  return litersToGallons(getVehicleTankCapacityLiters(vehicleId));
+}
+
+export function getAcCompressorReplacementPrice(vehicleId?: string): number {
+  if (!vehicleId) return 32_000;
+  const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
+  if (!spec) return 32_000;
+  if (spec.category === 'SUPERCAR' || spec.price >= 80_000_000) return 115_000;
+  if (spec.category === 'SUV' || spec.category === 'PICKUP' || spec.category === 'ELECTRIC' || spec.price >= 18_000_000) {
+    return 55_000;
+  }
+  if (spec.category === 'HEAVY') return 65_000;
+  if (spec.category === 'DANFO') return 35_000;
+  return 28_000;
+}
+
 export function getVehicleWeeklyRentalRate(vehicleId: string): number {
   const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
   if (spec) return spec.weeklyRentalRate;

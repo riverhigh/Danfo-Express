@@ -2763,7 +2763,10 @@ export const DEFAULT_HOUSE = {
   purchaseCost: 0,
   isOwned: false,
   hasGenerator: false,
+  generatorModel: 'BETTER_PASS' as const,
   generatorFuelLiters: 0,
+  generatorFuelCapacityLiters: 12,
+  generatorOn: false,
   nepaActive: false, // NEPA blackout at start!
   hasStove: true,
   description: 'Humble single room in a crowded compound. Shared bathroom, ceiling fan, and noisy street neighbors. Must pay landlord rent and NEPA bills!',
@@ -3458,6 +3461,7 @@ export const DEFAULT_ROADSIDE_SHOPS: import('../types/game').RoadsideShop[] = [
     items: [
       { id: 'item-boost-canister', name: 'Agbara Nitro Boost Canister', price: 500, icon: '⚡', description: 'Consumable Overtake Boost canister (+1 Boost)', category: 'SPARE_PART' },
       { id: 'item-coolant-shop', name: 'Heavy Radiator Coolant', price: 2800, icon: '❄️', description: 'Cools engine by 40°C', category: 'SPARE_PART' },
+      { id: 'item-ac-compressor', name: 'Brand-New AC Compressor (Ladipo)', price: 32000, icon: '🧊', description: 'Genuine Ladipo replacement AC compressor assembly. Restores 100% AC Compressor Health!', category: 'SPARE_PART' },
       { id: 'item-spark-plugs', name: 'Bosch Spark Plugs Set', price: 4500, icon: '⚙️', description: '+15% acceleration boost', category: 'SPARE_PART' },
       { id: 'item-brake-fluid', name: 'DOT 4 Hydraulic Brake Fluid', price: 3200, icon: '🛑', description: 'Restores 100% brake stopping power', category: 'SPARE_PART' },
     ],
@@ -4458,6 +4462,45 @@ export const SOLAR_PACKAGE_SPECS: SolarPackageSpec[] = [
 
 export const PORTABLE_SOLAR_GEN_PRICE = 18000;
 
+export type HomeGeneratorModelId = 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
+
+export interface HomeGeneratorSpec {
+  id: HomeGeneratorModelId;
+  name: string;
+  shortName: string;
+  priceNaira: number;
+  tankCapacityLiters: number;
+  litersPerGameHour: number;
+  supportsEvCharging: boolean;
+  badge: string;
+  description: string;
+}
+
+export const HOME_GENERATOR_MODELS: Record<HomeGeneratorModelId, HomeGeneratorSpec> = {
+  BETTER_PASS: {
+    id: 'BETTER_PASS',
+    name: '"I-Better-Pass-My-Neighbor" 2.5 kVA Gen',
+    shortName: '2.5 kVA Petrol Gen',
+    priceNaira: 45_000,
+    tankCapacityLiters: 12,
+    litersPerGameHour: 0.65,
+    supportsEvCharging: false,
+    badge: 'BUDGET BACKUP',
+    description: 'Compact 12L (3.2 gal) petrol generator. Runs room lights, fan, TV & fridge when NEPA cuts power. Refill anytime with a petrol Jerrycan!',
+  },
+  SOUNDPROOF_5KVA: {
+    id: 'SOUNDPROOF_5KVA',
+    name: 'Elepaq / Sumec 6.5 kVA Silent Power Gen',
+    shortName: '6.5 kVA Silent Gen',
+    priceNaira: 135_000,
+    tankCapacityLiters: 25,
+    litersPerGameHour: 1.05,
+    supportsEvCharging: true,
+    badge: 'FULL FLAT + EV READY',
+    description: 'Whisper-quiet 25L (6.6 gal) petrol generator. Powers entire duplex, AC, kitchen & home EV charger during NEPA blackouts.',
+  },
+};
+
 export const BASE_HOME_DAILY_UNITS_BY_TIER = [4.0, 9.5, 16.0, 26.0] as const;
 
 export function isNepaGridOnlineAtTime(dayNumber: number, worldMinutes: number, band: PowerBandId): boolean {
@@ -4478,6 +4521,11 @@ export function computeHomePowerSummary(params: {
   dayNumber?: number;
   worldMinutes?: number;
   nepaBillDue?: number;
+  hasGenerator?: boolean;
+  generatorModel?: HomeGeneratorModelId | null;
+  generatorFuelLiters?: number;
+  generatorFuelCapacityLiters?: number;
+  generatorOn?: boolean;
 }): HomePowerSummary {
   const band: PowerBandId =
     params.band === 'A' || params.band === 'B' || params.band === 'C' || params.band === 'D' ? params.band : 'C';
@@ -4512,17 +4560,31 @@ export function computeHomePowerSummary(params: {
   const gridOnlineNow = isNepaGridOnlineAtTime(params.dayNumber || 1, params.worldMinutes ?? 480, band);
   const solarPoweredNow = Boolean(solarPkg);
   const nepaDisconnected = !solarPoweredNow && (params.nepaBillDue || 0) >= 25000;
-  const effectivePowerOn = solarPoweredNow || (gridOnlineNow && !nepaDisconnected);
+
+  const hasGenerator = Boolean(params.hasGenerator);
+  const genModelSpec = HOME_GENERATOR_MODELS[params.generatorModel === 'SOUNDPROOF_5KVA' ? 'SOUNDPROOF_5KVA' : 'BETTER_PASS'];
+  const generatorFuelCapacityLiters = Math.max(
+    genModelSpec.tankCapacityLiters,
+    Number(params.generatorFuelCapacityLiters || genModelSpec.tankCapacityLiters)
+  );
+  const generatorFuelLiters = Math.max(0, Number(params.generatorFuelLiters || 0));
+  const generatorOn = hasGenerator && params.generatorOn !== false;
+  const generatorPoweredNow = !solarPoweredNow && (!gridOnlineNow || nepaDisconnected) && generatorOn && generatorFuelLiters > 0.05;
+  const effectivePowerOn = solarPoweredNow || (gridOnlineNow && !nepaDisconnected) || generatorPoweredNow;
 
   const powerSourceLabel = solarPoweredNow
     ? gridOnlineNow
       ? `☀️ Solar + Band ${band} Hybrid`
       : `☀️ 100% Solar Backup (NEPA Out)`
-    : nepaDisconnected
-      ? `🔌 Disconnected (Pay NEPA Bill)`
-      : gridOnlineNow
-        ? `⚡ Band ${band} Grid ON`
-        : `🌑 NEPA Blackout (Band ${band})`;
+    : generatorPoweredNow
+      ? `🔌 Generator ON (${generatorFuelLiters.toFixed(1)}L left)`
+      : nepaDisconnected
+        ? `🔌 Disconnected (Pay NEPA Bill)`
+        : gridOnlineNow
+          ? `⚡ Band ${band} Grid ON`
+          : hasGenerator && generatorFuelLiters <= 0.05
+            ? `⛽ Gen Empty (Pour Jerrycan!)`
+            : `🌑 NEPA Blackout (Band ${band})`;
 
   return {
     band,
@@ -4538,8 +4600,13 @@ export function computeHomePowerSummary(params: {
     effectiveMonthlyBillNaira,
     gridOnlineNow,
     solarPoweredNow,
+    generatorPoweredNow,
+    hasGenerator,
+    generatorOn,
+    generatorFuelLiters,
+    generatorFuelCapacityLiters,
     effectivePowerOn,
-    canEvHomeSolarCharge: Boolean(solarPkg?.supportsEvCharging) || gridOnlineNow,
+    canEvHomeSolarCharge: Boolean(solarPkg?.supportsEvCharging) || gridOnlineNow || (generatorPoweredNow && genModelSpec.supportsEvCharging),
     powerSourceLabel,
   };
 }

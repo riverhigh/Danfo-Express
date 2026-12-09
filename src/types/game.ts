@@ -355,6 +355,11 @@ export interface HomePowerSummary {
   effectiveMonthlyBillNaira: number;
   gridOnlineNow: boolean;
   solarPoweredNow: boolean;
+  generatorPoweredNow?: boolean;
+  hasGenerator?: boolean;
+  generatorOn?: boolean;
+  generatorFuelLiters?: number;
+  generatorFuelCapacityLiters?: number;
   effectivePowerOn: boolean;
   canEvHomeSolarCharge: boolean;
   powerSourceLabel: string;
@@ -495,7 +500,10 @@ export interface HouseInfo {
   purchaseCost?: number;
   isOwned: boolean;
   hasGenerator: boolean;
+  generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
   generatorFuelLiters: number;
+  generatorFuelCapacityLiters?: number;
+  generatorOn?: boolean;
   nepaActive: boolean;
   hasStove: boolean;
   description: string;
@@ -606,6 +614,7 @@ export interface VehicleMaintenanceState {
   lastServicedDay: number;
   engineKnocked: boolean;
   acWorking: boolean;
+  acCompressorHealth?: number; // 0..100
   isAccidented: boolean;
   damagedParts: string[];
 }

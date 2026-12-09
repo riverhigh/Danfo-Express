@@ -11,7 +11,13 @@ import {
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { REPAIR_KIT_PRICE_NAIRA, REPAIR_KIT_REPAIR_PERCENT } from '../game/config';
-import { DEALERSHIP_VEHICLE_MAP, isBusVehicleId, isThreeWheelerId } from '../game/dealershipData';
+import {
+  DEALERSHIP_VEHICLE_MAP,
+  isBusVehicleId,
+  isThreeWheelerId,
+  AC_COMPRESSOR_FAIL_THRESHOLD,
+  getAcCompressorReplacementPrice,
+} from '../game/dealershipData';
 import { REPAIR_PART_MAP } from '../game/economyData';
 import { BusUpgrades, VehicleMaintenanceState } from '../types/game';
 
@@ -38,7 +44,7 @@ interface MechanicServiceModalProps {
   onClose: () => void;
   onBuyRepairKit?: (quantity: number, costNaira: number) => void;
   onRepairAccidentPart?: (partId: string, costNaira: number) => void;
-  onRepairAC?: (costNaira: number) => void;
+  onRepairAC?: (costNaira: number, mode?: 'RECHARGE' | 'REPLACE_COMPRESSOR') => void;
   onMonthlyService?: (costNaira: number) => void;
   onReplaceEngine?: (costNaira: number) => void;
   onServiceApplied: (params: {
@@ -611,35 +617,97 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
             )}
 
-            {/* Car AC Repair */}
-            {hasFactoryAC && (
-              <div className="p-3 bg-stone-900/90 border border-sky-500/40 rounded-xl flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-400/40 flex items-center justify-center text-lg shrink-0">
-                    ❄️
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-white">AC Compressor &amp; Gas Refill</div>
-                    <div className="text-[10px] text-stone-400">
-                      Working AC is required for OutDrive &amp; OutDrive X trips
+            {/* Car AC Compressor & Gas Refill */}
+            {hasFactoryAC && (() => {
+              const isLadipoWorkshop = workshop.id === 'mech-1' || /ladipo/i.test(workshop.name);
+              const compHealth = Math.round(maintenance?.acCompressorHealth ?? (acWorking ? 100 : 0));
+              const isBlown = !acWorking || compHealth <= AC_COMPRESSOR_FAIL_THRESHOLD;
+              const newCompPrice = getAcCompressorReplacementPrice(busId);
+              return (
+                <div className={`p-3 bg-stone-900/90 border rounded-xl space-y-2 ${isBlown ? 'border-rose-500/60' : 'border-sky-500/40'}`}>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`w-9 h-9 rounded-lg border flex items-center justify-center text-lg shrink-0 ${isBlown ? 'bg-rose-500/20 text-rose-300 border-rose-400/50' : 'bg-sky-500/20 text-sky-300 border-sky-400/40'}`}>
+                        ❄️
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
+                          <span>AC Compressor</span>
+                          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                            isBlown
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : compHealth < 55
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'bg-emerald-500/20 text-emerald-300'
+                          }`}>
+                            {compHealth}%
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-stone-400">
+                          {isBlown
+                            ? isLadipoWorkshop
+                              ? 'Blown compressor — install a brand-new Ladipo OEM unit (100%).'
+                              : 'Compressor blown! Buy a new AC Compressor at Ladipo Auto Market (1210m).'
+                            : 'Working AC is required for OutDrive & OutDrive X trips.'}
+                        </div>
+                      </div>
                     </div>
+                    {isBlown ? (
+                      <button
+                        type="button"
+                        disabled={!isLadipoWorkshop || safeWalletNaira < newCompPrice || isServicing || !onRepairAC}
+                        onClick={() => {
+                          if (!isLadipoWorkshop || !onRepairAC || safeWalletNaira < newCompPrice || isServicing) return;
+                          try { soundEngine.playUpgradeChime(); } catch {}
+                          onRepairAC(newCompPrice, 'REPLACE_COMPRESSOR');
+                          setActiveMessage(`“Brand-new Ladipo AC compressor fitted! 100% ice cold for OutDrive!”`);
+                        }}
+                        className={`py-1.5 px-3 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 ${
+                          isLadipoWorkshop
+                            ? 'bg-sky-400 hover:bg-sky-300 disabled:opacity-35 text-stone-950 cursor-pointer'
+                            : 'bg-stone-800 text-rose-300 border border-rose-500/40 cursor-not-allowed'
+                        }`}
+                      >
+                        {isLadipoWorkshop
+                          ? `₦${newCompPrice.toLocaleString()} • NEW COMP`
+                          : 'LADIPO ONLY'}
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isLadipoWorkshop && compHealth < 90 && (
+                          <button
+                            type="button"
+                            disabled={safeWalletNaira < newCompPrice || isServicing || !onRepairAC}
+                            onClick={() => {
+                              if (!onRepairAC || safeWalletNaira < newCompPrice || isServicing) return;
+                              try { soundEngine.playUpgradeChime(); } catch {}
+                              onRepairAC(newCompPrice, 'REPLACE_COMPRESSOR');
+                              setActiveMessage(`“Fresh Ladipo AC compressor installed at 100% health!”`);
+                            }}
+                            className="py-1.5 px-2.5 bg-sky-400 hover:bg-sky-300 disabled:opacity-35 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg cursor-pointer"
+                          >
+                            ₦{newCompPrice.toLocaleString()} • NEW
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={compHealth >= 88 || safeWalletNaira < 18000 || isServicing || !onRepairAC}
+                          onClick={() => {
+                            if (!onRepairAC || safeWalletNaira < 18000 || isServicing) return;
+                            try { soundEngine.playUpgradeChime(); } catch {}
+                            onRepairAC(18000, 'RECHARGE');
+                            setActiveMessage(`“AC gas topped up! Cabin cooling restored!”`);
+                          }}
+                          className="py-1.5 px-3 bg-sky-400 hover:bg-sky-300 disabled:opacity-35 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg cursor-pointer"
+                        >
+                          {compHealth >= 88 ? 'AC CHILLING ✓' : '₦18,000 • REFILL'}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={acWorking || safeWalletNaira < 18000 || isServicing || !onRepairAC}
-                  onClick={() => {
-                    if (!onRepairAC || safeWalletNaira < 18000 || isServicing) return;
-                    try { soundEngine.playUpgradeChime(); } catch {}
-                    onRepairAC(18000);
-                    setActiveMessage(`“AC compressor chilling like freezer! Ready for OutDrive!”`);
-                  }}
-                  className="py-1.5 px-3 bg-sky-400 hover:bg-sky-300 disabled:opacity-35 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 cursor-pointer"
-                >
-                  {acWorking ? 'AC CHILLING ✓' : '₦18,000 • FIX AC'}
-                </button>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Engine & Bodywork Repair */}
             <div className="p-3 bg-stone-900/90 border border-rose-500/40 rounded-xl flex items-center justify-between gap-3">
