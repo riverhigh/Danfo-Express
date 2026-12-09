@@ -442,6 +442,7 @@ export default function App() {
   const mpClearJoinError = useMultiplayerStore((s) => s.clearJoinError);
 
   const [selectedMissionId, setSelectedMissionId] = useState<string>(MISSIONS_CATALOG[0].id);
+  const [activeMissionMeta, setActiveMissionMeta] = useState<MissionGoal | null>(null);
   const [activeNamedNpcTask, setActiveNamedNpcTask] = useState<ActiveNamedNpcTask | null>(null);
   const [isConductorModalOpen, setIsConductorModalOpen] = useState<boolean>(false);
   const [isPhoneOpen, setIsPhoneOpen] = useState<boolean>(false);
@@ -471,7 +472,13 @@ export default function App() {
     destName: string;
     feeNaira: number;
   } | null>(null);
-  const [pendingOutDriveStop, setPendingOutDriveStop] = useState<{ uid: string; name: string } | null>(null);
+  const [pendingOutDriveStop, setPendingOutDriveStop] = useState<{
+    uid: string;
+    name: string;
+    targetX?: number;
+    targetZ?: number;
+    isOffCorridor?: boolean;
+  } | null>(null);
   const [isHotel2DOpen, setIsHotel2DOpen] = useState<string | null>(null);
   const [acActive, setAcActive] = useState<boolean>(true);
   const [activeOutDriveJob, setActiveOutDriveJob] = useState<{
@@ -479,6 +486,9 @@ export default function App() {
     stopName: string;
     fareNaira: number;
     tier: OutDriveTier;
+    targetX?: number;
+    targetZ?: number;
+    isOffCorridor?: boolean;
   } | null>(null);
   const [pourJerrycanSignal, setPourJerrycanSignal] = useState<{ id: string; nonce: number } | null>(null);
 
@@ -3196,7 +3206,12 @@ export default function App() {
 
   // Out Drive Ride Booking, 2007 Corolla Uber Driver & Weekly Owned-Only Vehicle Rentals (Keke ₦10k/wk, Danfo, Supercars, etc.)
   const handleBookOutDriveRide = useCallback(
-    (stopUid: string, stopName: string, fareNaira: number): boolean => {
+    (
+      stopUid: string,
+      stopName: string,
+      fareNaira: number,
+      coords?: { x: number; z: number; isOffCorridor?: boolean }
+    ): boolean => {
       if (walletNaira + bankBalanceNaira < fareNaira) {
         addFeedMessage(`⚠️ Need ₦${fareNaira.toLocaleString()} (Wallet + Bank) to book Out Drive to ${stopName}!`);
         return false;
@@ -3231,7 +3246,11 @@ export default function App() {
       soundEngine.playCoin();
       setIsPhoneOpen(false);
       setIsHome2DOpen(false);
-      setPendingOutDriveStop({ uid: stopUid, name: stopName });
+      setPendingOutDriveStop({
+        uid: stopUid,
+        name: stopName,
+        ...(coords ? { targetX: coords.x, targetZ: coords.z, isOffCorridor: Boolean(coords.isOffCorridor) } : {}),
+      });
       addFeedMessage(`🚗 OUT DRIVE DISPATCHED: Heading to ${stopName} (-₦${fareNaira.toLocaleString()})!`);
       return true;
     },
@@ -3345,7 +3364,7 @@ export default function App() {
     [hiredContracts, updateSave, addFeedMessage]
   );
 
-  // 20 Named Map NPCs: Encounter, Chat Rapport, Tasks, GPS Pinning
+  // 21 Named Map NPCs: Introduction Missions, Real Task Rapport, GPS Pinning
   const handleEncounterNpc = useCallback(
     (npcId: string) => {
       const npc = NAMED_MAP_NPCS.find((n) => n.id === npcId);
@@ -3354,19 +3373,45 @@ export default function App() {
       const alreadySaved = prevEncountered.includes(npcId);
       const nextEncountered = alreadySaved ? prevEncountered : [...prevEncountered, npcId];
       const currentR = prevRapport[npcId] ?? 0;
-      const nextRapportVal = Math.max(currentR, 10);
-      if (!alreadySaved || currentR < 10) {
+      const isActiveIntro = activeNamedNpcTask?.mode === 'INTRO' && activeNamedNpcTask.npcId === npcId;
+      const introBonus = isActiveIntro ? 20 : 10;
+      const nextRapportVal = alreadySaved
+        ? Math.min(100, isActiveIntro ? currentR + 20 : currentR)
+        : Math.min(100, Math.max(currentR, introBonus));
+
+      if (!alreadySaved || isActiveIntro || currentR < 10) {
+        const nextCred = isActiveIntro ? streetCred + 25 : streetCred;
         updateSave({
           encounteredNpcIds: nextEncountered,
           npcRapport: { ...prevRapport, [npcId]: nextRapportVal },
+          ...(isActiveIntro ? { streetCred: nextCred } : {}),
         });
+        if (isActiveIntro) {
+          setGameState((prev) => ({
+            ...prev,
+            streetCred: nextCred,
+            needs: {
+              ...prev.needs,
+              social: Math.min(100, (prev.needs?.social ?? 60) + 12),
+            },
+          }));
+        }
       }
-      if (!alreadySaved && npc) {
+
+      if (isActiveIntro && npc) {
+        setActiveNamedNpcTask(null);
+        useDanfoStore.getState().clearActiveGpsTarget();
+        soundEngine.playUpgradeChime();
+        soundEngine.playCoin();
+        addFeedMessage(
+          `🤝 INTRO MISSION COMPLETE: Met ${npc.name} at ${npc.district}! Contact unlocked (+${nextRapportVal}/100 Rapport · +25 XP). Accept their tasks to build deeper trust!`
+        );
+      } else if (!alreadySaved && npc) {
         soundEngine.playCoin();
         addFeedMessage(`📱 NEW CONTACT SAVED: ${npc.name} (${npc.role}) added to your Phone Contacts!`);
       }
     },
-    [saveData.encounteredNpcIds, saveData.npcRapport, updateSave, addFeedMessage]
+    [saveData.encounteredNpcIds, saveData.npcRapport, activeNamedNpcTask, streetCred, updateSave, addFeedMessage]
   );
 
   const handleDiscoverLandmark = useCallback(
@@ -3439,24 +3484,24 @@ export default function App() {
   const handleCompleteNamedNpcTask = useCallback(
     (npc: NamedMapNpc) => {
       const completed = saveData.completedNpcTaskIds || [];
-      if (completed.includes(npc.task.id)) {
-        addFeedMessage(`✅ Task "${npc.task.title}" with ${npc.name} is already completed!`);
-        return;
-      }
+      const alreadyDoneOnce = completed.includes(npc.task.id);
       const cost = npc.task.costNaira || 0;
       if (cost > 0 && walletNaira < cost) {
         addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} pocket cash to handle "${npc.task.title}" for ${npc.name}!`);
         return;
       }
-      const netCash = npc.task.rewardNaira - cost;
+      const rewardCash = alreadyDoneOnce ? Math.round(npc.task.rewardNaira * 0.85) : npc.task.rewardNaira;
+      const rewardXp = alreadyDoneOnce ? Math.max(15, Math.round(npc.task.rewardCred * 0.7)) : npc.task.rewardCred;
+      const rapportBoost = alreadyDoneOnce ? 20 : npc.task.rapportGain;
+      const netCash = rewardCash - cost;
       const nextWallet = Math.max(0, walletNaira + netCash);
-      const nextCred = streetCred + npc.task.rewardCred;
+      const nextCred = streetCred + rewardXp;
       const prevEncountered = saveData.encounteredNpcIds || [];
       const nextEncountered = prevEncountered.includes(npc.id) ? prevEncountered : [...prevEncountered, npc.id];
       const prevRapport = saveData.npcRapport || {};
       const oldScore = prevRapport[npc.id] ?? 10;
-      const nextRapportScore = Math.min(100, oldScore + npc.task.rapportGain);
-      const nextCompleted = [...completed, npc.task.id];
+      const nextRapportScore = Math.min(100, oldScore + rapportBoost);
+      const nextCompleted = alreadyDoneOnce ? completed : [...completed, npc.task.id];
 
       const taskLog: FinanceLogEntry = {
         id: `fin-npc-${npc.task.id}-${Date.now()}`,
@@ -3490,7 +3535,7 @@ export default function App() {
       soundEngine.playUpgradeChime();
       soundEngine.playCoin();
       addFeedMessage(
-        `🤝 TASK DONE FOR ${npc.name.toUpperCase()}: +₦${npc.task.rewardNaira.toLocaleString()} · +${npc.task.rewardCred} Street Cred · Rapport ${nextRapportScore}/100!`
+        `🤝 TASK DONE FOR ${npc.name.toUpperCase()}: +₦${rewardCash.toLocaleString()} · +${rewardXp} Street Cred · Rapport ${nextRapportScore}/100!`
       );
     },
     [
@@ -3523,13 +3568,48 @@ export default function App() {
     [addFeedMessage]
   );
 
+  const handleStartNamedNpcIntro = useCallback(
+    (npc: NamedMapNpc): boolean => {
+      const introState: ActiveNamedNpcTask = {
+        mode: 'INTRO',
+        phase: 'GO_TO_NPC',
+        npcId: npc.id,
+        npcName: npc.name,
+        npcAvatar: npc.avatar,
+        npcDistrict: npc.district,
+        taskId: `intro-${npc.id}`,
+        taskTitle: `Introduction: Meet ${npc.name}`,
+        taskDescription: `Travel to ${npc.district} and meet ${npc.name} in person to unlock their Phone contact & earn +20 Intro Rapport.`,
+        npcX: npc.x,
+        npcZ: npc.z,
+        destName: npc.district,
+        destX: npc.x,
+        destZ: npc.z,
+        rewardNaira: 0,
+        rewardCred: 25,
+        rapportGain: 20,
+      };
+      setActiveNamedNpcTask(introState);
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: `npc-intro-${npc.id}`,
+        uid: `npc-intro-${npc.id}`,
+        name: `Meet ${npc.name} (${npc.district})`,
+        district: npc.district,
+        category: 'NPC_TASK',
+        x: npc.x,
+        z: npc.z,
+      });
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        `🎯 INTRO MISSION ACCEPTED: Go meet ${npc.name} at ${npc.district} to unlock their contact & earn real rapport!`
+      );
+      return true;
+    },
+    [addFeedMessage]
+  );
+
   const handleStartNamedNpcTask = useCallback(
     (npc: NamedMapNpc, alreadyAtNpc: boolean = false): boolean => {
-      const completed = saveData.completedNpcTaskIds || [];
-      if (completed.includes(npc.task.id)) {
-        addFeedMessage(`✅ Task "${npc.task.title}" with ${npc.name} is already completed!`);
-        return false;
-      }
       const cost = npc.task.costNaira || 0;
       if (cost > 0 && walletNaira < cost) {
         addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} pocket cash to accept "${npc.task.title}" for ${npc.name}!`);
@@ -3537,10 +3617,12 @@ export default function App() {
       }
       const startPhase = alreadyAtNpc ? 'GO_TO_DEST' : 'GO_TO_NPC';
       const taskState: ActiveNamedNpcTask = {
+        mode: 'TASK',
         phase: startPhase,
         npcId: npc.id,
         npcName: npc.name,
         npcAvatar: npc.avatar,
+        npcDistrict: npc.district,
         taskId: npc.task.id,
         taskTitle: npc.task.title,
         taskDescription: npc.task.description,
@@ -3572,11 +3654,15 @@ export default function App() {
       );
       return true;
     },
-    [saveData.completedNpcTaskIds, walletNaira, addFeedMessage]
+    [walletNaira, addFeedMessage]
   );
 
   const handleAdvanceNamedNpcTask = useCallback(() => {
     if (!activeNamedNpcTask) return;
+    if (activeNamedNpcTask.mode === 'INTRO') {
+      handleEncounterNpc(activeNamedNpcTask.npcId);
+      return;
+    }
     if (activeNamedNpcTask.phase === 'GO_TO_NPC') {
       setActiveNamedNpcTask((prev) => (prev ? { ...prev, phase: 'GO_TO_DEST' } : null));
       useDanfoStore.getState().setActiveGpsTarget({
@@ -3600,12 +3686,12 @@ export default function App() {
     }
     setActiveNamedNpcTask(null);
     useDanfoStore.getState().clearActiveGpsTarget();
-  }, [activeNamedNpcTask, handleCompleteNamedNpcTask, addFeedMessage]);
+  }, [activeNamedNpcTask, handleEncounterNpc, handleCompleteNamedNpcTask, addFeedMessage]);
 
   const handleCancelNamedNpcTask = useCallback(() => {
     setActiveNamedNpcTask(null);
     useDanfoStore.getState().clearActiveGpsTarget();
-    addFeedMessage('🚫 Active NPC hustle task cancelled.');
+    addFeedMessage('🚫 Active NPC mission cancelled.');
   }, [addFeedMessage]);
 
   const handleBoardSpawnedDanfo = useCallback(() => {
@@ -3728,6 +3814,7 @@ export default function App() {
       lastShiftResult: null,
     }));
 
+    setActiveMissionMeta(mission);
     useDanfoStore.getState().setActiveGpsTarget({
       id: `mission-${mission.id}`,
       uid: `mission-${mission.id}`,
@@ -3750,6 +3837,7 @@ export default function App() {
     joinedServerName?: string,
     overrideSpawnStopUid?: string
   ) => {
+    setActiveMissionMeta(null);
     if (!isMultiplayerConvoy && !saveData.tutorialDriveCompleted) {
       addFeedMessage('🔑 STORY MODE: Complete your Story Drive from Kirikiri Jail Yard to your Mushin room first!');
       if (!saveData.storyIntroCompleted) {
@@ -4011,6 +4099,7 @@ export default function App() {
   // Finish Day / Route — 100% Exact Ledger (Wallet already updated in real time; requires Bank Deposit at End of Day!)
   const handleFinishShift = useCallback(
     (terminalReached: boolean = true, summary?: ShiftLedgerSummary) => {
+      setActiveMissionMeta(null);
       soundEngine.stopEngine();
       if (useMultiplayerStore.getState().activeServerId) {
         useMultiplayerStore.getState().leaveServer();
@@ -5906,19 +5995,43 @@ export default function App() {
   }, [saveData.repairKits, updateSave, addFeedMessage]);
 
   const handleStartOutDriveJob = useCallback(
-    (stopUid: string, stopName: string, fareNaira: number, tier: OutDriveTier): boolean => {
-      setActiveOutDriveJob({ stopUid, stopName, fareNaira, tier });
-      const targetStop = DEFAULT_JUNCTIONS.find((j) => j.uid === stopUid);
-      if (targetStop) {
+    (
+      stopUid: string,
+      stopName: string,
+      fareNaira: number,
+      tier: OutDriveTier,
+      coords?: { x: number; z: number; isOffCorridor?: boolean }
+    ): boolean => {
+      setActiveOutDriveJob({
+        stopUid,
+        stopName,
+        fareNaira,
+        tier,
+        ...(coords ? { targetX: coords.x, targetZ: coords.z, isOffCorridor: Boolean(coords.isOffCorridor) } : {}),
+      });
+      if (coords) {
         useDanfoStore.getState().setActiveGpsTarget({
-          id: targetStop.id,
-          uid: targetStop.uid,
+          id: stopUid || `outdrive-gps-${Date.now()}`,
+          uid: stopUid || `outdrive-gps-${Date.now()}`,
           name: `${tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive'}: ${stopName}`,
-          district: targetStop.landmark,
+          district: stopName,
           category: 'BUS_STOP',
-          x: targetStop.isOffCorridor ? (targetStop.xOffsetMeters || 0) : 0,
-          z: targetStop.distanceMarkerMeters,
+          x: coords.x,
+          z: coords.z,
         });
+      } else {
+        const targetStop = DEFAULT_JUNCTIONS.find((j) => j.uid === stopUid);
+        if (targetStop) {
+          useDanfoStore.getState().setActiveGpsTarget({
+            id: targetStop.id,
+            uid: targetStop.uid,
+            name: `${tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive'}: ${stopName}`,
+            district: targetStop.landmark,
+            category: 'BUS_STOP',
+            x: targetStop.isOffCorridor ? (targetStop.xOffsetMeters || 0) : 0,
+            z: targetStop.distanceMarkerMeters,
+          });
+        }
       }
       setIsPhoneOpen(false);
       setIsHome2DOpen(false);
@@ -6496,14 +6609,14 @@ export default function App() {
   const handleAcceptWire = useCallback(() => {
     updateSave({ wireStatus: 'ACCEPTED' });
     addFeedMessage(
-      `🕶️ WIRE LINKED: Tunde "Wire" Cole unlocked! You can now buy the Indoor Workstation Laptop (₦${WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()}) whenever you're ready.`
+      `🕶️ WIRE LINKED: "Wire" Cole unlocked! You can now buy the Indoor Workstation Laptop (₦${WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()}) whenever you're ready.`
     );
   }, [updateSave, addFeedMessage]);
 
   const handleDeclineWire = useCallback(() => {
     updateSave({ wireStatus: 'DECLINED' });
     addFeedMessage(
-      '🛡️ CLEAN HUSTLE CHOSEN: Tunde "Wire" Cole respected your legit grind ("I dey do my legit hustle"). Zero EFCC risk!'
+      '🛡️ CLEAN HUSTLE CHOSEN: "Wire" Cole respected your legit grind ("I dey do my legit hustle"). Zero EFCC risk!'
     );
   }, [updateSave, addFeedMessage]);
 
@@ -6683,7 +6796,7 @@ export default function App() {
   const handleTransferBtcToLaptop = useCallback(
     (btcAmount: number): boolean => {
       if (!saveData.laptopOwned) {
-        addFeedMessage('⚠️ Buy the Indoor Workstation Laptop from Tunde "Wire" Cole first!');
+        addFeedMessage('⚠️ Buy the Indoor Workstation Laptop from "Wire" Cole first!');
         return false;
       }
       const portfolio: NaijaVestPortfolio = saveData.naijaVest || createDefaultNaijaVestPortfolio();
@@ -7528,6 +7641,17 @@ export default function App() {
               onChatWithNamedNpc={handleChatWithNamedNpc}
               onCompleteNamedNpcTask={handleCompleteNamedNpcTask}
               activeNamedNpcTask={activeNamedNpcTask}
+              onStartNamedNpcIntro={(npc) => {
+                const ok = handleStartNamedNpcIntro(npc);
+                if (ok) {
+                  setIsPhoneOpen(false);
+                  setIsHome2DOpen(false);
+                  if (gameState.screen !== 'SHIFT_ACTIVE') {
+                    handleStartShift(false);
+                  }
+                }
+                return ok;
+              }}
               onStartNamedNpcTask={(npc) => {
                 const ok = handleStartNamedNpcTask(npc, false);
                 if (ok) {
@@ -7545,8 +7669,8 @@ export default function App() {
                 setIsHome2DOpen(false);
                 handleStartShift(false);
               }}
-              onBookOutDriveRide={(stopUid, stopName, fareNaira) => {
-                const ok = handleBookOutDriveRide(stopUid, stopName, fareNaira);
+              onBookOutDriveRide={(stopUid, stopName, fareNaira, coords) => {
+                const ok = handleBookOutDriveRide(stopUid, stopName, fareNaira, coords);
                 if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
                   handleStartShift(false);
                 }
@@ -7571,8 +7695,8 @@ export default function App() {
               }}
               onBuyDrug={handleBuyDrug}
               onSellDrug={handleSellDrug}
-              onStartOutDriveJob={(stopUid, stopName, fareNaira, tier) => {
-                const ok = handleStartOutDriveJob(stopUid, stopName, fareNaira, tier);
+              onStartOutDriveJob={(stopUid, stopName, fareNaira, tier, coords) => {
+                const ok = handleStartOutDriveJob(stopUid, stopName, fareNaira, tier, coords);
                 if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
                   handleStartShift(false);
                 }
@@ -9063,6 +9187,7 @@ export default function App() {
             onQuickBuyIslandWorkPass={(payFrom = 'WALLET') =>
               handleRegisterCivilDocument('ISLAND_WORK_PASS', 1, CIVIL_REGISTRY_FEES.ISLAND_WORK_PASS, payFrom)
             }
+            activeMissionMeta={activeMissionMeta}
             activeNamedNpcTask={activeNamedNpcTask}
             onStartNamedNpcTask={handleStartNamedNpcTask}
             onAdvanceNamedNpcTask={handleAdvanceNamedNpcTask}
@@ -9430,6 +9555,16 @@ export default function App() {
             onChatWithNamedNpc={handleChatWithNamedNpc}
             onCompleteNamedNpcTask={handleCompleteNamedNpcTask}
             activeNamedNpcTask={activeNamedNpcTask}
+            onStartNamedNpcIntro={(npc) => {
+              const ok = handleStartNamedNpcIntro(npc);
+              if (ok) {
+                setIsPhoneOpen(false);
+                if (gameState.screen !== 'SHIFT_ACTIVE') {
+                  handleStartShift(false);
+                }
+              }
+              return ok;
+            }}
             onStartNamedNpcTask={(npc) => {
               const ok = handleStartNamedNpcTask(npc, false);
               if (ok) {
@@ -9447,8 +9582,8 @@ export default function App() {
                 handleStartShift(false);
               }
             }}
-            onBookOutDriveRide={(stopUid, stopName, fareNaira) => {
-              const ok = handleBookOutDriveRide(stopUid, stopName, fareNaira);
+            onBookOutDriveRide={(stopUid, stopName, fareNaira, coords) => {
+              const ok = handleBookOutDriveRide(stopUid, stopName, fareNaira, coords);
               if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
                 handleStartShift(false);
               }
@@ -9472,8 +9607,8 @@ export default function App() {
             }}
             onBuyDrug={handleBuyDrug}
             onSellDrug={handleSellDrug}
-            onStartOutDriveJob={(stopUid, stopName, fareNaira, tier) => {
-              const ok = handleStartOutDriveJob(stopUid, stopName, fareNaira, tier);
+            onStartOutDriveJob={(stopUid, stopName, fareNaira, tier, coords) => {
+              const ok = handleStartOutDriveJob(stopUid, stopName, fareNaira, tier, coords);
               if (ok && gameState.screen !== 'SHIFT_ACTIVE') {
                 handleStartShift(false);
               }

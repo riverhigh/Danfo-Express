@@ -484,6 +484,8 @@ export class ThreeDrivingEngine {
     phaseOffset: number;
     runwayX: number;
     strobeMats: THREE.MeshBasicMaterial[];
+    nightNodes: THREE.Object3D[];
+    beaconMat: THREE.MeshBasicMaterial;
   }> = [];
   private thirdMainlandGroup: THREE.Group | null = null;
   private thirdMainlandWaterTex: THREE.Texture | null = null;
@@ -2434,13 +2436,17 @@ export class ThreeDrivingEngine {
   public stepClearOfVenue(exitDist: number = 4.5) {
     if (!this.wasSteppedDown) return;
     const p = this.driverWalkPos;
-    // Nudge out of side-road building trigger boxes back toward sidewalk apron / road edge
-    if (p.x > 16.0 && p.x < 45) {
-      p.x = 15.1;
-    } else if (p.x < -16.0 && p.x > -45) {
-      p.x = -15.1;
+    // Nudge out of side-road building trigger boxes back toward clear service-lane/apron ground (avoiding divider curbs at ±14.7)
+    if (p.x >= 24.5 && p.x < 45) {
+      p.x = 20.5;
+    } else if (p.x > 16.0 && p.x < 24.5) {
+      p.x = Math.min(23.0, Math.max(16.2, p.x));
+    } else if (p.x <= -24.5 && p.x > -45) {
+      p.x = -20.5;
+    } else if (p.x < -16.0 && p.x > -24.5) {
+      p.x = Math.max(-23.0, Math.min(-16.2, p.x));
     } else if (p.x > 106.0) {
-      p.x = 104.2;
+      p.x = 115.5;
     } else {
       p.z -= Math.cos(this.driverFacingYaw) * Math.min(3.0, exitDist * 0.5);
       p.x -= Math.sin(this.driverFacingYaw) * Math.min(3.0, exitDist * 0.5);
@@ -2887,11 +2893,19 @@ export class ThreeDrivingEngine {
     // 15. Modular RoadManager T-Junctions, 4-Way Intersections, Roundabouts & Active Market Side Streets
     if (this.roadManager) {
       const tileBounds = this.roadManager.getCorridorBoundsAtZ(z);
-      if (tileBounds.canTurnRight) {
+      const hasRightSideStreet = this.roadManager.hasSideStreetAt(z, 'R');
+      const hasLeftSideStreet = this.roadManager.hasSideStreetAt(z, 'L');
+      if (hasRightSideStreet) {
+        minX = Math.min(minX, -39.5);
+      } else if (tileBounds.canTurnRight) {
         minX = Math.min(minX, -35.5);
       }
-      if (tileBounds.canTurnLeft && z < 1980) {
-        maxX = Math.max(maxX, 35.5);
+      if (z < 1980) {
+        if (hasLeftSideStreet) {
+          maxX = Math.max(maxX, 39.5);
+        } else if (tileBounds.canTurnLeft) {
+          maxX = Math.max(maxX, 35.5);
+        }
       }
     }
 
@@ -3553,7 +3567,8 @@ export class ThreeDrivingEngine {
         const bounds = this.getAllowedRoadBounds(targetZ);
 
         // Check Branching Shortcut Island Separators for Oshodi Market & Yaba Backstreet
-        const isAtCrossroad = [1900, 3300].some((cz) => Math.abs(targetZ - cz) <= 22);
+        const shortcutMergeOpen = ((newZ % 150) + 150) % 150 < 48;
+        const isAtCrossroad = shortcutMergeOpen || [1900, 3300].some((cz) => Math.abs(targetZ - cz) <= 24);
         const isShortcutZoneOshodi = !isAtCrossroad && targetZ >= 1738 && targetZ <= 2122; // Oshodi Central Market (Right, lane -22.5)
         const isShortcutZone5 = !isAtCrossroad && targetZ >= 2978 && targetZ <= 3442; // Yaba / Tejuosho (Right, lane -22.5)
 
@@ -3562,17 +3577,21 @@ export class ThreeDrivingEngine {
             if (newX < -13.5) {
               newX = -13.5;
               collided = true;
-              collisionMsg = '💥 Island divider wall! Enter Oshodi Market / Service Lane at the open turnoff!';
+              isHardHit = false;
+              collisionMsg = '🛣️ Divider curb! Enter Oshodi Market / Service Lane at the open turnoff!';
             }
           } else {
+            const outerLimitX = Math.min(-27.2, bounds.minX);
             if (newX > -15.5) {
               newX = -15.5;
               collided = true;
-              collisionMsg = '💥 Island divider wall! Rejoin expressway at the next merge bay!';
-            } else if (newX < -27.2) {
-              newX = -27.2;
+              isHardHit = false;
+              collisionMsg = '🛣️ Divider curb! Rejoin expressway at the next merge bay!';
+            } else if (newX < outerLimitX) {
+              newX = outerLimitX;
               collided = true;
-              collisionMsg = '💥 Watch out! You brushed a left-side market stall!';
+              isHardHit = false;
+              collisionMsg = '💥 Watch out! You brushed a roadside market stall curb!';
             }
           }
         } else if (isShortcutZone5) {
@@ -3580,53 +3599,87 @@ export class ThreeDrivingEngine {
             if (newX < -13.5) {
               newX = -13.5;
               collided = true;
-              collisionMsg = '💥 Island divider curb! Enter Yaba / Tejuosho Service Lane at the merge bay!';
+              isHardHit = false;
+              collisionMsg = '🛣️ Divider curb! Enter Yaba / Tejuosho Service Lane at the merge bay!';
             }
           } else {
+            const outerLimitX = Math.min(-26.5, bounds.minX);
             if (newX > -15.5) {
               newX = -15.5;
               collided = true;
-              collisionMsg = '💥 Island divider barrier! Rejoin expressway at the next merge bay!';
-            } else if (newX < -26.0) {
-              newX = -26.0;
+              isHardHit = false;
+              collisionMsg = '🛣️ Divider curb! Rejoin expressway at the next merge bay!';
+            } else if (newX < outerLimitX) {
+              newX = outerLimitX;
               collided = true;
-              collisionMsg = '💥 Tejuosho market stall scrape!';
+              isHardHit = false;
+              collisionMsg = '💥 Tejuosho market stall curb scrape!';
             }
           }
         } else {
-          // Mainland Express-vs-Service-Lane divider curbs (|x| = 14.05..15.35) open in 45m merge bays every 150m
+          // Mainland Express-vs-Service-Lane divider curbs (|x| = 14.05..15.35) open in 45m merge bays every 150m & around ALL compounds/turnoffs
           const mainlandMergeOpen = ((newZ % 150) + 150) % 150 < 45;
-          const mainlandDividerBypass =
-            mainlandMergeOpen ||
-            (newZ >= 2758 && newZ <= 2932) ||
+          const activeJuncs = this.junctionMeshes.length > 0 ? this.junctionMeshes.map((jm) => jm.junction) : DEFAULT_JUNCTIONS;
+          const nearCompoundOpening =
+            (newZ >= 2670 && newZ <= 2935) ||
             (newZ >= 1545 && newZ <= 1725) ||
             (newZ >= 1980 && newZ <= 2045) ||
             Math.abs(newZ - 600) <= 18 ||
             Math.abs(newZ - 1830) <= 48 ||
             Math.abs(newZ - 96) <= 48 ||
+            Math.abs(newZ - 950) <= 26 ||
+            Math.abs(newZ - 1160) <= 26 ||
+            Math.abs(newZ - 1460) <= 24 ||
+            Math.abs(newZ - 2295) <= 26 ||
+            Math.abs(newZ - 620) <= 33 ||
             Math.abs(newZ - 5270) <= 45 ||
+            Math.abs(newZ - BOUTIQUE_LOCATION_METERS) <= 22 ||
+            Math.abs(newZ - LOUNGE_LOCATION_METERS) <= 21 ||
+            Math.abs(newZ - HOUSING_AGENCY_LOCATION.z) <= 22 ||
+            Math.abs(newZ - CIVIL_REGISTRY_LOCATION.z) <= 22 ||
+            Math.abs(newZ - NAHCO_EXPORT_TERMINAL.z) <= 28 ||
+            MOTOR_PARK_SPAWN_LOCATIONS.some(
+              (p) => p.corridor === 'MAINLAND' && (newZ - p.anchorZ) * p.exitDir >= -35 && (newZ - p.anchorZ) * p.exitDir <= 55
+            ) ||
+            LAGOS_GARAGES.some((g) => g.roadCenterX === 0 && Math.abs(newZ - g.z) <= 13) ||
+            LAGOS_HOTELS.some((h) => h.corridor === 'MAINLAND' && Math.abs(newZ - h.z) <= 24) ||
+            DEALERSHIP_SHOWROOMS.some((d) => d.z < 5000 && Math.abs(newZ - d.z) <= 20) ||
+            DEFAULT_GAS_STATIONS.some((st) => st.roadCenterX === 0 && Math.abs(newZ - st.distanceMarkerMeters) <= 24) ||
+            DEFAULT_ROADSIDE_SHOPS.some((s) => s.distanceMarkerMeters <= 5400 && Math.abs(newZ - s.distanceMarkerMeters) <= 16) ||
+            EYE_FITNESS_GYMS.some((gym) => gym.roadCenterX === 0 && Math.abs(newZ - gym.z) <= 14) ||
+            PLAYER_HOUSE_LOCATIONS.some((h) => h.roadCenterX === 0 && h.tierIndex === this.activeHomeTierIndex && Math.abs(newZ - h.z) <= 15) ||
+            activeJuncs.some((j) => !j.isOffCorridor && Math.abs(newZ - j.distanceMarkerMeters) <= 15) ||
+            SMALL_STREET_DISTRICTS.some(
+              (d) => (d.roadCenterX ?? 0) === 0 && (Math.abs(newZ - d.entryZ) <= 18 || Math.abs(newZ - d.exitZ) <= 18)
+            ) ||
+            Boolean(this.roadManager?.hasSideStreetAt(newZ, newX < 0 ? 'R' : 'L'));
+
+          const mainlandDividerBypass =
+            mainlandMergeOpen ||
+            nearCompoundOpening ||
             (this.roadManager
-              ? ['ROUNDABOUT', 'EXPRESSWAY_INTERCHANGE', 'FOUR_WAY_INTERSECTION', 'T_JUNCTION_RIGHT', 'T_JUNCTION_LEFT'].includes(
+              ? ['ROUNDABOUT', 'EXPRESSWAY_INTERCHANGE', 'FOUR_WAY_INTERSECTION', 'T_JUNCTION_RIGHT', 'T_JUNCTION_LEFT', 'BUS_STOP_BAY'].includes(
                   this.roadManager.getTileTypeAtZ(newZ).type
                 )
               : false);
           if (!mainlandDividerBypass) {
-            if (newX > -15.5 && newX < -13.7) {
-              newX = this.lastBusPosX <= -14.7 ? -15.5 : -13.7;
+            if (newX > -15.45 && newX < -13.75) {
+              newX = this.lastBusPosX <= -14.7 ? -15.45 : -13.75;
               collided = true;
               isHardHit = false;
               collisionMsg = '🛣️ Service Lane divider curb! Use the next open merge bay ahead!';
-            } else if (newZ < 1980 && newX > 13.7 && newX < 15.5) {
-              newX = this.lastBusPosX >= 14.7 ? 15.5 : 13.7;
+            } else if (newZ < 1980 && newX > 13.75 && newX < 15.45) {
+              newX = this.lastBusPosX >= 14.7 ? 15.45 : 13.75;
               collided = true;
               isHardHit = false;
               collisionMsg = '🛣️ Service Lane divider curb! Use the next open merge bay ahead!';
             }
           }
-          // Standard Roadside Curbs & Building Facades (soft lateral scrape unless severe high-speed impact)
+          // Standard Roadside Curbs & Building Facades (soft lateral scrape so curbs never wreck vehicle)
           if (newX < bounds.minX) {
             newX = bounds.minX;
             collided = true;
+            isHardHit = false;
             if (!collisionMsg) {
               collisionMsg = bounds.minX < -23.5
                 ? '💥 Careful! You scraped the roadside shopfront curb!'
@@ -3635,6 +3688,7 @@ export class ThreeDrivingEngine {
           } else if (newX > bounds.maxX) {
             newX = bounds.maxX;
             collided = true;
+            isHardHit = false;
             if (!collisionMsg) {
               collisionMsg = bounds.maxX > 23.5
                 ? '💥 Careful! You scraped the roadside curb!'
@@ -3661,7 +3715,7 @@ export class ThreeDrivingEngine {
     this.isVehicleCollidingWithObstacle = collided;
     this.lastCollisionWasHard = collided && isHardHit;
     if (collided) {
-      const lateralImpactScale = isHardHit ? 1.0 : 0.6;
+      const lateralImpactScale = isHardHit ? 1.0 : 0.25;
       this.lastCollisionImpactSpeedKmH = Math.max(0, Math.abs(speedMps) * lateralImpactScale * 3.6);
       this.lastCollisionKind = isHardHit ? 'WALL' : 'CURB';
     } else {
@@ -4282,7 +4336,7 @@ export class ThreeDrivingEngine {
       this.roadLampPoolMat = new THREE.MeshBasicMaterial({
         map: this.roadLampPoolTex,
         transparent: true,
-        opacity: 0.50,
+        opacity: 0.72,
         depthWrite: false,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
@@ -4321,7 +4375,7 @@ export class ThreeDrivingEngine {
         new THREE.MeshStandardMaterial({
           color: 0xfef9c3,
           emissive: 0xfde68a,
-          emissiveIntensity: this.isNightMode ? 5.2 : 0.25,
+          emissiveIntensity: this.isNightMode ? 6.4 : 0.25,
           roughness: 0.2,
         })
       );
@@ -4752,7 +4806,7 @@ export class ThreeDrivingEngine {
     this.streetLampPointLights = [];
     const lampPoolCount = this.isAndroid || this.isSoftwareGl ? 3 : 8;
     for (let i = 0; i < lampPoolCount; i++) {
-      const sl = new THREE.PointLight(0xffdca8, 0, 58, 1.08);
+      const sl = new THREE.PointLight(0xffdca8, 0, 78, 0.86);
       sl.position.set(0, 9.4, 0);
       this.scene.add(sl);
       this.streetLampPointLights.push(sl);
@@ -4862,7 +4916,7 @@ export class ThreeDrivingEngine {
         this.makokoLanternMat.emissiveIntensity = 3.2;
       }
       for (let i = 0; i < this.nightRoadLampBulbMats.length; i++) {
-        this.nightRoadLampBulbMats[i].emissiveIntensity = 5.2;
+        this.nightRoadLampBulbMats[i].emissiveIntensity = 6.4;
       }
       for (let i = 0; i < this.nightRoadPoolMeshes.length; i++) {
         this.nightRoadPoolMeshes[i].visible = true;
@@ -5060,30 +5114,30 @@ export class ThreeDrivingEngine {
         this.scene.fog = new THREE.FogExp2(this._tmpColorA.getHex(), (this.isAndroid ? 0.0052 : 0.0042) + r * 0.0024);
       }
       if (this.renderer) {
-        this.renderer.toneMappingExposure = 0.84 - r * 0.08;
+        this.renderer.toneMappingExposure = 1.06 - r * 0.08;
       }
       if (this.scene.environment) {
-        this.scene.environmentIntensity = 0.05 - r * 0.02;
+        this.scene.environmentIntensity = 0.26 - r * 0.06;
       }
       if (this.skyDomeMat) {
-        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x010308).lerp(this._tmpColorB.setHex(0x010205), r);
-        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x030816).lerp(this._tmpColorB.setHex(0x02050c), r);
-        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x081024).lerp(this._tmpColorB.setHex(0x050915), r);
+        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x020612).lerp(this._tmpColorB.setHex(0x010308), r);
+        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x061024).lerp(this._tmpColorB.setHex(0x030712), r);
+        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x0f1d38).lerp(this._tmpColorB.setHex(0x081022), r);
         this.skyDomeMat.uniforms.uSunColor.value.setHex(0xe2e8f0);
-        this.skyDomeMat.uniforms.uSunStrength.value = 0.16 * (1 - r * 0.75);
+        this.skyDomeMat.uniforms.uSunStrength.value = 0.22 * (1 - r * 0.75);
       }
       if (this.ambientLight) {
-        this.ambientLight.color.setHex(0x1e293b);
-        this.ambientLight.intensity = 0.09 - r * 0.02;
+        this.ambientLight.color.setHex(0x334155);
+        this.ambientLight.intensity = 0.34 - r * 0.06;
       }
       if (this.sunLight) {
-        this.sunLight.color.setHex(0x64748b);
-        this.sunLight.intensity = 0.14 - r * 0.04;
+        this.sunLight.color.setHex(0x94a3b8);
+        this.sunLight.intensity = 0.44 - r * 0.08;
       }
       if (this.skyLight) {
-        this.skyLight.color.setHex(0x0f172a);
-        this.skyLight.groundColor.setHex(0x020409);
-        this.skyLight.intensity = 0.10 - r * 0.02;
+        this.skyLight.color.setHex(0x1e293b);
+        this.skyLight.groundColor.setHex(0x0f172a);
+        this.skyLight.intensity = 0.38 - r * 0.06;
       }
     } else {
       this._tmpColorA.setHex(0x0ea5e9).lerp(this._tmpColorB.setHex(0x475569), r * 0.85);
@@ -8095,15 +8149,15 @@ export class ThreeDrivingEngine {
     islPoolsInst.visible = this.isNightMode;
     this.nightRoadPoolMeshes.push(islPoolsInst);
 
-    // 48 GIANT ENLARGED ILLUMINATED WATER BILLBOARDS ON DEEP-SET LAGOON PILLARS WITH 360 WHITE LED STRIPS
+    // SPACIOUS ILLUMINATED WATER BILLBOARDS ON DEEP-SET LAGOON PILLARS WITH 360 WHITE LED STRIPS
     const waterAds = getBridgeWaterBillboards();
-    const bwPileGeo = new THREE.CylinderGeometry(1.5, 1.9, 14.5, 12);
-    const bwMastGeo = new THREE.CylinderGeometry(0.85, 1.15, 40.5, 12);
-    const bwCrossArmGeo = new THREE.BoxGeometry(62.0, 1.05, 1.65);
-    const bwHousingGeo = new THREE.BoxGeometry(72.0, 38.0, 1.8);
-    const bwFaceGeo = new THREE.PlaneGeometry(70.0, 36.0);
-    const bwHorizWhiteLedGeo = new THREE.BoxGeometry(72.8, 0.55, 2.02);
-    const bwVertWhiteLedGeo = new THREE.BoxGeometry(0.55, 38.6, 2.02);
+    const bwPileGeo = new THREE.CylinderGeometry(1.4, 1.8, 14.5, 12);
+    const bwMastGeo = new THREE.CylinderGeometry(0.75, 1.05, 35.5, 12);
+    const bwCrossArmGeo = new THREE.BoxGeometry(44.0, 1.0, 1.55);
+    const bwHousingGeo = new THREE.BoxGeometry(52.0, 28.0, 1.8);
+    const bwFaceGeo = new THREE.PlaneGeometry(50.0, 26.0);
+    const bwHorizWhiteLedGeo = new THREE.BoxGeometry(52.8, 0.55, 2.02);
+    const bwVertWhiteLedGeo = new THREE.BoxGeometry(0.55, 28.6, 2.02);
     const bwLampArmGeo = new THREE.BoxGeometry(0.22, 0.22, 1.65);
     const bwLampBulbGeo = new THREE.BoxGeometry(1.15, 0.28, 0.52);
 
@@ -8118,26 +8172,26 @@ export class ThreeDrivingEngine {
 
     waterAds.forEach((ad, idx) => {
       const bGroup = new THREE.Group();
-      const bx = 176.0 + (idx % 3) * 6.5; // Clear of widened 86m bridge east parapet over deep lagoon water
+      const bx = 178.0 + (idx % 3) * 6.0; // Clear of widened 86m bridge east parapet over deep lagoon water
       const bz = ad.distanceMarkerMeters;
-      const topHeightOffset = (idx % 2) * 3.0;
-      const boardCenterY = 31.5 + topHeightOffset;
+      const topHeightOffset = (idx % 2) * 2.5;
+      const boardCenterY = 27.5 + topHeightOffset;
       bGroup.position.set(bx, 0, bz);
       bGroup.rotation.y = idx % 2 === 0 ? -0.34 : -0.24;
 
-      // Twin deep-water concrete Lagoon piles + twin heavy steel masts supporting the larger cabinet
-      [-17.5, 17.5].forEach((pxOff) => {
+      // Twin deep-water concrete Lagoon piles + twin heavy steel masts supporting the cabinet
+      [-13.0, 13.0].forEach((pxOff) => {
         const pile = new THREE.Mesh(bwPileGeo, darkConcreteMat);
         pile.position.set(pxOff, -1.2, 0);
         const mast = new THREE.Mesh(bwMastGeo, steelMat);
-        mast.position.set(pxOff, 19.8 + topHeightOffset * 0.5, 0);
+        mast.position.set(pxOff, 17.5 + topHeightOffset * 0.5, 0);
         bGroup.add(pile, mast);
       });
       const crossArm = new THREE.Mesh(bwCrossArmGeo, steelMat);
-      crossArm.position.set(0, boardCenterY - 19.1, 0);
+      crossArm.position.set(0, boardCenterY - 14.1, 0);
       bGroup.add(crossArm);
 
-      // Massive tall dual-faced illuminated billboard cabinet (72m x 38m)
+      // Clean dual-faced illuminated billboard cabinet (52m x 28m)
       const housing = new THREE.Mesh(bwHousingGeo, darkConcreteMat);
       housing.position.set(0, boardCenterY, 0);
       bGroup.add(housing);
@@ -8160,24 +8214,24 @@ export class ThreeDrivingEngine {
 
       // Full 4-sided crisp WHITE LED strip border lighting the billboard & casting glow onto the bridge
       const topStrip = new THREE.Mesh(bwHorizWhiteLedGeo, this.bridgeWaterWhiteLedMat!);
-      topStrip.position.set(0, boardCenterY + 19.15, 0);
+      topStrip.position.set(0, boardCenterY + 14.15, 0);
       const botStrip = new THREE.Mesh(bwHorizWhiteLedGeo, this.bridgeWaterWhiteLedMat!);
-      botStrip.position.set(0, boardCenterY - 19.15, 0);
+      botStrip.position.set(0, boardCenterY - 14.15, 0);
       const leftStrip = new THREE.Mesh(bwVertWhiteLedGeo, this.bridgeWaterWhiteLedMat!);
-      leftStrip.position.set(-36.2, boardCenterY, 0);
+      leftStrip.position.set(-26.2, boardCenterY, 0);
       const rightStrip = new THREE.Mesh(bwVertWhiteLedGeo, this.bridgeWaterWhiteLedMat!);
-      rightStrip.position.set(36.2, boardCenterY, 0);
+      rightStrip.position.set(26.2, boardCenterY, 0);
       bGroup.add(topStrip, botStrip, leftStrip, rightStrip);
 
       const bBulbMat = new THREE.MeshBasicMaterial({
         color: bwLightsOn ? 0xffffff : 0x334155,
       });
-      [-28.0, -14.0, 0, 14.0, 28.0].forEach((lx) => {
+      [-18.0, 0, 18.0].forEach((lx) => {
         [-1.32, 1.32].forEach((lz) => {
           const lArm = new THREE.Mesh(bwLampArmGeo, steelMat);
-          lArm.position.set(lx, boardCenterY + 19.3, lz * 0.72);
+          lArm.position.set(lx, boardCenterY + 14.3, lz * 0.72);
           const lBulb = new THREE.Mesh(bwLampBulbGeo, bBulbMat);
-          lBulb.position.set(lx, boardCenterY + 19.15, lz * 1.15);
+          lBulb.position.set(lx, boardCenterY + 14.15, lz * 1.15);
           bGroup.add(lArm, lBulb);
         });
       });
@@ -11898,6 +11952,44 @@ export class ThreeDrivingEngine {
     unionSign.position.set(toWorldX(-28.2), 4.4, toWorldZ(2));
     park.add(unionSign);
 
+    // 5b. NURTW Park Chairman's Open-Front Executive Office inside Ikeja Motor Park (toWorldX(-30.5), toWorldZ(26.5))
+    if (isOriginPark) {
+      const officeGroup = new THREE.Group();
+      officeGroup.position.set(toWorldX(-30.5), 0.06, toWorldZ(26.5));
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.6 });
+      const officeWallMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.7 });
+      const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 });
+      const leatherMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.45 });
+
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.14, 6.0), woodMat);
+      deck.position.set(0, 0.07, 0);
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.2, 6.0), officeWallMat);
+      backWall.position.set(-2.65, 1.7, 0);
+      const sideWallN = new THREE.Mesh(new THREE.BoxGeometry(5.2, 3.2, 0.35), officeWallMat);
+      sideWallN.position.set(0, 1.7, 2.85);
+      const sideWallS = new THREE.Mesh(new THREE.BoxGeometry(5.2, 3.2, 0.35), officeWallMat);
+      sideWallS.position.set(0, 1.7, -2.85);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.25, 6.6), darkTrimMat);
+      roof.position.set(0.1, 3.45, 0);
+      const desk = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.78, 2.2), woodMat);
+      desk.position.set(0.55, 0.53, 0);
+      const chair = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.05, 0.7), leatherMat);
+      chair.position.set(-0.3, 0.66, 0);
+      const chairmanSignTex = createSignboardTexture("PARK CHAIRMAN'S OFFICE", 'ALHAJI UNION HQ • STEP IN', '#15803d');
+      const chairmanSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.9, 4.8),
+        new THREE.MeshStandardMaterial({ map: chairmanSignTex, roughness: 0.3 })
+      );
+      chairmanSign.position.set(2.8, 3.65, 0);
+      const warmLight = new THREE.Mesh(
+        new THREE.SphereGeometry(0.2, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      warmLight.position.set(0.4, 3.2, 0);
+      officeGroup.add(deck, backWall, sideWallN, sideWallS, roof, desk, chair, chairmanSign, warmLight);
+      park.add(officeGroup);
+    }
+
     // 6. Bus Stop & Passenger Boarding Platform (Bay 02)
     const platform = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 22), pal.platformMat);
     platform.position.set(toWorldX(-16.3), 0.11, toWorldZ(-1));
@@ -13985,15 +14077,55 @@ export class ThreeDrivingEngine {
 
       const portStrobeMat = new THREE.MeshBasicMaterial({ color: 0xef4444, fog: false });
       const stbdStrobeMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, fog: false });
+      const tailStrobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+      const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444, fog: false });
       const cabinWinBand = new THREE.Mesh(
         new THREE.BoxGeometry(3.6, 0.28, 17.2),
         new THREE.MeshBasicMaterial({ color: 0xfef9c3, fog: false })
       );
       cabinWinBand.position.set(0, 2.75, 0.4);
-      const portTip = new THREE.Mesh(new THREE.SphereGeometry(0.46, 8, 8), portStrobeMat);
+      const portTip = new THREE.Mesh(new THREE.SphereGeometry(0.48, 8, 8), portStrobeMat);
       portTip.position.set(13.3, 1.75, -1.6);
-      const stbdTip = new THREE.Mesh(new THREE.SphereGeometry(0.46, 8, 8), stbdStrobeMat);
+      const stbdTip = new THREE.Mesh(new THREE.SphereGeometry(0.48, 8, 8), stbdStrobeMat);
       stbdTip.position.set(-13.3, 1.75, -1.6);
+      const tailStrobe = new THREE.Mesh(new THREE.SphereGeometry(0.44, 8, 8), tailStrobeMat);
+      tailStrobe.position.set(0, 7.6, -11.4);
+      const bellyBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), beaconMat);
+      bellyBeacon.position.set(0, 0.35, -1.5);
+      const topBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), beaconMat);
+      topBeacon.position.set(0, 4.05, 1.0);
+
+      // Night landing light beam cone + nose flare + illuminated tail wash
+      const beamConeGeo = new THREE.ConeGeometry(4.2, 24.0, 12, 1, true);
+      beamConeGeo.rotateX(-Math.PI / 2);
+      const beamConeMat = new THREE.MeshBasicMaterial({
+        color: 0xfef9c3,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        fog: false,
+      });
+      const landBeam = new THREE.Mesh(beamConeGeo, beamConeMat);
+      landBeam.position.set(0, 0.65, 22.8);
+      landBeam.visible = this.isNightMode;
+      const tailGlow = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.8, 4.8),
+        new THREE.MeshBasicMaterial({
+          color: 0xfef08a,
+          transparent: true,
+          opacity: 0.26,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          fog: false,
+        })
+      );
+      tailGlow.position.set(0, 5.1, -9.8);
+      tailGlow.rotation.y = Math.PI / 2;
+      tailGlow.visible = this.isNightMode;
+      cabinWinBand.visible = this.isNightMode;
 
       [-1.8, 1.8].forEach((gx) => {
         const gear = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.4, 8), engineMat);
@@ -14003,8 +14135,33 @@ export class ThreeDrivingEngine {
       const noseGear = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.3, 8), engineMat);
       noseGear.position.set(0, 0.65, 10.5);
 
-      pitchNode.add(body, nose, cockpit, stripe, cabinWinBand, wingL, wingR, tailFin, hStab, landLight, portTip, stbdTip, noseGear);
-      return { outer, pitchNode, strobeMats: [portStrobeMat, stbdStrobeMat] };
+      pitchNode.add(
+        body,
+        nose,
+        cockpit,
+        stripe,
+        cabinWinBand,
+        wingL,
+        wingR,
+        tailFin,
+        hStab,
+        landLight,
+        landBeam,
+        tailGlow,
+        portTip,
+        stbdTip,
+        tailStrobe,
+        bellyBeacon,
+        topBeacon,
+        noseGear
+      );
+      return {
+        outer,
+        pitchNode,
+        strobeMats: [portStrobeMat, stbdStrobeMat, tailStrobeMat],
+        nightNodes: [landBeam, tailGlow, cabinWinBand, landLight],
+        beaconMat,
+      };
     };
 
     // 5 Jet Bridges & 5 Commercial Airliners Docked at Gates 1..5 (z = 1592..1684)
@@ -14036,12 +14193,12 @@ export class ThreeDrivingEngine {
       airportGroup.add(privateJet.outer);
     });
 
-    // 4 Animated Flying Commercial Airliners along Runway 09/27
+    // 4 Animated Flying Commercial Airliners strictly taking off or landing on Runway 18R/36L
     const activeJetConfigs: Array<{ mode: 'TAKEOFF' | 'LANDING'; cycleLen: number; phaseOffset: number; livery: number }> = [
       { mode: 'TAKEOFF', cycleLen: 26, phaseOffset: 0, livery: 0x0284c7 },
-      { mode: 'LANDING', cycleLen: 28, phaseOffset: 6.5, livery: 0x16a34a },
-      { mode: 'TAKEOFF', cycleLen: 30, phaseOffset: 13.5, livery: 0xdc2626 },
-      { mode: 'LANDING', cycleLen: 28, phaseOffset: 20.5, livery: 0xf59e0b },
+      { mode: 'LANDING', cycleLen: 28, phaseOffset: 7.0, livery: 0x16a34a },
+      { mode: 'TAKEOFF', cycleLen: 30, phaseOffset: 14.5, livery: 0xdc2626 },
+      { mode: 'LANDING', cycleLen: 28, phaseOffset: 21.5, livery: 0xf59e0b },
     ];
     activeJetConfigs.forEach((cfg) => {
       const jet = buildJetliner(cfg.livery);
@@ -14056,6 +14213,8 @@ export class ThreeDrivingEngine {
         phaseOffset: cfg.phaseOffset,
         runwayX: -244,
         strobeMats: jet.strobeMats,
+        nightNodes: jet.nightNodes,
+        beaconMat: jet.beaconMat,
       });
     });
 
@@ -26779,7 +26938,22 @@ export class ThreeDrivingEngine {
 
       if (!this.wasSteppedDown) {
         const isInParkBay = busX <= -17.5 && Math.abs(busZ) <= 10;
-        const spawnX = isInParkBay ? busX + 2.3 : busX + (busX > 3.5 ? -1 : 1) * 3.6;
+        let spawnX = isInParkBay ? busX + 2.3 : busX + (busX > 3.5 ? -1 : 1) * 2.6;
+        if (!isInParkBay) {
+          if (busZ < 5400 && busX >= -25.0 && busX <= -14.0) {
+            // Inside Mainland Right Service Lane: keep safely inside lane [-23.2..-16.0], never inside divider or building walls
+            spawnX = Math.max(-23.2, Math.min(-16.0, busX > -19.5 ? busX - 2.3 : busX + 2.3));
+          } else if (busZ < 1980 && busX >= 14.0 && busX <= 25.0) {
+            // Inside Mainland Left Service Lane: keep safely inside lane [16.0..23.2]
+            spawnX = Math.min(23.2, Math.max(16.0, busX < 19.5 ? busX + 2.3 : busX - 2.3));
+          } else if (busZ >= 2150 && busX >= 48.0 && busX <= 66.0) {
+            // Island West Service Lane
+            spawnX = Math.max(50.0, Math.min(64.5, busX > 57.0 ? busX - 2.3 : busX + 2.3));
+          } else if (busZ >= 2150 && busX >= 109.5 && busX <= 128.0) {
+            // Island East Service Lane
+            spawnX = Math.min(125.0, Math.max(111.0, busX < 118.0 ? busX + 2.3 : busX - 2.3));
+          }
+        }
         const spawnZ = isInParkBay ? busZ + 1.4 : busZ + 1.8;
         this.driverWalkPos.set(
           spawnX,
@@ -27766,12 +27940,22 @@ export class ThreeDrivingEngine {
                 ((gym.side === 'RIGHT' && item.side === 'R') || (gym.side === 'LEFT' && item.side === 'L')) &&
                 (item.kind === 'BUILDING' ? Math.abs(wz - gym.z) <= 20 : Math.abs(wz - gym.z) <= 13)
             );
+            const blockedBySmallStreetEntry = SMALL_STREET_DISTRICTS.some(
+              (d) =>
+                (d.roadCenterX ?? 0) === 0 &&
+                ((d.side === 'RIGHT' && item.side === 'R') || (d.side === 'LEFT' && item.side === 'L')) &&
+                ((item.kind === 'BUILDING' && wz >= d.minZ - 16 && wz <= d.maxZ + 16) ||
+                  (item.kind !== 'BUILDING' && (Math.abs(wz - d.entryZ) <= 16 || Math.abs(wz - d.exitZ) <= 16)))
+            );
+            const blockedBySideStreet = Boolean(this.roadManager?.hasSideStreetAt(wz, item.side));
             const extraCompoundBlocked =
               blockedByCivilRegistry ||
               blockedByDealerships ||
               blockedByEyeFitnessGym ||
               blockedByMarylandMall ||
-              blockedByMarylandTunnel;
+              blockedByMarylandTunnel ||
+              blockedBySmallStreetEntry ||
+              blockedBySideStreet;
 
             let blockedByRoadTile = false;
             if (this.roadManager) {
@@ -27909,71 +28093,90 @@ export class ThreeDrivingEngine {
           const mat = this.airportBeaconLight.material as THREE.MeshBasicMaterial;
           mat.color.setHex(Math.sin(tSec * 4.5) > 0 ? 0x4ade80 : 0x065f46);
         }
-        const strobeFlash = Math.floor(tSec * 2.4) % 3 === 0;
+        const doubleFlashPhase = (tSec * 2.2) % 1;
+        const strobeFlash = doubleFlashPhase < 0.09 || (doubleFlashPhase > 0.16 && doubleFlashPhase < 0.25);
+        const beaconPulse = Math.sin(tSec * 5.0) > 0.35;
+        const evalPlanePoint = (mode: 'TAKEOFF' | 'LANDING', runwayX: number, uRaw: number): { x: number; y: number; z: number } | null => {
+          if (mode === 'TAKEOFF') {
+            if (uRaw >= 0.94) return null;
+            if (uRaw < 0.32) {
+              // Ground acceleration roll straight down Runway 18R
+              const u = uRaw / 0.32;
+              return { x: runwayX, y: 0.05, z: 420 + (u * u) * 760 };
+            }
+            if (uRaw < 0.50) {
+              // Smooth nose rotation & straight runway-heading climb
+              const u = (uRaw - 0.32) / 0.18;
+              const s = u * u * (3 - 2 * u);
+              return { x: runwayX, y: 0.05 + u * u * 34, z: 1180 + u * 520 + s * 20 };
+            }
+            // High steady climb with gentle rightward departure bank far past runway end
+            const u = (uRaw - 0.50) / 0.44;
+            const bankCurve = u * u;
+            return { x: runwayX + bankCurve * 65, y: 34.05 + u * 135, z: 1720 + u * 1050 };
+          } else {
+            if (uRaw >= 0.94) return null;
+            if (uRaw < 0.52) {
+              // Straight stabilized 3-degree glideslope aligned cleanly with Runway 36L heading South (-Z)
+              const u = uRaw / 0.52;
+              const lateralDrift = Math.sin((1 - u) * Math.PI * 0.35) * 18;
+              return { x: runwayX + lateralDrift, y: 128 * (1 - u) + 5 * u, z: 2240 - u * 1040 };
+            }
+            if (uRaw < 0.66) {
+              // Smooth touchdown flare onto runway centerline
+              const u = (uRaw - 0.52) / 0.14;
+              return { x: runwayX, y: 5 * (1 - u) * (1 - u) + 0.05, z: 1200 - u * 290 };
+            }
+            // Deceleration rollout straight along runway centerline
+            const u = (uRaw - 0.66) / 0.28;
+            const decel = 1 - (1 - u) * (1 - u);
+            return { x: runwayX, y: 0.05, z: 910 - decel * 460 };
+          }
+        };
+
         this.airportPlanes.forEach((plane) => {
           const cycleT = ((tSec + plane.phaseOffset) % plane.cycleLen) / plane.cycleLen;
           plane.strobeMats[0].color.setHex(strobeFlash ? 0xff4444 : 0x450a0a);
           plane.strobeMats[1].color.setHex(strobeFlash ? 0x4ade80 : 0x052e16);
+          if (plane.strobeMats[2]) {
+            plane.strobeMats[2].color.setHex(this.isNightMode && strobeFlash ? 0xffffff : 0x334155);
+          }
+          plane.beaconMat.color.setHex(beaconPulse ? 0xff2222 : 0x450a0a);
+          for (let ni = 0; ni < plane.nightNodes.length; ni++) {
+            plane.nightNodes[ni].visible = this.isNightMode;
+          }
 
-          if (plane.mode === 'TAKEOFF') {
-            plane.group.rotation.y = 0.24; // North-east-ish climb angled toward Oshodi-Ikeja sky
-            if (cycleT < 0.26) {
-              // Ground acceleration roll along Runway 18R
-              const u = cycleT / 0.26;
-              const eased = u * u;
-              plane.group.rotation.y = 0;
-              plane.group.position.set(plane.runwayX, 0.05, 420 + eased * 680);
-              plane.pitchNode.rotation.x = 0;
-              plane.group.rotation.z = 0;
-              plane.group.visible = true;
-            } else if (cycleT < 0.42) {
-              // Nose rotation & liftoff clearly visible above hangars
-              const u = (cycleT - 0.26) / 0.16;
-              plane.group.rotation.y = 0.20 * u;
-              plane.group.position.set(plane.runwayX + u * 28, 0.05 + u * u * 36, 1100 + u * 440);
-              plane.pitchNode.rotation.x = -0.22 * u;
-              plane.group.rotation.z = -0.08 * u;
-              plane.group.visible = true;
-            } else if (cycleT < 0.94) {
-              // Low-medium scenic climb across Oshodi/Ikeja western horizon (visible both directions!)
-              const u = (cycleT - 0.42) / 0.52;
-              plane.group.rotation.y = 0.24;
-              plane.group.position.set(plane.runwayX + 28 + u * 115, 36.05 + u * 115, 1540 + u * 980);
-              plane.pitchNode.rotation.x = -0.17 * (1 - u * 0.2);
-              plane.group.rotation.z = -0.12 * Math.sin(u * Math.PI);
-              plane.group.visible = true;
-            } else {
-              plane.group.visible = false;
-            }
+          const pt = evalPlanePoint(plane.mode, plane.runwayX, cycleT);
+          if (!pt) {
+            plane.group.visible = false;
+            return;
+          }
+          plane.group.visible = true;
+          plane.group.position.set(pt.x, pt.y, pt.z);
+
+          // Align nose strictly to velocity vector (zero crabbing / zero snapping!)
+          const eps = 0.008;
+          const ptPrev = evalPlanePoint(plane.mode, plane.runwayX, Math.max(0, cycleT - eps)) || pt;
+          const ptNext = evalPlanePoint(plane.mode, plane.runwayX, Math.min(0.938, cycleT + eps)) || pt;
+          const vx = ptNext.x - ptPrev.x;
+          const vy = ptNext.y - ptPrev.y;
+          const vz = ptNext.z - ptPrev.z;
+          const horizDist = Math.hypot(vx, vz);
+          if (horizDist > 0.001) {
+            const yaw = Math.atan2(vx, vz);
+            plane.group.rotation.y = yaw;
+            const pitchAngle = Math.atan2(vy, horizDist);
+            // Natural nose-up flare on landing touch & takeoff rotation
+            const flareBias =
+              plane.mode === 'LANDING' && pt.y > 0.12 && pt.y < 14 ? -0.05 :
+              plane.mode === 'TAKEOFF' && pt.y > 0.1 && pt.y < 12 ? -0.04 : 0;
+            plane.pitchNode.rotation.x = THREE.MathUtils.clamp(-pitchAngle + flareBias, -0.32, 0.16);
+            // Gentle aerodynamic roll proportional to lateral velocity curvature
+            plane.group.rotation.z = THREE.MathUtils.clamp(-vx * 0.012, -0.18, 0.18);
           } else {
-            // LANDING Southbound (-Z) glideslope right across the Oshodi -> Ikeja windscreen view
-            plane.group.rotation.y = Math.PI + 0.18;
-            if (cycleT < 0.48) {
-              const u = cycleT / 0.48;
-              plane.group.position.set(plane.runwayX + (1 - u) * 125, 125 * (1 - u) + 14 * u, 2260 - u * 860);
-              plane.pitchNode.rotation.x = 0.07;
-              plane.group.rotation.z = Math.sin(tSec * 1.4) * 0.03;
-              plane.group.visible = true;
-            } else if (cycleT < 0.62) {
-              // Flare & touchdown onto runway
-              const u = (cycleT - 0.48) / 0.14;
-              plane.group.rotation.y = Math.PI + 0.18 * (1 - u);
-              plane.group.position.set(plane.runwayX, 14 * (1 - u) * (1 - u) + 0.05, 1400 - u * 300);
-              plane.pitchNode.rotation.x = -0.06 * Math.sin(u * Math.PI);
-              plane.group.rotation.z = 0;
-              plane.group.visible = true;
-            } else if (cycleT < 0.92) {
-              // Rollout deceleration & taxi toward apron
-              const u = (cycleT - 0.62) / 0.30;
-              const decel = 1 - (1 - u) * (1 - u);
-              plane.group.rotation.y = Math.PI;
-              plane.group.position.set(plane.runwayX + Math.max(0, u - 0.5) * 44, 0.05, 1100 - decel * 560);
-              plane.pitchNode.rotation.x = 0;
-              plane.group.rotation.z = 0;
-              plane.group.visible = true;
-            } else {
-              plane.group.visible = false;
-            }
+            plane.group.rotation.y = plane.mode === 'TAKEOFF' ? 0 : Math.PI;
+            plane.pitchNode.rotation.x = 0;
+            plane.group.rotation.z = 0;
           }
         });
 
@@ -29734,7 +29937,7 @@ export class ThreeDrivingEngine {
         const cand = this._lampCandidateScratch[i];
         if (cand) {
           pl.position.set(cand.x, Math.max(4.5, cand.y - 1.4), cand.z);
-          pl.intensity = 48;
+          pl.intensity = 92;
         } else {
           pl.intensity = 0;
         }
@@ -30208,8 +30411,57 @@ export class ThreeDrivingEngine {
     const mapZ = isSteppedDown ? this.driverWalkPos.z : busZ;
     const basePxPerMeter = isSteppedDown ? 1.35 : Math.abs(mapX) > 14 ? 0.85 : 1.18;
     const pxPerMeter = basePxPerMeter * this.miniMapZoomFactor;
-    const viewAheadM = Math.max(125, Math.ceil((cy + 24) / pxPerMeter));
-    const viewBehindM = Math.max(45, Math.ceil((h - cy + 24) / pxPerMeter));
+    const viewRadiusM = Math.max(150, Math.ceil(Math.hypot(w, h) / pxPerMeter) + 75);
+    const headingYaw = isSteppedDown ? this.driverFacingYaw : this.busHeadingYaw;
+    const cosH = Math.cos(headingYaw);
+    const sinH = Math.sin(headingYaw);
+
+    // Helper: keeps badges/labels upright even while world rotates cleanly with player turns
+    const drawUpright = (wx: number, wz: number, fn: (ux: number, uy: number) => void) => {
+      const px = cx - (wx - mapX) * pxPerMeter;
+      const py = cy - (wz - mapZ) * pxPerMeter;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(-headingYaw);
+      fn(0, 0);
+      ctx.restore();
+    };
+
+    // Helper: screen-space rotated projection (for off-radar directional edge pointers)
+    const projectRotated = (wx: number, wz: number) => {
+      const ux = -(wx - mapX) * pxPerMeter;
+      const uy = -(wz - mapZ) * pxPerMeter;
+      const rx = ux * cosH - uy * sinH;
+      const ry = ux * sinH + uy * cosH;
+      return { rx, ry, x: cx + rx, y: cy + ry };
+    };
+
+    const drawEdgePointer = (wx: number, wz: number, fillHex: string, strokeHex = '#09090b', radius = 6) => {
+      const proj = projectRotated(wx, wz);
+      const pad = 9;
+      if (proj.x >= pad && proj.x <= w - pad && proj.y >= pad && proj.y <= h - pad) return false;
+      const tx = proj.rx > 0 ? (w - pad - cx) / proj.rx : proj.rx < 0 ? (pad - cx) / proj.rx : Infinity;
+      const ty = proj.ry > 0 ? (h - pad - cy) / proj.ry : proj.ry < 0 ? (pad - cy) / proj.ry : Infinity;
+      const t = Math.min(tx, ty);
+      const ex = cx + proj.rx * t;
+      const ey = cy + proj.ry * t;
+      const angle = Math.atan2(proj.ry, proj.rx);
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(angle + Math.PI / 2);
+      ctx.fillStyle = fillHex;
+      ctx.strokeStyle = strokeHex;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -radius);
+      ctx.lineTo(-radius * 0.85, radius * 0.8);
+      ctx.lineTo(radius * 0.85, radius * 0.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    };
 
     const traceMiniPoly = (pts: ReadonlyArray<{ x: number; z: number }>) => {
       if (pts.length === 0) return;
@@ -30227,8 +30479,14 @@ export class ThreeDrivingEngine {
     ctx.fillStyle = LAGOS_MAP_THEME.lagoonWater;
     ctx.fillRect(0, 0, w, h);
 
+    // BEGIN ROTATED WORLD TRANSFORM (rotates map smoothly around player heading; forward always faces UP)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(headingYaw);
+    ctx.translate(-cx, -cy);
+
     // Five Cowrie Creek Channel Shading (#091A30)
-    if (mapZ >= 5400 && mapZ <= 7800) {
+    if (mapZ >= 5300 && mapZ <= 7950) {
       ctx.fillStyle = LAGOS_MAP_THEME.creekWater;
       traceMiniPoly(LAGOS_COASTLINE_POLYGONS.fiveCowrieCreekChannel);
       ctx.fill();
@@ -30249,7 +30507,7 @@ export class ThreeDrivingEngine {
     for (let li = 0; li < miniLandPolys.length; li++) {
       const { pts, blocks } = miniLandPolys[li];
       if (li === 0 && mapZ > 5650) continue;
-      if (li > 0 && mapZ < 5250) continue;
+      if (li > 0 && mapZ < 5200) continue;
       ctx.save();
       traceMiniPoly(pts);
       ctx.fillStyle = LAGOS_MAP_THEME.landmassBase;
@@ -30259,8 +30517,8 @@ export class ThreeDrivingEngine {
       ctx.fillStyle = LAGOS_MAP_THEME.landmassBlock;
       ctx.strokeStyle = LAGOS_MAP_THEME.landmassBlockStroke;
       ctx.lineWidth = 0.8;
-      const zStart = Math.floor((mapZ - viewBehindM - 36) / 36) * 36;
-      const zEnd = mapZ + viewAheadM + 36;
+      const zStart = Math.floor((mapZ - viewRadiusM - 36) / 36) * 36;
+      const zEnd = mapZ + viewRadiusM + 36;
       const bW = 24 * pxPerMeter;
       const bH = 22 * pxPerMeter;
       for (let zGrid = zStart; zGrid < zEnd; zGrid += 36) {
@@ -30287,7 +30545,7 @@ export class ThreeDrivingEngine {
     // Green Park Zones (#17362D)
     for (let pi = 0; pi < LAGOS_PARK_ZONES.length; pi++) {
       const pz = LAGOS_PARK_ZONES[pi];
-      if (Math.abs(pz.center.z - mapZ) > 360) continue;
+      if (Math.abs(pz.center.z - mapZ) > viewRadiusM + 260) continue;
       ctx.save();
       traceMiniPoly(pz.polygon);
       ctx.fillStyle = LAGOS_MAP_THEME.parkGreenZone;
@@ -30305,7 +30563,7 @@ export class ThreeDrivingEngine {
       if (road.id === 'ikeja-oshodi-yaba-expressway' || road.id === 'third-mainland-bridge' || road.id === 'vi-lekki-ajah-epe-expressway' || road.id === 'lekki-ikoyi-link-bridge') continue;
       const minZ = road.points.reduce((m, p) => Math.min(m, p.z), Infinity);
       const maxZ = road.points.reduce((m, p) => Math.max(m, p.z), -Infinity);
-      if (maxZ < mapZ - viewBehindM - 60 || minZ > mapZ + viewAheadM + 60) continue;
+      if (maxZ < mapZ - viewRadiusM - 60 || minZ > mapZ + viewRadiusM + 60) continue;
       const isPrimary = road.kind === 'BRIDGE' || road.kind === 'RAMP' || road.kind === 'EXPRESSWAY';
       const rw = Math.max(3, Math.min(18, road.widthMeters * pxPerMeter * 0.52));
       ctx.save();
@@ -30327,25 +30585,24 @@ export class ThreeDrivingEngine {
       ctx.restore();
     }
 
-    // 28m Bidirectional Expressway Asphalt Strip (world X in [-14..14]; +X is LEFT on screen, -X is RIGHT)
+    // 28m Bidirectional Expressway Asphalt Strip (world X in [-14..14])
     const roadLeftX = cx - (14 - mapX) * pxPerMeter;
     const roadRightX = cx - (-14 - mapX) * pxPerMeter;
     const roadW = Math.max(20, roadRightX - roadLeftX);
-    if (mapZ <= 5620) {
+    if (mapZ <= 5680) {
       const expBotY = cy - (-200 - mapZ) * pxPerMeter;
       const expTopY = cy - (5440 - mapZ) * pxPerMeter;
       ctx.fillStyle = LAGOS_MAP_THEME.primaryHighwayAndBridge;
-      ctx.fillRect(roadLeftX, Math.max(0, expTopY), roadW, Math.min(h, expBotY) - Math.max(0, expTopY));
+      ctx.fillRect(roadLeftX, expTopY, roadW, expBotY - expTopY);
 
-      // Curbs
       ctx.fillStyle = LAGOS_MAP_THEME.highwayCasing;
-      ctx.fillRect(roadLeftX - 2, Math.max(0, expTopY), 2, Math.min(h, expBotY) - Math.max(0, expTopY));
-      ctx.fillRect(roadRightX, Math.max(0, expTopY), 2, Math.min(h, expBotY) - Math.max(0, expTopY));
+      ctx.fillRect(roadLeftX - 2, expTopY, 2, expBotY - expTopY);
+      ctx.fillRect(roadRightX, expTopY, 2, expBotY - expTopY);
     }
 
     // 2D Branching Small-Street Neighborhood Districts
     SMALL_STREET_DISTRICTS.forEach((d) => {
-      if (d.maxZ < mapZ - 90 || d.minZ > mapZ + 160) return;
+      if (d.maxZ < mapZ - viewRadiusM || d.minZ > mapZ + viewRadiusM) return;
 
       d.rects.forEach((r) => {
         const sx1 = cx - (r.maxX - mapX) * pxPerMeter;
@@ -30371,7 +30628,6 @@ export class ThreeDrivingEngine {
         ctx.strokeRect(sx1, sy1, rw, rh);
       });
 
-      // Red Dead-End Barricade Bars
       d.deadEnds.forEach((de) => {
         const dx = cx - (de.x - mapX) * pxPerMeter;
         const dy = cy - (de.z - mapZ) * pxPerMeter;
@@ -30383,7 +30639,6 @@ export class ThreeDrivingEngine {
         }
       });
 
-      // Entry (Cyan) and Exit Back to Expressway (Bright Green) Beacons
       const edgeX = d.side === 'RIGHT' ? -14 : 14;
       const inX = cx - (edgeX - mapX) * pxPerMeter;
       const inY = cy - (d.entryZ - mapZ) * pxPerMeter;
@@ -30405,7 +30660,7 @@ export class ThreeDrivingEngine {
 
     // Oshodi & Yaba Parallel Market Corridors
     ThreeDrivingEngine.SHORTCUT_CORRIDORS.forEach((sc) => {
-      if (sc.endZ < mapZ - 55 || sc.startZ > mapZ + 135) return;
+      if (sc.endZ < mapZ - viewRadiusM || sc.startZ > mapZ + viewRadiusM) return;
       const laneW = 10.5 * pxPerMeter;
       const scScreenX = cx - (sc.laneCenterX - mapX) * pxPerMeter;
       const yTop = cy - (sc.endZ - mapZ) * pxPerMeter;
@@ -30425,7 +30680,7 @@ export class ThreeDrivingEngine {
       const expressEdgeX = cx - ((sc.side === 'RIGHT' ? -13.5 : 13.5) - mapX) * pxPerMeter;
       [sc.startZ, sc.crossroadZ, sc.endZ].forEach((cz, idx) => {
         const dz = cz - mapZ;
-        if (dz < -50 || dz > 130) return;
+        if (Math.abs(dz) > viewRadiusM) return;
         const sy = cy - dz * pxPerMeter;
         ctx.strokeStyle = idx === 1 ? '#38bdf8' : '#22c55e';
         ctx.lineWidth = idx === 1 ? 2.5 : 3.5;
@@ -30436,13 +30691,13 @@ export class ThreeDrivingEngine {
       });
     });
 
-    // Double Yellow Center Divider (x = 0)
+    // Double Yellow Center Divider (x = 0) & Dashed Lanes extending generously for rotation
+    const spanPx = viewRadiusM * pxPerMeter;
     const centerDivX = cx + mapX * pxPerMeter;
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(centerDivX - 1.5, 0, 1, h);
-    ctx.fillRect(centerDivX + 0.5, 0, 1, h);
+    ctx.fillRect(centerDivX - 1.5, cy - spanPx, 1, spanPx * 2);
+    ctx.fillRect(centerDivX + 0.5, cy - spanPx, 1, spanPx * 2);
 
-    // Dashed Lane Dividers
     ctx.save();
     ctx.strokeStyle = 'rgba(255,255,255,0.32)';
     ctx.lineWidth = 1;
@@ -30450,8 +30705,8 @@ export class ThreeDrivingEngine {
     [-8.75, -5.25, 5.25, 8.75].forEach((lx) => {
       const sx = cx - (lx - mapX) * pxPerMeter;
       ctx.beginPath();
-      ctx.moveTo(sx, 0);
-      ctx.lineTo(sx, h);
+      ctx.moveTo(sx, cy - spanPx);
+      ctx.lineTo(sx, cy + spanPx);
       ctx.stroke();
     });
     ctx.restore();
@@ -30459,10 +30714,10 @@ export class ThreeDrivingEngine {
     // Outbound Commuter Route Corridor Highlight (-10.5 lane)
     const routeScreenX = cx - (-10.5 - mapX) * pxPerMeter;
     ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
-    ctx.fillRect(routeScreenX - 2, 0, 4, h);
+    ctx.fillRect(routeScreenX - 2, cy - spanPx, 4, spanPx * 2);
 
-    // Kirikiri Jail House Compound on Mini-Map (visible near start z < 65)
-    if (mapZ < 65) {
+    // Kirikiri Jail House Compound on Mini-Map (visible near start)
+    if (mapZ < viewRadiusM + 40) {
       const jx1 = cx - (28 - mapX) * pxPerMeter;
       const jx2 = cx - (14.5 - mapX) * pxPerMeter;
       const jy1 = cy - (34 - mapZ) * pxPerMeter;
@@ -30475,7 +30730,7 @@ export class ThreeDrivingEngine {
     }
 
     // MMIA Ikeja Airport Forecourt, Parking & Runway 09/27 on Mini-Map (z = 1480..1800)
-    if (mapZ >= 1430 && mapZ <= 1830) {
+    if (Math.abs(mapZ - 1635) <= viewRadiusM + 140) {
       const spX1 = cx - (-14 - mapX) * pxPerMeter;
       const spX2 = cx - (-144 - mapX) * pxPerMeter;
       const spYTop = cy - (1716 - mapZ) * pxPerMeter;
@@ -30486,23 +30741,22 @@ export class ThreeDrivingEngine {
       ctx.lineWidth = 1.4;
       ctx.strokeRect(spX1, spYTop, Math.max(12, spX2 - spX1), Math.max(8, spYBot - spYTop));
 
-      const termX = cx - (-144 - mapX) * pxPerMeter;
-      const termY = cy - (1638 - mapZ) * pxPerMeter;
-      ctx.fillStyle = '#0284c7';
-      ctx.beginPath();
-      ctx.arc(termX, termY, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 8px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('✈', termX, termY);
+      drawUpright(-144, 1638, (ux, uy) => {
+        ctx.fillStyle = '#0284c7';
+        ctx.beginPath();
+        ctx.arc(ux, uy, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('✈', ux, uy);
+      });
     }
 
-    // Third Mainland Bridge, Makoko Waterfront, Marina, VI, Lekki, Ajah, Sangotedo (Lufaso Park) & Epe Expressway on Mini-Map
-    if (mapZ >= 1900 && mapZ <= 11680) {
-      // Makoko Stilt Waterfront Village (x = 34..56)
-      if (mapZ >= 3250 && mapZ <= 4600) {
+    // Third Mainland Bridge, Makoko Waterfront, Marina, VI, Lekki, Ajah, Sangotedo & Epe Expressway on Mini-Map
+    if (mapZ >= 1820 && mapZ <= 11720) {
+      if (mapZ >= 3150 && mapZ <= 4700) {
         const mkX1 = cx - (56 - mapX) * pxPerMeter;
         const mkX2 = cx - (34 - mapX) * pxPerMeter;
         const mkY1 = cy - (4500 - mapZ) * pxPerMeter;
@@ -30510,19 +30764,15 @@ export class ThreeDrivingEngine {
         ctx.fillStyle = 'rgba(217, 119, 6, 0.36)';
         ctx.fillRect(mkX1, mkY1, Math.max(8, mkX2 - mkX1), Math.max(12, mkY2 - mkY1));
       }
-      // Lufaso Park Conservation Reserve Wildlife Icon (Sangotedo z = 10260..10640, x = 140..228)
-      if (mapZ >= 10050 && mapZ <= 10850) {
-        const lpX1 = cx - (228 - mapX) * pxPerMeter;
-        const lpX2 = cx - (140 - mapX) * pxPerMeter;
-        const lpY1 = cy - (10640 - mapZ) * pxPerMeter;
-        const lpY2 = cy - (10260 - mapZ) * pxPerMeter;
-        ctx.font = 'bold 10px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('🐊', (lpX1 + lpX2) * 0.5, (lpY1 + lpY2) * 0.5);
+      if (Math.abs(mapZ - 10450) <= viewRadiusM + 200) {
+        drawUpright(184, 10450, (ux, uy) => {
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('🐊', ux, uy);
+        });
       }
-      // Oworonshoki Curved Entry Ramp (2020m -> 2160m)
-      if (mapZ >= 1940 && mapZ <= 2280) {
+      if (mapZ >= 1860 && mapZ <= 2400) {
         const rx1 = cx - (14 - mapX) * pxPerMeter;
         const ry1 = cy - (2020 - mapZ) * pxPerMeter;
         const rx2 = cx - (88 - mapX) * pxPerMeter;
@@ -30534,12 +30784,11 @@ export class ThreeDrivingEngine {
         ctx.lineTo(rx2, ry2);
         ctx.stroke();
       }
-      // Widened 86m Over-Water Bridge Deck + Outer Service Lanes (z=2160..5500, x=45..131)
       const brX1 = cx - (131 - mapX) * pxPerMeter;
       const brX2 = cx - (45 - mapX) * pxPerMeter;
       const brYTop = cy - (5500 - mapZ) * pxPerMeter;
       const brYBot = cy - (2160 - mapZ) * pxPerMeter;
-      if (brYBot > 0 && brYTop < h) {
+      if (mapZ + viewRadiusM >= 2160 && mapZ - viewRadiusM <= 5500) {
         ctx.fillStyle = LAGOS_MAP_THEME.primaryHighwayAndBridge;
         ctx.fillRect(brX1, brYTop, Math.max(28, brX2 - brX1), brYBot - brYTop);
         ctx.strokeStyle = LAGOS_MAP_THEME.highwayCasing;
@@ -30562,12 +30811,11 @@ export class ThreeDrivingEngine {
         ctx.lineTo((brX1 + brX2) * 0.5, brYBot);
         ctx.stroke();
       }
-      // Widened 44m VI–Lekki–Chevron–Ajah–Sangotedo–Epe Island Expressway (z=5500..11560, x=66..110)
       const islX1 = cx - (110 - mapX) * pxPerMeter;
       const islX2 = cx - (66 - mapX) * pxPerMeter;
       const islYTop = cy - (11560 - mapZ) * pxPerMeter;
       const islYBot = cy - (5500 - mapZ) * pxPerMeter;
-      if (islYBot > 0 && islYTop < h) {
+      if (mapZ + viewRadiusM >= 5500 && mapZ - viewRadiusM <= 11560) {
         ctx.fillStyle = LAGOS_MAP_THEME.primaryHighwayAndBridge;
         ctx.fillRect(islX1, islYTop, Math.max(18, islX2 - islX1), islYBot - islYTop);
         ctx.strokeStyle = LAGOS_MAP_THEME.highwayCasing;
@@ -30580,8 +30828,7 @@ export class ThreeDrivingEngine {
         ctx.lineTo((islX1 + islX2) * 0.5, islYBot);
         ctx.stroke();
       }
-      // Lagos Island Adeniji Adele & Marina–TBS–Onikan East Loop (z=5500..6382)
-      if (mapZ >= 5420 && mapZ <= 6480) {
+      if (mapZ >= 5420 && mapZ <= 6580) {
         const cmsX1 = cx - (164 - mapX) * pxPerMeter;
         const cmsX2 = cx - (120 - mapX) * pxPerMeter;
         const cmsY1 = cy - (6382 - mapZ) * pxPerMeter;
@@ -30589,7 +30836,6 @@ export class ThreeDrivingEngine {
         ctx.fillStyle = LAGOS_MAP_THEME.secondaryStreet;
         ctx.fillRect(cmsX1, cmsY1, Math.max(10, cmsX2 - cmsX1), Math.max(10, cmsY2 - cmsY1));
       }
-      // Curved Lekki–Ikoyi Link Bridge over Five Cowrie Creek (z=6340..7520, x=101.5..315)
       if (mapZ >= 6120 && mapZ <= 7760) {
         ctx.save();
         ctx.lineCap = 'round';
@@ -30604,40 +30850,33 @@ export class ThreeDrivingEngine {
         }
         const endSmp = IKOYI_LINK_CURVE_SAMPLES[IKOYI_LINK_CURVE_SAMPLES.length - 1];
         ctx.lineTo(cx - (endSmp.x - mapX) * pxPerMeter, cy - (endSmp.z - mapZ) * pxPerMeter);
-
         ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
         ctx.lineWidth = Math.max(10, 21 * pxPerMeter);
         ctx.stroke();
-
         ctx.strokeStyle = isNight ? '#334155' : '#475569';
         ctx.lineWidth = Math.max(7, 15 * pxPerMeter);
         ctx.stroke();
-
         ctx.strokeStyle = '#facc15';
         ctx.lineWidth = 1.4;
         ctx.stroke();
         ctx.restore();
 
-        // Cable-stayed Y-Pylon icon at Apex (268.7, 6930)
-        const apxX = cx - (IKOYI_LINK_APEX.x - mapX) * pxPerMeter;
-        const apxY = cy - (IKOYI_LINK_APEX.z - mapZ) * pxPerMeter;
-        if (apxX > -20 && apxX < w + 20 && apxY > -20 && apxY < h + 20) {
+        drawUpright(IKOYI_LINK_APEX.x, IKOYI_LINK_APEX.z, (ux, uy) => {
           ctx.fillStyle = '#0891b2';
           ctx.strokeStyle = '#facc15';
           ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.arc(apxX, apxY, 7.2, 0, Math.PI * 2);
+          ctx.arc(ux, uy, 7.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = '#ffffff';
           ctx.font = 'bold 7.5px sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('🌉', apxX, apxY + 0.5);
-        }
+          ctx.fillText('🌉', ux, uy + 0.5);
+        });
       }
-      // Post-Toll Shoprite Superstore (z = 7660, West -X) & Access Bank Skyscraper (z = 7760, West -X)
-      if (mapZ >= 7460 && mapZ <= 7960) {
+      if (Math.abs(mapZ - 7710) <= viewRadiusM + 100) {
         const srX1 = cx - (66 - mapX) * pxPerMeter;
         const srX2 = cx - (26 - mapX) * pxPerMeter;
         const srY1 = cy - (7696 - mapZ) * pxPerMeter;
@@ -30647,11 +30886,13 @@ export class ThreeDrivingEngine {
         ctx.strokeStyle = '#f87171';
         ctx.lineWidth = 1.2;
         ctx.strokeRect(srX1, srY1, Math.max(12, srX2 - srX1), Math.max(12, srY2 - srY1));
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('SHOPRITE', (srX1 + srX2) * 0.5, (srY1 + srY2) * 0.5);
+        drawUpright(46, 7660, (ux, uy) => {
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 7px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('SHOPRITE', ux, uy);
+        });
 
         const abX1 = cx - (66 - mapX) * pxPerMeter;
         const abX2 = cx - (24 - mapX) * pxPerMeter;
@@ -30662,11 +30903,15 @@ export class ThreeDrivingEngine {
         ctx.strokeStyle = '#fb923c';
         ctx.lineWidth = 1.2;
         ctx.strokeRect(abX1, abY1, Math.max(12, abX2 - abX1), Math.max(12, abY2 - abY1));
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText('ACCESS', (abX1 + abX2) * 0.5, (abY1 + abY2) * 0.5);
+        drawUpright(45, 7760, (ux, uy) => {
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 7px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('ACCESS', ux, uy);
+        });
       }
-      // Jakande Big Brown ShopRite Circle Mall (z = 8540, East +X opposite Jakande Bus Stop)
-      if (mapZ >= 8320 && mapZ <= 8760) {
+      if (Math.abs(mapZ - 8540) <= viewRadiusM + 100) {
         const jmX1 = cx - (174 - mapX) * pxPerMeter;
         const jmX2 = cx - (110 - mapX) * pxPerMeter;
         const jmY1 = cy - (8586 - mapZ) * pxPerMeter;
@@ -30676,18 +30921,20 @@ export class ThreeDrivingEngine {
         ctx.strokeStyle = '#ef4444';
         ctx.lineWidth = 1.4;
         ctx.strokeRect(jmX1, jmY1, Math.max(16, jmX2 - jmX1), Math.max(18, jmY2 - jmY1));
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('SHOPRITE', (jmX1 + jmX2) * 0.5, (jmY1 + jmY2) * 0.5);
+        drawUpright(142, 8540, (ux, uy) => {
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 7px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('SHOPRITE', ux, uy);
+        });
       }
     }
 
     // All 6 Lagos 3D Motor Park Terminal Compounds ("P" Terminal Badges)
     MOTOR_PARK_SPAWN_LOCATIONS.forEach((park) => {
       const dz = park.anchorZ - mapZ;
-      if (dz < -viewBehindM - 45 || dz > viewAheadM + 45) return;
+      if (Math.abs(dz) > viewRadiusM + 45) return;
       const sideSign = park.side === 'RIGHT' ? -1 : 1;
       const parkExt = Math.abs(park.roadCenterX - 88) < 1 ? 8 : 0;
       const innerX = park.roadCenterX + sideSign * (14 + parkExt);
@@ -30704,317 +30951,280 @@ export class ThreeDrivingEngine {
       ctx.lineWidth = 1.4;
       ctx.strokeRect(sxLeft, syTop, Math.max(10, sxRight - sxLeft), Math.max(14, syBot - syTop));
 
-      const pxBadge = Math.min(w - 14, Math.max(14, cx - (park.roadCenterX + sideSign * (21 + parkExt) - mapX) * pxPerMeter));
-      const pyBadge = cy - dz * pxPerMeter;
-      if (pyBadge >= 10 && pyBadge <= h - 10) {
+      drawUpright(park.roadCenterX + sideSign * (21 + parkExt), park.anchorZ, (ux, uy) => {
         ctx.fillStyle = '#15803d';
         ctx.strokeStyle = '#facc15';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.arc(pxBadge, pyBadge, 7.6, 0, Math.PI * 2);
+        ctx.arc(ux, uy, 7.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 8.5px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('P', pxBadge, pyBadge + 0.5);
-      }
+        ctx.fillText('P', ux, uy + 0.5);
+      });
     });
 
-    // Bus Stop Markers with Numbered Badges (Hidden in Story Mode so no passengers/stops distract)
+    // Bus Stop Markers with Numbered Badges
     const destSet = new Set(activePassengerDestUids || []);
+    const offScreenPriorityPins: Array<{ wx: number; wz: number; color: string }> = [];
     if (!isStoryMode) {
       junctions.forEach((j, idx) => {
         const dz = j.distanceMarkerMeters - mapZ;
         const islExt = Math.abs((j.xOffsetMeters || 0) - 88) < 1 ? 8 : 0;
         const curbOffset = j.isOffCorridor && j.side === 'LEFT' ? 14.8 + islExt : -(14.8 + islExt);
-        const jStopX = cx - (((j.xOffsetMeters || 0) + curbOffset) - mapX) * pxPerMeter;
+        const worldStopX = (j.xOffsetMeters || 0) + curbOffset;
         const isPaxDropDest = destSet.has(j.uid);
         const isDelivDest =
           activeDelivery &&
           (activeDelivery.destinationJunctionUid === j.uid ||
             activeDelivery.destinationName.toLowerCase().includes(j.name.toLowerCase()));
 
-        if (dz < -viewBehindM || dz > viewAheadM) {
-          if ((isPaxDropDest || isDelivDest) && dz > viewAheadM) {
-            const pinX = Math.min(w - 14, Math.max(14, jStopX));
-            ctx.fillStyle = isPaxDropDest ? '#10b981' : '#a855f7';
+        if (isPaxDropDest || isDelivDest) {
+          offScreenPriorityPins.push({
+            wx: worldStopX,
+            wz: j.distanceMarkerMeters,
+            color: isPaxDropDest ? '#10b981' : '#a855f7',
+          });
+        }
+        if (Math.abs(dz) > viewRadiusM) return;
+
+        drawUpright(worldStopX, j.distanceMarkerMeters, (ux, uy) => {
+          if (isPaxDropDest) {
+            ctx.strokeStyle = '#10b981';
+            ctx.lineWidth = 2.2;
             ctx.beginPath();
-            ctx.moveTo(pinX, 4);
-            ctx.lineTo(pinX - 5, 13);
-            ctx.lineTo(pinX + 5, 13);
-            ctx.closePath();
-            ctx.fill();
+            ctx.arc(ux, uy, 8.5, 0, Math.PI * 2);
+            ctx.stroke();
           }
-          return;
-        }
-
-        const sy = cy - dz * pxPerMeter;
-        const pinX = Math.min(w - 8, Math.max(8, jStopX));
-        if (isPaxDropDest) {
-          ctx.strokeStyle = '#10b981';
-          ctx.lineWidth = 2.2;
+          ctx.fillStyle = isPaxDropDest ? '#10b981' : isDelivDest ? '#a855f7' : j.isOffCorridor ? '#0ea5e9' : j.cleared ? '#22c55e' : '#facc15';
+          ctx.strokeStyle = '#09090b';
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
-          ctx.arc(pinX, sy, 8.5, 0, Math.PI * 2);
+          ctx.arc(ux, uy, 5.5, 0, Math.PI * 2);
+          ctx.fill();
           ctx.stroke();
-        }
-        ctx.fillStyle = isPaxDropDest ? '#10b981' : isDelivDest ? '#a855f7' : j.isOffCorridor ? '#0ea5e9' : j.cleared ? '#22c55e' : '#facc15';
-        ctx.strokeStyle = '#09090b';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(pinX, sy, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
 
-        ctx.fillStyle = isPaxDropDest || isDelivDest || j.isOffCorridor ? '#ffffff' : '#09090b';
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(isPaxDropDest ? '★' : j.isOffCorridor ? (j.uid.includes('airport') ? '✈' : '🌉') : j.cleared ? '✓' : String(idx + 1), pinX, sy + 0.5);
+          ctx.fillStyle = isPaxDropDest || isDelivDest || j.isOffCorridor ? '#ffffff' : '#09090b';
+          ctx.font = 'bold 7px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(isPaxDropDest ? '★' : j.isOffCorridor ? (j.uid.includes('airport') ? '✈' : '🌉') : j.cleared ? '✓' : String(idx + 1), ux, uy + 0.5);
+        });
       });
     }
 
-    // Active Player Residential House GPS Marker ("H" strictly for the player's currently rented/active house)
+    // Active Player Residential House GPS Marker ("H")
     const activeTier = typeof homeTierIndex === 'number' ? homeTierIndex : 0;
     void unlockedHouses;
-    PLAYER_HOUSE_LOCATIONS.forEach((loc) => {
-      if (loc.tierIndex !== activeTier) return;
+    let activeHouseCoords: { x: number; z: number } | null = null;
+    for (const loc of PLAYER_HOUSE_LOCATIONS) {
+      if (loc.tierIndex !== activeTier) continue;
+      activeHouseCoords = { x: loc.houseCenterX, z: loc.z };
       const dz = loc.z - mapZ;
-      const hx = Math.min(w - 12, Math.max(12, cx - (loc.houseCenterX - mapX) * pxPerMeter));
-
-      if (dz > 125) {
+      if (Math.abs(dz) > viewRadiusM) continue;
+      drawUpright(loc.houseCenterX, loc.z, (ux, uy) => {
         ctx.fillStyle = '#22c55e';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.moveTo(hx, 4);
-        ctx.lineTo(hx - 6, 15);
-        ctx.lineTo(hx + 6, 15);
-        ctx.closePath();
+        ctx.arc(ux, uy, 7.2, 0, Math.PI * 2);
         ctx.fill();
-        return;
-      }
-      if (dz < -45) return;
-
-      const sy = cy - dz * pxPerMeter;
-      ctx.fillStyle = '#22c55e';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(hx, sy, 7.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#052e16';
-      ctx.font = 'bold 8px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('H', hx, sy + 0.5);
-    });
+        ctx.stroke();
+        ctx.fillStyle = '#052e16';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('H', ux, uy + 0.5);
+      });
+    }
 
     // Eko Homes & Tenancy Agency GPS Marker
-    if (this.housingAgencyZone) {
-      const dz = this.housingAgencyZone.agencyZ - mapZ;
-      if (dz >= -45 && dz <= 125) {
-        const ax = Math.min(w - 14, Math.max(14, cx - (this.housingAgencyZone.agencyX - mapX) * pxPerMeter));
-        const ay = cy - dz * pxPerMeter;
+    if (this.housingAgencyZone && Math.abs(this.housingAgencyZone.agencyZ - mapZ) <= viewRadiusM) {
+      drawUpright(this.housingAgencyZone.agencyX, this.housingAgencyZone.agencyZ, (ux, uy) => {
         ctx.fillStyle = '#6366f1';
         ctx.strokeStyle = '#e0e7ff';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(ax, ay, 7.0, 0, Math.PI * 2);
+        ctx.arc(ux, uy, 7.0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 7px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🏢', ax, ay + 0.5);
-      }
+        ctx.fillText('🏢', ux, uy + 0.5);
+      });
     }
 
     // Apapa Wharf & Customs Port GPS Marker
-    if (this.apapaPortZone) {
-      const dz = this.apapaPortZone.z - mapZ;
-      if (dz >= -50 && dz <= 130) {
-        const px = Math.min(w - 14, Math.max(14, cx - (this.apapaPortZone.x - mapX) * pxPerMeter));
-        const py = cy - dz * pxPerMeter;
+    if (this.apapaPortZone && Math.abs(this.apapaPortZone.z - mapZ) <= viewRadiusM) {
+      drawUpright(this.apapaPortZone.x, this.apapaPortZone.z, (ux, uy) => {
         ctx.fillStyle = '#06b6d4';
         ctx.strokeStyle = '#cffafe';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(px, py, 7.5, 0, Math.PI * 2);
+        ctx.arc(ux, uy, 7.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#083344';
         ctx.font = 'bold 8px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('⚓', px, py + 0.5);
-      }
+        ctx.fillText('⚓', ux, uy + 0.5);
+      });
     }
 
     // NAHCO Export Hub GPS Marker
-    if (this.nachoExportZone) {
-      const dz = this.nachoExportZone.z - mapZ;
-      if (dz >= -50 && dz <= 130) {
-        const nx = Math.min(w - 14, Math.max(14, cx - (this.nachoExportZone.x - mapX) * pxPerMeter));
-        const ny = cy - dz * pxPerMeter;
+    if (this.nachoExportZone && Math.abs(this.nachoExportZone.z - mapZ) <= viewRadiusM) {
+      drawUpright(this.nachoExportZone.x, this.nachoExportZone.z, (ux, uy) => {
         ctx.fillStyle = '#f59e0b';
         ctx.strokeStyle = '#fef3c7';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(nx, ny, 7.2, 0, Math.PI * 2);
+        ctx.arc(ux, uy, 7.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#1c1917';
         ctx.font = 'bold 8px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('✈', nx, ny + 0.5);
-      }
+        ctx.fillText('✈', ux, uy + 0.5);
+      });
     }
 
     // Bangote Refinery GPS Marker
-    if (this.bangoteRefineryZone) {
-      const dz = this.bangoteRefineryZone.z - mapZ;
-      if (dz >= -65 && dz <= 145) {
-        const rx = Math.min(w - 14, Math.max(14, cx - (this.bangoteRefineryZone.x - mapX) * pxPerMeter));
-        const ry = cy - dz * pxPerMeter;
+    if (this.bangoteRefineryZone && Math.abs(this.bangoteRefineryZone.z - mapZ) <= viewRadiusM) {
+      drawUpright(this.bangoteRefineryZone.x, this.bangoteRefineryZone.z, (ux, uy) => {
         ctx.fillStyle = '#15803d';
         ctx.strokeStyle = '#bbf7d0';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(rx, ry, 7.8, 0, Math.PI * 2);
+        ctx.arc(ux, uy, 7.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 8px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🏭', rx, ry + 0.5);
-      }
+        ctx.fillText('🏭', ux, uy + 0.5);
+      });
     }
 
     // Island Beach Car Park GPS Markers
     this.islandBeachZones.forEach((bz) => {
-      const dz = bz.parkZ - mapZ;
-      if (dz < -50 || dz > 130) return;
-      const bx = Math.min(w - 14, Math.max(14, cx - (124 - mapX) * pxPerMeter));
-      const by = cy - dz * pxPerMeter;
-      ctx.fillStyle = '#0ea5e9';
-      ctx.strokeStyle = '#fde68a';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(bx, by, 7.0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 7.5px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('🏖️', bx, by + 0.5);
+      if (Math.abs(bz.parkZ - mapZ) > viewRadiusM) return;
+      drawUpright(124, bz.parkZ, (ux, uy) => {
+        ctx.fillStyle = '#0ea5e9';
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(ux, uy, 7.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 7.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🏖️', ux, uy + 0.5);
+      });
     });
 
     // 5 Lagos Hotels & Rooftop Pool Short-Lets GPS Markers
     this.hotelZones.forEach((hz) => {
-      const dz = hz.z - mapZ;
-      if (dz < -45 || dz > 125) return;
-      const hx = Math.min(w - 14, Math.max(14, cx - (hz.x - mapX) * pxPerMeter));
-      const hy = cy - dz * pxPerMeter;
-      ctx.fillStyle = hz.hotel.hasRooftopPool ? '#ec4899' : '#f43f5e';
-      ctx.strokeStyle = '#fce7f3';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(hx, hy, 6.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 7px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('🏨', hx, hy + 0.5);
+      if (Math.abs(hz.z - mapZ) > viewRadiusM) return;
+      drawUpright(hz.x, hz.z, (ux, uy) => {
+        ctx.fillStyle = hz.hotel.hasRooftopPool ? '#ec4899' : '#f43f5e';
+        ctx.strokeStyle = '#fce7f3';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(ux, uy, 6.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 7px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🏨', ux, uy + 0.5);
+      });
     });
 
     // Eko Drip 3D Boutique GPS Marker ("DRIP")
-    if (this.boutiqueZone) {
-      const dz = this.boutiqueZone.shopZ - mapZ;
-      if (dz >= -45 && dz <= 125) {
-        const bx = Math.min(w - 14, Math.max(14, cx - (this.boutiqueZone.shopX - mapX) * pxPerMeter));
-        const by = cy - dz * pxPerMeter;
+    if (this.boutiqueZone && Math.abs(this.boutiqueZone.shopZ - mapZ) <= viewRadiusM) {
+      drawUpright(this.boutiqueZone.shopX, this.boutiqueZone.shopZ, (ux, uy) => {
         ctx.fillStyle = '#c084fc';
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.arc(bx, by, 6.5, 0, Math.PI * 2);
+        ctx.arc(ux, uy, 6.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#1e1b4b';
         ctx.font = 'bold 8px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('👕', bx, by + 0.5);
-      }
+        ctx.fillText('👕', ux, uy + 0.5);
+      });
     }
 
     // Eko Palm Wine Lounge & Club Muilox GPS Markers
     for (const lz of this.loungeZones) {
-      const dz = lz.loungeZ - mapZ;
-      if (dz >= -45 && dz <= 125) {
-        const isMuilox = lz.id.includes('muilox');
-        const lx = Math.min(w - 14, Math.max(14, cx - (lz.loungeX - mapX) * pxPerMeter));
-        const ly = cy - dz * pxPerMeter;
+      if (Math.abs(lz.loungeZ - mapZ) > viewRadiusM) continue;
+      const isMuilox = lz.id.includes('muilox');
+      drawUpright(lz.loungeX, lz.loungeZ, (ux, uy) => {
         ctx.fillStyle = isMuilox ? '#d946ef' : '#f59e0b';
         ctx.strokeStyle = isMuilox ? '#fdf4ff' : '#fef3c7';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(lx, ly, 7, 0, Math.PI * 2);
+        ctx.arc(ux, uy, 7, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#1c1917';
         ctx.font = 'bold 8px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(isMuilox ? '🪩' : '🌴', lx, ly + 0.5);
-      }
+        ctx.fillText(isMuilox ? '🪩' : '🌴', ux, uy + 0.5);
+      });
     }
 
     // Roadside Mobile Toilets GPS Markers ("WC")
     this.mobileToiletZones.forEach((wc) => {
-      const dz = wc.z - mapZ;
-      if (dz < -45 || dz > 125) return;
-      const wx = Math.min(w - 12, Math.max(12, cx - (wc.x - mapX) * pxPerMeter));
-      const wy = cy - dz * pxPerMeter;
-      ctx.fillStyle = '#0284c7';
-      ctx.strokeStyle = '#e0f2fe';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.arc(wx, wy, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 6px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('WC', wx, wy + 0.5);
+      if (Math.abs(wc.z - mapZ) > viewRadiusM) return;
+      drawUpright(wc.x, wc.z, (ux, uy) => {
+        ctx.fillStyle = '#0284c7';
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(ux, uy, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 6px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('WC', ux, uy + 0.5);
+      });
     });
 
     // 6 Purchasable Drive-In Garages GPS Markers ("G")
     this.garageZones.forEach((gz) => {
-      const dz = gz.garage.z - mapZ;
-      if (dz < -50 || dz > 130) return;
-      const gx = Math.min(w - 14, Math.max(14, cx - (gz.garage.x - mapX) * pxPerMeter));
-      const gy = cy - dz * pxPerMeter;
+      if (Math.abs(gz.garage.z - mapZ) > viewRadiusM) return;
       const owned = this.ownedGarageIds.has(gz.garage.id);
       const hasCar = Boolean(this.garageStoredVehicles[gz.garage.id]);
-      ctx.fillStyle = owned ? '#10b981' : '#8b5cf6';
-      ctx.strokeStyle = hasCar ? '#facc15' : '#ffffff';
-      ctx.lineWidth = hasCar ? 2 : 1.4;
-      ctx.fillRect(gx - 6.5, gy - 6.5, 13, 13);
-      ctx.strokeRect(gx - 6.5, gy - 6.5, 13, 13);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 7.5px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('G', gx, gy + 0.5);
+      drawUpright(gz.garage.x, gz.garage.z, (ux, uy) => {
+        ctx.fillStyle = owned ? '#10b981' : '#8b5cf6';
+        ctx.strokeStyle = hasCar ? '#facc15' : '#ffffff';
+        ctx.lineWidth = hasCar ? 2 : 1.4;
+        ctx.fillRect(ux - 6.5, uy - 6.5, 13, 13);
+        ctx.strokeRect(ux - 6.5, uy - 6.5, 13, 13);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 7.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('G', ux, uy + 0.5);
+      });
     });
 
     // Police Checkpoints (Visible strictly on active 50-50 night patrol shifts)
@@ -31022,7 +31232,7 @@ export class ThreeDrivingEngine {
       this.policeCheckpoints.forEach((cp) => {
         if (!cp.activeThisNight || !cp.group.visible) return;
         const dz = cp.z - mapZ;
-        if (dz < -45 || dz > 125) return;
+        if (Math.abs(dz) > viewRadiusM) return;
         const sy = cy - dz * pxPerMeter;
         ctx.fillStyle = '#ef4444';
         ctx.fillRect(routeScreenX - 5, sy - 2, 5, 4);
@@ -31035,7 +31245,7 @@ export class ThreeDrivingEngine {
     this.trafficMeshes.forEach((tMesh) => {
       if (!tMesh.visible) return;
       const dz = tMesh.position.z - mapZ;
-      if (dz < -40 || dz > 110) return;
+      if (Math.abs(dz) > viewRadiusM) return;
       const sx = cx - (tMesh.position.x - mapX) * pxPerMeter;
       const sy = cy - dz * pxPerMeter;
       const u = tMesh.userData;
@@ -31054,58 +31264,28 @@ export class ThreeDrivingEngine {
       }
     });
 
-    // Live Remote Multiplayer Players (Cyan/Emerald Beacons + Off-Radar Directional Arrows)
+    // Live Remote Multiplayer Players (in-bounds upright circles)
     for (const rp of this.remotePlayersList) {
-      const dz = rp.z - mapZ;
-      const rx = Math.min(w - 10, Math.max(10, cx - (rp.x - mapX) * pxPerMeter));
-      if (dz > 115) {
-        ctx.fillStyle = '#22d3ee';
-        ctx.strokeStyle = '#09090b';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(rx, 4);
-        ctx.lineTo(rx - 5.5, 13);
-        ctx.lineTo(rx + 5.5, 13);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else if (dz < -42) {
-        ctx.fillStyle = '#22d3ee';
-        ctx.strokeStyle = '#09090b';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(rx, h - 4);
-        ctx.lineTo(rx - 5.5, h - 13);
-        ctx.lineTo(rx + 5.5, h - 13);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        const ry = cy - dz * pxPerMeter;
+      if (Math.abs(rp.z - mapZ) > viewRadiusM) continue;
+      drawUpright(rp.x, rp.z, (ux, uy) => {
         ctx.fillStyle = '#22d3ee';
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(rx, ry, 6.2, 0, Math.PI * 2);
+        ctx.arc(ux, uy, 6.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-
         ctx.fillStyle = '#042f2e';
         ctx.font = 'bold 7.5px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText((rp.name || 'P').slice(0, 1).toUpperCase(), rx, ry + 0.5);
-      }
+        ctx.fillText((rp.name || 'P').slice(0, 1).toUpperCase(), ux, uy + 0.5);
+      });
     }
 
-    // Locked GPS Route Guidance Polyline & Destination Beacon (follows bridges & ramp junctions)
+    // Locked GPS Route Guidance Polyline & In-Range Target Halo (rotates cleanly with roads!)
     if (activeGpsTarget) {
       const gpsRoute = computeLagosRoutePath(mapX, mapZ, activeGpsTarget.x, activeGpsTarget.z);
-      const gx = cx - (activeGpsTarget.x - mapX) * pxPerMeter;
-      const gy = cy - (activeGpsTarget.z - mapZ) * pxPerMeter;
-      const clampedX = Math.min(w - 10, Math.max(10, gx));
-      const clampedY = Math.min(h - 10, Math.max(10, gy));
-
       if (gpsRoute.points.length >= 2) {
         ctx.save();
         ctx.lineCap = 'round';
@@ -31127,44 +31307,57 @@ export class ThreeDrivingEngine {
         ctx.stroke();
         ctx.restore();
       }
-
-      const dzGps = activeGpsTarget.z - mapZ;
-      if (dzGps > viewAheadM) {
-        ctx.fillStyle = LAGOS_MAP_THEME.activeGpsRoute;
-        ctx.strokeStyle = '#09090b';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(clampedX, 4);
-        ctx.lineTo(clampedX - 6, 14);
-        ctx.lineTo(clampedX + 6, 14);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else if (dzGps < -viewBehindM) {
-        ctx.fillStyle = LAGOS_MAP_THEME.activeGpsRoute;
-        ctx.strokeStyle = '#09090b';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(clampedX, h - 4);
-        ctx.lineTo(clampedX - 6, h - 14);
-        ctx.lineTo(clampedX + 6, h - 14);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else {
+      if (Math.abs(activeGpsTarget.z - mapZ) <= viewRadiusM) {
+        const gx = cx - (activeGpsTarget.x - mapX) * pxPerMeter;
+        const gy = cy - (activeGpsTarget.z - mapZ) * pxPerMeter;
         ctx.strokeStyle = '#E0F2FE';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(clampedX, clampedY, 8.5, 0, Math.PI * 2);
+        ctx.arc(gx, gy, 8.5, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = LAGOS_MAP_THEME.activeGpsRoute;
         ctx.beginPath();
-        ctx.arc(clampedX, clampedY, 4.5, 0, Math.PI * 2);
+        ctx.arc(gx, gy, 4.5, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // Tactical Radar Concentric Range Rings + View FOV Cone
+    // Parked Player Vehicle Box when on foot
+    if (isSteppedDown && Math.abs(busZ - mapZ) <= viewRadiusM) {
+      const vx = cx - (busX - mapX) * pxPerMeter;
+      const vy = cy - (busZ - mapZ) * pxPerMeter;
+      ctx.save();
+      ctx.translate(vx, vy);
+      ctx.rotate(-this.busHeadingYaw);
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(-3.5, -5.5, 7, 11);
+      ctx.strokeRect(-3.5, -5.5, 7, 11);
+      ctx.restore();
+    }
+
+    // END ROTATED WORLD TRANSFORM (back to screen space)
+    ctx.restore();
+
+    // Off-Screen Screen-Space Edge Pointers (oriented cleanly around rotated radar viewport)
+    for (const pPin of offScreenPriorityPins) {
+      drawEdgePointer(pPin.wx, pPin.wz, pPin.color, '#09090b', 5.5);
+    }
+    if (activeHouseCoords) {
+      drawEdgePointer(activeHouseCoords.x, activeHouseCoords.z, '#22c55e', '#ffffff', 6);
+    }
+    for (const rp of this.remotePlayersList) {
+      drawEdgePointer(rp.x, rp.z, '#22d3ee', '#09090b', 5.8);
+    }
+    if (isSteppedDown) {
+      drawEdgePointer(busX, busZ, '#facc15', '#09090b', 5.5);
+    }
+    if (activeGpsTarget) {
+      drawEdgePointer(activeGpsTarget.x, activeGpsTarget.z, LAGOS_MAP_THEME.activeGpsRoute, '#09090b', 6.5);
+    }
+
+    // Tactical Radar Concentric Range Rings + Upward View FOV Cone + Rotating 'N' Compass Needle
     ctx.save();
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
     ctx.lineWidth = 1;
@@ -31175,9 +31368,7 @@ export class ThreeDrivingEngine {
       ctx.stroke();
     });
     ctx.setLineDash([]);
-    // Heading FOV cone
-    const headingYaw = isSteppedDown ? this.driverFacingYaw : this.busHeadingYaw;
-    const coneAngle = -headingYaw - Math.PI / 2;
+    const coneAngle = -Math.PI / 2; // Player always faces UP
     const fovGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 56);
     fovGrad.addColorStop(0, isSteppedDown ? 'rgba(52, 211, 153, 0.28)' : 'rgba(250, 204, 21, 0.28)');
     fovGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
@@ -31187,51 +31378,29 @@ export class ThreeDrivingEngine {
     ctx.arc(cx, cy, 56, coneAngle - 0.42, coneAngle + 0.42);
     ctx.closePath();
     ctx.fill();
+
+    // Orbiting North ('N') Compass Badge on Outer Radar Ring (at world +Z direction)
+    const nRad = Math.min(cx, cy) - 10;
+    const northX = cx + Math.sin(headingYaw) * nRad;
+    const northY = cy - Math.cos(headingYaw) * nRad;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(northX, northY, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f87171';
+    ctx.font = 'bold 8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', northX, northY + 0.5);
     ctx.restore();
 
-    // When on foot, always draw the parked player vehicle beacon (or off-radar edge pointer) so you can find your ride
+    // Upward-Locked Player Chevron (Center)
+    ctx.save();
+    ctx.translate(cx, cy);
     if (isSteppedDown) {
-      const dzBus = busZ - mapZ;
-      const vx = Math.min(w - 10, Math.max(10, cx - (busX - mapX) * pxPerMeter));
-      if (dzBus > viewAheadM) {
-        ctx.fillStyle = '#facc15';
-        ctx.strokeStyle = '#09090b';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(vx, 4);
-        ctx.lineTo(vx - 5, 13);
-        ctx.lineTo(vx + 5, 13);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else if (dzBus < -viewBehindM) {
-        ctx.fillStyle = '#facc15';
-        ctx.strokeStyle = '#09090b';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(vx, h - 4);
-        ctx.lineTo(vx - 5, h - 13);
-        ctx.lineTo(vx + 5, h - 13);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        const vy = cy - dzBus * pxPerMeter;
-        ctx.save();
-        ctx.translate(vx, vy);
-        ctx.rotate(-this.busHeadingYaw);
-        ctx.fillStyle = '#facc15';
-        ctx.strokeStyle = '#09090b';
-        ctx.lineWidth = 1.4;
-        ctx.fillRect(-3.5, -5.5, 7, 11);
-        ctx.strokeRect(-3.5, -5.5, 7, 11);
-        ctx.restore();
-      }
-
-      // Walking Player Arrow
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(-this.driverFacingYaw);
       ctx.fillStyle = '#34d399';
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.5;
@@ -31243,12 +31412,7 @@ export class ThreeDrivingEngine {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.restore();
     } else {
-      // Player Bus Arrow
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(-this.busHeadingYaw);
       ctx.fillStyle = '#facc15';
       ctx.strokeStyle = '#09090b';
       ctx.lineWidth = 1.6;
@@ -31260,8 +31424,8 @@ export class ThreeDrivingEngine {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   /**
@@ -34515,7 +34679,7 @@ export class ThreeDrivingEngine {
       );
 
       const npcGroup = new THREE.Group();
-      const groundY = this.getSurfaceHeightAt(npc.x, npc.z);
+      const groundY = this.getWalkSurfaceHeightAt(npc.x, npc.z);
       npcGroup.position.set(npc.x, groundY, npc.z);
 
       const human = buildStylizedHuman({
@@ -34527,13 +34691,42 @@ export class ThreeDrivingEngine {
         waving: true,
         lightweight: true,
       });
-      human.rotation.y = npc.x < 0 ? Math.PI / 2 : -Math.PI / 2;
+      // Orient NPCs naturally toward nearest road / walkway
+      human.rotation.y = npc.x > 138 ? -Math.PI / 2 : npc.x < 0 ? Math.PI / 2 : -Math.PI / 2;
       npcGroup.add(human);
 
       const pad = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.92, 18), ringMat);
       pad.rotation.x = -Math.PI / 2;
       pad.position.set(0, 0.04, 0);
       npcGroup.add(pad);
+
+      // Subtle Hangout Prop beside NPC (beach parasol for beach NPCs, street/patio table for plazas/hangouts)
+      const isBeachHangout = npc.district.toLowerCase().includes('beach');
+      if (isBeachHangout) {
+        const pole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.05, 0.05, 2.4, 8),
+          new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 })
+        );
+        pole.position.set(0.95, 1.2, -0.5);
+        const canopy = new THREE.Mesh(
+          new THREE.ConeGeometry(1.45, 0.55, 8),
+          new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.65 })
+        );
+        canopy.position.set(0.95, 2.45, -0.5);
+        const drinkTable = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.45, 0.35, 0.55, 10),
+          new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
+        );
+        drinkTable.position.set(0.95, 0.28, -0.5);
+        npcGroup.add(pole, canopy, drinkTable);
+      } else if (npc.id !== 'npc-alhaji-chairman') {
+        const stool = new THREE.Mesh(
+          new THREE.BoxGeometry(0.65, 0.52, 0.65),
+          new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 })
+        );
+        stool.position.set(npc.x < 0 ? -0.95 : 0.95, 0.26, 0.45);
+        npcGroup.add(stool);
+      }
 
       // Floating Nameplate Sprite
       const c = document.createElement('canvas');
@@ -34745,35 +34938,43 @@ export class ThreeDrivingEngine {
     stopSide: 'LEFT' | 'RIGHT' | 'BOTH' = 'RIGHT',
     isOffCorridor: boolean = false
   ) {
+    // Support both named corridor Bus Stops AND arbitrary map/GPS pins (landmarks, NPC hangouts, beaches, malls)
+    const onIsland = targetX >= 40 || targetZ >= 5420;
+    const roadCenter = onIsland ? 88 : 0;
     const effectiveSide: 'LEFT' | 'RIGHT' =
-      !isOffCorridor && targetZ >= 1980
+      isOffCorridor
+        ? (targetX >= roadCenter ? 'LEFT' : 'RIGHT')
+        : targetZ >= 1980
         ? 'RIGHT'
         : stopSide === 'LEFT'
         ? 'LEFT'
         : 'RIGHT';
     const sideMult = effectiveSide === 'LEFT' ? 1 : -1;
-    // Drop player cleanly onto the roadside curb apron / sidewalk (curb lip is 14.15m, shelter platform 16.2m)
-    const sidewalkX = targetX + sideMult * 15.1;
-    // OutDrive cab pulls up in the adjacent curbside lane (never straddling median/center)
-    const carLaneX = targetX + sideMult * 11.5;
+
+    // For arbitrary GPS pins: drop player cleanly at targetX/targetZ (clamped safely away from ocean water) while cab pulls along nearest road lane
+    const dropWalkX = isOffCorridor
+      ? Math.max(-155, Math.min(218, targetX))
+      : targetX + sideMult * 15.1;
+    const carLaneX = isOffCorridor
+      ? roadCenter + sideMult * (onIsland ? 14.0 : 11.5)
+      : targetX + sideMult * 11.5;
     const travelDir: 1 | -1 = sideMult > 0 ? -1 : 1;
     const carYaw = travelDir === -1 ? Math.PI : 0;
 
-    const walkY = this.getWalkSurfaceHeightAt(sidewalkX, targetZ);
+    const walkY = this.getWalkSurfaceHeightAt(dropWalkX, targetZ);
     this.wasSteppedDown = true; // Prevent update() from snapping driverWalkPos back to busRoot
-    this.driverWalkPos.set(sidewalkX, walkY, targetZ);
+    this.driverWalkPos.set(dropWalkX, walkY, targetZ);
     this.walkVelX = 0;
     this.walkVelZ = 0;
     this.walkGaitBlend = 0;
     this.walkSprintBlend = 0;
-    // Face away from the road slightly toward the sidewalk/shelter or toward the curbside cab
-    this.driverFacingYaw = Math.atan2(carLaneX - sidewalkX, 0);
+    this.driverFacingYaw = Math.atan2(carLaneX - dropWalkX, 0);
     this.walkBaseYaw = this.driverFacingYaw;
     if (this.driverCharacterGroup) {
-      this.driverCharacterGroup.position.set(sidewalkX, walkY, targetZ);
+      this.driverCharacterGroup.position.set(dropWalkX, walkY, targetZ);
     }
     if (this.roadManager) {
-      this.roadManager.update(targetX, targetZ, 0.016);
+      this.roadManager.update(dropWalkX, targetZ, 0.016);
     }
 
     if (this.outDriveDropoffCar) {

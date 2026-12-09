@@ -836,9 +836,11 @@ export interface CivilRegistryState {
 }
 
 export interface ActiveNamedNpcTask {
+  mode?: 'INTRO' | 'TASK';
   npcId: string;
   npcName: string;
   npcAvatar?: string;
+  npcDistrict?: string;
   taskId: string;
   taskTitle: string;
   taskDescription?: string;

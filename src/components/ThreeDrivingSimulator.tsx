@@ -44,6 +44,7 @@ import {
   HouseTierId,
   WireIntroStatus,
   NdleaCheckpointEvent,
+  MissionGoal,
 } from '../types/game';
 import {
   checkNdleaCorridorZone,
@@ -179,6 +180,8 @@ import {
   Hotel,
   PlaneTakeoff,
   Waves,
+  ClipboardList,
+  CheckCircle2,
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
@@ -331,7 +334,13 @@ interface ThreeDrivingSimulatorProps {
   onRentHouseViaAgency?: (houseId: string, payFrom: 'WALLET' | 'BANK') => boolean;
   isUberRegistered?: boolean;
   onRecordUberTrip?: (fareNaira: number) => void;
-  pendingOutDriveStop?: { uid: string; name: string } | null;
+  pendingOutDriveStop?: {
+    uid: string;
+    name: string;
+    targetX?: number;
+    targetZ?: number;
+    isOffCorridor?: boolean;
+  } | null;
   onConsumeOutDriveStop?: () => void;
   danfoSpawnedAtBusStop?: boolean;
   onBoardSpawnedDanfo?: () => void;
@@ -349,7 +358,15 @@ interface ThreeDrivingSimulatorProps {
   streetHeat?: number;
   importOrders?: ImportOrderRecord[];
   bookedHotel?: BookedHotelRecord | null;
-  activeOutDriveJob?: { stopUid: string; stopName: string; fareNaira: number; tier: OutDriveTier } | null;
+  activeOutDriveJob?: {
+    stopUid: string;
+    stopName: string;
+    fareNaira: number;
+    tier: OutDriveTier;
+    targetX?: number;
+    targetZ?: number;
+    isOffCorridor?: boolean;
+  } | null;
   onCompleteOutDriveJob?: (fareNaira: number, acWasOn: boolean) => void;
   onBookHotel?: (hotel: LagosHotelSpec, nights: number, payFrom: 'WALLET' | 'BANK') => boolean;
   onUpdateHotelFloor?: (floor: number) => void;
@@ -407,6 +424,7 @@ interface ThreeDrivingSimulatorProps {
   ) => boolean;
   hasValidIslandWorkPass?: boolean;
   onQuickBuyIslandWorkPass?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  activeMissionMeta?: MissionGoal | null;
   activeNamedNpcTask?: ActiveNamedNpcTask | null;
   onStartNamedNpcTask?: (npc: NamedMapNpc, alreadyAtNpc?: boolean) => boolean;
   onAdvanceNamedNpcTask?: () => void;
@@ -490,8 +508,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   npcRapport = {},
   completedNpcTaskIds = [],
   onEncounterNpc,
-  onChatWithNamedNpc,
-  onCompleteNamedNpcTask,
   vehicleMaintenance = {},
   acActive = true,
   onToggleAc,
@@ -548,6 +564,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onRegisterCivilDocument,
   hasValidIslandWorkPass = false,
   onQuickBuyIslandWorkPass,
+  activeMissionMeta = null,
   activeNamedNpcTask = null,
   onStartNamedNpcTask,
   onAdvanceNamedNpcTask,
@@ -611,6 +628,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [bootState, setBootState] = useState<'OPEN' | 'CLOSED'>('CLOSED');
   const [isSteppedDown, setIsSteppedDown] = useState<boolean>(startOnFootInPark);
   const [miniMapZoom, setMiniMapZoom] = useState<'CLOSE' | 'WIDE'>('CLOSE');
+  const [showObjectivesModal, setShowObjectivesModal] = useState<boolean>(false);
   const [isWalkSprinting, setIsWalkSprinting] = useState<boolean>(false);
   const walkSprintRef = useRef<boolean>(false);
   const walkEnergyAccRef = useRef<number>(0);
@@ -2281,13 +2299,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   useEffect(() => {
     if (!pendingOutDriveStop || !engineRef.current) return;
     const stop = (gameStateRef.current.junctions || []).find((j) => j.uid === pendingOutDriveStop.uid);
-    if (!stop) {
+    const hasCustomCoords =
+      typeof pendingOutDriveStop.targetX === 'number' && typeof pendingOutDriveStop.targetZ === 'number';
+    if (!stop && !hasCustomCoords) {
       onConsumeOutDriveStop?.();
       return;
     }
-    const targetX = stop.isOffCorridor ? (stop.xOffsetMeters ?? 0) : 0;
-    const targetZ = Math.max(0, stop.distanceMarkerMeters);
-    engineRef.current.dispatchOutDriveDropOff(targetX, targetZ, stop.side, stop.isOffCorridor);
+    const targetX = hasCustomCoords
+      ? pendingOutDriveStop.targetX!
+      : stop!.isOffCorridor
+        ? (stop!.xOffsetMeters ?? 0)
+        : 0;
+    const targetZ = Math.max(0, hasCustomCoords ? pendingOutDriveStop.targetZ! : stop!.distanceMarkerMeters);
+    const isOffCorridor = Boolean(
+      hasCustomCoords ? pendingOutDriveStop.isOffCorridor ?? true : stop!.isOffCorridor
+    );
+    const roadCenter = targetX >= 40 || targetZ >= 5420 ? 88 : 0;
+    const stopSide: 'LEFT' | 'RIGHT' | 'BOTH' = stop?.side ?? (targetX >= roadCenter ? 'LEFT' : 'RIGHT');
+    const destName = pendingOutDriveStop.name || stop?.name || 'GPS Pin';
+
+    engineRef.current.dispatchOutDriveDropOff(targetX, targetZ, stopSide, isOffCorridor);
     walkSprintRef.current = false;
     setIsWalkSprinting(false);
     simRef.current.speed = 0;
@@ -2299,9 +2330,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     inputsRef.current.steerRight = false;
     setIsGasPressed(false);
     setIsBrakePressed(false);
-    triggerCashToast(0, `🚘 OutDrive Corolla dropped you at ${stop.name}!`);
+    triggerCashToast(0, `🚘 OutDrive Corolla dropped you at ${destName}!`);
     addFeedMessage(
-      `🚘 OUTDRIVE COROLLA DROP-OFF: Dropped you on foot at ${stop.name} (${targetZ}m). Your own vehicle stays parked where you left it!`
+      `🚘 OUTDRIVE COROLLA DROP-OFF: Dropped you on foot at ${destName} (${Math.round(targetZ)}m). Your own vehicle stays parked where you left it!`
     );
     onConsumeOutDriveStop?.();
   }, [pendingOutDriveStop, onConsumeOutDriveStop, triggerCashToast, addFeedMessage]);
@@ -5940,11 +5971,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setParkedGarage(null);
       }
 
-      // 3B-8. OutDrive / OutDrive X Driver Dispatch Drop-Off Detection
+      // 3B-8. OutDrive / OutDrive X Driver Dispatch Drop-Off Detection (supports Bus Stops & arbitrary GPS pins)
       const activeJobNow = activeOutDriveJobRef.current;
       if (activeJobNow && !sim.isSteppedDown && sim.speed < 12) {
         const destStop = (currentGameState.junctions || []).find((j) => j.uid === activeJobNow.stopUid);
-        if (destStop && Math.abs(sim.distanceTraveled - destStop.distanceMarkerMeters) <= 45) {
+        const reachedByCoords =
+          typeof activeJobNow.targetX === 'number' &&
+          typeof activeJobNow.targetZ === 'number' &&
+          Math.hypot(sim.laneOffset - activeJobNow.targetX, sim.distanceTraveled - activeJobNow.targetZ) <= 45;
+        const reachedByStop =
+          Boolean(destStop) && Math.abs(sim.distanceTraveled - destStop!.distanceMarkerMeters) <= 45;
+        if (reachedByCoords || reachedByStop) {
           const acOk = Boolean(acActiveRef.current);
           onCompleteOutDriveJobRef.current?.(activeJobNow.fareNaira, acOk);
           if (acOk) {
@@ -7931,10 +7968,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               sim.speed = Math.max(0, sim.speed * 0.93);
             }
 
-            if (impactSpeedKmH >= 8 && collisionDamageCooldownRef.current <= 0) {
+            const isMinorCurbScrape = collisionKind === 'CURB' && impactSpeedKmH < 28;
+            if (!isMinorCurbScrape && impactSpeedKmH >= 8 && collisionDamageCooldownRef.current <= 0) {
               collisionDamageCooldownRef.current = 0.85;
               const bullBarMult = sim.busUpgrades.heavyBullBar ? 0.45 : 1.0;
-              const kindMult = collisionKind === 'CURB' ? 0.55 : 1.0;
+              const kindMult = collisionKind === 'CURB' ? 0.45 : 1.0;
               let baseHealthDmg = 0;
               if (impactSpeedKmH < 20) {
                 baseHealthDmg = 0.4 + ((impactSpeedKmH - 8) / 12) * 1.1;
@@ -7952,11 +7990,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               setHudHealth(nextRoundedHealth);
               onUpdateSave?.({ busDurability: nextRoundedHealth });
 
-              // Front/body impact can also shake/damage the AC condenser & compressor
+              // Front/body impact can also shake/damage the AC condenser & compressor (curb scrapes < 28 km/h excluded)
               const crashBusId = currentGameState.bus.id;
               const crashSpec = DEALERSHIP_VEHICLE_MAP[crashBusId];
               const crashMaint = vehicleMaintenanceRef.current?.[crashBusId];
-              if (impactSpeedKmH >= 24 && crashSpec?.hasAC !== false && crashMaint?.acWorking !== false) {
+              if (
+                collisionKind !== 'CURB' &&
+                impactSpeedKmH >= 24 &&
+                crashSpec?.hasAC !== false &&
+                crashMaint?.acWorking !== false
+              ) {
                 const curComp = acLiveHealthRef.current[crashBusId] ?? crashMaint?.acCompressorHealth ?? 100;
                 const compDmg = impactSpeedKmH >= 48 ? 9 : impactSpeedKmH >= 34 ? 5 : 2.5;
                 const nextComp = Math.max(0, Number((curComp - compDmg).toFixed(1)));
@@ -9358,6 +9401,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     </button>
                   )}
 
+                  {(activeMissionMeta ||
+                    gameState.tutorialSafehouse?.active ||
+                    activeNamedNpcTask ||
+                    gameState.activeDelivery ||
+                    activeOutDriveJob) && (
+                    <button
+                      type="button"
+                      onClick={() => setShowObjectivesModal((v) => !v)}
+                      className="h-[22px] px-2 rounded-lg border border-cyan-400/65 bg-cyan-950/90 hover:bg-cyan-900 text-cyan-200 shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
+                      title="Review Active Mission & Step-by-Step Objectives"
+                    >
+                      <ClipboardList className="w-2.5 h-2.5 text-cyan-300 shrink-0" />
+                      <span>Objectives</span>
+                    </button>
+                  )}
+
                   {!isSteppedDown &&
                     DEALERSHIP_VEHICLE_MAP[gameState.bus.id]?.hasAC !== false &&
                     onToggleAc && (() => {
@@ -9699,28 +9758,51 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           })()}
 
-          {/* Active Named NPC Real-Driving Task Tracker */}
+          {/* Active Named NPC Intro or Driving Task Tracker */}
           {activeNamedNpcTask && (
-            <div className="w-full rounded-2xl px-3 py-2 shadow-xl flex items-center justify-between gap-2 bg-teal-950/95 border border-teal-400/80 text-white pointer-events-auto">
+            <div
+              onClick={() => setShowObjectivesModal(true)}
+              className="w-full rounded-2xl px-3 py-2 shadow-xl flex items-center justify-between gap-2 bg-teal-950/95 border border-teal-400/80 text-white pointer-events-auto cursor-pointer hover:border-cyan-300"
+            >
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-lg shrink-0">{activeNamedNpcTask.npcAvatar}</span>
                 <div className="min-w-0">
                   <div className="text-[9px] font-mono font-black uppercase tracking-wider text-teal-300 truncate">
-                    {activeNamedNpcTask.phase === 'GO_TO_NPC'
-                      ? `STEP 1/2 · PICK UP JOB FROM ${activeNamedNpcTask.npcName.toUpperCase()}`
-                      : `STEP 2/2 · DELIVER TO ${activeNamedNpcTask.destName.toUpperCase()}`}
+                    {activeNamedNpcTask.mode === 'INTRO'
+                      ? `INTRO MISSION · MEET ${activeNamedNpcTask.npcName.toUpperCase()} AT ${(activeNamedNpcTask.npcDistrict || activeNamedNpcTask.destName).toUpperCase()}`
+                      : activeNamedNpcTask.phase === 'GO_TO_NPC'
+                        ? `STEP 1/2 · PICK UP JOB FROM ${activeNamedNpcTask.npcName.toUpperCase()}`
+                        : `STEP 2/2 · DELIVER TO ${activeNamedNpcTask.destName.toUpperCase()}`}
                   </div>
                   <div className="text-[11px] font-bold truncate">
-                    {activeNamedNpcTask.taskTitle} (+₦{activeNamedNpcTask.rewardNaira.toLocaleString()})
+                    {activeNamedNpcTask.mode === 'INTRO'
+                      ? `${activeNamedNpcTask.taskTitle} (+20 Rapport)`
+                      : `${activeNamedNpcTask.taskTitle} (+₦${activeNamedNpcTask.rewardNaira.toLocaleString()})`}
                   </div>
                 </div>
               </div>
-              <button
-                onClick={() => onCancelNamedNpcTask?.()}
-                className="px-2 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[9px] font-mono font-bold text-stone-300 shrink-0 cursor-pointer"
-              >
-                Cancel
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowObjectivesModal(true);
+                  }}
+                  className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-[9px] font-mono font-bold text-cyan-200 cursor-pointer"
+                >
+                  Details
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCancelNamedNpcTask?.();
+                  }}
+                  className="px-2 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[9px] font-mono font-bold text-stone-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           )}
 
@@ -11477,7 +11559,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 <div className="flex items-center justify-between px-2 py-1 bg-stone-950/95 border-b border-white/10 shrink-0">
                   <div className="flex items-center gap-1 min-w-0">
                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeGpsTarget ? 'bg-cyan-400 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
-                    <span className="text-[8px] font-mono font-black text-amber-300">N</span>
+                    <span className="text-[8px] font-mono font-black text-amber-300">HDG</span>
                     <span className="text-[8px] font-mono font-bold text-stone-300 truncate">
                       {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
                         ? 'SIDE'
@@ -13114,7 +13196,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     </div>
                   )}
 
-                  {/* Rapport Meter */}
+                  {/* Rapport Meter (Real tasks only — no instant greet cheese) */}
                   <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 space-y-2">
                     <div className="flex items-center justify-between text-xs font-mono">
                       <span className="text-stone-400">Street Rapport</span>
@@ -13128,17 +13210,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         style={{ width: `${Math.min(100, currentRapport)}%` }}
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onChatWithNamedNpc?.(activeNamedNpc.id, 10);
-                        soundEngine.playCoin();
-                        triggerCashToast(0, `🤝 +10 Rapport with ${activeNamedNpc.name}`);
-                      }}
-                      className="w-full py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-amber-300 font-mono font-bold text-xs cursor-pointer"
-                    >
-                      💬 GREET &amp; BUILD RAPPORT (+10 RAPPORT)
-                    </button>
+                    <div className="text-[11px] text-stone-400 leading-snug">
+                      Complete real driving &amp; delivery tasks for {activeNamedNpc.name} to build your rapport up to 100/100.
+                    </div>
                   </div>
 
                   {/* Street Task */}
@@ -13148,7 +13222,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         STREET HUSTLE TASK
                       </span>
                       <span className="text-[11px] font-mono font-black text-emerald-400">
-                        +₦{activeNamedNpc.task.rewardNaira.toLocaleString()} · +{activeNamedNpc.task.rewardCred} Cred
+                        +₦{activeNamedNpc.task.rewardNaira.toLocaleString()} · +{taskDone ? 20 : activeNamedNpc.task.rapportGain} Rapport
                       </span>
                     </div>
                     <div className="text-sm font-black text-white">{activeNamedNpc.task.title}</div>
@@ -13156,11 +13230,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <div className="text-[11px] font-mono text-cyan-300">
                       📍 Route: {activeNamedNpc.district} ➔ {activeNamedNpc.task.destName}
                     </div>
-                    {taskDone ? (
-                      <div className="w-full py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-center font-mono font-black text-xs">
-                        ✅ TASK COMPLETED &amp; REWARDED
+                    {taskDone && activeNamedNpcTask?.taskId !== activeNamedNpc.task.id && (
+                      <div className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-mono font-bold text-[10.5px]">
+                        ✅ Completed before · Repeatable (+₦{activeNamedNpc.task.rewardNaira.toLocaleString()} &amp; +20 real Rapport)
                       </div>
-                    ) : activeNamedNpcTask?.taskId === activeNamedNpc.task.id ? (
+                    )}
+                    {activeNamedNpcTask?.taskId === activeNamedNpc.task.id ? (
                       <div className="w-full py-2.5 rounded-xl bg-teal-500/20 border border-teal-400/50 text-teal-200 text-center font-mono font-bold text-xs">
                         🚗 ACTIVE: Drive to {activeNamedNpcTask.destName} to finish this job!
                       </div>
@@ -13168,18 +13243,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          const ok = onStartNamedNpcTask
-                            ? onStartNamedNpcTask(activeNamedNpc, true)
-                            : false;
+                          const ok = onStartNamedNpcTask ? onStartNamedNpcTask(activeNamedNpc, true) : false;
                           if (ok) {
                             closeAllVenueModals();
-                          } else if (!onStartNamedNpcTask) {
-                            onCompleteNamedNpcTask?.(activeNamedNpc);
                           }
                         }}
                         className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-xs cursor-pointer active:scale-95"
                       >
-                        🚗 ACCEPT &amp; DRIVE TO {activeNamedNpc.task.destName.toUpperCase()} (+₦{activeNamedNpc.task.rewardNaira.toLocaleString()})
+                        🚗 {taskDone ? 'REPEAT' : 'ACCEPT'} &amp; DRIVE TO {activeNamedNpc.task.destName.toUpperCase()} (+₦{activeNamedNpc.task.rewardNaira.toLocaleString()})
                       </button>
                     )}
                   </div>
@@ -14114,6 +14185,193 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }}
         />
       </ErrorBoundary>
+
+      {/* Active Mission & Objectives Review Overlay Modal */}
+      {showObjectivesModal && (
+        <div
+          onClick={() => setShowObjectivesModal(false)}
+          className="fixed inset-0 z-[125] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[84dvh] bg-stone-900 border border-cyan-400/50 rounded-3xl shadow-2xl overflow-hidden flex flex-col"
+          >
+            <div className="px-4 py-3.5 bg-stone-950 border-b border-stone-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="w-5 h-5 text-cyan-400" />
+                <div>
+                  <h3 className="text-sm font-['Bungee'] text-white tracking-wide">ACTIVE OBJECTIVES</h3>
+                  <div className="text-[10px] font-mono text-stone-400">Live Lagos Mission Breakdown</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowObjectivesModal(false)}
+                className="p-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {activeMissionMeta && (
+                <div className="p-3.5 rounded-2xl bg-amber-950/35 border border-amber-400/50 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono font-black uppercase text-amber-300">
+                      {activeMissionMeta.badge} · SHIFT MISSION
+                    </span>
+                    <span className="text-[11px] font-mono font-black text-emerald-400">
+                      +₦{activeMissionMeta.rewardNaira.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="text-sm font-black text-white">{activeMissionMeta.title}</div>
+                  <p className="text-xs text-stone-300 leading-snug">{activeMissionMeta.description}</p>
+                  <div className="space-y-1.5 pt-1 text-[11px]">
+                    <div className="flex items-center gap-2 text-stone-200">
+                      <CheckCircle2
+                        className={`w-4 h-4 shrink-0 ${
+                          currentDist >= activeMissionMeta.targetDistanceMeters ? 'text-emerald-400' : 'text-stone-500'
+                        }`}
+                      />
+                      <span>
+                        Reach {activeMissionMeta.location} ({Math.max(0, Math.round(activeMissionMeta.targetDistanceMeters - currentDist))}m left)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {gameState.tutorialSafehouse?.active && (
+                <div className="p-3.5 rounded-2xl bg-emerald-950/35 border border-emerald-400/50 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono font-black uppercase text-emerald-300">
+                      STORY OBJECTIVE
+                    </span>
+                    <span className="text-[11px] font-mono font-bold text-emerald-300">
+                      {Math.max(0, Math.round(gameState.tutorialSafehouse.targetMeters - currentDist))}m left
+                    </span>
+                  </div>
+                  <div className="text-sm font-black text-white">Drive to Uncle Tunde&apos;s Mushin Compound</div>
+                  <div className="space-y-1.5 text-[11px]">
+                    <div className="flex items-center gap-2 text-stone-200">
+                      <CheckCircle2 className={`w-4 h-4 shrink-0 ${currentDist >= 32 ? 'text-emerald-400' : 'text-stone-500'}`} />
+                      <span>Exit Kirikiri Police Gate</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-stone-200">
+                      <CheckCircle2
+                        className={`w-4 h-4 shrink-0 ${
+                          currentDist >= gameState.tutorialSafehouse.targetMeters - 30 ? 'text-emerald-400' : 'text-stone-500'
+                        }`}
+                      />
+                      <span>Park by the right-curb green sky-beam at {gameState.tutorialSafehouse.targetMeters}m</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeNamedNpcTask && (
+                <div className="p-3.5 rounded-2xl bg-teal-950/35 border border-teal-400/50 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono font-black uppercase text-teal-300">
+                      {activeNamedNpcTask.mode === 'INTRO' ? 'CONTACT INTRO MISSION' : 'CONTACT HUSTLE TASK'}
+                    </span>
+                    <span className="text-[11px] font-mono font-black text-emerald-400">
+                      {activeNamedNpcTask.mode === 'INTRO'
+                        ? '+20 Rapport · +25 XP'
+                        : `+₦${activeNamedNpcTask.rewardNaira.toLocaleString()} · +${activeNamedNpcTask.rapportGain} Rapport`}
+                    </span>
+                  </div>
+                  <div className="text-sm font-black text-white flex items-center gap-2">
+                    <span>{activeNamedNpcTask.npcAvatar}</span>
+                    <span>{activeNamedNpcTask.taskTitle}</span>
+                  </div>
+                  <div className="space-y-1.5 text-[11px]">
+                    <div className="flex items-center gap-2 text-stone-200">
+                      <CheckCircle2
+                        className={`w-4 h-4 shrink-0 ${
+                          activeNamedNpcTask.mode !== 'INTRO' && activeNamedNpcTask.phase === 'GO_TO_DEST'
+                            ? 'text-emerald-400'
+                            : 'text-cyan-400'
+                        }`}
+                      />
+                      <span>
+                        Meet {activeNamedNpcTask.npcName} at {activeNamedNpcTask.npcDistrict || activeNamedNpcTask.destName}
+                      </span>
+                    </div>
+                    {activeNamedNpcTask.mode !== 'INTRO' && (
+                      <div className="flex items-center gap-2 text-stone-200">
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-stone-500" />
+                        <span>Complete trip to {activeNamedNpcTask.destName}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {activeOutDriveJob && (
+                <div className="p-3.5 rounded-2xl bg-purple-950/35 border border-purple-400/50 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono font-black uppercase text-purple-300">
+                      {activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OUTDRIVE X VIP RIDE' : 'OUTDRIVE PARTNER RIDE'}
+                    </span>
+                    <span className="text-[11px] font-mono font-black text-emerald-400">
+                      +₦{activeOutDriveJob.fareNaira.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="text-sm font-black text-white">Drop Rider at {activeOutDriveJob.stopName}</div>
+                  <div className="space-y-1.5 text-[11px]">
+                    <div className="flex items-center gap-2 text-stone-200">
+                      <CheckCircle2 className={`w-4 h-4 shrink-0 ${acActive ? 'text-emerald-400' : 'text-amber-400'}`} />
+                      <span>Keep Cabin AC Turned ON ({acActive ? 'AC ON' : 'AC OFF — Turn ON!'})</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-stone-200">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-stone-500" />
+                      <span>Pull up and slow down (&lt;12 km/h) at {activeOutDriveJob.stopName}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {gameState.activeDelivery && (
+                <div className="p-3.5 rounded-2xl bg-stone-950 border border-emerald-400/50 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono font-black uppercase text-emerald-300">
+                      WAYBILL CARGO DELIVERY
+                    </span>
+                    <span className="text-[11px] font-mono font-black text-emerald-400">
+                      {Math.max(0, Math.round(gameState.activeDelivery.destinationMarkerMeters - currentDist))}m left
+                    </span>
+                  </div>
+                  <div className="text-sm font-black text-white">
+                    {gameState.activeDelivery.itemIcon || '📦'} {gameState.activeDelivery.itemName} →{' '}
+                    {gameState.activeDelivery.destinationName}
+                  </div>
+                </div>
+              )}
+
+              {!activeMissionMeta &&
+                !gameState.tutorialSafehouse?.active &&
+                !activeNamedNpcTask &&
+                !activeOutDriveJob &&
+                !gameState.activeDelivery && (
+                  <div className="py-8 text-center text-xs text-stone-400">
+                    No active objectives right now. Check your Phone Contacts (&quot;Introduce&quot;) or Out Drive to accept a new job!
+                  </div>
+                )}
+            </div>
+
+            <div className="p-3 bg-stone-950 border-t border-stone-800">
+              <button
+                type="button"
+                onClick={() => setShowObjectivesModal(false)}
+                className="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black font-['Bungee'] text-xs cursor-pointer"
+              >
+                BACK TO LAGOS
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

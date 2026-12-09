@@ -360,15 +360,15 @@ export const DARKWEB_LAPTOP_KITS: DarkwebMarketKit[] = [
 
 export const WIRE_NPC_INFO = {
   id: 'npc-tunde-wire-cole',
-  name: 'Tunde "Wire" Cole',
+  name: '"Wire" Cole',
   alias: 'HK / Wire',
   role: 'Underground Tech & Darkweb Broker',
-  district: 'Lekki / Maryland Lounge',
+  district: 'Oniru Beach Cabanas · Victoria Island',
   avatar: '🕶️',
   laptopPriceNaira: 220_000,
   minBankCashRequired: 50_000,
-  x: -18.5,
-  z: 1645, // Right by Maryland Lounge / Interchange corridor
+  x: 153.5,
+  z: 7232, // Oniru Royal Beach VIP Cabana strip
 } as const;
 
 export interface LegitCoverSummary {

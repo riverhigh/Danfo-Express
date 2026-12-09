@@ -341,7 +341,7 @@ export class RoadManager {
     this.sharedLampPoolMat = new THREE.MeshBasicMaterial({
       map: this.sharedLampPoolTex,
       transparent: true,
-      opacity: 0.50,
+      opacity: 0.72,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
@@ -402,8 +402,8 @@ export class RoadManager {
   public setNightMode(isNight: boolean) {
     if (this.isNightMode === isNight) return;
     this.isNightMode = isNight;
-    this.sharedLampGlowMat.emissiveIntensity = isNight ? 5.2 : 0.25;
-    this.sharedEmberMat.emissiveIntensity = isNight ? 2.1 : 1.1;
+    this.sharedLampGlowMat.emissiveIntensity = isNight ? 6.4 : 0.25;
+    this.sharedEmberMat.emissiveIntensity = isNight ? 2.4 : 1.1;
     this.tiles.forEach((tile) => {
       for (let i = 0; i < tile.nightPools.length; i++) {
         tile.nightPools[i].visible = isNight;
@@ -470,38 +470,55 @@ export class RoadManager {
   }
 
   private isSpecialCompoundZ(z: number, side: 'R' | 'L'): boolean {
+    const pad = 28;
+    // Never spawn a side-street overlapping any SmallStreetDistrict
+    if (
+      SMALL_STREET_DISTRICTS.some(
+        (d) =>
+          (d.roadCenterX ?? 0) === 0 &&
+          ((d.side === 'RIGHT' && side === 'R') || (d.side === 'LEFT' && side === 'L')) &&
+          z >= d.minZ - pad &&
+          z <= d.maxZ + pad
+      )
+    ) {
+      return true;
+    }
+
     if (side === 'R') {
-      // Ikeja Motor Park, BRT terminals, Gas Station 0, Bokuaa, Houses, Shops, Agency, Yokoya, Mechanics, Gbagada Ramp, Airport Spur, Oshodi Market, Yaba Shortcut
-      if (z >= -55 && z <= 150) return true; // Motor Park + BRT 0
-      if (z >= 165 && z <= 298) return true; // NNPC Gas Station + Bokuaa 1 (270)
-      if (z >= 350 && z <= 415) return true; // House 0
-      if (z >= 575 && z <= 672) return true; // Closed bridge ramp + shop-ikeja (640)
-      if (z >= 715 && z <= 775) return true; // Yaba Budget Hotel (740)
-      if (z >= 820 && z <= 890) return true; // Housing agency
-      if (z >= 990 && z <= 1052) return true; // Yokoya 1 (1020)
-      if (z >= 1125 && z <= 1195) return true; // Mechanic 1
-      if (z >= 1560 && z <= 2390) return true; // Airport spur + BRT 1 + Oshodi market + shop-oshodi (2175) + Yokoya 2 (2225) + Mechanic 2 + House 1
-      if (z >= 2620 && z <= 3630) return true; // NNPC Anthony (2660) + Purple Maryland Mall (2678..2738) + Maryland Tunnel (2765..2925) + Ketu (2965) + Bokuaa 5 (3015) + Yaba backstreet + Bokuaa 4 (3525) + House 3
-      if (z >= 3790 && z <= 3850) return true; // Bokuaa 6 (3820)
-      if (z >= 3940 && z <= 4020) return true; // Ardova Express Hub Palmgrove (3980)
-      if (z >= 4175 && z <= 4235) return true; // Yokoya Bukka 3 (4205)
-      if (z >= 4248 && z <= 4334) return true; // Ojuelegba / Yaba 3D Motor Park (4280)
-      if (z >= 4575 && z <= 4635) return true; // Bokuaa 7 (4605)
-      if (z >= 4870 && z <= 4950) return true; // MRS Costain Highway Station (4910)
-      if (z >= 5070 && z <= 5160) return true; // Mile 2 Expressway 3D Motor Park (5115)
-      if (z >= 5215 && z <= 5330) return true; // Apapa Wharf & Tin Can Customs Port (5270)
+      // Right (-X) Mainland compounds: Motor Parks, BRT, Gas Stations, Houses, Shops, Civil Registry, Agency, Garages, Dealerships, Hotels, Gyms, Airport, Markets, Port
+      if (z >= -55 && z <= 155) return true; // Ikeja Motor Park + BRT 0 + Roadblock area
+      if (z >= 165 && z <= 310) return true; // Conoil Gas 0 + Bokuaa 1 (270)
+      if (z >= 340 && z <= 550) return true; // House 0 (380) + Allen SmallStreet (360..540)
+      if (z >= 575 && z <= 685) return true; // Closed bridge ramp (600) + shop-ikeja (640) + WC
+      if (z >= 705 && z <= 895) return true; // Yaba Budget Hotel (740) + Civil Registry (800) + Housing Agency (855)
+      if (z >= 890 && z <= 1060) return true; // Allen Garage (925) + Yokoya 1 (1020) + WC (1040)
+      if (z >= 1120 && z <= 1420) return true; // Mechanic 1 (1160) + Ladipo Dealership (1210) + Ladipo district
+      if (z >= 1530 && z <= 2470) return true; // Airport spur + BRT 1 + Oshodi market + shop-oshodi + Yokoya 2 + Mech 2 + House 1 + Apapa Heavy Dealership (2420)
+      if (z >= 2620 && z <= 3630) return true; // NNPC Anthony + Purple Maryland + Tunnel + Ketu + Bokuaa 5 + Yaba backstreet + Bokuaa 4
+      if (z >= 3785 && z <= 4025) return true; // Bokuaa 6 (3820) + Ardova (3980)
+      if (z >= 4170 && z <= 4460) return true; // Yokoya 3 (4205) + Ojuelegba Park (4280) + Surulere Garage (4420)
+      if (z >= 4570 && z <= 4645) return true; // Bokuaa 7 (4605)
+      if (z >= 4865 && z <= 5360) return true; // MRS Costain (4910) + Costain Garage (5005) + Mile 2 Park (5115) + Apapa Port (5270)
       return false;
     } else {
-      // Kirikiri Jail, Mechanic 0, Boutique, Lounge, Gas 1, Police HQ, Zenith Bank, Bokuaa 2, Shops, Flat House, Custom Shop, NAHCO, Gas 2, Bokuaa 3, Lagos Lagoon
+      // Left (+X) Mainland compounds (only south of Lagos Lagoon 1980m)
       if (z >= 1900) return true; // Bokuaa 3 (1925) + Lagos Lagoon (1975+)
-      if (z >= -45 && z <= 130) return true; // Kirikiri Jail + Mechanic 0
-      if (z >= 330 && z <= 665) return true; // Boutique + Lounge + Gas 1 + Police/LASTMA
-      if (z >= 915 && z <= 1142) return true; // Zenith Bank (950) + Bokuaa 2 (1015) + shop-maryland (1110)
-      if (z >= 1315 && z <= 1375) return true; // House 2
-      if (z >= 1425 && z <= 1575) return true; // Alaba custom shop (1460) + shop-anthony (1545)
-      if (z >= 1615 && z <= 1885) return true; // NAHCO Cargo & Nacho Bus Stop (1650) + Gas 2 (1750) + Oshodi Interchange (1790..1885)
+      if (z >= -45 && z <= 135) return true; // Kirikiri Jail + Mechanic 0 (95)
+      if (z >= 225 && z <= 670) return true; // Ikeja Garage (260) + Boutique (360) + Lounge (435) + Gas 1 (520) + Police/LASTMA (620)
+      if (z >= 700 && z <= 1150) return true; // Alausa district + Zenith Bank (950) + Bokuaa 2 (1015) + shop-maryland (1110)
+      if (z >= 1310 && z <= 1385) return true; // House 2 (1345)
+      if (z >= 1420 && z <= 1585) return true; // Alaba custom shop (1460) + shop-anthony (1545)
+      if (z >= 1610 && z <= 1890) return true; // NAHCO Cargo (1650) + Gas 2 (1750) + Oshodi Interchange (1790..1885)
       return false;
     }
+  }
+
+  public hasSideStreetAt(wz: number, side: 'R' | 'L'): boolean {
+    const gz = Math.round(wz / RoadManager.TILE_SIZE);
+    if (side === 'R') {
+      return this.tiles.has(`-1:${gz}`);
+    }
+    return wz < 1980 && this.tiles.has(`1:${gz}`);
   }
 
   /**
@@ -1675,35 +1692,35 @@ export class RoadManager {
         }
       });
 
-      // 4b. Dedicated Roadside Car Park Strip + Shifted Concrete Sidewalk Apron & Compound Wall
+      // 4b. Dedicated Roadside Car Park Strip + Compact Sidewalk Apron & Compound Wall (cleanly aligned inside worldX ±33.5 corridor)
       const streetParkBay = new THREE.Mesh(
-        new THREE.BoxGeometry(3.2, 0.05, tileLen - 2),
+        new THREE.BoxGeometry(2.8, 0.05, tileLen - 2),
         this.sharedAsphaltMat
       );
-      streetParkBay.position.set(outerSide * 6.0, 0.025, 0);
+      streetParkBay.position.set(outerSide * 5.7, 0.025, 0);
       group.add(streetParkBay);
 
       [-14, -7, 0, 7, 14].forEach((pz) => {
         const stallLine = new THREE.Mesh(
-          new THREE.BoxGeometry(2.6, 0.018, 0.14),
+          new THREE.BoxGeometry(2.2, 0.018, 0.14),
           this.sharedWhiteBasicMat
         );
-        stallLine.position.set(outerSide * 6.0, 0.058, pz);
+        stallLine.position.set(outerSide * 5.7, 0.058, pz);
         group.add(stallLine);
       });
 
       const sidewalkApron = new THREE.Mesh(
-        new THREE.BoxGeometry(4.4, 0.14, tileLen - 1),
+        new THREE.BoxGeometry(3.8, 0.14, tileLen - 1),
         this.sharedConcreteDividerMat
       );
-      sidewalkApron.position.set(outerSide * 9.8, 0.07, 0);
+      sidewalkApron.position.set(outerSide * 8.9, 0.07, 0);
       group.add(sidewalkApron);
 
       const compoundWall = new THREE.Mesh(
-        new THREE.BoxGeometry(0.45, 2.5, tileLen - 2),
+        new THREE.BoxGeometry(0.42, 2.5, tileLen - 2),
         this.sharedWeatheredWallMat
       );
-      compoundWall.position.set(outerSide * 11.9, 1.25, 0);
+      compoundWall.position.set(outerSide * 10.9, 1.25, 0);
       group.add(compoundWall);
 
       // Streetlamp poles with warm glowing bulbs lighting up the shifted car park & side street
@@ -1727,16 +1744,16 @@ export class RoadManager {
         const isSuyaStand = Math.round(sz) === 0;
 
         // Roadside "Abeg" Shop Kiosk Body
-        const abegShop = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.4, 4.2), shopMat);
-        abegShop.position.set(outerSide * 9.8, 1.32, sz);
+        const abegShop = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.4, 4.2), shopMat);
+        abegShop.position.set(outerSide * 9.1, 1.32, sz);
         group.add(abegShop);
 
         // Slanted Rusted Corrugated Zinc Roof overhanging the shop
         const zincRoof = new THREE.Mesh(
-          new THREE.BoxGeometry(3.9, 0.14, 4.8),
+          new THREE.BoxGeometry(3.7, 0.14, 4.8),
           this.sharedRustedZincMat
         );
-        zincRoof.position.set(outerSide * 9.6, 2.64, sz);
+        zincRoof.position.set(outerSide * 8.9, 2.64, sz);
         zincRoof.rotation.z = -outerSide * 0.12;
         group.add(zincRoof);
 
@@ -1750,7 +1767,7 @@ export class RoadManager {
           new THREE.BoxGeometry(0.1, 0.65, 3.4),
           new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.5 })
         );
-        signBoard.position.set(outerSide * 8.12, 2.27, sz);
+        signBoard.position.set(outerSide * 7.55, 2.27, sz);
         group.add(signBoard);
 
         if (isSuyaStand) {
@@ -1761,14 +1778,14 @@ export class RoadManager {
           );
           grillDrum.rotation.z = Math.PI / 2;
           grillDrum.rotation.y = Math.PI / 2;
-          grillDrum.position.set(outerSide * 8.45, 0.92, sz + 4.8);
+          grillDrum.position.set(outerSide * 7.8, 0.92, sz + 4.8);
           group.add(grillDrum);
 
           const emberBed = new THREE.Mesh(
             new THREE.BoxGeometry(0.68, 0.08, 1.45),
             this.sharedEmberMat
           );
-          emberBed.position.set(outerSide * 8.45, 0.96, sz + 4.8);
+          emberBed.position.set(outerSide * 7.8, 0.96, sz + 4.8);
           group.add(emberBed);
 
           // Tripod stand legs under barrel
@@ -1777,7 +1794,7 @@ export class RoadManager {
               new THREE.BoxGeometry(0.62, 0.85, 0.08),
               this.sharedGrillMetalMat
             );
-            standLeg.position.set(outerSide * 8.45, 0.48, sz + 4.8 + lz);
+            standLeg.position.set(outerSide * 7.8, 0.48, sz + 4.8 + lz);
             group.add(standLeg);
           });
 
@@ -1786,7 +1803,7 @@ export class RoadManager {
             new THREE.SphereGeometry(0.11, 8, 8),
             this.sharedLampGlowMat
           );
-          suyaBulb.position.set(outerSide * 8.25, 2.02, sz + 4.8);
+          suyaBulb.position.set(outerSide * 7.65, 2.02, sz + 4.8);
           group.add(suyaBulb);
         } else {
           // Wooden Market Stall Table on the shifted shop apron
@@ -1794,20 +1811,20 @@ export class RoadManager {
             new THREE.BoxGeometry(1.4, 0.12, 2.4),
             this.sharedWoodTableMat
           );
-          tableTop.position.set(outerSide * 8.5, 0.92, sz + 4.8);
+          tableTop.position.set(outerSide * 7.85, 0.92, sz + 4.8);
           group.add(tableTop);
 
           const tableSupport = new THREE.Mesh(
             new THREE.BoxGeometry(1.1, 0.8, 2.0),
             this.sharedWoodTableMat
           );
-          tableSupport.position.set(outerSide * 8.5, 0.46, sz + 4.8);
+          tableSupport.position.set(outerSide * 7.85, 0.46, sz + 4.8);
           group.add(tableSupport);
         }
 
         // Colored Tarp Canopy pitched over the stall / Suya stand
         const tarpCanopy = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.08, 2.9), tarpMat);
-        tarpCanopy.position.set(outerSide * 8.5, 2.25, sz + 4.8);
+        tarpCanopy.position.set(outerSide * 7.85, 2.25, sz + 4.8);
         tarpCanopy.rotation.z = -outerSide * 0.15;
         group.add(tarpCanopy);
 
@@ -1817,7 +1834,7 @@ export class RoadManager {
             new THREE.CylinderGeometry(0.035, 0.04, 1.4, 6),
             this.sharedWoodTableMat
           );
-          pole.position.set(outerSide * 7.9, 1.55, sz + 4.8 + pz);
+          pole.position.set(outerSide * 7.25, 1.55, sz + 4.8 + pz);
           group.add(pole);
         });
       }

@@ -178,7 +178,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
             <div className="max-w-md space-y-2">
               <h3 className="text-lg font-black text-white">Laptop Not Connected / Confiscated</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Visit <strong className="text-purple-300">Tunde &ldquo;Wire&rdquo; Cole</strong> at Club Muilox, Oba&apos;s Lounge, or Maryland Lounge strip to purchase an underground laptop (₦220,000).
+                Visit <strong className="text-purple-300">&ldquo;Wire&rdquo; Cole</strong> at Oniru Beach Cabanas, Club Muilox, or Oba&apos;s Lounge to purchase an underground laptop (₦220,000).
               </p>
             </div>
           </div>

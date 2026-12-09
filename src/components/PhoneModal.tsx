@@ -134,7 +134,6 @@ import {
   LogOut,
   Sparkles,
   BookUser,
-  PhoneCall,
   Navigation,
   Search,
   Ship,
@@ -196,7 +195,12 @@ interface PhoneModalProps {
   hiredVehicles?: HiredBusContract[];
   readMessageIds?: string[];
   onMarkMessageRead?: (msgId: string) => void;
-  onBookOutDriveRide?: (stopUid: string, stopName: string, fareNaira: number) => boolean;
+  onBookOutDriveRide?: (
+    stopUid: string,
+    stopName: string,
+    fareNaira: number,
+    coords?: { x: number; z: number; isOffCorridor?: boolean }
+  ) => boolean;
   onRegisterUber?: () => void;
   onHireOutBus?: (busId: BusModelId, lesseeName: string, lesseeRelation: HiredBusContract['lesseeRelation']) => void;
   onRecallHiredBus?: (vehicleId?: string) => void;
@@ -207,6 +211,7 @@ interface PhoneModalProps {
   onCompleteNamedNpcTask?: (npc: NamedMapNpc) => void;
   activeNamedNpcTask?: ActiveNamedNpcTask | null;
   onStartNamedNpcTask?: (npc: NamedMapNpc) => boolean;
+  onStartNamedNpcIntro?: (npc: NamedMapNpc) => boolean;
   onCancelNamedNpcTask?: () => void;
   onPinNamedNpc?: (npc: NamedMapNpc) => void;
   vehicleMaintenance?: Record<string, VehicleMaintenanceState>;
@@ -233,8 +238,22 @@ interface PhoneModalProps {
   onEnterBookedHotel?: (hotelId: string) => void;
   onBuyDrug?: (drugId: DrugItemId, qty: number) => boolean;
   onSellDrug?: (drugId: DrugItemId | 'ALL') => boolean;
-  onStartOutDriveJob?: (stopUid: string, stopName: string, fareNaira: number, tier: OutDriveTier) => boolean;
-  activeOutDriveJob?: { stopUid: string; stopName: string; fareNaira: number; tier: OutDriveTier } | null;
+  onStartOutDriveJob?: (
+    stopUid: string,
+    stopName: string,
+    fareNaira: number,
+    tier: OutDriveTier,
+    coords?: { x: number; z: number; isOffCorridor?: boolean }
+  ) => boolean;
+  activeOutDriveJob?: {
+    stopUid: string;
+    stopName: string;
+    fareNaira: number;
+    tier: OutDriveTier;
+    targetX?: number;
+    targetZ?: number;
+    isOffCorridor?: boolean;
+  } | null;
   ownedBusinesses?: OwnedBusinessRecord[];
   rentedCommercial?: RentedCommercialProperty[];
   crimeChoice?: CrimePathChoice;
@@ -361,10 +380,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   encounteredNpcIds = ['npc-bro-chinedu'],
   npcRapport = { 'npc-bro-chinedu': 30 },
   completedNpcTaskIds = [],
-  onChatWithNamedNpc,
-  onCompleteNamedNpcTask,
   activeNamedNpcTask = null,
   onStartNamedNpcTask,
+  onStartNamedNpcIntro,
   onCancelNamedNpcTask,
   onPinNamedNpc,
   vehicleMaintenance = {},
@@ -439,17 +457,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const storeDistanceM = useDanfoStore((s) => s.distanceTraveledMeters);
   const storeStreetName = useDanfoStore((s) => s.currentStreetName);
   const storeOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
+  const activeGpsTarget = useDanfoStore((s) => s.activeGpsTarget);
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
-  const [contactsTab, setContactsTab] = useState<'ALL' | 'FRIENDS'>('ALL');
+  const [contactsTab, setContactsTab] = useState<'ALL' | 'FRIENDS' | 'DISCOVER'>('ALL');
   const [contactSearch, setContactSearch] = useState<string>('');
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
   const [supplierCart, setSupplierCart] = useState<Partial<Record<DrugItemId, number>>>({});
   const [darkwebTab, setDarkwebTab] = useState<'CUSTOMERS' | 'DEALERS'>('CUSTOMERS');
   const [selectedTowDest, setSelectedTowDest] = useState<'GAS' | 'MECHANIC'>('GAS');
   const [outDriveTab, setOutDriveTab] = useState<'RIDE' | 'UBER' | 'HIRE_BUS'>('RIDE');
-  const [selectedRideStopUid, setSelectedRideStopUid] = useState<string>('bustop-30-ketu');
-  const [selectedDispatchStopUid, setSelectedDispatchStopUid] = useState<string>('bustop-38-lekki-p1');
+  const [selectedRideStopUid, setSelectedRideStopUid] = useState<string>(() =>
+    useDanfoStore.getState().activeGpsTarget ? '__GPS_TARGET__' : 'bustop-30-ketu'
+  );
+  const [selectedDispatchStopUid, setSelectedDispatchStopUid] = useState<string>(() =>
+    useDanfoStore.getState().activeGpsTarget ? '__GPS_TARGET__' : 'bustop-38-lekki-p1'
+  );
+  useEffect(() => {
+    if (activeGpsTarget) {
+      setSelectedRideStopUid('__GPS_TARGET__');
+      setSelectedDispatchStopUid('__GPS_TARGET__');
+    } else {
+      setSelectedRideStopUid((cur) => (cur === '__GPS_TARGET__' ? 'bustop-30-ketu' : cur));
+      setSelectedDispatchStopUid((cur) => (cur === '__GPS_TARGET__' ? 'bustop-38-lekki-p1' : cur));
+    }
+  }, [activeGpsTarget?.uid]);
   const [selectedHireBusId, setSelectedHireBusId] = useState<string>('KEKE_NAPEP');
   const [selectedLesseePreset, setSelectedLesseePreset] = useState<number>(0);
   const [importTab, setImportTab] = useState<'CARS' | 'GOODS' | 'ENGINES' | 'MANIFEST'>('CARS');
@@ -3117,16 +3149,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* ======================================================== */}
           {activeApp === 'OUT_DRIVE' && (() => {
             const stopsList = gameState.junctions?.length ? gameState.junctions : DEFAULT_JUNCTIONS;
-            const chosenStop = stopsList.find((s) => s.uid === selectedRideStopUid) || stopsList[1] || stopsList[0];
             const liveX = Number.isFinite(storePlayerX) ? storePlayerX : 0;
             const liveZ =
               storePlayerZ > 0 || storePlayerX !== 0
                 ? storePlayerZ
                 : (currentDistanceMeters ?? storeDistanceM ?? gameState.distanceTraveledMeters ?? 0);
-            const targetX = chosenStop?.xOffsetMeters ?? 0;
-            const targetZ = chosenStop?.distanceMarkerMeters ?? 0;
+            const gpsActive = Boolean(activeGpsTarget);
+            const isGpsRide = gpsActive && selectedRideStopUid === '__GPS_TARGET__';
+            const chosenStop = isGpsRide
+              ? null
+              : stopsList.find((s) => s.uid === selectedRideStopUid) || stopsList[1] || stopsList[0];
+            const rideDestUid = isGpsRide ? (activeGpsTarget!.uid || activeGpsTarget!.id) : chosenStop?.uid || 'bustop-30-ketu';
+            const rideDestName = isGpsRide ? activeGpsTarget!.name : chosenStop?.name || 'Bus Stop';
+            const targetX = isGpsRide ? activeGpsTarget!.x : (chosenStop?.xOffsetMeters ?? 0);
+            const targetZ = isGpsRide ? activeGpsTarget!.z : (chosenStop?.distanceMarkerMeters ?? 0);
+            const rideIsOffCorridor = isGpsRide ? true : Boolean(chosenStop?.isOffCorridor);
             const rideDist = Math.hypot(targetX - liveX, targetZ - liveZ);
             const rideFare = Math.max(600, Math.min(2500, Math.round((600 + rideDist * 0.25) / 50) * 50));
+            const gpsDistMeters = activeGpsTarget
+              ? Math.round(Math.hypot(activeGpsTarget.x - liveX, activeGpsTarget.z - liveZ))
+              : 0;
             const liveOriginLabel = storeStreetName || currentPlaceName || 'Lagos Expressway';
             const totalSpendable = (gameState.walletNaira || 0) + (gameState.bankBalanceNaira || 0);
             const ownsCorolla = ownedVehicles.includes('COROLLA_2007');
@@ -3200,19 +3242,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <div className="p-3 bg-emerald-950/30 border border-emerald-500/40 rounded-xl space-y-1">
                         <div className="text-xs font-black text-emerald-300">Book an Out Drive Car Anywhere in Lagos</div>
                         <p className="text-[11px] text-stone-300 leading-snug">
-                          Leave traffic behind — hail an Out Drive driver from your live position at <strong className="text-white">{liveOriginLabel}</strong> ({Math.round(liveZ)}m{storeOnFoot ? ' · On Foot' : ''}) straight to any Lagos bus stop curb.
+                          Leave traffic behind — hail an Out Drive driver from your live position at <strong className="text-white">{liveOriginLabel}</strong> ({Math.round(liveZ)}m{storeOnFoot ? ' · On Foot' : ''}) straight to any stop or pinned GPS location.
                         </p>
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="text-[10px] font-mono font-bold text-stone-400 uppercase">
-                          Choose Drop-Off Stop
-                        </label>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[10px] font-mono font-bold text-stone-400 uppercase">
+                            Choose Drop-Off Destination
+                          </label>
+                          {isGpsRide && (
+                            <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/50 text-[9px] font-mono font-black text-cyan-300">
+                              🎯 Auto-fetched GPS
+                            </span>
+                          )}
+                        </div>
                         <select
                           value={selectedRideStopUid}
                           onChange={(e) => setSelectedRideStopUid(e.target.value)}
                           className="w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2.5 text-xs text-white font-semibold"
                         >
+                          {activeGpsTarget && (
+                            <option value="__GPS_TARGET__">
+                              🎯 GPS Pin: {activeGpsTarget.name} ({gpsDistMeters >= 1000 ? `${(gpsDistMeters / 1000).toFixed(1)}km` : `${gpsDistMeters}m`} away)
+                            </option>
+                          )}
                           {stopsList.map((stop) => {
                             const stopDist = Math.round(
                               Math.hypot((stop.xOffsetMeters ?? 0) - liveX, stop.distanceMarkerMeters - liveZ)
@@ -3226,15 +3280,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </select>
                       </div>
 
-                      {chosenStop && (
+                      {(chosenStop || isGpsRide) && (
                         <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2 text-xs">
                           <div className="flex justify-between gap-2">
                             <span className="text-stone-400">Pickup Origin</span>
                             <span className="font-bold text-amber-300 text-right truncate">{liveOriginLabel} ({Math.round(liveZ)}m)</span>
                           </div>
-                          <div className="flex justify-between">
-                            <span className="text-stone-400">Destination Curb</span>
-                            <span className="font-bold text-white">{chosenStop.name}</span>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-stone-400">Drop-Off Spot</span>
+                            <span className="font-bold text-white text-right truncate">{rideDestName}</span>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-stone-400">Trip Distance</span>
@@ -3250,7 +3304,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 addFeedMessage(`⚠️ Need ₦${rideFare.toLocaleString()} (Cash or Bank) to book Out Drive!`);
                                 return;
                               }
-                              const ok = onBookOutDriveRide?.(chosenStop.uid, chosenStop.name, rideFare);
+                              const ok = onBookOutDriveRide?.(
+                                rideDestUid,
+                                rideDestName,
+                                rideFare,
+                                { x: targetX, z: targetZ, isOffCorridor: rideIsOffCorridor }
+                              );
                               if (ok) {
                                 soundEngine.playHorn(false);
                                 soundEngine.playCoin();
@@ -3276,8 +3335,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     const activeMaint = vehicleMaintenance[selectedBusId];
                     const elig = getOutDriveEligibility(selectedBusId, activeMaint);
                     const tripFare = computeOutDriveTripFare(selectedBusId);
-                    const dispatchStop =
-                      stopsList.find((s) => s.uid === selectedDispatchStopUid) || stopsList[stopsList.length - 1] || stopsList[0];
+                    const isGpsDispatch = Boolean(activeGpsTarget && selectedDispatchStopUid === '__GPS_TARGET__');
+                    const dispatchStop = isGpsDispatch
+                      ? null
+                      : stopsList.find((s) => s.uid === selectedDispatchStopUid) || stopsList[stopsList.length - 1] || stopsList[0];
                     const eligibleOwnedList = ownedVehicles.filter(
                       (vid) => getOutDriveEligibility(vid, vehicleMaintenance[vid]).eligible
                     );
@@ -3397,14 +3458,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             ) : (
                               <>
                                 <div className="space-y-1">
-                                  <label className="text-[10px] font-mono text-stone-400 uppercase">
-                                    Select Rider Drop-Off Destination
-                                  </label>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <label className="text-[10px] font-mono text-stone-400 uppercase">
+                                      Select Rider Drop-Off Destination
+                                    </label>
+                                    {isGpsDispatch && (
+                                      <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/50 text-[9px] font-mono font-black text-cyan-300">
+                                        🎯 GPS Auto-Fetched
+                                      </span>
+                                    )}
+                                  </div>
                                   <select
                                     value={selectedDispatchStopUid}
                                     onChange={(e) => setSelectedDispatchStopUid(e.target.value)}
                                     className="w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white"
                                   >
+                                    {activeGpsTarget && (
+                                      <option value="__GPS_TARGET__">
+                                        🎯 GPS Pin: {activeGpsTarget.name} ({gpsDistMeters >= 1000 ? `${(gpsDistMeters / 1000).toFixed(1)}km` : `${gpsDistMeters}m`} from you)
+                                      </option>
+                                    )}
                                     {stopsList.map((stop) => {
                                       const stopDist = Math.round(
                                         Math.hypot((stop.xOffsetMeters ?? 0) - liveX, stop.distanceMarkerMeters - liveZ)
@@ -3419,15 +3492,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 </div>
                                 <button
                                   type="button"
-                                  disabled={!canGoOnline || !onStartOutDriveJob}
+                                  disabled={!canGoOnline || !onStartOutDriveJob || (!dispatchStop && !isGpsDispatch)}
                                   onClick={() => {
-                                    if (!canGoOnline || !onStartOutDriveJob || !dispatchStop) return;
-                                    const ok = onStartOutDriveJob(
-                                      dispatchStop.uid,
-                                      dispatchStop.name,
-                                      tripFare,
-                                      elig.tier
-                                    );
+                                    if (!canGoOnline || !onStartOutDriveJob) return;
+                                    const uid = isGpsDispatch ? (activeGpsTarget!.uid || activeGpsTarget!.id) : dispatchStop!.uid;
+                                    const name = isGpsDispatch ? activeGpsTarget!.name : dispatchStop!.name;
+                                    const coords = isGpsDispatch
+                                      ? { x: activeGpsTarget!.x, z: activeGpsTarget!.z, isOffCorridor: true }
+                                      : {
+                                          x: dispatchStop!.xOffsetMeters ?? 0,
+                                          z: dispatchStop!.distanceMarkerMeters,
+                                          isOffCorridor: Boolean(dispatchStop!.isOffCorridor),
+                                        };
+                                    const ok = onStartOutDriveJob(uid, name, tripFare, elig.tier, coords);
                                     if (ok) {
                                       soundEngine.playUpgradeChime();
                                       onClose();
@@ -4673,9 +4750,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {activeApp === 'CONTACTS' && (() => {
             const encounteredSet = new Set(encounteredNpcIds);
             const encounteredList = NAMED_MAP_NPCS.filter((n) => encounteredSet.has(n.id));
+            const unmetList = NAMED_MAP_NPCS.filter((n) => !encounteredSet.has(n.id));
             const friendsList = encounteredList.filter((n) => (npcRapport[n.id] ?? 0) >= 40);
             const q = contactSearch.trim().toLowerCase();
-            const activeList = (contactsTab === 'FRIENDS' ? friendsList : encounteredList).filter((n) => {
+            const sourceList =
+              contactsTab === 'FRIENDS'
+                ? friendsList
+                : contactsTab === 'DISCOVER'
+                  ? unmetList
+                  : encounteredList;
+            const activeList = sourceList.filter((n) => {
               if (!q) return true;
               return `${n.name} ${n.role} ${n.district}`.toLowerCase().includes(q);
             });
@@ -4904,9 +4988,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     )}
                   </div>
                 ) : selectedContact ? (() => {
-                  const rapport = npcRapport[selectedContact.id] ?? 10;
+                  const isMet = encounteredSet.has(selectedContact.id);
+                  const rapport = npcRapport[selectedContact.id] ?? (isMet ? 10 : 0);
                   const isFriend = rapport >= 40;
                   const taskDone = completedNpcTaskIds.includes(selectedContact.task.id);
+                  const isIntroActive =
+                    activeNamedNpcTask?.npcId === selectedContact.id && activeNamedNpcTask.mode === 'INTRO';
+                  const isHustleActive =
+                    activeNamedNpcTask?.npcId === selectedContact.id &&
+                    activeNamedNpcTask.mode !== 'INTRO' &&
+                    activeNamedNpcTask.taskId === selectedContact.task.id;
                   return (
                     <div className="flex-1 p-4 overflow-y-auto space-y-3">
                       <div className="p-4 bg-stone-900 border border-stone-800 rounded-2xl flex items-center gap-3">
@@ -4916,20 +5007,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-black text-white text-sm">{selectedContact.name}</span>
-                            {isFriend && (
+                            {isFriend ? (
                               <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[9px] font-black">
                                 🤝 FRIEND
                               </span>
-                            )}
+                            ) : !isMet ? (
+                              <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 text-[9px] font-black">
+                                NEW HANGOUT
+                              </span>
+                            ) : null}
                           </div>
                           <div className="text-[11px] text-teal-300 font-semibold">{selectedContact.role}</div>
-                          <div className="text-[10px] font-mono text-stone-400">{selectedContact.phone} · {selectedContact.district}</div>
+                          <div className="text-[10px] font-mono text-stone-400">
+                            {isMet ? selectedContact.phone : 'Number locked until intro'} · {selectedContact.district}
+                          </div>
                         </div>
                       </div>
 
                       <div className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-1.5">
                         <div className="flex justify-between text-xs font-mono">
-                          <span className="text-stone-400">Rapport Level</span>
+                          <span className="text-stone-400">Street Rapport (Earned via Real Tasks)</span>
                           <span className="font-black text-amber-300">{rapport}/100</span>
                         </div>
                         <div className="h-2 rounded-full bg-stone-950 overflow-hidden border border-stone-800">
@@ -4941,97 +5038,136 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         <p className="text-[11px] text-stone-300 italic pt-1">&ldquo;{selectedContact.greeting}&rdquo;</p>
                       </div>
 
-                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-black text-amber-300">{selectedContact.task.title}</span>
-                          <span className="text-[10px] font-mono text-emerald-400 font-bold">
-                            +₦{selectedContact.task.rewardNaira.toLocaleString()} · +{selectedContact.task.rewardCred} Cred
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-stone-300">{selectedContact.task.description}</p>
-                        <div className="text-[10px] font-mono text-cyan-300">
-                          📍 Route: {selectedContact.district} ➔ {selectedContact.task.destName}
-                        </div>
-                        {taskDone ? (
-                          <div className="text-[11px] font-bold text-emerald-400 flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Task Completed!
+                      {!isMet ? (
+                        <div className="p-3 bg-cyan-950/35 border border-cyan-500/45 rounded-2xl space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-cyan-300">
+                              🤝 Intro Mission: Meet {selectedContact.name}
+                            </span>
+                            <span className="text-[10px] font-mono text-emerald-300 font-bold">
+                              +20 Rapport · +25 XP
+                            </span>
                           </div>
-                        ) : activeNamedNpcTask?.taskId === selectedContact.task.id ? (
-                          <div className="space-y-1.5">
-                            <div className="p-2 rounded-xl bg-emerald-950/60 border border-emerald-400/50 text-[11px] text-emerald-200 font-bold">
-                              {activeNamedNpcTask.phase === 'GO_TO_NPC'
-                                ? `🧭 IN PROGRESS: Drive to ${selectedContact.name} at ${selectedContact.district} to pick up this task!`
-                                : `🚗 IN PROGRESS: Drive to ${selectedContact.task.destName} to complete delivery!`}
+                          <p className="text-[11px] text-stone-200 leading-snug">
+                            Visit <strong className="text-white">{selectedContact.district}</strong> off the road and introduce yourself in person to unlock their phone line and repeatable street tasks.
+                          </p>
+                          {isIntroActive ? (
+                            <div className="space-y-1.5">
+                              <div className="p-2 rounded-xl bg-emerald-950/60 border border-emerald-400/50 text-[11px] text-emerald-200 font-bold">
+                                🧭 INTRO ACTIVE: Drive to {selectedContact.district} and walk up to {selectedContact.name}!
+                              </div>
+                              <button
+                                onClick={() => onCancelNamedNpcTask?.()}
+                                className="w-full py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 font-bold text-[10px] cursor-pointer"
+                              >
+                                Cancel Active Intro
+                              </button>
                             </div>
+                          ) : (
                             <button
                               onClick={() => {
-                                onCancelNamedNpcTask?.();
+                                const ok = onStartNamedNpcIntro?.(selectedContact);
+                                if (ok) {
+                                  soundEngine.playUpgradeChime();
+                                  onClose();
+                                }
                               }}
-                              className="w-full py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 font-bold text-[10px] cursor-pointer"
+                              className="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-xs cursor-pointer"
                             >
-                              Cancel Active Task
+                              🎯 ACCEPT INTRO MISSION ({selectedContact.district.toUpperCase()})
                             </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-amber-300">{selectedContact.task.title}</span>
+                            <span className="text-[10px] font-mono text-emerald-400 font-bold">
+                              +₦{selectedContact.task.rewardNaira.toLocaleString()} · +{taskDone ? 20 : selectedContact.task.rapportGain} Rapport
+                            </span>
                           </div>
-                        ) : (
-                          <button
-                            onClick={() => {
-                              const ok = onStartNamedNpcTask?.(selectedContact);
-                              if (!ok && !onStartNamedNpcTask) {
-                                onCompleteNamedNpcTask?.(selectedContact);
-                              }
-                            }}
-                            className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
-                          >
-                            {selectedContact.task.costNaira
-                              ? `🚗 DRIVE FOR TASK (Cost ₦${selectedContact.task.costNaira.toLocaleString()} → Win ₦${selectedContact.task.rewardNaira.toLocaleString()})`
-                              : `🚗 ACCEPT & DRIVE TO ${selectedContact.district.toUpperCase()} (+₦${selectedContact.task.rewardNaira.toLocaleString()})`}
-                          </button>
-                        )}
-                      </div>
+                          <p className="text-[11px] text-stone-300">{selectedContact.task.description}</p>
+                          <div className="text-[10px] font-mono text-cyan-300">
+                            📍 Route: {selectedContact.district} ➔ {selectedContact.task.destName}
+                          </div>
+                          {taskDone && !isHustleActive && (
+                            <div className="text-[10.5px] font-bold text-emerald-400 flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Completed before · Repeatable for +20 real Rapport!</span>
+                            </div>
+                          )}
+                          {isHustleActive ? (
+                            <div className="space-y-1.5">
+                              <div className="p-2 rounded-xl bg-emerald-950/60 border border-emerald-400/50 text-[11px] text-emerald-200 font-bold">
+                                {activeNamedNpcTask.phase === 'GO_TO_NPC'
+                                  ? `🧭 IN PROGRESS: Head to ${selectedContact.name} at ${selectedContact.district} to pick up this task!`
+                                  : `🚗 IN PROGRESS: Drive to ${selectedContact.task.destName} to complete delivery!`}
+                              </div>
+                              <button
+                                onClick={() => onCancelNamedNpcTask?.()}
+                                className="w-full py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 font-bold text-[10px] cursor-pointer"
+                              >
+                                Cancel Active Task
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => {
+                                const ok = onStartNamedNpcTask?.(selectedContact);
+                                if (ok) {
+                                  soundEngine.playUpgradeChime();
+                                  onClose();
+                                }
+                              }}
+                              className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
+                            >
+                              {selectedContact.task.costNaira
+                                ? `🚗 DRIVE FOR TASK (Cost ₦${selectedContact.task.costNaira.toLocaleString()} → Win ₦${selectedContact.task.rewardNaira.toLocaleString()})`
+                                : `🚗 ${taskDone ? 'REPEAT' : 'ACCEPT'} & DRIVE TO ${selectedContact.district.toUpperCase()} (+₦${selectedContact.task.rewardNaira.toLocaleString()})`}
+                            </button>
+                          )}
+                        </div>
+                      )}
 
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          onClick={() => {
-                            soundEngine.playCoin();
-                            onChatWithNamedNpc?.(selectedContact.id, 6);
-                          }}
-                          className="py-2.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/50 text-teal-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <PhoneCall className="w-3.5 h-3.5" />
-                          <span>Call (+6 Rapport)</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            onPinNamedNpc?.(selectedContact);
-                            onClose();
-                          }}
-                          className="py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <Navigation className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>Pin on GPS</span>
-                        </button>
-                      </div>
+                      <button
+                        onClick={() => {
+                          onPinNamedNpc?.(selectedContact);
+                          onClose();
+                        }}
+                        className="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Navigation className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Pin Hangout Location on GPS</span>
+                      </button>
                     </div>
                   );
                 })() : (
                   <>
                     <div className="p-2.5 bg-stone-900 border-b border-stone-800 space-y-2 shrink-0">
-                      <div className="grid grid-cols-2 gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800">
+                      <div className="grid grid-cols-3 gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800">
                         <button
                           onClick={() => setContactsTab('ALL')}
-                          className={`py-1.5 rounded-lg text-[11px] font-black cursor-pointer ${
+                          className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
                             contactsTab === 'ALL' ? 'bg-teal-400 text-stone-950' : 'text-stone-400'
                           }`}
                         >
-                          Saved Contacts ({encounteredList.length + (supplierUnlocked ? 1 : 0)})
+                          Saved ({encounteredList.length + (supplierUnlocked ? 1 : 0)})
                         </button>
                         <button
                           onClick={() => setContactsTab('FRIENDS')}
-                          className={`py-1.5 rounded-lg text-[11px] font-black cursor-pointer ${
+                          className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
                             contactsTab === 'FRIENDS' ? 'bg-emerald-400 text-stone-950' : 'text-stone-400'
                           }`}
                         >
                           Friends ({friendsList.length})
+                        </button>
+                        <button
+                          onClick={() => setContactsTab('DISCOVER')}
+                          className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
+                            contactsTab === 'DISCOVER' ? 'bg-cyan-400 text-stone-950' : 'text-stone-400'
+                          }`}
+                        >
+                          Introduce ({unmetList.length})
                         </button>
                       </div>
                       <div className="relative">
@@ -5040,7 +5176,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           type="text"
                           value={contactSearch}
                           onChange={(e) => setContactSearch(e.target.value)}
-                          placeholder="Search saved Lagos contacts..."
+                          placeholder={contactsTab === 'DISCOVER' ? 'Search unmet Lagos contacts...' : 'Search saved Lagos contacts...'}
                           className="w-full bg-stone-950 border border-stone-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white outline-none focus:border-teal-400"
                         />
                       </div>
@@ -5075,19 +5211,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </button>
                       )}
 
-                      {activeList.length === 0 && !supplierUnlocked ? (
-                        <div className="p-6 text-center text-xs text-stone-400 space-y-1.5">
-                          <div className="text-2xl">🤝</div>
+                      {activeList.length === 0 && (contactsTab !== 'ALL' || !supplierUnlocked) ? (
+                        <div className="p-6 text-center text-xs text-stone-400 space-y-2">
+                          <div className="text-2xl">{contactsTab === 'DISCOVER' ? '🎉' : '🤝'}</div>
                           <div>
                             {contactsTab === 'FRIENDS'
-                              ? 'No Friends yet — talk with contacts or complete tasks to reach 40+ Rapport!'
-                              : 'Walk up to named Lagos contacts on the street to auto-save their numbers here.'}
+                              ? 'No Friends yet — finish Intro & driving tasks in person to reach 40+ Rapport!'
+                              : contactsTab === 'DISCOVER'
+                                ? 'You have already met every featured contact across Lagos!'
+                                : 'Open the Introduce tab to launch an Intro Mission and meet contacts at their hangouts.'}
                           </div>
+                          {contactsTab === 'ALL' && unmetList.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setContactsTab('DISCOVER')}
+                              className="px-3 py-1.5 rounded-xl bg-cyan-400 text-stone-950 font-black text-[11px] cursor-pointer"
+                            >
+                              Browse {unmetList.length} Intro Missions
+                            </button>
+                          )}
                         </div>
                       ) : (
                         activeList.map((npc) => {
+                          const isMet = encounteredSet.has(npc.id);
                           const rapport = npcRapport[npc.id] ?? 10;
-                          const isFriend = rapport >= 40;
+                          const isFriend = isMet && rapport >= 40;
                           return (
                             <button
                               key={npc.id}
@@ -5105,14 +5253,28 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                       FRIEND
                                     </span>
                                   )}
+                                  {!isMet && (
+                                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[9px] font-black shrink-0">
+                                      INTRO
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[10px] text-stone-400 truncate">
                                   {npc.role} · {npc.district}
                                 </div>
                               </div>
                               <div className="text-right shrink-0 font-mono">
-                                <div className="text-[11px] font-black text-amber-300">{rapport}%</div>
-                                <div className="text-[9px] text-stone-500">Rapport</div>
+                                {isMet ? (
+                                  <>
+                                    <div className="text-[11px] font-black text-amber-300">{rapport}%</div>
+                                    <div className="text-[9px] text-stone-500">Rapport</div>
+                                  </>
+                                ) : (
+                                  <>
+                                    <div className="text-[11px] font-black text-cyan-300">MEET</div>
+                                    <div className="text-[9px] text-stone-500">Hangout</div>
+                                  </>
+                                )}
                               </div>
                             </button>
                           );
@@ -6551,7 +6713,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           </>
                         ) : (
                           <p className="text-[10.5px] text-stone-400 leading-snug">
-                            Clean path active. Dark-web BTC bridging unlocks only if you accept Tunde &ldquo;Wire&rdquo; Cole&apos;s optional underground tech pitch at a Lounge.
+                            Clean path active. Dark-web BTC bridging unlocks only if you accept &ldquo;Wire&rdquo; Cole&apos;s optional underground tech pitch at Oniru Beach Cabanas or a Lounge.
                           </p>
                         )}
                       </div>

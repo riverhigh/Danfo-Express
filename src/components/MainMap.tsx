@@ -395,10 +395,12 @@ export const MainMap: React.FC<MainMapProps> = ({
       });
   }, [filteredPins, playerX, playerZ, searchQuery]);
 
-  // Smart screen-space decluttering for pin pills
+  // Smart screen-space decluttering for pin circles AND 4-quadrant pill labels
   const visiblePinsWithLayout = useMemo(() => {
     const { width, height } = viewportSize;
+    const occupiedIconBoxes: Array<{ left: number; top: number; right: number; bottom: number }> = [];
     const occupiedLabelBoxes: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+    const keptPinCenters: Array<{ sx: number; sy: number }> = [];
 
     const sorted = [...filteredPins].sort((a, b) => {
       const aBoost =
@@ -408,6 +410,17 @@ export const MainMap: React.FC<MainMapProps> = ({
       return b.priority + bBoost - (a.priority + aBoost);
     });
 
+    const isFilteredMode = activeFilter !== 'ALL' || searchQuery.trim().length > 0;
+    const minPinSpacingPx = isFilteredMode
+      ? 14
+      : camera.zoom < 0.14
+        ? 30
+        : camera.zoom < 0.28
+          ? 24
+          : camera.zoom < 0.5
+            ? 16
+            : 10;
+
     return sorted
       .map((pin) => {
         const { sx, sy } = worldToScreen(pin.x, pin.z);
@@ -416,7 +429,37 @@ export const MainMap: React.FC<MainMapProps> = ({
 
         const isSelected = pin.id === selectedPinId;
         const isLockedGps = activeGpsTarget?.id === pin.id;
-        const isFilteredMode = activeFilter !== 'ALL' || searchQuery.trim().length > 0;
+
+        // Hide very low-priority roadside icons when zoomed far out unless filtered
+        if (
+          !isSelected &&
+          !isLockedGps &&
+          !isFilteredMode &&
+          pin.priority < 40 &&
+          camera.zoom < 0.34
+        ) {
+          return null;
+        }
+
+        // Prevent pin circles from piling directly on top of higher-priority pins
+        if (!isSelected && !isLockedGps && pin.priority < 92) {
+          const tooClose = keptPinCenters.some(
+            (c) => Math.hypot(sx - c.sx, sy - c.sy) < minPinSpacingPx
+          );
+          if (tooClose) {
+            return null;
+          }
+        }
+
+        keptPinCenters.push({ sx, sy });
+        const ownIconIdx = occupiedIconBoxes.length;
+        const iconRadius = isSelected || isLockedGps ? 20 : 16;
+        occupiedIconBoxes.push({
+          left: sx - iconRadius,
+          top: sy - iconRadius,
+          right: sx + iconRadius,
+          bottom: sy + iconRadius,
+        });
 
         // Determine whether this pin should try to show a pill label at current zoom
         const minZoomForPin =
@@ -430,39 +473,58 @@ export const MainMap: React.FC<MainMapProps> = ({
         const wantsLabel = isSelected || isLockedGps || isFilteredMode || camera.zoom >= minZoomForPin;
 
         let showLabel = false;
+        let labelDir: 'right' | 'left' | 'top' | 'bottom' = 'right';
         if (wantsLabel) {
-          const approxW = Math.min(176, pin.shortLabel.length * 6.6 + 26);
+          const approxW = Math.min(180, pin.shortLabel.length * 6.8 + 26);
           const approxH = 22;
-          const box = {
-            left: sx + 14,
-            top: sy - approxH * 0.5,
-            right: sx + 14 + approxW,
-            bottom: sy + approxH * 0.5,
-          };
-          const overlaps = occupiedLabelBoxes.some(
-            (b) =>
-              !(
-                box.right + 6 < b.left ||
-                box.left - 6 > b.right ||
-                box.bottom + 4 < b.top ||
-                box.top - 4 > b.bottom
-              )
-          );
-          if (!overlaps || isSelected || isLockedGps) {
-            showLabel = true;
-            occupiedLabelBoxes.push(box);
-          }
-        }
+          const candidates: Array<{
+            dir: 'right' | 'left' | 'top' | 'bottom';
+            box: { left: number; top: number; right: number; bottom: number };
+          }> = [
+            {
+              dir: 'right',
+              box: { left: sx + 18, top: sy - approxH * 0.5, right: sx + 18 + approxW, bottom: sy + approxH * 0.5 },
+            },
+            {
+              dir: 'left',
+              box: { left: sx - 18 - approxW, top: sy - approxH * 0.5, right: sx - 18, bottom: sy + approxH * 0.5 },
+            },
+            {
+              dir: 'top',
+              box: { left: sx - approxW * 0.5, top: sy - 18 - approxH, right: sx + approxW * 0.5, bottom: sy - 18 },
+            },
+            {
+              dir: 'bottom',
+              box: { left: sx - approxW * 0.5, top: sy + 18, right: sx + approxW * 0.5, bottom: sy + 18 + approxH },
+            },
+          ];
 
-        // Hide very low-priority roadside icons when zoomed far out unless filtered
-        if (
-          !isSelected &&
-          !isLockedGps &&
-          !isFilteredMode &&
-          pin.priority < 40 &&
-          camera.zoom < 0.34
-        ) {
-          return null;
+          const boxesOverlap = (
+            a: { left: number; top: number; right: number; bottom: number },
+            b: { left: number; top: number; right: number; bottom: number },
+            padX: number,
+            padY: number
+          ) => !(a.right + padX < b.left || a.left - padX > b.right || a.bottom + padY < b.top || a.top - padY > b.bottom);
+
+          for (const cand of candidates) {
+            const outOfViewport =
+              cand.box.left < 6 || cand.box.right > width - 6 || cand.box.top < 6 || cand.box.bottom > height - 6;
+            if (outOfViewport && !(isSelected || isLockedGps)) continue;
+            const hitsLabel = occupiedLabelBoxes.some((b) => boxesOverlap(cand.box, b, 10, 8));
+            const hitsIcon = occupiedIconBoxes.some((b, idx) => idx !== ownIconIdx && boxesOverlap(cand.box, b, 6, 6));
+            if (!hitsLabel && !hitsIcon) {
+              showLabel = true;
+              labelDir = cand.dir;
+              occupiedLabelBoxes.push(cand.box);
+              break;
+            }
+          }
+
+          if (!showLabel && (isSelected || isLockedGps)) {
+            showLabel = true;
+            labelDir = sx > width * 0.72 ? 'left' : 'right';
+            occupiedLabelBoxes.push(candidates[labelDir === 'left' ? 1 : 0].box);
+          }
         }
 
         return {
@@ -472,6 +534,7 @@ export const MainMap: React.FC<MainMapProps> = ({
           isSelected,
           isLockedGps,
           showLabel,
+          labelDir,
         };
       })
       .filter((v): v is NonNullable<typeof v> => v !== null);
@@ -1345,9 +1408,17 @@ export const MainMap: React.FC<MainMapProps> = ({
 
         {/* Dynamic World Pins + Smart Decluttered Pill Labels */}
         <div className="absolute inset-0 pointer-events-none z-10">
-          {visiblePinsWithLayout.map(({ pin, sx, sy, isSelected, isLockedGps, showLabel }) => {
+          {visiblePinsWithLayout.map(({ pin, sx, sy, isSelected, isLockedGps, showLabel, labelDir }) => {
             const meta = CATEGORY_BADGE_META[pin.category];
             const sizeClass = isSelected || isLockedGps ? 'w-9 h-9 text-base' : 'w-7 h-7 text-xs';
+            const labelPosClass =
+              labelDir === 'left'
+                ? 'right-full mr-1.5 top-1/2 -translate-y-1/2'
+                : labelDir === 'top'
+                  ? 'bottom-full mb-1.5 left-1/2 -translate-x-1/2'
+                  : labelDir === 'bottom'
+                    ? 'top-full mt-1.5 left-1/2 -translate-x-1/2'
+                    : 'left-full ml-1.5 top-1/2 -translate-y-1/2';
             return (
               <div
                 key={pin.id}
@@ -1382,7 +1453,7 @@ export const MainMap: React.FC<MainMapProps> = ({
 
                   {showLabel && (
                     <span
-                      className={`ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap shadow-md border transition-colors ${
+                      className={`absolute ${labelPosClass} px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap shadow-md border transition-colors ${
                         isSelected
                           ? 'bg-emerald-500 text-stone-950 border-emerald-200'
                           : isLockedGps

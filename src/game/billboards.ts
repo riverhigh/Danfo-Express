@@ -163,12 +163,13 @@ const BRIDGE_WATER_BRAND_PRESETS: Array<Omit<BillboardAd, 'id' | 'slot' | 'dista
   { brandName: 'LUSAKA TO LEKKI MOTORS', tagline: 'Certified Tokunbo & Brand-New Rides With Warranty', bgColor: '#18181b', textColor: '#ffffff', accentColor: '#38bdf8', showLights: true },
 ];
 
-// 48 giant illuminated billboards mounted on deep water pillars along the left (+X) Lagoon side of 3rd Mainland Bridge
-export const DEFAULT_BRIDGE_WATER_ADS: BillboardAd[] = BRIDGE_WATER_BRAND_PRESETS.map((preset, idx) => ({
+// 15 spacious illuminated billboards mounted on deep water pillars along the left (+X) Lagoon side of 3rd Mainland Bridge (~215m apart)
+const SPACED_BRIDGE_INDICES = [0, 2, 4, 7, 9, 11, 14, 17, 21, 24, 28, 31, 35, 39, 44];
+export const DEFAULT_BRIDGE_WATER_ADS: BillboardAd[] = SPACED_BRIDGE_INDICES.map((presetIdx, idx) => ({
   id: `tmb-water-${idx + 1}`,
   slot: 'BRIDGE_WATER',
-  ...preset,
-  distanceMarkerMeters: Math.round(2210 + idx * 69.5), // z = 2210m to z = 5476m
+  ...(BRIDGE_WATER_BRAND_PRESETS[presetIdx] || BRIDGE_WATER_BRAND_PRESETS[idx % BRIDGE_WATER_BRAND_PRESETS.length]),
+  distanceMarkerMeters: Math.round(2260 + idx * 215), // z = 2260m to z = 5270m
 }));
 
 export const DEFAULT_BRT_ADS: BillboardAd[] = [
@@ -553,11 +554,18 @@ function readAdsList(storageKey: string, defaults: BillboardAd[], currentDay: nu
   purgeLegacyAdsDb();
   const mergeMissingBridgeDefaults = (list: BillboardAd[]): BillboardAd[] => {
     if (storageKey !== BRIDGE_WATER_BILLBOARD_STORAGE_KEY) return list;
+    // Detect old 48-board clustered layout and reset non-player defaults to spaced 215m presets
+    const playerAds = list.filter((a) => a.isPlayerCampaign);
+    const nonPlayerAds = list.filter((a) => !a.isPlayerCampaign);
+    const hasClusteredDefaults = nonPlayerAds.length > defaults.length + 2;
+    const baseList = hasClusteredDefaults ? [...playerAds] : list;
     const defaultById = new Map(defaults.map((d) => [d.id, d]));
-    const updated = list.map((ad) => {
-      const def = defaultById.get(ad.id);
-      return def ? { ...ad, distanceMarkerMeters: def.distanceMarkerMeters } : ad;
-    });
+    const updated = baseList
+      .filter((ad) => ad.isPlayerCampaign || defaultById.has(ad.id))
+      .map((ad) => {
+        const def = defaultById.get(ad.id);
+        return def ? { ...ad, distanceMarkerMeters: def.distanceMarkerMeters } : ad;
+      });
     const existingIds = new Set(updated.map((a) => a.id));
     for (const def of defaults) {
       if (!existingIds.has(def.id)) {

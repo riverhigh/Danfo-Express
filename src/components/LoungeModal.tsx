@@ -269,9 +269,9 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
           </button>
         </div>
 
-        {/* Bar & Grill Menu (+ Tunde "Wire" Cole + Bartender Rico inside Club Muilox) */}
+        {/* Bar & Grill Menu (+ "Wire" Cole + Bartender Rico inside Club Muilox) */}
         <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5">
-          {/* Tunde "Wire" Cole (HK / Wire) Optional Underground Tech Gatekeeper */}
+          {/* "Wire" Cole (HK / Wire) Optional Underground Tech Gatekeeper */}
           <div className="p-3.5 rounded-2xl bg-gradient-to-br from-purple-950/75 via-stone-950 to-stone-950 border border-purple-400/50 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
