@@ -1,6 +1,7 @@
 import React from 'react';
-import { X, Sparkles, Music, Beer, Utensils, Bath, Users, ShieldCheck, Flame, Download, CheckCircle2 } from 'lucide-react';
-import { CrimePathChoice, GameState, SupplierErrandState } from '../types/game';
+import { X, Sparkles, Music, Beer, Utensils, Bath, Users, ShieldCheck, Flame, Download, CheckCircle2, Laptop } from 'lucide-react';
+import { CrimePathChoice, GameState, SupplierErrandState, WireIntroStatus } from '../types/game';
+import { WIRE_NPC_INFO } from '../game/naijaVestAndUnderground';
 
 export interface LoungeMenuItem {
   id: string;
@@ -112,6 +113,13 @@ interface LoungeModalProps {
   onChooseLawAbiding?: () => void;
   onAskBartenderForSupplier?: () => void;
   onDownloadDarkweb?: () => void;
+  wireStatus?: WireIntroStatus;
+  laptopOwned?: boolean;
+  bankBalanceNaira?: number;
+  homeTierIndex?: number;
+  onAcceptWire?: () => void;
+  onDeclineWire?: () => void;
+  onBuyLaptop?: (payFrom?: 'WALLET' | 'BANK') => boolean;
 }
 
 export const LoungeModal: React.FC<LoungeModalProps> = ({
@@ -132,6 +140,13 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
   onChooseLawAbiding,
   onAskBartenderForSupplier,
   onDownloadDarkweb,
+  wireStatus = 'UNMET',
+  laptopOwned = false,
+  bankBalanceNaira = 0,
+  homeTierIndex = 0,
+  onAcceptWire,
+  onDeclineWire,
+  onBuyLaptop,
 }) => {
   if (!isOpen) return null;
 
@@ -254,8 +269,111 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
           </button>
         </div>
 
-        {/* Bar & Grill Menu (+ Bartender Rico inside Club Muilox) */}
+        {/* Bar & Grill Menu (+ Tunde "Wire" Cole + Bartender Rico inside Club Muilox) */}
         <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5">
+          {/* Tunde "Wire" Cole (HK / Wire) Optional Underground Tech Gatekeeper */}
+          <div className="p-3.5 rounded-2xl bg-gradient-to-br from-purple-950/75 via-stone-950 to-stone-950 border border-purple-400/50 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-2xl shrink-0">{WIRE_NPC_INFO.avatar}</span>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono font-black text-purple-300 uppercase">
+                    HK / Wire · VIP Booth Regular
+                  </div>
+                  <div className="text-xs font-black text-white truncate">
+                    {WIRE_NPC_INFO.name}
+                  </div>
+                </div>
+              </div>
+              {wireStatus === 'ACCEPTED' && (
+                <span className="px-2 py-0.5 rounded bg-purple-500/25 text-purple-200 text-[9px] font-mono font-bold shrink-0">
+                  {laptopOwned ? 'LAPTOP ACTIVE' : 'TECH UNLOCKED'}
+                </span>
+              )}
+              {wireStatus === 'DECLINED' && (
+                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono font-bold shrink-0">
+                  100% LEGIT
+                </span>
+              )}
+            </div>
+
+            {wireStatus === 'UNMET' && (
+              <>
+                {(homeTierIndex >= 1 || bankBalanceNaira >= WIRE_NPC_INFO.minBankCashRequired || walletNaira >= WIRE_NPC_INFO.minBankCashRequired) ? (
+                  <>
+                    <p className="text-[11px] text-stone-200 leading-snug">
+                      Wire taps his titanium watch: &ldquo;Oga mi, you don get footing for Lagos. You fit run strictly clean biz (Danfo, OutDrive, Solar, NaijaVest stocks) — or if you wan wire up an indoor <strong>Darkweb Laptop</strong> with VPN/SOCKS5 &amp; BTC payouts, I fit set you up.&rdquo;
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onDeclineWire?.()}
+                        className="px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>I dey do my legit hustle</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAcceptWire?.()}
+                        className="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 border border-purple-300/60 text-white font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Laptop className="w-3.5 h-3.5 shrink-0" />
+                        <span>Unlock Laptop &amp; Tech</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-stone-400 leading-snug">
+                    Wire glances at your keys: &ldquo;Build at least ₦{WIRE_NPC_INFO.minBankCashRequired.toLocaleString()} cash or upgrade your apartment first, then come talk if you ever want underground tech.&rdquo;
+                  </p>
+                )}
+              </>
+            )}
+
+            {wireStatus === 'DECLINED' && (
+              <div className="space-y-2">
+                <p className="text-[11px] text-emerald-200/90 leading-snug">
+                  Wire raises his glass: &ldquo;I respect clean hustle, Boss. Enjoy NaijaVest stocks, OutDrive, and zero EFCC headache!&rdquo;
+                </p>
+                {onAcceptWire && (
+                  <button
+                    type="button"
+                    onClick={onAcceptWire}
+                    className="px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[10px] font-mono text-stone-400 hover:text-purple-300 cursor-pointer"
+                  >
+                    Changed mind? Unlock Wire&apos;s Laptop Setup
+                  </button>
+                )}
+              </div>
+            )}
+
+            {wireStatus === 'ACCEPTED' && (
+              <div className="space-y-2">
+                {laptopOwned ? (
+                  <div className="text-[11px] font-mono text-purple-200">
+                    ✓ Laptop delivered to your apartment! Open it indoors while NEPA, Generator, or Solar power is ON.
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-[11px] text-purple-100 leading-snug">
+                      Wire slides a matte black case across the table: &ldquo;Plug this inside your apartment when NEPA, Gen, or Solar dey on. Start with EkoBrowse — install VPN or SOCKS5 before touching .onion links!&rdquo;
+                    </p>
+                    <button
+                      type="button"
+                      disabled={!onBuyLaptop || (walletNaira + bankBalanceNaira) < WIRE_NPC_INFO.laptopPriceNaira}
+                      onClick={() => onBuyLaptop?.(bankBalanceNaira >= WIRE_NPC_INFO.laptopPriceNaira ? 'BANK' : 'WALLET')}
+                      className="w-full py-2 rounded-xl bg-purple-500 hover:bg-purple-400 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] font-['Bungee'] flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Laptop className="w-3.5 h-3.5" />
+                      <span>BUY UNDERGROUND LAPTOP (₦{WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()})</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
           {isMuilox && (
             <div className="p-3.5 rounded-2xl bg-gradient-to-br from-fuchsia-950/75 via-stone-950 to-stone-950 border-2 border-fuchsia-400/55 space-y-2.5">
               <div className="flex items-center justify-between gap-2">

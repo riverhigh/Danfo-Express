@@ -1,0 +1,647 @@
+import React, { useState } from 'react';
+import {
+  X,
+  Globe,
+  ShieldAlert,
+  ShieldCheck,
+  Lock,
+  Laptop,
+  ZapOff,
+  Store,
+  Bitcoin,
+  Briefcase,
+  AlertTriangle,
+  Wifi,
+} from 'lucide-react';
+import {
+  HomePowerSummary,
+  LaptopPrivacyTier,
+  OwnedBusinessRecord,
+  OwnedExportBusinessRecord,
+  OwnedPropertyRecord,
+  RentedCommercialProperty,
+} from '../types/game';
+import {
+  DARKWEB_LAPTOP_KITS,
+  DarkwebMarketKit,
+  LAPTOP_PRIVACY_TIERS,
+  computeLegitCoverSummary,
+} from '../game/naijaVestAndUnderground';
+import { soundEngine } from '../audio/soundEngine';
+
+interface LaptopOSModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  powerSummary: HomePowerSummary;
+  laptopOwned: boolean;
+  laptopPrivacyTier: LaptopPrivacyTier;
+  laptopBtcBalance: number;
+  walletNaira: number;
+  bankBalanceNaira: number;
+  efccTraceMeter: number;
+  dirtyFundsNaira: number;
+  ownedBusinesses?: OwnedBusinessRecord[];
+  rentedCommercial?: RentedCommercialProperty[];
+  ownedExportBusinesses?: OwnedExportBusinessRecord[];
+  ownedProperties?: OwnedPropertyRecord[];
+  ownedVehiclesCount: number;
+  hiredFleetCount: number;
+  hasSolar: boolean;
+  isUberRegistered: boolean;
+  onBuyPrivacyUpgrade: (tier: 'VPN' | 'SOCKS5', payFrom: 'WALLET' | 'BANK') => boolean;
+  onExecuteDarkwebKit: (kit: DarkwebMarketKit) => boolean;
+  onLaunderDirtyFunds: (amountNaira: number) => boolean;
+  onOpenPhoneForNaijaVest?: () => void;
+}
+
+type BrowserTab = 'STORE' | 'DARKWEB' | 'COVER';
+
+export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
+  isOpen,
+  onClose,
+  powerSummary,
+  laptopOwned,
+  laptopPrivacyTier,
+  laptopBtcBalance,
+  walletNaira,
+  bankBalanceNaira,
+  efccTraceMeter,
+  dirtyFundsNaira,
+  ownedBusinesses = [],
+  rentedCommercial = [],
+  ownedExportBusinesses = [],
+  ownedProperties = [],
+  ownedVehiclesCount,
+  hiredFleetCount,
+  hasSolar,
+  isUberRegistered,
+  onBuyPrivacyUpgrade,
+  onExecuteDarkwebKit,
+  onLaunderDirtyFunds,
+  onOpenPhoneForNaijaVest,
+}) => {
+  const [browserOpen, setBrowserOpen] = useState<boolean>(true);
+  const [browserTab, setBrowserTab] = useState<BrowserTab>('DARKWEB');
+  const [payFrom, setPayFrom] = useState<'BANK' | 'WALLET'>('BANK');
+  const [feedback, setFeedback] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
+
+  if (!isOpen) return null;
+
+  const powerOnline = powerSummary.effectivePowerOn;
+  const cover = computeLegitCoverSummary({
+    ownedBusinesses,
+    rentedCommercial,
+    ownedExportBusinesses,
+    ownedProperties,
+    ownedVehiclesCount,
+    hiredFleetCount,
+    hasSolar,
+    isUberRegistered,
+  });
+
+  const activePrivacy = LAPTOP_PRIVACY_TIERS[laptopPrivacyTier];
+  const hasDarkwebTunnel = laptopPrivacyTier === 'VPN' || laptopPrivacyTier === 'SOCKS5';
+  const totalNairaAvailable = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+
+  const traceTone =
+    efccTraceMeter >= 75
+      ? 'text-rose-400 border-rose-500/60 bg-rose-950/60'
+      : efccTraceMeter >= 40
+        ? 'text-amber-300 border-amber-500/50 bg-amber-950/45'
+        : 'text-emerald-300 border-emerald-500/40 bg-emerald-950/40';
+
+  return (
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[125] bg-slate-950/88 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 pointer-events-auto"
+    >
+      {/* Matte Laptop Chassis */}
+      <div className="w-full max-w-4xl h-[90dvh] max-h-[760px] bg-slate-900 border-4 border-slate-700 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+        {/* Top OS Bezel / Status Bar */}
+        <div className="h-11 px-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Laptop className="w-4 h-4 text-purple-400 shrink-0" />
+            <span className="text-xs font-mono font-bold text-slate-200 truncate">
+              EkoBook Pro · Indoor Workstation
+            </span>
+            <span
+              className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono tabular-nums ${
+                powerOnline
+                  ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
+                  : 'border-rose-500/50 bg-rose-950/60 text-rose-300'
+              }`}
+            >
+              {powerSummary.powerSourceLabel}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold tabular-nums ${traceTone}`}>
+              EFCC TRACE {efccTraceMeter}%
+            </span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+              aria-label="Close Laptop"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Screen Body */}
+        {!powerOnline ? (
+          <div className="flex-1 bg-slate-950 flex flex-col items-center justify-center p-6 text-center space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-rose-950/70 border border-rose-500/50 flex items-center justify-center">
+              <ZapOff className="w-8 h-8 text-rose-400" />
+            </div>
+            <div className="max-w-md space-y-2">
+              <h3 className="text-lg font-black text-white">No Power — Laptop Cannot Boot</h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                This workstation only runs inside your house while active power is online. Your current Band{' '}
+                <strong className="text-amber-300">{powerSummary.band}</strong> feeder is in blackout and no Solar/Generator is supplying power.
+              </p>
+            </div>
+            <div className="text-[11px] font-mono text-amber-300 bg-slate-900 border border-slate-800 px-4 py-2.5 rounded-xl">
+              Turn ON your Home Generator, buy SolarFirst + Batteries, or wait for NEPA light!
+            </div>
+          </div>
+        ) : !laptopOwned ? (
+          <div className="flex-1 bg-slate-950 flex flex-col items-center justify-center p-6 text-center space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-purple-950/70 border border-purple-500/50 flex items-center justify-center">
+              <Lock className="w-8 h-8 text-purple-300" />
+            </div>
+            <div className="max-w-md space-y-2">
+              <h3 className="text-lg font-black text-white">Laptop Not Connected / Confiscated</h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Visit <strong className="text-purple-300">Tunde &ldquo;Wire&rdquo; Cole</strong> at Club Muilox, Oba&apos;s Lounge, or Maryland Lounge strip to purchase an underground laptop (₦220,000).
+              </p>
+            </div>
+          </div>
+        ) : (
+          /* Desktop Canvas */
+          <div className="flex-1 bg-gradient-to-br from-slate-950 via-[#0f172a] to-slate-900 flex flex-col overflow-hidden">
+            {/* Desktop Workspace Area */}
+            <div className="flex-1 p-2.5 sm:p-4 flex flex-col overflow-hidden">
+              {!browserOpen ? (
+                /* Clean Minimal Desktop: ONLY Browser icon at first (plus unlocked privacy badge) */
+                <div className="flex-1 flex flex-col justify-between p-4">
+                  <div className="flex flex-wrap items-start gap-6">
+                    <button
+                      type="button"
+                      onClick={() => setBrowserOpen(true)}
+                      className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-slate-900/70 hover:bg-slate-800 border border-slate-700/70 w-28 cursor-pointer transition"
+                    >
+                      <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg">
+                        <Globe className="w-7 h-7 text-white" />
+                      </div>
+                      <span className="text-xs font-semibold text-white">EkoBrowse</span>
+                    </button>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 text-[11px] font-mono text-slate-400 flex flex-wrap items-center justify-between gap-2">
+                    <span>Desktop minimal mode · Open EkoBrowse to access Software Store &amp; .onion markets</span>
+                    <span className="text-amber-300 tabular-nums">Wallet: {laptopBtcBalance.toFixed(5)} BTC</span>
+                  </div>
+                </div>
+              ) : (
+                /* EkoBrowse Window */
+                <div className="flex-1 bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+                  {/* Browser Top Bar */}
+                  <div className="px-3 py-2 bg-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <Globe className="w-4 h-4 text-sky-400 shrink-0" />
+                      <div className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-300 truncate">
+                        {browserTab === 'STORE'
+                          ? 'https://software.eko.ng/privacy-tools'
+                          : browserTab === 'COVER'
+                            ? 'https://ledger.eko.local/business-cover'
+                            : 'http://lagos-node-v3.onion/market'}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold flex items-center gap-1 ${
+                          laptopPrivacyTier === 'SOCKS5'
+                            ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300'
+                            : laptopPrivacyTier === 'VPN'
+                              ? 'bg-sky-950/70 border-sky-500/50 text-sky-300'
+                              : 'bg-rose-950/80 border-rose-500 text-rose-300'
+                        }`}
+                      >
+                        <Wifi className="w-3 h-3" />
+                        <span>
+                          {laptopPrivacyTier === 'NONE'
+                            ? 'EXPOSED IP'
+                            : laptopPrivacyTier === 'VPN'
+                              ? 'VPN (-45% TRACE)'
+                              : 'SOCKS5 (-80% TRACE)'}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setBrowserOpen(false)}
+                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-slate-300 cursor-pointer"
+                      >
+                        Minimize
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Browser Navigation Tabs */}
+                  <div className="grid grid-cols-3 bg-slate-950/60 border-b border-slate-800 text-[11px] font-bold shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeedback(null);
+                        setBrowserTab('DARKWEB');
+                      }}
+                      className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
+                        browserTab === 'DARKWEB'
+                          ? 'border-purple-400 text-purple-300 bg-slate-900'
+                          : 'border-transparent text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Bitcoin className="w-3.5 h-3.5 text-amber-300" />
+                      <span>.onion Market</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeedback(null);
+                        setBrowserTab('STORE');
+                      }}
+                      className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
+                        browserTab === 'STORE'
+                          ? 'border-sky-400 text-sky-300 bg-slate-900'
+                          : 'border-transparent text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Store className="w-3.5 h-3.5" />
+                      <span>Software Store</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeedback(null);
+                        setBrowserTab('COVER');
+                      }}
+                      className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
+                        browserTab === 'COVER'
+                          ? 'border-emerald-400 text-emerald-300 bg-slate-900'
+                          : 'border-transparent text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Briefcase className="w-3.5 h-3.5" />
+                      <span>Business Cover</span>
+                    </button>
+                  </div>
+
+                  {/* Browser Content Viewport */}
+                  <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3.5">
+                    {feedback && (
+                      <div
+                        className={`p-3 rounded-xl border text-xs font-medium ${
+                          feedback.kind === 'ok'
+                            ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200'
+                            : 'bg-rose-950/70 border-rose-500/60 text-rose-200'
+                        }`}
+                      >
+                        {feedback.text}
+                      </div>
+                    )}
+
+                    {/* TAB 1: SOFTWARE STORE (VPN & SOCKS5) */}
+                    {browserTab === 'STORE' && (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-xl p-3">
+                          <div>
+                            <div className="text-xs font-bold text-white">Network Privacy Store</div>
+                            <div className="text-[11px] text-slate-400">
+                              Active Layer: <strong className="text-sky-300">{activePrivacy.name}</strong>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 bg-slate-900 p-1 rounded-lg border border-slate-800 text-[10px] font-mono">
+                            <button
+                              type="button"
+                              onClick={() => setPayFrom('BANK')}
+                              className={`px-2 py-1 rounded cursor-pointer tabular-nums ${
+                                payFrom === 'BANK' ? 'bg-sky-500 text-slate-950 font-bold' : 'text-slate-400'
+                              }`}
+                            >
+                              Bank ₦{bankBalanceNaira.toLocaleString()}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPayFrom('WALLET')}
+                              className={`px-2 py-1 rounded cursor-pointer tabular-nums ${
+                                payFrom === 'WALLET' ? 'bg-amber-400 text-slate-950 font-bold' : 'text-slate-400'
+                              }`}
+                            >
+                              Cash ₦{walletNaira.toLocaleString()}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {(['VPN', 'SOCKS5'] as const).map((tierKey) => {
+                            const spec = LAPTOP_PRIVACY_TIERS[tierKey];
+                            const isOwned =
+                              laptopPrivacyTier === tierKey ||
+                              (tierKey === 'VPN' && laptopPrivacyTier === 'SOCKS5');
+                            const isExactActive = laptopPrivacyTier === tierKey;
+                            const canAfford = totalNairaAvailable >= spec.priceNaira;
+
+                            return (
+                              <div
+                                key={tierKey}
+                                className={`p-4 rounded-2xl border space-y-3 ${
+                                  isExactActive
+                                    ? 'bg-emerald-950/35 border-emerald-500/60'
+                                    : 'bg-slate-950 border-slate-800'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <div className="text-sm font-black text-white">{spec.name}</div>
+                                    <div className="text-[11px] font-mono text-emerald-400 font-bold">
+                                      -{spec.traceReductionPercent}% EFCC Digital Trace
+                                    </div>
+                                  </div>
+                                  <span className="text-xs font-mono font-black text-amber-300 tabular-nums">
+                                    ₦{spec.priceNaira.toLocaleString()}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-300 leading-relaxed">{spec.description}</p>
+                                <button
+                                  type="button"
+                                  disabled={isOwned || !canAfford}
+                                  onClick={() => {
+                                    const ok = onBuyPrivacyUpgrade(tierKey, payFrom);
+                                    if (ok) {
+                                      soundEngine.playUpgradeChime();
+                                      setFeedback({
+                                        text: `${spec.name} installed! Dark-web traffic now masked (-${spec.traceReductionPercent}% EFCC trace buildup).`,
+                                        kind: 'ok',
+                                      });
+                                    } else {
+                                      setFeedback({
+                                        text: `Insufficient funds in ${payFrom} — need ₦${spec.priceNaira.toLocaleString()}.`,
+                                        kind: 'err',
+                                      });
+                                    }
+                                  }}
+                                  className={`w-full py-2.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                                    isOwned
+                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-default'
+                                      : canAfford
+                                        ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                                        : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                                  }`}
+                                >
+                                  <ShieldCheck className="w-4 h-4" />
+                                  <span>
+                                    {isExactActive
+                                      ? 'ACTIVE ON WORKSTATION'
+                                      : isOwned
+                                        ? 'SUPERSEDED BY SOCKS5'
+                                        : `INSTALL ${tierKey} · ₦${spec.priceNaira.toLocaleString()}`}
+                                  </span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* TAB 2: DARK WEB MARKETPLACE (.onion BTC-ONLY) */}
+                    {browserTab === 'DARKWEB' && (
+                      <div className="space-y-3">
+                        {!hasDarkwebTunnel ? (
+                          <div className="p-5 rounded-2xl bg-rose-950/75 border-2 border-rose-500 text-center space-y-3">
+                            <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
+                            <div className="text-sm sm:text-base font-black font-mono text-rose-200 tracking-wide">
+                              [EXPOSED IP — EFCC TRACE RISK: 95%]
+                            </div>
+                            <p className="text-xs text-rose-100 max-w-lg mx-auto leading-relaxed">
+                              Your bare EkoBrowse connection is exposing your Lagos residential IP! Attempting .onion dark-web transactions without a{' '}
+                              <strong>Standard VPN (₦180k)</strong> or <strong>Residential SOCKS5 Proxy (₦650k)</strong> alerts EFCC cybercrime monitors instantly.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setBrowserTab('STORE')}
+                              className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer"
+                            >
+                              Open Software Store to Install VPN / SOCKS5
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            {/* BTC-Only Wallet Banner */}
+                            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] font-mono text-rose-300 font-bold">
+                                  NAIRA BANK CARDS BLOCKED — BTC ONLY SETTLEMENT
+                                </div>
+                                <div className="text-xs text-slate-300 tabular-nums">
+                                  Laptop BTC Balance:{' '}
+                                  <strong className="text-amber-300 font-mono">
+                                    {laptopBtcBalance.toFixed(5)} BTC
+                                  </strong>
+                                </div>
+                              </div>
+                              {onOpenPhoneForNaijaVest && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onClose();
+                                    onOpenPhoneForNaijaVest();
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold cursor-pointer"
+                                >
+                                  Buy &amp; Send BTC in NaijaVest ➔
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Darkweb Kits & Jobs Grid */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              {DARKWEB_LAPTOP_KITS.map((kit) => {
+                                const canPayBtc = laptopBtcBalance >= kit.btcCost;
+                                const effectiveTraceAdd = Math.max(
+                                  4,
+                                  Math.round(kit.traceRiskBase * activePrivacy.traceMultiplier)
+                                );
+                                return (
+                                  <div
+                                    key={kit.id}
+                                    className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-3"
+                                  >
+                                    <div className="space-y-1.5">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[10px] font-mono font-bold text-purple-300">
+                                          {kit.badge}
+                                        </span>
+                                        <span className="text-[10px] font-mono text-rose-300 tabular-nums">
+                                          +{effectiveTraceAdd}% EFCC Trace
+                                        </span>
+                                      </div>
+                                      <div className="text-xs sm:text-sm font-black text-white">
+                                        {kit.title}
+                                      </div>
+                                      <p className="text-[11px] text-slate-400 leading-snug">
+                                        {kit.description}
+                                      </p>
+                                    </div>
+
+                                    <div className="space-y-2 pt-2 border-t border-slate-800/80">
+                                      <div className="flex items-center justify-between text-[11px] font-mono">
+                                        <span className="text-amber-300 font-bold tabular-nums">
+                                          Cost: {kit.btcCost.toFixed(4)} BTC
+                                        </span>
+                                        <span className="text-emerald-400 font-bold tabular-nums">
+                                          {kit.nairaPayout > 0
+                                            ? `+₦${kit.nairaPayout.toLocaleString()} Dirty`
+                                            : 'Contraband Vehicle Drop'}
+                                        </span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        disabled={!canPayBtc}
+                                        onClick={() => {
+                                          const ok = onExecuteDarkwebKit(kit);
+                                          if (ok) {
+                                            soundEngine.playCoin();
+                                            setFeedback({
+                                              text:
+                                                kit.nairaPayout > 0
+                                                  ? `Executed "${kit.title}"! +₦${kit.nairaPayout.toLocaleString()} added to Uncleaned Cash (EFCC Trace +${effectiveTraceAdd}%).`
+                                                  : `Executed "${kit.title}"! Hidden stash loaded into your active vehicle compartment.`,
+                                              kind: 'ok',
+                                            });
+                                          } else {
+                                            setFeedback({
+                                              text: `Insufficient Laptop BTC! Need ${kit.btcCost.toFixed(4)} BTC from NaijaVest.`,
+                                              kind: 'err',
+                                            });
+                                          }
+                                        }}
+                                        className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-black text-[11px] cursor-pointer transition tabular-nums"
+                                      >
+                                        {canPayBtc
+                                          ? `PAY ${kit.btcCost.toFixed(4)} BTC & RUN`
+                                          : 'NEED BTC (NAIJA VEST)'}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* TAB 3: BUSINESS COVER & CLEANING LEDGER */}
+                    {browserTab === 'COVER' && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                            <div className="text-[10px] font-mono text-slate-400 uppercase">Uncleaned Funds</div>
+                            <div className="text-base font-black font-mono text-amber-300 tabular-nums">
+                              ₦{dirtyFundsNaira.toLocaleString()}
+                            </div>
+                          </div>
+                          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                            <div className="text-[10px] font-mono text-slate-400 uppercase">Legit Cover Rating</div>
+                            <div className="text-base font-black font-mono text-emerald-400 tabular-nums">
+                              {cover.legitCoverScore}/100 ({cover.sourcesCount} fronts)
+                            </div>
+                          </div>
+                          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                            <div className="text-[10px] font-mono text-slate-400 uppercase">EFCC Trace Meter</div>
+                            <div className="text-base font-black font-mono text-rose-400 tabular-nums">
+                              {efccTraceMeter}% / 100%
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5">
+                          <div className="flex items-start gap-2">
+                            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                            <p className="text-xs text-slate-300 leading-relaxed">
+                              {cover.summaryText} Mixing underground earnings through real Nigerian businesses (Danfo hires, OutDrive, Solar, rareBnB, shops, export ventures) settles funds cleanly into your Bank and drops EFCC heat!
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                            {[100_000, 350_000, dirtyFundsNaira].map((amt, idx) => {
+                              const cleanAmt = idx === 2 ? dirtyFundsNaira : Math.min(dirtyFundsNaira, amt);
+                              const disabled = dirtyFundsNaira <= 0 || cleanAmt <= 0 || cover.sourcesCount === 0;
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  disabled={disabled}
+                                  onClick={() => {
+                                    const ok = onLaunderDirtyFunds(cleanAmt);
+                                    if (ok) {
+                                      soundEngine.playCoin();
+                                      setFeedback({
+                                        text: `Cleaned ₦${cleanAmt.toLocaleString()} through legit business invoices into your Bank Account!`,
+                                        kind: 'ok',
+                                      });
+                                    } else {
+                                      setFeedback({
+                                        text: 'Buy a legit business, Danfo fleet contract, rareBnB unit, or Solar setup to clean funds!',
+                                        kind: 'err',
+                                      });
+                                    }
+                                  }}
+                                  className="py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-xs cursor-pointer tabular-nums"
+                                >
+                                  {idx === 2
+                                    ? `Clean All (₦${dirtyFundsNaira.toLocaleString()})`
+                                    : `Clean ₦${amt.toLocaleString()}`}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom OS Taskbar */}
+            <div className="h-11 px-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBrowserOpen((b) => !b)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                    browserOpen ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40' : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>EkoBrowse</span>
+                </button>
+              </div>
+              <div className="text-[11px] font-mono text-slate-400 tabular-nums">
+                BTC Wallet: {laptopBtcBalance.toFixed(5)} BTC · Uncleaned: ₦{dirtyFundsNaira.toLocaleString()}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

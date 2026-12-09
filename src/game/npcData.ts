@@ -1554,5 +1554,32 @@ export const NAMED_MAP_NPCS: NamedMapNpc[] = [
       destZ: 5270,
     },
   },
+  {
+    id: 'npc-tunde-wire-cole',
+    name: 'Tunde "Wire" Cole',
+    role: 'HK / Wire · Underground Tech Broker',
+    district: 'Maryland Lounge / Ikeja Strip',
+    avatar: '🕶️',
+    x: -18.5,
+    z: 1645,
+    phone: '0811-HK-WIRE',
+    greeting: 'My guy, you don upgrade small! Want to stay 100% clean or connect your apartment to the real underground tech?',
+    bio: 'Flashy Lekki & Maryland lounge regular. Unlocks the indoor Laptop OS & Dark Web proxy ecosystem — optional for clean hustlers.',
+    topColor: '#18181b',
+    accentColor: '#a855f7',
+    task: {
+      id: 'task-wire-escort',
+      title: 'Drop Encrypted Router Box at Lekki Phase 1 Gate',
+      description: 'Optional side run for Wire from Maryland Lounge out to Lekki Admiralty Gate.',
+      type: 'ESCORT_VISIT',
+      rewardNaira: 35000,
+      rewardCred: 25,
+      rapportGain: 30,
+      destName: 'Lekki Phase 1 / Admiralty Gate',
+      destX: 88,
+      destZ: 7490,
+    },
+  },
 ];
+
 

@@ -27,7 +27,19 @@ import {
   OwnedPropertyRecord,
   ApartmentUnitType,
   HouseTierId,
+  WireIntroStatus,
+  LaptopPrivacyTier,
+  NaijaVestPortfolio,
+  MarketAssetId,
+  StockSymbol,
+  CryptoSymbol,
 } from '../types/game';
+import {
+  NAIJAVEST_STOCKS,
+  NAIJAVEST_CRYPTO,
+  ALL_MARKET_ASSETS,
+  createDefaultNaijaVestPortfolio,
+} from '../game/naijaVestAndUnderground';
 import { formatGameDate } from '../hooks/useGameSave';
 import {
   BUS_PRESETS,
@@ -136,6 +148,9 @@ import {
   Gauge,
   Activity,
   Thermometer,
+  TrendingUp,
+  TrendingDown,
+  Bitcoin,
 } from 'lucide-react';
 
 interface DanfoLoanPhoneState {
@@ -272,6 +287,16 @@ interface PhoneModalProps {
   }) => boolean;
   onToggleRareBnbListing?: (propertyId: string) => void;
   onMoveIntoProperty?: (propertyId: string) => void;
+  naijaVest?: NaijaVestPortfolio;
+  wireStatus?: WireIntroStatus;
+  laptopOwned?: boolean;
+  laptopPrivacyTier?: LaptopPrivacyTier;
+  laptopBtcBalance?: number;
+  efccTraceMeter?: number;
+  efccFrozenNaira?: number;
+  onTradeNaijaVestAsset?: (assetId: MarketAssetId, side: 'BUY' | 'SELL', nairaOrFraction: number) => boolean;
+  onRefreshNaijaVestMarket?: () => void;
+  onTransferBtcToLaptop?: (btcAmount: number) => boolean;
 }
 
 type PhoneApp = 
@@ -292,6 +317,7 @@ type PhoneApp =
   | 'CAR_IMPORT'
   | 'SHORT_LET'
   | 'RARE_BNB'
+  | 'NAIJA_VEST'
   | 'STREET_PLUG'
   | 'DARKWEB'
   | 'FLEET_HIRE'
@@ -397,6 +423,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onBuyOrRentProperty,
   onToggleRareBnbListing,
   onMoveIntoProperty,
+  naijaVest,
+  wireStatus = 'UNMET',
+  laptopOwned = false,
+  laptopPrivacyTier = 'NONE',
+  laptopBtcBalance = 0,
+  efccTraceMeter = 0,
+  efccFrozenNaira = 0,
+  onTradeNaijaVestAsset,
+  onRefreshNaijaVestMarket,
+  onTransferBtcToLaptop,
 }) => {
   const storePlayerX = useDanfoStore((s) => s.playerX);
   const storePlayerZ = useDanfoStore((s) => s.playerZ);
@@ -427,6 +463,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [rareBnbTab, setRareBnbTab] = useState<'MY_UNITS' | 'MARKET'>('MY_UNITS');
   const [rareBnb2004Unit, setRareBnb2004Unit] = useState<ApartmentUnitType>(apartmentUnitType || '1BED');
   const [rareBnbPayFrom, setRareBnbPayFrom] = useState<'WALLET' | 'BANK'>('BANK');
+  const [naijaVestTab, setNaijaVestTab] = useState<'STOCKS' | 'CRYPTO' | 'PORTFOLIO'>('STOCKS');
+  const [btcTransferAmount, setBtcTransferAmount] = useState<string>('0.001');
   const activePowerBand: PowerBandId = powerBand || gameState.powerBand || 'C';
   const activeSolarPkgId: string | null = solarPackageId !== undefined ? solarPackageId : (gameState.solarPackageId ?? null);
   const activePortableSolarGen = Boolean(hasPortableSolarGen ?? gameState.hasPortableSolarGen);
@@ -1048,6 +1086,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </span>
                   )}
                   <span className="text-[11px] font-semibold text-rose-200 truncate max-w-[76px]">rareBnB</span>
+                </button>
+
+                {/* 12C. NaijaVest (NGX Stocks & Crypto Exchange — Open to All Players) */}
+                <button
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setActiveApp('NAIJA_VEST');
+                  }}
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-slate-900 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+                    <TrendingUp className="w-7 h-7 text-amber-300" />
+                  </div>
+                  <span className="text-[11px] font-semibold text-emerald-200 truncate max-w-[76px]">NaijaVest</span>
                 </button>
 
                 {/* 13. EkoDarkNet (Unlocked only via Muilox Bartender after Supplier Trust) */}
@@ -6105,6 +6157,405 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         );
                       })}
                     </>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ======================================================== */}
+          {/* APP: NAIJAVEST (NGX STOCKS & CRYPTO EXCHANGE)            */}
+          {/* ======================================================== */}
+          {activeApp === 'NAIJA_VEST' && (() => {
+            const nv = naijaVest || createDefaultNaijaVestPortfolio();
+            const prices = nv.marketPricesNaira;
+            const prevPrices = nv.prevMarketPricesNaira || prices;
+            const bankCash = gameState.bankBalanceNaira ?? 0;
+
+            let stockValue = 0;
+            NAIJAVEST_STOCKS.forEach((s) => {
+              const qty = nv.stockHoldings[s.id as StockSymbol] || 0;
+              stockValue += qty * (prices[s.id] || s.basePriceNaira);
+            });
+            let cryptoValue = 0;
+            NAIJAVEST_CRYPTO.forEach((c) => {
+              const qty = nv.cryptoHoldings[c.id as CryptoSymbol] || 0;
+              cryptoValue += qty * (prices[c.id] || c.basePriceNaira);
+            });
+            const totalPortfolioValue = Math.round(stockValue + cryptoValue);
+            const btcHold = nv.cryptoHoldings.BTC || 0;
+            const btcPrice = prices.BTC || 142_000_000;
+
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-emerald-950/90 via-stone-900 to-stone-950">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer shrink-0">
+                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    </button>
+                    <div className="min-w-0">
+                      <h2 className="font-black text-sm text-emerald-300 tracking-tight truncate">
+                        NaijaVest Exchange
+                      </h2>
+                      <div className="text-[9px] font-mono text-stone-400 truncate">
+                        NGX Equities · Crypto Spot · Instant Bank Settlement
+                      </div>
+                    </div>
+                  </div>
+                  {onRefreshNaijaVestMarket && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playCoin();
+                        onRefreshNaijaVestMarket();
+                      }}
+                      className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      title="Sync prices with live TundeHeadbutt market news"
+                    >
+                      <RotateCw className="w-3 h-3" />
+                      <span>Tick</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Live Summary Header */}
+                <div className="p-3 bg-stone-900 border-b border-stone-800 space-y-2 shrink-0">
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2.5 rounded-xl bg-stone-950 border border-stone-800">
+                      <div className="text-[9px] font-mono text-stone-400 uppercase">Portfolio Value</div>
+                      <div className="text-sm font-black font-mono text-emerald-400 tabular-nums">
+                        ₦{totalPortfolioValue.toLocaleString()}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-stone-950 border border-stone-800">
+                      <div className="text-[9px] font-mono text-stone-400 uppercase">Bank Buying Power</div>
+                      <div className="text-sm font-black font-mono text-sky-400 tabular-nums">
+                        ₦{bankCash.toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="px-2.5 py-1.5 rounded-xl bg-amber-950/35 border border-amber-500/30 text-[10px] text-amber-200 leading-snug">
+                    <span className="font-black text-amber-300">NEWS WIRE: </span>
+                    {nv.lastMarketHeadlineDriver || 'TundeHeadbutt headlines move NGX & crypto prices daily.'}
+                  </div>
+                  {efccFrozenNaira > 0 && (
+                    <div className="px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-500/50 text-[10px] font-mono text-rose-200">
+                      EFCC Lien Active: ₦{efccFrozenNaira.toLocaleString()} flagged/frozen in audit review.
+                    </div>
+                  )}
+                </div>
+
+                {/* Tabs */}
+                <div className="grid grid-cols-3 gap-1 p-1.5 bg-stone-900 border-b border-stone-800 text-[10px] font-black shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setNaijaVestTab('STOCKS')}
+                    className={`py-1.5 rounded-lg cursor-pointer ${
+                      naijaVestTab === 'STOCKS' ? 'bg-emerald-400 text-stone-950' : 'text-stone-400'
+                    }`}
+                  >
+                    NGX Stocks (5)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNaijaVestTab('CRYPTO')}
+                    className={`py-1.5 rounded-lg cursor-pointer ${
+                      naijaVestTab === 'CRYPTO' ? 'bg-amber-400 text-stone-950' : 'text-stone-400'
+                    }`}
+                  >
+                    Crypto (3)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNaijaVestTab('PORTFOLIO')}
+                    className={`py-1.5 rounded-lg cursor-pointer ${
+                      naijaVestTab === 'PORTFOLIO' ? 'bg-sky-400 text-stone-950' : 'text-stone-400'
+                    }`}
+                  >
+                    Holdings &amp; BTC
+                  </button>
+                </div>
+
+                {/* Body */}
+                <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                  {naijaVestTab === 'STOCKS' && NAIJAVEST_STOCKS.map((stock) => {
+                    const price = prices[stock.id] || stock.basePriceNaira;
+                    const prev = prevPrices[stock.id] || price;
+                    const pct = prev > 0 ? ((price - prev) / prev) * 100 : 0;
+                    const sharesHeld = nv.stockHoldings[stock.id as StockSymbol] || 0;
+                    const avgCost = nv.stockAvgCostNaira[stock.id as StockSymbol] || price;
+                    const unrealized = sharesHeld > 0 ? Math.round((price - avgCost) * sharesHeld) : 0;
+
+                    return (
+                      <div key={stock.id} className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span>{stock.icon}</span>
+                              <span className="text-xs font-black text-white truncate">{stock.name}</span>
+                              <span className="text-[9px] font-mono text-stone-400">{stock.ticker}</span>
+                            </div>
+                            <div className="text-[10px] text-stone-400 mt-0.5">{stock.description}</div>
+                          </div>
+                          <div className="text-right shrink-0 font-mono">
+                            <div className="text-xs font-black text-white tabular-nums">
+                              ₦{price.toLocaleString()}
+                            </div>
+                            <div className={`text-[10px] font-bold flex items-center justify-end gap-0.5 tabular-nums ${pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              {pct >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                              <span>{pct >= 0 ? '+' : ''}{pct.toFixed(1)}%</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[10px] font-mono bg-stone-950 px-2.5 py-1.5 rounded-xl border border-stone-800/80">
+                          <span className="text-stone-300 tabular-nums">
+                            Owned: <strong className="text-white">{sharesHeld.toLocaleString()} sh</strong>
+                          </span>
+                          <span className={`tabular-nums font-bold ${unrealized >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {sharesHeld > 0 ? `${unrealized >= 0 ? '+' : '-'}₦${Math.abs(unrealized).toLocaleString()} P&L` : stock.sector}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {[25_000, 100_000].map((amt) => (
+                            <button
+                              key={amt}
+                              type="button"
+                              disabled={!onTradeNaijaVestAsset || bankCash < amt}
+                              onClick={() => {
+                                if (onTradeNaijaVestAsset?.(stock.id, 'BUY', amt)) {
+                                  soundEngine.playCoin();
+                                }
+                              }}
+                              className="py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-40 border border-emerald-400/40 text-emerald-200 font-mono font-bold text-[10px] cursor-pointer tabular-nums"
+                            >
+                              +₦{(amt / 1000).toFixed(0)}k
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            disabled={!onTradeNaijaVestAsset || sharesHeld <= 0}
+                            onClick={() => {
+                              if (onTradeNaijaVestAsset?.(stock.id, 'SELL', 0.5)) {
+                                soundEngine.playCoin();
+                              }
+                            }}
+                            className="py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 disabled:opacity-35 border border-rose-400/40 text-rose-200 font-mono font-bold text-[10px] cursor-pointer"
+                          >
+                            Sell 50%
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!onTradeNaijaVestAsset || sharesHeld <= 0}
+                            onClick={() => {
+                              if (onTradeNaijaVestAsset?.(stock.id, 'SELL', 1)) {
+                                soundEngine.playCoin();
+                              }
+                            }}
+                            className="py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 disabled:opacity-35 border border-rose-400/50 text-white font-mono font-bold text-[10px] cursor-pointer"
+                          >
+                            Sell All
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {naijaVestTab === 'CRYPTO' && (
+                    <>
+                      {NAIJAVEST_CRYPTO.map((coin) => {
+                        const price = prices[coin.id] || coin.basePriceNaira;
+                        const prev = prevPrices[coin.id] || price;
+                        const pct = prev > 0 ? ((price - prev) / prev) * 100 : 0;
+                        const held = nv.cryptoHoldings[coin.id as CryptoSymbol] || 0;
+                        const nairaEq = Math.round(held * price);
+
+                        return (
+                          <div key={coin.id} className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-mono font-black text-amber-300">{coin.icon}</span>
+                                  <span className="text-xs font-black text-white truncate">{coin.name}</span>
+                                  <span className="text-[9px] font-mono text-stone-400">{coin.ticker}</span>
+                                </div>
+                                <div className="text-[10px] text-stone-400 mt-0.5">{coin.description}</div>
+                              </div>
+                              <div className="text-right shrink-0 font-mono">
+                                <div className="text-xs font-black text-white tabular-nums">
+                                  ₦{price.toLocaleString()}
+                                </div>
+                                <div className={`text-[10px] font-bold tabular-nums ${pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                  {pct >= 0 ? '+' : ''}{pct.toFixed(1)}%
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between text-[10px] font-mono bg-stone-950 px-2.5 py-1.5 rounded-xl border border-stone-800">
+                              <span className="text-amber-300 tabular-nums">
+                                Spot: <strong>{held.toFixed(coin.id === 'USDT' ? 2 : 5)} {coin.ticker}</strong>
+                              </span>
+                              <span className="text-stone-300 tabular-nums">
+                                ≈ ₦{nairaEq.toLocaleString()}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {[50_000, 200_000].map((amt) => (
+                                <button
+                                  key={amt}
+                                  type="button"
+                                  disabled={!onTradeNaijaVestAsset || bankCash < amt}
+                                  onClick={() => {
+                                    if (onTradeNaijaVestAsset?.(coin.id, 'BUY', amt)) {
+                                      soundEngine.playCoin();
+                                    }
+                                  }}
+                                  className="py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 disabled:opacity-40 border border-amber-400/40 text-amber-200 font-mono font-bold text-[10px] cursor-pointer tabular-nums"
+                                >
+                                  +₦{(amt / 1000).toFixed(0)}k
+                                </button>
+                              ))}
+                              <button
+                                type="button"
+                                disabled={!onTradeNaijaVestAsset || held <= 0}
+                                onClick={() => {
+                                  if (onTradeNaijaVestAsset?.(coin.id, 'SELL', 0.5)) {
+                                    soundEngine.playCoin();
+                                  }
+                                }}
+                                className="py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 disabled:opacity-35 border border-rose-400/40 text-rose-200 font-mono font-bold text-[10px] cursor-pointer"
+                              >
+                                Sell 50%
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!onTradeNaijaVestAsset || held <= 0}
+                                onClick={() => {
+                                  if (onTradeNaijaVestAsset?.(coin.id, 'SELL', 1)) {
+                                    soundEngine.playCoin();
+                                  }
+                                }}
+                                className="py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 disabled:opacity-35 border border-rose-400/50 text-white font-mono font-bold text-[10px] cursor-pointer"
+                              >
+                                Sell All
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
+
+                  {naijaVestTab === 'PORTFOLIO' && (
+                    <div className="space-y-3">
+                      <div className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
+                        <div className="text-xs font-black text-white">Your Asset Positions</div>
+                        {ALL_MARKET_ASSETS.every((a) => {
+                          const qty =
+                            a.kind === 'STOCK'
+                              ? nv.stockHoldings[a.id as StockSymbol] || 0
+                              : nv.cryptoHoldings[a.id as CryptoSymbol] || 0;
+                          return qty <= 0;
+                        }) ? (
+                          <div className="text-[11px] text-stone-400">
+                            No stocks or coins held yet. Buy NGX shares or crypto using your Bank balance!
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-stone-800">
+                            {ALL_MARKET_ASSETS.map((a) => {
+                              const qty =
+                                a.kind === 'STOCK'
+                                  ? nv.stockHoldings[a.id as StockSymbol] || 0
+                                  : nv.cryptoHoldings[a.id as CryptoSymbol] || 0;
+                              if (qty <= 0) return null;
+                              const price = prices[a.id] || a.basePriceNaira;
+                              const val = Math.round(qty * price);
+                              return (
+                                <div key={a.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                                  <div>
+                                    <div className="text-white font-bold">{a.icon} {a.name}</div>
+                                    <div className="text-[10px] text-stone-400 tabular-nums">
+                                      {a.kind === 'STOCK' ? `${qty} shares` : `${qty.toFixed(5)} ${a.ticker}`}
+                                    </div>
+                                  </div>
+                                  <div className="text-right font-bold text-emerald-400 tabular-nums">
+                                    ₦{val.toLocaleString()}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* BTC Bridge to Indoor Laptop Darkweb Wallet */}
+                      <div className="p-3 rounded-2xl bg-stone-900 border border-purple-500/45 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-black text-purple-300">
+                            <Bitcoin className="w-4 h-4 text-amber-300" />
+                            <span>Send BTC to Laptop Wallet</span>
+                          </div>
+                          <span className="text-[10px] font-mono text-amber-300 tabular-nums">
+                            Laptop: {laptopBtcBalance.toFixed(5)} BTC
+                          </span>
+                        </div>
+                        {wireStatus === 'ACCEPTED' || laptopOwned ? (
+                          <>
+                            <p className="text-[10.5px] text-stone-300 leading-snug">
+                              Naira cards are blocked on dark-web stores. Transfer BTC from NaijaVest to your indoor Laptop Wallet (Spot BTC: <strong className="text-white">{btcHold.toFixed(5)}</strong> ≈ ₦{Math.round(btcHold * btcPrice).toLocaleString()}).
+                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                step="0.0005"
+                                min="0.0001"
+                                value={btcTransferAmount}
+                                onChange={(e) => setBtcTransferAmount(e.target.value)}
+                                className="flex-1 bg-stone-950 border border-stone-700 rounded-xl px-2.5 py-2 text-xs font-mono text-white tabular-nums outline-none focus:border-purple-400"
+                              />
+                              <button
+                                type="button"
+                                disabled={!onTransferBtcToLaptop || btcHold < 0.0001}
+                                onClick={() => {
+                                  const amt = Number(btcTransferAmount);
+                                  if (Number.isFinite(amt) && amt > 0 && onTransferBtcToLaptop?.(amt)) {
+                                    soundEngine.playUpgradeChime();
+                                  }
+                                }}
+                                className="px-3 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] cursor-pointer shrink-0"
+                              >
+                                Send BTC
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {[0.001, 0.0025, 0.005].map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  disabled={btcHold < preset || !onTransferBtcToLaptop}
+                                  onClick={() => {
+                                    if (onTransferBtcToLaptop?.(preset)) soundEngine.playUpgradeChime();
+                                  }}
+                                  className="py-1.5 rounded-lg bg-stone-950 hover:bg-stone-800 disabled:opacity-35 border border-purple-400/30 text-[10px] font-mono text-purple-200 cursor-pointer tabular-nums"
+                                >
+                                  Send {preset}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="text-[10px] font-mono text-stone-400 flex justify-between">
+                              <span>Privacy: {laptopPrivacyTier}</span>
+                              <span>EFCC Trace: {efccTraceMeter}%</span>
+                            </div>
+                          </>
+                        ) : (
+                          <p className="text-[10.5px] text-stone-400 leading-snug">
+                            Clean path active. Dark-web BTC bridging unlocks only if you accept Tunde &ldquo;Wire&rdquo; Cole&apos;s optional underground tech pitch at a Lounge.
+                          </p>
+                        )}
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>

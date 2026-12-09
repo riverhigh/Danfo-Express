@@ -42,7 +42,13 @@ import {
   ApartmentUnitType,
   OwnedPropertyRecord,
   HouseTierId,
+  WireIntroStatus,
+  NdleaCheckpointEvent,
 } from '../types/game';
+import {
+  checkNdleaCorridorZone,
+  WIRE_NPC_INFO,
+} from '../game/naijaVestAndUnderground';
 import { LagosGarageSpec } from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
@@ -73,6 +79,7 @@ import { CivilRegistryModal } from './CivilRegistryModal';
 import { ApapaPortModal } from './ApapaPortModal';
 import { NachoExportModal } from './NachoExportModal';
 import { HotelShortLet2D } from './HotelShortLet2D';
+import { NdleaCheckpointModal } from './NdleaCheckpointModal';
 import { MultiplayerLiveHud } from './MultiplayerLiveHud';
 import { CoopRaceHud } from './CoopRaceHud';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
@@ -429,6 +436,18 @@ interface ThreeDrivingSimulatorProps {
   ) => boolean;
   onBuyPortableSolarGen?: () => boolean;
   onChargeEvWithSolar?: (nextFuelPct: number) => void;
+  wireStatus?: WireIntroStatus;
+  laptopOwned?: boolean;
+  onAcceptWire?: () => void;
+  onDeclineWire?: () => void;
+  onBuyLaptop?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  onNdleaOutcome?: (outcome: {
+    action: 'SEARCH' | 'SETTLE' | 'FLEE';
+    caught: boolean;
+    corridorName: string;
+    contrabandCount: number;
+    fineNaira: number;
+  }) => void;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -549,6 +568,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onRetrieveHomeSlotVehicle,
   onBuyPortableSolarGen,
   onChargeEvWithSolar,
+  wireStatus = 'UNMET',
+  laptopOwned = false,
+  onAcceptWire,
+  onDeclineWire,
+  onBuyLaptop,
+  onNdleaOutcome,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -863,6 +888,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   } | null>(null);
   const activeCheckpointBribeRef = useRef<boolean>(false);
   const triggeredCheckpointsRef = useRef<Set<string>>(new Set());
+  const [activeNdleaEvent, setActiveNdleaEvent] = useState<NdleaCheckpointEvent | null>(null);
+  const activeNdleaEventRef = useRef<boolean>(false);
+  const ndleaCooldownUntilRef = useRef<number>(0);
   const [activeNurtwEncounter, setActiveNurtwEncounter] = useState<{
     stopName: string;
     stopZ: number;
@@ -1523,6 +1551,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       activeNpc ||
       activeNamedNpc ||
       activeCheckpointBribe ||
+      activeNdleaEvent ||
       activeMarketVendor ||
       activeBlackMarketVendor ||
       towOverlayText
@@ -5016,7 +5045,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           : 1.0;
       const fuelConsumeMult = (lPer100 / 11) * acFuelMult;
 
-      if (!inp.isEngineRunning || sim.fuel <= 0 || sim.health <= 0 || engineKnockedNow || sim.isSteppedDown || impoundFineDueRef.current > 0 || activeCheckpointBribeRef.current || activeNurtwEncounterRef.current) {
+      if (!inp.isEngineRunning || sim.fuel <= 0 || sim.health <= 0 || engineKnockedNow || sim.isSteppedDown || impoundFineDueRef.current > 0 || activeCheckpointBribeRef.current || activeNdleaEventRef.current || activeNurtwEncounterRef.current) {
         // STRICT ENGINE-OFF / ZERO-FUEL / DEAD-ENGINE / KNOCKED-ENGINE / CHECKPOINT / STEPPED-DOWN LOCKOUT
         if (engineKnockedNow && inp.isEngineRunning) {
           inp.isEngineRunning = false;
@@ -7418,6 +7447,53 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             },
             75000
           );
+        }
+      }
+
+      // 5C-3. NDLEA Highway Stop-and-Search Checkpoints (ONLY stops players carrying contraband)
+      if (
+        !sim.isSteppedDown &&
+        !isStoryDriveActive &&
+        !activeCheckpointBribeRef.current &&
+        !activeNdleaEventRef.current &&
+        !activeNurtwEncounterRef.current &&
+        Date.now() > ndleaCooldownUntilRef.current &&
+        sim.speed > 5
+      ) {
+        const activeBusStash = vehicleHiddenStorageRef.current?.[currentGameState.bus.id] || {};
+        const carriedContrabandCount =
+          Object.values(drugInventoryRef.current || {}).reduce((s, n) => s + (n || 0), 0) +
+          Object.values(activeBusStash).reduce((s, n) => s + (n || 0), 0);
+        if (carriedContrabandCount > 0) {
+          const corridorHit = checkNdleaCorridorZone(sim.laneOffset, sim.distanceTraveled);
+          if (corridorHit) {
+            ndleaCooldownUntilRef.current = Date.now() + 75000;
+            const curHeat = streetHeatRef.current || 0;
+            const stopRollChance = Math.min(0.9, 0.55 + curHeat / 200);
+            if (Math.random() < stopRollChance) {
+              const bribeQuote = Math.max(
+                45000,
+                45000 + carriedContrabandCount * 15000 + curHeat * 500
+              );
+              sim.speed = 0;
+              inputsRef.current.gas = false;
+              inputsRef.current.brake = false;
+              setIsGasPressed(false);
+              setIsBrakePressed(false);
+              activeNdleaEventRef.current = true;
+              setActiveNdleaEvent({
+                id: `ndlea-${corridorHit.replace(/[^a-zA-Z0-9]/g, '')}-${Date.now()}`,
+                corridorName: corridorHit,
+                contrabandCount: carriedContrabandCount,
+                vehicleName: currentGameState.bus.name,
+                bribeQuoteNaira: bribeQuote,
+              });
+              soundEngine.playSiren(false);
+              addFeedMessageRef.current(
+                `🚨 NDLEA CHECKPOINT (${corridorHit}): Tactical squad waved down your ${currentGameState.bus.name} for Stop-and-Search!`
+              );
+            }
+          }
         }
       }
 
@@ -12406,6 +12482,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onChooseLawAbiding={onChooseLawAbiding}
           onAskBartenderForSupplier={onAskBartenderForSupplier}
           onDownloadDarkweb={onDownloadDarkweb}
+          wireStatus={wireStatus}
+          laptopOwned={laptopOwned}
+          bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+          homeTierIndex={homeTierIndex}
+          onAcceptWire={onAcceptWire}
+          onDeclineWire={onDeclineWire}
+          onBuyLaptop={onBuyLaptop}
         />
       </ErrorBoundary>
 
@@ -12939,6 +13022,97 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 text-xs text-stone-200 italic leading-relaxed">
                     &ldquo;{activeNamedNpc.greeting}&rdquo;
                   </div>
+
+                  {/* Tunde "Wire" Cole Optional Clean-vs-Underground Pitch */}
+                  {activeNamedNpc.id === WIRE_NPC_INFO.id && (
+                    <div className="bg-stone-950 border border-purple-500/60 rounded-2xl p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-mono font-black uppercase text-purple-300">
+                          OPTIONAL PATH · CLEAN VS. UNDERGROUND
+                        </span>
+                        <span className="text-[10px] font-mono text-stone-400">100% Optional</span>
+                      </div>
+                      {(homeTierIndex ?? 0) < 1 &&
+                      gameState.walletNaira + (gameState.bankBalanceNaira ?? 0) < 50000 ? (
+                        <p className="text-xs text-stone-300 leading-relaxed">
+                          &ldquo;Get at least a basic apartment or ₦50,000 bank cash first, then check me at any Lounge or right here if you want laptop setups.&rdquo;
+                        </p>
+                      ) : wireStatus === 'UNMET' ? (
+                        <>
+                          <p className="text-xs text-stone-200 leading-relaxed">
+                            &ldquo;You sabi drive, boss, but real boys run laptops indoor. Accept my tech link or stay 100% legit — your choice, zero pressure.&rdquo;
+                          </p>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onAcceptWire?.();
+                                soundEngine.playUpgradeChime();
+                              }}
+                              className="py-2 px-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-black text-[11px] cursor-pointer"
+                            >
+                              💻 Accept Laptop Link
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeclineWire?.();
+                                soundEngine.playCoin();
+                              }}
+                              className="py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] cursor-pointer"
+                            >
+                              🛡️ I dey do my legit hustle
+                            </button>
+                          </div>
+                        </>
+                      ) : wireStatus === 'DECLINED' ? (
+                        <div className="space-y-2">
+                          <div className="text-xs text-emerald-300 font-bold">
+                            ✅ Clean Hustle Respected — Zero EFCC / Underground Exposure
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onAcceptWire?.()}
+                            className="w-full py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-[11px] font-mono cursor-pointer"
+                          >
+                            Change mind &amp; link up with Wire
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {laptopOwned ? (
+                            <div className="text-xs text-purple-200 font-bold">
+                              💻 Workstation Delivered! Open Laptop OS inside your apartment (needs NEPA / Gen / Solar power).
+                            </div>
+                          ) : (
+                            <div className="flex flex-col gap-1.5">
+                              <div className="text-xs text-stone-200">
+                                Buy Home Workstation Laptop (<strong className="text-amber-300">₦{WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()}</strong>)
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  disabled={gameState.walletNaira < WIRE_NPC_INFO.laptopPriceNaira}
+                                  onClick={() => onBuyLaptop?.('WALLET')}
+                                  className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[11px] cursor-pointer"
+                                >
+                                  Pay Wallet
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={(gameState.bankBalanceNaira ?? 0) < WIRE_NPC_INFO.laptopPriceNaira}
+                                  onClick={() => onBuyLaptop?.('BANK')}
+                                  className="py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] cursor-pointer"
+                                >
+                                  Pay Bank
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Rapport Meter */}
                   <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 space-y-2">
@@ -13657,6 +13831,86 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           </div>
         </div>
       )}
+
+      {/* 🚨 NDLEA CONTRABAND HIGHWAY STOP-AND-SEARCH MODAL */}
+      <NdleaCheckpointModal
+        event={activeNdleaEvent}
+        walletNaira={gameState.walletNaira}
+        bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+        onResolve={(action) => {
+          if (!activeNdleaEvent) return;
+          const ev = activeNdleaEvent;
+          activeNdleaEventRef.current = false;
+          setActiveNdleaEvent(null);
+
+          if (action === 'FLEE') {
+            simRef.current.speed = 65;
+            soundEngine.startChaseSiren();
+            window.setTimeout(() => soundEngine.stopChaseSiren(), 4500);
+            onNdleaOutcome?.({
+              action: 'FLEE',
+              caught: false,
+              corridorName: ev.corridorName,
+              contrabandCount: ev.contrabandCount,
+              fineNaira: 0,
+            });
+            return;
+          }
+
+          if (action === 'SETTLE') {
+            const snap = gameStateRef.current;
+            const bankBal = snap.bankBalanceNaira ?? 0;
+            const cost = ev.bribeQuoteNaira;
+            if (snap.walletNaira + bankBal >= cost) {
+              const fromW = Math.min(snap.walletNaira, cost);
+              const fromB = cost - fromW;
+              const nextW = snap.walletNaira - fromW;
+              const nextB = bankBal - fromB;
+              bribesSettledRef.current += cost;
+              gameStateRef.current = { ...snap, walletNaira: nextW, bankBalanceNaira: nextB };
+              onUpdateSave?.({ walletNaira: nextW, bankBalanceNaira: nextB });
+              setGameState((prev) => ({
+                ...prev,
+                walletNaira: nextW,
+                bankBalanceNaira: nextB,
+              }));
+              appendFinanceLog({
+                title: `NDLEA Corridor Attempt (${ev.corridorName})`,
+                amount: cost,
+                kind: 'DEBIT',
+                category: 'FINE',
+              });
+              const slippedPast = Math.random() < 0.35;
+              if (slippedPast) {
+                soundEngine.playCoin();
+                triggerCashToast(-cost, `-₦${cost.toLocaleString()} Corridor Cleared`);
+                onNdleaOutcome?.({
+                  action: 'SETTLE',
+                  caught: false,
+                  corridorName: ev.corridorName,
+                  contrabandCount: ev.contrabandCount,
+                  fineNaira: cost,
+                });
+                return;
+              }
+            }
+          }
+
+          // Caught (SEARCH or failed SETTLE)
+          const bailDue = Math.min(180_000, 50_000 + ev.contrabandCount * 15_000);
+          impoundFineDueRef.current = bailDue;
+          setImpoundFineDue(bailDue);
+          setImpoundReason(`NDLEA CONTRABAND IMPOUND (${ev.corridorName.toUpperCase()})`);
+          soundEngine.playSiren(false);
+          onNdleaOutcome?.({
+            action,
+            caught: true,
+            corridorName: ev.corridorName,
+            contrabandCount: ev.contrabandCount,
+            fineNaira: bailDue,
+          });
+        }}
+      />
 
       {/* 🟩 NURTW AGBERO ENFORCER ROADSIDE ENCOUNTER MODAL */}
       {activeNurtwEncounter && (

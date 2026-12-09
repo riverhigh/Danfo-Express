@@ -990,3 +990,48 @@ export interface CabinEvent {
   resolved: boolean;
   failed: boolean;
 }
+
+export type WireIntroStatus = 'UNMET' | 'DECLINED' | 'ACCEPTED';
+
+export type LaptopPrivacyTier = 'NONE' | 'VPN' | 'SOCKS5';
+
+export type StockSymbol =
+  | 'BANGOTE_CEMENT'
+  | 'BANGOTE_REFINERY'
+  | 'LAGOONA_AIR'
+  | 'PURPLE_MALLS'
+  | 'MTN_NAIJA';
+
+export type CryptoSymbol = 'BTC' | 'ETH' | 'USDT';
+
+export type MarketAssetId = StockSymbol | CryptoSymbol;
+
+export interface NaijaVestPortfolio {
+  stockHoldings: Partial<Record<StockSymbol, number>>;
+  stockAvgCostNaira: Partial<Record<StockSymbol, number>>;
+  cryptoHoldings: Partial<Record<CryptoSymbol, number>>;
+  cryptoAvgCostNaira: Partial<Record<CryptoSymbol, number>>;
+  marketPricesNaira: Record<MarketAssetId, number>;
+  prevMarketPricesNaira: Record<MarketAssetId, number>;
+  lastMarketHeadlineDriver?: string;
+  lastMarketDay?: number;
+}
+
+export interface EfccRaidRecord {
+  id: string;
+  dayNumber: number;
+  laptopSeized: boolean;
+  dirtySeizedNaira: number;
+  bankFrozenNaira: number;
+  bailFineNaira: number;
+  reason: string;
+}
+
+export interface NdleaCheckpointEvent {
+  id: string;
+  corridorName: 'Third Mainland Bridge' | 'Lekki–Epe Expressway' | 'MMIA Airport Road';
+  contrabandCount: number;
+  bribeQuoteNaira: number;
+  vehicleName: string;
+}
+

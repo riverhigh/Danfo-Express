@@ -29,8 +29,13 @@ import {
   SolarBatteryChemistry,
   ApartmentUnitType,
   OwnedPropertyRecord,
+  WireIntroStatus,
+  LaptopPrivacyTier,
+  NaijaVestPortfolio,
+  EfccRaidRecord,
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
+import { createDefaultMarketPrices, createDefaultNaijaVestPortfolio } from '../game/naijaVestAndUnderground';
 
 export interface SaveData {
   walletNaira: number;
@@ -148,6 +153,17 @@ export interface SaveData {
   apartmentUnitType?: ApartmentUnitType;
   ownedProperties?: OwnedPropertyRecord[];
   activePropertyId?: string;
+  naijaVest?: NaijaVestPortfolio;
+  wireStatus?: WireIntroStatus;
+  laptopOwned?: boolean;
+  laptopPrivacyTier?: LaptopPrivacyTier;
+  laptopBtcBalance?: number;
+  efccTraceMeter?: number;
+  dirtyFundsNaira?: number;
+  efccFrozenNaira?: number;
+  efccRaidsCount?: number;
+  ndleaBustsCount?: number;
+  efccRaidHistory?: EfccRaidRecord[];
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -344,6 +360,17 @@ export const DEFAULT_SAVE: SaveData = {
     internationalPassport: null,
     islandWorkPass: null,
   },
+  naijaVest: createDefaultNaijaVestPortfolio(),
+  wireStatus: 'UNMET',
+  laptopOwned: false,
+  laptopPrivacyTier: 'NONE',
+  laptopBtcBalance: 0,
+  efccTraceMeter: 0,
+  dirtyFundsNaira: 0,
+  efccFrozenNaira: 0,
+  efccRaidsCount: 0,
+  ndleaBustsCount: 0,
+  efccRaidHistory: [],
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -739,6 +766,58 @@ function normalizeSave(raw: any): SaveData {
         : null,
     ownedExportBusinesses: Array.isArray(parsed.ownedExportBusinesses) ? parsed.ownedExportBusinesses : [],
     exportShipments: Array.isArray(parsed.exportShipments) ? parsed.exportShipments : [],
+    naijaVest: (() => {
+      const def = createDefaultNaijaVestPortfolio();
+      const rawNv = parsed.naijaVest && typeof parsed.naijaVest === 'object' ? parsed.naijaVest : {};
+      const basePrices = createDefaultMarketPrices();
+      return {
+        stockHoldings: rawNv.stockHoldings && typeof rawNv.stockHoldings === 'object' ? rawNv.stockHoldings : {},
+        stockAvgCostNaira: rawNv.stockAvgCostNaira && typeof rawNv.stockAvgCostNaira === 'object' ? rawNv.stockAvgCostNaira : {},
+        cryptoHoldings: rawNv.cryptoHoldings && typeof rawNv.cryptoHoldings === 'object' ? rawNv.cryptoHoldings : {},
+        cryptoAvgCostNaira: rawNv.cryptoAvgCostNaira && typeof rawNv.cryptoAvgCostNaira === 'object' ? rawNv.cryptoAvgCostNaira : {},
+        marketPricesNaira: { ...basePrices, ...(rawNv.marketPricesNaira && typeof rawNv.marketPricesNaira === 'object' ? rawNv.marketPricesNaira : {}) },
+        prevMarketPricesNaira: { ...basePrices, ...(rawNv.prevMarketPricesNaira && typeof rawNv.prevMarketPricesNaira === 'object' ? rawNv.prevMarketPricesNaira : {}) },
+        lastMarketHeadlineDriver:
+          typeof rawNv.lastMarketHeadlineDriver === 'string' && rawNv.lastMarketHeadlineDriver
+            ? rawNv.lastMarketHeadlineDriver
+            : def.lastMarketHeadlineDriver,
+        lastMarketDay: typeof rawNv.lastMarketDay === 'number' ? Math.max(1, Math.round(rawNv.lastMarketDay)) : 1,
+      };
+    })(),
+    wireStatus:
+      parsed.wireStatus === 'ACCEPTED' || parsed.wireStatus === 'DECLINED'
+        ? parsed.wireStatus
+        : 'UNMET',
+    laptopOwned: Boolean(parsed.laptopOwned),
+    laptopPrivacyTier:
+      parsed.laptopPrivacyTier === 'VPN' || parsed.laptopPrivacyTier === 'SOCKS5'
+        ? parsed.laptopPrivacyTier
+        : 'NONE',
+    laptopBtcBalance:
+      typeof parsed.laptopBtcBalance === 'number' && Number.isFinite(parsed.laptopBtcBalance)
+        ? Math.max(0, Number(parsed.laptopBtcBalance.toFixed(6)))
+        : 0,
+    efccTraceMeter:
+      typeof parsed.efccTraceMeter === 'number' && Number.isFinite(parsed.efccTraceMeter)
+        ? Math.max(0, Math.min(100, Math.round(parsed.efccTraceMeter)))
+        : 0,
+    dirtyFundsNaira:
+      typeof parsed.dirtyFundsNaira === 'number' && Number.isFinite(parsed.dirtyFundsNaira)
+        ? Math.max(0, Math.round(parsed.dirtyFundsNaira))
+        : 0,
+    efccFrozenNaira:
+      typeof parsed.efccFrozenNaira === 'number' && Number.isFinite(parsed.efccFrozenNaira)
+        ? Math.max(0, Math.round(parsed.efccFrozenNaira))
+        : 0,
+    efccRaidsCount:
+      typeof parsed.efccRaidsCount === 'number' && Number.isFinite(parsed.efccRaidsCount)
+        ? Math.max(0, Math.round(parsed.efccRaidsCount))
+        : 0,
+    ndleaBustsCount:
+      typeof parsed.ndleaBustsCount === 'number' && Number.isFinite(parsed.ndleaBustsCount)
+        ? Math.max(0, Math.round(parsed.ndleaBustsCount))
+        : 0,
+    efccRaidHistory: Array.isArray(parsed.efccRaidHistory) ? parsed.efccRaidHistory.slice(0, 12) : [],
     ...(() => {
       const normalizeContract = (c: any): HiredBusContract | null => {
         if (!c || typeof c !== 'object' || typeof c.vehicleId !== 'string') return null;

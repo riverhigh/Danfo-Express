@@ -10,6 +10,7 @@ import {
   Clock,
   Fuel,
   Home as HomeIcon,
+  Laptop,
   Layers,
   LogOut,
   MapPin,
@@ -95,6 +96,10 @@ interface PlayerHome2DProps {
   onToggleGenerator?: () => boolean;
   onRefuelGeneratorWithJerrycan?: (jerrycanId?: string) => boolean;
   onUpgradeSolarBattery?: (chemistry: SolarBatteryChemistry, nextCount: number, payFrom?: 'WALLET' | 'BANK') => boolean;
+  wireStatus?: 'UNMET' | 'DECLINED' | 'ACCEPTED';
+  laptopOwned?: boolean;
+  efccTraceMeter?: number;
+  onOpenLaptop?: () => void;
 }
 
 const HOME_UPGRADE_TIERS = HOUSE_TIERS.map((t, idx) => ({
@@ -303,6 +308,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onToggleGenerator,
   onRefuelGeneratorWithJerrycan,
   onUpgradeSolarBattery,
+  wireStatus = 'UNMET',
+  laptopOwned = false,
+  efccTraceMeter = 0,
+  onOpenLaptop,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -3320,6 +3329,35 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               >
                 <Tv className="w-4 h-4 shrink-0" />
                 <span>{unlockedTierIndex >= 2 ? 'Pool & TV' : 'Watch TV'}</span>
+              </button>
+            )}
+
+            {(wireStatus === 'ACCEPTED' || laptopOwned) && onOpenLaptop && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isPowerOnline) {
+                    setStatusToast('🌑 Power Off! Turn on Generator, install Solar, or wait for NEPA light to boot your Laptop.');
+                  }
+                  onOpenLaptop();
+                }}
+                className={`min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
+                  !isPowerOnline
+                    ? 'bg-slate-800 text-slate-300 border border-rose-500/50'
+                    : laptopOwned
+                      ? 'bg-purple-600 hover:bg-purple-500 text-white shadow-lg'
+                      : 'bg-purple-950 hover:bg-purple-900 text-purple-200 border border-purple-400/50'
+                }`}
+                title={
+                  !isPowerOnline
+                    ? 'Requires active NEPA light, Generator ON, or Solar power'
+                    : laptopOwned
+                      ? `Open Indoor Laptop Workstation (EFCC Trace: ${efccTraceMeter}%)`
+                      : 'Visit Wire at a Lounge to buy Laptop (₦220k)'
+                }
+              >
+                <Laptop className="w-4 h-4 shrink-0" />
+                <span>{laptopOwned ? (isPowerOnline ? 'Laptop OS' : 'Laptop (No Power)') : 'Get Laptop'}</span>
               </button>
             )}
           </div>
