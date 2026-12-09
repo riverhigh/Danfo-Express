@@ -1,4 +1,20 @@
-import { Bus, BusModelId, ShiftConfig, TripTimeMode, PassengerArchetype, LagosDestination, DeliveryJob, JunctionStop, HouseTierId, PowerBandId, PowerBandConfig, HomePowerSummary } from '../types/game';
+import {
+  Bus,
+  BusModelId,
+  ShiftConfig,
+  TripTimeMode,
+  PassengerArchetype,
+  LagosDestination,
+  DeliveryJob,
+  JunctionStop,
+  HouseTierId,
+  PowerBandId,
+  PowerBandConfig,
+  HomePowerSummary,
+  GraphicsQualityPreset,
+  SolarBatteryChemistry,
+  ApartmentUnitType,
+} from '../types/game';
 import { LEGACY_39_METADATA, NEW_61_VEHICLES } from './vehicleCatalog100';
 import { HOME_FURNITURE_CATALOG } from './furnitureCatalog';
 import { isElectricVehicleId } from './dealershipData';
@@ -2780,6 +2796,7 @@ export const HOUSE_TIERS = [
     location: 'Olosa Street, Mushin',
     rentCost: 10000,
     purchaseCost: 0,
+    parkingSlots: 0,
     hasGenerator: false,
     hasStove: true,
     comfortRating: 25,
@@ -2791,6 +2808,7 @@ export const HOUSE_TIERS = [
     location: 'Ogunlana Drive, Surulere',
     rentCost: 35000,
     purchaseCost: 120000,
+    parkingSlots: 0,
     hasGenerator: true,
     hasStove: true,
     comfortRating: 60,
@@ -2798,27 +2816,121 @@ export const HOUSE_TIERS = [
   },
   {
     id: 'FLAT_3BED' as const,
-    title: 'Modern 3-Bedroom Flat',
+    title: 'Modern 3-Bedroom Flat (1 Free Parking)',
     location: 'Medina Estate, Gbagada',
     rentCost: 75000,
     purchaseCost: 280000,
+    parkingSlots: 1,
     hasGenerator: true,
     hasStove: true,
     comfortRating: 85,
-    description: 'Serene gated estate, prepaid electric meter, solar inverter backup, and tiled compound.',
+    description: 'Serene gated estate, prepaid electric meter, 1 FREE private car parking slot, and tiled compound.',
+  },
+  {
+    id: 'APARTMENTS_2004' as const,
+    title: '2004 Apartments High-Rise (Outside Lekki Toll Gate)',
+    location: 'Victoria Island / Outside Lekki Toll Gate (14F Towers)',
+    rentCost: 700000,
+    purchaseCost: 120_000_000,
+    parkingSlots: 0,
+    hasGenerator: true,
+    hasStove: true,
+    comfortRating: 94,
+    description: 'Iconic 14-floor (~48m) Victoria Island high-rise estate outside Lekki Toll Gate. Rent monthly (₦700k–₦1.8M/mo) or buy outright (₦120M–₦320M+), live inside or host on rareBnB!',
   },
   {
     id: 'LEKKI_DUPLEX' as const,
-    title: 'Luxury 5-Bedroom Waterfront Duplex',
-    location: 'Admiralty Way, Lekki Phase 1',
-    rentCost: 180000,
-    purchaseCost: 750000,
+    title: 'Lekki Phase 1 Waterfront Duplex (3 Free Parking)',
+    location: 'Admiralty Way, Lekki Phase 1 (Island)',
+    rentCost: 2_250_000,
+    purchaseCost: 380_000_000,
+    parkingSlots: 3,
     hasGenerator: true,
     hasStove: true,
     comfortRating: 100,
-    description: 'The Lagos Big Boy dream! Private swimming pool, 24/7 uninterrupted power, ocean breeze!',
+    description: 'Luxury 5-Bedroom Island Duplex with 3 FREE parking bays, private plunge pool, 24/7 power & rareBnB income potential!',
+  },
+  {
+    id: 'IKOYI_DUPLEX' as const,
+    title: 'Ikoyi Bourdillon Luxury Duplex (3 Free Parking)',
+    location: 'Bourdillon Road, Ikoyi (Island)',
+    rentCost: 2_800_000,
+    purchaseCost: 450_000_000,
+    parkingSlots: 3,
+    hasGenerator: true,
+    hasStove: true,
+    comfortRating: 100,
+    description: 'Ultra-prime Old Ikoyi gated duplex with 3 FREE parking bays, executive courtyard, and top rareBnB nightly rates!',
   },
 ];
+
+export interface Apartment2004UnitSpec {
+  unitType: ApartmentUnitType;
+  label: string;
+  yearlyRangeLabel: string;
+  monthlyRentNaira: number;
+  salePriceNaira: number;
+  parkingSlots: number;
+  rareBnbNightlyRateNaira: number;
+  description: string;
+}
+
+export const APARTMENTS_2004_UNITS: Apartment2004UnitSpec[] = [
+  {
+    unitType: '1BED',
+    label: '1-Bed Luxury Mini Flat',
+    yearlyRangeLabel: '₦7M–₦10M/yr equiv.',
+    monthlyRentNaira: 700_000, // ₦8.4M/yr paid monthly
+    salePriceNaira: 120_000_000,
+    parkingSlots: 0,
+    rareBnbNightlyRateNaira: 95_000,
+    description: 'High-floor 1-bedroom luxury suite overlooking Lekki Toll Gate & Lagoon. Ideal starter Island pad or rareBnB studio.',
+  },
+  {
+    unitType: '2BED',
+    label: '2-Bed Executive Apartment',
+    yearlyRangeLabel: '₦10M–₦15M/yr equiv.',
+    monthlyRentNaira: 1_050_000, // ₦12.6M/yr paid monthly
+    salePriceNaira: 230_000_000,
+    parkingSlots: 0,
+    rareBnbNightlyRateNaira: 145_000,
+    description: 'Spacious 2-bedroom tower flat with panoramic VI skyline balcony. Strong rareBnB corporate traveler demand.',
+  },
+  {
+    unitType: '3BED',
+    label: '3-Bed Family Apartment (+1 Free Parking)',
+    yearlyRangeLabel: '₦12M–₦22M/yr equiv.',
+    monthlyRentNaira: 1_450_000, // ₦17.4M/yr paid monthly
+    salePriceNaira: 285_000_000,
+    parkingSlots: 1,
+    rareBnbNightlyRateNaira: 210_000,
+    description: '3-bedroom Victoria Island flat with 1 FREE reserved parking bay, servant quarters, and 14F elevator access.',
+  },
+  {
+    unitType: '4BED',
+    label: '4-Bed Penthouse Maisonette (+1 Free Parking)',
+    yearlyRangeLabel: '₦16M–₦26M/yr equiv.',
+    monthlyRentNaira: 1_800_000, // ₦21.6M/yr paid monthly
+    salePriceNaira: 320_000_000,
+    parkingSlots: 1,
+    rareBnbNightlyRateNaira: 280_000,
+    description: 'Double-height 4-bedroom maisonette at the top of 2004 Apartments with 1 FREE parking bay & luxury rareBnB yield.',
+  },
+];
+
+export function getParkingSlotsForHouse(houseId: HouseTierId, unitType?: ApartmentUnitType): number {
+  if (houseId === 'LEKKI_DUPLEX' || houseId === 'IKOYI_DUPLEX') return 3;
+  if (houseId === 'FLAT_3BED') return 1;
+  if (houseId === 'APARTMENTS_2004') {
+    return unitType === '3BED' || unitType === '4BED' ? 1 : 0;
+  }
+  return 0;
+}
+
+export function getHomeParkingSlotIds(houseId: HouseTierId, unitType?: ApartmentUnitType): string[] {
+  const count = getParkingSlotsForHouse(houseId, unitType);
+  return Array.from({ length: count }, (_, idx) => `home-slot-${houseId}-${idx + 1}`);
+}
 
 export interface PlayerHouseLocation {
   tierIndex: number;
@@ -2826,11 +2938,14 @@ export interface PlayerHouseLocation {
   name: string;
   title: string;
   locationName: string;
+  areaGroup: 'MAINLAND' | 'ISLAND';
+  roadCenterX: number;
   z: number;
   side: 'RIGHT' | 'LEFT';
   houseCenterX: number;
   doorX: number;
   apronX: number;
+  parkingSlots: number;
   accentColor: number;
   wallColor: number;
   roofColor: number;
@@ -2843,11 +2958,14 @@ export const PLAYER_HOUSE_LOCATIONS: PlayerHouseLocation[] = [
     name: 'Mushin Starter House',
     title: 'Face-Me-I-Face-You Single Room',
     locationName: 'Olosa Street, Mushin',
+    areaGroup: 'MAINLAND',
+    roadCenterX: 0,
     z: 380,
     side: 'RIGHT',
     houseCenterX: -31.5,
     doorX: -27.2,
     apronX: -20.0,
+    parkingSlots: 0,
     accentColor: 0x15803d,
     wallColor: 0xfef3c7,
     roofColor: 0x991b1b,
@@ -2858,11 +2976,14 @@ export const PLAYER_HOUSE_LOCATIONS: PlayerHouseLocation[] = [
     name: 'Surulere Room & Parlour',
     title: 'Self-Contain Room & Parlour',
     locationName: 'Ogunlana Drive, Surulere',
+    areaGroup: 'MAINLAND',
+    roadCenterX: 0,
     z: 2360,
     side: 'RIGHT',
     houseCenterX: -31.5,
     doorX: -27.2,
     apronX: -20.0,
+    parkingSlots: 0,
     accentColor: 0x0f766e,
     wallColor: 0xe7e5e4,
     roofColor: 0x1e3a8a,
@@ -2873,29 +2994,71 @@ export const PLAYER_HOUSE_LOCATIONS: PlayerHouseLocation[] = [
     name: 'Gbagada Modern 3-Bed Flat',
     title: 'Modern 3-Bedroom Flat',
     locationName: 'Medina Estate, Gbagada',
+    areaGroup: 'MAINLAND',
+    roadCenterX: 0,
     z: 1345,
     side: 'LEFT',
     houseCenterX: 31.5,
     doorX: 27.2,
     apronX: 20.0,
+    parkingSlots: 1,
     accentColor: 0xd97706,
     wallColor: 0xf5f5f4,
     roofColor: 0x334155,
   },
   {
     tierIndex: 3,
+    houseId: 'APARTMENTS_2004',
+    name: '2004 Apartments (14F VI/Lekki)',
+    title: '2004 Apartments High-Rise Towers',
+    locationName: 'Outside Lekki Toll Gate, VI / Island',
+    areaGroup: 'ISLAND',
+    roadCenterX: 88,
+    z: 7445,
+    side: 'RIGHT',
+    houseCenterX: 46.5,
+    doorX: 54.0,
+    apronX: 60.5,
+    parkingSlots: 1,
+    accentColor: 0xe11d48,
+    wallColor: 0xfef2f2,
+    roofColor: 0x7f1d1d,
+  },
+  {
+    tierIndex: 4,
     houseId: 'LEKKI_DUPLEX',
     name: 'Lekki Waterfront Duplex',
-    title: 'Luxury 5-Bedroom Waterfront Duplex',
-    locationName: 'Admiralty Way, Lekki Phase 1',
-    z: 3600,
+    title: 'Lekki Phase 1 Waterfront Duplex',
+    locationName: 'Admiralty Way, Lekki Phase 1 (Island)',
+    areaGroup: 'ISLAND',
+    roadCenterX: 88,
+    z: 8160,
     side: 'RIGHT',
-    houseCenterX: -31.5,
-    doorX: -27.2,
-    apronX: -20.0,
+    houseCenterX: 48.0,
+    doorX: 54.0,
+    apronX: 60.5,
+    parkingSlots: 3,
     accentColor: 0x0ea5e9,
     wallColor: 0xf8fafc,
     roofColor: 0x0f172a,
+  },
+  {
+    tierIndex: 5,
+    houseId: 'IKOYI_DUPLEX',
+    name: 'Ikoyi Bourdillon Duplex',
+    title: 'Ikoyi Bourdillon Luxury Duplex',
+    locationName: 'Bourdillon Road, Ikoyi (Island)',
+    areaGroup: 'ISLAND',
+    roadCenterX: 88,
+    z: 6830,
+    side: 'LEFT',
+    houseCenterX: 127.0,
+    doorX: 121.0,
+    apronX: 115.0,
+    parkingSlots: 3,
+    accentColor: 0x10b981,
+    wallColor: 0xfefce8,
+    roofColor: 0x1e293b,
   },
 ];
 
@@ -4460,6 +4623,99 @@ export const SOLAR_PACKAGE_SPECS: SolarPackageSpec[] = [
   },
 ];
 
+export const MAX_SOLAR_BATTERIES = 6;
+
+export interface SolarBatterySpec {
+  id: SolarBatteryChemistry;
+  name: string;
+  shortName: string;
+  pricePerUnitNaira: number;
+  kwhPerBattery: number;
+  dailyCapacityBoostUnits: number;
+  colorHex: string;
+  badge: string;
+  description: string;
+}
+
+export const SOLAR_BATTERY_SPECS: Record<SolarBatteryChemistry, SolarBatterySpec> = {
+  CHEAP_LEAD_ACID: {
+    id: 'CHEAP_LEAD_ACID',
+    name: 'Tubular Lead-Acid 200Ah Battery',
+    shortName: 'Tubular Lead-Acid (Budget)',
+    pricePerUnitNaira: 145_000,
+    kwhPerBattery: 2.4,
+    dailyCapacityBoostUnits: 4.5,
+    colorHex: '#2563eb',
+    badge: 'CHEAPER · 1–6 UNITS',
+    description: 'Affordable Lagos deep-cycle tubular inverter battery. Stack 1 to 6 inside your house wired to your wall MPPT!',
+  },
+  LITHIUM: {
+    id: 'LITHIUM',
+    name: 'LiFePO4 Smart Lithium 5.12kWh Rack',
+    shortName: 'LiFePO4 Lithium (Pro)',
+    pricePerUnitNaira: 420_000,
+    kwhPerBattery: 5.12,
+    dailyCapacityBoostUnits: 10.5,
+    colorHex: '#10b981',
+    badge: 'HIGH POWER · 1–6 UNITS',
+    description: 'High-density wall-rack Lithium Iron Phosphate battery. Over 2x storage per unit, ultra-fast MPPT recharge & EV ready.',
+  },
+};
+
+export interface GraphicsQualityPresetConfig {
+  id: GraphicsQualityPreset;
+  label: string;
+  phoneTier: string;
+  targetFps: number;
+  maxPixelRatio: number;
+  shadowsEnabled: boolean;
+  drawDistanceMeters: number;
+  description: string;
+}
+
+export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQualityPreset, GraphicsQualityPresetConfig> = {
+  LOW_24FPS: {
+    id: 'LOW_24FPS',
+    label: '24 FPS · Eco',
+    phoneTier: 'Budget / Older Phone',
+    targetFps: 24,
+    maxPixelRatio: 0.85,
+    shadowsEnabled: false,
+    drawDistanceMeters: 155,
+    description: 'Maximum battery & lowest heat for older Android / iPhone devices.',
+  },
+  MEDIUM_30FPS: {
+    id: 'MEDIUM_30FPS',
+    label: '30 FPS · Balanced',
+    phoneTier: 'Mid-Range Phone',
+    targetFps: 30,
+    maxPixelRatio: 1.05,
+    shadowsEnabled: false,
+    drawDistanceMeters: 210,
+    description: 'Smooth 30 FPS standard setting for everyday Lagos mobile play.',
+  },
+  HIGH_45FPS: {
+    id: 'HIGH_45FPS',
+    label: '45 FPS · Crisp',
+    phoneTier: 'Upper Mid / Flagship Phone',
+    targetFps: 45,
+    maxPixelRatio: 1.25,
+    shadowsEnabled: false,
+    drawDistanceMeters: 260,
+    description: 'Sharper resolution & longer road visibility for strong phones.',
+  },
+  ULTRA_60FPS: {
+    id: 'ULTRA_60FPS',
+    label: '60 FPS · Ultra',
+    phoneTier: 'Gaming Phone / Desktop',
+    targetFps: 60,
+    maxPixelRatio: 1.5,
+    shadowsEnabled: true,
+    drawDistanceMeters: 340,
+    description: 'Full 60 FPS, crisp retina scaling, shadows & maximum draw distance.',
+  },
+};
+
 export const PORTABLE_SOLAR_GEN_PRICE = 18000;
 
 export type HomeGeneratorModelId = 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
@@ -4501,13 +4757,12 @@ export const HOME_GENERATOR_MODELS: Record<HomeGeneratorModelId, HomeGeneratorSp
   },
 };
 
-export const BASE_HOME_DAILY_UNITS_BY_TIER = [4.0, 9.5, 16.0, 26.0] as const;
+export const BASE_HOME_DAILY_UNITS_BY_TIER = [4.0, 9.5, 16.0, 22.0, 28.0, 32.0] as const;
 
 export function isNepaGridOnlineAtTime(dayNumber: number, worldMinutes: number, band: PowerBandId): boolean {
   const cfg = POWER_BAND_CONFIGS[band] || POWER_BAND_CONFIGS.C;
   const safeDay = Math.max(1, Math.floor(dayNumber || 1));
   const safeHour = Math.floor(((((worldMinutes || 480) % 1440) + 1440) % 1440) / 60);
-  // Deterministic pseudo-random hour schedule per day & band matching cfg.uptimeProbability
   const hash = Math.abs(Math.sin(safeDay * 17.3 + Math.floor(safeHour) * 31.7 + band.charCodeAt(0) * 7.1) * 10000) % 1;
   return hash < cfg.uptimeProbability;
 }
@@ -4518,6 +4773,8 @@ export function computeHomePowerSummary(params: {
   ownedFurniture?: string[];
   ownedVehicles?: string[];
   solarPackageId?: string | null;
+  solarBatteryType?: SolarBatteryChemistry | null;
+  solarBatteryCount?: number | null;
   dayNumber?: number;
   worldMinutes?: number;
   nepaBillDue?: number;
@@ -4530,7 +4787,7 @@ export function computeHomePowerSummary(params: {
   const band: PowerBandId =
     params.band === 'A' || params.band === 'B' || params.band === 'C' || params.band === 'D' ? params.band : 'C';
   const bandConfig = POWER_BAND_CONFIGS[band];
-  const tierIdx = Math.max(0, Math.min(3, Math.floor(params.homeTierIndex || 0)));
+  const tierIdx = Math.max(0, Math.min(BASE_HOME_DAILY_UNITS_BY_TIER.length - 1, Math.floor(params.homeTierIndex || 0)));
   const baseHomeUnits = BASE_HOME_DAILY_UNITS_BY_TIER[tierIdx];
 
   const ownedSet = new Set(params.ownedFurniture || []);
@@ -4543,14 +4800,29 @@ export function computeHomePowerSummary(params: {
   const evChargingUnits = evCount * 5.0;
 
   const totalDailyUnits = Number((baseHomeUnits + applianceUnits + evChargingUnits).toFixed(1));
-  const monthlyUnits = Math.round(totalDailyUnits * 15); // Scaled monthly cycle so bills feel impactful & realistic
+  const monthlyUnits = Math.round(totalDailyUnits * 15);
   const rawMonthlyCostNaira = Math.round((monthlyUnits * bandConfig.tariffPerUnitNaira) / 50) * 50;
 
   const solarPkg = SOLAR_PACKAGE_SPECS.find((p) => p.id === params.solarPackageId) || null;
+  const solarBatteryType: SolarBatteryChemistry =
+    params.solarBatteryType === 'LITHIUM' ? 'LITHIUM' : 'CHEAP_LEAD_ACID';
+  const rawBatCount = typeof params.solarBatteryCount === 'number' && Number.isFinite(params.solarBatteryCount)
+    ? Math.max(0, Math.min(MAX_SOLAR_BATTERIES, Math.round(params.solarBatteryCount)))
+    : solarPkg
+      ? 1
+      : 0;
+  const solarBatteryCount = solarPkg ? Math.max(1, rawBatCount) : rawBatCount;
+  const batterySpec = SOLAR_BATTERY_SPECS[solarBatteryType];
+  const batteryCapacityKwh = Number((solarBatteryCount * batterySpec.kwhPerBattery).toFixed(2));
+  const hasMppt = Boolean(solarPkg) || solarBatteryCount > 0;
+
   let solarCoveragePercent = 0;
   if (solarPkg) {
-    const capFraction = Math.min(1, solarPkg.dailyCapacityUnits / Math.max(1, totalDailyUnits));
-    solarCoveragePercent = Math.round(solarPkg.billReductionPercent * capFraction);
+    const effectiveDailySolarCap =
+      solarPkg.dailyCapacityUnits + solarBatteryCount * batterySpec.dailyCapacityBoostUnits;
+    const capFraction = Math.min(1, effectiveDailySolarCap / Math.max(1, totalDailyUnits));
+    const maxRed = solarBatteryType === 'LITHIUM' && solarBatteryCount >= 3 ? 100 : solarPkg.billReductionPercent;
+    solarCoveragePercent = Math.min(100, Math.round(maxRed * capFraction));
   }
 
   const effectiveMonthlyBillNaira = solarPkg
@@ -4572,10 +4844,11 @@ export function computeHomePowerSummary(params: {
   const generatorPoweredNow = !solarPoweredNow && (!gridOnlineNow || nepaDisconnected) && generatorOn && generatorFuelLiters > 0.05;
   const effectivePowerOn = solarPoweredNow || (gridOnlineNow && !nepaDisconnected) || generatorPoweredNow;
 
+  const batLabel = solarBatteryCount > 0 ? ` · ${solarBatteryCount}x ${solarBatteryType === 'LITHIUM' ? 'LiFePO4' : 'Lead-Acid'}` : '';
   const powerSourceLabel = solarPoweredNow
     ? gridOnlineNow
-      ? `☀️ Solar + Band ${band} Hybrid`
-      : `☀️ 100% Solar Backup (NEPA Out)`
+      ? `☀️ Solar + Band ${band} Hybrid${batLabel}`
+      : `☀️ 100% Solar Backup${batLabel}`
     : generatorPoweredNow
       ? `🔌 Generator ON (${generatorFuelLiters.toFixed(1)}L left)`
       : nepaDisconnected
@@ -4596,6 +4869,10 @@ export function computeHomePowerSummary(params: {
     monthlyUnits,
     rawMonthlyCostNaira,
     solarPackageId: solarPkg ? solarPkg.id : null,
+    solarBatteryType,
+    solarBatteryCount,
+    batteryCapacityKwh,
+    hasMppt,
     solarCoveragePercent,
     effectiveMonthlyBillNaira,
     gridOnlineNow,

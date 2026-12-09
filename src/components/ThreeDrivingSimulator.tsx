@@ -38,6 +38,10 @@ import {
   CivilRegistryState,
   DocumentValidityYears,
   ActiveNamedNpcTask,
+  GraphicsQualityPreset,
+  ApartmentUnitType,
+  OwnedPropertyRecord,
+  HouseTierId,
 } from '../types/game';
 import { LagosGarageSpec } from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
@@ -114,6 +118,8 @@ import {
   BLUE_LINE_STATIONS,
   BlueLineStation,
   PORTABLE_SOLAR_GEN_PRICE,
+  GRAPHICS_QUALITY_PRESETS,
+  getHomeParkingSlotIds,
 } from '../game/config';
 import { 
   Fuel, 
@@ -403,6 +409,24 @@ interface ThreeDrivingSimulatorProps {
   solarPackageId?: string | null;
   hasPortableSolarGen?: boolean;
   solarBatteryPercent?: number;
+  solarBatteryCount?: number;
+  graphicsQuality?: GraphicsQualityPreset;
+  apartmentUnitType?: ApartmentUnitType;
+  ownedProperties?: OwnedPropertyRecord[];
+  activePropertyId?: string;
+  onBuyOrRentProperty?: (opts: {
+    houseId: HouseTierId;
+    unitType?: ApartmentUnitType;
+    tenure: 'RENTED' | 'OWNED';
+    payFrom: 'WALLET' | 'BANK';
+  }) => boolean;
+  onMoveIntoProperty?: (propertyId: string) => void;
+  onParkVehicleInHomeSlot?: (slotId: string, vehicleId: BusModelId) => boolean;
+  onRetrieveHomeSlotVehicle?: (
+    slotId: string,
+    storedVehicleId: BusModelId,
+    swapCurrentVehicleId: BusModelId | null
+  ) => boolean;
   onBuyPortableSolarGen?: () => boolean;
   onChargeEvWithSolar?: (nextFuelPct: number) => void;
 }
@@ -514,6 +538,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   solarPackageId = null,
   hasPortableSolarGen = false,
   solarBatteryPercent = 100,
+  solarBatteryCount = 0,
+  graphicsQuality = 'MEDIUM_30FPS',
+  apartmentUnitType = '1BED',
+  ownedProperties = [],
+  activePropertyId,
+  onBuyOrRentProperty,
+  onMoveIntoProperty,
+  onParkVehicleInHomeSlot,
+  onRetrieveHomeSlotVehicle,
   onBuyPortableSolarGen,
   onChargeEvWithSolar,
 }) => {
@@ -682,12 +715,36 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const civilRegistryAutoEnterCooldownRef = useRef<number>(0);
   const homeTierIndexRef = useRef<number>(homeTierIndex);
   const unlockedHousesRef = useRef<string[]>(unlockedHouses);
+  const [isHomeParkingOpen, setIsHomeParkingOpen] = useState<boolean>(false);
+  const graphicsQualityRef = useRef<GraphicsQualityPreset>(graphicsQuality);
   useEffect(() => {
     homeTierIndexRef.current = homeTierIndex;
   }, [homeTierIndex]);
   useEffect(() => {
     unlockedHousesRef.current = unlockedHouses;
   }, [unlockedHouses]);
+  useEffect(() => {
+    graphicsQualityRef.current = graphicsQuality;
+    engineRef.current?.setGraphicsQuality(graphicsQuality);
+  }, [graphicsQuality]);
+  useEffect(() => {
+    engineRef.current?.setHomePowerEquipment({
+      hasGenerator: Boolean(gameState.house?.hasGenerator),
+      generatorModel: gameState.house?.generatorModel ?? null,
+      generatorRunning: Boolean(gameState.house?.generatorOn),
+      hasSolar: Boolean(solarPackageId || gameState.solarPackageId),
+      batteryCount: solarBatteryCount,
+      apartmentUnitType,
+    });
+  }, [
+    gameState.house?.hasGenerator,
+    gameState.house?.generatorModel,
+    gameState.house?.generatorOn,
+    solarPackageId,
+    gameState.solarPackageId,
+    solarBatteryCount,
+    apartmentUnitType,
+  ]);
   useEffect(() => {
     if (!isOverlayOpen) {
       houseAutoEnterCooldownRef.current = Date.now() + 5000;
@@ -2033,6 +2090,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         engine.setVehicleAppearance(busColorHex, busStripeColorHex);
         engine.setPlayerOutfit(previewOutfitId || equippedOutfitId);
         engine.setGaragesState(ownedGarageIdsRef.current, garageStoredVehiclesRef.current);
+        engine.setGraphicsQuality(graphicsQualityRef.current);
+        engine.setHomePowerEquipment({
+          hasGenerator: Boolean(gameStateRef.current.house?.hasGenerator),
+          generatorModel: gameStateRef.current.house?.generatorModel ?? null,
+          generatorRunning: Boolean(gameStateRef.current.house?.generatorOn),
+          hasSolar: Boolean(solarPackageId || gameStateRef.current.solarPackageId),
+          batteryCount: solarBatteryCount,
+          apartmentUnitType,
+        });
         engine.setActiveCrimeDropBeacon(activeCrimeTargetRef.current);
         const storyActiveMount = Boolean(gameStateRef.current.tutorialSafehouse?.active);
         const mountStop = !storyActiveMount && gameStateRef.current.selectedSpawnStopUid
@@ -4320,6 +4386,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsNachoExportOpen(false);
     setActiveHotel2DId(null);
     setActiveGarageModal(null);
+    setIsHomeParkingOpen(false);
     setActiveTrainStation(null);
     setActiveEyeGym(null);
     engineRef.current?.setGymWorkoutMode(null);
@@ -4728,6 +4795,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const isAndroidDevice = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 
     let loopErrCount = 0;
+    let lastRenderedFrameMs = 0;
 
     const loop = (currTime: number) => {
       if (isUnmounted) return;
@@ -4736,6 +4804,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         animId = requestAnimationFrame(loop);
         return;
       }
+      const targetFps = (GRAPHICS_QUALITY_PRESETS[graphicsQualityRef.current] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS).targetFps;
+      if (targetFps < 58 && lastRenderedFrameMs > 0 && currTime - lastRenderedFrameMs < 1000 / targetFps - 1.5) {
+        animId = requestAnimationFrame(loop);
+        return;
+      }
+      lastRenderedFrameMs = currTime;
       try {
       const rawDt = (currTime - lastTime) / 1000;
       const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.05) : 0.016;
@@ -9769,7 +9843,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           )}
 
           {/* Parked outside Player House Compound Prompt */}
-          {parkedHouse && !isSteppedDown && (
+          {parkedHouse && !isSteppedDown && (() => {
+            const homeSlotIds = getHomeParkingSlotIds(parkedHouse.houseId as HouseTierId, apartmentUnitType);
+            const usedHomeSlots = homeSlotIds.filter((sid) => Boolean(garageStoredVehicles[sid])).length;
+            return (
             <div className="w-full pointer-events-auto bg-stone-950/95 border border-emerald-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-lg shrink-0">
@@ -9780,11 +9857,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     🏠 {parkedHouse.name} ({parkedHouse.z}m)
                   </div>
                   <div className="text-[11px] text-white font-bold truncate">
-                    {parkedHouse.locationName} · Step out or walk inside
+                    {parkedHouse.locationName}
+                    {homeSlotIds.length > 0 ? ` · 🅿️ ${usedHomeSlots}/${homeSlotIds.length} Free Parking` : ' · Step out or walk inside'}
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                {homeSlotIds.length > 0 && (
+                  <button
+                    onClick={() => setIsHomeParkingOpen(true)}
+                    className="px-2.5 py-1.5 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <span>🅿️ {usedHomeSlots}/{homeSlotIds.length}</span>
+                  </button>
+                )}
                 {onGoHome && (
                   <button
                     onClick={() => onGoHome(getShiftSummary())}
@@ -9801,7 +9887,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </button>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* Parked outside Eko Homes & Tenancy Agency Prompt */}
           {parkedHousingAgency && !isSteppedDown && (
@@ -12328,11 +12415,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           isOpen={isHousingAgencyOpen}
           onClose={closeAllVenueModals}
           currentHomeTierIndex={homeTierIndex}
+          apartmentUnitType={apartmentUnitType}
+          ownedProperties={ownedProperties}
+          activePropertyId={activePropertyId}
           walletNaira={gameState.walletNaira}
           bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
           onRentHouse={(houseId, payFrom) =>
             onRentHouseViaAgency ? onRentHouseViaAgency(houseId, payFrom) : false
           }
+          onBuyOrRentProperty={onBuyOrRentProperty}
+          onMoveIntoProperty={onMoveIntoProperty}
           ownedBusinesses={ownedBusinesses}
           rentedCommercial={rentedCommercial}
           onBuyBusiness={onBuyBusiness}
@@ -12599,6 +12691,123 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 className="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-mono font-bold text-xs cursor-pointer"
               >
                 🚪 Close Garage Menu
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 🅿️ FREE RESIDENTIAL PARKING MODAL (1 SLOT FOR 3-BED / 3 SLOTS FOR LEKKI & IKOYI DUPLEXES) */}
+      {isHomeParkingOpen && parkedHouse && (() => {
+        const slotIds = getHomeParkingSlotIds(parkedHouse.houseId as HouseTierId, apartmentUnitType);
+        const activeId = gameState.bus.id;
+        const activePreset = BUS_PRESETS[activeId] || gameState.bus;
+        const hasParkedCarOutside = !isActiveVehicleParkedInGarage;
+
+        return (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setIsHomeParkingOpen(false);
+            }}
+            className="fixed inset-0 z-[95] bg-stone-950/90 flex items-center justify-center p-4 pointer-events-auto"
+          >
+            <div className="w-full max-w-md bg-stone-900 border-2 border-sky-400/80 rounded-3xl p-5 shadow-2xl space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-sky-500/20 border border-sky-400 flex items-center justify-center text-sky-300 shrink-0 text-xl font-black">
+                    🅿️
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono font-black text-sky-300 uppercase tracking-wider">
+                      FREE HOME PARKING · {slotIds.length} {slotIds.length === 1 ? 'BAY' : 'BAYS'}
+                    </div>
+                    <h3 className="text-base font-black font-['Bungee'] text-white leading-tight truncate">
+                      {parkedHouse.name}
+                    </h3>
+                    <div className="text-[11px] text-stone-400 truncate">
+                      {parkedHouse.locationName} ({parkedHouse.z}m)
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsHomeParkingOpen(false)}
+                  className="p-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
+                {slotIds.map((slotId, idx) => {
+                  const storedId = garageStoredVehicles[slotId] || null;
+                  const storedPreset = storedId ? (BUS_PRESETS[storedId] || null) : null;
+                  return (
+                    <div key={slotId} className="bg-stone-950 border border-stone-800 rounded-2xl p-3 space-y-2">
+                      <div className="flex items-center justify-between text-[10px] font-mono uppercase">
+                        <span className="text-stone-400">Free Bay #{idx + 1}</span>
+                        <span className={storedId ? 'text-emerald-400 font-black' : 'text-amber-300 font-bold'}>
+                          {storedId ? 'OCCUPIED' : 'OPEN BAY'}
+                        </span>
+                      </div>
+                      <div className="text-sm font-black text-white">
+                        {storedPreset ? storedPreset.name : 'No vehicle parked in this bay'}
+                      </div>
+                      {!storedId && hasParkedCarOutside && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onParkVehicleInHomeSlot?.(slotId, activeId)) {
+                              soundEngine.playDoorSlide(false);
+                              isActiveVehicleParkedInGarageRef.current = true;
+                              setIsActiveVehicleParkedInGarage(true);
+                              engineRef.current?.setActiveVehicleParkedInGarage(true);
+                              simRef.current.speed = 0;
+                              simRef.current.isSteppedDown = true;
+                              setIsSteppedDown(true);
+                              setIsHomeParkingOpen(false);
+                              triggerCashToast(0, `🅿️ Parked ${activePreset.name} in Bay #${idx + 1}!`);
+                            }
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black font-['Bungee'] text-[11px] cursor-pointer active:scale-95"
+                        >
+                          PARK {activePreset.name.toUpperCase()} IN BAY #{idx + 1} (FREE)
+                        </button>
+                      )}
+                      {storedId && storedPreset && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const swapId = hasParkedCarOutside && activeId !== storedId ? activeId : null;
+                            const ok = onRetrieveHomeSlotVehicle?.(slotId, storedId, swapId);
+                            if (ok) {
+                              soundEngine.playHorn(false);
+                              isActiveVehicleParkedInGarageRef.current = false;
+                              setIsActiveVehicleParkedInGarage(false);
+                              engineRef.current?.setActiveVehicleParkedInGarage(false);
+                              setIsHomeParkingOpen(false);
+                              triggerCashToast(0, `🔑 Driving out ${storedPreset.name}!`);
+                            }
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-[11px] cursor-pointer active:scale-95"
+                        >
+                          {hasParkedCarOutside && activeId !== storedId
+                            ? `DRIVE OUT ${storedPreset.name.toUpperCase()} (SWAP WITH ${activePreset.name.toUpperCase()})`
+                            : `DRIVE OUT ${storedPreset.name.toUpperCase()}`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsHomeParkingOpen(false)}
+                className="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-mono font-bold text-xs cursor-pointer"
+              >
+                Close Home Parking
               </button>
             </div>
           </div>

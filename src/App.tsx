@@ -45,6 +45,11 @@ import {
   CIVIL_REGISTRY_FEES,
   PowerBandId,
   HomePowerSummary,
+  GraphicsQualityPreset,
+  SolarBatteryChemistry,
+  ApartmentUnitType,
+  OwnedPropertyRecord,
+  HouseTierId,
 } from './types/game';
 import {
   BUS_PRESETS,
@@ -81,6 +86,11 @@ import {
   HOME_GENERATOR_MODELS,
   HomeGeneratorModelId,
   computeHomePowerSummary,
+  GRAPHICS_QUALITY_PRESETS,
+  SOLAR_BATTERY_SPECS,
+  MAX_SOLAR_BATTERIES,
+  APARTMENTS_2004_UNITS,
+  getParkingSlotsForHouse,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
 import { howlerAudio } from './audio/howlerAudio';
@@ -235,9 +245,15 @@ function buildHouseFromTierIndex(
     generatorFuelLiters?: number;
     generatorFuelCapacityLiters?: number;
     generatorOn?: boolean;
+    apartmentUnitType?: ApartmentUnitType;
+    isOwned?: boolean;
   }
 ) {
   const tier = HOUSE_TIERS[tierIndex] || HOUSE_TIERS[0];
+  const unitSpec =
+    tier.id === 'APARTMENTS_2004'
+      ? APARTMENTS_2004_UNITS.find((u) => u.unitType === (savedGen?.apartmentUnitType || '1BED')) || APARTMENTS_2004_UNITS[0]
+      : null;
   const hasGen = savedGen?.hasGenerator !== undefined ? Boolean(savedGen.hasGenerator) : Boolean(tier.hasGenerator);
   const genModel: HomeGeneratorModelId =
     savedGen?.generatorModel || (tierIndex >= 2 ? 'SOUNDPROOF_5KVA' : 'BETTER_PASS');
@@ -251,11 +267,11 @@ function buildHouseFromTierIndex(
         : 0;
   return {
     id: tier.id,
-    title: tier.title,
+    title: unitSpec ? `2004 Apartments · ${unitSpec.label}` : tier.title,
     location: tier.location,
-    rentCost: tier.rentCost,
-    purchaseCost: tier.purchaseCost,
-    isOwned: false,
+    rentCost: unitSpec ? unitSpec.monthlyRentNaira : tier.rentCost,
+    purchaseCost: unitSpec ? unitSpec.salePriceNaira : tier.purchaseCost,
+    isOwned: Boolean(savedGen?.isOwned),
     hasGenerator: hasGen,
     generatorModel: genModel,
     generatorFuelLiters: Number(Math.max(0, Math.min(genCap, genFuel)).toFixed(2)),
@@ -263,7 +279,7 @@ function buildHouseFromTierIndex(
     generatorOn: Boolean(hasGen && genFuel > 0.05 && savedGen?.generatorOn),
     nepaActive: tierIndex >= 2 || nepaDue === 0,
     hasStove: tier.hasStove,
-    description: tier.description,
+    description: unitSpec ? unitSpec.description : tier.description,
     comfortRating: tier.comfortRating,
   };
 }
@@ -493,6 +509,8 @@ export default function App() {
         ownedFurniture: saveData.ownedFurniture ?? [],
         ownedVehicles: saveData.ownedVehicles ?? ['KEKE_NAPEP'],
         solarPackageId: saveData.solarPackageId ?? null,
+        solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
+        solarBatteryCount: saveData.solarBatteryCount ?? 0,
         hasGenerator: saveData.hasGenerator,
         generatorModel: saveData.generatorModel,
         generatorFuelLiters: saveData.generatorFuelLiters,
@@ -508,6 +526,8 @@ export default function App() {
       saveData.ownedFurniture,
       saveData.ownedVehicles,
       saveData.solarPackageId,
+      saveData.solarBatteryType,
+      saveData.solarBatteryCount,
       saveData.hasGenerator,
       saveData.generatorModel,
       saveData.generatorFuelLiters,
@@ -675,6 +695,12 @@ export default function App() {
         generatorFuelLiters: saveData.generatorFuelLiters,
         generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
         generatorOn: saveData.generatorOn,
+        apartmentUnitType: saveData.apartmentUnitType ?? '1BED',
+        isOwned: Boolean(
+          (saveData.ownedProperties || []).find((p) =>
+            saveData.activePropertyId ? p.id === saveData.activePropertyId : p.houseId === HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.id
+          )?.tenure === 'OWNED'
+        ),
       }),
       inventory: [
         ...DEFAULT_INVENTORY,
@@ -706,6 +732,12 @@ export default function App() {
       powerBand: saveData.powerBand ?? 'C',
       solarPackageId: saveData.solarPackageId ?? null,
       solarBatteryPercent: saveData.solarBatteryPercent ?? 100,
+      solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
+      solarBatteryCount: saveData.solarBatteryCount ?? 0,
+      graphicsQuality: saveData.graphicsQuality ?? 'HIGH_45FPS',
+      apartmentUnitType: saveData.apartmentUnitType ?? '1BED',
+      ownedProperties: saveData.ownedProperties || [],
+      activePropertyId: saveData.activePropertyId,
       hasPortableSolarGen: Boolean(saveData.hasPortableSolarGen),
       dailyTicketPaid: Boolean(
         saveData.dailyTicketPaid &&
@@ -836,15 +868,20 @@ export default function App() {
       setDismissed200kCallThisSession(false);
 
       const loadedDay = loaded.dayNumber || 1;
+      const loadedActiveProp = (loaded.ownedProperties || []).find((p) =>
+        loaded.activePropertyId ? p.id === loaded.activePropertyId : p.houseId === HOUSE_TIERS[loaded.homeTierIndex ?? 0]?.id
+      );
       const loadedHouse = buildHouseFromTierIndex(loaded.homeTierIndex ?? 0, loaded.nepaBillDue ?? 4500, {
         hasGenerator: loaded.hasGenerator,
         generatorModel: loaded.generatorModel,
         generatorFuelLiters: loaded.generatorFuelLiters,
         generatorFuelCapacityLiters: loaded.generatorFuelCapacityLiters,
         generatorOn: loaded.generatorOn,
+        apartmentUnitType: loaded.apartmentUnitType ?? '1BED',
+        isOwned: loadedActiveProp?.tenure === 'OWNED',
       });
       const rentInterestEval = computeOverdueRentInterest({
-        rentDue: loaded.rentDue ?? loadedHouse.rentCost,
+        rentDue: loadedHouse.isOwned ? 0 : (loaded.rentDue ?? loadedHouse.rentCost),
         nextRentDueDay: loaded.nextRentDueDay ?? 1,
         lastRentInterestDay: loaded.lastRentInterestDay ?? (loaded.nextRentDueDay ?? 1),
         rentInterestTotalNaira: loaded.rentInterestTotalNaira ?? 0,
@@ -902,6 +939,12 @@ export default function App() {
         powerBand: loaded.powerBand ?? 'C',
         solarPackageId: loaded.solarPackageId ?? null,
         solarBatteryPercent: loaded.solarBatteryPercent ?? 100,
+        solarBatteryType: loaded.solarBatteryType ?? 'CHEAP_LEAD_ACID',
+        solarBatteryCount: loaded.solarBatteryCount ?? 0,
+        graphicsQuality: loaded.graphicsQuality ?? 'HIGH_45FPS',
+        apartmentUnitType: loaded.apartmentUnitType ?? '1BED',
+        ownedProperties: loaded.ownedProperties || [],
+        activePropertyId: loaded.activePropertyId,
         hasPortableSolarGen: Boolean(loaded.hasPortableSolarGen),
         messages: reconcileBillMessages(DEFAULT_MESSAGES, {
           rentDue: rentInterestEval.rentDue,
@@ -950,9 +993,11 @@ export default function App() {
           ? homePowerSummary.effectiveMonthlyBillNaira
           : saveData.nepaBillDue ?? gameState.nepaBillDue;
       const baseDueRent =
-        nextDayNumber >= (saveData.nextRentDueDay ?? 1) && (saveData.rentDue ?? 0) === 0
-          ? gameState.house.rentCost || 10000
-          : saveData.rentDue ?? gameState.rentDue;
+        gameState.house.isOwned
+          ? 0
+          : nextDayNumber >= (saveData.nextRentDueDay ?? 1) && (saveData.rentDue ?? 0) === 0
+            ? gameState.house.rentCost || 10000
+            : saveData.rentDue ?? gameState.rentDue;
       const interestResult = computeOverdueRentInterest({
         rentDue: baseDueRent,
         nextRentDueDay: saveData.nextRentDueDay ?? 1,
@@ -973,9 +1018,11 @@ export default function App() {
 
       let rolloverBank = saveData.bankBalanceNaira ?? 0;
       let passiveDailyIncome = 0;
+      let rareBnbDailyIncome = 0;
       let rentCharged = 0;
       const rolloverLogs: FinanceLogEntry[] = [];
       let updatedCommercial = saveData.rentedCommercial || [];
+      let updatedOwnedProperties = saveData.ownedProperties || [];
       let nextBookedHotel = saveData.bookedHotel ?? null;
       let nextStreetHeat = saveData.streetHeat ?? 0;
       let updatedVehicleStash: Record<string, Partial<Record<DrugItemId, number>>> | null = null;
@@ -1009,18 +1056,45 @@ export default function App() {
           (sum, b) => sum + (b.dailyPassiveNaira || 0),
           0
         );
-        passiveDailyIncome = bizIncome + commIncome + exportPassive;
-        if (passiveDailyIncome > 0) {
-          rolloverBank += passiveDailyIncome;
+        updatedOwnedProperties = updatedOwnedProperties.map((prop) => {
+          const isCurrentActive = saveData.activePropertyId
+            ? prop.id === saveData.activePropertyId
+            : prop.houseId === HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.id;
+          if (prop.isListedOnRareBnb && !isCurrentActive) {
+            const earned = Math.round((prop.rareBnbNightlyRateNaira || 0) * 0.65);
+            rareBnbDailyIncome += earned;
+            return {
+              ...prop,
+              rareBnbTotalEarnedNaira: (prop.rareBnbTotalEarnedNaira || 0) + earned,
+            };
+          }
+          return prop;
+        });
+        passiveDailyIncome = bizIncome + commIncome + exportPassive + rareBnbDailyIncome;
+        if (rareBnbDailyIncome > 0) {
           rolloverLogs.push({
-            id: `fin-passive-${Date.now()}`,
-            title: 'Business, Export & Commercial Daily Income',
-            amount: passiveDailyIncome,
+            id: `fin-rarebnb-${Date.now()}`,
+            title: `rareBnB Hosting Payouts`,
+            amount: rareBnbDailyIncome,
             kind: 'CREDIT',
             category: 'RENTAL',
             time: nextClock,
             dayNumber: nextDayNumber,
           });
+        }
+        if (passiveDailyIncome > 0) {
+          rolloverBank += passiveDailyIncome;
+          if (bizIncome + commIncome + exportPassive > 0) {
+            rolloverLogs.push({
+              id: `fin-passive-${Date.now()}`,
+              title: 'Business, Export & Commercial Daily Income',
+              amount: bizIncome + commIncome + exportPassive,
+              kind: 'CREDIT',
+              category: 'RENTAL',
+              time: nextClock,
+              dayNumber: nextDayNumber,
+            });
+          }
         }
         // Passive daily sales from Hired Street Dealers pulling from Vehicle Hidden Storage
         const activeDealers = (saveData.hiredDealers || []).filter((d) => d.active);
@@ -1145,6 +1219,7 @@ export default function App() {
               bankBalanceNaira: rolloverBank,
               streetCred: nextStreetCred,
               rentedCommercial: updatedCommercial,
+              ownedProperties: updatedOwnedProperties,
               bookedHotel: nextBookedHotel,
               streetHeat: nextStreetHeat,
               ...(updatedVehicleStash ? { vehicleHiddenStorage: updatedVehicleStash } : {}),
@@ -1256,6 +1331,10 @@ export default function App() {
     const currentDay = saveData.dayNumber || 1;
     const nextRentDay = saveData.nextRentDueDay ?? 1;
     const currentRent = saveData.rentDue ?? 0;
+
+    if (gameState.house.isOwned) {
+      return;
+    }
 
     if (currentDay >= nextRentDay && currentRent === 0) {
       const cycleRent = HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.rentCost || gameState.house.rentCost || 10000;
@@ -1586,9 +1665,11 @@ export default function App() {
         ? homePowerSummary.effectiveMonthlyBillNaira
         : saveData.nepaBillDue ?? gameState.nepaBillDue;
     const baseDueRent =
-      nextDay >= (saveData.nextRentDueDay ?? 1) && (saveData.rentDue ?? 0) === 0
-        ? gameState.house.rentCost || 10000
-        : saveData.rentDue ?? gameState.rentDue;
+      gameState.house.isOwned
+        ? 0
+        : nextDay >= (saveData.nextRentDueDay ?? 1) && (saveData.rentDue ?? 0) === 0
+          ? gameState.house.rentCost || 10000
+          : saveData.rentDue ?? gameState.rentDue;
     const interestEval = computeOverdueRentInterest({
       rentDue: baseDueRent,
       nextRentDueDay: saveData.nextRentDueDay ?? 1,
@@ -1614,16 +1695,42 @@ export default function App() {
       (sum, b) => sum + (b.dailyPassiveNaira || 0),
       0
     );
-    const passiveDailyIncome = bizIncome + commIncome + exportPassive;
+    let rareBnbEodIncome = 0;
+    const updatedOwnedPropsEod = (saveData.ownedProperties || []).map((prop) => {
+      const isCurrentActive = saveData.activePropertyId
+        ? prop.id === saveData.activePropertyId
+        : prop.houseId === HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.id;
+      if (prop.isListedOnRareBnb && !isCurrentActive) {
+        const earned = Math.round((prop.rareBnbNightlyRateNaira || 0) * 0.65);
+        rareBnbEodIncome += earned;
+        return {
+          ...prop,
+          rareBnbTotalEarnedNaira: (prop.rareBnbTotalEarnedNaira || 0) + earned,
+        };
+      }
+      return prop;
+    });
+    const passiveDailyIncome = bizIncome + commIncome + exportPassive + rareBnbEodIncome;
     let adjustedBank = bankBalanceNaira + depositAmount + passiveDailyIncome;
     let rentCharged = 0;
     const extraLogs: FinanceLogEntry[] = [];
 
-    if (passiveDailyIncome > 0) {
+    if (rareBnbEodIncome > 0) {
+      extraLogs.push({
+        id: `fin-rarebnb-eod-${Date.now()}`,
+        title: 'rareBnB Hosting Payouts',
+        amount: rareBnbEodIncome,
+        kind: 'CREDIT',
+        category: 'RENTAL',
+        time: gameState.shiftClockDisplay || '08:00 AM',
+        dayNumber: nextDay,
+      });
+    }
+    if (bizIncome + commIncome + exportPassive > 0) {
       extraLogs.push({
         id: `fin-passive-eod-${Date.now()}`,
         title: 'Business, Export & Commercial Daily Income',
-        amount: passiveDailyIncome,
+        amount: bizIncome + commIncome + exportPassive,
         kind: 'CREDIT',
         category: 'RENTAL',
         time: gameState.shiftClockDisplay || '08:00 AM',
@@ -1706,6 +1813,7 @@ export default function App() {
       fuelStationPrices: priceMap,
       nextFuelPriceChangeDay: fuelEval.nextChangeDay,
       rentedCommercial: updatedCommercial,
+      ownedProperties: updatedOwnedPropsEod,
       bookedHotel: nextBookedHotel,
       streetHeat: nextStreetHeat,
     });
@@ -1940,11 +2048,17 @@ export default function App() {
       };
       const nextLogs = [solarLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
 
+      const nextBattCount = Math.max(1, Math.min(MAX_SOLAR_BATTERIES, saveData.solarBatteryCount ?? 0));
+      const nextBattChem: SolarBatteryChemistry =
+        saveData.solarBatteryType || (pkgId.toUpperCase().includes('PRO') || pkgId.toUpperCase().includes('LITHIUM') ? 'LITHIUM' : 'CHEAP_LEAD_ACID');
+
       updateSave({
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         solarPackageId: pkgId,
         solarBatteryPercent: 100,
+        solarBatteryCount: nextBattCount,
+        solarBatteryType: nextBattChem,
         nepaBillDue: 0,
         nextNepaDueDay: nextDueDay,
         financeLogs: nextLogs,
@@ -1955,13 +2069,14 @@ export default function App() {
         bankBalanceNaira: nextBank,
         solarPackageId: pkgId,
         solarBatteryPercent: 100,
+        solarBatteryCount: nextBattCount,
+        solarBatteryType: nextBattChem,
         nepaBillDue: 0,
         nextNepaDueDay: nextDueDay,
         financeLogs: nextLogs,
         house: {
           ...prev.house,
           nepaActive: true,
-          hasGenerator: true,
           comfortRating: Math.min(100, (prev.house.comfortRating || 20) + 15),
         },
       }));
@@ -5888,6 +6003,331 @@ export default function App() {
     ]
   );
 
+  // Solar Wall MPPT & 1–6 Battery Bank Upgrade Handler
+  const handleUpgradeSolarBattery = useCallback(
+    (chemistry: SolarBatteryChemistry, nextCount: number, payFrom: 'WALLET' | 'BANK' = 'WALLET'): boolean => {
+      const clampedCount = Math.max(1, Math.min(MAX_SOLAR_BATTERIES, Math.round(nextCount)));
+      const spec = SOLAR_BATTERY_SPECS[chemistry];
+      const cost = spec.pricePerUnitNaira;
+      const canPreferred = (payFrom === 'BANK' ? bankBalanceNaira : walletNaira) >= cost;
+      const useBank = payFrom === 'BANK' ? canPreferred : !canPreferred && bankBalanceNaira >= cost;
+      const avail = useBank ? bankBalanceNaira : walletNaira;
+      if (avail < cost) {
+        addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} (Wallet or Bank) to install ${spec.shortName} battery unit!`);
+        return false;
+      }
+      const nextWallet = useBank ? walletNaira : walletNaira - cost;
+      const nextBank = useBank ? bankBalanceNaira - cost : bankBalanceNaira;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-batt-${Date.now()}`,
+        title: `Wall MPPT Battery Bank: ${spec.shortName} (${clampedCount}/6)`,
+        amount: cost,
+        kind: 'DEBIT',
+        category: 'BILL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const nextSolarPkg = saveData.solarPackageId || 'SOLAR_STARTER_1KVA';
+
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        solarPackageId: nextSolarPkg,
+        solarBatteryType: chemistry,
+        solarBatteryCount: clampedCount,
+        solarBatteryPercent: 100,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        solarPackageId: nextSolarPkg,
+        solarBatteryType: chemistry,
+        solarBatteryCount: clampedCount,
+        solarBatteryPercent: 100,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      addFeedMessage(`🔋 WALL MPPT BANK (${clampedCount}/6): Installed ${spec.shortName} inside your house!`);
+      return true;
+    },
+    [bankBalanceNaira, walletNaira, saveData.dayNumber, saveData.financeLogs, saveData.solarPackageId, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  // Rent Monthly or Buy Outright Property (2004 Apartments & Island/Mainland Homes)
+  const handleBuyOrRentProperty = useCallback(
+    (opts: {
+      houseId: HouseTierId;
+      unitType?: ApartmentUnitType;
+      tenure: 'RENTED' | 'OWNED';
+      payFrom: 'WALLET' | 'BANK';
+    }): boolean => {
+      const tier = HOUSE_TIERS.find((t) => t.id === opts.houseId);
+      const loc = PLAYER_HOUSE_LOCATIONS.find((l) => l.houseId === opts.houseId);
+      if (!tier || !loc) return false;
+      const unitSpec =
+        opts.houseId === 'APARTMENTS_2004'
+          ? APARTMENTS_2004_UNITS.find((u) => u.unitType === (opts.unitType || '1BED')) || APARTMENTS_2004_UNITS[0]
+          : null;
+      const monthlyRent = unitSpec ? unitSpec.monthlyRentNaira : tier.rentCost;
+      const purchasePrice = unitSpec ? unitSpec.salePriceNaira : tier.purchaseCost;
+      const nightlyRate = unitSpec
+        ? unitSpec.rareBnbNightlyRateNaira
+        : opts.houseId === 'IKOYI_DUPLEX'
+        ? 350_000
+        : opts.houseId === 'LEKKI_DUPLEX'
+        ? 280_000
+        : opts.houseId === 'FLAT_3BED'
+        ? 65_000
+        : 25_000;
+      const parkingSlots = getParkingSlotsForHouse(opts.houseId, unitSpec?.unitType);
+      const totalDue = opts.tenure === 'OWNED' ? purchasePrice : monthlyRent + HOUSING_AGENCY_FEE_NAIRA;
+      const available = opts.payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (available < totalDue) {
+        addFeedMessage(
+          `❌ Need ₦${totalDue.toLocaleString()} in ${opts.payFrom === 'BANK' ? 'Bank' : 'Wallet'} to ${opts.tenure === 'OWNED' ? 'buy' : 'rent'} this home!`
+        );
+        return false;
+      }
+
+      const nextWallet = opts.payFrom === 'WALLET' ? walletNaira - totalDue : walletNaira;
+      const nextBank = opts.payFrom === 'BANK' ? bankBalanceNaira - totalDue : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextDueDay = currentDay + MONTHLY_BILL_CYCLE_DAYS;
+      const propId = `prop-${opts.houseId}${unitSpec ? `-${unitSpec.unitType}` : ''}-${Date.now()}`;
+      const newRecord: OwnedPropertyRecord = {
+        id: propId,
+        houseId: opts.houseId,
+        unitType: unitSpec?.unitType,
+        tenure: opts.tenure,
+        title: unitSpec ? `2004 Apartments · ${unitSpec.label}` : tier.title,
+        location: loc.locationName,
+        monthlyRentNaira: monthlyRent,
+        purchasePriceNaira: purchasePrice,
+        rareBnbNightlyRateNaira: nightlyRate,
+        parkingSlots,
+        isListedOnRareBnb: false,
+        acquiredDay: currentDay,
+        rareBnbTotalEarnedNaira: 0,
+      };
+      const nextProps = [newRecord, ...(saveData.ownedProperties || [])];
+      const nextAptUnit: ApartmentUnitType = unitSpec?.unitType || saveData.apartmentUnitType || '1BED';
+      const nextHouse = buildHouseFromTierIndex(loc.tierIndex, saveData.nepaBillDue ?? 0, {
+        hasGenerator: saveData.hasGenerator,
+        generatorModel: saveData.generatorModel,
+        generatorFuelLiters: saveData.generatorFuelLiters,
+        generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
+        generatorOn: saveData.generatorOn,
+        apartmentUnitType: nextAptUnit,
+        isOwned: opts.tenure === 'OWNED',
+      });
+      const nextUnlocked = Array.from(
+        new Set([...(saveData.unlockedHouses || ['FACE_ME_I_SLAP_YOU']), opts.houseId])
+      );
+      const logEntry: FinanceLogEntry = {
+        id: `fin-prop-${Date.now()}`,
+        title: `${opts.tenure === 'OWNED' ? 'Bought Outright' : 'Rented'}: ${newRecord.title}`,
+        amount: totalDue,
+        kind: 'DEBIT',
+        category: 'RENT',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        homeTierIndex: loc.tierIndex,
+        activeHouseId: loc.houseId,
+        apartmentUnitType: nextAptUnit,
+        ownedProperties: nextProps,
+        activePropertyId: propId,
+        unlockedHouses: nextUnlocked,
+        rentDue: 0,
+        rentInterestTotalNaira: 0,
+        lastRentInterestDay: nextDueDay,
+        nextRentDueDay: nextDueDay,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        house: nextHouse,
+        apartmentUnitType: nextAptUnit,
+        ownedProperties: nextProps,
+        activePropertyId: propId,
+        rentDue: 0,
+        rentInterestTotalNaira: 0,
+        lastRentInterestDay: nextDueDay,
+        nextRentDueDay: nextDueDay,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        `🏠 ${opts.tenure === 'OWNED' ? 'PROPERTY BOUGHT' : 'NEW LEASE SIGNED'}: Moved into ${newRecord.title} (${loc.locationName})!${parkingSlots > 0 ? ` Includes ${parkingSlots} FREE parking bay(s).` : ''}`
+      );
+      return true;
+    },
+    [
+      bankBalanceNaira,
+      walletNaira,
+      saveData.dayNumber,
+      saveData.ownedProperties,
+      saveData.apartmentUnitType,
+      saveData.nepaBillDue,
+      saveData.hasGenerator,
+      saveData.generatorModel,
+      saveData.generatorFuelLiters,
+      saveData.generatorFuelCapacityLiters,
+      saveData.generatorOn,
+      saveData.unlockedHouses,
+      saveData.financeLogs,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  // Move Inside any Owned/Rented Residence
+  const handleMoveIntoProperty = useCallback(
+    (propertyId: string) => {
+      const props = saveData.ownedProperties || [];
+      const target = props.find((p) => p.id === propertyId);
+      if (!target) return;
+      const loc = PLAYER_HOUSE_LOCATIONS.find((l) => l.houseId === target.houseId);
+      if (!loc) return;
+      const nextProps = props.map((p) =>
+        p.id === propertyId ? { ...p, isListedOnRareBnb: false } : p
+      );
+      const nextAptUnit = target.unitType || saveData.apartmentUnitType || '1BED';
+      const nextHouse = buildHouseFromTierIndex(loc.tierIndex, saveData.nepaBillDue ?? 0, {
+        hasGenerator: saveData.hasGenerator,
+        generatorModel: saveData.generatorModel,
+        generatorFuelLiters: saveData.generatorFuelLiters,
+        generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
+        generatorOn: saveData.generatorOn,
+        apartmentUnitType: nextAptUnit,
+        isOwned: target.tenure === 'OWNED',
+      });
+      updateSave({
+        ownedProperties: nextProps,
+        activePropertyId: propertyId,
+        homeTierIndex: loc.tierIndex,
+        activeHouseId: loc.houseId,
+        apartmentUnitType: nextAptUnit,
+        ...(target.tenure === 'OWNED' ? { rentDue: 0 } : {}),
+      });
+      setGameState((prev) => ({
+        ...prev,
+        house: nextHouse,
+        apartmentUnitType: nextAptUnit,
+        ownedProperties: nextProps,
+        activePropertyId: propertyId,
+        ...(target.tenure === 'OWNED' ? { rentDue: 0 } : {}),
+      }));
+      soundEngine.playCoin();
+      addFeedMessage(`🏠 MOVED IN: Now living inside ${target.title} (${target.location})!`);
+    },
+    [
+      saveData.ownedProperties,
+      saveData.apartmentUnitType,
+      saveData.nepaBillDue,
+      saveData.hasGenerator,
+      saveData.generatorModel,
+      saveData.generatorFuelLiters,
+      saveData.generatorFuelCapacityLiters,
+      saveData.generatorOn,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  // Toggle rareBnB Hosting on Non-Active Residences
+  const handleToggleRareBnbListing = useCallback(
+    (propertyId: string) => {
+      const props = saveData.ownedProperties || [];
+      const target = props.find((p) => p.id === propertyId);
+      if (!target) return;
+      const isCurrentActive = saveData.activePropertyId
+        ? target.id === saveData.activePropertyId
+        : target.houseId === HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.id;
+      if (isCurrentActive) {
+        addFeedMessage('⚠️ Move into another house first before listing your current residence on rareBnB!');
+        return;
+      }
+      const nextListed = !target.isListedOnRareBnb;
+      const nextProps = props.map((p) => (p.id === propertyId ? { ...p, isListedOnRareBnb: nextListed } : p));
+      updateSave({ ownedProperties: nextProps });
+      setGameState((prev) => ({ ...prev, ownedProperties: nextProps }));
+      addFeedMessage(
+        nextListed
+          ? `🏡 RAREBNB LIVE: ${target.title} is now hosting guests at ₦${target.rareBnbNightlyRateNaira.toLocaleString()}/night!`
+          : `⏸️ RAREBNB PAUSED: Removed ${target.title} from active rareBnB listings.`
+      );
+    },
+    [saveData.ownedProperties, saveData.activePropertyId, saveData.homeTierIndex, updateSave, addFeedMessage]
+  );
+
+  // Free Home Parking Slot Park & Retrieve Handlers
+  const handleParkVehicleInHomeSlot = useCallback(
+    (slotId: string, vehicleId: BusModelId): boolean => {
+      const currentMap = { ...(saveData.garageStoredVehicles || {}) };
+      if (currentMap[slotId]) {
+        addFeedMessage('⚠️ This parking bay is already occupied! Retrieve or swap the parked vehicle first.');
+        return false;
+      }
+      currentMap[slotId] = vehicleId;
+      updateSave({ garageStoredVehicles: currentMap });
+      const carName = BUS_PRESETS[vehicleId]?.name || vehicleId;
+      addFeedMessage(`🅿️ HOME PARKING SAVED: Parked ${carName} in your free residential bay!`);
+      return true;
+    },
+    [saveData.garageStoredVehicles, updateSave, addFeedMessage]
+  );
+
+  const handleRetrieveHomeSlotVehicle = useCallback(
+    (slotId: string, storedVehicleId: BusModelId, swapCurrentVehicleId: BusModelId | null): boolean => {
+      const currentMap = { ...(saveData.garageStoredVehicles || {}) };
+      currentMap[slotId] = swapCurrentVehicleId || null;
+      const baseBus = BUS_PRESETS[storedVehicleId] || BUS_PRESETS.KEKE_NAPEP;
+      const nextBus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
+      nextBus.id = storedVehicleId;
+      nextBus.upgrades = { ...nextBus.upgrades, ...(saveData.busUpgrades || {}) };
+      nextBus.durability = saveData.busDurability ?? 100;
+      nextBus.passengers = [];
+      const isKeke =
+        storedVehicleId === 'KEKE_NAPEP' ||
+        storedVehicleId === 'KEKE_EV' ||
+        storedVehicleId === 'BOLT_RIDE' ||
+        nextBus.capacity <= 5;
+      const nextOwnedVehicles = Array.from(
+        new Set([...(saveData.ownedVehicles || ['KEKE_NAPEP']), storedVehicleId])
+      ) as BusModelId[];
+      updateSave({
+        garageStoredVehicles: currentMap,
+        selectedBusId: storedVehicleId,
+        ownedVehicles: nextOwnedVehicles,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bus: nextBus,
+        conductor: {
+          ...prev.conductor,
+          hasConductor: !isKeke,
+          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
+          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
+        },
+      }));
+      addFeedMessage(`🔑 HOME BAY RETRIEVED: Drove out ${nextBus.name}!`);
+      return true;
+    },
+    [saveData.garageStoredVehicles, saveData.busUpgrades, saveData.busDurability, saveData.ownedVehicles, updateSave, addFeedMessage]
+  );
+
   const handleCompleteOutDriveJob = useCallback(
     (fareNaira: number, acWasOn: boolean) => {
       const currentJob = activeOutDriveJob;
@@ -6208,6 +6648,9 @@ export default function App() {
           danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
           powerBand={saveData.powerBand ?? 'C'}
           solarPackageId={saveData.solarPackageId ?? null}
+          solarBatteryType={saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID'}
+          solarBatteryCount={saveData.solarBatteryCount ?? 0}
+          graphicsQuality={saveData.graphicsQuality ?? 'HIGH_45FPS'}
           homePowerSummary={homePowerSummary}
           ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
           activeVehicleId={activeSelectedVehicleId}
@@ -6216,6 +6659,7 @@ export default function App() {
           onBuyGenerator={handleBuyHomeGenerator}
           onToggleGenerator={handleToggleHomeGenerator}
           onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
+          onUpgradeSolarBattery={handleUpgradeSolarBattery}
           onOpenPhone={() => setIsPhoneOpen(true)}
           onOpenMap={() => setIsMapOpen(true)}
           onBackToMenu={() => {
@@ -6461,6 +6905,16 @@ export default function App() {
               onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
               onBuyLadipoAcCompressor={handleBuyLadipoAcCompressor}
               onUseRepairKit={handleUseRepairKitFromPhone}
+              homeTierIndex={saveData.homeTierIndex ?? 0}
+              solarBatteryType={saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID'}
+              solarBatteryCount={saveData.solarBatteryCount ?? 0}
+              apartmentUnitType={saveData.apartmentUnitType ?? '1BED'}
+              ownedProperties={saveData.ownedProperties || []}
+              activePropertyId={saveData.activePropertyId}
+              onUpgradeSolarBattery={handleUpgradeSolarBattery}
+              onBuyOrRentProperty={handleBuyOrRentProperty}
+              onToggleRareBnbListing={handleToggleRareBnbListing}
+              onMoveIntoProperty={handleMoveIntoProperty}
             />
           </Suspense>
           </ErrorBoundary>
@@ -7593,6 +8047,51 @@ export default function App() {
                       </div>
                     </div>
 
+                    {/* FPS & Phone Graphics Quality (4 Settings) */}
+                    <div className="pt-2 border-t border-stone-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-white">FPS &amp; Phone Graphics Quality</div>
+                          <div className="text-[11px] text-stone-400">
+                            Pick the frame rate &amp; resolution preset that matches your phone
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-lg bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[10px] font-mono font-bold shrink-0">
+                          {(GRAPHICS_QUALITY_PRESETS[saveData.graphicsQuality ?? 'HIGH_45FPS'] || GRAPHICS_QUALITY_PRESETS.HIGH_45FPS).label}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(Object.values(GRAPHICS_QUALITY_PRESETS)).map((preset) => {
+                          const isSelected = (saveData.graphicsQuality ?? 'HIGH_45FPS') === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => {
+                                updateSave({ graphicsQuality: preset.id as GraphicsQualityPreset });
+                                setGameState((prev) => ({ ...prev, graphicsQuality: preset.id as GraphicsQualityPreset }));
+                                soundEngine.playCoin();
+                              }}
+                              className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-amber-400/15 border-amber-400 text-white shadow'
+                                  : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-700'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className={`text-xs font-black font-mono ${isSelected ? 'text-amber-300' : 'text-white'}`}>
+                                  {preset.label}
+                                </span>
+                                {isSelected && <span className="text-[10px] font-black text-emerald-400">✓</span>}
+                              </div>
+                              <div className="text-[10px] font-bold text-stone-400 mt-0.5">{preset.phoneTier}</div>
+                              <div className="text-[10px] text-stone-500 leading-snug mt-0.5">{preset.description}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     {/* Switch Save Slot */}
                     <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                       <div>
@@ -7821,6 +8320,15 @@ export default function App() {
             solarPackageId={saveData.solarPackageId ?? null}
             hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
             solarBatteryPercent={saveData.solarBatteryPercent ?? 100}
+            solarBatteryCount={saveData.solarBatteryCount ?? 0}
+            graphicsQuality={saveData.graphicsQuality ?? 'HIGH_45FPS'}
+            apartmentUnitType={saveData.apartmentUnitType ?? '1BED'}
+            ownedProperties={saveData.ownedProperties || []}
+            activePropertyId={saveData.activePropertyId}
+            onBuyOrRentProperty={handleBuyOrRentProperty}
+            onMoveIntoProperty={handleMoveIntoProperty}
+            onParkVehicleInHomeSlot={handleParkVehicleInHomeSlot}
+            onRetrieveHomeSlotVehicle={handleRetrieveHomeSlotVehicle}
             onBuyPortableSolarGen={handleBuyPortableSolarGen}
             onChargeEvWithSolar={handleChargeEvWithSolar}
           />
@@ -7913,6 +8421,9 @@ export default function App() {
             danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
             powerBand={saveData.powerBand ?? 'C'}
             solarPackageId={saveData.solarPackageId ?? null}
+            solarBatteryType={saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID'}
+            solarBatteryCount={saveData.solarBatteryCount ?? 0}
+            graphicsQuality={saveData.graphicsQuality ?? 'HIGH_45FPS'}
             homePowerSummary={homePowerSummary}
             ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
             activeVehicleId={activeSelectedVehicleId}
@@ -7921,6 +8432,7 @@ export default function App() {
             onBuyGenerator={handleBuyHomeGenerator}
             onToggleGenerator={handleToggleHomeGenerator}
             onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
+            onUpgradeSolarBattery={handleUpgradeSolarBattery}
             onOpenPhone={() => setIsPhoneOpen(true)}
             onOpenMap={() => setIsMapOpen(true)}
             onBackToMenu={() => {
@@ -8238,6 +8750,16 @@ export default function App() {
             onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
             onBuyLadipoAcCompressor={handleBuyLadipoAcCompressor}
             onUseRepairKit={handleUseRepairKitFromPhone}
+            homeTierIndex={saveData.homeTierIndex ?? 0}
+            solarBatteryType={saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID'}
+            solarBatteryCount={saveData.solarBatteryCount ?? 0}
+            apartmentUnitType={saveData.apartmentUnitType ?? '1BED'}
+            ownedProperties={saveData.ownedProperties || []}
+            activePropertyId={saveData.activePropertyId}
+            onUpgradeSolarBattery={handleUpgradeSolarBattery}
+            onBuyOrRentProperty={handleBuyOrRentProperty}
+            onToggleRareBnbListing={handleToggleRareBnbListing}
+            onMoveIntoProperty={handleMoveIntoProperty}
           />
         </Suspense>
         </ErrorBoundary>

@@ -873,19 +873,33 @@ export function buildLagosMapPins(params?: {
       id: `safehouse-${house.houseId}`,
       name: `${house.name} (Safehouse)`,
       shortLabel: 'Safehouse',
-      district: `${house.locationName} • Mainland`,
-      areaGroup: 'MAINLAND',
+      district: `${house.locationName} • ${house.areaGroup === 'ISLAND' ? 'Island' : 'Mainland'}`,
+      areaGroup: house.areaGroup,
       category: 'SAFEHOUSE',
       x: house.houseCenterX,
       z: house.z,
       icon: '🏠',
-      description: `Your active residence (${house.title}). Sleep, cook, shower, and save progress.`,
+      description: `Your active residence (${house.title}). Sleep, cook, shower, park cars & manage power.`,
       priority: 100,
     });
   });
 
   // 5. Key World Landmarks (Bridge Entry, BRT Terminals, Bank, Dealership/Agency, Lounge, Boutique, Police)
   pins.push(
+    {
+      id: 'landmark-2004-apartments',
+      name: '2004 Apartments (14F Luxury Estate)',
+      shortLabel: '2004 Apts (14F)',
+      district: 'Outside Lekki Toll Gate • VI / Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 46.5,
+      z: 7445,
+      icon: '🏙️',
+      description: 'Iconic 14-floor residential high-rise estate outside Lekki Toll Gate. Rent monthly (₦700k–₦1.8M) or buy (₦120M–₦320M+), live inside or list on rareBnB!',
+      priority: 86,
+      landmarkTag: 'ESTATE',
+    },
     {
       id: 'landmark-oworonshoki-tmb',
       name: 'Third Mainland Bridge (Oworonshoki Ramp)',

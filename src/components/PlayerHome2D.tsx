@@ -25,12 +25,23 @@ import {
   Utensils,
   Zap,
 } from 'lucide-react';
-import { GameState, PlayerOutfit, PowerBandId, HomePowerSummary } from '../types/game';
+import {
+  GameState,
+  PlayerOutfit,
+  PowerBandId,
+  HomePowerSummary,
+  GraphicsQualityPreset,
+  SolarBatteryChemistry,
+} from '../types/game';
 import {
   PLAYER_OUTFITS,
   POWER_BAND_CONFIGS,
   HOME_GENERATOR_MODELS,
   HomeGeneratorModelId,
+  SOLAR_BATTERY_SPECS,
+  MAX_SOLAR_BATTERIES,
+  GRAPHICS_QUALITY_PRESETS,
+  HOUSE_TIERS,
   computeHomePowerSummary,
 } from '../game/config';
 import { isElectricVehicleId, litersToGallons } from '../game/dealershipData';
@@ -40,6 +51,15 @@ import { formatGameDate } from '../hooks/useGameSave';
 import { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem } from '../game/furnitureCatalog';
 
 export { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem };
+
+type HouseViewMode = 'FULL_ROOF' | 'NO_ROOF' | 'LOW_WALLS' | 'NO_WALLS';
+
+const HOUSE_VIEW_MODES: Array<{ id: HouseViewMode; label: string; shortLabel: string }> = [
+  { id: 'FULL_ROOF', label: 'Full House + Roof', shortLabel: 'Full Roof' },
+  { id: 'NO_ROOF', label: 'No Roof (Full Walls)', shortLabel: 'No Roof' },
+  { id: 'LOW_WALLS', label: 'Less Walls (Cutaway)', shortLabel: 'Less Walls' },
+  { id: 'NO_WALLS', label: 'No Walls (Sims Open)', shortLabel: 'No Walls' },
+];
 
 interface PlayerHome2DProps {
   gameState: GameState;
@@ -63,6 +83,9 @@ interface PlayerHome2DProps {
   danfoSpawnedAtBusStop?: boolean;
   powerBand?: PowerBandId;
   solarPackageId?: string | null;
+  solarBatteryType?: SolarBatteryChemistry;
+  solarBatteryCount?: number;
+  graphicsQuality?: GraphicsQualityPreset;
   homePowerSummary?: HomePowerSummary;
   ownedVehicles?: string[];
   activeVehicleId?: string;
@@ -71,34 +94,15 @@ interface PlayerHome2DProps {
   onBuyGenerator?: (modelId: HomeGeneratorModelId, payFrom?: 'WALLET' | 'BANK') => boolean;
   onToggleGenerator?: () => boolean;
   onRefuelGeneratorWithJerrycan?: (jerrycanId?: string) => boolean;
+  onUpgradeSolarBattery?: (chemistry: SolarBatteryChemistry, nextCount: number, payFrom?: 'WALLET' | 'BANK') => boolean;
 }
 
-const HOME_UPGRADE_TIERS = [
-  {
-    id: 'starter_single_room',
-    name: 'Mushin Starter House (Face-Me-I-Face-You)',
-    location: 'Olosa St, Mushin (380m) · 1 Room Starter',
-    purchaseCostNaira: 0,
-  },
-  {
-    id: 'foyer_private_bath',
-    name: 'Surulere Self-Contain Room & Parlour',
-    location: 'Ogunlana Dr, Surulere (2360m) · Bath & Foyer',
-    purchaseCostNaira: 18000,
-  },
-  {
-    id: 'living_kitchen',
-    name: 'Gbagada Modern 3-Bedroom Flat',
-    location: 'Medina Est, Gbagada (1345m) · Living & Kitchen',
-    purchaseCostNaira: 45000,
-  },
-  {
-    id: 'studio_master',
-    name: 'Lekki Phase 1 Waterfront Duplex',
-    location: 'Admiralty Way, Lekki (3680m) · 7-Room Penthouse',
-    purchaseCostNaira: 110000,
-  },
-];
+const HOME_UPGRADE_TIERS = HOUSE_TIERS.map((t, idx) => ({
+  id: t.id,
+  name: t.title,
+  location: `${t.location} · ${idx === 0 ? '1 Room Starter' : t.parkingSlots > 0 ? `${t.parkingSlots} Free Parking` : 'Luxury Residence'}`,
+  purchaseCostNaira: t.purchaseCost,
+}));
 
 type RoomId =
   | 'bedroom_minor'
@@ -287,6 +291,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   danfoSpawnedAtBusStop = false,
   powerBand,
   solarPackageId,
+  solarBatteryType,
+  solarBatteryCount,
+  graphicsQuality = 'HIGH_45FPS',
   homePowerSummary,
   ownedVehicles = ['KEKE_NAPEP'],
   activeVehicleId,
@@ -295,6 +302,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onBuyGenerator,
   onToggleGenerator,
   onRefuelGeneratorWithJerrycan,
+  onUpgradeSolarBattery,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -311,6 +319,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const mountRef = useRef<HTMLDivElement | null>(null);
   // Strictly default to Tier 0 Single Room (Mat only) in new games
   const [showAllRoomsUnveiled, setShowAllRoomsUnveiled] = useState<boolean>(false);
+  const [houseViewMode, setHouseViewMode] = useState<HouseViewMode>('NO_ROOF');
   const [activeRoom, setActiveRoom] = useState<RoomId>('bedroom_minor');
   const [statusToast, setStatusToast] = useState<string>('Single Room · Floor mat only');
   const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER'>('NONE');
@@ -330,6 +339,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const activePowerBand: PowerBandId = powerBand || gameState.powerBand || 'C';
   const activeSolarPkgId: string | null =
     solarPackageId !== undefined ? solarPackageId : (gameState.solarPackageId ?? null);
+  const activeBatteryType: SolarBatteryChemistry =
+    solarBatteryType || gameState.solarBatteryType || 'CHEAP_LEAD_ACID';
+  const activeBatteryCount: number =
+    typeof solarBatteryCount === 'number'
+      ? solarBatteryCount
+      : typeof gameState.solarBatteryCount === 'number'
+        ? gameState.solarBatteryCount
+        : activeSolarPkgId
+          ? 1
+          : 0;
   const powerSummary = React.useMemo<HomePowerSummary>(
     () =>
       homePowerSummary ||
@@ -339,6 +358,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         ownedFurniture: furnitureIds,
         ownedVehicles,
         solarPackageId: activeSolarPkgId,
+        solarBatteryType: activeBatteryType,
+        solarBatteryCount: activeBatteryCount,
         hasGenerator: gameState.house.hasGenerator,
         generatorModel: gameState.house.generatorModel,
         generatorFuelLiters: gameState.house.generatorFuelLiters,
@@ -355,6 +376,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       furnitureIds,
       ownedVehicles,
       activeSolarPkgId,
+      activeBatteryType,
+      activeBatteryCount,
       gameState.house.hasGenerator,
       gameState.house.generatorModel,
       gameState.house.generatorFuelLiters,
@@ -421,12 +444,126 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     fullBase: THREE.Group | null;
     doorPlug: THREE.Object3D | null;
   }>({ starterBase: null, fullBase: null, doorPlug: null });
+  const wallSegmentsRef = useRef<Array<{ group: THREE.Group; roomId: RoomId }>>([]);
+  const powerEquipmentRef = useRef<{
+    starterRoofGroup: THREE.Group | null;
+    fullRoofGroup: THREE.Group | null;
+    starterSolarGroup: THREE.Group | null;
+    fullSolarGroup: THREE.Group | null;
+    extGenGroup: THREE.Group | null;
+    extGenTankMesh: THREE.Mesh | null;
+    extGenSilentCover: THREE.Mesh | null;
+    extGenLedMat: THREE.MeshStandardMaterial | null;
+    mpptGroup: THREE.Group | null;
+    batteryRackGroup: THREE.Group | null;
+    batterySlots: Array<{
+      slotGroup: THREE.Group;
+      leadAcidMesh: THREE.Group;
+      lithiumMesh: THREE.Group;
+    }>;
+  }>({
+    starterRoofGroup: null,
+    fullRoofGroup: null,
+    starterSolarGroup: null,
+    fullSolarGroup: null,
+    extGenGroup: null,
+    extGenTankMesh: null,
+    extGenSilentCover: null,
+    extGenLedMat: null,
+    mpptGroup: null,
+    batteryRackGroup: null,
+    batterySlots: [],
+  });
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const graphicsQualityRef = useRef<GraphicsQualityPreset>(graphicsQuality);
+  graphicsQualityRef.current = graphicsQuality;
+  const houseViewModeRef = useRef<HouseViewMode>(houseViewMode);
+  houseViewModeRef.current = houseViewMode;
+  const isHomeGenRunningRef = useRef<boolean>(hasHomeGen && homeGenOn && homeGenFuelL > 0.05);
+  isHomeGenRunningRef.current = hasHomeGen && homeGenOn && homeGenFuelL > 0.05;
+
   const furnitureGroupsRef = useRef<Record<string, THREE.Object3D>>({});
   const unlockedTierRef = useRef<number>(unlockedTierIndex);
   const showAllRoomsRef = useRef<boolean>(showAllRoomsUnveiled);
   const furnitureTapActionRef = useRef<((action: 'SLEEP' | 'EAT' | 'TV') => void) | null>(null);
   unlockedTierRef.current = unlockedTierIndex;
   showAllRoomsRef.current = showAllRoomsUnveiled;
+
+  const syncHouseViewAndPowerEquipment = React.useCallback(() => {
+    const isSingleRoomOnly = !showAllRoomsUnveiled && unlockedTierIndex === 0;
+    const mode = houseViewMode;
+    const eq = powerEquipmentRef.current;
+
+    // 1. Walls cutaway / full / hidden
+    wallSegmentsRef.current.forEach(({ group }) => {
+      if (mode === 'NO_WALLS') {
+        group.visible = false;
+      } else if (mode === 'LOW_WALLS') {
+        group.visible = true;
+        group.scale.y = 0.28;
+      } else {
+        group.visible = true;
+        group.scale.y = 1.0;
+      }
+    });
+
+    // 2. Roof + Rooftop Solar Panels
+    const showRoof = mode === 'FULL_ROOF';
+    const hasSolar = Boolean(activeSolarPkgId);
+    if (eq.starterRoofGroup) eq.starterRoofGroup.visible = showRoof && isSingleRoomOnly;
+    if (eq.fullRoofGroup) eq.fullRoofGroup.visible = showRoof && !isSingleRoomOnly;
+    if (eq.starterSolarGroup) eq.starterSolarGroup.visible = showRoof && isSingleRoomOnly && hasSolar;
+    if (eq.fullSolarGroup) eq.fullSolarGroup.visible = showRoof && !isSingleRoomOnly && hasSolar;
+
+    // 3. Outside Physical Generator
+    if (eq.extGenGroup) {
+      eq.extGenGroup.visible = hasHomeGen;
+      if (eq.extGenSilentCover) {
+        eq.extGenSilentCover.visible = homeGenModel === 'SOUNDPROOF_5KVA';
+      }
+      if (eq.extGenTankMesh) {
+        eq.extGenTankMesh.visible = homeGenModel !== 'SOUNDPROOF_5KVA';
+      }
+      if (eq.extGenLedMat) {
+        const running = hasHomeGen && homeGenOn && homeGenFuelL > 0.05;
+        eq.extGenLedMat.emissive.set(running ? '#22c55e' : '#ef4444');
+        eq.extGenLedMat.emissiveIntensity = running ? 2.4 : 0.6;
+      }
+    }
+
+    // 4. Wall-mounted MPPT + 1–6 Batteries Inside House
+    const showMpptAndRack = hasSolar || activeBatteryCount > 0;
+    if (eq.mpptGroup) eq.mpptGroup.visible = showMpptAndRack;
+    if (eq.batteryRackGroup) eq.batteryRackGroup.visible = showMpptAndRack;
+    eq.batterySlots.forEach((slot, idx) => {
+      slot.slotGroup.visible = idx < activeBatteryCount;
+      slot.leadAcidMesh.visible = activeBatteryType === 'CHEAP_LEAD_ACID';
+      slot.lithiumMesh.visible = activeBatteryType === 'LITHIUM';
+    });
+  }, [
+    showAllRoomsUnveiled,
+    unlockedTierIndex,
+    houseViewMode,
+    activeSolarPkgId,
+    hasHomeGen,
+    homeGenModel,
+    homeGenOn,
+    homeGenFuelL,
+    activeBatteryCount,
+    activeBatteryType,
+  ]);
+
+  useEffect(() => {
+    syncHouseViewAndPowerEquipment();
+  }, [syncHouseViewAndPowerEquipment]);
+
+  // Apply pixelRatio when graphicsQuality changes
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    const cfg = GRAPHICS_QUALITY_PRESETS[graphicsQuality] || GRAPHICS_QUALITY_PRESETS.HIGH_45FPS;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.maxPixelRatio));
+  }, [graphicsQuality]);
 
   // Sync room visibility, foundation slab, and camera framing cleanly when tier or preview changes
   useEffect(() => {
@@ -628,15 +765,17 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
       }
     } catch {}
+    const qCfgInit = GRAPHICS_QUALITY_PRESETS[graphicsQualityRef.current] || GRAPHICS_QUALITY_PRESETS.HIGH_45FPS;
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl || isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, qCfgInit.maxPixelRatio));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.shadowMap.enabled = !isSoftwareGl && !isMobile;
-    if (!isSoftwareGl && !isMobile) {
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobile && qCfgInit.shadowsEnabled;
+    if (renderer.shadowMap.enabled) {
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     }
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
+    rendererRef.current = renderer;
     const onContextLost = (ev: Event) => {
       ev.preventDefault();
       isContextLost = true;
@@ -822,6 +961,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     const wallThickness = 0.24;
     const wallMat = flatMat('#9aa8be', 0.82, 0.04);
     const wallTopCapMat = flatMat('#475569', 0.85, 0.06);
+    wallSegmentsRef.current = [];
 
     const addWallSegment = (
       x1: number,
@@ -852,6 +992,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       group.position.set((x1 + x2) / 2, 0, (z1 + z2) / 2);
       group.rotation.y = angle;
       roomGroups[roomId].add(group);
+      wallSegmentsRef.current.push({ group, roomId });
       return group;
     };
 
@@ -907,6 +1048,178 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     addWallSegment(6.5, 1.5, 11, 1.5, 'bathroom_major');
     addWallSegment(11, 1.5, 11, 9.5, 'bathroom_major');
     addWallSegment(6.5, 9.5, 11, 9.5, 'bathroom_major');
+
+    // 7B. PHYSICAL ROOF + ROOFTOP SOLAR PANELS + WALL MPPT + 1-6 BATTERIES + OUTSIDE GENERATOR
+    const roofTileMat = flatMat('#7f1d1d', 0.72, 0.15);
+    const roofTrimMat = flatMat('#334155', 0.65, 0.22);
+    const solarFrameMat = flatMat('#cbd5e1', 0.3, 0.75);
+    const solarCellMat = new THREE.MeshStandardMaterial({
+      color: '#1e3a8a',
+      roughness: 0.16,
+      metalness: 0.68,
+      emissive: '#0ea5e9',
+      emissiveIntensity: 0.12,
+    });
+    const buildSolarPanelArray = (cols: number, xCenter: number, yBase: number, zCenter: number, tiltX: number) => {
+      const arr = new THREE.Group();
+      arr.position.set(xCenter, yBase, zCenter);
+      arr.rotation.x = tiltX;
+      for (let i = 0; i < cols; i++) {
+        const px = (i - (cols - 1) / 2) * 1.45;
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.08, 2.05), solarFrameMat);
+        frame.position.set(px, 0, 0);
+        const cells = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.095, 1.94), solarCellMat);
+        cells.position.set(px, 0.005, 0);
+        arr.add(frame, cells);
+      }
+      return arr;
+    };
+
+    // Starter Roof (covers bedroom_minor -11.. -4, z 2.5..9.5)
+    const starterRoofGroup = new THREE.Group();
+    const sRoofEave = new THREE.Mesh(new THREE.BoxGeometry(7.9, 0.2, 7.9), roofTrimMat);
+    sRoofEave.position.set(-7.5, 3.22, 6.0);
+    const sRoofCap = new THREE.Mesh(new THREE.ConeGeometry(5.55, 2.15, 4), roofTileMat);
+    sRoofCap.position.set(-7.5, 4.35, 6.0);
+    sRoofCap.rotation.y = Math.PI / 4;
+    starterRoofGroup.add(sRoofEave, sRoofCap);
+    starterRoofGroup.visible = false;
+    scene.add(starterRoofGroup);
+
+    const starterSolarGroup = buildSolarPanelArray(2, -7.5, 4.25, 7.25, 0.34);
+    starterSolarGroup.visible = false;
+    scene.add(starterSolarGroup);
+
+    // Full House Roof (covers full multi-room footprint -11..11, z -9.5..9.5)
+    const fullRoofGroup = new THREE.Group();
+    const mainRoofDeck = new THREE.Mesh(new THREE.BoxGeometry(22.8, 0.24, 19.8), roofTrimMat);
+    mainRoofDeck.position.set(0, 3.24, 0);
+    const westHipRoof = new THREE.Mesh(new THREE.BoxGeometry(9.6, 1.4, 19.0), roofTileMat);
+    westHipRoof.position.set(-6.3, 4.02, 0);
+    const eastHipRoof = new THREE.Mesh(new THREE.BoxGeometry(13.2, 1.8, 19.0), roofTileMat);
+    eastHipRoof.position.set(4.6, 4.22, 0);
+    const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(13.6, 0.26, 1.4), roofTrimMat);
+    ridgeCap.position.set(4.6, 5.18, 0);
+    fullRoofGroup.add(mainRoofDeck, westHipRoof, eastHipRoof, ridgeCap);
+    fullRoofGroup.visible = false;
+    scene.add(fullRoofGroup);
+
+    const fullSolarGroup = buildSolarPanelArray(4, 4.5, 5.38, 3.6, 0.22);
+    fullSolarGroup.visible = false;
+    scene.add(fullSolarGroup);
+
+    // Physical Outside Petrol Generator (outside West wall on grass pad, visible in all tiers!)
+    const extGenGroup = new THREE.Group();
+    extGenGroup.position.set(-12.9, 0, 5.8);
+    const genPad = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.14, 1.4), flatMat('#64748b', 0.9, 0));
+    genPad.position.y = -0.08;
+    const genFrame = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.85, 0.92), flatMat('#18181b', 0.45, 0.65));
+    genFrame.position.y = 0.43;
+    const genEngine = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.48, 0.56), flatMat('#475569', 0.35, 0.75));
+    genEngine.position.set(-0.15, 0.34, 0);
+    const genTank = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.24, 0.74), flatMat('#dc2626', 0.4, 0.3));
+    genTank.position.set(0, 0.78, 0);
+    const genSilentCover = new THREE.Mesh(new THREE.BoxGeometry(1.48, 1.02, 1.0), flatMat('#eab308', 0.32, 0.35));
+    genSilentCover.position.set(0, 0.52, 0);
+    genSilentCover.visible = false;
+    const genExhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.36, 8), flatMat('#0f172a', 0.4, 0.8));
+    genExhaust.rotation.z = Math.PI / 2;
+    genExhaust.position.set(-0.76, 0.62, 0.2);
+    const extGenLedMat = new THREE.MeshStandardMaterial({
+      color: '#22c55e',
+      emissive: '#ef4444',
+      emissiveIntensity: 0.6,
+    });
+    const genLed = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.08), extGenLedMat);
+    genLed.position.set(0.45, 0.55, 0.49);
+    extGenGroup.add(genPad, genFrame, genEngine, genTank, genSilentCover, genExhaust, genLed);
+    extGenGroup.visible = false;
+    scene.add(extGenGroup);
+
+    // Wall-Mounted MPPT Charge Controller + 1–6 Battery Bank inside bedroom_minor (visible in ALL tiers!)
+    const mpptGroup = new THREE.Group();
+    mpptGroup.position.set(-10.72, 0, 3.65);
+    const mpptPost = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.25, 0.16), flatMat('#334155', 0.4, 0.7));
+    mpptPost.position.set(-0.08, 1.12, 0);
+    const mpptBody = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.68, 0.52), flatMat('#0284c7', 0.35, 0.35));
+    mpptBody.position.set(0.06, 1.65, 0);
+    const mpptScreen = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.2, 0.32),
+      new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#22c55e',
+        emissiveIntensity: 1.5,
+      })
+    );
+    mpptScreen.position.set(0.16, 1.72, 0);
+    const mpptConduit = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.35, 8), flatMat('#0f172a', 0.5, 0.6));
+    mpptConduit.position.set(0.04, 2.55, 0.12);
+    mpptGroup.add(mpptPost, mpptBody, mpptScreen, mpptConduit);
+    mpptGroup.visible = false;
+    roomGroups.bedroom_minor.add(mpptGroup);
+
+    // Battery Rack + 6 Individual Selectable Battery Units (Tubular Lead-Acid vs LiFePO4 Lithium)
+    const batteryRackGroup = new THREE.Group();
+    batteryRackGroup.position.set(-10.45, 0.04, 4.75);
+    const rackShelfBottom = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 1.38), flatMat('#1e293b', 0.5, 0.6));
+    rackShelfBottom.position.y = 0.08;
+    const rackShelfMid = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 1.38), flatMat('#1e293b', 0.5, 0.6));
+    rackShelfMid.position.y = 0.64;
+    batteryRackGroup.add(rackShelfBottom, rackShelfMid);
+
+    const batterySlots: Array<{
+      slotGroup: THREE.Group;
+      leadAcidMesh: THREE.Group;
+      lithiumMesh: THREE.Group;
+    }> = [];
+    for (let i = 0; i < MAX_SOLAR_BATTERIES; i++) {
+      const slotGroup = new THREE.Group();
+      const shelfRow = i < 3 ? 0 : 1;
+      const col = i % 3;
+      slotGroup.position.set(0, shelfRow === 0 ? 0.11 : 0.67, -0.44 + col * 0.44);
+
+      // Cheap Tubular Lead-Acid Battery (Blue/White)
+      const leadAcidMesh = new THREE.Group();
+      const laBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.34), flatMat('#1d4ed8', 0.5, 0.15));
+      laBox.position.y = 0.21;
+      const laTop = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.06, 0.36), flatMat('#e2e8f0', 0.4, 0.1));
+      laTop.position.y = 0.44;
+      const laTerm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.08), flatMat('#dc2626', 0.4, 0.6));
+      laTerm.position.set(0.14, 0.48, 0.1);
+      leadAcidMesh.add(laBox, laTop, laTerm);
+
+      // LiFePO4 Lithium Rack Module (White/Emerald with LED)
+      const lithiumMesh = new THREE.Group();
+      const liBox = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.36, 0.36), flatMat('#f8fafc', 0.25, 0.25));
+      liBox.position.y = 0.18;
+      const liStripe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.03, 0.14, 0.28),
+        new THREE.MeshStandardMaterial({ color: '#10b981', emissive: '#10b981', emissiveIntensity: 1.6 })
+      );
+      liStripe.position.set(0.24, 0.2, 0);
+      lithiumMesh.add(liBox, liStripe);
+
+      slotGroup.add(leadAcidMesh, lithiumMesh);
+      slotGroup.visible = false;
+      batteryRackGroup.add(slotGroup);
+      batterySlots.push({ slotGroup, leadAcidMesh, lithiumMesh });
+    }
+    batteryRackGroup.visible = false;
+    roomGroups.bedroom_minor.add(batteryRackGroup);
+
+    powerEquipmentRef.current = {
+      starterRoofGroup,
+      fullRoofGroup,
+      starterSolarGroup,
+      fullSolarGroup,
+      extGenGroup,
+      extGenTankMesh: genTank,
+      extGenSilentCover: genSilentCover,
+      extGenLedMat,
+      mpptGroup,
+      batteryRackGroup,
+      batterySlots,
+    };
 
     // 8. WALL-MOUNTED POINT LIGHT FIXTURES (Assigned per room so locked lights stay off)
     const sceneGlobes: Array<{
@@ -1729,13 +2042,29 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
     if (resizeObserver) resizeObserver.observe(container);
 
-    // 19. ANIMATION LOOP
+    // Apply initial House View Mode & Power Equipment visibility
+    syncHouseViewAndPowerEquipment();
+
+    // 19. ANIMATION LOOP (With FPS Quality Cap from Settings)
     let reqId = 0;
     let lastTime = performance.now();
+    let lastRenderTime = performance.now();
     const animate = (now: number) => {
       reqId = requestAnimationFrame(animate);
+      const qPreset = GRAPHICS_QUALITY_PRESETS[graphicsQualityRef.current] || GRAPHICS_QUALITY_PRESETS.HIGH_45FPS;
+      const minFrameMs = qPreset.targetFps >= 60 ? 0 : 1000 / qPreset.targetFps;
+      if (minFrameMs > 0 && now - lastRenderTime < minFrameMs * 0.92) {
+        return;
+      }
+      lastRenderTime = now;
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
+
+      // Subtle exterior generator vibration when running
+      const genGrp = powerEquipmentRef.current.extGenGroup;
+      if (genGrp && genGrp.visible) {
+        genGrp.position.y = isHomeGenRunningRef.current ? Math.sin(now * 0.08) * 0.012 : 0;
+      }
 
       // Move avatar smoothly toward target & animate articulated limbs
       const pos = playerPosRef.current;
@@ -1780,6 +2109,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
     return () => {
       cancelAnimationFrame(reqId);
+      rendererRef.current = null;
       domElem.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
@@ -2100,7 +2430,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <div className="rounded-xl bg-[#111836] border border-white/10 p-2.5 space-y-1 text-[11px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sky-200/70">Home Tier</span>
-                  <span className="font-semibold text-white">Level {unlockedTierIndex + 1}/4</span>
+                  <span className="font-semibold text-white">Level {unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sky-200/70">Rent Status</span>
@@ -2626,6 +2956,59 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             );
           })()}
 
+          {/* Wall MPPT & 1–6 Solar Battery Bank (Cheaper Lead-Acid vs Lithium) */}
+          <div className="p-3 rounded-xl bg-[#111836] border border-emerald-400/35 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black text-emerald-300">
+                🔋 SOLAR BATTERY BANK &amp; WALL MPPT
+              </span>
+              <span className="text-[10px] font-mono font-bold text-amber-300 tabular-nums">
+                {activeBatteryCount}/{MAX_SOLAR_BATTERIES} Units · {powerSummary.batteryCapacityKwh.toFixed(1)} kWh
+              </span>
+            </div>
+            <p className="text-[10px] text-sky-200/80">
+              {powerSummary.hasMppt
+                ? `Wall MPPT active · ${SOLAR_BATTERY_SPECS[activeBatteryType].shortName} (${activeBatteryCount}/6 inside house).`
+                : 'Install Solar or add 1–6 batteries to mount the Wall MPPT controller & indoor battery rack.'}
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['CHEAP_LEAD_ACID', 'LITHIUM'] as SolarBatteryChemistry[]).map((chem) => {
+                const spec = SOLAR_BATTERY_SPECS[chem];
+                const isSelected = activeBatteryType === chem;
+                const nextCount = Math.min(MAX_SOLAR_BATTERIES, Math.max(1, activeBatteryCount + (isSelected ? 1 : 0)));
+                const cost = spec.pricePerUnitNaira;
+                const canAfford = walletNaira + bankBalanceNaira >= cost;
+                const atMax = isSelected && activeBatteryCount >= MAX_SOLAR_BATTERIES;
+                return (
+                  <button
+                    key={chem}
+                    type="button"
+                    disabled={!onUpgradeSolarBattery || atMax || !canAfford}
+                    onClick={() => {
+                      const targetCount = isSelected ? Math.min(MAX_SOLAR_BATTERIES, activeBatteryCount + 1) : Math.max(1, activeBatteryCount);
+                      if (onUpgradeSolarBattery?.(chem, targetCount, 'WALLET')) {
+                        setStatusToast(`🔋 Installed ${targetCount}/6 ${spec.shortName}!`);
+                      }
+                    }}
+                    className={`p-2 rounded-xl border text-left transition-colors cursor-pointer disabled:opacity-45 ${
+                      isSelected
+                        ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                        : 'bg-stone-900 border-white/10 text-sky-100 hover:border-emerald-400/50'
+                    }`}
+                  >
+                    <div className="text-[10px] font-black truncate">{chem === 'LITHIUM' ? '⚡ Lithium Rack' : '🔋 Lead-Acid'}</div>
+                    <div className="text-[9px] font-mono text-emerald-300 mt-0.5">
+                      {spec.kwhPerBattery}kWh · ₦{(cost / 1000).toLocaleString()}k/ea
+                    </div>
+                    <div className="text-[9px] font-mono text-amber-300 mt-0.5">
+                      {atMax ? 'MAX 6/6' : isSelected ? `+1 Battery (${nextCount}/6)` : 'Switch / Add'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={() => {
@@ -2635,7 +3018,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             className="w-full min-h-[38px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Sun className="w-4 h-4 shrink-0" />
-            <span>{isSolarPowered ? 'Manage SolarFirst in Phone' : 'Install SolarFirst in Phone (24/7 Power)'}</span>
+            <span>{isSolarPowered ? 'Manage SolarFirst & MPPT in Phone' : 'Install SolarFirst in Phone (24/7 Power)'}</span>
           </button>
         </div>
       )}
@@ -2721,6 +3104,29 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         {/* Lower-Right Floating Translucent Action Pills */}
         <div className="flex justify-end pointer-events-none max-w-full">
           <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 max-w-full">
+            <button
+              type="button"
+              onClick={() => {
+                const idx = HOUSE_VIEW_MODES.findIndex((m) => m.id === houseViewMode);
+                const next = HOUSE_VIEW_MODES[(idx + 1) % HOUSE_VIEW_MODES.length];
+                setHouseViewMode(next.id);
+                setStatusToast(`🏠 House View: ${next.label}`);
+              }}
+              className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors ${
+                houseViewMode === 'FULL_ROOF'
+                  ? 'bg-rose-500/90 text-white border-rose-300'
+                  : houseViewMode === 'LOW_WALLS'
+                  ? 'bg-sky-500/90 text-stone-950 border-sky-300'
+                  : houseViewMode === 'NO_WALLS'
+                  ? 'bg-emerald-400 text-stone-950 border-emerald-200'
+                  : 'bg-[#1B244C]/88 hover:bg-[#243063] border-white/15 text-sky-100'
+              }`}
+              title="Cycle House Roof & Wall View (Full Roof -> No Roof -> Less Walls -> No Walls)"
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span>{HOUSE_VIEW_MODES.find((m) => m.id === houseViewMode)?.shortLabel || 'No Roof'}</span>
+            </button>
+
             <button
               type="button"
               onClick={resetIsoCamera}

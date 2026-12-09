@@ -1,21 +1,39 @@
 import React, { useState } from 'react';
 import { Briefcase, Building2, Check, Home, MapPin, ShieldCheck, Store, TrendingUp, Wallet, X } from 'lucide-react';
 import {
+  APARTMENTS_2004_UNITS,
   HOUSE_TIERS,
   HOUSING_AGENCY_FEE_NAIRA,
   HOUSING_AGENCY_LOCATION,
   PLAYER_HOUSE_LOCATIONS,
+  getParkingSlotsForHouse,
 } from '../game/config';
 import { AGENCY_BUSINESS_LISTINGS, AGENCY_RENTAL_LISTINGS } from '../game/economyData';
-import { OwnedBusinessRecord, RentedCommercialProperty } from '../types/game';
+import {
+  ApartmentUnitType,
+  HouseTierId,
+  OwnedBusinessRecord,
+  OwnedPropertyRecord,
+  RentedCommercialProperty,
+} from '../types/game';
 
 interface HousingAgencyModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentHomeTierIndex: number;
+  apartmentUnitType?: ApartmentUnitType;
+  ownedProperties?: OwnedPropertyRecord[];
+  activePropertyId?: string;
   walletNaira: number;
   bankBalanceNaira: number;
   onRentHouse: (houseId: string, payFrom: 'WALLET' | 'BANK') => boolean;
+  onBuyOrRentProperty?: (opts: {
+    houseId: HouseTierId;
+    unitType?: ApartmentUnitType;
+    tenure: 'RENTED' | 'OWNED';
+    payFrom: 'WALLET' | 'BANK';
+  }) => boolean;
+  onMoveIntoProperty?: (propertyId: string) => void;
   ownedBusinesses?: OwnedBusinessRecord[];
   rentedCommercial?: RentedCommercialProperty[];
   onBuyBusiness?: (bizId: string, payFrom: 'WALLET' | 'BANK') => boolean;
@@ -26,15 +44,22 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
   isOpen,
   onClose,
   currentHomeTierIndex,
+  apartmentUnitType = '1BED',
+  ownedProperties = [],
+  activePropertyId,
   walletNaira,
   bankBalanceNaira,
   onRentHouse,
+  onBuyOrRentProperty,
+  onMoveIntoProperty,
   ownedBusinesses = [],
   rentedCommercial = [],
   onBuyBusiness,
   onRentCommercial,
 }) => {
   const [activeTab, setActiveTab] = useState<'HOMES' | 'BUSINESSES' | 'COMMERCIAL'>('HOMES');
+  const [areaFilter, setAreaFilter] = useState<'ALL' | 'ISLAND' | 'MAINLAND'>('ALL');
+  const [selected2004Unit, setSelected2004Unit] = useState<ApartmentUnitType>(apartmentUnitType || '1BED');
   const [payFrom, setPayFrom] = useState<'WALLET' | 'BANK'>(
     bankBalanceNaira >= HOUSING_AGENCY_FEE_NAIRA ? 'BANK' : 'WALLET'
   );
@@ -144,9 +169,9 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
         {/* Payment Method */}
         <div className="p-3 rounded-2xl bg-stone-950/90 border border-stone-800 space-y-2 shrink-0">
           {activeTab === 'HOMES' && (
-            <div className="flex items-center justify-between text-xs font-mono">
-              <span className="text-stone-400">Relocation Agency Fee:</span>
-              <span className="font-black text-amber-300">₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()}</span>
+            <div className="flex items-center justify-between text-[11px] font-mono">
+              <span className="text-stone-400">Relocation Agency Fee (Rent):</span>
+              <span className="font-black text-amber-300">₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()} + 1st Month</span>
             </div>
           )}
           <div className="grid grid-cols-2 gap-2">
@@ -204,85 +229,231 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
                   </div>
                   <div className="text-xs font-bold text-white truncate">{currentLoc.title}</div>
                   <div className="text-[10px] font-mono text-stone-400 truncate">
-                    {currentLoc.locationName} · {currentLoc.z}m ({currentLoc.side === 'RIGHT' ? 'Right -X' : 'Left +X'})
+                    {currentLoc.locationName} · {currentLoc.z}m ({currentLoc.areaGroup})
                   </div>
                 </div>
                 <span className="px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-black shrink-0">
-                  ACTIVE
+                  LIVE IN
                 </span>
               </div>
 
-              {PLAYER_HOUSE_LOCATIONS.map((loc) => {
+              {/* Island / Mainland Filter Pills */}
+              <div className="grid grid-cols-3 gap-1.5 bg-stone-950 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                {(['ALL', 'ISLAND', 'MAINLAND'] as const).map((area) => (
+                  <button
+                    key={area}
+                    type="button"
+                    onClick={() => setAreaFilter(area)}
+                    className={`py-1.5 rounded-lg cursor-pointer transition ${
+                      areaFilter === area ? 'bg-amber-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                    }`}
+                  >
+                    {area === 'ALL' ? 'All Lagos (6 Estates)' : area === 'ISLAND' ? '🏝️ Island / 2004' : '🚌 Mainland'}
+                  </button>
+                ))}
+              </div>
+
+              {PLAYER_HOUSE_LOCATIONS.filter((l) => areaFilter === 'ALL' || l.areaGroup === areaFilter).map((loc) => {
                 const tier = HOUSE_TIERS.find((t) => t.id === loc.houseId) || HOUSE_TIERS[loc.tierIndex];
-                const isCurrent = loc.tierIndex === currentHomeTierIndex;
+                const is2004 = loc.houseId === 'APARTMENTS_2004';
+                const unitSpec = is2004
+                  ? APARTMENTS_2004_UNITS.find((u) => u.unitType === selected2004Unit) || APARTMENTS_2004_UNITS[0]
+                  : null;
+                const monthlyRent = unitSpec ? unitSpec.monthlyRentNaira : (tier?.rentCost || 10000);
+                const salePrice = unitSpec ? unitSpec.salePriceNaira : (tier?.purchaseCost || 0);
+                const freeParking = getParkingSlotsForHouse(
+                  loc.houseId,
+                  is2004 ? selected2004Unit : undefined
+                );
+                const matchingProp = ownedProperties.find(
+                  (p) =>
+                    p.houseId === loc.houseId &&
+                    (!is2004 || p.unitType === selected2004Unit)
+                );
+                const isCurrent =
+                  loc.tierIndex === currentHomeTierIndex &&
+                  (!is2004 || apartmentUnitType === selected2004Unit || matchingProp?.id === activePropertyId);
+                const rentMoveCost = loc.tierIndex === 0 ? 0 : HOUSING_AGENCY_FEE_NAIRA + monthlyRent;
+
                 return (
                   <div
                     key={loc.houseId}
-                    className={`p-3 rounded-2xl border space-y-2 ${
+                    className={`p-3 rounded-2xl border space-y-2.5 ${
                       isCurrent
                         ? 'bg-emerald-950/35 border-emerald-400/60'
-                        : 'bg-stone-950 border-stone-800'
+                        : is2004
+                          ? 'bg-rose-950/20 border-rose-500/45'
+                          : 'bg-stone-950 border-stone-800'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <Home className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          <span className="text-xs font-black text-white truncate">{loc.title}</span>
+                          <span className="text-xs font-black text-white">{loc.title}</span>
+                          <span
+                            className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-bold ${
+                              loc.areaGroup === 'ISLAND'
+                                ? 'bg-cyan-500/20 text-cyan-300'
+                                : 'bg-stone-800 text-stone-300'
+                            }`}
+                          >
+                            {loc.areaGroup}
+                          </span>
                         </div>
                         <div className="flex items-center gap-1 text-[10px] font-mono text-stone-400 mt-0.5">
                           <MapPin className="w-3 h-3 text-amber-400/80 shrink-0" />
                           <span className="truncate">
-                            {loc.locationName} · {loc.z}m ({loc.side === 'RIGHT' ? 'Right Side' : 'Left Side'})
+                            {loc.locationName} · {loc.z}m
                           </span>
                         </div>
                       </div>
                       <div className="text-right font-mono shrink-0">
                         <div className="text-[9px] text-stone-400 uppercase">Monthly Rent</div>
                         <div className="text-xs font-black text-amber-300">
-                          ₦{(tier?.rentCost || 10000).toLocaleString()}
+                          ₦{monthlyRent.toLocaleString()}/mo
                         </div>
+                        {salePrice > 0 && (
+                          <div className="text-[9px] text-emerald-300">
+                            Buy: ₦{(salePrice / 1_000_000).toFixed(0)}M
+                          </div>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-800/80">
-                      <div className="flex items-center gap-2 text-[10px] font-mono text-stone-300">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span>
-                          Comfort {tier?.comfortRating ?? 50}% {tier?.hasGenerator ? '· Generator' : ''}
-                        </span>
+                    {/* 2004 Apartments Unit Tier Selector (1-Bed to 4-Bed Maisonette) */}
+                    {is2004 && (
+                      <div className="space-y-1.5 bg-stone-900/90 p-2 rounded-xl border border-stone-800">
+                        <div className="text-[9px] font-mono font-bold text-rose-300 uppercase">
+                          Select 2004 Apartments Floorplan (14-Floor Towers · Outside Lekki Toll Gate):
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {APARTMENTS_2004_UNITS.map((u) => (
+                            <button
+                              key={u.unitType}
+                              type="button"
+                              onClick={() => setSelected2004Unit(u.unitType)}
+                              className={`py-1.5 px-1 rounded-lg text-[9.5px] font-mono font-bold border cursor-pointer transition ${
+                                selected2004Unit === u.unitType
+                                  ? 'bg-rose-500 border-rose-300 text-white'
+                                  : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-600'
+                              }`}
+                            >
+                              <div>{u.unitType}</div>
+                              <div className="text-[8px] opacity-85">₦{(u.monthlyRentNaira / 1_000_000).toFixed(2)}M</div>
+                            </button>
+                          ))}
+                        </div>
+                        {unitSpec && (
+                          <div className="text-[10px] text-stone-300 flex items-center justify-between pt-0.5 font-mono">
+                            <span>{unitSpec.yearlyRangeLabel} · Sale ₦{(unitSpec.salePriceNaira / 1_000_000).toFixed(0)}M</span>
+                            <span className="text-rose-300 font-bold">rareBnB: ₦{unitSpec.rareBnbNightlyRateNaira.toLocaleString()}/n</span>
+                          </div>
+                        )}
                       </div>
+                    )}
 
+                    <div className="flex items-center flex-wrap gap-1.5 text-[9.5px] font-mono">
+                      <span className="px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-stone-300 flex items-center gap-1">
+                        <ShieldCheck className="w-3 h-3 text-emerald-400" />
+                        Comfort {tier?.comfortRating ?? 85}%
+                      </span>
+                      {freeParking > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-bold">
+                          🅿️ {freeParking} FREE PARKING{freeParking > 1 ? 'S' : ''}
+                        </span>
+                      )}
+                      {loc.tierIndex >= 2 && (
+                        <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-400/40 text-rose-300 font-bold">
+                          🛏️ rareBnB Ready
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-1 border-t border-stone-800/80 flex-wrap">
+                      {matchingProp && !isCurrent && onMoveIntoProperty && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onMoveIntoProperty(matchingProp.id);
+                            onClose();
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-['Bungee'] text-[10px] cursor-pointer"
+                        >
+                          🏠 LIVE INSIDE
+                        </button>
+                      )}
                       {isCurrent ? (
                         <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-mono font-black flex items-center gap-1">
                           <Check className="w-3 h-3" />
-                          CURRENT HOME
+                          LIVING HERE
                         </span>
                       ) : (
-                        <button
-                          type="button"
-                          disabled={!canPayAgencyFee}
-                          onClick={() => {
-                            setFeedback(null);
-                            const ok = onRentHouse(loc.houseId, payFrom);
-                            if (ok) {
-                              onClose();
-                            } else {
-                              setFeedback(
-                                `Need ₦${HOUSING_AGENCY_FEE_NAIRA.toLocaleString()} in ${
-                                  payFrom === 'BANK' ? 'Bank Account' : 'Pocket Cash'
-                                } to pay agency fee!`
-                              );
-                            }
-                          }}
-                          className={`px-3 py-1.5 rounded-xl font-['Bungee'] text-[10px] transition shrink-0 ${
-                            canPayAgencyFee
-                              ? 'bg-amber-400 hover:bg-amber-300 text-stone-950 cursor-pointer active:scale-95'
-                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                          }`}
-                        >
-                          RENT · ₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()} FEE
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={onBuyOrRentProperty ? activeBalance < rentMoveCost : !canPayAgencyFee}
+                            onClick={() => {
+                              setFeedback(null);
+                              const ok = onBuyOrRentProperty
+                                ? onBuyOrRentProperty({
+                                    houseId: loc.houseId,
+                                    unitType: is2004 ? selected2004Unit : undefined,
+                                    tenure: 'RENTED',
+                                    payFrom,
+                                  })
+                                : onRentHouse(loc.houseId, payFrom);
+                              if (ok) {
+                                onClose();
+                              } else {
+                                setFeedback(
+                                  `Need ₦${rentMoveCost.toLocaleString()} (Agency fee + 1st Month Rent) in ${
+                                    payFrom === 'BANK' ? 'Bank Account' : 'Pocket Cash'
+                                  }!`
+                                );
+                              }
+                            }}
+                            className={`px-2.5 py-1.5 rounded-xl font-['Bungee'] text-[9.5px] transition shrink-0 ${
+                              (onBuyOrRentProperty ? activeBalance >= rentMoveCost : canPayAgencyFee)
+                                ? 'bg-amber-400 hover:bg-amber-300 text-stone-950 cursor-pointer active:scale-95'
+                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            RENT MONTHLY (₦{monthlyRent.toLocaleString()})
+                          </button>
+
+                          {salePrice > 0 && onBuyOrRentProperty && !(matchingProp?.tenure === 'OWNED') && (
+                            <button
+                              type="button"
+                              disabled={activeBalance < salePrice}
+                              onClick={() => {
+                                setFeedback(null);
+                                const ok = onBuyOrRentProperty({
+                                  houseId: loc.houseId,
+                                  unitType: is2004 ? selected2004Unit : undefined,
+                                  tenure: 'OWNED',
+                                  payFrom,
+                                });
+                                if (ok) {
+                                  onClose();
+                                } else {
+                                  setFeedback(
+                                    `Need ₦${salePrice.toLocaleString()} in ${
+                                      payFrom === 'BANK' ? 'Bank Account' : 'Pocket Cash'
+                                    } to buy outright!`
+                                  );
+                                }
+                              }}
+                              className={`px-2.5 py-1.5 rounded-xl font-['Bungee'] text-[9.5px] transition shrink-0 ${
+                                activeBalance >= salePrice
+                                  ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950 cursor-pointer active:scale-95'
+                                  : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              BUY ₦{(salePrice / 1_000_000).toFixed(0)}M
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>

@@ -341,6 +341,12 @@ export interface PowerBandConfig {
   description: string;
 }
 
+export type GraphicsQualityPreset = 'LOW_24FPS' | 'MEDIUM_30FPS' | 'HIGH_45FPS' | 'ULTRA_60FPS';
+
+export type SolarBatteryChemistry = 'CHEAP_LEAD_ACID' | 'LITHIUM';
+
+export type ApartmentUnitType = '1BED' | '2BED' | '3BED' | '4BED';
+
 export interface HomePowerSummary {
   band: PowerBandId;
   bandConfig: PowerBandConfig;
@@ -351,6 +357,10 @@ export interface HomePowerSummary {
   monthlyUnits: number;
   rawMonthlyCostNaira: number;
   solarPackageId: string | null;
+  solarBatteryType: SolarBatteryChemistry;
+  solarBatteryCount: number;
+  batteryCapacityKwh: number;
+  hasMppt: boolean;
   solarCoveragePercent: number;
   effectiveMonthlyBillNaira: number;
   gridOnlineNow: boolean;
@@ -490,7 +500,30 @@ export interface ShiftResultData {
   terminalReached: boolean;
 }
 
-export type HouseTierId = 'FACE_ME_I_SLAP_YOU' | 'SELF_CONTAIN' | 'FLAT_3BED' | 'LEKKI_DUPLEX';
+export type HouseTierId =
+  | 'FACE_ME_I_SLAP_YOU'
+  | 'SELF_CONTAIN'
+  | 'FLAT_3BED'
+  | 'APARTMENTS_2004'
+  | 'LEKKI_DUPLEX'
+  | 'IKOYI_DUPLEX';
+
+export interface OwnedPropertyRecord {
+  id: string;
+  houseId: HouseTierId;
+  unitType?: ApartmentUnitType;
+  title: string;
+  location: string;
+  tenure: 'RENTED' | 'OWNED';
+  monthlyRentNaira: number;
+  purchasePriceNaira: number;
+  parkingSlots: number;
+  isListedOnRareBnb: boolean;
+  rareBnbNightlyRateNaira: number;
+  rareBnbTotalEarnedNaira: number;
+  rareBnbLastSettledDay?: number;
+  acquiredDay: number;
+}
 
 export interface HouseInfo {
   id: HouseTierId;
@@ -498,6 +531,8 @@ export interface HouseInfo {
   location: string;
   rentCost: number;
   purchaseCost?: number;
+  parkingSlots?: number;
+  unitType?: ApartmentUnitType;
   isOwned: boolean;
   hasGenerator: boolean;
   generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
@@ -878,8 +913,14 @@ export interface GameState {
   nepaBillDue: number;
   powerBand?: PowerBandId;
   solarPackageId?: string | null;
+  solarBatteryType?: SolarBatteryChemistry;
+  solarBatteryCount?: number;
   solarBatteryPercent?: number;
   hasPortableSolarGen?: boolean;
+  graphicsQuality?: GraphicsQualityPreset;
+  apartmentUnitType?: ApartmentUnitType;
+  ownedProperties?: OwnedPropertyRecord[];
+  activePropertyId?: string;
   rentDue: number;
   nextNepaDueDay?: number;
   nextRentDueDay?: number;

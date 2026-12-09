@@ -25,6 +25,10 @@ import {
   CivilRegistryDocument,
   DocumentValidityYears,
   PowerBandId,
+  GraphicsQualityPreset,
+  SolarBatteryChemistry,
+  ApartmentUnitType,
+  OwnedPropertyRecord,
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 
@@ -131,6 +135,8 @@ export interface SaveData {
   discoveredLandmarks?: string[];
   powerBand?: PowerBandId;
   solarPackageId?: string | null;
+  solarBatteryType?: SolarBatteryChemistry;
+  solarBatteryCount?: number;
   solarBatteryPercent?: number;
   hasPortableSolarGen?: boolean;
   hasGenerator?: boolean;
@@ -138,6 +144,10 @@ export interface SaveData {
   generatorFuelLiters?: number;
   generatorFuelCapacityLiters?: number;
   generatorOn?: boolean;
+  graphicsQuality?: GraphicsQualityPreset;
+  apartmentUnitType?: ApartmentUnitType;
+  ownedProperties?: OwnedPropertyRecord[];
+  activePropertyId?: string;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -268,6 +278,8 @@ export const DEFAULT_SAVE: SaveData = {
   nepaBillDue: 4500,
   powerBand: 'C',
   solarPackageId: null,
+  solarBatteryType: 'CHEAP_LEAD_ACID',
+  solarBatteryCount: 0,
   solarBatteryPercent: 100,
   hasPortableSolarGen: false,
   hasGenerator: false,
@@ -275,6 +287,10 @@ export const DEFAULT_SAVE: SaveData = {
   generatorFuelLiters: 0,
   generatorFuelCapacityLiters: 12,
   generatorOn: false,
+  graphicsQuality: 'HIGH_45FPS',
+  apartmentUnitType: '1BED',
+  ownedProperties: [],
+  activePropertyId: undefined,
   rentDue: 10000,
   nextNepaDueDay: 1,
   nextRentDueDay: 1,
@@ -401,7 +417,7 @@ function normalizeSave(raw: any): SaveData {
         : DEFAULT_SAVE.unlockedHouses,
     homeTierIndex:
       typeof parsed.homeTierIndex === 'number' && Number.isFinite(parsed.homeTierIndex)
-        ? Math.max(0, Math.min(3, Math.round(parsed.homeTierIndex)))
+        ? Math.max(0, Math.min(5, Math.round(parsed.homeTierIndex)))
         : 0,
     ownedFurniture: Array.isArray(parsed.ownedFurniture)
       ? parsed.ownedFurniture.filter((id: unknown): id is string => typeof id === 'string')
@@ -529,6 +545,13 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.solarPackageId === 'string' && parsed.solarPackageId.trim().length > 0
         ? parsed.solarPackageId
         : null,
+    solarBatteryType: parsed.solarBatteryType === 'LITHIUM' ? 'LITHIUM' : 'CHEAP_LEAD_ACID',
+    solarBatteryCount:
+      typeof parsed.solarBatteryCount === 'number' && Number.isFinite(parsed.solarBatteryCount)
+        ? Math.max(0, Math.min(6, Math.round(parsed.solarBatteryCount)))
+        : typeof parsed.solarPackageId === 'string' && parsed.solarPackageId.trim().length > 0
+          ? 1
+          : 0,
     solarBatteryPercent:
       typeof parsed.solarBatteryPercent === 'number' && Number.isFinite(parsed.solarBatteryPercent)
         ? Math.max(0, Math.min(100, Math.round(parsed.solarBatteryPercent)))
@@ -547,6 +570,41 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Number(parsed.generatorFuelLiters.toFixed(1)))
         : (typeof parsed.homeTierIndex === 'number' && parsed.homeTierIndex >= 1 ? 8 : 0),
     generatorOn: typeof parsed.generatorOn === 'boolean' ? parsed.generatorOn : false,
+    graphicsQuality:
+      parsed.graphicsQuality === 'LOW_24FPS' ||
+      parsed.graphicsQuality === 'MEDIUM_30FPS' ||
+      parsed.graphicsQuality === 'HIGH_45FPS' ||
+      parsed.graphicsQuality === 'ULTRA_60FPS'
+        ? parsed.graphicsQuality
+        : 'HIGH_45FPS',
+    apartmentUnitType:
+      parsed.apartmentUnitType === '1BED' ||
+      parsed.apartmentUnitType === '2BED' ||
+      parsed.apartmentUnitType === '3BED' ||
+      parsed.apartmentUnitType === '4BED'
+        ? parsed.apartmentUnitType
+        : '1BED',
+    ownedProperties: Array.isArray(parsed.ownedProperties)
+      ? parsed.ownedProperties
+          .filter((p: any) => p && typeof p.id === 'string' && typeof p.houseId === 'string')
+          .map((p: any) => ({
+            id: p.id,
+            houseId: p.houseId,
+            unitType: p.unitType,
+            title: typeof p.title === 'string' ? p.title : p.houseId,
+            location: typeof p.location === 'string' ? p.location : 'Lagos',
+            tenure: p.tenure === 'OWNED' ? ('OWNED' as const) : ('RENTED' as const),
+            monthlyRentNaira: typeof p.monthlyRentNaira === 'number' ? Math.max(0, Math.round(p.monthlyRentNaira)) : 0,
+            purchasePriceNaira: typeof p.purchasePriceNaira === 'number' ? Math.max(0, Math.round(p.purchasePriceNaira)) : 0,
+            parkingSlots: typeof p.parkingSlots === 'number' ? Math.max(0, Math.round(p.parkingSlots)) : 0,
+            isListedOnRareBnb: Boolean(p.isListedOnRareBnb),
+            rareBnbNightlyRateNaira: typeof p.rareBnbNightlyRateNaira === 'number' ? Math.max(15000, Math.round(p.rareBnbNightlyRateNaira)) : 95000,
+            rareBnbTotalEarnedNaira: typeof p.rareBnbTotalEarnedNaira === 'number' ? Math.max(0, Math.round(p.rareBnbTotalEarnedNaira)) : 0,
+            rareBnbLastSettledDay: typeof p.rareBnbLastSettledDay === 'number' ? Math.round(p.rareBnbLastSettledDay) : undefined,
+            acquiredDay: typeof p.acquiredDay === 'number' ? Math.max(1, Math.round(p.acquiredDay)) : 1,
+          }))
+      : [],
+    activePropertyId: typeof parsed.activePropertyId === 'string' ? parsed.activePropertyId : undefined,
     rentDue:
       typeof parsed.rentDue === 'number' && Number.isFinite(parsed.rentDue)
         ? Math.max(0, Math.round(parsed.rentDue))

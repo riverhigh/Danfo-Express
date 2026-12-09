@@ -23,6 +23,10 @@ import {
   ActiveNamedNpcTask,
   PowerBandId,
   HomePowerSummary,
+  SolarBatteryChemistry,
+  OwnedPropertyRecord,
+  ApartmentUnitType,
+  HouseTierId,
 } from '../types/game';
 import { formatGameDate } from '../hooks/useGameSave';
 import {
@@ -36,6 +40,12 @@ import {
   HomeGeneratorModelId,
   REPAIR_KIT_ITEM_ID,
   computeHomePowerSummary,
+  SOLAR_BATTERY_SPECS,
+  MAX_SOLAR_BATTERIES,
+  APARTMENTS_2004_UNITS,
+  HOUSE_TIERS,
+  PLAYER_HOUSE_LOCATIONS,
+  getParkingSlotsForHouse,
 } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
@@ -243,6 +253,25 @@ interface PhoneModalProps {
   onRefuelGeneratorWithJerrycan?: (jerrycanId?: string) => boolean;
   onBuyLadipoAcCompressor?: (targetBusId?: string, payFrom?: 'WALLET' | 'BANK') => boolean;
   onUseRepairKit?: () => boolean;
+  homeTierIndex?: number;
+  solarBatteryType?: SolarBatteryChemistry;
+  solarBatteryCount?: number;
+  apartmentUnitType?: ApartmentUnitType;
+  ownedProperties?: OwnedPropertyRecord[];
+  activePropertyId?: string;
+  onUpgradeSolarBattery?: (
+    chemistry: SolarBatteryChemistry,
+    nextCount: number,
+    payFrom?: 'WALLET' | 'BANK'
+  ) => boolean;
+  onBuyOrRentProperty?: (opts: {
+    houseId: HouseTierId;
+    unitType?: ApartmentUnitType;
+    tenure: 'RENTED' | 'OWNED';
+    payFrom: 'WALLET' | 'BANK';
+  }) => boolean;
+  onToggleRareBnbListing?: (propertyId: string) => void;
+  onMoveIntoProperty?: (propertyId: string) => void;
 }
 
 type PhoneApp = 
@@ -262,6 +291,7 @@ type PhoneApp =
   | 'TUNDAHEADBUTT'
   | 'CAR_IMPORT'
   | 'SHORT_LET'
+  | 'RARE_BNB'
   | 'STREET_PLUG'
   | 'DARKWEB'
   | 'FLEET_HIRE'
@@ -357,6 +387,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onRefuelGeneratorWithJerrycan,
   onBuyLadipoAcCompressor,
   onUseRepairKit,
+  homeTierIndex = 0,
+  solarBatteryType = 'CHEAP_LEAD_ACID',
+  solarBatteryCount = 0,
+  apartmentUnitType = '1BED',
+  ownedProperties = [],
+  activePropertyId,
+  onUpgradeSolarBattery,
+  onBuyOrRentProperty,
+  onToggleRareBnbListing,
+  onMoveIntoProperty,
 }) => {
   const storePlayerX = useDanfoStore((s) => s.playerX);
   const storePlayerZ = useDanfoStore((s) => s.playerZ);
@@ -384,6 +424,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [shortLetPayFrom, setShortLetPayFrom] = useState<'WALLET' | 'BANK'>('BANK');
   const [solarPlanTerm, setSolarPlanTerm] = useState<'OUTRIGHT' | '3M' | '12M' | '24M'>('OUTRIGHT');
   const [careVehicleId, setCareVehicleId] = useState<string>(selectedBusId || 'KEKE_NAPEP');
+  const [rareBnbTab, setRareBnbTab] = useState<'MY_UNITS' | 'MARKET'>('MY_UNITS');
+  const [rareBnb2004Unit, setRareBnb2004Unit] = useState<ApartmentUnitType>(apartmentUnitType || '1BED');
+  const [rareBnbPayFrom, setRareBnbPayFrom] = useState<'WALLET' | 'BANK'>('BANK');
   const activePowerBand: PowerBandId = powerBand || gameState.powerBand || 'C';
   const activeSolarPkgId: string | null = solarPackageId !== undefined ? solarPackageId : (gameState.solarPackageId ?? null);
   const activePortableSolarGen = Boolean(hasPortableSolarGen ?? gameState.hasPortableSolarGen);
@@ -392,8 +435,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       homePowerSummary ||
       computeHomePowerSummary({
         band: activePowerBand,
+        homeTierIndex,
         ownedVehicles,
         solarPackageId: activeSolarPkgId,
+        solarBatteryType,
+        solarBatteryCount,
         hasGenerator: gameState.house.hasGenerator,
         generatorModel: gameState.house.generatorModel,
         generatorFuelLiters: gameState.house.generatorFuelLiters,
@@ -406,8 +452,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     [
       homePowerSummary,
       activePowerBand,
+      homeTierIndex,
       ownedVehicles,
       activeSolarPkgId,
+      solarBatteryType,
+      solarBatteryCount,
       gameState.house.hasGenerator,
       gameState.house.generatorModel,
       gameState.house.generatorFuelLiters,
@@ -980,6 +1029,25 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <span className="absolute top-0 right-1 w-3.5 h-3.5 bg-emerald-400 rounded-full border-2 border-stone-900 shadow" />
                   )}
                   <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Short-Let</span>
+                </button>
+
+                {/* 12B. rareBnB (Rent Out Homes or Live Inside) */}
+                <button
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setActiveApp('RARE_BNB');
+                  }}
+                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 via-pink-600 to-rose-800 border border-rose-300/60 flex items-center justify-center shadow-lg shadow-rose-950/50">
+                    <Home className="w-7 h-7 text-white" />
+                  </div>
+                  {ownedProperties.filter((p) => p.isListedOnRareBnb).length > 0 && (
+                    <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      {ownedProperties.filter((p) => p.isListedOnRareBnb).length}
+                    </span>
+                  )}
+                  <span className="text-[11px] font-semibold text-rose-200 truncate max-w-[76px]">rareBnB</span>
                 </button>
 
                 {/* 13. EkoDarkNet (Unlocked only via Muilox Bartender after Supplier Trust) */}
@@ -2583,7 +2651,40 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         {gameState.house.hasStove ? 'Available' : 'Not Installed'}
                       </strong>
                     </div>
+
+                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
+                      <span className="text-stone-400 block text-[9px]">FREE PARKING BAYS</span>
+                      <strong className={getParkingSlotsForHouse((HOUSE_TIERS[homeTierIndex]?.id || 'FACE_ME_I_SLAP_YOU') as HouseTierId, apartmentUnitType) > 0 ? 'text-sky-400' : 'text-stone-500'}>
+                        {(() => {
+                          const slots = getParkingSlotsForHouse((HOUSE_TIERS[homeTierIndex]?.id || 'FACE_ME_I_SLAP_YOU') as HouseTierId, apartmentUnitType);
+                          return slots > 0 ? `${slots} Free ${slots === 1 ? 'Slot' : 'Slots'}` : 'Street Parking';
+                        })()}
+                      </strong>
+                    </div>
+
+                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
+                      <span className="text-stone-400 block text-[9px]">WALL MPPT &amp; BATTERIES</span>
+                      <strong className={solarBatteryCount > 0 ? 'text-emerald-400' : 'text-stone-500'}>
+                        {solarBatteryCount > 0
+                          ? `${solarBatteryCount}/6 ${solarBatteryType === 'LITHIUM' ? 'LiFePO4' : 'Lead-Acid'}`
+                          : activeSolarPkgId
+                          ? 'Wall MPPT Only'
+                          : 'None Installed'}
+                      </strong>
+                    </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playCoin();
+                      setActiveApp('RARE_BNB');
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 font-bold text-[11px] font-mono cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <Home className="w-3.5 h-3.5 text-rose-300" />
+                    <span>Open rareBnB · Manage Properties &amp; 2004 Apartments</span>
+                  </button>
                 </div>
 
                 {/* Home Generator Control & Jerrycan Refuel Card */}
@@ -4151,6 +4252,57 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         );
                       })}
                     </div>
+
+                    {/* Wall MPPT Charge Controller & 1–6 Battery Bank */}
+                    <div className="p-3.5 rounded-2xl bg-stone-900 border border-emerald-400/40 space-y-2.5 shadow">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-black text-emerald-300">🔋 Wall MPPT &amp; Battery Bank (1–6 Units)</div>
+                          <div className="text-[10px] text-stone-400 mt-0.5">
+                            Mounted physically inside your home with the Wall MPPT controller. Add up to {MAX_SOLAR_BATTERIES} batteries for deeper overnight storage &amp; EV boost.
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-mono font-black text-[10px] shrink-0">
+                          {solarBatteryCount}/{MAX_SOLAR_BATTERIES}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        {(['CHEAP_LEAD_ACID', 'LITHIUM'] as SolarBatteryChemistry[]).map((chem) => {
+                          const spec = SOLAR_BATTERY_SPECS[chem];
+                          const isSelectedChem = solarBatteryType === chem;
+                          const nextCount = Math.min(MAX_SOLAR_BATTERIES, solarBatteryCount + 1);
+                          const atMax = solarBatteryCount >= MAX_SOLAR_BATTERIES;
+                          return (
+                            <div
+                              key={chem}
+                              className={`p-2.5 rounded-xl border space-y-1.5 ${
+                                isSelectedChem ? 'bg-emerald-950/40 border-emerald-400/50' : 'bg-stone-950 border-stone-800'
+                              }`}
+                            >
+                              <div className="text-[11px] font-black text-white leading-tight">{spec.shortName}</div>
+                              <div className="text-[9px] font-mono text-stone-400">
+                                {spec.kwhPerBattery} kWh/unit · +{spec.dailyCapacityBoostUnits} kWh/day
+                              </div>
+                              <div className="text-xs font-mono font-black text-emerald-300">
+                                ₦{spec.pricePerUnitNaira.toLocaleString()}/unit
+                              </div>
+                              <button
+                                type="button"
+                                disabled={atMax || !onUpgradeSolarBattery}
+                                onClick={() => {
+                                  const ok = onUpgradeSolarBattery?.(chem, nextCount, 'BANK');
+                                  if (ok) soundEngine.playUpgradeChime();
+                                }}
+                                className="w-full py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                              >
+                                {atMax ? 'MAX 6/6 FULL' : `ADD UNIT (${solarBatteryCount + 1}/6)`}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 ) : (
                   <div className="flex-1 overflow-y-auto bg-gradient-to-b from-slate-950 via-stone-950 to-indigo-950/30 p-3.5 space-y-3.5">
@@ -5604,6 +5756,357 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   </>
                 )}
+              </div>
+            );
+          })()}
+
+          {/* ======================================================== */}
+          {/* APP: rareBnB (LIVE INSIDE OR RENT OUT HOMES + 2004 UNITS) */}
+          {/* ======================================================== */}
+          {activeApp === 'RARE_BNB' && (() => {
+            const fallbackHouseTier = HOUSE_TIERS[homeTierIndex] || HOUSE_TIERS[0];
+            const fallbackLoc = PLAYER_HOUSE_LOCATIONS[homeTierIndex] || PLAYER_HOUSE_LOCATIONS[0];
+            const currentHouseId = fallbackHouseTier.id;
+            const fallbackNightly =
+              fallbackHouseTier.id === 'IKOYI_DUPLEX'
+                ? 350_000
+                : fallbackHouseTier.id === 'LEKKI_DUPLEX'
+                ? 280_000
+                : fallbackHouseTier.id === 'APARTMENTS_2004'
+                ? 95_000
+                : fallbackHouseTier.id === 'FLAT_3BED'
+                ? 65_000
+                : 18_000;
+            const propsList: OwnedPropertyRecord[] =
+              ownedProperties.length > 0
+                ? ownedProperties
+                : [
+                    {
+                      id: `prop-${fallbackHouseTier.id}`,
+                      houseId: fallbackHouseTier.id,
+                      unitType: fallbackHouseTier.id === 'APARTMENTS_2004' ? apartmentUnitType : undefined,
+                      tenure: gameState.house.isOwned ? 'OWNED' : 'RENTED',
+                      title: fallbackHouseTier.title,
+                      location: fallbackLoc.locationName,
+                      monthlyRentNaira: fallbackHouseTier.rentCost,
+                      purchasePriceNaira: fallbackHouseTier.purchaseCost,
+                      rareBnbNightlyRateNaira: fallbackNightly,
+                      parkingSlots: getParkingSlotsForHouse(fallbackHouseTier.id, apartmentUnitType),
+                      isListedOnRareBnb: false,
+                      acquiredDay: 1,
+                      rareBnbTotalEarnedNaira: 0,
+                    },
+                  ];
+            const isPropActive = (p: OwnedPropertyRecord) =>
+              activePropertyId ? p.id === activePropertyId : p.houseId === currentHouseId;
+            const activeRareBnbCount = propsList.filter((p) => p.isListedOnRareBnb && !isPropActive(p)).length;
+            const estDailyPassive = propsList
+              .filter((p) => p.isListedOnRareBnb && !isPropActive(p))
+              .reduce((sum, p) => sum + Math.round(p.rareBnbNightlyRateNaira * 0.65), 0);
+
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-rose-950/60 to-stone-900">
+                  <div className="flex items-center gap-2.5">
+                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
+                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    </button>
+                    <div>
+                      <h2 className="font-black text-sm text-rose-400 tracking-tight">rareBnB</h2>
+                      <div className="text-[9px] font-mono text-stone-400">Live Inside or Host Short-Let Guests</div>
+                    </div>
+                  </div>
+                  <div className="text-right font-mono">
+                    <div className="text-[9px] text-stone-400">DAILY HOSTING</div>
+                    <div className="text-xs font-black text-emerald-400">+₦{estDailyPassive.toLocaleString()}/day</div>
+                  </div>
+                </div>
+
+                {/* Sub-tabs */}
+                <div className="p-2.5 pb-0 shrink-0">
+                  <div className="grid grid-cols-2 gap-1.5 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setRareBnbTab('MY_UNITS')}
+                      className={`py-1.5 rounded-lg cursor-pointer ${
+                        rareBnbTab === 'MY_UNITS' ? 'bg-rose-500 text-white' : 'text-stone-400 hover:text-white'
+                      }`}
+                    >
+                      MY HOMES ({propsList.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRareBnbTab('MARKET')}
+                      className={`py-1.5 rounded-lg cursor-pointer ${
+                        rareBnbTab === 'MARKET' ? 'bg-amber-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                      }`}
+                    >
+                      2004 &amp; ISLAND RENT/BUY
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex-1 p-3 overflow-y-auto space-y-2.5">
+                  {rareBnbTab === 'MY_UNITS' ? (
+                    <>
+                      <div className="p-2.5 rounded-xl bg-rose-950/35 border border-rose-400/35 text-[10px] font-mono text-rose-200 flex items-center justify-between">
+                        <span>Active rareBnB Listings: {activeRareBnbCount}</span>
+                        <span>Settled Daily on Bank</span>
+                      </div>
+
+                      {propsList.map((prop) => {
+                        const isLive = isPropActive(prop);
+                        return (
+                          <div
+                            key={prop.id}
+                            className={`p-3 rounded-2xl border space-y-2 ${
+                              isLive
+                                ? 'bg-emerald-950/30 border-emerald-400/50'
+                                : prop.isListedOnRareBnb
+                                ? 'bg-rose-950/30 border-rose-400/50'
+                                : 'bg-stone-900 border-stone-800'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-xs font-black text-white truncate">{prop.title}</span>
+                                  {prop.unitType && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[8px] font-mono font-bold">
+                                      {prop.unitType}
+                                    </span>
+                                  )}
+                                  <span className="px-1.5 py-0.5 rounded bg-stone-800 text-stone-300 text-[8px] font-mono">
+                                    {prop.tenure}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-stone-400 mt-0.5">
+                                  {prop.location} · {prop.parkingSlots > 0 ? `🅿️ ${prop.parkingSlots} Free Parking` : 'Street Parking'}
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0 font-mono">
+                                <div className="text-[9px] text-stone-400">RAREBNB RATE</div>
+                                <div className="text-xs font-black text-rose-300">
+                                  ₦{prop.rareBnbNightlyRateNaira.toLocaleString()}/nt
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between text-[10px] font-mono text-stone-400 border-t border-stone-800/80 pt-1.5">
+                              <span>Total Earned: ₦{(prop.rareBnbTotalEarnedNaira || 0).toLocaleString()}</span>
+                              <span>
+                                {isLive
+                                  ? '🏠 LIVING INSIDE'
+                                  : prop.isListedOnRareBnb
+                                  ? '✅ HOSTING GUESTS'
+                                  : '⏸️ VACANT'}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isLive || !onMoveIntoProperty}
+                                onClick={() => {
+                                  onMoveIntoProperty?.(prop.id);
+                                  soundEngine.playCoin();
+                                }}
+                                className={`py-2 rounded-xl text-[10px] font-black font-mono cursor-pointer ${
+                                  isLive
+                                    ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 cursor-default'
+                                    : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                                }`}
+                              >
+                                {isLive ? '✓ LIVING INSIDE' : '🏠 LIVE INSIDE'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isLive || !onToggleRareBnbListing}
+                                onClick={() => {
+                                  onToggleRareBnbListing?.(prop.id);
+                                  soundEngine.playCoin();
+                                }}
+                                className={`py-2 rounded-xl text-[10px] font-black font-mono cursor-pointer ${
+                                  isLive
+                                    ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                    : prop.isListedOnRareBnb
+                                    ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                                    : 'bg-rose-500 hover:bg-rose-400 text-white'
+                                }`}
+                              >
+                                {isLive
+                                  ? 'MOVE OUT TO HOST'
+                                  : prop.isListedOnRareBnb
+                                  ? 'PAUSE RAREBNB'
+                                  : 'LIST ON RAREBNB'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 gap-1.5 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono">
+                        <button
+                          type="button"
+                          onClick={() => setRareBnbPayFrom('BANK')}
+                          className={`py-1.5 rounded-lg font-bold cursor-pointer ${
+                            rareBnbPayFrom === 'BANK' ? 'bg-sky-400 text-stone-950' : 'text-stone-400'
+                          }`}
+                        >
+                          Bank: ₦{(gameState.bankBalanceNaira ?? 0).toLocaleString()}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRareBnbPayFrom('WALLET')}
+                          className={`py-1.5 rounded-lg font-bold cursor-pointer ${
+                            rareBnbPayFrom === 'WALLET' ? 'bg-emerald-400 text-stone-950' : 'text-stone-400'
+                          }`}
+                        >
+                          Cash: ₦{gameState.walletNaira.toLocaleString()}
+                        </button>
+                      </div>
+
+                      {/* 2004 Apartments Unit Picker */}
+                      <div className="p-3 rounded-2xl bg-stone-900 border border-amber-400/40 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-xs font-black text-amber-300">🏢 2004 Apartments (14 Floors · VI)</div>
+                            <div className="text-[10px] text-stone-400">Outside Lekki Toll Gate · Monthly Rent or Outright Buy</div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {APARTMENTS_2004_UNITS.map((u) => (
+                            <button
+                              key={u.unitType}
+                              type="button"
+                              onClick={() => setRareBnb2004Unit(u.unitType)}
+                              className={`py-1.5 rounded-lg text-[10px] font-mono font-black cursor-pointer ${
+                                rareBnb2004Unit === u.unitType
+                                  ? 'bg-amber-400 text-stone-950'
+                                  : 'bg-stone-950 text-stone-300 border border-stone-800'
+                              }`}
+                            >
+                              {u.unitType}
+                            </button>
+                          ))}
+                        </div>
+                        {(() => {
+                          const unit = APARTMENTS_2004_UNITS.find((u) => u.unitType === rareBnb2004Unit) || APARTMENTS_2004_UNITS[0];
+                          return (
+                            <div className="space-y-2 pt-1">
+                              <div className="text-[10px] font-mono text-stone-300 flex items-center justify-between">
+                                <span>{unit.label} · {unit.yearlyRangeLabel}</span>
+                                <span className="text-sky-300">
+                                  {unit.parkingSlots > 0 ? `🅿️ ${unit.parkingSlots} Free Parking` : '0 Parking'}
+                                </span>
+                              </div>
+                              <div className="text-[10px] font-mono text-rose-300">
+                                rareBnB Rate: ₦{unit.rareBnbNightlyRateNaira.toLocaleString()}/night
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={!onBuyOrRentProperty}
+                                  onClick={() => {
+                                    const ok = onBuyOrRentProperty?.({
+                                      houseId: 'APARTMENTS_2004',
+                                      unitType: unit.unitType,
+                                      tenure: 'RENTED',
+                                      payFrom: rareBnbPayFrom,
+                                    });
+                                    if (ok) soundEngine.playUpgradeChime();
+                                  }}
+                                  className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                >
+                                  RENT ₦{(unit.monthlyRentNaira / 1000).toFixed(0)}k/mo
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!onBuyOrRentProperty}
+                                  onClick={() => {
+                                    const ok = onBuyOrRentProperty?.({
+                                      houseId: 'APARTMENTS_2004',
+                                      unitType: unit.unitType,
+                                      tenure: 'OWNED',
+                                      payFrom: rareBnbPayFrom,
+                                    });
+                                    if (ok) soundEngine.playUpgradeChime();
+                                  }}
+                                  className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                >
+                                  BUY ₦{(unit.salePriceNaira / 1_000_000).toFixed(0)}M
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+
+                      {/* Lekki & Ikoyi Luxury Houses */}
+                      {HOUSE_TIERS.filter((h) => h.id !== 'APARTMENTS_2004' && h.id !== 'FACE_ME_I_SLAP_YOU').map((tier) => {
+                        const loc = PLAYER_HOUSE_LOCATIONS.find((l) => l.houseId === tier.id);
+                        const parking = getParkingSlotsForHouse(tier.id);
+                        const nightly =
+                          tier.id === 'IKOYI_DUPLEX'
+                            ? 350_000
+                            : tier.id === 'LEKKI_DUPLEX'
+                            ? 280_000
+                            : tier.id === 'FLAT_3BED'
+                            ? 65_000
+                            : 35_000;
+                        return (
+                          <div key={tier.id} className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="text-xs font-black text-white">{tier.title}</div>
+                                <div className="text-[10px] text-stone-400">
+                                  {loc?.locationName || tier.location} · {parking > 0 ? `🅿️ ${parking} Free Parking` : 'Street Parking'}
+                                </div>
+                              </div>
+                              <span className="text-[10px] font-mono text-rose-300 font-bold shrink-0">
+                                ₦{nightly.toLocaleString()}/nt
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                disabled={!onBuyOrRentProperty}
+                                onClick={() => {
+                                  const ok = onBuyOrRentProperty?.({
+                                    houseId: tier.id,
+                                    tenure: 'RENTED',
+                                    payFrom: rareBnbPayFrom,
+                                  });
+                                  if (ok) soundEngine.playUpgradeChime();
+                                }}
+                                className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                              >
+                                RENT ₦{tier.rentCost.toLocaleString()}/mo
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!onBuyOrRentProperty}
+                                onClick={() => {
+                                  const ok = onBuyOrRentProperty?.({
+                                    houseId: tier.id,
+                                    tenure: 'OWNED',
+                                    payFrom: rareBnbPayFrom,
+                                  });
+                                  if (ok) soundEngine.playUpgradeChime();
+                                }}
+                                className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                              >
+                                BUY {tier.purchaseCost >= 1_000_000 ? `₦${(tier.purchaseCost / 1_000_000).toFixed(0)}M` : `₦${tier.purchaseCost.toLocaleString()}`}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
+                </div>
               </div>
             );
           })()}
