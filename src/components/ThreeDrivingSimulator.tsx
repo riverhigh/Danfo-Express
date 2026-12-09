@@ -123,6 +123,7 @@ import {
   getParkSpawnCoords,
   getBusStopByUid,
   getBusStopSpawnCoords,
+  DEFAULT_JUNCTIONS,
   BLUE_LINE_STATIONS,
   BlueLineStation,
   PORTABLE_SOLAR_GEN_PRICE,
@@ -1304,7 +1305,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'CRIME_DROP'
       | 'BEACH_HORSE'
       | 'BLUE_TRAIN_STATION'
-      | 'EYE_FITNESS_GYM';
+      | 'EYE_FITNESS_GYM'
+      | 'AI_TRANSIT';
     name: string;
     data?: any;
   } | null>(null);
@@ -1339,7 +1341,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'CRIME_DROP'
       | 'BEACH_HORSE'
       | 'BLUE_TRAIN_STATION'
-      | 'EYE_FITNESS_GYM';
+      | 'EYE_FITNESS_GYM'
+      | 'AI_TRANSIT';
     name: string;
     data?: any;
   } | null>(null);
@@ -1375,6 +1378,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     cameraMode: 'WINDOW' | 'AERIAL';
   } | null>(null);
   const trainHudSyncMsRef = useRef<number>(0);
+  const [activeAiTransitBoard, setActiveAiTransitBoard] = useState<{
+    vehicleIdx: number;
+    vehicleType: 'KEKE' | 'DANFO' | 'BRT';
+    label: string;
+    driverName: string;
+    slogan: string;
+    x: number;
+    z: number;
+  } | null>(null);
+  const [aiTransitStopSearch, setAiTransitStopSearch] = useState<string>('');
+  const [aiTransitCorridorFilter, setAiTransitCorridorFilter] = useState<'ALL' | 'MAINLAND' | 'ISLAND'>('ALL');
+  const [aiTransitRideHud, setAiTransitRideHud] = useState<{
+    active: boolean;
+    vehicleType: 'KEKE' | 'DANFO' | 'BRT';
+    driverName: string;
+    slogan: string;
+    fromLabel: string;
+    destStopUid: string;
+    destStopName: string;
+    elapsedSec: number;
+    durationSec: number;
+    remainingSec: number;
+    progress: number;
+    cameraMode: 'PASSENGER' | 'CHASE';
+  } | null>(null);
+  const aiTransitHudSyncMsRef = useRef<number>(0);
   const [activeEyeGym, setActiveEyeGym] = useState<{
     id: string;
     name: string;
@@ -1450,6 +1479,82 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const nextMode = cur.cameraMode === 'WINDOW' ? 'AERIAL' : 'WINDOW';
     engineRef.current?.setTrainRideCameraMode(nextMode);
     setTrainRideHud(engineRef.current?.getTrainRideState() || null);
+  }, []);
+
+  const handleBoardAiTransit = useCallback(
+    (destStop: JunctionStop, fareNaira: number) => {
+      if (!activeAiTransitBoard || !engineRef.current) return;
+      const snap = gameStateRef.current;
+      const curWallet = snap.walletNaira || 0;
+      const curBank = snap.bankBalanceNaira || 0;
+      let nextWallet = curWallet;
+      let nextBank = curBank;
+      if (curWallet >= fareNaira) {
+        nextWallet -= fareNaira;
+      } else if (curBank >= fareNaira) {
+        nextBank -= fareNaira;
+      } else {
+        addFeedMessage(`⚠️ Need ₦${fareNaira.toLocaleString()} cash or bank balance to board this ${activeAiTransitBoard.label}!`);
+        return;
+      }
+
+      const started = engineRef.current.startAiTransitRide({
+        vehicleIdx: activeAiTransitBoard.vehicleIdx,
+        vehicleType: activeAiTransitBoard.vehicleType,
+        driverName: activeAiTransitBoard.driverName,
+        slogan: activeAiTransitBoard.slogan,
+        destStopUid: destStop.uid,
+      });
+      if (!started) return;
+
+      walkJoyRef.current.x = 0;
+      walkJoyRef.current.y = 0;
+      setWalkJoyVisual({ x: 0, y: 0 });
+      gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank };
+      onUpdateSaveRef.current?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
+      setGameStateRef.current((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+      }));
+      appendFinanceLogRef.current({
+        title: `${activeAiTransitBoard.label} ➔ ${destStop.name}`,
+        amount: fareNaira,
+        kind: 'DEBIT',
+        category: 'TRANSPORT',
+      });
+      const startedState = engineRef.current.getAiTransitRideState();
+      setActiveAiTransitBoard(null);
+      setAiTransitStopSearch('');
+      setAiTransitRideHud(startedState);
+      soundEngine.playHorn(activeAiTransitBoard.vehicleType === 'KEKE');
+      soundEngine.playCoin();
+      triggerCashToast(-fareNaira, `🚌 ${activeAiTransitBoard.label} (-₦${fareNaira.toLocaleString()})`);
+      addFeedMessage(
+        `🚌 BOARDED ${activeAiTransitBoard.label.toUpperCase()}: Heading to ${destStop.name} (${Math.ceil(
+          startedState?.durationSec || 20
+        )}s ride — tap Skip Ride anytime)!`
+      );
+    },
+    [activeAiTransitBoard, addFeedMessage, triggerCashToast]
+  );
+
+  const handleSkipAiTransitRide = useCallback(() => {
+    const res = engineRef.current?.skipAiTransitRide();
+    setAiTransitRideHud(null);
+    if (res?.completed && res.stop) {
+      soundEngine.playHorn(false);
+      triggerCashToast(0, `🚌 Dropped off at ${res.stop.name}!`);
+      addFeedMessage(`🚌 ALIGHTED: Stepped down at ${res.stop.name} bus stop!`);
+    }
+  }, [addFeedMessage, triggerCashToast]);
+
+  const handleToggleAiTransitCamera = useCallback(() => {
+    const cur = engineRef.current?.getAiTransitRideState();
+    if (!cur) return;
+    const nextMode = cur.cameraMode === 'PASSENGER' ? 'CHASE' : 'PASSENGER';
+    engineRef.current?.setAiTransitRideCameraMode(nextMode);
+    setAiTransitRideHud(engineRef.current?.getAiTransitRideState() || null);
   }, []);
 
   const handleGymWorkoutModeChange = useCallback(
@@ -1565,6 +1670,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isNachoExportOpen ||
       Boolean(activeHotel2DId) ||
       Boolean(activeTrainStation) ||
+      Boolean(activeAiTransitBoard) ||
       selectedShopModal ||
       activeNpc ||
       activeNamedNpc ||
@@ -4448,6 +4554,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setActiveGarageModal(null);
     setIsHomeParkingOpen(false);
     setActiveTrainStation(null);
+    setActiveAiTransitBoard(null);
+    setAiTransitStopSearch('');
     setActiveEyeGym(null);
     engineRef.current?.setGymWorkoutMode(null);
     if (isBoutiqueOpenRef.current) {
@@ -4588,6 +4696,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             walkJoyRef.current.y = 0;
             setWalkJoyVisual({ x: 0, y: 0 });
             setActiveTrainStation(target.data);
+            return;
+          } else if (target?.type === 'AI_TRANSIT' && target.data) {
+            walkJoyRef.current.x = 0;
+            walkJoyRef.current.y = 0;
+            setWalkJoyVisual({ x: 0, y: 0 });
+            setAiTransitStopSearch('');
+            setActiveAiTransitBoard(target.data);
             return;
           } else if (target?.type === 'EYE_FITNESS_GYM' && target.data) {
             walkJoyRef.current.x = 0;
@@ -5744,6 +5859,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyGym,
           };
           nextWalkKey = `EYE_FITNESS_GYM|${entities.nearbyGym.id}|${Boolean(entities.nearbyGym.insideGym)}`;
+        } else if (entities.nearbyAiTransit) {
+          nextWalkTarget = {
+            type: 'AI_TRANSIT' as const,
+            name: entities.nearbyAiTransit.label,
+            data: entities.nearbyAiTransit,
+          };
+          nextWalkKey = `AI_TRANSIT|${entities.nearbyAiTransit.vehicleIdx}|${entities.nearbyAiTransit.vehicleType}`;
         } else if (entities.busDistance < 4.5) {
           nextWalkTarget = {
             type: 'BUS' as const,
@@ -5773,6 +5895,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         } else if (trainHudSyncMsRef.current > 0) {
           trainHudSyncMsRef.current = 0;
           setTrainRideHud(null);
+        }
+
+        const liveAiTransitState = engineRef.current.getAiTransitRideState();
+        const arrivedAiTransitStop = engineRef.current.consumeCompletedAiTransitArrival();
+        if (arrivedAiTransitStop) {
+          setAiTransitRideHud(null);
+          soundEngine.playHorn(false);
+          triggerCashToast(0, `🚌 Arrived at ${arrivedAiTransitStop.name}!`);
+          addFeedMessage(`🚌 ALIGHTED: Stepped off at ${arrivedAiTransitStop.name} bus stop!`);
+        } else if (liveAiTransitState) {
+          const nowSync = performance.now();
+          if (nowSync - aiTransitHudSyncMsRef.current >= 140) {
+            aiTransitHudSyncMsRef.current = nowSync;
+            setAiTransitRideHud(liveAiTransitState);
+          }
+          nextWalkTarget = null;
+          nextWalkKey = '';
+        } else if (aiTransitHudSyncMsRef.current > 0) {
+          aiTransitHudSyncMsRef.current = 0;
+          setAiTransitRideHud(null);
         }
 
         if (nextWalkKey !== lastWalkTargetKeyRef.current) {
@@ -10747,7 +10889,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* 💬 ON-FOOT SERVICE INTERACTION PROMPT */}
-      {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && isSteppedDown && walkInteractTarget && (
+      {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && isSteppedDown && walkInteractTarget && (
         <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-2 w-[90vw] max-w-sm">
           {walkInteractTarget.type === 'BOUTIQUE' && (
             <button
@@ -11103,6 +11245,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               className="px-6 py-3 bg-gradient-to-r from-sky-500 via-blue-500 to-cyan-400 hover:from-sky-400 hover:to-cyan-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(14,165,233,0.75)] border-2 border-white flex items-center gap-2.5 animate-bounce cursor-pointer"
             >
               <span>🚆 RIDE LAGOS BLUE TRAIN ({walkInteractTarget.data.shortName.toUpperCase()})</span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'AI_TRANSIT' && walkInteractTarget.data && (
+            <button
+              onClick={() => {
+                walkJoyRef.current.x = 0;
+                walkJoyRef.current.y = 0;
+                setWalkJoyVisual({ x: 0, y: 0 });
+                setAiTransitStopSearch('');
+                setActiveAiTransitBoard(walkInteractTarget.data);
+              }}
+              className="px-6 py-3 bg-gradient-to-r from-amber-400 via-yellow-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.75)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+            >
+              <span>
+                {walkInteractTarget.data.vehicleType === 'KEKE'
+                  ? '🛺 BOARD AI KEKE MARUWA'
+                  : walkInteractTarget.data.vehicleType === 'BRT'
+                  ? '🚌 BOARD AI LAGOS BRT'
+                  : '🚐 BOARD AI DANFO BUS'}
+              </span>
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
@@ -11957,7 +12120,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* ═══════ UNIFIED WALK MODE RIGHT-HAND COLUMN (MINI-MAP + SLIM ACTION RAIL + GET IN BUTTON) ═══════ */}
-      {!hideDrivingHud && isSteppedDown && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && (
+      {!hideDrivingHud && isSteppedDown && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
@@ -12190,7 +12353,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* ═══════ PORTRAIT BOTTOM-LEFT CONTROL DOCK (STEERING OR WALK JOYSTICK) ═══════ */}
-      {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !(coopActive && coopRole === 'CONDUCTOR') && (
+      {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && !(coopActive && coopRole === 'CONDUCTOR') && (
       <div
         onPointerDown={(e) => e.stopPropagation()}
         onPointerMove={(e) => e.stopPropagation()}
@@ -12533,6 +12696,180 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-stone-950 font-black text-[11px] font-['Bungee'] shadow-lg cursor-pointer active:scale-95"
               >
                 ⚡ SKIP TRIP
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🛺🚐 AI KEKE / AI DANFO / AI BRT BUS STOP DESTINATION SELECTOR */}
+      {activeAiTransitBoard && (
+        <div
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) closeAllVenueModals();
+          }}
+          onPointerMove={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[92] bg-black/80 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-lg bg-stone-950 border-2 border-amber-400/80 rounded-3xl shadow-[0_24px_70px_rgba(245,158,11,0.35)] overflow-hidden">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-amber-950 via-stone-950 to-emerald-950 border-b border-amber-500/30 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-black font-['Bungee'] text-amber-300 truncate">
+                  {activeAiTransitBoard.vehicleType === 'KEKE'
+                    ? '🛺 BOARD AI KEKE MARUWA'
+                    : activeAiTransitBoard.vehicleType === 'BRT'
+                    ? '🚌 BOARD AI LAGOS BRT BUS'
+                    : '🚐 BOARD AI DANFO BUS'}
+                </div>
+                <div className="text-[11px] font-mono text-stone-300 truncate">
+                  Driver: <span className="text-white font-bold">{activeAiTransitBoard.driverName}</span>
+                  {activeAiTransitBoard.slogan ? ` • "${activeAiTransitBoard.slogan}"` : ''}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeAllVenueModals}
+                className="w-8 h-8 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="text-[11px] font-mono text-stone-300 bg-stone-900/90 border border-stone-800 rounded-xl px-3 py-2">
+                Pick any Lagos bus stop below. Real-time AI ride takes max 30 seconds — stay for the ride or tap Skip Ride anytime.
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={aiTransitStopSearch}
+                  onChange={(e) => setAiTransitStopSearch(e.target.value)}
+                  placeholder="Search bus stop (e.g. Oshodi, CMS, Lekki, Ajah)..."
+                  className="flex-1 px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white placeholder:text-stone-500 focus:outline-none focus:border-amber-400"
+                />
+                <div className="flex gap-1 shrink-0">
+                  {(['ALL', 'MAINLAND', 'ISLAND'] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setAiTransitCorridorFilter(tab)}
+                      className={`px-2.5 py-2 rounded-xl text-[10px] font-black font-mono cursor-pointer border ${
+                        aiTransitCorridorFilter === tab
+                          ? 'bg-amber-400 text-stone-950 border-amber-300'
+                          : 'bg-stone-900 text-stone-300 border-stone-800 hover:border-stone-600'
+                      }`}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-2 max-h-[52vh] overflow-y-auto pr-1">
+                {DEFAULT_JUNCTIONS.filter((j) => {
+                  const isIsl = isIslandLocationStop(j);
+                  if (aiTransitCorridorFilter === 'MAINLAND' && isIsl) return false;
+                  if (aiTransitCorridorFilter === 'ISLAND' && !isIsl) return false;
+                  const q = aiTransitStopSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    j.name.toLowerCase().includes(q) ||
+                    (j.landmark || '').toLowerCase().includes(q) ||
+                    (j.destinationTag || '').toLowerCase().includes(q)
+                  );
+                }).map((stop) => {
+                  const approxDist = Math.hypot(
+                    (stop.xOffsetMeters || 0) - activeAiTransitBoard.x,
+                    stop.distanceMarkerMeters - activeAiTransitBoard.z
+                  );
+                  const estSec = Math.min(30, Math.max(8, Math.round(approxDist / 85)));
+                  const fareNaira =
+                    activeAiTransitBoard.vehicleType === 'KEKE'
+                      ? Math.min(800, Math.max(200, Math.round((stop.averageFare || 300) * 0.75)))
+                      : Math.min(1200, Math.max(250, stop.averageFare || 400));
+                  const canPay =
+                    (gameState.walletNaira || 0) >= fareNaira ||
+                    (gameState.bankBalanceNaira || 0) >= fareNaira;
+                  const isIsl = isIslandLocationStop(stop);
+                  return (
+                    <button
+                      key={stop.uid}
+                      type="button"
+                      disabled={!canPay}
+                      onClick={() => handleBoardAiTransit(stop, fareNaira)}
+                      className={`w-full p-3 rounded-2xl border text-left transition-all flex items-center justify-between gap-3 ${
+                        canPay
+                          ? 'bg-stone-900 hover:bg-amber-950/50 border-amber-500/35 hover:border-amber-300 cursor-pointer active:scale-[0.99]'
+                          : 'bg-stone-900/40 border-stone-800 opacity-50 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-black font-['Bungee'] text-white truncate">
+                          ➔ {stop.name.toUpperCase()}
+                        </div>
+                        <div className="text-[10px] font-mono text-stone-300 truncate">
+                          {isIsl ? 'Island / Lekki-Epe' : 'Mainland'} • ~{Math.round(approxDist)}m • {estSec}s ride
+                        </div>
+                      </div>
+                      <div className="px-3 py-1.5 rounded-xl bg-amber-400 text-stone-950 font-black font-mono text-xs shrink-0">
+                        ₦{fareNaira.toLocaleString()}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🛺🚐 LIVE AI KEKE / AI BUS PASSENGER RIDE HUD (MAX 30s + OPTIONAL SKIP) */}
+      {aiTransitRideHud && aiTransitRideHud.active && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerMove={(e) => e.stopPropagation()}
+          className="fixed inset-x-0 bottom-4 z-[88] pointer-events-none flex justify-center px-3"
+        >
+          <div className="pointer-events-auto w-full max-w-md bg-stone-950/95 border-2 border-amber-400/80 rounded-3xl p-4 shadow-[0_18px_50px_rgba(245,158,11,0.45)] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-black font-['Bungee'] text-amber-300 truncate">
+                  {aiTransitRideHud.vehicleType === 'KEKE'
+                    ? '🛺'
+                    : aiTransitRideHud.vehicleType === 'BRT'
+                    ? '🚌'
+                    : '🚐'}{' '}
+                  {aiTransitRideHud.fromLabel.toUpperCase()} ➔ {aiTransitRideHud.destStopName.toUpperCase()}
+                </div>
+                <div className="text-[10px] font-mono text-stone-300 truncate">
+                  {aiTransitRideHud.driverName} • Drag screen to look around
+                </div>
+              </div>
+              <div className="px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-400/50 text-sm font-black font-mono text-amber-200 tabular-nums shrink-0">
+                {Math.ceil(aiTransitRideHud.remainingSec)}s
+              </div>
+            </div>
+
+            <div className="h-2.5 rounded-full bg-stone-800 overflow-hidden border border-stone-700">
+              <div
+                className="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-150"
+                style={{ width: `${Math.round(aiTransitRideHud.progress * 100)}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleToggleAiTransitCamera}
+                className="py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 border border-amber-500/40 text-amber-200 font-black text-[11px] font-['Bungee'] cursor-pointer active:scale-95"
+              >
+                {aiTransitRideHud.cameraMode === 'PASSENGER' ? '📷 CHASE VIEW' : '🪑 PASSENGER SEAT'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSkipAiTransitRide}
+                className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 hover:to-teal-200 text-stone-950 font-black text-[11px] font-['Bungee'] shadow-lg cursor-pointer active:scale-95"
+              >
+                ⚡ SKIP RIDE
               </button>
             </div>
           </div>

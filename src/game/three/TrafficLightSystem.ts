@@ -155,9 +155,9 @@ export class TrafficLightSystem {
     id: string,
     name: string,
     worldZ: number,
-    greenDuration = 16,
+    _greenDuration = 11,
     yellowDuration = 3,
-    _redDuration = 14,
+    redDuration = 15,
     options?: TrafficLightJunctionOptions
   ): TrafficLightJunction {
     if (this.junctions.has(id)) {
@@ -167,9 +167,12 @@ export class TrafficLightSystem {
     const roadCenterX = options?.roadCenterX ?? 0;
     const roadWidth = options?.roadWidth ?? 28;
     const junctionKind: TrafficLightJunctionKind = options?.junctionKind ?? 'INTERSECTION';
-    const allRedDuration = 0.8;
+    const allRedDuration = 0.5;
+    const targetRedDuration = Math.min(15, Math.max(8, redDuration || 15));
+    const effectiveYellow = Math.min(3, Math.max(2, yellowDuration));
+    const effectiveGreen = Math.max(8, targetRedDuration - effectiveYellow - allRedDuration * 2);
     const totalCycle =
-      greenDuration + yellowDuration + allRedDuration + greenDuration + yellowDuration + allRedDuration;
+      effectiveGreen + effectiveYellow + allRedDuration + effectiveGreen + effectiveYellow + allRedDuration;
     let hash = 2166136261;
     const hashKey = `${id}:${Math.round(worldZ)}:${Math.round(roadCenterX)}`;
     for (let i = 0; i < hashKey.length; i++) {
@@ -180,8 +183,8 @@ export class TrafficLightSystem {
     const initialTimer = phaseRatio * totalCycle;
     const { fwdState, oppState } = this.computePhaseStates(
       initialTimer,
-      greenDuration,
-      yellowDuration,
+      effectiveGreen,
+      effectiveYellow,
       allRedDuration
     );
 
@@ -194,9 +197,9 @@ export class TrafficLightSystem {
       roadWidth,
       junctionKind,
       turnSide: options?.turnSide,
-      greenDuration,
-      yellowDuration,
-      redDuration: greenDuration + yellowDuration + allRedDuration * 2,
+      greenDuration: effectiveGreen,
+      yellowDuration: effectiveYellow,
+      redDuration: effectiveGreen + effectiveYellow + allRedDuration * 2,
       allRedDuration,
       timer: initialTimer,
       state: fwdState,

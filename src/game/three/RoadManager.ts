@@ -173,22 +173,21 @@ export class RoadManager {
       'tmb-oworo-entry',
       '3rd Mainland Bridge Entry (Oworonshoki)',
       1994,
-      16,
+      11,
       3,
-      14,
+      15,
       { roadCenterX: 0, roadWidth: 28, junctionKind: 'T_JUNCTION', turnSide: 'LEFT' }
     );
     this.trafficLights.registerJunction(
       'tmb-adeniji-island-exit',
       '3rd Mainland Bridge Island End (Adeniji / Obalende)',
       5624,
-      19,
+      11,
       3,
-      14,
+      15,
       { roadCenterX: 115, roadWidth: 94, junctionKind: 'INTERSECTION', turnSide: 'BOTH' }
     );
 
-    const mainlandGreenDurations = [12, 19, 14, 21, 16, 13, 18, 15, 22];
     const persistentMainlandSignals: Array<{
       id: string;
       name: string;
@@ -206,9 +205,8 @@ export class RoadManager {
       { id: 'ml-uturn-maryland', name: 'Maryland / Anthony U-Turn Signal', z: 3260, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'ml-uturn-costain', name: 'Surulere / Costain U-Turn Signal', z: 4520, kind: 'UTURN', turnSide: 'BOTH' },
     ];
-    persistentMainlandSignals.forEach((sig, idx) => {
-      const greenDur = mainlandGreenDurations[idx % mainlandGreenDurations.length];
-      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, greenDur, 3, 14, {
+    persistentMainlandSignals.forEach((sig) => {
+      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, 11, 3, 15, {
         roadCenterX: 0,
         roadWidth: 28,
         junctionKind: sig.kind,
@@ -216,7 +214,6 @@ export class RoadManager {
       });
     });
 
-    const islandGreenDurations = [18, 13, 21, 15, 19, 12, 17, 23, 14, 20, 16, 11, 22, 15, 19, 13];
     const persistentIslandSignals: Array<{
       id: string;
       name: string;
@@ -241,9 +238,8 @@ export class RoadManager {
       { id: 'isl-uturn-10450', name: 'Lufaso Park / Sangotedo U-Turn Signal', z: 10450, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-11050', name: 'Epe / Bangote U-Turn Signal', z: 11050, kind: 'UTURN', turnSide: 'BOTH' },
     ];
-    persistentIslandSignals.forEach((sig, idx) => {
-      const greenDur = islandGreenDurations[idx % islandGreenDurations.length];
-      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, greenDur, 3, 14, {
+    persistentIslandSignals.forEach((sig) => {
+      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, 11, 3, 15, {
         roadCenterX: 88,
         roadWidth: 44,
         junctionKind: sig.kind,
@@ -1117,7 +1113,7 @@ export class RoadManager {
           ),
         });
         // Register with active 3D Traffic Light System (Street Turn)
-        this.trafficLights.registerJunction(key, streetName, worldZ, 26, 3, 24, {
+        this.trafficLights.registerJunction(key, streetName, worldZ, 11, 3, 15, {
           roadCenterX: 0,
           roadWidth: 48,
           junctionKind: 'STREET_TURN',
@@ -1135,7 +1131,7 @@ export class RoadManager {
       } else if (type === 'FOUR_WAY_INTERSECTION') {
         const isLagoonEast = worldZ >= 1980;
         // Register with active 3D Traffic Light System
-        this.trafficLights.registerJunction(key, streetName, worldZ, 24, 3, 24, {
+        this.trafficLights.registerJunction(key, streetName, worldZ, 11, 3, 15, {
           roadCenterX: 0,
           roadWidth: 48,
           junctionKind: 'INTERSECTION',
@@ -1404,7 +1400,7 @@ export class RoadManager {
         // ==========================================================
         // 🌉 MAJOR EXPRESSWAY FLYOVER INTERCHANGE PREFAB
         // ==========================================================
-        this.trafficLights.registerJunction(key, streetName, worldZ, 16, 3, 14);
+        this.trafficLights.registerJunction(key, streetName, worldZ, 11, 3, 15);
 
         // 1. Reinforced Concrete Support Piers Outside Service Lanes (x = -24.8m & +24.8m, or +14.8m on Lagoon edge)
         const isLagoonEastFlyover = worldZ >= 1980;
