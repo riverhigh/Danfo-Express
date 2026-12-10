@@ -296,6 +296,8 @@ function buildHouseFromTierIndex(
     generatorFuelCapacityLiters?: number;
     generatorOn?: boolean;
     generatorHealth?: number;
+    solarInverterOn?: boolean;
+    homeAppliances?: { fansOn: boolean; tvOn: boolean; acOn: boolean; lightsOn: boolean };
     apartmentUnitType?: ApartmentUnitType;
     isOwned?: boolean;
   }
@@ -330,6 +332,8 @@ function buildHouseFromTierIndex(
     generatorFuelCapacityLiters: genCap,
     generatorOn: Boolean(hasGen && genFuel > 0.05 && genHealth > 10 && savedGen?.generatorOn),
     generatorHealth: genHealth,
+    solarInverterOn: savedGen?.solarInverterOn !== false,
+    homeAppliances: savedGen?.homeAppliances || { fansOn: true, tvOn: true, acOn: true, lightsOn: true },
     nepaActive: tierIndex >= 2 || nepaDue === 0,
     hasStove: tier.hasStove,
     description: unitSpec ? unitSpec.description : tier.description,
@@ -605,6 +609,8 @@ export default function App() {
         solarPackageId: saveData.solarPackageId ?? null,
         solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
         solarBatteryCount: saveData.solarBatteryCount ?? 0,
+        solarInverterOn: saveData.solarInverterOn !== false,
+        homeAppliances: saveData.homeAppliances,
         hasGenerator: saveData.hasGenerator,
         generatorModel: saveData.generatorModel,
         generatorFuelLiters: saveData.generatorFuelLiters,
@@ -623,6 +629,8 @@ export default function App() {
       saveData.solarPackageId,
       saveData.solarBatteryType,
       saveData.solarBatteryCount,
+      saveData.solarInverterOn,
+      saveData.homeAppliances,
       saveData.hasGenerator,
       saveData.generatorModel,
       saveData.generatorFuelLiters,
@@ -795,6 +803,8 @@ export default function App() {
         generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
         generatorOn: saveData.generatorOn,
         generatorHealth: saveData.generatorHealth ?? 100,
+        solarInverterOn: saveData.solarInverterOn !== false,
+        homeAppliances: saveData.homeAppliances,
         apartmentUnitType: saveData.apartmentUnitType ?? '1BED',
         isOwned: Boolean(
           (saveData.ownedProperties || []).find((p) =>
@@ -984,6 +994,8 @@ export default function App() {
         generatorFuelCapacityLiters: loaded.generatorFuelCapacityLiters,
         generatorOn: loaded.generatorOn,
         generatorHealth: loaded.generatorHealth ?? 100,
+        solarInverterOn: loaded.solarInverterOn !== false,
+        homeAppliances: loaded.homeAppliances,
         apartmentUnitType: loaded.apartmentUnitType ?? '1BED',
         isOwned: loadedActiveProp?.tenure === 'OWNED',
       });
@@ -1342,6 +1354,8 @@ export default function App() {
         solarPackageId: saveData.solarPackageId ?? null,
         solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
         solarBatteryCount: saveData.solarBatteryCount ?? 0,
+        solarInverterOn: saveData.solarInverterOn !== false,
+        homeAppliances: saveData.homeAppliances,
         hasGenerator: saveData.hasGenerator,
         generatorModel: saveData.generatorModel,
         generatorFuelLiters: nextGenFuel,
@@ -2293,6 +2307,7 @@ export default function App() {
         solarBatteryPercent: 100,
         solarBatteryCount: nextBattCount,
         solarBatteryType: nextBattChem,
+        solarInverterOn: true,
         phoneBatteryPercent: 100,
         heatFatigue: false,
         sleepBuffUntilDay: curDayNow + 1,
@@ -2571,6 +2586,66 @@ export default function App() {
     );
     return true;
   }, [saveData.hasGenerator, saveData.generatorFuelLiters, saveData.generatorHealth, saveData.generatorOn, updateSave, addFeedMessage]);
+
+  const handleToggleSolarInverter = useCallback((): boolean => {
+    const hasSolar = Boolean(saveData.solarPackageId || (saveData.solarBatteryCount ?? 0) > 0);
+    if (!hasSolar) {
+      addFeedMessage('☀️ No Solar Inverter installed yet! Buy a SolarFirst system in your Phone or Power drawer.');
+      return false;
+    }
+    const curOn = saveData.solarInverterOn !== false;
+    const nextOn = !curOn;
+    updateSave({ solarInverterOn: nextOn });
+    setGameState((prev) => ({
+      ...prev,
+      house: {
+        ...prev.house,
+        solarInverterOn: nextOn,
+      },
+    }));
+    soundEngine.playDoorOpenClose();
+    if (nextOn) {
+      soundEngine.playUpNepaCheer();
+    }
+    addFeedMessage(
+      nextOn
+        ? '☀️ SOLAR INVERTER SWITCHED ON: Clean 24/7 backup power active across home circuits!'
+        : '🔋 SOLAR INVERTER SWITCHED OFF: Home now relies on NEPA Grid or Backup Generator.'
+    );
+    return true;
+  }, [saveData.solarPackageId, saveData.solarBatteryCount, saveData.solarInverterOn, updateSave, addFeedMessage]);
+
+  const handleToggleHomeAppliance = useCallback(
+    (key: 'fansOn' | 'tvOn' | 'acOn' | 'lightsOn'): boolean => {
+      const cur = saveData.homeAppliances || { fansOn: true, tvOn: true, acOn: true, lightsOn: true };
+      const nextVal = !(cur[key] !== false);
+      const nextApps = {
+        fansOn: cur.fansOn !== false,
+        tvOn: cur.tvOn !== false,
+        acOn: cur.acOn !== false,
+        lightsOn: cur.lightsOn !== false,
+        [key]: nextVal,
+      };
+      updateSave({ homeAppliances: nextApps });
+      setGameState((prev) => ({
+        ...prev,
+        house: {
+          ...prev.house,
+          homeAppliances: nextApps,
+        },
+      }));
+      soundEngine.playCoin();
+      const labels: Record<'fansOn' | 'tvOn' | 'acOn' | 'lightsOn', string> = {
+        fansOn: 'Fans',
+        tvOn: 'TV',
+        acOn: 'Split AC',
+        lightsOn: 'Room Lights',
+      };
+      addFeedMessage(`🔌 ${labels[key]} switched ${nextVal ? 'ON' : 'OFF'}.`);
+      return true;
+    },
+    [saveData.homeAppliances, updateSave, addFeedMessage]
+  );
 
   const handleServiceGenerator = useCallback((): boolean => {
     const hasGen = Boolean(saveData.hasGenerator ?? gameStateRef.current.house.hasGenerator);
@@ -7944,6 +8019,8 @@ export default function App() {
           solarPackageId={saveData.solarPackageId ?? null}
           solarBatteryType={saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID'}
           solarBatteryCount={saveData.solarBatteryCount ?? 0}
+          solarInverterOn={saveData.solarInverterOn !== false}
+          homeAppliances={saveData.homeAppliances}
           graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
           homePowerSummary={homePowerSummary}
           ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
@@ -7952,6 +8029,8 @@ export default function App() {
           onChargeEvAtHome={handleChargeEvAtHome}
           onBuyGenerator={handleBuyHomeGenerator}
           onToggleGenerator={handleToggleHomeGenerator}
+          onToggleSolarInverter={handleToggleSolarInverter}
+          onToggleHomeAppliance={handleToggleHomeAppliance}
           onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
           onServiceGenerator={handleServiceGenerator}
           onUpgradeSolarBattery={handleUpgradeSolarBattery}
@@ -9736,6 +9815,9 @@ export default function App() {
             onUsePowerBank={handleUsePowerBank}
             onChargePhone={handleChargePhone}
             powerOnline={homePowerSummary.effectivePowerOn}
+            onToggleHomeGenerator={handleToggleHomeGenerator}
+            onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
+            onServiceGenerator={handleServiceGenerator}
           />
           </Suspense>
           </ErrorBoundary>
@@ -9829,6 +9911,8 @@ export default function App() {
             solarPackageId={saveData.solarPackageId ?? null}
             solarBatteryType={saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID'}
             solarBatteryCount={saveData.solarBatteryCount ?? 0}
+            solarInverterOn={saveData.solarInverterOn !== false}
+            homeAppliances={saveData.homeAppliances}
             graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
             homePowerSummary={homePowerSummary}
             ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
@@ -9837,6 +9921,8 @@ export default function App() {
             onChargeEvAtHome={handleChargeEvAtHome}
             onBuyGenerator={handleBuyHomeGenerator}
             onToggleGenerator={handleToggleHomeGenerator}
+            onToggleSolarInverter={handleToggleSolarInverter}
+            onToggleHomeAppliance={handleToggleHomeAppliance}
             onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
             onServiceGenerator={handleServiceGenerator}
             onUpgradeSolarBattery={handleUpgradeSolarBattery}

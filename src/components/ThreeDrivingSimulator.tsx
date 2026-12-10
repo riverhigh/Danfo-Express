@@ -478,6 +478,9 @@ interface ThreeDrivingSimulatorProps {
   onUsePowerBank?: () => boolean;
   onChargePhone?: () => boolean;
   powerOnline?: boolean;
+  onToggleHomeGenerator?: () => boolean;
+  onRefuelGeneratorWithJerrycan?: () => boolean;
+  onServiceGenerator?: (payFrom?: 'WALLET' | 'BANK') => boolean;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -613,6 +616,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onUsePowerBank,
   onChargePhone,
   powerOnline = true,
+  onToggleHomeGenerator,
+  onRefuelGeneratorWithJerrycan,
+  onServiceGenerator,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -1349,6 +1355,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'LOUNGE'
       | 'MOBILE_TOILET'
       | 'HOUSE'
+      | 'HOUSE_GEN'
       | 'HOUSING_AGENCY'
       | 'CIVIL_REGISTRY'
       | 'ROADSIDE_SHOP'
@@ -1385,6 +1392,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'LOUNGE'
       | 'MOBILE_TOILET'
       | 'HOUSE'
+      | 'HOUSE_GEN'
       | 'HOUSING_AGENCY'
       | 'CIVIL_REGISTRY'
       | 'ROADSIDE_SHOP'
@@ -4840,6 +4848,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           } else if (target?.type === 'MOBILE_TOILET') {
             handleUseMobileToiletRef.current(target.data);
             return;
+          } else if (target?.type === 'HOUSE_GEN') {
+            onToggleHomeGenerator?.();
+            return;
           } else if (target?.type === 'HOUSE') {
             onGoHomeRef.current?.(getShiftSummaryRef.current());
             return;
@@ -5966,6 +5977,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setWalkJoyVisual({ x: 0, y: 0 });
             setIsCivilRegistryOpen(true);
           }
+        } else if (entities.nearbyHouseGenerator) {
+          const hg = entities.nearbyHouseGenerator;
+          nextWalkTarget = {
+            type: 'HOUSE_GEN' as const,
+            name: `${hg.name} Generator`,
+            data: hg,
+          };
+          nextWalkKey = `HOUSE_GEN|${hg.houseId}`;
         } else if (entities.nearbyHouse) {
           const h = entities.nearbyHouse;
           nextWalkTarget = {
@@ -11389,6 +11408,64 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
+          {walkInteractTarget.type === 'HOUSE_GEN' && (() => {
+            const genOn = Boolean(gameState.house?.generatorOn);
+            const genFuel = gameState.house?.generatorFuelLiters ?? 0;
+            const genCap = gameState.house?.generatorFuelCapacityLiters ?? 12;
+            const genHealth = Math.round(gameState.generatorHealth ?? gameState.house?.generatorHealth ?? 100);
+            const hasFilledCan = (gameState.jerrycans || []).some((j) => j.filledLiters > 0.1);
+            return (
+              <div className="bg-stone-950/95 border-2 border-amber-400/70 rounded-2xl p-3 shadow-[0_12px_32px_rgba(0,0,0,0.75)] flex flex-col gap-2 min-w-[270px] max-w-xs">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-['Bungee'] text-amber-300 flex items-center gap-1.5">
+                    <Fuel className="w-3.5 h-3.5 shrink-0" />
+                    <span>OUTSIDE GENERATOR</span>
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${genOn ? 'bg-emerald-500/25 text-emerald-300' : 'bg-rose-500/25 text-rose-300'}`}>
+                    {genOn ? 'ON' : 'OFF'}
+                  </span>
+                </div>
+                <div className="text-[10.5px] font-mono text-stone-300 flex items-center justify-between">
+                  <span>Fuel: {genFuel.toFixed(1)}/{genCap}L</span>
+                  <span>Health: {genHealth}%</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onToggleHomeGenerator?.()}
+                    className={`flex-1 px-3 py-2 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 ${
+                      genOn
+                        ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                        : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                    }`}
+                  >
+                    <span>{genOn ? '🔌 TURN OFF' : '🔌 START GEN'}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono">[E]</span>
+                  </button>
+                  {hasFilledCan && genFuel < genCap - 0.1 && onRefuelGeneratorWithJerrycan && (
+                    <button
+                      type="button"
+                      onClick={() => onRefuelGeneratorWithJerrycan()}
+                      className="px-2.5 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[11px] cursor-pointer active:scale-95"
+                      title="Pour Petrol Jerrycan into Generator"
+                    >
+                      🛢️ Fill
+                    </button>
+                  )}
+                  {genHealth < 95 && onServiceGenerator && (
+                    <button
+                      type="button"
+                      onClick={() => onServiceGenerator('WALLET')}
+                      className="px-2.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] cursor-pointer active:scale-95"
+                      title="Service Generator (₦12,000)"
+                    >
+                      🔧 Fix
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
           {walkInteractTarget.type === 'HOUSE' && onGoHome && (
             <button
               onClick={() => onGoHome(getShiftSummary())}

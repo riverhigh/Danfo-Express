@@ -347,6 +347,13 @@ export type SolarBatteryChemistry = 'CHEAP_LEAD_ACID' | 'LITHIUM';
 
 export type ApartmentUnitType = '1BED' | '2BED' | '3BED' | '4BED';
 
+export interface HomeAppliancesState {
+  fansOn: boolean;
+  tvOn: boolean;
+  acOn: boolean;
+  lightsOn: boolean;
+}
+
 export interface HomePowerSummary {
   band: PowerBandId;
   bandConfig: PowerBandConfig;
@@ -364,6 +371,7 @@ export interface HomePowerSummary {
   solarCoveragePercent: number;
   effectiveMonthlyBillNaira: number;
   gridOnlineNow: boolean;
+  solarInverterOn?: boolean;
   solarPoweredNow: boolean;
   generatorPoweredNow?: boolean;
   hasGenerator?: boolean;
@@ -543,6 +551,8 @@ export interface HouseInfo {
   generatorFuelCapacityLiters?: number;
   generatorHealth?: number;
   generatorOn?: boolean;
+  solarInverterOn?: boolean;
+  homeAppliances?: HomeAppliancesState;
   nepaActive: boolean;
   hasStove: boolean;
   description: string;

@@ -33,6 +33,7 @@ import {
   LaptopPrivacyTier,
   NaijaVestPortfolio,
   EfccRaidRecord,
+  HomeAppliancesState,
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 import { createDefaultMarketPrices, createDefaultNaijaVestPortfolio } from '../game/naijaVestAndUnderground';
@@ -148,6 +149,7 @@ export interface SaveData {
   solarBatteryType?: SolarBatteryChemistry;
   solarBatteryCount?: number;
   solarBatteryPercent?: number;
+  solarInverterOn?: boolean;
   hasPortableSolarGen?: boolean;
   hasGenerator?: boolean;
   generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
@@ -155,6 +157,7 @@ export interface SaveData {
   generatorFuelCapacityLiters?: number;
   generatorHealth?: number;
   generatorOn?: boolean;
+  homeAppliances?: HomeAppliancesState;
   phoneBatteryPercent?: number;
   hasPowerBank?: boolean;
   powerBankPercent?: number;
@@ -308,6 +311,7 @@ export const DEFAULT_SAVE: SaveData = {
   solarBatteryType: 'CHEAP_LEAD_ACID',
   solarBatteryCount: 0,
   solarBatteryPercent: 100,
+  solarInverterOn: true,
   hasPortableSolarGen: false,
   hasGenerator: false,
   generatorModel: 'BETTER_PASS',
@@ -315,6 +319,12 @@ export const DEFAULT_SAVE: SaveData = {
   generatorFuelCapacityLiters: 12,
   generatorHealth: 100,
   generatorOn: false,
+  homeAppliances: {
+    fansOn: true,
+    tvOn: true,
+    acOn: true,
+    lightsOn: true,
+  },
   phoneBatteryPercent: 100,
   hasPowerBank: false,
   powerBankPercent: 100,
@@ -600,6 +610,7 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.solarBatteryPercent === 'number' && Number.isFinite(parsed.solarBatteryPercent)
         ? Math.max(0, Math.min(100, Math.round(parsed.solarBatteryPercent)))
         : 100,
+    solarInverterOn: typeof parsed.solarInverterOn === 'boolean' ? parsed.solarInverterOn : true,
     hasPortableSolarGen: Boolean(parsed.hasPortableSolarGen),
     hasGenerator: typeof parsed.hasGenerator === 'boolean' ? parsed.hasGenerator : (typeof parsed.homeTierIndex === 'number' && parsed.homeTierIndex >= 1),
     generatorModel: parsed.generatorModel === 'SOUNDPROOF_5KVA' ? 'SOUNDPROOF_5KVA' : 'BETTER_PASS',
@@ -618,6 +629,12 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.min(100, Math.round(parsed.generatorHealth)))
         : 100,
     generatorOn: typeof parsed.generatorOn === 'boolean' ? parsed.generatorOn : false,
+    homeAppliances: {
+      fansOn: typeof parsed.homeAppliances?.fansOn === 'boolean' ? parsed.homeAppliances.fansOn : true,
+      tvOn: typeof parsed.homeAppliances?.tvOn === 'boolean' ? parsed.homeAppliances.tvOn : true,
+      acOn: typeof parsed.homeAppliances?.acOn === 'boolean' ? parsed.homeAppliances.acOn : true,
+      lightsOn: typeof parsed.homeAppliances?.lightsOn === 'boolean' ? parsed.homeAppliances.lightsOn : true,
+    },
     phoneBatteryPercent:
       typeof parsed.phoneBatteryPercent === 'number' && Number.isFinite(parsed.phoneBatteryPercent)
         ? Math.max(0, Math.min(100, Math.round(parsed.phoneBatteryPercent)))

@@ -4851,6 +4851,8 @@ export function computeHomePowerSummary(params: {
   solarPackageId?: string | null;
   solarBatteryType?: SolarBatteryChemistry | null;
   solarBatteryCount?: number | null;
+  solarInverterOn?: boolean;
+  homeAppliances?: { fansOn?: boolean; tvOn?: boolean; acOn?: boolean; lightsOn?: boolean } | null;
   dayNumber?: number;
   worldMinutes?: number;
   nepaBillDue?: number;
@@ -4867,11 +4869,23 @@ export function computeHomePowerSummary(params: {
   const tierIdx = Math.max(0, Math.min(BASE_HOME_DAILY_UNITS_BY_TIER.length - 1, Math.floor(params.homeTierIndex || 0)));
   const baseHomeUnits = BASE_HOME_DAILY_UNITS_BY_TIER[tierIdx];
 
+  const appState = params.homeAppliances || {};
+  const fansOn = appState.fansOn !== false;
+  const tvOn = appState.tvOn !== false;
+  const acOn = appState.acOn !== false;
+  const lightsOn = appState.lightsOn !== false;
+
   const ownedSet = new Set(params.ownedFurniture || []);
-  const applianceUnits = HOME_FURNITURE_CATALOG.reduce((sum, item) => {
+  let applianceUnits = HOME_FURNITURE_CATALOG.reduce((sum, item) => {
     if (!ownedSet.has(item.id)) return sum;
+    if (item.id === 'standing_fan' && !fansOn) return sum;
+    if (item.id === 'tv_stand_console' && !tvOn) return sum;
+    if (item.id === 'nightstand_lamp' && !lightsOn) return sum;
     return sum + (item.wattageUnits || 0);
   }, 0);
+  if (tierIdx >= 1 && acOn) {
+    applianceUnits += tierIdx >= 2 ? 3.5 : 2.0;
+  }
 
   const evCount = (params.ownedVehicles || []).filter((id) => isElectricVehicleId(id)).length;
   const evChargingUnits = evCount * 5.0;
@@ -4908,7 +4922,8 @@ export function computeHomePowerSummary(params: {
     : rawMonthlyCostNaira;
 
   const gridOnlineNow = isNepaGridOnlineAtTime(params.dayNumber || 1, params.worldMinutes ?? 480, band);
-  const solarPoweredNow = Boolean(solarPkg);
+  const solarInverterOn = Boolean(solarPkg) && params.solarInverterOn !== false;
+  const solarPoweredNow = Boolean(solarPkg) && solarInverterOn;
   const nepaDisconnected = !solarPoweredNow && (params.nepaBillDue || 0) >= 25000;
 
   const hasGenerator = Boolean(params.hasGenerator);
@@ -4938,11 +4953,13 @@ export function computeHomePowerSummary(params: {
         ? `🔌 Disconnected (Pay NEPA Bill)`
         : gridOnlineNow
           ? `⚡ Band ${band} Grid ON`
-          : hasGenerator && generatorHealth <= 10
-            ? `🛠️ Gen Faulty (${generatorHealth}% — Call Mechanic!)`
-            : hasGenerator && generatorFuelLiters <= 0.05
-              ? `⛽ Gen Empty (Pour Jerrycan!)`
-              : `🌑 NEPA Blackout (Band ${band})`;
+          : Boolean(solarPkg) && !solarInverterOn
+            ? `🔋 Solar Inverter OFF (Tap MPPT)`
+            : hasGenerator && generatorHealth <= 10
+              ? `🛠️ Gen Faulty (${generatorHealth}% — Call Mechanic!)`
+              : hasGenerator && generatorFuelLiters <= 0.05
+                ? `⛽ Gen Empty (Pour Jerrycan!)`
+                : `🌑 NEPA Blackout (Band ${band})`;
 
   return {
     band,
@@ -4961,6 +4978,7 @@ export function computeHomePowerSummary(params: {
     solarCoveragePercent,
     effectiveMonthlyBillNaira,
     gridOnlineNow,
+    solarInverterOn,
     solarPoweredNow,
     generatorPoweredNow,
     hasGenerator,
@@ -4969,10 +4987,10 @@ export function computeHomePowerSummary(params: {
     generatorFuelCapacityLiters,
     generatorHealth,
     effectivePowerOn,
-    canEvHomeSolarCharge: Boolean(solarPkg?.supportsEvCharging) || gridOnlineNow || (generatorPoweredNow && genModelSpec.supportsEvCharging),
+    canEvHomeSolarCharge: Boolean(solarPoweredNow && solarPkg?.supportsEvCharging) || gridOnlineNow || (generatorPoweredNow && genModelSpec.supportsEvCharging),
     powerSourceLabel,
     solarTier,
-    powersOwnedBusinesses: solarTier >= 3,
+    powersOwnedBusinesses: solarPoweredNow && solarTier >= 3,
   };
 }
 

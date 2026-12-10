@@ -32893,6 +32893,7 @@ export class ThreeDrivingEngine {
     nearbyLounge: { id: string; name: string; x: number; z: number; dist: number; insideLounge: boolean } | null;
     nearbyMobileToilet: { id: string; name: string; locationName: string; feeNaira: number; x: number; z: number; dist: number } | null;
     nearbyHouse: { tierIndex: number; houseId: string; name: string; title: string; locationName: string; z: number; dist: number; insideYard: boolean } | null;
+    nearbyHouseGenerator: { tierIndex: number; houseId: string; name: string; dist: number } | null;
     nearbyHousingAgency: { id: string; name: string; locationName: string; x: number; z: number; dist: number; insideOffice: boolean } | null;
     nearbyCivilRegistry: { id: string; name: string; locationName: string; x: number; z: number; dist: number; insideOffice: boolean } | null;
     nearbyShop: { shop: RoadsideShop; dist: number; insideShop: boolean } | null;
@@ -33199,6 +33200,31 @@ export class ThreeDrivingEngine {
           insideYard,
         };
         break;
+      }
+    }
+
+    // 🔌 Physical Outside House Generator check (in compound yard beside porch)
+    let nearbyHouseGenerator: {
+      tierIndex: number;
+      houseId: string;
+      name: string;
+      dist: number;
+    } | null = null;
+    if (this.homePowerEquipState.hasGenerator) {
+      for (const hz of this.playerHouseZones) {
+        if (hz.loc.tierIndex !== this.activeHomeTierIndex) continue;
+        const genWorldX = hz.group.position.x + hz.extGenGroup.position.x;
+        const genWorldZ = hz.group.position.z + hz.extGenGroup.position.z;
+        const genDist = Math.hypot(p.x - genWorldX, p.z - genWorldZ);
+        if (genDist < 3.4) {
+          nearbyHouseGenerator = {
+            tierIndex: hz.loc.tierIndex,
+            houseId: hz.loc.houseId,
+            name: hz.loc.name,
+            dist: genDist,
+          };
+          break;
+        }
       }
     }
 
@@ -33556,6 +33582,7 @@ export class ThreeDrivingEngine {
       nearbyLounge,
       nearbyMobileToilet,
       nearbyHouse,
+      nearbyHouseGenerator,
       nearbyHousingAgency,
       nearbyCivilRegistry,
       nearbyShop,

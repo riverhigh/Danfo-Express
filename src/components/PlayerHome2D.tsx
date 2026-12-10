@@ -15,18 +15,22 @@ import {
   Home as HomeIcon,
   Laptop,
   Layers,
+  Lightbulb,
   LogOut,
   MapPin,
   Plus,
+  Power,
   RotateCcw,
   Shirt,
   ShoppingBag,
   Smartphone,
+  Snowflake,
   Sparkles,
   Sun,
   Tv,
   User,
   Utensils,
+  Wind,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -37,6 +41,7 @@ import {
   HomePowerSummary,
   GraphicsQualityPreset,
   SolarBatteryChemistry,
+  HomeAppliancesState,
 } from '../types/game';
 import {
   PLAYER_OUTFITS,
@@ -94,6 +99,8 @@ interface PlayerHome2DProps {
   solarPackageId?: string | null;
   solarBatteryType?: SolarBatteryChemistry;
   solarBatteryCount?: number;
+  solarInverterOn?: boolean;
+  homeAppliances?: HomeAppliancesState;
   graphicsQuality?: GraphicsQualityPreset;
   homePowerSummary?: HomePowerSummary;
   ownedVehicles?: string[];
@@ -102,6 +109,8 @@ interface PlayerHome2DProps {
   onChargeEvAtHome?: () => void;
   onBuyGenerator?: (modelId: HomeGeneratorModelId, payFrom?: 'WALLET' | 'BANK') => boolean;
   onToggleGenerator?: () => boolean;
+  onToggleSolarInverter?: () => boolean;
+  onToggleHomeAppliance?: (key: keyof HomeAppliancesState) => boolean;
   onRefuelGeneratorWithJerrycan?: (jerrycanId?: string) => boolean;
   onServiceGenerator?: (payFrom?: 'WALLET' | 'BANK') => boolean;
   onUpgradeSolarBattery?: (chemistry: SolarBatteryChemistry, nextCount: number, payFrom?: 'WALLET' | 'BANK') => boolean;
@@ -118,6 +127,19 @@ interface PlayerHome2DProps {
   onCollectNeighborTip?: () => boolean;
   onSetSleepQuality?: (updates: { heatFatigue?: boolean; sleepBuffUntilDay?: number }) => void;
 }
+
+type HomeInteractAction =
+  | 'SLEEP'
+  | 'EAT'
+  | 'TV'
+  | 'EXIT_DOOR'
+  | 'GENERATOR'
+  | 'SOLAR'
+  | 'FAN'
+  | 'AC'
+  | 'LIGHTS';
+
+type DevicePromptKind = 'GENERATOR' | 'SOLAR' | 'FAN' | 'TV' | 'AC' | 'LIGHTS';
 
 const HOME_UPGRADE_TIERS = HOUSE_TIERS.map((t, idx) => ({
   id: t.id,
@@ -316,6 +338,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   solarPackageId,
   solarBatteryType,
   solarBatteryCount,
+  solarInverterOn,
+  homeAppliances,
   graphicsQuality = 'HIGH_45FPS',
   homePowerSummary,
   ownedVehicles = ['KEKE_NAPEP'],
@@ -324,6 +348,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onChargeEvAtHome,
   onBuyGenerator,
   onToggleGenerator,
+  onToggleSolarInverter,
+  onToggleHomeAppliance,
   onRefuelGeneratorWithJerrycan,
   onServiceGenerator,
   onUpgradeSolarBattery,
@@ -362,9 +388,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [showAllRoomsUnveiled, setShowAllRoomsUnveiled] = useState<boolean>(false);
   const [houseViewMode, setHouseViewMode] = useState<HouseViewMode>('NO_ROOF');
   const [activeRoom, setActiveRoom] = useState<RoomId>('bedroom_minor');
-  const [statusToast, setStatusToast] = useState<string>('Single Room · Floor mat only');
+  const [statusToast, setStatusToast] = useState<string>('Tap any 3D item (Gen, Solar, Fan, AC, TV, Light Switch) to control it');
   const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER'>('NONE');
   const [showSleepPicker, setShowSleepPicker] = useState<boolean>(false);
+  const [activeDevicePrompt, setActiveDevicePrompt] = useState<DevicePromptKind | null>(null);
   const [showTopStatsDropdown, setShowTopStatsDropdown] = useState<boolean>(false);
   const [homeNoodleQty, setHomeNoodleQty] = useState<number>(1);
   const [unlockedTierIndex, setUnlockedTierIndex] = useState<number>(homeTierIndex);
@@ -390,6 +417,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         : activeSolarPkgId
           ? 1
           : 0;
+  const resolvedInverterOn =
+    solarInverterOn !== undefined ? solarInverterOn : (gameState.house.solarInverterOn !== false);
+  const resolvedAppliances: HomeAppliancesState =
+    homeAppliances || gameState.house.homeAppliances || {
+      fansOn: true,
+      tvOn: true,
+      acOn: true,
+      lightsOn: true,
+    };
+  const fansOn = resolvedAppliances.fansOn !== false;
+  const tvOn = resolvedAppliances.tvOn !== false;
+  const acOn = resolvedAppliances.acOn !== false;
+  const lightsOn = resolvedAppliances.lightsOn !== false;
+
   const powerSummary = React.useMemo<HomePowerSummary>(
     () =>
       homePowerSummary ||
@@ -401,6 +442,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         solarPackageId: activeSolarPkgId,
         solarBatteryType: activeBatteryType,
         solarBatteryCount: activeBatteryCount,
+        solarInverterOn: resolvedInverterOn,
+        homeAppliances: resolvedAppliances,
         hasGenerator: gameState.house.hasGenerator,
         generatorModel: gameState.house.generatorModel,
         generatorFuelLiters: gameState.house.generatorFuelLiters,
@@ -420,6 +463,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       activeSolarPkgId,
       activeBatteryType,
       activeBatteryCount,
+      resolvedInverterOn,
+      resolvedAppliances,
       gameState.house.hasGenerator,
       gameState.house.generatorModel,
       gameState.house.generatorFuelLiters,
@@ -439,6 +484,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const homeGenFuelL = powerSummary.generatorFuelLiters ?? gameState.house.generatorFuelLiters ?? 0;
   const homeGenCapL = powerSummary.generatorFuelCapacityLiters ?? gameState.house.generatorFuelCapacityLiters ?? 12;
   const homeGenModel = (gameState.house.generatorModel || 'BETTER_PASS') as HomeGeneratorModelId;
+  const acSupportedBySource =
+    isPowerOnline && !(isGenPowered && homeGenModel === 'BETTER_PASS');
   const lightingRigRef = useRef<{
     ambientLight: THREE.AmbientLight;
     hemiLight: THREE.HemisphereLight;
@@ -450,12 +497,25 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       bulbMat: THREE.MeshStandardMaterial;
       baseEmissive: number;
     }>;
-    poweredScreens: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number }>;
+    poweredScreens: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number; kind?: 'TV' | 'LAMP' }>;
+    acLedMats: THREE.MeshStandardMaterial[];
   } | null>(null);
   const isPowerOnlineRef = useRef<boolean>(isPowerOnline);
   const isSolarPoweredRef = useRef<boolean>(isSolarPowered);
+  const fansOnRef = useRef<boolean>(fansOn);
+  const tvOnRef = useRef<boolean>(tvOn);
+  const acOnRef = useRef<boolean>(acOn);
+  const lightsOnRef = useRef<boolean>(lightsOn);
+  const acSupportedRef = useRef<boolean>(acSupportedBySource);
+  const solarInverterOnRef = useRef<boolean>(resolvedInverterOn);
   isPowerOnlineRef.current = isPowerOnline;
   isSolarPoweredRef.current = isSolarPowered;
+  fansOnRef.current = fansOn;
+  tvOnRef.current = tvOn;
+  acOnRef.current = acOn;
+  lightsOnRef.current = lightsOn;
+  acSupportedRef.current = acSupportedBySource;
+  solarInverterOnRef.current = resolvedInverterOn;
 
   useEffect(() => {
     setUnlockedTierIndex(homeTierIndex);
@@ -498,6 +558,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     extGenSilentCover: THREE.Mesh | null;
     extGenLedMat: THREE.MeshStandardMaterial | null;
     mpptGroup: THREE.Group | null;
+    mpptScreenMat: THREE.MeshStandardMaterial | null;
+    solarCellMat: THREE.MeshStandardMaterial | null;
     batteryRackGroup: THREE.Group | null;
     batterySlots: Array<{
       slotGroup: THREE.Group;
@@ -514,6 +576,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     extGenSilentCover: null,
     extGenLedMat: null,
     mpptGroup: null,
+    mpptScreenMat: null,
+    solarCellMat: null,
     batteryRackGroup: null,
     batterySlots: [],
   });
@@ -522,14 +586,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   graphicsQualityRef.current = graphicsQuality;
   const houseViewModeRef = useRef<HouseViewMode>(houseViewMode);
   houseViewModeRef.current = houseViewMode;
-  const isHomeGenRunningRef = useRef<boolean>(hasHomeGen && homeGenOn && homeGenFuelL > 0.05);
-  isHomeGenRunningRef.current = hasHomeGen && homeGenOn && homeGenFuelL > 0.05;
+  const isHomeGenRunningRef = useRef<boolean>(hasHomeGen && homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10);
+  isHomeGenRunningRef.current = hasHomeGen && homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10;
 
   const furnitureGroupsRef = useRef<Record<string, THREE.Object3D>>({});
   const fanRotorsRef = useRef<Array<{ obj: THREE.Object3D; axis: 'y' | 'z'; speed: number }>>([]);
   const unlockedTierRef = useRef<number>(unlockedTierIndex);
   const showAllRoomsRef = useRef<boolean>(showAllRoomsUnveiled);
-  const furnitureTapActionRef = useRef<((action: 'SLEEP' | 'EAT' | 'TV' | 'EXIT_DOOR') => void) | null>(null);
+  const furnitureTapActionRef = useRef<((action: HomeInteractAction) => void) | null>(null);
   unlockedTierRef.current = unlockedTierIndex;
   showAllRoomsRef.current = showAllRoomsUnveiled;
 
@@ -558,6 +622,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     if (eq.fullRoofGroup) eq.fullRoofGroup.visible = showRoof && !isSingleRoomOnly;
     if (eq.starterSolarGroup) eq.starterSolarGroup.visible = showRoof && isSingleRoomOnly && hasSolar;
     if (eq.fullSolarGroup) eq.fullSolarGroup.visible = showRoof && !isSingleRoomOnly && hasSolar;
+    if (eq.solarCellMat) {
+      eq.solarCellMat.emissiveIntensity = hasSolar && resolvedInverterOn ? 0.24 : 0.03;
+    }
 
     // 3. Outside Physical Generator
     if (eq.extGenGroup) {
@@ -569,7 +636,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         eq.extGenTankMesh.visible = homeGenModel !== 'SOUNDPROOF_5KVA';
       }
       if (eq.extGenLedMat) {
-        const running = hasHomeGen && homeGenOn && homeGenFuelL > 0.05;
+        const running = hasHomeGen && homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10;
         eq.extGenLedMat.emissive.set(running ? '#22c55e' : '#ef4444');
         eq.extGenLedMat.emissiveIntensity = running ? 2.4 : 0.6;
       }
@@ -578,6 +645,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     // 4. Wall-mounted MPPT + 1–6 Batteries Inside House
     const showMpptAndRack = hasSolar || activeBatteryCount > 0;
     if (eq.mpptGroup) eq.mpptGroup.visible = showMpptAndRack;
+    if (eq.mpptScreenMat) {
+      const inverterLive = hasSolar && resolvedInverterOn;
+      eq.mpptScreenMat.emissive.set(inverterLive ? '#22c55e' : '#f59e0b');
+      eq.mpptScreenMat.emissiveIntensity = inverterLive ? 1.65 : 0.35;
+    }
     if (eq.batteryRackGroup) eq.batteryRackGroup.visible = showMpptAndRack;
     eq.batterySlots.forEach((slot, idx) => {
       slot.slotGroup.visible = idx < activeBatteryCount;
@@ -589,10 +661,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     unlockedTierIndex,
     houseViewMode,
     activeSolarPkgId,
+    resolvedInverterOn,
     hasHomeGen,
     homeGenModel,
     homeGenOn,
     homeGenFuelL,
+    homeGenHealth,
     activeBatteryCount,
     activeBatteryType,
   ]);
@@ -660,41 +734,58 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     });
   }, [furnitureIds]);
 
-  // Apply live 3D room blackout vs grid vs solar brightness whenever power state changes
-  const applyLightingPowerState = React.useCallback((powerOn: boolean, solarOn: boolean) => {
-    const rig = lightingRigRef.current;
-    if (!rig) return;
-    if (powerOn) {
-      const solarBoost = solarOn ? 1.12 : 1.0;
-      rig.ambientLight.intensity = 1.15 * solarBoost;
-      rig.hemiLight.intensity = 1.25 * solarBoost;
-      rig.dirLight.intensity = 1.35 * solarBoost;
-      rig.rimLight.intensity = 0.45;
-      rig.globes.forEach((g) => {
-        g.ptLight.intensity = g.baseIntensity * solarBoost;
-        g.bulbMat.emissiveIntensity = g.baseEmissive * solarBoost;
-      });
+  // Apply live 3D room blackout vs grid vs solar brightness + appliance LEDs
+  const applyLightingPowerState = React.useCallback(
+    (
+      powerOn: boolean,
+      solarOn: boolean,
+      roomLightsOn: boolean,
+      screenTvOn: boolean,
+      splitAcOn: boolean,
+      acCanRun: boolean
+    ) => {
+      const rig = lightingRigRef.current;
+      if (!rig) return;
+      const effectiveLights = powerOn && roomLightsOn;
+      if (effectiveLights) {
+        const solarBoost = solarOn ? 1.12 : 1.0;
+        rig.ambientLight.intensity = 1.15 * solarBoost;
+        rig.hemiLight.intensity = 1.25 * solarBoost;
+        rig.dirLight.intensity = 1.35 * solarBoost;
+        rig.rimLight.intensity = 0.45;
+        rig.globes.forEach((g) => {
+          g.ptLight.intensity = g.baseIntensity * solarBoost;
+          g.bulbMat.emissiveIntensity = g.baseEmissive * solarBoost;
+        });
+      } else {
+        rig.ambientLight.intensity = powerOn ? 0.52 : 0.42;
+        rig.hemiLight.intensity = powerOn ? 0.56 : 0.45;
+        rig.dirLight.intensity = powerOn ? 0.62 : 0.5;
+        rig.rimLight.intensity = 0.35;
+        rig.globes.forEach((g) => {
+          g.ptLight.intensity = 0;
+          g.bulbMat.emissiveIntensity = 0.04;
+        });
+      }
       rig.poweredScreens.forEach((s) => {
-        s.mat.emissiveIntensity = s.baseEmissive;
+        const isOn =
+          s.kind === 'TV'
+            ? powerOn && screenTvOn
+            : effectiveLights;
+        s.mat.emissiveIntensity = isOn ? s.baseEmissive : 0.02;
       });
-    } else {
-      rig.ambientLight.intensity = 0.42;
-      rig.hemiLight.intensity = 0.45;
-      rig.dirLight.intensity = 0.5;
-      rig.rimLight.intensity = 0.35;
-      rig.globes.forEach((g) => {
-        g.ptLight.intensity = 0;
-        g.bulbMat.emissiveIntensity = 0.04;
+      rig.acLedMats.forEach((ledMat) => {
+        const running = powerOn && splitAcOn && acCanRun;
+        ledMat.emissive.set(running ? '#38bdf8' : powerOn && splitAcOn ? '#f59e0b' : '#475569');
+        ledMat.emissiveIntensity = running ? 2.2 : powerOn && splitAcOn ? 0.9 : 0.08;
       });
-      rig.poweredScreens.forEach((s) => {
-        s.mat.emissiveIntensity = 0.02;
-      });
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
-    applyLightingPowerState(isPowerOnline, isSolarPowered);
-  }, [isPowerOnline, isSolarPowered, applyLightingPowerState]);
+    applyLightingPowerState(isPowerOnline, isSolarPowered, lightsOn, tvOn, acOn, acSupportedBySource);
+  }, [isPowerOnline, isSolarPowered, lightsOn, tvOn, acOn, acSupportedBySource, applyLightingPowerState]);
 
   // Sync stylized 3D player avatar inside the house when outfit or gender changes
   useEffect(() => {
@@ -1225,20 +1316,33 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     mpptPost.position.set(-0.08, 1.12, 0);
     const mpptBody = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.68, 0.52), flatMat('#0284c7', 0.35, 0.35));
     mpptBody.position.set(0.06, 1.65, 0);
+    const mpptScreenMat = new THREE.MeshStandardMaterial({
+      color: '#0f172a',
+      emissive: '#22c55e',
+      emissiveIntensity: 1.5,
+    });
     const mpptScreen = new THREE.Mesh(
       new THREE.BoxGeometry(0.04, 0.2, 0.32),
-      new THREE.MeshStandardMaterial({
-        color: '#0f172a',
-        emissive: '#22c55e',
-        emissiveIntensity: 1.5,
-      })
+      mpptScreenMat
     );
     mpptScreen.position.set(0.16, 1.72, 0);
     const mpptConduit = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.35, 8), flatMat('#0f172a', 0.5, 0.6));
     mpptConduit.position.set(0.04, 2.55, 0.12);
-    mpptGroup.add(mpptPost, mpptBody, mpptScreen, mpptConduit);
+    const mpptHitBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.6, 2.35, 0.9),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    );
+    mpptHitBox.position.set(0.1, 1.2, 0);
+    mpptGroup.add(mpptPost, mpptBody, mpptScreen, mpptConduit, mpptHitBox);
     mpptGroup.visible = false;
     roomGroups.bedroom_minor.add(mpptGroup);
+
+    const extGenHitBox = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 1.5, 1.7),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    );
+    extGenHitBox.position.set(0, 0.65, 0);
+    extGenGroup.add(extGenHitBox);
 
     // Battery Rack + 6 Individual Selectable Battery Units (Tubular Lead-Acid vs LiFePO4 Lithium)
     const batteryRackGroup = new THREE.Group();
@@ -1299,18 +1403,37 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       extGenSilentCover: genSilentCover,
       extGenLedMat,
       mpptGroup,
+      mpptScreenMat,
+      solarCellMat,
       batteryRackGroup,
       batterySlots,
     };
 
-    // 8. WALL-MOUNTED POINT LIGHT FIXTURES (Assigned per room so locked lights stay off)
+    const interactiveFurniture: THREE.Object3D[] = [];
+    const tagInteractive = (obj: THREE.Object3D, action: HomeInteractAction) => {
+      obj.userData.interactAction = action;
+      obj.traverse((child) => {
+        child.userData.interactAction = action;
+      });
+      interactiveFurniture.push(obj);
+    };
+    tagInteractive(frontDoorLeaf, 'EXIT_DOOR');
+    tagInteractive(entranceExitDoor, 'EXIT_DOOR');
+    tagInteractive(extGenGroup, 'GENERATOR');
+    tagInteractive(mpptGroup, 'SOLAR');
+    tagInteractive(batteryRackGroup, 'SOLAR');
+    tagInteractive(starterSolarGroup, 'SOLAR');
+    tagInteractive(fullSolarGroup, 'SOLAR');
+
+    // 8. WALL-MOUNTED POINT LIGHT FIXTURES + LIGHT SWITCHES + SPLIT AC INDOOR UNITS
     const sceneGlobes: Array<{
       ptLight: THREE.PointLight;
       baseIntensity: number;
       bulbMat: THREE.MeshStandardMaterial;
       baseEmissive: number;
     }> = [];
-    const poweredScreens: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number }> = [];
+    const poweredScreens: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number; kind?: 'TV' | 'LAMP' }> = [];
+    const acLedMats: THREE.MeshStandardMaterial[] = [];
 
     const addWallGlobeLight = (
       x: number,
@@ -1352,8 +1475,56 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       ptLight.position.set(armDirX * 0.45, -0.05, armDirZ * 0.45);
       fixtureGroup.add(ptLight);
 
+      const globeHit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.55, 0.55, 0.55),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      globeHit.position.set(armDirX * 0.28, 0.05, armDirZ * 0.28);
+      fixtureGroup.add(globeHit);
+
       sceneGlobes.push({ ptLight, baseIntensity: intensity, bulbMat, baseEmissive: 2.2 });
+      tagInteractive(fixtureGroup, 'LIGHTS');
       roomGroups[roomId].add(fixtureGroup);
+    };
+
+    const addWallLightSwitch = (x: number, z: number, rotY: number, roomId: RoomId) => {
+      const swGroup = new THREE.Group();
+      swGroup.position.set(x, 1.32, z);
+      swGroup.rotation.y = rotY;
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.06), flatMat('#f8fafc', 0.35, 0.1));
+      const rocker = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.08), flatMat('#e2e8f0', 0.4, 0.1));
+      rocker.position.set(0, 0, 0.02);
+      const swHit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.55, 0.65, 0.45),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      swGroup.add(plate, rocker, swHit);
+      tagInteractive(swGroup, 'LIGHTS');
+      roomGroups[roomId].add(swGroup);
+    };
+
+    const addWallSplitAc = (x: number, y: number, z: number, rotY: number, roomId: RoomId) => {
+      const acGroup = new THREE.Group();
+      acGroup.position.set(x, y, z);
+      acGroup.rotation.y = rotY;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.44, 0.34), flatMat('#f8fafc', 0.25, 0.15));
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.09, 0.36), flatMat('#1e293b', 0.6, 0.2));
+      vent.position.set(0, -0.14, 0.01);
+      const ledMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#38bdf8',
+        emissiveIntensity: 2.0,
+      });
+      acLedMats.push(ledMat);
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.055, 0.04), ledMat);
+      led.position.set(0.52, 0.06, 0.17);
+      const acHit = new THREE.Mesh(
+        new THREE.BoxGeometry(1.95, 0.78, 0.65),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      acGroup.add(body, vent, led, acHit);
+      tagInteractive(acGroup, 'AC');
+      roomGroups[roomId].add(acGroup);
     };
 
     addWallGlobeLight(4.5, -9.3, 0, 1, 'main_living_recreation_room', '#fff0d4', 11.5, 16);
@@ -1365,16 +1536,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     addWallGlobeLight(1.5, 9.3, 0, -1, 'bedroom_major_studio', '#f3e8ff', 10.0, 14);
     addWallGlobeLight(10.8, 5.5, -1, 0, 'bathroom_major', '#e0f2fe', 8.5, 11);
 
-    const interactiveFurniture: THREE.Object3D[] = [];
-    const tagInteractive = (obj: THREE.Object3D, action: 'SLEEP' | 'EAT' | 'TV' | 'EXIT_DOOR') => {
-      obj.userData.interactAction = action;
-      obj.traverse((child) => {
-        child.userData.interactAction = action;
-      });
-      interactiveFurniture.push(obj);
-    };
-    tagInteractive(frontDoorLeaf, 'EXIT_DOOR');
-    tagInteractive(entranceExitDoor, 'EXIT_DOOR');
+    // Physical wall light switches near room doorways
+    addWallLightSwitch(-4.2, 3.05, -Math.PI / 2, 'bedroom_minor');
+    addWallLightSwitch(-1.82, -1.9, Math.PI / 2, 'main_living_recreation_room');
+    addWallLightSwitch(-0.3, 1.68, 0, 'bedroom_major_studio');
+
+    // Physical Split AC units mounted on room walls
+    addWallSplitAc(-7.5, 2.38, 9.22, Math.PI, 'bedroom_minor');
+    addWallSplitAc(4.2, 2.42, -9.2, 0, 'main_living_recreation_room');
+    addWallSplitAc(1.3, 2.42, 9.2, Math.PI, 'bedroom_major_studio');
 
     // 9. ROOM 1: ENTRANCE AREA (Simplified welcome mat + clean wall hooks)
     {
@@ -1549,7 +1719,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         emissiveIntensity: 0.35,
         roughness: 0.2,
       });
-      poweredScreens.push({ mat: tvScreenMat, baseEmissive: 0.35 });
+      poweredScreens.push({ mat: tvScreenMat, baseEmissive: 0.35, kind: 'TV' });
       const tvScreen = new THREE.Mesh(
         new THREE.BoxGeometry(0.04, 1.22, 2.36),
         tvScreenMat
@@ -1869,12 +2039,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         standingBlades.add(bMesh);
       }
       fanRotorsRef.current = [{ obj: standingBlades, axis: 'z', speed: 14 }];
-      fanGroup.add(fanBase, fanPole, fanCage, standingBlades);
+      const fanHit = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.48, 0.48, 1.85, 8),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      fanHit.position.y = 0.92;
+      fanGroup.add(fanBase, fanPole, fanCage, standingBlades, fanHit);
       fanGroup.visible = ownedInit.has('standing_fan');
+      tagInteractive(fanGroup, 'FAN');
       roomGroups.bedroom_minor.add(fanGroup);
       fMap.standing_fan = fanGroup;
 
-      // Living room overhead ceiling fan (spins whenever NEPA / Gen / Solar power is active)
+      // Living room overhead ceiling fan (spins whenever power + Fans ON)
       const livingCeilingFan = new THREE.Group();
       livingCeilingFan.position.set(4.2, 2.86, -3.6);
       const cfRod = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.32, 8), flatMat('#e2e8f0'));
@@ -1888,7 +2064,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         blade.rotation.y = -ang;
         cfBlades.add(blade);
       }
-      livingCeilingFan.add(cfRod, cfHub, cfBlades);
+      const cfHit = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.1, 1.1, 0.45, 10),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      livingCeilingFan.add(cfRod, cfHub, cfBlades, cfHit);
+      tagInteractive(livingCeilingFan, 'FAN');
       roomGroups.main_living_recreation_room.add(livingCeilingFan);
       fanRotorsRef.current.push({ obj: cfBlades, axis: 'y', speed: 8.5 });
 
@@ -1946,7 +2127,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const tvBody = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.85, 1.35), flatMat('#09090b'));
       tvBody.position.set(0.05, 1.01, 0);
       const tvGlowMat = new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#38bdf8', emissiveIntensity: 0.55 });
-      poweredScreens.push({ mat: tvGlowMat, baseEmissive: 0.55 });
+      poweredScreens.push({ mat: tvGlowMat, baseEmissive: 0.55, kind: 'TV' });
       const tvGlow = new THREE.Mesh(
         new THREE.BoxGeometry(0.04, 0.76, 1.25),
         tvGlowMat
@@ -1968,8 +2149,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       rimLight,
       globes: sceneGlobes,
       poweredScreens,
+      acLedMats,
     };
-    applyLightingPowerState(isPowerOnlineRef.current, isSolarPoweredRef.current);
+    applyLightingPowerState(
+      isPowerOnlineRef.current,
+      isSolarPoweredRef.current,
+      lightsOnRef.current,
+      tvOnRef.current,
+      acOnRef.current,
+      acSupportedRef.current
+    );
 
     // 14. ROOM 6: BATHROOM MAJOR (White bathtub + standing toilet & sink unit)
     {
@@ -2097,7 +2286,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           .intersectObjects(interactiveFurniture, true)
           .filter((h) => isHierarchyVisible(h.object));
         if (furnitureHits.length > 0) {
-          const action = furnitureHits[0].object.userData?.interactAction as 'SLEEP' | 'EAT' | 'TV' | 'EXIT_DOOR' | undefined;
+          const action = furnitureHits[0].object.userData?.interactAction as HomeInteractAction | undefined;
           if (action && furnitureTapActionRef.current) {
             furnitureTapActionRef.current(action);
             return;
@@ -2179,8 +2368,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         genGrp.position.y = isHomeGenRunningRef.current ? Math.sin(now * 0.08) * 0.012 : 0;
       }
 
-      // Spin indoor fans only when electricity is available (NEPA, Generator, or Solar)
-      if (isPowerOnlineRef.current) {
+      // Spin indoor fans only when electricity is available AND fans switch is ON
+      if (isPowerOnlineRef.current && fansOnRef.current) {
         fanRotorsRef.current.forEach((f) => {
           if (f.axis === 'y') f.obj.rotation.y += f.speed * dt;
           else f.obj.rotation.z += f.speed * dt;
@@ -2394,15 +2583,48 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   furnitureTapActionRef.current = (action) => {
     if (action === 'SLEEP') {
       soundEngine.playCoin();
+      setActiveDevicePrompt(null);
       triggerSleepAction();
     } else if (action === 'EAT') {
+      setActiveDevicePrompt(null);
       triggerEatAction();
-    } else if (action === 'TV') {
-      triggerTvAction();
     } else if (action === 'EXIT_DOOR') {
       soundEngine.playDoorOpenClose();
       if (onExitDoor) onExitDoor();
       else onGoToDrive();
+    } else if (
+      action === 'GENERATOR' ||
+      action === 'SOLAR' ||
+      action === 'FAN' ||
+      action === 'TV' ||
+      action === 'AC' ||
+      action === 'LIGHTS'
+    ) {
+      soundEngine.playCoin();
+      setDrawerTab('NONE');
+      setShowSleepPicker(false);
+      setShowTopStatsDropdown(false);
+      if (action === 'SOLAR') {
+        playerTargetRef.current = { x: -9.5, z: 4.3 };
+      } else if (action === 'FAN') {
+        playerTargetRef.current = unlockedTierIndex >= 2 ? { x: 4.2, z: -3.0 } : { x: -9.3, z: 4.1 };
+      } else if (action === 'TV') {
+        playerTargetRef.current = unlockedTierIndex >= 2 ? { x: 8.8, z: -3.6 } : { x: -5.5, z: 5.9 };
+      } else if (action === 'AC') {
+        playerTargetRef.current = unlockedTierIndex >= 2 ? { x: 4.2, z: -7.5 } : { x: -7.5, z: 8.1 };
+      } else if (action === 'LIGHTS') {
+        playerTargetRef.current = unlockedTierIndex >= 2 ? { x: -1.1, z: -1.9 } : { x: -4.8, z: 3.1 };
+      }
+      setActiveDevicePrompt(action);
+      const labels: Record<DevicePromptKind, string> = {
+        GENERATOR: 'Outside Petrol Generator — tap switch to turn ON/OFF',
+        SOLAR: 'Solar Inverter & MPPT Bank — tap switch to turn ON/OFF',
+        FAN: 'Home Fans — tap switch to turn ON/OFF',
+        TV: 'Home LED TV — turn ON/OFF or watch TV',
+        AC: 'Wall Split AC — tap switch to turn ON/OFF',
+        LIGHTS: 'Wall Light Switch — turn room lights ON/OFF',
+      };
+      setStatusToast(labels[action]);
     }
   };
 
@@ -3289,16 +3511,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           </p>
           <div
             className={`mb-2.5 px-2.5 py-1.5 rounded-xl border text-[10.5px] font-semibold ${
-              isPowerOnline && (hasStandingFan || unlockedTierIndex >= 2 || isSolarPowered)
+              isPowerOnline && ((hasStandingFan && fansOn) || (acOn && acSupportedBySource) || isSolarPowered)
                 ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
                 : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
             }`}
           >
-            {isPowerOnline && (hasStandingFan || unlockedTierIndex >= 2 || isSolarPowered)
-              ? '❄️ Fan / AC powered — Great rest clears Heat Fatigue!'
+            {isPowerOnline && ((hasStandingFan && fansOn) || (acOn && acSupportedBySource) || isSolarPowered)
+              ? '❄️ Fan / AC powered & switched ON — Great rest clears Heat Fatigue!'
               : !isPowerOnline
               ? '🦟 No NEPA light (no fan/AC) — Long sleep triggers Heat Fatigue!'
-              : '🌡️ Room warm without Fan — Buy Standing Fan or upgrade home for cool rest.'}
+              : !fansOn && !acOn
+              ? '🥵 Fan & AC are switched OFF — tap Fan or Split AC to turn on!'
+              : '🌡️ Room warm — Turn on Split AC, buy Standing Fan, or install Solar!'}
           </div>
           <div className="grid grid-cols-2 gap-2">
             {(() => {
@@ -3324,9 +3548,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               const tierCap = Math.min(
                 100,
                 (unlockedTierIndex >= 3 || hasBedUpgrade ? 100 : hasFoamMattress ? 88 : 70) +
-                  (hasStandingFan ? 8 : 0)
+                  (hasStandingFan && fansOn ? 8 : 0)
               );
-              const hasCoolingRest = isPowerOnline && (hasStandingFan || unlockedTierIndex >= 2 || isSolarPowered);
+              const hasCoolingRest =
+                isPowerOnline &&
+                ((hasStandingFan && fansOn) || (acOn && acSupportedBySource) || isSolarPowered);
 
               return (
                 <button
@@ -3378,6 +3604,344 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* PHYSICAL HARDWARE PROMPT POPOVER (Tapping 3D Gen, Solar MPPT, Fan, TV, AC, or Wall Light Switch) */}
+      {activeDevicePrompt && (
+        <div className="absolute bottom-36 inset-x-3 mx-auto sm:inset-x-auto sm:right-3 sm:mx-0 z-50 w-auto sm:w-88 max-w-sm bg-[#161E42]/98 border border-amber-400/55 rounded-2xl p-4 shadow-2xl space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {activeDevicePrompt === 'GENERATOR' && <Fuel className="w-4 h-4 text-amber-300 shrink-0" />}
+              {activeDevicePrompt === 'SOLAR' && <Sun className="w-4 h-4 text-emerald-300 shrink-0" />}
+              {activeDevicePrompt === 'FAN' && <Wind className="w-4 h-4 text-sky-300 shrink-0" />}
+              {activeDevicePrompt === 'TV' && <Tv className="w-4 h-4 text-sky-300 shrink-0" />}
+              {activeDevicePrompt === 'AC' && <Snowflake className="w-4 h-4 text-cyan-300 shrink-0" />}
+              {activeDevicePrompt === 'LIGHTS' && <Lightbulb className="w-4 h-4 text-amber-300 shrink-0" />}
+              <span className="text-xs font-['Bungee'] text-amber-200 truncate">
+                {activeDevicePrompt === 'GENERATOR' && 'OUTSIDE GENERATOR'}
+                {activeDevicePrompt === 'SOLAR' && 'SOLAR INVERTER & MPPT'}
+                {activeDevicePrompt === 'FAN' && 'ROOM & CEILING FANS'}
+                {activeDevicePrompt === 'TV' && 'HOME TELEVISION'}
+                {activeDevicePrompt === 'AC' && 'WALL SPLIT AC'}
+                {activeDevicePrompt === 'LIGHTS' && 'ROOM LIGHT SWITCH'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveDevicePrompt(null)}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+              aria-label="Close device control prompt"
+            >
+              ✕
+            </button>
+          </div>
+
+          {activeDevicePrompt === 'GENERATOR' && (
+            <div className="space-y-2.5">
+              <div className="p-2.5 rounded-xl bg-[#111836] border border-white/10 space-y-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sky-200/80">{HOME_GENERATOR_MODELS[homeGenModel]?.name || 'Petrol Generator'}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                      homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                        : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
+                    }`}
+                  >
+                    {homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10 ? 'RUNNING' : 'OFF'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between font-mono text-[10.5px] text-amber-200">
+                  <span>Fuel: {homeGenFuelL.toFixed(1)}/{homeGenCapL}L ({litersToGallons(homeGenFuelL).toFixed(2)} gal)</span>
+                  <span>Health: {homeGenHealth}%</span>
+                </div>
+                <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden border border-white/10">
+                  <div
+                    className={`h-full transition-all ${homeGenFuelL <= 1 ? 'bg-rose-500' : 'bg-amber-400'}`}
+                    style={{ width: `${Math.min(100, Math.round((homeGenFuelL / Math.max(1, homeGenCapL)) * 100))}%` }}
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!onToggleGenerator || (homeGenHealth <= 10 && !homeGenOn)}
+                onClick={() => {
+                  const ok = onToggleGenerator?.();
+                  if (ok) {
+                    setStatusToast(homeGenOn ? '🔌 Generator turned OFF' : '🔌 Generator started!');
+                  }
+                }}
+                className={`w-full min-h-[40px] rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-45 ${
+                  homeGenOn
+                    ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                    : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                }`}
+              >
+                <Power className="w-4 h-4 shrink-0" />
+                <span>{homeGenOn ? 'TURN GENERATOR OFF' : 'START GENERATOR (PULL ROPE / KEY)'}</span>
+              </button>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={!onRefuelGeneratorWithJerrycan || homeGenFuelL >= homeGenCapL - 0.1 || !(gameState.jerrycans || []).some((j) => j.filledLiters > 0.1)}
+                  onClick={() => {
+                    if (onRefuelGeneratorWithJerrycan?.()) {
+                      setStatusToast('⛽ Poured petrol from Jerrycan into Generator!');
+                    }
+                  }}
+                  className="min-h-[34px] px-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
+                >
+                  🛢️ Pour Jerrycan
+                </button>
+                <button
+                  type="button"
+                  disabled={!onServiceGenerator || homeGenHealth >= 95}
+                  onClick={() => {
+                    if (onServiceGenerator?.('WALLET')) {
+                      setStatusToast('🔧 Generator serviced to 100%!');
+                    }
+                  }}
+                  className="min-h-[34px] px-2 rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-45 border border-amber-400/40 text-amber-200 text-[11px] font-bold cursor-pointer"
+                >
+                  🔧 Service (₦{(GENERATOR_SERVICE_COST / 1000).toFixed(0)}k)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeDevicePrompt === 'SOLAR' && (
+            <div className="space-y-2.5">
+              <div className="p-2.5 rounded-xl bg-[#111836] border border-emerald-400/30 space-y-1 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sky-200/80">
+                    {activeBatteryCount}/6 {activeBatteryType === 'LITHIUM' ? 'LiFePO4' : 'Lead-Acid'} ({powerSummary.batteryCapacityKwh.toFixed(1)} kWh)
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                      resolvedInverterOn
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                        : 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                    }`}
+                  >
+                    {resolvedInverterOn ? 'INVERTER ON' : 'INVERTER OFF'}
+                  </span>
+                </div>
+                <div className="text-[10.5px] text-sky-200/75">
+                  NEPA Band {activePowerBand}: {powerSummary.gridOnlineNow ? 'Grid Supply ON' : 'Grid Blackout'} · Solar Output: {resolvedInverterOn ? '24/7 Live' : 'Bypassed'}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!onToggleSolarInverter || !activeSolarPkgId}
+                onClick={() => {
+                  if (onToggleSolarInverter?.()) {
+                    setStatusToast(
+                      resolvedInverterOn
+                        ? '🔋 Solar Inverter switched OFF — home falls back to NEPA / Gen'
+                        : '☀️ Solar Inverter switched ON — 24/7 backup active!'
+                    );
+                  }
+                }}
+                className={`w-full min-h-[40px] rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-45 ${
+                  resolvedInverterOn
+                    ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                    : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                }`}
+              >
+                <Power className="w-4 h-4 shrink-0" />
+                <span>{resolvedInverterOn ? 'TURN SOLAR INVERTER OFF' : 'TURN SOLAR INVERTER ON'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveDevicePrompt(null);
+                  setDrawerTab('POWER');
+                }}
+                className="w-full min-h-[34px] rounded-xl bg-[#1E2958] hover:bg-[#283670] border border-white/15 text-[11px] font-semibold text-sky-100 cursor-pointer"
+              >
+                🔋 Manage Batteries &amp; Tariff Band
+              </button>
+            </div>
+          )}
+
+          {activeDevicePrompt === 'FAN' && (
+            <div className="space-y-2.5">
+              <div className="p-2.5 rounded-xl bg-[#111836] border border-white/10 text-[11px] space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-sky-200/80">Power Feed</span>
+                  <span className={isPowerOnline ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                    {isPowerOnline ? powerSummary.powerSourceLabel : 'No Power (Blackout)'}
+                  </span>
+                </div>
+                <div className="text-[10.5px] text-sky-200/75">
+                  {fansOn && isPowerOnline
+                    ? '🌀 Fan blades spinning — cools room during sleep!'
+                    : !isPowerOnline
+                    ? '🌑 Turn on Generator, Solar Inverter, or wait for NEPA to spin fans.'
+                    : '⏸️ Fan switch is OFF (saves daily power units).'}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!onToggleHomeAppliance}
+                onClick={() => {
+                  if (onToggleHomeAppliance?.('fansOn')) {
+                    setStatusToast(fansOn ? '🌀 Fans turned OFF' : '🌀 Fans turned ON');
+                  }
+                }}
+                className={`w-full min-h-[40px] rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition ${
+                  fansOn
+                    ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                    : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                }`}
+              >
+                <Power className="w-4 h-4 shrink-0" />
+                <span>{fansOn ? 'SWITCH FANS OFF' : 'SWITCH FANS ON'}</span>
+              </button>
+            </div>
+          )}
+
+          {activeDevicePrompt === 'TV' && (
+            <div className="space-y-2.5">
+              <div className="p-2.5 rounded-xl bg-[#111836] border border-white/10 text-[11px] space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-sky-200/80">Screen Status</span>
+                  <span className={isPowerOnline && tvOn ? 'text-sky-300 font-bold' : 'text-amber-300 font-bold'}>
+                    {isPowerOnline && tvOn ? 'DISPLAY ON' : !isPowerOnline ? 'NO POWER' : 'STANDBY (OFF)'}
+                  </span>
+                </div>
+                <div className="text-[10.5px] text-sky-200/75">
+                  {!isPowerOnline
+                    ? '🌑 Restore power (NEPA, Generator, or Solar) to run the TV.'
+                    : tvOn
+                    ? '📺 Channels live — watch Lagos football & music shows (+30 Fun).'
+                    : '⏻ TV switched OFF.'}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!onToggleHomeAppliance}
+                  onClick={() => {
+                    if (onToggleHomeAppliance?.('tvOn')) {
+                      setStatusToast(tvOn ? '📺 TV turned OFF' : '📺 TV turned ON');
+                    }
+                  }}
+                  className={`min-h-[40px] px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                    tvOn
+                      ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                      : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                  }`}
+                >
+                  <Power className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tvOn ? 'TV OFF' : 'TV ON'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!isPowerOnline || !canWatchTv}
+                  onClick={() => {
+                    if (!tvOn) {
+                      onToggleHomeAppliance?.('tvOn');
+                    }
+                    setActiveDevicePrompt(null);
+                    triggerTvAction();
+                  }}
+                  className="min-h-[40px] px-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-xs font-black cursor-pointer"
+                >
+                  🎮 Watch (+30 Fun)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeDevicePrompt === 'AC' && (
+            <div className="space-y-2.5">
+              <div className="p-2.5 rounded-xl bg-[#111836] border border-white/10 text-[11px] space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-sky-200/80">Split Inverter AC</span>
+                  <span
+                    className={
+                      acOn && acSupportedBySource
+                        ? 'text-cyan-300 font-bold'
+                        : acOn && isGenPowered && homeGenModel === 'BETTER_PASS'
+                        ? 'text-amber-300 font-bold'
+                        : 'text-rose-300 font-bold'
+                    }
+                  >
+                    {acOn && acSupportedBySource
+                      ? '❄️ COOLING ON'
+                      : acOn && isGenPowered && homeGenModel === 'BETTER_PASS'
+                      ? '⚠️ LOW VOLTAGE'
+                      : !isPowerOnline
+                      ? 'NO POWER'
+                      : 'AC OFF'}
+                  </span>
+                </div>
+                <div className="text-[10.5px] text-sky-200/75">
+                  {isGenPowered && homeGenModel === 'BETTER_PASS'
+                    ? '⚡ "I Better Pass My Neighbor" cannot power a Split AC — switch to NEPA Grid, 5kVA Soundproof Gen, or Solar!'
+                    : acOn && isPowerOnline
+                    ? '❄️ Ice-cold bedroom airflow clears Lagos Heat Fatigue on rest.'
+                    : 'Switch AC ON when powered for crisp cooling rest.'}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!onToggleHomeAppliance}
+                onClick={() => {
+                  if (onToggleHomeAppliance?.('acOn')) {
+                    setStatusToast(acOn ? '❄️ Split AC turned OFF' : '❄️ Split AC turned ON');
+                  }
+                }}
+                className={`w-full min-h-[40px] rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition ${
+                  acOn
+                    ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                    : 'bg-cyan-400 hover:bg-cyan-300 text-stone-950'
+                }`}
+              >
+                <Power className="w-4 h-4 shrink-0" />
+                <span>{acOn ? 'TURN SPLIT AC OFF' : 'TURN SPLIT AC ON'}</span>
+              </button>
+            </div>
+          )}
+
+          {activeDevicePrompt === 'LIGHTS' && (
+            <div className="space-y-2.5">
+              <div className="p-2.5 rounded-xl bg-[#111836] border border-white/10 text-[11px] space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-sky-200/80">Wall Switch &amp; Globes</span>
+                  <span className={isPowerOnline && lightsOn ? 'text-amber-300 font-bold' : 'text-stone-400 font-bold'}>
+                    {isPowerOnline && lightsOn ? '💡 LIGHTS ON' : !isPowerOnline ? '🌑 NO POWER' : 'SWITCHED OFF'}
+                  </span>
+                </div>
+                <div className="text-[10.5px] text-sky-200/75">
+                  {isPowerOnline
+                    ? lightsOn
+                      ? 'Wall globes & bedside lamps illuminated.'
+                      : 'Switch is OFF — room dimmed.'
+                    : 'No electricity right now — start Generator, Solar Inverter, or wait for NEPA.'}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!onToggleHomeAppliance}
+                onClick={() => {
+                  if (onToggleHomeAppliance?.('lightsOn')) {
+                    setStatusToast(lightsOn ? '🌑 Room lights switched OFF' : '💡 Room lights switched ON');
+                  }
+                }}
+                className={`w-full min-h-[40px] rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition ${
+                  lightsOn
+                    ? 'bg-stone-700 hover:bg-stone-600 text-white'
+                    : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                }`}
+              >
+                <Lightbulb className="w-4 h-4 shrink-0" />
+                <span>{lightsOn ? 'SWITCH LIGHTS OFF' : 'SWITCH LIGHTS ON'}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
