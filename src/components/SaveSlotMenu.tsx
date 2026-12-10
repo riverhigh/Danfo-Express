@@ -37,7 +37,10 @@ export const SaveSlotMenu: React.FC<SaveSlotMenuProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-950 text-stone-100 flex flex-col overflow-hidden">
+    <div
+      style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
+      className="fixed inset-0 z-50 bg-stone-950 text-stone-100 flex flex-col overflow-hidden"
+    >
       {/* Classic Danfo Hazard Stripe Header Accent */}
       <div
         className="w-full h-1.5 shrink-0"

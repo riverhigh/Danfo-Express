@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   GameState,
   PhoneMessage,
@@ -101,6 +101,9 @@ import {
   X, 
   ArrowLeft, 
   ChevronLeft,
+  ChevronRight,
+  ArrowLeftRight,
+  RotateCcw,
   Briefcase, 
   MessageSquare, 
   Building2, 
@@ -355,6 +358,78 @@ type PhoneApp =
   | 'FLEET_HIRE'
   | 'VEHICLE_CARE';
 
+type HomeAppId =
+  | 'JOBS'
+  | 'MESSAGES'
+  | 'SERVER_CONNECT'
+  | 'HOUSING'
+  | 'GUIDE'
+  | 'AGS'
+  | 'SOLAR_FIRST'
+  | 'TUNDAHEADBUTT'
+  | 'RANKINGS'
+  | 'CONTACTS'
+  | 'CAR_IMPORT'
+  | 'SHORT_LET'
+  | 'RARE_BNB'
+  | 'NAIJA_VEST'
+  | 'DARKWEB'
+  | 'MY_ADS'
+  | 'FLEET_HIRE'
+  | 'VEHICLE_CARE';
+
+const PHONE_APP_ORDER_STORAGE_KEY = 'lagos_phone_app_order_v1';
+const HOME_APPS_PER_PAGE = 8;
+const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
+  'JOBS',
+  'MESSAGES',
+  'SERVER_CONNECT',
+  'HOUSING',
+  'GUIDE',
+  'AGS',
+  'SOLAR_FIRST',
+  'TUNDAHEADBUTT',
+  'RANKINGS',
+  'CONTACTS',
+  'CAR_IMPORT',
+  'SHORT_LET',
+  'RARE_BNB',
+  'NAIJA_VEST',
+  'DARKWEB',
+  'MY_ADS',
+  'FLEET_HIRE',
+  'VEHICLE_CARE',
+];
+
+function loadSavedHomeAppOrder(): HomeAppId[] {
+  try {
+    const raw = localStorage.getItem(PHONE_APP_ORDER_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const validSet = new Set<HomeAppId>(DEFAULT_HOME_APP_ORDER);
+        const deduped: HomeAppId[] = [];
+        const seen = new Set<HomeAppId>();
+        for (const item of parsed) {
+          if (typeof item === 'string' && validSet.has(item as HomeAppId) && !seen.has(item as HomeAppId)) {
+            seen.add(item as HomeAppId);
+            deduped.push(item as HomeAppId);
+          }
+        }
+        for (const def of DEFAULT_HOME_APP_ORDER) {
+          if (!seen.has(def)) {
+            deduped.push(def);
+          }
+        }
+        return deduped;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [...DEFAULT_HOME_APP_ORDER];
+}
+
 export const PhoneModal: React.FC<PhoneModalProps> = ({
   isOpen,
   onClose,
@@ -486,8 +561,63 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const storeOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
   const activeGpsTarget = useDanfoStore((s) => s.activeGpsTarget);
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
+  const [homeAppOrder, setHomeAppOrder] = useState<HomeAppId[]>(() => loadSavedHomeAppOrder());
+  const [homePageIndex, setHomePageIndex] = useState<number>(0);
+  const [isReorderingApps, setIsReorderingApps] = useState<boolean>(false);
+  const [selectedMoveAppId, setSelectedMoveAppId] = useState<HomeAppId | null>(null);
+  const [swipeDragX, setSwipeDragX] = useState<number>(0);
+  const swipeGestureRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lockedAxis: 'NONE' | 'H' | 'V';
+  }>({ active: false, pointerId: -1, startX: 0, startY: 0, lockedAxis: 'NONE' });
+  const suppressNextAppTapRef = useRef<boolean>(false);
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
   const [contactsTab, setContactsTab] = useState<'ALL' | 'FRIENDS' | 'DISCOVER'>('ALL');
+
+  const updateHomeAppOrder = (updater: (prev: HomeAppId[]) => HomeAppId[]) => {
+    setHomeAppOrder((prev) => {
+      const next = updater(prev);
+      try {
+        localStorage.setItem(PHONE_APP_ORDER_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota
+      }
+      return next;
+    });
+  };
+
+  const visibleHomeApps = useMemo(() => {
+    return homeAppOrder.filter((id) => {
+      if (id === 'RANKINGS') return Boolean(onOpenLeaderboard);
+      if (id === 'DARKWEB') return crimeChoice === 'CRIMINAL' && darkwebUnlocked;
+      return true;
+    });
+  }, [homeAppOrder, onOpenLeaderboard, crimeChoice, darkwebUnlocked]);
+
+  const homeAppPages = useMemo(() => {
+    const pages: HomeAppId[][] = [];
+    for (let i = 0; i < visibleHomeApps.length; i += HOME_APPS_PER_PAGE) {
+      pages.push(visibleHomeApps.slice(i, i + HOME_APPS_PER_PAGE));
+    }
+    return pages.length > 0 ? pages : [[]];
+  }, [visibleHomeApps]);
+
+  useEffect(() => {
+    if (homePageIndex >= homeAppPages.length) {
+      setHomePageIndex(Math.max(0, homeAppPages.length - 1));
+    }
+  }, [homePageIndex, homeAppPages.length]);
+
+  useEffect(() => {
+    if (!isOpen || activeApp !== 'HOME') {
+      setIsReorderingApps(false);
+      setSelectedMoveAppId(null);
+      setSwipeDragX(0);
+    }
+  }, [isOpen, activeApp]);
   const [contactSearch, setContactSearch] = useState<string>('');
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
   const [supplierCart, setSupplierCart] = useState<Partial<Record<DrugItemId, number>>>({});
@@ -997,304 +1127,131 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           ) : (
             <>
           {/* HOME SCREEN */}
-          {activeApp === 'HOME' && (
-            <div className="flex-1 flex flex-col justify-between p-6 pt-4 overflow-y-auto">
-              {isBatteryLow && (
-                <div className="mb-2 p-2 rounded-xl bg-rose-950/90 border border-rose-500/50 text-[10.5px] text-rose-200 flex items-center justify-between gap-2">
-                  <span>🪫 Battery {phoneBattery}% — OutDrive, Ads &amp; Bank transfers paused!</span>
-                  {ownPowerBank && pbPercent > 0 && onUsePowerBank ? (
-                    <button
-                      type="button"
-                      onClick={() => onUsePowerBank()}
-                      className="px-2 py-0.5 rounded-lg bg-emerald-400 text-stone-950 font-black shrink-0 cursor-pointer"
-                    >
-                      Use Power Bank
-                    </button>
-                  ) : !ownPowerBank && onBuyPowerBank ? (
-                    <button
-                      type="button"
-                      onClick={() => onBuyPowerBank('WALLET')}
-                      className="px-2 py-0.5 rounded-lg bg-amber-400 text-stone-950 font-black shrink-0 cursor-pointer"
-                    >
-                      ₦{(POWER_BANK_PRICE / 1000).toFixed(0)}k Bank
-                    </button>
-                  ) : null}
-                </div>
-              )}
-              {/* Header Big Clock & Date */}
-              <div className="pt-2 text-white pr-20">
-                <h1 className="text-4xl font-extralight tracking-tight font-sans tabular-nums">
-                  {gameState.shiftClockDisplay || '08:00 AM'}
-                </h1>
-                <p className="text-xs text-stone-300 font-medium mt-1">
-                  {formatGameDate(gameState.dayNumber || 1, 'full')} · {gameState.isNightTrip ? '🌙 Night Shift' : '☀️ Day Shift'} · Lagos
-                </p>
-              </div>
+          {activeApp === 'HOME' && (() => {
+            const totalPages = homeAppPages.length;
+            const safePage = Math.max(0, Math.min(totalPages - 1, homePageIndex));
 
-              {/* Main Apps Grid (Clean 4-column layout) */}
-              <div className="grid grid-cols-4 gap-y-4 gap-x-3 my-auto pt-3">
-                {/* 1. Jobs */}
-                <button
-                  onClick={() => setActiveApp('JOBS')}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-lg shadow-emerald-950/40">
-                    <Briefcase className="w-7 h-7 text-white" />
-                  </div>
-                  <span className="text-[11px] font-medium text-stone-200">Jobs</span>
-                </button>
+            const handleSwapOrPlaceApp = (targetId: HomeAppId) => {
+              if (!selectedMoveAppId) {
+                setSelectedMoveAppId(targetId);
+                soundEngine.playCoin();
+                return;
+              }
+              if (selectedMoveAppId === targetId) {
+                setSelectedMoveAppId(null);
+                return;
+              }
+              updateHomeAppOrder((prev) => {
+                const next = [...prev];
+                const fromIdx = next.indexOf(selectedMoveAppId);
+                const toIdx = next.indexOf(targetId);
+                if (fromIdx === -1 || toIdx === -1) return prev;
+                [next[fromIdx], next[toIdx]] = [next[toIdx], next[fromIdx]];
+                return next;
+              });
+              setSelectedMoveAppId(null);
+              soundEngine.playUpgradeChime();
+            };
 
-                {/* 2. Messages */}
-                <button
-                  onClick={() => setActiveApp('MESSAGES')}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-950/40">
-                    <MessageSquare className="w-7 h-7 text-white" />
-                  </div>
-                  {unreadCount > 0 && (
-                    <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-stone-900 shadow tabular-nums">
-                      {unreadCount}
-                    </span>
-                  )}
-                  <span className="text-[11px] font-medium text-stone-200">Messages</span>
-                </button>
+            const handleNudgeSelectedApp = (delta: -1 | 1) => {
+              if (!selectedMoveAppId) return;
+              const visIdx = visibleHomeApps.indexOf(selectedMoveAppId);
+              const nextVisIdx = visIdx + delta;
+              if (visIdx === -1 || nextVisIdx < 0 || nextVisIdx >= visibleHomeApps.length) return;
+              const neighborId = visibleHomeApps[nextVisIdx];
+              updateHomeAppOrder((prev) => {
+                const next = [...prev];
+                const fromIdx = next.indexOf(selectedMoveAppId);
+                const toIdx = next.indexOf(neighborId);
+                if (fromIdx === -1 || toIdx === -1) return prev;
+                [next[fromIdx], next[toIdx]] = [next[toIdx], next[fromIdx]];
+                return next;
+              });
+              const targetPage = Math.floor(nextVisIdx / HOME_APPS_PER_PAGE);
+              if (targetPage !== safePage) {
+                setHomePageIndex(targetPage);
+              }
+              soundEngine.playCoin();
+            };
 
-                {/* 3. Server Connect (Multiplayer Lobby, Place Players & Competition) */}
-                <button
-                  onClick={() => {
+            const renderHomeAppIcon = (appId: HomeAppId) => {
+              const isSelectedForMove = isReorderingApps && selectedMoveAppId === appId;
+              const isDimmedTarget = isReorderingApps && selectedMoveAppId && selectedMoveAppId !== appId;
+
+              const runAppAction = () => {
+                if (suppressNextAppTapRef.current) return;
+                if (isReorderingApps) {
+                  handleSwapOrPlaceApp(appId);
+                  return;
+                }
+                switch (appId) {
+                  case 'JOBS':
+                    setActiveApp('JOBS');
+                    break;
+                  case 'MESSAGES':
+                    setActiveApp('MESSAGES');
+                    break;
+                  case 'SERVER_CONNECT':
                     soundEngine.playCoin();
                     onDrainPhoneBattery?.(2);
                     setScNotice(null);
                     setActiveApp('SERVER_CONNECT');
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-400 via-sky-500 to-indigo-700 border border-cyan-300/60 flex items-center justify-center shadow-lg shadow-sky-950/60">
-                    <Radio className="w-7 h-7 text-white drop-shadow-md" />
-                  </div>
-                  {mpActiveServerId && (
-                    <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
-                      {mpRoomSnapshot?.players.length || 1}
-                    </span>
-                  )}
-                  <span className="text-[11px] font-semibold text-stone-100 truncate max-w-[74px]">Connect</span>
-                </button>
-
-                {/* 4. Housing */}
-                <button
-                  onClick={() => setActiveApp('HOUSING')}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-600 to-amber-800 flex items-center justify-center shadow-lg shadow-amber-950/40">
-                    <Home className="w-7 h-7 text-white" />
-                  </div>
-                  <span className="text-[11px] font-medium text-stone-200">Housing</span>
-                </button>
-
-                {/* 5. Help & Guide */}
-                <button
-                  onClick={() => setActiveApp('GUIDE')}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-yellow-600 flex items-center justify-center shadow-lg shadow-amber-950/40">
-                    <HelpCircle className="w-7 h-7 text-stone-950" />
-                  </div>
-                  <span className="text-[11px] font-medium text-stone-200">Guide</span>
-                </button>
-
-                {/* 6. AGS (Education & School Portal) */}
-                <button
-                  onClick={() => {
+                    break;
+                  case 'HOUSING':
+                    setActiveApp('HOUSING');
+                    break;
+                  case 'GUIDE':
+                    setActiveApp('GUIDE');
+                    break;
+                  case 'AGS':
                     soundEngine.playCoin();
                     addFeedMessage('🎓 AGS: Connecting to https://www.myags.school portal...');
                     setActiveApp('AGS');
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-700 via-indigo-900 to-slate-900 border border-blue-400/50 group-hover:border-blue-300 flex items-center justify-center shadow-lg shadow-indigo-950/60 relative overflow-hidden ring-1 ring-amber-400/30">
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent pointer-events-none" />
-                    <GraduationCap className="w-7 h-7 text-amber-300 drop-shadow-md" />
-                  </div>
-                  <span className="text-[11px] font-semibold text-stone-200">AGS</span>
-                </button>
-
-                {/* 7. SolarFirst (Clean Energy & Solar Solutions) */}
-                <button
-                  onClick={() => {
+                    break;
+                  case 'SOLAR_FIRST':
                     soundEngine.playCoin();
                     addFeedMessage('☀️ SolarFirst: Connecting to https://www.getsolarfirst.com clean energy portal...');
                     setActiveApp('SOLAR_FIRST');
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 via-orange-500 to-emerald-600 border border-yellow-300/50 group-hover:border-yellow-200 flex items-center justify-center shadow-lg shadow-amber-950/60 relative overflow-hidden ring-1 ring-emerald-400/30">
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
-                    <Sun className="w-7 h-7 text-yellow-100 drop-shadow-md" />
-                  </div>
-                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[72px]">SolarFirst</span>
-                </button>
-
-                {/* 8. TundeHeadbutt (Lagos Viral Blogger & Breaking News) */}
-                <button
-                  onClick={() => {
+                    break;
+                  case 'TUNDAHEADBUTT':
                     soundEngine.playCoin();
                     clearTundaUnread();
                     addFeedMessage('📢 TundeHeadbutt: Loading latest Lagos street gist...');
                     setActiveApp('TUNDAHEADBUTT');
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group relative cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-600 via-orange-500 to-amber-500 border border-rose-400/60 group-hover:border-amber-300 flex items-center justify-center shadow-lg shadow-rose-950/60 relative overflow-hidden ring-1 ring-amber-400/40">
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/25 to-transparent pointer-events-none" />
-                    <Megaphone className="w-7 h-7 text-white drop-shadow-md" />
-                  </div>
-                  {tundaUnreadCount > 0 && (
-                    <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-stone-900 shadow tabular-nums">
-                      {tundaUnreadCount}
-                    </span>
-                  )}
-                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[78px]">TundeHeadbutt</span>
-                </button>
-
-                {/* 9. Lagos Drivers Leaderboard */}
-                {onOpenLeaderboard && (
-                  <button
-                    onClick={() => {
+                    break;
+                  case 'RANKINGS':
+                    if (onOpenLeaderboard) {
                       soundEngine.playCoin();
                       onClose();
                       onOpenLeaderboard();
-                    }}
-                    className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform group cursor-pointer"
-                  >
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 via-yellow-500 to-orange-600 border border-amber-200/70 group-hover:border-white flex items-center justify-center shadow-lg shadow-amber-950/60">
-                      <Trophy className="w-7 h-7 text-stone-950 drop-shadow-sm" />
-                    </div>
-                    <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Rankings</span>
-                  </button>
-                )}
-
-                {/* 10. Contacts & Friends List */}
-                <button
-                  onClick={() => {
+                    }
+                    break;
+                  case 'CONTACTS':
                     soundEngine.playCoin();
                     setSelectedContactId(null);
                     setActiveApp('CONTACTS');
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-700 border border-teal-300/50 flex items-center justify-center shadow-lg shadow-teal-950/50">
-                    <BookUser className="w-7 h-7 text-white" />
-                  </div>
-                  <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-teal-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
-                    {encounteredNpcIds.length}
-                  </span>
-                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Contacts</span>
-                </button>
-
-                {/* 11. Car Import (Apapa Port Shipping) */}
-                <button
-                  onClick={() => {
+                    break;
+                  case 'CAR_IMPORT':
                     soundEngine.playCoin();
                     setActiveApp('CAR_IMPORT');
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-800 border border-cyan-300/50 flex items-center justify-center shadow-lg shadow-cyan-950/50">
-                    <Ship className="w-7 h-7 text-white" />
-                  </div>
-                  {importOrders.filter((o) => !o.cleared).length > 0 && (
-                    <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
-                      {importOrders.filter((o) => !o.cleared).length}
-                    </span>
-                  )}
-                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Car Import</span>
-                </button>
-
-                {/* 12. Short-Let Hotels */}
-                <button
-                  onClick={() => {
+                    break;
+                  case 'SHORT_LET':
                     soundEngine.playCoin();
                     setActiveApp('SHORT_LET');
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-purple-800 border border-fuchsia-300/50 flex items-center justify-center shadow-lg shadow-purple-950/50">
-                    <Hotel className="w-7 h-7 text-white" />
-                  </div>
-                  {bookedHotel && (
-                    <span className="absolute top-0 right-1 w-3.5 h-3.5 bg-emerald-400 rounded-full border-2 border-stone-900 shadow" />
-                  )}
-                  <span className="text-[11px] font-semibold text-stone-200 truncate max-w-[76px]">Short-Let</span>
-                </button>
-
-                {/* 12B. rareBnB (Rent Out Homes or Live Inside) */}
-                <button
-                  onClick={() => {
+                    break;
+                  case 'RARE_BNB':
                     soundEngine.playCoin();
                     setActiveApp('RARE_BNB');
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 via-pink-600 to-rose-800 border border-rose-300/60 flex items-center justify-center shadow-lg shadow-rose-950/50">
-                    <Home className="w-7 h-7 text-white" />
-                  </div>
-                  {ownedProperties.filter((p) => p.isListedOnRareBnb).length > 0 && (
-                    <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
-                      {ownedProperties.filter((p) => p.isListedOnRareBnb).length}
-                    </span>
-                  )}
-                  <span className="text-[11px] font-semibold text-rose-200 truncate max-w-[76px]">rareBnB</span>
-                </button>
-
-                {/* 12C. NaijaVest (NGX Stocks & Crypto Exchange — Open to All Players) */}
-                <button
-                  onClick={() => {
+                    break;
+                  case 'NAIJA_VEST':
                     soundEngine.playCoin();
                     setActiveApp('NAIJA_VEST');
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-slate-900 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
-                    <TrendingUp className="w-7 h-7 text-amber-300" />
-                  </div>
-                  <span className="text-[11px] font-semibold text-emerald-200 truncate max-w-[76px]">NaijaVest</span>
-                </button>
-
-                {/* 13. EkoDarkNet (Unlocked only via Muilox Bartender after Supplier Trust) */}
-                {crimeChoice === 'CRIMINAL' && darkwebUnlocked && (
-                  <button
-                    onClick={() => {
-                      soundEngine.playCoin();
-                      setActiveApp('DARKWEB');
-                    }}
-                    className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                  >
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-700 via-purple-900 to-stone-950 border border-fuchsia-400/60 flex items-center justify-center shadow-lg shadow-rose-950/60">
-                      {darkwebDownloaded ? (
-                        <Flame className="w-7 h-7 text-rose-300" />
-                      ) : (
-                        <Download className="w-7 h-7 text-fuchsia-300" />
-                      )}
-                    </div>
-                    {!darkwebDownloaded ? (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-fuchsia-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow">
-                        APK
-                      </span>
-                    ) : darkwebOrders.filter((o) => !o.completed).length > 0 ? (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
-                        {darkwebOrders.filter((o) => !o.completed).length}
-                      </span>
-                    ) : null}
-                    <span className="text-[11px] font-semibold text-fuchsia-200 truncate max-w-[76px]">
-                      {darkwebDownloaded ? 'EkoDarkNet' : 'Get Darkweb'}
-                    </span>
-                  </button>
-                )}
-
-                {/* 14. My Ads (Toll Gate, 30 Bridge Water Billboards & Highway Gantries) */}
-                <button
-                  onClick={() => {
+                    break;
+                  case 'DARKWEB':
+                    soundEngine.playCoin();
+                    setActiveApp('DARKWEB');
+                    break;
+                  case 'MY_ADS':
                     if (isBatteryLow) {
                       addFeedMessage('🪫 Phone battery <= 5%! Charge your phone before managing My Ads.');
                       return;
@@ -1302,46 +1259,262 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     soundEngine.playCoin();
                     onDrainPhoneBattery?.(2);
                     setShowBillboardAdmin(true);
-                  }}
-                  className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-600 via-purple-700 to-amber-500 border border-fuchsia-300/60 flex items-center justify-center shadow-lg shadow-fuchsia-950/50">
-                    <Megaphone className="w-7 h-7 text-white" />
-                  </div>
-                  <span className="text-[11px] font-semibold text-amber-200 truncate max-w-[76px]">My Ads</span>
-                </button>
+                    break;
+                  case 'FLEET_HIRE':
+                    soundEngine.playCoin();
+                    setActiveApp('FLEET_HIRE');
+                    break;
+                  case 'VEHICLE_CARE':
+                    soundEngine.playCoin();
+                    setCareVehicleId(selectedBusId || 'KEKE_NAPEP');
+                    setActiveApp('VEHICLE_CARE');
+                    break;
+                }
+              };
 
-                {/* 15. Fleet Hire & Retrieve (Hire Out Owned Vehicles or Retrieve Them) */}
-                {(() => {
+              let iconNode: React.ReactNode = null;
+              let label = '';
+              let labelClass = 'text-stone-200';
+              let badgeNode: React.ReactNode = null;
+
+              switch (appId) {
+                case 'JOBS':
+                  label = 'Jobs';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-lg shadow-emerald-950/40">
+                      <Briefcase className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'MESSAGES':
+                  label = 'Messages';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-950/40">
+                      <MessageSquare className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  if (unreadCount > 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-stone-900 shadow tabular-nums">
+                        {unreadCount}
+                      </span>
+                    );
+                  }
+                  break;
+                case 'SERVER_CONNECT':
+                  label = 'Connect';
+                  labelClass = 'text-stone-100 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-400 via-sky-500 to-indigo-700 border border-cyan-300/60 flex items-center justify-center shadow-lg shadow-sky-950/60">
+                      <Radio className="w-7 h-7 text-white drop-shadow-md" />
+                    </div>
+                  );
+                  if (mpActiveServerId) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                        {mpRoomSnapshot?.players.length || 1}
+                      </span>
+                    );
+                  }
+                  break;
+                case 'HOUSING':
+                  label = 'Housing';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-600 to-amber-800 flex items-center justify-center shadow-lg shadow-amber-950/40">
+                      <Home className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'GUIDE':
+                  label = 'Guide';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-yellow-600 flex items-center justify-center shadow-lg shadow-amber-950/40">
+                      <HelpCircle className="w-7 h-7 text-stone-950" />
+                    </div>
+                  );
+                  break;
+                case 'AGS':
+                  label = 'AGS';
+                  labelClass = 'text-stone-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-700 via-indigo-900 to-slate-900 border border-blue-400/50 flex items-center justify-center shadow-lg shadow-indigo-950/60 relative overflow-hidden ring-1 ring-amber-400/30">
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent pointer-events-none" />
+                      <GraduationCap className="w-7 h-7 text-amber-300 drop-shadow-md" />
+                    </div>
+                  );
+                  break;
+                case 'SOLAR_FIRST':
+                  label = 'SolarFirst';
+                  labelClass = 'text-stone-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 via-orange-500 to-emerald-600 border border-yellow-300/50 flex items-center justify-center shadow-lg shadow-amber-950/60 relative overflow-hidden ring-1 ring-emerald-400/30">
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
+                      <Sun className="w-7 h-7 text-yellow-100 drop-shadow-md" />
+                    </div>
+                  );
+                  break;
+                case 'TUNDAHEADBUTT':
+                  label = 'TundeHeadbutt';
+                  labelClass = 'text-stone-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-600 via-orange-500 to-amber-500 border border-rose-400/60 flex items-center justify-center shadow-lg shadow-rose-950/60 relative overflow-hidden ring-1 ring-amber-400/40">
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/25 to-transparent pointer-events-none" />
+                      <Megaphone className="w-7 h-7 text-white drop-shadow-md" />
+                    </div>
+                  );
+                  if (tundaUnreadCount > 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-stone-900 shadow tabular-nums">
+                        {tundaUnreadCount}
+                      </span>
+                    );
+                  }
+                  break;
+                case 'RANKINGS':
+                  label = 'Rankings';
+                  labelClass = 'text-stone-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 via-yellow-500 to-orange-600 border border-amber-200/70 flex items-center justify-center shadow-lg shadow-amber-950/60">
+                      <Trophy className="w-7 h-7 text-stone-950 drop-shadow-sm" />
+                    </div>
+                  );
+                  break;
+                case 'CONTACTS':
+                  label = 'Contacts';
+                  labelClass = 'text-stone-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-700 border border-teal-300/50 flex items-center justify-center shadow-lg shadow-teal-950/50">
+                      <BookUser className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  badgeNode = (
+                    <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-teal-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      {encounteredNpcIds.length}
+                    </span>
+                  );
+                  break;
+                case 'CAR_IMPORT': {
+                  label = 'Car Import';
+                  labelClass = 'text-stone-200 font-semibold';
+                  const pendingImports = importOrders.filter((o) => !o.cleared).length;
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-800 border border-cyan-300/50 flex items-center justify-center shadow-lg shadow-cyan-950/50">
+                      <Ship className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  if (pendingImports > 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                        {pendingImports}
+                      </span>
+                    );
+                  }
+                  break;
+                }
+                case 'SHORT_LET':
+                  label = 'Short-Let';
+                  labelClass = 'text-stone-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-purple-800 border border-fuchsia-300/50 flex items-center justify-center shadow-lg shadow-purple-950/50">
+                      <Hotel className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  if (bookedHotel) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 w-3.5 h-3.5 bg-emerald-400 rounded-full border-2 border-stone-900 shadow" />
+                    );
+                  }
+                  break;
+                case 'RARE_BNB': {
+                  label = 'rareBnB';
+                  labelClass = 'text-rose-200 font-semibold';
+                  const listedCount = ownedProperties.filter((p) => p.isListedOnRareBnb).length;
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 via-pink-600 to-rose-800 border border-rose-300/60 flex items-center justify-center shadow-lg shadow-rose-950/50">
+                      <Home className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  if (listedCount > 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                        {listedCount}
+                      </span>
+                    );
+                  }
+                  break;
+                }
+                case 'NAIJA_VEST':
+                  label = 'NaijaVest';
+                  labelClass = 'text-emerald-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-slate-900 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+                      <TrendingUp className="w-7 h-7 text-amber-300" />
+                    </div>
+                  );
+                  break;
+                case 'DARKWEB': {
+                  label = darkwebDownloaded ? 'EkoDarkNet' : 'Get Darkweb';
+                  labelClass = 'text-fuchsia-200 font-semibold';
+                  const pendingDarkweb = darkwebOrders.filter((o) => !o.completed).length;
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-700 via-purple-900 to-stone-950 border border-fuchsia-400/60 flex items-center justify-center shadow-lg shadow-rose-950/60">
+                      {darkwebDownloaded ? (
+                        <Flame className="w-7 h-7 text-rose-300" />
+                      ) : (
+                        <Download className="w-7 h-7 text-fuchsia-300" />
+                      )}
+                    </div>
+                  );
+                  if (!darkwebDownloaded) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-fuchsia-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow">
+                        APK
+                      </span>
+                    );
+                  } else if (pendingDarkweb > 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                        {pendingDarkweb}
+                      </span>
+                    );
+                  }
+                  break;
+                }
+                case 'MY_ADS':
+                  label = 'My Ads';
+                  labelClass = 'text-amber-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-600 via-purple-700 to-amber-500 border border-fuchsia-300/60 flex items-center justify-center shadow-lg shadow-fuchsia-950/50">
+                      <Megaphone className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'FLEET_HIRE': {
+                  label = 'Fleet Hire';
+                  labelClass = 'text-emerald-200 font-semibold';
                   const activeFleetHires =
                     hiredVehicles && hiredVehicles.length > 0
                       ? hiredVehicles.length
                       : hiredOutBus
                         ? 1
                         : 0;
-                  return (
-                    <button
-                      onClick={() => {
-                        soundEngine.playCoin();
-                        setActiveApp('FLEET_HIRE');
-                      }}
-                      className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                    >
-                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-800 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
-                        <KeyRound className="w-7 h-7 text-white" />
-                      </div>
-                      {activeFleetHires > 0 && (
-                        <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
-                          {activeFleetHires}
-                        </span>
-                      )}
-                      <span className="text-[11px] font-semibold text-emerald-200 truncate max-w-[76px]">Fleet Hire</span>
-                    </button>
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-800 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+                      <KeyRound className="w-7 h-7 text-white" />
+                    </div>
                   );
-                })()}
-
-                {/* 16. AutoCare (Vehicle Health Monitor: Engine, AC Compressor, Fuel Tank Gallons, Brakes & Damage) */}
-                {(() => {
+                  if (activeFleetHires > 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                        {activeFleetHires}
+                      </span>
+                    );
+                  }
+                  break;
+                }
+                case 'VEHICLE_CARE': {
+                  label = 'AutoCare';
+                  labelClass = 'text-sky-200 font-semibold';
                   const activeMaint = vehicleMaintenance[selectedBusId];
                   const activeSpec = DEALERSHIP_VEHICLE_MAP[selectedBusId];
                   const hasAc = activeSpec ? activeSpec.hasAC !== false : true;
@@ -1356,31 +1529,275 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     (bodyHp < 55 ? 1 : 0) +
                     (fuelPct < 20 ? 1 : 0) +
                     ((activeMaint?.damagedParts?.length || 0) > 0 ? 1 : 0);
-                  return (
-                    <button
-                      onClick={() => {
-                        soundEngine.playCoin();
-                        setCareVehicleId(selectedBusId || 'KEKE_NAPEP');
-                        setActiveApp('VEHICLE_CARE');
-                      }}
-                      className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
-                    >
-                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-800 border border-sky-300/60 flex items-center justify-center shadow-lg shadow-sky-950/50">
-                        <Gauge className="w-7 h-7 text-white" />
-                      </div>
-                      {alertCount > 0 && (
-                        <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
-                          {alertCount}
-                        </span>
-                      )}
-                      <span className="text-[11px] font-semibold text-sky-200 truncate max-w-[76px]">AutoCare</span>
-                    </button>
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-800 border border-sky-300/60 flex items-center justify-center shadow-lg shadow-sky-950/50">
+                      <Gauge className="w-7 h-7 text-white" />
+                    </div>
                   );
-                })()}
+                  if (alertCount > 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                        {alertCount}
+                      </span>
+                    );
+                  }
+                  break;
+                }
+              }
+
+              return (
+                <button
+                  key={appId}
+                  type="button"
+                  onClick={runAppAction}
+                  className={`flex flex-col items-center gap-1.5 active:scale-95 transition-all relative cursor-pointer select-none ${
+                    isSelectedForMove
+                      ? 'scale-105'
+                      : isDimmedTarget
+                        ? 'opacity-85 hover:opacity-100'
+                        : ''
+                  }`}
+                >
+                  <div
+                    className={`rounded-2xl transition-all ${
+                      isSelectedForMove
+                        ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-stone-950 shadow-[0_0_16px_rgba(250,204,21,0.5)]'
+                        : isReorderingApps
+                          ? 'ring-1 ring-white/25'
+                          : ''
+                    }`}
+                  >
+                    {iconNode}
+                  </div>
+                  {!isReorderingApps && badgeNode}
+                  {isReorderingApps && (
+                    <span
+                      className={`absolute -top-1 right-1 px-1.5 py-0.5 rounded-full text-[8px] font-mono font-black border border-stone-950 shadow ${
+                        isSelectedForMove
+                          ? 'bg-amber-400 text-stone-950'
+                          : 'bg-stone-800 text-stone-200'
+                      }`}
+                    >
+                      {isSelectedForMove ? 'MOVE' : 'SWAP'}
+                    </span>
+                  )}
+                  <span className={`text-[11px] truncate max-w-[74px] ${labelClass}`}>
+                    {label}
+                  </span>
+                </button>
+              );
+            };
+
+            return (
+            <div className="flex-1 flex flex-col justify-between p-5 pt-3 overflow-hidden">
+              <div>
+                {isBatteryLow && (
+                  <div className="mb-2 p-2 rounded-xl bg-rose-950/90 border border-rose-500/50 text-[10.5px] text-rose-200 flex items-center justify-between gap-2">
+                    <span>🪫 Battery {phoneBattery}% — OutDrive, Ads &amp; Bank transfers paused!</span>
+                    {ownPowerBank && pbPercent > 0 && onUsePowerBank ? (
+                      <button
+                        type="button"
+                        onClick={() => onUsePowerBank()}
+                        className="px-2 py-0.5 rounded-lg bg-emerald-400 text-stone-950 font-black shrink-0 cursor-pointer"
+                      >
+                        Use Power Bank
+                      </button>
+                    ) : !ownPowerBank && onBuyPowerBank ? (
+                      <button
+                        type="button"
+                        onClick={() => onBuyPowerBank('WALLET')}
+                        className="px-2 py-0.5 rounded-lg bg-amber-400 text-stone-950 font-black shrink-0 cursor-pointer"
+                      >
+                        ₦{(POWER_BANK_PRICE / 1000).toFixed(0)}k Bank
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+
+                {/* Header Big Clock & Date + Reorder Mode Controls */}
+                <div className="pt-1 flex items-start justify-between gap-2 text-white">
+                  <div className="min-w-0">
+                    <h1 className="text-3xl sm:text-4xl font-extralight tracking-tight font-sans tabular-nums">
+                      {gameState.shiftClockDisplay || '08:00 AM'}
+                    </h1>
+                    <p className="text-[11px] text-stone-300 font-medium mt-0.5 truncate">
+                      {formatGameDate(gameState.dayNumber || 1, 'full')} · {gameState.isNightTrip ? '🌙 Night' : '☀️ Day'} · Lagos
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 pt-1 shrink-0">
+                    {isReorderingApps && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateHomeAppOrder(() => [...DEFAULT_HOME_APP_ORDER]);
+                          setSelectedMoveAppId(null);
+                          soundEngine.playCoin();
+                        }}
+                        className="h-7 px-2 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        title="Reset app icons to default order"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsReorderingApps((v) => !v);
+                        setSelectedMoveAppId(null);
+                      }}
+                      className={`h-7 px-2.5 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                        isReorderingApps
+                          ? 'bg-amber-400 border-amber-300 text-stone-950'
+                          : 'bg-white/10 hover:bg-white/15 border-white/15 text-stone-200'
+                      }`}
+                      title="Reorder apps across screens"
+                    >
+                      <ArrowLeftRight className="w-3 h-3" />
+                      <span>{isReorderingApps ? 'Done' : 'Reorder'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {isReorderingApps && (
+                  <div className="mt-2 px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-[10px] text-amber-200 flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      {selectedMoveAppId
+                        ? 'Tap another icon (or swipe page) to swap slots'
+                        : 'Tap an app icon to pick it up, then tap destination'}
+                    </span>
+                    {selectedMoveAppId && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleNudgeSelectedApp(-1)}
+                          className="w-6 h-6 rounded-md bg-stone-900 border border-amber-400/50 text-amber-300 flex items-center justify-center cursor-pointer"
+                          title="Move Left / Earlier Screen"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleNudgeSelectedApp(1)}
+                          className="w-6 h-6 rounded-md bg-stone-900 border border-amber-400/50 text-amber-300 flex items-center justify-center cursor-pointer"
+                          title="Move Right / Next Screen"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Swipeable Multi-Screen App Carousel (8 Apps per 4x2 Screen) */}
+              <div
+                className="relative w-full overflow-hidden my-auto py-2 touch-pan-y select-none"
+                onPointerDown={(e) => {
+                  swipeGestureRef.current = {
+                    active: true,
+                    pointerId: e.pointerId,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    lockedAxis: 'NONE',
+                  };
+                  suppressNextAppTapRef.current = false;
+                }}
+                onPointerMove={(e) => {
+                  const g = swipeGestureRef.current;
+                  if (!g.active || g.pointerId !== e.pointerId) return;
+                  const dx = e.clientX - g.startX;
+                  const dy = e.clientY - g.startY;
+                  if (g.lockedAxis === 'NONE') {
+                    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+                      g.lockedAxis = 'H';
+                    } else if (Math.abs(dy) > 12) {
+                      g.lockedAxis = 'V';
+                    }
+                  }
+                  if (g.lockedAxis === 'H') {
+                    setSwipeDragX(Math.max(-140, Math.min(140, dx)));
+                  }
+                }}
+                onPointerUp={(e) => {
+                  const g = swipeGestureRef.current;
+                  if (!g.active || g.pointerId !== e.pointerId) return;
+                  const dx = e.clientX - g.startX;
+                  const dy = e.clientY - g.startY;
+                  g.active = false;
+                  setSwipeDragX(0);
+                  if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+                    suppressNextAppTapRef.current = true;
+                    window.setTimeout(() => {
+                      suppressNextAppTapRef.current = false;
+                    }, 80);
+                    if (dx < 0 && safePage < totalPages - 1) {
+                      setHomePageIndex(safePage + 1);
+                    } else if (dx > 0 && safePage > 0) {
+                      setHomePageIndex(safePage - 1);
+                    }
+                  }
+                }}
+                onPointerCancel={() => {
+                  swipeGestureRef.current.active = false;
+                  setSwipeDragX(0);
+                }}
+              >
+                <div
+                  className={`flex ${swipeDragX === 0 ? 'transition-transform duration-300 ease-out' : ''}`}
+                  style={{
+                    transform: `translate3d(calc(-${safePage * 100}% + ${swipeDragX}px), 0, 0)`,
+                  }}
+                >
+                  {homeAppPages.map((pageApps, pIdx) => (
+                    <div
+                      key={pIdx}
+                      className="w-full shrink-0 grid grid-cols-4 grid-rows-2 gap-y-4 gap-x-2.5 px-0.5 min-h-[188px] content-start"
+                    >
+                      {pageApps.map((appId) => renderHomeAppIcon(appId))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Screen Indicator Dots + Arrow Controls */}
+              <div className="flex items-center justify-center gap-3 pt-1 pb-2">
+                <button
+                  type="button"
+                  onClick={() => setHomePageIndex((p) => Math.max(0, p - 1))}
+                  disabled={safePage === 0}
+                  className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-25 text-stone-200 flex items-center justify-center cursor-pointer disabled:cursor-default transition-opacity"
+                  aria-label="Previous app page"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <div className="flex items-center gap-1.5">
+                  {homeAppPages.map((_, pIdx) => (
+                    <button
+                      key={pIdx}
+                      type="button"
+                      onClick={() => setHomePageIndex(pIdx)}
+                      aria-label={`App page ${pIdx + 1}`}
+                      className={`h-2 rounded-full transition-all cursor-pointer ${
+                        pIdx === safePage ? 'w-5 bg-amber-400' : 'w-2 bg-white/30 hover:bg-white/50'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHomePageIndex((p) => Math.min(totalPages - 1, p + 1))}
+                  disabled={safePage >= totalPages - 1}
+                  className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-25 text-stone-200 flex items-center justify-center cursor-pointer disabled:cursor-default transition-opacity"
+                  aria-label="Next app page"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
               </div>
 
               {/* Bottom App Dock (Tow Service, Chowdeck, Bank, Out Drive) */}
-              <div className="w-full bg-stone-900/75 border border-white/10 rounded-3xl p-3 flex items-center justify-around shadow-2xl mt-4">
+              <div className="w-full bg-stone-900/75 border border-white/10 rounded-3xl p-3 flex items-center justify-around shadow-2xl shrink-0">
                 {/* Tow Service */}
                 <button
                   onClick={() => {
@@ -1432,7 +1849,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </button>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* ======================================================== */}
           {/* APP: SERVER CONNECT (JOIN SERVER, INTERACT & COMPETE)     */}

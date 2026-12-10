@@ -588,13 +588,19 @@ function readAdsList(storageKey: string, defaults: BillboardAd[], currentDay: nu
             ? { ...ad, imageUrl: undefined }
             : ad
         );
-        return mergeMissingBridgeDefaults(cleanedList).map((ad) => normalizeAdLifecycle(ad, currentDay));
+        const normalized = mergeMissingBridgeDefaults(cleanedList).map((ad) =>
+          normalizeAdLifecycle(ad, currentDay)
+        );
+        latestSavedAdsByKey.set(storageKey, normalized);
+        return normalized;
       }
     }
   } catch {
     // fallback
   }
-  return defaults.map((ad) => normalizeAdLifecycle(ad, currentDay));
+  const fallbackList = defaults.map((ad) => normalizeAdLifecycle(ad, currentDay));
+  latestSavedAdsByKey.set(storageKey, fallbackList);
+  return fallbackList;
 }
 
 export function getCustomBillboards(currentDay: number = 1): BillboardAd[] {

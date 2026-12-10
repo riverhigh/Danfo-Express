@@ -131,6 +131,7 @@ import {
   getHomeParkingSlotIds,
   getSolarTierFromPackageId,
 } from '../game/config';
+import { GRAPHICS_QUALITY_MENU_OPTIONS } from '../game/graphicsSettings';
 import { 
   Fuel, 
   DoorOpen, 
@@ -481,6 +482,7 @@ interface ThreeDrivingSimulatorProps {
   onToggleHomeGenerator?: () => boolean;
   onRefuelGeneratorWithJerrycan?: () => boolean;
   onServiceGenerator?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  onChangeGraphicsQuality?: (preset: GraphicsQualityPreset) => void;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -619,6 +621,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onToggleHomeGenerator,
   onRefuelGeneratorWithJerrycan,
   onServiceGenerator,
+  onChangeGraphicsQuality,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -925,6 +928,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [radioStation, setRadioStation] = useState<RadioStationId>(() => afrobeatRadio.getStation());
   const [needsNoodleQty, setNeedsNoodleQty] = useState<number>(1);
   const funRegenAccRef = useRef<number>(0);
+  const needsDirtyRef = useRef<boolean>(false);
+  const lastNeedsSaveAtRef = useRef<number>(Date.now());
+  const lastRefuelSaveAtRef = useRef<number>(0);
+  const lastLastmaHudKeyRef = useRef<string>('');
   const funQuickBoostCooldownRef = useRef<number>(0);
   const crankUntilRef = useRef<number>(0);
 
@@ -2477,7 +2484,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         engine.updateFuelStationPrices(initialPrices);
         clearWatchdog();
         setWebglInitError(null);
-        setIsEngineReady(true);
+        window.requestAnimationFrame(() => {
+          if (!cancelled) {
+            setIsEngineReady(true);
+          }
+        });
       } catch (err) {
         clearWatchdog();
         console.error('Failed to initialize 3D engine:', err);
@@ -5171,24 +5182,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const isAndroidDevice = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 
     let loopErrCount = 0;
-    let lastRenderedFrameMs = 0;
+    let nextRenderDueMs = 0;
 
     const loop = (currTime: number) => {
       if (isUnmounted) return;
       if (hideDrivingHudRef.current) {
         lastTime = currTime;
+        nextRenderDueMs = 0;
         animId = requestAnimationFrame(loop);
         return;
       }
       const targetFps = (GRAPHICS_QUALITY_PRESETS[graphicsQualityRef.current] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS).targetFps;
-      if (targetFps < 58 && lastRenderedFrameMs > 0 && currTime - lastRenderedFrameMs < 1000 / targetFps - 1.5) {
+      const frameBudgetMs = targetFps > 0 ? 1000 / targetFps : 1000 / 60;
+      if (nextRenderDueMs === 0) {
+        nextRenderDueMs = currTime;
+      }
+      if (currTime + 2.0 < nextRenderDueMs) {
         animId = requestAnimationFrame(loop);
         return;
       }
-      lastRenderedFrameMs = currTime;
+      nextRenderDueMs += frameBudgetMs;
+      if (currTime - nextRenderDueMs > frameBudgetMs * 2) {
+        nextRenderDueMs = currTime + frameBudgetMs;
+      }
       try {
       const rawDt = (currTime - lastTime) / 1000;
-      const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.05) : 0.016;
+      const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.09) : 0.016;
       lastTime = currTime;
       telemetryAcc += dt;
       if (collisionDamageCooldownRef.current > 0) {
@@ -5207,11 +5226,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (curNeeds && curNeeds.fun < 100) {
             const nextNeeds = { ...curNeeds, fun: Math.min(100, curNeeds.fun + 2) };
             gameStateRef.current = { ...gameStateRef.current, needs: nextNeeds };
-            onUpdateSaveRef.current?.({ needs: nextNeeds });
+            needsDirtyRef.current = true;
             setGameStateRef.current((prev) => ({
               ...prev,
               needs: { ...prev.needs, fun: Math.min(100, prev.needs.fun + 2) },
             }));
+            const nowSaveMs = Date.now();
+            if (nowSaveMs - lastNeedsSaveAtRef.current >= 30000) {
+              lastNeedsSaveAtRef.current = nowSaveMs;
+              needsDirtyRef.current = false;
+              onUpdateSaveRef.current?.({ needs: nextNeeds });
+            }
           }
         }
       } else {
@@ -8539,7 +8564,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setIsBoarding(sim.isBoarding);
         }
         if (lastmaChaseRef.current) {
-          setLastmaChase({ ...lastmaChaseRef.current });
+          const ch = lastmaChaseRef.current;
+          const chaseKey = `${ch.junctionName}|${Math.ceil(ch.timeLeftSec)}|${Math.round(ch.lastEscapeRemMeters)}|${Math.round(ch.stopDurationSec * 10)}|${ch.bailAmount}`;
+          if (lastLastmaHudKeyRef.current !== chaseKey) {
+            lastLastmaHudKeyRef.current = chaseKey;
+            setLastmaChase({ ...ch });
+          }
+        } else if (lastLastmaHudKeyRef.current !== '') {
+          lastLastmaHudKeyRef.current = '';
+          setLastmaChase(null);
         }
         const kekeBridgeWarnNow =
           isThreeWheelerId(currentGameState.bus.id) &&
@@ -8662,7 +8695,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               }));
 
               if (
-                Math.abs(wrappedMin - lastSavedClockMinuteRef.current) >= 15 ||
+                Math.abs(wrappedMin - lastSavedClockMinuteRef.current) >= 60 ||
                 nextIsNight !== prevIsNight
               ) {
                 lastSavedClockMinuteRef.current = wrappedMin;
@@ -8824,7 +8857,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             fuelAndRepairsCostRef.current += costToDeduct;
             const nextWallet = Math.max(0, currentGameState.walletNaira - costToDeduct);
             currentGameState.walletNaira = nextWallet;
-            onUpdateSave?.({ walletNaira: nextWallet });
+            const nowMs = Date.now();
+            if (nowMs - lastRefuelSaveAtRef.current >= 2000) {
+              lastRefuelSaveAtRef.current = nowMs;
+              onUpdateSaveRef.current?.({ walletNaira: nextWallet });
+            }
             setGameState((prev) => ({
               ...prev,
               walletNaira: Math.max(0, prev.walletNaira - costToDeduct),
@@ -8834,6 +8871,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               },
             }));
           }
+        } else if (lastRefuelSaveAtRef.current > 0) {
+          lastRefuelSaveAtRef.current = 0;
+          onUpdateSaveRef.current?.({ walletNaira: currentGameState.walletNaira });
         }
       }
       } catch (loopErr) {
@@ -8852,6 +8892,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     return () => {
       isUnmounted = true;
       cancelAnimationFrame(animId);
+      if (needsDirtyRef.current && gameStateRef.current.needs) {
+        needsDirtyRef.current = false;
+        onUpdateSaveRef.current?.({ needs: gameStateRef.current.needs });
+      }
     };
   }, []);
 
@@ -9036,7 +9080,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       />
 
       {!isEngineReady && !webglInitError && (
-        <div className="fixed inset-0 z-[95] bg-stone-950/95 flex flex-col items-center justify-center p-6 text-center pointer-events-auto space-y-3">
+        <div
+          style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
+          className="fixed inset-0 z-[95] bg-stone-950 flex flex-col items-center justify-center p-6 text-center pointer-events-auto space-y-3"
+        >
           <div className="w-10 h-10 rounded-full border-4 border-amber-400/25 border-t-amber-400 animate-spin" />
           <div className="font-['Bungee'] text-sm tracking-wider text-amber-400">
             DEPLOYING TO LAGOS CORRIDOR...
@@ -9048,7 +9095,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {webglInitError && (
-        <div className="fixed inset-0 z-[100] bg-stone-950/95 flex flex-col items-center justify-center p-6 text-center pointer-events-auto space-y-3">
+        <div
+          style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
+          className="fixed inset-0 z-[100] bg-stone-950 flex flex-col items-center justify-center p-6 text-center pointer-events-auto space-y-3"
+        >
           <div className="text-3xl">🚌</div>
           <p className="text-sm text-stone-200 max-w-xs">{webglInitError}</p>
           <div className="flex flex-col sm:flex-row gap-2">
@@ -9299,6 +9349,39 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10">
+                  <span className="text-[10px] font-mono font-bold text-stone-400 uppercase tracking-wider shrink-0">
+                    FPS / Quality
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {GRAPHICS_QUALITY_MENU_OPTIONS.map((opt) => {
+                      const active = graphicsQuality === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            if (onChangeGraphicsQuality) {
+                              onChangeGraphicsQuality(opt.id);
+                            } else {
+                              graphicsQualityRef.current = opt.id;
+                              engineRef.current?.setGraphicsQuality(opt.id);
+                            }
+                            soundEngine.playCoin();
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-mono font-black border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-amber-400 text-stone-950 border-amber-300 shadow'
+                              : 'bg-stone-900 text-stone-300 border-stone-700 hover:border-stone-500'
+                          }`}
+                          title={opt.description}
+                        >
+                          {opt.tierLabel === 'Ultra High' ? 'Ultra' : opt.tierLabel} · {opt.fpsLabel.replace(' FPS', '')}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
                 <div className="space-y-1 max-h-28 overflow-y-auto">

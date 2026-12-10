@@ -1248,7 +1248,6 @@ export class ThreeDrivingEngine {
     }
     this.renderer.setClearColor(0x09090b, 1);
     this.renderer.domElement.style.backgroundColor = '#09090b';
-    this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(
       this.isSoftwareGl
         ? 1
@@ -1257,9 +1256,12 @@ export class ThreeDrivingEngine {
             this.isAndroid ? Math.min(1.15, qCfgInit.maxPixelRatio) : qCfgInit.maxPixelRatio
           )
     );
+    this.renderer.setSize(width, height);
+    this.renderer.clear();
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
     this.renderer.shadowMap.enabled = Boolean(qCfgInit.shadowsEnabled && !this.isSoftwareGl);
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored);
     container.appendChild(this.renderer.domElement);
@@ -5118,8 +5120,18 @@ export class ThreeDrivingEngine {
 
     this.sunLight = new THREE.DirectionalLight(0xfffbeb, 2.25);
     this.sunLight.position.set(42, 68, 28);
-    this.sunLight.castShadow = false;
+    const initShadowCfg = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality];
+    this.sunLight.castShadow = Boolean(initShadowCfg?.shadowsEnabled && !this.isSoftwareGl);
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 2;
+    this.sunLight.shadow.camera.far = 180;
+    this.sunLight.shadow.camera.left = -40;
+    this.sunLight.shadow.camera.right = 40;
+    this.sunLight.shadow.camera.top = 40;
+    this.sunLight.shadow.camera.bottom = -40;
+    this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
 
     this.skyLight = new THREE.HemisphereLight(0x38bdf8, 0x78716c, 1.05);
     this.scene.add(this.skyLight);
@@ -5807,11 +5819,20 @@ export class ThreeDrivingEngine {
         this.scene.background = this._tmpColorA.clone();
       }
       this._tmpColorA.setHex(0x7dd3fc).lerp(this._tmpColorB.setHex(0x64748b), r * 0.88);
+      const qFogScale =
+        this.graphicsQuality === 'LOW_24FPS'
+          ? 1.28
+          : this.graphicsQuality === 'ULTRA_60FPS'
+            ? 0.82
+            : this.graphicsQuality === 'HIGH_45FPS'
+              ? 0.92
+              : 1.0;
+      const dayFogDensity = ((this.isAndroid ? 0.0024 : 0.0018) * qFogScale) + r * 0.0034;
       if (this.scene.fog instanceof THREE.FogExp2) {
         this.scene.fog.color.copy(this._tmpColorA);
-        this.scene.fog.density = (this.isAndroid ? 0.0024 : 0.0018) + r * 0.0034;
+        this.scene.fog.density = dayFogDensity;
       } else {
-        this.scene.fog = new THREE.FogExp2(this._tmpColorA.getHex(), (this.isAndroid ? 0.0024 : 0.0018) + r * 0.0034);
+        this.scene.fog = new THREE.FogExp2(this._tmpColorA.getHex(), dayFogDensity);
       }
       if (this.renderer) {
         this.renderer.toneMappingExposure = 1.18 - r * 0.16;
@@ -16676,12 +16697,28 @@ export class ThreeDrivingEngine {
       this.rearMirrorPixelBuf = null;
     }
     this.roadManager?.setDrawDistance(cfg.drawDistanceMeters);
+    const shadowsActive = Boolean(cfg.shadowsEnabled && !this.isSoftwareGl);
+    if (this.sunLight) {
+      this.sunLight.castShadow = shadowsActive;
+    }
+    if (this.busRoot) {
+      this.busRoot.traverse((obj: any) => {
+        if (obj.isMesh) {
+          obj.castShadow = shadowsActive;
+        }
+      });
+    }
     if (this.renderer) {
       const targetPr = this.isSoftwareGl
         ? 1
-        : Math.min(window.devicePixelRatio || 1, cfg.maxPixelRatio);
+        : Math.min(
+            window.devicePixelRatio || 1,
+            this.isAndroid ? Math.min(1.25, cfg.maxPixelRatio) : cfg.maxPixelRatio
+          );
       this.renderer.setPixelRatio(targetPr);
-      this.renderer.shadowMap.enabled = Boolean(cfg.shadowsEnabled && !this.isSoftwareGl);
+      this.renderer.shadowMap.enabled = shadowsActive;
+      this.renderer.shadowMap.needsUpdate = shadowsActive;
+      this.onResize();
     }
     if (this.camera) {
       this.camera.far = Math.max(240, cfg.drawDistanceMeters * 1.45);
@@ -27265,7 +27302,7 @@ export class ThreeDrivingEngine {
    */
   public update(params: SceneUpdateParams, rawDt: number) {
     if (this.isDisposed || this.isContextLost) return;
-    const dt = Math.min(0.05, Math.max(0.001, Number.isFinite(rawDt) ? rawDt : 0.016));
+    const dt = Math.min(0.09, Math.max(0.001, Number.isFinite(rawDt) ? rawDt : 0.016));
     const expAlpha = (k: number) => 1 - Math.exp(-k * dt);
     const speedKmH = Number.isFinite(params.speedKmH) ? params.speedKmH : 0;
     const steeringWheelAngleDeg = Number.isFinite(params.steeringWheelAngleDeg) ? params.steeringWheelAngleDeg : 0;
@@ -30097,14 +30134,10 @@ export class ThreeDrivingEngine {
       const relToStreamFwd = playerFwdZ * (t.position.z - streamZ);
 
       const trafficCullDist = Math.min(
-        250,
-        Math.max(125, (GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210) + 10)
+        360,
+        Math.max(130, (GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210) + 15)
       );
       if (
-        (this.isAndroid ||
-          this.isSoftwareGl ||
-          this.graphicsQuality === 'LOW_24FPS' ||
-          this.graphicsQuality === 'MEDIUM_30FPS') &&
         !isBridgeVeh &&
         !isIslandVeh &&
         !isMarinaVeh &&
@@ -31437,8 +31470,14 @@ export class ThreeDrivingEngine {
       this.rearMirrorCanvas.offsetParent !== null &&
       this.rearMirrorCanvas.clientWidth > 0
     ) {
-      const baseCadence = this.isAndroid || this.isSoftwareGl ? 10 : 5;
-      const speedCadence = Math.abs(speedKmH) < 1.0 ? 15 : baseCadence;
+      const presetMirrorCadence =
+        this.graphicsQuality === 'ULTRA_60FPS'
+          ? 2
+          : this.graphicsQuality === 'HIGH_45FPS'
+            ? 4
+            : 8;
+      const baseCadence = this.isAndroid || this.isSoftwareGl ? Math.max(8, presetMirrorCadence + 2) : presetMirrorCadence;
+      const speedCadence = Math.abs(speedKmH) < 1.0 ? Math.max(12, baseCadence * 2) : baseCadence;
       const rearCadence = Math.min(30, speedCadence + this.rearMirrorSlowStrikeCount * 3);
       if (this.mirrorRenderTick % rearCadence === 0) {
         const rmW = 192;
@@ -31589,6 +31628,15 @@ export class ThreeDrivingEngine {
       );
     }
     this.updateSkyCelestials(params.worldMinutes);
+    if (this.sunLight && this.sunLight.castShadow && this.busRoot) {
+      this.sunLight.target.position.set(this.busRoot.position.x, 0, this.busRoot.position.z);
+      this.sunLight.position.set(
+        this.busRoot.position.x + 28,
+        62,
+        this.busRoot.position.z + 24
+      );
+      this.sunLight.target.updateMatrixWorld();
+    }
     this.busBody.visible = true;
     try {
       this.renderer.setViewport(0, 0, fullW, fullH);

@@ -43,7 +43,10 @@ export const StoryIntroCutscene: React.FC<StoryIntroCutsceneProps> = ({
 
   if (mode === 'SAFEHOUSE_ARRIVAL') {
     return (
-      <div className="fixed inset-0 z-[130] bg-zinc-950 flex items-center justify-center p-4">
+      <div
+        style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
+        className="fixed inset-0 z-[130] bg-zinc-950 flex items-center justify-center p-4"
+      >
         <div className="w-full max-w-2xl rounded-2xl border-2 border-amber-500/40 bg-zinc-900 overflow-hidden shadow-2xl">
           {/* Real 3D Mushin Face-Me-I-Face-You Compound Scene */}
           <div className="relative h-60 sm:h-72 bg-zinc-950 flex items-end justify-between p-5 overflow-hidden border-b border-zinc-800">
@@ -115,7 +118,10 @@ export const StoryIntroCutscene: React.FC<StoryIntroCutsceneProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-[130] bg-black flex items-center justify-center p-4">
+    <div
+      style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
+      className="fixed inset-0 z-[130] bg-black flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-zinc-950 overflow-hidden shadow-2xl relative">
         <button
           onClick={onCompleteIntro}

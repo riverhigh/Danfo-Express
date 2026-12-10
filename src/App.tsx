@@ -237,7 +237,10 @@ type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
 type SinglePlayerSubView = 'SHIFT_DISPATCH' | 'MISSIONS' | 'GARAGE';
 
 const DarkChunkFallback: React.FC<{ label?: string }> = ({ label = 'Loading Lagos Express...' }) => (
-  <div className="fixed inset-0 z-[120] bg-stone-950 text-stone-100 flex flex-col items-center justify-center p-6 select-none">
+  <div
+    style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
+    className="fixed inset-0 z-[120] bg-stone-950 text-stone-100 flex flex-col items-center justify-center p-6 select-none"
+  >
     <div className="w-12 h-12 rounded-2xl bg-amber-400 text-stone-950 flex items-center justify-center font-black font-['Bungee'] text-lg animate-pulse shadow-lg shadow-amber-400/20">
       LE
     </div>
@@ -1683,19 +1686,21 @@ export default function App() {
     addFeedMessage,
   ]);
 
+  const npcPurchasesRef = useRef<NpcPurchaseRecord[]>(saveData.npcDealershipPurchases || []);
+  npcPurchasesRef.current = saveData.npcDealershipPurchases || [];
+
   // Seed & periodically simulate NPC Dealership Vehicle Purchases across Lagos
   useEffect(() => {
     if (activeSlotId === null) return;
-    const current = saveData.npcDealershipPurchases || [];
-    if (current.length === 0) {
+    if (npcPurchasesRef.current.length === 0) {
       const day = saveData.dayNumber || 1;
       const seeded: NpcPurchaseRecord[] = [
         generateNpcPurchaseEvent(day, '09:15 AM'),
         generateNpcPurchaseEvent(day, '11:40 AM'),
         generateNpcPurchaseEvent(day, '02:05 PM'),
       ];
+      npcPurchasesRef.current = seeded;
       updateSave({ npcDealershipPurchases: seeded });
-      return;
     }
 
     const timer = window.setInterval(() => {
@@ -1703,7 +1708,8 @@ export default function App() {
         saveData.dayNumber || 1,
         gameStateRef.current.shiftClockDisplay || '10:00 AM'
       );
-      const nextList = [evt, ...(saveData.npcDealershipPurchases || [])].slice(0, 25);
+      const nextList = [evt, ...npcPurchasesRef.current].slice(0, 25);
+      npcPurchasesRef.current = nextList;
       updateSave({ npcDealershipPurchases: nextList });
       if (evt.pricePaid >= 150_000_000) {
         useDanfoStore.getState().pushTundaPost(
@@ -1726,34 +1732,84 @@ export default function App() {
     }, 75000);
 
     return () => window.clearInterval(timer);
-  }, [activeSlotId, saveData.dayNumber, saveData.npcDealershipPurchases, updateSave]);
+  }, [activeSlotId, saveData.dayNumber, updateSave]);
+
+  const prevBillSyncRef = useRef<string>('');
 
   // Keep gameState wallet, bank, tickets, finance logs, and monthly bills in sync with saveData
   useEffect(() => {
+    const billKey = `${Boolean(saveData.danfoDealAccepted)}|${(saveData.readMessageIds || []).join(',')}`;
+    const billMetaChanged = prevBillSyncRef.current !== billKey;
+    prevBillSyncRef.current = billKey;
+
     setGameState((prev) => {
+      const nextWallet = saveData.walletNaira;
+      const nextBank = saveData.bankBalanceNaira ?? 0;
+      const nextDay = saveData.dayNumber || prev.dayNumber;
+      const nextNeedsDeposit = Boolean(saveData.needsEndOfDayDeposit);
       const nextRentDue = saveData.rentDue ?? prev.rentDue;
       const nextNepaDue = saveData.nepaBillDue ?? prev.nepaBillDue;
       const nextRentDay = saveData.nextRentDueDay ?? prev.nextRentDueDay ?? 1;
       const nextNepaDay = saveData.nextNepaDueDay ?? prev.nextNepaDueDay ?? 1;
+      const nextLastRentInterest = saveData.lastRentInterestDay ?? prev.lastRentInterestDay;
+      const nextRentInterestTotal = saveData.rentInterestTotalNaira ?? prev.rentInterestTotalNaira;
+      const nextPowerBand = saveData.powerBand ?? prev.powerBand ?? 'C';
+      const nextSolarPkg = saveData.solarPackageId ?? prev.solarPackageId ?? null;
+      const nextSolarBatt = saveData.solarBatteryPercent ?? prev.solarBatteryPercent ?? 100;
+      const nextPortableGen = Boolean(saveData.hasPortableSolarGen ?? prev.hasPortableSolarGen);
+      const nextNepaActive = Boolean(saveData.solarPackageId) || (saveData.homeTierIndex ?? 0) >= 2 || nextNepaDue === 0;
+      const nextTicketPaid = Boolean(
+        saveData.dailyTicketPaid &&
+          (saveData.dailyTicketPaidDay ?? nextDay) === nextDay
+      );
+      const nextTicketDay = saveData.dailyTicketPaidDay ?? prev.dailyTicketPaidDay;
+      const nextLogs = saveData.financeLogs ?? prev.financeLogs;
+      const nextFuelDay = saveData.nextFuelPriceChangeDay ?? prev.nextFuelPriceChangeDay;
+
+      if (
+        !billMetaChanged &&
+        prev.walletNaira === nextWallet &&
+        prev.bankBalanceNaira === nextBank &&
+        prev.dayNumber === nextDay &&
+        prev.needsEndOfDayDeposit === nextNeedsDeposit &&
+        prev.nepaBillDue === nextNepaDue &&
+        prev.rentDue === nextRentDue &&
+        prev.nextNepaDueDay === nextNepaDay &&
+        prev.nextRentDueDay === nextRentDay &&
+        prev.lastRentInterestDay === nextLastRentInterest &&
+        prev.rentInterestTotalNaira === nextRentInterestTotal &&
+        prev.powerBand === nextPowerBand &&
+        prev.solarPackageId === nextSolarPkg &&
+        prev.solarBatteryPercent === nextSolarBatt &&
+        prev.hasPortableSolarGen === nextPortableGen &&
+        prev.house.nepaActive === nextNepaActive &&
+        prev.dailyTicketPaid === nextTicketPaid &&
+        prev.dailyTicketPaidDay === nextTicketDay &&
+        prev.financeLogs === nextLogs &&
+        prev.nextFuelPriceChangeDay === nextFuelDay
+      ) {
+        return prev;
+      }
+
       return {
         ...prev,
-        walletNaira: saveData.walletNaira,
-        bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
-        dayNumber: saveData.dayNumber || prev.dayNumber,
-        needsEndOfDayDeposit: Boolean(saveData.needsEndOfDayDeposit),
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        dayNumber: nextDay,
+        needsEndOfDayDeposit: nextNeedsDeposit,
         nepaBillDue: nextNepaDue,
         rentDue: nextRentDue,
         nextNepaDueDay: nextNepaDay,
         nextRentDueDay: nextRentDay,
-        lastRentInterestDay: saveData.lastRentInterestDay ?? prev.lastRentInterestDay,
-        rentInterestTotalNaira: saveData.rentInterestTotalNaira ?? prev.rentInterestTotalNaira,
-        powerBand: saveData.powerBand ?? prev.powerBand ?? 'C',
-        solarPackageId: saveData.solarPackageId ?? prev.solarPackageId ?? null,
-        solarBatteryPercent: saveData.solarBatteryPercent ?? prev.solarBatteryPercent ?? 100,
-        hasPortableSolarGen: Boolean(saveData.hasPortableSolarGen ?? prev.hasPortableSolarGen),
+        lastRentInterestDay: nextLastRentInterest,
+        rentInterestTotalNaira: nextRentInterestTotal,
+        powerBand: nextPowerBand,
+        solarPackageId: nextSolarPkg,
+        solarBatteryPercent: nextSolarBatt,
+        hasPortableSolarGen: nextPortableGen,
         house: {
           ...prev.house,
-          nepaActive: Boolean(saveData.solarPackageId) || (saveData.homeTierIndex ?? 0) >= 2 || nextNepaDue === 0,
+          nepaActive: nextNepaActive,
         },
         messages: reconcileBillMessages(prev.messages, {
           rentDue: nextRentDue,
@@ -1763,14 +1819,10 @@ export default function App() {
           danfoDealAccepted: Boolean(saveData.danfoDealAccepted),
           readMessageIds: saveData.readMessageIds || [],
         }),
-        dailyTicketPaid: Boolean(
-          saveData.dailyTicketPaid &&
-            (saveData.dailyTicketPaidDay ?? (saveData.dayNumber || prev.dayNumber)) ===
-              (saveData.dayNumber || prev.dayNumber)
-        ),
-        dailyTicketPaidDay: saveData.dailyTicketPaidDay ?? prev.dailyTicketPaidDay,
-        financeLogs: saveData.financeLogs ?? prev.financeLogs,
-        nextFuelPriceChangeDay: saveData.nextFuelPriceChangeDay ?? prev.nextFuelPriceChangeDay,
+        dailyTicketPaid: nextTicketPaid,
+        dailyTicketPaidDay: nextTicketDay,
+        financeLogs: nextLogs,
+        nextFuelPriceChangeDay: nextFuelDay,
       };
     });
   }, [
@@ -4885,7 +4937,7 @@ export default function App() {
     gameState.messages?.filter((m) => (m.isRead !== undefined ? !m.isRead : m.unread)).length || 0;
   const activeBusPreset = BUS_PRESETS[selectedBusId] || BUS_PRESETS['KEKE_NAPEP'];
 
-  // Drain Needs globally every 5 seconds while driving
+  // Drain Needs globally every 15 seconds while driving (reduces full-App re-render churn on long shifts)
   useEffect(() => {
     if (gameState.screen !== 'SHIFT_ACTIVE') return;
     const interval = setInterval(() => {
@@ -4894,16 +4946,16 @@ export default function App() {
         return {
           ...prev,
           needs: {
-            hunger: Math.max(0, n.hunger - 0.5),
-            energy: Math.max(0, n.energy - 0.3),
-            fun: Math.max(0, n.fun - 0.4),
-            social: Math.max(0, n.social - 0.2),
-            hygiene: Math.max(0, n.hygiene - 0.1),
-            bladder: Math.max(0, n.bladder - 0.6),
+            hunger: Math.max(0, n.hunger - 1.5),
+            energy: Math.max(0, n.energy - 0.9),
+            fun: Math.max(0, n.fun - 1.2),
+            social: Math.max(0, n.social - 0.6),
+            hygiene: Math.max(0, n.hygiene - 0.3),
+            bladder: Math.max(0, n.bladder - 1.8),
           },
         };
       });
-    }, 5000);
+    }, 15000);
     return () => clearInterval(interval);
   }, [gameState.screen]);
 
@@ -9790,6 +9842,7 @@ export default function App() {
             solarBatteryPercent={saveData.solarBatteryPercent ?? 100}
             solarBatteryCount={saveData.solarBatteryCount ?? 0}
             graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
+            onChangeGraphicsQuality={handleChangeGraphicsQuality}
             apartmentUnitType={saveData.apartmentUnitType ?? '1BED'}
             ownedProperties={saveData.ownedProperties || []}
             activePropertyId={saveData.activePropertyId}

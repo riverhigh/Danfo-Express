@@ -74,7 +74,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
         : 'fixed inset-0 z-[80] bg-stone-950/95 text-stone-100 flex items-center justify-center p-4';
 
       return (
-        <div className={containerClass}>
+        <div
+          className={containerClass}
+          style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
+        >
           <div className="max-w-md w-full rounded-2xl border-2 border-amber-500/70 bg-stone-900 p-5 shadow-2xl space-y-3 text-center">
             <div className="text-3xl">🚧</div>
             <h2 className="text-lg font-black text-amber-400">

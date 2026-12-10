@@ -19,16 +19,16 @@ export const SplashLoadingScreen: React.FC<SplashLoadingScreenProps> = ({ onFini
 
   useEffect(() => {
     const interval = setInterval(() => {
-      setProgress((prev) => {
-        const next = Math.min(100, prev + 4);
-        const idx = Math.min(LOADING_TIPS.length - 1, Math.floor((next / 100) * LOADING_TIPS.length));
-        setTipIndex(idx);
-        return next;
-      });
+      setProgress((prev) => Math.min(100, prev + 4));
     }, 85);
 
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    const idx = Math.min(LOADING_TIPS.length - 1, Math.floor((progress / 100) * LOADING_TIPS.length));
+    setTipIndex(idx);
+  }, [progress]);
 
   useEffect(() => {
     if (progress >= 100) {
@@ -40,7 +40,10 @@ export const SplashLoadingScreen: React.FC<SplashLoadingScreenProps> = ({ onFini
   }, [progress, onFinishLoading]);
 
   return (
-    <div className="fixed inset-0 z-[100] bg-stone-950 text-stone-100 flex flex-col justify-between overflow-hidden select-none font-['Plus_Jakarta_Sans',sans-serif]">
+    <div
+      style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
+      className="fixed inset-0 z-[100] bg-stone-950 text-stone-100 flex flex-col justify-between overflow-hidden select-none font-['Plus_Jakarta_Sans',sans-serif]"
+    >
       {/* Top Iconic Danfo Yellow & Black Diagonal Hazard Stripe */}
       <div
         className="w-full h-4 shrink-0 border-b-2 border-amber-400"

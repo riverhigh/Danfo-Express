@@ -1110,15 +1110,23 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
       frameId = window.setTimeout(poll, 5);
     }
 
-    let lastRenderMs = 0;
-    const minFrameMs = qPreset.targetFps >= 60 ? 0 : 1000 / qPreset.targetFps;
+    const frameBudgetMs = qPreset.targetFps > 0 ? 1000 / qPreset.targetFps : 1000 / 60;
+    let nextRenderDueMs = 0;
     const tick = (now: number = performance.now()) => {
       if (disposed) return;
-      if (!isSoftwareGl && minFrameMs > 0 && now - lastRenderMs < minFrameMs * 0.92) {
-        frameId = requestAnimationFrame(tick);
-        return;
+      if (!isSoftwareGl) {
+        if (nextRenderDueMs === 0) {
+          nextRenderDueMs = now;
+        }
+        if (now + 2.0 < nextRenderDueMs) {
+          frameId = requestAnimationFrame(tick);
+          return;
+        }
+        nextRenderDueMs += frameBudgetMs;
+        if (now - nextRenderDueMs > frameBudgetMs * 2) {
+          nextRenderDueMs = now + frameBudgetMs;
+        }
       }
-      lastRenderMs = now;
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.elapsedTime;
       onFrame(elapsed, dt);
@@ -1201,6 +1209,7 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
   return (
     <div
       ref={containerRef}
+      style={{ backgroundColor: '#09090b' }}
       className={`relative w-full h-full bg-zinc-950 ${beat === 'FLASHBACK' ? 'grayscale contrast-125' : ''} ${className}`}
     >
       {webglUnavailable && (

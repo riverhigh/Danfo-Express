@@ -437,9 +437,13 @@ export class RoadManager {
 
   private getCachedTexture(key: string, factory: () => THREE.Texture): THREE.Texture {
     const existing = this.textureCache.get(key);
-    if (existing) return existing;
+    if (existing) {
+      this.textureCache.delete(key);
+      this.textureCache.set(key, existing);
+      return existing;
+    }
     const tex = factory();
-    if (this.textureCache.size >= 200) {
+    if (this.textureCache.size >= 320) {
       const activeTextures = new Set<THREE.Texture>();
       this.tiles.forEach((tile) => {
         tile.group.traverse((obj: any) => {
@@ -453,7 +457,7 @@ export class RoadManager {
         });
       });
       for (const k of this.textureCache.keys()) {
-        if (this.textureCache.size < 200) break;
+        if (this.textureCache.size <= 240) break;
         const candidate = this.textureCache.get(k);
         if (candidate && !activeTextures.has(candidate) && !isSharedCachedTexture(candidate)) {
           this.textureCache.delete(k);

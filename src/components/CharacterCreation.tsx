@@ -52,7 +52,10 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-950 flex flex-col items-center justify-start sm:justify-center p-3 sm:p-5 overflow-y-auto">
+    <div
+      style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
+      className="fixed inset-0 z-50 bg-stone-950 flex flex-col items-center justify-start sm:justify-center p-3 sm:p-5 overflow-y-auto"
+    >
       <div className="w-full max-w-xl bg-stone-900 border-2 border-amber-500/50 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-5 my-auto">
         {/* Top Bar + Step Progress */}
         <div className="flex items-center justify-between gap-2 border-b border-stone-800 pb-3">
