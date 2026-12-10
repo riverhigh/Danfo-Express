@@ -1,14 +1,35 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Anchor,
+  ArrowLeft,
+  BedDouble,
+  Bookmark,
+  Building2,
+  Bus,
   Car,
+  Compass,
+  CornerUpRight,
   Crosshair,
+  Fuel,
+  GraduationCap,
+  Home,
+  Landmark,
+  Layers,
   List,
   MapPin,
   Minus,
+  Moon,
   Navigation,
+  ParkingCircle,
   Plus,
   Search,
-  TrafficCone,
+  ShoppingCart,
+  Store,
+  Sun,
+  Trees,
+  Users,
+  Utensils,
+  Wrench,
   X,
 } from 'lucide-react';
 import { DarkwebCustomerOrder, GasStationBay, JunctionStop, SupplierDropPin, SupplierErrandState } from '../types/game';
@@ -49,125 +70,197 @@ export interface MainMapProps {
   darkwebOrders?: DarkwebCustomerOrder[];
 }
 
-const FILTER_OPTIONS: Array<{ id: MapFilterCategory; label: string; icon: string }> = [
-  { id: 'ALL', label: 'All', icon: '🗺️' },
-  { id: 'PARK', label: 'Parks', icon: '🚍' },
-  { id: 'BUS_STOP', label: 'Bus Stops', icon: '🚏' },
-  { id: 'GARAGE', label: 'Garages', icon: '🅿️' },
-  { id: 'DEALERSHIP', label: 'Dealerships', icon: '🏪' },
-  { id: 'HOTEL', label: 'Hotels & Short-Let', icon: '🏨' },
-  { id: 'PORT', label: 'Apapa Port', icon: '⚓' },
-  { id: 'NPC', label: 'Map Contacts', icon: '🧑🏾‍🤝‍🧑🏾' },
-  { id: 'SHOP', label: 'Bokuaa, Yokoya & Shops', icon: '🍲' },
-  { id: 'FUEL', label: 'Fuel', icon: '⛽' },
-  { id: 'MECHANIC', label: 'Mechanic', icon: '🔧' },
-  { id: 'SAFEHOUSE', label: 'Safehouse', icon: '🏠' },
+type UiFilterKey = MapFilterCategory | 'PARK_ZONES';
+type BottomTab = 'explore' | 'saved' | 'stops';
+
+interface FilterOptionDef {
+  id: UiFilterKey;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}
+
+const FILTER_OPTIONS: FilterOptionDef[] = [
+  { id: 'ALL', label: 'All', Icon: MapPin },
+  { id: 'SAFEHOUSE', label: 'Set home', Icon: Home },
+  { id: 'SHOP', label: 'Restaurants & Shops', Icon: Utensils },
+  { id: 'HOTEL', label: 'Hotels', Icon: BedDouble },
+  { id: 'PARK_ZONES', label: 'Parks', Icon: Trees },
+  { id: 'BUS_STOP', label: 'Bus Stops', Icon: MapPin },
+  { id: 'PARK', label: 'Motor Parks', Icon: Bus },
+  { id: 'FUEL', label: 'Fuel', Icon: Fuel },
+  { id: 'MECHANIC', label: 'Mechanic', Icon: Wrench },
+  { id: 'GARAGE', label: 'Garages', Icon: ParkingCircle },
+  { id: 'DEALERSHIP', label: 'Dealerships', Icon: Car },
+  { id: 'PORT', label: 'Apapa Port', Icon: Anchor },
+  { id: 'NPC', label: 'Contacts', Icon: Users },
 ];
 
-const CATEGORY_BADGE_META: Record<
-  MapPinCategory,
-  { label: string; pinBg: string; pinBorder: string; badgeClass: string }
-> = {
-  PARK: {
-    label: 'Motor Park',
-    pinBg: 'bg-amber-400 text-stone-950',
-    pinBorder: 'border-amber-200',
-    badgeClass: 'bg-amber-400/20 text-amber-300 border-amber-400/40',
-  },
-  BUS_STOP: {
-    label: 'Bus Stop',
-    pinBg: 'bg-sky-400 text-stone-950',
-    pinBorder: 'border-sky-200',
-    badgeClass: 'bg-sky-400/20 text-sky-300 border-sky-400/40',
-  },
-  GARAGE: {
-    label: 'Private Drive-In Garage',
-    pinBg: 'bg-indigo-400 text-stone-950',
-    pinBorder: 'border-indigo-200',
-    badgeClass: 'bg-indigo-400/20 text-indigo-300 border-indigo-400/40',
-  },
-  DEALERSHIP: {
-    label: 'Auto Dealership',
-    pinBg: 'bg-rose-400 text-stone-950',
-    pinBorder: 'border-rose-200',
-    badgeClass: 'bg-rose-400/20 text-rose-300 border-rose-400/40',
-  },
-  NPC: {
-    label: 'Named Lagos Contact',
-    pinBg: 'bg-teal-400 text-stone-950',
-    pinBorder: 'border-teal-200',
-    badgeClass: 'bg-teal-400/20 text-teal-300 border-teal-400/40',
-  },
-  FUEL: {
-    label: 'Petrol Station',
-    pinBg: 'bg-orange-400 text-stone-950',
-    pinBorder: 'border-orange-200',
-    badgeClass: 'bg-orange-400/20 text-orange-300 border-orange-400/40',
-  },
-  MECHANIC: {
-    label: 'Mechanic',
-    pinBg: 'bg-violet-400 text-stone-950',
-    pinBorder: 'border-violet-200',
-    badgeClass: 'bg-violet-400/20 text-violet-300 border-violet-400/40',
-  },
-  SHOP: {
-    label: 'Bokuaa, Yokoya & Shops',
-    pinBg: 'bg-yellow-400 text-blue-950',
-    pinBorder: 'border-blue-500',
-    badgeClass: 'bg-yellow-400/20 text-yellow-300 border-blue-400/60',
-  },
-  SAFEHOUSE: {
-    label: 'Safehouse',
-    pinBg: 'bg-emerald-400 text-stone-950',
-    pinBorder: 'border-emerald-200',
-    badgeClass: 'bg-emerald-400/20 text-emerald-300 border-emerald-400/40',
-  },
-  PORT: {
-    label: 'Apapa Customs Port',
-    pinBg: 'bg-cyan-400 text-stone-950',
-    pinBorder: 'border-cyan-200',
-    badgeClass: 'bg-cyan-400/20 text-cyan-300 border-cyan-400/40',
-  },
-  HOTEL: {
-    label: 'Hotel & Short-Let',
-    pinBg: 'bg-pink-400 text-stone-950',
-    pinBorder: 'border-pink-200',
-    badgeClass: 'bg-pink-400/20 text-pink-300 border-pink-400/40',
-  },
-  LANDMARK: {
-    label: 'Landmark',
-    pinBg: 'bg-slate-300 text-stone-950',
-    pinBorder: 'border-slate-100',
-    badgeClass: 'bg-slate-400/20 text-slate-200 border-slate-400/40',
-  },
-  HOME: {
-    label: 'Player Home',
-    pinBg: 'bg-emerald-400 text-stone-950',
-    pinBorder: 'border-emerald-200',
-    badgeClass: 'bg-emerald-400/20 text-emerald-300 border-emerald-400/40',
-  },
-  MISSION: {
-    label: 'Mission Target',
-    pinBg: 'bg-amber-400 text-stone-950',
-    pinBorder: 'border-amber-200',
-    badgeClass: 'bg-amber-400/20 text-amber-300 border-amber-400/40',
-  },
-  WAYBILL: {
-    label: 'Waybill Route',
-    pinBg: 'bg-cyan-400 text-stone-950',
-    pinBorder: 'border-cyan-200',
-    badgeClass: 'bg-cyan-400/20 text-cyan-300 border-cyan-400/40',
-  },
-  NPC_TASK: {
-    label: 'VIP Dispatch',
-    pinBg: 'bg-teal-400 text-stone-950',
-    pinBorder: 'border-teal-200',
-    badgeClass: 'bg-teal-400/20 text-teal-300 border-teal-400/40',
-  },
+const CATEGORY_LABEL_META: Record<MapPinCategory, string> = {
+  PARK: 'Motor Park',
+  BUS_STOP: 'Bus Stop',
+  GARAGE: 'Drive-In Garage',
+  DEALERSHIP: 'Auto Dealership',
+  NPC: 'Lagos Contact',
+  FUEL: 'Petrol Station',
+  MECHANIC: 'Mechanic Yard',
+  SHOP: 'Food & Market',
+  SAFEHOUSE: 'Safehouse',
+  PORT: 'Customs Port',
+  HOTEL: 'Hotel & Short-Let',
+  LANDMARK: 'Landmark',
+  HOME: 'Home',
+  MISSION: 'Mission',
+  WAYBILL: 'Waybill',
+  NPC_TASK: 'Dispatch',
 };
 
-// Lateral scale multiplier makes cross-streets, Airport Spur (-146m), Lagoon & 3rd Mainland Bridge (+164m)
-// cleanly legible alongside the 6,000m North-South corridor while preserving exact (x, z) coordinates.
+interface PinVisualStyle {
+  bgClass: string;
+  borderClass: string;
+  labelTextClass: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}
+
+function getPinVisualStyle(pin: LagosMapPin): PinVisualStyle {
+  const tag = pin.landmarkTag || '';
+
+  if (pin.category === 'SAFEHOUSE' || pin.category === 'HOME') {
+    return {
+      bgClass: 'bg-[#6DD58C] text-[#052811]',
+      borderClass: 'border-[#A7E9BC]',
+      labelTextClass: 'text-[#81C995]',
+      Icon: Home,
+    };
+  }
+  if (tag === 'PARK_ZONE' || tag === 'PARK_RESERVE' || tag === 'BEACH') {
+    return {
+      bgClass: 'bg-[#81C995] text-[#052914]',
+      borderClass: 'border-[#B2E3BE]',
+      labelTextClass: 'text-[#81C995]',
+      Icon: Trees,
+    };
+  }
+  if (tag === 'CULTURE' || tag === 'TBS STADIUM') {
+    return {
+      bgClass: 'bg-[#C58AF9] text-[#280D47]',
+      borderClass: 'border-[#DFBEFC]',
+      labelTextClass: 'text-[#C58AF9]',
+      Icon: Landmark,
+    };
+  }
+  if (pin.category === 'HOTEL' || tag === 'HOTEL_LANDMARK' || tag === 'CLUB' || tag === 'PARK_ENTERTAINMENT') {
+    return {
+      bgClass: 'bg-[#F28B82] text-[#3B0B08]',
+      borderClass: 'border-[#F7B9B4]',
+      labelTextClass: 'text-[#F28B82]',
+      Icon: tag === 'CLUB' || tag === 'PARK_ENTERTAINMENT' ? Building2 : BedDouble,
+    };
+  }
+  if (pin.category === 'SHOP' || tag === 'MARKET' || tag === 'BOKUAA' || tag === 'MALL') {
+    return {
+      bgClass: 'bg-[#8AB4F8] text-[#092044]',
+      borderClass: 'border-[#B5D0FB]',
+      labelTextClass: 'text-[#8AB4F8]',
+      Icon: tag === 'YOKOYA' ? Utensils : tag === 'SHOP' ? Store : ShoppingCart,
+    };
+  }
+  if (tag === 'CAMPUS') {
+    return {
+      bgClass: 'bg-[#CBD5E1] text-[#0F172A]',
+      borderClass: 'border-[#F1F5F9]',
+      labelTextClass: 'text-[#CBD5E1]',
+      Icon: GraduationCap,
+    };
+  }
+  if (pin.category === 'PARK') {
+    return {
+      bgClass: 'bg-[#FBBF24] text-[#2B1902]',
+      borderClass: 'border-[#FDE68A]',
+      labelTextClass: 'text-[#FCD34D]',
+      Icon: Bus,
+    };
+  }
+  if (pin.category === 'BUS_STOP') {
+    return {
+      bgClass: 'bg-[#7AD3E0] text-[#052930]',
+      borderClass: 'border-[#B5E8F0]',
+      labelTextClass: 'text-[#9BE0EB]',
+      Icon: MapPin,
+    };
+  }
+  if (pin.category === 'FUEL') {
+    return {
+      bgClass: 'bg-[#FB923C] text-[#321203]',
+      borderClass: 'border-[#FDBA74]',
+      labelTextClass: 'text-[#FDBA74]',
+      Icon: Fuel,
+    };
+  }
+  if (pin.category === 'MECHANIC') {
+    return {
+      bgClass: 'bg-[#A78BFA] text-[#1E0E45]',
+      borderClass: 'border-[#C4B5FD]',
+      labelTextClass: 'text-[#C4B5FD]',
+      Icon: Wrench,
+    };
+  }
+  if (pin.category === 'GARAGE') {
+    return {
+      bgClass: 'bg-[#818CF8] text-[#111547]',
+      borderClass: 'border-[#A5B4FC]',
+      labelTextClass: 'text-[#A5B4FC]',
+      Icon: ParkingCircle,
+    };
+  }
+  if (pin.category === 'DEALERSHIP') {
+    return {
+      bgClass: 'bg-[#FB7185] text-[#3C0713]',
+      borderClass: 'border-[#FDA4AF]',
+      labelTextClass: 'text-[#FDA4AF]',
+      Icon: Car,
+    };
+  }
+  if (pin.category === 'PORT') {
+    return {
+      bgClass: 'bg-[#22D3EE] text-[#052B33]',
+      borderClass: 'border-[#67E8F9]',
+      labelTextClass: 'text-[#67E8F9]',
+      Icon: Anchor,
+    };
+  }
+  if (pin.category === 'NPC') {
+    return {
+      bgClass: 'bg-[#5EEAD4] text-[#042B26]',
+      borderClass: 'border-[#99F6E4]',
+      labelTextClass: 'text-[#5EEAD4]',
+      Icon: Users,
+    };
+  }
+
+  return {
+    bgClass: 'bg-[#CBD5E1] text-[#0F172A]',
+    borderClass: 'border-[#E2E8F0]',
+    labelTextClass: 'text-[#E2E8F0]',
+    Icon: Building2,
+  };
+}
+
+function getDistrictTitleForZ(z: number, x: number): string {
+  if (z >= 10850) return 'Epe Corridor';
+  if (z >= 9900) return 'Sangotedo';
+  if (z >= 8000) return 'Chevron & Ajah';
+  if (z >= 6850) return 'Lekki Phase 1';
+  if (z >= 5960) return x > 118 ? 'Ikoyi & Marina' : 'Victoria Island';
+  if (z >= 5500) return x > 220 ? 'Banana Island' : 'Lagos Island';
+  if (z < 520) return 'Agege & Mangoro';
+  if (z < 1400) return 'Ikeja';
+  if (z < 2100) return 'Oshodi';
+  if (z < 3050) return 'Maryland & Ojota';
+  if (z < 3900) return 'Yaba & Akoka';
+  if (z < 4650) return 'Ojuelegba';
+  return 'Ebute-Metta & Costain';
+}
+
 const X_ASPECT_BOOST = 3.2;
 const MIN_ZOOM = 0.08;
 const MAX_ZOOM = 2.6;
@@ -219,23 +312,21 @@ export const MainMap: React.FC<MainMapProps> = ({
   const showSeparateVehicleMarker = isPlayerOnFoot || vehicleSeparation > 4;
 
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
-  const [activeFilter, setActiveFilter] = useState<MapFilterCategory>('ALL');
+  const [activeFilter, setActiveFilter] = useState<UiFilterKey>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [showListDrawer, setShowListDrawer] = useState(false);
+  const [activeTab, setActiveTab] = useState<BottomTab>('explore');
   const [showTraffic, setShowTraffic] = useState(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [viewportSize, setViewportSize] = useState({ width: 800, height: 600 });
 
-  // Camera state: (centerX, centerZ) in world meters, zoom = pixels per world-Z meter
   const [camera, setCamera] = useState<{ centerX: number; centerZ: number; zoom: number }>({
     centerX: 10,
     centerZ: 1200,
     zoom: 0.28,
   });
 
-  // Track pointer gestures for pan & pinch-zoom
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; centerX: number; centerZ: number; moved: boolean } | null>(null);
@@ -311,7 +402,22 @@ export const MainMap: React.FC<MainMapProps> = ({
     [allPins, selectedPinId]
   );
 
-  // Sync camera to player when map opens, and reset active pointers when closing
+  const safehousePin = useMemo(
+    () => allPins.find((p) => p.category === 'SAFEHOUSE') || null,
+    [allPins]
+  );
+
+  const savedPins = useMemo(() => {
+    const ownedSet = new Set(ownedGarageIds || []);
+    return allPins.filter((pin) => {
+      if (pin.category === 'SAFEHOUSE') return true;
+      if (activeGpsTarget?.id === pin.id) return true;
+      if (pin.category === 'GARAGE' && ownedSet.has(pin.id.replace('garage-', ''))) return true;
+      if (pin.id === 'landmark-eko-hotel' || pin.id === 'landmark-freedom-park') return true;
+      return false;
+    });
+  }, [allPins, ownedGarageIds, activeGpsTarget]);
+
   useEffect(() => {
     if (!isOpen) {
       activePointersRef.current.clear();
@@ -322,6 +428,7 @@ export const MainMap: React.FC<MainMapProps> = ({
     if (activeGpsTarget) {
       setSelectedPinId(activeGpsTarget.id);
     }
+    setActiveTab('explore');
     setCamera({
       centerX: playerX + 12,
       centerZ: Math.max(250, Math.min(11450, playerZ + 380)),
@@ -329,7 +436,6 @@ export const MainMap: React.FC<MainMapProps> = ({
     });
   }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Measure viewport container dynamically
   useEffect(() => {
     if (!isOpen) return;
     const el = viewportRef.current;
@@ -362,7 +468,17 @@ export const MainMap: React.FC<MainMapProps> = ({
   const filteredPins = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allPins.filter((pin) => {
-      if (activeFilter !== 'ALL' && pin.category !== activeFilter) return false;
+      if (activeFilter === 'PARK_ZONES') {
+        const isGreenOrPark =
+          pin.landmarkTag === 'PARK_ZONE' ||
+          pin.landmarkTag === 'PARK_RESERVE' ||
+          pin.landmarkTag === 'BEACH' ||
+          pin.landmarkTag === 'PARK_ENTERTAINMENT' ||
+          pin.landmarkTag === 'CULTURE';
+        if (!isGreenOrPark) return false;
+      } else if (activeFilter !== 'ALL' && pin.category !== activeFilter) {
+        return false;
+      }
       if (q) {
         const hay = `${pin.name} ${pin.shortLabel} ${pin.district} ${pin.description}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -371,7 +487,6 @@ export const MainMap: React.FC<MainMapProps> = ({
     });
   }, [allPins, activeFilter, searchQuery]);
 
-  // Compute route polyline for currently previewed pin (or active locked GPS route)
   const previewTarget = useMemo(() => {
     if (selectedPin) return { x: selectedPin.x, z: selectedPin.z, id: selectedPin.id };
     if (activeGpsTarget) return { x: activeGpsTarget.x, z: activeGpsTarget.z, id: activeGpsTarget.id };
@@ -383,7 +498,6 @@ export const MainMap: React.FC<MainMapProps> = ({
     return computeLagosRoutePath(playerX, playerZ, previewTarget.x, previewTarget.z);
   }, [previewTarget, playerX, playerZ]);
 
-  // Precompute distances for search list sorted by proximity / corridor order
   const listPins = useMemo(() => {
     return filteredPins
       .map((pin) => {
@@ -396,7 +510,6 @@ export const MainMap: React.FC<MainMapProps> = ({
       });
   }, [filteredPins, playerX, playerZ, searchQuery]);
 
-  // Smart screen-space decluttering for pin circles AND 4-quadrant pill labels
   const visiblePinsWithLayout = useMemo(() => {
     const { width, height } = viewportSize;
     const occupiedIconBoxes: Array<{ left: number; top: number; right: number; bottom: number }> = [];
@@ -415,12 +528,12 @@ export const MainMap: React.FC<MainMapProps> = ({
     const minPinSpacingPx = isFilteredMode
       ? 14
       : camera.zoom < 0.14
-        ? 30
+        ? 34
         : camera.zoom < 0.28
-          ? 24
+          ? 26
           : camera.zoom < 0.5
-            ? 16
-            : 10;
+            ? 18
+            : 12;
 
     return sorted
       .map((pin) => {
@@ -431,18 +544,16 @@ export const MainMap: React.FC<MainMapProps> = ({
         const isSelected = pin.id === selectedPinId;
         const isLockedGps = activeGpsTarget?.id === pin.id;
 
-        // Hide very low-priority roadside icons when zoomed far out unless filtered
         if (
           !isSelected &&
           !isLockedGps &&
           !isFilteredMode &&
-          pin.priority < 40 &&
-          camera.zoom < 0.34
+          pin.priority < 45 &&
+          camera.zoom < 0.36
         ) {
           return null;
         }
 
-        // Prevent pin circles from piling directly on top of higher-priority pins
         if (!isSelected && !isLockedGps && pin.priority < 92) {
           const tooClose = keptPinCenters.some(
             (c) => Math.hypot(sx - c.sx, sy - c.sy) < minPinSpacingPx
@@ -454,7 +565,7 @@ export const MainMap: React.FC<MainMapProps> = ({
 
         keptPinCenters.push({ sx, sy });
         const ownIconIdx = occupiedIconBoxes.length;
-        const iconRadius = isSelected || isLockedGps ? 20 : 16;
+        const iconRadius = isSelected || isLockedGps ? 20 : 15;
         occupiedIconBoxes.push({
           left: sx - iconRadius,
           top: sy - iconRadius,
@@ -462,41 +573,40 @@ export const MainMap: React.FC<MainMapProps> = ({
           bottom: sy + iconRadius,
         });
 
-        // Determine whether this pin should try to show a pill label at current zoom
         const minZoomForPin =
           pin.priority >= 88
             ? 0.08
-            : pin.priority >= 78
+            : pin.priority >= 80
               ? 0.14
-              : pin.priority >= 60
+              : pin.priority >= 65
                 ? 0.24
                 : 0.42;
         const wantsLabel = isSelected || isLockedGps || isFilteredMode || camera.zoom >= minZoomForPin;
 
         let showLabel = false;
-        let labelDir: 'right' | 'left' | 'top' | 'bottom' = 'right';
+        let labelDir: 'right' | 'left' | 'top' | 'bottom' = 'left';
         if (wantsLabel) {
-          const approxW = Math.min(180, pin.shortLabel.length * 6.8 + 26);
-          const approxH = 22;
+          const approxW = Math.min(185, pin.shortLabel.length * 6.8 + 20);
+          const approxH = 20;
           const candidates: Array<{
             dir: 'right' | 'left' | 'top' | 'bottom';
             box: { left: number; top: number; right: number; bottom: number };
           }> = [
             {
-              dir: 'right',
-              box: { left: sx + 18, top: sy - approxH * 0.5, right: sx + 18 + approxW, bottom: sy + approxH * 0.5 },
+              dir: 'left',
+              box: { left: sx - 16 - approxW, top: sy - approxH * 0.5, right: sx - 16, bottom: sy + approxH * 0.5 },
             },
             {
-              dir: 'left',
-              box: { left: sx - 18 - approxW, top: sy - approxH * 0.5, right: sx - 18, bottom: sy + approxH * 0.5 },
+              dir: 'right',
+              box: { left: sx + 16, top: sy - approxH * 0.5, right: sx + 16 + approxW, bottom: sy + approxH * 0.5 },
             },
             {
               dir: 'top',
-              box: { left: sx - approxW * 0.5, top: sy - 18 - approxH, right: sx + approxW * 0.5, bottom: sy - 18 },
+              box: { left: sx - approxW * 0.5, top: sy - 16 - approxH, right: sx + approxW * 0.5, bottom: sy - 16 },
             },
             {
               dir: 'bottom',
-              box: { left: sx - approxW * 0.5, top: sy + 18, right: sx + approxW * 0.5, bottom: sy + 18 + approxH },
+              box: { left: sx - approxW * 0.5, top: sy + 16, right: sx + approxW * 0.5, bottom: sy + 16 + approxH },
             },
           ];
 
@@ -509,9 +619,12 @@ export const MainMap: React.FC<MainMapProps> = ({
 
           for (const cand of candidates) {
             const outOfViewport =
-              cand.box.left < 6 || cand.box.right > width - 6 || cand.box.top < 6 || cand.box.bottom > height - 6;
+              cand.box.left < 8 ||
+              cand.box.right > width - 8 ||
+              cand.box.top < 110 ||
+              cand.box.bottom > height - 135;
             if (outOfViewport && !(isSelected || isLockedGps)) continue;
-            const hitsLabel = occupiedLabelBoxes.some((b) => boxesOverlap(cand.box, b, 10, 8));
+            const hitsLabel = occupiedLabelBoxes.some((b) => boxesOverlap(cand.box, b, 10, 7));
             const hitsIcon = occupiedIconBoxes.some((b, idx) => idx !== ownIconIdx && boxesOverlap(cand.box, b, 6, 6));
             if (!hitsLabel && !hitsIcon) {
               showLabel = true;
@@ -523,8 +636,8 @@ export const MainMap: React.FC<MainMapProps> = ({
 
           if (!showLabel && (isSelected || isLockedGps)) {
             showLabel = true;
-            labelDir = sx > width * 0.72 ? 'left' : 'right';
-            occupiedLabelBoxes.push(candidates[labelDir === 'left' ? 1 : 0].box);
+            labelDir = sx < width * 0.34 ? 'right' : 'left';
+            occupiedLabelBoxes.push(candidates[labelDir === 'right' ? 1 : 0].box);
           }
         }
 
@@ -550,7 +663,6 @@ export const MainMap: React.FC<MainMapProps> = ({
     camera.zoom,
   ]);
 
-  // Draw the dark-mode 2D Lagos map canvas (Lagoon, city blocks, roads, traffic, route, player arrow)
   useEffect(() => {
     if (!isOpen) return;
     const canvas = canvasRef.current;
@@ -597,51 +709,21 @@ export const MainMap: React.FC<MainMapProps> = ({
         ctx.closePath();
       };
 
-      // 1. Deep Lagoon / Atlantic Water Base (#0B1E36)
       ctx.fillStyle = LAGOS_MAP_THEME.lagoonWater;
       ctx.fillRect(0, 0, w, h);
 
-      // Subtle map coordinate grid over water
-      const gridStepZ = camera.zoom < 0.2 ? 500 : camera.zoom < 0.5 ? 250 : 100;
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.04)';
-      ctx.lineWidth = 1;
-      const minVisZ = Math.floor((camera.centerZ - h / (2 * camera.zoom)) / gridStepZ) * gridStepZ;
-      const maxVisZ = Math.ceil((camera.centerZ + h / (2 * camera.zoom)) / gridStepZ) * gridStepZ;
-      for (let gz = minVisZ; gz <= maxVisZ; gz += gridStepZ) {
-        const y = toScreen(0, gz).y;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(w, y);
-        ctx.stroke();
-      }
-      const gridStepX = 50;
-      const minVisX = Math.floor((camera.centerX - w / (2 * camera.zoom * X_ASPECT_BOOST)) / gridStepX) * gridStepX;
-      const maxVisX = Math.ceil((camera.centerX + w / (2 * camera.zoom * X_ASPECT_BOOST)) / gridStepX) * gridStepX;
-      for (let gx = minVisX; gx <= maxVisX; gx += gridStepX) {
-        const x = toScreen(gx, 0).x;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, h);
-        ctx.stroke();
-      }
-
-      // 2. Five Cowrie Creek Channel Shading (#091A30)
       ctx.fillStyle = LAGOS_MAP_THEME.creekWater;
       traceWorldPoly(LAGOS_COASTLINE_POLYGONS.fiveCowrieCreekChannel);
       ctx.fill();
       const eastCreekBox = toBox(152, 6335, 380, 7535);
       ctx.fillRect(eastCreekBox.x, eastCreekBox.y, eastCreekBox.w, eastCreekBox.h);
 
-      // 3. Curved Lagos Coastline Landmasses (Mainland, Lagos Island & Ikoyi, Banana Island, VI & Lekki)
       const landmassPolygons: Array<{ id: string; pts: WorldPoint[]; blockMode: 'MAINLAND' | 'ISLAND' | 'BANANA' }> = [
         { id: 'mainland', pts: LAGOS_COASTLINE_POLYGONS.mainland, blockMode: 'MAINLAND' },
         { id: 'lagosIslandAndIkoyi', pts: LAGOS_COASTLINE_POLYGONS.lagosIslandAndIkoyi, blockMode: 'ISLAND' },
         { id: 'bananaIsland', pts: LAGOS_COASTLINE_POLYGONS.bananaIsland, blockMode: 'BANANA' },
         { id: 'victoriaIslandAndLekki', pts: LAGOS_COASTLINE_POLYGONS.victoriaIslandAndLekki, blockMode: 'ISLAND' },
       ];
-
-      const blockW = 28 * camera.zoom * X_ASPECT_BOOST;
-      const blockH = 74 * camera.zoom;
 
       landmassPolygons.forEach(({ pts, blockMode }) => {
         ctx.save();
@@ -650,59 +732,60 @@ export const MainMap: React.FC<MainMapProps> = ({
         ctx.fill();
         ctx.clip();
 
-        // Clip procedural city blocks strictly inside curved coastlines so blocks never bleed into Lagoon
-        if (blockH > 6) {
-          ctx.fillStyle = LAGOS_MAP_THEME.landmassBlock;
-          ctx.strokeStyle = LAGOS_MAP_THEME.landmassBlockStroke;
-          ctx.lineWidth = 1;
+        if (camera.zoom >= 0.14) {
+          ctx.strokeStyle = LAGOS_MAP_THEME.secondaryStreet;
+          ctx.lineWidth = Math.max(0.8, Math.min(1.6, camera.zoom * 3));
           const minZBound = blockMode === 'MAINLAND' ? -180 : 5520;
           const maxZBound = blockMode === 'MAINLAND' ? 5420 : blockMode === 'BANANA' ? 5840 : 11520;
-          const startBZ = Math.max(minZBound, Math.floor((camera.centerZ - h / (2 * camera.zoom)) / 95) * 95);
-          const endBZ = Math.min(maxZBound, Math.ceil((camera.centerZ + h / (2 * camera.zoom)) / 95) * 95);
+          const stepZ = camera.zoom < 0.25 ? 160 : 95;
+          const startBZ = Math.max(minZBound, Math.floor((camera.centerZ - h / (2 * camera.zoom)) / stepZ) * stepZ);
+          const endBZ = Math.min(maxZBound, Math.ceil((camera.centerZ + h / (2 * camera.zoom)) / stepZ) * stepZ);
           const xCols =
             blockMode === 'MAINLAND'
-              ? [-132, -92, -52, 44, 84, 124]
+              ? [-180, -110, -55, -22, 22, 65]
               : blockMode === 'BANANA'
-                ? [266, 304, 340]
-                : [56, 134, 174, 214];
-          for (let bz = startBZ; bz <= endBZ; bz += 95) {
-            xCols.forEach((bx, idx) => {
-              if (blockMode === 'MAINLAND' && Math.abs(bz - 1645) < 110 && bx < -25) return;
-              const p = toScreen(bx, bz);
-              const bh = blockH * (idx % 2 === 0 ? 0.9 : 0.78);
-              ctx.fillRect(p.x - blockW * 0.44, p.y - bh, blockW * 0.88, bh);
-              ctx.strokeRect(p.x - blockW * 0.44, p.y - bh, blockW * 0.88, bh);
-            });
+                ? [255, 295, 335]
+                : [52, 118, 165, 212];
+
+          for (let bz = startBZ; bz <= endBZ; bz += stepZ) {
+            const pLeft = toScreen(xCols[0], bz);
+            const pRight = toScreen(xCols[xCols.length - 1], bz + (bz % 2 === 0 ? 18 : -12));
+            ctx.beginPath();
+            ctx.moveTo(pLeft.x, pLeft.y);
+            ctx.lineTo(pRight.x, pRight.y);
+            ctx.stroke();
           }
+          xCols.forEach((bx) => {
+            const pTop = toScreen(bx, startBZ);
+            const pBot = toScreen(bx, endBZ);
+            ctx.beginPath();
+            ctx.moveTo(pTop.x, pTop.y);
+            ctx.lineTo(pBot.x, pBot.y);
+            ctx.stroke();
+          });
         }
         ctx.restore();
 
-        // Crisp dark shoreline edge stroke (#132C4A) + subtle coastal rim
         ctx.save();
         traceWorldPoly(pts);
         ctx.strokeStyle = LAGOS_MAP_THEME.coastlineEdgeStroke;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 2.5;
         ctx.lineJoin = 'round';
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
-        ctx.lineWidth = 1;
         ctx.stroke();
         ctx.restore();
       });
 
-      // 4. Park Green Zones (UNILAG, National Theatre, Tinubu Square, Freedom Park, Ikoyi, Lufaso)
       LAGOS_PARK_ZONES.forEach((pz) => {
         ctx.save();
         traceWorldPoly(pz.polygon);
         ctx.fillStyle = LAGOS_MAP_THEME.parkGreenZone;
         ctx.fill();
         ctx.strokeStyle = LAGOS_MAP_THEME.parkGreenStroke;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.2;
         ctx.stroke();
         ctx.restore();
       });
 
-      // Lufaso Conservation Pond
       const lufasoPond = toBox(162, 10310, 204, 10395);
       ctx.fillStyle = LAGOS_MAP_THEME.creekWater;
       ctx.strokeStyle = LAGOS_MAP_THEME.coastlineEdgeStroke;
@@ -710,15 +793,13 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fillRect(lufasoPond.x, lufasoPond.y, lufasoPond.w, lufasoPond.h);
       ctx.strokeRect(lufasoPond.x, lufasoPond.y, lufasoPond.w, lufasoPond.h);
 
-      // Makoko Stilt Waterfront Village on Lagoon edge
       const mkBox = toBox(34, 3350, 62, 4480);
-      ctx.fillStyle = 'rgba(180, 83, 9, 0.24)';
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
+      ctx.fillStyle = 'rgba(180, 83, 9, 0.22)';
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.28)';
       ctx.lineWidth = 1;
       ctx.fillRect(mkBox.x, mkBox.y, mkBox.w, mkBox.h);
       ctx.strokeRect(mkBox.x, mkBox.y, mkBox.w, mkBox.h);
 
-      // Atlantic Ocean Beachfront Strips (4 Island Beaches along Victoria Island – Lekki coast)
       [
         [6660, 6900],
         [7110, 7330],
@@ -726,66 +807,61 @@ export const MainMap: React.FC<MainMapProps> = ({
         [8410, 8640],
       ].forEach(([bz0, bz1]) => {
         const sandBox = toBox(132, bz0, 186, bz1);
-        ctx.fillStyle = 'rgba(245, 208, 128, 0.2)';
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-        ctx.lineWidth = 1.1;
+        ctx.fillStyle = 'rgba(245, 208, 128, 0.16)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.lineWidth = 1;
         ctx.fillRect(sandBox.x, sandBox.y, sandBox.w, sandBox.h);
         ctx.strokeRect(sandBox.x, sandBox.y, sandBox.w, sandBox.h);
       });
 
-      // Bangote Refinery & Petrochemical Industrial Complex (Epe Industrial Corridor)
       const refBox = toBox(122, 11135, 184, 11385);
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.18)';
-      ctx.strokeStyle = 'rgba(251, 146, 60, 0.55)';
-      ctx.lineWidth = 1.3;
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.45)';
+      ctx.lineWidth = 1.2;
       ctx.fillRect(refBox.x, refBox.y, refBox.w, refBox.h);
       ctx.strokeRect(refBox.x, refBox.y, refBox.w, refBox.h);
 
-      // MMIA Airport Forecourt, Apron & Runway 09/27 (West -X)
       const runwayBox = toBox(-265, 280, -223, 2200);
-      ctx.fillStyle = '#131A26';
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.32)';
-      ctx.lineWidth = 1.2;
+      ctx.fillStyle = '#141B27';
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.28)';
+      ctx.lineWidth = 1.1;
       ctx.fillRect(runwayBox.x, runwayBox.y, runwayBox.w, runwayBox.h);
       ctx.strokeRect(runwayBox.x, runwayBox.y, runwayBox.w, runwayBox.h);
 
       const rwBox = toBox(-220, 1480, -14, 1790);
       ctx.fillStyle = LAGOS_MAP_THEME.landmassBlock;
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.3)';
+      ctx.lineWidth = 1.2;
       ctx.fillRect(rwBox.x, rwBox.y, rwBox.w, rwBox.h);
       ctx.strokeRect(rwBox.x, rwBox.y, rwBox.w, rwBox.h);
 
       const fountainPt = toScreen(-96, 1638);
-      ctx.fillStyle = 'rgba(14, 165, 233, 0.55)';
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.5)';
       ctx.beginPath();
       ctx.arc(fountainPt.x, fountainPt.y, Math.max(3, 8.5 * camera.zoom), 0, Math.PI * 2);
       ctx.fill();
 
-      // Kirikiri Yard (near z=0)
       const kkBox = toBox(16, -20, 34, 38);
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.2)';
-      ctx.strokeStyle = 'rgba(248, 113, 113, 0.5)';
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.18)';
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.45)';
       ctx.fillRect(kkBox.x, kkBox.y, kkBox.w, kkBox.h);
       ctx.strokeRect(kkBox.x, kkBox.y, kkBox.w, kkBox.h);
 
-      // Apapa Wharf & Tin Can Customs Port (West -X at z=5270, past Mile 2)
       const portBox = toBox(-122, 5226, -16, 5314);
-      ctx.fillStyle = 'rgba(6, 182, 212, 0.18)';
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.5)';
-      ctx.lineWidth = 1.4;
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.16)';
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+      ctx.lineWidth = 1.2;
       ctx.fillRect(portBox.x, portBox.y, portBox.w, portBox.h);
       ctx.strokeRect(portBox.x, portBox.y, portBox.w, portBox.h);
 
-      // CMS Bus Terminal, Red BRT Express Lane, Overpass & Ferry Jetty (z = 5745..5890)
       const cmsBrtBox = toBox(121, 5745, 126, 5890);
-      ctx.fillStyle = 'rgba(139, 38, 53, 0.85)';
+      ctx.fillStyle = 'rgba(139, 38, 53, 0.8)';
       ctx.fillRect(cmsBrtBox.x, cmsBrtBox.y, Math.max(3, cmsBrtBox.w), Math.max(8, cmsBrtBox.h));
       const cmsBayBox = toBox(158, 5782, 165, 5866);
-      ctx.fillStyle = 'rgba(245, 184, 0, 0.72)';
+      ctx.fillStyle = 'rgba(245, 184, 0, 0.65)';
       ctx.fillRect(cmsBayBox.x, cmsBayBox.y, Math.max(3, cmsBayBox.w), Math.max(8, cmsBayBox.h));
       const cmsJettyBox = toBox(102, 5755, 118, 5780);
-      ctx.fillStyle = 'rgba(11, 44, 77, 0.82)';
+      ctx.fillStyle = 'rgba(11, 44, 77, 0.8)';
       ctx.strokeStyle = LAGOS_MAP_THEME.activeGpsRoute;
       ctx.lineWidth = 1;
       ctx.fillRect(cmsJettyBox.x, cmsJettyBox.y, Math.max(6, cmsJettyBox.w), Math.max(5, cmsJettyBox.h));
@@ -794,31 +870,26 @@ export const MainMap: React.FC<MainMapProps> = ({
       ctx.fillStyle = '#1B4980';
       ctx.fillRect(cmsPassBox.x, cmsPassBox.y, Math.max(8, cmsPassBox.w), Math.max(3, cmsPassBox.h));
 
-      // Cathedral Church of Christ (CMS Marina) Gothic Landmark Footprint (East Marina z = 5846..5940)
       const cmsChurchBox = toBox(167, 5846, 212, 5940);
-      ctx.fillStyle = 'rgba(74, 97, 116, 0.62)';
-      ctx.strokeStyle = '#E2E8F0';
-      ctx.lineWidth = 1.3;
+      ctx.fillStyle = 'rgba(74, 97, 116, 0.52)';
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.7)';
+      ctx.lineWidth = 1.1;
       ctx.fillRect(cmsChurchBox.x, cmsChurchBox.y, cmsChurchBox.w, cmsChurchBox.h);
       ctx.strokeRect(cmsChurchBox.x, cmsChurchBox.y, cmsChurchBox.w, cmsChurchBox.h);
-      if (camera.zoom >= 0.32) {
+      if (camera.zoom >= 0.34) {
         const cmsLabel = toScreen(189, 5895);
-        ctx.fillStyle = '#F2F5F8';
-        ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+        ctx.fillStyle = '#E2E8F0';
+        ctx.font = '600 9.5px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('⛪ CMS Cathedral', cmsLabel.x, cmsLabel.y + 3);
-        const termLabel = toScreen(142, 5796);
-        ctx.fillStyle = '#fde047';
-        ctx.fillText('🚌 CMS Terminal', termLabel.x, termLabel.y - 6);
+        ctx.fillText('CMS Cathedral', cmsLabel.x, cmsLabel.y + 3);
       }
 
-      // Ajah <-> Ikorodu Lagoon Ferry Boat Crossing Line & Jetty Piers
       const ikoroduDockPt = toScreen(44, 2255);
       const ajahDockPt = toScreen(147, 9395);
       ctx.save();
-      ctx.setLineDash([6, 6]);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.52)';
-      ctx.lineWidth = 1.8;
+      ctx.setLineDash([5, 6]);
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.36)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(ikoroduDockPt.x, ikoroduDockPt.y);
       ctx.quadraticCurveTo(ikoroduDockPt.x + 120 * camera.zoom, (ikoroduDockPt.y + ajahDockPt.y) * 0.5, ajahDockPt.x, ajahDockPt.y);
@@ -828,44 +899,35 @@ export const MainMap: React.FC<MainMapProps> = ({
       const ajahJettyBox = toBox(115, 9376, 158, 9414);
       ctx.fillStyle = 'rgba(14, 116, 144, 0.72)';
       ctx.strokeStyle = LAGOS_MAP_THEME.activeGpsRoute;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.1;
       [ikoJettyBox, ajahJettyBox].forEach((jb) => {
         ctx.fillRect(jb.x, jb.y, Math.max(6, jb.w), Math.max(5, jb.h));
         ctx.strokeRect(jb.x, jb.y, Math.max(6, jb.w), Math.max(5, jb.h));
       });
-      if (camera.zoom >= 0.25) {
-        ctx.fillStyle = '#7DD3FC';
-        ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText('⛴️ Ikorodu Ferry', ikoroduDockPt.x + 8, ikoroduDockPt.y + 3);
-        ctx.fillText('⛴️ Ajah Jetty', ajahDockPt.x + 8, ajahDockPt.y + 3);
-      }
       ctx.restore();
 
-      // 5. Small Street Districts (#2E3A4B secondary streets with Dead-End & Exit indicators)
       SMALL_STREET_DISTRICTS.forEach((d) => {
         d.rects.forEach((r) => {
           const sb = toBox(r.minX, r.minZ, r.maxX, r.maxZ, 2, 2);
           ctx.fillStyle =
             r.kind === 'DEAD_END'
-              ? 'rgba(239, 68, 68, 0.24)'
+              ? 'rgba(239, 68, 68, 0.2)'
               : r.kind === 'EXIT'
-                ? 'rgba(16, 185, 129, 0.24)'
+                ? 'rgba(16, 185, 129, 0.2)'
                 : LAGOS_MAP_THEME.secondaryStreet;
           ctx.fillRect(sb.x, sb.y, sb.w, sb.h);
-          ctx.strokeStyle = r.kind === 'DEAD_END' ? 'rgba(248, 113, 113, 0.45)' : '#3E4D63';
-          ctx.lineWidth = 0.9;
+          ctx.strokeStyle = r.kind === 'DEAD_END' ? 'rgba(248, 113, 113, 0.4)' : '#344156';
+          ctx.lineWidth = 0.8;
           ctx.strokeRect(sb.x, sb.y, sb.w, sb.h);
         });
       });
 
-      // 6. Primary Highways, Bridges & Secondary Connectors (#4B5D75 highways/bridges, #36465B casing, #2E3A4B secondary)
       LAGOS_ROAD_POLYLINES.forEach((road) => {
         if (road.points.length < 2) return;
         const isPrimary = road.kind === 'EXPRESSWAY' || road.kind === 'BRIDGE' || road.kind === 'RAMP';
         const pxWidth = Math.max(
-          road.kind === 'MARKET_CORRIDOR' ? 3 : isPrimary ? 6.5 : 4.5,
-          road.widthMeters * camera.zoom * (road.kind === 'EXPRESSWAY' ? 0.62 : 0.44)
+          road.kind === 'MARKET_CORRIDOR' ? 2.8 : isPrimary ? 6 : 4,
+          road.widthMeters * camera.zoom * (road.kind === 'EXPRESSWAY' ? 0.56 : 0.4)
         );
 
         ctx.save();
@@ -880,10 +942,6 @@ export const MainMap: React.FC<MainMapProps> = ({
         });
 
         if (road.id === 'lekki-ikoyi-link-bridge') {
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-          ctx.lineWidth = pxWidth + 6;
-          ctx.stroke();
-
           ctx.strokeStyle = LAGOS_MAP_THEME.highwayCasing;
           ctx.lineWidth = pxWidth + 2.5;
           ctx.stroke();
@@ -892,46 +950,68 @@ export const MainMap: React.FC<MainMapProps> = ({
           ctx.lineWidth = pxWidth;
           ctx.stroke();
 
-          ctx.strokeStyle = '#38BDF8';
-          ctx.lineWidth = Math.max(1.8, pxWidth * 0.25);
+          ctx.strokeStyle = 'rgba(125, 211, 252, 0.48)';
+          ctx.lineWidth = Math.max(1.4, pxWidth * 0.2);
           ctx.stroke();
 
-          if (camera.zoom >= 0.22) {
+          if (camera.zoom >= 0.24) {
             const apexScreen = toScreen(IKOYI_LINK_APEX.x, IKOYI_LINK_APEX.z);
-            ctx.fillStyle = '#E0F2FE';
-            ctx.font = '800 9px "Plus Jakarta Sans", sans-serif';
+            ctx.fillStyle = '#CBD5E1';
+            ctx.font = '600 9.5px "Plus Jakarta Sans", sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('🌉 LEKKI-IKOYI LINK BRIDGE', apexScreen.x - 10, apexScreen.y - 12);
+            ctx.fillText('Ikoyi Link Bridge', apexScreen.x - 10, apexScreen.y - 12);
           }
         } else if (isPrimary) {
-          // Outer dark casing
           ctx.strokeStyle = LAGOS_MAP_THEME.highwayCasing;
-          ctx.lineWidth = pxWidth + 3;
+          ctx.lineWidth = pxWidth + 2.6;
           ctx.stroke();
 
-          // Slate-blue primary highway / bridge surface (#4B5D75)
           ctx.strokeStyle = LAGOS_MAP_THEME.primaryHighwayAndBridge;
           ctx.lineWidth = pxWidth;
           ctx.stroke();
 
-          // Crisp subtle lane centerline
-          ctx.strokeStyle = road.kind === 'BRIDGE' ? 'rgba(226, 232, 240, 0.38)' : 'rgba(226, 232, 240, 0.24)';
-          ctx.lineWidth = Math.max(1.1, pxWidth * 0.16);
+          ctx.strokeStyle = road.kind === 'BRIDGE' ? 'rgba(148, 163, 184, 0.34)' : 'rgba(148, 163, 184, 0.2)';
+          ctx.lineWidth = Math.max(1, pxWidth * 0.14);
           ctx.stroke();
         } else {
-          // Secondary streets, spurs & Island connectors (#2E3A4B / #3A495E)
           ctx.strokeStyle = LAGOS_MAP_THEME.highwayCasing;
-          ctx.lineWidth = pxWidth + 1.5;
+          ctx.lineWidth = pxWidth + 1.4;
           ctx.stroke();
 
-          ctx.strokeStyle = road.kind === 'ISLAND_ROAD' ? '#3B4B61' : LAGOS_MAP_THEME.secondaryStreet;
+          ctx.strokeStyle = road.kind === 'ISLAND_ROAD' ? '#334259' : LAGOS_MAP_THEME.secondaryStreet;
           ctx.lineWidth = pxWidth;
           ctx.stroke();
         }
         ctx.restore();
       });
 
-      // 6b. Lagos Blue Line Elevated Rail Viaduct Track (Ikeja z=-40 -> Marina / Bridge Waterfront Terminus z=5470)
+      const highwayShieldSpots = [
+        { x: 0, z: 1450, code: 'E1' },
+        { x: 88, z: 3800, code: 'E1' },
+        { x: 112, z: 5560, code: 'E1' },
+        { x: 88, z: 7500, code: 'E1' },
+      ];
+      highwayShieldSpots.forEach((sh) => {
+        const pt = toScreen(sh.x, sh.z);
+        if (pt.x < -30 || pt.x > w + 30 || pt.y < -30 || pt.y > h + 30) return;
+        ctx.save();
+        ctx.fillStyle = '#5B6A2B';
+        ctx.strokeStyle = '#8DA347';
+        ctx.lineWidth = 1.2;
+        const bw = 20;
+        const bh = 15;
+        ctx.beginPath();
+        ctx.roundRect(pt.x - bw * 0.5, pt.y - bh * 0.5, bw, bh, 3.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ECF3B8';
+        ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(sh.code, pt.x, pt.y + 0.5);
+        ctx.restore();
+      });
+
       {
         ctx.save();
         ctx.lineCap = 'round';
@@ -946,41 +1026,27 @@ export const MainMap: React.FC<MainMapProps> = ({
         const termPt = toScreen(getBlueTrainTrackX(5470), 5470);
         ctx.lineTo(termPt.x, termPt.y);
 
-        ctx.strokeStyle = 'rgba(2, 132, 199, 0.45)';
-        ctx.lineWidth = Math.max(5.5, 6.5 * camera.zoom);
+        ctx.strokeStyle = 'rgba(2, 132, 199, 0.35)';
+        ctx.lineWidth = Math.max(4.5, 5.5 * camera.zoom);
         ctx.stroke();
 
         ctx.strokeStyle = '#0284c7';
-        ctx.lineWidth = Math.max(2.6, 3.2 * camera.zoom);
+        ctx.lineWidth = Math.max(2, 2.8 * camera.zoom);
         ctx.stroke();
-
-        ctx.setLineDash([7, 7]);
-        ctx.strokeStyle = '#7dd3fc';
-        ctx.lineWidth = Math.max(1.2, 1.5 * camera.zoom);
-        ctx.stroke();
-        ctx.setLineDash([]);
 
         BLUE_LINE_STATIONS.forEach((st) => {
           const sp = toScreen(getBlueTrainTrackX(st.z), st.z);
           ctx.fillStyle = '#0369a1';
           ctx.strokeStyle = '#bae6fd';
-          ctx.lineWidth = 1.6;
+          ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.arc(sp.x, sp.y, Math.max(3.5, Math.min(6.5, 5.2 * camera.zoom + 2.5)), 0, Math.PI * 2);
+          ctx.arc(sp.x, sp.y, Math.max(3, Math.min(5.5, 4.5 * camera.zoom + 2)), 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         });
-
-        if (camera.zoom >= 0.18) {
-          ctx.fillStyle = '#7dd3fc';
-          ctx.font = '800 9px "Plus Jakarta Sans", sans-serif';
-          ctx.textAlign = 'right';
-          ctx.fillText('🚆 BLUE LINE TERMINUS', termPt.x - 10, termPt.y + 3);
-        }
         ctx.restore();
       }
 
-      // 7. Live Traffic Color Overlay (Green = clear, Yellow = slow, Red = heavy hold-up)
       if (showTraffic) {
         trafficSegments.forEach((seg) => {
           if (seg.points.length < 2) return;
@@ -998,45 +1064,54 @@ export const MainMap: React.FC<MainMapProps> = ({
               : seg.level === 'MODERATE'
                 ? '#FACC15'
                 : '#22C55E';
-          ctx.globalAlpha = seg.level === 'HEAVY' ? 0.88 : 0.68;
-          ctx.lineWidth = Math.max(2.2, Math.min(4.5, camera.zoom * 10));
+          ctx.globalAlpha = seg.level === 'HEAVY' ? 0.84 : 0.62;
+          ctx.lineWidth = Math.max(2, Math.min(4, camera.zoom * 9));
           ctx.stroke();
           ctx.restore();
         });
       }
 
-      // 8. Geographic Water, District & Landmark Sub-Zone Labels
       LAGOS_MAP_ZONE_LABELS.forEach((zl) => {
         if (zl.minZoom && camera.zoom < zl.minZoom) return;
         const sp = toScreen(zl.x, zl.z);
-        if (sp.x < -120 || sp.x > w + 120 || sp.y < -40 || sp.y > h + 40) return;
+        if (sp.x < -140 || sp.x > w + 140 || sp.y < -40 || sp.y > h + 40) return;
 
         ctx.save();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         if (zl.kind === 'WATER') {
-          ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
+          ctx.font = '600 10.5px "Plus Jakarta Sans", sans-serif';
           ctx.fillStyle = 'rgba(125, 211, 252, 0.34)';
           ctx.fillText(zl.label, sp.x, sp.y);
         } else if (zl.kind === 'DISTRICT') {
-          ctx.font = '800 10.5px "Plus Jakarta Sans", sans-serif';
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = 'rgba(11, 30, 54, 0.72)';
+          ctx.font = '700 10.5px "Plus Jakarta Sans", sans-serif';
+          ctx.lineWidth = 3.2;
+          ctx.strokeStyle = 'rgba(13, 21, 34, 0.88)';
           ctx.strokeText(zl.label, sp.x, sp.y);
-          ctx.fillStyle = 'rgba(226, 232, 240, 0.56)';
+          ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
           ctx.fillText(zl.label, sp.x, sp.y);
         } else {
-          ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
-          ctx.lineWidth = 2.6;
-          ctx.strokeStyle = 'rgba(11, 30, 54, 0.85)';
+          ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
+          ctx.lineWidth = 2.8;
+          ctx.strokeStyle = 'rgba(13, 21, 34, 0.9)';
           ctx.strokeText(zl.label, sp.x, sp.y);
-          ctx.fillStyle = 'rgba(203, 213, 225, 0.78)';
+          ctx.fillStyle =
+            zl.id === 'lbl-jaekel'
+              ? '#C58AF9'
+              : zl.id === 'lbl-apapa-park'
+                ? '#E879F9'
+                : zl.id === 'lbl-freedom' || zl.id === 'lbl-tinubu'
+                  ? '#81C995'
+                  : zl.id === 'lbl-idumota' || zl.id === 'lbl-tejuosho'
+                    ? '#8AB4F8'
+                    : zl.id === 'lbl-eko-hotel'
+                      ? '#F28B82'
+                      : 'rgba(226, 232, 240, 0.86)';
           ctx.fillText(zl.label, sp.x, sp.y);
         }
         ctx.restore();
       });
 
-      // 9. Active Sky-Blue GPS Route Line (#38BDF8) following Bridges & Ramp Junctions
       if (activeRoute && activeRoute.points.length >= 2) {
         const dashOffset = -(timeMs * 0.03) % 24;
         ctx.save();
@@ -1049,7 +1124,7 @@ export const MainMap: React.FC<MainMapProps> = ({
           if (idx === 0) ctx.moveTo(sp.x, sp.y);
           else ctx.lineTo(sp.x, sp.y);
         });
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.34)';
         ctx.lineWidth = 10;
         ctx.stroke();
 
@@ -1057,7 +1132,6 @@ export const MainMap: React.FC<MainMapProps> = ({
         ctx.lineWidth = 4.6;
         ctx.stroke();
 
-        // Animated direction chevrons / dashes
         ctx.setLineDash([8, 16]);
         ctx.lineDashOffset = dashOffset;
         ctx.strokeStyle = '#F0F9FF';
@@ -1066,109 +1140,73 @@ export const MainMap: React.FC<MainMapProps> = ({
         ctx.restore();
       }
 
-      // 9. Distinct Vehicle Marker (always drawn at vehicleX, vehicleZ when parked/separated or driving)
       if (showSeparateVehicleMarker) {
         const vScreen = toScreen(vehicleX, vehicleZ);
         ctx.save();
         ctx.translate(vScreen.x, vScreen.y);
 
-        // Amber vehicle ring
         ctx.beginPath();
         ctx.arc(0, 0, 12, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
         ctx.strokeStyle = '#FACC15';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.8;
         ctx.fill();
         ctx.stroke();
 
-        // Top-down vehicle body silhouette rotated by vehicle yaw
         ctx.save();
         ctx.rotate(-storeVehicleYaw);
         ctx.fillStyle = '#FACC15';
         ctx.strokeStyle = '#09090B';
-        ctx.lineWidth = 1.6;
-        ctx.fillRect(-5, -8, 10, 16);
-        ctx.strokeRect(-5, -8, 10, 16);
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(-4.5, -7.5, 9, 15);
+        ctx.strokeRect(-4.5, -7.5, 9, 15);
         ctx.fillStyle = '#09090B';
-        ctx.fillRect(-3.5, -6, 7, 3);
+        ctx.fillRect(-3, -5.5, 6, 3);
         ctx.restore();
 
-        // Label badge "VEHICLE"
-        ctx.fillStyle = '#09090B';
-        ctx.fillRect(-24, 14, 48, 13);
-        ctx.strokeStyle = '#FACC15';
+        ctx.fillStyle = '#141923';
+        ctx.beginPath();
+        ctx.roundRect(-24, 14, 48, 13, 4);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.7)';
         ctx.lineWidth = 1;
-        ctx.strokeRect(-24, 14, 48, 13);
-        ctx.fillStyle = '#FACC15';
-        ctx.font = 'bold 8.5px monospace';
+        ctx.stroke();
+        ctx.fillStyle = '#FDE047';
+        ctx.font = '700 8px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('VEHICLE', 0, 20.5);
         ctx.restore();
       }
 
-      // 10. Player Current GPS Position (Pulsing Navigation Arrow / Pedestrian Marker)
       const pScreen = toScreen(playerX, playerZ);
-      const pulse = (Math.sin(timeMs * 0.005) + 1) * 0.5;
       ctx.save();
       ctx.translate(pScreen.x, pScreen.y);
 
-      // Pulsing GPS Halo
       ctx.beginPath();
-      ctx.arc(0, 0, 12 + pulse * 10, 0, Math.PI * 2);
-      ctx.fillStyle = isPlayerOnFoot
-        ? `rgba(16, 185, 129, ${0.34 - pulse * 0.24})`
-        : `rgba(34, 211, 238, ${0.32 - pulse * 0.24})`;
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(66, 133, 244, 0.24)';
       ctx.fill();
 
       ctx.beginPath();
-      ctx.arc(0, 0, 10, 0, Math.PI * 2);
-      ctx.fillStyle = isPlayerOnFoot ? 'rgba(16, 185, 129, 0.34)' : 'rgba(16, 185, 129, 0.28)';
-      ctx.strokeStyle = isPlayerOnFoot ? '#34D399' : '#22D3EE';
-      ctx.lineWidth = 2;
+      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
       ctx.fill();
-      ctx.stroke();
 
-      if (isPlayerOnFoot) {
-        // Distinct Emerald Player Person Dot + Arrow
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fillStyle = isPlayerOnFoot ? '#34D399' : '#4285F4';
+      ctx.fill();
+
+      if (!isPlayerOnFoot) {
         ctx.rotate(-storeHeadingYaw);
         ctx.beginPath();
-        ctx.moveTo(0, -8);
-        ctx.lineTo(6, 6);
-        ctx.lineTo(0, 3);
-        ctx.lineTo(-6, 6);
+        ctx.moveTo(0, -13);
+        ctx.lineTo(4.5, -6);
+        ctx.lineTo(-4.5, -6);
         ctx.closePath();
-        ctx.fillStyle = '#34D399';
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.6;
+        ctx.fillStyle = '#93C5FD';
         ctx.fill();
-        ctx.stroke();
-        ctx.rotate(storeHeadingYaw);
-
-        ctx.fillStyle = '#064E3B';
-        ctx.fillRect(-16, -24, 32, 12);
-        ctx.strokeStyle = '#34D399';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(-16, -24, 32, 12);
-        ctx.fillStyle = '#ECFDF5';
-        ctx.font = 'bold 8.5px monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('YOU', 0, -18);
-      } else {
-        // Driving Arrow (Player inside Vehicle)
-        ctx.rotate(-storeHeadingYaw);
-        ctx.beginPath();
-        ctx.moveTo(0, -9);
-        ctx.lineTo(7, 7);
-        ctx.lineTo(0, 3);
-        ctx.lineTo(-7, 7);
-        ctx.closePath();
-        ctx.fillStyle = '#FACC15';
-        ctx.strokeStyle = '#09090B';
-        ctx.lineWidth = 1.8;
-        ctx.fill();
-        ctx.stroke();
       }
       ctx.restore();
 
@@ -1223,9 +1261,17 @@ export const MainMap: React.FC<MainMapProps> = ({
     });
   };
 
+  const handleResetOverview = () => {
+    setCamera({
+      centerX: 60,
+      centerZ: 5200,
+      zoom: 0.14,
+    });
+  };
+
   const focusPin = (pin: LagosMapPin) => {
     setSelectedPinId(pin.id);
-    setShowListDrawer(false);
+    setActiveTab('explore');
     setCamera((prev) => ({
       centerX: (playerX + pin.x) * 0.5,
       centerZ: pin.z,
@@ -1233,21 +1279,32 @@ export const MainMap: React.FC<MainMapProps> = ({
     }));
   };
 
-  const handleSetGpsRoute = () => {
-    if (!selectedPin) return;
-    const badgeMeta = CATEGORY_BADGE_META[selectedPin.category];
+  const handleFilterClick = (optId: UiFilterKey) => {
+    if (optId === 'SAFEHOUSE' && safehousePin) {
+      setActiveFilter('ALL');
+      focusPin(safehousePin);
+      return;
+    }
+    setActiveFilter((prev) => (prev === optId ? 'ALL' : optId));
+  };
+
+  const handleSetGpsRoute = (pinToRoute?: LagosMapPin | null) => {
+    const target = pinToRoute || selectedPin;
+    if (!target) {
+      setActiveTab('stops');
+      return;
+    }
     setActiveGpsTarget({
-      id: selectedPin.id,
-      uid: selectedPin.uid,
-      name: selectedPin.name,
-      district: selectedPin.district,
-      category: selectedPin.category,
-      x: selectedPin.x,
-      z: selectedPin.z,
-      estimatedFare: selectedPin.fareNaira,
+      id: target.id,
+      uid: target.uid,
+      name: target.name,
+      district: target.district,
+      category: target.category,
+      x: target.x,
+      z: target.z,
+      estimatedFare: target.fareNaira,
     });
-    void badgeMeta;
-    onNavigateTo(selectedPin);
+    onNavigateTo(target);
     onClose();
   };
 
@@ -1304,7 +1361,7 @@ export const MainMap: React.FC<MainMapProps> = ({
     }
     setCamera((prev) => ({
       ...prev,
-      centerX: Math.max(-240, Math.min(280, start.centerX + dx / (prev.zoom * X_ASPECT_BOOST))),
+      centerX: Math.max(-240, Math.min(340, start.centerX + dx / (prev.zoom * X_ASPECT_BOOST))),
       centerZ: Math.max(-180, Math.min(11750, start.centerZ + dy / prev.zoom)),
     }));
   };
@@ -1330,121 +1387,14 @@ export const MainMap: React.FC<MainMapProps> = ({
     ? computeLagosRoutePath(playerX, playerZ, selectedPin.x, selectedPin.z).routeDistanceMeters
     : 0;
   const selectedEtaMin = Math.max(1, Math.round(selectedRouteDist / 450));
-  const selectedMeta = selectedPin ? CATEGORY_BADGE_META[selectedPin.category] : null;
+  const selectedVisual = selectedPin ? getPinVisualStyle(selectedPin) : null;
   const isSelectedAlreadyActive = Boolean(selectedPin && activeGpsTarget?.id === selectedPin.id);
+  const currentDistrictName = getDistrictTitleForZ(playerZ, playerX);
+  const tempCelsius = isNightTrip ? 26 : 31;
+  const isSheetExpanded = Boolean(selectedPin) || activeTab !== 'explore';
 
   return (
-    <div className="fixed inset-0 z-[90] bg-[#0B1E36] text-stone-100 flex flex-col overflow-hidden select-none">
-      {/* Top Bar: Title, Traffic Toggle, Wallet & Close */}
-      <div className="bg-[#0F1B2D] border-b border-[#1E3350] px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0 z-30">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-sky-400/15 border border-sky-400/40 flex items-center justify-center shrink-0">
-            <Navigation className="w-4 h-4 text-sky-400" />
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-sm sm:text-lg font-black font-['Bungee'] text-white tracking-wide truncate leading-none">
-              Lagos Life Map
-            </h2>
-            <p className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
-              {activeGpsTarget
-                ? `GPS Locked: ${activeGpsTarget.name}`
-                : 'Tap any bus stop, park, fuel or mechanic to route'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowTraffic((v) => !v)}
-            className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
-              showTraffic
-                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
-                : 'bg-slate-800/80 border-slate-700 text-slate-400'
-            }`}
-            title="Toggle Live Lagos Traffic Overlay"
-          >
-            <TrafficCone className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Traffic</span>
-          </button>
-
-          <div className="px-2.5 sm:px-3.5 py-1.5 bg-slate-900 rounded-full font-black text-emerald-400 text-xs sm:text-sm font-mono border border-slate-700/80 tabular-nums">
-            ₦{(walletNaira || 0).toLocaleString()}
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-9 h-9 bg-rose-500/90 hover:bg-rose-500 rounded-full flex items-center justify-center text-white transition-colors cursor-pointer shadow-lg"
-            aria-label="Close Lagos Life Map"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Quick Search & Category Filter Strip */}
-      <div className="bg-[#121F33] border-b border-[#1E3350] px-3 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center gap-2 shrink-0 z-30">
-        <div className="flex items-center gap-2 flex-1 max-w-md">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                if (e.target.value.trim()) setShowListDrawer(true);
-              }}
-              placeholder="Search Oshodi, Ikeja, VI, Fuel, Mechanic..."
-              className="w-full bg-[#0B1E36] border border-[#223958] focus:border-sky-400 rounded-xl pl-9 pr-8 py-1.5 text-xs sm:text-sm text-white placeholder:text-slate-500 outline-none"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowListDrawer((v) => !v)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
-              showListDrawer
-                ? 'bg-amber-400 text-stone-950 border-amber-300'
-                : 'bg-[#0B1E36] text-slate-200 border-[#223958] hover:border-slate-500'
-            }`}
-          >
-            <List className="w-3.5 h-3.5" />
-            <span>Stops ({listPins.length})</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
-          {FILTER_OPTIONS.map((opt) => {
-            const active = activeFilter === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setActiveFilter(opt.id)}
-                className={`px-2.5 py-1 rounded-full text-xs font-bold border whitespace-nowrap flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
-                  active
-                    ? 'bg-sky-400 text-stone-950 border-sky-300 shadow'
-                    : 'bg-[#0B1E36] text-slate-300 border-[#223958] hover:border-slate-500'
-                }`}
-              >
-                <span>{opt.icon}</span>
-                <span>{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Main Interactive Full-Bleed Map Viewport */}
+    <div className="fixed inset-0 z-[90] bg-[#101F36] text-slate-100 overflow-hidden select-none font-sans">
       <div
         ref={viewportRef}
         onWheel={handleWheel}
@@ -1452,23 +1402,25 @@ export const MainMap: React.FC<MainMapProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="flex-1 relative overflow-hidden bg-[#0B1E36] cursor-grab active:cursor-grabbing touch-none"
+        className="absolute inset-0 overflow-hidden bg-[#101F36] cursor-grab active:cursor-grabbing touch-none"
       >
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />
 
-        {/* Dynamic World Pins + Smart Decluttered Pill Labels */}
         <div className="absolute inset-0 pointer-events-none z-10">
           {visiblePinsWithLayout.map(({ pin, sx, sy, isSelected, isLockedGps, showLabel, labelDir }) => {
-            const meta = CATEGORY_BADGE_META[pin.category];
-            const sizeClass = isSelected || isLockedGps ? 'w-9 h-9 text-base' : 'w-7 h-7 text-xs';
+            const visual = getPinVisualStyle(pin);
+            const PinIcon = visual.Icon;
+            const sizeClass = isSelected || isLockedGps ? 'w-9 h-9' : 'w-7 h-7';
+            const iconSizeClass = isSelected || isLockedGps ? 'w-4 h-4' : 'w-3.5 h-3.5';
             const labelPosClass =
               labelDir === 'left'
-                ? 'right-full mr-1.5 top-1/2 -translate-y-1/2'
+                ? 'right-full mr-1.5 top-1/2 -translate-y-1/2 text-right'
                 : labelDir === 'top'
-                  ? 'bottom-full mb-1.5 left-1/2 -translate-x-1/2'
+                  ? 'bottom-full mb-1.5 left-1/2 -translate-x-1/2 text-center'
                   : labelDir === 'bottom'
-                    ? 'top-full mt-1.5 left-1/2 -translate-x-1/2'
-                    : 'left-full ml-1.5 top-1/2 -translate-y-1/2';
+                    ? 'top-full mt-1.5 left-1/2 -translate-x-1/2 text-center'
+                    : 'left-full ml-1.5 top-1/2 -translate-y-1/2 text-left';
+
             return (
               <div
                 key={pin.id}
@@ -1483,32 +1435,36 @@ export const MainMap: React.FC<MainMapProps> = ({
                   onClick={(e) => {
                     e.stopPropagation();
                     setSelectedPinId(pin.id);
-                    setShowListDrawer(false);
+                    setActiveTab('explore');
                   }}
+                  aria-label={pin.name}
                   className="group relative flex items-center cursor-pointer focus:outline-none"
                 >
                   <span
                     className={`${sizeClass} rounded-full flex items-center justify-center border-2 shadow-lg transition-transform group-hover:scale-110 ${
-                      meta.pinBg
-                    } ${meta.pinBorder} ${
+                      visual.bgClass
+                    } ${visual.borderClass} ${
                       isSelected
-                        ? 'ring-4 ring-emerald-400 scale-110'
+                        ? 'ring-4 ring-[#7AD3E0]/70 scale-110'
                         : isLockedGps
-                          ? 'ring-4 ring-cyan-400'
+                          ? 'ring-4 ring-sky-400/70'
                           : ''
                     }`}
                   >
-                    {pin.icon}
+                    <PinIcon className={iconSizeClass} />
                   </span>
 
                   {showLabel && (
                     <span
-                      className={`absolute ${labelPosClass} px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap shadow-md border transition-colors ${
+                      style={{
+                        textShadow: '0 1px 3px rgba(7,12,22,0.95), 0 0 6px rgba(7,12,22,0.9)',
+                      }}
+                      className={`absolute ${labelPosClass} px-1.5 py-0.5 rounded text-[11.5px] font-semibold whitespace-nowrap pointer-events-none transition-colors ${
                         isSelected
-                          ? 'bg-emerald-500 text-stone-950 border-emerald-200'
+                          ? 'bg-[#0E4A52]/95 text-[#8CE6EC] border border-[#5BBCD0]/50 shadow-md'
                           : isLockedGps
-                            ? 'bg-cyan-400 text-stone-950 border-cyan-100'
-                            : 'bg-[#0E1117]/92 text-slate-100 border-slate-700/90 group-hover:border-slate-400'
+                            ? 'bg-sky-950/90 text-sky-200 border border-sky-400/50 shadow-md'
+                            : visual.labelTextClass
                       }`}
                     >
                       {pin.shortLabel}
@@ -1519,168 +1475,203 @@ export const MainMap: React.FC<MainMapProps> = ({
             );
           })}
         </div>
+      </div>
 
-        {/* Traffic + Player/Vehicle Legend Pill (Top-Left inside canvas) */}
-        <div className="absolute top-3 left-3 z-20 pointer-events-none flex flex-col gap-1.5">
-          {showTraffic && (
-            <div className="bg-[#0E1117]/95 border border-slate-800 rounded-xl px-2.5 py-1.5 flex items-center gap-2.5 text-[10px] font-mono text-slate-300 shadow-lg">
-              <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> Clear
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-yellow-400 inline-block" /> Slow
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Hold-Up
-              </span>
-            </div>
-          )}
-          <div className="bg-[#0E1117]/95 border border-slate-800 rounded-xl px-2.5 py-1 flex items-center gap-2.5 text-[10px] font-mono text-slate-300 shadow-lg">
-            <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" /> You
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="w-2.5 h-2 rounded-xs bg-amber-400 inline-block" /> My Vehicle
-            </span>
-          </div>
-        </div>
-
-        {/* Right-Side Zoom & Recenter Controls */}
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="absolute right-3 top-3 z-20 flex flex-col gap-1.5"
-        >
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        className="absolute top-3 inset-x-3 sm:left-4 sm:right-auto sm:w-[440px] z-30 flex flex-col gap-2 pointer-events-none"
+      >
+        <div className="pointer-events-auto bg-[#222731]/95 backdrop-blur-md border border-white/10 rounded-full px-2 py-1 shadow-xl flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => adjustZoom(1.35)}
-            className="w-10 h-10 rounded-xl bg-[#141923]/95 hover:bg-slate-800 border border-slate-700 text-white flex items-center justify-center shadow-lg cursor-pointer active:scale-95"
-            title="Zoom In"
+            onClick={onClose}
+            aria-label="Back to Lagos"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-slate-200 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
           >
-            <Plus className="w-5 h-5" />
+            <ArrowLeft className="w-5 h-5" />
           </button>
-          <button
-            type="button"
-            onClick={() => adjustZoom(0.74)}
-            className="w-10 h-10 rounded-xl bg-[#141923]/95 hover:bg-slate-800 border border-slate-700 text-white flex items-center justify-center shadow-lg cursor-pointer active:scale-95"
-            title="Zoom Out"
-          >
-            <Minus className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleRecenter}
-            className="w-10 h-10 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-300 flex items-center justify-center shadow-lg cursor-pointer active:scale-95"
-            title="Recenter on Player GPS"
-          >
-            <Crosshair className="w-5 h-5" />
-          </button>
-          {showSeparateVehicleMarker && (
-            <button
-              type="button"
-              onClick={() =>
-                setCamera({
-                  centerX: vehicleX + 12,
-                  centerZ: Math.max(-50, Math.min(11540, vehicleZ + 120)),
-                  zoom: 0.42,
-                })
-              }
-              className="w-10 h-10 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 flex items-center justify-center shadow-lg cursor-pointer active:scale-95"
-              title="Locate Parked Vehicle"
-            >
-              <Car className="w-5 h-5" />
-            </button>
-          )}
-        </div>
 
-        {/* Search / Filter Quick-Pick List Drawer */}
-        {showListDrawer && (
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-3 right-16 sm:right-auto sm:w-96 max-h-[60vh] z-30 bg-[#141923] border border-slate-700/90 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
-          >
-            <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between">
-              <span className="text-xs font-black uppercase tracking-wider text-slate-300">
-                Lagos Stops & Landmarks ({listPins.length})
-              </span>
+          <div className="relative flex-1 min-w-0 flex items-center">
+            <Search className="w-4 h-4 text-slate-400 shrink-0 mr-2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                if (e.target.value.trim()) {
+                  setActiveTab('stops');
+                }
+              }}
+              placeholder="Search Lagos stops, Eko Hotel, Fuel..."
+              className="w-full bg-transparent text-sm text-white placeholder:text-slate-400 outline-none py-2 pr-6"
+            />
+            {searchQuery && (
               <button
                 type="button"
-                onClick={() => setShowListDrawer(false)}
-                className="text-slate-400 hover:text-white cursor-pointer"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
-            </div>
-            <div className="overflow-y-auto divide-y divide-slate-800/80">
-              {listPins.length === 0 ? (
-                <div className="p-4 text-xs text-slate-400 text-center">
-                  No matching stops or landmarks found.
-                </div>
-              ) : (
-                listPins.map(({ pin, distMeters }) => {
-                  const meta = CATEGORY_BADGE_META[pin.category];
-                  return (
-                    <button
-                      key={pin.id}
-                      type="button"
-                      onClick={() => focusPin(pin)}
-                      className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2.5 hover:bg-slate-800/70 transition-colors cursor-pointer ${
-                        selectedPinId === pin.id ? 'bg-emerald-500/15' : ''
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className={`w-8 h-8 rounded-full flex items-center justify-center text-sm shrink-0 border ${meta.pinBg} ${meta.pinBorder}`}
-                        >
-                          {pin.icon}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-white truncate">{pin.name}</div>
-                          <div className="text-[11px] text-slate-400 truncate">
-                            {pin.district}
-                            {pin.fareNaira ? ` · ₦${pin.fareNaira} fare` : ''}
-                            {pin.fuelPricePerLiter ? ` · ₦${pin.fuelPricePerLiter}/L` : ''}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="text-[11px] font-mono font-bold text-emerald-300 shrink-0 tabular-nums">
-                        {formatDistanceLabel(distMeters)}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
+            )}
           </div>
+
+          <span className="px-2.5 text-xs font-semibold text-emerald-300 tabular-nums whitespace-nowrap shrink-0">
+            ₦{(walletNaira || 0).toLocaleString()}
+          </span>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Map"
+            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-slate-100 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {FILTER_OPTIONS.map(({ id, label, Icon }) => {
+            const isActive = activeFilter === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => handleFilterClick(id)}
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-medium border whitespace-nowrap shrink-0 flex items-center gap-1.5 shadow-md transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-[#0E4A52] border-[#5BBCD0]/60 text-[#8CE6EC]'
+                    : 'bg-[#222731]/95 border-white/10 text-slate-200 hover:bg-[#2C3341]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        className="absolute right-3 top-[120px] sm:top-4 z-20 flex flex-col gap-2"
+      >
+        <button
+          type="button"
+          onClick={() => setShowTraffic((v) => !v)}
+          aria-label="Toggle live traffic overlay"
+          title="Toggle live traffic overlay"
+          className={`w-11 h-11 rounded-full border shadow-lg flex items-center justify-center transition-colors cursor-pointer ${
+            showTraffic
+              ? 'bg-[#0E4A52] border-[#5BBCD0]/60 text-[#8CE6EC]'
+              : 'bg-[#222731]/95 border-white/10 text-slate-200 hover:bg-[#2C3341]'
+          }`}
+        >
+          <Layers className="w-5 h-5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={handleResetOverview}
+          aria-label="Overview Lagos Lagoon"
+          title="Overview Lagos Lagoon"
+          className="w-11 h-11 rounded-full bg-[#222731]/95 hover:bg-[#2C3341] border border-white/10 text-slate-200 flex items-center justify-center shadow-lg cursor-pointer"
+        >
+          <Compass className="w-5 h-5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => adjustZoom(1.35)}
+          aria-label="Zoom In"
+          title="Zoom In"
+          className="w-11 h-11 rounded-full bg-[#222731]/95 hover:bg-[#2C3341] border border-white/10 text-slate-200 flex items-center justify-center shadow-lg cursor-pointer"
+        >
+          <Plus className="w-5 h-5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => adjustZoom(0.74)}
+          aria-label="Zoom Out"
+          title="Zoom Out"
+          className="w-11 h-11 rounded-full bg-[#222731]/95 hover:bg-[#2C3341] border border-white/10 text-slate-200 flex items-center justify-center shadow-lg cursor-pointer"
+        >
+          <Minus className="w-5 h-5" />
+        </button>
+      </div>
+
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        className={`absolute right-3 z-20 flex flex-col items-center gap-2.5 transition-all ${
+          isSheetExpanded ? 'bottom-[245px] sm:bottom-[230px]' : 'bottom-[138px] sm:bottom-[142px]'
+        }`}
+      >
+        {showSeparateVehicleMarker && (
+          <button
+            type="button"
+            onClick={() =>
+              setCamera({
+                centerX: vehicleX + 12,
+                centerZ: Math.max(-50, Math.min(11540, vehicleZ + 120)),
+                zoom: 0.42,
+              })
+            }
+            aria-label="Locate parked vehicle"
+            title="Locate parked vehicle"
+            className="w-11 h-11 rounded-full bg-[#222731]/95 hover:bg-[#2C3341] border border-amber-400/40 text-amber-300 flex items-center justify-center shadow-xl cursor-pointer"
+          >
+            <Car className="w-5 h-5" />
+          </button>
         )}
 
-        {/* Selected Destination Bottom Sheet */}
-        {selectedPin && selectedMeta && (
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            className="absolute bottom-3 sm:bottom-5 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-2xl z-30 bg-[#141923] rounded-2xl border border-slate-700/90 p-3.5 sm:p-4 shadow-2xl flex flex-col gap-3"
-          >
+        <button
+          type="button"
+          onClick={handleRecenter}
+          aria-label="Recenter on your GPS location"
+          title="Recenter on your GPS location"
+          className="w-12 h-12 rounded-full bg-[#222731]/95 hover:bg-[#2C3341] border border-white/15 flex items-center justify-center shadow-xl cursor-pointer active:scale-95"
+        >
+          <Crosshair className="w-5 h-5 text-[#60A5FA]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSetGpsRoute(selectedPin)}
+          aria-label={selectedPin ? `Route to ${selectedPin.shortLabel}` : 'Browse Lagos stops to route'}
+          title={selectedPin ? `Route to ${selectedPin.shortLabel}` : 'Browse Lagos stops to route'}
+          className="w-13 h-13 rounded-2xl bg-[#7AD3E0] hover:bg-[#93DFEA] text-[#07262E] flex items-center justify-center shadow-xl cursor-pointer active:scale-95 transition-colors"
+        >
+          <CornerUpRight className="w-6 h-6" />
+        </button>
+      </div>
+
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        className="absolute bottom-0 inset-x-0 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-xl z-30 bg-[#1B1F27]/96 backdrop-blur-md border-t sm:border-x border-white/10 rounded-t-3xl shadow-2xl flex flex-col overflow-hidden"
+      >
+        <div className="flex justify-center pt-2.5 pb-1">
+          <div className="w-9 h-1 rounded-full bg-white/20" />
+        </div>
+
+        {selectedPin && selectedVisual ? (
+          <div className="px-4 pb-3 pt-1 flex flex-col gap-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3 min-w-0">
                 <div
-                  className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center text-2xl border-2 shrink-0 ${selectedMeta.pinBg} ${selectedMeta.pinBorder}`}
+                  className={`w-11 h-11 rounded-full flex items-center justify-center border-2 shrink-0 ${selectedVisual.bgClass} ${selectedVisual.borderClass}`}
                 >
-                  {selectedPin.icon}
+                  <selectedVisual.Icon className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border uppercase tracking-wide ${selectedMeta.badgeClass}`}
-                    >
-                      {selectedMeta.label}
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-400">
-                      {selectedPin.district}
-                    </span>
+                  <div className="text-xs text-slate-400 truncate">
+                    {CATEGORY_LABEL_META[selectedPin.category]} · {selectedPin.district}
                   </div>
-                  <h3 className="text-sm sm:text-lg font-black text-white leading-tight mt-1">
+                  <h3 className="text-base sm:text-lg font-bold text-white leading-snug mt-0.5">
                     {selectedPin.name}
                   </h3>
-                  <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">
+                  <p className="text-xs text-slate-300/90 mt-0.5 line-clamp-2">
                     {selectedPin.description}
                   </p>
                 </div>
@@ -1689,28 +1680,26 @@ export const MainMap: React.FC<MainMapProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedPinId(null)}
-                className="p-1.5 rounded-lg bg-slate-800/80 text-slate-400 hover:text-white shrink-0 cursor-pointer"
-                aria-label="Dismiss destination card"
+                aria-label="Close destination details"
+                className="w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 text-slate-300 flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-800/90">
-              <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
-                <div className="flex items-center gap-1 text-emerald-300 font-bold">
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>{formatDistanceLabel(selectedRouteDist)}</span>
-                  <span className="text-slate-500">· ~{selectedEtaMin} min</span>
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-white/10">
+              <div className="flex items-center gap-3 text-xs tabular-nums">
+                <span className="font-semibold text-[#8CE6EC]">
+                  {formatDistanceLabel(selectedRouteDist)} · ~{selectedEtaMin} min
+                </span>
                 {selectedPin.fareNaira ? (
-                  <div className="text-amber-300 font-bold">
-                    Est. Fare: ₦{selectedPin.fareNaira.toLocaleString()}
-                  </div>
+                  <span className="text-amber-300 font-semibold">
+                    Est. ₦{selectedPin.fareNaira.toLocaleString()}
+                  </span>
                 ) : selectedPin.fuelPricePerLiter ? (
-                  <div className="text-orange-300 font-bold">
-                    Fuel: ₦{selectedPin.fuelPricePerLiter.toLocaleString()}/L
-                  </div>
+                  <span className="text-orange-300 font-semibold">
+                    ₦{selectedPin.fuelPricePerLiter.toLocaleString()}/L
+                  </span>
                 ) : null}
               </div>
 
@@ -1722,23 +1711,234 @@ export const MainMap: React.FC<MainMapProps> = ({
                       clearActiveGpsTarget();
                       setSelectedPinId(null);
                     }}
-                    className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-600 cursor-pointer"
+                    className="min-h-[44px] px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-semibold whitespace-nowrap cursor-pointer"
                   >
                     Clear Route
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={handleSetGpsRoute}
-                  className="flex-1 sm:flex-initial px-5 py-2.5 bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-stone-950 font-black font-['Bungee'] text-xs sm:text-sm rounded-xl shadow-lg active:scale-95 transition-transform flex items-center justify-center gap-2 cursor-pointer"
+                  onClick={() => handleSetGpsRoute(selectedPin)}
+                  className="flex-1 sm:flex-initial min-h-[44px] px-5 py-2 rounded-full bg-[#7AD3E0] hover:bg-[#93DFEA] text-[#07262E] text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-transform"
                 >
                   <Navigation className="w-4 h-4" />
-                  <span>{isSelectedAlreadyActive ? 'Resume GPS Route' : 'Set GPS Route'}</span>
+                  <span>{isSelectedAlreadyActive ? 'Resume Route' : 'Start Route'}</span>
                 </button>
               </div>
             </div>
           </div>
+        ) : activeTab === 'stops' ? (
+          <div className="px-4 pb-2 pt-1 flex flex-col max-h-[46vh]">
+            <div className="flex items-center justify-between pb-2 border-b border-white/10">
+              <span className="text-sm font-semibold text-white">
+                Lagos Stops & Landmarks ({listPins.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('explore')}
+                className="w-8 h-8 rounded-full hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+                aria-label="Collapse stops list"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto divide-y divide-white/5 mt-1">
+              {listPins.length === 0 ? (
+                <div className="py-6 text-xs text-slate-400 text-center">
+                  No matching stops or landmarks found.
+                </div>
+              ) : (
+                listPins.map(({ pin, distMeters }) => {
+                  const visual = getPinVisualStyle(pin);
+                  const RowIcon = visual.Icon;
+                  return (
+                    <button
+                      key={pin.id}
+                      type="button"
+                      onClick={() => focusPin(pin)}
+                      className="w-full py-2.5 px-1 text-left flex items-center justify-between gap-3 hover:bg-white/5 rounded-xl transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-8 h-8 rounded-full flex items-center justify-center border shrink-0 ${visual.bgClass} ${visual.borderClass}`}
+                        >
+                          <RowIcon className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-white truncate">{pin.name}</div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {pin.district}
+                            {pin.fareNaira ? ` · ₦${pin.fareNaira.toLocaleString()}` : ''}
+                            {pin.fuelPricePerLiter ? ` · ₦${pin.fuelPricePerLiter.toLocaleString()}/L` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-xs font-semibold text-[#8CE6EC] tabular-nums shrink-0">
+                        {formatDistanceLabel(distMeters)}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        ) : activeTab === 'saved' ? (
+          <div className="px-4 pb-2 pt-1 flex flex-col max-h-[40vh]">
+            <div className="flex items-center justify-between pb-2 border-b border-white/10">
+              <span className="text-sm font-semibold text-white">
+                Saved Places & Active Route
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('explore')}
+                className="w-8 h-8 rounded-full hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+                aria-label="Collapse saved places"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto divide-y divide-white/5 mt-1">
+              {savedPins.map((pin) => {
+                const visual = getPinVisualStyle(pin);
+                const SavedIcon = visual.Icon;
+                const distMeters = computeLagosRoutePath(playerX, playerZ, pin.x, pin.z).routeDistanceMeters;
+                return (
+                  <button
+                    key={pin.id}
+                    type="button"
+                    onClick={() => focusPin(pin)}
+                    className="w-full py-2.5 px-1 text-left flex items-center justify-between gap-3 hover:bg-white/5 rounded-xl transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`w-8 h-8 rounded-full flex items-center justify-center border shrink-0 ${visual.bgClass} ${visual.borderClass}`}
+                      >
+                        <SavedIcon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">{pin.name}</div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {activeGpsTarget?.id === pin.id ? 'Active GPS Destination · ' : ''}
+                          {pin.district}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-xs font-semibold text-[#8CE6EC] tabular-nums shrink-0">
+                      {formatDistanceLabel(distMeters)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="px-4 pb-2 pt-1 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-white leading-tight truncate">
+                Local vibe
+              </h2>
+              <p className="text-xs text-slate-400 truncate">
+                {activeGpsTarget
+                  ? `GPS: ${activeGpsTarget.name}`
+                  : `${currentDistrictName} · ${showTraffic ? 'Live traffic on' : 'Traffic hidden'}`}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {activeGpsTarget && (
+                <button
+                  type="button"
+                  onClick={() => clearActiveGpsTarget()}
+                  className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap cursor-pointer"
+                >
+                  Clear GPS
+                </button>
+              )}
+              <div className="px-3 py-1.5 rounded-full bg-[#262C36] border border-white/10 flex items-center gap-1.5 text-xs font-semibold text-white tabular-nums whitespace-nowrap">
+                {isNightTrip ? (
+                  <Moon className="w-3.5 h-3.5 text-sky-300" />
+                ) : (
+                  <Sun className="w-3.5 h-3.5 text-amber-400" />
+                )}
+                <span>{tempCelsius}°</span>
+              </div>
+            </div>
+          </div>
         )}
+
+        <div className="grid grid-cols-3 border-t border-white/5 px-2 py-1.5 bg-[#161A22]">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedPinId(null);
+              setActiveTab('explore');
+            }}
+            className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap"
+          >
+            <span
+              className={`px-4 py-1 rounded-full transition-colors ${
+                activeTab === 'explore' && !selectedPin ? 'bg-[#0E4A52] text-[#8CE6EC]' : 'text-slate-400'
+              }`}
+            >
+              <MapPin className="w-4 h-4" />
+            </span>
+            <span
+              className={`text-[11px] font-semibold ${
+                activeTab === 'explore' && !selectedPin ? 'text-[#8CE6EC]' : 'text-slate-400'
+              }`}
+            >
+              Explore
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedPinId(null);
+              setActiveTab((prev) => (prev === 'saved' ? 'explore' : 'saved'));
+            }}
+            className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap"
+          >
+            <span
+              className={`px-4 py-1 rounded-full transition-colors ${
+                activeTab === 'saved' ? 'bg-[#0E4A52] text-[#8CE6EC]' : 'text-slate-400'
+              }`}
+            >
+              <Bookmark className="w-4 h-4" />
+            </span>
+            <span
+              className={`text-[11px] font-semibold ${
+                activeTab === 'saved' ? 'text-[#8CE6EC]' : 'text-slate-400'
+              }`}
+            >
+              Saved
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedPinId(null);
+              setActiveTab((prev) => (prev === 'stops' ? 'explore' : 'stops'));
+            }}
+            className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap"
+          >
+            <span
+              className={`px-4 py-1 rounded-full transition-colors ${
+                activeTab === 'stops' ? 'bg-[#0E4A52] text-[#8CE6EC]' : 'text-slate-400'
+              }`}
+            >
+              <List className="w-4 h-4" />
+            </span>
+            <span
+              className={`text-[11px] font-semibold ${
+                activeTab === 'stops' ? 'text-[#8CE6EC]' : 'text-slate-400'
+              }`}
+            >
+              Stops ({listPins.length})
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );
