@@ -2517,16 +2517,23 @@ export class ThreeDrivingEngine {
     if (!hz) return null;
 
     const roadFaceSign = hz.loc.side === 'RIGHT' ? 1 : -1;
-    // Place the player squarely on the green welcomePad just outside their front door
-    const spawnX = hz.doorTriggerX + roadFaceSign * 0.35;
+    // Place the player squarely on the green welcomePad just outside their front door, facing out toward the gate & House Park
+    const spawnX = hz.doorTriggerX + roadFaceSign * 0.45;
     const spawnZ = hz.doorTriggerZ;
     const rawWalkY = this.getWalkSurfaceHeightAt(spawnX, spawnZ);
     const walkY = Number.isFinite(rawWalkY) ? rawWalkY : 0.16;
 
+    const parkVehX = hz.loc.apronX + roadFaceSign * 1.4;
+    const parkVehZ = hz.loc.z + 6.5;
+
     this.driverWalkPos.set(spawnX, walkY, spawnZ);
     this.walkVelX = 0;
     this.walkVelZ = 0;
-    this.driverFacingYaw = roadFaceSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    this.driverFacingYaw = parkVehicleAtHouse
+      ? Math.atan2(parkVehX - spawnX, parkVehZ - spawnZ)
+      : roadFaceSign > 0
+      ? Math.PI * 0.5
+      : -Math.PI * 0.5;
     this.walkBaseYaw = this.driverFacingYaw + Math.PI;
     this.wasSteppedDown = true;
 
@@ -2538,8 +2545,8 @@ export class ThreeDrivingEngine {
 
     if (parkVehicleAtHouse && this.busRoot) {
       this.busRoot.visible = true;
-      const vehX = hz.loc.apronX;
-      const vehZ = hz.loc.z;
+      const vehX = parkVehX;
+      const vehZ = parkVehZ;
       const rawSurfY = this.getSurfaceHeightAt(vehX, vehZ);
       const groundY = 0.85 + (Number.isFinite(rawSurfY) ? rawSurfY : 0);
       this.busRoot.position.set(vehX, groundY, vehZ);
@@ -34627,6 +34634,20 @@ export class ThreeDrivingEngine {
         stop.position.set(apronLocalX - roadFaceSign * 2.4, 0.09, sz);
         group.add(stripe, stop);
       });
+      // Designated outside House Car Park bay pad (+6.5m beside gate, clear of front doorway)
+      const houseParkBayBorder = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.4, 6.8),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+      );
+      houseParkBayBorder.rotation.x = -Math.PI / 2;
+      houseParkBayBorder.position.set(apronLocalX + roadFaceSign * 1.4, 0.029, 6.5);
+      const houseParkBayPad = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.1, 6.5),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 })
+      );
+      houseParkBayPad.rotation.x = -Math.PI / 2;
+      houseParkBayPad.position.set(apronLocalX + roadFaceSign * 1.4, 0.031, 6.5);
+      group.add(houseParkBayBorder, houseParkBayPad);
 
       // 2. Concrete Compound Courtyard Slab (top Y = 0.08 matching getWalkSurfaceHeightAt)
       const yardNearWorldX = loc.doorX + roadFaceSign * 2.1;

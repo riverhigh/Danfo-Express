@@ -143,6 +143,7 @@ type HomeInteractAction =
   | 'GAME'
   | 'SOUND'
   | 'PC'
+  | 'LAPTOP'
   | 'DRINK';
 
 type DevicePromptKind = 'GENERATOR' | 'SOLAR' | 'FAN' | 'TV' | 'AC' | 'LIGHTS';
@@ -603,6 +604,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   isHomeGenRunningRef.current = hasHomeGen && homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10;
 
   const furnitureGroupsRef = useRef<Record<string, THREE.Object3D>>({});
+  const laptopGroupRef = useRef<THREE.Object3D | null>(null);
+  const laptopOwnedRef = useRef<boolean>(laptopOwned);
+  laptopOwnedRef.current = laptopOwned;
   const extraAcUnitsRef = useRef<THREE.Object3D[]>([]);
   const fanRotorsRef = useRef<Array<{ obj: THREE.Object3D; axis: 'y' | 'z'; speed: number }>>([]);
   const unlockedTierRef = useRef<number>(unlockedTierIndex);
@@ -751,6 +755,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       }
     });
   }, [furnitureIds]);
+
+  useEffect(() => {
+    if (laptopGroupRef.current) {
+      laptopGroupRef.current.visible = Boolean(laptopOwned);
+    }
+  }, [laptopOwned]);
 
   // Apply live 3D room blackout vs grid vs solar brightness + appliance LEDs
   const applyLightingPowerState = React.useCallback(
@@ -2239,9 +2249,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       roomGroups.bedroom_minor.add(washerGroup);
       fMap.washing_machine = washerGroup;
 
-      // (M) WORKSTATION PC & DUAL MONITOR (Purchasable ₦195,000)
-      const pcGroup = new THREE.Group();
-      pcGroup.position.set(-8.25, 0.04, 2.95);
+      // (M0) STUDY DESK & OFFICE CHAIR SET (Required before Workstation PC or Wire Laptop)
+      const deskChairGroup = new THREE.Group();
+      deskChairGroup.position.set(-8.25, 0.04, 2.95);
       const pcDeskTop = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.07, 0.66), flatMat('#334155', 0.5, 0.2));
       pcDeskTop.position.y = 0.74;
       pcDeskTop.castShadow = true;
@@ -2249,6 +2259,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       pcLegL.position.set(-0.6, 0.36, 0);
       const pcLegR = pcLegL.clone();
       pcLegR.position.set(0.6, 0.36, 0);
+      const pcChairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.46), flatMat('#1e293b'));
+      pcChairSeat.position.set(-0.1, 0.44, 0.6);
+      const pcChairBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.5, 0.08), flatMat('#0284c7'));
+      pcChairBack.position.set(-0.1, 0.72, 0.8);
+      deskChairGroup.add(pcDeskTop, pcLegL, pcLegR, pcChairSeat, pcChairBack);
+      deskChairGroup.visible = ownedInit.has('desk_chair_set');
+      roomGroups.bedroom_minor.add(deskChairGroup);
+      fMap.desk_chair_set = deskChairGroup;
+
+      // (M) WORKSTATION PC & DUAL MONITOR (Rests on top of Study Desk)
+      const pcGroup = new THREE.Group();
+      pcGroup.position.set(-8.25, 0.04, 2.95);
       const pcScreenMat = new THREE.MeshStandardMaterial({
         color: '#0f172a',
         emissive: '#38bdf8',
@@ -2256,22 +2278,45 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       });
       poweredScreens.push({ mat: pcScreenMat, baseEmissive: 0.9, kind: 'ELECTRONICS' });
       const monL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.34, 0.04), pcScreenMat);
-      monL.position.set(-0.24, 1.0, -0.14);
+      monL.position.set(-0.24, 1.0, -0.18);
       monL.rotation.y = 0.15;
       const monR = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.34, 0.04), pcScreenMat);
-      monR.position.set(0.24, 1.0, -0.14);
+      monR.position.set(0.24, 1.0, -0.18);
       monR.rotation.y = -0.15;
       const tower = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.42, 0.38), flatMat('#09090b', 0.3, 0.5));
       tower.position.set(0.48, 0.98, 0.08);
-      const pcChairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.46), flatMat('#1e293b'));
-      pcChairSeat.position.set(-0.1, 0.44, 0.6);
-      const pcChairBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.5, 0.08), flatMat('#0284c7'));
-      pcChairBack.position.set(-0.1, 0.72, 0.8);
-      pcGroup.add(pcDeskTop, pcLegL, pcLegR, monL, monR, tower, pcChairSeat, pcChairBack);
+      pcGroup.add(monL, monR, tower);
       pcGroup.visible = ownedInit.has('desktop_pc_setup');
       tagInteractive(pcGroup, 'PC');
       roomGroups.bedroom_minor.add(pcGroup);
       fMap.desktop_pc_setup = pcGroup;
+
+      // (M2) 3D WIRE WORKSTATION LAPTOP (Placed neatly on the Study Desk surface y = 0.775)
+      const laptopGroup = new THREE.Group();
+      laptopGroup.position.set(-8.42, 0.815, 3.06);
+      const laptopBase = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.025, 0.25), flatMat('#111827', 0.35, 0.4));
+      laptopBase.castShadow = true;
+      const laptopKeys = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.008, 0.15), flatMat('#1e293b', 0.6, 0.2));
+      laptopKeys.position.set(0, 0.014, -0.02);
+      const laptopScreenPivot = new THREE.Group();
+      laptopScreenPivot.position.set(0, 0.015, -0.12);
+      laptopScreenPivot.rotation.x = -0.32;
+      const laptopLid = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.23, 0.018), flatMat('#0f172a', 0.3, 0.45));
+      laptopLid.position.set(0, 0.115, 0);
+      const laptopScreenMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#a855f7',
+        emissiveIntensity: 1.15,
+      });
+      poweredScreens.push({ mat: laptopScreenMat, baseEmissive: 1.15, kind: 'ELECTRONICS' });
+      const laptopPanel = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.19, 0.008), laptopScreenMat);
+      laptopPanel.position.set(0, 0.115, 0.009);
+      laptopScreenPivot.add(laptopLid, laptopPanel);
+      laptopGroup.add(laptopBase, laptopKeys, laptopScreenPivot);
+      laptopGroup.visible = Boolean(laptopOwnedRef.current);
+      tagInteractive(laptopGroup, 'LAPTOP');
+      roomGroups.bedroom_minor.add(laptopGroup);
+      laptopGroupRef.current = laptopGroup;
 
       // (N) HOT & COLD WATER DISPENSER (Purchasable ₦68,000)
       const dispGroup = new THREE.Group();
@@ -3031,6 +3076,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     } else if (action === 'PC') {
       setActiveDevicePrompt(null);
       triggerDesktopPcAction();
+    } else if (action === 'LAPTOP') {
+      setActiveDevicePrompt(null);
+      if (!isPowerOnlineRef.current) {
+        setStatusToast('🌑 Power Off! Turn on Generator, install Solar, or wait for NEPA light to boot your Laptop.');
+      }
+      onOpenLaptop?.();
     } else if (action === 'EXIT_DOOR') {
       soundEngine.playDoorOpenClose();
       if (onExitDoor) onExitDoor();
@@ -3073,6 +3124,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
   const handleBuyFurniture = (item: FurnitureCatalogItem) => {
     if (furnitureIds.includes(item.id)) return;
+    if (item.id === 'desktop_pc_setup' && !furnitureIds.includes('desk_chair_set')) {
+      setStatusToast('🪑 Buy Study Desk & Office Chair Set first before placing a Workstation PC!');
+      return;
+    }
     if (walletNaira < item.priceNaira) {
       setStatusToast(`Need ₦${item.priceNaira.toLocaleString()} cash to buy ${item.name}`);
       return;
@@ -3475,6 +3530,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
             {HOME_FURNITURE_CATALOG.map((item) => {
               const isOwned = furnitureIds.includes(item.id);
+              const missingDeskPrereq =
+                item.id === 'desktop_pc_setup' && !furnitureIds.includes('desk_chair_set');
               return (
                 <div
                   key={item.id}
@@ -3503,6 +3560,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold shrink-0">
                       Placed
                     </span>
+                  ) : missingDeskPrereq ? (
+                    <button
+                      type="button"
+                      onClick={() => handleBuyFurniture(item)}
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-stone-700 text-amber-200 border border-amber-400/40 text-[10px] font-bold shrink-0 cursor-pointer"
+                    >
+                      Need Desk Set
+                    </button>
                   ) : (
                     <button
                       type="button"
@@ -4470,8 +4535,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       {/* CLEAN BOTTOM OVERLAY: LOWER-RIGHT FLOATING CONTROLS + PROGRESSIVE ROOMS + SLIM STATUS & ACTION + SLEEK BOTTOM NAV */}
       <div className="absolute bottom-3 pb-safe inset-x-3 z-40 pointer-events-none flex flex-col gap-2 max-w-6xl mx-auto">
-        {/* Lower-Right Floating Translucent Action Pills */}
-        <div className="flex justify-end pointer-events-none max-w-full">
+        {/* Lower-Right Floating Translucent Controls: Utility Pills + Dedicated Exit Row */}
+        <div className="flex flex-col items-end gap-1.5 pointer-events-none max-w-full">
           <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 max-w-full">
             <button
               type="button"
@@ -4481,7 +4546,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 setHouseViewMode(next.id);
                 setStatusToast(`🏠 House View: ${next.label}`);
               }}
-              className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors ${
+              className={`min-h-[32px] sm:min-h-[34px] px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shadow-lg whitespace-nowrap cursor-pointer transition-colors ${
                 houseViewMode === 'FULL_ROOF'
                   ? 'bg-rose-500/90 text-white border-rose-300'
                   : houseViewMode === 'LOW_WALLS'
@@ -4499,7 +4564,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             <button
               type="button"
               onClick={resetIsoCamera}
-              className="min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full bg-[#1B244C]/88 hover:bg-[#243063] border border-white/15 text-sky-100 text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors"
+              className="min-h-[32px] sm:min-h-[34px] px-2.5 rounded-full bg-[#1B244C]/88 hover:bg-[#243063] border border-white/15 text-sky-100 text-[11px] font-semibold flex items-center gap-1 shadow-lg whitespace-nowrap cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5 text-sky-300 shrink-0" />
               <span>ISO View</span>
@@ -4512,7 +4577,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 setShowTopStatsDropdown(false);
                 setDrawerTab((t) => (t === 'FURNITURE' ? 'NONE' : 'FURNITURE'));
               }}
-              className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
+              className={`min-h-[32px] sm:min-h-[34px] px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shadow-lg whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
                 drawerTab === 'FURNITURE'
                   ? 'bg-amber-400 text-stone-950 border-amber-300'
                   : 'bg-[#1B244C]/88 hover:bg-[#243063] border-white/15 text-amber-200'
@@ -4531,7 +4596,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 setShowTopStatsDropdown(false);
                 setDrawerTab((t) => (t === 'POWER' ? 'NONE' : 'POWER'));
               }}
-              className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors ${
+              className={`min-h-[32px] sm:min-h-[34px] px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shadow-lg whitespace-nowrap cursor-pointer transition-colors ${
                 drawerTab === 'POWER'
                   ? 'bg-emerald-400 text-stone-950 border-emerald-300'
                   : isSolarPowered
@@ -4565,7 +4630,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 setShowTopStatsDropdown(false);
                 setDrawerTab((t) => (t === 'UPGRADE' ? 'NONE' : 'UPGRADE'));
               }}
-              className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
+              className={`min-h-[32px] sm:min-h-[34px] px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shadow-lg whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
                 drawerTab === 'UPGRADE'
                   ? 'bg-purple-400 text-stone-950 border-purple-300'
                   : 'bg-[#1B244C]/88 hover:bg-[#243063] border-white/15 text-purple-200'
@@ -4576,7 +4641,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 Upgrade ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})
               </span>
             </button>
+          </div>
 
+          <div className="pointer-events-auto flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => {
@@ -4584,19 +4651,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 if (onExitDoor) onExitDoor();
                 else onGoToDrive();
               }}
-              className="min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-['Bungee'] text-[11px] sm:text-xs flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-transform"
-              title="Walk out the front door onto your compound lawn"
+              className="min-h-[36px] px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 border border-emerald-200/70 text-stone-950 font-['Bungee'] text-[11px] flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-transform"
+              title="Walk out your front door onto your compound lawn (ride waits in the outside House Park)"
             >
-              <DoorOpen className="w-4 h-4 shrink-0" />
-              <span>Step Out Door</span>
+              <DoorOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Go Outside</span>
             </button>
 
             <button
               type="button"
               onClick={onGoToDrive}
-              className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[11px] sm:text-xs flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-transform"
+              className="min-h-[36px] px-3.5 rounded-full bg-amber-400 hover:bg-amber-300 border border-amber-200/70 text-stone-950 font-['Bungee'] text-[11px] flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-transform"
+              title="Spawn at the Motor Park / Bus Stop to start driving"
             >
-              <Car className="w-4 h-4 shrink-0" />
+              <Car className="w-3.5 h-3.5 shrink-0" />
               <span>{compactDriveLabel}</span>
             </button>
           </div>
@@ -4847,7 +4915,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             className="min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight text-sky-100/85 hover:text-white hover:bg-white/8 cursor-pointer transition-colors whitespace-nowrap min-w-0"
           >
             <Car className="w-4 h-4 shrink-0" />
-            <span className="truncate">Drive</span>
+            <span className="truncate">{compactDriveLabel.toLowerCase().includes('bus') ? 'Bus' : 'Work'}</span>
           </button>
 
           <button

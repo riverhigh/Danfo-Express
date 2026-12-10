@@ -115,6 +115,7 @@ interface LoungeModalProps {
   onDownloadDarkweb?: () => void;
   wireStatus?: WireIntroStatus;
   laptopOwned?: boolean;
+  hasDeskAndChair?: boolean;
   bankBalanceNaira?: number;
   homeTierIndex?: number;
   onAcceptWire?: () => void;
@@ -142,6 +143,7 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
   onDownloadDarkweb,
   wireStatus = 'UNMET',
   laptopOwned = false,
+  hasDeskAndChair = false,
   bankBalanceNaira = 0,
   homeTierIndex = 0,
   onAcceptWire,
@@ -352,21 +354,30 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
               <div className="space-y-2">
                 {laptopOwned ? (
                   <div className="text-[11px] font-mono text-purple-200">
-                    ✓ Laptop delivered to your apartment! Open it indoors while NEPA, Generator, or Solar power is ON.
+                    ✓ Laptop delivered to your apartment desk! Open it indoors while NEPA, Generator, or Solar power is ON.
                   </div>
                 ) : (
                   <>
                     <p className="text-[11px] text-purple-100 leading-snug">
-                      Wire slides a matte black case across the table: &ldquo;Plug this inside your apartment when NEPA, Gen, or Solar dey on. Start with EkoBrowse — install VPN or SOCKS5 before touching .onion links!&rdquo;
+                      Wire slides a matte black case across the table: &ldquo;Put am on your Desk &amp; Chair Set inside your apartment when NEPA, Gen, or Solar dey on. Start with EkoBrowse — install VPN or SOCKS5 before touching .onion links!&rdquo;
                     </p>
+                    {!hasDeskAndChair && (
+                      <div className="px-2.5 py-1.5 rounded-xl bg-amber-950/60 border border-amber-400/50 text-[11px] text-amber-200 font-semibold">
+                        🪑 Desk &amp; Chair Set required first: Buy it in your house Room Furniture shop before buying this laptop.
+                      </div>
+                    )}
                     <button
                       type="button"
-                      disabled={!onBuyLaptop || (walletNaira + bankBalanceNaira) < WIRE_NPC_INFO.laptopPriceNaira}
+                      disabled={!hasDeskAndChair || !onBuyLaptop || (walletNaira + bankBalanceNaira) < WIRE_NPC_INFO.laptopPriceNaira}
                       onClick={() => onBuyLaptop?.(bankBalanceNaira >= WIRE_NPC_INFO.laptopPriceNaira ? 'BANK' : 'WALLET')}
                       className="w-full py-2 rounded-xl bg-purple-500 hover:bg-purple-400 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] font-['Bungee'] flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Laptop className="w-3.5 h-3.5" />
-                      <span>BUY UNDERGROUND LAPTOP (₦{WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()})</span>
+                      <span>
+                        {!hasDeskAndChair
+                          ? 'BUY DESK & CHAIR SET AT HOME FIRST'
+                          : `BUY UNDERGROUND LAPTOP (₦${WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()})`}
+                      </span>
                     </button>
                   </>
                 )}

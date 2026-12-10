@@ -15,6 +15,7 @@ import {
   RoadsideShop,
   Passenger,
   PassengerArchetype,
+  LagosDestination,
   DeliveryJob,
   PlayerOutfit,
   FinanceLogEntry,
@@ -459,6 +460,7 @@ interface ThreeDrivingSimulatorProps {
   onChargeEvWithSolar?: (nextFuelPct: number) => void;
   wireStatus?: WireIntroStatus;
   laptopOwned?: boolean;
+  hasDeskAndChair?: boolean;
   onAcceptWire?: () => void;
   onDeclineWire?: () => void;
   onBuyLaptop?: (payFrom?: 'WALLET' | 'BANK') => boolean;
@@ -604,6 +606,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onChargeEvWithSolar,
   wireStatus = 'UNMET',
   laptopOwned = false,
+  hasDeskAndChair = false,
   onAcceptWire,
   onDeclineWire,
   onBuyLaptop,
@@ -850,8 +853,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         simRef.current.speed = 0;
         simRef.current.isSteppedDown = true;
         setIsSteppedDown(true);
+        lookRef.current.yaw = 0;
+        lookRef.current.pitch = -0.04;
         setCurrentDist(spawned.playerZ);
-        addFeedMessage('🚪 Stepped out onto your green compound lawn!');
+        addFeedMessage('🚪 Stepped out onto your compound pavement — ride parked outside in House Park!');
       }
     }
   }, [stepOutHouseDoorNonce, isEngineReady, addFeedMessage]);
@@ -904,6 +909,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     itemName: string;
     cargoFee: number;
   } | null>(null);
+  const [pendingPassengerOffer, setPendingPassengerOffer] = useState<{
+    id: string;
+    stopUid: string;
+    stopName: string;
+    passengerName: string;
+    archetype: PassengerArchetype;
+    archLabel: string;
+    destinationTag: LagosDestination;
+    destinationUid: string;
+    destinationStopName: string;
+    fareToCharge: number;
+    seatFare: number;
+    cargoFee: number;
+    hasBootCargo: boolean;
+    luggageItem: string;
+    isReturnTripPax: boolean;
+  } | null>(null);
+  const pendingPassengerOfferRef = useRef<typeof pendingPassengerOffer>(null);
   const waybillOfferedStopsRef = useRef<Set<string>>(new Set());
   const terminalNotifiedRef = useRef<boolean>(false);
   const cmsCathedralNoticeRef = useRef<boolean>(false);
@@ -2164,6 +2187,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       credDropBufferRef.current = 0;
       pendingBootCargoRef.current = null;
       setBootCargoPrompt(null);
+      pendingPassengerOfferRef.current = null;
+      setPendingPassengerOffer(null);
       terminalNotifiedRef.current = false;
       cmsCathedralNoticeRef.current = false;
       cmsBrtViolationCooldownRef.current = 0;
@@ -2420,6 +2445,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             simRef.current.speed = 0;
             simRef.current.isSteppedDown = true;
             setIsSteppedDown(true);
+            lookRef.current.yaw = 0;
+            lookRef.current.pitch = -0.04;
             prevZForLightsRef.current = doorSpawn.playerZ;
             setCurrentDist(doorSpawn.playerZ);
           }
@@ -3596,11 +3623,121 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     }
   }, [gameState.junctions, gameState.gasStations, addFeedMessage]);
 
+  const handleAcceptPassengerOffer = useCallback(() => {
+    const offer = pendingPassengerOfferRef.current;
+    if (!offer) return;
+    pendingPassengerOfferRef.current = null;
+    setPendingPassengerOffer(null);
+
+    const curGs = gameStateRef.current;
+    const isKekeNow = isThreeWheelerId(curGs.bus.id);
+    const curPax = curGs.bus.passengers || [];
+    const busCap = curGs.bus.capacity || 14;
+    if (curPax.length >= busCap) {
+      addFeedMessage(`🚌 BUS FULL (${busCap}/${busCap})! Drop off a passenger first.`);
+      return;
+    }
+
+    if (!isKekeNow && offer.hasBootCargo && bootStateRef.current !== 'OPEN') {
+      setBootState('OPEN');
+      bootStateRef.current = 'OPEN';
+      soundEngine.playDoorSlap();
+    }
+
+    const newlyBoarded: Passenger = {
+      id: offer.id,
+      name: offer.passengerName,
+      archetype: offer.archetype,
+      archetypeLabel: offer.archLabel,
+      destination: offer.destinationTag,
+      destinationUid: offer.destinationUid,
+      fare: offer.fareToCharge,
+      amountTendered: offer.fareToCharge,
+      changeNeeded: 0,
+      changeGiven: 0,
+      seatsTaken: 1,
+      paid: false,
+      patience: offer.archetype === 'CORPORATE' ? 80 : 100,
+      maxPatience: 100,
+      hasBigBill: false,
+      hasBootCargo: offer.hasBootCargo,
+      luggageItem: offer.hasBootCargo ? offer.luggageItem : undefined,
+      cargoFee: offer.hasBootCargo ? offer.cargoFee : 0,
+      seatedAt: curPax.length,
+      satisfaction: 'HAPPY',
+    };
+
+    const nextPax = [...curPax, newlyBoarded];
+    curGs.bus = { ...curGs.bus, passengers: nextPax };
+    curGs.junctions = curGs.junctions.map((j) => {
+      if (j.uid !== offer.stopUid) return j;
+      const nextW = Math.max(0, j.waitingPassengersCount - 1);
+      return { ...j, waitingPassengersCount: nextW, cleared: nextW === 0, stopReached: true };
+    });
+    passengersCountRef.current = nextPax.length;
+
+    const mpNowStop = useMultiplayerStore.getState();
+    if (mpNowStop.connected && mpNowStop.activeServerId) {
+      mpNowStop.claimStopPassengers(offer.stopUid, 1);
+    }
+
+    setGameState((prev) => {
+      const prevPax = prev.bus.passengers || [];
+      const pCap = prev.bus.capacity || 14;
+      if (prevPax.length >= pCap || prevPax.some((p) => p.id === newlyBoarded.id)) return prev;
+      const updatedPax = [...prevPax, newlyBoarded];
+      passengersCountRef.current = updatedPax.length;
+      return {
+        ...prev,
+        bus: { ...prev.bus, passengers: updatedPax },
+        junctions: prev.junctions.map((j) => {
+          if (j.uid !== offer.stopUid) return j;
+          const nextW = Math.max(0, j.waitingPassengersCount - 1);
+          return { ...j, waitingPassengersCount: nextW, cleared: nextW === 0, stopReached: true };
+        }),
+      };
+    });
+
+    soundEngine.playPassengerBoarding();
+    addFeedMessage(
+      offer.hasBootCargo
+        ? `🧳 [${nextPax.length}/${busCap}] ${offer.passengerName} loaded ${offer.luggageItem} → ${offer.destinationStopName} (₦${offer.fareToCharge.toLocaleString()})`
+        : `🎟️ [${nextPax.length}/${busCap}] ${offer.archLabel} ${offer.passengerName} boarded → ${offer.destinationStopName} (₦${offer.fareToCharge.toLocaleString()})`
+    );
+  }, [addFeedMessage, setGameState]);
+
+  const handleRejectPassengerOffer = useCallback(() => {
+    const offer = pendingPassengerOfferRef.current;
+    if (!offer) return;
+    pendingPassengerOfferRef.current = null;
+    setPendingPassengerOffer(null);
+
+    const curGs = gameStateRef.current;
+    curGs.junctions = curGs.junctions.map((j) => {
+      if (j.uid !== offer.stopUid) return j;
+      const nextW = Math.max(0, j.waitingPassengersCount - 1);
+      return { ...j, waitingPassengersCount: nextW, cleared: nextW === 0, stopReached: true };
+    });
+    setGameState((prev) => ({
+      ...prev,
+      junctions: prev.junctions.map((j) => {
+        if (j.uid !== offer.stopUid) return j;
+        const nextW = Math.max(0, j.waitingPassengersCount - 1);
+        return { ...j, waitingPassengersCount: nextW, cleared: nextW === 0, stopReached: true };
+      }),
+    }));
+
+    soundEngine.playDoorSlap();
+    addFeedMessage(
+      `✋ Declined ${offer.passengerName} going to ${offer.destinationStopName} (₦${offer.fareToCharge.toLocaleString()}).`
+    );
+  }, [addFeedMessage, setGameState]);
+
   // Walk Mode Virtual Analog Joystick Handlers (Uses pad center so tapping arrows OR dragging works!)
   const updateWalkJoystickFromClient = (clientX: number, clientY: number, centerX: number, centerY: number) => {
     const dx = clientX - centerX;
     const dy = clientY - centerY;
-    const maxRadius = 38;
+    const maxRadius = 30;
     const dist = Math.hypot(dx, dy);
     if (dist < 4) {
       walkJoyRef.current.x = 0;
@@ -6933,6 +7070,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           pendingBootCargoRef.current = null;
           setBootCargoPrompt(null);
         }
+        if (
+          pendingPassengerOfferRef.current &&
+          (!isAtStop ||
+            !doorReady ||
+            pendingPassengerOfferRef.current.stopUid !== nearJunc.uid ||
+            nearJunc.cleared ||
+            nearJunc.waitingPassengersCount <= 0 ||
+            !seatsFree)
+        ) {
+          pendingPassengerOfferRef.current = null;
+          setPendingPassengerOffer(null);
+        }
 
         // Faster boarding when AI Conductor is hired or when actively Shouting for passengers!
         const rawBoardingInterval = currentGameState.conductor.hasConductor ? 0.38 : 0.58;
@@ -6945,7 +7094,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           nearJunc.waitingPassengersCount > 0 &&
           seatsFree &&
           hasDownstreamStops &&
-          !waitingBootOpen;
+          !waitingBootOpen &&
+          !pendingPassengerOfferRef.current;
 
         if (canBoardNow) {
           boardingTimer += dt * (shoutAttractBoostRef.current > 0 ? 1.8 : 1.0);
@@ -7015,7 +7165,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
               const busCapacity = currentGameState.bus.capacity || 14;
               const seatsUsed = remainingPassengers.length;
-              let remainingWaiting = activeJ.waitingPassengersCount;
+              const remainingWaiting = activeJ.waitingPassengersCount;
               const goingLeftNorthNow = resolveStopPickupSideDirection(activeJ, sim.laneOffset, sim.headingYaw);
               const allStops = currentGameState.junctions || [];
               const islandBridgeStops = allStops.filter((j) => isIslandLocationStop(j));
@@ -7026,8 +7176,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 goingLeftNorthNow,
                 isKekeNow
               );
-              let blockedForBoot = false;
-              let newlyBoarded: Passenger | null = null;
 
               const blockedByIslandPass = isIslandLocationStop(activeJ) && !hasValidIslandWorkPassRef.current;
               if (blockedByIslandPass && Date.now() - islandPassWarnAtRef.current > 6000) {
@@ -7087,7 +7235,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 }
 
                 if (!isKekeNow && hasBootCargo && bootStateRef.current !== 'OPEN') {
-                  blockedForBoot = true;
                   if (!pendingBootCargoRef.current) {
                     pendingBootCargoRef.current = {
                       stopUid: activeJ.uid,
@@ -7207,105 +7354,51 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     : Math.max(600, Math.min(2500, rawSeatFare));
                   const fareToCharge = seatFare + cargoFee;
 
-                  const amountTendered = fareToCharge;
-                  const changeNeeded = 0;
-                  const needsChange = false;
                   const isReturnTripPax = targetStop.distanceMarkerMeters < activeJ.distanceMarkerMeters;
-
-                  newlyBoarded = {
+                  const offer = {
                     id: `${isReturnTripPax ? 'p-ret-' : 'p-'}${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                    name: randomName,
+                    stopUid: activeJ.uid,
+                    stopName: activeJ.name,
+                    passengerName: randomName,
                     archetype: chosenArch,
-                    archetypeLabel: archLabel,
-                    destination: targetStop.destinationTag,
+                    archLabel,
+                    destinationTag: targetStop.destinationTag,
                     destinationUid: targetStop.uid,
-                    fare: fareToCharge,
-                    amountTendered,
-                    changeNeeded,
-                    changeGiven: 0,
-                    seatsTaken: 1,
-                    paid: false,
-                    patience: chosenArch === 'CORPORATE' ? 80 : 100,
-                    maxPatience: 100,
-                    hasBigBill: needsChange,
+                    destinationStopName: targetStop.name,
+                    fareToCharge,
+                    seatFare,
+                    cargoFee,
                     hasBootCargo,
-                    luggageItem: hasBootCargo ? luggageItem : undefined,
-                    cargoFee: hasBootCargo ? cargoFee : 0,
-                    seatedAt: remainingPassengers.length,
-                    satisfaction: 'HAPPY',
+                    luggageItem,
+                    isReturnTripPax,
                   };
-
-                  remainingPassengers.push(newlyBoarded);
-                  remainingWaiting = Math.max(0, remainingWaiting - 1);
-                  if (mpNowStop.connected && mpNowStop.activeServerId) {
-                    mpNowStop.claimStopPassengers(activeJ.uid, 1);
-                  }
-
+                  pendingPassengerOfferRef.current = offer;
+                  setPendingPassengerOffer(offer);
+                  soundEngine.playCoin();
                   feedMsgs.push(
                     hasBootCargo
-                      ? `🧳 [${remainingPassengers.length}/${busCapacity}] ${newlyBoarded.name} loaded ${luggageItem} → ${targetStop.name} (₦${fareToCharge} paid at drop-off)`
-                      : `🎟️ [${remainingPassengers.length}/${busCapacity}] ${archLabel} ${newlyBoarded.name} boarded → ${targetStop.name} (₦${fareToCharge} paid at drop-off)`
+                      ? `🙋 ${randomName} (${archLabel}) going to ${targetStop.name} with ${luggageItem} · ₦${fareToCharge.toLocaleString()} — Accept or Reject?`
+                      : `🙋 ${randomName} (${archLabel}) going to ${targetStop.name} · ₦${fareToCharge.toLocaleString()} — Accept or Reject?`
                   );
-                  soundEngine.playPassengerBoarding();
                 }
               }
 
               feedMsgs.forEach((m) => addFeedMessage(m));
 
-              if (blockedForBoot) {
-                if (alightedCount > 0 || cashCollected > 0 || credEarnedNow > 0) {
-                  if (cashCollected > 0) faresCollectedRef.current += cashCollected;
-                  const nextWallet = currentGameState.walletNaira + cashCollected;
-                  const nextCred = currentGameState.streetCred + credEarnedNow;
-                  currentGameState.walletNaira = nextWallet;
-                  currentGameState.streetCred = nextCred;
-                  currentGameState.bus = { ...currentGameState.bus, passengers: remainingPassengers };
-                  passengersCountRef.current = remainingPassengers.length;
-                  onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
-                  if (cashCollected > 0) {
-                    triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Fare Settled`);
-                  }
-                  setGameState((prev) => ({
-                    ...prev,
-                    walletNaira: prev.walletNaira + cashCollected,
-                    streetCred: prev.streetCred + credEarnedNow,
-                    bus: {
-                      ...prev.bus,
-                      passengers: (prev.bus.passengers || []).filter((p) => !alightedIdsHere.has(p.id)),
-                    },
-                  }));
-                }
-              } else {
+              if (alightedCount > 0 || cashCollected > 0 || credEarnedNow > 0) {
                 if (cashCollected > 0) {
                   faresCollectedRef.current += cashCollected;
                   triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Fare Settled`);
                 }
                 const nextWallet = currentGameState.walletNaira + cashCollected;
                 const nextCred = currentGameState.streetCred + credEarnedNow;
-                if (cashCollected > 0 || alightedCount > 0 || credEarnedNow > 0) {
-                  onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
-                }
-                const nextStopCleared = remainingWaiting === 0;
                 currentGameState.walletNaira = nextWallet;
                 currentGameState.streetCred = nextCred;
                 currentGameState.bus = { ...currentGameState.bus, passengers: remainingPassengers };
-                currentGameState.junctions = currentGameState.junctions.map((j) =>
-                  j.uid === activeJ.uid
-                    ? { ...j, waitingPassengersCount: remainingWaiting, cleared: nextStopCleared, stopReached: true }
-                    : j
-                );
                 passengersCountRef.current = remainingPassengers.length;
-
-                const stopUidToUpdate = activeJ.uid;
-                const boardedCopy = newlyBoarded;
+                onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
                 setGameState((prev) => {
-                  const prevPax = (prev.bus.passengers || []).filter((p) => !alightedIdsHere.has(p.id));
-                  const pCap = prev.bus.capacity || 14;
-                  const canAddBoarded =
-                    boardedCopy &&
-                    prevPax.length < pCap &&
-                    !prevPax.some((p) => p.id === boardedCopy.id);
-                  const nextPax = canAddBoarded ? [...prevPax, boardedCopy] : prevPax;
+                  const nextPax = (prev.bus.passengers || []).filter((p) => !alightedIdsHere.has(p.id));
                   passengersCountRef.current = nextPax.length;
                   return {
                     ...prev,
@@ -7319,16 +7412,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     },
                     walletNaira: prev.walletNaira + cashCollected,
                     streetCred: prev.streetCred + credEarnedNow,
-                    junctions: prev.junctions.map((j) => {
-                      if (j.uid !== stopUidToUpdate) return j;
-                      const nextW = boardedCopy ? Math.max(0, j.waitingPassengersCount - 1) : j.waitingPassengersCount;
-                      return {
-                        ...j,
-                        waitingPassengersCount: nextW,
-                        cleared: nextW === 0,
-                        stopReached: true,
-                      };
-                    }),
                   };
                 });
               }
@@ -7341,6 +7424,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         if (pendingBootCargoRef.current) {
           pendingBootCargoRef.current = null;
           setBootCargoPrompt(null);
+        }
+        if (pendingPassengerOfferRef.current) {
+          pendingPassengerOfferRef.current = null;
+          setPendingPassengerOffer(null);
         }
         sim.isBoarding = false;
       }
@@ -9271,10 +9358,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {!isSteppedDown && !isBoutiqueOpen && (
               <div className="flex justify-center pointer-events-none">
                 <div
-                  className={`relative w-[184px] sm:w-[224px] h-[48px] sm:h-[58px] rounded-xl overflow-hidden bg-stone-950 border-2 shadow-[0_10px_24px_rgba(0,0,0,0.88)] pointer-events-auto ring-1 ring-white/10 ${
+                  className={`relative w-[148px] sm:w-[180px] h-[36px] sm:h-[44px] rounded-lg overflow-hidden bg-stone-950 border shadow-[0_8px_18px_rgba(0,0,0,0.85)] pointer-events-auto ring-1 ring-white/10 ${
                     lastmaChase
-                      ? 'border-rose-500 shadow-[0_0_18px_rgba(244,63,94,0.85)]'
-                      : 'border-stone-500/85'
+                      ? 'border-rose-500 shadow-[0_0_14px_rgba(244,63,94,0.85)]'
+                      : 'border-stone-500/80'
                   }`}
                   title="Rear-View Mirror (Live traffic & LASTMA behind)"
                 >
@@ -9285,13 +9372,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     className="w-full h-full object-cover block"
                   />
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/10 via-transparent to-black/25" />
-                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-2 py-0.5 bg-gradient-to-b from-black/80 to-transparent">
-                    <span className="inline-flex items-center gap-1 text-[7px] font-mono font-bold tracking-widest text-stone-200 uppercase">
-                      <span className={`w-1.5 h-1.5 rounded-full ${lastmaChase ? 'bg-rose-500 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-1.5 py-0.5 bg-gradient-to-b from-black/80 to-transparent">
+                    <span className="inline-flex items-center gap-1 text-[6.5px] font-mono font-bold tracking-widest text-stone-200 uppercase">
+                      <span className={`w-1 h-1 rounded-full ${lastmaChase ? 'bg-rose-500 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
                       REAR VIEW
                     </span>
                     {lastmaChase && (
-                      <span className="text-[7px] font-mono font-black text-rose-400 animate-pulse">
+                      <span className="text-[6.5px] font-mono font-black text-rose-400 animate-pulse">
                         SIREN
                       </span>
                     )}
@@ -10167,29 +10254,72 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       {/* ═══════ CONTEXTUAL ALERTS & ACTION PROMPTS (CLEAR OF RIGHT RAIL & TOP-LEFT STACK) ═══════ */}
       {!hideDrivingHud && (
         <div
-          className="absolute left-2.5 right-[110px] sm:left-1/2 sm:-translate-x-1/2 sm:right-auto z-50 pointer-events-none flex flex-col items-start sm:items-center gap-1.5 sm:w-[320px]"
+          className="absolute left-2.5 right-[98px] sm:left-1/2 sm:-translate-x-1/2 sm:right-auto z-50 pointer-events-none flex flex-col items-start sm:items-center gap-1 sm:w-[300px]"
           style={{
             top:
               showTopHUD && !isDashHidden
                 ? !isSteppedDown
-                  ? 'clamp(256px, 37dvh, 312px)'
-                  : 'clamp(216px, 32dvh, 268px)'
+                  ? 'clamp(234px, 34dvh, 286px)'
+                  : 'clamp(198px, 30dvh, 248px)'
                 : 12,
           }}
         >
           {/* LASTMA Red-Light Pursuit Countdown HUD */}
           {lastmaChase && !isSteppedDown && (
-            <div className="w-full rounded-2xl px-3 py-2.5 shadow-2xl border-2 border-rose-500 bg-rose-950/95 text-white animate-pulse flex items-center justify-between gap-2">
+            <div className="w-full rounded-xl px-2.5 py-1.5 shadow-xl border border-rose-500 bg-rose-950/95 text-white animate-pulse flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-[10px] font-mono font-black text-amber-300 uppercase tracking-wider truncate">
-                  🚨 LASTMA PURSUIT · {lastmaChase.junctionName}
+                <div className="text-[9.5px] font-mono font-black text-amber-300 uppercase tracking-wider truncate">
+                  🚨 LASTMA · {lastmaChase.junctionName}
                 </div>
-                <div className="text-[11px] font-bold truncate">
-                  Escape {lastmaChase.lastEscapeRemMeters}m any way or turn off! Bail: ₦{lastmaChase.bailAmount.toLocaleString()}
+                <div className="text-[10px] font-bold truncate">
+                  Escape {lastmaChase.lastEscapeRemMeters}m or turn off! Bail ₦{lastmaChase.bailAmount.toLocaleString()}
                 </div>
               </div>
-              <div className="px-2.5 py-1 rounded-xl bg-black/50 border border-rose-400 font-mono font-black text-sm text-amber-300 shrink-0 tabular-nums">
+              <div className="px-2 py-0.5 rounded-lg bg-black/50 border border-rose-400 font-mono font-black text-xs text-amber-300 shrink-0 tabular-nums">
                 {Math.ceil(lastmaChase.timeLeftSec)}s
+              </div>
+            </div>
+          )}
+
+          {/* Commuter Destination & Fare Offer (Accept / Reject before boarding) */}
+          {pendingPassengerOffer && !isSteppedDown && (
+            <div className="w-full pointer-events-auto rounded-xl px-2.5 py-2 shadow-2xl border border-amber-400/85 bg-stone-950/95 text-white flex flex-col gap-1.5 animate-in fade-in zoom-in-95 duration-150">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[9px] font-mono font-black text-amber-300 uppercase tracking-wider truncate">
+                    {pendingPassengerOffer.archLabel} · {pendingPassengerOffer.passengerName}
+                  </div>
+                  <div className="text-[11px] font-bold text-white leading-tight truncate">
+                    Going to: <span className="text-emerald-300">{pendingPassengerOffer.destinationStopName}</span>
+                  </div>
+                  {pendingPassengerOffer.hasBootCargo && (
+                    <div className="text-[9.5px] text-amber-200/90 truncate">
+                      🧳 {pendingPassengerOffer.luggageItem} (+₦{pendingPassengerOffer.cargoFee.toLocaleString()} cargo)
+                    </div>
+                  )}
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-xs font-mono font-black text-emerald-300 tabular-nums">
+                    ₦{pendingPassengerOffer.fareToCharge.toLocaleString()}
+                  </div>
+                  <div className="text-[8.5px] font-mono text-stone-400">at drop-off</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleRejectPassengerOffer}
+                  className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-200 text-[10px] font-bold active:scale-95 transition cursor-pointer"
+                >
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAcceptPassengerOffer}
+                  className="flex-1 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 text-[10.5px] font-black active:scale-95 transition cursor-pointer"
+                >
+                  Accept (+₦{pendingPassengerOffer.fareToCharge.toLocaleString()})
+                </button>
               </div>
             </div>
           )}
@@ -10440,25 +10570,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Parked outside Eko Drip 3D Boutique Prompt */}
           {parkedBoutique && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-emerald-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-lg shrink-0">
-                  👕
-                </div>
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-sm shrink-0">👕</span>
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-emerald-400 uppercase tracking-wide truncate">
-                    👕 {parkedBoutique.name} ({BOUTIQUE_LOCATION_METERS}m)
+                  <div className="text-[9px] font-mono font-bold text-emerald-400 uppercase truncate">
+                    {parkedBoutique.name} ({BOUTIQUE_LOCATION_METERS}m)
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
-                    Step out &amp; walk inside to try 3D outfits
+                  <div className="text-[10.5px] text-white font-semibold truncate">
+                    Step out &amp; walk inside for 3D outfits
                   </div>
                 </div>
               </div>
               <button
                 onClick={toggleStepDown}
-                className="px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer shrink-0"
+                className="px-2 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer shrink-0"
               >
-                <span>🚶 STEP OUT</span>
+                <span>🚶 Step Out</span>
               </button>
             </div>
           )}
@@ -10468,26 +10596,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const homeSlotIds = getHomeParkingSlotIds(parkedHouse.houseId as HouseTierId, apartmentUnitType);
             const usedHomeSlots = homeSlotIds.filter((sid) => Boolean(garageStoredVehicles[sid])).length;
             return (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-emerald-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-lg shrink-0">
-                  🏠
-                </div>
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-sm shrink-0">🏠</span>
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-emerald-400 uppercase tracking-wide truncate">
-                    🏠 {parkedHouse.name} ({parkedHouse.z}m)
+                  <div className="text-[9px] font-mono font-bold text-emerald-400 uppercase truncate">
+                    {parkedHouse.name} ({parkedHouse.z}m)
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
+                  <div className="text-[10.5px] text-white font-semibold truncate">
                     {parkedHouse.locationName}
-                    {homeSlotIds.length > 0 ? ` · 🅿️ ${usedHomeSlots}/${homeSlotIds.length} Free Parking` : ' · Step out or walk inside'}
+                    {homeSlotIds.length > 0 ? ` · 🅿️ ${usedHomeSlots}/${homeSlotIds.length}` : ''}
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 {homeSlotIds.length > 0 && (
                   <button
                     onClick={() => setIsHomeParkingOpen(true)}
-                    className="px-2.5 py-1.5 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                    className="px-2 py-1 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                   >
                     <span>🅿️ {usedHomeSlots}/{homeSlotIds.length}</span>
                   </button>
@@ -10495,16 +10621,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 {onGoHome && (
                   <button
                     onClick={() => onGoHome(getShiftSummary())}
-                    className="px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                    className="px-2 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                   >
-                    <span>🏠 ENTER</span>
+                    <span>🏠 Enter</span>
                   </button>
                 )}
                 <button
                   onClick={toggleStepDown}
-                  className="px-2.5 py-1.5 bg-stone-800 hover:bg-stone-700 active:scale-95 text-emerald-300 border border-emerald-400/40 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                  className="px-2 py-1 bg-stone-800 hover:bg-stone-700 active:scale-95 text-emerald-300 border border-emerald-400/40 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                 >
-                  <span>🚶 WALK</span>
+                  <span>🚶 Walk</span>
                 </button>
               </div>
             </div>
@@ -10513,57 +10639,53 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Parked outside Eko Homes & Tenancy Agency Prompt */}
           {parkedHousingAgency && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shrink-0">
-                  🏢
-                </div>
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-amber-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-sm shrink-0">🏢</span>
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-amber-400 uppercase tracking-wide truncate">
-                    🏢 {parkedHousingAgency.name} ({HOUSING_AGENCY_LOCATION.z}m)
+                  <div className="text-[9px] font-mono font-bold text-amber-400 uppercase truncate">
+                    {parkedHousingAgency.name} ({HOUSING_AGENCY_LOCATION.z}m)
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
-                    Step out &amp; walk inside to rent another house (₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()} fee)
+                  <div className="text-[10.5px] text-white font-semibold truncate">
+                    Rent house inside (₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()} fee)
                   </div>
                 </div>
               </div>
               <button
                 onClick={toggleStepDown}
-                className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer shrink-0"
+                className="px-2 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer shrink-0"
               >
-                <span>🚶 STEP OUT</span>
+                <span>🚶 Step Out</span>
               </button>
             </div>
           )}
 
           {/* Parked outside Lagos Civil Registry, License & Passport Office Prompt */}
           {parkedCivilRegistry && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-emerald-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-lg shrink-0">
-                  🪪
-                </div>
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-sm shrink-0">🪪</span>
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-emerald-400 uppercase tracking-wide truncate">
-                    🪪 {parkedCivilRegistry.name} ({CIVIL_REGISTRY_LOCATION.z}m)
+                  <div className="text-[9px] font-mono font-bold text-emerald-400 uppercase truncate">
+                    {parkedCivilRegistry.name} ({CIVIL_REGISTRY_LOCATION.z}m)
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
-                    Step out &amp; walk inside for Birth Cert, NIN, License &amp; Passport
+                  <div className="text-[10.5px] text-white font-semibold truncate">
+                    Birth Cert, NIN, License &amp; Passport
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   onClick={() => setIsCivilRegistryOpen(true)}
-                  className="px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                  className="px-2 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                 >
-                  <span>🏛️ COUNTER</span>
+                  <span>🏛️ Counter</span>
                 </button>
                 <button
                   onClick={toggleStepDown}
-                  className="px-2.5 py-1.5 bg-stone-800 hover:bg-stone-700 active:scale-95 text-emerald-300 border border-emerald-400/40 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                  className="px-2 py-1 bg-stone-800 hover:bg-stone-700 active:scale-95 text-emerald-300 border border-emerald-400/40 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                 >
-                  <span>🚶 WALK</span>
+                  <span>🚶 Walk</span>
                 </button>
               </div>
             </div>
@@ -10571,78 +10693,72 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Parked outside Apapa Wharf Port Prompt */}
           {parkedApapaPort && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-cyan-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-300 shrink-0">
-                  <Anchor className="w-4 h-4" />
-                </div>
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-cyan-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <Anchor className="w-4 h-4 text-cyan-300 shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-cyan-300 uppercase truncate">
+                  <div className="text-[9px] font-mono font-bold text-cyan-300 uppercase truncate">
                     ⚓ {parkedApapaPort.name}
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
-                    Clear imported cars, cargo containers &amp; engines
+                  <div className="text-[10.5px] text-white font-semibold truncate">
+                    Clear imported cars, cargo &amp; engines
                   </div>
                 </div>
               </div>
               <button
                 onClick={() => setIsApapaPortOpen(true)}
-                className="px-2.5 py-1.5 bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+                className="px-2 py-1 bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
               >
-                CUSTOMS DESK
+                Customs
               </button>
             </div>
           )}
 
           {/* Parked outside Ikeja Nacho Bus Stop / NAHCO Export Hub Prompt */}
           {parkedNachoExport && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
-                  <PlaneTakeoff className="w-4 h-4" />
-                </div>
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-amber-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <PlaneTakeoff className="w-4 h-4 text-amber-300 shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-amber-300 uppercase truncate">
+                  <div className="text-[9px] font-mono font-bold text-amber-300 uppercase truncate">
                     ✈️ {parkedNachoExport.name}
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
-                    Start export companies &amp; ship packages abroad
+                  <div className="text-[10.5px] text-white font-semibold truncate">
+                    Export companies &amp; air freight
                   </div>
                 </div>
               </div>
               <button
                 onClick={() => setIsNachoExportOpen(true)}
-                className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+                className="px-2 py-1 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
               >
-                EXPORT HUB
+                Export Hub
               </button>
             </div>
           )}
 
           {/* Island Beach Car Park / Shoreline Banner */}
           {parkedIslandBeach && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-sky-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shrink-0">
-                  <Waves className="w-4 h-4" />
-                </div>
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-sky-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <Waves className="w-4 h-4 text-sky-300 shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-sky-300 uppercase truncate">
+                  <div className="text-[9px] font-mono font-bold text-sky-300 uppercase truncate">
                     🏖️ {parkedIslandBeach.name}
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
+                  <div className="text-[10.5px] text-white font-semibold truncate">
                     {parkedIslandBeach.onSand
-                      ? 'Atlantic Ocean breeze & coastal boardwalk'
-                      : 'Beach Drive-In Car Park • Step out onto the sand!'}
+                      ? 'Atlantic coastal boardwalk'
+                      : 'Step out onto the beach sand'}
                   </div>
                 </div>
               </div>
               {!isSteppedDown && (
                 <button
                   onClick={toggleStepDown}
-                  className="px-2.5 py-1.5 bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+                  className="px-2 py-1 bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
                 >
-                  WALK SAND
+                  Walk Sand
                 </button>
               )}
             </div>
@@ -10654,29 +10770,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const storedId = garageStoredVehicles[parkedGarage.id] || null;
             const storedName = storedId ? (BUS_PRESETS[storedId]?.name || storedId) : null;
             return (
-              <div className="w-full pointer-events-auto bg-stone-950/95 border border-emerald-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
-                    <Car className="w-4 h-4" />
-                  </div>
+              <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <Car className="w-4 h-4 text-emerald-300 shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-[9px] font-mono font-black text-emerald-300 uppercase truncate">
+                    <div className="text-[9px] font-mono font-bold text-emerald-300 uppercase truncate">
                       🏠 {parkedGarage.name} · {isOwned ? 'OWNED' : `₦${parkedGarage.priceNaira.toLocaleString()}`}
                     </div>
-                    <div className="text-[11px] text-white font-bold truncate">
+                    <div className="text-[10.5px] text-white font-semibold truncate">
                       {isOwned
                         ? storedName
-                          ? `Stored: ${storedName} (1/1 Slot)`
-                          : 'Empty 1-Car Garage · Park & save your ride inside'
-                        : `${parkedGarage.district} · 1-Car Private Garage for Sale`}
+                          ? `Stored: ${storedName}`
+                          : 'Empty 1-Car Garage'
+                        : `${parkedGarage.district} · Private Garage`}
                     </div>
                   </div>
                 </div>
                 <button
                   onClick={() => setActiveGarageModal(parkedGarage)}
-                  className="px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+                  className="px-2 py-1 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
                 >
-                  {isOwned ? 'OPEN GARAGE' : 'BUY / VIEW'}
+                  {isOwned ? 'Garage' : 'Buy / View'}
                 </button>
               </div>
             );
@@ -10684,62 +10798,60 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Active Supplier Errand / Dead Drop Pin / Darkweb Delivery Prompt */}
           {nearbyDrivingCrimeDrop && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-purple-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-400/50 flex items-center justify-center text-base shrink-0">
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-purple-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-sm shrink-0">
                   {nearbyDrivingCrimeDrop.kind === 'ERRAND'
                     ? '📦'
                     : nearbyDrivingCrimeDrop.kind === 'SUPPLIER_DROP'
                     ? '🕶️'
                     : '📲'}
-                </div>
+                </span>
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-purple-300 uppercase truncate">
+                  <div className="text-[9px] font-mono font-bold text-purple-300 uppercase truncate">
                     {nearbyDrivingCrimeDrop.kind === 'ERRAND'
-                      ? 'SUPPLIER TRUST ERRAND'
+                      ? 'Supplier Errand'
                       : nearbyDrivingCrimeDrop.kind === 'SUPPLIER_DROP'
-                      ? 'ALHAJI MUSA DEAD DROP PIN'
-                      : 'DARKWEB BUYER AT DROP ZONE'}
+                      ? 'Alhaji Musa Drop'
+                      : 'Darkweb Drop Zone'}
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
+                  <div className="text-[10.5px] text-white font-semibold truncate">
                     {nearbyDrivingCrimeDrop.label}
                   </div>
                 </div>
               </div>
               <button
                 onClick={() => executeCrimeDropAction(nearbyDrivingCrimeDrop)}
-                className="px-2.5 py-1.5 bg-purple-400 hover:bg-purple-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+                className="px-2 py-1 bg-purple-400 hover:bg-purple-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
               >
                 {nearbyDrivingCrimeDrop.kind === 'ERRAND'
-                  ? 'COMPLETE DROP'
+                  ? 'Complete'
                   : nearbyDrivingCrimeDrop.kind === 'SUPPLIER_DROP'
-                  ? 'STASH IN BOOT'
-                  : 'DELIVER ORDER'}
+                  ? 'Stash'
+                  : 'Deliver'}
               </button>
             </div>
           )}
 
           {/* Parked outside Lagos Hotel Prompt */}
           {parkedHotelZone && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-fuchsia-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/40 flex items-center justify-center text-fuchsia-300 shrink-0">
-                  <Hotel className="w-4 h-4" />
-                </div>
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-fuchsia-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <Hotel className="w-4 h-4 text-fuchsia-300 shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-fuchsia-300 uppercase truncate">
-                    🏨 {parkedHotelZone.name} ({parkedHotelZone.floors}F{parkedHotelZone.hasRooftopPool ? ' · Roof Pool' : ''})
+                  <div className="text-[9px] font-mono font-bold text-fuchsia-300 uppercase truncate">
+                    🏨 {parkedHotelZone.name} ({parkedHotelZone.floors}F{parkedHotelZone.hasRooftopPool ? ' · Pool' : ''})
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
-                    ₦{parkedHotelZone.nightlyRateNaira.toLocaleString()}/night · Enter 2D Suites &amp; Pool
+                  <div className="text-[10.5px] text-white font-semibold truncate">
+                    ₦{parkedHotelZone.nightlyRateNaira.toLocaleString()}/night · Suites &amp; Pool
                   </div>
                 </div>
               </div>
               <button
                 onClick={() => setActiveHotel2DId(parkedHotelZone.id)}
-                className="px-2.5 py-1.5 bg-fuchsia-400 hover:bg-fuchsia-300 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl cursor-pointer shrink-0"
+                className="px-2 py-1 bg-fuchsia-400 hover:bg-fuchsia-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
               >
-                ENTER HOTEL
+                Enter Hotel
               </button>
             </div>
           )}
@@ -10750,58 +10862,50 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const isLufaso = parkedLounge.id === 'lounge-lufaso-park' || parkedLounge.name.toLowerCase().includes('lufaso');
             return (
               <div
-                className={`w-full pointer-events-auto bg-stone-950/95 border rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2 ${
-                  isMuilox ? 'border-fuchsia-400' : isLufaso ? 'border-emerald-400' : 'border-amber-400'
+                className={`w-full pointer-events-auto bg-stone-950/92 border rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2 ${
+                  isMuilox ? 'border-fuchsia-400/75' : isLufaso ? 'border-emerald-400/75' : 'border-amber-400/75'
                 }`}
               >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <div
-                    className={`w-8 h-8 rounded-xl border flex items-center justify-center text-lg shrink-0 ${
-                      isMuilox
-                        ? 'bg-fuchsia-500/20 border-fuchsia-400/40'
-                        : isLufaso
-                        ? 'bg-emerald-500/20 border-emerald-400/40'
-                        : 'bg-amber-500/20 border-amber-400/40'
-                    }`}
-                  >
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <span className="text-sm shrink-0">
                     {isMuilox ? '🪩' : isLufaso ? '🐊' : '🌴'}
-                  </div>
+                  </span>
                   <div className="min-w-0">
                     <div
-                      className={`text-[9px] font-mono font-black uppercase tracking-wide truncate ${
+                      className={`text-[9px] font-mono font-bold uppercase truncate ${
                         isMuilox ? 'text-fuchsia-300' : isLufaso ? 'text-emerald-300' : 'text-amber-400'
                       }`}
                     >
-                      {isMuilox ? '🪩' : isLufaso ? '🐊🌿' : '🌴'} {parkedLounge.name} ({isMuilox ? 'Lekki Toll Gate · Island' : isLufaso ? 'Sangotedo · 10,450m' : `${LOUNGE_LOCATION_METERS}m`})
+                      {parkedLounge.name} ({isMuilox ? 'Lekki Island' : isLufaso ? 'Sangotedo' : `${LOUNGE_LOCATION_METERS}m`})
                     </div>
-                    <div className="text-[11px] text-white font-bold truncate">
+                    <div className="text-[10.5px] text-white font-semibold truncate">
                       {isMuilox
-                        ? 'VIP Nightclub, Bottles & Afrobeats Lounge'
+                        ? 'VIP Nightclub & Lounge'
                         : isLufaso
-                        ? 'Crocodiles, Monkeys, Horses & Lakefront Gazebos'
-                        : 'Cold Palm Wine, Beer & Chill Lounge'}
+                        ? 'Lufaso Nature Park & Gazebos'
+                        : 'Palm Wine & Chill Lounge'}
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     onClick={() => {
                       setActiveLoungeName(parkedLounge.name);
                       setIsLoungeOpen(true);
                     }}
-                    className={`px-2.5 py-1.5 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer ${
+                    className={`px-2 py-1 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer ${
                       isMuilox ? 'bg-fuchsia-400 hover:bg-fuchsia-300' : isLufaso ? 'bg-emerald-400 hover:bg-emerald-300' : 'bg-amber-400 hover:bg-amber-300'
                     }`}
                   >
-                    <span>{isMuilox ? '🪩 ENTER' : isLufaso ? '🌿 HANGOUT' : '🍺 CHILL'}</span>
+                    <span>{isMuilox ? '🪩 Enter' : isLufaso ? '🌿 Hangout' : '🍺 Chill'}</span>
                   </button>
                   <button
                     onClick={toggleStepDown}
-                    className={`px-2.5 py-1.5 bg-stone-800 hover:bg-stone-700 active:scale-95 border font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer ${
+                    className={`px-2 py-1 bg-stone-800 hover:bg-stone-700 active:scale-95 border font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer ${
                       isMuilox ? 'text-fuchsia-300 border-fuchsia-400/40' : isLufaso ? 'text-emerald-300 border-emerald-400/40' : 'text-amber-300 border-amber-400/40'
                     }`}
                   >
-                    <span>🚶 WALK</span>
+                    <span>🚶 Walk</span>
                   </button>
                 </div>
               </div>
@@ -10810,30 +10914,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Pulled up beside Roadside Mobile Toilet Prompt */}
           {parkedMobileToilet && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-sky-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-lg shrink-0">
-                  🚽
-                </div>
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-sky-400/75 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-sm shrink-0">🚽</span>
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-sky-400 uppercase tracking-wide truncate">
-                    🚽 {parkedMobileToilet.name}
+                  <div className="text-[9px] font-mono font-bold text-sky-400 uppercase truncate">
+                    {parkedMobileToilet.name}
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
-                    Bladder {Math.round(gameState.needs?.bladder ?? 100)}% · Clean WC &amp; Sink (₦{parkedMobileToilet.feeNaira})
+                  <div className="text-[10.5px] text-white font-semibold truncate">
+                    Bladder {Math.round(gameState.needs?.bladder ?? 100)}% · ₦{parkedMobileToilet.feeNaira}
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   onClick={() => handleUseMobileToilet(parkedMobileToilet)}
-                  className="px-2.5 py-1.5 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                  className="px-2 py-1 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                 >
-                  <span>🚽 USE WC</span>
+                  <span>Use WC</span>
                 </button>
                 <button
                   onClick={toggleStepDown}
-                  className="px-2 py-1.5 bg-stone-800 hover:bg-stone-700 active:scale-95 text-sky-300 border border-sky-400/40 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg transition cursor-pointer"
+                  className="px-2 py-1 bg-stone-800 hover:bg-stone-700 active:scale-95 text-sky-300 border border-sky-400/40 font-black text-[10px] rounded-lg transition cursor-pointer"
                 >
                   <span>🚶</span>
                 </button>
@@ -10843,33 +10945,33 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Parked in Service Bay / Dealership Prompt */}
           {parkedBay && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-3">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shrink-0">
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-amber-400/75 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-sm shrink-0">
                   {parkedBay.type === 'GAS' ? (isElectricRide ? '⚡' : '⛽') : parkedBay.type === 'DEALERSHIP' ? '🚘' : '🔧'}
-                </div>
+                </span>
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-amber-400 uppercase tracking-wide truncate">
-                    🅿️ PARKED • {parkedBay.name}
+                  <div className="text-[9px] font-mono font-bold text-amber-400 uppercase truncate">
+                    🅿️ {parkedBay.name}
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
+                  <div className="text-[10.5px] text-white font-semibold truncate">
                     {parkedBay.type === 'GAS'
                       ? isElectricRide
-                        ? 'Charge EV via Solar Bay or Step Out'
-                        : 'Ask Fuel Attendant or Step Out'
+                        ? 'EV Solar Bay or Step Out'
+                        : 'Fuel Attendant or Step Out'
                       : parkedBay.type === 'DEALERSHIP'
-                      ? 'Browse showrooms, buy Tesla/EVs, or swap vehicle'
-                      : `Step out to talk to ${parkedBay.mechanicName || 'the Mechanic'} at the kiosk`}
+                      ? 'Showroom & vehicle swap'
+                      : `Step out for ${parkedBay.mechanicName || 'Mechanic'}`}
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 {parkedBay.type === 'GAS' && (
                   <button
                     onClick={() => setIsGasModalOpen(true)}
-                    className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                    className="px-2 py-1 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                   >
-                    <span>{isElectricRide ? '⚡ CHARGE EV' : '⛽ REFUEL'}</span>
+                    <span>{isElectricRide ? '⚡ Charge' : '⛽ Refuel'}</span>
                   </button>
                 )}
                 {parkedBay.type === 'DEALERSHIP' && (
@@ -10878,16 +10980,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       syncLivePositionToGameStateBeforeDealer();
                       onOpenDealership?.(parkedBay.id);
                     }}
-                    className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                    className="px-2 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                   >
-                    <span>🚘 SHOWROOM</span>
+                    <span>Showroom</span>
                   </button>
                 )}
                 <button
                   onClick={toggleStepDown}
-                  className="px-2.5 py-1.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg flex items-center gap-1 transition cursor-pointer"
+                  className="px-2 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                 >
-                  <span>🚶 STEP OUT</span>
+                  <span>🚶 Step Out</span>
                 </button>
               </div>
             </div>
@@ -10895,37 +10997,35 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Portable EV Solar Gen Quick-Charge Banner when pulled over in an EV */}
           {!isSteppedDown && isElectricRide && hudSpeed < 5 && hudFuel < 85 && (!parkedBay || parkedBay.type !== 'GAS') && (
-            <div className="w-full pointer-events-auto bg-emerald-950/95 border border-emerald-400 rounded-2xl p-2.5 shadow-2xl flex items-center justify-between gap-2 animate-in fade-in">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-lg shrink-0">
-                  ☀️
-                </div>
+            <div className="w-full pointer-events-auto bg-emerald-950/92 border border-emerald-400/75 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2 animate-in fade-in">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-sm shrink-0">☀️</span>
                 <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-black text-emerald-300 uppercase tracking-wide truncate">
-                    🔋 EV BATTERY AT {hudFuel}% · {(solarPackageId || hasPortableSolarGen) ? 'SOLAR GEN READY' : 'PORTABLE SOLAR GEN'}
+                  <div className="text-[9px] font-mono font-bold text-emerald-300 uppercase truncate">
+                    🔋 EV {hudFuel}% · {(solarPackageId || hasPortableSolarGen) ? 'Solar Ready' : 'Portable Solar'}
                   </div>
-                  <div className="text-[11px] text-white font-bold truncate">
+                  <div className="text-[10.5px] text-white font-semibold truncate">
                     {solarPackageId
-                      ? 'Home SolarFirst Inverter Link · Free Charge'
+                      ? 'Home Solar Link · Free'
                       : hasPortableSolarGen
-                      ? 'Deploy Portable Solar Gen Panel (Free Charge)'
-                      : `Buy Portable EV Solar Gen (₦${PORTABLE_SOLAR_GEN_PRICE.toLocaleString()}) or Fast Boost`}
+                      ? 'Portable Solar Gen · Free'
+                      : `Solar Gen (₦${PORTABLE_SOLAR_GEN_PRICE.toLocaleString()}) or Boost`}
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   onClick={() => handleChargeEvWithSolarGen(solarPackageId || hasPortableSolarGen ? 'SOLAR_GEN' : 'BUY_AND_CHARGE')}
-                  className="px-2.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-xl shadow-lg transition cursor-pointer"
+                  className="px-2 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg transition cursor-pointer"
                 >
                   {solarPackageId || hasPortableSolarGen
-                    ? '☀️ SOLAR CHARGE'
-                    : `☀️ BUY GEN ₦${(PORTABLE_SOLAR_GEN_PRICE / 1000).toFixed(0)}K`}
+                    ? '☀️ Charge'
+                    : `☀️ Buy ₦${(PORTABLE_SOLAR_GEN_PRICE / 1000).toFixed(0)}K`}
                 </button>
                 {!solarPackageId && !hasPortableSolarGen && (
                   <button
                     onClick={() => handleChargeEvWithSolarGen('GRID_BOOST')}
-                    className="px-2 py-1.5 bg-stone-800 hover:bg-stone-700 text-amber-300 border border-amber-400/40 font-black text-[10px] font-mono rounded-xl shadow transition cursor-pointer"
+                    className="px-2 py-1 bg-stone-800 hover:bg-stone-700 text-amber-300 border border-amber-400/40 font-black text-[9.5px] font-mono rounded-lg transition cursor-pointer"
                   >
                     +28% ₦1.5k
                   </button>
@@ -10936,15 +11036,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Joint Police & LASTMA Compound Drive-in Prompt */}
           {activePoliceCompound && !isSteppedDown && (
-            <div className="w-full bg-stone-950/95 border border-rose-500 rounded-2xl px-3 py-2 shadow-2xl flex items-center justify-between gap-2 pointer-events-auto animate-in fade-in">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-lg">🚔</span>
+            <div className="w-full bg-stone-950/92 border border-rose-500/80 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2 pointer-events-auto animate-in fade-in">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-sm">🚔</span>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[9.5px] font-mono font-black text-rose-400 truncate">
-                    ZONE 2 POLICE & LASTMA COMPOUND
+                  <div className="text-[9px] font-mono font-bold text-rose-400 truncate">
+                    ZONE 2 POLICE &amp; LASTMA
                   </div>
-                  <div className="text-[8px] text-stone-300 font-mono truncate">
-                    Inside Joint Command Yard · Impound Bay & Charge Office
+                  <div className="text-[9.5px] text-stone-300 truncate">
+                    Impound Bay &amp; Charge Office
                   </div>
                 </div>
               </div>
@@ -10960,9 +11060,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   setIsBrakePressed(false);
                   setIsPoliceModalOpen(true);
                 }}
-                className="px-2.5 py-1 bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-mono font-black text-[9px] rounded-xl shadow active:scale-95 shrink-0 cursor-pointer"
+                className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white font-bold text-[10px] rounded-lg active:scale-95 shrink-0 cursor-pointer"
               >
-                ENTER OFFICE
+                Enter Office
               </button>
             </div>
           )}
@@ -11209,7 +11309,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
-      {/* 🛺🚐 DEDICATED AI KEKE / DANFO / BRT HAIL BUTTON (ALWAYS VISIBLE EVEN NEAR SHOPS/NPCS) */}
+      {/* 🛺🚐 DEDICATED AI KEKE / DANFO / BRT HAIL BUTTON */}
       {!hideDrivingHud &&
         !isBoutiqueOpen &&
         !activeEyeGym &&
@@ -11221,7 +11321,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         walkInteractTarget?.type !== 'AI_TRANSIT' && (
           <div
             className={`fixed left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 ${
-              walkInteractTarget ? 'bottom-[198px]' : 'bottom-[138px]'
+              walkInteractTarget ? 'bottom-[154px]' : 'bottom-[112px]'
             }`}
           >
             <button
@@ -11233,23 +11333,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 setAiTransitStopSearch('');
                 setActiveAiTransitBoard(nearbyAiTransitPrompt);
               }}
-              className="px-5 py-2.5 bg-gradient-to-r from-amber-400 via-yellow-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.75)] border-2 border-white flex items-center gap-2.5 cursor-pointer whitespace-nowrap"
+              className="px-3.5 py-1.5 bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>
                 {nearbyAiTransitPrompt.vehicleType === 'KEKE'
-                  ? '🛺 HAIL & BOARD AI KEKE'
+                  ? '🛺 Hail AI Keke'
                   : nearbyAiTransitPrompt.vehicleType === 'BRT'
-                  ? '🚌 HAIL & BOARD AI BRT'
-                  : '🚐 HAIL & BOARD AI DANFO'}
+                  ? '🚌 Hail AI BRT'
+                  : '🚐 Hail AI Danfo'}
               </span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[H]</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">H</span>
             </button>
           </div>
         )}
 
-      {/* 💬 ON-FOOT SERVICE INTERACTION PROMPT */}
+      {/* 💬 COMPACT ON-FOOT SERVICE INTERACTION PROMPT */}
       {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && isSteppedDown && walkInteractTarget && (
-        <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-2 w-[90vw] max-w-sm">
+        <div className="absolute bottom-[112px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-1.5 max-w-[82vw]">
           {walkInteractTarget.type === 'BOUTIQUE' && (
             <button
               onClick={() => {
@@ -11257,11 +11357,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 walkCameraModeRef.current = 'THIRD_PERSON';
                 setIsBoutiqueOpen(true);
               }}
-              className="px-6 py-3 bg-gradient-to-r from-emerald-500 via-teal-500 to-amber-400 hover:from-emerald-400 hover:to-amber-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(16,185,129,0.7)] border-2 border-white flex items-center gap-2.5 tracking-wide cursor-pointer"
+              className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-500 to-amber-400 hover:from-emerald-400 hover:to-amber-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <Shirt className="w-4 h-4 shrink-0" />
-              <span>TRY OUTFITS &amp; SHOP 3D WARDROBE</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <Shirt className="w-3.5 h-3.5 shrink-0" />
+              <span>3D Wardrobe</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'LOUNGE' && (() => {
@@ -11273,70 +11373,70 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   setActiveLoungeName(walkInteractTarget.name || "Oba's Palm Wine & Chill Lounge");
                   setIsLoungeOpen(true);
                 }}
-                className={`px-6 py-3 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl border-2 flex items-center gap-2.5 tracking-wide cursor-pointer ${
+                className={`px-3.5 py-1.5 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl border border-white/80 shadow-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   isMuilox
-                    ? 'bg-gradient-to-r from-fuchsia-500 via-purple-400 to-amber-400 hover:from-fuchsia-400 hover:to-amber-300 shadow-[0_8px_30px_rgba(217,70,239,0.75)] border-fuchsia-100'
+                    ? 'bg-gradient-to-r from-fuchsia-400 to-amber-400'
                     : isLufaso
-                    ? 'bg-gradient-to-r from-emerald-500 via-green-400 to-lime-400 hover:from-emerald-400 hover:to-lime-300 shadow-[0_8px_30px_rgba(16,185,129,0.75)] border-emerald-100'
-                    : 'bg-gradient-to-r from-amber-500 via-orange-500 to-amber-400 hover:from-amber-400 hover:to-yellow-300 shadow-[0_8px_30px_rgba(245,158,11,0.7)] border-amber-100'
+                    ? 'bg-gradient-to-r from-emerald-400 to-lime-400'
+                    : 'bg-gradient-to-r from-amber-400 to-orange-400'
                 }`}
               >
                 <span>
                   {isMuilox
-                    ? '🪩 ENTER CLUB MUILOX VIP'
+                    ? '🪩 Club Muilox VIP'
                     : isLufaso
-                    ? '🐊🌿 LUFASO PARK HANGOUT & REFRESHMENTS'
-                    : '🌴 HANG OUT · PALM WINE & BEER LOUNGE'}
+                    ? '🐊 Lufaso Park'
+                    : '🌴 Palm Wine Lounge'}
                 </span>
-                <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+                <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
               </button>
             );
           })()}
           {walkInteractTarget.type === 'MOBILE_TOILET' && (
             <button
               onClick={() => handleUseMobileToilet(walkInteractTarget.data)}
-              className="px-6 py-3 bg-gradient-to-r from-sky-500 via-cyan-500 to-sky-400 hover:from-sky-400 hover:to-cyan-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(14,165,233,0.7)] border-2 border-white flex items-center gap-2.5 tracking-wide cursor-pointer"
+              className="px-3.5 py-1.5 bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>
-                🚽 USE MOBILE TOILET ({gameState.walletNaira >= (walkInteractTarget.data?.feeNaira ?? 100) ? `₦${walkInteractTarget.data?.feeNaira ?? 100}` : 'FREE'})
+                🚽 Mobile Toilet ({gameState.walletNaira >= (walkInteractTarget.data?.feeNaira ?? 100) ? `₦${walkInteractTarget.data?.feeNaira ?? 100}` : 'Free'})
               </span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'BANK' && (
             <button
               onClick={() => onOpenPosOrBank?.('BANK_HALL', true)}
-              className="px-6 py-3 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 active:scale-95 text-white font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(37,99,235,0.7)] border-2 border-amber-300 flex items-center gap-2.5 animate-bounce tracking-wide"
+              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-black text-[11px] rounded-xl shadow-lg border border-amber-300/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🏛️ ENTER BANKING COUNTER QUEUE (TICKET B-044)</span>
-              <span className="px-2 py-0.5 rounded bg-black/40 text-[10px] font-mono text-amber-300">[E]</span>
+              <span>🏛️ Banking Counter</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/35 text-[9px] font-mono text-amber-300">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'POS_LADY' && (
             <button
               onClick={() => onOpenPosOrBank?.('POS_KIOSK', false)}
-              className="px-6 py-3 bg-gradient-to-r from-emerald-500 via-teal-600 to-emerald-600 hover:from-emerald-400 hover:to-teal-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(16,185,129,0.7)] border-2 border-emerald-300 flex items-center gap-2.5 animate-bounce tracking-wide"
+              className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>💳 TALK TO {walkInteractTarget.name.toUpperCase()} (POS CASH OUT ₦)</span>
-              <span className="px-2 py-0.5 rounded bg-black/40 text-[10px] font-mono text-white">[E]</span>
+              <span>💳 POS · {walkInteractTarget.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'GAS' && (
             <button
               onClick={() => setIsGasModalOpen(true)}
-              className="px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.5)] border-2 border-emerald-300 flex items-center gap-2 animate-bounce"
+              className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>⛽ TALK TO FUEL ATTENDANT ({walkInteractTarget.name})</span>
-              <span className="px-1.5 py-0.5 rounded bg-black/30 text-[9px] font-mono text-white">[E]</span>
+              <span>⛽ {walkInteractTarget.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'MECHANIC' && (
             <button
               onClick={() => setIsMechanicModalOpen(true)}
-              className="px-5 py-2.5 bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(14,165,233,0.5)] border-2 border-sky-300 flex items-center gap-2 animate-bounce"
+              className="px-3.5 py-1.5 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-sky-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🔧 TALK TO {(walkInteractTarget.data?.mechanicName || 'MECHANIC').toUpperCase()} (KIOSK)</span>
-              <span className="px-1.5 py-0.5 rounded bg-black/30 text-[9px] font-mono text-white">[E]</span>
+              <span>🔧 {walkInteractTarget.data?.mechanicName || 'Mechanic'}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'MARKET_VENDOR' && (
@@ -11352,7 +11452,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   }
                 );
               }}
-              className="px-6 py-3 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-400 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(245,158,11,0.7)] border-2 border-amber-200 flex items-center gap-2.5 animate-bounce tracking-wide cursor-pointer"
+              className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-amber-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>
                 {walkInteractTarget.data?.kind === 'SUYA'
@@ -11362,9 +11462,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   : walkInteractTarget.data?.kind === 'SPARES'
                   ? '🔧'
                   : '🛍️'}{' '}
-                BUY FROM {walkInteractTarget.name.toUpperCase()}
+                {walkInteractTarget.name}
               </span>
-              <span className="px-2 py-0.5 rounded bg-black/40 text-[10px] font-mono text-white">[E]</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'POLICE_LASTMA' && (
@@ -11380,23 +11480,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 setIsBrakePressed(false);
                 setIsPoliceModalOpen(true);
               }}
-              className="px-6 py-3 bg-gradient-to-r from-rose-700 via-stone-900 to-blue-800 hover:from-rose-600 hover:to-blue-700 active:scale-95 text-white font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(225,29,72,0.7)] border-2 border-amber-300 flex items-center gap-2.5 animate-bounce tracking-wide cursor-pointer"
+              className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-600 active:scale-95 text-white font-black text-[11px] rounded-xl shadow-lg border border-amber-300/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🚨 ENTER POLICE &amp; LASTMA DESK (OFFICER ADEBAYO &amp; MARSHAL BALOGUN)</span>
-              <span className="px-2 py-0.5 rounded bg-black/40 text-[10px] font-mono text-amber-300">[E]</span>
+              <span>🚨 Police &amp; LASTMA Desk</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/35 text-[9px] font-mono text-amber-300">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'EV_SOLAR_CHARGE' && (
             <button
               onClick={() => handleChargeEvWithSolarGen(solarPackageId || hasPortableSolarGen ? 'SOLAR_GEN' : 'BUY_AND_CHARGE')}
-              className="px-6 py-3 bg-gradient-to-r from-emerald-400 via-teal-400 to-lime-400 hover:from-emerald-300 hover:to-lime-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(16,185,129,0.75)] border-2 border-white flex items-center gap-2.5 tracking-wide cursor-pointer"
+              className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>
                 {solarPackageId || hasPortableSolarGen
-                  ? '☀️ SOLAR GEN CHARGE EV BATTERY (FREE)'
-                  : `☀️ BUY SOLAR GEN (₦${PORTABLE_SOLAR_GEN_PRICE.toLocaleString()}) & CHARGE`}
+                  ? '☀️ Solar Charge EV (Free)'
+                  : `☀️ Buy Solar Gen (₦${(PORTABLE_SOLAR_GEN_PRICE / 1000).toFixed(0)}k)`}
               </span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'FUEL_CAP' && (() => {
@@ -11404,23 +11504,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const canPour = capStatus === 'READY';
             const label =
               capStatus === 'FULL'
-                ? '⛽ FUEL CAP — TANK ALREADY FULL (100%)'
+                ? '⛽ Tank Full (100%)'
                 : capStatus === 'EMPTY_CAN'
-                ? '⛽ FUEL CAP — FILL JERRYCAN AT PUMP FIRST'
+                ? '⛽ Fill Jerrycan at Pump'
                 : capStatus === 'NO_CAN'
-                ? '🛢️ FUEL CAP — BUY JERRYCAN AT FUEL MART'
-                : '🛢️ POUR JERRYCAN FUEL INTO FUEL CAP';
+                ? '🛢️ Need Jerrycan (Fuel Mart)'
+                : '🛢️ Pour Jerrycan Fuel';
             return (
               <button
                 onClick={() => handleStartPourJerrycan()}
-                className={`px-6 py-3 active:scale-95 font-black text-xs font-['Bungee'] rounded-2xl border-2 flex items-center gap-2.5 tracking-wide cursor-pointer ${
+                className={`px-3.5 py-1.5 active:scale-95 font-black text-[11px] rounded-xl border shadow-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   canPour
-                    ? 'bg-gradient-to-r from-amber-400 via-yellow-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-stone-950 shadow-[0_8px_30px_rgba(250,204,21,0.7)] border-white'
-                    : 'bg-stone-900/95 hover:bg-stone-800 text-amber-200 shadow-[0_8px_24px_rgba(0,0,0,0.65)] border-amber-400/70'
+                    ? 'bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-stone-950 border-white/80'
+                    : 'bg-stone-900/95 hover:bg-stone-800 text-amber-200 border-amber-400/70'
                 }`}
               >
                 <span>{label}</span>
-                <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+                <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
               </button>
             );
           })()}
@@ -11437,58 +11537,58 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     setIsGasModalOpen(true);
                   }
                 }}
-                className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.6)] border-2 border-emerald-200 flex items-center gap-2.5 cursor-pointer"
+                className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
-                <span>⛽ FILL JERRYCAN AT PUMP (₦{livePumpPrice.toLocaleString()}/L)</span>
-                <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+                <span>⛽ Fill Jerrycan (₦{livePumpPrice.toLocaleString()}/L)</span>
+                <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
               </button>
             );
           })()}
           {walkInteractTarget.type === 'BLACK_MARKET_FUEL' && (
             <button
               onClick={() => setActiveBlackMarketVendor(walkInteractTarget.data)}
-              className="px-6 py-3 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-400 hover:to-amber-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(249,115,22,0.6)] border-2 border-amber-200 flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-orange-400 hover:bg-orange-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-amber-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🛢️ BUY BLACK-MARKET PETROL KEG</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>🛢️ Black-Market Fuel</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'HOUSING_AGENCY' && (
             <button
               onClick={() => setIsHousingAgencyOpen(true)}
-              className="px-6 py-3 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(250,204,21,0.6)] border-2 border-amber-200 flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-amber-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🏢 TALK TO EKO HOUSING AGENT (₦{HOUSING_AGENCY_FEE_NAIRA.toLocaleString()})</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>🏢 Housing Agent (₦{(HOUSING_AGENCY_FEE_NAIRA / 1000).toFixed(0)}k)</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'CIVIL_REGISTRY' && (
             <button
               onClick={() => setIsCivilRegistryOpen(true)}
-              className="px-6 py-3 bg-gradient-to-r from-emerald-400 to-green-500 hover:from-emerald-300 hover:to-green-400 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.6)] border-2 border-emerald-200 flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🪪 CIVIL REGISTRY: BIRTH CERT / NIN / LICENSE / PASSPORT</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>🪪 Civil Registry Counter</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'ROADSIDE_SHOP' && (
             <button
               onClick={() => setSelectedShopModal(walkInteractTarget.data)}
-              className={`px-6 py-3 active:scale-95 font-black text-xs font-['Bungee'] rounded-2xl shadow-2xl border-2 flex items-center gap-2.5 tracking-wide cursor-pointer ${
+              className={`px-3.5 py-1.5 active:scale-95 font-black text-[11px] rounded-xl shadow-lg border flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 walkInteractTarget.data?.brand === 'BOKUAA'
-                  ? 'bg-gradient-to-r from-yellow-400 via-amber-400 to-blue-600 text-stone-950 border-yellow-200'
+                  ? 'bg-yellow-400 text-stone-950 border-yellow-200'
                   : walkInteractTarget.data?.brand === 'YOKOYA' || walkInteractTarget.data?.category === 'BUKKA'
-                  ? 'bg-gradient-to-r from-orange-500 via-amber-400 to-emerald-600 text-stone-950 border-orange-100'
-                  : 'bg-gradient-to-r from-amber-500 to-orange-500 text-stone-950 border-amber-200'
+                  ? 'bg-orange-400 text-stone-950 border-orange-200'
+                  : 'bg-amber-400 text-stone-950 border-amber-200'
               }`}
             >
-              <Store className="w-4 h-4 shrink-0" />
-              <span>
+              <Store className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate max-w-[160px]">
                 {walkInteractTarget.data?.brand === 'YOKOYA' || walkInteractTarget.data?.category === 'BUKKA'
-                  ? `🍲 EAT SWALLOW AT ${walkInteractTarget.name.toUpperCase()}`
-                  : `SHOP AT ${walkInteractTarget.name.toUpperCase()}`}
+                  ? `🍲 ${walkInteractTarget.name}`
+                  : walkInteractTarget.name}
               </span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'HOUSE_GEN' && (() => {
@@ -11498,38 +11598,37 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const genHealth = Math.round(gameState.generatorHealth ?? gameState.house?.generatorHealth ?? 100);
             const hasFilledCan = (gameState.jerrycans || []).some((j) => j.filledLiters > 0.1);
             return (
-              <div className="bg-stone-950/95 border-2 border-amber-400/70 rounded-2xl p-3 shadow-[0_12px_32px_rgba(0,0,0,0.75)] flex flex-col gap-2 min-w-[270px] max-w-xs">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-['Bungee'] text-amber-300 flex items-center gap-1.5">
-                    <Fuel className="w-3.5 h-3.5 shrink-0" />
-                    <span>OUTSIDE GENERATOR</span>
+              <div className="bg-stone-950/92 border border-amber-400/70 rounded-xl p-2 shadow-xl flex flex-col gap-1.5 min-w-[215px]">
+                <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                  <span className="font-black text-amber-300 flex items-center gap-1">
+                    <Fuel className="w-3 h-3 shrink-0" />
+                    <span>Generator</span>
                   </span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${genOn ? 'bg-emerald-500/25 text-emerald-300' : 'bg-rose-500/25 text-rose-300'}`}>
+                  <span className="font-mono text-[9.5px] text-stone-300">
+                    {genFuel.toFixed(1)}/{genCap}L · {genHealth}%
+                  </span>
+                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${genOn ? 'bg-emerald-500/25 text-emerald-300' : 'bg-rose-500/25 text-rose-300'}`}>
                     {genOn ? 'ON' : 'OFF'}
                   </span>
                 </div>
-                <div className="text-[10.5px] font-mono text-stone-300 flex items-center justify-between">
-                  <span>Fuel: {genFuel.toFixed(1)}/{genCap}L</span>
-                  <span>Health: {genHealth}%</span>
-                </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => onToggleHomeGenerator?.()}
-                    className={`flex-1 px-3 py-2 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 ${
+                    className={`flex-1 px-2.5 py-1 rounded-lg font-black text-[10.5px] flex items-center justify-center gap-1 cursor-pointer active:scale-95 ${
                       genOn
                         ? 'bg-rose-500 hover:bg-rose-400 text-white'
                         : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
                     }`}
                   >
-                    <span>{genOn ? '🔌 TURN OFF' : '🔌 START GEN'}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono">[E]</span>
+                    <span>{genOn ? '🔌 Turn Off' : '🔌 Start'}</span>
+                    <span className="px-1 py-0.5 rounded bg-black/25 text-[8.5px] font-mono">E</span>
                   </button>
                   {hasFilledCan && genFuel < genCap - 0.1 && onRefuelGeneratorWithJerrycan && (
                     <button
                       type="button"
                       onClick={() => onRefuelGeneratorWithJerrycan()}
-                      className="px-2.5 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[11px] cursor-pointer active:scale-95"
+                      className="px-2 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[10px] cursor-pointer active:scale-95"
                       title="Pour Petrol Jerrycan into Generator"
                     >
                       🛢️ Fill
@@ -11539,7 +11638,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <button
                       type="button"
                       onClick={() => onServiceGenerator('WALLET')}
-                      className="px-2.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] cursor-pointer active:scale-95"
+                      className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] cursor-pointer active:scale-95"
                       title="Service Generator (₦12,000)"
                     >
                       🔧 Fix
@@ -11552,19 +11651,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           {walkInteractTarget.type === 'HOUSE' && onGoHome && (
             <button
               onClick={() => onGoHome(getShiftSummary())}
-              className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.6)] border-2 border-emerald-200 flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🏠 WALK INTO {walkInteractTarget.name.toUpperCase()}</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>🏠 Enter {walkInteractTarget.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'SPAWNED_DANFO' && (
             <button
               onClick={() => onBoardSpawnedDanfo?.()}
-              className="px-6 py-3 bg-gradient-to-r from-amber-400 via-yellow-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.75)] border-2 border-white flex items-center gap-2.5 animate-bounce cursor-pointer"
+              className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🚐 BOARD YOUR NEW RUSTIC DANFO!</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>🚐 Board New Danfo</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'NAMED_NPC' && walkInteractTarget.data && (
@@ -11573,12 +11672,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 onEncounterNpc?.(walkInteractTarget.data.id);
                 setActiveNamedNpc(walkInteractTarget.data);
               }}
-              className="px-6 py-3 bg-gradient-to-r from-emerald-500 via-teal-500 to-amber-400 hover:from-emerald-400 hover:to-amber-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(16,185,129,0.7)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-400 to-amber-300 hover:from-emerald-300 hover:to-amber-200 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>
-                {walkInteractTarget.data.avatar} TALK TO {walkInteractTarget.data.name.toUpperCase()}
+                {walkInteractTarget.data.avatar} Talk · {walkInteractTarget.data.name}
               </span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'DEALERSHIP' && (
@@ -11587,61 +11686,61 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 syncLivePositionToGameStateBeforeDealer();
                 onOpenDealership?.(walkInteractTarget.data?.id);
               }}
-              className="px-6 py-3 bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300 hover:from-amber-400 hover:to-yellow-200 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(245,158,11,0.7)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🚘 ENTER {walkInteractTarget.name.toUpperCase()}</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>🚘 {walkInteractTarget.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'APAPA_PORT' && (
             <button
               onClick={() => setIsApapaPortOpen(true)}
-              className="px-6 py-3 bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(34,211,238,0.6)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-cyan-400 hover:bg-cyan-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>⚓ OPEN {walkInteractTarget.name.toUpperCase()}</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>⚓ {walkInteractTarget.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'NACHO_EXPORT' && (
             <button
               onClick={() => setIsNachoExportOpen(true)}
-              className="px-6 py-3 bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.6)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>✈️ OPEN NAHCO EXPORT HUB</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>✈️ NAHCO Export Hub</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'HOTEL' && (
             <button
               onClick={() => setActiveHotel2DId(walkInteractTarget.data?.id || 'hotel-vi-lagoon')}
-              className="px-6 py-3 bg-gradient-to-r from-fuchsia-400 to-purple-400 hover:from-fuchsia-300 hover:to-purple-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(217,70,239,0.6)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-fuchsia-400 hover:bg-fuchsia-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🏨 CHECK IN: {walkInteractTarget.name.toUpperCase()}</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>🏨 Check In · {walkInteractTarget.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'GARAGE' && (
             <button
               onClick={() => setActiveGarageModal(walkInteractTarget.data)}
-              className="px-6 py-3 bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(16,185,129,0.65)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🏠 GARAGE: {walkInteractTarget.name.toUpperCase()}</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>🏠 {walkInteractTarget.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'CRIME_DROP' && walkInteractTarget.data && (
             <button
               onClick={() => executeCrimeDropAction(walkInteractTarget.data)}
-              className="px-6 py-3 bg-gradient-to-r from-purple-500 via-fuchsia-500 to-purple-400 hover:from-purple-400 hover:to-fuchsia-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(168,85,247,0.75)] border-2 border-white flex items-center gap-2.5 animate-bounce cursor-pointer"
+              className="px-3.5 py-1.5 bg-purple-400 hover:bg-purple-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>
                 {walkInteractTarget.data.kind === 'ERRAND'
-                  ? '📦 DELIVER TRUST ERRAND'
+                  ? '📦 Deliver Errand'
                   : walkInteractTarget.data.kind === 'SUPPLIER_DROP'
-                  ? '🕶️ RETRIEVE STASH TO VEHICLE'
-                  : '📲 DELIVER TO DARKWEB BUYER'}
+                  ? '🕶️ Stash Package'
+                  : '📲 Deliver Order'}
               </span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'BEACH_HORSE' && walkInteractTarget.data && (
@@ -11661,10 +11760,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   );
                 }
               }}
-              className="px-6 py-3 bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-300 hover:from-amber-400 hover:to-yellow-200 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(245,158,11,0.75)] border-2 border-white flex items-center gap-2.5 animate-bounce cursor-pointer"
+              className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🐎 RIDE {walkInteractTarget.name.toUpperCase()}</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>🐎 Ride {walkInteractTarget.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'BLUE_TRAIN_STATION' && walkInteractTarget.data && (
@@ -11675,10 +11774,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 setWalkJoyVisual({ x: 0, y: 0 });
                 setActiveTrainStation(walkInteractTarget.data);
               }}
-              className="px-6 py-3 bg-gradient-to-r from-sky-500 via-blue-500 to-cyan-400 hover:from-sky-400 hover:to-cyan-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(14,165,233,0.75)] border-2 border-white flex items-center gap-2.5 animate-bounce cursor-pointer"
+              className="px-3.5 py-1.5 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🚆 RIDE LAGOS BLUE TRAIN ({walkInteractTarget.data.shortName.toUpperCase()})</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>🚆 Blue Train ({walkInteractTarget.data.shortName})</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'AI_TRANSIT' && walkInteractTarget.data && (
@@ -11690,16 +11789,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 setAiTransitStopSearch('');
                 setActiveAiTransitBoard(walkInteractTarget.data);
               }}
-              className="px-6 py-3 bg-gradient-to-r from-amber-400 via-yellow-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.75)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>
                 {walkInteractTarget.data.vehicleType === 'KEKE'
-                  ? '🛺 BOARD AI KEKE MARUWA'
+                  ? '🛺 Board AI Keke'
                   : walkInteractTarget.data.vehicleType === 'BRT'
-                  ? '🚌 BOARD AI LAGOS BRT'
-                  : '🚐 BOARD AI DANFO BUS'}
+                  ? '🚌 Board AI BRT'
+                  : '🚐 Board AI Danfo'}
               </span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'EYE_FITNESS_GYM' && walkInteractTarget.data && (
@@ -11712,29 +11811,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 walkCameraModeRef.current = 'THIRD_PERSON';
                 setActiveEyeGym(walkInteractTarget.data);
               }}
-              className="px-6 py-3 bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(34,211,238,0.7)] border-2 border-white flex items-center gap-2.5 cursor-pointer"
+              className="px-3.5 py-1.5 bg-cyan-400 hover:bg-cyan-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🏋️ WORK OUT AT {walkInteractTarget.name.toUpperCase()}</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              <span>🏋️ {walkInteractTarget.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
           {walkInteractTarget.type === 'BUS' && (
             <button
               onClick={toggleStepDown}
-              className={`px-5 py-2.5 active:scale-95 font-black text-xs font-['Bungee'] rounded-2xl border-2 flex items-center gap-2 ${
+              className={`px-3.5 py-1.5 active:scale-95 font-black text-[11px] rounded-xl border shadow-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 impoundFineDue > 0
-                  ? 'bg-gradient-to-r from-rose-700 to-red-600 text-white border-amber-300 shadow-[0_8px_25px_rgba(225,29,72,0.6)]'
-                  : 'bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-stone-950 border-amber-300 shadow-[0_8px_25px_rgba(245,158,11,0.5)] animate-bounce'
+                  ? 'bg-rose-600 text-white border-amber-300'
+                  : 'bg-amber-400 hover:bg-amber-300 text-stone-950 border-amber-200'
               }`}
             >
               <span>
                 {impoundFineDue > 0
-                  ? `🔒 IMPOUNDED (₦${impoundFineDue.toLocaleString()} BAIL)`
+                  ? `🔒 Impounded (₦${impoundFineDue.toLocaleString()})`
                   : isKekeRide
-                  ? '🛺 GET ON KEKE'
-                  : '🚌 GET IN DANFO BUS'}
+                  ? '🛺 Get On Keke'
+                  : '🚌 Get In Vehicle'}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-black/30 text-[9px] font-mono text-stone-100">[E / F]</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
         </div>
@@ -11742,11 +11841,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* 🐎 BEACH HORSE RIDING STATUS, GALLOP TOGGLE & DISMOUNT PROMPT */}
       {!hideDrivingHud && !isBoutiqueOpen && isSteppedDown && ridingHorseInfo && (
-        <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex flex-col items-center gap-1.5">
-          <div className="px-3 py-1 rounded-full bg-stone-950/90 border border-amber-400/70 text-[10px] font-mono font-bold text-amber-300 shadow-lg">
-            🐎 RIDING {ridingHorseInfo.name.toUpperCase()} • {ridingHorseInfo.beachName.toUpperCase()}
+        <div className="absolute bottom-[112px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex flex-col items-center gap-1">
+          <div className="px-2.5 py-0.5 rounded-full bg-stone-950/90 border border-amber-400/60 text-[9.5px] font-mono font-bold text-amber-300 shadow">
+            🐎 {ridingHorseInfo.name} · {ridingHorseInfo.beachName}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -11754,15 +11853,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 walkSprintRef.current = nextRun;
                 setIsWalkSprinting(nextRun);
               }}
-              className={`px-4 py-2 font-black text-xs font-['Bungee'] rounded-2xl shadow-xl border-2 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+              className={`px-3 py-1 font-black text-[10.5px] rounded-xl shadow border flex items-center gap-1 cursor-pointer active:scale-95 transition-all ${
                 isWalkSprinting
-                  ? 'bg-emerald-400 hover:bg-emerald-300 border-white text-stone-950 shadow-[0_0_20px_rgba(52,211,153,0.65)]'
-                  : 'bg-stone-900 hover:bg-stone-800 border-amber-400 text-amber-300'
+                  ? 'bg-emerald-400 hover:bg-emerald-300 border-white text-stone-950'
+                  : 'bg-stone-900 hover:bg-stone-800 border-amber-400/70 text-amber-300'
               }`}
             >
-              <Zap className="w-3.5 h-3.5" />
-              <span>{isWalkSprinting ? 'GALLOP ON' : 'RUN / GALLOP'}</span>
-              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">[Shift]</span>
+              <Zap className="w-3 h-3" />
+              <span>{isWalkSprinting ? 'Gallop On' : 'Gallop'}</span>
             </button>
             <button
               type="button"
@@ -11774,10 +11872,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 setIsWalkSprinting(false);
                 addFeedMessage('🐎 Dismounted horse on the beach sand.');
               }}
-              className="px-4 py-2 bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-xl border-2 border-white flex items-center gap-2 cursor-pointer"
+              className="px-3 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10.5px] rounded-xl shadow border border-white/80 flex items-center gap-1 cursor-pointer"
             >
-              <span>🚶 DISMOUNT</span>
-              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">[E / F]</span>
+              <span>🚶 Dismount</span>
             </button>
           </div>
         </div>
@@ -11785,13 +11882,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* 🛢️ JERRYCAN POURING PROGRESS BAR */}
       {jerrycanPourProgress !== null && (
-        <div className="fixed inset-x-0 bottom-36 z-[95] flex justify-center pointer-events-none px-4">
-          <div className="w-full max-w-xs bg-stone-950/95 border-2 border-amber-400 rounded-2xl p-3.5 shadow-2xl space-y-2">
-            <div className="flex items-center justify-between text-xs font-black text-amber-300 font-mono">
-              <span>⛽ POURING PETROL...</span>
+        <div className="fixed inset-x-0 bottom-28 z-[95] flex justify-center pointer-events-none px-4">
+          <div className="w-48 bg-stone-950/92 border border-amber-400/80 rounded-xl px-2.5 py-1.5 shadow-xl space-y-1">
+            <div className="flex items-center justify-between text-[10px] font-bold text-amber-300 font-mono">
+              <span>⛽ Pouring...</span>
               <span>{jerrycanPourProgress}%</span>
             </div>
-            <div className="w-full h-2.5 bg-stone-900 rounded-full overflow-hidden border border-stone-700">
+            <div className="w-full h-1.5 bg-stone-900 rounded-full overflow-hidden border border-stone-700">
               <div
                 className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-150"
                 style={{ width: `${jerrycanPourProgress}%` }}
@@ -12103,19 +12200,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const nearG = (gameState.gasStations || []).find((g) => Math.abs(g.distanceMarkerMeters - currentDist) <= 22);
         if (nearG) {
           return (
-            <div className="absolute bottom-[138px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/95 border-2 border-emerald-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 pointer-events-auto max-w-[90vw]">
-              <span className="text-xl">{isElectricRide ? '⚡' : '⛽'}</span>
+            <div className="absolute bottom-[112px] left-1/2 -translate-x-1/2 z-40 bg-stone-950/92 border border-emerald-400/80 rounded-xl px-2.5 py-1.5 shadow-xl flex items-center gap-2 pointer-events-auto max-w-[84vw]">
+              <span className="text-sm">{isElectricRide ? '⚡' : '⛽'}</span>
               <div className="min-w-0">
-                <div className="text-[10px] font-mono font-black text-emerald-400 truncate">
-                  {isElectricRide ? 'EV SOLAR BAY' : 'FILLING STATION'}: {nearG.name}
+                <div className="text-[9px] font-mono font-black text-emerald-400 truncate">
+                  {isElectricRide ? 'EV BAY' : 'STATION'}: {nearG.name}
                 </div>
-                <div className="text-[11px] text-white font-semibold">
-                  {isElectricRide ? 'Charge battery via Solar Gen / grid' : 'Ask attendant to pump fuel'}
+                <div className="text-[10px] text-white font-semibold truncate">
+                  {isElectricRide ? 'Charge via Solar / grid' : 'Pump fuel here'}
                 </div>
               </div>
               <button
                 onClick={() => setIsGasModalOpen(true)}
-                className="px-3 py-1.5 bg-emerald-400 text-stone-950 font-black text-xs font-['Bungee'] rounded-xl active:scale-95 shadow-md shrink-0 cursor-pointer"
+                className="px-2.5 py-1 bg-emerald-400 text-stone-950 font-black text-[10px] rounded-lg active:scale-95 shadow-md shrink-0 cursor-pointer"
               >
                 {isElectricRide ? 'CHARGE' : 'REFUEL'}
               </button>
@@ -12143,7 +12240,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {!isDashHidden ? (
               <div
                 onClick={onOpenMap}
-                className={`relative w-[112px] h-[130px] sm:w-[126px] sm:h-[144px] rounded-2xl overflow-hidden bg-stone-950/95 border shadow-[0_12px_30px_rgba(0,0,0,0.88)] cursor-pointer pointer-events-auto shrink-0 flex flex-col active:scale-[0.98] transition-all ${
+                className={`relative w-[94px] h-[110px] sm:w-[108px] sm:h-[124px] rounded-xl overflow-hidden bg-stone-950/95 border shadow-[0_10px_24px_rgba(0,0,0,0.85)] cursor-pointer pointer-events-auto shrink-0 flex flex-col active:scale-[0.98] transition-all ${
                   lastmaChase
                     ? 'border-rose-500/90 ring-1 ring-rose-400/50'
                     : activeGpsTarget
@@ -12152,11 +12249,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 }`}
                 title="Lagos GPS Radar (Tap for Full Map)"
               >
-                <div className="flex items-center justify-between px-2 py-1 bg-stone-950/95 border-b border-white/10 shrink-0">
+                <div className="flex items-center justify-between px-1.5 py-0.5 bg-stone-950/95 border-b border-white/10 shrink-0">
                   <div className="flex items-center gap-1 min-w-0">
                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeGpsTarget ? 'bg-cyan-400 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
-                    <span className="text-[8px] font-mono font-black text-amber-300">HDG</span>
-                    <span className="text-[8px] font-mono font-bold text-stone-300 truncate">
+                    <span className="text-[7.5px] font-mono font-black text-amber-300">HDG</span>
+                    <span className="text-[7.5px] font-mono font-bold text-stone-300 truncate">
                       {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
                         ? 'SIDE'
                         : Math.round(currentDist) >= 5400
@@ -12170,7 +12267,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       e.stopPropagation();
                       setMiniMapZoom((z) => (z === 'CLOSE' ? 'WIDE' : 'CLOSE'));
                     }}
-                    className="px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[8px] font-mono font-black text-cyan-300 leading-none"
+                    className="px-1 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[7.5px] font-mono font-black text-cyan-300 leading-none"
                     title="Toggle Radar Range (1x / 0.6x)"
                   >
                     {miniMapZoom === 'WIDE' ? '0.6x' : '1x'}
@@ -12183,10 +12280,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     height={240}
                     className="w-full h-full object-cover block"
                   />
-                  <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_14px_rgba(0,0,0,0.45)]" />
+                  <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_12px_rgba(0,0,0,0.45)]" />
                 </div>
-                <div className="bg-stone-950/95 px-2 py-1 flex items-center justify-between gap-1 text-[8px] font-mono text-stone-200 border-t border-white/10 shrink-0">
-                  <span className="truncate text-cyan-300 font-bold max-w-[66px]">
+                <div className="bg-stone-950/95 px-1.5 py-0.5 flex items-center justify-between gap-1 text-[7.5px] font-mono text-stone-200 border-t border-white/10 shrink-0">
+                  <span className="truncate text-cyan-300 font-bold max-w-[54px]">
                     {activeGpsTarget
                       ? activeGpsTarget.name
                       : gameState.junctions?.[activeJuncIndex]?.name || 'Lagos'}
@@ -12202,22 +12299,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
             {/* Bottom-Right Aligned Cluster: Vertical Action Rail + Telemetry Card + D/R + BRAKE/GAS */}
             {!isDashHidden && !(coopActive && coopRole === 'CONDUCTOR') && (
-              <div className="flex flex-col items-end gap-2 min-h-0 flex-1 justify-end">
+              <div className="flex flex-col items-end gap-1.5 min-h-0 flex-1 justify-end">
                 {/* Vertical Action Rail (Aligned neatly right above telemetry with zero gap/overlap) */}
-                <div className="pointer-events-auto w-11 rounded-2xl bg-stone-950/92 border border-white/15 shadow-2xl py-1.5 flex flex-col items-center gap-1 min-h-0 overflow-y-auto">
+                <div className="pointer-events-auto w-9 rounded-xl bg-stone-950/92 border border-white/15 shadow-2xl py-1 flex flex-col items-center gap-0.5 min-h-0 overflow-y-auto">
                   {/* 0. Engine Ignition Toggle */}
                   <button
                     type="button"
                     onClick={toggleEngine}
-                    className={`w-8 h-8 rounded-xl flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
+                    className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
                       isEngineRunning
                         ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/50'
                         : 'bg-amber-400 text-stone-950 animate-pulse shadow-md'
                     }`}
                     title={isEngineRunning ? 'Turn Off Engine (K)' : 'Start Engine (K)'}
                   >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span className="text-[7px] font-black leading-none mt-0.5">{isEngineRunning ? 'ON' : 'START'}</span>
+                    <KeyRound className="w-3 h-3" />
+                    <span className="text-[6.5px] font-black leading-none mt-0.5">{isEngineRunning ? 'ON' : 'START'}</span>
                   </button>
 
                   {/* 1. Passenger Door Toggle (Hidden on open-sided Keke) */}
@@ -12225,15 +12322,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <button
                       type="button"
                       onClick={toggleDoor}
-                      className={`w-8 h-8 rounded-xl flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
+                      className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
                         doorState === 'OPEN'
                           ? 'bg-amber-400 text-stone-950 shadow-md'
                           : 'text-stone-200 hover:bg-white/10'
                       }`}
                       title="Toggle Passenger Door (O)"
                     >
-                      {doorState === 'OPEN' ? <DoorOpen className="w-3.5 h-3.5" /> : <DoorClosed className="w-3.5 h-3.5" />}
-                      <span className="text-[7px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
+                      {doorState === 'OPEN' ? <DoorOpen className="w-3 h-3" /> : <DoorClosed className="w-3 h-3" />}
+                      <span className="text-[6.5px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
                     </button>
                   )}
 
@@ -12241,11 +12338,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={toggleStepDown}
-                    className="w-8 h-8 rounded-xl text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0"
+                    className="w-7 h-7 rounded-lg text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0"
                     title="Step Out of Bus (F)"
                   >
-                    <Footprints className="w-3.5 h-3.5" />
-                    <span className="text-[7px] font-bold leading-none mt-0.5">Exit</span>
+                    <Footprints className="w-3 h-3" />
+                    <span className="text-[6.5px] font-bold leading-none mt-0.5">Exit</span>
                   </button>
 
                   {/* 3. Shout for Passengers */}
@@ -12255,42 +12352,42 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       triggerConductorShout();
                       onConductorAction('CALLING');
                     }}
-                    className={`w-8 h-8 rounded-xl flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
+                    className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
                       conductorShoutText
-                        ? 'bg-amber-400 text-stone-950 shadow-[0_0_12px_rgba(250,204,21,0.55)] animate-pulse'
+                        ? 'bg-amber-400 text-stone-950 shadow-[0_0_10px_rgba(250,204,21,0.55)] animate-pulse'
                         : 'text-amber-300 hover:bg-white/10'
                     }`}
                     title="Shout for Passengers & Summon Commuters (Q)"
                   >
-                    <Megaphone className="w-3.5 h-3.5" />
-                    <span className="text-[7px] font-bold leading-none mt-0.5">Shout</span>
+                    <Megaphone className="w-3 h-3" />
+                    <span className="text-[6.5px] font-bold leading-none mt-0.5">Shout</span>
                   </button>
 
                   {/* 3b. Vehicle Horn (Peep-peep for Keke, Air Horn for Danfo) */}
                   <button
                     type="button"
                     onClick={handleHorn}
-                    className="w-8 h-8 rounded-xl text-amber-300 hover:bg-amber-400/20 active:bg-amber-400 active:text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                    className="w-7 h-7 rounded-lg text-amber-300 hover:bg-amber-400/20 active:bg-amber-400 active:text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
                     title={isKekeRide ? 'Keke Horn (Space)' : 'Danfo Air Horn (Space)'}
                   >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3">
                       <path d="M3 10v4a1 1 0 0 0 1 1h3l7 4V5L7 9H4a1 1 0 0 0-1 1z" />
                       <path d="M17.5 8.5a5 5 0 0 1 0 7" />
                       <path d="M20 6a8.5 8.5 0 0 1 0 12" />
                     </svg>
-                    <span className="text-[7px] font-bold leading-none mt-0.5">Horn</span>
+                    <span className="text-[6.5px] font-bold leading-none mt-0.5">Horn</span>
                   </button>
 
                   {/* 4. Highlighted Lavender Dispatch / Phone Button */}
                   <button
                     type="button"
                     onClick={onOpenPhone}
-                    className="relative w-8 h-8 rounded-xl bg-violet-300 hover:bg-violet-200 text-stone-950 shadow-[0_0_14px_rgba(196,181,253,0.45)] flex items-center justify-center transition-all active:scale-90 shrink-0"
+                    className="relative w-7 h-7 rounded-lg bg-violet-300 hover:bg-violet-200 text-stone-950 shadow-[0_0_10px_rgba(196,181,253,0.45)] flex items-center justify-center transition-all active:scale-90 shrink-0"
                     title="Open Lagos Smartphone & Bank App (P)"
                   >
-                    <Smartphone className="w-4 h-4 stroke-[2.25]" />
+                    <Smartphone className="w-3.5 h-3.5 stroke-[2.25]" />
                     {unreadMessagesCount > 0 && (
-                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
                         {unreadMessagesCount}
                       </span>
                     )}
@@ -12300,10 +12397,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={cycleCameraMode}
-                    className="w-8 h-8 rounded-xl text-stone-200 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90 shrink-0"
+                    className="w-7 h-7 rounded-lg text-stone-200 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90 shrink-0"
                     title="Switch Camera Angle (V)"
                   >
-                    <Camera className="w-4 h-4" />
+                    <Camera className="w-3.5 h-3.5" />
                   </button>
 
                   {/* 5b. Lagos Drivers Leaderboard */}
@@ -12311,10 +12408,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <button
                       type="button"
                       onClick={onOpenLeaderboard}
-                      className="w-8 h-8 rounded-xl text-amber-300 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90 shrink-0"
+                      className="w-7 h-7 rounded-lg text-amber-300 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90 shrink-0"
                       title="Lagos Drivers Leaderboard"
                     >
-                      <Trophy className="w-4 h-4" />
+                      <Trophy className="w-3.5 h-3.5" />
                     </button>
                   )}
 
@@ -12322,12 +12419,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={toggleAudioMute}
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all active:scale-90 shrink-0 ${
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all active:scale-90 shrink-0 ${
                       isAudioMuted ? 'text-rose-400 bg-rose-950/50' : 'text-stone-200 hover:bg-white/10'
                     }`}
                     title={isAudioMuted ? 'Unmute Audio' : 'Mute Audio'}
                   >
-                    {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    {isAudioMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
                   </button>
                 </div>
 
@@ -12336,10 +12433,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={toggleEngine}
-                    className="pointer-events-auto h-8 px-3 rounded-full bg-amber-400 hover:bg-amber-300 border border-amber-200 text-stone-950 text-[11px] font-black font-['Bungee'] shadow-xl flex items-center gap-1.5 active:scale-95 transition-transform animate-pulse cursor-pointer shrink-0"
+                    className="pointer-events-auto h-7 px-2.5 rounded-full bg-amber-400 hover:bg-amber-300 border border-amber-200 text-stone-950 text-[10px] font-black shadow-lg flex items-center gap-1 active:scale-95 transition-transform animate-pulse cursor-pointer shrink-0"
                     title="Crank Ignition & Start Engine (K)"
                   >
-                    <KeyRound className="w-3.5 h-3.5" />
+                    <KeyRound className="w-3 h-3" />
                     <span>START ENGINE</span>
                   </button>
                 )}
@@ -12348,7 +12445,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={handleUseRepairKit}
-                    className="pointer-events-auto h-8 px-3 rounded-full bg-sky-400 hover:bg-sky-300 border border-sky-200 text-stone-950 text-[11px] font-black font-['Bungee'] shadow-xl flex items-center gap-1.5 active:scale-95 transition-transform animate-pulse cursor-pointer shrink-0"
+                    className="pointer-events-auto h-7 px-2.5 rounded-full bg-sky-400 hover:bg-sky-300 border border-sky-200 text-stone-950 text-[10px] font-black shadow-lg flex items-center gap-1 active:scale-95 transition-transform animate-pulse cursor-pointer shrink-0"
                     title={`Use 1 Roadside Repair Kit (+${REPAIR_KIT_REPAIR_PERCENT}% Health)`}
                   >
                     <span>🧰 REPAIR +{REPAIR_KIT_REPAIR_PERCENT}% ({repairKitCount})</span>
@@ -12356,17 +12453,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 )}
 
                 {/* Crisp Dark Telemetry Card: Speed · Street Name · Fuel & Condition */}
-                <div className="pointer-events-auto rounded-2xl bg-stone-950/92 border border-white/15 px-2.5 py-1.5 shadow-xl flex flex-col items-end shrink-0 max-w-[175px]">
+                <div className="pointer-events-auto rounded-xl bg-stone-950/92 border border-white/15 px-2 py-1 shadow-xl flex flex-col items-end shrink-0 max-w-[148px]">
                   <div className="flex items-baseline gap-1">
-                    <span className="text-xl sm:text-2xl font-black text-white tabular-nums leading-none">
+                    <span className="text-lg sm:text-xl font-black text-white tabular-nums leading-none">
                       {hudSpeed}
                     </span>
-                    <span className="text-[10px] font-bold text-stone-300">km/h</span>
+                    <span className="text-[9px] font-bold text-stone-300">km/h</span>
                   </div>
-                  <div className="text-[10px] font-semibold text-stone-200 truncate w-full text-right mt-0.5">
+                  <div className="text-[9px] font-semibold text-stone-200 truncate w-full text-right mt-0.5">
                     {roadLabel}
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold mt-0.5 tabular-nums">
+                  <div className="flex items-center gap-1 text-[9px] font-mono font-bold mt-0.5 tabular-nums">
                     <span className={hudFuel < 20 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'}>
                       {isElectricRide
                         ? `🔋 ${hudFuel}%`
@@ -12393,11 +12490,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </div>
 
                 {/* Clean Drive (D) / Reverse (R) Gear Toggle above Pedals */}
-                <div className="pointer-events-auto bg-stone-950/90 border border-white/20 rounded-full p-0.5 flex items-center gap-1 shadow-lg shrink-0">
+                <div className="pointer-events-auto bg-stone-950/90 border border-white/20 rounded-full p-0.5 flex items-center gap-0.5 shadow-lg shrink-0">
                   <button
                     type="button"
                     onClick={() => selectDriveOrReverseGear('D')}
-                    className={`px-3 py-1 rounded-full text-[11px] font-black tracking-wider transition-all cursor-pointer ${
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-wider transition-all cursor-pointer ${
                       gear !== 'R'
                         ? 'bg-emerald-400 text-stone-950 shadow'
                         : 'text-stone-400 hover:text-white'
@@ -12408,7 +12505,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={() => selectDriveOrReverseGear('R')}
-                    className={`px-3 py-1 rounded-full text-[11px] font-black tracking-wider transition-all cursor-pointer ${
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-wider transition-all cursor-pointer ${
                       gear === 'R'
                         ? 'bg-rose-500 text-white shadow'
                         : 'text-stone-400 hover:text-white'
@@ -12445,13 +12542,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       inputsRef.current.brake = false;
                       setIsBrakePressed(false);
                     }}
-                    className={`w-[66px] min-[400px]:w-[76px] sm:w-[86px] h-[88px] sm:h-[104px] rounded-2xl flex flex-col items-center justify-end pb-3 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-2xl ${
+                    className={`w-[56px] min-[400px]:w-[64px] sm:w-[74px] h-[72px] sm:h-[86px] rounded-xl flex flex-col items-center justify-end pb-2 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-xl ${
                       isBrakePressed
-                        ? 'bg-rose-600/95 border-rose-200 scale-95 shadow-[0_0_24px_rgba(244,63,94,0.85)]'
+                        ? 'bg-rose-600/95 border-rose-200 scale-95 shadow-[0_0_20px_rgba(244,63,94,0.85)]'
                         : 'bg-rose-950/88 border-rose-400/75 hover:bg-rose-900/90'
                     }`}
                   >
-                    <span className="text-xs font-black tracking-wider text-white pointer-events-none">
+                    <span className="text-[11px] font-black tracking-wider text-white pointer-events-none">
                       BRAKE
                     </span>
                   </button>
@@ -12502,17 +12599,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       inputsRef.current.gas = false;
                       setIsGasPressed(false);
                     }}
-                    className={`w-[66px] min-[400px]:w-[76px] sm:w-[86px] h-[110px] sm:h-[124px] rounded-2xl flex flex-col items-center justify-end pb-3 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-2xl ${
+                    className={`w-[56px] min-[400px]:w-[64px] sm:w-[74px] h-[90px] sm:h-[104px] rounded-xl flex flex-col items-center justify-end pb-2 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-xl ${
                       gear === 'R'
                         ? isGasPressed
-                          ? 'bg-amber-500 border-amber-200 scale-95 shadow-[0_0_24px_rgba(245,158,11,0.9)]'
+                          ? 'bg-amber-500 border-amber-200 scale-95 shadow-[0_0_20px_rgba(245,158,11,0.9)]'
                           : 'bg-amber-950/88 border-amber-400/80 hover:bg-amber-900/85'
                         : isGasPressed
-                        ? 'bg-emerald-500/95 border-emerald-200 scale-95 shadow-[0_0_26px_rgba(16,185,129,0.9)]'
+                        ? 'bg-emerald-500/95 border-emerald-200 scale-95 shadow-[0_0_20px_rgba(16,185,129,0.9)]'
                         : 'bg-emerald-950/88 border-emerald-400/75 hover:bg-emerald-900/85'
                     }`}
                   >
-                    <span className="text-xs sm:text-[13px] font-black tracking-wider text-white pointer-events-none">
+                    <span className="text-[11px] sm:text-xs font-black tracking-wider text-white pointer-events-none">
                       {gear === 'R' ? 'REV' : 'GAS'}
                     </span>
                   </button>
@@ -12564,18 +12661,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {!isDashHidden ? (
               <div
                 onClick={onOpenMap}
-                className={`relative w-[112px] h-[130px] sm:w-[126px] sm:h-[144px] rounded-2xl overflow-hidden bg-stone-950/95 border shadow-[0_12px_30px_rgba(0,0,0,0.88)] cursor-pointer pointer-events-auto shrink-0 flex flex-col active:scale-[0.98] transition-all ${
+                className={`relative w-[94px] h-[110px] sm:w-[108px] sm:h-[124px] rounded-xl overflow-hidden bg-stone-950/95 border shadow-[0_10px_24px_rgba(0,0,0,0.85)] cursor-pointer pointer-events-auto shrink-0 flex flex-col active:scale-[0.98] transition-all ${
                   activeGpsTarget
                     ? 'border-cyan-400/85 ring-1 ring-cyan-400/35'
                     : 'border-emerald-400/55 ring-1 ring-white/10'
                 }`}
                 title="Lagos GPS Radar (Tap for Full Map)"
               >
-                <div className="flex items-center justify-between px-2 py-1 bg-stone-950/95 border-b border-white/10 shrink-0">
+                <div className="flex items-center justify-between px-1.5 py-0.5 bg-stone-950/95 border-b border-white/10 shrink-0">
                   <div className="flex items-center gap-1 min-w-0">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                    <span className="text-[8px] font-mono font-black text-emerald-300">N</span>
-                    <span className="text-[8px] font-mono font-bold text-stone-300 truncate">
+                    <span className="text-[7.5px] font-mono font-black text-emerald-300">N</span>
+                    <span className="text-[7.5px] font-mono font-bold text-stone-300 truncate">
                       {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
                         ? 'SIDE'
                         : Math.round(currentDist) >= 5400
@@ -12589,7 +12686,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       e.stopPropagation();
                       setMiniMapZoom((z) => (z === 'CLOSE' ? 'WIDE' : 'CLOSE'));
                     }}
-                    className="px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[8px] font-mono font-black text-emerald-300 leading-none"
+                    className="px-1 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[7.5px] font-mono font-black text-emerald-300 leading-none"
                     title="Toggle Radar Range (1x / 0.6x)"
                   >
                     {miniMapZoom === 'WIDE' ? '0.6x' : '1x'}
@@ -12602,10 +12699,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     height={240}
                     className="w-full h-full object-cover block"
                   />
-                  <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_14px_rgba(0,0,0,0.45)]" />
+                  <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_12px_rgba(0,0,0,0.45)]" />
                 </div>
-                <div className="bg-stone-950/95 px-2 py-1 flex items-center justify-between gap-1 text-[8px] font-mono text-stone-200 border-t border-white/10 shrink-0">
-                  <span className="truncate text-emerald-300 font-bold max-w-[66px]">
+                <div className="bg-stone-950/95 px-1.5 py-0.5 flex items-center justify-between gap-1 text-[7.5px] font-mono text-stone-200 border-t border-white/10 shrink-0">
+                  <span className="truncate text-emerald-300 font-bold max-w-[54px]">
                     {activeGpsTarget ? activeGpsTarget.name : 'ON FOOT'}
                   </span>
                   <span className="tabular-nums font-black text-stone-100 shrink-0">
@@ -12619,17 +12716,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
             {/* Bottom-Right: Slim Vertical Walk Action Rail + Single Primary GET IN Button */}
             {!isDashHidden && (
-              <div className="flex flex-col items-end gap-2 min-h-0 flex-1 justify-end">
-                <div className="pointer-events-auto w-11 rounded-2xl bg-stone-950/92 border border-white/15 shadow-2xl py-1.5 flex flex-col items-center gap-1 min-h-0 overflow-y-auto">
+              <div className="flex flex-col items-end gap-1.5 min-h-0 flex-1 justify-end">
+                <div className="pointer-events-auto w-9 rounded-xl bg-stone-950/92 border border-white/15 shadow-2xl py-1 flex flex-col items-center gap-0.5 min-h-0 overflow-y-auto">
                   {/* Walk Camera Cycle (3rd Person / Above / Eyes) */}
                   <button
                     type="button"
                     onClick={cycleCameraMode}
-                    className="w-8 h-8 rounded-xl text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                    className="w-7 h-7 rounded-lg text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
                     title="Cycle Walk Camera View (V)"
                   >
-                    <Camera className="w-3.5 h-3.5" />
-                    <span className="text-[7px] font-bold leading-none mt-0.5">
+                    <Camera className="w-3 h-3" />
+                    <span className="text-[6.5px] font-bold leading-none mt-0.5">
                       {walkCameraMode === 'EYES' ? 'Eyes' : walkCameraMode === 'ABOVE' ? 'Top' : 'Cam'}
                     </span>
                   </button>
@@ -12649,11 +12746,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         isKekeRide ? '🎯 Facing your parked Keke!' : '🎯 Facing your parked vehicle!'
                       );
                     }}
-                    className="w-8 h-8 rounded-xl text-amber-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                    className="w-7 h-7 rounded-lg text-amber-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
                     title={isKekeRide ? 'Face Keke' : 'Face Vehicle'}
                   >
-                    <Car className="w-3.5 h-3.5" />
-                    <span className="text-[7px] font-bold leading-none mt-0.5">{isKekeRide ? 'Keke' : 'Bus'}</span>
+                    <Car className="w-3 h-3" />
+                    <span className="text-[6.5px] font-bold leading-none mt-0.5">{isKekeRide ? 'Keke' : 'Bus'}</span>
                   </button>
 
                   {/* Door & Boot Toggles (for Buses/Cars) */}
@@ -12662,29 +12759,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       <button
                         type="button"
                         onClick={toggleDoor}
-                        className={`w-8 h-8 rounded-xl flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
+                        className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
                           doorState === 'OPEN'
                             ? 'bg-amber-400 text-stone-950 shadow-md'
                             : 'text-stone-200 hover:bg-white/10'
                         }`}
                         title="Toggle Door (O)"
                       >
-                        {doorState === 'OPEN' ? <DoorOpen className="w-3.5 h-3.5" /> : <DoorClosed className="w-3.5 h-3.5" />}
-                        <span className="text-[7px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
+                        {doorState === 'OPEN' ? <DoorOpen className="w-3 h-3" /> : <DoorClosed className="w-3 h-3" />}
+                        <span className="text-[6.5px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={toggleBoot}
-                        className={`w-8 h-8 rounded-xl flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
+                        className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
                           bootState === 'OPEN'
                             ? 'bg-emerald-400 text-stone-950 shadow-md'
                             : 'text-stone-200 hover:bg-white/10'
                         }`}
                         title="Toggle Boot"
                       >
-                        <Luggage className="w-3.5 h-3.5" />
-                        <span className="text-[7px] font-bold leading-none mt-0.5">Boot</span>
+                        <Luggage className="w-3 h-3" />
+                        <span className="text-[6.5px] font-bold leading-none mt-0.5">Boot</span>
                       </button>
                     </>
                   )}
@@ -12696,11 +12793,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       triggerConductorShout();
                       onConductorAction('CALLING');
                     }}
-                    className="w-8 h-8 rounded-xl bg-amber-400/90 hover:bg-amber-300 text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer shadow"
+                    className="w-7 h-7 rounded-lg bg-amber-400/90 hover:bg-amber-300 text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer shadow"
                     title="Shout for Passengers (Q)"
                   >
-                    <Megaphone className="w-3.5 h-3.5" />
-                    <span className="text-[7px] font-black leading-none mt-0.5">Shout</span>
+                    <Megaphone className="w-3 h-3" />
+                    <span className="text-[6.5px] font-black leading-none mt-0.5">Shout</span>
                   </button>
 
                   {/* Talk NPC */}
@@ -12710,23 +12807,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       const randomNpc = LAGOS_NPCS[Math.floor(Math.random() * LAGOS_NPCS.length)];
                       setActiveNpc(randomNpc);
                     }}
-                    className="w-8 h-8 rounded-xl text-sky-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                    className="w-7 h-7 rounded-lg text-sky-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
                     title="Talk to Street NPC"
                   >
-                    <Users className="w-3.5 h-3.5" />
-                    <span className="text-[7px] font-bold leading-none mt-0.5">Talk</span>
+                    <Users className="w-3 h-3" />
+                    <span className="text-[6.5px] font-bold leading-none mt-0.5">Talk</span>
                   </button>
 
                   {/* Phone Button */}
                   <button
                     type="button"
                     onClick={onOpenPhone}
-                    className="relative w-8 h-8 rounded-xl bg-violet-300 hover:bg-violet-200 text-stone-950 shadow-[0_0_14px_rgba(196,181,253,0.45)] flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                    className="relative w-7 h-7 rounded-lg bg-violet-300 hover:bg-violet-200 text-stone-950 shadow-[0_0_10px_rgba(196,181,253,0.45)] flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
                     title="Open Lagos Smartphone & Bank App (P)"
                   >
-                    <Smartphone className="w-4 h-4 stroke-[2.25]" />
+                    <Smartphone className="w-3.5 h-3.5 stroke-[2.25]" />
                     {unreadMessagesCount > 0 && (
-                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
                         {unreadMessagesCount}
                       </span>
                     )}
@@ -12736,12 +12833,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={toggleAudioMute}
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
                       isAudioMuted ? 'text-rose-400 bg-rose-950/50' : 'text-stone-200 hover:bg-white/10'
                     }`}
                     title={isAudioMuted ? 'Unmute Audio' : 'Mute Audio'}
                   >
-                    {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    {isAudioMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
                   </button>
                 </div>
 
@@ -12755,7 +12852,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       setRidingHorseInfo(null);
                       addFeedMessage('🐎 Dismounted horse on the beach sand.');
                     }}
-                    className="pointer-events-auto h-11 px-3.5 bg-orange-400 hover:bg-orange-300 text-stone-950 font-black text-[11px] font-['Bungee'] rounded-2xl shadow-2xl border border-amber-100 active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0"
+                    className="pointer-events-auto h-9 px-3 bg-orange-400 hover:bg-orange-300 text-stone-950 font-black text-[10px] rounded-xl shadow-xl border border-amber-100 active:scale-95 flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <span>🐎</span>
                     <span>DISMOUNT</span>
@@ -12764,7 +12861,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsPoliceModalOpen(true)}
-                    className="pointer-events-auto h-11 px-3.5 bg-rose-600 hover:bg-rose-500 text-white font-black text-[10.5px] font-['Bungee'] rounded-2xl shadow-2xl border border-amber-300 active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0 animate-pulse"
+                    className="pointer-events-auto h-9 px-3 bg-rose-600 hover:bg-rose-500 text-white font-black text-[10px] rounded-xl shadow-xl border border-amber-300 active:scale-95 flex items-center gap-1 cursor-pointer shrink-0 animate-pulse"
                   >
                     <span>🔒</span>
                     <span>PAY ₦{impoundFineDue.toLocaleString()} BAIL</span>
@@ -12773,7 +12870,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={toggleStepDown}
-                    className="pointer-events-auto h-11 px-3.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] font-['Bungee'] rounded-2xl shadow-2xl border border-amber-200 active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0"
+                    className="pointer-events-auto h-9 px-3 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] rounded-xl shadow-xl border border-amber-200 active:scale-95 flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <span>{isKekeRide ? '🛺' : '🚌'}</span>
                     <span>{isKekeRide ? 'GET ON KEKE' : 'GET IN BUS'}</span>
@@ -12795,22 +12892,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         <div className="max-w-[520px] mx-auto w-full flex items-end justify-between gap-2">
           {/* ── BOTTOM-LEFT: Eye HUD Toggle, Wipers Pill, Left/Right Steering Buttons OR Walk Joystick ── */}
           {!isSteppedDown ? (
-            <div className="flex flex-col items-start gap-2 pointer-events-auto">
+            <div className="flex flex-col items-start gap-1.5 pointer-events-auto">
               {/* HUD Hide/Show Eye & Compact Wipers Row */}
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setIsDashHidden((v) => !v)}
-                  className="w-9 h-9 rounded-full bg-stone-950/90 border border-white/15 text-stone-300 hover:text-white shadow-lg flex items-center justify-center active:scale-90 transition-all"
+                  className="w-8 h-8 rounded-full bg-stone-950/90 border border-white/15 text-stone-300 hover:text-white shadow-lg flex items-center justify-center active:scale-90 transition-all"
                   title={isDashHidden ? 'Show HUD' : 'Minimal View'}
                 >
-                  {isDashHidden ? <Eye className="w-4 h-4 text-amber-300" /> : <EyeOff className="w-4 h-4" />}
+                  {isDashHidden ? <Eye className="w-3.5 h-3.5 text-amber-300" /> : <EyeOff className="w-3.5 h-3.5" />}
                 </button>
                 {!isDashHidden && (
                   <button
                     type="button"
                     onClick={toggleWipers}
-                    className={`w-9 h-9 rounded-full border shadow-lg flex items-center justify-center active:scale-90 transition-all ${
+                    className={`w-8 h-8 rounded-full border shadow-lg flex items-center justify-center active:scale-90 transition-all ${
                       wipersActive
                         ? 'bg-sky-400 text-stone-950 border-sky-200'
                         : weatherState.isRaining
@@ -12819,13 +12916,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     }`}
                     title="Toggle Wipers"
                   >
-                    <CloudRain className="w-4 h-4" />
+                    <CloudRain className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
 
               {!isDashHidden && (
-                <div className="relative w-[196px] min-[400px]:w-[222px] sm:w-[254px] h-[86px] sm:h-[96px] rounded-2xl bg-stone-950/90 border border-white/18 shadow-2xl flex items-center justify-between gap-4 p-2 select-none touch-none">
+                <div className="relative w-[168px] min-[400px]:w-[188px] sm:w-[216px] h-[72px] sm:h-[82px] rounded-xl bg-stone-950/90 border border-white/18 shadow-xl flex items-center justify-between gap-2.5 p-1.5 select-none touch-none">
                   {/* Steer Left Button */}
                   <button
                     type="button"
@@ -12846,14 +12943,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       inputsRef.current.steerLeft = false;
                       setSteerBtnActive(null);
                     }}
-                    className={`flex-1 h-full rounded-xl shadow-lg flex items-center justify-center transition-all touch-none cursor-pointer border ${
+                    className={`flex-1 h-full rounded-lg shadow-md flex items-center justify-center transition-all touch-none cursor-pointer border ${
                       steerBtnActive === 'LEFT'
                         ? 'bg-amber-400 border-amber-200 text-stone-950 scale-95'
                         : 'bg-stone-800/90 hover:bg-stone-700 border-white/15 text-white'
                     }`}
                     title="Steer Left (A / ◀)"
                   >
-                    <ChevronLeft className="w-10 h-10 stroke-[2.75]" />
+                    <ChevronLeft className="w-8 h-8 stroke-[2.75]" />
                   </button>
 
                   {/* Steer Right Button */}
@@ -12876,29 +12973,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       inputsRef.current.steerRight = false;
                       setSteerBtnActive(null);
                     }}
-                    className={`flex-1 h-full rounded-xl shadow-lg flex items-center justify-center transition-all touch-none cursor-pointer border ${
+                    className={`flex-1 h-full rounded-lg shadow-md flex items-center justify-center transition-all touch-none cursor-pointer border ${
                       steerBtnActive === 'RIGHT'
                         ? 'bg-amber-400 border-amber-200 text-stone-950 scale-95'
                         : 'bg-stone-800/90 hover:bg-stone-700 border-white/15 text-white'
                     }`}
                     title="Steer Right (D / ▶)"
                   >
-                    <ChevronRight className="w-10 h-10 stroke-[2.75]" />
+                    <ChevronRight className="w-8 h-8 stroke-[2.75]" />
                   </button>
                 </div>
               )}
             </div>
           ) : (
             /* ── ON-FOOT WALK MODE JOYSTICK, SPRINT TOGGLE & HUD TOGGLE (BOTTOM-LEFT) ── */
-            <div className="flex flex-col items-start gap-2 pointer-events-auto">
+            <div className="flex flex-col items-start gap-1.5 pointer-events-auto">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setIsDashHidden((v) => !v)}
-                  className="w-9 h-9 rounded-full bg-stone-950/90 border border-white/15 text-stone-300 hover:text-white shadow-lg flex items-center justify-center active:scale-90 transition-all"
+                  className="w-8 h-8 rounded-full bg-stone-950/90 border border-white/15 text-stone-300 hover:text-white shadow-lg flex items-center justify-center active:scale-90 transition-all"
                   title={isDashHidden ? 'Show HUD' : 'Minimal View'}
                 >
-                  {isDashHidden ? <Eye className="w-4 h-4 text-amber-300" /> : <EyeOff className="w-4 h-4" />}
+                  {isDashHidden ? <Eye className="w-3.5 h-3.5 text-amber-300" /> : <EyeOff className="w-3.5 h-3.5" />}
                 </button>
                 {!isDashHidden && (
                   <button
@@ -12915,19 +13012,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       walkSprintRef.current = nextRun;
                       setIsWalkSprinting(nextRun);
                     }}
-                    className={`h-9 px-3 rounded-full border text-[10px] font-black tracking-wide shadow-lg flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer ${
+                    className={`h-8 px-2.5 rounded-full border text-[9.5px] font-black tracking-wide shadow-lg flex items-center gap-1 active:scale-95 transition-all cursor-pointer ${
                       isWalkSprinting
-                        ? 'bg-emerald-400 border-emerald-200 text-stone-950 shadow-[0_0_16px_rgba(52,211,153,0.55)]'
+                        ? 'bg-emerald-400 border-emerald-200 text-stone-950 shadow-[0_0_12px_rgba(52,211,153,0.55)]'
                         : !ridingHorseInfo && (gameState.needs?.energy ?? 100) <= 3
                         ? 'bg-rose-950/90 border-rose-500/40 text-rose-300 opacity-75'
                         : 'bg-stone-950/90 border-white/15 text-stone-200 hover:bg-stone-800'
                     }`}
                     title={ridingHorseInfo ? 'Toggle Horse Walk / Gallop (Hold Shift)' : 'Toggle Run / Walk (Hold Shift)'}
                   >
-                    <Zap className="w-3.5 h-3.5" />
+                    <Zap className="w-3 h-3" />
                     <span>{ridingHorseInfo ? (isWalkSprinting ? 'GALLOP' : 'TROT') : isWalkSprinting ? 'RUN' : 'WALK'}</span>
                     {!ridingHorseInfo && (
-                      <span className="text-[9px] font-mono opacity-80">
+                      <span className="text-[8.5px] font-mono opacity-80">
                         {Math.round(gameState.needs?.energy ?? 100)}%
                       </span>
                     )}
@@ -12935,7 +13032,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 )}
                 {!isDashHidden && heatFatigue && (
                   <span
-                    className="h-9 px-2.5 rounded-full bg-amber-950/90 border border-amber-400/50 text-amber-200 text-[10px] font-bold flex items-center gap-1 shadow-lg"
+                    className="h-8 px-2 rounded-full bg-amber-950/90 border border-amber-400/50 text-amber-200 text-[9.5px] font-bold flex items-center gap-1 shadow-lg"
                     title="Poor rest from sleeping without fan/AC — rest with power to clear"
                   >
                     <span>🥵</span>
@@ -12949,14 +13046,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   onPointerMove={handleWalkJoyPointerMove}
                   onPointerUp={handleWalkJoyPointerUp}
                   onPointerCancel={handleWalkJoyPointerUp}
-                  className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-stone-950/90 border border-white/20 shadow-2xl touch-none select-none flex items-center justify-center cursor-grab active:cursor-grabbing"
+                  className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-stone-950/90 border border-white/20 shadow-xl touch-none select-none flex items-center justify-center cursor-grab active:cursor-grabbing"
                 >
-                  <div className="absolute top-1 text-[8px] font-black text-amber-300/80 font-mono pointer-events-none">▲</div>
-                  <div className="absolute bottom-1 text-[8px] font-black text-amber-300/80 font-mono pointer-events-none">▼</div>
-                  <div className="absolute left-1.5 text-[8px] font-black text-amber-300/80 font-mono pointer-events-none">◀</div>
-                  <div className="absolute right-1.5 text-[8px] font-black text-amber-300/80 font-mono pointer-events-none">▶</div>
+                  <div className="absolute top-1 text-[7.5px] font-black text-amber-300/80 font-mono pointer-events-none">▲</div>
+                  <div className="absolute bottom-1 text-[7.5px] font-black text-amber-300/80 font-mono pointer-events-none">▼</div>
+                  <div className="absolute left-1.5 text-[7.5px] font-black text-amber-300/80 font-mono pointer-events-none">◀</div>
+                  <div className="absolute right-1.5 text-[7.5px] font-black text-amber-300/80 font-mono pointer-events-none">▶</div>
                   <div
-                    className={`w-11 h-11 rounded-full font-black text-[9px] shadow-xl border flex items-center justify-center pointer-events-none transition-transform duration-75 ${
+                    className={`w-9 h-9 rounded-full font-black text-[8.5px] shadow-xl border flex items-center justify-center pointer-events-none transition-transform duration-75 ${
                       isWalkSprinting
                         ? 'bg-gradient-to-b from-emerald-300 to-emerald-500 text-stone-950 border-emerald-200'
                         : 'bg-gradient-to-b from-amber-300 to-amber-500 text-stone-950 border-amber-200'
@@ -13347,6 +13444,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onDownloadDarkweb={onDownloadDarkweb}
           wireStatus={wireStatus}
           laptopOwned={laptopOwned}
+          hasDeskAndChair={hasDeskAndChair}
           bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
           homeTierIndex={homeTierIndex}
           onAcceptWire={onAcceptWire}
@@ -13953,22 +14051,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                               <div className="text-xs text-stone-200">
                                 Buy Home Workstation Laptop (<strong className="text-amber-300">₦{WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()}</strong>)
                               </div>
+                              {!hasDeskAndChair && (
+                                <div className="px-2.5 py-1.5 rounded-lg bg-amber-950/60 border border-amber-400/50 text-[11px] text-amber-200 font-semibold">
+                                  🪑 Desk &amp; Chair Set required first: Buy it in your house Room Furniture shop before buying a Laptop.
+                                </div>
+                              )}
                               <div className="grid grid-cols-2 gap-2">
                                 <button
                                   type="button"
-                                  disabled={gameState.walletNaira < WIRE_NPC_INFO.laptopPriceNaira}
+                                  disabled={!hasDeskAndChair || gameState.walletNaira < WIRE_NPC_INFO.laptopPriceNaira}
                                   onClick={() => onBuyLaptop?.('WALLET')}
                                   className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[11px] cursor-pointer"
                                 >
-                                  Pay Wallet
+                                  {hasDeskAndChair ? 'Pay Wallet' : 'Need Desk Set'}
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={(gameState.bankBalanceNaira ?? 0) < WIRE_NPC_INFO.laptopPriceNaira}
+                                  disabled={!hasDeskAndChair || (gameState.bankBalanceNaira ?? 0) < WIRE_NPC_INFO.laptopPriceNaira}
                                   onClick={() => onBuyLaptop?.('BANK')}
                                   className="py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] cursor-pointer"
                                 >
-                                  Pay Bank
+                                  {hasDeskAndChair ? 'Pay Bank' : 'Need Desk Set'}
                                 </button>
                               </div>
                             </div>

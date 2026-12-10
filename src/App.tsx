@@ -4557,9 +4557,9 @@ export default function App() {
       return;
     }
     if (gameStateRef.current.screen === 'SHIFT_ACTIVE') {
-      setSpawnVehicleAtHouseApron(false);
+      setSpawnVehicleAtHouseApron(true);
       setStepOutHouseDoorNonce((n) => n + 1);
-      addFeedMessage('🚪 STEPPED OUTSIDE: Standing on the green pavement right outside your front door!');
+      addFeedMessage('🚪 STEPPED OUTSIDE: Standing on your compound pavement — ride parked outside in the House Park!');
       return;
     }
     handleStartShift(false, undefined, undefined, undefined, true);
@@ -7236,6 +7236,11 @@ export default function App() {
         addFeedMessage('💻 You already own the Indoor Workstation Laptop inside your apartment!');
         return true;
       }
+      const hasDeskAndChair = (saveData.ownedFurniture || []).includes('desk_chair_set');
+      if (!hasDeskAndChair) {
+        addFeedMessage('🪑 DESK REQUIRED: Buy the Study Desk & Office Chair Set in your house Room Furniture shop before buying a Laptop!');
+        return false;
+      }
       const price = WIRE_NPC_INFO.laptopPriceNaira;
       const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
       if (avail < price) {
@@ -7272,12 +7277,13 @@ export default function App() {
       }));
       soundEngine.playUpgradeChime();
       addFeedMessage(
-        '💻 WORKSTATION DELIVERED: Open Laptop OS inside your apartment whenever NEPA, Generator, or Solar power is ON!'
+        '💻 WORKSTATION DELIVERED: Placed on your Desk & Chair Set! Open Laptop OS inside your apartment whenever power is ON.'
       );
       return true;
     },
     [
       saveData.laptopOwned,
+      saveData.ownedFurniture,
       saveData.dayNumber,
       saveData.financeLogs,
       bankBalanceNaira,
@@ -9862,6 +9868,7 @@ export default function App() {
             onChargeEvWithSolar={handleChargeEvWithSolar}
             wireStatus={saveData.wireStatus ?? 'UNMET'}
             laptopOwned={Boolean(saveData.laptopOwned)}
+            hasDeskAndChair={(saveData.ownedFurniture || []).includes('desk_chair_set')}
             onAcceptWire={handleAcceptWire}
             onDeclineWire={handleDeclineWire}
             onBuyLaptop={handleBuyLaptop}
