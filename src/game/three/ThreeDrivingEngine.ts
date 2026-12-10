@@ -103,6 +103,7 @@ import {
   IkoyiLinkBridgeBuildResult,
   isPointOnIkoyiLinkBridge,
 } from './IkoyiLinkBridge';
+import { buildVictoriaIslandSkyline } from './VictoriaIslandSkyline';
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -9186,13 +9187,13 @@ export class ThreeDrivingEngine {
 
     // Iconic VI, Lekki & Chevron Commercial Towers flanking East Side of Island Expressway
     const viLekkiBuildings = [
-      { z: 6520, x: 128, w: 22, h: 38, d: 36, name: 'ADEOLA ODEKU TOWER • VI', accent: '#1d4ed8' },
-      { z: 6725, x: 128, w: 20, h: 42, d: 34, name: 'EKO ATLANTIC • BAR BEACH', accent: '#0284c7' },
-      { z: 7020, x: 132, w: 26, h: 28, d: 44, name: 'LANDMARK CENTRE • ONIRU', accent: '#047857' },
-      { z: 7565, x: 130, w: 22, h: 26, d: 38, name: 'ADMIRALTY WAY • LEKKI PH 1', accent: '#b45309' },
-      { z: 8060, x: 130, w: 24, h: 24, d: 44, name: 'SPAR / CHISCO PLAZA • LEKKI', accent: '#dc2626' },
-      { z: 8820, x: 132, w: 24, h: 28, d: 40, name: 'CHEVRON HQ • CONSERVATION', accent: '#0369a1' },
-      { z: 9280, x: 140, w: 26, h: 24, d: 46, name: 'AJAH JUBILEE TERMINAL PLAZA', accent: '#15803d' },
+      { z: 6520, x: 128, w: 22, h: 68, d: 36, name: 'ADEOLA ODEKU TOWER • VI', accent: '#1d4ed8', isVi: true },
+      { z: 6725, x: 128, w: 20, h: 76, d: 34, name: 'EKO ATLANTIC • BAR BEACH', accent: '#0284c7', isVi: true },
+      { z: 7020, x: 132, w: 26, h: 52, d: 44, name: 'LANDMARK CENTRE • ONIRU', accent: '#047857', isVi: true },
+      { z: 7565, x: 130, w: 22, h: 28, d: 38, name: 'ADMIRALTY WAY • LEKKI PH 1', accent: '#b45309', isVi: false },
+      { z: 8060, x: 130, w: 24, h: 24, d: 44, name: 'SPAR / CHISCO PLAZA • LEKKI', accent: '#dc2626', isVi: false },
+      { z: 8820, x: 132, w: 24, h: 28, d: 40, name: 'CHEVRON HQ • CONSERVATION', accent: '#0369a1', isVi: false },
+      { z: 9280, x: 140, w: 26, h: 24, d: 46, name: 'AJAH JUBILEE TERMINAL PLAZA', accent: '#15803d', isVi: false },
     ];
     viLekkiBuildings.forEach((vb) => {
       const fTex = createBuildingFacadeTexture(vb.name, vb.accent);
@@ -9200,13 +9201,24 @@ export class ThreeDrivingEngine {
       const b = new THREE.Mesh(
         new THREE.BoxGeometry(vb.w, vb.h, vb.d),
         this.registerNightBuildingMat(
-          new THREE.MeshStandardMaterial({ map: fTex, emissive: 0xffffff, emissiveMap: emTex, roughness: 0.45 }),
+          new THREE.MeshStandardMaterial({ map: fTex, emissive: 0xffffff, emissiveMap: emTex, roughness: 0.35, metalness: vb.isVi ? 0.35 : 0.1 }),
           0.08,
-          1.25
+          1.3
         )
       );
       b.position.set(vb.x, vb.h * 0.5, vb.z);
       tmb.add(b);
+      if (vb.isVi) {
+        const crownMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.16, metalness: 0.8 });
+        const trimCrownMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.78 });
+        const setback = new THREE.Mesh(new THREE.BoxGeometry(vb.w * 0.72, 12, vb.d * 0.72), crownMat);
+        setback.position.set(vb.x, vb.h + 6, vb.z);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(vb.w * 0.76, 1.1, vb.d * 0.76), trimCrownMat);
+        cap.position.set(vb.x, vb.h + 12.5, vb.z);
+        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.42, 14, 8), trimCrownMat);
+        spire.position.set(vb.x, vb.h + 19.5, vb.z);
+        tmb.add(setback, cap, spire);
+      }
     });
 
     // 🏬 JAKANDE BIG BROWN SHOPRITE MALL (Circle Mall) on East (+X) side OPPOSITE Jakande Bus Stop (z = 8540)
@@ -9307,15 +9319,29 @@ export class ThreeDrivingEngine {
     const radissonTex = createBuildingFacadeTexture('RADISSON BLU ANCHORAGE • VI', '#0284c7');
     const radissonEmTex = createBuildingNightEmissiveTexture('RADISSON BLU ANCHORAGE • VI', '#0284c7');
     const radissonBldg = new THREE.Mesh(
-      new THREE.BoxGeometry(18, 26, 34),
+      new THREE.BoxGeometry(18, 44, 34),
       this.registerNightBuildingMat(
-        new THREE.MeshStandardMaterial({ map: radissonTex, emissive: 0xffffff, emissiveMap: radissonEmTex, roughness: 0.4 }),
+        new THREE.MeshStandardMaterial({ map: radissonTex, emissive: 0xffffff, emissiveMap: radissonEmTex, roughness: 0.34, metalness: 0.32 }),
         0.08,
-        1.3
+        1.32
       )
     );
-    radissonBldg.position.set(44, 13, 6005);
-    tmb.add(radissonBldg);
+    radissonBldg.position.set(44, 22, 6005);
+    const radissonCrown = new THREE.Mesh(
+      new THREE.BoxGeometry(14, 7, 24),
+      new THREE.MeshStandardMaterial({ color: 0x0c4a6e, roughness: 0.16, metalness: 0.78 })
+    );
+    radissonCrown.position.set(44, 47.5, 6005);
+    const radissonRoofLed = new THREE.Mesh(
+      new THREE.BoxGeometry(14.5, 0.75, 24.5),
+      this.registerNightBuildingMat(
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, roughness: 0.2 }),
+        0.35,
+        2.2
+      )
+    );
+    radissonRoofLed.position.set(44, 51.3, 6005);
+    tmb.add(radissonBldg, radissonCrown, radissonRoofLed);
 
     // 2. Civic Centre — Dark Green Glass Skyscraper with Pointed Top Antenna + Pushed Back Behind Drive-In Car Park (z = 5915)
     {
@@ -9484,15 +9510,15 @@ export class ThreeDrivingEngine {
 
     // 4. Additional West-Side Real Lagos Island Business Towers & Malls
     const westIslandLandmarks = [
-      { z: 6310, x: 47, w: 20, h: 28, d: 38, name: 'MEGA PLAZA & SILVERBIRD GALLERIA • VI', accent: '#7c3aed' },
-      { z: 6395, x: 46, w: 20, h: 42, d: 32, name: 'ZENITH HEIGHTS & SAKA TINUBU TOWER • VI', accent: '#dc2626' },
-      { z: 6820, x: 46, w: 20, h: 46, d: 36, name: 'EKO PEARL TOWERS • VICTORIA ISLAND', accent: '#0284c7' },
-      { z: 7120, x: 46, w: 22, h: 32, d: 42, name: 'ORIENTAL HOTEL & GRAND BALLROOM • VI', accent: '#d97706' },
-      { z: 7250, x: 46, w: 24, h: 20, d: 48, name: 'ADMIRALTY PLAZA & GALLERY • LEKKI', accent: '#b91c1c' },
-      { z: 7960, x: 47, w: 22, h: 22, d: 38, name: 'NIKE ART GALLERY & CULTURAL CENTRE • LEKKI', accent: '#15803d' },
-      { z: 8380, x: 47, w: 22, h: 20, d: 40, name: 'CIRCLE MALL PLAZA WEST • LEKKI', accent: '#0f766e' },
-      { z: 8780, x: 47, w: 24, h: 22, d: 44, name: 'NOVARE LEKKI MALL & VGC PLAZA', accent: '#1d4ed8' },
-      { z: 8940, x: 47, w: 22, h: 20, d: 36, name: 'LEKKI CONSERVATION CANOPY & NICON TOWN', accent: '#16a34a' },
+      { z: 6310, x: 47, w: 20, h: 48, d: 38, name: 'MEGA PLAZA & SILVERBIRD GALLERIA • VI', accent: '#7c3aed', isVi: true },
+      { z: 6395, x: 46, w: 20, h: 74, d: 32, name: 'ZENITH HEIGHTS & SAKA TINUBU TOWER • VI', accent: '#dc2626', isVi: true },
+      { z: 6820, x: 46, w: 20, h: 78, d: 36, name: 'EKO PEARL TOWERS • VICTORIA ISLAND', accent: '#0284c7', isVi: true },
+      { z: 7120, x: 46, w: 22, h: 56, d: 42, name: 'ORIENTAL HOTEL & GRAND BALLROOM • VI', accent: '#d97706', isVi: true },
+      { z: 7250, x: 46, w: 24, h: 34, d: 48, name: 'ADMIRALTY PLAZA & GALLERY • LEKKI', accent: '#b91c1c', isVi: true },
+      { z: 7960, x: 47, w: 22, h: 22, d: 38, name: 'NIKE ART GALLERY & CULTURAL CENTRE • LEKKI', accent: '#15803d', isVi: false },
+      { z: 8380, x: 47, w: 22, h: 20, d: 40, name: 'CIRCLE MALL PLAZA WEST • LEKKI', accent: '#0f766e', isVi: false },
+      { z: 8780, x: 47, w: 24, h: 22, d: 44, name: 'NOVARE LEKKI MALL & VGC PLAZA', accent: '#1d4ed8', isVi: false },
+      { z: 8940, x: 47, w: 22, h: 20, d: 36, name: 'LEKKI CONSERVATION CANOPY & NICON TOWN', accent: '#16a34a', isVi: false },
     ];
     westIslandLandmarks.forEach((wl) => {
       const tex = createBuildingFacadeTexture(wl.name, wl.accent);
@@ -9500,13 +9526,24 @@ export class ThreeDrivingEngine {
       const b = new THREE.Mesh(
         new THREE.BoxGeometry(wl.w, wl.h, wl.d),
         this.registerNightBuildingMat(
-          new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: emTex, roughness: 0.42 }),
+          new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: emTex, roughness: 0.34, metalness: wl.isVi ? 0.35 : 0.1 }),
           0.08,
-          1.25
+          1.28
         )
       );
       b.position.set(wl.x, wl.h * 0.5, wl.z);
       tmb.add(b);
+      if (wl.isVi && wl.z !== 7120) {
+        const crownMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.16, metalness: 0.8 });
+        const trimMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.78 });
+        const upperTier = new THREE.Mesh(new THREE.BoxGeometry(wl.w * 0.72, 10, wl.d * 0.72), crownMat);
+        upperTier.position.set(wl.x, wl.h + 5, wl.z);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(wl.w * 0.76, 0.9, wl.d * 0.76), trimMat);
+        cap.position.set(wl.x, wl.h + 10.4, wl.z);
+        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.38, 12, 8), trimMat);
+        spire.position.set(wl.x, wl.h + 16.5, wl.z);
+        tmb.add(upperTier, cap, spire);
+      }
       if ([6310, 7250, 8380, 8780].includes(wl.z)) {
         const mallLed = new THREE.Mesh(
           new THREE.PlaneGeometry(wl.d * 0.84, 5.6),
@@ -9517,10 +9554,14 @@ export class ThreeDrivingEngine {
         tmb.add(mallLed);
       }
       if (wl.z === 7120) {
-        // Gold ornamental roof tier on Oriental Hotel
-        const tier = new THREE.Mesh(new THREE.BoxGeometry(16, 4.5, 28), goldTrimMat);
-        tier.position.set(wl.x, wl.h + 2.2, wl.z);
-        tmb.add(tier);
+        // Double Gold Ornamental Crown Tiers on Oriental Hotel
+        const tier = new THREE.Mesh(new THREE.BoxGeometry(16, 6.5, 28), goldTrimMat);
+        tier.position.set(wl.x, wl.h + 3.25, wl.z);
+        const upperGlass = new THREE.Mesh(new THREE.BoxGeometry(11, 5.5, 20), new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.15, metalness: 0.75 }));
+        upperGlass.position.set(wl.x, wl.h + 9.25, wl.z);
+        const upperGold = new THREE.Mesh(new THREE.BoxGeometry(12, 1.2, 21), goldTrimMat);
+        upperGold.position.set(wl.x, wl.h + 12.5, wl.z);
+        tmb.add(tier, upperGlass, upperGold);
       }
     });
 
@@ -10056,19 +10097,38 @@ export class ThreeDrivingEngine {
       }
     });
 
-    // Eko Hotel & Suites Iconic Illuminated Tower on Victoria Island (+X side at x = 132, z = 6610, cleanly south of VI Garage & north of Bar Beach!)
+    // Eko Hotel & Suites Iconic Illuminated Skyscraper on Victoria Island (+X side at x = 132, z = 6610, cleanly south of VI Garage & north of Bar Beach!)
     const ekoTex = createBuildingFacadeTexture('EKO HOTEL & SUITES • VICTORIA ISLAND', '#0f766e');
     const ekoEmTex = createBuildingNightEmissiveTexture('EKO HOTEL & SUITES • VICTORIA ISLAND', '#0f766e');
     const ekoTower = new THREE.Mesh(
-      new THREE.BoxGeometry(22, 34, 40),
+      new THREE.BoxGeometry(22, 66, 40),
       this.registerNightBuildingMat(
-        new THREE.MeshStandardMaterial({ map: ekoTex, emissive: 0xffffff, emissiveMap: ekoEmTex, roughness: 0.45 }),
+        new THREE.MeshStandardMaterial({ map: ekoTex, emissive: 0xffffff, emissiveMap: ekoEmTex, roughness: 0.34, metalness: 0.32 }),
         0.08,
-        1.32
+        1.35
       )
     );
-    ekoTower.position.set(132, 17, 6610);
-    tmb.add(ekoTower);
+    ekoTower.position.set(132, 33, 6610);
+    const ekoSkyDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 12, 28),
+      new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.16, metalness: 0.78 })
+    );
+    ekoSkyDeck.position.set(132, 72, 6610);
+    const ekoCrownGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(16.6, 1.0, 28.6),
+      this.registerNightBuildingMat(
+        new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x14b8a6, roughness: 0.2 }),
+        0.35,
+        2.4
+      )
+    );
+    ekoCrownGlow.position.set(132, 78.4, 6610);
+    const ekoSpire = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.45, 14, 8),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.8 })
+    );
+    ekoSpire.position.set(132, 85.8, 6610);
+    tmb.add(ekoTower, ekoSkyDeck, ekoCrownGlow, ekoSpire);
 
     const ekoBannerTex = createSignboardTexture(
       '🏨 EKO HOTEL & SUITES • VICTORIA ISLAND',
@@ -10216,15 +10276,33 @@ export class ThreeDrivingEngine {
       tmb.add(inst);
     });
 
-    // Instanced Multi-Story Island Urban Buildings set back behind paved front car parks (-X & +X)
+    // Full 24-Tower Architectural Victoria Island Skyline (Curtain-Wall Megatowers, Twin Skybridge Towers, Hex Beacons & Sail Spires)
+    buildVictoriaIslandSkyline({
+      parentGroup: tmb,
+      islandLandMat,
+      isNightMode: this.isNightMode,
+      registerNightBuildingMat: this.registerNightBuildingMat.bind(this),
+    });
+
+    // Instanced Multi-Story Island Urban Buildings along Lekki – Ajah – Sangotedo – Epe (Victoria Island uses bespoke skyscrapers above)
     const islandBuildingSpots: Array<{ x: number; z: number; h: number; side: 'W' | 'E' }> = [];
-    for (let bz = 6200; bz <= 11380; bz += 130) {
+    for (let bz = 7370; bz <= 11380; bz += 130) {
       if (bz >= 9310 && bz <= 9880) continue;
-      if (!isWestIslandOccupied(bz) && ![6310, 6395, 6820, 7120, 7250, 7960, 8380, 8780, 8940, 10320].some((lz) => Math.abs(bz - lz) < 42)) {
-        islandBuildingSpots.push({ x: 39.0, z: bz, h: 14 + ((bz / 130) % 4) * 5, side: 'W' });
+      if (!isWestIslandOccupied(bz) && ![7960, 8380, 8780, 8940, 10320].some((lz) => Math.abs(bz - lz) < 42)) {
+        islandBuildingSpots.push({
+          x: 39.0,
+          z: bz,
+          h: 14 + ((bz / 130) % 4) * 5,
+          side: 'W',
+        });
       }
-      if (bz > 6388 && !isEastIslandOccupied(bz) && ![6520, 6725, 7020, 7565, 8060, 8820, 9280, 11440].some((lz) => Math.abs(bz - lz) < 42)) {
-        islandBuildingSpots.push({ x: 139.0, z: bz, h: 14 + (((bz + 65) / 130) % 4) * 5, side: 'E' });
+      if (!isEastIslandOccupied(bz) && ![7565, 8060, 8820, 9280, 11440].some((lz) => Math.abs(bz - lz) < 42)) {
+        islandBuildingSpots.push({
+          x: 139.0,
+          z: bz,
+          h: 14 + (((bz + 65) / 130) % 4) * 5,
+          side: 'E',
+        });
       }
     }
     if (islandBuildingSpots.length > 0) {
