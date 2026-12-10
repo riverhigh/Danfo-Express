@@ -489,6 +489,11 @@ export class ThreeDrivingEngine {
     baseZ: number;
     phase: number;
   }> = [];
+  private cmsBrtBusEntry: {
+    group: THREE.Group;
+    driverName: string;
+    slogan: string;
+  } | null = null;
   private oshodiBrtAmberGlassMats: THREE.MeshStandardMaterial[] = [];
   private oshodiBrtNeonPurpleMats: THREE.MeshStandardMaterial[] = [];
   private oshodiBrtNightGlowMats: THREE.MeshStandardMaterial[] = [];
@@ -4376,6 +4381,9 @@ export class ThreeDrivingEngine {
   }): boolean {
     const dest = getBusStopByUid(opts.destStopUid);
     if (!dest || !Number.isFinite(dest.distanceMarkerMeters)) return false;
+    if (opts.vehicleType === 'BRT' && !this.isPointAtBrtStation(this.driverWalkPos.x, this.driverWalkPos.z)) {
+      return false;
+    }
 
     this.cancelTrainRide();
     this.cancelAiTransitRide();
@@ -4408,8 +4416,9 @@ export class ThreeDrivingEngine {
       const bi = -(opts.vehicleIdx + 2000);
       const bv = this.brtStationShuttleBuses[bi];
       if (bv) {
-        if (Number.isFinite(bv.group.position.x)) startX = bv.group.position.x;
-        if (Number.isFinite(bv.group.position.z)) startZ = bv.group.position.z;
+        bv.group.getWorldPosition(this._tmpVecA);
+        if (Number.isFinite(this._tmpVecA.x)) startX = this._tmpVecA.x;
+        if (Number.isFinite(this._tmpVecA.z)) startZ = this._tmpVecA.z;
         if (Number.isFinite(bv.group.rotation.y)) startYaw = bv.group.rotation.y;
         bv.aiTransitBoarded = true;
         bv.group.visible = false;
@@ -4663,6 +4672,55 @@ export class ThreeDrivingEngine {
           activeBusCount: zone.activeBusCount,
         };
       }
+    }
+    return null;
+  }
+
+  public isPointAtBrtStation(x: number, z: number): {
+    id: string;
+    name: string;
+    subtitle: string;
+    stationZ: number;
+  } | null {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    for (const zone of this.oshodiBrtStationZones) {
+      if (
+        x >= zone.box.min.x - 4 &&
+        x <= zone.box.max.x + 4 &&
+        z >= zone.box.min.z - 6 &&
+        z <= zone.box.max.z + 6
+      ) {
+        return {
+          id: zone.id,
+          name: zone.name,
+          subtitle: zone.subtitle,
+          stationZ: zone.stationZ,
+        };
+      }
+    }
+    if (x >= -48 && x <= -8 && z >= 40 && z <= 152) {
+      return {
+        id: 'oshodi-brt-1',
+        name: 'OSHODI BRT TERMINAL 1 (TERMINAL 3 HUB)',
+        subtitle: 'COWRY CARD BOARDING • OSHODI ➔ IKEJA • YABA • TBS / CMS',
+        stationZ: 96,
+      };
+    }
+    if (x >= -48 && x <= 56 && z >= 1765 && z <= 1898) {
+      return {
+        id: 'oshodi-brt-2',
+        name: 'OSHODI TRANSPORT INTERCHANGE (TERMINALS 2 & 3)',
+        subtitle: 'COWRY CARD BOARDING • ABULE-EGBA • IKORODU • CMS',
+        stationZ: 1830,
+      };
+    }
+    if (x >= 106 && x <= 176 && z >= 5718 && z <= 5898) {
+      return {
+        id: 'cms-marina-brt',
+        name: 'CMS MARINA BRT TERMINAL',
+        subtitle: 'COWRY CARD BOARDING • CMS ➔ OSHODI • IKEJA • IKORODU',
+        stationZ: 5817.5,
+      };
     }
     return null;
   }
@@ -10530,6 +10588,11 @@ export class ThreeDrivingEngine {
     cmsBrtBus.position.set(123.4, 0.03, 5774);
     cmsBrtBus.rotation.y = 0;
     tmb.add(cmsBrtBus);
+    this.cmsBrtBusEntry = {
+      group: cmsBrtBus,
+      driverName: 'Captain Adeleke (BRT-101)',
+      slogan: 'BRT 101 • CMS ➔ OSHODI',
+    };
 
     const cmsDanfoNorth = this.createProceduralDanfo(0xfacc15, 'CMS - OBALENDE');
     cmsDanfoNorth.position.set(163.0, 0.03, 5803);
@@ -16852,10 +16915,10 @@ export class ThreeDrivingEngine {
       // Outdoor physical generator
       hz.extGenGroup.visible = isActiveHome && this.homePowerEquipState.hasGenerator;
       if (hz.extGenGroup.visible) {
+        const isBigSoundproof = this.homePowerEquipState.generatorModel === 'SOUNDPROOF_5KVA';
+        hz.extGenGroup.scale.setScalar(isBigSoundproof ? 1.0 : 0.46);
         const covMat = hz.extGenCoverMesh.material as THREE.MeshStandardMaterial;
-        covMat.color.setHex(
-          this.homePowerEquipState.generatorModel === 'SOUNDPROOF_5KVA' ? 0xfacc15 : 0xdc2626
-        );
+        covMat.color.setHex(isBigSoundproof ? 0xfacc15 : 0x2563eb);
         hz.extGenLedMat.color.setHex(this.homePowerEquipState.generatorRunning ? 0x22c55e : 0x64748b);
       }
 
@@ -17802,6 +17865,17 @@ export class ThreeDrivingEngine {
           brtBus.position.set(-20.2, 0.04, bayZ);
           brtBus.rotation.y = bIdx % 2 === 0 ? -0.04 : 0.02;
           group.add(brtBus);
+          this.brtStationShuttleBuses.push({
+            group: brtBus,
+            minZ: term.centerZ + bayZ,
+            maxZ: term.centerZ + bayZ,
+            stopZ: term.centerZ + bayZ,
+            laneX: -20.2,
+            speed: 0,
+            waitTimer: 0,
+            driverName: `Captain Bay ${bIdx + 1} (BRT)`,
+            slogan: routeTitle,
+          });
         });
 
         for (let c = 0; c < 18; c++) {
@@ -17918,12 +17992,34 @@ export class ThreeDrivingEngine {
           brtBus.position.set(16.1, 0.04, bayZ);
           brtBus.rotation.y = Math.PI; // Facing southbound oncoming lane direction
           group.add(brtBus);
+          this.brtStationShuttleBuses.push({
+            group: brtBus,
+            minZ: term.centerZ + bayZ,
+            maxZ: term.centerZ + bayZ,
+            stopZ: term.centerZ + bayZ,
+            laneX: 16.1,
+            speed: 0,
+            waitTimer: 0,
+            driverName: `Captain T2 Bay ${bIdx + 1} (BRT)`,
+            slogan: routeTitle,
+          });
         });
         [-20, 14].forEach((stageZ, sIdx) => {
           const [routeTitle, routeSub] = brtRouteAssignments[(4 + sIdx) % brtRouteAssignments.length];
           const outerBus = this.createProceduralBRTLongBus(routeTitle, routeSub, false);
           outerBus.position.set(44.5, 0.04, stageZ);
           group.add(outerBus);
+          this.brtStationShuttleBuses.push({
+            group: outerBus,
+            minZ: term.centerZ + stageZ,
+            maxZ: term.centerZ + stageZ,
+            stopZ: term.centerZ + stageZ,
+            laneX: 44.5,
+            speed: 0,
+            waitTimer: 0,
+            driverName: `Captain Feeder ${sIdx + 1} (BRT)`,
+            slogan: routeTitle,
+          });
         });
 
         // Queuing Commuters on both East Terminal 2 platform & West Terminal 3 concourse apron
@@ -18002,6 +18098,29 @@ export class ThreeDrivingEngine {
         activeBusCount: 8,
       });
     });
+
+    // Register CMS Marina BRT Terminal & parked CMS BRT Bus for station-only Cowry boarding
+    this.oshodiBrtStationZones.push({
+      id: 'cms-marina-brt',
+      name: 'CMS MARINA BRT TERMINAL',
+      subtitle: 'COWRY CARD BOARDING • CMS ➔ OSHODI • IKEJA • IKORODU',
+      box: new THREE.Box3(new THREE.Vector3(108, -2, 5720), new THREE.Vector3(174, 12, 5895)),
+      stationZ: 5817.5,
+      activeBusCount: 4,
+    });
+    if (this.cmsBrtBusEntry) {
+      this.brtStationShuttleBuses.push({
+        group: this.cmsBrtBusEntry.group,
+        minZ: 5774,
+        maxZ: 5774,
+        stopZ: 5774,
+        laneX: 123.4,
+        speed: 0,
+        waitTimer: 0,
+        driverName: this.cmsBrtBusEntry.driverName,
+        slogan: this.cmsBrtBusEntry.slogan,
+      });
+    }
   }
 
   /**
@@ -19262,7 +19381,7 @@ export class ThreeDrivingEngine {
     const canvas = document.createElement('canvas');
     canvas.width = 768;
     canvas.height = 128;
-    const ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d');
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.generateMipmaps = true;
@@ -19280,7 +19399,9 @@ export class ThreeDrivingEngine {
       emissiveIntensity: 0.48,
       roughness: 0.2,
     });
-    this.refreshBrtAdCarousel(true);
+    if (ctx) {
+      this.refreshBrtAdCarousel(true);
+    }
     return this.brtCarouselMat;
   }
 
@@ -19289,7 +19410,7 @@ export class ThreeDrivingEngine {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 340;
-    const ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d');
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.generateMipmaps = true;
@@ -19307,7 +19428,9 @@ export class ThreeDrivingEngine {
       emissiveIntensity: 0.48,
       roughness: 0.2,
     });
-    this.refreshBrtAdCarousel(false);
+    if (ctx) {
+      this.refreshBrtAdCarousel(false);
+    }
     return this.brtRearAdMat;
   }
 
@@ -27644,57 +27767,62 @@ export class ThreeDrivingEngine {
 
     // Outer knuckle strictly handles Y-axis steering yaw: Turning left steers toward +X (left of road)
     const frontSteerAngle = -this.smoothedSteerNorm * 0.48;
-    this.leftFrontWheel.rotation.set(0, frontSteerAngle, 0);
-    this.rightFrontWheel.rotation.set(0, frontSteerAngle, 0);
+    if (this.leftFrontWheel) this.leftFrontWheel.rotation.set(0, frontSteerAngle, 0);
+    if (this.rightFrontWheel) this.rightFrontWheel.rotation.set(0, frontSteerAngle, 0);
 
     // Inner spinHub strictly handles concentric X-axis rolling spin (v / r where r = 0.4m => * 2.5 rad/m)
     this.wheelRotationRad = (this.wheelRotationRad + (gear === 'R' ? -1 : 1) * speedMps * dt * 2.5) % (Math.PI * 200);
 
-    const lfSpinHub = this.leftFrontWheel.userData?.spinHub as THREE.Group | undefined;
-    const rfSpinHub = this.rightFrontWheel.userData?.spinHub as THREE.Group | undefined;
+    const lfSpinHub = this.leftFrontWheel?.userData?.spinHub as THREE.Group | undefined;
+    const rfSpinHub = this.rightFrontWheel?.userData?.spinHub as THREE.Group | undefined;
     if (lfSpinHub) lfSpinHub.rotation.set(this.wheelRotationRad, 0, 0);
     if (rfSpinHub) rfSpinHub.rotation.set(this.wheelRotationRad, 0, 0);
 
-    this.rearWheels.forEach((w) => {
-      w.rotation.set(0, 0, 0);
-      const rSpinHub = w.userData?.spinHub as THREE.Group | undefined;
-      if (rSpinHub) {
-        rSpinHub.rotation.set(this.wheelRotationRad, 0, 0);
-      } else {
-        w.rotation.x = this.wheelRotationRad;
-      }
-    });
+    if (Array.isArray(this.rearWheels)) {
+      this.rearWheels.forEach((w) => {
+        if (!w) return;
+        w.rotation.set(0, 0, 0);
+        const rSpinHub = w.userData?.spinHub as THREE.Group | undefined;
+        if (rSpinHub) {
+          rSpinHub.rotation.set(this.wheelRotationRad, 0, 0);
+        } else {
+          w.rotation.x = this.wheelRotationRad;
+        }
+      });
+    }
 
     const isKekeVehicle = this.isKekeId(this.currentBusId);
     const isCompactVehicle = this.isCompactCarId(this.currentBusId);
 
     // 3. Cockpit 3D Steering Wheel / Keke Handlebar
     const show3DCockpitWheel = params.cameraMode !== 'FIRST_PERSON' || isSteppedDown;
-    this.steeringWheelMesh.visible = show3DCockpitWheel;
-    this.speedNeedle.visible = show3DCockpitWheel;
-    this.tachNeedle.visible = show3DCockpitWheel;
-    this.fuelNeedle.visible = show3DCockpitWheel;
-    this.accelNeedle.visible = show3DCockpitWheel;
-    if (isKekeVehicle) {
-      this.steeringWheelMesh.rotation.y = -this.smoothedSteerNorm * 0.42;
-      this.steeringWheelMesh.rotation.z = 0;
-    } else {
-      this.steeringWheelMesh.rotation.z = -THREE.MathUtils.degToRad(steeringWheelAngleDeg);
+    if (this.steeringWheelMesh) {
+      this.steeringWheelMesh.visible = show3DCockpitWheel;
+      if (isKekeVehicle) {
+        this.steeringWheelMesh.rotation.y = -this.smoothedSteerNorm * 0.42;
+        this.steeringWheelMesh.rotation.z = 0;
+      } else {
+        this.steeringWheelMesh.rotation.z = -THREE.MathUtils.degToRad(steeringWheelAngleDeg);
+      }
     }
+    if (this.speedNeedle) this.speedNeedle.visible = show3DCockpitWheel;
+    if (this.tachNeedle) this.tachNeedle.visible = show3DCockpitWheel;
+    if (this.fuelNeedle) this.fuelNeedle.visible = show3DCockpitWheel;
+    if (this.accelNeedle) this.accelNeedle.visible = show3DCockpitWheel;
 
     // 4. Working Dashboard Needles (All 4 Working Gauges)
     const dashSpeedRatio = Math.min(1.0, speedKmH / 140);
-    this.speedNeedle.rotation.z = -Math.PI * 0.75 + dashSpeedRatio * (Math.PI * 1.5);
+    if (this.speedNeedle) this.speedNeedle.rotation.z = -Math.PI * 0.75 + dashSpeedRatio * (Math.PI * 1.5);
 
     const rpm = isEngineRunning ? 800 + (speedKmH / 85) * 3500 + (throttle > 0 ? 1200 : 0) : 0;
     const rpmRatio = Math.min(1.0, rpm / 5500);
-    this.tachNeedle.rotation.z = -Math.PI * 0.75 + rpmRatio * (Math.PI * 1.5);
+    if (this.tachNeedle) this.tachNeedle.rotation.z = -Math.PI * 0.75 + rpmRatio * (Math.PI * 1.5);
 
     const fuelRatio = Math.min(1.0, Math.max(0, fuelPercent / 100));
-    this.fuelNeedle.rotation.z = -Math.PI * 0.75 + fuelRatio * (Math.PI * 1.4);
+    if (this.fuelNeedle) this.fuelNeedle.rotation.z = -Math.PI * 0.75 + fuelRatio * (Math.PI * 1.4);
 
     const accelRatio = isEngineRunning ? (throttle > 0 ? Math.min(1.0, 0.25 + throttle * 0.75) : 0.04) : 0;
-    this.accelNeedle.rotation.z = -Math.PI * 0.75 + accelRatio * (Math.PI * 1.4);
+    if (this.accelNeedle) this.accelNeedle.rotation.z = -Math.PI * 0.75 + accelRatio * (Math.PI * 1.4);
 
     // Smooth Collision Impulse Damping + Idle/Crank/Rev Engine Vibration (Visual feedback for silent iOS/mobile)
     if (this.bumpImpulse > 0.01) {
@@ -27740,62 +27868,70 @@ export class ThreeDrivingEngine {
     this.blinkerTimer += dt * 4;
     const isBlinkerOn = Math.floor(this.blinkerTimer) % 2 === 0;
 
-    const lBlinkMat = this.leftBlinker.material as THREE.MeshBasicMaterial;
-    const rBlinkMat = this.rightBlinker.material as THREE.MeshBasicMaterial;
-    const dashLMat = this.dashLeftBlinker.material as THREE.MeshBasicMaterial;
-    const dashRMat = this.dashRightBlinker.material as THREE.MeshBasicMaterial;
+    const lBlinkMat = this.leftBlinker?.material as THREE.MeshBasicMaterial | undefined;
+    const rBlinkMat = this.rightBlinker?.material as THREE.MeshBasicMaterial | undefined;
+    const dashLMat = this.dashLeftBlinker?.material as THREE.MeshBasicMaterial | undefined;
+    const dashRMat = this.dashRightBlinker?.material as THREE.MeshBasicMaterial | undefined;
 
     if (hazardLights) {
-      lBlinkMat.color.setHex(isBlinkerOn ? 0xf59e0b : 0x291804);
-      rBlinkMat.color.setHex(isBlinkerOn ? 0xf59e0b : 0x291804);
-      dashLMat.color.setHex(isBlinkerOn ? 0x22c55e : 0x14532d);
-      dashRMat.color.setHex(isBlinkerOn ? 0x22c55e : 0x14532d);
+      lBlinkMat?.color?.setHex(isBlinkerOn ? 0xf59e0b : 0x291804);
+      rBlinkMat?.color?.setHex(isBlinkerOn ? 0xf59e0b : 0x291804);
+      dashLMat?.color?.setHex(isBlinkerOn ? 0x22c55e : 0x14532d);
+      dashRMat?.color?.setHex(isBlinkerOn ? 0x22c55e : 0x14532d);
     } else if (turnSignal === 'LEFT') {
-      lBlinkMat.color.setHex(isBlinkerOn ? 0xf59e0b : 0x291804);
-      rBlinkMat.color.setHex(0x291804);
-      dashLMat.color.setHex(isBlinkerOn ? 0x22c55e : 0x14532d);
-      dashRMat.color.setHex(0x14532d);
+      lBlinkMat?.color?.setHex(isBlinkerOn ? 0xf59e0b : 0x291804);
+      rBlinkMat?.color?.setHex(0x291804);
+      dashLMat?.color?.setHex(isBlinkerOn ? 0x22c55e : 0x14532d);
+      dashRMat?.color?.setHex(0x14532d);
     } else if (turnSignal === 'RIGHT') {
-      lBlinkMat.color.setHex(0x291804);
-      rBlinkMat.color.setHex(isBlinkerOn ? 0xf59e0b : 0x291804);
-      dashLMat.color.setHex(0x14532d);
-      dashRMat.color.setHex(isBlinkerOn ? 0x22c55e : 0x14532d);
+      lBlinkMat?.color?.setHex(0x291804);
+      rBlinkMat?.color?.setHex(isBlinkerOn ? 0xf59e0b : 0x291804);
+      dashLMat?.color?.setHex(0x14532d);
+      dashRMat?.color?.setHex(isBlinkerOn ? 0x22c55e : 0x14532d);
     } else {
-      lBlinkMat.color.setHex(0x291804);
-      rBlinkMat.color.setHex(0x291804);
-      dashLMat.color.setHex(0x14532d);
-      dashRMat.color.setHex(0x14532d);
+      lBlinkMat?.color?.setHex(0x291804);
+      rBlinkMat?.color?.setHex(0x291804);
+      dashLMat?.color?.setHex(0x14532d);
+      dashRMat?.color?.setHex(0x14532d);
     }
 
     // Brake lights
-    const lBrakeMat = this.leftBrakeLight.material as THREE.MeshBasicMaterial;
-    const rBrakeMat = this.rightBrakeLight.material as THREE.MeshBasicMaterial;
+    const lBrakeMat = this.leftBrakeLight?.material as THREE.MeshBasicMaterial | undefined;
+    const rBrakeMat = this.rightBrakeLight?.material as THREE.MeshBasicMaterial | undefined;
     if (isBraking) {
-      lBrakeMat.color.setHex(0xff0000);
-      rBrakeMat.color.setHex(0xff0000);
+      lBrakeMat?.color?.setHex(0xff0000);
+      rBrakeMat?.color?.setHex(0xff0000);
     } else {
-      lBrakeMat.color.setHex(0x500707);
-      rBrakeMat.color.setHex(0x500707);
+      lBrakeMat?.color?.setHex(0x500707);
+      rBrakeMat?.color?.setHex(0x500707);
     }
 
     // Reverse backup lights
     const isReversingGear = gear === 'R';
-    const lRevMat = this.leftReverseLight.material as THREE.MeshStandardMaterial;
-    const rRevMat = this.rightReverseLight.material as THREE.MeshStandardMaterial;
+    const lRevMat = this.leftReverseLight?.material as THREE.MeshStandardMaterial | undefined;
+    const rRevMat = this.rightReverseLight?.material as THREE.MeshStandardMaterial | undefined;
     if (isReversingGear) {
-      lRevMat.color.setHex(0xffffff);
-      lRevMat.emissive.setHex(0xffffff);
-      lRevMat.emissiveIntensity = 2.5;
-      rRevMat.color.setHex(0xffffff);
-      rRevMat.emissive.setHex(0xffffff);
-      rRevMat.emissiveIntensity = 2.5;
+      if (lRevMat) {
+        lRevMat.color?.setHex(0xffffff);
+        lRevMat.emissive?.setHex(0xffffff);
+        lRevMat.emissiveIntensity = 2.5;
+      }
+      if (rRevMat) {
+        rRevMat.color?.setHex(0xffffff);
+        rRevMat.emissive?.setHex(0xffffff);
+        rRevMat.emissiveIntensity = 2.5;
+      }
     } else {
-      lRevMat.color.setHex(0x27272a);
-      lRevMat.emissive.setHex(0x000000);
-      lRevMat.emissiveIntensity = 0;
-      rRevMat.color.setHex(0x27272a);
-      rRevMat.emissive.setHex(0x000000);
-      rRevMat.emissiveIntensity = 0;
+      if (lRevMat) {
+        lRevMat.color?.setHex(0x27272a);
+        lRevMat.emissive?.setHex(0x000000);
+        lRevMat.emissiveIntensity = 0;
+      }
+      if (rRevMat) {
+        rRevMat.color?.setHex(0x27272a);
+        rRevMat.emissive?.setHex(0x000000);
+        rRevMat.emissiveIntensity = 0;
+      }
     }
 
     // 6. Sliding Passenger Door Animation (Keke is open-sided with no doors)
@@ -27808,21 +27944,23 @@ export class ThreeDrivingEngine {
       const coopKeepDoorOpen = Boolean(params.coopActive && (params.coopRole === 'CONDUCTOR' || params.coopConductorSpot === 'DOORWAY'));
       const targetDoorPos = doorState === 'OPEN' || coopKeepDoorOpen ? 1.0 : 0.0;
       this.doorSlidePos = THREE.MathUtils.lerp(this.doorSlidePos, targetDoorPos, dt * 8.5);
-      if (isCompactVehicle) {
-        const baseDoorX =
-          this.currentBusId === 'ARMY_JEEP' ||
-          this.currentBusId === 'TOKUNBO_CRV' ||
-          this.currentBusId === 'TOYOTA_FORTUNER' ||
-          this.currentBusId === 'KIA_CARNIVAL'
-            ? 1.06
-            : this.currentBusId === 'BENZ_E'
-            ? 1.02
-            : 0.98;
-        this.slidingDoorGroup.position.x = -baseDoorX - this.doorSlidePos * 0.18;
-        this.slidingDoorGroup.position.z = -this.doorSlidePos * 0.72;
-      } else {
-        this.slidingDoorGroup.position.z = -this.doorSlidePos * 1.35;
-        this.slidingDoorGroup.position.x = -1.18 - Math.sin(this.doorSlidePos * Math.PI * 0.5) * 0.14;
+      if (this.slidingDoorGroup) {
+        if (isCompactVehicle) {
+          const baseDoorX =
+            this.currentBusId === 'ARMY_JEEP' ||
+            this.currentBusId === 'TOKUNBO_CRV' ||
+            this.currentBusId === 'TOYOTA_FORTUNER' ||
+            this.currentBusId === 'KIA_CARNIVAL'
+              ? 1.06
+              : this.currentBusId === 'BENZ_E'
+              ? 1.02
+              : 0.98;
+          this.slidingDoorGroup.position.x = -baseDoorX - this.doorSlidePos * 0.18;
+          this.slidingDoorGroup.position.z = -this.doorSlidePos * 0.72;
+        } else {
+          this.slidingDoorGroup.position.z = -this.doorSlidePos * 1.35;
+          this.slidingDoorGroup.position.x = -1.18 - Math.sin(this.doorSlidePos * Math.PI * 0.5) * 0.14;
+        }
       }
       if (this.doorStepLight) {
         this.doorStepLight.intensity = this.doorSlidePos * 2.8;
@@ -27849,13 +27987,13 @@ export class ThreeDrivingEngine {
     // 6b. Rear Boot (Trunk) Door Animation & Load Check (Disabled on open Keke)
     if (isKekeVehicle) {
       this.bootDoorAngle = 0;
-      this.bootDoorGroup.rotation.x = 0;
+      if (this.bootDoorGroup) this.bootDoorGroup.rotation.x = 0;
       if (this.bootLuggageGroup) this.bootLuggageGroup.visible = false;
       if (this.bootInteriorLight) this.bootInteriorLight.intensity = 0;
     } else {
       const targetBootAngle = params.bootState === 'OPEN' ? Math.PI * 0.58 : 0.0;
       this.bootDoorAngle = THREE.MathUtils.lerp(this.bootDoorAngle, targetBootAngle, dt * 6.5);
-      this.bootDoorGroup.rotation.x = this.bootDoorAngle;
+      if (this.bootDoorGroup) this.bootDoorGroup.rotation.x = this.bootDoorAngle;
       const hasCargoLoad = Boolean(params.activeDelivery) || Boolean(params.hasBootCargo);
       if (this.bootLuggageGroup) {
         this.bootLuggageGroup.visible = this.bootDoorAngle > 0.12 && hasCargoLoad;
@@ -27881,99 +28019,101 @@ export class ThreeDrivingEngine {
     // - In Co-Op AISLE mode: steps inside cabin aisle facing seated passengers & collecting fares;
     // - Mounted firmly on the RIGHT (-X) step-well holding the yellow grab pole whenever door is open;
     // - Seated inside on curbside jump seat whenever sliding door is closed!
-    const condArmL = this.conductorMesh.userData?.leftArm as THREE.Object3D | undefined;
-    const condArmR = this.conductorMesh.userData?.rightArm as THREE.Object3D | undefined;
-    const condElbowL = this.conductorMesh.userData?.leftElbow as THREE.Object3D | undefined;
-    const condElbowR = this.conductorMesh.userData?.rightElbow as THREE.Object3D | undefined;
+    if (this.conductorMesh) {
+      const condArmL = this.conductorMesh.userData?.leftArm as THREE.Object3D | undefined;
+      const condArmR = this.conductorMesh.userData?.rightArm as THREE.Object3D | undefined;
+      const condElbowL = this.conductorMesh.userData?.leftElbow as THREE.Object3D | undefined;
+      const condElbowR = this.conductorMesh.userData?.rightElbow as THREE.Object3D | undefined;
 
-    if (condArmL) condArmL.rotation.set(0, 0, 0.045);
-    if (condArmR) condArmR.rotation.set(0, 0, -0.045);
-    if (condElbowL) condElbowL.rotation.set(0, 0, 0);
-    if (condElbowR) condElbowR.rotation.set(0, 0, 0);
+      if (condArmL) condArmL.rotation.set(0, 0, 0.045);
+      if (condArmR) condArmR.rotation.set(0, 0, -0.045);
+      if (condElbowL) condElbowL.rotation.set(0, 0, 0);
+      if (condElbowR) condElbowR.rotation.set(0, 0, 0);
 
-    if (hasConductor) {
-      if (isSteppedDown) {
-        if (this.conductorSeatedMesh) this.conductorSeatedMesh.visible = false;
-        this.conductorMesh.visible = true;
-        const cosYaw = Math.cos(this.busHeadingYaw);
-        const sinYaw = Math.sin(this.busHeadingYaw);
-        const condWorldX = this.busRoot.position.x - 2.05 * cosYaw + 0.45 * sinYaw;
-        const condWorldZ = this.busRoot.position.z + 2.05 * sinYaw + 0.45 * cosYaw;
-        const condWorldY = this.getWalkSurfaceHeightAt(condWorldX, condWorldZ, params.tutorialSafehouseZ);
-        const busFloorWorldY = this.busRoot.position.y - 0.85;
-        this.conductorMesh.position.set(-2.05, Math.max(0.02, condWorldY - busFloorWorldY), 0.45);
-        this.conductorMesh.rotation.set(0, -Math.PI * 0.25, 0);
-        this.conductorClapTimer += dt * 5;
-        const waveSwing = Math.sin(this.conductorClapTimer) * 0.35;
-        if (condArmR) {
-          condArmR.rotation.z = -1.6 + waveSwing;
-        } else if (this.conductorMesh.children.length >= 5) {
-          this.conductorMesh.children[4].rotation.z = waveSwing;
-        }
-      } else if (params.coopActive && params.coopConductorSpot === 'AISLE') {
-        if (this.conductorSeatedMesh) this.conductorSeatedMesh.visible = false;
-        this.conductorMesh.visible = true;
-        this.conductorMesh.position.set(
-          THREE.MathUtils.lerp(this.conductorMesh.position.x, -0.14, expAlpha(10)),
-          0.77,
-          THREE.MathUtils.lerp(this.conductorMesh.position.z, 0.72, expAlpha(10))
-        );
-        this.conductorMesh.rotation.set(0, Math.PI * 0.88, 0);
-        this.conductorClapTimer += dt * 4.2;
-        const reachSwing = Math.sin(this.conductorClapTimer) * 0.22;
-        if (condArmR) condArmR.rotation.set(-0.95 + reachSwing, 0, -0.18);
-        if (condElbowR) condElbowR.rotation.x = -0.55;
-        if (condArmL) condArmL.rotation.set(-0.4, 0, 0.2);
-      } else if (this.doorSlidePos > 0.25) {
-        if (this.conductorSeatedMesh) this.conductorSeatedMesh.visible = false;
-        this.conductorMesh.visible = true;
-        // Feet planted firmly on stepPlate (-1.06, 0.77, 0.38); leans slightly out holding grabPole (-1.09, 1.48, 0.98)
-        this.conductorMesh.position.set(
-          THREE.MathUtils.lerp(this.conductorMesh.position.x, -1.04, expAlpha(10)),
-          0.77,
-          THREE.MathUtils.lerp(this.conductorMesh.position.z, 0.56, expAlpha(10))
-        );
-        this.conductorMesh.rotation.set(0, -Math.PI * 0.22, 0.08);
-        this.conductorClapTimer += dt * (speedKmH > 12 ? 4.5 : 6.2);
-
-        // Right arm (bus-side) always holds the yellow grab pole securely
-        if (condArmR) {
-          condArmR.rotation.set(-1.25, 0, -0.24);
-        }
-        if (condElbowR) {
-          condElbowR.rotation.x = -0.62;
-        }
-
-        // Left arm (curb-side) calls/slaps bus side when slow, or flashes ticket when NURTW alert is active
-        if (params.coopNurtwAlertActive) {
-          if (condArmL) condArmL.rotation.set(-1.45, 0, -0.45 + Math.sin(this.conductorClapTimer) * 0.25);
-          if (condElbowL) condElbowL.rotation.x = -0.25;
-        } else if (speedKmH < 18 || params.coopActive) {
-          const slapSwing = Math.sin(this.conductorClapTimer) * 0.32;
-          if (condArmL) {
-            condArmL.rotation.set(-0.32, 0, -1.15 + slapSwing);
+      if (hasConductor) {
+        if (isSteppedDown) {
+          if (this.conductorSeatedMesh) this.conductorSeatedMesh.visible = false;
+          this.conductorMesh.visible = true;
+          const cosYaw = Math.cos(this.busHeadingYaw);
+          const sinYaw = Math.sin(this.busHeadingYaw);
+          const condWorldX = this.busRoot.position.x - 2.05 * cosYaw + 0.45 * sinYaw;
+          const condWorldZ = this.busRoot.position.z + 2.05 * sinYaw + 0.45 * cosYaw;
+          const condWorldY = this.getWalkSurfaceHeightAt(condWorldX, condWorldZ, params.tutorialSafehouseZ);
+          const busFloorWorldY = this.busRoot.position.y - 0.85;
+          this.conductorMesh.position.set(-2.05, Math.max(0.02, condWorldY - busFloorWorldY), 0.45);
+          this.conductorMesh.rotation.set(0, -Math.PI * 0.25, 0);
+          this.conductorClapTimer += dt * 5;
+          const waveSwing = Math.sin(this.conductorClapTimer) * 0.35;
+          if (condArmR) {
+            condArmR.rotation.z = -1.6 + waveSwing;
+          } else if (this.conductorMesh.children.length >= 5) {
+            this.conductorMesh.children[4].rotation.z = waveSwing;
           }
-          if (condElbowL) {
-            condElbowL.rotation.x = -0.35;
+        } else if (params.coopActive && params.coopConductorSpot === 'AISLE') {
+          if (this.conductorSeatedMesh) this.conductorSeatedMesh.visible = false;
+          this.conductorMesh.visible = true;
+          this.conductorMesh.position.set(
+            THREE.MathUtils.lerp(this.conductorMesh.position.x, -0.14, expAlpha(10)),
+            0.77,
+            THREE.MathUtils.lerp(this.conductorMesh.position.z, 0.72, expAlpha(10))
+          );
+          this.conductorMesh.rotation.set(0, Math.PI * 0.88, 0);
+          this.conductorClapTimer += dt * 4.2;
+          const reachSwing = Math.sin(this.conductorClapTimer) * 0.22;
+          if (condArmR) condArmR.rotation.set(-0.95 + reachSwing, 0, -0.18);
+          if (condElbowR) condElbowR.rotation.x = -0.55;
+          if (condArmL) condArmL.rotation.set(-0.4, 0, 0.2);
+        } else if (this.doorSlidePos > 0.25) {
+          if (this.conductorSeatedMesh) this.conductorSeatedMesh.visible = false;
+          this.conductorMesh.visible = true;
+          // Feet planted firmly on stepPlate (-1.06, 0.77, 0.38); leans slightly out holding grabPole (-1.09, 1.48, 0.98)
+          this.conductorMesh.position.set(
+            THREE.MathUtils.lerp(this.conductorMesh.position.x, -1.04, expAlpha(10)),
+            0.77,
+            THREE.MathUtils.lerp(this.conductorMesh.position.z, 0.56, expAlpha(10))
+          );
+          this.conductorMesh.rotation.set(0, -Math.PI * 0.22, 0.08);
+          this.conductorClapTimer += dt * (speedKmH > 12 ? 4.5 : 6.2);
+
+          // Right arm (bus-side) always holds the yellow grab pole securely
+          if (condArmR) {
+            condArmR.rotation.set(-1.25, 0, -0.24);
+          }
+          if (condElbowR) {
+            condElbowR.rotation.x = -0.62;
+          }
+
+          // Left arm (curb-side) calls/slaps bus side when slow, or flashes ticket when NURTW alert is active
+          if (params.coopNurtwAlertActive) {
+            if (condArmL) condArmL.rotation.set(-1.45, 0, -0.45 + Math.sin(this.conductorClapTimer) * 0.25);
+            if (condElbowL) condElbowL.rotation.x = -0.25;
+          } else if (speedKmH < 18 || params.coopActive) {
+            const slapSwing = Math.sin(this.conductorClapTimer) * 0.32;
+            if (condArmL) {
+              condArmL.rotation.set(-0.32, 0, -1.15 + slapSwing);
+            }
+            if (condElbowL) {
+              condElbowL.rotation.x = -0.35;
+            }
+          } else {
+            if (condArmL) {
+              condArmL.rotation.set(-0.95, 0, -0.2);
+            }
+            if (condElbowL) {
+              condElbowL.rotation.x = -0.48;
+            }
           }
         } else {
-          if (condArmL) {
-            condArmL.rotation.set(-0.95, 0, -0.2);
-          }
-          if (condElbowL) {
-            condElbowL.rotation.x = -0.48;
+          this.conductorMesh.visible = false;
+          if (this.conductorSeatedMesh) {
+            this.conductorSeatedMesh.visible = true;
           }
         }
       } else {
         this.conductorMesh.visible = false;
         if (this.conductorSeatedMesh) {
-          this.conductorSeatedMesh.visible = true;
+          this.conductorSeatedMesh.visible = false;
         }
-      }
-    } else {
-      this.conductorMesh.visible = false;
-      if (this.conductorSeatedMesh) {
-        this.conductorSeatedMesh.visible = false;
       }
     }
 
@@ -29308,7 +29448,7 @@ export class ThreeDrivingEngine {
 
     // 12b. Animate Oshodi BRT Station Shuttle Blue Long Buses & Queuing Commuter NPCs
     this.brtStationShuttleBuses.forEach((shuttle) => {
-      if (shuttle.aiTransitBoarded) return;
+      if (shuttle.aiTransitBoarded || shuttle.speed <= 0.01) return;
       const walkerNearShuttle =
         isSteppedDown &&
         !this.aiTransitRideState?.active &&
@@ -33039,6 +33179,7 @@ export class ThreeDrivingEngine {
     nearbyTrainStation: { id: string; name: string; shortName: string; stopName: string; stopUid: string; z: number; fareNaira: number; dist: number } | null;
     nearbyGym: { id: string; name: string; district: string; corridor: 'MAINLAND' | 'ISLAND'; accentColor: string; x: number; z: number; dist: number; insideGym: boolean } | null;
     nearbyAiTransit: { vehicleIdx: number; vehicleType: 'KEKE' | 'DANFO' | 'BRT'; label: string; driverName: string; slogan: string; x: number; z: number; dist: number } | null;
+    walkBrtStation: { id: string; name: string; subtitle: string; stationZ: number } | null;
     busDistance: number;
   } {
     const p = this.driverWalkPos;
@@ -33629,6 +33770,7 @@ export class ThreeDrivingEngine {
       z: number;
       dist: number;
     } | null = null;
+    const walkBrtStation = this.isPointAtBrtStation(p.x, p.z);
     if (!this.aiTransitRideState?.active && !this.blueTrainRideState?.active) {
       let bestAiDist = 15.5;
       for (let ti = 0; ti < this.trafficMeshes.length; ti++) {
@@ -33637,6 +33779,10 @@ export class ThreeDrivingEngine {
         const tu = tm.userData;
         if (!tu || tu.aiTransitBoarded) continue;
         if (tu.type !== 'KEKE' && tu.type !== 'DANFO' && tu.type !== 'BRT') continue;
+        // BRT buses can ONLY be boarded while standing inside a BRT station
+        if (tu.type === 'BRT') {
+          if (!walkBrtStation || !this.isPointAtBrtStation(tm.position.x, tm.position.z)) continue;
+        }
         if (Math.abs(tm.position.y - p.y) >= 3.5) continue;
         const d = Math.hypot(p.x - tm.position.x, p.z - tm.position.z);
         if (d < bestAiDist) {
@@ -33675,23 +33821,26 @@ export class ThreeDrivingEngine {
           };
         }
       }
-      for (let bi = 0; bi < this.brtStationShuttleBuses.length; bi++) {
-        const bv = this.brtStationShuttleBuses[bi];
-        if (!bv || !bv.group.visible || bv.aiTransitBoarded) continue;
-        if (Math.abs(bv.group.position.y - p.y) >= 3.5) continue;
-        const d = Math.hypot(p.x - bv.group.position.x, p.z - bv.group.position.z);
-        if (d < bestAiDist) {
-          bestAiDist = d;
-          nearbyAiTransit = {
-            vehicleIdx: -(2000 + bi),
-            vehicleType: 'BRT',
-            label: 'AI Lagos BRT Bus',
-            driverName: bv.driverName,
-            slogan: bv.slogan,
-            x: bv.group.position.x,
-            z: bv.group.position.z,
-            dist: d,
-          };
+      if (walkBrtStation) {
+        for (let bi = 0; bi < this.brtStationShuttleBuses.length; bi++) {
+          const bv = this.brtStationShuttleBuses[bi];
+          if (!bv || !bv.group.visible || bv.aiTransitBoarded) continue;
+          bv.group.getWorldPosition(this._tmpVecA);
+          if (Math.abs(this._tmpVecA.y - p.y) >= 3.5) continue;
+          const d = Math.hypot(p.x - this._tmpVecA.x, p.z - this._tmpVecA.z);
+          if (d < bestAiDist) {
+            bestAiDist = d;
+            nearbyAiTransit = {
+              vehicleIdx: -(2000 + bi),
+              vehicleType: 'BRT',
+              label: 'AI Lagos BRT Bus',
+              driverName: bv.driverName,
+              slogan: bv.slogan,
+              x: this._tmpVecA.x,
+              z: this._tmpVecA.z,
+              dist: d,
+            };
+          }
         }
       }
     }
@@ -33728,6 +33877,7 @@ export class ThreeDrivingEngine {
       nearbyTrainStation,
       nearbyGym,
       nearbyAiTransit,
+      walkBrtStation,
       busDistance: busDist,
     };
   }
@@ -34994,7 +35144,7 @@ export class ThreeDrivingEngine {
       extGenGroup.position.set(genLocalX, 0.08, genLocalZ);
       const extGenSkid = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.12, 1.05), darkMetalMat);
       extGenSkid.position.set(0, 0.06, 0);
-      const extGenCoverMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45, metalness: 0.3 });
+      const extGenCoverMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45, metalness: 0.3 });
       const extGenCoverMesh = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.85, 0.86), extGenCoverMat);
       extGenCoverMesh.position.set(0, 0.54, 0);
       const extGenLedMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
@@ -36691,12 +36841,28 @@ export class ThreeDrivingEngine {
           }
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (const m of mats) {
-            if (m && !disposedMats.has(m) && !isSharedHumanResource(m)) {
+            if (
+              m &&
+              !disposedMats.has(m) &&
+              !isSharedHumanResource(m) &&
+              m !== this.brtCarouselMat &&
+              m !== this.brtRearAdMat
+            ) {
               disposedMats.add(m);
-              if (m.map && !isSharedCachedTexture(m.map)) {
+              if (
+                m.map &&
+                m.map !== this.brtCarouselTex &&
+                m.map !== this.brtRearAdTex &&
+                !isSharedCachedTexture(m.map)
+              ) {
                 m.map.dispose?.();
               }
-              if (m.emissiveMap && !isSharedCachedTexture(m.emissiveMap)) {
+              if (
+                m.emissiveMap &&
+                m.emissiveMap !== this.brtCarouselTex &&
+                m.emissiveMap !== this.brtRearAdTex &&
+                !isSharedCachedTexture(m.emissiveMap)
+              ) {
                 m.emissiveMap.dispose?.();
               }
               m.dispose?.();
@@ -37562,9 +37728,6 @@ export class ThreeDrivingEngine {
       this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebglContextRestored);
       (this.renderer as any).renderLists?.dispose?.();
       this.renderer.dispose();
-      if (!this.isContextLost) {
-        (this.renderer as any).forceContextLoss?.();
-      }
     } catch {}
     if (
       this.container &&

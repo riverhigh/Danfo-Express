@@ -681,11 +681,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     // 3. Outside Physical Generator
     if (eq.extGenGroup) {
       eq.extGenGroup.visible = hasHomeGen;
+      eq.extGenGroup.scale.setScalar(homeGenModel === 'SOUNDPROOF_5KVA' ? 1.0 : 0.46);
       if (eq.extGenSilentCover) {
         eq.extGenSilentCover.visible = homeGenModel === 'SOUNDPROOF_5KVA';
       }
       if (eq.extGenTankMesh) {
         eq.extGenTankMesh.visible = homeGenModel !== 'SOUNDPROOF_5KVA';
+        (eq.extGenTankMesh.material as THREE.MeshStandardMaterial).color.setHex(0x2563eb);
       }
       if (eq.extGenLedMat) {
         const running = hasHomeGen && homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10;
@@ -1415,7 +1417,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     genFrame.position.y = 0.43;
     const genEngine = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.48, 0.56), flatMat('#475569', 0.35, 0.75));
     genEngine.position.set(-0.15, 0.34, 0);
-    const genTank = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.24, 0.74), flatMat('#dc2626', 0.4, 0.3));
+    const genTank = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.24, 0.74), flatMat('#2563eb', 0.4, 0.3));
     genTank.position.set(0, 0.78, 0);
     const genSilentCover = new THREE.Mesh(new THREE.BoxGeometry(1.48, 1.02, 1.0), flatMat('#eab308', 0.32, 0.35));
     genSilentCover.position.set(0, 0.52, 0);
@@ -2856,11 +2858,6 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       scene.environment = null;
       scene.background = null;
       renderer.dispose();
-      if (!isContextLost) {
-        try {
-          renderer.forceContextLoss();
-        } catch {}
-      }
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }

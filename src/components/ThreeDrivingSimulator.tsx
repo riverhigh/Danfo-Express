@@ -1529,6 +1529,163 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     corridor: 'MAINLAND' | 'ISLAND';
     accentColor: string;
   } | null>(null);
+  const [walkBrtStation, setWalkBrtStation] = useState<{
+    id: string;
+    name: string;
+    subtitle: string;
+    stationZ: number;
+  } | null>(null);
+  const walkBrtStationRef = useRef<{
+    id: string;
+    name: string;
+    subtitle: string;
+    stationZ: number;
+  } | null>(null);
+  const [isCowryCardModalOpen, setIsCowryCardModalOpen] = useState<boolean>(false);
+
+  const COWRY_CARD_PRICE_NAIRA = 500;
+  const COWRY_TOPUP_OPTIONS = [500, 1000, 2000, 5000] as const;
+
+  const handleBuyCowryCard = useCallback(
+    (starterCreditNaira: number = 0) => {
+      const station = walkBrtStationRef.current || activeBrtStationRef.current;
+      if (!station) {
+        addFeedMessage('⚠️ Visit an Oshodi or CMS BRT Station to buy a Lagos Cowry Card!');
+        return;
+      }
+      const snap = gameStateRef.current;
+      if (snap.hasCowryCard) {
+        addFeedMessage('🎫 You already own a Lagos Cowry Card — tap Top Up below to load credit!');
+        return;
+      }
+      const safeCredit = Math.max(0, Math.round(starterCreditNaira));
+      const totalCost = COWRY_CARD_PRICE_NAIRA + safeCredit;
+      const curWallet = snap.walletNaira || 0;
+      const curBank = snap.bankBalanceNaira || 0;
+      if (curWallet + curBank < totalCost) {
+        addFeedMessage(`⚠️ Need ₦${totalCost.toLocaleString()} (cash or bank) to buy a Cowry Card!`);
+        return;
+      }
+      let nextWallet = curWallet;
+      let nextBank = curBank;
+      if (nextWallet >= totalCost) {
+        nextWallet -= totalCost;
+      } else {
+        const rem = totalCost - nextWallet;
+        nextWallet = 0;
+        nextBank -= rem;
+      }
+      const nextCardBalance = (snap.cowryCardBalanceNaira || 0) + safeCredit;
+      gameStateRef.current = {
+        ...snap,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        hasCowryCard: true,
+        cowryCardBalanceNaira: nextCardBalance,
+      };
+      onUpdateSaveRef.current?.({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        hasCowryCard: true,
+        cowryCardBalanceNaira: nextCardBalance,
+      });
+      setGameStateRef.current((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        hasCowryCard: true,
+        cowryCardBalanceNaira: nextCardBalance,
+      }));
+      appendFinanceLogRef.current({
+        title:
+          safeCredit > 0
+            ? `Cowry Card + ₦${safeCredit.toLocaleString()} Load (${station.name})`
+            : `Cowry Card Registration (${station.name})`,
+        amount: totalCost,
+        kind: 'DEBIT',
+        category: 'TRANSPORT',
+      });
+      try {
+        soundEngine.playCoin();
+      } catch {}
+      triggerCashToast(
+        -totalCost,
+        safeCredit > 0
+          ? `🎫 Cowry Card Active (₦${nextCardBalance.toLocaleString()} bal)`
+          : '🎫 Cowry Card Purchased!'
+      );
+      addFeedMessage(
+        `🎫 COWRY CARD ISSUED AT ${station.name.toUpperCase()}: Balance ₦${nextCardBalance.toLocaleString()} — tap to board any BRT bus!`
+      );
+    },
+    [addFeedMessage, triggerCashToast]
+  );
+
+  const handleTopUpCowryCard = useCallback(
+    (amountNaira: number) => {
+      const station = walkBrtStationRef.current || activeBrtStationRef.current;
+      if (!station) {
+        addFeedMessage('⚠️ Cowry Cards can only be topped up at a BRT Station kiosk!');
+        return;
+      }
+      const snap = gameStateRef.current;
+      if (!snap.hasCowryCard) {
+        addFeedMessage('🎫 Buy a Cowry Card (₦500) at the station kiosk first before topping up!');
+        return;
+      }
+      const safeAmt = Math.max(100, Math.round(amountNaira));
+      const curWallet = snap.walletNaira || 0;
+      const curBank = snap.bankBalanceNaira || 0;
+      if (curWallet + curBank < safeAmt) {
+        addFeedMessage(`⚠️ Need ₦${safeAmt.toLocaleString()} cash or bank balance to top up your Cowry Card!`);
+        return;
+      }
+      let nextWallet = curWallet;
+      let nextBank = curBank;
+      if (nextWallet >= safeAmt) {
+        nextWallet -= safeAmt;
+      } else {
+        const rem = safeAmt - nextWallet;
+        nextWallet = 0;
+        nextBank -= rem;
+      }
+      const nextCardBalance = (snap.cowryCardBalanceNaira || 0) + safeAmt;
+      gameStateRef.current = {
+        ...snap,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        hasCowryCard: true,
+        cowryCardBalanceNaira: nextCardBalance,
+      };
+      onUpdateSaveRef.current?.({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        hasCowryCard: true,
+        cowryCardBalanceNaira: nextCardBalance,
+      });
+      setGameStateRef.current((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        hasCowryCard: true,
+        cowryCardBalanceNaira: nextCardBalance,
+      }));
+      appendFinanceLogRef.current({
+        title: `Cowry Card Top-Up (${station.name})`,
+        amount: safeAmt,
+        kind: 'DEBIT',
+        category: 'TRANSPORT',
+      });
+      try {
+        soundEngine.playCoin();
+      } catch {}
+      triggerCashToast(-safeAmt, `🎫 Cowry +₦${safeAmt.toLocaleString()} (Bal ₦${nextCardBalance.toLocaleString()})`);
+      addFeedMessage(
+        `🎫 COWRY CARD TOPPED UP +₦${safeAmt.toLocaleString()} AT ${station.name.toUpperCase()} (New Balance: ₦${nextCardBalance.toLocaleString()})!`
+      );
+    },
+    [addFeedMessage, triggerCashToast]
+  );
 
   const handleBoardBlueTrain = useCallback(
     (destStation: BlueLineStation) => {
@@ -1604,17 +1761,38 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (!activeAiTransitBoard || !destStop || !engineRef.current) return;
       const safeFare = Number.isFinite(fareNaira) ? Math.max(0, Math.round(fareNaira)) : 300;
       const snap = gameStateRef.current;
-      const curWallet = snap.walletNaira || 0;
-      const curBank = snap.bankBalanceNaira || 0;
-      let nextWallet = curWallet;
-      let nextBank = curBank;
-      if (curWallet >= safeFare) {
-        nextWallet -= safeFare;
-      } else if (curBank >= safeFare) {
-        nextBank -= safeFare;
+      const isBrt = activeAiTransitBoard.vehicleType === 'BRT';
+
+      let nextWallet = snap.walletNaira || 0;
+      let nextBank = snap.bankBalanceNaira || 0;
+      let nextCowryBalance = snap.cowryCardBalanceNaira || 0;
+
+      if (isBrt) {
+        const atStation = walkBrtStationRef.current;
+        if (!atStation) {
+          addFeedMessage('⚠️ BRT buses can only be boarded from a BRT Station (Oshodi Terminals or CMS Marina)!');
+          return;
+        }
+        if (!snap.hasCowryCard) {
+          addFeedMessage('🎫 COWRY CARD REQUIRED: Buy a Lagos Cowry Card (₦500) at the BRT Station kiosk first!');
+          return;
+        }
+        if (nextCowryBalance < safeFare) {
+          addFeedMessage(
+            `🎫 LOW COWRY BALANCE: Need ₦${safeFare.toLocaleString()} on your Cowry Card (have ₦${nextCowryBalance.toLocaleString()}). Top up at the station!`
+          );
+          return;
+        }
+        nextCowryBalance -= safeFare;
       } else {
-        addFeedMessage(`⚠️ Need ₦${safeFare.toLocaleString()} cash or bank balance to board this ${activeAiTransitBoard.label || 'transit vehicle'}!`);
-        return;
+        if (nextWallet >= safeFare) {
+          nextWallet -= safeFare;
+        } else if (nextBank >= safeFare) {
+          nextBank -= safeFare;
+        } else {
+          addFeedMessage(`⚠️ Need ₦${safeFare.toLocaleString()} cash or bank balance to board this ${activeAiTransitBoard.label || 'transit vehicle'}!`);
+          return;
+        }
       }
 
       const started = engineRef.current.startAiTransitRide({
@@ -1625,7 +1803,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         destStopUid: destStop.uid,
       });
       if (!started) {
-        addFeedMessage('⚠️ Could not lock route to that bus stop right now — try another stop.');
+        addFeedMessage(
+          isBrt
+            ? '⚠️ Step onto the BRT Station platform to board this BRT bus.'
+            : '⚠️ Could not lock route to that bus stop right now — try another stop.'
+        );
         return;
       }
 
@@ -1636,15 +1818,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       walkJoyRef.current.x = 0;
       walkJoyRef.current.y = 0;
       setWalkJoyVisual({ x: 0, y: 0 });
-      gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank };
-      onUpdateSaveRef.current?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
+      gameStateRef.current = {
+        ...snap,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        cowryCardBalanceNaira: nextCowryBalance,
+      };
+      onUpdateSaveRef.current?.({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        cowryCardBalanceNaira: nextCowryBalance,
+      });
       setGameStateRef.current((prev) => ({
         ...prev,
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
+        cowryCardBalanceNaira: nextCowryBalance,
       }));
       appendFinanceLogRef.current({
-        title: `${boardLabel} ➔ ${stopName}`,
+        title: isBrt ? `Cowry Tap • ${boardLabel} ➔ ${stopName}` : `${boardLabel} ➔ ${stopName}`,
         amount: safeFare,
         kind: 'DEBIT',
         category: 'TRANSPORT',
@@ -1657,11 +1849,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         soundEngine.playHorn(isKekeRide);
         soundEngine.playCoin();
       } catch {}
-      triggerCashToast(-safeFare, `🚌 ${boardLabel} (-₦${safeFare.toLocaleString()})`);
+      triggerCashToast(
+        -safeFare,
+        isBrt
+          ? `🎫 Cowry Tap -₦${safeFare.toLocaleString()} (Bal ₦${nextCowryBalance.toLocaleString()})`
+          : `🚌 ${boardLabel} (-₦${safeFare.toLocaleString()})`
+      );
       addFeedMessage(
-        `🚌 BOARDED ${boardLabel.toUpperCase()}: Heading to ${stopName} (${Math.ceil(
-          startedState?.durationSec || 20
-        )}s ride — tap Skip Ride anytime)!`
+        isBrt
+          ? `🎫 COWRY TAPPED (-₦${safeFare.toLocaleString()}): Boarded ${boardLabel.toUpperCase()} to ${stopName} (Cowry Bal: ₦${nextCowryBalance.toLocaleString()})!`
+          : `🚌 BOARDED ${boardLabel.toUpperCase()}: Heading to ${stopName} (${Math.ceil(
+              startedState?.durationSec || 20
+            )}s ride — tap Skip Ride anytime)!`
       );
     },
     [activeAiTransitBoard, addFeedMessage, triggerCashToast]
@@ -1799,6 +1998,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       Boolean(activeHotel2DId) ||
       Boolean(activeTrainStation) ||
       Boolean(activeAiTransitBoard) ||
+      isCowryCardModalOpen ||
       selectedShopModal ||
       activeNpc ||
       activeNamedNpc ||
@@ -2541,7 +2741,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (!cancelled && !initStarted) {
         initEngine();
       }
-    }, 250);
+    }, 360);
 
     // Allow unmounting 3D scenes (PlayerHome2D / StoryScene3DCanvas) to release WebGL GPU memory
     // and let the loading state paint before synchronous Three.js world construction runs.
@@ -2554,7 +2754,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (!initStarted) {
             initEngine();
           }
-        }, 60);
+        }, 120);
       });
     });
 
@@ -3545,7 +3745,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       setRidingHorseInfo(null);
     }
     if (!isKeke) {
-      soundEngine.playDoorOpenClose();
+      try {
+        soundEngine.playDoorOpenClose();
+      } catch {}
     }
     if (nextStep) {
       // Bring vehicle to a complete parked stop so it stays right beside the player
@@ -3566,7 +3768,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (!isKeke && simRef.current.doorState === 'CLOSED') {
         setDoorState('OPEN');
         simRef.current.doorState = 'OPEN';
-        soundEngine.playDoorSlide(true);
+        try {
+          soundEngine.playDoorSlide(true);
+        } catch {}
       }
       // Reset walk look angles so camera points cleanly in 3rd-person orbit
       lookRef.current.yaw = 0;
@@ -3604,7 +3808,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (!isKeke) {
         setDoorState('CLOSED');
         simRef.current.doorState = 'CLOSED';
-        soundEngine.playDoorSlide(false);
+        try {
+          soundEngine.playDoorSlide(false);
+        } catch {}
       }
       const hasFuel = simRef.current.fuel > 0;
       const isHealthy = simRef.current.health > 0;
@@ -4894,6 +5100,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsHomeParkingOpen(false);
     setActiveTrainStation(null);
     setActiveAiTransitBoard(null);
+    setIsCowryCardModalOpen(false);
     setAiTransitStopSearch('');
     setActiveEyeGym(null);
     engineRef.current?.setGymWorkoutMode(null);
@@ -6316,12 +6523,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setNearbyAiTransitPrompt(nextAiTransit);
         }
 
+        const nextWalkBrt = entities.walkBrtStation || null;
+        if ((nextWalkBrt?.id || '') !== (walkBrtStationRef.current?.id || '')) {
+          walkBrtStationRef.current = nextWalkBrt;
+          setWalkBrtStation(nextWalkBrt);
+        }
+
         if (nextWalkKey !== lastWalkTargetKeyRef.current) {
           lastWalkTargetKeyRef.current = nextWalkKey;
           walkInteractTargetRef.current = nextWalkTarget;
           setWalkInteractTarget(nextWalkTarget);
         }
       } else {
+        if (walkBrtStationRef.current) {
+          walkBrtStationRef.current = null;
+          setWalkBrtStation(null);
+        }
         if (ridingHorseInfoRef.current) {
           ridingHorseInfoRef.current = null;
           setRidingHorseInfo(null);
@@ -11155,6 +11372,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   📢 POACH QUEUE (+3)
                 </button>
               </div>
+              <div className="mt-2 pt-2 border-t border-sky-400/25 flex items-center justify-between gap-2">
+                <div className="text-[10px] font-mono text-sky-200 truncate">
+                  {gameState.hasCowryCard
+                    ? `🎫 Cowry Card: ₦${(gameState.cowryCardBalanceNaira || 0).toLocaleString()}`
+                    : '🎫 Cowry Card required to board BRT'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsCowryCardModalOpen(true)}
+                  className="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[9px] font-['Bungee'] cursor-pointer shrink-0"
+                >
+                  {gameState.hasCowryCard ? '🎫 TOP UP COWRY' : '🎫 BUY COWRY CARD'}
+                </button>
+              </div>
             </div>
           )}
 
@@ -11344,10 +11575,41 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 {nearbyAiTransitPrompt.vehicleType === 'KEKE'
                   ? '🛺 Hail AI Keke'
                   : nearbyAiTransitPrompt.vehicleType === 'BRT'
-                  ? '🚌 Hail AI BRT'
+                  ? '🎫 Board Station BRT'
                   : '🚐 Hail AI Danfo'}
               </span>
               <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">H</span>
+            </button>
+          </div>
+        )}
+
+      {/* 🎫 ON-FOOT BRT STATION COWRY CARD KIOSK BUTTON */}
+      {!hideDrivingHud &&
+        !isBoutiqueOpen &&
+        !activeEyeGym &&
+        !trainRideHud &&
+        !aiTransitRideHud &&
+        !activeAiTransitBoard &&
+        !isCowryCardModalOpen &&
+        isSteppedDown &&
+        walkBrtStation && (
+          <div className="fixed top-[68px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150">
+            <button
+              type="button"
+              onClick={() => {
+                walkJoyRef.current.x = 0;
+                walkJoyRef.current.y = 0;
+                setWalkJoyVisual({ x: 0, y: 0 });
+                setIsCowryCardModalOpen(true);
+              }}
+              className="px-3.5 py-1.5 bg-gradient-to-r from-sky-500 to-cyan-400 hover:from-sky-400 hover:to-cyan-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <span>🎫</span>
+              <span>
+                {gameState.hasCowryCard
+                  ? `Cowry Card: ₦${(gameState.cowryCardBalanceNaira || 0).toLocaleString()} • Top Up`
+                  : 'Buy Cowry Card (₦500)'}
+              </span>
             </button>
           </div>
         )}
@@ -11800,7 +12062,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 {walkInteractTarget.data.vehicleType === 'KEKE'
                   ? '🛺 Board AI Keke'
                   : walkInteractTarget.data.vehicleType === 'BRT'
-                  ? '🚌 Board AI BRT'
+                  ? '🎫 Board BRT (Cowry)'
                   : '🚐 Board AI Danfo'}
               </span>
               <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
@@ -13246,6 +13508,104 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
+      {/* 🎫 LAMATA BRT COWRY CARD KIOSK MODAL (STATION-ONLY PURCHASE & TOP-UP) */}
+      {isCowryCardModalOpen && (walkBrtStation || activeBrtStation) && (
+        <div
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) closeAllVenueModals();
+          }}
+          onPointerMove={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[94] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md bg-stone-950 border-2 border-sky-400/85 rounded-3xl shadow-[0_24px_70px_rgba(14,165,233,0.45)] overflow-hidden">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-sky-950 via-stone-950 to-cyan-950 border-b border-sky-500/30 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-black font-['Bungee'] text-sky-300 truncate">
+                  🎫 LAMATA COWRY CARD KIOSK
+                </div>
+                <div className="text-[11px] font-mono text-stone-300 truncate">
+                  {(walkBrtStation || activeBrtStation)?.name}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeAllVenueModals}
+                className="w-8 h-8 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-900/60 to-blue-950/80 border border-sky-400/40 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300">
+                    {gameState.hasCowryCard ? 'Active Cowry Smart Card' : 'No Cowry Card Registered'}
+                  </div>
+                  <div className="text-xl font-black font-mono text-white tabular-nums">
+                    {gameState.hasCowryCard
+                      ? `₦${(gameState.cowryCardBalanceNaira || 0).toLocaleString()}`
+                      : 'Required for BRT'}
+                  </div>
+                </div>
+                <div className="text-right text-[10px] font-mono text-stone-300">
+                  <div>Cash: ₦{(gameState.walletNaira || 0).toLocaleString()}</div>
+                  <div>Bank: ₦{(gameState.bankBalanceNaira || 0).toLocaleString()}</div>
+                </div>
+              </div>
+
+              {!gameState.hasCowryCard ? (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-mono text-stone-300 bg-stone-900/90 border border-stone-800 rounded-xl px-3 py-2">
+                    Lagos BRT buses only accept Cowry Cards at BRT stations. Buy your card here first, then top up credit anytime at any BRT station.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleBuyCowryCard(0)}
+                    className="w-full py-2.5 px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 font-black font-['Bungee'] text-xs cursor-pointer active:scale-95"
+                  >
+                    🎫 BUY COWRY CARD ONLY (₦{COWRY_CARD_PRICE_NAIRA.toLocaleString()})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBuyCowryCard(500)}
+                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-400 to-sky-400 hover:from-emerald-300 hover:to-sky-300 text-stone-950 font-black font-['Bungee'] text-xs cursor-pointer active:scale-95"
+                  >
+                    ⚡ BUY CARD + ₦500 RIDE CREDIT (₦{(COWRY_CARD_PRICE_NAIRA + 500).toLocaleString()})
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-mono text-stone-300">
+                    Top up your Cowry Card at this station:
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {COWRY_TOPUP_OPTIONS.map((amt) => {
+                      const canAfford = (gameState.walletNaira || 0) + (gameState.bankBalanceNaira || 0) >= amt;
+                      return (
+                        <button
+                          key={amt}
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() => handleTopUpCowryCard(amt)}
+                          className={`py-2.5 px-3 rounded-xl font-black font-mono text-xs border transition-all ${
+                            canAfford
+                              ? 'bg-stone-900 hover:bg-sky-950/70 border-sky-400/50 text-sky-200 cursor-pointer active:scale-95'
+                              : 'bg-stone-900/40 border-stone-800 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          + Top Up ₦{amt.toLocaleString()}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 🛺🚐 AI KEKE / AI DANFO / AI BRT BUS STOP DESTINATION SELECTOR */}
       {activeAiTransitBoard && (
         <div
@@ -13280,9 +13640,54 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </button>
             </div>
             <div className="p-4 space-y-3">
-              <div className="text-[11px] font-mono text-stone-300 bg-stone-900/90 border border-stone-800 rounded-xl px-3 py-2">
-                Pick any Lagos bus stop below. Real-time AI ride takes max 30 seconds — stay for the ride or tap Skip Ride anytime.
-              </div>
+              {activeAiTransitBoard.vehicleType === 'BRT' ? (
+                <div className="p-3 rounded-2xl bg-sky-950/65 border border-sky-400/45 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-mono text-sky-200 font-bold">
+                      🎫 COWRY CARD: {gameState.hasCowryCard ? `₦${(gameState.cowryCardBalanceNaira || 0).toLocaleString()}` : 'NOT OWNED'}
+                    </div>
+                    <div className="text-[10px] font-mono text-stone-300 truncate">
+                      {walkBrtStation?.name || 'BRT Station Boarding Only'}
+                    </div>
+                  </div>
+                  {!gameState.hasCowryCard ? (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleBuyCowryCard(0)}
+                        className="px-3 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                      >
+                        🎫 Buy Card (₦500)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleBuyCowryCard(500)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                      >
+                        ⚡ Card + ₦500 Load (₦1,000)
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-mono text-sky-300 mr-1">Station Top Up:</span>
+                      {COWRY_TOPUP_OPTIONS.map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => handleTopUpCowryCard(amt)}
+                          className="px-2 py-1 rounded-lg bg-stone-900 hover:bg-sky-900 border border-sky-400/40 text-sky-200 font-mono font-bold text-[10px] cursor-pointer"
+                        >
+                          +₦{amt.toLocaleString()}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="text-[11px] font-mono text-stone-300 bg-stone-900/90 border border-stone-800 rounded-xl px-3 py-2">
+                  Pick any Lagos bus stop below. Real-time AI ride takes max 30 seconds — stay for the ride or tap Skip Ride anytime.
+                </div>
+              )}
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
@@ -13332,9 +13737,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       ? Math.min(800, Math.max(200, Math.round((stop.averageFare || 300) * 0.75)))
                       : Math.min(1200, Math.max(250, stop.averageFare || 400));
                   const fareNaira = Number.isFinite(rawFare) ? rawFare : 300;
-                  const canPay =
-                    (gameState.walletNaira || 0) >= fareNaira ||
-                    (gameState.bankBalanceNaira || 0) >= fareNaira;
+                  const isBrtBoard = activeAiTransitBoard.vehicleType === 'BRT';
+                  const canPay = isBrtBoard
+                    ? Boolean(
+                        walkBrtStation &&
+                          gameState.hasCowryCard &&
+                          (gameState.cowryCardBalanceNaira || 0) >= fareNaira
+                      )
+                    : (gameState.walletNaira || 0) >= fareNaira ||
+                      (gameState.bankBalanceNaira || 0) >= fareNaira;
                   const isIsl = isIslandLocationStop(stop);
                   return (
                     <button
@@ -13356,8 +13767,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           {isIsl ? 'Island / Lekki-Epe' : 'Mainland'} • ~{Math.round(approxDist)}m • {estSec}s ride
                         </div>
                       </div>
-                      <div className="px-3 py-1.5 rounded-xl bg-amber-400 text-stone-950 font-black font-mono text-xs shrink-0">
-                        ₦{fareNaira.toLocaleString()}
+                      <div
+                        className={`px-3 py-1.5 rounded-xl font-black font-mono text-xs shrink-0 ${
+                          isBrtBoard ? 'bg-sky-400 text-stone-950' : 'bg-amber-400 text-stone-950'
+                        }`}
+                      >
+                        {isBrtBoard ? `🎫 ₦${fareNaira.toLocaleString()}` : `₦${fareNaira.toLocaleString()}`}
                       </div>
                     </button>
                   );

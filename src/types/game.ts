@@ -958,6 +958,8 @@ export interface GameState {
     targetMeters: number;
     completed: boolean;
   };
+  hasCowryCard?: boolean;
+  cowryCardBalanceNaira?: number;
 
   // Driving Dynamics & Hustle
   hustleMeter: number; // 0 to 100

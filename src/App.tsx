@@ -152,19 +152,26 @@ function lazyNamed<K extends string, M extends Record<K, React.ComponentType<any
   exportName: K
 ): React.LazyExoticComponent<M[K]> {
   return React.lazy(async () => {
-    try {
-      const mod = await loader();
-      return { default: mod[exportName] };
-    } catch (err) {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const key = 'lagos_chunk_reload_once';
-        if (!sessionStorage.getItem(key)) {
-          sessionStorage.setItem(key, '1');
-          window.location.reload();
+        const mod = await loader();
+        return { default: mod[exportName] };
+      } catch (err) {
+        lastErr = err;
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
         }
-      } catch {}
-      throw err;
+      }
     }
+    try {
+      const key = 'lagos_chunk_reload_once';
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, '1');
+        window.location.reload();
+      }
+    } catch {}
+    throw lastErr;
   });
 }
 
@@ -897,6 +904,8 @@ export default function App() {
       activeCabinEvent: null,
       lastShiftResult: null,
       totalShiftsCompleted: saveData.totalShiftsCompleted || 0,
+      hasCowryCard: Boolean(saveData.hasCowryCard),
+      cowryCardBalanceNaira: saveData.cowryCardBalanceNaira ?? 0,
       isPaused: false,
     };
   });
@@ -1109,6 +1118,8 @@ export default function App() {
         financeLogs: loaded.financeLogs || [],
         gasStations: fuelEval.stations,
         nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+        hasCowryCard: Boolean(loaded.hasCowryCard),
+        cowryCardBalanceNaira: loaded.cowryCardBalanceNaira ?? 0,
       }));
 
       if (isValidGraphicsQuality(loaded.graphicsQuality)) {
@@ -1129,6 +1140,20 @@ export default function App() {
     },
     [launchTutorialDrive]
   );
+
+  const restoredBootSlotRef = useRef<boolean>(activeSlotId !== null);
+  useEffect(() => {
+    if (restoredBootSlotRef.current && activeSlotId !== null) {
+      restoredBootSlotRef.current = false;
+      syncGameStateFromSave(saveData);
+    }
+  }, [activeSlotId, saveData, syncGameStateFromSave]);
+
+  useEffect(() => {
+    if (isHome2DOpen) {
+      import('./components/ThreeDrivingSimulator').catch(() => {});
+    }
+  }, [isHome2DOpen]);
 
   const handleAdvanceWorldTime = useCallback(
     (deltaOrTargetMinutes: number, isAbsoluteTarget: boolean = false, advanceDay: boolean = false) => {
@@ -4537,7 +4562,7 @@ export default function App() {
     joinedServerName?: string,
     overrideSpawnStopUid?: string,
     spawnAtHouseDoor: boolean = false
-  ) => {
+  ): boolean => {
     setActiveMissionMeta(null);
     if (!isMultiplayerConvoy && !saveData.tutorialDriveCompleted) {
       addFeedMessage('🔑 STORY MODE: Complete your Story Drive from Kirikiri Jail Yard to your Mushin room first!');
@@ -4546,20 +4571,20 @@ export default function App() {
       } else {
         launchTutorialDrive();
       }
-      return;
+      return false;
     }
     if (!isMultiplayerConvoy && selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
       addFeedMessage(
         '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!'
       );
-      return;
+      return false;
     }
     const activeRental = hiredContracts.find((c) => c.vehicleId === selectedBusId);
     if (!isMultiplayerConvoy && activeRental) {
       addFeedMessage(
         `🔒 ${activeRental.vehicleName} is currently rented out for ₦${activeRental.weeklyRateNaira.toLocaleString()}/wk! Switch ride or recall it in Out Drive app.`
       );
-      return;
+      return false;
     }
     if (saveData.needsEndOfDayDeposit) {
       updateSave({ needsEndOfDayDeposit: false });
@@ -4649,6 +4674,8 @@ export default function App() {
       tutorialSafehouse: isMultiplayerConvoy
         ? { active: false, targetMeters: SAFEHOUSE_TUTORIAL_METERS, completed: true }
         : prev.tutorialSafehouse,
+      hasCowryCard: Boolean(saveData.hasCowryCard ?? prev.hasCowryCard),
+      cowryCardBalanceNaira: saveData.cowryCardBalanceNaira ?? prev.cowryCardBalanceNaira ?? 0,
       selectedSpawnParkId: undefined,
       selectedSpawnStopUid: spawnAtHouseDoor ? undefined : chosenStop.uid,
       distanceTraveledMeters: spawnDistMeters,
@@ -4671,12 +4698,16 @@ export default function App() {
         : `☀️ DAY SHIFT (${currentClock}): Parked at ${spawnLabel}! Start your engine and pull out onto the road.`
     );
     soundEngine.playHorn(bus.upgrades.musicalHorn, bus.id);
+    return true;
   };
+
+  const handleStartShiftRef = useRef(handleStartShift);
+  handleStartShiftRef.current = handleStartShift;
 
   const handleExitHouseDoor = useCallback(() => {
     setShowHomeSpawnStopModal(false);
-    setIsHome2DOpen(false);
     if (!saveData.tutorialDriveCompleted) {
+      setIsHome2DOpen(false);
       if (!saveData.storyIntroCompleted) {
         setStoryCutsceneMode('INTRO');
       } else {
@@ -4685,18 +4716,23 @@ export default function App() {
       return;
     }
     if (gameStateRef.current.screen === 'SHIFT_ACTIVE') {
+      setIsHome2DOpen(false);
       setSpawnVehicleAtHouseApron(true);
       setStepOutHouseDoorNonce((n) => n + 1);
       addFeedMessage('🚪 STEPPED OUTSIDE: Standing on your compound pavement — ride parked outside in the House Park!');
       return;
     }
-    handleStartShift(false, undefined, undefined, undefined, true);
+    const launched = handleStartShiftRef.current(false, undefined, undefined, undefined, true);
+    if (launched) {
+      setIsHome2DOpen(false);
+    }
   }, [saveData.tutorialDriveCompleted, saveData.storyIntroCompleted, launchTutorialDrive, addFeedMessage]);
 
   const handleRequestHomeGoToWork = () => {
     if (!saveData.tutorialDriveCompleted) {
-      setIsHome2DOpen(false);
-      handleStartShift(false);
+      const launched = handleStartShift(false);
+      if (launched) setIsHome2DOpen(false);
+      else setIsHome2DOpen(false);
       return;
     }
     if (selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
@@ -4713,14 +4749,16 @@ export default function App() {
       return;
     }
     if (!canChooseMultiSpawn) {
-      setIsHome2DOpen(false);
       setSelectedSpawnStopUid(WORK_SPAWN_BUS_STOPS[0].uid);
-      handleStartShift(false, undefined, undefined, WORK_SPAWN_BUS_STOPS[0].uid);
-      addFeedMessage(
-        isUsingKekeNow
-          ? '🛵 Keke riders spawn at Motor Park Terminal (0m). Switch to an owned Danfo Bus to unlock 5-hub spawning!'
-          : '🔒 Multi-hub spawning unlocks after you own a Danfo Bus. Launching from Motor Park Terminal!'
-      );
+      const launched = handleStartShift(false, undefined, undefined, WORK_SPAWN_BUS_STOPS[0].uid);
+      if (launched) {
+        setIsHome2DOpen(false);
+        addFeedMessage(
+          isUsingKekeNow
+            ? '🛵 Keke riders spawn at Motor Park Terminal (0m). Switch to an owned Danfo Bus to unlock 5-hub spawning!'
+            : '🔒 Multi-hub spawning unlocks after you own a Danfo Bus. Launching from Motor Park Terminal!'
+        );
+      }
       return;
     }
     setHomeSpawnCorridorFilter('ALL');
@@ -8915,9 +8953,11 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setSelectedSpawnStopUid(hub.uid);
-                        setShowHomeSpawnStopModal(false);
-                        setIsHome2DOpen(false);
-                        handleStartShift(false, undefined, undefined, hub.uid);
+                        const launched = handleStartShift(false, undefined, undefined, hub.uid);
+                        if (launched) {
+                          setShowHomeSpawnStopModal(false);
+                          setIsHome2DOpen(false);
+                        }
                       }}
                       className="w-full text-left p-3 rounded-xl bg-stone-950/85 hover:bg-stone-800 border border-stone-800 hover:border-amber-400/60 transition-colors flex items-center justify-between gap-3 cursor-pointer group"
                     >

@@ -197,6 +197,8 @@ export interface SaveData {
   homeBroadband?: HomeBroadbandState;
   qcashState?: QcashState;
   directPhoneChats?: DirectPhoneChatMessage[];
+  hasCowryCard?: boolean;
+  cowryCardBalanceNaira?: number;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -425,6 +427,8 @@ export const DEFAULT_SAVE: SaveData = {
   homeBroadband: createDefaultHomeBroadband(),
   qcashState: createDefaultQcashState(),
   directPhoneChats: [],
+  hasCowryCard: false,
+  cowryCardBalanceNaira: 0,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -975,6 +979,11 @@ function normalizeSave(raw: any): SaveData {
           .filter((c: any) => c && typeof c.text === 'string' && typeof c.peerPhone === 'string')
           .slice(-60)
       : [],
+    hasCowryCard: Boolean(parsed.hasCowryCard),
+    cowryCardBalanceNaira:
+      typeof parsed.cowryCardBalanceNaira === 'number' && Number.isFinite(parsed.cowryCardBalanceNaira)
+        ? Math.max(0, Math.round(parsed.cowryCardBalanceNaira))
+        : 0,
     ...(() => {
       const normalizeContract = (c: any): HiredBusContract | null => {
         if (!c || typeof c !== 'object' || typeof c.vehicleId !== 'string') return null;
@@ -1159,7 +1168,17 @@ function persistSlotsNow(nextSlots: SaveSlotsMap) {
 
 export function useGameSave() {
   const [slots, setSlots] = useState<SaveSlotsMap>(() => readInitialSlots());
-  const [activeSlotId, setActiveSlotId] = useState<SaveSlotId | null>(null);
+  const [activeSlotId, setActiveSlotId] = useState<SaveSlotId | null>(() => {
+    try {
+      const raw = sessionStorage.getItem('lagos_active_slot_id');
+      const parsed = raw ? Number(raw) : NaN;
+      if (parsed === 1 || parsed === 2 || parsed === 3) {
+        const currentSlots = readInitialSlots();
+        if (currentSlots[parsed]) return parsed;
+      }
+    } catch {}
+    return null;
+  });
   const slotsRef = useRef<SaveSlotsMap>(slots);
   slotsRef.current = slots;
   const persistTimerRef = useRef<number | null>(null);
@@ -1242,6 +1261,9 @@ export function useGameSave() {
     slotsRef.current = nextSlots;
     cancelScheduledPersist();
     persistSlotsNow(nextSlots);
+    try {
+      sessionStorage.setItem('lagos_active_slot_id', String(slotId));
+    } catch {}
     setActiveSlotId(slotId);
     setSlots(nextSlots);
     return normalized;
@@ -1303,6 +1325,8 @@ export function useGameSave() {
         homeBroadband: createDefaultHomeBroadband(),
         qcashState: createDefaultQcashState(),
         directPhoneChats: [],
+        hasCowryCard: false,
+        cowryCardBalanceNaira: 0,
         lastPlayedAt: new Date().toISOString(),
       });
 
@@ -1313,6 +1337,9 @@ export function useGameSave() {
       slotsRef.current = nextSlots;
       cancelScheduledPersist();
       persistSlotsNow(nextSlots);
+      try {
+        sessionStorage.setItem('lagos_active_slot_id', String(slotId));
+      } catch {}
       setSlots(nextSlots);
       setActiveSlotId(slotId);
       return freshSave;
@@ -1331,6 +1358,9 @@ export function useGameSave() {
       persistSlotsNow(nextSlots);
       setSlots(nextSlots);
       if (activeSlotId === slotId) {
+        try {
+          sessionStorage.removeItem('lagos_active_slot_id');
+        } catch {}
         setActiveSlotId(null);
       }
     },
@@ -1340,6 +1370,9 @@ export function useGameSave() {
   const exitToSlotMenu = useCallback(() => {
     cancelScheduledPersist();
     persistSlotsNow(slotsRef.current);
+    try {
+      sessionStorage.removeItem('lagos_active_slot_id');
+    } catch {}
     setActiveSlotId(null);
   }, [cancelScheduledPersist]);
 
@@ -1352,6 +1385,9 @@ export function useGameSave() {
     slotsRef.current = nextSlots;
     cancelScheduledPersist();
     persistSlotsNow(nextSlots);
+    try {
+      sessionStorage.removeItem('lagos_active_slot_id');
+    } catch {}
     setSlots(nextSlots);
     setActiveSlotId(null);
   }, [activeSlotId, cancelScheduledPersist]);
