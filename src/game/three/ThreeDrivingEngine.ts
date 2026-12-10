@@ -387,6 +387,7 @@ export class ThreeDrivingEngine {
     extGenLedMat: THREE.MeshBasicMaterial;
     solarPanelsGroup: THREE.Group;
     solarPanelMeshes: THREE.Object3D[];
+    moonlinkDishGroup: THREE.Group;
     porchBulbMat: THREE.MeshBasicMaterial;
     windowGlassMat: THREE.MeshStandardMaterial;
     parkingSlots: Array<{
@@ -406,6 +407,7 @@ export class ThreeDrivingEngine {
     hasSolar: boolean;
     solarTier: 0 | 1 | 2 | 3;
     hasCommercialSolar: boolean;
+    hasMoonlinkDish: boolean;
     powerOnline: boolean;
     batteryCount: number;
   } = {
@@ -415,6 +417,7 @@ export class ThreeDrivingEngine {
     hasSolar: false,
     solarTier: 0,
     hasCommercialSolar: false,
+    hasMoonlinkDish: false,
     powerOnline: true,
     batteryCount: 0,
   };
@@ -16731,6 +16734,7 @@ export class ThreeDrivingEngine {
     hasSolar: boolean;
     solarTier?: 0 | 1 | 2 | 3;
     hasCommercialSolar?: boolean;
+    hasMoonlinkDish?: boolean;
     powerOnline?: boolean;
     batteryCount?: number;
     apartmentUnitType?: ApartmentUnitType;
@@ -16750,6 +16754,7 @@ export class ThreeDrivingEngine {
       hasSolar: Boolean(params.hasSolar) || inferredTier > 0,
       solarTier: inferredTier,
       hasCommercialSolar: Boolean(params.hasCommercialSolar) || inferredTier >= 3,
+      hasMoonlinkDish: Boolean(params.hasMoonlinkDish),
       powerOnline: params.powerOnline !== undefined ? Boolean(params.powerOnline) : true,
       batteryCount: Math.max(0, Math.min(6, Math.round(params.batteryCount || 0))),
     };
@@ -16785,6 +16790,7 @@ export class ThreeDrivingEngine {
           panelMesh.visible = tier >= 2 ? true : pIdx < 2;
         });
       }
+      hz.moonlinkDishGroup.visible = isActiveHome && this.homePowerEquipState.hasMoonlinkDish;
 
       // House porch bulb & windows reflect NEPA power / backup status
       const lit = !isActiveHome || this.homePowerEquipState.powerOnline || this.homePowerEquipState.hasSolar;
@@ -34882,6 +34888,27 @@ export class ThreeDrivingEngine {
       }
       group.add(solarPanelsGroup);
 
+      // 4a-bis. Moonlink Satellite Dish on Roof (shown when Moonlink broadband is active)
+      const moonlinkDishGroup = new THREE.Group();
+      const dishY = is2004 ? 46.8 : loc.tierIndex === 0 ? 5.25 : loc.tierIndex <= 2 ? 6.15 : 8.45;
+      moonlinkDishGroup.position.set(coreLocalX - roadFaceSign * 1.4, dishY, -2.1);
+      const dishMast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.9, 8), darkMetalMat);
+      dishMast.position.y = 0.45;
+      const dishPlate = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 0.08, 0.85),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.2 })
+      );
+      dishPlate.position.set(0, 0.96, 0);
+      dishPlate.rotation.set(0.38, 0, -roadFaceSign * 0.28);
+      const dishLed = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.08, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+      );
+      dishLed.position.set(0, 1.02, 0);
+      moonlinkDishGroup.add(dishMast, dishPlate, dishLed);
+      moonlinkDishGroup.visible = false;
+      group.add(moonlinkDishGroup);
+
       // 4b. Physical Outside Backup Generator Set (hidden unless player owns a generator!)
       const extGenGroup = new THREE.Group();
       const genLocalX = doorLocalX + roadFaceSign * 1.4;
@@ -35034,6 +35061,7 @@ export class ThreeDrivingEngine {
         extGenLedMat,
         solarPanelsGroup,
         solarPanelMeshes,
+        moonlinkDishGroup,
         porchBulbMat: houseWarmLightMat,
         windowGlassMat: houseWindowMat,
         parkingSlots,

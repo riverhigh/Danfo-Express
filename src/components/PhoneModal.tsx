@@ -157,7 +157,40 @@ import {
   TrendingUp,
   TrendingDown,
   Bitcoin,
+  Phone,
+  Store,
+  Settings,
+  Tv,
+  PlaySquare,
+  HandCoins,
+  Map as MapIcon,
+  Signal,
 } from 'lucide-react';
+import {
+  DownloadableAppId,
+  MobileCarrierId,
+  HomeBroadbandProvider,
+  HomeBroadbandState,
+  QcashState,
+  DirectPhoneChatMessage,
+  AppMarketItem,
+  HexflixTitle,
+  YtubeVideo,
+  APP_MARKET_CATALOG,
+  MOBILE_CARRIERS,
+  getCarrierSignalAtPlace,
+  isHomeBroadbandActive,
+  createDefaultHomeBroadband,
+  createDefaultQcashState,
+} from '../game/digitalEcosystem';
+import {
+  AppMarketView,
+  DialerKeypadView,
+  DataSettingsView,
+  QcashAppView,
+  StreamingAppView,
+  formatMbCompact,
+} from './PhoneEcosystemApps';
 
 interface DanfoLoanPhoneState {
   unlocked?: boolean;
@@ -332,18 +365,49 @@ interface PhoneModalProps {
   onChargePhone?: () => boolean;
   onBuyPowerBank?: (payFrom?: 'WALLET' | 'BANK') => boolean;
   onUsePowerBank?: () => boolean;
+  phoneNumber7Digit?: string;
+  mobileCarrierId?: MobileCarrierId;
+  mobileDataMb?: number;
+  downloadedPhoneApps?: DownloadableAppId[];
+  homeBroadband?: HomeBroadbandState;
+  qcashState?: QcashState;
+  directPhoneChats?: DirectPhoneChatMessage[];
+  atHome?: boolean;
+  initialApp?: PhoneApp;
+  onDownloadPhoneApp?: (app: AppMarketItem) => { ok: boolean; error?: string };
+  onSwitchMobileCarrier?: (carrier: MobileCarrierId, useBank: boolean) => { ok: boolean; error?: string };
+  onBuyMobileDataBundle?: (bundleId: string, useBank: boolean) => { ok: boolean; error?: string };
+  onSubscribeHomeBroadband?: (provider: HomeBroadbandProvider, useBank: boolean) => { ok: boolean; error?: string };
+  onVerifyQcash?: () => void;
+  onTakeQcashLoan?: (tier: 1 | 2 | 3 | 4 | 5 | 6) => { ok: boolean; error?: string };
+  onRepayQcashLoan?: (useBank: boolean) => { ok: boolean; error?: string };
+  onStreamHexflix?: (title: HexflixTitle) => { ok: boolean; msg: string };
+  onStreamYtube?: (video: YtubeVideo) => { ok: boolean; msg: string };
+  onRecordDirectChat?: (msg: DirectPhoneChatMessage) => void;
+  onSendNairaToOnlinePlayer?: (
+    targetPhone: string,
+    targetName: string,
+    amountNaira: number
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onOpenWorldMap?: () => void;
 }
 
-type PhoneApp = 
-  | 'HOME' 
-  | 'JOBS' 
-  | 'MESSAGES' 
+export type PhoneApp =
+  | 'HOME'
+  | 'DIALER'
+  | 'DATA_SETTINGS'
+  | 'APP_MARKET'
+  | 'QCASH'
+  | 'YTUBE'
+  | 'HEXFLIX'
+  | 'JOBS'
+  | 'MESSAGES'
   | 'CONTACTS'
   | 'SERVER_CONNECT'
-  | 'BANK' 
-  | 'CHOWDECK' 
-  | 'HOUSING' 
-  | 'OUT_DRIVE' 
+  | 'BANK'
+  | 'CHOWDECK'
+  | 'HOUSING'
+  | 'OUT_DRIVE'
   | 'GUIDE'
   | 'TOW'
   | 'AGS'
@@ -359,47 +423,71 @@ type PhoneApp =
   | 'VEHICLE_CARE';
 
 type HomeAppId =
-  | 'JOBS'
+  | 'DIALER'
   | 'MESSAGES'
-  | 'SERVER_CONNECT'
+  | 'CONTACTS'
+  | 'DATA_SETTINGS'
+  | 'APP_MARKET'
+  | 'MAPS'
+  | 'TUNDAHEADBUTT'
   | 'HOUSING'
+  | 'JOBS'
   | 'GUIDE'
   | 'AGS'
-  | 'SOLAR_FIRST'
-  | 'TUNDAHEADBUTT'
   | 'RANKINGS'
-  | 'CONTACTS'
   | 'CAR_IMPORT'
   | 'SHORT_LET'
   | 'RARE_BNB'
-  | 'NAIJA_VEST'
-  | 'DARKWEB'
-  | 'MY_ADS'
   | 'FLEET_HIRE'
-  | 'VEHICLE_CARE';
+  | 'VEHICLE_CARE'
+  | 'QCASH'
+  | 'NAIJA_VEST'
+  | 'MY_ADS'
+  | 'SERVER_CONNECT'
+  | 'YTUBE'
+  | 'HEXFLIX'
+  | 'SOLAR_FIRST'
+  | 'DARKWEB';
 
-const PHONE_APP_ORDER_STORAGE_KEY = 'lagos_phone_app_order_v1';
+const PHONE_APP_ORDER_STORAGE_KEY = 'lagos_phone_app_order_v2';
 const HOME_APPS_PER_PAGE = 8;
 const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
-  'JOBS',
+  'DIALER',
   'MESSAGES',
-  'SERVER_CONNECT',
+  'CONTACTS',
+  'DATA_SETTINGS',
+  'APP_MARKET',
+  'MAPS',
+  'TUNDAHEADBUTT',
   'HOUSING',
+  'JOBS',
   'GUIDE',
   'AGS',
-  'SOLAR_FIRST',
-  'TUNDAHEADBUTT',
   'RANKINGS',
-  'CONTACTS',
   'CAR_IMPORT',
   'SHORT_LET',
   'RARE_BNB',
-  'NAIJA_VEST',
-  'DARKWEB',
-  'MY_ADS',
   'FLEET_HIRE',
   'VEHICLE_CARE',
+  'QCASH',
+  'NAIJA_VEST',
+  'MY_ADS',
+  'SERVER_CONNECT',
+  'YTUBE',
+  'HEXFLIX',
+  'SOLAR_FIRST',
+  'DARKWEB',
 ];
+
+const HOME_APP_TO_MARKET_ID: Partial<Record<HomeAppId, DownloadableAppId>> = {
+  QCASH: 'qcash',
+  NAIJA_VEST: 'naijavest',
+  MY_ADS: 'ads_app',
+  SERVER_CONNECT: 'spaces',
+  YTUBE: 'ytube',
+  HEXFLIX: 'hexflix',
+  SOLAR_FIRST: 'solar_hub',
+};
 
 function loadSavedHomeAppOrder(): HomeAppId[] {
   try {
@@ -548,6 +636,27 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onChargePhone,
   onBuyPowerBank,
   onUsePowerBank,
+  phoneNumber7Digit = '482-9104',
+  mobileCarrierId = 'NTM',
+  mobileDataMb = 180,
+  downloadedPhoneApps = [],
+  homeBroadband,
+  qcashState,
+  directPhoneChats = [],
+  atHome = false,
+  initialApp,
+  onDownloadPhoneApp,
+  onSwitchMobileCarrier,
+  onBuyMobileDataBundle,
+  onSubscribeHomeBroadband,
+  onVerifyQcash,
+  onTakeQcashLoan,
+  onRepayQcashLoan,
+  onStreamHexflix,
+  onStreamYtube,
+  onRecordDirectChat,
+  onSendNairaToOnlinePlayer,
+  onOpenWorldMap,
 }) => {
   const phoneBattery = Math.max(0, Math.min(100, Math.round(phoneBatteryPercent ?? gameState.phoneBatteryPercent ?? 84)));
   const ownPowerBank = Boolean(hasPowerBank ?? gameState.hasPowerBank);
@@ -561,6 +670,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const storeOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
   const activeGpsTarget = useDanfoStore((s) => s.activeGpsTarget);
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
+  const [missingAppPrompt, setMissingAppPrompt] = useState<DownloadableAppId | null>(null);
   const [homeAppOrder, setHomeAppOrder] = useState<HomeAppId[]>(() => loadSavedHomeAppOrder());
   const [homePageIndex, setHomePageIndex] = useState<number>(0);
   const [isReorderingApps, setIsReorderingApps] = useState<boolean>(false);
@@ -576,6 +686,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const suppressNextAppTapRef = useRef<boolean>(false);
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
   const [contactsTab, setContactsTab] = useState<'ALL' | 'FRIENDS' | 'DISCOVER'>('ALL');
+
+  useEffect(() => {
+    if (isOpen && initialApp) {
+      setActiveApp(initialApp);
+    }
+  }, [isOpen, initialApp]);
+
+  const downloadedSet = useMemo(() => new Set<DownloadableAppId>(downloadedPhoneApps || []), [downloadedPhoneApps]);
+  const effectiveBroadband = homeBroadband || createDefaultHomeBroadband();
+  const effectiveQcash = qcashState || createDefaultQcashState();
 
   const updateHomeAppOrder = (updater: (prev: HomeAppId[]) => HomeAppId[]) => {
     setHomeAppOrder((prev) => {
@@ -593,9 +713,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     return homeAppOrder.filter((id) => {
       if (id === 'RANKINGS') return Boolean(onOpenLeaderboard);
       if (id === 'DARKWEB') return crimeChoice === 'CRIMINAL' && darkwebUnlocked;
+      const reqMarketId = HOME_APP_TO_MARKET_ID[id];
+      if (reqMarketId && !downloadedSet.has(reqMarketId)) return false;
       return true;
     });
-  }, [homeAppOrder, onOpenLeaderboard, crimeChoice, darkwebUnlocked]);
+  }, [homeAppOrder, onOpenLeaderboard, crimeChoice, darkwebUnlocked, downloadedSet]);
 
   const homeAppPages = useMemo(() => {
     const pages: HomeAppId[][] = [];
@@ -1029,29 +1151,47 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         </div>
 
         {/* Top Status Bar */}
-        <div className="h-10 pt-2 px-7 flex items-center justify-between text-xs text-white z-40 shrink-0 font-medium select-none">
-          <span className="font-semibold text-[12px] tracking-tight font-mono tabular-nums">
-            {gameState.shiftClockDisplay || '08:00 AM'}
-          </span>
-          <div className="flex items-center gap-1.5 opacity-90 text-[11px]">
-            <span className="font-mono text-[10px]">4G</span>
-            <Wifi className="w-3.5 h-3.5" />
-            <div className="flex items-center gap-0.5 tabular-nums">
-              <span
-                className={`text-[10px] font-mono font-bold ${
-                  isBatteryLow ? 'text-rose-400' : phoneBattery <= 20 ? 'text-amber-300' : 'text-emerald-300'
-                }`}
-              >
-                {phoneBattery}%
+        {(() => {
+          const homeWifiLive = atHome && isHomeBroadbandActive(effectiveBroadband, gameState.dayNumber || 1, computedPowerSummary.effectivePowerOn);
+          const sig = getCarrierSignalAtPlace(mobileCarrierId, currentPlaceName);
+          return (
+            <div className="h-10 pt-2 px-7 flex items-center justify-between text-xs text-white z-40 shrink-0 font-medium select-none">
+              <span className="font-semibold text-[12px] tracking-tight font-mono tabular-nums">
+                {gameState.shiftClockDisplay || '08:00 AM'}
               </span>
-              <Battery
-                className={`w-4 h-4 ${
-                  isBatteryLow ? 'text-rose-400' : phoneBattery <= 20 ? 'text-amber-300' : 'text-emerald-400'
-                }`}
-              />
+              <div className="flex items-center gap-1.5 opacity-95 text-[10.5px]">
+                <span className="font-mono text-[10px] font-bold text-amber-300">
+                  {MOBILE_CARRIERS[mobileCarrierId].name}
+                </span>
+                {homeWifiLive ? (
+                  <span className="inline-flex items-center gap-0.5 text-emerald-300 font-mono text-[10px] font-bold">
+                    <Wifi className="w-3.5 h-3.5" />
+                    {effectiveBroadband.provider === 'MOONLINK' ? 'Moon' : 'F2'}
+                  </span>
+                ) : (
+                  <span className={`inline-flex items-center gap-0.5 font-mono text-[10px] font-bold ${mobileDataMb > 0 ? 'text-sky-300' : 'text-rose-400'}`}>
+                    <Signal className="w-3 h-3" />
+                    {mobileDataMb > 0 ? `${sig.speedBadge}·${formatMbCompact(mobileDataMb)}` : '0MB'}
+                  </span>
+                )}
+                <div className="flex items-center gap-0.5 tabular-nums">
+                  <span
+                    className={`text-[10px] font-mono font-bold ${
+                      isBatteryLow ? 'text-rose-400' : phoneBattery <= 20 ? 'text-amber-300' : 'text-emerald-300'
+                    }`}
+                  >
+                    {phoneBattery}%
+                  </span>
+                  <Battery
+                    className={`w-4 h-4 ${
+                      isBatteryLow ? 'text-rose-400' : phoneBattery <= 20 ? 'text-amber-300' : 'text-emerald-400'
+                    }`}
+                  />
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Phone Close Button (Home Screen & Standard Sub-Apps; custom-header apps render inline Close) */}
         {activeApp !== 'AGS' && activeApp !== 'SOLAR_FIRST' && activeApp !== 'TUNDAHEADBUTT' && activeApp !== 'SERVER_CONNECT' && (
@@ -1185,6 +1325,39 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   return;
                 }
                 switch (appId) {
+                  case 'DIALER':
+                    soundEngine.playCoin();
+                    setActiveApp('DIALER');
+                    break;
+                  case 'DATA_SETTINGS':
+                    soundEngine.playCoin();
+                    setActiveApp('DATA_SETTINGS');
+                    break;
+                  case 'APP_MARKET':
+                    soundEngine.playCoin();
+                    setActiveApp('APP_MARKET');
+                    break;
+                  case 'MAPS':
+                    soundEngine.playCoin();
+                    if (onOpenWorldMap) {
+                      onClose();
+                      onOpenWorldMap();
+                    } else {
+                      setActiveApp('GUIDE');
+                    }
+                    break;
+                  case 'QCASH':
+                    soundEngine.playCoin();
+                    setActiveApp('QCASH');
+                    break;
+                  case 'YTUBE':
+                    soundEngine.playCoin();
+                    setActiveApp('YTUBE');
+                    break;
+                  case 'HEXFLIX':
+                    soundEngine.playCoin();
+                    setActiveApp('HEXFLIX');
+                    break;
                   case 'JOBS':
                     setActiveApp('JOBS');
                     break;
@@ -1278,6 +1451,76 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               let badgeNode: React.ReactNode = null;
 
               switch (appId) {
+                case 'DIALER':
+                  label = 'Phone';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-700 flex items-center justify-center shadow-lg shadow-emerald-950/40">
+                      <Phone className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'DATA_SETTINGS':
+                  label = 'Network';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-slate-600 to-zinc-800 border border-white/20 flex items-center justify-center shadow-lg">
+                      <Settings className="w-7 h-7 text-sky-300" />
+                    </div>
+                  );
+                  if (mobileDataMb <= 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900">
+                        0MB
+                      </span>
+                    );
+                  }
+                  break;
+                case 'APP_MARKET':
+                  label = 'App Market';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 via-indigo-600 to-violet-700 border border-sky-300/50 flex items-center justify-center shadow-lg">
+                      <Store className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'MAPS':
+                  label = 'Maps';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-500 to-cyan-700 border border-teal-300/50 flex items-center justify-center shadow-lg">
+                      <MapIcon className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'QCASH':
+                  label = 'Qcash';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 via-orange-600 to-amber-600 border border-rose-300/50 flex items-center justify-center shadow-lg">
+                      <HandCoins className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  if (effectiveQcash.activeLoan) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900">
+                        DUE
+                      </span>
+                    );
+                  }
+                  break;
+                case 'YTUBE':
+                  label = 'YTUBE';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-red-500 to-rose-700 border border-red-300/40 flex items-center justify-center shadow-lg">
+                      <PlaySquare className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'HEXFLIX':
+                  label = 'Hexflix';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-red-700 via-zinc-900 to-black border border-red-500/60 flex items-center justify-center shadow-lg">
+                      <Tv className="w-7 h-7 text-red-400" />
+                    </div>
+                  );
+                  break;
                 case 'JOBS':
                   label = 'Jobs';
                   iconNode = (
@@ -1834,20 +2077,62 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <span className="text-[10px] font-medium text-stone-300">Bank</span>
                 </button>
 
-                {/* Out Drive (Ride-Hailing, Uber Corolla & Weekly Bus Hire) */}
+                {/* Out Drive (Ride-Hailing, requires App Market install) */}
                 <button
                   onClick={() => {
                     soundEngine.playCoin();
+                    if (!downloadedSet.has('indrive')) {
+                      setMissingAppPrompt('indrive');
+                      return;
+                    }
                     setActiveApp('OUT_DRIVE');
                   }}
-                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer"
+                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer relative"
                 >
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-700 flex items-center justify-center shadow-md">
+                  <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-700 flex items-center justify-center shadow-md ${!downloadedSet.has('indrive') ? 'opacity-70 grayscale-[35%]' : ''}`}>
                     <Car className="w-6 h-6 text-stone-950" />
                   </div>
-                  <span className="text-[10px] font-medium text-stone-200">Out Drive</span>
+                  {!downloadedSet.has('indrive') && (
+                    <span className="absolute -top-1 -right-1 px-1 py-0.5 rounded-md bg-sky-500 text-white text-[8px] font-black">
+                      GET
+                    </span>
+                  )}
+                  <span className="text-[10px] font-medium text-stone-200">inDrive</span>
                 </button>
               </div>
+
+              {missingAppPrompt && (() => {
+                const missingSpec = APP_MARKET_CATALOG.find((a) => a.id === missingAppPrompt);
+                if (!missingSpec) return null;
+                return (
+                  <div className="absolute inset-0 z-50 bg-black/75 flex items-center justify-center p-5">
+                    <div className="w-full rounded-3xl bg-slate-900 border border-sky-400/40 p-4 text-center space-y-3 shadow-2xl">
+                      <Store className="w-8 h-8 text-sky-400 mx-auto" />
+                      <div className="text-sm font-black text-white">{missingSpec.name} Not Installed</div>
+                      <p className="text-xs text-slate-300">
+                        Download <strong>{missingSpec.name}</strong> ({missingSpec.sizeMb} MB) from App Market to unlock it.
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => setMissingAppPrompt(null)}
+                          className="flex-1 py-2 rounded-xl bg-white/10 text-xs font-bold text-slate-300 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={() => {
+                            setMissingAppPrompt(null);
+                            setActiveApp('APP_MARKET');
+                          }}
+                          className="flex-1 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs font-black cursor-pointer"
+                        >
+                          App Market
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
             );
           })()}
@@ -2077,6 +2362,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     const ack = await joinServer({
                                       serverId: srv.id,
                                       playerName: playerName || 'Captain',
+                                      phoneNumber: phoneNumber7Digit,
                                       busId: selectedBusId || 'KEKE_NAPEP',
                                       colorHex: busColorHex || '#facc15',
                                       placeName: currentPlace,
@@ -7301,6 +7587,175 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         )}
                       </div>
                     </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ======================================================== */}
+          {/* APP: APP MARKET, 7-DIGIT DIALER, NETWORK, QCASH, MEDIA   */}
+          {/* ======================================================== */}
+          {(activeApp === 'APP_MARKET' ||
+            activeApp === 'DIALER' ||
+            activeApp === 'DATA_SETTINGS' ||
+            activeApp === 'QCASH' ||
+            activeApp === 'YTUBE' ||
+            activeApp === 'HEXFLIX') && (() => {
+            const homeWifiActive =
+              atHome &&
+              isHomeBroadbandActive(
+                effectiveBroadband,
+                gameState.dayNumber || 1,
+                computedPowerSummary.effectivePowerOn
+              );
+            const hasInternet = homeWifiActive || mobileDataMb > 0;
+            const titleMap: Record<string, string> = {
+              APP_MARKET: 'App Market',
+              DIALER: 'Phone & 7-Digit SIM',
+              DATA_SETTINGS: 'SIM, Data & Broadband',
+              QCASH: 'Qcash Loans',
+              YTUBE: 'YTUBE',
+              HEXFLIX: 'Hexflix',
+            };
+            const openFromMarket = (id: DownloadableAppId) => {
+              if (id === 'qcash') setActiveApp('QCASH');
+              else if (id === 'indrive') setActiveApp('OUT_DRIVE');
+              else if (id === 'naijavest') setActiveApp('NAIJA_VEST');
+              else if (id === 'ads_app') setShowBillboardAdmin(true);
+              else if (id === 'spaces') setActiveApp('SERVER_CONNECT');
+              else if (id === 'ytube') setActiveApp('YTUBE');
+              else if (id === 'hexflix') setActiveApp('HEXFLIX');
+              else if (id === 'solar_hub') setActiveApp('SOLAR_FIRST');
+            };
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center gap-2.5 shrink-0 bg-stone-900">
+                  <button
+                    onClick={() => setActiveApp('HOME')}
+                    className="w-8 h-8 rounded-xl bg-stone-800 hover:bg-stone-700 flex items-center justify-center text-stone-200 cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-xs font-black text-white truncate">{titleMap[activeApp]}</h2>
+                    <div className="text-[10px] text-stone-400 font-mono truncate">
+                      {homeWifiActive
+                        ? `${effectiveBroadband.provider === 'MOONLINK' ? 'Moonlink' : 'Fiber2'} Wi-Fi`
+                        : `${MOBILE_CARRIERS[mobileCarrierId].name} · ${formatMbCompact(mobileDataMb)}`}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex-1 overflow-y-auto p-3.5">
+                  {activeApp === 'APP_MARKET' && (
+                    <AppMarketView
+                      downloadedApps={downloadedPhoneApps || []}
+                      mobileDataMb={mobileDataMb}
+                      mobileCarrierId={mobileCarrierId}
+                      homeWifiActive={homeWifiActive}
+                      homeBroadband={effectiveBroadband}
+                      onDownloadApp={(app) =>
+                        onDownloadPhoneApp
+                          ? onDownloadPhoneApp(app)
+                          : { ok: false, error: 'Download service unavailable.' }
+                      }
+                      onOpenInstalledApp={openFromMarket}
+                      onGoToDataSettings={() => setActiveApp('DATA_SETTINGS')}
+                    />
+                  )}
+                  {activeApp === 'DIALER' && (
+                    <DialerKeypadView
+                      myPhoneNumber={phoneNumber7Digit}
+                      playerName={playerName}
+                      walletNaira={gameState.walletNaira}
+                      bankBalanceNaira={gameState.bankBalanceNaira}
+                      mobileDataMb={mobileDataMb}
+                      homeWifiActive={homeWifiActive}
+                      roomPlayers={mpRoomSnapshot?.players || []}
+                      directChats={directPhoneChats}
+                      onRecordDirectChat={(msg) => onRecordDirectChat?.(msg)}
+                      onSendNairaToOnlinePlayer={async (targetPhone, targetName, amountNaira) =>
+                        onSendNairaToOnlinePlayer
+                          ? onSendNairaToOnlinePlayer(targetPhone, targetName, amountNaira)
+                          : { ok: false, error: 'Transfer unavailable.' }
+                      }
+                      onOpenLagosSpaces={() => {
+                        if (!downloadedSet.has('spaces')) {
+                          setActiveApp('APP_MARKET');
+                        } else {
+                          setActiveApp('SERVER_CONNECT');
+                        }
+                      }}
+                    />
+                  )}
+                  {activeApp === 'DATA_SETTINGS' && (
+                    <DataSettingsView
+                      myPhoneNumber={phoneNumber7Digit}
+                      mobileCarrierId={mobileCarrierId}
+                      mobileDataMb={mobileDataMb}
+                      currentPlaceName={currentPlaceName}
+                      homeBroadband={effectiveBroadband}
+                      dayNumber={gameState.dayNumber || 1}
+                      atHome={atHome}
+                      homePowerOnline={computedPowerSummary.effectivePowerOn}
+                      walletNaira={gameState.walletNaira}
+                      bankBalanceNaira={gameState.bankBalanceNaira}
+                      onSwitchCarrier={(carrier, useBank) =>
+                        onSwitchMobileCarrier
+                          ? onSwitchMobileCarrier(carrier, useBank)
+                          : { ok: false, error: 'SIM switch unavailable.' }
+                      }
+                      onBuyDataBundle={(bundleId, useBank) =>
+                        onBuyMobileDataBundle
+                          ? onBuyMobileDataBundle(bundleId, useBank)
+                          : { ok: false, error: 'Bundle shop unavailable.' }
+                      }
+                      onSubscribeBroadband={(provider, useBank) =>
+                        onSubscribeHomeBroadband
+                          ? onSubscribeHomeBroadband(provider, useBank)
+                          : { ok: false, error: 'Broadband unavailable.' }
+                      }
+                    />
+                  )}
+                  {activeApp === 'QCASH' && (
+                    <QcashAppView
+                      qcashState={effectiveQcash}
+                      myPhoneNumber={phoneNumber7Digit}
+                      dayNumber={gameState.dayNumber || 1}
+                      walletNaira={gameState.walletNaira}
+                      bankBalanceNaira={gameState.bankBalanceNaira}
+                      hasInternet={hasInternet}
+                      onVerifyNumber={() => onVerifyQcash?.()}
+                      onTakeLoan={(tier) =>
+                        onTakeQcashLoan
+                          ? onTakeQcashLoan(tier)
+                          : { ok: false, error: 'Loan desk unavailable.' }
+                      }
+                      onRepayLoan={(useBank) =>
+                        onRepayQcashLoan
+                          ? onRepayQcashLoan(useBank)
+                          : { ok: false, error: 'Repayment unavailable.' }
+                      }
+                    />
+                  )}
+                  {(activeApp === 'YTUBE' || activeApp === 'HEXFLIX') && (
+                    <StreamingAppView
+                      mode={activeApp}
+                      mobileDataMb={mobileDataMb}
+                      homeWifiActive={homeWifiActive}
+                      hasInternet={hasInternet}
+                      onWatchHexflix={(title) =>
+                        onStreamHexflix
+                          ? onStreamHexflix(title)
+                          : { ok: false, msg: 'Hexflix stream unavailable.' }
+                      }
+                      onWatchYtube={(vid) =>
+                        onStreamYtube
+                          ? onStreamYtube(vid)
+                          : { ok: false, msg: 'YTUBE stream unavailable.' }
+                      }
+                      onGoToDataSettings={() => setActiveApp('DATA_SETTINGS')}
+                    />
                   )}
                 </div>
               </div>

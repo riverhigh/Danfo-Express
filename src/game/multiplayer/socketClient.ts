@@ -11,10 +11,14 @@ import type {
   JoinServerPayload,
   MultiplayerChatMessage,
   MultiplayerCompetitionMode,
+  MultiplayerDirectSmsEvent,
   MultiplayerInteractionEvent,
   MultiplayerInteractionKind,
+  MultiplayerPhoneCoopInviteEvent,
+  MultiplayerPhoneTransferEvent,
   MultiplayerRoomSnapshot,
   MultiplayerServerSummary,
+  PhoneLookupAck,
   PlayerTelemetryPayload,
   StopClaimedEvent,
 } from '../../types/multiplayer';
@@ -57,6 +61,15 @@ interface MultiplayerStoreState {
   startCoopMatch: (serverId?: string) => void;
   sendCoopDriverSync: (payload: CoopDriverSyncPayload) => void;
   sendCoopConductorAction: (payload: Omit<CoopConductorActionPayload, 'eventId'>) => void;
+  directSmsEvents: MultiplayerDirectSmsEvent[];
+  incomingPhoneTransfers: MultiplayerPhoneTransferEvent[];
+  incomingPhoneInvites: MultiplayerPhoneCoopInviteEvent[];
+  lookupPlayerByPhone: (phoneNumber: string) => Promise<PhoneLookupAck>;
+  sendDirectPhoneSms: (toPhone: string, fromPhone: string, fromName: string, text: string) => Promise<{ ok: boolean; error?: string }>;
+  sendPhoneNairaTransfer: (toPhone: string, fromPhone: string, fromName: string, amountNaira: number) => Promise<{ ok: boolean; error?: string }>;
+  sendPhoneCoopInvite: (toPhone: string, fromPhone: string, fromName: string, inviteKind: 'COOP_RUN' | 'LAGOS_SPACE') => Promise<{ ok: boolean; error?: string }>;
+  consumeIncomingPhoneTransfer: (id: string) => void;
+  consumeIncomingPhoneInvite: (id: string) => void;
 }
 
 let socketInstance: Socket | null = null;
@@ -245,6 +258,27 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
       }
     });
 
+    socket.on('phone:direct_sms', (ev: MultiplayerDirectSmsEvent) => {
+      if (!ev || !ev.id) return;
+      set((prev) => ({
+        directSmsEvents: [...prev.directSmsEvents, ev].slice(-50),
+      }));
+    });
+
+    socket.on('phone:transfer_naira', (ev: MultiplayerPhoneTransferEvent) => {
+      if (!ev || !ev.id) return;
+      set((prev) => ({
+        incomingPhoneTransfers: [...prev.incomingPhoneTransfers, ev].slice(-20),
+      }));
+    });
+
+    socket.on('phone:invite_coop', (ev: MultiplayerPhoneCoopInviteEvent) => {
+      if (!ev || !ev.id) return;
+      set((prev) => ({
+        incomingPhoneInvites: [...prev.incomingPhoneInvites, ev].slice(-20),
+      }));
+    });
+
     socketInstance = socket;
     return socket;
   };
@@ -267,6 +301,9 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
     coopSnapshot: null,
     coopCrewId: null,
     coopRole: null,
+    directSmsEvents: [],
+    incomingPhoneTransfers: [],
+    incomingPhoneInvites: [],
 
     connect: (force?: boolean) => ensureSocket(Boolean(force)),
 
@@ -524,6 +561,89 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
       if (!socketInstance?.connected) return;
       const eventId = `ce-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       socketInstance.emit('coop:conductor_action', { ...payload, eventId });
+    },
+
+    lookupPlayerByPhone: (phoneNumber: string) => {
+      return new Promise<PhoneLookupAck>((resolve) => {
+        const sock = ensureSocket(false);
+        const runLookup = (s: Socket) => {
+          const timer = window.setTimeout(() => {
+            resolve({ ok: false, found: false, error: 'Directory lookup timed out.' });
+          }, 5000);
+          s.emit('phone:lookup', { phoneNumber }, (ack: PhoneLookupAck) => {
+            window.clearTimeout(timer);
+            resolve(ack || { ok: false, found: false });
+          });
+        };
+        if (sock.connected) {
+          runLookup(sock);
+        } else {
+          const onConn = () => {
+            window.clearTimeout(connTimer);
+            runLookup(sock);
+          };
+          const connTimer = window.setTimeout(() => {
+            sock.off('connect', onConn);
+            resolve({ ok: false, found: false, error: 'Offline: connect to Lagos Spaces or server first.' });
+          }, 4000);
+          sock.once('connect', onConn);
+        }
+      });
+    },
+
+    sendDirectPhoneSms: (toPhone: string, fromPhone: string, fromName: string, text: string) => {
+      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        const sock = ensureSocket(false);
+        if (!sock.connected) {
+          resolve({ ok: false, error: 'Not connected to Lagos network.' });
+          return;
+        }
+        sock.emit('phone:direct_sms', { toPhone, fromPhone, fromName, text }, (ack: { ok: boolean; error?: string }) => {
+          resolve(ack || { ok: false, error: 'No response.' });
+        });
+      });
+    },
+
+    sendPhoneNairaTransfer: (toPhone: string, fromPhone: string, fromName: string, amountNaira: number) => {
+      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        const sock = ensureSocket(false);
+        if (!sock.connected) {
+          resolve({ ok: false, error: 'Not connected to Lagos network.' });
+          return;
+        }
+        sock.emit('phone:transfer_naira', { toPhone, fromPhone, fromName, amountNaira }, (ack: { ok: boolean; error?: string }) => {
+          resolve(ack || { ok: false, error: 'Transfer failed.' });
+        });
+      });
+    },
+
+    sendPhoneCoopInvite: (toPhone: string, fromPhone: string, fromName: string, inviteKind: 'COOP_RUN' | 'LAGOS_SPACE') => {
+      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        const sock = ensureSocket(false);
+        if (!sock.connected) {
+          resolve({ ok: false, error: 'Not connected to Lagos network.' });
+          return;
+        }
+        sock.emit(
+          'phone:invite_coop',
+          { toPhone, fromPhone, fromName, inviteKind, serverId: get().activeServerId || 'server-1' },
+          (ack: { ok: boolean; error?: string }) => {
+            resolve(ack || { ok: false, error: 'Invite failed.' });
+          }
+        );
+      });
+    },
+
+    consumeIncomingPhoneTransfer: (id: string) => {
+      set((prev) => ({
+        incomingPhoneTransfers: prev.incomingPhoneTransfers.filter((item) => item.id !== id),
+      }));
+    },
+
+    consumeIncomingPhoneInvite: (id: string) => {
+      set((prev) => ({
+        incomingPhoneInvites: prev.incomingPhoneInvites.filter((item) => item.id !== id),
+      }));
     },
   };
 });

@@ -28,6 +28,17 @@ import {
   computeLegitCoverSummary,
 } from '../game/naijaVestAndUnderground';
 import { soundEngine } from '../audio/soundEngine';
+import {
+  HEXFLIX_CATALOG,
+  HexflixTitle,
+  HomeBroadbandState,
+  isHomeBroadbandActive,
+  MOBILE_CARRIERS,
+  MobileCarrierId,
+  YTUBE_FEED,
+  YtubeVideo,
+} from '../game/digitalEcosystem';
+import { formatMbCompact } from './PhoneEcosystemApps';
 
 interface LaptopOSModalProps {
   isOpen: boolean;
@@ -52,9 +63,15 @@ interface LaptopOSModalProps {
   onExecuteDarkwebKit: (kit: DarkwebMarketKit) => boolean;
   onLaunderDirtyFunds: (amountNaira: number) => boolean;
   onOpenPhoneForNaijaVest?: () => void;
+  homeBroadband?: HomeBroadbandState;
+  mobileDataMb?: number;
+  mobileCarrierId?: MobileCarrierId;
+  dayNumber?: number;
+  onStreamHexflix?: (title: HexflixTitle) => { ok: boolean; msg: string };
+  onStreamYtube?: (video: YtubeVideo) => { ok: boolean; msg: string };
 }
 
-type BrowserTab = 'STORE' | 'DARKWEB' | 'COVER';
+type BrowserTab = 'STORE' | 'DARKWEB' | 'COVER' | 'MEDIA';
 
 export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   isOpen,
@@ -79,6 +96,12 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   onExecuteDarkwebKit,
   onLaunderDirtyFunds,
   onOpenPhoneForNaijaVest,
+  homeBroadband,
+  mobileDataMb = 0,
+  mobileCarrierId = 'NTM',
+  dayNumber = 1,
+  onStreamHexflix,
+  onStreamYtube,
 }) => {
   const [browserOpen, setBrowserOpen] = useState<boolean>(true);
   const [browserTab, setBrowserTab] = useState<BrowserTab>('DARKWEB');
@@ -102,6 +125,13 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   const activePrivacy = LAPTOP_PRIVACY_TIERS[laptopPrivacyTier];
   const hasDarkwebTunnel = laptopPrivacyTier === 'VPN' || laptopPrivacyTier === 'SOCKS5';
   const totalNairaAvailable = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+  const homeWifiOnline = isHomeBroadbandActive(homeBroadband, dayNumber, powerOnline);
+  const hasInternet = homeWifiOnline || mobileDataMb > 0;
+  const netLabel = homeWifiOnline
+    ? `${homeBroadband?.provider === 'MOONLINK' ? 'Moonlink Dish' : 'Fiber2 Wi-Fi'} (${homeBroadband?.remainingGb.toFixed(0)}GB)`
+    : mobileDataMb > 0
+      ? `Hotspot ${MOBILE_CARRIERS[mobileCarrierId].name} (${formatMbCompact(mobileDataMb)})`
+      : 'OFFLINE (0 MB)';
 
   const traceTone =
     efccTraceMeter >= 75
@@ -215,16 +245,30 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                   <div className="px-3 py-2 bg-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <Globe className="w-4 h-4 text-sky-400 shrink-0" />
-                      <div className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-300 truncate">
+                    <div className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-300 truncate">
                         {browserTab === 'STORE'
                           ? 'https://software.eko.ng/privacy-tools'
                           : browserTab === 'COVER'
                             ? 'https://ledger.eko.local/business-cover'
-                            : 'http://lagos-node-v3.onion/market'}
+                            : browserTab === 'MEDIA'
+                              ? 'https://hexflix.eko.ng/browse'
+                              : 'http://lagos-node-v3.onion/market'}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold flex items-center gap-1 ${
+                          homeWifiOnline
+                            ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300'
+                            : mobileDataMb > 0
+                              ? 'bg-amber-950/70 border-amber-500/50 text-amber-300'
+                              : 'bg-rose-950/80 border-rose-500 text-rose-300'
+                        }`}
+                      >
+                        <Wifi className="w-3 h-3" />
+                        <span>{netLabel}</span>
+                      </span>
                       <span
                         className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold flex items-center gap-1 ${
                           laptopPrivacyTier === 'SOCKS5'
@@ -234,13 +278,12 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                               : 'bg-rose-950/80 border-rose-500 text-rose-300'
                         }`}
                       >
-                        <Wifi className="w-3 h-3" />
                         <span>
                           {laptopPrivacyTier === 'NONE'
                             ? 'EXPOSED IP'
                             : laptopPrivacyTier === 'VPN'
-                              ? 'VPN (-45% TRACE)'
-                              : 'SOCKS5 (-80% TRACE)'}
+                              ? 'VPN (-45%)'
+                              : 'SOCKS5 (-80%)'}
                         </span>
                       </span>
                       <button
@@ -254,7 +297,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                   </div>
 
                   {/* Browser Navigation Tabs */}
-                  <div className="grid grid-cols-3 bg-slate-950/60 border-b border-slate-800 text-[11px] font-bold shrink-0">
+                  <div className="grid grid-cols-4 bg-slate-950/60 border-b border-slate-800 text-[11px] font-bold shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -300,10 +343,30 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                       <Briefcase className="w-3.5 h-3.5" />
                       <span>Business Cover</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeedback(null);
+                        setBrowserTab('MEDIA');
+                      }}
+                      className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
+                        browserTab === 'MEDIA'
+                          ? 'border-rose-400 text-rose-300 bg-slate-900'
+                          : 'border-transparent text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                      <span>Hexflix &amp; YTUBE</span>
+                    </button>
                   </div>
 
                   {/* Browser Content Viewport */}
                   <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3.5">
+                    {!hasInternet && browserTab !== 'COVER' && (
+                      <div className="p-3 rounded-xl border border-rose-500/60 bg-rose-950/70 text-xs text-rose-200 flex items-center justify-between gap-2">
+                        <span>📡 No internet connection! Buy mobile data on your Phone Network app or install Fiber2 / Moonlink home broadband.</span>
+                      </div>
+                    )}
                     {feedback && (
                       <div
                         className={`p-3 rounded-xl border text-xs font-medium ${
@@ -613,6 +676,67 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                               );
                             })}
                           </div>
+                        </div>
+                      </div>
+                    )}
+                    {/* TAB 4: HEXFLIX & YTUBE STREAMING */}
+                    {browserTab === 'MEDIA' && (
+                      <div className="space-y-3">
+                        <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs">
+                          <span className="text-slate-300">
+                            {homeWifiOnline
+                              ? `Connected to ${homeBroadband?.provider === 'MOONLINK' ? 'Moonlink Satellite' : 'Fiber2'} — Zero mobile SIM burn.`
+                              : 'Running on Phone Hotspot — watching HD movies burns Mobile Data fast!'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {HEXFLIX_CATALOG.map((item) => (
+                            <div key={item.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="text-xs font-black text-white">{item.title}</div>
+                                  <div className="text-[10px] text-amber-300">{item.genre} · +{item.funGain} Fun</div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={!hasInternet}
+                                  onClick={() => {
+                                    const r = onStreamHexflix?.(item);
+                                    if (r) {
+                                      setFeedback({ text: r.msg, kind: r.ok ? 'ok' : 'err' });
+                                    }
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 text-white text-[11px] font-black cursor-pointer"
+                                >
+                                  {homeWifiOnline ? 'Watch' : `${item.dataCostMb}MB`}
+                                </button>
+                              </div>
+                              <p className="text-[11px] text-slate-400">{item.synopsis}</p>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {YTUBE_FEED.map((vid) => (
+                            <div key={vid.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-white truncate">{vid.title}</div>
+                                <div className="text-[10px] text-slate-400">{vid.channel} · +{vid.funGain} Fun</div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={!hasInternet}
+                                onClick={() => {
+                                  const r = onStreamYtube?.(vid);
+                                  if (r) {
+                                    setFeedback({ text: r.msg, kind: r.ok ? 'ok' : 'err' });
+                                  }
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:bg-slate-800 text-white text-[11px] font-black shrink-0 cursor-pointer"
+                              >
+                                {homeWifiOnline ? 'YTUBE' : `${vid.dataCostMb}MB`}
+                              </button>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     )}

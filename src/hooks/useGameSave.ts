@@ -42,6 +42,18 @@ import {
   isValidGraphicsQuality,
   setStoredGraphicsQuality,
 } from '../game/graphicsSettings';
+import {
+  MobileCarrierId,
+  DownloadableAppId,
+  HomeBroadbandState,
+  QcashState,
+  DirectPhoneChatMessage,
+  createDefaultHomeBroadband,
+  createDefaultQcashState,
+  generateUniqueLagosPhoneNumber,
+  format7DigitPhone,
+  normalizePhoneDigits,
+} from '../game/digitalEcosystem';
 
 export interface SaveData {
   walletNaira: number;
@@ -178,6 +190,13 @@ export interface SaveData {
   efccRaidsCount?: number;
   ndleaBustsCount?: number;
   efccRaidHistory?: EfccRaidRecord[];
+  phoneNumber7Digit?: string;
+  mobileCarrierId?: MobileCarrierId;
+  mobileDataMb?: number;
+  downloadedPhoneApps?: DownloadableAppId[];
+  homeBroadband?: HomeBroadbandState;
+  qcashState?: QcashState;
+  directPhoneChats?: DirectPhoneChatMessage[];
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -399,6 +418,13 @@ export const DEFAULT_SAVE: SaveData = {
   efccRaidsCount: 0,
   ndleaBustsCount: 0,
   efccRaidHistory: [],
+  phoneNumber7Digit: '',
+  mobileCarrierId: 'NTM',
+  mobileDataMb: 180,
+  downloadedPhoneApps: [],
+  homeBroadband: createDefaultHomeBroadband(),
+  qcashState: createDefaultQcashState(),
+  directPhoneChats: [],
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -869,6 +895,86 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.round(parsed.ndleaBustsCount))
         : 0,
     efccRaidHistory: Array.isArray(parsed.efccRaidHistory) ? parsed.efccRaidHistory.slice(0, 12) : [],
+    phoneNumber7Digit: (() => {
+      const digits = normalizePhoneDigits(typeof parsed.phoneNumber7Digit === 'string' ? parsed.phoneNumber7Digit : '');
+      return digits.length === 7 ? format7DigitPhone(digits) : generateUniqueLagosPhoneNumber();
+    })(),
+    mobileCarrierId:
+      parsed.mobileCarrierId === 'YTEL' ||
+      parsed.mobileCarrierId === 'CLO' ||
+      parsed.mobileCarrierId === '8MOBILE' ||
+      parsed.mobileCarrierId === 'NTM'
+        ? parsed.mobileCarrierId
+        : 'NTM',
+    mobileDataMb:
+      typeof parsed.mobileDataMb === 'number' && Number.isFinite(parsed.mobileDataMb)
+        ? Math.max(0, Math.round(parsed.mobileDataMb))
+        : 180,
+    downloadedPhoneApps: Array.isArray(parsed.downloadedPhoneApps)
+      ? Array.from(
+          new Set(
+            parsed.downloadedPhoneApps.filter(
+              (id: unknown): id is DownloadableAppId =>
+                id === 'qcash' ||
+                id === 'indrive' ||
+                id === 'naijavest' ||
+                id === 'ads_app' ||
+                id === 'spaces' ||
+                id === 'ytube' ||
+                id === 'hexflix' ||
+                id === 'solar_hub'
+            )
+          )
+        )
+      : [],
+    homeBroadband: (() => {
+      const hb = parsed.homeBroadband && typeof parsed.homeBroadband === 'object' ? parsed.homeBroadband : null;
+      if (!hb || (hb.provider !== 'FIBER2' && hb.provider !== 'MOONLINK')) {
+        return createDefaultHomeBroadband();
+      }
+      const cap = typeof hb.monthlyCapGb === 'number' && Number.isFinite(hb.monthlyCapGb) ? Math.max(10, Math.round(hb.monthlyCapGb)) : hb.provider === 'MOONLINK' ? 1000 : 300;
+      return {
+        provider: hb.provider,
+        installedDay: typeof hb.installedDay === 'number' && Number.isFinite(hb.installedDay) ? Math.max(1, Math.round(hb.installedDay)) : 1,
+        expiresDay: typeof hb.expiresDay === 'number' && Number.isFinite(hb.expiresDay) ? Math.max(1, Math.round(hb.expiresDay)) : 31,
+        remainingGb: typeof hb.remainingGb === 'number' && Number.isFinite(hb.remainingGb) ? Math.max(0, Number(hb.remainingGb.toFixed(2))) : cap,
+        monthlyCapGb: cap,
+        routerLocation: hb.provider === 'MOONLINK' ? 'ROOF' : 'ENTRANCE',
+      };
+    })(),
+    qcashState: (() => {
+      const def = createDefaultQcashState();
+      const rawQ = parsed.qcashState && typeof parsed.qcashState === 'object' ? parsed.qcashState : null;
+      if (!rawQ) return def;
+      const tier = typeof rawQ.unlockedTier === 'number' && rawQ.unlockedTier >= 1 && rawQ.unlockedTier <= 6 ? (Math.round(rawQ.unlockedTier) as 1 | 2 | 3 | 4 | 5 | 6) : 1;
+      const rawLoan = rawQ.activeLoan && typeof rawQ.activeLoan === 'object' ? rawQ.activeLoan : null;
+      const loanTier = rawLoan && typeof rawLoan.tier === 'number' && rawLoan.tier >= 1 && rawLoan.tier <= 6 ? (Math.round(rawLoan.tier) as 1 | 2 | 3 | 4 | 5 | 6) : 1;
+      return {
+        verifiedNumber: typeof rawQ.verifiedNumber === 'string' && rawQ.verifiedNumber.trim() ? rawQ.verifiedNumber : null,
+        unlockedTier: tier,
+        completedRepayments: typeof rawQ.completedRepayments === 'number' && Number.isFinite(rawQ.completedRepayments) ? Math.max(0, Math.round(rawQ.completedRepayments)) : 0,
+        creditFrozen: Boolean(rawQ.creditFrozen),
+        defaultCount: typeof rawQ.defaultCount === 'number' && Number.isFinite(rawQ.defaultCount) ? Math.max(0, Math.round(rawQ.defaultCount)) : 0,
+        activeLoan: rawLoan
+          ? {
+              tier: loanTier,
+              principalNaira: Math.max(0, Math.round(Number(rawLoan.principalNaira || 0))),
+              interestNaira: Math.max(0, Math.round(Number(rawLoan.interestNaira || 0))),
+              totalDueNaira: Math.max(0, Math.round(Number(rawLoan.totalDueNaira || 0))),
+              paidNaira: Math.max(0, Math.round(Number(rawLoan.paidNaira || 0))),
+              borrowedDay: Math.max(1, Math.round(Number(rawLoan.borrowedDay || 1))),
+              dueDay: Math.max(2, Math.round(Number(rawLoan.dueDay || 8))),
+              latePenaltyAppliedDays: Math.max(0, Math.round(Number(rawLoan.latePenaltyAppliedDays || 0))),
+              overdueShameSent: Boolean(rawLoan.overdueShameSent),
+            }
+          : null,
+      };
+    })(),
+    directPhoneChats: Array.isArray(parsed.directPhoneChats)
+      ? parsed.directPhoneChats
+          .filter((c: any) => c && typeof c.text === 'string' && typeof c.peerPhone === 'string')
+          .slice(-60)
+      : [],
     ...(() => {
       const normalizeContract = (c: any): HiredBusContract | null => {
         if (!c || typeof c !== 'object' || typeof c.vehicleId !== 'string') return null;
@@ -1190,6 +1296,13 @@ export function useGameSave() {
         lastRentInterestDay: 1,
         rentInterestTotalNaira: 0,
         graphicsQuality: getStoredGraphicsQuality(),
+        phoneNumber7Digit: generateUniqueLagosPhoneNumber(),
+        mobileCarrierId: 'NTM',
+        mobileDataMb: 180,
+        downloadedPhoneApps: [],
+        homeBroadband: createDefaultHomeBroadband(),
+        qcashState: createDefaultQcashState(),
+        directPhoneChats: [],
         lastPlayedAt: new Date().toISOString(),
       });
 

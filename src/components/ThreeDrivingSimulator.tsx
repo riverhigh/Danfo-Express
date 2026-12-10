@@ -485,6 +485,7 @@ interface ThreeDrivingSimulatorProps {
   onRefuelGeneratorWithJerrycan?: () => boolean;
   onServiceGenerator?: (payFrom?: 'WALLET' | 'BANK') => boolean;
   onChangeGraphicsQuality?: (preset: GraphicsQualityPreset) => void;
+  hasMoonlinkDish?: boolean;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -625,6 +626,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onRefuelGeneratorWithJerrycan,
   onServiceGenerator,
   onChangeGraphicsQuality,
+  hasMoonlinkDish = false,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -823,6 +825,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       hasSolar: Boolean(activeSolarId),
       solarTier,
       hasCommercialSolar: solarTier >= 3,
+      hasMoonlinkDish: Boolean(hasMoonlinkDish),
       powerOnline: Boolean(powerOnline),
       batteryCount: solarBatteryCount,
       apartmentUnitType,
@@ -836,6 +839,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     solarBatteryCount,
     apartmentUnitType,
     powerOnline,
+    hasMoonlinkDish,
   ]);
   useEffect(() => {
     if (!isEngineReady || !engineRef.current) return;
@@ -2403,6 +2407,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           hasSolar: Boolean(initSolarId),
           solarTier: initSolarTier,
           hasCommercialSolar: initSolarTier >= 3,
+          hasMoonlinkDish: Boolean(hasMoonlinkDish),
           powerOnline: Boolean(powerOnline),
           batteryCount: solarBatteryCount,
           apartmentUnitType,

@@ -1,0 +1,1100 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Wifi,
+  Signal,
+  Download,
+  CheckCircle2,
+  PhoneCall,
+  MessageSquare,
+  Send,
+  Trash2,
+  SatelliteDish,
+  Router,
+  AlertTriangle,
+  Film,
+  Play,
+  ShieldAlert,
+  Lock,
+  Unlock,
+  Coins,
+  Users,
+  Sparkles,
+} from 'lucide-react';
+import {
+  APP_MARKET_CATALOG,
+  AppMarketItem,
+  DATA_BUNDLES,
+  DirectPhoneChatMessage,
+  DownloadableAppId,
+  format7DigitPhone,
+  getCarrierBundlePrice,
+  getCarrierSignalAtPlace,
+  HEXFLIX_CATALOG,
+  HexflixTitle,
+  HOME_BROADBAND_PLANS,
+  HomeBroadbandProvider,
+  HomeBroadbandState,
+  MOBILE_CARRIER_ORDER,
+  MOBILE_CARRIERS,
+  MobileCarrierId,
+  normalizePhoneDigits,
+  NPC_PHONEBOOK,
+  QCASH_TIERS,
+  QcashState,
+  YTUBE_FEED,
+  YtubeVideo,
+} from '../game/digitalEcosystem';
+import type { MultiplayerPlayerState, PhoneLookupAck } from '../types/multiplayer';
+import { useMultiplayerStore } from '../game/multiplayer/socketClient';
+
+export function formatMbCompact(mb: number): string {
+  if (mb >= 1024) {
+    return `${(mb / 1024).toFixed(mb >= 5120 ? 1 : 2)} GB`;
+  }
+  return `${Math.max(0, Math.round(mb))} MB`;
+}
+
+export interface AppMarketViewProps {
+  downloadedApps: DownloadableAppId[];
+  mobileDataMb: number;
+  mobileCarrierId: MobileCarrierId;
+  homeWifiActive: boolean;
+  homeBroadband: HomeBroadbandState;
+  onDownloadApp: (app: AppMarketItem) => { ok: boolean; error?: string };
+  onOpenInstalledApp: (appId: DownloadableAppId) => void;
+  onGoToDataSettings: () => void;
+}
+
+export const AppMarketView: React.FC<AppMarketViewProps> = ({
+  downloadedApps,
+  mobileDataMb,
+  mobileCarrierId,
+  homeWifiActive,
+  homeBroadband,
+  onDownloadApp,
+  onOpenInstalledApp,
+  onGoToDataSettings,
+}) => {
+  const [feedback, setFeedback] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+  const installedSet = useMemo(() => new Set(downloadedApps), [downloadedApps]);
+
+  return (
+    <div className="space-y-3 text-white pb-6">
+      <div className="rounded-2xl bg-gradient-to-br from-indigo-900 via-slate-900 to-slate-950 border border-indigo-400/30 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-black uppercase tracking-widest text-indigo-300">Lagos App Market</div>
+            <div className="text-sm font-black text-white">Download Official & Hustle Apps</div>
+          </div>
+          <button
+            onClick={onGoToDataSettings}
+            className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black border flex items-center gap-1.5 cursor-pointer ${
+              homeWifiActive
+                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                : mobileDataMb > 0
+                  ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                  : 'bg-rose-500/25 border-rose-400/60 text-rose-200 animate-pulse'
+            }`}
+          >
+            {homeWifiActive ? <Wifi className="w-3.5 h-3.5" /> : <Signal className="w-3.5 h-3.5" />}
+            {homeWifiActive
+              ? `${homeBroadband.provider === 'MOONLINK' ? 'Moonlink' : 'Fiber2'} Wi-Fi`
+              : `${mobileCarrierId} · ${formatMbCompact(mobileDataMb)}`}
+          </button>
+        </div>
+        <p className="text-[11px] text-slate-300 mt-1.5">
+          {homeWifiActive
+            ? 'Home Wi-Fi active — app downloads use your monthly broadband instead of mobile prepaid MB.'
+            : 'App downloads burn Mobile Data (MB). Top up data or install Home Broadband to avoid fast SIM drain.'}
+        </p>
+      </div>
+
+      {feedback && (
+        <div
+          className={`rounded-xl px-3 py-2 text-xs font-bold border ${
+            feedback.tone === 'ok'
+              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+              : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      <div className="space-y-2">
+        {APP_MARKET_CATALOG.map((app) => {
+          const isInstalled = installedSet.has(app.id);
+          const canAffordData = homeWifiActive || mobileDataMb >= app.sizeMb;
+          return (
+            <div
+              key={app.id}
+              className="rounded-2xl bg-slate-900/90 border border-white/10 p-3 flex items-start justify-between gap-2.5"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-lg bg-gradient-to-r ${app.accent} text-[10px] font-black uppercase tracking-wider text-white`}
+                  >
+                    {app.badge}
+                  </span>
+                  <span className="text-sm font-black text-white">{app.name}</span>
+                  <span className="text-[10px] font-bold text-slate-400">{app.sizeMb} MB</span>
+                </div>
+                <p className="text-[11px] text-slate-300 mt-1 leading-snug">{app.description}</p>
+              </div>
+              {isInstalled ? (
+                <button
+                  onClick={() => onOpenInstalledApp(app.id)}
+                  className="shrink-0 px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-black flex items-center gap-1 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Open
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    const res = onDownloadApp(app);
+                    if (res.ok) {
+                      setFeedback({ text: `${app.name} installed (${app.sizeMb} MB)!`, tone: 'ok' });
+                    } else {
+                      setFeedback({ text: res.error || 'Not enough mobile data.', tone: 'err' });
+                    }
+                  }}
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1 cursor-pointer ${
+                    canAffordData
+                      ? 'bg-sky-600 hover:bg-sky-500 text-white'
+                      : 'bg-rose-900/70 hover:bg-rose-800 border border-rose-400/50 text-rose-200'
+                  }`}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {canAffordData ? `Get · ${app.sizeMb}MB` : 'Need MB'}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+export interface DialerKeypadViewProps {
+  myPhoneNumber: string;
+  playerName: string;
+  walletNaira: number;
+  bankBalanceNaira: number;
+  mobileDataMb: number;
+  homeWifiActive: boolean;
+  roomPlayers: MultiplayerPlayerState[];
+  directChats: DirectPhoneChatMessage[];
+  onRecordDirectChat: (msg: DirectPhoneChatMessage) => void;
+  onSendNairaToOnlinePlayer: (
+    targetPhone: string,
+    targetName: string,
+    amountNaira: number
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onOpenLagosSpaces: () => void;
+}
+
+export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
+  myPhoneNumber,
+  playerName,
+  walletNaira,
+  bankBalanceNaira,
+  mobileDataMb,
+  homeWifiActive,
+  roomPlayers,
+  directChats,
+  onRecordDirectChat,
+  onSendNairaToOnlinePlayer,
+  onOpenLagosSpaces,
+}) => {
+  const [dialInput, setDialInput] = useState('');
+  const [activeTab, setActiveTab] = useState<'KEYPAD' | 'DIRECTORY' | 'CHAT'>('KEYPAD');
+  const [callStatus, setCallStatus] = useState<string | null>(null);
+  const [lookupResult, setLookupResult] = useState<PhoneLookupAck | null>(null);
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [smsText, setSmsText] = useState('');
+  const [tipAmount, setTipAmount] = useState(1000);
+  const [chatPeerPhone, setChatPeerPhone] = useState<string | null>(null);
+  const [chatPeerName, setChatPeerName] = useState<string>('Lagos Contact');
+
+  const lookupPlayerByPhone = useMultiplayerStore((s) => s.lookupPlayerByPhone);
+  const sendDirectPhoneSms = useMultiplayerStore((s) => s.sendDirectPhoneSms);
+  const sendPhoneCoopInvite = useMultiplayerStore((s) => s.sendPhoneCoopInvite);
+  const directSmsEvents = useMultiplayerStore((s) => s.directSmsEvents);
+
+  const normalizedDigits = normalizePhoneDigits(dialInput);
+  const formattedDial = normalizedDigits.length >= 4 ? `${normalizedDigits.slice(0, 3)}-${normalizedDigits.slice(3)}` : normalizedDigits;
+
+  const npcMatch = useMemo(
+    () => NPC_PHONEBOOK.find((n) => normalizePhoneDigits(n.phoneNumber) === normalizedDigits) || null,
+    [normalizedDigits]
+  );
+
+  const combinedChats = useMemo(() => {
+    const out: DirectPhoneChatMessage[] = [...directChats];
+    const seen = new Set(out.map((m) => m.id));
+    for (const ev of directSmsEvents) {
+      if (seen.has(ev.id)) continue;
+      seen.add(ev.id);
+      out.push({
+        id: ev.id,
+        peerPhone: ev.fromPhone,
+        peerName: ev.fromName,
+        sender: 'THEM',
+        text: ev.text,
+        time: ev.time,
+      });
+    }
+    return out;
+  }, [directChats, directSmsEvents]);
+
+  const activeThread = useMemo(() => {
+    const targetDigits = normalizePhoneDigits(chatPeerPhone || formattedDial);
+    if (!targetDigits) return [];
+    return combinedChats.filter((m) => normalizePhoneDigits(m.peerPhone) === targetDigits);
+  }, [combinedChats, chatPeerPhone, formattedDial]);
+
+  const pressDigit = (d: string) => {
+    if (d === '*' || d === '#') return;
+    if (normalizedDigits.length >= 7) return;
+    setDialInput((prev) => `${normalizePhoneDigits(prev)}${d}`);
+    setCallStatus(null);
+    setLookupResult(null);
+  };
+
+  const handleCallOrLookup = async () => {
+    if (normalizedDigits.length !== 7) {
+      setCallStatus('Enter a full 7-digit Lagos number (e.g. 771-4092).');
+      return;
+    }
+    if (normalizePhoneDigits(myPhoneNumber) === normalizedDigits) {
+      setCallStatus(`That is your own SIM number (${myPhoneNumber})!`);
+      return;
+    }
+    if (npcMatch) {
+      setCallStatus(`📞 Connected to ${npcMatch.name}: "${npcMatch.callReply}"`);
+      setChatPeerPhone(npcMatch.phoneNumber);
+      setChatPeerName(npcMatch.name);
+      return;
+    }
+    if (!homeWifiActive && mobileDataMb <= 0) {
+      setCallStatus('No active internet data to search online 7-digit directory. Top up data or dial an NPC.');
+      return;
+    }
+    setLookupBusy(true);
+    setCallStatus('Dialing Lagos 7-digit directory...');
+    const res = await lookupPlayerByPhone(formattedDial);
+    setLookupBusy(false);
+    setLookupResult(res);
+    if (res.ok && res.found && res.player) {
+      setChatPeerPhone(res.player.phoneNumber);
+      setChatPeerName(res.player.name);
+      setCallStatus(`🟢 Online Captain Found: ${res.player.name} (${res.player.serverName})`);
+    } else {
+      setCallStatus(res.error || 'Number not currently online in Lagos Spaces.');
+    }
+  };
+
+  const handleSendSms = async () => {
+    const clean = smsText.trim();
+    const targetPhone = chatPeerPhone || formattedDial;
+    if (!clean || normalizePhoneDigits(targetPhone).length !== 7) return;
+    const npc = NPC_PHONEBOOK.find((n) => normalizePhoneDigits(n.phoneNumber) === normalizePhoneDigits(targetPhone));
+    const timeStr = new Date().toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' });
+    onRecordDirectChat({
+      id: `me-${Date.now()}`,
+      peerPhone: format7DigitPhone(targetPhone),
+      peerName: npc ? npc.name : chatPeerName,
+      sender: 'ME',
+      text: clean,
+      time: timeStr,
+    });
+    setSmsText('');
+    if (npc) {
+      onRecordDirectChat({
+        id: `npc-${Date.now() + 1}`,
+        peerPhone: npc.phoneNumber,
+        peerName: npc.name,
+        sender: 'THEM',
+        text: npc.smsReply,
+        time: timeStr,
+      });
+      return;
+    }
+    const res = await sendDirectPhoneSms(targetPhone, myPhoneNumber, playerName, clean);
+    if (!res.ok) {
+      setCallStatus(res.error || 'Failed to deliver SMS.');
+    }
+  };
+
+  return (
+    <div className="space-y-3 text-white pb-6">
+      <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 flex items-center justify-between gap-2">
+        <div>
+          <div className="text-[10px] font-black uppercase tracking-wider text-emerald-400">Your 7-Digit Lagos SIM</div>
+          <div className="text-lg font-black tracking-widest text-white font-mono">{myPhoneNumber}</div>
+        </div>
+        <div className="flex gap-1">
+          {(['KEYPAD', 'DIRECTORY', 'CHAT'] as const).map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black cursor-pointer ${
+                activeTab === tab ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-300'
+              }`}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {activeTab === 'KEYPAD' && (
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-black/50 border border-white/10 px-4 py-3 flex items-center justify-between">
+            <span className="text-2xl font-black font-mono tracking-[0.2em] text-amber-300">
+              {formattedDial || '___-____'}
+            </span>
+            <button
+              onClick={() => {
+                setDialInput((prev) => normalizePhoneDigits(prev).slice(0, -1));
+                setCallStatus(null);
+              }}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer"
+              title="Backspace"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'].map((k) => (
+              <button
+                key={k}
+                onClick={() => pressDigit(k)}
+                className="py-3 rounded-2xl bg-slate-800/90 hover:bg-slate-700 border border-white/10 text-lg font-black text-white cursor-pointer active:scale-95 transition"
+              >
+                {k}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={() => {
+                void handleCallOrLookup();
+              }}
+              disabled={lookupBusy}
+              className="py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <PhoneCall className="w-4 h-4" />
+              {lookupBusy ? 'Calling...' : 'Call / Lookup'}
+            </button>
+            <button
+              onClick={() => {
+                if (normalizedDigits.length === 7) {
+                  setChatPeerPhone(formattedDial);
+                  if (npcMatch) setChatPeerName(npcMatch.name);
+                  setActiveTab('CHAT');
+                }
+              }}
+              className="py-2.5 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <MessageSquare className="w-4 h-4" /> Text Line
+            </button>
+          </div>
+
+          {callStatus && (
+            <div className="rounded-xl bg-slate-900 border border-amber-400/30 p-2.5 text-xs text-amber-100 leading-snug">
+              {callStatus}
+            </div>
+          )}
+
+          {lookupResult?.found && lookupResult.player && (
+            <div className="rounded-2xl bg-emerald-950/50 border border-emerald-400/40 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-black text-white">{lookupResult.player.name}</div>
+                  <div className="text-[10px] text-emerald-300 font-bold">
+                    {lookupResult.player.phoneNumber} · {lookupResult.player.placeName}
+                  </div>
+                </div>
+                <span className="text-[10px] px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-black">
+                  ONLINE
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={100}
+                  max={500000}
+                  step={500}
+                  value={tipAmount}
+                  onChange={(e) => setTipAmount(Math.max(100, Number(e.target.value) || 500))}
+                  className="w-24 rounded-xl bg-black/50 border border-white/15 px-2 py-1.5 text-xs font-bold text-white"
+                />
+                <button
+                  onClick={async () => {
+                    if (walletNaira + bankBalanceNaira < tipAmount) {
+                      setCallStatus('Insufficient Naira for transfer.');
+                      return;
+                    }
+                    const r = await onSendNairaToOnlinePlayer(
+                      lookupResult.player!.phoneNumber,
+                      lookupResult.player!.name,
+                      tipAmount
+                    );
+                    setCallStatus(
+                      r.ok
+                        ? `Sent ₦${tipAmount.toLocaleString()} to ${lookupResult.player!.name}!`
+                        : r.error || 'Transfer failed.'
+                    );
+                  }}
+                  className="flex-1 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black cursor-pointer"
+                >
+                  Send ₦
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={async () => {
+                    const r = await sendPhoneCoopInvite(
+                      lookupResult.player!.phoneNumber,
+                      myPhoneNumber,
+                      playerName,
+                      'COOP_RUN'
+                    );
+                    setCallStatus(r.ok ? 'Co-Op Driver+Conductor invite sent!' : r.error || 'Invite failed.');
+                  }}
+                  className="py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5" /> Invite Co-Op
+                </button>
+                <button
+                  onClick={onOpenLagosSpaces}
+                  className="py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black cursor-pointer"
+                >
+                  Open Spaces
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'DIRECTORY' && (
+        <div className="space-y-2">
+          <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Lagos NPC Contacts</div>
+          {NPC_PHONEBOOK.map((npc) => (
+            <div key={npc.id} className="rounded-xl bg-slate-900 border border-white/10 p-2.5 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-black text-white truncate">{npc.name}</div>
+                <div className="text-[10px] text-slate-400 truncate">{npc.role} · {npc.phoneNumber}</div>
+              </div>
+              <button
+                onClick={() => {
+                  setDialInput(npc.phoneNumber);
+                  setChatPeerPhone(npc.phoneNumber);
+                  setChatPeerName(npc.name);
+                  setCallStatus(`📞 ${npc.name}: "${npc.callReply}"`);
+                  setActiveTab('KEYPAD');
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-emerald-600/30 border border-emerald-400/40 text-emerald-200 text-[10px] font-black cursor-pointer"
+              >
+                Dial
+              </button>
+            </div>
+          ))}
+          <div className="text-[10px] font-black uppercase tracking-wider text-slate-400 pt-2">
+            Online Drivers in Current Room ({roomPlayers.length})
+          </div>
+          {roomPlayers.length === 0 ? (
+            <div className="rounded-xl bg-slate-900/70 border border-white/10 p-3 text-xs text-slate-400">
+              Join a server in Lagos Spaces or dial any friend's 7-digit number on the Keypad.
+            </div>
+          ) : (
+            roomPlayers.map((p) => (
+              <div key={p.playerId} className="rounded-xl bg-slate-900 border border-white/10 p-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-white truncate">{p.name}</div>
+                  <div className="text-[10px] text-emerald-300 font-mono">
+                    {p.phoneNumber || 'Unlisted'} · {p.placeName}
+                  </div>
+                </div>
+                {p.phoneNumber && (
+                  <button
+                    onClick={() => {
+                      setDialInput(p.phoneNumber!);
+                      setChatPeerPhone(p.phoneNumber!);
+                      setChatPeerName(p.name);
+                      setActiveTab('KEYPAD');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-sky-600 text-white text-[10px] font-black cursor-pointer"
+                  >
+                    Dial
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {activeTab === 'CHAT' && (
+        <div className="space-y-2.5">
+          <div className="rounded-xl bg-slate-900 border border-white/10 p-2.5 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-black text-white">{chatPeerName}</div>
+              <div className="text-[10px] font-mono text-amber-300">{chatPeerPhone || formattedDial || 'Select number from Directory'}</div>
+            </div>
+          </div>
+          <div className="rounded-2xl bg-black/40 border border-white/10 p-2.5 h-48 overflow-y-auto space-y-2">
+            {activeThread.length === 0 ? (
+              <div className="text-xs text-slate-400 text-center py-10">
+                No direct SMS messages yet. Send a message to this 7-digit number below.
+              </div>
+            ) : (
+              activeThread.map((m) => (
+                <div
+                  key={m.id}
+                  className={`rounded-xl px-2.5 py-1.5 text-xs max-w-[85%] ${
+                    m.sender === 'ME'
+                      ? 'ml-auto bg-emerald-600 text-white'
+                      : 'bg-slate-800 text-slate-100'
+                  }`}
+                >
+                  <div className="text-[10px] opacity-75 font-bold">{m.sender === 'ME' ? 'You' : m.peerName} · {m.time}</div>
+                  <div>{m.text}</div>
+                </div>
+              ))
+            )}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={smsText}
+              onChange={(e) => setSmsText(e.target.value)}
+              placeholder="Write SMS..."
+              className="flex-1 rounded-xl bg-slate-900 border border-white/15 px-3 py-2 text-xs text-white"
+            />
+            <button
+              onClick={() => {
+                void handleSendSms();
+              }}
+              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export interface DataSettingsViewProps {
+  myPhoneNumber: string;
+  mobileCarrierId: MobileCarrierId;
+  mobileDataMb: number;
+  currentPlaceName?: string;
+  homeBroadband: HomeBroadbandState;
+  dayNumber: number;
+  atHome: boolean;
+  homePowerOnline: boolean;
+  walletNaira: number;
+  bankBalanceNaira: number;
+  onSwitchCarrier: (carrier: MobileCarrierId, useBank: boolean) => { ok: boolean; error?: string };
+  onBuyDataBundle: (bundleId: string, useBank: boolean) => { ok: boolean; error?: string };
+  onSubscribeBroadband: (provider: HomeBroadbandProvider, useBank: boolean) => { ok: boolean; error?: string };
+}
+
+export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
+  myPhoneNumber,
+  mobileCarrierId,
+  mobileDataMb,
+  currentPlaceName,
+  homeBroadband,
+  dayNumber,
+  atHome,
+  homePowerOnline,
+  walletNaira,
+  bankBalanceNaira,
+  onSwitchCarrier,
+  onBuyDataBundle,
+  onSubscribeBroadband,
+}) => {
+  const [useBank, setUseBank] = useState(true);
+  const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+  const signal = getCarrierSignalAtPlace(mobileCarrierId, currentPlaceName);
+  const broadbandDaysLeft = homeBroadband.provider ? Math.max(0, homeBroadband.expiresDay - dayNumber) : 0;
+
+  return (
+    <div className="space-y-3 text-white pb-6">
+      <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">SIM Card & Network</div>
+            <div className="text-sm font-black text-white font-mono">Line: {myPhoneNumber}</div>
+          </div>
+          <div className="text-right">
+            <div className="text-xs font-black text-amber-300">{MOBILE_CARRIERS[mobileCarrierId].name} {signal.speedBadge}</div>
+            <div className="text-[11px] font-bold text-slate-300">{formatMbCompact(mobileDataMb)} left</div>
+          </div>
+        </div>
+        <div className="flex items-center justify-between text-[10px] text-slate-400">
+          <span>Pay with:</span>
+          <div className="flex gap-1">
+            <button
+              onClick={() => setUseBank(true)}
+              className={`px-2 py-1 rounded-lg font-black cursor-pointer ${useBank ? 'bg-emerald-500 text-slate-950' : 'bg-white/10 text-slate-300'}`}
+            >
+              Bank (₦{bankBalanceNaira.toLocaleString()})
+            </button>
+            <button
+              onClick={() => setUseBank(false)}
+              className={`px-2 py-1 rounded-lg font-black cursor-pointer ${!useBank ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-300'}`}
+            >
+              Wallet (₦{walletNaira.toLocaleString()})
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {notice && (
+        <div
+          className={`rounded-xl px-3 py-2 text-xs font-bold border ${
+            notice.tone === 'ok'
+              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+              : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+          }`}
+        >
+          {notice.text}
+        </div>
+      )}
+
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Select Mobile Network SIM</div>
+        <div className="grid grid-cols-2 gap-2">
+          {MOBILE_CARRIER_ORDER.map((cid) => {
+            const spec = MOBILE_CARRIERS[cid];
+            const active = cid === mobileCarrierId;
+            return (
+              <button
+                key={cid}
+                onClick={() => {
+                  if (active) return;
+                  const res = onSwitchCarrier(cid, useBank);
+                  setNotice({
+                    text: res.ok ? `Switched SIM to ${spec.name}!` : res.error || 'Could not switch SIM.',
+                    tone: res.ok ? 'ok' : 'err',
+                  });
+                }}
+                className={`rounded-xl p-2.5 text-left border cursor-pointer transition ${
+                  active ? 'bg-amber-500/20 border-amber-400' : 'bg-slate-900 border-white/10 hover:bg-slate-800'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-white">{spec.name}</span>
+                  <span className="text-[10px] font-bold text-amber-300">
+                    {active ? 'ACTIVE' : `₦${spec.simSwitchFeeNaira.toLocaleString()}`}
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5 leading-tight">{spec.tagline}</div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+          Prepaid Mobile Data Top-Up ({MOBILE_CARRIERS[mobileCarrierId].name})
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {DATA_BUNDLES.map((b) => {
+            const price = getCarrierBundlePrice(b, mobileCarrierId);
+            return (
+              <button
+                key={b.id}
+                onClick={() => {
+                  const res = onBuyDataBundle(b.id, useBank);
+                  setNotice({
+                    text: res.ok ? `Loaded ${b.label} onto ${MOBILE_CARRIERS[mobileCarrierId].name}!` : res.error || 'Purchase failed.',
+                    tone: res.ok ? 'ok' : 'err',
+                  });
+                }}
+                className="rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 p-2.5 text-left cursor-pointer"
+              >
+                <div className="text-xs font-black text-sky-300">{b.label}</div>
+                <div className="text-[11px] font-black text-white mt-0.5">₦{price.toLocaleString()}</div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="space-y-2 pt-1">
+        <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+          Home & Laptop Broadband (30-Day Monthly Plans)
+        </div>
+        {homeBroadband.provider && (
+          <div className="rounded-xl bg-emerald-950/40 border border-emerald-400/40 p-2.5 text-xs">
+            <div className="font-black text-emerald-300">
+              Active Plan: {HOME_BROADBAND_PLANS[homeBroadband.provider].name} · {broadbandDaysLeft}d left
+            </div>
+            <div className="text-[11px] text-slate-300">
+              {homeBroadband.remainingGb.toFixed(1)} GB / {homeBroadband.monthlyCapGb} GB ·{' '}
+              {atHome
+                ? homeBroadband.provider === 'MOONLINK' || homePowerOnline
+                  ? 'Connected at Home'
+                  : 'Waiting for Home Power/Inverter'
+                : 'Available at your Apartment'}
+            </div>
+          </div>
+        )}
+        {(['FIBER2', 'MOONLINK'] as HomeBroadbandProvider[]).map((pid) => {
+          const plan = HOME_BROADBAND_PLANS[pid];
+          const isRenewal = homeBroadband.provider === pid;
+          const cost = isRenewal ? plan.renewalMonthlyNaira : plan.setupAndMonthlyNaira;
+          return (
+            <div key={pid} className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {pid === 'MOONLINK' ? (
+                    <SatelliteDish className="w-4 h-4 text-sky-400" />
+                  ) : (
+                    <Router className="w-4 h-4 text-emerald-400" />
+                  )}
+                  <div>
+                    <div className="text-xs font-black text-white">{plan.name}</div>
+                    <div className="text-[10px] text-slate-400">{plan.mountLabel} · {plan.monthlyCapGb} GB/30d</div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    const res = onSubscribeBroadband(pid, useBank);
+                    setNotice({
+                      text: res.ok
+                        ? `${plan.name} installed (${plan.monthlyCapGb} GB for 30 days)!`
+                        : res.error || 'Subscription failed.',
+                      tone: res.ok ? 'ok' : 'err',
+                    });
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black cursor-pointer"
+                >
+                  {isRenewal ? 'Renew' : 'Install'} · ₦{cost.toLocaleString()}
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-300 leading-snug">{plan.description}</p>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+export interface QcashAppViewProps {
+  qcashState: QcashState;
+  myPhoneNumber: string;
+  dayNumber: number;
+  walletNaira: number;
+  bankBalanceNaira: number;
+  hasInternet: boolean;
+  onVerifyNumber: () => void;
+  onTakeLoan: (tier: 1 | 2 | 3 | 4 | 5 | 6) => { ok: boolean; error?: string };
+  onRepayLoan: (useBank: boolean) => { ok: boolean; error?: string };
+}
+
+export const QcashAppView: React.FC<QcashAppViewProps> = ({
+  qcashState,
+  myPhoneNumber,
+  dayNumber,
+  walletNaira,
+  bankBalanceNaira,
+  hasInternet,
+  onVerifyNumber,
+  onTakeLoan,
+  onRepayLoan,
+}) => {
+  const [useBank, setUseBank] = useState(true);
+  const [msg, setMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+
+  if (!hasInternet) {
+    return (
+      <div className="rounded-2xl bg-slate-900 border border-rose-500/40 p-4 text-center space-y-2 text-white">
+        <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" />
+        <div className="text-sm font-black">Qcash Offline (0 MB Mobile Data)</div>
+        <p className="text-xs text-slate-300">Top up Mobile Data or connect to Home Wi-Fi to access Qcash servers.</p>
+      </div>
+    );
+  }
+
+  const active = qcashState.activeLoan;
+  const remainingDue = active ? Math.max(0, active.totalDueNaira - active.paidNaira) : 0;
+  const daysLeft = active ? active.dueDay - dayNumber : 0;
+
+  return (
+    <div className="space-y-3 text-white pb-6">
+      <div className="rounded-2xl bg-gradient-to-br from-rose-900 via-orange-950 to-slate-950 border border-rose-400/40 p-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[10px] font-black uppercase tracking-widest text-rose-300">Qcash Instant Credit</div>
+            <div className="text-base font-black text-white">50% Weekly Interest Ladder</div>
+          </div>
+          <span className="px-2 py-1 rounded-lg bg-black/40 border border-white/10 text-[10px] font-black text-amber-300">
+            Tier {qcashState.unlockedTier}/6
+          </span>
+        </div>
+        {qcashState.creditFrozen && (
+          <div className="mt-2 rounded-xl bg-rose-600/30 border border-rose-400 px-2.5 py-1.5 text-[11px] font-bold text-rose-100 flex items-center gap-1.5">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            Credit Tier Frozen due to overdue default! Clear full debt to lift recovery pressure.
+          </div>
+        )}
+      </div>
+
+      {!qcashState.verifiedNumber ? (
+        <div className="rounded-2xl bg-slate-900 border border-amber-400/30 p-3 space-y-2">
+          <div className="text-xs font-black text-amber-300">Step 1: Verify Your 7-Digit Lagos Number</div>
+          <p className="text-[11px] text-slate-300">
+            Qcash binds your active SIM ({myPhoneNumber}) to unlock Tier 1 (₦10,000 borrow / ₦15,000 repay in 7 days).
+          </p>
+          <button
+            onClick={onVerifyNumber}
+            className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer"
+          >
+            Verify {myPhoneNumber} & Unlock Tier 1
+          </button>
+        </div>
+      ) : null}
+
+      {msg && (
+        <div
+          className={`rounded-xl px-3 py-2 text-xs font-bold border ${
+            msg.tone === 'ok'
+              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+              : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+          }`}
+        >
+          {msg.text}
+        </div>
+      )}
+
+      {active && (
+        <div className="rounded-2xl bg-slate-900 border border-rose-500/50 p-3 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-black text-rose-300">ACTIVE LOAN · TIER {active.tier}</span>
+            <span
+              className={`px-2 py-0.5 rounded-lg text-[10px] font-black ${
+                daysLeft < 0 ? 'bg-rose-600 text-white' : 'bg-amber-500/20 text-amber-300'
+              }`}
+            >
+              {daysLeft < 0 ? `${Math.abs(daysLeft)}d OVERDUE!` : `Due in ${daysLeft}d`}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="rounded-xl bg-black/40 p-2">
+              <div className="text-[10px] text-slate-400">Borrowed</div>
+              <div className="font-black text-white">₦{active.principalNaira.toLocaleString()}</div>
+            </div>
+            <div className="rounded-xl bg-black/40 p-2">
+              <div className="text-[10px] text-slate-400">Total Due (50%+Fees)</div>
+              <div className="font-black text-rose-300">₦{remainingDue.toLocaleString()}</div>
+            </div>
+          </div>
+          <div className="flex gap-1 text-[10px]">
+            <button
+              onClick={() => setUseBank(true)}
+              className={`flex-1 py-1.5 rounded-lg font-black cursor-pointer ${useBank ? 'bg-emerald-500 text-slate-950' : 'bg-white/10 text-slate-300'}`}
+            >
+              Bank (₦{bankBalanceNaira.toLocaleString()})
+            </button>
+            <button
+              onClick={() => setUseBank(false)}
+              className={`flex-1 py-1.5 rounded-lg font-black cursor-pointer ${!useBank ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-300'}`}
+            >
+              Wallet (₦{walletNaira.toLocaleString()})
+            </button>
+          </div>
+          <button
+            onClick={() => {
+              const r = onRepayLoan(useBank);
+              setMsg({
+                text: r.ok ? 'Qcash loan repaid in full!' : r.error || 'Repayment failed.',
+                tone: r.ok ? 'ok' : 'err',
+              });
+            }}
+            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Coins className="w-4 h-4" /> Repay ₦{remainingDue.toLocaleString()} Now
+          </button>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Credit Ladder (7-Day Term)</div>
+        {QCASH_TIERS.map((spec) => {
+          const unlocked = Boolean(qcashState.verifiedNumber) && qcashState.unlockedTier >= spec.tier;
+          const canBorrow = unlocked && !active && !qcashState.creditFrozen;
+          return (
+            <div
+              key={spec.tier}
+              className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 ${
+                unlocked ? 'bg-slate-900 border-white/15' : 'bg-slate-950/60 border-white/5 opacity-70'
+              }`}
+            >
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-black text-white">
+                  {unlocked ? <Unlock className="w-3.5 h-3.5 text-emerald-400" /> : <Lock className="w-3.5 h-3.5 text-slate-500" />}
+                  {spec.label}
+                </div>
+                <div className="text-[11px] text-amber-300 font-bold">
+                  Borrow ₦{spec.borrowNaira.toLocaleString()} → Repay ₦{spec.repayNaira.toLocaleString()}
+                </div>
+                <div className="text-[10px] text-slate-400">{spec.requirement}</div>
+              </div>
+              <button
+                disabled={!canBorrow}
+                onClick={() => {
+                  const r = onTakeLoan(spec.tier);
+                  setMsg({
+                    text: r.ok
+                      ? `₦${spec.borrowNaira.toLocaleString()} credited to your Bank! Due in 7 days.`
+                      : r.error || 'Unable to borrow.',
+                    tone: r.ok ? 'ok' : 'err',
+                  });
+                }}
+                className="shrink-0 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-[11px] font-black cursor-pointer"
+              >
+                {active?.tier === spec.tier ? 'Active' : unlocked ? 'Borrow' : 'Locked'}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+export interface StreamingAppViewProps {
+  mode: 'YTUBE' | 'HEXFLIX';
+  mobileDataMb: number;
+  homeWifiActive: boolean;
+  hasInternet: boolean;
+  onWatchHexflix: (title: HexflixTitle) => { ok: boolean; msg: string };
+  onWatchYtube: (video: YtubeVideo) => { ok: boolean; msg: string };
+  onGoToDataSettings: () => void;
+}
+
+export const StreamingAppView: React.FC<StreamingAppViewProps> = ({
+  mode,
+  mobileDataMb,
+  homeWifiActive,
+  hasInternet,
+  onWatchHexflix,
+  onWatchYtube,
+  onGoToDataSettings,
+}) => {
+  const [status, setStatus] = useState<string | null>(null);
+
+  if (!hasInternet) {
+    return (
+      <div className="rounded-2xl bg-slate-900 border border-rose-500/40 p-4 text-center space-y-2.5 text-white">
+        <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" />
+        <div className="text-sm font-black">{mode === 'HEXFLIX' ? 'Hexflix' : 'YTUBE'} Offline (0 MB Data)</div>
+        <p className="text-xs text-slate-300">
+          Streaming burns heavy data. Buy a prepaid bundle or connect to Fiber2 / Moonlink Wi-Fi at home.
+        </p>
+        <button
+          onClick={onGoToDataSettings}
+          className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black cursor-pointer"
+        >
+          Open Network & Data
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3 text-white pb-6">
+      <div
+        className={`rounded-2xl p-3 border ${
+          mode === 'HEXFLIX'
+            ? 'bg-gradient-to-br from-red-950 via-zinc-900 to-black border-red-500/40'
+            : 'bg-gradient-to-br from-rose-900 via-slate-900 to-black border-rose-400/40'
+        }`}
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Film className="w-4 h-4 text-red-400" />
+            <span className="text-sm font-black">{mode === 'HEXFLIX' ? 'Hexflix Lagos' : 'YTUBE Streams'}</span>
+          </div>
+          <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-black/50 text-sky-300">
+            {homeWifiActive ? 'Home Wi-Fi' : `${formatMbCompact(mobileDataMb)} SIM`}
+          </span>
+        </div>
+        <p className="text-[11px] text-slate-300 mt-1">
+          Boosts Fun & relieves Lagos traffic stress. {homeWifiActive ? 'Zero SIM drain on Home Wi-Fi!' : 'Burns mobile data fast!'}
+        </p>
+      </div>
+
+      {status && (
+        <div className="rounded-xl bg-emerald-500/20 border border-emerald-400/50 px-3 py-2 text-xs font-bold text-emerald-200 flex items-center gap-1.5">
+          <Sparkles className="w-4 h-4 shrink-0" />
+          {status}
+        </div>
+      )}
+
+      {mode === 'HEXFLIX' ? (
+        <div className="space-y-2">
+          {HEXFLIX_CATALOG.map((item) => (
+            <div key={item.id} className={`rounded-2xl bg-gradient-to-br ${item.posterGradient} border border-white/15 p-3 space-y-2`}>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-sm font-black text-white">{item.title}</div>
+                  <div className="text-[10px] text-amber-200 font-bold">
+                    {item.genre} · {item.durationLabel} · +{item.funGain} Fun
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    const r = onWatchHexflix(item);
+                    setStatus(r.msg);
+                  }}
+                  className="shrink-0 px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5" /> {homeWifiActive ? 'Play' : `${item.dataCostMb}MB`}
+                </button>
+              </div>
+              <p className="text-[11px] text-white/80 leading-snug">{item.synopsis}</p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {YTUBE_FEED.map((vid) => (
+            <div key={vid.id} className="rounded-2xl bg-slate-900 border border-white/10 p-3 flex items-center justify-between gap-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-black text-white leading-snug">{vid.title}</div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {vid.channel} · {vid.viewsLabel} · {vid.durationLabel} · +{vid.funGain} Fun
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  const r = onWatchYtube(vid);
+                  setStatus(r.msg);
+                }}
+                className="shrink-0 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" /> {homeWifiActive ? 'Watch' : `${vid.dataCostMb}MB`}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

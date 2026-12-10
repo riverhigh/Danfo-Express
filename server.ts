@@ -18,12 +18,16 @@ import type {
   JoinServerPayload,
   MultiplayerChatMessage,
   MultiplayerCompetitionMode,
+  MultiplayerDirectSmsEvent,
   MultiplayerInteractionEvent,
   MultiplayerInteractionKind,
+  MultiplayerPhoneCoopInviteEvent,
+  MultiplayerPhoneTransferEvent,
   MultiplayerPlayerState,
   MultiplayerRoomSnapshot,
   MultiplayerServerSummary,
   MultiplayerStopState,
+  PhoneLookupAck,
   PlayerTelemetryPayload,
   StopClaimedEvent,
 } from './src/types/multiplayer.js';
@@ -849,6 +853,27 @@ async function startServer() {
     }
   };
 
+  const sanitizePhoneDigits = (raw: unknown): string => {
+    const digits = typeof raw === 'string' ? raw.replace(/\D/g, '').slice(0, 7) : '';
+    return digits.length === 7 ? digits : '';
+  };
+
+  const formatPhone = (digits: string): string =>
+    digits.length === 7 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits;
+
+  const findOnlinePlayerByPhone = (rawPhone: unknown) => {
+    const targetDigits = sanitizePhoneDigits(rawPhone);
+    if (!targetDigits) return null;
+    for (const room of rooms.values()) {
+      for (const [sockId, player] of room.players.entries()) {
+        if (sanitizePhoneDigits(player.phoneNumber) === targetDigits) {
+          return { room, socketId: sockId, player };
+        }
+      }
+    }
+    return null;
+  };
+
   io.on('connection', (socket) => {
     socket.emit('servers:list', getAllServerSummaries());
 
@@ -884,6 +909,8 @@ async function startServer() {
         }
 
         const playerName = sanitizeText(rawPayload.playerName, 'Lagos Captain', 24);
+        const rawPhoneDigits = sanitizePhoneDigits(rawPayload.phoneNumber);
+        const phoneNumber = rawPhoneDigits ? formatPhone(rawPhoneDigits) : undefined;
         const busId =
           typeof rawPayload.busId === 'string' && VALID_BUS_IDS.has(rawPayload.busId)
             ? rawPayload.busId
@@ -927,6 +954,7 @@ async function startServer() {
           ? {
               ...existing,
               name: playerName,
+              phoneNumber: phoneNumber || existing.phoneNumber,
               busId,
               colorHex,
               placeName,
@@ -935,6 +963,7 @@ async function startServer() {
           : {
               playerId: socket.id,
               name: playerName,
+              phoneNumber,
               busId,
               colorHex,
               placeName,
@@ -1234,6 +1263,125 @@ async function startServer() {
       io.to(serverId).emit('stop:claimed', claimedEvent);
       io.to(serverId).emit('room:state', buildRoomSnapshot(room));
     });
+
+    // ════════════ 7-DIGIT PHONE DIRECTORY, DIRECT SMS, TRANSFERS & CO-OP INVITES ════════════
+    socket.on('phone:lookup', (raw: { phoneNumber?: string }, ack?: (res: PhoneLookupAck) => void) => {
+      const digits = sanitizePhoneDigits(raw?.phoneNumber);
+      if (!digits) {
+        ack?.({ ok: false, found: false, error: 'Enter a valid 7-digit Lagos number.' });
+        return;
+      }
+      const match = findOnlinePlayerByPhone(digits);
+      if (!match) {
+        ack?.({ ok: true, found: false });
+        return;
+      }
+      ack?.({
+        ok: true,
+        found: true,
+        player: {
+          playerId: match.player.playerId,
+          name: match.player.name,
+          phoneNumber: match.player.phoneNumber || formatPhone(digits),
+          serverId: match.room.def.id,
+          serverName: match.room.def.name,
+          busId: match.player.busId,
+          placeName: match.player.placeName,
+        },
+      });
+    });
+
+    socket.on(
+      'phone:direct_sms',
+      (
+        raw: { toPhone?: string; fromPhone?: string; fromName?: string; text?: string },
+        ack?: (res: { ok: boolean; error?: string }) => void
+      ) => {
+        const match = findOnlinePlayerByPhone(raw?.toPhone);
+        if (!match) {
+          ack?.({ ok: false, error: 'No online driver registered with that 7-digit number.' });
+          return;
+        }
+        const cleanText = sanitizeText(raw?.text, '', 180);
+        if (!cleanText) {
+          ack?.({ ok: false, error: 'Message cannot be empty.' });
+          return;
+        }
+        const fromDigits = sanitizePhoneDigits(raw?.fromPhone);
+        const ev: MultiplayerDirectSmsEvent = {
+          id: `sms-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          fromPlayerId: socket.id,
+          fromName: sanitizeText(raw?.fromName, 'Lagos Captain', 24),
+          fromPhone: fromDigits ? formatPhone(fromDigits) : '000-0000',
+          toPhone: match.player.phoneNumber || formatPhone(sanitizePhoneDigits(raw?.toPhone)),
+          text: cleanText,
+          time: formatTime(),
+        };
+        io.to(match.socketId).emit('phone:direct_sms', ev);
+        ack?.({ ok: true });
+      }
+    );
+
+    socket.on(
+      'phone:transfer_naira',
+      (
+        raw: { toPhone?: string; fromPhone?: string; fromName?: string; amountNaira?: number },
+        ack?: (res: { ok: boolean; error?: string }) => void
+      ) => {
+        const match = findOnlinePlayerByPhone(raw?.toPhone);
+        if (!match || match.socketId === socket.id) {
+          ack?.({ ok: false, error: 'Target online number not found.' });
+          return;
+        }
+        const amount = Math.round(clampFinite(raw?.amountNaira, 100, 500000, 0));
+        if (amount < 100) {
+          ack?.({ ok: false, error: 'Minimum transfer is ₦100.' });
+          return;
+        }
+        const fromDigits = sanitizePhoneDigits(raw?.fromPhone);
+        const ev: MultiplayerPhoneTransferEvent = {
+          id: `ptr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          fromPlayerId: socket.id,
+          fromName: sanitizeText(raw?.fromName, 'Lagos Captain', 24),
+          fromPhone: fromDigits ? formatPhone(fromDigits) : '000-0000',
+          toPhone: match.player.phoneNumber || formatPhone(sanitizePhoneDigits(raw?.toPhone)),
+          amountNaira: amount,
+          time: formatTime(),
+        };
+        io.to(match.socketId).emit('phone:transfer_naira', ev);
+        ack?.({ ok: true });
+      }
+    );
+
+    socket.on(
+      'phone:invite_coop',
+      (
+        raw: { toPhone?: string; fromPhone?: string; fromName?: string; serverId?: string; inviteKind?: 'COOP_RUN' | 'LAGOS_SPACE' },
+        ack?: (res: { ok: boolean; error?: string }) => void
+      ) => {
+        const match = findOnlinePlayerByPhone(raw?.toPhone);
+        if (!match || match.socketId === socket.id) {
+          ack?.({ ok: false, error: 'Target online number not found.' });
+          return;
+        }
+        const serverId = typeof raw?.serverId === 'string' && rooms.has(raw.serverId) ? raw.serverId : match.room.def.id;
+        const targetRoom = rooms.get(serverId) || match.room;
+        const fromDigits = sanitizePhoneDigits(raw?.fromPhone);
+        const ev: MultiplayerPhoneCoopInviteEvent = {
+          id: `pinv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          fromPlayerId: socket.id,
+          fromName: sanitizeText(raw?.fromName, 'Lagos Captain', 24),
+          fromPhone: fromDigits ? formatPhone(fromDigits) : '000-0000',
+          toPhone: match.player.phoneNumber || formatPhone(sanitizePhoneDigits(raw?.toPhone)),
+          serverId: targetRoom.def.id,
+          serverName: targetRoom.def.name,
+          inviteKind: raw?.inviteKind === 'LAGOS_SPACE' ? 'LAGOS_SPACE' : 'COOP_RUN',
+          time: formatTime(),
+        };
+        io.to(match.socketId).emit('phone:invite_coop', ev);
+        ack?.({ ok: true });
+      }
+    );
 
     // ════════════ DRIVER & CONDUCTOR CO-OP FARE RACE HANDLERS ════════════
     socket.on('coop:get_state', (raw: { serverId?: string }) => {

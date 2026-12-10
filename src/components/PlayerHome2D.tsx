@@ -62,6 +62,17 @@ import { buildStylizedHuman, isSharedHumanResource } from '../game/three/Procedu
 import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
 import { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem } from '../game/furnitureCatalog';
+import {
+  HEXFLIX_CATALOG,
+  HexflixTitle,
+  HomeBroadbandState,
+  isHomeBroadbandActive,
+  MOBILE_CARRIERS,
+  MobileCarrierId,
+  YTUBE_FEED,
+  YtubeVideo,
+} from '../game/digitalEcosystem';
+import { formatMbCompact } from './PhoneEcosystemApps';
 
 export { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem };
 
@@ -126,6 +137,12 @@ interface PlayerHome2DProps {
   onUsePowerBank?: () => boolean;
   onCollectNeighborTip?: () => boolean;
   onSetSleepQuality?: (updates: { heatFatigue?: boolean; sleepBuffUntilDay?: number }) => void;
+  homeBroadband?: HomeBroadbandState;
+  mobileDataMb?: number;
+  mobileCarrierId?: MobileCarrierId;
+  onStreamHexflix?: (title: HexflixTitle) => { ok: boolean; msg: string };
+  onStreamYtube?: (video: YtubeVideo) => { ok: boolean; msg: string };
+  onOpenBroadbandSettings?: () => void;
 }
 
 type HomeInteractAction =
@@ -372,6 +389,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onUsePowerBank,
   onCollectNeighborTip,
   onSetSleepQuality,
+  homeBroadband,
+  mobileDataMb = 0,
+  mobileCarrierId = 'NTM',
+  onStreamHexflix,
+  onStreamYtube,
+  onOpenBroadbandSettings,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -567,6 +590,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     fullRoofGroup: THREE.Group | null;
     starterSolarGroup: THREE.Group | null;
     fullSolarGroup: THREE.Group | null;
+    starterMoonlinkDishGroup: THREE.Group | null;
+    fullMoonlinkDishGroup: THREE.Group | null;
+    fiberRouterGroup: THREE.Group | null;
     extGenGroup: THREE.Group | null;
     extGenTankMesh: THREE.Mesh | null;
     extGenSilentCover: THREE.Mesh | null;
@@ -585,6 +611,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     fullRoofGroup: null,
     starterSolarGroup: null,
     fullSolarGroup: null,
+    starterMoonlinkDishGroup: null,
+    fullMoonlinkDishGroup: null,
+    fiberRouterGroup: null,
     extGenGroup: null,
     extGenTankMesh: null,
     extGenSilentCover: null,
@@ -633,13 +662,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       }
     });
 
-    // 2. Roof + Rooftop Solar Panels
+    // 2. Roof + Rooftop Solar Panels + Moonlink Satellite Dish / Fiber2 Router
     const showRoof = mode === 'FULL_ROOF';
     const hasSolar = Boolean(activeSolarPkgId);
+    const hasMoonlink = homeBroadband?.provider === 'MOONLINK' && (homeBroadband.expiresDay || 0) >= (gameState.dayNumber || 1);
+    const hasFiber2 = homeBroadband?.provider === 'FIBER2' && (homeBroadband.expiresDay || 0) >= (gameState.dayNumber || 1);
     if (eq.starterRoofGroup) eq.starterRoofGroup.visible = showRoof && isSingleRoomOnly;
     if (eq.fullRoofGroup) eq.fullRoofGroup.visible = showRoof && !isSingleRoomOnly;
     if (eq.starterSolarGroup) eq.starterSolarGroup.visible = showRoof && isSingleRoomOnly && hasSolar;
     if (eq.fullSolarGroup) eq.fullSolarGroup.visible = showRoof && !isSingleRoomOnly && hasSolar;
+    if (eq.starterMoonlinkDishGroup) eq.starterMoonlinkDishGroup.visible = showRoof && isSingleRoomOnly && hasMoonlink;
+    if (eq.fullMoonlinkDishGroup) eq.fullMoonlinkDishGroup.visible = showRoof && !isSingleRoomOnly && hasMoonlink;
+    if (eq.fiberRouterGroup) eq.fiberRouterGroup.visible = hasFiber2 || hasMoonlink;
     if (eq.solarCellMat) {
       eq.solarCellMat.emissiveIntensity = hasSolar && resolvedInverterOn ? 0.24 : 0.03;
     }
@@ -687,6 +721,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     homeGenHealth,
     activeBatteryCount,
     activeBatteryType,
+    homeBroadband,
+    gameState.dayNumber,
   ]);
 
   useEffect(() => {
@@ -1333,6 +1369,43 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     fullSolarGroup.visible = false;
     scene.add(fullSolarGroup);
 
+    const buildMoonlinkDish = (x: number, y: number, z: number) => {
+      const grp = new THREE.Group();
+      grp.position.set(x, y, z);
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.75, 8), flatMat('#475569', 0.4, 0.7));
+      mast.position.y = 0.38;
+      const dish = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.7), flatMat('#f8fafc', 0.2, 0.25));
+      dish.position.set(0, 0.82, 0);
+      dish.rotation.set(0.36, 0, -0.25);
+      const led = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.06, 0.12),
+        new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#38bdf8', emissiveIntensity: 1.5 })
+      );
+      led.position.set(0, 0.88, 0);
+      grp.add(mast, dish, led);
+      grp.visible = false;
+      scene.add(grp);
+      return grp;
+    };
+    const starterMoonlinkDishGroup = buildMoonlinkDish(-9.2, 4.15, 4.8);
+    const fullMoonlinkDishGroup = buildMoonlinkDish(-6.3, 4.85, -3.5);
+
+    const fiberRouterGroup = new THREE.Group();
+    fiberRouterGroup.position.set(-10.55, 1.35, 6.9);
+    const routerBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.42), flatMat('#0f172a', 0.35, 0.4));
+    const routerLed = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.06, 0.22),
+      new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#22c55e', emissiveIntensity: 1.8 })
+    );
+    routerLed.position.set(0.09, 0.02, 0);
+    const ant1 = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.28, 6), flatMat('#334155'));
+    ant1.position.set(0, 0.24, -0.12);
+    const ant2 = ant1.clone();
+    ant2.position.set(0, 0.24, 0.12);
+    fiberRouterGroup.add(routerBox, routerLed, ant1, ant2);
+    fiberRouterGroup.visible = false;
+    roomGroups.bedroom_minor.add(fiberRouterGroup);
+
     // Physical Outside Petrol Generator (outside West wall on grass pad, visible in all tiers!)
     const extGenGroup = new THREE.Group();
     extGenGroup.position.set(-12.9, 0, 5.8);
@@ -1450,6 +1523,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       fullRoofGroup,
       starterSolarGroup,
       fullSolarGroup,
+      starterMoonlinkDishGroup,
+      fullMoonlinkDishGroup,
+      fiberRouterGroup,
       extGenGroup,
       extGenTankMesh: genTank,
       extGenSilentCover: genSilentCover,
@@ -4390,58 +4466,124 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </div>
           )}
 
-          {activeDevicePrompt === 'TV' && (
-            <div className="space-y-2.5">
-              <div className="p-2.5 rounded-xl bg-[#111836] border border-white/10 text-[11px] space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-sky-200/80">Screen Status</span>
-                  <span className={isPowerOnline && tvOn ? 'text-sky-300 font-bold' : 'text-amber-300 font-bold'}>
-                    {isPowerOnline && tvOn ? 'DISPLAY ON' : !isPowerOnline ? 'NO POWER' : 'STANDBY (OFF)'}
-                  </span>
+          {activeDevicePrompt === 'TV' && (() => {
+            const wifiLive = isHomeBroadbandActive(homeBroadband, gameState.dayNumber || 1, isPowerOnline);
+            const hasStreamInternet = wifiLive || mobileDataMb > 0;
+            return (
+              <div className="space-y-2.5">
+                <div className="p-2.5 rounded-xl bg-[#111836] border border-white/10 text-[11px] space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sky-200/80">Smart TV Network</span>
+                    <span className={wifiLive ? 'text-emerald-300 font-bold' : mobileDataMb > 0 ? 'text-amber-300 font-bold' : 'text-rose-400 font-bold'}>
+                      {wifiLive
+                        ? `${homeBroadband?.provider === 'MOONLINK' ? 'Moonlink Dish' : 'Fiber2 Wi-Fi'}`
+                        : mobileDataMb > 0
+                          ? `Hotspot ${MOBILE_CARRIERS[mobileCarrierId].name} (${formatMbCompact(mobileDataMb)})`
+                          : 'OFFLINE (0 MB)'}
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] text-sky-200/75">
+                    {!isPowerOnline
+                      ? '🌑 Restore power (NEPA, Generator, or Solar) to run the Smart TV.'
+                      : wifiLive
+                        ? '📡 Broadband Wi-Fi active! Stream Hexflix & YTUBE with zero SIM drain.'
+                        : '⚠️ Using phone hotspot! Streaming Hexflix/YTUBE drains mobile data fast.'}
+                  </div>
                 </div>
-                <div className="text-[10.5px] text-sky-200/75">
-                  {!isPowerOnline
-                    ? '🌑 Restore power (NEPA, Generator, or Solar) to run the TV.'
-                    : tvOn
-                    ? '📺 Channels live — watch Lagos football & music shows (+30 Fun).'
-                    : '⏻ TV switched OFF.'}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={!onToggleHomeAppliance}
+                    onClick={() => {
+                      if (onToggleHomeAppliance?.('tvOn')) {
+                        setStatusToast(tvOn ? '📺 TV turned OFF' : '📺 TV turned ON');
+                      }
+                    }}
+                    className={`min-h-[36px] px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                      tvOn
+                        ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                        : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                    }`}
+                  >
+                    <Power className="w-3.5 h-3.5 shrink-0" />
+                    <span>{tvOn ? 'TV OFF' : 'TV ON'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isPowerOnline || !canWatchTv}
+                    onClick={() => {
+                      if (!tvOn) {
+                        onToggleHomeAppliance?.('tvOn');
+                      }
+                      setActiveDevicePrompt(null);
+                      triggerTvAction();
+                    }}
+                    className="min-h-[36px] px-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-xs font-black cursor-pointer"
+                  >
+                    📺 Live TV (+30 Fun)
+                  </button>
                 </div>
+
+                {isPowerOnline && canWatchTv && (
+                  <div className="space-y-1.5 pt-1 border-t border-white/10">
+                    <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-rose-300">
+                      <span>Hexflix &amp; YTUBE Smart Apps</span>
+                      {!wifiLive && onOpenBroadbandSettings && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveDevicePrompt(null);
+                            onOpenBroadbandSettings();
+                          }}
+                          className="text-sky-300 underline cursor-pointer"
+                        >
+                          Install Wi-Fi
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
+                      {HEXFLIX_CATALOG.slice(0, 2).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={!hasStreamInternet}
+                          onClick={() => {
+                            if (!tvOn) onToggleHomeAppliance?.('tvOn');
+                            const r = onStreamHexflix?.(item);
+                            if (r) setStatusToast(r.msg);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-xl bg-red-950/60 hover:bg-red-900/70 disabled:opacity-45 border border-red-500/35 text-left flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span className="text-[11px] font-bold text-white truncate">🎬 Hexflix: {item.title}</span>
+                          <span className="text-[10px] font-mono text-amber-300 shrink-0">
+                            {wifiLive ? `+${item.funGain} Fun` : `${item.dataCostMb}MB`}
+                          </span>
+                        </button>
+                      ))}
+                      {YTUBE_FEED.slice(0, 2).map((vid) => (
+                        <button
+                          key={vid.id}
+                          type="button"
+                          disabled={!hasStreamInternet}
+                          onClick={() => {
+                            if (!tvOn) onToggleHomeAppliance?.('tvOn');
+                            const r = onStreamYtube?.(vid);
+                            if (r) setStatusToast(r.msg);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-45 border border-white/15 text-left flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span className="text-[11px] font-bold text-white truncate">▶️ YTUBE: {vid.title}</span>
+                          <span className="text-[10px] font-mono text-sky-300 shrink-0">
+                            {wifiLive ? `+${vid.funGain} Fun` : `${vid.dataCostMb}MB`}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={!onToggleHomeAppliance}
-                  onClick={() => {
-                    if (onToggleHomeAppliance?.('tvOn')) {
-                      setStatusToast(tvOn ? '📺 TV turned OFF' : '📺 TV turned ON');
-                    }
-                  }}
-                  className={`min-h-[40px] px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                    tvOn
-                      ? 'bg-rose-500 hover:bg-rose-400 text-white'
-                      : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
-                  }`}
-                >
-                  <Power className="w-3.5 h-3.5 shrink-0" />
-                  <span>{tvOn ? 'TV OFF' : 'TV ON'}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={!isPowerOnline || !canWatchTv}
-                  onClick={() => {
-                    if (!tvOn) {
-                      onToggleHomeAppliance?.('tvOn');
-                    }
-                    setActiveDevicePrompt(null);
-                    triggerTvAction();
-                  }}
-                  className="min-h-[40px] px-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-xs font-black cursor-pointer"
-                >
-                  🎮 Watch (+30 Fun)
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {activeDevicePrompt === 'AC' && hasSplitAc && (
             <div className="space-y-2.5">

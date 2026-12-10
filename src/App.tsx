@@ -127,6 +127,25 @@ import {
   isValidGraphicsQuality,
   setStoredGraphicsQuality,
 } from './game/graphicsSettings';
+import type { PhoneApp } from './components/PhoneModal';
+import {
+  AppMarketItem,
+  DATA_BUNDLES,
+  DirectPhoneChatMessage,
+  HexflixTitle,
+  HOME_BROADBAND_PLANS,
+  HomeBroadbandProvider,
+  MOBILE_CARRIERS,
+  MobileCarrierId,
+  QCASH_TIERS,
+  YtubeVideo,
+  createDefaultHomeBroadband,
+  createDefaultQcashState,
+  getCarrierBundlePrice,
+  getCarrierSignalAtPlace,
+  isHomeBroadbandActive,
+  normalizePhoneDigits,
+} from './game/digitalEcosystem';
 
 function lazyNamed<K extends string, M extends Record<K, React.ComponentType<any>>>(
   loader: () => Promise<M>,
@@ -518,6 +537,7 @@ export default function App() {
   const [activeNamedNpcTask, setActiveNamedNpcTask] = useState<ActiveNamedNpcTask | null>(null);
   const [isConductorModalOpen, setIsConductorModalOpen] = useState<boolean>(false);
   const [isPhoneOpen, setIsPhoneOpen] = useState<boolean>(false);
+  const [phoneInitialApp, setPhoneInitialApp] = useState<PhoneApp | undefined>(undefined);
   const [isInventoryOpen, setIsInventoryOpen] = useState<boolean>(false);
   const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
   const [isKoloOpen, setIsKoloOpen] = useState<boolean>(false);
@@ -1612,6 +1632,114 @@ export default function App() {
     saveData.homeTierIndex,
     saveData.readMessageIds,
     gameState.house.rentCost,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  // Digital Ecosystem: Guarded Qcash Weekly Loan Default (50% interest, tier freeze, debt-shaming SMS, TundeHeadbutt gossip) & Broadband Expiry
+  useEffect(() => {
+    if (activeSlotId === null) return;
+    const currentDay = saveData.dayNumber || 1;
+    const hb = saveData.homeBroadband;
+    if (hb?.provider && currentDay > hb.expiresDay) {
+      const expiredName = HOME_BROADBAND_PLANS[hb.provider]?.name || hb.provider;
+      updateSave({ homeBroadband: createDefaultHomeBroadband() });
+      addFeedMessage(`📡 ${expiredName} 30-day broadband expired! Renew in Phone Settings -> Network & Wi-Fi.`);
+    }
+
+    const qc = saveData.qcashState;
+    const activeLoan = qc?.activeLoan;
+    if (!qc || !activeLoan || currentDay <= activeLoan.dueDay) return;
+
+    const daysOverdue = currentDay - activeLoan.dueDay;
+    if (daysOverdue <= activeLoan.latePenaltyAppliedDays && activeLoan.overdueShameSent) return;
+
+    const newlyMissedDays = Math.max(0, daysOverdue - activeLoan.latePenaltyAppliedDays);
+    const lateFee = newlyMissedDays * Math.round(activeLoan.principalNaira * 0.1);
+    const nextTotalDue = activeLoan.totalDueNaira + lateFee;
+    const isFirstDefaultNotice = !activeLoan.overdueShameSent;
+    const credDrop = isFirstDefaultNotice ? 15 : newlyMissedDays * 5;
+    const nextCred = Math.max(0, (saveData.streetCred || 0) - credDrop);
+    const nextDefaultCount =
+      activeLoan.latePenaltyAppliedDays === 0 ? (qc.defaultCount || 0) + 1 : qc.defaultCount || 0;
+
+    updateSave({
+      streetCred: nextCred,
+      qcashState: {
+        ...qc,
+        creditFrozen: true,
+        defaultCount: nextDefaultCount,
+        activeLoan: {
+          ...activeLoan,
+          totalDueNaira: nextTotalDue,
+          latePenaltyAppliedDays: daysOverdue,
+          overdueShameSent: true,
+        },
+      },
+    });
+
+    if (isFirstDefaultNotice) {
+      const shameMsgId = `msg-qcash-shame-${activeLoan.dueDay}-${activeLoan.tier}`;
+      const alreadyRead = (saveData.readMessageIds || []).includes(shameMsgId);
+      const driverName = saveData.playerName || 'Captain';
+      const phoneLabel = saveData.phoneNumber7Digit || '482-9104';
+
+      setGameState((prev) => {
+        if (prev.messages?.some((m) => m.id === shameMsgId)) return prev;
+        return {
+          ...prev,
+          streetCred: nextCred,
+          messages: [
+            {
+              id: shameMsgId,
+              sender: 'Qcash Recovery Desk ⚠️',
+              avatar: '🚨',
+              preview: `DEFAULT ALERT: Contacts shamed for ₦${nextTotalDue.toLocaleString()}!`,
+              fullText: `OVERDUE RECOVERY NOTICE (${formatGameDate(currentDay, 'short')}): Your Tier ${activeLoan.tier} Qcash loan expired on ${formatGameDate(activeLoan.dueDay, 'short')}! Your Qcash credit tier is now FROZEN and debt-shaming SMS alerts have been sent to Wire Cole, Baba Kazeem, Bro Chinedu & your Lagos contacts. Repay ₦${nextTotalDue.toLocaleString()} immediately before recovery agents seize your hustle!`,
+              timestamp: formatGameDate(currentDay, 'short'),
+              unread: !alreadyRead,
+              isRead: alreadyRead,
+            },
+            ...(prev.messages || []),
+          ],
+        };
+      });
+
+      useDanfoStore.getState().pushTundaPost(
+        {
+          eventKey: `qcash-default-${activeLoan.dueDay}-${activeLoan.tier}`,
+          category: 'STREET GIST',
+          statusBadge: 'VIRAL',
+          location: HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.location || 'Lagos Mainland',
+          title: `QCASH DEBT SHAME: ${driverName} (${phoneLabel}) blasts contacts over unpaid ₦${nextTotalDue.toLocaleString()} loan!`,
+          content: `Park drivers and Ladipo mechanics woke up to embarrassing Qcash Recovery Desk SMS blasts exposing ${driverName}'s overdue Tier ${activeLoan.tier} loan (50% weekly interest + late fees). Street cred tanked by -${credDrop}!`,
+          comments: [
+            { user: '@oshodi_agbero', text: 'Chai! Qcash don send message give Baba Kazeem and landlord 😭' },
+            { user: '@gidi_hustler', text: 'Never miss that 7-day Qcash timer—50% interest no dey forgive!' },
+          ],
+          baseLikes: 3890,
+        },
+        15000
+      );
+
+      addFeedMessage(
+        `🚨 QCASH DEFAULT PENALTY: Tier frozen, -${credDrop} Street Cred, contacts debt-shamed! Repay ₦${nextTotalDue.toLocaleString()} in Qcash!`
+      );
+    } else if (lateFee > 0) {
+      addFeedMessage(
+        `🚨 QCASH DAILY LATE FEE: +₦${lateFee.toLocaleString()} added to overdue Tier ${activeLoan.tier} loan (Total: ₦${nextTotalDue.toLocaleString()})!`
+      );
+    }
+  }, [
+    activeSlotId,
+    saveData.dayNumber,
+    saveData.homeBroadband,
+    saveData.qcashState,
+    saveData.streetCred,
+    saveData.readMessageIds,
+    saveData.playerName,
+    saveData.phoneNumber7Digit,
+    saveData.homeTierIndex,
     updateSave,
     addFeedMessage,
   ]);
@@ -7303,10 +7431,72 @@ export default function App() {
     addFeedMessage(`📈 NAIJAVEST PULSE: ${ticked.lastMarketHeadlineDriver}`);
   }, [saveData.dayNumber, saveData.naijaVest, gameState.dayNumber, updateSave, addFeedMessage]);
 
+  const directChatsRef = useRef<DirectPhoneChatMessage[]>(saveData.directPhoneChats || []);
+  directChatsRef.current = saveData.directPhoneChats || [];
+
+  const consumeMobileOrHomeWifiMb = useCallback(
+    (mbCost: number): { ok: boolean; usedWifi: boolean; drainedMb: number; error?: string } => {
+      const cost = Math.max(1, Math.round(mbCost));
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const hb = saveData.homeBroadband || createDefaultHomeBroadband();
+      const atHomeNow = isHome2DOpen;
+      if (atHomeNow && isHomeBroadbandActive(hb, currentDay, homePowerSummary.effectivePowerOn)) {
+        const usedGb = cost / 1024;
+        const nextGb = Math.max(0, Number((hb.remainingGb - usedGb).toFixed(3)));
+        updateSave({
+          homeBroadband: {
+            ...hb,
+            remainingGb: nextGb,
+          },
+        });
+        return { ok: true, usedWifi: true, drainedMb: 0 };
+      }
+
+      const carrier = saveData.mobileCarrierId || 'NTM';
+      const place =
+        useDanfoStore.getState().currentStreetName ||
+        gameStateRef.current.junctions?.[gameStateRef.current.activeJunctionIndex]?.name ||
+        'Lagos Expressway';
+      const signal = getCarrierSignalAtPlace(carrier, place);
+      const scaledMb = Math.max(1, Math.round(cost * signal.drainMultiplier));
+      const curMb = saveData.mobileDataMb ?? 0;
+
+      if (curMb <= 0 || curMb < scaledMb) {
+        const err =
+          curMb <= 0
+            ? `0 MB left on ${MOBILE_CARRIERS[carrier].name} SIM! Buy a data bundle or use Home Wi-Fi.`
+            : `Need ${scaledMb} MB on ${MOBILE_CARRIERS[carrier].name} (only ${curMb} MB left).`;
+        addFeedMessage(`📵 ${err}`);
+        return { ok: false, usedWifi: false, drainedMb: 0, error: err };
+      }
+
+      const nextMb = Math.max(0, curMb - scaledMb);
+      updateSave({ mobileDataMb: nextMb });
+      if (nextMb === 0) {
+        addFeedMessage(
+          `📵 0 MB MOBILE DATA LEFT (${MOBILE_CARRIERS[carrier].name}): Online apps disconnected until you top up!`
+        );
+      }
+      return { ok: true, usedWifi: false, drainedMb: scaledMb };
+    },
+    [
+      saveData.dayNumber,
+      saveData.homeBroadband,
+      saveData.mobileCarrierId,
+      saveData.mobileDataMb,
+      isHome2DOpen,
+      homePowerSummary.effectivePowerOn,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
   const handleTradeNaijaVestAsset = useCallback(
     (assetId: MarketAssetId, side: 'BUY' | 'SELL', nairaOrFraction: number): boolean => {
       const asset = MARKET_ASSET_MAP[assetId];
       if (!asset) return false;
+      const netCheck = consumeMobileOrHomeWifiMb(4);
+      if (!netCheck.ok) return false;
       const portfolio: NaijaVestPortfolio = saveData.naijaVest || createDefaultNaijaVestPortfolio();
       const price = portfolio.marketPricesNaira[assetId] || asset.basePriceNaira;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
@@ -7406,7 +7596,7 @@ export default function App() {
       addFeedMessage(`💰 NAIJAVEST SELL: Cashed out ${soldQty} ${asset.ticker} for +₦${proceedsNaira.toLocaleString()}!`);
       return true;
     },
-    [saveData.naijaVest, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]
+    [consumeMobileOrHomeWifiMb, saveData.naijaVest, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
   const handleTransferBtcToLaptop = useCallback(
@@ -7807,6 +7997,476 @@ export default function App() {
     ]
   );
 
+  // ── DIGITAL ECOSYSTEM HANDLERS ──────────────────────────────────────────────
+  const handleRecordDirectChat = useCallback(
+    (msg: DirectPhoneChatMessage) => {
+      const prev = directChatsRef.current;
+      if (prev.some((m) => m.id === msg.id)) return;
+      const next = [...prev, msg].slice(-80);
+      directChatsRef.current = next;
+      updateSave({ directPhoneChats: next });
+    },
+    [updateSave]
+  );
+
+  // Sync incoming multiplayer 7-digit SMS, Naira transfers & Co-Op / Spaces invites
+  const mpDirectSmsEvents = useMultiplayerStore((s) => s.directSmsEvents);
+  const mpIncomingPhoneTransfers = useMultiplayerStore((s) => s.incomingPhoneTransfers);
+  const mpIncomingPhoneInvites = useMultiplayerStore((s) => s.incomingPhoneInvites);
+  const mpConsumePhoneTransfer = useMultiplayerStore((s) => s.consumeIncomingPhoneTransfer);
+  const mpConsumePhoneInvite = useMultiplayerStore((s) => s.consumeIncomingPhoneInvite);
+
+  useEffect(() => {
+    if (activeSlotId === null || mpDirectSmsEvents.length === 0) return;
+    const myNorm = normalizePhoneDigits(saveData.phoneNumber7Digit || '');
+    mpDirectSmsEvents.forEach((ev) => {
+      if (normalizePhoneDigits(ev.fromPhone) === myNorm) return;
+      if (directChatsRef.current.some((m) => m.id === ev.id)) return;
+      handleRecordDirectChat({
+        id: ev.id,
+        peerPhone: ev.fromPhone,
+        peerName: ev.fromName,
+        sender: 'THEM',
+        text: ev.text,
+        time: ev.time,
+      });
+      addFeedMessage(`💬 SMS from ${ev.fromName} (${ev.fromPhone}): "${ev.text}"`);
+      soundEngine.playCoin();
+    });
+  }, [activeSlotId, mpDirectSmsEvents, saveData.phoneNumber7Digit, handleRecordDirectChat, addFeedMessage]);
+
+  useEffect(() => {
+    if (activeSlotId === null || mpIncomingPhoneTransfers.length === 0) return;
+    mpIncomingPhoneTransfers.forEach((ev) => {
+      const amt = Math.max(0, Math.round(ev.amountNaira || 0));
+      if (amt > 0) {
+        const nextBank = (saveData.bankBalanceNaira ?? 0) + amt;
+        updateSave({ bankBalanceNaira: nextBank });
+        setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+        appendFinanceLog({
+          title: `7-Digit Transfer from ${ev.fromName} (${ev.fromPhone})`,
+          amount: amt,
+          kind: 'CREDIT',
+          category: 'BANK',
+        });
+        handleRecordDirectChat({
+          id: `xfer-in-${ev.id}`,
+          peerPhone: ev.fromPhone,
+          peerName: ev.fromName,
+          sender: 'SYSTEM',
+          text: `Received +₦${amt.toLocaleString()} into your Bank Account from ${ev.fromName}.`,
+          time: ev.time,
+        });
+        soundEngine.playCoin();
+        addFeedMessage(`💸 RECEIVED +₦${amt.toLocaleString()} via 7-Digit SIM from ${ev.fromName} (${ev.fromPhone})!`);
+      }
+      mpConsumePhoneTransfer(ev.id);
+    });
+  }, [
+    activeSlotId,
+    mpIncomingPhoneTransfers,
+    saveData.bankBalanceNaira,
+    updateSave,
+    appendFinanceLog,
+    handleRecordDirectChat,
+    addFeedMessage,
+    mpConsumePhoneTransfer,
+  ]);
+
+  useEffect(() => {
+    if (activeSlotId === null || mpIncomingPhoneInvites.length === 0) return;
+    mpIncomingPhoneInvites.forEach((ev) => {
+      const label = ev.inviteKind === 'COOP_RUN' ? 'Driver + Conductor Co-Op Run' : 'Lagos Spaces Hangout';
+      handleRecordDirectChat({
+        id: `inv-in-${ev.id}`,
+        peerPhone: ev.fromPhone,
+        peerName: ev.fromName,
+        sender: 'SYSTEM',
+        text: `${ev.fromName} invited you to ${label}! Open Lagos Spaces or Co-Op lobby to join.`,
+        time: ev.time,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        messages: [
+          {
+            id: `msg-inv-${ev.id}`,
+            sender: `${ev.fromName} (${ev.fromPhone})`,
+            avatar: ev.inviteKind === 'COOP_RUN' ? '🚌' : '🌐',
+            preview: `Invited you to ${label}!`,
+            fullText: `${ev.fromName} dialed your 7-digit number (${saveData.phoneNumber7Digit || ''}) and invited you to a live ${label} on multiplayer servers.`,
+            timestamp: ev.time,
+            unread: true,
+            isRead: false,
+          },
+          ...(prev.messages || []),
+        ],
+      }));
+      soundEngine.playHorn(false);
+      addFeedMessage(`📲 INVITE from ${ev.fromName} (${ev.fromPhone}): Join ${label}!`);
+      mpConsumePhoneInvite(ev.id);
+    });
+  }, [
+    activeSlotId,
+    mpIncomingPhoneInvites,
+    saveData.phoneNumber7Digit,
+    handleRecordDirectChat,
+    addFeedMessage,
+    mpConsumePhoneInvite,
+  ]);
+
+  const handleDownloadPhoneApp = useCallback(
+    (app: AppMarketItem): { ok: boolean; error?: string } => {
+      const currentApps = saveData.downloadedPhoneApps || [];
+      if (currentApps.includes(app.id)) return { ok: true };
+      const net = consumeMobileOrHomeWifiMb(app.sizeMb);
+      if (!net.ok) return { ok: false, error: net.error };
+      const nextApps = Array.from(new Set([...currentApps, app.id]));
+      updateSave({ downloadedPhoneApps: nextApps });
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        `📲 APP MARKET: Installed ${app.name} (${net.usedWifi ? 'Home Wi-Fi' : `${net.drainedMb} MB mobile data`})!`
+      );
+      return { ok: true };
+    },
+    [saveData.downloadedPhoneApps, consumeMobileOrHomeWifiMb, updateSave, addFeedMessage]
+  );
+
+  const handleSwitchMobileCarrier = useCallback(
+    (carrier: MobileCarrierId, useBank: boolean): { ok: boolean; error?: string } => {
+      if ((saveData.mobileCarrierId || 'NTM') === carrier) return { ok: true };
+      const spec = MOBILE_CARRIERS[carrier];
+      if (!spec) return { ok: false, error: 'Unknown carrier.' };
+      const fee = spec.simSwitchFeeNaira;
+      const avail = useBank ? bankBalanceNaira : walletNaira;
+      if (avail < fee) {
+        return {
+          ok: false,
+          error: `Need ₦${fee.toLocaleString()} in ${useBank ? 'Bank' : 'Wallet'} to swap to ${spec.name} SIM.`,
+        };
+      }
+      if (useBank) {
+        const nextBank = bankBalanceNaira - fee;
+        updateSave({ bankBalanceNaira: nextBank, mobileCarrierId: carrier });
+        setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      } else {
+        const nextWallet = walletNaira - fee;
+        updateSave({ walletNaira: nextWallet, mobileCarrierId: carrier });
+        setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
+      }
+      appendFinanceLog({
+        title: `Mobile SIM Switch -> ${spec.name}`,
+        amount: fee,
+        kind: 'DEBIT',
+        category: 'BILL',
+      });
+      soundEngine.playCoin();
+      addFeedMessage(`📶 SIM SWAPPED: Now running ${spec.name} (${spec.networkSpeedLabel})!`);
+      return { ok: true };
+    },
+    [saveData.mobileCarrierId, bankBalanceNaira, walletNaira, updateSave, appendFinanceLog, addFeedMessage]
+  );
+
+  const handleBuyMobileDataBundle = useCallback(
+    (bundleId: string, useBank: boolean): { ok: boolean; error?: string } => {
+      const bundle = DATA_BUNDLES.find((b) => b.id === bundleId);
+      if (!bundle) return { ok: false, error: 'Bundle not found.' };
+      const carrier = saveData.mobileCarrierId || 'NTM';
+      const price = getCarrierBundlePrice(bundle, carrier);
+      const avail = useBank ? bankBalanceNaira : walletNaira;
+      if (avail < price) {
+        return {
+          ok: false,
+          error: `Need ₦${price.toLocaleString()} in ${useBank ? 'Bank' : 'Wallet'} for ${bundle.label}.`,
+        };
+      }
+      const nextMb = (saveData.mobileDataMb ?? 0) + bundle.mb;
+      if (useBank) {
+        const nextBank = bankBalanceNaira - price;
+        updateSave({ bankBalanceNaira: nextBank, mobileDataMb: nextMb });
+        setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      } else {
+        const nextWallet = walletNaira - price;
+        updateSave({ walletNaira: nextWallet, mobileDataMb: nextMb });
+        setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
+      }
+      appendFinanceLog({
+        title: `${MOBILE_CARRIERS[carrier].name} Data (${bundle.label})`,
+        amount: price,
+        kind: 'DEBIT',
+        category: 'BILL',
+      });
+      soundEngine.playCoin();
+      addFeedMessage(`📶 DATA LOADED: +${bundle.label} on ${MOBILE_CARRIERS[carrier].name}!`);
+      return { ok: true };
+    },
+    [saveData.mobileCarrierId, saveData.mobileDataMb, bankBalanceNaira, walletNaira, updateSave, appendFinanceLog, addFeedMessage]
+  );
+
+  const handleSubscribeHomeBroadband = useCallback(
+    (provider: HomeBroadbandProvider, useBank: boolean): { ok: boolean; error?: string } => {
+      const plan = HOME_BROADBAND_PLANS[provider];
+      if (!plan) return { ok: false, error: 'Unknown broadband plan.' };
+      const curHb = saveData.homeBroadband || createDefaultHomeBroadband();
+      const isRenewal = curHb.provider === provider;
+      const cost = isRenewal ? plan.renewalMonthlyNaira : plan.setupAndMonthlyNaira;
+      const avail = useBank ? bankBalanceNaira : walletNaira;
+      if (avail < cost) {
+        return {
+          ok: false,
+          error: `Need ₦${cost.toLocaleString()} in ${useBank ? 'Bank' : 'Wallet'} to install ${plan.name}.`,
+        };
+      }
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const nextHb = {
+        provider,
+        installedDay: currentDay,
+        expiresDay: currentDay + plan.durationDays,
+        remainingGb: plan.monthlyCapGb,
+        monthlyCapGb: plan.monthlyCapGb,
+        routerLocation: (provider === 'MOONLINK' ? 'ROOF' : 'ENTRANCE') as 'ROOF' | 'ENTRANCE',
+      };
+      if (useBank) {
+        const nextBank = bankBalanceNaira - cost;
+        updateSave({ bankBalanceNaira: nextBank, homeBroadband: nextHb });
+        setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      } else {
+        const nextWallet = walletNaira - cost;
+        updateSave({ walletNaira: nextWallet, homeBroadband: nextHb });
+        setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
+      }
+      appendFinanceLog({
+        title: `${plan.name} (30-Day Home Wi-Fi)`,
+        amount: cost,
+        kind: 'DEBIT',
+        category: 'BILL',
+      });
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        provider === 'MOONLINK'
+          ? `🛰️ MOONLINK DISH MOUNTED: 1 TB/mo satellite internet active on your roof for 30 days!`
+          : `🔌 FIBER2 OPTICAL INSTALLED: ${plan.monthlyCapGb} GB/mo fiber Wi-Fi active in your apartment!`
+      );
+      return { ok: true };
+    },
+    [saveData.homeBroadband, saveData.dayNumber, bankBalanceNaira, walletNaira, updateSave, appendFinanceLog, addFeedMessage]
+  );
+
+  const handleVerifyQcash = useCallback(() => {
+    const net = consumeMobileOrHomeWifiMb(2);
+    if (!net.ok) return;
+    const qc = saveData.qcashState || createDefaultQcashState();
+    const num = saveData.phoneNumber7Digit || '482-9104';
+    updateSave({
+      qcashState: {
+        ...qc,
+        verifiedNumber: num,
+      },
+    });
+    soundEngine.playCoin();
+    addFeedMessage(`✅ QCASH VERIFIED: SIM ${num} linked! Tier 1 (₦10k) unlocked.`);
+  }, [saveData.qcashState, saveData.phoneNumber7Digit, consumeMobileOrHomeWifiMb, updateSave, addFeedMessage]);
+
+  const handleTakeQcashLoan = useCallback(
+    (tier: 1 | 2 | 3 | 4 | 5 | 6): { ok: boolean; error?: string } => {
+      const qc = saveData.qcashState || createDefaultQcashState();
+      if (!qc.verifiedNumber) return { ok: false, error: 'Verify your 7-digit Lagos number first.' };
+      if (qc.creditFrozen) return { ok: false, error: 'Credit frozen due to default! Repay overdue balance first.' };
+      if (qc.activeLoan) return { ok: false, error: 'Repay your active Qcash loan before borrowing again.' };
+      if (tier > qc.unlockedTier) return { ok: false, error: `Repay Tier ${qc.unlockedTier} on time to unlock Tier ${tier}.` };
+      const spec = QCASH_TIERS.find((t) => t.tier === tier);
+      if (!spec) return { ok: false, error: 'Invalid loan tier.' };
+      const net = consumeMobileOrHomeWifiMb(4);
+      if (!net.ok) return { ok: false, error: net.error };
+
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const nextBank = bankBalanceNaira + spec.borrowNaira;
+      updateSave({
+        bankBalanceNaira: nextBank,
+        qcashState: {
+          ...qc,
+          activeLoan: {
+            tier: spec.tier,
+            principalNaira: spec.borrowNaira,
+            interestNaira: spec.repayNaira - spec.borrowNaira,
+            totalDueNaira: spec.repayNaira,
+            paidNaira: 0,
+            borrowedDay: currentDay,
+            dueDay: currentDay + spec.durationDays,
+            latePenaltyAppliedDays: 0,
+            overdueShameSent: false,
+          },
+        },
+      });
+      setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      appendFinanceLog({
+        title: `Qcash Tier ${spec.tier} Loan Disbursed`,
+        amount: spec.borrowNaira,
+        kind: 'CREDIT',
+        category: 'LOAN',
+      });
+      soundEngine.playCoin();
+      addFeedMessage(
+        `💸 QCASH TIER ${spec.tier}: +₦${spec.borrowNaira.toLocaleString()} credited to Bank! Repay ₦${spec.repayNaira.toLocaleString()} by ${formatGameDate(currentDay + spec.durationDays, 'short')}.`
+      );
+      return { ok: true };
+    },
+    [saveData.qcashState, saveData.dayNumber, bankBalanceNaira, consumeMobileOrHomeWifiMb, updateSave, appendFinanceLog, addFeedMessage]
+  );
+
+  const handleRepayQcashLoan = useCallback(
+    (useBank: boolean): { ok: boolean; error?: string } => {
+      const qc = saveData.qcashState || createDefaultQcashState();
+      const active = qc.activeLoan;
+      if (!active) return { ok: false, error: 'No active Qcash loan.' };
+      const remainingDue = Math.max(0, active.totalDueNaira - active.paidNaira);
+      const avail = useBank ? bankBalanceNaira : walletNaira;
+      if (avail < remainingDue) {
+        return {
+          ok: false,
+          error: `Need ₦${remainingDue.toLocaleString()} in ${useBank ? 'Bank' : 'Wallet'} to settle Qcash.`,
+        };
+      }
+      const net = consumeMobileOrHomeWifiMb(3);
+      if (!net.ok) return { ok: false, error: net.error };
+
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const repaidOnTime = currentDay <= active.dueDay && !qc.creditFrozen;
+      const nextTier = (repaidOnTime && active.tier >= qc.unlockedTier ? Math.min(6, active.tier + 1) : qc.unlockedTier) as
+        | 1
+        | 2
+        | 3
+        | 4
+        | 5
+        | 6;
+      const nextQc = {
+        ...qc,
+        unlockedTier: nextTier,
+        completedRepayments: (qc.completedRepayments || 0) + 1,
+        creditFrozen: false,
+        activeLoan: null,
+      };
+      if (useBank) {
+        const nextBank = bankBalanceNaira - remainingDue;
+        updateSave({ bankBalanceNaira: nextBank, qcashState: nextQc });
+        setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      } else {
+        const nextWallet = walletNaira - remainingDue;
+        updateSave({ walletNaira: nextWallet, qcashState: nextQc });
+        setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
+      }
+      appendFinanceLog({
+        title: `Qcash Tier ${active.tier} Full Repayment`,
+        amount: remainingDue,
+        kind: 'DEBIT',
+        category: 'LOAN',
+      });
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        repaidOnTime && nextTier > qc.unlockedTier
+          ? `✅ QCASH REPAID ON TIME: Tier ${nextTier} (₦${QCASH_TIERS[nextTier - 1].borrowNaira.toLocaleString()} limit) UNLOCKED!`
+          : `✅ QCASH SETTLED: Paid ₦${remainingDue.toLocaleString()} and cleared loan balance.`
+      );
+      return { ok: true };
+    },
+    [saveData.qcashState, saveData.dayNumber, bankBalanceNaira, walletNaira, consumeMobileOrHomeWifiMb, updateSave, appendFinanceLog, addFeedMessage]
+  );
+
+  const handleStreamHexflix = useCallback(
+    (title: HexflixTitle): { ok: boolean; msg: string } => {
+      if (isHome2DOpen && !homePowerSummary.effectivePowerOn && saveData.homeBroadband?.provider !== 'MOONLINK') {
+        const msg = 'No power for Smart TV / Wi-Fi! Turn on Solar/Gen or charge phone.';
+        return { ok: false, msg };
+      }
+      const net = consumeMobileOrHomeWifiMb(title.dataCostMb);
+      if (!net.ok) return { ok: false, msg: net.error || 'No data!' };
+      const curNeeds = gameStateRef.current.needs || {
+        hunger: 80,
+        energy: 80,
+        fun: 60,
+        social: 60,
+        hygiene: 80,
+        bladder: 80,
+      };
+      handleUpdateNeeds({
+        fun: Math.min(100, (curNeeds.fun ?? 50) + title.funGain),
+        energy: Math.max(0, (curNeeds.energy ?? 80) + title.energyDelta),
+      });
+      handleAdvanceWorldTime(title.minutesAdvanced, false, false);
+      soundEngine.playCoin();
+      const msg = `🍿 Watched "${title.title}" (+${title.funGain} Fun, used ${
+        net.usedWifi ? 'Home Wi-Fi' : `${net.drainedMb} MB mobile data`
+      })!`;
+      addFeedMessage(msg);
+      return { ok: true, msg };
+    },
+    [isHome2DOpen, homePowerSummary.effectivePowerOn, saveData.homeBroadband, consumeMobileOrHomeWifiMb, handleUpdateNeeds, handleAdvanceWorldTime, addFeedMessage]
+  );
+
+  const handleStreamYtube = useCallback(
+    (video: YtubeVideo): { ok: boolean; msg: string } => {
+      const net = consumeMobileOrHomeWifiMb(video.dataCostMb);
+      if (!net.ok) return { ok: false, msg: net.error || 'No data!' };
+      const curNeeds = gameStateRef.current.needs || {
+        hunger: 80,
+        energy: 80,
+        fun: 60,
+        social: 60,
+        hygiene: 80,
+        bladder: 80,
+      };
+      handleUpdateNeeds({
+        fun: Math.min(100, (curNeeds.fun ?? 50) + video.funGain),
+        social: Math.min(100, (curNeeds.social ?? 50) + video.socialGain),
+      });
+      handleAdvanceWorldTime(video.minutesAdvanced, false, false);
+      soundEngine.playCoin();
+      const msg = `📺 Watched "${video.title}" (+${video.funGain} Fun, +${video.socialGain} Social via ${
+        net.usedWifi ? 'Home Wi-Fi' : `${net.drainedMb} MB`
+      })!`;
+      addFeedMessage(msg);
+      return { ok: true, msg };
+    },
+    [consumeMobileOrHomeWifiMb, handleUpdateNeeds, handleAdvanceWorldTime, addFeedMessage]
+  );
+
+  const handleSendNairaToOnlinePlayer = useCallback(
+    async (targetPhone: string, targetName: string, amountNaira: number): Promise<{ ok: boolean; error?: string }> => {
+      const cleanAmt = Math.max(100, Math.round(amountNaira));
+      const useBank = bankBalanceNaira >= cleanAmt;
+      if (!useBank && walletNaira < cleanAmt) {
+        return { ok: false, error: `Insufficient balance for ₦${cleanAmt.toLocaleString()} transfer.` };
+      }
+      const res = await useMultiplayerStore
+        .getState()
+        .sendPhoneNairaTransfer(
+          targetPhone,
+          saveData.phoneNumber7Digit || '482-9104',
+          saveData.playerName || 'Captain',
+          cleanAmt
+        );
+      if (!res.ok) return res;
+      if (useBank) {
+        const nextBank = bankBalanceNaira - cleanAmt;
+        updateSave({ bankBalanceNaira: nextBank });
+        setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      } else {
+        const nextWallet = walletNaira - cleanAmt;
+        updateSave({ walletNaira: nextWallet });
+        setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
+      }
+      appendFinanceLog({
+        title: `7-Digit Transfer -> ${targetName} (${targetPhone})`,
+        amount: cleanAmt,
+        kind: 'DEBIT',
+        category: 'BANK',
+      });
+      soundEngine.playCoin();
+      addFeedMessage(`💸 SENT ₦${cleanAmt.toLocaleString()} to ${targetName} (${targetPhone})!`);
+      return { ok: true };
+    },
+    [bankBalanceNaira, walletNaira, saveData.phoneNumber7Digit, saveData.playerName, updateSave, appendFinanceLog, addFeedMessage]
+  );
+
   if (showSplash) {
     return <SplashLoadingScreen onFinishLoading={() => setShowSplash(false)} />;
   }
@@ -7989,6 +8649,67 @@ export default function App() {
     showIncoming200kCall ||
     showDanfoOfferModal;
 
+  const currentPhoneNumber = saveData.phoneNumber7Digit || '482-9104';
+  const currentCarrierId = saveData.mobileCarrierId || 'NTM';
+  const currentMobileDataMb = saveData.mobileDataMb ?? 180;
+  const currentDownloadedApps = saveData.downloadedPhoneApps || [];
+  const currentHomeBroadband = saveData.homeBroadband || createDefaultHomeBroadband();
+  const currentQcashState = saveData.qcashState || createDefaultQcashState();
+  const currentDirectChats = saveData.directPhoneChats || [];
+  const hasActiveMoonlinkDish = Boolean(
+    currentHomeBroadband.provider === 'MOONLINK' &&
+      (currentHomeBroadband.expiresDay || 0) >= (saveData.dayNumber || gameState.dayNumber || 1)
+  );
+
+  const phoneEcosystemProps = {
+    phoneNumber7Digit: currentPhoneNumber,
+    mobileCarrierId: currentCarrierId,
+    mobileDataMb: currentMobileDataMb,
+    downloadedPhoneApps: currentDownloadedApps,
+    homeBroadband: currentHomeBroadband,
+    qcashState: currentQcashState,
+    directPhoneChats: currentDirectChats,
+    atHome: isHome2DOpen,
+    initialApp: phoneInitialApp,
+    onDownloadPhoneApp: handleDownloadPhoneApp,
+    onSwitchMobileCarrier: handleSwitchMobileCarrier,
+    onBuyMobileDataBundle: handleBuyMobileDataBundle,
+    onSubscribeHomeBroadband: handleSubscribeHomeBroadband,
+    onVerifyQcash: handleVerifyQcash,
+    onTakeQcashLoan: handleTakeQcashLoan,
+    onRepayQcashLoan: handleRepayQcashLoan,
+    onStreamHexflix: handleStreamHexflix,
+    onStreamYtube: handleStreamYtube,
+    onRecordDirectChat: handleRecordDirectChat,
+    onSendNairaToOnlinePlayer: handleSendNairaToOnlinePlayer,
+    onOpenWorldMap: () => {
+      setIsPhoneOpen(false);
+      setPhoneInitialApp(undefined);
+      setIsMapOpen(true);
+    },
+  };
+
+  const homeEcosystemProps = {
+    homeBroadband: currentHomeBroadband,
+    mobileDataMb: currentMobileDataMb,
+    mobileCarrierId: currentCarrierId,
+    onStreamHexflix: handleStreamHexflix,
+    onStreamYtube: handleStreamYtube,
+    onOpenBroadbandSettings: () => {
+      setPhoneInitialApp('DATA_SETTINGS');
+      setIsPhoneOpen(true);
+    },
+  };
+
+  const laptopEcosystemProps = {
+    homeBroadband: currentHomeBroadband,
+    mobileDataMb: currentMobileDataMb,
+    mobileCarrierId: currentCarrierId,
+    dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+    onStreamHexflix: handleStreamHexflix,
+    onStreamYtube: handleStreamYtube,
+  };
+
   if (isHome2DOpen && gameState.screen !== 'SHIFT_ACTIVE') {
     return (
       <ErrorBoundary
@@ -8117,6 +8838,7 @@ export default function App() {
           laptopOwned={Boolean(saveData.laptopOwned)}
           efccTraceMeter={saveData.efccTraceMeter ?? 0}
           onOpenLaptop={() => setIsLaptopOpen(true)}
+          {...homeEcosystemProps}
           onBackToMenu={() => {
             setShowHomeSpawnStopModal(false);
             setIsLaptopOpen(false);
@@ -8231,11 +8953,11 @@ export default function App() {
           </div>
         )}
         {isPhoneOpen && (
-          <ErrorBoundary title="Smartphone Hiccup" onRecover={() => setIsPhoneOpen(false)}>
+          <ErrorBoundary title="Smartphone Hiccup" onRecover={() => { setIsPhoneOpen(false); setPhoneInitialApp(undefined); }}>
           <Suspense fallback={null}>
             <PhoneModal
               isOpen={isPhoneOpen}
-              onClose={() => setIsPhoneOpen(false)}
+              onClose={() => { setIsPhoneOpen(false); setPhoneInitialApp(undefined); }}
               gameState={gameState}
               setGameState={setGameState}
               addFeedMessage={addFeedMessage}
@@ -8401,6 +9123,7 @@ export default function App() {
               onTradeNaijaVestAsset={handleTradeNaijaVestAsset}
               onRefreshNaijaVestMarket={handleRefreshNaijaVestMarket}
               onTransferBtcToLaptop={handleTransferBtcToLaptop}
+              {...phoneEcosystemProps}
             />
           </Suspense>
           </ErrorBoundary>
@@ -8511,8 +9234,10 @@ export default function App() {
                 onLaunderDirtyFunds={handleLaunderDirtyFunds}
                 onOpenPhoneForNaijaVest={() => {
                   setIsLaptopOpen(false);
+                  setPhoneInitialApp('NAIJA_VEST');
                   setIsPhoneOpen(true);
                 }}
+                {...laptopEcosystemProps}
               />
             </Suspense>
           </ErrorBoundary>
@@ -9072,6 +9797,7 @@ export default function App() {
                   busId: selectedBusId || 'KEKE_NAPEP',
                   colorHex: saveData.busColorHex || '#facc15',
                   mode: mpMode,
+                  phoneNumber: saveData.phoneNumber7Digit || undefined,
                 });
                 setMpJoining(false);
                 if (!ack.ok) {
@@ -9886,6 +10612,7 @@ export default function App() {
             onToggleHomeGenerator={handleToggleHomeGenerator}
             onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
             onServiceGenerator={handleServiceGenerator}
+            hasMoonlinkDish={hasActiveMoonlinkDish}
           />
           </Suspense>
           </ErrorBoundary>
@@ -10011,6 +10738,7 @@ export default function App() {
             laptopOwned={Boolean(saveData.laptopOwned)}
             efccTraceMeter={saveData.efccTraceMeter ?? 0}
             onOpenLaptop={() => setIsLaptopOpen(true)}
+            {...homeEcosystemProps}
             onBackToMenu={() => {
               soundEngine.stopEngine();
               setIsLaptopOpen(false);
@@ -10199,11 +10927,11 @@ export default function App() {
 
       {/* DRIVER SMARTPHONE MODAL */}
       {isPhoneOpen && (
-        <ErrorBoundary title="Smartphone Hiccup" onRecover={() => setIsPhoneOpen(false)}>
+        <ErrorBoundary title="Smartphone Hiccup" onRecover={() => { setIsPhoneOpen(false); setPhoneInitialApp(undefined); }}>
         <Suspense fallback={null}>
           <PhoneModal
             isOpen={isPhoneOpen}
-            onClose={() => setIsPhoneOpen(false)}
+            onClose={() => { setIsPhoneOpen(false); setPhoneInitialApp(undefined); }}
             gameState={gameState}
             setGameState={setGameState}
             addFeedMessage={addFeedMessage}
@@ -10366,6 +11094,7 @@ export default function App() {
             onTradeNaijaVestAsset={handleTradeNaijaVestAsset}
             onRefreshNaijaVestMarket={handleRefreshNaijaVestMarket}
             onTransferBtcToLaptop={handleTransferBtcToLaptop}
+            {...phoneEcosystemProps}
           />
         </Suspense>
         </ErrorBoundary>
@@ -10821,8 +11550,10 @@ export default function App() {
               onLaunderDirtyFunds={handleLaunderDirtyFunds}
               onOpenPhoneForNaijaVest={() => {
                 setIsLaptopOpen(false);
+                setPhoneInitialApp('NAIJA_VEST');
                 setIsPhoneOpen(true);
               }}
+              {...laptopEcosystemProps}
             />
           </Suspense>
         </ErrorBoundary>

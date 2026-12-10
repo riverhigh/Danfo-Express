@@ -21,6 +21,7 @@ export interface MultiplayerServerSummary {
 export interface MultiplayerPlayerState {
   playerId: string;
   name: string;
+  phoneNumber?: string;
   busId: string;
   colorHex: string;
   placeName: string;
@@ -99,6 +100,7 @@ export interface MultiplayerRoomSnapshot {
 export interface JoinServerPayload {
   serverId: string;
   playerName: string;
+  phoneNumber?: string;
   busId: string;
   colorHex?: string;
   placeName?: string;
@@ -110,6 +112,53 @@ export interface JoinServerAck {
   error?: string;
   playerId?: string;
   snapshot?: MultiplayerRoomSnapshot;
+}
+
+export interface PhoneLookupAck {
+  ok: boolean;
+  found: boolean;
+  player?: {
+    playerId: string;
+    name: string;
+    phoneNumber: string;
+    serverId: string;
+    serverName: string;
+    busId: string;
+    placeName: string;
+  };
+  error?: string;
+}
+
+export interface MultiplayerDirectSmsEvent {
+  id: string;
+  fromPlayerId: string;
+  fromName: string;
+  fromPhone: string;
+  toPhone: string;
+  text: string;
+  time: string;
+}
+
+export interface MultiplayerPhoneTransferEvent {
+  id: string;
+  fromPlayerId: string;
+  fromName: string;
+  fromPhone: string;
+  toPhone: string;
+  amountNaira: number;
+  time: string;
+}
+
+export interface MultiplayerPhoneCoopInviteEvent {
+  id: string;
+  fromPlayerId: string;
+  fromName: string;
+  fromPhone: string;
+  toPhone: string;
+  serverId: string;
+  serverName: string;
+  inviteKind: 'COOP_RUN' | 'LAGOS_SPACE';
+  time: string;
 }
 
 export interface PlayerTelemetryPayload {
