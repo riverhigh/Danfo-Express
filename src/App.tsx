@@ -300,7 +300,7 @@ function buildHouseFromTierIndex(
     generatorOn?: boolean;
     generatorHealth?: number;
     solarInverterOn?: boolean;
-    homeAppliances?: { fansOn: boolean; tvOn: boolean; acOn: boolean; lightsOn: boolean };
+    homeAppliances?: { fansOn: boolean; tvOn: boolean; acOn: boolean; lightsOn: boolean; electronicsOn?: boolean };
     apartmentUnitType?: ApartmentUnitType;
     isOwned?: boolean;
   }
@@ -336,7 +336,7 @@ function buildHouseFromTierIndex(
     generatorOn: Boolean(hasGen && genFuel > 0.05 && genHealth > 10 && savedGen?.generatorOn),
     generatorHealth: genHealth,
     solarInverterOn: savedGen?.solarInverterOn !== false,
-    homeAppliances: savedGen?.homeAppliances || { fansOn: true, tvOn: true, acOn: true, lightsOn: true },
+    homeAppliances: savedGen?.homeAppliances || { fansOn: true, tvOn: true, acOn: true, lightsOn: true, electronicsOn: true },
     nepaActive: tierIndex >= 2 || nepaDue === 0,
     hasStove: tier.hasStove,
     description: unitSpec ? unitSpec.description : tier.description,
@@ -2668,14 +2668,21 @@ export default function App() {
   }, [saveData.solarPackageId, saveData.solarBatteryCount, saveData.solarInverterOn, updateSave, addFeedMessage]);
 
   const handleToggleHomeAppliance = useCallback(
-    (key: 'fansOn' | 'tvOn' | 'acOn' | 'lightsOn'): boolean => {
-      const cur = saveData.homeAppliances || { fansOn: true, tvOn: true, acOn: true, lightsOn: true };
+    (key: 'fansOn' | 'tvOn' | 'acOn' | 'lightsOn' | 'electronicsOn'): boolean => {
+      const cur = saveData.homeAppliances || {
+        fansOn: true,
+        tvOn: true,
+        acOn: true,
+        lightsOn: true,
+        electronicsOn: true,
+      };
       const nextVal = !(cur[key] !== false);
       const nextApps = {
         fansOn: cur.fansOn !== false,
         tvOn: cur.tvOn !== false,
         acOn: cur.acOn !== false,
         lightsOn: cur.lightsOn !== false,
+        electronicsOn: cur.electronicsOn !== false,
         [key]: nextVal,
       };
       updateSave({ homeAppliances: nextApps });
@@ -2687,11 +2694,12 @@ export default function App() {
         },
       }));
       soundEngine.playCoin();
-      const labels: Record<'fansOn' | 'tvOn' | 'acOn' | 'lightsOn', string> = {
+      const labels: Record<'fansOn' | 'tvOn' | 'acOn' | 'lightsOn' | 'electronicsOn', string> = {
         fansOn: 'Fans',
-        tvOn: 'TV',
+        tvOn: 'TV & Console',
         acOn: 'Split AC',
         lightsOn: 'Room Lights',
+        electronicsOn: 'Home Electronics',
       };
       addFeedMessage(`🔌 ${labels[key]} switched ${nextVal ? 'ON' : 'OFF'}.`);
       return true;

@@ -324,6 +324,7 @@ export const DEFAULT_SAVE: SaveData = {
     tvOn: true,
     acOn: true,
     lightsOn: true,
+    electronicsOn: true,
   },
   phoneBatteryPercent: 100,
   hasPowerBank: false,
@@ -634,6 +635,8 @@ function normalizeSave(raw: any): SaveData {
       tvOn: typeof parsed.homeAppliances?.tvOn === 'boolean' ? parsed.homeAppliances.tvOn : true,
       acOn: typeof parsed.homeAppliances?.acOn === 'boolean' ? parsed.homeAppliances.acOn : true,
       lightsOn: typeof parsed.homeAppliances?.lightsOn === 'boolean' ? parsed.homeAppliances.lightsOn : true,
+      electronicsOn:
+        typeof parsed.homeAppliances?.electronicsOn === 'boolean' ? parsed.homeAppliances.electronicsOn : true,
     },
     phoneBatteryPercent:
       typeof parsed.phoneBatteryPercent === 'number' && Number.isFinite(parsed.phoneBatteryPercent)

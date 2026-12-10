@@ -4852,7 +4852,7 @@ export function computeHomePowerSummary(params: {
   solarBatteryType?: SolarBatteryChemistry | null;
   solarBatteryCount?: number | null;
   solarInverterOn?: boolean;
-  homeAppliances?: { fansOn?: boolean; tvOn?: boolean; acOn?: boolean; lightsOn?: boolean } | null;
+  homeAppliances?: { fansOn?: boolean; tvOn?: boolean; acOn?: boolean; lightsOn?: boolean; electronicsOn?: boolean } | null;
   dayNumber?: number;
   worldMinutes?: number;
   nepaBillDue?: number;
@@ -4874,18 +4874,29 @@ export function computeHomePowerSummary(params: {
   const tvOn = appState.tvOn !== false;
   const acOn = appState.acOn !== false;
   const lightsOn = appState.lightsOn !== false;
+  const electronicsOn = appState.electronicsOn !== false;
 
   const ownedSet = new Set(params.ownedFurniture || []);
-  let applianceUnits = HOME_FURNITURE_CATALOG.reduce((sum, item) => {
+  const applianceUnits = HOME_FURNITURE_CATALOG.reduce((sum, item) => {
     if (!ownedSet.has(item.id)) return sum;
     if (item.id === 'standing_fan' && !fansOn) return sum;
-    if (item.id === 'tv_stand_console' && !tvOn) return sum;
+    if ((item.id === 'tv_stand_console' || item.id === 'gaming_console') && !tvOn) return sum;
+    if (item.id === 'split_ac' && !acOn) return sum;
     if (item.id === 'nightstand_lamp' && !lightsOn) return sum;
+    if (
+      (item.id === 'mini_fridge_cooker' ||
+        item.id === 'chest_freezer' ||
+        item.id === 'microwave_kettle' ||
+        item.id === 'sound_system' ||
+        item.id === 'washing_machine' ||
+        item.id === 'desktop_pc_setup' ||
+        item.id === 'water_dispenser') &&
+      !electronicsOn
+    ) {
+      return sum;
+    }
     return sum + (item.wattageUnits || 0);
   }, 0);
-  if (tierIdx >= 1 && acOn) {
-    applianceUnits += tierIdx >= 2 ? 3.5 : 2.0;
-  }
 
   const evCount = (params.ownedVehicles || []).filter((id) => isElectricVehicleId(id)).length;
   const evChargingUnits = evCount * 5.0;

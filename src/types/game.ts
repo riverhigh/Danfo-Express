@@ -352,6 +352,7 @@ export interface HomeAppliancesState {
   tvOn: boolean;
   acOn: boolean;
   lightsOn: boolean;
+  electronicsOn?: boolean;
 }
 
 export interface HomePowerSummary {

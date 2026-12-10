@@ -443,7 +443,8 @@ export function findSmallStreetDistrictAt(x: number, z: number): SmallStreetDist
   for (const d of SMALL_STREET_DISTRICTS) {
     if (z < d.minZ - 10 || z > d.maxZ + 10) continue;
     const centerX = d.roadCenterX ?? 0;
-    const edgeOffset = (d.expressHalfW ?? 14.2) - 0.4;
+    const isMainland = centerX === 0;
+    const edgeOffset = isMainland ? 23.6 : (d.expressHalfW ?? 14.2) - 0.4;
     if (d.side === 'RIGHT' && x < centerX - edgeOffset && x >= centerX - d.outerAbsX - 24) {
       return d;
     }
@@ -491,7 +492,7 @@ export function getSmallStreetStatus(
     }
   }
   const centerX = d.roadCenterX ?? 0;
-  const halfW = d.expressHalfW ?? 14;
+  const halfW = centerX === 0 ? 24.0 : (d.expressHalfW ?? 14);
   const exitPointX = d.side === 'RIGHT' ? centerX - halfW : centerX + halfW;
   const distToExitM = Math.round(Math.hypot(x - exitPointX, d.exitZ - z));
   return {
@@ -515,13 +516,14 @@ export function resolveDistrict2DContainment(
   margin: number = 1.25
 ): { x: number; z: number; collided: boolean; hitAxis: 'NONE' | 'X' | 'Z' | 'CORNER'; msg: string | null } {
   const centerX = district.roadCenterX ?? 0;
+  const isMainland = centerX === 0;
   const halfW = district.expressHalfW ?? 14.2;
-  // Union includes the main expressway curb transition zone so entry/exit ramps merge seamlessly!
+  // Union includes the main expressway + Mainland service lane corridor so service-lane driving and entry/exit ramps merge seamlessly!
   const expressOverlap: StreetRect = {
     id: 'express-overlap',
-    name: 'Expressway',
-    minX: centerX - halfW,
-    maxX: centerX + halfW,
+    name: 'Expressway & Service Lane',
+    minX: isMainland ? -25.4 : centerX - halfW,
+    maxX: isMainland ? (district.minZ >= 1980 ? 14.2 : 25.4) : centerX + halfW,
     minZ: district.minZ - 30,
     maxZ: district.maxZ + 30,
     kind: 'STREET',

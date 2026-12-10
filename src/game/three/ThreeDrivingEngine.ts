@@ -2038,11 +2038,11 @@ export class ThreeDrivingEngine {
     if (this.roadManager && Math.abs(x) >= 13.0) {
       const { type, centerZ } = this.roadManager.getTileTypeAtZ(z);
       const dz = Math.abs(z - centerZ);
-      if (type === 'BUS_STOP_BAY' && ((z < 1980 && x > 0) || (z >= 1980 && x < 0)) && dz <= 25) return 0.015;
-      if (type === 'T_JUNCTION_RIGHT' && x < 0 && dz <= 12) return 0.035;
-      if (type === 'T_JUNCTION_LEFT' && x > 0 && z < 1980 && dz <= 12) return 0.035;
-      if (type === 'FOUR_WAY_INTERSECTION' && (z < 1980 || x < 0) && dz <= 13) return 0.035;
-      if (type === 'EXPRESSWAY_INTERCHANGE' && dz <= 14) return 0.035;
+      if (type === 'BUS_STOP_BAY' && (z < 1980 || x < 0) && dz <= 25) return 0.011;
+      if (type === 'T_JUNCTION_RIGHT' && x <= -23.0 && dz <= 12) return 0.012;
+      if (type === 'T_JUNCTION_LEFT' && x >= 23.0 && z < 1980 && dz <= 12) return 0.012;
+      if (type === 'FOUR_WAY_INTERSECTION' && Math.abs(x) >= 23.0 && (z < 1980 || x < 0) && dz <= 13) return 0.012;
+      if (type === 'EXPRESSWAY_INTERCHANGE' && Math.abs(x) >= 23.0 && dz <= 14) return 0.012;
       if (type === 'ROUNDABOUT' && (z < 1980 || x < 0) && dz <= 19) return 0.012;
     }
     // 5e. Purple Maryland Mall forecourt & Maryland Tunnel / Underpass (Ikorodu Road: Mall 2678..2738 BEFORE Tunnel 2765..2925)
@@ -2400,7 +2400,7 @@ export class ThreeDrivingEngine {
         const { type, centerZ } = this.roadManager.getTileTypeAtZ(z);
         const dz = Math.abs(z - centerZ);
         if (
-          (type === 'BUS_STOP_BAY' && side === (z >= 1980 ? 'R' : 'L') && dz <= 25) ||
+          (type === 'BUS_STOP_BAY' && (z >= 1980 ? side === 'R' : true) && dz <= 25) ||
           (type === 'T_JUNCTION_RIGHT' && side === 'R' && dz <= 13) ||
           (type === 'T_JUNCTION_LEFT' && side === 'L' && z < 1980 && dz <= 13) ||
           (type === 'FOUR_WAY_INTERSECTION' && dz <= 13) ||
@@ -2681,9 +2681,17 @@ export class ThreeDrivingEngine {
    * for Oshodi Bus Park, Kirikiri Jail House Compound, Gas Station Drive-In/Out Lanes, and Side Streets!
    */
   public getAllowedRoadBounds(z: number): { minX: number; maxX: number } {
-    // Mainland Expressway includes Express Lanes (±12.8) AND Outer Service Lanes (±15.4..±23.2)!
-    let minX = -23.2;
-    let maxX = z < 1980 ? 23.2 : 12.8;
+    // Mainland Expressway includes Express Lanes (±12.8) AND Outer Service Lanes (±15.4..±23.8)!
+    let minX = -23.8;
+    let maxX = z < 1980 ? 23.8 : 13.4;
+    // Widen slightly around Mainland Bus Stop Bays so pulling right alongside shelters is completely snag-free
+    for (const j of DEFAULT_JUNCTIONS) {
+      if (!j.isOffCorridor && (j.xOffsetMeters || 0) === 0 && Math.abs(z - j.distanceMarkerMeters) <= 22) {
+        const jSide = j.distanceMarkerMeters >= 1980 ? 'RIGHT' : (j.side || 'BOTH');
+        if (jSide === 'RIGHT' || jSide === 'BOTH') minX = Math.min(minX, -24.0);
+        if (j.distanceMarkerMeters < 1980 && (jSide === 'LEFT' || jSide === 'BOTH')) maxX = Math.max(maxX, 24.0);
+      }
+    }
     // Maryland Tunnel narrows cleanly to the 28m sunken carriageway walls
     if (z >= 2762 && z <= 2928) {
       minX = -12.8;
@@ -3802,7 +3810,7 @@ export class ThreeDrivingEngine {
             DEFAULT_ROADSIDE_SHOPS.some((s) => s.distanceMarkerMeters <= 5400 && Math.abs(newZ - s.distanceMarkerMeters) <= 16) ||
             EYE_FITNESS_GYMS.some((gym) => gym.roadCenterX === 0 && Math.abs(newZ - gym.z) <= 14) ||
             PLAYER_HOUSE_LOCATIONS.some((h) => h.roadCenterX === 0 && h.tierIndex === this.activeHomeTierIndex && Math.abs(newZ - h.z) <= 15) ||
-            activeJuncs.some((j) => !j.isOffCorridor && Math.abs(newZ - j.distanceMarkerMeters) <= 15) ||
+            activeJuncs.some((j) => !j.isOffCorridor && Math.abs(newZ - j.distanceMarkerMeters) <= 20) ||
             SMALL_STREET_DISTRICTS.some(
               (d) => (d.roadCenterX ?? 0) === 0 && (Math.abs(newZ - d.entryZ) <= 18 || Math.abs(newZ - d.exitZ) <= 18)
             ) ||
@@ -6650,12 +6658,13 @@ export class ThreeDrivingEngine {
       const sideSign = d.side === 'RIGHT' ? -1 : 1;
       const roadCenterX = d.roadCenterX ?? 0;
       const expressHalfW = d.expressHalfW ?? 14;
-      const distGroundMat = new THREE.MeshStandardMaterial({ color: 0x242529, roughness: 0.96 });
+      const distGroundMat = new THREE.MeshStandardMaterial({ color: 0x3a3732, roughness: 0.96 });
 
-      // 0. Full Neighborhood Ground Apron (covers expressway edge .. outerAbsX+26 so zero sky gaps appear!)
-      const padW = d.outerAbsX + 12;
+      // 0. Neighborhood Ground Apron (starts cleanly OUTSIDE Mainland service lanes at ±24.4 so zero dark patch overlaps tarmac!)
+      const distInnerEdge = roadCenterX === 0 ? 24.4 : expressHalfW;
+      const padW = d.outerAbsX + 12 - (distInnerEdge - expressHalfW);
       const padLen = d.maxZ - d.minZ + 32;
-      const padCenterX = roadCenterX + sideSign * (expressHalfW + padW / 2);
+      const padCenterX = roadCenterX + sideSign * (distInnerEdge + padW / 2);
       const padCenterZ = (d.minZ + d.maxZ) / 2;
       const padSlab = new THREE.Mesh(new THREE.PlaneGeometry(padW, padLen), distGroundMat);
       padSlab.rotation.x = -Math.PI / 2;
@@ -7067,7 +7076,7 @@ export class ThreeDrivingEngine {
   private buildBranchingShortcuts() {
     const asphaltTex = createAsphaltTexture();
     const shortcutMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.8, metalness: 0.08 });
-    const groundPadMat = new THREE.MeshStandardMaterial({ color: 0x242529, roughness: 0.96 });
+    const groundPadMat = new THREE.MeshStandardMaterial({ color: 0x3a3732, roughness: 0.96 });
     const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.9 });
     const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     const greenNeonMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
@@ -7080,23 +7089,23 @@ export class ThreeDrivingEngine {
       const midZ = (sc.startZ + sc.endZ) / 2;
       const sideSign = sc.side === 'RIGHT' ? -1 : 1;
 
-      // 0. Continuous Ground Apron Pad under entire shortcut street & pushed-back outer block row
-      const padSlab = new THREE.Mesh(new THREE.PlaneGeometry(46, lengthZ + 28), groundPadMat);
+      // 0. Outer Ground Apron Pad (starts cleanly outside service lane at |x| = 24.4)
+      const padSlab = new THREE.Mesh(new THREE.PlaneGeometry(36, lengthZ + 28), groundPadMat);
       padSlab.rotation.x = -Math.PI / 2;
-      padSlab.position.set(sideSign * 37.0, 0.008, midZ);
+      padSlab.position.set(sideSign * 42.4, 0.008, midZ);
       padSlab.receiveShadow = true;
       group.add(padSlab);
 
       // 1. Entry 90-Degree Intersection Road Box at startZ (strictly outside |x| >= 14.0)
       const entryRoad = new THREE.Mesh(new THREE.PlaneGeometry(14, 26), shortcutMat);
       entryRoad.rotation.x = -Math.PI / 2;
-      entryRoad.position.set(sideSign * 21.0, 0.025, sc.startZ);
+      entryRoad.position.set(sideSign * 21.0, 0.012, sc.startZ);
       group.add(entryRoad);
 
       // 1b. Mid-Corridor Crossroad Link at crossroadZ linking side street back to main expressway!
       const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(14, 26), shortcutMat);
       crossRoad.rotation.x = -Math.PI / 2;
-      crossRoad.position.set(sideSign * 21.0, 0.025, sc.crossroadZ);
+      crossRoad.position.set(sideSign * 21.0, 0.012, sc.crossroadZ);
       group.add(crossRoad);
 
       // 2. Main Parallel District Street Box cutting through urban buildings (z = startZ..endZ)
@@ -7233,12 +7242,6 @@ export class ThreeDrivingEngine {
         }
 
         if (Math.abs(bz - sc.crossroadZ) < 22) continue;
-        // Inner island curb separator between main expressway & SB service/market corridor
-        if (sc.id !== 'sc-oshodi') {
-          const innerB = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 16), bMat);
-          innerB.position.set(sideSign * 14.7, 0.7, bz);
-          group.add(innerB);
-        }
       }
 
       // 8. Safe Streetlights along shortcut edges (NEVER inside cross-cuts or roadway center!)
@@ -13824,8 +13827,8 @@ export class ThreeDrivingEngine {
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35 });
     const awningStripColors = [0xdc2626, 0xfacc15, 0x16a34a, 0x2563eb, 0xea580c, 0x9333ea];
 
-    // Archway Market Banners on Right & Left Curbs at Mushin Olosa entrance (z = 3760)
-    [-20.5, 20.5].forEach((bx) => {
+    // Archway Market Banner on Right Sidewalk Curb at Mushin Olosa entrance (z = 3760, pushed off service lane)
+    [-26.8].forEach((bx) => {
       [-3.5, 3.5].forEach((dz) => {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 4.6, 8), poleMat);
         post.position.set(bx, 2.3, 3760 + dz);
@@ -13845,28 +13848,16 @@ export class ThreeDrivingEngine {
 
     const mushinZs = [3722, 3736, 3748, 3772, 3784, 3796, 3868, 3880, 3892, 3902];
     mushinZs.forEach((sz, idx) => {
-      // Right (-X) sidewalk stalls: skip bus stops (3700, 3850) and roadside shop (3820)
+      // Right (-X) sidewalk stalls pushed cleanly behind outer curb (-28.2m); +X side is Lagoon at z >= 1980
       if (Math.abs(sz - 3700) > 14 && Math.abs(sz - 3850) > 14 && Math.abs(sz - 3820) > 16) {
         const tmpl = stallTemplates[idx % stallTemplates.length];
         this.createMarketStallUnit(
           mushin,
-          -20.6,
+          -28.2,
           sz,
           0,
           tmpl,
           awningStripColors[idx % awningStripColors.length]
-        );
-      }
-      // Left (+X) sidewalk stalls: skip bus stop bays (3700)
-      if (Math.abs(sz - 3700) > 14 && Math.abs(sz - 3850) > 14) {
-        const tmplL = stallTemplates[(idx + 2) % stallTemplates.length];
-        this.createMarketStallUnit(
-          mushin,
-          20.6,
-          sz,
-          Math.PI,
-          tmplL,
-          awningStripColors[(idx + 3) % awningStripColors.length]
         );
       }
     });
@@ -15893,9 +15884,9 @@ export class ThreeDrivingEngine {
   private setupBlackMarketAndSafehouseProps() {
     this.blackMarketFuelSpots = [];
     const bmSpecs = [
-      { id: 'bm-1', name: 'Oshodi Express Fuel Hawker', locationName: 'Mile 2 / Mushin Verge', z: 360, x: -16.5 },
-      { id: 'bm-2', name: 'Anthony Black-Market Kegs', locationName: 'Anthony Roadside Layby', z: 980, x: 16.5 },
-      { id: 'bm-3', name: 'Yaba Underbridge Keg Plug', locationName: 'Jibowu / Yaba Verge', z: 1550, x: -16.5 },
+      { id: 'bm-1', name: 'Oshodi Express Fuel Hawker', locationName: 'Mile 2 / Mushin Verge', z: 360, x: -24.9 },
+      { id: 'bm-2', name: 'Anthony Black-Market Kegs', locationName: 'Anthony Roadside Layby', z: 980, x: 24.9 },
+      { id: 'bm-3', name: 'Yaba Underbridge Keg Plug', locationName: 'Jibowu / Yaba Verge', z: 1550, x: -24.9 },
     ];
 
     const kegGeo = new THREE.BoxGeometry(0.38, 0.52, 0.28);
@@ -29025,7 +29016,6 @@ export class ThreeDrivingEngine {
               const hideSrvR =
                 (wz >= 1715 && wz <= 2145) ||
                 (wz >= 2675 && wz <= 2742) ||
-                (wz >= 2955 && wz <= 3465) ||
                 wz >= 5375;
               item.obj.visible = !hideSrvR;
               continue;
@@ -29158,7 +29148,7 @@ export class ThreeDrivingEngine {
             if (this.roadManager) {
               const { type, centerZ } = this.roadManager.getTileTypeAtZ(wz);
               const dz = Math.abs(wz - centerZ);
-              if (item.kind !== 'BUILDING' && type === 'BUS_STOP_BAY' && item.side === (wz >= 1980 ? 'R' : 'L') && dz <= 25) {
+              if (item.kind !== 'BUILDING' && type === 'BUS_STOP_BAY' && (wz >= 1980 ? item.side === 'R' : true) && dz <= 25) {
                 blockedByRoadTile = true;
               } else if (
                 (type === 'T_JUNCTION_RIGHT' && item.side === 'R' && dz <= 13) ||

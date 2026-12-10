@@ -256,9 +256,10 @@ export class RoadManager {
       metalness: 0.08,
     });
     this.sharedSideStreetMat = new THREE.MeshStandardMaterial({
-      color: 0x26231f,
-      roughness: 0.92,
-      metalness: 0.04,
+      map: asphaltTex,
+      color: 0xd1d5db,
+      roughness: 0.84,
+      metalness: 0.08,
     });
     this.sharedGutterWallMat = new THREE.MeshStandardMaterial({
       color: 0x57534e,
@@ -384,8 +385,8 @@ export class RoadManager {
 
     this.sharedExpresswayPlaneGeo = new THREE.PlaneGeometry(48.0, RoadManager.TILE_SIZE);
     this.sharedSideStreetPlaneGeo = new THREE.PlaneGeometry(10.5, RoadManager.TILE_SIZE);
-    this.sharedCrossApronGeo = new THREE.PlaneGeometry(19.0, 24);
-    this.sharedRampApronGeo = new THREE.PlaneGeometry(19.0, 26.0);
+    this.sharedCrossApronGeo = new THREE.PlaneGeometry(11.0, 24);
+    this.sharedRampApronGeo = new THREE.PlaneGeometry(11.0, 26.0);
     this.sharedZebraGeo = new THREE.PlaneGeometry(0.85, 3.2);
     this.sharedBayHatchGeo = new THREE.PlaneGeometry(0.35, 4.2);
     this.sharedBaySlabGeo = new THREE.PlaneGeometry(5.2, 34.0);
@@ -786,7 +787,7 @@ export class RoadManager {
         nearMainland &&
         !inRightDistrict &&
         !blockedRightCompound &&
-        ((playerX < -23.5 && !this.isSpecialCompoundZ(playerZ, 'R')) ||
+        ((playerX < -17.5 && !this.isSpecialCompoundZ(playerZ, 'R')) ||
           this.currentCorridor === 'RIGHT_MARKET_STREET' ||
           mainSpec.type === 'T_JUNCTION_RIGHT' ||
           mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
@@ -798,7 +799,7 @@ export class RoadManager {
         centerZ < 1975 &&
         !inLeftDistrict &&
         !blockedLeftCompound &&
-        ((playerX > 23.5 && !this.isSpecialCompoundZ(playerZ, 'L')) ||
+        ((playerX > 17.5 && !this.isSpecialCompoundZ(playerZ, 'L')) ||
           this.currentCorridor === 'LEFT_MARKET_STREET' ||
           mainSpec.type === 'T_JUNCTION_LEFT' ||
           mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
@@ -1141,22 +1142,22 @@ export class RoadManager {
         // Open median: double-yellow lines in road segments allow U-turns and crossing to opposite lane
       } else if (type === 'T_JUNCTION_RIGHT' || type === 'T_JUNCTION_LEFT') {
         const dirSign = type === 'T_JUNCTION_RIGHT' ? -1 : 1;
-        // Intersecting Side-Street Apron Slab bridging Service Lane out to Market Street
+        // Intersecting Side-Street Apron Slab bridging outer Service Lane edge (±23.5..±34.5) out to Market Street
         const connector = new THREE.Mesh(
-          new THREE.PlaneGeometry(19, 22),
+          new THREE.PlaneGeometry(11.0, 22),
           this.sharedSideStreetMat
         );
         connector.rotation.x = -Math.PI / 2;
-        connector.position.set(dirSign * 23.5, 0.032, 0);
+        connector.position.set(dirSign * 29.0, 0.008, 0);
         group.add(connector);
 
         // Satellite Mini-Map Layer-1 Turnoff Strip
         const mmConnector = new THREE.Mesh(
-          new THREE.PlaneGeometry(19, 6),
+          new THREE.PlaneGeometry(11.0, 6),
           this.sharedGreenMMMat
         );
         mmConnector.rotation.x = -Math.PI / 2;
-        mmConnector.position.set(dirSign * 23.5, 0.28, 0);
+        mmConnector.position.set(dirSign * 29.0, 0.28, 0);
         mmConnector.layers.set(1);
         group.add(mmConnector);
 
@@ -1214,15 +1215,15 @@ export class RoadManager {
             this.sharedSideStreetMat
           );
           crossArm.rotation.x = -Math.PI / 2;
-          crossArm.position.set(dirSign * 23.5, 0.032, 0);
+          crossArm.position.set(dirSign * 29.0, 0.008, 0);
           group.add(crossArm);
 
           const mmCross = new THREE.Mesh(
-            new THREE.PlaneGeometry(19, 6.5),
+            new THREE.PlaneGeometry(11.0, 6.5),
             this.sharedCyanMMMat
           );
           mmCross.rotation.x = -Math.PI / 2;
-          mmCross.position.set(dirSign * 23.5, 0.28, 0);
+          mmCross.position.set(dirSign * 29.0, 0.28, 0);
           mmCross.layers.set(1);
           group.add(mmCross);
 
@@ -1543,7 +1544,7 @@ export class RoadManager {
         carMesh.position.set(8.5, bridgeHeight + 1.2, 2.2);
         group.add(carMesh);
 
-        // 4. Ground-Level Curving On-Ramps and Off-Ramps (Connecting service lanes to outer roads)
+        // 4. Ground-Level Curving On-Ramps and Off-Ramps (Connecting outer service lane edge ±23.5..±34.5 to outer roads)
         [-1, 1].forEach((dirSign) => {
           if (worldZ >= 1975 && dirSign > 0) return;
           const rampApron = new THREE.Mesh(
@@ -1551,7 +1552,7 @@ export class RoadManager {
             this.sharedSideStreetMat
           );
           rampApron.rotation.x = -Math.PI / 2;
-          rampApron.position.set(dirSign * 23.5, 0.032, 0);
+          rampApron.position.set(dirSign * 29.0, 0.008, 0);
           group.add(rampApron);
 
           turnoffBoxes.push({
@@ -1637,81 +1638,90 @@ export class RoadManager {
         });
       } else if (type === 'BUS_STOP_BAY') {
         // ==========================================================
-        // DEDICATED BUS-STOP PULL-OFF BAY PREFAB (OUTSIDE SERVICE LANE)
+        // DEDICATED BUS-STOP PULL-OFF BAY PREFAB (FLUSH WITH SERVICE LANE & SHELTERS)
         // ==========================================================
         const isLagoonEast = worldZ >= 1980;
-        const baySideSign = isLagoonEast ? -1 : 1;
-        const bayCenterX = baySideSign * 19.6;
-
-        // 0. Flush outer shoulder apron sealing the 50m edge along the bay & tapers
-        const bayShoulderApron = new THREE.Mesh(
-          new THREE.PlaneGeometry(11.0, tileLen),
-          this.sharedSideStreetMat
+        const matchedBayJuncs = DEFAULT_JUNCTIONS.filter(
+          (j) => !j.isOffCorridor && (j.xOffsetMeters || 0) === 0 && Math.abs(j.distanceMarkerMeters - worldZ) <= 28
         );
-        bayShoulderApron.rotation.x = -Math.PI / 2;
-        bayShoulderApron.position.set(baySideSign * 21.0, 0.008, 0);
-        group.add(bayShoulderApron);
-
-        // 1. Indented Bus Bay Asphalt Slab
-        const baySlab = new THREE.Mesh(
-          this.sharedBaySlabGeo,
-          this.sharedAsphaltMat
-        );
-        baySlab.rotation.x = -Math.PI / 2;
-        baySlab.position.set(bayCenterX, 0.015, 0);
-        group.add(baySlab);
-
-        // 2. Deceleration Entry Taper (tapering along service lane edge)
-        const entryTaper = new THREE.Mesh(
-          this.sharedBayTaperGeo,
-          this.sharedAsphaltMat
-        );
-        entryTaper.rotation.x = -Math.PI / 2;
-        entryTaper.rotation.z = baySideSign * -0.32;
-        entryTaper.position.set(baySideSign * 17.8, 0.014, -20.0);
-        group.add(entryTaper);
-
-        // 3. Acceleration Merge Exit Taper
-        const exitTaper = new THREE.Mesh(
-          this.sharedBayTaperGeo,
-          this.sharedAsphaltMat
-        );
-        exitTaper.rotation.x = -Math.PI / 2;
-        exitTaper.rotation.z = baySideSign * 0.32;
-        exitTaper.position.set(baySideSign * 17.8, 0.014, 20.0);
-        group.add(exitTaper);
-
-        // 4. Yellow Diagonal Hazard Hatch Markings on Bay Tarmac
-        for (let hz = -12; hz <= 12; hz += 4.5) {
-          const hatch = new THREE.Mesh(
-            this.sharedBayHatchGeo,
-            this.sharedYellowBasicMat
-          );
-          hatch.rotation.x = -Math.PI / 2;
-          hatch.rotation.z = 0.65;
-          hatch.position.set(bayCenterX, 0.038, hz);
-          group.add(hatch);
+        const baySidesSet = new Set<-1 | 1>();
+        if (matchedBayJuncs.length > 0) {
+          matchedBayJuncs.forEach((j) => {
+            const jSide = isLagoonEast ? 'RIGHT' : (j.side || 'BOTH');
+            if (jSide === 'RIGHT' || jSide === 'BOTH') baySidesSet.add(-1);
+            if (!isLagoonEast && (jSide === 'LEFT' || jSide === 'BOTH')) baySidesSet.add(1);
+          });
+        } else {
+          baySidesSet.add(-1);
+          if (!isLagoonEast) baySidesSet.add(1);
         }
+        const baySides = Array.from(baySidesSet);
 
-        // 5. Mini-map layer-1 beacon (shelter itself is rendered by syncJunctionShelters to avoid duplicate overlapping bus stops)
-        const mmBay = new THREE.Mesh(
-          this.sharedBaySlabGeo,
-          this.sharedGreenMMMat
-        );
-        mmBay.rotation.x = -Math.PI / 2;
-        mmBay.position.set(bayCenterX, 0.35, 0);
-        mmBay.layers.set(1);
-        group.add(mmBay);
+        baySides.forEach((baySideSign) => {
+          const bayCenterX = baySideSign * 21.4;
 
-        // Bus Bay Streetlamps & Night Pools (on outer curb lighting service lane & bay)
-        if (!isLagoonEast) {
+          // 1. Flush Bus Bay Asphalt Slab (matches textured asphalt, zero black patch!)
+          const baySlab = new THREE.Mesh(
+            this.sharedBaySlabGeo,
+            this.sharedAsphaltMat
+          );
+          baySlab.rotation.x = -Math.PI / 2;
+          baySlab.position.set(bayCenterX, 0.009, 0);
+          group.add(baySlab);
+
+          // 2. Deceleration Entry Taper along outer service lane edge
+          const entryTaper = new THREE.Mesh(
+            this.sharedBayTaperGeo,
+            this.sharedAsphaltMat
+          );
+          entryTaper.rotation.x = -Math.PI / 2;
+          entryTaper.rotation.z = baySideSign * -0.28;
+          entryTaper.position.set(baySideSign * 20.1, 0.0085, -20.0);
+          group.add(entryTaper);
+
+          // 3. Acceleration Merge Exit Taper
+          const exitTaper = new THREE.Mesh(
+            this.sharedBayTaperGeo,
+            this.sharedAsphaltMat
+          );
+          exitTaper.rotation.x = -Math.PI / 2;
+          exitTaper.rotation.z = baySideSign * 0.28;
+          exitTaper.position.set(baySideSign * 20.1, 0.0085, 20.0);
+          group.add(exitTaper);
+
+          // 4. Yellow Diagonal Hazard Hatch Markings on Bay Tarmac
+          for (let hz = -12; hz <= 12; hz += 4.5) {
+            const hatch = new THREE.Mesh(
+              this.sharedBayHatchGeo,
+              this.sharedYellowBasicMat
+            );
+            hatch.rotation.x = -Math.PI / 2;
+            hatch.rotation.z = 0.65;
+            hatch.position.set(bayCenterX, 0.018, hz);
+            group.add(hatch);
+          }
+
+          // 5. Mini-map layer-1 beacon (shelter itself is rendered by syncJunctionShelters to avoid duplicate overlapping bus stops)
+          const mmBay = new THREE.Mesh(
+            this.sharedBaySlabGeo,
+            this.sharedGreenMMMat
+          );
+          mmBay.rotation.x = -Math.PI / 2;
+          mmBay.position.set(bayCenterX, 0.35, 0);
+          mmBay.layers.set(1);
+          group.add(mmBay);
+
+          [-11, 11].forEach((lz) => {
+            addTileLamp(baySideSign * 24.8, 0, lz, -baySideSign, bayCenterX - baySideSign * 0.8, lz, false);
+          });
+        });
+
+        // Bus Bay Service-Lane Outer Streetlights on right curb if not already lit
+        if (!isLagoonEast && !baySides.includes(-1)) {
           [-16, 0, 16].forEach((lz) => {
             addTileLamp(-24.8, 0, lz, 1, -19.5, lz, true);
           });
         }
-        [-11, 11].forEach((lz) => {
-          addTileLamp(bayCenterX + baySideSign * 5.2, 0, lz, -baySideSign, bayCenterX - baySideSign * 0.5, lz, false);
-        });
       }
     } else {
       // ==========================================================

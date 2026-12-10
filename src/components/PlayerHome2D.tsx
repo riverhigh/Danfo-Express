@@ -131,13 +131,19 @@ interface PlayerHome2DProps {
 type HomeInteractAction =
   | 'SLEEP'
   | 'EAT'
+  | 'QUICK_EAT'
   | 'TV'
   | 'EXIT_DOOR'
   | 'GENERATOR'
   | 'SOLAR'
   | 'FAN'
   | 'AC'
-  | 'LIGHTS';
+  | 'LIGHTS'
+  | 'WASH'
+  | 'GAME'
+  | 'SOUND'
+  | 'PC'
+  | 'DRINK';
 
 type DevicePromptKind = 'GENERATOR' | 'SOLAR' | 'FAN' | 'TV' | 'AC' | 'LIGHTS';
 
@@ -372,6 +378,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const hunger = gameState.needs?.hunger ?? 85;
   const fun = gameState.needs?.fun ?? 85;
   const social = gameState.needs?.social ?? 85;
+  const hygiene = gameState.needs?.hygiene ?? 85;
   const maxEnergy = 100;
   const phoneBattery = Math.max(0, Math.min(100, Math.round(phoneBatteryPercent ?? gameState.phoneBatteryPercent ?? 84)));
   const ownPowerBank = Boolean(hasPowerBank ?? gameState.hasPowerBank);
@@ -425,11 +432,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       tvOn: true,
       acOn: true,
       lightsOn: true,
+      electronicsOn: true,
     };
   const fansOn = resolvedAppliances.fansOn !== false;
   const tvOn = resolvedAppliances.tvOn !== false;
   const acOn = resolvedAppliances.acOn !== false;
   const lightsOn = resolvedAppliances.lightsOn !== false;
+  const electronicsOn = resolvedAppliances.electronicsOn !== false;
 
   const powerSummary = React.useMemo<HomePowerSummary>(
     () =>
@@ -497,7 +506,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       bulbMat: THREE.MeshStandardMaterial;
       baseEmissive: number;
     }>;
-    poweredScreens: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number; kind?: 'TV' | 'LAMP' }>;
+    poweredScreens: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number; kind?: 'TV' | 'LAMP' | 'ELECTRONICS' }>;
     acLedMats: THREE.MeshStandardMaterial[];
   } | null>(null);
   const isPowerOnlineRef = useRef<boolean>(isPowerOnline);
@@ -506,6 +515,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const tvOnRef = useRef<boolean>(tvOn);
   const acOnRef = useRef<boolean>(acOn);
   const lightsOnRef = useRef<boolean>(lightsOn);
+  const electronicsOnRef = useRef<boolean>(electronicsOn);
+  const hasSplitAcRef = useRef<boolean>(furnitureIds.includes('split_ac'));
   const acSupportedRef = useRef<boolean>(acSupportedBySource);
   const solarInverterOnRef = useRef<boolean>(resolvedInverterOn);
   isPowerOnlineRef.current = isPowerOnline;
@@ -514,6 +525,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   tvOnRef.current = tvOn;
   acOnRef.current = acOn;
   lightsOnRef.current = lightsOn;
+  electronicsOnRef.current = electronicsOn;
+  hasSplitAcRef.current = furnitureIds.includes('split_ac');
   acSupportedRef.current = acSupportedBySource;
   solarInverterOnRef.current = resolvedInverterOn;
 
@@ -590,6 +603,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   isHomeGenRunningRef.current = hasHomeGen && homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10;
 
   const furnitureGroupsRef = useRef<Record<string, THREE.Object3D>>({});
+  const extraAcUnitsRef = useRef<THREE.Object3D[]>([]);
   const fanRotorsRef = useRef<Array<{ obj: THREE.Object3D; axis: 'y' | 'z'; speed: number }>>([]);
   const unlockedTierRef = useRef<number>(unlockedTierIndex);
   const showAllRoomsRef = useRef<boolean>(showAllRoomsUnveiled);
@@ -726,6 +740,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     if (groups.bed_frame_wooden) {
       groups.bed_frame_wooden.visible = hasWoodenBed;
     }
+    const hasOwnedSplitAc = ownedSet.has('split_ac');
+    extraAcUnitsRef.current.forEach((acUnit) => {
+      acUnit.visible = hasOwnedSplitAc;
+    });
     HOME_FURNITURE_CATALOG.forEach((item) => {
       if (item.id === 'mattress_foam' || item.id === 'bed_frame_wooden') return;
       if (groups[item.id]) {
@@ -742,7 +760,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       roomLightsOn: boolean,
       screenTvOn: boolean,
       splitAcOn: boolean,
-      acCanRun: boolean
+      acCanRun: boolean,
+      hasAcOwned: boolean,
+      homeElectronicsOn: boolean
     ) => {
       const rig = lightingRigRef.current;
       if (!rig) return;
@@ -771,21 +791,43 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         const isOn =
           s.kind === 'TV'
             ? powerOn && screenTvOn
-            : effectiveLights;
+            : s.kind === 'ELECTRONICS'
+              ? powerOn && homeElectronicsOn
+              : effectiveLights;
         s.mat.emissiveIntensity = isOn ? s.baseEmissive : 0.02;
       });
       rig.acLedMats.forEach((ledMat) => {
-        const running = powerOn && splitAcOn && acCanRun;
-        ledMat.emissive.set(running ? '#38bdf8' : powerOn && splitAcOn ? '#f59e0b' : '#475569');
-        ledMat.emissiveIntensity = running ? 2.2 : powerOn && splitAcOn ? 0.9 : 0.08;
+        const running = hasAcOwned && powerOn && splitAcOn && acCanRun;
+        ledMat.emissive.set(running ? '#38bdf8' : hasAcOwned && powerOn && splitAcOn ? '#f59e0b' : '#475569');
+        ledMat.emissiveIntensity = running ? 2.2 : hasAcOwned && powerOn && splitAcOn ? 0.9 : 0.08;
       });
     },
     []
   );
 
   useEffect(() => {
-    applyLightingPowerState(isPowerOnline, isSolarPowered, lightsOn, tvOn, acOn, acSupportedBySource);
-  }, [isPowerOnline, isSolarPowered, lightsOn, tvOn, acOn, acSupportedBySource, applyLightingPowerState]);
+    const ownedAc = furnitureIds.includes('split_ac');
+    applyLightingPowerState(
+      isPowerOnline,
+      isSolarPowered,
+      lightsOn,
+      tvOn,
+      acOn,
+      acSupportedBySource,
+      ownedAc,
+      electronicsOn
+    );
+  }, [
+    isPowerOnline,
+    isSolarPowered,
+    lightsOn,
+    tvOn,
+    acOn,
+    acSupportedBySource,
+    furnitureIds,
+    electronicsOn,
+    applyLightingPowerState,
+  ]);
 
   // Sync stylized 3D player avatar inside the house when outfit or gender changes
   useEffect(() => {
@@ -1432,7 +1474,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       bulbMat: THREE.MeshStandardMaterial;
       baseEmissive: number;
     }> = [];
-    const poweredScreens: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number; kind?: 'TV' | 'LAMP' }> = [];
+    const poweredScreens: Array<{
+      mat: THREE.MeshStandardMaterial;
+      baseEmissive: number;
+      kind?: 'TV' | 'LAMP' | 'ELECTRONICS';
+    }> = [];
     const acLedMats: THREE.MeshStandardMaterial[] = [];
 
     const addWallGlobeLight = (
@@ -1525,6 +1571,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       acGroup.add(body, vent, led, acHit);
       tagInteractive(acGroup, 'AC');
       roomGroups[roomId].add(acGroup);
+      return acGroup;
     };
 
     addWallGlobeLight(4.5, -9.3, 0, 1, 'main_living_recreation_room', '#fff0d4', 11.5, 16);
@@ -1540,11 +1587,6 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     addWallLightSwitch(-4.2, 3.05, -Math.PI / 2, 'bedroom_minor');
     addWallLightSwitch(-1.82, -1.9, Math.PI / 2, 'main_living_recreation_room');
     addWallLightSwitch(-0.3, 1.68, 0, 'bedroom_major_studio');
-
-    // Physical Split AC units mounted on room walls
-    addWallSplitAc(-7.5, 2.38, 9.22, Math.PI, 'bedroom_minor');
-    addWallSplitAc(4.2, 2.42, -9.2, 0, 'main_living_recreation_room');
-    addWallSplitAc(1.3, 2.42, 9.2, Math.PI, 'bedroom_major_studio');
 
     // 9. ROOM 1: ENTRANCE AREA (Simplified welcome mat + clean wall hooks)
     {
@@ -2014,9 +2056,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       roomGroups.bedroom_minor.add(nsGroup);
       fMap.nightstand_lamp = nsGroup;
 
-      // (E) OX STANDING PEDESTAL FAN (Purchasable ₦8,000) + CEILING FAN ROTORS
+      // (E) OX STANDING PEDESTAL FAN (Purchasable ₦80,000) + CEILING FAN ROTORS
       const fanGroup = new THREE.Group();
-      fanGroup.position.set(-10.1, 0.04, 3.7);
+      fanGroup.position.set(-9.55, 0.04, 3.35);
       const fanBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.08, 12), flatMat('#0f172a'));
       fanBase.position.y = 0.04;
       const fanPole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.35, 8), flatMat('#94a3b8'));
@@ -2139,6 +2181,241 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       roomGroups.bedroom_minor.add(roomTvGroup);
       fMap.tv_stand_console = roomTvGroup;
 
+      // (J) INVERTER SPLIT AC UNITS (Hidden until player buys 'split_ac'!)
+      const hasSplitAcInit = ownedInit.has('split_ac');
+      const acMinor = addWallSplitAc(-7.5, 2.38, 9.22, Math.PI, 'bedroom_minor');
+      const acLiving = addWallSplitAc(4.2, 2.42, -9.2, 0, 'main_living_recreation_room');
+      const acMajor = addWallSplitAc(1.3, 2.42, 9.2, Math.PI, 'bedroom_major_studio');
+      acMinor.visible = hasSplitAcInit;
+      acLiving.visible = hasSplitAcInit;
+      acMajor.visible = hasSplitAcInit;
+      fMap.split_ac = acMinor;
+      extraAcUnitsRef.current = [acLiving, acMajor];
+
+      // (K) THERMOCOOL DEEP FREEZER (Purchasable ₦160,000)
+      const freezerGroup = new THREE.Group();
+      freezerGroup.position.set(-10.48, 0.04, 6.35);
+      const freezerBody = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.78, 1.05), flatMat('#f8fafc', 0.35, 0.1));
+      freezerBody.position.y = 0.39;
+      freezerBody.castShadow = true;
+      const freezerLid = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.07, 1.07), flatMat('#e2e8f0', 0.3, 0.15));
+      freezerLid.position.y = 0.81;
+      const freezerHandle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.34), flatMat('#475569'));
+      freezerHandle.position.set(0.28, 0.76, 0);
+      const freezerLedMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#10b981',
+        emissiveIntensity: 1.8,
+      });
+      poweredScreens.push({ mat: freezerLedMat, baseEmissive: 1.8, kind: 'ELECTRONICS' });
+      const freezerLed = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.1), freezerLedMat);
+      freezerLed.position.set(0.29, 0.18, 0.36);
+      freezerGroup.add(freezerBody, freezerLid, freezerHandle, freezerLed);
+      freezerGroup.visible = ownedInit.has('chest_freezer');
+      tagInteractive(freezerGroup, 'EAT');
+      roomGroups.bedroom_minor.add(freezerGroup);
+      fMap.chest_freezer = freezerGroup;
+
+      // (L) AUTOMATIC WASHING MACHINE (Purchasable ₦145,000)
+      const washerGroup = new THREE.Group();
+      washerGroup.position.set(-10.48, 0.04, 7.55);
+      const washerBody = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.85, 0.6), flatMat('#f8fafc', 0.3, 0.15));
+      washerBody.position.y = 0.425;
+      washerBody.castShadow = true;
+      const washerDoor = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.06, 16), flatMat('#38bdf8', 0.15, 0.6));
+      washerDoor.rotation.z = Math.PI / 2;
+      washerDoor.position.set(0.3, 0.42, 0);
+      const washerLedMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#22d3ee',
+        emissiveIntensity: 1.6,
+      });
+      poweredScreens.push({ mat: washerLedMat, baseEmissive: 1.6, kind: 'ELECTRONICS' });
+      const washerPanel = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 0.44), washerLedMat);
+      washerPanel.position.set(0.3, 0.76, 0);
+      washerGroup.add(washerBody, washerDoor, washerPanel);
+      washerGroup.visible = ownedInit.has('washing_machine');
+      tagInteractive(washerGroup, 'WASH');
+      roomGroups.bedroom_minor.add(washerGroup);
+      fMap.washing_machine = washerGroup;
+
+      // (M) WORKSTATION PC & DUAL MONITOR (Purchasable ₦195,000)
+      const pcGroup = new THREE.Group();
+      pcGroup.position.set(-8.25, 0.04, 2.95);
+      const pcDeskTop = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.07, 0.66), flatMat('#334155', 0.5, 0.2));
+      pcDeskTop.position.y = 0.74;
+      pcDeskTop.castShadow = true;
+      const pcLegL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.72, 0.6), flatMat('#0f172a'));
+      pcLegL.position.set(-0.6, 0.36, 0);
+      const pcLegR = pcLegL.clone();
+      pcLegR.position.set(0.6, 0.36, 0);
+      const pcScreenMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.9,
+      });
+      poweredScreens.push({ mat: pcScreenMat, baseEmissive: 0.9, kind: 'ELECTRONICS' });
+      const monL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.34, 0.04), pcScreenMat);
+      monL.position.set(-0.24, 1.0, -0.14);
+      monL.rotation.y = 0.15;
+      const monR = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.34, 0.04), pcScreenMat);
+      monR.position.set(0.24, 1.0, -0.14);
+      monR.rotation.y = -0.15;
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.42, 0.38), flatMat('#09090b', 0.3, 0.5));
+      tower.position.set(0.48, 0.98, 0.08);
+      const pcChairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.46), flatMat('#1e293b'));
+      pcChairSeat.position.set(-0.1, 0.44, 0.6);
+      const pcChairBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.5, 0.08), flatMat('#0284c7'));
+      pcChairBack.position.set(-0.1, 0.72, 0.8);
+      pcGroup.add(pcDeskTop, pcLegL, pcLegR, monL, monR, tower, pcChairSeat, pcChairBack);
+      pcGroup.visible = ownedInit.has('desktop_pc_setup');
+      tagInteractive(pcGroup, 'PC');
+      roomGroups.bedroom_minor.add(pcGroup);
+      fMap.desktop_pc_setup = pcGroup;
+
+      // (N) HOT & COLD WATER DISPENSER (Purchasable ₦68,000)
+      const dispGroup = new THREE.Group();
+      dispGroup.position.set(-7.15, 0.04, 2.85);
+      const dispTower = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.96, 0.36), flatMat('#f8fafc', 0.3, 0.1));
+      dispTower.position.y = 0.48;
+      dispTower.castShadow = true;
+      const dispBottle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 0.42, 12), flatMat('#0ea5e9', 0.15, 0.1));
+      dispBottle.position.y = 1.17;
+      const dispTapMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#38bdf8',
+        emissiveIntensity: 1.4,
+      });
+      poweredScreens.push({ mat: dispTapMat, baseEmissive: 1.4, kind: 'ELECTRONICS' });
+      const dispPanel = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.04), dispTapMat);
+      dispPanel.position.set(0, 0.72, 0.19);
+      dispGroup.add(dispTower, dispBottle, dispPanel);
+      dispGroup.visible = ownedInit.has('water_dispenser');
+      tagInteractive(dispGroup, 'DRINK');
+      roomGroups.bedroom_minor.add(dispGroup);
+      fMap.water_dispenser = dispGroup;
+
+      // (O) FULL-LENGTH MIRROR & SHOE RACK (Purchasable ₦38,000)
+      const mirrorGroup = new THREE.Group();
+      mirrorGroup.position.set(-6.28, 0.04, 2.78);
+      const shoeBase = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.24, 0.32), flatMat('#78350f'));
+      shoeBase.position.y = 0.12;
+      const mirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.55, 0.06), flatMat('#92400e'));
+      mirrorFrame.position.set(0, 1.05, -0.08);
+      const mirrorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.42, 0.07), flatMat('#cbd5e1', 0.08, 0.92));
+      mirrorGlass.position.set(0, 1.05, -0.06);
+      mirrorGroup.add(shoeBase, mirrorFrame, mirrorGlass);
+      mirrorGroup.visible = ownedInit.has('wall_mirror_dresser');
+      roomGroups.bedroom_minor.add(mirrorGroup);
+      fMap.wall_mirror_dresser = mirrorGroup;
+
+      // (P) COMPACT BISTRO TABLE & CHAIRS (Purchasable ₦72,000)
+      const bistroGroup = new THREE.Group();
+      bistroGroup.position.set(-7.95, 0.04, 4.68);
+      const bTop = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.06, 16), flatMat('#d97706', 0.6));
+      bTop.position.y = 0.74;
+      bTop.castShadow = true;
+      const bPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.18, 0.72, 10), flatMat('#1e293b'));
+      bPole.position.y = 0.36;
+      [-0.72, 0.72].forEach((sx) => {
+        const stoolSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 12), flatMat('#475569'));
+        stoolSeat.position.set(sx, 0.46, 0);
+        const stoolLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.1, 0.44, 8), flatMat('#0f172a'));
+        stoolLeg.position.set(sx, 0.22, 0);
+        bistroGroup.add(stoolSeat, stoolLeg);
+      });
+      bistroGroup.add(bTop, bPole);
+      bistroGroup.visible = ownedInit.has('dining_table_set');
+      roomGroups.bedroom_minor.add(bistroGroup);
+      fMap.dining_table_set = bistroGroup;
+
+      // (Q) PLUSH 2-SEATER VELVET SOFA (Purchasable ₦85,000)
+      const velvetGroup = new THREE.Group();
+      velvetGroup.position.set(-6.15, 0.04, 5.95);
+      const vBase = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.34, 1.5), flatMat('#065f46', 0.85));
+      vBase.position.y = 0.22;
+      vBase.castShadow = true;
+      const vBack = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.68, 1.5), flatMat('#047857', 0.85));
+      vBack.position.set(-0.29, 0.52, 0);
+      const vArmL = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.52, 0.16), flatMat('#047857'));
+      vArmL.position.set(0, 0.36, -0.68);
+      const vArmR = vArmL.clone();
+      vArmR.position.set(0, 0.36, 0.68);
+      velvetGroup.add(vBase, vBack, vArmL, vArmR);
+      velvetGroup.visible = ownedInit.has('velvet_sofa');
+      roomGroups.bedroom_minor.add(velvetGroup);
+      fMap.velvet_sofa = velvetGroup;
+
+      // (R) HOME THEATER & SUBWOOFER (Purchasable ₦95,000)
+      const soundGroup = new THREE.Group();
+      soundGroup.position.set(-4.52, 0.04, 5.9);
+      const soundGlowMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#06b6d4',
+        emissiveIntensity: 1.5,
+      });
+      poweredScreens.push({ mat: soundGlowMat, baseEmissive: 1.5, kind: 'ELECTRONICS' });
+      [-0.95, 0.95].forEach((sz) => {
+        const spk = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.08, 0.28), flatMat('#09090b', 0.4, 0.3));
+        spk.position.set(0, 0.54, sz);
+        spk.castShadow = true;
+        const woof = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 12), soundGlowMat);
+        woof.rotation.z = Math.PI / 2;
+        woof.position.set(-0.14, 0.62, sz);
+        soundGroup.add(spk, woof);
+      });
+      soundGroup.visible = ownedInit.has('sound_system');
+      tagInteractive(soundGroup, 'SOUND');
+      roomGroups.bedroom_minor.add(soundGroup);
+      fMap.sound_system = soundGroup;
+
+      // (S) NEXT-GEN GAMING CONSOLE (Purchasable ₦240,000)
+      const gameGroup = new THREE.Group();
+      gameGroup.position.set(-5.18, 0.04, 6.78);
+      const gTable = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.56), flatMat('#1e293b'));
+      gTable.position.y = 0.18;
+      const gTower = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.24), flatMat('#f8fafc', 0.25, 0.15));
+      gTower.position.set(0, 0.53, -0.06);
+      const gStripMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#3b82f6',
+        emissiveIntensity: 1.8,
+      });
+      poweredScreens.push({ mat: gStripMat, baseEmissive: 1.8, kind: 'TV' });
+      const gStrip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.3, 0.04), gStripMat);
+      gStrip.position.set(0, 0.53, -0.06);
+      const pad1 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.1), flatMat('#09090b'));
+      pad1.position.set(0, 0.38, 0.16);
+      gameGroup.add(gTable, gTower, gStrip, pad1);
+      gameGroup.visible = ownedInit.has('gaming_console');
+      tagInteractive(gameGroup, 'GAME');
+      roomGroups.bedroom_minor.add(gameGroup);
+      fMap.gaming_console = gameGroup;
+
+      // (T) MICROWAVE & ELECTRIC KETTLE (Purchasable ₦58,000)
+      const mwStandGroup = new THREE.Group();
+      mwStandGroup.position.set(-4.48, 0.04, 7.55);
+      const mwTable = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.68, 0.85), flatMat('#475569'));
+      mwTable.position.y = 0.34;
+      mwTable.castShadow = true;
+      const mwBox = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.46), flatMat('#e2e8f0', 0.3, 0.3));
+      mwBox.position.set(0, 0.82, -0.14);
+      const mwDoorGlow = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.7,
+      });
+      poweredScreens.push({ mat: mwDoorGlow, baseEmissive: 0.7, kind: 'ELECTRONICS' });
+      const mwScreen = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.18, 0.26), mwDoorGlow);
+      mwScreen.position.set(-0.21, 0.82, -0.14);
+      const kettle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.24, 10), flatMat('#cbd5e1', 0.25, 0.75));
+      kettle.position.set(0, 0.8, 0.24);
+      mwStandGroup.add(mwTable, mwBox, mwScreen, kettle);
+      mwStandGroup.visible = ownedInit.has('microwave_kettle');
+      tagInteractive(mwStandGroup, 'QUICK_EAT');
+      roomGroups.bedroom_minor.add(mwStandGroup);
+      fMap.microwave_kettle = mwStandGroup;
+
       furnitureGroupsRef.current = fMap;
     }
 
@@ -2157,7 +2434,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       lightsOnRef.current,
       tvOnRef.current,
       acOnRef.current,
-      acSupportedRef.current
+      acSupportedRef.current,
+      hasSplitAcRef.current,
+      electronicsOnRef.current
     );
 
     // 14. ROOM 6: BATHROOM MAJOR (White bathtub + standing toilet & sink unit)
@@ -2473,8 +2752,27 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const hasMiniCooker = furnitureIds.includes('mini_fridge_cooker');
   const hasRoomTv = furnitureIds.includes('tv_stand_console');
   const hasStandingFan = furnitureIds.includes('standing_fan');
-  const canCookHere = unlockedTierIndex >= 2 || hasMiniCooker;
+  const hasSplitAc = furnitureIds.includes('split_ac');
+  const hasChestFreezer = furnitureIds.includes('chest_freezer');
+  const hasMicrowave = furnitureIds.includes('microwave_kettle');
+  const hasSoundSystem = furnitureIds.includes('sound_system');
+  const hasGamingConsole = furnitureIds.includes('gaming_console');
+  const hasWashingMachine = furnitureIds.includes('washing_machine');
+  const hasDesktopPc = furnitureIds.includes('desktop_pc_setup');
+  const hasWaterDispenser = furnitureIds.includes('water_dispenser');
+  const hasDiningTable = furnitureIds.includes('dining_table_set');
+  const hasAnyElectronics =
+    hasMiniCooker ||
+    hasChestFreezer ||
+    hasMicrowave ||
+    hasSoundSystem ||
+    hasWashingMachine ||
+    hasDesktopPc ||
+    hasWaterDispenser;
+  const canCookHere = unlockedTierIndex >= 2 || hasMiniCooker || hasMicrowave;
   const canWatchTv = unlockedTierIndex >= 2 || hasRoomTv;
+  const baseMealCost = unlockedTierIndex >= 2 ? 1200 : 800;
+  const effectiveMealCost = hasChestFreezer ? Math.max(400, baseMealCost - 300) : baseMealCost;
 
   const visibleRooms = showAllRoomsUnveiled
     ? APARTMENT_ROOMS
@@ -2519,18 +2817,145 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     if (!canCookHere) {
       setDrawerTab('FURNITURE');
       setShowSleepPicker(false);
-      setStatusToast('Buy the Camp Gas Cooker in Furniture to cook at home');
+      setStatusToast('Buy the Camp Gas Cooker or Microwave in Furniture to prepare meals at home');
       return;
     }
-    const cost = unlockedTierIndex >= 2 ? 1200 : 800;
+    const cost = effectiveMealCost;
     if (walletNaira < cost) {
-      setStatusToast(`Need ₦${cost.toLocaleString()} cash to cook a hot meal`);
+      setStatusToast(`Need ₦${cost.toLocaleString()} cash to prepare a hot meal`);
       return;
     }
     jumpToRoom(unlockedTierIndex >= 2 ? 'kitchen_dining_area' : 'bedroom_minor');
-    onUpdateWalletAndCred(-cost, 0, Math.min(100, energy + 35));
+    const bonusEnergy = hasDiningTable ? 42 : 35;
+    const bonusHunger = hasDiningTable ? 35 : 28;
+    onUpdateWalletAndCred(-cost, 0, Math.min(100, energy + bonusEnergy));
+    onUpdateNeeds?.({ hunger: Math.min(100, hunger + bonusHunger) });
     onAdvanceTime?.(30, false, false);
-    setStatusToast(`Ate hot Jollof (+35 Energy, -₦${cost})`);
+    soundEngine.playCoin();
+    setStatusToast(
+      `Ate hot Jollof (+${bonusEnergy} Energy, +${bonusHunger} Hunger, -₦${cost.toLocaleString()})`
+    );
+  };
+
+  const triggerQuickHeatAction = () => {
+    if (!hasMicrowave) return;
+    if (!isPowerOnline || !electronicsOn) {
+      setDrawerTab('POWER');
+      setStatusToast(
+        !isPowerOnline
+          ? '🌑 No Power! Restore NEPA, Gen, or Solar to run the Microwave & Kettle.'
+          : '⚡ Home Electronics switch is OFF in Power drawer!'
+      );
+      return;
+    }
+    jumpToRoom('bedroom_minor');
+    const cost = hasChestFreezer ? 250 : 400;
+    if (walletNaira < cost) {
+      setStatusToast(`Need ₦${cost} cash for quick coffee & snacks`);
+      return;
+    }
+    const eGain = hasDiningTable ? 24 : 20;
+    const hGain = hasDiningTable ? 22 : 18;
+    onUpdateWalletAndCred(-cost, 0, Math.min(100, energy + eGain));
+    onUpdateNeeds?.({ hunger: Math.min(100, hunger + hGain) });
+    onAdvanceTime?.(12, false, false);
+    soundEngine.playCoin();
+    setStatusToast(`☕ Hot coffee & snacks (+${eGain} Energy, +${hGain} Hunger, -₦${cost})`);
+  };
+
+  const triggerDispenserAction = () => {
+    if (!hasWaterDispenser) return;
+    if (!isPowerOnline || !electronicsOn) {
+      setDrawerTab('POWER');
+      setStatusToast(
+        !isPowerOnline
+          ? '🌑 No Power! Dispenser chiller needs electricity.'
+          : '⚡ Home Electronics switch is OFF in Power drawer!'
+      );
+      return;
+    }
+    jumpToRoom('bedroom_minor');
+    onUpdateWalletAndCred(0, 0, Math.min(100, energy + 15));
+    onUpdateNeeds?.({ hunger: Math.min(100, hunger + 12) });
+    onAdvanceTime?.(5, false, false);
+    soundEngine.playCoin();
+    setStatusToast('🧊 Chilled water from dispenser (+15 Energy · +12 Hunger)');
+  };
+
+  const triggerWashingMachineAction = () => {
+    if (!hasWashingMachine) return;
+    if (!isPowerOnline || !electronicsOn) {
+      setDrawerTab('POWER');
+      setStatusToast(
+        !isPowerOnline
+          ? '🌑 No Power! Turn on Gen, Solar, or NEPA to run Washing Machine.'
+          : '⚡ Home Electronics switch is OFF in Power drawer!'
+      );
+      return;
+    }
+    jumpToRoom('bedroom_minor');
+    onUpdateNeeds?.({ hygiene: Math.min(100, hygiene + 35) });
+    onAdvanceTime?.(30, false, false);
+    soundEngine.playCoin();
+    setStatusToast('🫧 Spin-washed your outfits crisp clean (+35 Hygiene)');
+  };
+
+  const triggerGamingConsoleAction = () => {
+    if (!hasGamingConsole) return;
+    if (!isPowerOnline || !tvOn) {
+      setDrawerTab('POWER');
+      setStatusToast(
+        !isPowerOnline
+          ? '🌑 No Power! Restore electricity to run your Gaming Console.'
+          : '📺 Switch TV & Console ON in Power drawer first!'
+      );
+      return;
+    }
+    jumpToRoom('bedroom_minor');
+    onUpdateNeeds?.({
+      fun: Math.min(100, fun + 45),
+      social: Math.min(100, social + 10),
+    });
+    onAdvanceTime?.(40, false, false);
+    soundEngine.playCoin();
+    setStatusToast('🎮 Played FIFA & Lagos Street Nights (+45 Fun · +10 Social)');
+  };
+
+  const triggerSoundSystemAction = () => {
+    if (!hasSoundSystem) return;
+    if (!isPowerOnline || !electronicsOn) {
+      setDrawerTab('POWER');
+      setStatusToast(
+        !isPowerOnline
+          ? '🌑 No Power! Restore electricity to blast your Home Theater.'
+          : '⚡ Home Electronics switch is OFF in Power drawer!'
+      );
+      return;
+    }
+    jumpToRoom('bedroom_minor');
+    onUpdateNeeds?.({ fun: Math.min(100, fun + 35) });
+    onAdvanceTime?.(25, false, false);
+    soundEngine.playCoin();
+    setStatusToast('🔊 Blasted Afrobeat surround sound (+35 Fun)');
+  };
+
+  const triggerDesktopPcAction = () => {
+    if (!hasDesktopPc) return;
+    if (!isPowerOnline || !electronicsOn) {
+      setDrawerTab('POWER');
+      setStatusToast(
+        !isPowerOnline
+          ? '🌑 No Power! Restore electricity to boot your Workstation PC.'
+          : '⚡ Home Electronics switch is OFF in Power drawer!'
+      );
+      return;
+    }
+    jumpToRoom('bedroom_minor');
+    onUpdateWalletAndCred(0, 2);
+    onUpdateNeeds?.({ fun: Math.min(100, fun + 22) });
+    onAdvanceTime?.(35, false, false);
+    soundEngine.playCoin();
+    setStatusToast('🖥️ Streamed & worked on Dual-Monitor Workstation (+22 Fun · +2 Cred)');
   };
 
   const triggerTvAction = () => {
@@ -2588,6 +3013,24 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     } else if (action === 'EAT') {
       setActiveDevicePrompt(null);
       triggerEatAction();
+    } else if (action === 'QUICK_EAT') {
+      setActiveDevicePrompt(null);
+      triggerQuickHeatAction();
+    } else if (action === 'DRINK') {
+      setActiveDevicePrompt(null);
+      triggerDispenserAction();
+    } else if (action === 'WASH') {
+      setActiveDevicePrompt(null);
+      triggerWashingMachineAction();
+    } else if (action === 'GAME') {
+      setActiveDevicePrompt(null);
+      triggerGamingConsoleAction();
+    } else if (action === 'SOUND') {
+      setActiveDevicePrompt(null);
+      triggerSoundSystemAction();
+    } else if (action === 'PC') {
+      setActiveDevicePrompt(null);
+      triggerDesktopPcAction();
     } else if (action === 'EXIT_DOOR') {
       soundEngine.playDoorOpenClose();
       if (onExitDoor) onExitDoor();
@@ -2607,7 +3050,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       if (action === 'SOLAR') {
         playerTargetRef.current = { x: -9.5, z: 4.3 };
       } else if (action === 'FAN') {
-        playerTargetRef.current = unlockedTierIndex >= 2 ? { x: 4.2, z: -3.0 } : { x: -9.3, z: 4.1 };
+        playerTargetRef.current = unlockedTierIndex >= 2 ? { x: 4.2, z: -3.0 } : { x: -9.0, z: 3.6 };
       } else if (action === 'TV') {
         playerTargetRef.current = unlockedTierIndex >= 2 ? { x: 8.8, z: -3.6 } : { x: -5.5, z: 5.9 };
       } else if (action === 'AC') {
@@ -2635,8 +3078,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       return;
     }
     const nextOwned = [...furnitureIds, item.id];
+    const credBonus = item.id === 'velvet_sofa' || item.id === 'wall_mirror_dresser' ? 2 : 0;
     setFurnitureIds(nextOwned);
-    onUpdateWalletAndCred(-item.priceNaira, 0);
+    onUpdateWalletAndCred(-item.priceNaira, credBonus);
     onUpdateHomeState?.({ ownedFurniture: nextOwned });
     soundEngine.playUpgradeChime();
     const wattHint = item.wattageUnits ? ` (+${item.wattageUnits} units/day power)` : '';
@@ -3026,9 +3470,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
           </div>
           <p className="text-[11px] text-sky-200/75 mb-2.5">
-            Upgrade your mat to a bed, unlock cooking with a stove, or add a TV — updates live in 3D.
+            Buy beds, cozy furniture, and powered home electronics — updates live in 3D &amp; affects your daily power meter.
           </p>
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+          <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
             {HOME_FURNITURE_CATALOG.map((item) => {
               const isOwned = furnitureIds.includes(item.id);
               return (
@@ -3047,7 +3491,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                         <span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-[9px] font-mono text-amber-300">
                           ⚡ {item.wattageUnits}u/d
                         </span>
-                      ) : null}
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded bg-sky-400/15 border border-sky-400/25 text-[9px] font-mono text-sky-300">
+                          🪑 Furniture
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-sky-200/75 leading-tight mt-0.5">{item.perk}</div>
                   </div>
@@ -3271,6 +3719,81 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               </span>
             </div>
           </div>
+
+          {/* Appliance Breakers (Save Electricity Units) */}
+          {onToggleHomeAppliance && (
+            <div className="p-3 rounded-xl bg-[#111836] border border-white/10 space-y-2">
+              <div className="text-[11px] font-black text-sky-200 flex items-center justify-between">
+                <span>⚡ APPLIANCE BREAKERS</span>
+                <span className="text-[9.5px] font-mono text-sky-300/75">Save kWh units</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onToggleHomeAppliance('lightsOn')}
+                  className={`px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold border cursor-pointer ${
+                    lightsOn
+                      ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
+                      : 'bg-stone-900 border-white/10 text-stone-400'
+                  }`}
+                >
+                  💡 Lights: {lightsOn ? 'ON' : 'OFF'}
+                </button>
+                {(hasStandingFan || unlockedTierIndex >= 2) && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleHomeAppliance('fansOn')}
+                    className={`px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold border cursor-pointer ${
+                      fansOn
+                        ? 'bg-sky-400/20 border-sky-400/50 text-sky-200'
+                        : 'bg-stone-900 border-white/10 text-stone-400'
+                    }`}
+                  >
+                    🌀 Fans: {fansOn ? 'ON' : 'OFF'}
+                  </button>
+                )}
+                {(hasRoomTv || hasGamingConsole || unlockedTierIndex >= 2) && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleHomeAppliance('tvOn')}
+                    className={`px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold border cursor-pointer ${
+                      tvOn
+                        ? 'bg-indigo-400/20 border-indigo-400/50 text-indigo-200'
+                        : 'bg-stone-900 border-white/10 text-stone-400'
+                    }`}
+                  >
+                    📺 TV &amp; Console: {tvOn ? 'ON' : 'OFF'}
+                  </button>
+                )}
+                {hasSplitAc && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleHomeAppliance('acOn')}
+                    className={`px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold border cursor-pointer ${
+                      acOn
+                        ? 'bg-cyan-400/20 border-cyan-400/50 text-cyan-200'
+                        : 'bg-stone-900 border-white/10 text-stone-400'
+                    }`}
+                  >
+                    ❄️ Split AC: {acOn ? 'ON' : 'OFF'}
+                  </button>
+                )}
+                {hasAnyElectronics && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleHomeAppliance('electronicsOn')}
+                    className={`px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold border cursor-pointer ${
+                      electronicsOn
+                        ? 'bg-emerald-400/20 border-emerald-400/50 text-emerald-200'
+                        : 'bg-stone-900 border-white/10 text-stone-400'
+                    }`}
+                  >
+                    🔌 Electronics: {electronicsOn ? 'ON' : 'OFF'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Home Generator Purchase, Switch, Health & Jerrycan Refuel */}
           <div className="p-3 rounded-xl bg-[#111836] border border-amber-400/35 space-y-2.5">
@@ -3511,18 +4034,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           </p>
           <div
             className={`mb-2.5 px-2.5 py-1.5 rounded-xl border text-[10.5px] font-semibold ${
-              isPowerOnline && ((hasStandingFan && fansOn) || (acOn && acSupportedBySource) || isSolarPowered)
+              isPowerOnline && ((hasStandingFan && fansOn) || (hasSplitAc && acOn && acSupportedBySource) || isSolarPowered)
                 ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
                 : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
             }`}
           >
-            {isPowerOnline && ((hasStandingFan && fansOn) || (acOn && acSupportedBySource) || isSolarPowered)
+            {isPowerOnline && ((hasStandingFan && fansOn) || (hasSplitAc && acOn && acSupportedBySource) || isSolarPowered)
               ? '❄️ Fan / AC powered & switched ON — Great rest clears Heat Fatigue!'
               : !isPowerOnline
               ? '🦟 No NEPA light (no fan/AC) — Long sleep triggers Heat Fatigue!'
-              : !fansOn && !acOn
-              ? '🥵 Fan & AC are switched OFF — tap Fan or Split AC to turn on!'
-              : '🌡️ Room warm — Turn on Split AC, buy Standing Fan, or install Solar!'}
+              : (hasStandingFan && !fansOn) || (hasSplitAc && !acOn)
+              ? '🥵 Fan / AC switched OFF — turn it ON in Power or tap the 3D unit!'
+              : '🌡️ Room hot — Buy a Standing Fan or Split AC in Furniture, or install Solar!'}
           </div>
           <div className="grid grid-cols-2 gap-2">
             {(() => {
@@ -3552,7 +4075,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               );
               const hasCoolingRest =
                 isPowerOnline &&
-                ((hasStandingFan && fansOn) || (acOn && acSupportedBySource) || isSolarPowered);
+                ((hasStandingFan && fansOn) || (hasSplitAc && acOn && acSupportedBySource) || isSolarPowered);
 
               return (
                 <button
@@ -3855,7 +4378,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </div>
           )}
 
-          {activeDevicePrompt === 'AC' && (
+          {activeDevicePrompt === 'AC' && hasSplitAc && (
             <div className="space-y-2.5">
               <div className="p-2.5 rounded-xl bg-[#111836] border border-white/10 text-[11px] space-y-1">
                 <div className="flex items-center justify-between">
@@ -4168,7 +4691,71 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
               >
                 <Utensils className="w-4 h-4 shrink-0" />
-                <span>{unlockedTierIndex >= 2 ? 'Eat (₦1.2k)' : 'Cook (₦800)'}</span>
+                <span>
+                  {unlockedTierIndex >= 2
+                    ? `Eat (₦${effectiveMealCost.toLocaleString()})`
+                    : `Cook (₦${effectiveMealCost.toLocaleString()})`}
+                </span>
+              </button>
+            )}
+
+            {hasMicrowave && (
+              <button
+                type="button"
+                onClick={triggerQuickHeatAction}
+                className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
+              >
+                <span>☕ Kettle</span>
+              </button>
+            )}
+
+            {hasWaterDispenser && (
+              <button
+                type="button"
+                onClick={triggerDispenserAction}
+                className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
+              >
+                <span>🧊 Water</span>
+              </button>
+            )}
+
+            {hasWashingMachine && (
+              <button
+                type="button"
+                onClick={triggerWashingMachineAction}
+                className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
+              >
+                <span>🫧 Wash</span>
+              </button>
+            )}
+
+            {hasGamingConsole && (
+              <button
+                type="button"
+                onClick={triggerGamingConsoleAction}
+                className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
+              >
+                <span>🎮 Console</span>
+              </button>
+            )}
+
+            {hasSoundSystem && (
+              <button
+                type="button"
+                onClick={triggerSoundSystemAction}
+                className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
+              >
+                <span>🔊 Audio</span>
+              </button>
+            )}
+
+            {hasDesktopPc && (
+              <button
+                type="button"
+                onClick={triggerDesktopPcAction}
+                className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
+              >
+                <span>🖥️ Desk PC</span>
               </button>
             )}
 

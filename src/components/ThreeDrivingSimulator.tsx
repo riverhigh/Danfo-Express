@@ -8373,7 +8373,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               sim.speed = Math.max(0, sim.speed * 0.93);
             }
 
-            const isMinorCurbScrape = collisionKind === 'CURB' && impactSpeedKmH < 28;
+            const isMinorCurbScrape = collisionKind === 'CURB' && impactSpeedKmH < 48;
             if (!isMinorCurbScrape && impactSpeedKmH >= 8 && collisionDamageCooldownRef.current <= 0) {
               collisionDamageCooldownRef.current = 0.85;
               const bullBarMult = sim.busUpgrades.heavyBullBar ? 0.45 : 1.0;
