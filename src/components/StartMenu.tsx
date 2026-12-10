@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Volume2,
   VolumeX,
@@ -17,12 +17,21 @@ import {
 import { soundEngine } from '../audio/soundEngine';
 import { afrobeatRadio } from '../audio/afrobeatRadio';
 import { BillboardAdminModal } from './BillboardAdminModal';
+import { GraphicsQualityPreset } from '../types/game';
+import {
+  GRAPHICS_QUALITY_EVENT,
+  GRAPHICS_QUALITY_MENU_OPTIONS,
+  getStoredGraphicsQuality,
+  setStoredGraphicsQuality,
+} from '../game/graphicsSettings';
 
 interface StartMenuProps {
   isMuted: boolean;
   onToggleMute: () => void;
   hasSavedSlots: boolean;
   savedSlotsCount: number;
+  graphicsQuality?: GraphicsQualityPreset;
+  onChangeGraphicsQuality?: (preset: GraphicsQualityPreset) => void;
   onNewGame: () => void;
   onLoadGame: () => void;
   onCoopRace?: () => void;
@@ -130,6 +139,8 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   onToggleMute,
   hasSavedSlots,
   savedSlotsCount,
+  graphicsQuality,
+  onChangeGraphicsQuality,
   onNewGame,
   onLoadGame,
   onCoopRace,
@@ -139,9 +150,38 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   const [radioStation, setRadioStation] = useState<'WAZOBIA_95' | 'EKO_FUJI' | 'HIGHLIFE'>(() =>
     afrobeatRadio.getStation()
   );
+  const [localGraphicsQuality, setLocalGraphicsQuality] = useState<GraphicsQualityPreset>(() =>
+    graphicsQuality || getStoredGraphicsQuality()
+  );
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   const [showCreditsModal, setShowCreditsModal] = useState<boolean>(false);
   const [showBillboardAdmin, setShowBillboardAdmin] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (graphicsQuality) {
+      setLocalGraphicsQuality(graphicsQuality);
+    }
+  }, [graphicsQuality]);
+
+  useEffect(() => {
+    const onQualityChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<GraphicsQualityPreset>).detail;
+      if (detail) setLocalGraphicsQuality(detail);
+    };
+    window.addEventListener(GRAPHICS_QUALITY_EVENT, onQualityChanged);
+    return () => window.removeEventListener(GRAPHICS_QUALITY_EVENT, onQualityChanged);
+  }, []);
+
+  const activeGraphicsQuality = graphicsQuality || localGraphicsQuality;
+  const activeGraphicsOption =
+    GRAPHICS_QUALITY_MENU_OPTIONS.find((opt) => opt.id === activeGraphicsQuality) ||
+    GRAPHICS_QUALITY_MENU_OPTIONS[1];
+
+  const handleSelectGraphicsQuality = (preset: GraphicsQualityPreset) => {
+    setLocalGraphicsQuality(preset);
+    setStoredGraphicsQuality(preset);
+    onChangeGraphicsQuality?.(preset);
+  };
 
   const handleToggleMusic = () => {
     const next = afrobeatRadio.togglePlay();
@@ -505,6 +545,51 @@ export const StartMenu: React.FC<StartMenuProps> = ({
             </div>
 
             <div className="space-y-4">
+              {/* Graphics Quality & FPS */}
+              <div className="space-y-2.5 pb-3 border-b border-stone-800">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-white">Graphics Quality &amp; FPS</div>
+                    <div className="text-xs text-stone-400">
+                      Lower quality prevents lag &amp; crashes on low-memory devices
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-mono font-black shrink-0 whitespace-nowrap">
+                    {activeGraphicsOption.badgeText}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {GRAPHICS_QUALITY_MENU_OPTIONS.map((opt) => {
+                    const isSelected = activeGraphicsQuality === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSelectGraphicsQuality(opt.id)}
+                        aria-pressed={isSelected}
+                        className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-amber-400/15 border-amber-400 text-white shadow'
+                            : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className={`text-xs font-black font-mono ${isSelected ? 'text-amber-300' : 'text-white'}`}>
+                            {opt.tierLabel}
+                          </span>
+                          <span className="text-[10px] font-mono font-bold text-emerald-400 shrink-0">
+                            {opt.fpsLabel}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-stone-400 mt-0.5 leading-snug line-clamp-2">
+                          {opt.description}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Sound Effects */}
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-stone-800">
                 <div>

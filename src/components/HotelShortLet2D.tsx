@@ -18,9 +18,10 @@ import {
   Utensils,
   Waves,
 } from 'lucide-react';
-import { BookedHotelRecord, GameState, LagosHotelSpec } from '../types/game';
+import { BookedHotelRecord, GameState, GraphicsQualityPreset, LagosHotelSpec } from '../types/game';
 import { LAGOS_HOTELS } from '../game/economyData';
-import { PLAYER_OUTFITS } from '../game/config';
+import { GRAPHICS_QUALITY_PRESETS, PLAYER_OUTFITS } from '../game/config';
+import { getStoredGraphicsQuality } from '../game/graphicsSettings';
 import { buildStylizedHuman, isSharedHumanResource } from '../game/three/ProceduralHuman';
 import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
@@ -32,6 +33,7 @@ interface HotelShortLet2DProps {
   bookedHotel: BookedHotelRecord | null;
   playerGender?: 'MALE' | 'FEMALE';
   equippedOutfitId?: string;
+  graphicsQuality?: GraphicsQualityPreset;
   onBookHotel: (hotel: LagosHotelSpec, nights: number, payFrom: 'WALLET' | 'BANK') => boolean;
   onUpdateFloor: (floor: number) => void;
   onCheckOut: () => void;
@@ -51,6 +53,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
   bookedHotel,
   playerGender = 'MALE',
   equippedOutfitId = 'lagos_hustler',
+  graphicsQuality,
   onBookHotel,
   onUpdateFloor,
   onCheckOut,
@@ -120,10 +123,12 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
         (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
+    const resolvedQuality = graphicsQuality || getStoredGraphicsQuality();
+    const qPreset = GRAPHICS_QUALITY_PRESETS[resolvedQuality] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isMobile,
+        antialias: !isMobile && resolvedQuality !== 'LOW_24FPS',
         powerPreference: isMobile ? 'default' : 'high-performance',
       });
     } catch {
@@ -136,8 +141,16 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
         return;
       }
     }
+    if (!renderer.getContext()) {
+      try {
+        renderer.dispose();
+      } catch {}
+      return;
+    }
+    renderer.setClearColor(0x09090b, 1);
+    renderer.domElement.style.backgroundColor = '#09090b';
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(isMobile ? Math.min(1, qPreset.maxPixelRatio) : Math.min(window.devicePixelRatio || 1, qPreset.maxPixelRatio));
     renderer.shadowMap.enabled = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
@@ -154,7 +167,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     let envTex: THREE.Texture | null = null;
-    if (!isMobile) {
+    if (!isMobile && (resolvedQuality === 'HIGH_45FPS' || resolvedQuality === 'ULTRA_60FPS')) {
       try {
         const pmrem = new THREE.PMREMGenerator(renderer);
         const roomEnv = new RoomEnvironment();
@@ -173,7 +186,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
 
     const sun = new THREE.DirectionalLight('#fffbeb', isRooftopPoolFloor ? 1.7 : 1.35);
     sun.position.set(10, 16, 8);
-    sun.castShadow = !isMobile;
+    sun.castShadow = !isMobile && qPreset.shadowsEnabled;
     scene.add(sun);
 
     const accentHex = hotel.accentHex || '#f59e0b';
@@ -365,8 +378,14 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
 
     let rafId = 0;
     let t = 0;
-    const renderLoop = () => {
+    let lastFrameMs = performance.now();
+    const minFrameMs = qPreset.targetFps >= 60 ? 0 : 1000 / qPreset.targetFps;
+    const renderLoop = (now: number = performance.now()) => {
       rafId = window.requestAnimationFrame(renderLoop);
+      if (minFrameMs > 0 && now - lastFrameMs < minFrameMs * 0.92) {
+        return;
+      }
+      lastFrameMs = now;
       t += 0.016;
       const dx = avatarTargetRef.current.x - human.position.x;
       const dz = avatarTargetRef.current.z - human.position.z;
@@ -435,7 +454,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [isOpen, hotel.id, hotel.accentHex, hotel.nightlyRateNaira, isRooftopPoolFloor, playerGender, equippedOutfitId]);
+  }, [isOpen, hotel.id, hotel.accentHex, hotel.nightlyRateNaira, isRooftopPoolFloor, playerGender, equippedOutfitId, graphicsQuality]);
 
   if (!isOpen) return null;
 

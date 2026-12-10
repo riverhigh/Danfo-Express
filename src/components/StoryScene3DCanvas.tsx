@@ -1,6 +1,9 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { GraphicsQualityPreset } from '../types/game';
+import { GRAPHICS_QUALITY_PRESETS } from '../game/config';
+import { getStoredGraphicsQuality } from '../game/graphicsSettings';
 
 export type StorySceneBeat =
   | 'FLASHBACK'
@@ -13,6 +16,7 @@ interface StoryScene3DCanvasProps {
   beat: StorySceneBeat;
   gatesOpen?: boolean;
   className?: string;
+  graphicsQuality?: GraphicsQualityPreset;
 }
 
 function createLabelTexture(
@@ -352,9 +356,11 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
   beat,
   gatesOpen = false,
   className = '',
+  graphicsQuality,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const gatesOpenRef = useRef<boolean>(gatesOpen);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   useEffect(() => {
     gatesOpenRef.current = gatesOpen;
@@ -369,13 +375,15 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
       (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
         (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
+    const resolvedQuality = graphicsQuality || getStoredGraphicsQuality();
+    const qPreset = GRAPHICS_QUALITY_PRESETS[resolvedQuality] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS;
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 220);
 
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isMobile,
+        antialias: !isMobile && resolvedQuality !== 'LOW_24FPS',
         powerPreference: isMobile ? 'default' : 'high-performance',
       });
     } catch {
@@ -385,13 +393,21 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
           powerPreference: 'default',
         });
       } catch {
+        setWebglUnavailable(true);
         return;
       }
     }
+    const gl = renderer.getContext();
+    if (!gl) {
+      try {
+        renderer.dispose();
+      } catch {}
+      setWebglUnavailable(true);
+      return;
+    }
+    setWebglUnavailable(false);
     const isSoftwareGl = (() => {
       try {
-        const gl = renderer.getContext();
-        if (!gl) return true;
         const ext = gl.getExtension('WEBGL_debug_renderer_info');
         const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
         const gpu = String(gl.getParameter(param) || '');
@@ -401,16 +417,22 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
       }
     })();
     let isContextLost = false;
+    renderer.setClearColor(0x09090b, 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(isSoftwareGl || isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(
+      isSoftwareGl
+        ? 1
+        : Math.min(window.devicePixelRatio || 1, isMobile ? Math.min(1, qPreset.maxPixelRatio) : qPreset.maxPixelRatio)
+    );
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !isSoftwareGl && !isMobile;
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobile && qPreset.shadowsEnabled;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
+    renderer.domElement.style.backgroundColor = '#09090b';
     const onContextLost = (ev: Event) => {
       ev.preventDefault();
       isContextLost = true;
@@ -424,7 +446,7 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
 
     const scene = new THREE.Scene();
     let envTarget: THREE.WebGLRenderTarget | null = null;
-    if (!isMobile && !isSoftwareGl) {
+    if (!isMobile && !isSoftwareGl && (resolvedQuality === 'HIGH_45FPS' || resolvedQuality === 'ULTRA_60FPS')) {
       try {
         const pmremGenerator = new THREE.PMREMGenerator(renderer);
         const envRoom = new RoomEnvironment();
@@ -1088,8 +1110,15 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
       frameId = window.setTimeout(poll, 5);
     }
 
-    const tick = () => {
+    let lastRenderMs = 0;
+    const minFrameMs = qPreset.targetFps >= 60 ? 0 : 1000 / qPreset.targetFps;
+    const tick = (now: number = performance.now()) => {
       if (disposed) return;
+      if (!isSoftwareGl && minFrameMs > 0 && now - lastRenderMs < minFrameMs * 0.92) {
+        frameId = requestAnimationFrame(tick);
+        return;
+      }
+      lastRenderMs = now;
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.elapsedTime;
       onFrame(elapsed, dt);
@@ -1167,12 +1196,20 @@ export const StoryScene3DCanvas: React.FC<StoryScene3DCanvasProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [beat]);
+  }, [beat, graphicsQuality]);
 
   return (
     <div
       ref={containerRef}
-      className={`w-full h-full ${beat === 'FLASHBACK' ? 'grayscale contrast-125' : ''} ${className}`}
-    />
+      className={`relative w-full h-full bg-zinc-950 ${beat === 'FLASHBACK' ? 'grayscale contrast-125' : ''} ${className}`}
+    >
+      {webglUnavailable && (
+        <div className="absolute inset-0 bg-zinc-950 flex items-center justify-center p-4 text-center">
+          <p className="text-xs font-mono text-amber-300/90">
+            Lagos Story Scene (3D preview paused on this GPU — tap Continue below).
+          </p>
+        </div>
+      )}
+    </div>
   );
 };

@@ -744,10 +744,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     let isSoftwareGl = false;
     let isContextLost = false;
 
+    const qCfgInit = GRAPHICS_QUALITY_PRESETS[graphicsQualityRef.current] || GRAPHICS_QUALITY_PRESETS.HIGH_45FPS;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isMobile,
+        antialias: !isMobile && graphicsQualityRef.current !== 'LOW_24FPS',
         powerPreference: isMobile ? 'default' : 'high-performance',
       });
       setWebglUnavailable(false);
@@ -764,19 +765,30 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         return;
       }
     }
+    const glCtx = renderer.getContext();
+    if (!glCtx) {
+      try {
+        renderer.dispose();
+      } catch {}
+      twilightBackdropTex.dispose();
+      setWebglUnavailable(true);
+      return;
+    }
     try {
-      const gl = renderer.getContext();
-      if (gl) {
-        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-        const rendererStr = String(
-          (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') || gl.getParameter(gl.RENDERER) || ''
-        );
-        isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
-      }
+      const dbg = glCtx.getExtension('WEBGL_debug_renderer_info');
+      const rendererStr = String(
+        (dbg ? glCtx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') || glCtx.getParameter(glCtx.RENDERER) || ''
+      );
+      isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
     } catch {}
-    const qCfgInit = GRAPHICS_QUALITY_PRESETS[graphicsQualityRef.current] || GRAPHICS_QUALITY_PRESETS.HIGH_45FPS;
+    renderer.setClearColor(0x09090b, 1);
+    renderer.domElement.style.backgroundColor = '#09090b';
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, qCfgInit.maxPixelRatio));
+    renderer.setPixelRatio(
+      isSoftwareGl
+        ? 1
+        : Math.min(window.devicePixelRatio || 1, isMobile ? Math.min(1, qCfgInit.maxPixelRatio) : qCfgInit.maxPixelRatio)
+    );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = !isSoftwareGl && !isMobile && qCfgInit.shadowsEnabled;
     if (renderer.shadowMap.enabled) {
@@ -785,21 +797,35 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
     rendererRef.current = renderer;
+    let contextLossTimer: number | null = null;
     const onContextLost = (ev: Event) => {
       ev.preventDefault();
       isContextLost = true;
+      if (contextLossTimer !== null) window.clearTimeout(contextLossTimer);
+      contextLossTimer = window.setTimeout(() => {
+        if (isContextLost) setWebglUnavailable(true);
+      }, 1200);
     };
     const onContextRestored = () => {
       isContextLost = false;
+      if (contextLossTimer !== null) {
+        window.clearTimeout(contextLossTimer);
+        contextLossTimer = null;
+      }
+      setWebglUnavailable(false);
     };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Procedural Studio Environment Map for crisp PBR highlights (desktop GPU only)
+    // Procedural Studio Environment Map for crisp PBR highlights (High/Ultra desktop GPU only)
     let envRenderTarget: THREE.WebGLRenderTarget | null = null;
-    if (!isSoftwareGl && !isMobile) {
+    if (
+      !isSoftwareGl &&
+      !isMobile &&
+      (graphicsQualityRef.current === 'HIGH_45FPS' || graphicsQualityRef.current === 'ULTRA_60FPS')
+    ) {
       try {
         const pmremGenerator = new THREE.PMREMGenerator(renderer);
         const roomEnv = new RoomEnvironment();
@@ -821,8 +847,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
     const dirLight = new THREE.DirectionalLight('#fff5e4', 1.35);
     dirLight.position.set(16, 28, 18);
-    dirLight.castShadow = !isSoftwareGl && !isMobile;
-    if (!isSoftwareGl && !isMobile) {
+    dirLight.castShadow = renderer.shadowMap.enabled;
+    if (dirLight.castShadow) {
       dirLight.shadow.mapSize.set(1024, 1024);
       dirLight.shadow.bias = -0.0008;
       dirLight.shadow.normalBias = 0.02;
@@ -2126,6 +2152,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       window.removeEventListener('resize', onResize);
       if (resizeObserver) resizeObserver.disconnect();
 
+      if (contextLossTimer !== null) {
+        window.clearTimeout(contextLossTimer);
+        contextLossTimer = null;
+      }
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       avatarContainerRef.current = null;

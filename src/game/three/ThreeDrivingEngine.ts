@@ -76,6 +76,7 @@ import {
   GRAPHICS_QUALITY_PRESETS,
   getHomeParkingSlotIds,
 } from '../config';
+import { getStoredGraphicsQuality } from '../graphicsSettings';
 import { NAMED_MAP_NPCS, NamedMapNpc } from '../npcData';
 import { DEALERSHIP_SHOWROOMS, DEALERSHIP_VEHICLE_MAP, isElectricVehicleId } from '../dealershipData';
 import {
@@ -308,6 +309,9 @@ export class ThreeDrivingEngine {
   private rearMirrorScratchCtx: CanvasRenderingContext2D | null = null;
   private rearMirrorImageData: ImageData | null = null;
   private rearMirrorReadbackDisabled: boolean = false;
+  private rearMirrorQualityDisabled: boolean = false;
+  private isOverlayPaused: boolean = false;
+  private onContextStatusChange?: (lost: boolean) => void;
   private rearMirrorSlowStrikeCount: number = 0;
   private miniMapZoomFactor: number = 1;
   private _tmpColorA: THREE.Color = new THREE.Color();
@@ -588,6 +592,9 @@ export class ThreeDrivingEngine {
   private readonly onWebglContextLost = (ev: Event) => {
     ev.preventDefault();
     this.isContextLost = true;
+    try {
+      this.onContextStatusChange?.(true);
+    } catch {}
   };
   private readonly onWebglContextRestored = () => {
     this.isContextLost = false;
@@ -599,6 +606,7 @@ export class ThreeDrivingEngine {
       this.onResize();
       this.refreshAllBillboardTextures();
       this.refreshBrtAdCarousel(true);
+      this.onContextStatusChange?.(false);
     } catch {}
   };
   private isSoftwareGl: boolean = false;
@@ -1153,13 +1161,18 @@ export class ThreeDrivingEngine {
     container: HTMLElement,
     busId: string = 'RUSTIC_VAN',
     playerGender: 'MALE' | 'FEMALE' = 'MALE',
-    equippedOutfitId: string = 'lagos_hustler'
+    equippedOutfitId: string = 'lagos_hustler',
+    initialGraphicsQuality?: GraphicsQualityPreset
   ) {
     this.currentBusId = busId || 'RUSTIC_VAN';
     this.playerGender = playerGender === 'FEMALE' ? 'FEMALE' : 'MALE';
     this.equippedOutfitId = equippedOutfitId || 'lagos_hustler';
     (this as any)._currentBusId = this.currentBusId;
     this.container = container;
+    this.graphicsQuality = initialGraphicsQuality || getStoredGraphicsQuality();
+    const qCfgInit =
+      GRAPHICS_QUALITY_PRESETS[this.graphicsQuality] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS;
+    this.rearMirrorQualityDisabled = this.graphicsQuality === 'LOW_24FPS';
     const width = container.clientWidth || 800;
     const height = container.clientHeight || 500;
 
@@ -1169,7 +1182,12 @@ export class ThreeDrivingEngine {
     this.scene.fog = new THREE.FogExp2(0x7dd3fc, this.isAndroid ? 0.0024 : 0.0018);
 
     // 2. Camera (Wide-Angle Cockpit View Looking Forward Out Windshield)
-    this.camera = new THREE.PerspectiveCamera(70, width / height, 0.45, this.isAndroid ? 360 : 620);
+    this.camera = new THREE.PerspectiveCamera(
+      70,
+      width / height,
+      0.45,
+      Math.max(240, qCfgInit.drawDistanceMeters * 1.45)
+    );
     this.camera.layers.disable(1); // Layer 1 is exclusively for Mini-Map satellite markers
     this.leftMirrorCamera = new THREE.PerspectiveCamera(56, 220 / 130, 0.45, this.isAndroid ? 95 : 120);
     this.leftMirrorCamera.layers.disable(1);
@@ -1187,9 +1205,10 @@ export class ThreeDrivingEngine {
 
     // 3. WebGL Renderer (Inspect context directly without opening a second probe WebGL context)
     const rendererOpts: THREE.WebGLRendererParameters = {
-      antialias: !this.isAndroid,
+      antialias: !this.isAndroid && this.graphicsQuality !== 'LOW_24FPS',
       alpha: false,
-      powerPreference: this.isAndroid ? 'default' : 'high-performance',
+      powerPreference:
+        this.isAndroid || this.graphicsQuality === 'LOW_24FPS' ? 'default' : 'high-performance',
     };
     try {
       this.renderer = new THREE.WebGLRenderer(rendererOpts);
@@ -1200,8 +1219,9 @@ export class ThreeDrivingEngine {
         powerPreference: 'default',
       });
     }
+    let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null;
     try {
-      const gl = this.renderer.getContext();
+      gl = this.renderer.getContext();
       if (gl) {
         const dbg = gl.getExtension('WEBGL_debug_renderer_info');
         const rendererStr = String(
@@ -1210,17 +1230,26 @@ export class ThreeDrivingEngine {
         this.isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
       }
     } catch {}
+    if (!gl) {
+      try {
+        this.renderer.dispose();
+      } catch {}
+      throw new Error('WebGL context unavailable');
+    }
+    this.renderer.setClearColor(0x09090b, 1);
+    this.renderer.domElement.style.backgroundColor = '#09090b';
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(
       this.isSoftwareGl
         ? 1
-        : this.isAndroid
-          ? Math.min(window.devicePixelRatio || 1, 1.15)
-          : Math.min(window.devicePixelRatio || 1, 1.5)
+        : Math.min(
+            window.devicePixelRatio || 1,
+            this.isAndroid ? Math.min(1.15, qCfgInit.maxPixelRatio) : qCfgInit.maxPixelRatio
+          )
     );
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
-    this.renderer.shadowMap.enabled = false;
+    this.renderer.shadowMap.enabled = Boolean(qCfgInit.shadowsEnabled && !this.isSoftwareGl);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored);
     container.appendChild(this.renderer.domElement);
@@ -1451,7 +1480,11 @@ export class ThreeDrivingEngine {
     this.scene.add(this.driverCharacterGroup);
 
     // 7. Gas Stations, Mechanic Compounds, Oshodi NPC BRT Terminals & 4-Part Modular RoadManager
-    this.roadManager = new RoadManager(this.scene, this.isAndroid || this.isSoftwareGl);
+    this.roadManager = new RoadManager(
+      this.scene,
+      this.isAndroid || this.isSoftwareGl,
+      qCfgInit.drawDistanceMeters
+    );
     this.setupGasStations();
     this.setupMechanicCompounds();
     this.setupPlayerGarages();
@@ -5375,7 +5408,12 @@ export class ThreeDrivingEngine {
     }
 
     const viewportWidth = this.container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
-    if (!this.isSoftwareGl && !this.isAndroid && viewportWidth >= 640) {
+    if (
+      !this.isSoftwareGl &&
+      !this.isAndroid &&
+      viewportWidth >= 640 &&
+      (this.graphicsQuality === 'HIGH_45FPS' || this.graphicsQuality === 'ULTRA_60FPS')
+    ) {
       try {
         const pmrem = new THREE.PMREMGenerator(this.renderer);
         pmrem.compileEquirectangularShader();
@@ -16543,9 +16581,33 @@ export class ThreeDrivingEngine {
     this.setGaragesState(Array.from(this.ownedGarageIds), this.garageStoredVehicles);
   }
 
+  public setContextStatusCallback(cb?: (lost: boolean) => void) {
+    this.onContextStatusChange = cb;
+  }
+
+  public setOverlayPaused(paused: boolean) {
+    this.isOverlayPaused = paused;
+    if (paused && this.rearMirrorTarget) {
+      try {
+        this.rearMirrorTarget.dispose();
+      } catch {}
+      this.rearMirrorTarget = null;
+      this.rearMirrorPixelBuf = null;
+    }
+  }
+
   public setGraphicsQuality(preset: GraphicsQualityPreset) {
     this.graphicsQuality = preset;
     const cfg = GRAPHICS_QUALITY_PRESETS[preset] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS;
+    this.rearMirrorQualityDisabled = preset === 'LOW_24FPS';
+    if (this.rearMirrorQualityDisabled && this.rearMirrorTarget) {
+      try {
+        this.rearMirrorTarget.dispose();
+      } catch {}
+      this.rearMirrorTarget = null;
+      this.rearMirrorPixelBuf = null;
+    }
+    this.roadManager?.setDrawDistance(cfg.drawDistanceMeters);
     if (this.renderer) {
       const targetPr = this.isSoftwareGl
         ? 1
@@ -29933,8 +29995,15 @@ export class ThreeDrivingEngine {
         : (dir === 1 ? outboundLanes : oncomingLanes);
       const relToStreamFwd = playerFwdZ * (t.position.z - streamZ);
 
+      const trafficCullDist = Math.min(
+        250,
+        Math.max(125, (GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210) + 10)
+      );
       if (
-        (this.isAndroid || this.isSoftwareGl) &&
+        (this.isAndroid ||
+          this.isSoftwareGl ||
+          this.graphicsQuality === 'LOW_24FPS' ||
+          this.graphicsQuality === 'MEDIUM_30FPS') &&
         !isBridgeVeh &&
         !isIslandVeh &&
         !isMarinaVeh &&
@@ -29943,7 +30012,7 @@ export class ThreeDrivingEngine {
         !u.oworoRampRoute &&
         !u.uturnRoute &&
         (u.collisionRecoveryTimer || 0) <= 0 &&
-        Math.abs(t.position.z - streamZ) > 250
+        Math.abs(t.position.z - streamZ) > trafficCullDist
       ) {
         t.visible = false;
         if (relToStreamFwd < -185 || relToStreamFwd > 440 || t.position.z < 40 || t.position.z > 5355) {
@@ -31259,6 +31328,8 @@ export class ThreeDrivingEngine {
 
     if (
       canRenderMirrorWebGL &&
+      !this.isOverlayPaused &&
+      !this.rearMirrorQualityDisabled &&
       !this.rearMirrorReadbackDisabled &&
       this.rearMirrorCanvas &&
       this.rearMirrorCanvas.isConnected &&
@@ -31401,7 +31472,7 @@ export class ThreeDrivingEngine {
     }
 
     // 17c. Render main camera scene across full window cleanly
-    if (this.isDisposed || this.isContextLost) return;
+    if (this.isDisposed || this.isContextLost || this.isOverlayPaused) return;
     if (
       !Number.isFinite(this.camera.position.x) ||
       !Number.isFinite(this.camera.position.y) ||

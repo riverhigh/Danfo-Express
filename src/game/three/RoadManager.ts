@@ -163,11 +163,10 @@ export class RoadManager {
     trafficLightAhead: null,
   };
 
-  constructor(scene: THREE.Scene, isAndroid: boolean = false) {
+  constructor(scene: THREE.Scene, isAndroid: boolean = false, drawDistanceMeters?: number) {
     this.scene = scene;
     this.isAndroid = Boolean(isAndroid);
-    this.frontSpawnDist = this.isAndroid ? 175 : RoadManager.FRONT_SPAWN_DISTANCE;
-    this.mirrorBufferDist = this.isAndroid ? 95 : RoadManager.MIRROR_BUFFER_DISTANCE;
+    this.setDrawDistance(drawDistanceMeters);
     this.trafficLights = new TrafficLightSystem(this.scene);
     // Persistent signalized junctions for Bridge Ramp, Mainland U-Turns & Street Exits, and VI/Island U-Turns & Street Turns
     this.trafficLights.registerJunction(
@@ -2032,6 +2031,18 @@ export class RoadManager {
     });
     tile.nightPools = [];
     tile.lampPositions = [];
+  }
+
+  public setDrawDistance(drawDistanceMeters?: number) {
+    if (typeof drawDistanceMeters === 'number' && Number.isFinite(drawDistanceMeters)) {
+      const clampedFront = Math.max(125, Math.min(275, Math.round(drawDistanceMeters)));
+      const clampedMirror = Math.max(70, Math.min(160, Math.round(clampedFront * 0.56)));
+      this.frontSpawnDist = this.isAndroid ? Math.min(clampedFront, 185) : clampedFront;
+      this.mirrorBufferDist = this.isAndroid ? Math.min(clampedMirror, 100) : clampedMirror;
+    } else {
+      this.frontSpawnDist = this.isAndroid ? 175 : RoadManager.FRONT_SPAWN_DISTANCE;
+      this.mirrorBufferDist = this.isAndroid ? 95 : RoadManager.MIRROR_BUFFER_DISTANCE;
+    }
   }
 
   public dispose() {

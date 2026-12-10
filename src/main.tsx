@@ -75,7 +75,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, Error
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ padding: '20px', background: '#1c1917', color: '#f5f5f4', minHeight: '100vh', fontFamily: 'monospace', overflow: 'auto' }}>
+        <div style={{ padding: '20px', background: '#09090b', color: '#f5f5f4', minHeight: '100vh', fontFamily: 'monospace', overflow: 'auto' }}>
           <h2 style={{ color: '#facc15' }}>Lagos Express encountered an error</h2>
           <button
             type="button"
@@ -96,16 +96,37 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, Error
   }
 }
 
+const BootWatchdogConfirm: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  React.useEffect(() => {
+    let rafId = 0;
+    const markBooted = () => {
+      const w = window as unknown as {
+        __lagosBooted?: boolean;
+        __lagosBootWatchdog?: ReturnType<typeof setTimeout>;
+      };
+      w.__lagosBooted = true;
+      if (w.__lagosBootWatchdog) {
+        clearTimeout(w.__lagosBootWatchdog);
+      }
+    };
+    if (typeof window.requestAnimationFrame === 'function') {
+      rafId = window.requestAnimationFrame(markBooted);
+      return () => window.cancelAnimationFrame(rafId);
+    }
+    markBooted();
+  }, []);
+
+  return <>{children}</>;
+};
+
 const rootElement = document.getElementById('root');
 if (rootElement) {
   ReactDOM.createRoot(rootElement).render(
     <ErrorBoundary>
-      <App />
+      <BootWatchdogConfirm>
+        <App />
+      </BootWatchdogConfirm>
     </ErrorBoundary>
   );
-  const w = window as unknown as { __lagosBooted?: boolean; __lagosBootWatchdog?: ReturnType<typeof setTimeout> };
-  w.__lagosBooted = true;
-  if (w.__lagosBootWatchdog) {
-    clearTimeout(w.__lagosBootWatchdog);
-  }
 }
+

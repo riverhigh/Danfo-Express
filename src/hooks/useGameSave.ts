@@ -36,6 +36,11 @@ import {
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 import { createDefaultMarketPrices, createDefaultNaijaVestPortfolio } from '../game/naijaVestAndUnderground';
+import {
+  getStoredGraphicsQuality,
+  isValidGraphicsQuality,
+  setStoredGraphicsQuality,
+} from '../game/graphicsSettings';
 
 export interface SaveData {
   walletNaira: number;
@@ -303,7 +308,7 @@ export const DEFAULT_SAVE: SaveData = {
   generatorFuelLiters: 0,
   generatorFuelCapacityLiters: 12,
   generatorOn: false,
-  graphicsQuality: 'HIGH_45FPS',
+  graphicsQuality: getStoredGraphicsQuality(),
   apartmentUnitType: '1BED',
   ownedProperties: [],
   activePropertyId: undefined,
@@ -597,13 +602,9 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Number(parsed.generatorFuelLiters.toFixed(1)))
         : (typeof parsed.homeTierIndex === 'number' && parsed.homeTierIndex >= 1 ? 8 : 0),
     generatorOn: typeof parsed.generatorOn === 'boolean' ? parsed.generatorOn : false,
-    graphicsQuality:
-      parsed.graphicsQuality === 'LOW_24FPS' ||
-      parsed.graphicsQuality === 'MEDIUM_30FPS' ||
-      parsed.graphicsQuality === 'HIGH_45FPS' ||
-      parsed.graphicsQuality === 'ULTRA_60FPS'
-        ? parsed.graphicsQuality
-        : 'HIGH_45FPS',
+    graphicsQuality: isValidGraphicsQuality(parsed.graphicsQuality)
+      ? parsed.graphicsQuality
+      : getStoredGraphicsQuality(),
     apartmentUnitType:
       parsed.apartmentUnitType === '1BED' ||
       parsed.apartmentUnitType === '2BED' ||
@@ -1053,6 +1054,9 @@ export function useGameSave() {
 
   const updateSave = useCallback(
     (updates: Partial<SaveData>) => {
+      if (updates.graphicsQuality && isValidGraphicsQuality(updates.graphicsQuality)) {
+        setStoredGraphicsQuality(updates.graphicsQuality);
+      }
       if (!activeSlotId) return;
       const current = slotsRef.current[activeSlotId] || DEFAULT_SAVE;
       const nextSave = normalizeSave({
@@ -1135,6 +1139,7 @@ export function useGameSave() {
         nextRentDueDay: 1,
         lastRentInterestDay: 1,
         rentInterestTotalNaira: 0,
+        graphicsQuality: getStoredGraphicsQuality(),
         lastPlayedAt: new Date().toISOString(),
       });
 

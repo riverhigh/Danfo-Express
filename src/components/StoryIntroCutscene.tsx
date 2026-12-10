@@ -2,12 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { ArrowRight, KeyRound, MapPin, ShieldAlert, Scale, Home, SkipForward } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { StoryScene3DCanvas } from './StoryScene3DCanvas';
+import type { GraphicsQualityPreset } from '../types/game';
 
 export type StoryCutsceneMode = 'INTRO' | 'SAFEHOUSE_ARRIVAL';
 
 interface StoryIntroCutsceneProps {
   mode: StoryCutsceneMode;
   playerName: string;
+  graphicsQuality?: GraphicsQualityPreset;
   onCompleteIntro: () => void;
   onCompleteSafehouse: () => void;
 }
@@ -17,6 +19,7 @@ type IntroBeat = 'FLASHBACK' | 'COURTROOM' | 'TIMESKIP_GATES' | 'KEKE_PICKUP';
 export const StoryIntroCutscene: React.FC<StoryIntroCutsceneProps> = ({
   mode,
   playerName,
+  graphicsQuality,
   onCompleteIntro,
   onCompleteSafehouse,
 }) => {
@@ -45,7 +48,7 @@ export const StoryIntroCutscene: React.FC<StoryIntroCutsceneProps> = ({
           {/* Real 3D Mushin Face-Me-I-Face-You Compound Scene */}
           <div className="relative h-60 sm:h-72 bg-zinc-950 flex items-end justify-between p-5 overflow-hidden border-b border-zinc-800">
             <div className="absolute inset-0">
-              <StoryScene3DCanvas beat="SAFEHOUSE_ARRIVAL" />
+              <StoryScene3DCanvas beat="SAFEHOUSE_ARRIVAL" graphicsQuality={graphicsQuality} />
             </div>
 
             <div className="relative z-10 bg-black/85 border border-amber-400/50 rounded-xl px-4 py-2.5">
@@ -126,7 +129,7 @@ export const StoryIntroCutscene: React.FC<StoryIntroCutsceneProps> = ({
           <div>
             <div className="relative h-64 sm:h-72 bg-zinc-900 overflow-hidden border-b border-zinc-800 flex items-end p-5">
               <div className="absolute inset-0">
-                <StoryScene3DCanvas beat="FLASHBACK" />
+                <StoryScene3DCanvas beat="FLASHBACK" graphicsQuality={graphicsQuality} />
               </div>
               <div className="relative z-10 bg-black/85 border border-zinc-600 px-3.5 py-2 rounded-lg">
                 <div className="flex items-center gap-2 text-xs font-black tracking-widest uppercase text-zinc-200">
@@ -161,7 +164,7 @@ export const StoryIntroCutscene: React.FC<StoryIntroCutsceneProps> = ({
           <div>
             <div className="relative h-64 sm:h-72 bg-zinc-950 overflow-hidden border-b border-zinc-800 flex items-end p-5">
               <div className="absolute inset-0">
-                <StoryScene3DCanvas beat="COURTROOM" />
+                <StoryScene3DCanvas beat="COURTROOM" graphicsQuality={graphicsQuality} />
               </div>
               <div className="relative z-10 bg-red-950/90 border border-red-500/60 px-4 py-2.5 rounded-lg">
                 <div className="flex items-center gap-2 text-xs font-black tracking-widest uppercase text-red-300">
@@ -197,7 +200,7 @@ export const StoryIntroCutscene: React.FC<StoryIntroCutsceneProps> = ({
           <div>
             <div className="relative h-72 bg-black overflow-hidden border-b border-zinc-800 flex items-end justify-center p-5">
               <div className="absolute inset-0">
-                <StoryScene3DCanvas beat="TIMESKIP_GATES" gatesOpen={gatesOpen} />
+                <StoryScene3DCanvas beat="TIMESKIP_GATES" gatesOpen={gatesOpen} graphicsQuality={graphicsQuality} />
               </div>
 
               <div className="relative z-10 text-center px-6 py-3.5 rounded-xl bg-black/85 border border-amber-400/35">
@@ -233,7 +236,7 @@ export const StoryIntroCutscene: React.FC<StoryIntroCutsceneProps> = ({
           <div>
             <div className="relative h-64 sm:h-72 bg-zinc-950 overflow-hidden border-b border-zinc-800 flex items-end p-5">
               <div className="absolute inset-0">
-                <StoryScene3DCanvas beat="KEKE_PICKUP" />
+                <StoryScene3DCanvas beat="KEKE_PICKUP" graphicsQuality={graphicsQuality} />
               </div>
 
               <div className="relative z-10 bg-black/85 border border-yellow-400/50 px-4 py-2.5 rounded-lg">

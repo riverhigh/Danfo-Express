@@ -1874,6 +1874,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   useEffect(() => {
     hideDrivingHudRef.current = hideDrivingHud;
+    engineRef.current?.setOverlayPaused(hideDrivingHud);
     if (hideDrivingHud) {
       setShowAlertsDrawer(false);
       setShowPassengersDrawer(false);
@@ -2206,6 +2207,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     let fallbackStartId: number | null = null;
     let mountRetryTimeoutId: number | null = null;
     let watchdogTimeoutId: number | null = null;
+    let contextLostTimerId: number | null = null;
     let engine: ThreeDrivingEngine | null = null;
     let layoutWaitFrames = 0;
 
@@ -2259,7 +2261,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           mountEl,
           gameState.bus.id,
           playerGender,
-          previewOutfitId || equippedOutfitId
+          previewOutfitId || equippedOutfitId,
+          graphicsQualityRef.current
         );
         if (cancelled) {
           engine.dispose();
@@ -2267,6 +2270,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           return;
         }
         engineRef.current = engine;
+        engine.setContextStatusCallback((lost) => {
+          if (cancelled) return;
+          if (lost) {
+            if (contextLostTimerId !== null) window.clearTimeout(contextLostTimerId);
+            contextLostTimerId = window.setTimeout(() => {
+              contextLostTimerId = null;
+              if (!cancelled) {
+                setWebglInitError(
+                  'Graphics context paused due to device memory pressure. Tap Retry below without losing your trip.'
+                );
+              }
+            }, 1200);
+          } else {
+            if (contextLostTimerId !== null) {
+              window.clearTimeout(contextLostTimerId);
+              contextLostTimerId = null;
+            }
+            setWebglInitError(null);
+          }
+        });
+        engine.setOverlayPaused(hideDrivingHudRef.current);
         engine.setMirrorCanvases(null, null, miniMapCanvasRef.current, rearMirrorCanvasRef.current);
         engine.setMiniMapZoom(miniMapZoom === 'WIDE' ? 0.58 : 1.0);
         engine.setVehicleAppearance(busColorHex, busStripeColorHex);
@@ -2422,7 +2446,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (mountRetryTimeoutId !== null) {
         window.clearTimeout(mountRetryTimeoutId);
       }
+      if (contextLostTimerId !== null) {
+        window.clearTimeout(contextLostTimerId);
+        contextLostTimerId = null;
+      }
       if (engine) {
+        engine.setContextStatusCallback(undefined);
         engine.dispose();
         engine = null;
       }
@@ -13457,6 +13486,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             bookedHotel={bookedHotel}
             playerGender={playerGender}
             equippedOutfitId={equippedOutfitId}
+            graphicsQuality={graphicsQuality}
             onBookHotel={(hotel, nights, payFrom) =>
               onBookHotel ? onBookHotel(hotel, nights, payFrom) : false
             }

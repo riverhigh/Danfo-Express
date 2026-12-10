@@ -116,25 +116,57 @@ import { HOME_FURNITURE_CATALOG } from './game/furnitureCatalog';
 import type { BankingHallMode } from './components/BankBuilding2D';
 import type { StoryCutsceneMode } from './components/StoryIntroCutscene';
 import { evaluateBillboardCampaignsForDay } from './game/billboards';
+import {
+  GRAPHICS_QUALITY_EVENT,
+  GRAPHICS_QUALITY_MENU_OPTIONS,
+  getStoredGraphicsQuality,
+  isValidGraphicsQuality,
+  setStoredGraphicsQuality,
+} from './game/graphicsSettings';
 
-import { SaveSlotMenu } from './components/SaveSlotMenu';
-import { CharacterCreation } from './components/CharacterCreation';
-import { PwaInstallBanner } from './components/PwaInstallBanner';
-import { IncomingCallModal } from './components/IncomingCallModal';
-import { LeaderboardModal } from './components/LeaderboardModal';
-import { CoopMatchModal } from './components/CoopMatchModal';
-import { ThreeDrivingSimulator } from './components/ThreeDrivingSimulator';
-import { PhoneModal } from './components/PhoneModal';
-import { InventoryModal } from './components/InventoryModal';
-import { MainMap } from './components/MainMap';
-import { AjoApp, KoloSystem } from './components/SavingsSystems';
-import { PlayerHome2D } from './components/PlayerHome2D';
-import { BankBuilding2D } from './components/BankBuilding2D';
-import { StoryIntroCutscene } from './components/StoryIntroCutscene';
-import { Dealership } from './components/Dealership';
-import { HotelShortLet2D } from './components/HotelShortLet2D';
-import { LaptopOSModal } from './components/LaptopOSModal';
-import { EfccRaidModal } from './components/EfccRaidModal';
+function lazyNamed<K extends string, M extends Record<K, React.ComponentType<any>>>(
+  loader: () => Promise<M>,
+  exportName: K
+): React.LazyExoticComponent<M[K]> {
+  return React.lazy(async () => {
+    try {
+      const mod = await loader();
+      return { default: mod[exportName] };
+    } catch (err) {
+      try {
+        const key = 'lagos_chunk_reload_once';
+        if (!sessionStorage.getItem(key)) {
+          sessionStorage.setItem(key, '1');
+          window.location.reload();
+        }
+      } catch {}
+      throw err;
+    }
+  });
+}
+
+const SaveSlotMenu = lazyNamed(() => import('./components/SaveSlotMenu'), 'SaveSlotMenu');
+const CharacterCreation = lazyNamed(() => import('./components/CharacterCreation'), 'CharacterCreation');
+const PwaInstallBanner = lazyNamed(() => import('./components/PwaInstallBanner'), 'PwaInstallBanner');
+const IncomingCallModal = lazyNamed(() => import('./components/IncomingCallModal'), 'IncomingCallModal');
+const LeaderboardModal = lazyNamed(() => import('./components/LeaderboardModal'), 'LeaderboardModal');
+const CoopMatchModal = lazyNamed(() => import('./components/CoopMatchModal'), 'CoopMatchModal');
+const ThreeDrivingSimulator = lazyNamed(
+  () => import('./components/ThreeDrivingSimulator'),
+  'ThreeDrivingSimulator'
+);
+const PhoneModal = lazyNamed(() => import('./components/PhoneModal'), 'PhoneModal');
+const InventoryModal = lazyNamed(() => import('./components/InventoryModal'), 'InventoryModal');
+const MainMap = lazyNamed(() => import('./components/MainMap'), 'MainMap');
+const AjoApp = lazyNamed(() => import('./components/SavingsSystems'), 'AjoApp');
+const KoloSystem = lazyNamed(() => import('./components/SavingsSystems'), 'KoloSystem');
+const PlayerHome2D = lazyNamed(() => import('./components/PlayerHome2D'), 'PlayerHome2D');
+const BankBuilding2D = lazyNamed(() => import('./components/BankBuilding2D'), 'BankBuilding2D');
+const StoryIntroCutscene = lazyNamed(() => import('./components/StoryIntroCutscene'), 'StoryIntroCutscene');
+const Dealership = lazyNamed(() => import('./components/Dealership'), 'Dealership');
+const HotelShortLet2D = lazyNamed(() => import('./components/HotelShortLet2D'), 'HotelShortLet2D');
+const LaptopOSModal = lazyNamed(() => import('./components/LaptopOSModal'), 'LaptopOSModal');
+const EfccRaidModal = lazyNamed(() => import('./components/EfccRaidModal'), 'EfccRaidModal');
 import {
   AGENCY_BUSINESS_LISTINGS,
   AGENCY_RENTAL_LISTINGS,
@@ -403,6 +435,9 @@ export default function App() {
   const [homeSpawnCorridorFilter, setHomeSpawnCorridorFilter] = useState<'ALL' | 'MAINLAND' | 'ISLAND'>('ALL');
   const [simRecoveryNonce, setSimRecoveryNonce] = useState<number>(0);
   const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [globalGraphicsQuality, setGlobalGraphicsQuality] = useState<GraphicsQualityPreset>(() =>
+    getStoredGraphicsQuality()
+  );
 
   // Clear one-time chunk reload guard once app remains healthy after mount
   useEffect(() => {
@@ -413,6 +448,29 @@ export default function App() {
     }, 2500);
     return () => window.clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    const onQualityEvent = (ev: Event) => {
+      const next = (ev as CustomEvent<GraphicsQualityPreset>).detail;
+      if (isValidGraphicsQuality(next)) {
+        setGlobalGraphicsQuality(next);
+      }
+    };
+    window.addEventListener(GRAPHICS_QUALITY_EVENT, onQualityEvent);
+    return () => window.removeEventListener(GRAPHICS_QUALITY_EVENT, onQualityEvent);
+  }, []);
+
+  const handleChangeGraphicsQuality = useCallback(
+    (preset: GraphicsQualityPreset) => {
+      const safe = setStoredGraphicsQuality(preset);
+      setGlobalGraphicsQuality(safe);
+      if (activeSlotId !== null) {
+        updateSave({ graphicsQuality: safe });
+      }
+      setGameState((prev) => ({ ...prev, graphicsQuality: safe }));
+    },
+    [activeSlotId, updateSave]
+  );
 
   // Clean 3-tab menu: SINGLE PLAYER | MULTIPLAYER | SETTINGS
   const [mainMenuTab, setMainMenuTab] = useState<MainMenuSection>('SINGLE_PLAYER');
@@ -760,7 +818,7 @@ export default function App() {
       solarBatteryPercent: saveData.solarBatteryPercent ?? 100,
       solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
       solarBatteryCount: saveData.solarBatteryCount ?? 0,
-      graphicsQuality: saveData.graphicsQuality ?? 'HIGH_45FPS',
+      graphicsQuality: saveData.graphicsQuality ?? getStoredGraphicsQuality(),
       apartmentUnitType: saveData.apartmentUnitType ?? '1BED',
       ownedProperties: saveData.ownedProperties || [],
       activePropertyId: saveData.activePropertyId,
@@ -967,7 +1025,7 @@ export default function App() {
         solarBatteryPercent: loaded.solarBatteryPercent ?? 100,
         solarBatteryType: loaded.solarBatteryType ?? 'CHEAP_LEAD_ACID',
         solarBatteryCount: loaded.solarBatteryCount ?? 0,
-        graphicsQuality: loaded.graphicsQuality ?? 'HIGH_45FPS',
+        graphicsQuality: loaded.graphicsQuality ?? getStoredGraphicsQuality(),
         apartmentUnitType: loaded.apartmentUnitType ?? '1BED',
         ownedProperties: loaded.ownedProperties || [],
         activePropertyId: loaded.activePropertyId,
@@ -988,6 +1046,11 @@ export default function App() {
         gasStations: fuelEval.stations,
         nextFuelPriceChangeDay: fuelEval.nextChangeDay,
       }));
+
+      if (isValidGraphicsQuality(loaded.graphicsQuality)) {
+        setStoredGraphicsQuality(loaded.graphicsQuality);
+        setGlobalGraphicsQuality(loaded.graphicsQuality);
+      }
 
       if (!loaded.storyIntroCompleted) {
         setIsHome2DOpen(false);
@@ -7232,6 +7295,8 @@ export default function App() {
               onToggleMute={toggleAudio}
               hasSavedSlots={savedSlotsCount > 0}
               savedSlotsCount={savedSlotsCount}
+              graphicsQuality={globalGraphicsQuality}
+              onChangeGraphicsQuality={handleChangeGraphicsQuality}
               onNewGame={() => {
                 const firstEmpty = slotIds.find((id) => !slots[id]);
                 if (firstEmpty) {
@@ -7344,6 +7409,7 @@ export default function App() {
           <StoryIntroCutscene
             mode={storyCutsceneMode}
             playerName={saveData.playerName || 'Captain'}
+            graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
             onCompleteIntro={handleCompleteStoryIntro}
             onCompleteSafehouse={handleCompleteSafehouseArrival}
           />
@@ -7465,7 +7531,7 @@ export default function App() {
           solarPackageId={saveData.solarPackageId ?? null}
           solarBatteryType={saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID'}
           solarBatteryCount={saveData.solarBatteryCount ?? 0}
-          graphicsQuality={saveData.graphicsQuality ?? 'HIGH_45FPS'}
+          graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
           homePowerSummary={homePowerSummary}
           ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
           activeVehicleId={activeSelectedVehicleId}
@@ -7841,39 +7907,45 @@ export default function App() {
         )}
         {isLaptopOpen && (
           <ErrorBoundary title="Laptop OS Hiccup" onRecover={() => setIsLaptopOpen(false)}>
-            <LaptopOSModal
-              isOpen={isLaptopOpen}
-              onClose={() => setIsLaptopOpen(false)}
-              powerSummary={homePowerSummary}
-              laptopOwned={Boolean(saveData.laptopOwned)}
-              laptopPrivacyTier={saveData.laptopPrivacyTier ?? 'NONE'}
-              laptopBtcBalance={saveData.laptopBtcBalance ?? 0}
-              walletNaira={walletNaira}
-              bankBalanceNaira={bankBalanceNaira}
-              efccTraceMeter={saveData.efccTraceMeter ?? 0}
-              dirtyFundsNaira={saveData.dirtyFundsNaira ?? 0}
-              ownedBusinesses={saveData.ownedBusinesses || []}
-              rentedCommercial={saveData.rentedCommercial || []}
-              ownedExportBusinesses={saveData.ownedExportBusinesses || []}
-              ownedProperties={saveData.ownedProperties || []}
-              ownedVehiclesCount={(saveData.ownedVehicles || ['KEKE_NAPEP']).length}
-              hiredFleetCount={saveData.hiredOutBus ? 1 : 0}
-              hasSolar={Boolean(saveData.solarPackageId || saveData.hasPortableSolarGen)}
-              isUberRegistered={Boolean(saveData.isUberRegistered)}
-              onBuyPrivacyUpgrade={handleBuyPrivacyUpgrade}
-              onExecuteDarkwebKit={handleExecuteDarkwebKit}
-              onLaunderDirtyFunds={handleLaunderDirtyFunds}
-              onOpenPhoneForNaijaVest={() => {
-                setIsLaptopOpen(false);
-                setIsPhoneOpen(true);
-              }}
-            />
+            <Suspense fallback={null}>
+              <LaptopOSModal
+                isOpen={isLaptopOpen}
+                onClose={() => setIsLaptopOpen(false)}
+                powerSummary={homePowerSummary}
+                laptopOwned={Boolean(saveData.laptopOwned)}
+                laptopPrivacyTier={saveData.laptopPrivacyTier ?? 'NONE'}
+                laptopBtcBalance={saveData.laptopBtcBalance ?? 0}
+                walletNaira={walletNaira}
+                bankBalanceNaira={bankBalanceNaira}
+                efccTraceMeter={saveData.efccTraceMeter ?? 0}
+                dirtyFundsNaira={saveData.dirtyFundsNaira ?? 0}
+                ownedBusinesses={saveData.ownedBusinesses || []}
+                rentedCommercial={saveData.rentedCommercial || []}
+                ownedExportBusinesses={saveData.ownedExportBusinesses || []}
+                ownedProperties={saveData.ownedProperties || []}
+                ownedVehiclesCount={(saveData.ownedVehicles || ['KEKE_NAPEP']).length}
+                hiredFleetCount={saveData.hiredOutBus ? 1 : 0}
+                hasSolar={Boolean(saveData.solarPackageId || saveData.hasPortableSolarGen)}
+                isUberRegistered={Boolean(saveData.isUberRegistered)}
+                onBuyPrivacyUpgrade={handleBuyPrivacyUpgrade}
+                onExecuteDarkwebKit={handleExecuteDarkwebKit}
+                onLaunderDirtyFunds={handleLaunderDirtyFunds}
+                onOpenPhoneForNaijaVest={() => {
+                  setIsLaptopOpen(false);
+                  setIsPhoneOpen(true);
+                }}
+              />
+            </Suspense>
           </ErrorBoundary>
         )}
-        <EfccRaidModal
-          raid={pendingEfccRaid}
-          onAcknowledge={() => setPendingEfccRaid(null)}
-        />
+        {pendingEfccRaid && (
+          <Suspense fallback={null}>
+            <EfccRaidModal
+              raid={pendingEfccRaid}
+              onAcknowledge={() => setPendingEfccRaid(null)}
+            />
+          </Suspense>
+        )}
       </Suspense>
       </ErrorBoundary>
     );
@@ -8923,29 +8995,33 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* FPS & Phone Graphics Quality (4 Settings) */}
+                    {/* FPS & Graphics Quality (Low, Mid, High, Ultra High) */}
                     <div className="pt-2 border-t border-stone-800 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <div className="text-xs font-bold text-white">FPS &amp; Phone Graphics Quality</div>
+                          <div className="text-xs font-bold text-white">Graphics Quality &amp; FPS</div>
                           <div className="text-[11px] text-stone-400">
-                            Pick the frame rate &amp; resolution preset that matches your phone
+                            Pick Low, Mid, High, or Ultra High to match your device
                           </div>
                         </div>
                         <span className="px-2 py-0.5 rounded-lg bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[10px] font-mono font-bold shrink-0">
-                          {(GRAPHICS_QUALITY_PRESETS[saveData.graphicsQuality ?? 'HIGH_45FPS'] || GRAPHICS_QUALITY_PRESETS.HIGH_45FPS).label}
+                          {(
+                            GRAPHICS_QUALITY_MENU_OPTIONS.find(
+                              (opt) => opt.id === (saveData.graphicsQuality ?? globalGraphicsQuality)
+                            ) || GRAPHICS_QUALITY_MENU_OPTIONS[1]
+                          ).badgeText}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        {(Object.values(GRAPHICS_QUALITY_PRESETS)).map((preset) => {
-                          const isSelected = (saveData.graphicsQuality ?? 'HIGH_45FPS') === preset.id;
+                        {GRAPHICS_QUALITY_MENU_OPTIONS.map((opt) => {
+                          const preset = GRAPHICS_QUALITY_PRESETS[opt.id];
+                          const isSelected = (saveData.graphicsQuality ?? globalGraphicsQuality) === opt.id;
                           return (
                             <button
-                              key={preset.id}
+                              key={opt.id}
                               type="button"
                               onClick={() => {
-                                updateSave({ graphicsQuality: preset.id as GraphicsQualityPreset });
-                                setGameState((prev) => ({ ...prev, graphicsQuality: preset.id as GraphicsQualityPreset }));
+                                handleChangeGraphicsQuality(opt.id);
                                 soundEngine.playCoin();
                               }}
                               className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
@@ -8956,12 +9032,14 @@ export default function App() {
                             >
                               <div className="flex items-center justify-between gap-1">
                                 <span className={`text-xs font-black font-mono ${isSelected ? 'text-amber-300' : 'text-white'}`}>
-                                  {preset.label}
+                                  {opt.tierLabel}
                                 </span>
-                                {isSelected && <span className="text-[10px] font-black text-emerald-400">✓</span>}
+                                <span className="text-[10px] font-mono font-bold text-emerald-400 shrink-0">
+                                  {opt.fpsLabel}
+                                </span>
                               </div>
                               <div className="text-[10px] font-bold text-stone-400 mt-0.5">{preset.phoneTier}</div>
-                              <div className="text-[10px] text-stone-500 leading-snug mt-0.5">{preset.description}</div>
+                              <div className="text-[10px] text-stone-500 leading-snug mt-0.5">{opt.description}</div>
                             </button>
                           );
                         })}
@@ -9198,7 +9276,7 @@ export default function App() {
             hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
             solarBatteryPercent={saveData.solarBatteryPercent ?? 100}
             solarBatteryCount={saveData.solarBatteryCount ?? 0}
-            graphicsQuality={saveData.graphicsQuality ?? 'HIGH_45FPS'}
+            graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
             apartmentUnitType={saveData.apartmentUnitType ?? '1BED'}
             ownedProperties={saveData.ownedProperties || []}
             activePropertyId={saveData.activePropertyId}
@@ -9306,7 +9384,7 @@ export default function App() {
             solarPackageId={saveData.solarPackageId ?? null}
             solarBatteryType={saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID'}
             solarBatteryCount={saveData.solarBatteryCount ?? 0}
-            graphicsQuality={saveData.graphicsQuality ?? 'HIGH_45FPS'}
+            graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
             homePowerSummary={homePowerSummary}
             ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
             activeVehicleId={activeSelectedVehicleId}
@@ -10044,6 +10122,7 @@ export default function App() {
             bookedHotel={saveData.bookedHotel ?? null}
             playerGender={saveData.playerGender || 'MALE'}
             equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
+            graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
             onBookHotel={handleBookHotel}
             onUpdateFloor={handleUpdateHotelFloor}
             onCheckOut={handleCheckOutHotel}
@@ -10097,41 +10176,47 @@ export default function App() {
       {/* INDOOR WORKSTATION LAPTOP OS (Power-gated inside PlayerHome2D) */}
       {isLaptopOpen && isHome2DOpen && (
         <ErrorBoundary title="Laptop OS Hiccup" onRecover={() => setIsLaptopOpen(false)}>
-          <LaptopOSModal
-            isOpen={isLaptopOpen}
-            onClose={() => setIsLaptopOpen(false)}
-            powerSummary={homePowerSummary}
-            laptopOwned={Boolean(saveData.laptopOwned)}
-            laptopPrivacyTier={saveData.laptopPrivacyTier ?? 'NONE'}
-            laptopBtcBalance={saveData.laptopBtcBalance ?? 0}
-            walletNaira={walletNaira}
-            bankBalanceNaira={bankBalanceNaira}
-            efccTraceMeter={saveData.efccTraceMeter ?? 0}
-            dirtyFundsNaira={saveData.dirtyFundsNaira ?? 0}
-            ownedBusinesses={saveData.ownedBusinesses || []}
-            rentedCommercial={saveData.rentedCommercial || []}
-            ownedExportBusinesses={saveData.ownedExportBusinesses || []}
-            ownedProperties={saveData.ownedProperties || []}
-            ownedVehiclesCount={(saveData.ownedVehicles || ['KEKE_NAPEP']).length}
-            hiredFleetCount={saveData.hiredOutBus ? 1 : 0}
-            hasSolar={Boolean(saveData.solarPackageId || saveData.hasPortableSolarGen)}
-            isUberRegistered={Boolean(saveData.isUberRegistered)}
-            onBuyPrivacyUpgrade={handleBuyPrivacyUpgrade}
-            onExecuteDarkwebKit={handleExecuteDarkwebKit}
-            onLaunderDirtyFunds={handleLaunderDirtyFunds}
-            onOpenPhoneForNaijaVest={() => {
-              setIsLaptopOpen(false);
-              setIsPhoneOpen(true);
-            }}
-          />
+          <Suspense fallback={null}>
+            <LaptopOSModal
+              isOpen={isLaptopOpen}
+              onClose={() => setIsLaptopOpen(false)}
+              powerSummary={homePowerSummary}
+              laptopOwned={Boolean(saveData.laptopOwned)}
+              laptopPrivacyTier={saveData.laptopPrivacyTier ?? 'NONE'}
+              laptopBtcBalance={saveData.laptopBtcBalance ?? 0}
+              walletNaira={walletNaira}
+              bankBalanceNaira={bankBalanceNaira}
+              efccTraceMeter={saveData.efccTraceMeter ?? 0}
+              dirtyFundsNaira={saveData.dirtyFundsNaira ?? 0}
+              ownedBusinesses={saveData.ownedBusinesses || []}
+              rentedCommercial={saveData.rentedCommercial || []}
+              ownedExportBusinesses={saveData.ownedExportBusinesses || []}
+              ownedProperties={saveData.ownedProperties || []}
+              ownedVehiclesCount={(saveData.ownedVehicles || ['KEKE_NAPEP']).length}
+              hiredFleetCount={saveData.hiredOutBus ? 1 : 0}
+              hasSolar={Boolean(saveData.solarPackageId || saveData.hasPortableSolarGen)}
+              isUberRegistered={Boolean(saveData.isUberRegistered)}
+              onBuyPrivacyUpgrade={handleBuyPrivacyUpgrade}
+              onExecuteDarkwebKit={handleExecuteDarkwebKit}
+              onLaunderDirtyFunds={handleLaunderDirtyFunds}
+              onOpenPhoneForNaijaVest={() => {
+                setIsLaptopOpen(false);
+                setIsPhoneOpen(true);
+              }}
+            />
+          </Suspense>
         </ErrorBoundary>
       )}
 
       {/* EFCC LATE-NIGHT RAID CONSEQUENCE MODAL */}
-      <EfccRaidModal
-        raid={pendingEfccRaid}
-        onAcknowledge={() => setPendingEfccRaid(null)}
-      />
+      {pendingEfccRaid && (
+        <Suspense fallback={null}>
+          <EfccRaidModal
+            raid={pendingEfccRaid}
+            onAcknowledge={() => setPendingEfccRaid(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
