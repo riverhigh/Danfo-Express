@@ -16,6 +16,7 @@ import {
   getSmallStreetStatus,
   isPointInsideRect,
 } from './smallStreets';
+import { DEFAULT_JUNCTIONS } from '../config';
 
 export type RoadTileType =
   | 'STRAIGHT_EXPRESSWAY'
@@ -465,7 +466,7 @@ export class RoadManager {
     return tex;
   }
 
-  private isSpecialCompoundZ(z: number, side: 'R' | 'L'): boolean {
+  private static isSpecialCompoundStatic(z: number, side: 'R' | 'L'): boolean {
     const pad = 28;
     // Never spawn a side-street overlapping any SmallStreetDistrict
     if (
@@ -509,6 +510,10 @@ export class RoadManager {
     }
   }
 
+  private isSpecialCompoundZ(z: number, side: 'R' | 'L'): boolean {
+    return RoadManager.isSpecialCompoundStatic(z, side);
+  }
+
   public hasSideStreetAt(wz: number, side: 'R' | 'L'): boolean {
     const gz = Math.round(wz / RoadManager.TILE_SIZE);
     if (side === 'R') {
@@ -517,11 +522,71 @@ export class RoadManager {
     return wz < 1980 && this.tiles.has(`1:${gz}`);
   }
 
+  public static isRoadAsphaltAt(x: number, z: number): boolean {
+    if (z > 5405 || z < -60) return false;
+    const gz = Math.round(z / RoadManager.TILE_SIZE);
+    const centerZ = gz * RoadManager.TILE_SIZE;
+    const dz = Math.abs(z - centerZ);
+    const mainSpec = RoadManager.getTileSpecStatic(0, gz);
+
+    if (Math.abs(x) <= 24.5) return true;
+
+    if (mainSpec.type === 'BUS_STOP_BAY' && dz <= 25 && Math.abs(x) <= 32.0) {
+      return true;
+    }
+    if (
+      (mainSpec.type === 'T_JUNCTION_RIGHT' ||
+        mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
+        mainSpec.type === 'ROUNDABOUT' ||
+        mainSpec.type === 'EXPRESSWAY_INTERCHANGE') &&
+      dz <= 22 &&
+      x < 0 &&
+      x >= -42.0
+    ) {
+      return true;
+    }
+    if (
+      (mainSpec.type === 'T_JUNCTION_LEFT' ||
+        mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
+        mainSpec.type === 'ROUNDABOUT' ||
+        mainSpec.type === 'EXPRESSWAY_INTERCHANGE') &&
+      dz <= 22 &&
+      x > 0 &&
+      x <= 42.0 &&
+      z < 1980
+    ) {
+      return true;
+    }
+
+    if (x >= -40.5 && x <= -26.5) {
+      const inRightDistrict = SMALL_STREET_DISTRICTS.some(
+        (d) => (d.roadCenterX ?? 0) === 0 && d.side === 'RIGHT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
+      );
+      if (!inRightDistrict && !RoadManager.isSpecialCompoundStatic(centerZ, 'R')) {
+        return true;
+      }
+    }
+    if (x >= 26.5 && x <= 40.5 && z < 1975) {
+      const inLeftDistrict = SMALL_STREET_DISTRICTS.some(
+        (d) => (d.roadCenterX ?? 0) === 0 && d.side === 'LEFT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
+      );
+      if (!inLeftDistrict && !RoadManager.isSpecialCompoundStatic(centerZ, 'L')) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   /**
    * Determines the deterministic tile type for a given (gridX, gridZ) coordinate
    * so intersections, T-junctions, roundabouts, and market side streets align with our world!
    */
   private getTileSpec(gridX: number, gridZ: number): { type: RoadTileType; streetName: string } {
+    return RoadManager.getTileSpecStatic(gridX, gridZ);
+  }
+
+  private static getTileSpecStatic(gridX: number, gridZ: number): { type: RoadTileType; streetName: string } {
     const centerZ = gridZ * RoadManager.TILE_SIZE;
 
     if (gridX < 0) {
@@ -1652,9 +1717,17 @@ export class RoadManager {
       // wooden market tables, colored tarps, and weathered compound walls!
       // ==========================================================
       const outerSide = gridX < 0 ? -1 : 1; // Outer edge of side street away from highway
+      const sideKey = outerSide < 0 ? 'RIGHT' : 'LEFT';
+      const tileStops = DEFAULT_JUNCTIONS.filter((j) => {
+        if (j.isOffCorridor || (j.xOffsetMeters || 0) !== 0) return false;
+        const jSide = j.distanceMarkerMeters >= 1980 ? 'RIGHT' : j.side || 'BOTH';
+        if (jSide !== 'BOTH' && jSide !== sideKey) return false;
+        return Math.abs(j.distanceMarkerMeters - worldZ) <= 42;
+      });
 
-      // 4a. Open Concrete Drainage Gutters on Both Edges of the Side Street
+      // 4a. Open Concrete Drainage Gutters on Edges of the Side Street (skip inner gutter beside bus stop shelters)
       [-4.8, 4.8].forEach((gx) => {
+        if (gx === -outerSide * 4.8 && tileStops.length > 0) return;
         // Dark open gutter channel trench
         const gutterChannel = new THREE.Mesh(
           new THREE.PlaneGeometry(0.95, tileLen),
@@ -1719,8 +1792,9 @@ export class RoadManager {
       compoundWall.position.set(outerSide * 10.9, 1.25, 0);
       group.add(compoundWall);
 
-      // Streetlamp poles with warm glowing bulbs lighting up the shifted car park & side street
+      // Streetlamp poles with warm glowing bulbs lighting up the shifted car park & side street (skip near bus stop bays)
       [-15, 15].forEach((lz) => {
+        if (tileStops.some((j) => Math.abs(worldZ + lz - j.distanceMarkerMeters) <= 17.5)) return;
         addTileLamp(outerSide * 7.8, 0, lz, -outerSide, outerSide * 3.8, lz, false);
       });
 
@@ -1733,6 +1807,9 @@ export class RoadManager {
       ];
 
       for (let sz = -17; sz <= 17; sz += 17) {
+        if (tileStops.some((j) => Math.abs(worldZ + sz - j.distanceMarkerMeters) <= 17.5 || Math.abs(worldZ + sz + 4.8 - j.distanceMarkerMeters) <= 17.5)) {
+          continue;
+        }
         const itemSeed = Math.abs(seed + Math.round(sz));
         const shopMat = this.sharedAbegShopMats[itemSeed % this.sharedAbegShopMats.length];
         const tarpMat = this.sharedTarpMats[(itemSeed + 2) % this.sharedTarpMats.length];

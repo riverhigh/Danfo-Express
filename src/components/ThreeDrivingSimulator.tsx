@@ -1387,6 +1387,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     x: number;
     z: number;
   } | null>(null);
+  const [nearbyAiTransitPrompt, setNearbyAiTransitPrompt] = useState<{
+    vehicleIdx: number;
+    vehicleType: 'KEKE' | 'DANFO' | 'BRT';
+    label: string;
+    driverName: string;
+    slogan: string;
+    x: number;
+    z: number;
+  } | null>(null);
+  const nearbyAiTransitPromptRef = useRef<{
+    vehicleIdx: number;
+    vehicleType: 'KEKE' | 'DANFO' | 'BRT';
+    label: string;
+    driverName: string;
+    slogan: string;
+    x: number;
+    z: number;
+  } | null>(null);
+  const lastAiTransitPromptKeyRef = useRef<string>('');
   const [aiTransitStopSearch, setAiTransitStopSearch] = useState<string>('');
   const [aiTransitCorridorFilter, setAiTransitCorridorFilter] = useState<'ALL' | 'MAINLAND' | 'ISLAND'>('ALL');
   const [aiTransitRideHud, setAiTransitRideHud] = useState<{
@@ -4727,6 +4746,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
         return;
       }
+      if (e.key === 'h' || e.key === 'H') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && simRef.current.isSteppedDown && nearbyAiTransitPromptRef.current) {
+          e.preventDefault();
+          walkJoyRef.current.x = 0;
+          walkJoyRef.current.y = 0;
+          setWalkJoyVisual({ x: 0, y: 0 });
+          setAiTransitStopSearch('');
+          setActiveAiTransitBoard(nearbyAiTransitPromptRef.current);
+          return;
+        }
+      }
       if (e.key === 'f' || e.key === 'F') {
         if (simRef.current.isSteppedDown && engineRef.current?.isRidingBeachHorse()) {
           engineRef.current.dismountBeachHorse();
@@ -5917,6 +5948,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setAiTransitRideHud(null);
         }
 
+        const nextAiTransit =
+          !liveRideState && !liveAiTransitState && entities.nearbyAiTransit
+            ? entities.nearbyAiTransit
+            : null;
+        const nextAiTransitKey = nextAiTransit
+          ? `${nextAiTransit.vehicleIdx}|${nextAiTransit.vehicleType}|${nextAiTransit.driverName}`
+          : '';
+        if (nextAiTransitKey !== lastAiTransitPromptKeyRef.current) {
+          lastAiTransitPromptKeyRef.current = nextAiTransitKey;
+          nearbyAiTransitPromptRef.current = nextAiTransit;
+          setNearbyAiTransitPrompt(nextAiTransit);
+        }
+
         if (nextWalkKey !== lastWalkTargetKeyRef.current) {
           lastWalkTargetKeyRef.current = nextWalkKey;
           walkInteractTargetRef.current = nextWalkTarget;
@@ -5926,6 +5970,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         if (ridingHorseInfoRef.current) {
           ridingHorseInfoRef.current = null;
           setRidingHorseInfo(null);
+        }
+        if (nearbyAiTransitPromptRef.current || lastAiTransitPromptKeyRef.current !== '') {
+          lastAiTransitPromptKeyRef.current = '';
+          nearbyAiTransitPromptRef.current = null;
+          setNearbyAiTransitPrompt(null);
         }
         if (walkInteractTargetRef.current || lastWalkTargetKeyRef.current !== '') {
           lastWalkTargetKeyRef.current = '';
@@ -10887,6 +10936,44 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           )}
         </div>
       )}
+
+      {/* 🛺🚐 DEDICATED AI KEKE / DANFO / BRT HAIL BUTTON (ALWAYS VISIBLE EVEN NEAR SHOPS/NPCS) */}
+      {!hideDrivingHud &&
+        !isBoutiqueOpen &&
+        !activeEyeGym &&
+        !trainRideHud &&
+        !aiTransitRideHud &&
+        !activeAiTransitBoard &&
+        isSteppedDown &&
+        nearbyAiTransitPrompt &&
+        walkInteractTarget?.type !== 'AI_TRANSIT' && (
+          <div
+            className={`fixed left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 ${
+              walkInteractTarget ? 'bottom-[198px]' : 'bottom-[138px]'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                walkJoyRef.current.x = 0;
+                walkJoyRef.current.y = 0;
+                setWalkJoyVisual({ x: 0, y: 0 });
+                setAiTransitStopSearch('');
+                setActiveAiTransitBoard(nearbyAiTransitPrompt);
+              }}
+              className="px-5 py-2.5 bg-gradient-to-r from-amber-400 via-yellow-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.75)] border-2 border-white flex items-center gap-2.5 cursor-pointer whitespace-nowrap"
+            >
+              <span>
+                {nearbyAiTransitPrompt.vehicleType === 'KEKE'
+                  ? '🛺 HAIL & BOARD AI KEKE'
+                  : nearbyAiTransitPrompt.vehicleType === 'BRT'
+                  ? '🚌 HAIL & BOARD AI BRT'
+                  : '🚐 HAIL & BOARD AI DANFO'}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[H]</span>
+            </button>
+          </div>
+        )}
 
       {/* 💬 ON-FOOT SERVICE INTERACTION PROMPT */}
       {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && isSteppedDown && walkInteractTarget && (

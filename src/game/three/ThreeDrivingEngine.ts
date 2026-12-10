@@ -462,6 +462,9 @@ export class ThreeDrivingEngine {
     laneX: number;
     speed: number;
     waitTimer: number;
+    driverName: string;
+    slogan: string;
+    aiTransitBoarded?: boolean;
   }> = [];
   private brtStationCommuterSwarms: Array<{
     group: THREE.Group;
@@ -1123,6 +1126,10 @@ export class ThreeDrivingEngine {
     laneX: number;
     minZ: number;
     maxZ: number;
+    type: 'KEKE' | 'DANFO' | 'CAR';
+    driverName: string;
+    slogan: string;
+    aiTransitBoarded?: boolean;
   }> = [];
 
   // Dynamic Chase Camera Smooth Spring Damping & Speed FOV
@@ -1992,7 +1999,7 @@ export class ThreeDrivingEngine {
       if (type === 'ROUNDABOUT' && (z < 1980 || x < 0) && dz <= 19) return 0.012;
     }
     // 5e. Purple Maryland Mall forecourt & Maryland Tunnel / Underpass (Ikorodu Road: Mall 2678..2738 BEFORE Tunnel 2765..2925)
-    if (x <= -13.0 && x >= -26.8 && z >= 2678 && z <= 2738) {
+    if (x <= -13.0 && x >= -38.8 && z >= 2678 && z <= 2738) {
       return 0.025;
     }
     if (Math.abs(x) <= 14.5 && z >= 2765 && z <= 2925) {
@@ -2232,10 +2239,10 @@ export class ThreeDrivingEngine {
     if (Math.abs(x) <= 14.5 && z >= 2765 && z <= 2925) {
       return this.evaluateMarylandTunnelY(z);
     }
-    if (x <= -24.5 && x >= -26.8 && z >= 2678 && z <= 2738) {
+    if (x <= -36.2 && x >= -39.0 && z >= 2678 && z <= 2738) {
       return 0.16;
     }
-    if (x <= -13.0 && x >= -24.5 && z >= 2678 && z <= 2738) {
+    if (x <= -13.0 && x >= -36.2 && z >= 2678 && z <= 2738) {
       return 0.025;
     }
     // 8. Small Street district shop aprons (0.14) and raised N-S walkways (0.11)
@@ -2643,7 +2650,7 @@ export class ThreeDrivingEngine {
     }
     // 8a. Purple Maryland Mall forecourt parking bay & bus stop drop-off (z = 2678..2738, BEFORE Tunnel)
     if (z >= 2678 && z <= 2738) {
-      minX = Math.min(minX, -25.8);
+      minX = Math.min(minX, -35.8);
     }
     // 8b. Branching Intersection #5: Yaba / Tejuosho Market Backstreet (z = 2950..3470 on Right -X side)
     if (z >= 2950 && z <= 3470) {
@@ -4114,16 +4121,32 @@ export class ThreeDrivingEngine {
       pushPt(56.0, 2094);
       pushPt(68.8, 2168);
       if (destRegion === 'MARINA') {
-        pushPt(68.8, 5625);
-        pushPt(150, 5625);
+        pushPt(68.8, 5830);
+        pushPt(150, 5830);
+        pushPt(destCoords.roadX, destZ);
       } else {
         const islLaneX = destCoords.roadX;
-        pushPt(68.8, Math.min(destZ, 5750));
-        pushPt(islLaneX, Math.max(2200, destZ));
+        const crossingAjah = destZ > 9855;
+        if (crossingAjah) {
+          pushPt(68.8, Math.min(destZ, 5750));
+          pushPt(islLaneX, 9415);
+          pushPt(72.8, 9415);
+          pushPt(72.8, 9855);
+          pushPt(islLaneX, destZ);
+        } else {
+          pushPt(68.8, Math.min(destZ, 5750));
+          pushPt(islLaneX, Math.max(2200, destZ));
+        }
       }
     } else if (!startOnMainlandSide && destOnMainlandSide) {
       const islStartLaneX = curAfterOrigin.z >= 2168 ? 107.2 : 103.0;
-      pushPt(islStartLaneX, curAfterOrigin.z);
+      const startBridgeLaneX =
+        curAfterOrigin.z >= 9375 && curAfterOrigin.z <= 9910 ? 103.2 : islStartLaneX;
+      pushPt(startBridgeLaneX, curAfterOrigin.z);
+      if (curAfterOrigin.z > 9855) {
+        pushPt(103.2, 9855);
+        pushPt(103.2, 9415);
+      }
       pushPt(103.0, 2168);
       // Oworo ramp down from Third Mainland Bridge to Mainland
       pushPt(86.0, 2150);
@@ -4152,15 +4175,33 @@ export class ThreeDrivingEngine {
       // Both on Bridge / Island / Marina
       const movingSouth = destZ >= curAfterOrigin.z;
       const trunkLaneX = movingSouth ? 68.8 : 107.2;
+      const ajahLaneX = movingSouth ? 72.8 : 103.2;
       if (startRegion === 'MARINA' && destRegion === 'MARINA') {
         pushPt(destCoords.roadX, destZ);
       } else {
-        pushPt(trunkLaneX, curAfterOrigin.z);
+        const minZTravel = Math.min(curAfterOrigin.z, destZ);
+        const maxZTravel = Math.max(curAfterOrigin.z, destZ);
+        const crossesAjah = minZTravel < 9415 && maxZTravel > 9855;
+        const startInAjah = curAfterOrigin.z >= 9375 && curAfterOrigin.z <= 9910;
+        pushPt(startInAjah ? ajahLaneX : trunkLaneX, curAfterOrigin.z);
         if (destRegion === 'MARINA') {
+          if (curAfterOrigin.z > 9855) {
+            pushPt(103.2, 9855);
+            pushPt(103.2, 9415);
+          }
           pushPt(trunkLaneX, 5830);
           pushPt(150, 5830);
-        } else {
+        } else if (crossesAjah) {
+          if (movingSouth) {
+            pushPt(ajahLaneX, 9415);
+            pushPt(ajahLaneX, 9855);
+          } else {
+            pushPt(ajahLaneX, 9855);
+            pushPt(ajahLaneX, 9415);
+          }
           pushPt(trunkLaneX, destZ);
+        } else {
+          pushPt(destZ >= 9375 && destZ <= 9910 ? ajahLaneX : trunkLaneX, destZ);
         }
       }
     }
@@ -4182,13 +4223,40 @@ export class ThreeDrivingEngine {
     this.cancelTrainRide();
     this.cancelAiTransitRide();
 
-    const startVeh = this.trafficMeshes[opts.vehicleIdx];
-    const startX = startVeh ? startVeh.position.x : this.driverWalkPos.x;
-    const startZ = startVeh ? startVeh.position.z : this.driverWalkPos.z;
-    const startYaw = startVeh ? startVeh.rotation.y : this.driverFacingYaw;
-    if (startVeh && startVeh.userData) {
-      startVeh.userData.aiTransitBoarded = true;
-      startVeh.visible = false;
+    let startX = this.driverWalkPos.x;
+    let startZ = this.driverWalkPos.z;
+    let startYaw = this.driverFacingYaw;
+    if (opts.vehicleIdx >= 0) {
+      const startVeh = this.trafficMeshes[opts.vehicleIdx];
+      if (startVeh) {
+        startX = startVeh.position.x;
+        startZ = startVeh.position.z;
+        startYaw = startVeh.rotation.y;
+        if (startVeh.userData) {
+          startVeh.userData.aiTransitBoarded = true;
+        }
+        startVeh.visible = false;
+      }
+    } else if (opts.vehicleIdx <= -1000 && opts.vehicleIdx > -2000) {
+      const mi = -(opts.vehicleIdx + 1000);
+      const mv = this.oshodiMarketTraffic[mi];
+      if (mv) {
+        startX = mv.group.position.x;
+        startZ = mv.group.position.z;
+        startYaw = mv.group.rotation.y;
+        mv.aiTransitBoarded = true;
+        mv.group.visible = false;
+      }
+    } else if (opts.vehicleIdx <= -2000) {
+      const bi = -(opts.vehicleIdx + 2000);
+      const bv = this.brtStationShuttleBuses[bi];
+      if (bv) {
+        startX = bv.group.position.x;
+        startZ = bv.group.position.z;
+        startYaw = bv.group.rotation.y;
+        bv.aiTransitBoarded = true;
+        bv.group.visible = false;
+      }
     }
 
     const waypoints = this.buildAiTransitWaypoints(startX, startZ, dest);
@@ -4261,20 +4329,36 @@ export class ThreeDrivingEngine {
     this.aiTransitRideState = null;
     this.disposeAiTransitMesh();
 
-    const origVeh = this.trafficMeshes[ride.vehicleIdx];
-    if (origVeh && origVeh.userData) {
-      origVeh.userData.aiTransitBoarded = false;
-      const origDir = origVeh.userData.dir === -1 ? -1 : 1;
-      if (dest) {
-        const coords = this.getDestStopPlatformCoords(dest);
-        const aheadZ = coords.roadZ + origDir * 24;
-        origVeh.position.set(
-          coords.roadX,
-          this.getSurfaceHeightAt(coords.roadX, aheadZ, 0),
-          aheadZ
-        );
+    if (ride.vehicleIdx >= 0) {
+      const origVeh = this.trafficMeshes[ride.vehicleIdx];
+      if (origVeh && origVeh.userData) {
+        origVeh.userData.aiTransitBoarded = false;
+        const origDir = origVeh.userData.dir === -1 ? -1 : 1;
+        if (dest) {
+          const coords = this.getDestStopPlatformCoords(dest);
+          const aheadZ = coords.roadZ + origDir * 24;
+          origVeh.position.set(
+            coords.roadX,
+            this.getSurfaceHeightAt(coords.roadX, aheadZ, 0),
+            aheadZ
+          );
+        }
+        origVeh.visible = true;
       }
-      origVeh.visible = true;
+    } else if (ride.vehicleIdx <= -1000 && ride.vehicleIdx > -2000) {
+      const mi = -(ride.vehicleIdx + 1000);
+      const mv = this.oshodiMarketTraffic[mi];
+      if (mv) {
+        mv.aiTransitBoarded = false;
+        mv.group.visible = true;
+      }
+    } else if (ride.vehicleIdx <= -2000) {
+      const bi = -(ride.vehicleIdx + 2000);
+      const bv = this.brtStationShuttleBuses[bi];
+      if (bv) {
+        bv.aiTransitBoarded = false;
+        bv.group.visible = true;
+      }
     }
 
     if (dest) {
@@ -4303,10 +4387,25 @@ export class ThreeDrivingEngine {
 
   public cancelAiTransitRide() {
     if (this.aiTransitRideState) {
-      const origVeh = this.trafficMeshes[this.aiTransitRideState.vehicleIdx];
-      if (origVeh && origVeh.userData) {
-        origVeh.userData.aiTransitBoarded = false;
-        origVeh.visible = true;
+      const idx = this.aiTransitRideState.vehicleIdx;
+      if (idx >= 0) {
+        const origVeh = this.trafficMeshes[idx];
+        if (origVeh && origVeh.userData) {
+          origVeh.userData.aiTransitBoarded = false;
+          origVeh.visible = true;
+        }
+      } else if (idx <= -1000 && idx > -2000) {
+        const mv = this.oshodiMarketTraffic[-(idx + 1000)];
+        if (mv) {
+          mv.aiTransitBoarded = false;
+          mv.group.visible = true;
+        }
+      } else if (idx <= -2000) {
+        const bv = this.brtStationShuttleBuses[-(idx + 2000)];
+        if (bv) {
+          bv.aiTransitBoarded = false;
+          bv.group.visible = true;
+        }
       }
     }
     this.aiTransitRideState = null;
@@ -5951,16 +6050,16 @@ export class ThreeDrivingEngine {
 
       const sharedCarParkSlabMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88 });
       const sharedCarParkStripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-      const sharedCarParkGeo = getBoxGeo(18.0, 0.04, 17.4);
+      const sharedCarParkGeo = getBoxGeo(22.0, 0.04, 17.4);
       const sharedCarParkLineGeo = getBoxGeo(4.8, 0.02, 0.22);
 
-      // Place Front-Row Street Buildings pushed safely back (±58.0) behind wide car parks so Mainland bus stops never clash!
+      // Place Front-Row Street Buildings pushed well back (±68.0) behind wide car parks so Mainland bus stops never clash!
       for (let s = -roadLength / 2 + 9; s < roadLength / 2; s += 18) {
         const seed = Math.abs(Math.round(i * 130 + s));
         const shopL = shopVariants[seed % shopVariants.length];
         const shopR = shopVariants[(seed + 5) % shopVariants.length];
 
-        // --- RIGHT SIDE (-X) FRONT-ROW BUILDING (x = -58.0, behind front paved car park!) ---
+        // --- RIGHT SIDE (-X) FRONT-ROW BUILDING (x = -68.0, behind front paved car park!) ---
         const hL = shopL[2];
         const bGroupL = new THREE.Group();
         const bMeshL = new THREE.Mesh(
@@ -5971,11 +6070,11 @@ export class ThreeDrivingEngine {
         bGroupL.add(bMeshL);
 
         const carParkL = new THREE.Mesh(sharedCarParkGeo, sharedCarParkSlabMat);
-        carParkL.position.set(14.5, 0.225, 0);
+        carParkL.position.set(16.5, 0.225, 0);
         bGroupL.add(carParkL);
         [-5.2, 0, 5.2].forEach((sz) => {
           const lineL = new THREE.Mesh(sharedCarParkLineGeo, sharedCarParkStripeMat);
-          lineL.position.set(11.4, 0.252, sz);
+          lineL.position.set(13.4, 0.252, sz);
           bGroupL.add(lineL);
         });
 
@@ -5997,11 +6096,11 @@ export class ThreeDrivingEngine {
         waterTankL.position.set(0, hL + 1.1, -2);
         bGroupL.add(waterTankL);
 
-        bGroupL.position.set(-58.0, 0, s);
+        bGroupL.position.set(-68.0, 0, s);
         rightSideProps.add(bGroupL);
         group.userData.roadPropsToCull.push({ obj: bGroupL, localZ: s, side: 'R', kind: 'BUILDING' });
 
-        // --- LEFT SIDE (+X) FRONT-ROW BUILDING (x = +58.0, behind front paved car park!) ---
+        // --- LEFT SIDE (+X) FRONT-ROW BUILDING (x = +68.0, behind front paved car park!) ---
         const hR = shopR[2];
         const bGroupR = new THREE.Group();
         const bMeshR = new THREE.Mesh(
@@ -6012,11 +6111,11 @@ export class ThreeDrivingEngine {
         bGroupR.add(bMeshR);
 
         const carParkR = new THREE.Mesh(sharedCarParkGeo, sharedCarParkSlabMat);
-        carParkR.position.set(-14.5, 0.225, 0);
+        carParkR.position.set(-16.5, 0.225, 0);
         bGroupR.add(carParkR);
         [-5.2, 0, 5.2].forEach((sz) => {
           const lineR = new THREE.Mesh(sharedCarParkLineGeo, sharedCarParkStripeMat);
-          lineR.position.set(-11.4, 0.252, sz);
+          lineR.position.set(-13.4, 0.252, sz);
           bGroupR.add(lineR);
         });
 
@@ -6038,11 +6137,11 @@ export class ThreeDrivingEngine {
         waterTankR.position.set(0, hR + 1.1, 2);
         bGroupR.add(waterTankR);
 
-        bGroupR.position.set(58.0, 0, s);
+        bGroupR.position.set(68.0, 0, s);
         leftSideProps.add(bGroupR);
         group.userData.roadPropsToCull.push({ obj: bGroupR, localZ: s, side: 'L', kind: 'BUILDING' });
 
-        // --- SECOND-ROW TALL SKYLINE HIGH-RISE TOWERS (x = -74 and x = +74) ---
+        // --- SECOND-ROW TALL SKYLINE HIGH-RISE TOWERS (x = -88 and x = +88) ---
         if (seed % 2 === 0) {
           const towerInfoL = shopVariants[(seed + 3) % shopVariants.length];
           const towerHL = 28 + (seed % 16);
@@ -6050,7 +6149,7 @@ export class ThreeDrivingEngine {
             getBoxGeo(14, towerHL, 20),
             getFacadeMat(towerInfoL[0], towerInfoL[1], 0.75)
           );
-          towerL.position.set(-74, towerHL / 2, s);
+          towerL.position.set(-88, towerHL / 2, s);
           rightSideProps.add(towerL);
           group.userData.roadPropsToCull.push({ obj: towerL, localZ: s, side: 'R', kind: 'BUILDING' });
 
@@ -6060,7 +6159,7 @@ export class ThreeDrivingEngine {
             getBoxGeo(14, towerHR, 20),
             getFacadeMat(towerInfoR[0], towerInfoR[1], 0.75)
           );
-          towerR.position.set(74, towerHR / 2, s);
+          towerR.position.set(88, towerHR / 2, s);
           leftSideProps.add(towerR);
           group.userData.roadPropsToCull.push({ obj: towerR, localZ: s, side: 'L', kind: 'BUILDING' });
         }
@@ -6717,13 +6816,23 @@ export class ThreeDrivingEngine {
       // 6. Complete Neighborhood Buildings, Outer Perimeter Skyline & Courtyard Compound Blocks
       const rc = d.roadCenterX ?? 0;
       const eh = d.expressHalfW ?? 13;
-      const minBlockX = d.side === 'RIGHT' ? rc - (d.outerAbsX + 18) : rc + eh + 8;
-      const maxBlockX = d.side === 'RIGHT' ? rc - (eh + 8) : rc + d.outerAbsX + 18;
+      const innerSetback = rc === 0 ? eh + 25 : eh + 8;
+      const minBlockX = d.side === 'RIGHT' ? rc - (d.outerAbsX + 24) : rc + innerSetback;
+      const maxBlockX = d.side === 'RIGHT' ? rc - innerSetback : rc + d.outerAbsX + 24;
       for (let bx = minBlockX; bx <= maxBlockX; bx += 14) {
-        if (Math.abs(bx - rc) < eh + 6.0) continue;
+        if (Math.abs(bx - rc) < (rc === 0 ? eh + 23 : eh + 6.0)) continue;
         for (let bz = d.minZ - 8; bz <= d.maxZ + 8; bz += 14) {
           const overlapsStreet = d.rects.some((r) => isPointInsideRect(bx, bz, r, -5.0));
           if (overlapsStreet) continue;
+          if (
+            rc === 0 &&
+            Math.abs(bx) < 52 &&
+            DEFAULT_JUNCTIONS.some(
+              (j) => !j.isOffCorridor && (j.xOffsetMeters || 0) === 0 && Math.abs(bz - j.distanceMarkerMeters) <= 24
+            )
+          ) {
+            continue;
+          }
           // Never spawn district buildings inside Purple Maryland Mall, NNPC Anthony, or Maryland Tunnel
           if (rc === 0 && bx > -52 && bz >= 2615 && bz <= 2935) continue;
           // Never spawn Island small-street blocks on Island Expressway or inside Island landmarks/beaches/gas/garages
@@ -6795,10 +6904,10 @@ export class ThreeDrivingEngine {
       const midZ = (sc.startZ + sc.endZ) / 2;
       const sideSign = sc.side === 'RIGHT' ? -1 : 1;
 
-      // 0. Continuous Ground Apron Pad under entire shortcut street & outer block row
-      const padSlab = new THREE.Mesh(new THREE.PlaneGeometry(34, lengthZ + 28), groundPadMat);
+      // 0. Continuous Ground Apron Pad under entire shortcut street & pushed-back outer block row
+      const padSlab = new THREE.Mesh(new THREE.PlaneGeometry(46, lengthZ + 28), groundPadMat);
       padSlab.rotation.x = -Math.PI / 2;
-      padSlab.position.set(sideSign * 31.0, 0.008, midZ);
+      padSlab.position.set(sideSign * 37.0, 0.008, midZ);
       padSlab.receiveShadow = true;
       group.add(padSlab);
 
@@ -6937,10 +7046,15 @@ export class ThreeDrivingEngine {
         );
         const bHeight = 14 + (bz % 10);
 
-        // Outer building row enclosing the far side of the street (never blocks crossroads!)
-        const outerB = new THREE.Mesh(new THREE.BoxGeometry(11.5, bHeight + 4, 17), bMat);
-        outerB.position.set(sideSign * 36.0, (bHeight + 4) / 2, bz);
-        group.add(outerB);
+        // Outer building row pushed well behind bus stop shelters (never blocks crossroads or bus stops!)
+        const nearMainlandBusStop = DEFAULT_JUNCTIONS.some(
+          (j) => !j.isOffCorridor && (j.xOffsetMeters || 0) === 0 && Math.abs(bz - j.distanceMarkerMeters) <= 22
+        );
+        if (!nearMainlandBusStop) {
+          const outerB = new THREE.Mesh(new THREE.BoxGeometry(11.5, bHeight + 4, 17), bMat);
+          outerB.position.set(sideSign * 46.0, (bHeight + 4) / 2, bz);
+          group.add(outerB);
+        }
 
         if (Math.abs(bz - sc.crossroadZ) < 22) continue;
         // Inner island curb separator between main expressway & SB service/market corridor
@@ -10373,16 +10487,71 @@ export class ThreeDrivingEngine {
       sleeperInst.setMatrixAt(s, dummy.matrix);
     }
 
+    const ekoBridgeApproach = LAGOS_ROAD_POLYLINES.find((r) => r.id === 'eko-bridge-approach');
+    const carterBridgeApproach = LAGOS_ROAD_POLYLINES.find((r) => r.id === 'carter-bridge-approach');
+    const isNearBridgeApproach = (px: number, pz: number, poly: typeof ekoBridgeApproach): boolean => {
+      if (!poly) return false;
+      for (let i = 0; i < poly.points.length - 1; i++) {
+        const a = poly.points[i];
+        const b = poly.points[i + 1];
+        const abx = b.x - a.x;
+        const abz = b.z - a.z;
+        const lenSq = abx * abx + abz * abz;
+        if (lenSq < 1e-4) continue;
+        const t = Math.max(0, Math.min(1, ((px - a.x) * abx + (pz - a.z) * abz) / lenSq));
+        const cx = a.x + abx * t;
+        const cz = a.z + abz * t;
+        if (Math.hypot(px - cx, pz - cz) <= (poly.widthMeters || 16) * 0.5 + 4.0) return true;
+      }
+      return false;
+    };
+
+    const isPierBlocked = (px: number, pz: number): boolean => {
+      if (Math.abs(px) < 28.5) return true;
+      if (pz >= 1930 && pz <= 2270) return true; // Oworo ramp & lagoon crossing
+      if (pz >= 2224 && pz <= 2288 && px >= 12) return true; // Ikorodu Lagoon Ferry Terminal apron & pier
+      if (pz >= 1530 && pz <= 1740 && px < 0) return true; // MMIA Airport expressway spur
+      if (Math.abs(pz - 4350) <= 22) return true; // Ojuelegba cross-flyover & bus stop
+      if (pz >= 2130 && Math.abs(px - 88) < 46) return true; // Third Mainland Bridge 86m deck
+      if (pz >= 5380) return true; // Bridge descent / Island approaches
+      if (isNearBridgeApproach(px, pz, ekoBridgeApproach) || isNearBridgeApproach(px, pz, carterBridgeApproach)) {
+        return true;
+      }
+
+      const rb = this.getAllowedRoadBounds(pz);
+      if (px >= rb.minX - 2.6 && px <= rb.maxX + 2.6) return true;
+
+      if (RoadManager.isRoadAsphaltAt(px, pz)) return true;
+
+      if (
+        SMALL_STREET_DISTRICTS.some(
+          (d) =>
+            (d.roadCenterX ?? 0) === 0 &&
+            pz >= d.minZ - 20 &&
+            pz <= d.maxZ + 20 &&
+            Math.abs(px) <= d.outerAbsX + 3.0 &&
+            d.rects.some((r) => isPointInsideRect(px, pz, r, -3.5))
+        )
+      ) {
+        return true;
+      }
+
+      if (
+        DEFAULT_JUNCTIONS.some(
+          (j) => !j.isOffCorridor && (j.xOffsetMeters || 0) === 0 && Math.abs(pz - j.distanceMarkerMeters) <= 19
+        )
+      ) {
+        return true;
+      }
+
+      return false;
+    };
+
     for (let p = 0; p < pierCount; p++) {
       const pz = startZ + p * pierStep;
-      let px = getBlueTrainTrackX(pz);
+      const px = getBlueTrainTrackX(pz);
       const yaw = Math.atan2(getBlueTrainTrackX(pz + 3) - getBlueTrainTrackX(pz - 3), 6);
-      const onRoadCorridor =
-        Math.abs(px) < 27.5 ||
-        (pz >= 1935 && pz <= 2265) ||
-        (pz >= 1535 && pz <= 1735 && px < 0) ||
-        (pz >= 2130 && Math.abs(px - 88) < 28);
-      if (onRoadCorridor) {
+      if (isPierBlocked(px, pz)) {
         dummy.position.set(px, 4.75, pz);
         dummy.rotation.set(0, yaw, 0);
         dummy.scale.set(0, 0, 0);
@@ -10390,12 +10559,6 @@ export class ThreeDrivingEngine {
         pierInst.setMatrixAt(p, dummy.matrix);
         capInst.setMatrixAt(p, dummy.matrix);
       } else {
-        if (px <= -27.5) {
-          const nearBusStop = DEFAULT_JUNCTIONS.some(
-            (j) => !j.isOffCorridor && Math.abs(pz - j.distanceMarkerMeters) < 16
-          );
-          if (nearBusStop) px -= 2.5;
-        }
         dummy.position.set(px, 4.75, pz);
         dummy.rotation.set(0, yaw, 0);
         dummy.scale.set(1, 1, 1);
@@ -10473,13 +10636,14 @@ export class ThreeDrivingEngine {
         stGroup.add(board);
       });
 
-      // Ground Plaza + Elevator & Stair Access Tower at (kioskX, kioskZ)
+      // Ground Plaza + Elevator & Stair Access Tower at (kioskX, kioskZ) kept cleanly off road lanes
+      const shaftX = st.kioskX < 0 ? st.trackX : st.kioskX + (st.kioskX < st.trackX ? 1.4 : -1.4);
       const plaza = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.36, 11.2), viaductDeckMat);
       plaza.position.set(st.kioskX, 0.0, st.kioskZ);
       const shaft = new THREE.Mesh(new THREE.BoxGeometry(3.4, deckY + 1.2, 3.6), glassMat);
-      shaft.position.set(st.kioskX + (st.kioskX < st.trackX ? 1.4 : -1.4), deckY * 0.5, st.kioskZ - 2.6);
+      shaft.position.set(shaftX, deckY * 0.5, st.kioskZ - 2.6);
       const shaftFrame = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.35, 3.8), stationRoofMat);
-      shaftFrame.position.set(st.kioskX + (st.kioskX < st.trackX ? 1.4 : -1.4), deckY + 0.5, st.kioskZ - 2.6);
+      shaftFrame.position.set(shaftX, deckY + 0.5, st.kioskZ - 2.6);
 
       // Walk-up Ticket Booth & Blue Line Sign
       const booth = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.8, 3.8), stationRoofMat);
@@ -10514,8 +10678,11 @@ export class ThreeDrivingEngine {
     const endStopX = getBlueTrainTrackX(endZ);
     const endBuffer = new THREE.Mesh(new THREE.BoxGeometry(11.4, 2.2, 2.6), yellowTrimMat);
     endBuffer.position.set(endStopX, deckY + 0.5, endZ);
-    const endPier = new THREE.Mesh(pierColGeo, pierMat);
-    endPier.position.set(endStopX, 4.75, endZ);
+    if (!isPierBlocked(endStopX, endZ)) {
+      const endPier = new THREE.Mesh(pierColGeo, pierMat);
+      endPier.position.set(endStopX, 4.75, endZ);
+      railGroup.add(endPier);
+    }
     const endSign = new THREE.Mesh(
       new THREE.BoxGeometry(10.8, 1.4, 0.35),
       new THREE.MeshStandardMaterial({
@@ -10523,7 +10690,7 @@ export class ThreeDrivingEngine {
       })
     );
     endSign.position.set(endStopX, deckY + 2.5, endZ);
-    railGroup.add(endBuffer, endPier, endSign);
+    railGroup.add(endBuffer, endSign);
 
     // Spawn 5 continuous ambient AI 3D Blue Line trains cruising Mainland -> 3rd Mainland Bridge viaduct (stops before Island)
     this.blueLineAmbientTrains = [];
@@ -13061,19 +13228,19 @@ export class ThreeDrivingEngine {
     // Computer Village stalls (pushed cleanly behind Ikeja Along bus stop shelter)
     for (let i = 0; i < 5; i++) {
       const stall = new THREE.Mesh(new THREE.BoxGeometry(3.5, 2.8, 4), new THREE.MeshStandardMaterial({ color: [0x1e3a5f, 0x3d1a0d, 0x0f3d1a, 0x3d1a3d, 0x1a3d1a][i % 5], roughness: 0.85 }));
-      stall.position.set(35 + i * 4.5, 1.4, 16 + i * 3);
+      stall.position.set(46 + i * 4.5, 1.4, 16 + i * 3);
       group.add(stall);
       // Stall awning
       const awning = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.15, 5), new THREE.MeshStandardMaterial({ color: [0x3b82f6, 0xef4444, 0x22c55e, 0xa855f7, 0xf59e0b][i % 5] }));
-      awning.position.set(35 + i * 4.5, 2.8, 16 + i * 3);
+      awning.position.set(46 + i * 4.5, 2.8, 16 + i * 3);
       group.add(awning);
     }
 
     // Tall office buildings pushed back behind paved front car park aprons
     const ikejaParkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.86 });
     const ikejaStripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    [-43.5, 43.5].forEach((apronX) => {
-      const lot = new THREE.Mesh(new THREE.BoxGeometry(17.5, 0.08, 66), ikejaParkMat);
+    [-51.5, 51.5].forEach((apronX) => {
+      const lot = new THREE.Mesh(new THREE.BoxGeometry(19.5, 0.08, 66), ikejaParkMat);
       lot.position.set(apronX, 0.22, 6);
       group.add(lot);
       [-18, -6, 6, 18, 30].forEach((sz) => {
@@ -13084,7 +13251,7 @@ export class ThreeDrivingEngine {
       });
     });
 
-    [[-58.5, 0, 28], [58.5, 0, 28], [-58.5, 0, -15], [58.5, 0, -15]].forEach(([x, , z], idx) => {
+    [[-66.5, 0, 28], [66.5, 0, 28], [-66.5, 0, -15], [66.5, 0, -15]].forEach(([x, , z], idx) => {
       const h = [26, 32, 22, 28][idx];
       const title = ['IKEJA CITY MALL', 'ACCESS BANK TOWER', 'MINISTERIAL QUARTERS', 'GTB PLAZA'][idx];
       const accent = ['#1e40af', '#dc2626', '#065f46', '#b45309'][idx];
@@ -13139,12 +13306,13 @@ export class ThreeDrivingEngine {
       group.add(fp);
     });
 
-    // Bustling roadside market stalls placed cleanly north of Terminal 2 (+X side, z = 1882..1914)
+    // Bustling roadside market stalls pushed cleanly behind Terminal 2 & Oshodi bus stop (+X side, z = 1882..1914)
     const stallMat = new THREE.MeshStandardMaterial({ color: 0x2a1a0d, roughness: 0.9 });
     const awningColors = [0xef4444, 0xf59e0b, 0x22c55e, 0x3b82f6];
     for (let i = 0; i < 5; i++) {
       const sz = 84 + i * 7.5;
-      const sx = 34.5 + (i % 2) * 3.8;
+      if (Math.abs(1800 + sz - 1900) <= 16) continue;
+      const sx = 44.5 + (i % 2) * 4.0;
       const stall = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.3, 3.4), stallMat);
       stall.position.set(sx, 1.15, sz);
       const awning = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.18, 4.2), new THREE.MeshStandardMaterial({ color: awningColors[i % 4] }));
@@ -13255,8 +13423,8 @@ export class ThreeDrivingEngine {
       const tLeft = stallTemplates[i % stallTemplates.length];
       const tRight = stallTemplates[(i + 4) % stallTemplates.length];
 
-      // Keep market lane clear inside Oshodi Transport Interchange Terminal 3 footprint (z = 1786..1876)
-      const insideInterchangeSpan = zPos >= 1786 && zPos <= 1876;
+      // Keep market lane clear inside Oshodi Transport Interchange Terminal 3, Blue Rail plaza & Oshodi Bus Stop
+      const insideInterchangeSpan = zPos >= 1786 && zPos <= 1915;
 
       // Build Left Stall at x = -27.5 (facing +X, rotY = Math.PI / 2)
       if (!insideInterchangeSpan) {
@@ -13283,12 +13451,19 @@ export class ThreeDrivingEngine {
 
     // 4. Moving Traffic Inside the Oshodi Market Shortcut (Danfos, Kekes, Cabs & Bikes crawling through crowds)
     this.oshodiMarketTraffic = [];
-    const marketVehicles = [
-      { type: 'DANFO', z: startZ + 35, speed: 4.1, slogan: 'NO SHAKING' },
-      { type: 'KEKE', z: startZ + 95, speed: 3.6, slogan: 'BLESSING' },
+    const marketVehicles: Array<{
+      type: 'DANFO' | 'KEKE' | 'CAR';
+      z: number;
+      speed: number;
+      slogan?: string;
+      driverName?: string;
+      color?: number;
+    }> = [
+      { type: 'DANFO', z: startZ + 35, speed: 4.1, slogan: 'NO SHAKING', driverName: 'Baba Segun' },
+      { type: 'KEKE', z: startZ + 95, speed: 3.6, slogan: 'BLESSING', driverName: 'Musa Keke' },
       { type: 'CAR', z: startZ + 160, speed: 3.9, color: 0x1e3a8a },
-      { type: 'DANFO', z: startZ + 230, speed: 4.0, slogan: 'FACE YOUR FRONT' },
-      { type: 'KEKE', z: startZ + 300, speed: 3.5, slogan: 'GOD DEY' },
+      { type: 'DANFO', z: startZ + 230, speed: 4.0, slogan: 'FACE YOUR FRONT', driverName: 'Oga Biodun' },
+      { type: 'KEKE', z: startZ + 300, speed: 3.5, slogan: 'GOD DEY', driverName: 'Kazeem Maruwa' },
       { type: 'CAR', z: startZ + 370, speed: 3.8, color: 0xb45309 },
     ];
 
@@ -13316,6 +13491,9 @@ export class ThreeDrivingEngine {
         laneX: streetCenterX,
         minZ: startZ + 10,
         maxZ: endZ - 10,
+        type: mv.type,
+        driverName: mv.driverName || (mv.type === 'KEKE' ? 'Keke Rider' : 'Danfo Driver'),
+        slogan: mv.slogan || (mv.type === 'KEKE' ? 'GOD DEY' : 'NO KING AS GOD'),
       });
     });
 
@@ -13797,23 +13975,23 @@ export class ThreeDrivingEngine {
 
     // Teslim Balogun Stadium pushed back behind front parking zone
     const stadiumBase = new THREE.Mesh(new THREE.CylinderGeometry(16, 18, 8, 24, 1, true), new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.7, side: THREE.DoubleSide }));
-    stadiumBase.position.set(-66, 4, 25);
+    stadiumBase.position.set(-76, 4, 25);
     group.add(stadiumBase);
     const stadiumRoof = new THREE.Mesh(new THREE.TorusGeometry(16, 2.5, 8, 24), new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.5, metalness: 0.3 }));
     stadiumRoof.rotation.x = Math.PI / 2;
-    stadiumRoof.position.set(-66, 8.5, 25);
+    stadiumRoof.position.set(-76, 8.5, 25);
     group.add(stadiumRoof);
 
     // Stadium TESLIM BALOGUN sign
     const sTex = createSignboardTexture('TESLIM BALOGUN STADIUM', 'Home of Lagos Sports', '#7c3aed');
     const sSign = new THREE.Mesh(new THREE.BoxGeometry(10, 1.8, 0.3), new THREE.MeshStandardMaterial({ map: sTex }));
-    sSign.position.set(-66, 9.5, 9);
+    sSign.position.set(-76, 9.5, 9);
     group.add(sSign);
 
     const suruParkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.86 });
     const suruStripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    [-43.5, 43.5].forEach((apronX) => {
-      const lot = new THREE.Mesh(new THREE.BoxGeometry(17.5, 0.08, 56), suruParkMat);
+    [-52.0, 52.0].forEach((apronX) => {
+      const lot = new THREE.Mesh(new THREE.BoxGeometry(19.5, 0.08, 56), suruParkMat);
       lot.position.set(apronX, 0.22, 5);
       group.add(lot);
       [-15, -5, 5, 15, 25].forEach((sz) => {
@@ -13825,7 +14003,7 @@ export class ThreeDrivingEngine {
     });
 
     // Surulere residential apartments pushed back behind car parks with night illumination
-    [[-58.5, 0, -10], [-58.5, 0, 20], [58.5, 0, -10], [58.5, 0, 20]].forEach(([x, , z], idx) => {
+    [[-68.0, 0, -10], [-68.0, 0, 20], [68.0, 0, -10], [68.0, 0, 20]].forEach(([x, , z], idx) => {
       const h = [18, 22, 16, 20][idx];
       const title = ['SURULERE COURTS', 'BODE THOMAS FLATS', 'ADENIRAN OGUNSANYA ST', 'OJUELEGBA LINK'][idx];
       const accent = ['#7c3aed', '#059669', '#1e40af', '#9333ea'][idx];
@@ -17444,6 +17622,8 @@ export class ThreeDrivingEngine {
           laneX: -16.0,
           speed: 7.5 + s * 1.2 + 0.110,
           waitTimer: s * 2.5,
+          driverName: s === 0 ? 'Captain Musa (BRT-107)' : 'Captain Tunde (BRT-108)',
+          slogan: shuttleRoute,
         });
       }
 
@@ -19019,7 +19199,7 @@ export class ThreeDrivingEngine {
     const corridor = new THREE.Group();
 
     // =========================================================================
-    // 1. PURPLE MARYLAND MALL (z = 2678..2738, x = -26.5..-46.8, strictly BEFORE Tunnel!)
+    // 1. PURPLE MARYLAND MALL (z = 2678..2738, x = -38.8..-58.8, clear behind bus stop!)
     // =========================================================================
     const mallCenterZ = 2708;
     const mallLenZ = 60;
@@ -19050,20 +19230,20 @@ export class ThreeDrivingEngine {
     const hedgeGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.92 });
     const curbConcreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
 
-    // Forecourt parking apron & raised storefront arcade sidewalk
-    const forecourtApron = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.05, mallLenZ), asphaltForecourtMat);
-    forecourtApron.position.set(-20.2, 0.0, 0);
+    // Forecourt parking apron & raised storefront arcade sidewalk pushed behind Maryland Bus Stop
+    const forecourtApron = new THREE.Mesh(new THREE.BoxGeometry(22.2, 0.05, mallLenZ), asphaltForecourtMat);
+    forecourtApron.position.set(-25.4, 0.0, 0);
     const arcadeWalkway = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.32, mallLenZ), sidewalkConcreteMat);
-    arcadeWalkway.position.set(-25.6, 0.0, 0);
+    arcadeWalkway.position.set(-37.6, 0.0, 0);
     mallGroup.add(forecourtApron, arcadeWalkway);
 
-    // Parallel/angled parking stall white lines in forecourt
+    // Parallel/angled parking stall white lines in rear forecourt behind bus stop
     const stallLineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
     for (let sz = -26; sz <= 26; sz += 4.2) {
       const stripe = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.14), stallLineMat);
       stripe.rotation.x = -Math.PI / 2;
       stripe.rotation.z = 0.25;
-      stripe.position.set(-20.4, 0.032, sz);
+      stripe.position.set(-32.2, 0.032, sz);
       mallGroup.add(stripe);
     }
 
@@ -19074,28 +19254,28 @@ export class ThreeDrivingEngine {
     medianHedge.position.set(-14.7, 0.68, 0);
     mallGroup.add(medianCurb, medianHedge);
 
-    // South Forecourt Canopy & Storefront Pedestrian Rail (kept strictly on sidewalk edge -25.6)
+    // South Forecourt Canopy & Storefront Pedestrian Rail (kept strictly on sidewalk edge -37.6)
     const entryCanopy = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.22, 10.5), blackCladMat);
-    entryCanopy.position.set(-25.2, 3.2, -21.0);
+    entryCanopy.position.set(-37.2, 3.2, -21.0);
     [-25.5, -16.5].forEach((cz) => {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 3.2, 8), solarFrameMat);
-      post.position.set(-24.8, 1.6, cz);
+      post.position.set(-36.8, 1.6, cz);
       mallGroup.add(post);
     });
     const pedWalkRail = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.0, 0.25), solarFrameMat);
-    pedWalkRail.position.set(-25.6, 0.85, -28.0);
+    pedWalkRail.position.set(-37.6, 0.85, -28.0);
     mallGroup.add(entryCanopy, pedWalkRail);
 
     // Ground-floor white retail arcade + dark recessed entrance bays & glass storefronts
     const groundArcade = new THREE.Mesh(new THREE.BoxGeometry(mallDepthX, 4.6, mallLenZ), groundStuccoMat);
-    groundArcade.position.set(-36.8, 2.3, 0);
+    groundArcade.position.set(-48.8, 2.3, 0);
     mallGroup.add(groundArcade);
 
     [-21, -8, 6, 19].forEach((bz) => {
       const storefront = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.1, 8.6), arcadeGlassMat);
-      storefront.position.set(-26.75, 1.65, bz);
+      storefront.position.set(-38.75, 1.65, bz);
       const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.16, 9.2), blackCladMat);
-      canopy.position.set(-26.2, 3.35, bz);
+      canopy.position.set(-38.2, 3.35, bz);
       mallGroup.add(storefront, canopy);
     });
 
@@ -19111,7 +19291,7 @@ export class ThreeDrivingEngine {
         new THREE.BoxGeometry(0.28, 0.95, 7.6),
         new THREE.MeshStandardMaterial({ map: gTex, roughness: 0.3 })
       );
-      gBoard.position.set(-26.62, 3.9, gf.z);
+      gBoard.position.set(-38.62, 3.9, gf.z);
       mallGroup.add(gBoard);
     });
 
@@ -19120,23 +19300,23 @@ export class ThreeDrivingEngine {
       new THREE.BoxGeometry(mallDepthX + 0.4, mallHeight - 4.6, mallLenZ),
       blackCladMat
     );
-    upperBox.position.set(-36.7, 4.6 + (mallHeight - 4.6) / 2, 0);
+    upperBox.position.set(-48.7, 4.6 + (mallHeight - 4.6) / 2, 0);
     mallGroup.add(upperBox);
 
     // Neon purple architectural border trims along roof parapet, corners, and horizontal divider
     const topNeonBar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, mallLenZ + 0.4), purpleNeonMat);
-    topNeonBar.position.set(-26.45, mallHeight - 0.15, 0);
+    topNeonBar.position.set(-38.45, mallHeight - 0.15, 0);
     const midNeonBar = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, mallLenZ + 0.4), purpleNeonMat);
-    midNeonBar.position.set(-26.48, 4.65, 0);
+    midNeonBar.position.set(-38.48, 4.65, 0);
     [-mallLenZ / 2 + 0.2, mallLenZ / 2 - 0.2].forEach((ez) => {
       const sideNeon = new THREE.Mesh(new THREE.BoxGeometry(0.3, mallHeight - 4.6, 0.32), purpleNeonMat);
-      sideNeon.position.set(-26.45, 4.6 + (mallHeight - 4.6) / 2, ez);
+      sideNeon.position.set(-38.45, 4.6 + (mallHeight - 4.6) / 2, ez);
       mallGroup.add(sideNeon);
     });
     const southEdgeNeon = new THREE.Mesh(new THREE.BoxGeometry(mallDepthX + 0.4, 0.34, 0.32), purpleNeonMat);
-    southEdgeNeon.position.set(-36.7, mallHeight - 0.15, -mallLenZ / 2);
+    southEdgeNeon.position.set(-48.7, mallHeight - 0.15, -mallLenZ / 2);
     const northEdgeNeon = new THREE.Mesh(new THREE.BoxGeometry(mallDepthX + 0.4, 0.34, 0.32), purpleNeonMat);
-    northEdgeNeon.position.set(-36.7, mallHeight - 0.15, mallLenZ / 2);
+    northEdgeNeon.position.set(-48.7, mallHeight - 0.15, mallLenZ / 2);
     mallGroup.add(topNeonBar, midNeonBar, southEdgeNeon, northEdgeNeon);
 
     // Upper fascia tenant signboard strip + 'purplemaryland' illuminated lettering (facing +X Ikorodu Road)
@@ -19189,7 +19369,7 @@ export class ThreeDrivingEngine {
       })
     );
     fasciaStrip.rotation.y = Math.PI / 2;
-    fasciaStrip.position.set(-26.44, 15.65, 0);
+    fasciaStrip.position.set(-38.44, 15.65, 0);
     mallGroup.add(fasciaStrip);
 
     // Left vertical tenant badge stack (purplemoney / euphoria)
@@ -19205,7 +19385,7 @@ export class ThreeDrivingEngine {
       })
     );
     leftStackBoard.rotation.y = Math.PI / 2;
-    leftStackBoard.position.set(-26.44, 9.4, 26.8);
+    leftStackBoard.position.set(-38.44, 9.4, 26.8);
     mallGroup.add(leftStackBoard);
 
     // Rooftop top-edge brand boards + solar panel arrays
@@ -19226,11 +19406,11 @@ export class ThreeDrivingEngine {
           roughness: 0.3,
         })
       );
-      rSign.position.set(-28.0, mallHeight + 1.0, rb.z);
+      rSign.position.set(-40.0, mallHeight + 1.0, rb.z);
       mallGroup.add(rSign);
     });
 
-    for (let sx = -43.5; sx <= -30.5; sx += 4.3) {
+    for (let sx = -55.5; sx <= -42.5; sx += 4.3) {
       for (let sz = -24; sz <= 24; sz += 9.6) {
         const solarPanel = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.14, 7.8), solarPanelMat);
         solarPanel.position.set(sx, mallHeight + 0.55, sz);
@@ -19245,9 +19425,9 @@ export class ThreeDrivingEngine {
       this.getSharedMallMegaBannerMaterial()
     );
     megaLedScreen.rotation.y = Math.PI / 2;
-    megaLedScreen.position.set(-26.42, 9.4, 2.0);
+    megaLedScreen.position.set(-38.42, 9.4, 2.0);
     const megaLedBezel = new THREE.Mesh(new THREE.BoxGeometry(0.18, 7.9, 44.6), blackCladMat);
-    megaLedBezel.position.set(-26.52, 9.4, 2.0);
+    megaLedBezel.position.set(-38.52, 9.4, 2.0);
     mallGroup.add(megaLedBezel, megaLedScreen);
 
     // RIGHT-EDGE VERTICAL DIGITAL LED CLOCK TOWER (Time / Date / 30°C synced live)
@@ -19276,7 +19456,7 @@ export class ThreeDrivingEngine {
       })
     );
     clockDisplay.rotation.y = Math.PI / 2;
-    clockDisplay.position.set(-26.42, 9.4, -25.4);
+    clockDisplay.position.set(-38.42, 9.4, -25.4);
     mallGroup.add(clockDisplay);
     this.updateMarylandDigitalClock(746, 1);
 
@@ -28580,7 +28760,7 @@ export class ThreeDrivingEngine {
                   jSide === 'BOTH' ||
                   (jSide === 'LEFT' && item.side === 'L') ||
                   (jSide === 'RIGHT' && item.side === 'R');
-                return sideMatch && Math.abs(wz - j.distanceMarkerMeters) <= (item.kind === 'BUILDING' ? 18 : 13);
+                return sideMatch && Math.abs(wz - j.distanceMarkerMeters) <= (item.kind === 'BUILDING' ? 26 : 19);
               });
             const blockedByEyeFitnessGym = EYE_FITNESS_GYMS.some(
               (gym) =>
@@ -28678,6 +28858,12 @@ export class ThreeDrivingEngine {
 
     // 12b. Animate Oshodi BRT Station Shuttle Blue Long Buses & Queuing Commuter NPCs
     this.brtStationShuttleBuses.forEach((shuttle) => {
+      if (shuttle.aiTransitBoarded) return;
+      const walkerNearShuttle =
+        isSteppedDown &&
+        !this.aiTransitRideState?.active &&
+        Math.hypot(shuttle.group.position.x - this.driverWalkPos.x, shuttle.group.position.z - this.driverWalkPos.z) < 12.5;
+      if (walkerNearShuttle) return;
       if (shuttle.waitTimer > 0) {
         shuttle.waitTimer -= dt;
       } else {
@@ -28701,8 +28887,16 @@ export class ThreeDrivingEngine {
     if (this.oshodiMarketTraffic && this.oshodiMarketTraffic.length > 0) {
       const isPlayerInMarket = this.busRoot.position.x < -16.5 && busZ >= 1710 && busZ <= 2150;
       this.oshodiMarketTraffic.forEach((veh, vIdx) => {
-        // Slow crawl speed ~3.6 to 4.4 m/s (~13 - 16 km/h) through market crowds
-        veh.group.position.z += veh.speed * dt;
+        if (veh.aiTransitBoarded) return;
+        const distWalkerMarket =
+          isSteppedDown &&
+          !this.aiTransitRideState?.active &&
+          (veh.type === 'KEKE' || veh.type === 'DANFO')
+            ? Math.hypot(veh.group.position.x - this.driverWalkPos.x, veh.group.position.z - this.driverWalkPos.z)
+            : 999;
+        // Slow down / stop when player hails on foot, otherwise crawl ~3.6 to 4.4 m/s through market
+        const moveSpeed = distWalkerMarket < 11.5 ? 0 : distWalkerMarket < 20 ? 1.8 : veh.speed;
+        veh.group.position.z += moveSpeed * dt;
         veh.group.position.x = veh.laneX + Math.sin(Date.now() * 0.002 + vIdx * 1.5) * 0.18;
         if (veh.group.position.z > veh.maxZ) {
           veh.group.position.z = veh.minZ;
@@ -30003,11 +30197,11 @@ export class ThreeDrivingEngine {
         !this.aiTransitRideState?.active &&
         !this.blueTrainRideState?.active &&
         (u.type === 'KEKE' || u.type === 'DANFO' || u.type === 'BRT') &&
-        Math.abs(t.position.y - this.driverWalkPos.y) < 3.0
+        Math.abs(t.position.y - this.driverWalkPos.y) < 3.5
       ) {
         const distToWalker = Math.hypot(t.position.x - this.driverWalkPos.x, t.position.z - this.driverWalkPos.z);
-        if (distToWalker < 13.5) {
-          desiredSpeed = Math.min(desiredSpeed, distToWalker < 7.2 ? 0 : 4.2);
+        if (distToWalker < 26.0) {
+          desiredSpeed = Math.min(desiredSpeed, distToWalker < 11.5 ? 0 : 4.2);
         }
       }
 
@@ -32856,14 +33050,14 @@ export class ThreeDrivingEngine {
       dist: number;
     } | null = null;
     if (!this.aiTransitRideState?.active && !this.blueTrainRideState?.active) {
-      let bestAiDist = 9.5;
+      let bestAiDist = 15.5;
       for (let ti = 0; ti < this.trafficMeshes.length; ti++) {
         const tm = this.trafficMeshes[ti];
         if (!tm || !tm.visible) continue;
         const tu = tm.userData;
         if (!tu || tu.aiTransitBoarded) continue;
         if (tu.type !== 'KEKE' && tu.type !== 'DANFO' && tu.type !== 'BRT') continue;
-        if (Math.abs(tm.position.y - p.y) >= 3.2) continue;
+        if (Math.abs(tm.position.y - p.y) >= 3.5) continue;
         const d = Math.hypot(p.x - tm.position.x, p.z - tm.position.z);
         if (d < bestAiDist) {
           bestAiDist = d;
@@ -32876,6 +33070,46 @@ export class ThreeDrivingEngine {
             slogan: tu.slogan || (vType === 'KEKE' ? 'GOD DEY' : vType === 'BRT' ? 'LAGOS BRT EXPRESS' : 'NO KING AS GOD'),
             x: tm.position.x,
             z: tm.position.z,
+            dist: d,
+          };
+        }
+      }
+      for (let mi = 0; mi < this.oshodiMarketTraffic.length; mi++) {
+        const mv = this.oshodiMarketTraffic[mi];
+        if (!mv || !mv.group.visible || mv.aiTransitBoarded) continue;
+        if (mv.type !== 'KEKE' && mv.type !== 'DANFO') continue;
+        if (Math.abs(mv.group.position.y - p.y) >= 3.5) continue;
+        const d = Math.hypot(p.x - mv.group.position.x, p.z - mv.group.position.z);
+        if (d < bestAiDist) {
+          bestAiDist = d;
+          const vType = mv.type;
+          nearbyAiTransit = {
+            vehicleIdx: -(1000 + mi),
+            vehicleType: vType,
+            label: vType === 'KEKE' ? 'AI Keke Maruwa' : 'AI Danfo Bus',
+            driverName: mv.driverName,
+            slogan: mv.slogan,
+            x: mv.group.position.x,
+            z: mv.group.position.z,
+            dist: d,
+          };
+        }
+      }
+      for (let bi = 0; bi < this.brtStationShuttleBuses.length; bi++) {
+        const bv = this.brtStationShuttleBuses[bi];
+        if (!bv || !bv.group.visible || bv.aiTransitBoarded) continue;
+        if (Math.abs(bv.group.position.y - p.y) >= 3.5) continue;
+        const d = Math.hypot(p.x - bv.group.position.x, p.z - bv.group.position.z);
+        if (d < bestAiDist) {
+          bestAiDist = d;
+          nearbyAiTransit = {
+            vehicleIdx: -(2000 + bi),
+            vehicleType: 'BRT',
+            label: 'AI Lagos BRT Bus',
+            driverName: bv.driverName,
+            slogan: bv.slogan,
+            x: bv.group.position.x,
+            z: bv.group.position.z,
             dist: d,
           };
         }
