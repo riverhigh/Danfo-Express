@@ -1097,6 +1097,7 @@ export class ThreeDrivingEngine {
   } | null = null;
   private exhaustParticles: THREE.Points;
   private exhaustPositions: Float32Array;
+  private vehicleFuelCapNode: THREE.Object3D | null = null;
   private engineSmokeGroup: THREE.Group | null = null;
   private engineSmokeMeshes: THREE.Mesh[] = [];
   private engineSmokeSeeds: Array<{ age: number; life: number; vx: number; vy: number; vz: number }> = [];
@@ -1265,6 +1266,7 @@ export class ThreeDrivingEngine {
     this.underglowMeshGroup = busComponents.underglowMeshGroup || null;
     this.playerDriverMesh = busComponents.driverMesh || null;
     this.playerSeatedMount = busComponents.driverMount || null;
+    this.vehicleFuelCapNode = (busComponents as any).fuelCapNode || null;
     this.initCoopCabinTargets();
 
     // 6a. Distinct Bright Green/Red Sphere & Arrow Beacon on top of the Player's Bus (Layer 1 ONLY for Mini-Map!)
@@ -3999,33 +4001,57 @@ export class ThreeDrivingEngine {
   private disposeAiTransitMesh() {
     if (!this.playerAiTransitMesh) return;
     const mesh = this.playerAiTransitMesh;
-    this.scene.remove(mesh);
-    mesh.traverse((child) => {
-      const m = child as THREE.Mesh;
-      if (m.geometry) {
-        try {
-          m.geometry.dispose();
-        } catch {}
-      }
-      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
-      for (const mat of mats) {
-        if (!mat) continue;
-        const stdMat = mat as THREE.MeshStandardMaterial;
-        const texKeys = ['map', 'emissiveMap', 'roughnessMap', 'normalMap'] as const;
-        for (const k of texKeys) {
-          const tex = (stdMat as any)[k] as THREE.Texture | undefined;
-          if (tex && !isSharedCachedTexture(tex)) {
-            try {
-              tex.dispose();
-            } catch {}
-          }
-        }
-        try {
-          mat.dispose();
-        } catch {}
-      }
-    });
     this.playerAiTransitMesh = null;
+    try {
+      this.scene.remove(mesh);
+    } catch {}
+    try {
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
+      const disposedTexs = new Set<THREE.Texture>();
+      mesh.traverse((child) => {
+        const m = child as THREE.Mesh;
+        if (m.geometry && !disposedGeos.has(m.geometry) && !isSharedHumanResource(m.geometry)) {
+          disposedGeos.add(m.geometry);
+          try {
+            m.geometry.dispose();
+          } catch {}
+        }
+        const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+        for (const mat of mats) {
+          if (
+            !mat ||
+            disposedMats.has(mat) ||
+            isSharedHumanResource(mat) ||
+            mat === this.brtCarouselMat ||
+            mat === this.brtRearAdMat
+          ) {
+            continue;
+          }
+          disposedMats.add(mat);
+          const stdMat = mat as THREE.MeshStandardMaterial;
+          const texKeys = ['map', 'emissiveMap', 'roughnessMap', 'normalMap'] as const;
+          for (const k of texKeys) {
+            const tex = (stdMat as any)[k] as THREE.Texture | undefined;
+            if (
+              tex &&
+              !disposedTexs.has(tex) &&
+              tex !== this.brtCarouselTex &&
+              tex !== this.brtRearAdTex &&
+              !isSharedCachedTexture(tex)
+            ) {
+              disposedTexs.add(tex);
+              try {
+                tex.dispose();
+              } catch {}
+            }
+          }
+          try {
+            mat.dispose();
+          } catch {}
+        }
+      });
+    } catch {}
   }
 
   private getDestStopPlatformCoords(dest: JunctionStop): {
@@ -4065,8 +4091,11 @@ export class ThreeDrivingEngine {
     startZ: number,
     destStop: JunctionStop
   ): Array<{ x: number; z: number }> {
-    const pts: Array<{ x: number; z: number }> = [{ x: startX, z: startZ }];
+    const safeStartX = Number.isFinite(startX) ? startX : -10.5;
+    const safeStartZ = Number.isFinite(startZ) ? startZ : 0;
+    const pts: Array<{ x: number; z: number }> = [{ x: safeStartX, z: safeStartZ }];
     const pushPt = (x: number, z: number) => {
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
       const prev = pts[pts.length - 1];
       if (!prev || Math.hypot(x - prev.x, z - prev.z) > 1.2) {
         pts.push({ x, z });
@@ -4207,6 +4236,12 @@ export class ThreeDrivingEngine {
     }
 
     pushPt(destCoords.roadX, destCoords.roadZ);
+    if (pts.length < 2) {
+      pts.push({
+        x: Number.isFinite(destCoords.roadX) ? destCoords.roadX : safeStartX,
+        z: Number.isFinite(destCoords.roadZ) ? destCoords.roadZ : safeStartZ + 2,
+      });
+    }
     return pts;
   }
 
@@ -4218,20 +4253,20 @@ export class ThreeDrivingEngine {
     destStopUid: string;
   }): boolean {
     const dest = getBusStopByUid(opts.destStopUid);
-    if (!dest) return false;
+    if (!dest || !Number.isFinite(dest.distanceMarkerMeters)) return false;
 
     this.cancelTrainRide();
     this.cancelAiTransitRide();
 
-    let startX = this.driverWalkPos.x;
-    let startZ = this.driverWalkPos.z;
-    let startYaw = this.driverFacingYaw;
+    let startX = Number.isFinite(this.driverWalkPos.x) ? this.driverWalkPos.x : -10.5;
+    let startZ = Number.isFinite(this.driverWalkPos.z) ? this.driverWalkPos.z : 0;
+    let startYaw = Number.isFinite(this.driverFacingYaw) ? this.driverFacingYaw : 0;
     if (opts.vehicleIdx >= 0) {
       const startVeh = this.trafficMeshes[opts.vehicleIdx];
       if (startVeh) {
-        startX = startVeh.position.x;
-        startZ = startVeh.position.z;
-        startYaw = startVeh.rotation.y;
+        if (Number.isFinite(startVeh.position.x)) startX = startVeh.position.x;
+        if (Number.isFinite(startVeh.position.z)) startZ = startVeh.position.z;
+        if (Number.isFinite(startVeh.rotation.y)) startYaw = startVeh.rotation.y;
         if (startVeh.userData) {
           startVeh.userData.aiTransitBoarded = true;
         }
@@ -4241,9 +4276,9 @@ export class ThreeDrivingEngine {
       const mi = -(opts.vehicleIdx + 1000);
       const mv = this.oshodiMarketTraffic[mi];
       if (mv) {
-        startX = mv.group.position.x;
-        startZ = mv.group.position.z;
-        startYaw = mv.group.rotation.y;
+        if (Number.isFinite(mv.group.position.x)) startX = mv.group.position.x;
+        if (Number.isFinite(mv.group.position.z)) startZ = mv.group.position.z;
+        if (Number.isFinite(mv.group.rotation.y)) startYaw = mv.group.rotation.y;
         mv.aiTransitBoarded = true;
         mv.group.visible = false;
       }
@@ -4251,9 +4286,9 @@ export class ThreeDrivingEngine {
       const bi = -(opts.vehicleIdx + 2000);
       const bv = this.brtStationShuttleBuses[bi];
       if (bv) {
-        startX = bv.group.position.x;
-        startZ = bv.group.position.z;
-        startYaw = bv.group.rotation.y;
+        if (Number.isFinite(bv.group.position.x)) startX = bv.group.position.x;
+        if (Number.isFinite(bv.group.position.z)) startZ = bv.group.position.z;
+        if (Number.isFinite(bv.group.rotation.y)) startYaw = bv.group.rotation.y;
         bv.aiTransitBoarded = true;
         bv.group.visible = false;
       }
@@ -4263,10 +4298,11 @@ export class ThreeDrivingEngine {
     const cumDist: number[] = [0];
     let totalDist = 0;
     for (let i = 1; i < waypoints.length; i++) {
-      totalDist += Math.hypot(
+      const segD = Math.hypot(
         waypoints[i].x - waypoints[i - 1].x,
         waypoints[i].z - waypoints[i - 1].z
       );
+      totalDist += Number.isFinite(segD) ? segD : 0;
       cumDist.push(totalDist);
     }
 
@@ -4274,16 +4310,22 @@ export class ThreeDrivingEngine {
     const durationSec = Math.min(30, Math.max(8, Math.round(totalDist / 85)));
 
     let mesh: THREE.Group;
-    if (opts.vehicleType === 'KEKE') {
-      mesh = this.createProceduralKeke(opts.slogan || 'GOD DEY');
-    } else if (opts.vehicleType === 'BRT') {
-      mesh = this.createProceduralBRTLongBus(opts.slogan || 'BRT • LAGOS EXPRESS');
-    } else {
+    try {
+      if (opts.vehicleType === 'KEKE') {
+        mesh = this.createProceduralKeke(opts.slogan || 'GOD DEY');
+      } else if (opts.vehicleType === 'BRT') {
+        mesh = this.createProceduralBRTLongBus(opts.slogan || 'BRT • LAGOS EXPRESS');
+      } else {
+        mesh = this.createProceduralDanfo(0xfacc15, opts.slogan || 'NO KING AS GOD');
+        mesh.scale.set(1.18, 1.20, 1.18);
+      }
+    } catch {
       mesh = this.createProceduralDanfo(0xfacc15, opts.slogan || 'NO KING AS GOD');
       mesh.scale.set(1.18, 1.20, 1.18);
     }
 
-    const startY = this.getSurfaceHeightAt(startX, startZ, this.driverWalkPos.y);
+    const rawStartY = this.getSurfaceHeightAt(startX, startZ, this.driverWalkPos.y);
+    const startY = Number.isFinite(rawStartY) ? rawStartY : 0;
     mesh.position.set(startX, startY, startZ);
     mesh.rotation.set(0, startYaw, 0);
     this.scene.add(mesh);
@@ -4299,8 +4341,8 @@ export class ThreeDrivingEngine {
       active: true,
       vehicleIdx: opts.vehicleIdx,
       vehicleType: opts.vehicleType,
-      driverName: opts.driverName,
-      slogan: opts.slogan,
+      driverName: opts.driverName || 'Lagos Driver',
+      slogan: opts.slogan || '',
       fromLabel: nearestFrom ? nearestFrom.name : 'Roadside Pickup',
       destStopUid: dest.uid,
       waypoints,
@@ -4333,15 +4375,19 @@ export class ThreeDrivingEngine {
       const origVeh = this.trafficMeshes[ride.vehicleIdx];
       if (origVeh && origVeh.userData) {
         origVeh.userData.aiTransitBoarded = false;
+        origVeh.userData.waitTimer = 0;
         const origDir = origVeh.userData.dir === -1 ? -1 : 1;
         if (dest) {
           const coords = this.getDestStopPlatformCoords(dest);
           const aheadZ = coords.roadZ + origDir * 24;
-          origVeh.position.set(
-            coords.roadX,
-            this.getSurfaceHeightAt(coords.roadX, aheadZ, 0),
-            aheadZ
-          );
+          const surfY = this.getSurfaceHeightAt(coords.roadX, aheadZ, 0);
+          if (Number.isFinite(coords.roadX) && Number.isFinite(aheadZ)) {
+            origVeh.position.set(
+              coords.roadX,
+              Number.isFinite(surfY) ? surfY : 0,
+              aheadZ
+            );
+          }
         }
         origVeh.visible = true;
       }
@@ -4363,18 +4409,21 @@ export class ThreeDrivingEngine {
 
     if (dest) {
       const coords = this.getDestStopPlatformCoords(dest);
-      const groundY = this.getWalkSurfaceHeightAt(coords.dropX, coords.dropZ);
-      this.driverWalkPos.set(coords.dropX, groundY, coords.dropZ);
-      this.driverFacingYaw = coords.dropYaw;
-      this.walkBaseYaw = this.driverFacingYaw + Math.PI;
-      this.walkVelX = 0;
-      this.walkVelZ = 0;
-      this.wasSteppedDown = true;
-      if (this.driverCharacterGroup) {
-        this.driverCharacterGroup.position.set(coords.dropX, groundY, coords.dropZ);
-        this.driverCharacterGroup.rotation.y = this.driverFacingYaw;
+      const rawGroundY = this.getWalkSurfaceHeightAt(coords.dropX, coords.dropZ);
+      const groundY = Number.isFinite(rawGroundY) ? rawGroundY : 0;
+      if (Number.isFinite(coords.dropX) && Number.isFinite(coords.dropZ)) {
+        this.driverWalkPos.set(coords.dropX, groundY, coords.dropZ);
+        this.driverFacingYaw = Number.isFinite(coords.dropYaw) ? coords.dropYaw : 0;
+        this.walkBaseYaw = this.driverFacingYaw + Math.PI;
+        this.walkVelX = 0;
+        this.walkVelZ = 0;
+        this.wasSteppedDown = true;
+        if (this.driverCharacterGroup) {
+          this.driverCharacterGroup.position.set(coords.dropX, groundY, coords.dropZ);
+          this.driverCharacterGroup.rotation.y = this.driverFacingYaw;
+        }
+        this.roadManager?.update(coords.dropX, coords.dropZ, 0.016);
       }
-      this.roadManager?.update(coords.dropX, coords.dropZ, 0.016);
       this.completedAiTransitArrival = dest;
     }
     return dest;
@@ -20063,6 +20112,72 @@ export class ThreeDrivingEngine {
     return Number.isFinite(parsed) ? parsed : fallback;
   }
 
+  private createPhysicalFuelCapAssembly(compact: boolean = false): THREE.Group {
+    const capGroup = new THREE.Group();
+    capGroup.name = 'vehicleFuelCapNode';
+    const s = compact ? 0.74 : 1.0;
+
+    const bezelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.55 });
+    const recessMat = new THREE.MeshStandardMaterial({ color: 0x050507, roughness: 0.88 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.14, metalness: 0.92 });
+    const capRedMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.42,
+      roughness: 0.34,
+      metalness: 0.25,
+    });
+    const flapMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.28, metalness: 0.65 });
+    const labelMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+    // Outer flush housing bezel on -X exterior side panel
+    const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.022 * s, 0.22 * s, 0.24 * s), bezelMat);
+    bezel.position.set(0, 0, 0);
+    capGroup.add(bezel);
+
+    // Recessed fuel filler pocket
+    const recess = new THREE.Mesh(new THREE.BoxGeometry(0.016 * s, 0.16 * s, 0.18 * s), recessMat);
+    recess.position.set(-0.008 * s, 0, 0);
+    capGroup.add(recess);
+
+    // Chrome filler neck collar
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.052 * s, 0.058 * s, 0.036 * s, 16), chromeMat);
+    collar.rotation.z = Math.PI / 2;
+    collar.position.set(-0.018 * s, 0, 0);
+    capGroup.add(collar);
+
+    // Knurled bright red threaded fuel cap + cross grip bar
+    const redCap = new THREE.Mesh(new THREE.CylinderGeometry(0.046 * s, 0.046 * s, 0.034 * s, 14), capRedMat);
+    redCap.rotation.z = Math.PI / 2;
+    redCap.position.set(-0.034 * s, 0, 0);
+    capGroup.add(redCap);
+
+    const gripBar = new THREE.Mesh(new THREE.BoxGeometry(0.018 * s, 0.018 * s, 0.088 * s), capRedMat);
+    gripBar.position.set(-0.048 * s, 0, 0);
+    capGroup.add(gripBar);
+
+    // Rubber cap tether & high-contrast amber FUEL indicator bar on housing top
+    const tether = new THREE.Mesh(new THREE.BoxGeometry(0.01 * s, 0.012 * s, 0.075 * s), bezelMat);
+    tether.position.set(-0.02 * s, -0.055 * s, 0.035 * s);
+    tether.rotation.x = 0.45;
+    capGroup.add(tether);
+
+    const fuelStrip = new THREE.Mesh(new THREE.BoxGeometry(0.016 * s, 0.034 * s, 0.16 * s), labelMat);
+    fuelStrip.position.set(-0.012 * s, 0.125 * s, 0);
+    capGroup.add(fuelStrip);
+
+    // Hinged fuel filler door swung slightly ajar toward forward edge
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(-0.014 * s, 0, 0.11 * s);
+    doorPivot.rotation.y = 0.62;
+    const doorFlap = new THREE.Mesh(new THREE.BoxGeometry(0.014 * s, 0.19 * s, 0.21 * s), flapMat);
+    doorFlap.position.set(0, 0, -0.105 * s);
+    doorPivot.add(doorFlap);
+    capGroup.add(doorPivot);
+
+    return capGroup;
+  }
+
   /**
    * Dispatches player 3D vehicle construction based on selected BusModelId across all 100 vehicles.
    */
@@ -21045,6 +21160,10 @@ export class ThreeDrivingEngine {
       createDanfoWheel(-1.13, -1.6),
     ];
 
+    const danfoFuelCapNode = this.createPhysicalFuelCapAssembly(false);
+    danfoFuelCapNode.position.set(-1.178, 1.15, -0.92);
+    danfoGroup.add(danfoFuelCapNode);
+
     danfoGroup.visible = true;
 
     return {
@@ -21081,6 +21200,7 @@ export class ThreeDrivingEngine {
       underglowMeshGroup,
       driverMesh: driverGroup,
       driverMount: { parent: danfoGroup, pos: driverMountPos, scale: 0.9 },
+      fuelCapNode: danfoFuelCapNode,
     } as any;
   }
 
@@ -21600,6 +21720,13 @@ export class ThreeDrivingEngine {
       return mat;
     }
 
+    const isEvKeke = busId === 'KEKE_EV' || this.isElectricCarId(busId);
+    const kekeFuelCapNode = isEvKeke ? null : this.createPhysicalFuelCapAssembly(true);
+    if (kekeFuelCapNode) {
+      kekeFuelCapNode.position.set(-0.652, 0.68, -0.86);
+      keke.add(kekeFuelCapNode);
+    }
+
     return {
       busRoot,
       busBody,
@@ -21632,6 +21759,7 @@ export class ThreeDrivingEngine {
       underglowMeshGroup,
       driverMesh: riderGroup,
       driverMount: { parent: keke, pos: kekeDriverMountPos, scale: 0.85 },
+      fuelCapNode: kekeFuelCapNode,
     } as any;
   }
 
@@ -22230,6 +22358,10 @@ export class ThreeDrivingEngine {
     conductor.visible = false;
     car.add(conductor);
 
+    const carFuelCapNode = this.createPhysicalFuelCapAssembly(false);
+    carFuelCapNode.position.set(-carW / 2 - 0.012, tireR + bodyH * 0.72 + 0.08, -carL * 0.41);
+    car.add(carFuelCapNode);
+
     return {
       busRoot,
       busBody,
@@ -22262,6 +22394,7 @@ export class ThreeDrivingEngine {
       underglowMeshGroup,
       driverMesh: carDriverGroup,
       driverMount: { parent: car, pos: carDriverMountPos, scale: 0.72 },
+      fuelCapNode: carFuelCapNode,
     } as any;
   }
 
@@ -22552,7 +22685,11 @@ export class ThreeDrivingEngine {
       isUbus ? 'UBUS-001' : 'EKO-VIP9'
     );
 
-    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras } as any;
+    const supercarFuelCapNode = this.createPhysicalFuelCapAssembly(true);
+    supercarFuelCapNode.position.set(-carW / 2 - 0.012, tireR + bodyH * 0.72 + 0.04, -carL * 0.40);
+    car.add(supercarFuelCapNode);
+
+    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras, fuelCapNode: supercarFuelCapNode } as any;
   }
 
   private createPlayerPickupRig(busId: string) {
@@ -22652,7 +22789,11 @@ export class ThreeDrivingEngine {
       busId === 'MILUX_GR_4X4' ? 'MILUX-4X4' : 'MILUX-LAG'
     );
 
-    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras } as any;
+    const pickupFuelCapNode = this.createPhysicalFuelCapAssembly(false);
+    pickupFuelCapNode.position.set(-carW / 2 - 0.012, tireR + bodyH * 0.68 + 0.10, -1.08);
+    truck.add(pickupFuelCapNode);
+
+    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras, fuelCapNode: pickupFuelCapNode } as any;
   }
 
   private createPlayerElectricRig(busId: string) {
@@ -22761,7 +22902,7 @@ export class ThreeDrivingEngine {
       isCyber ? 'CYBER-VI' : 'VOLT-01E'
     );
 
-    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras } as any;
+    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras, fuelCapNode: null } as any;
   }
 
   private createPlayerHeavyTruckRig(busId: string) {
@@ -22814,7 +22955,20 @@ export class ThreeDrivingEngine {
       0.45
     );
 
-    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras } as any;
+    // Side saddle diesel fuel tank + physical fuel cap on curb (-X) side
+    const saddleTankX = is18W ? -0.96 : -0.90;
+    const saddleTankZ = is18W ? 4.25 : 0.65;
+    const saddleTankMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.25, metalness: 0.8 });
+    const saddleTank = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.05, 14), saddleTankMat);
+    saddleTank.rotation.x = Math.PI / 2;
+    saddleTank.position.set(saddleTankX, 0.72, saddleTankZ);
+    busBody.add(saddleTank);
+
+    const truckFuelCapNode = this.createPhysicalFuelCapAssembly(false);
+    truckFuelCapNode.position.set(saddleTankX - 0.245, 0.76, saddleTankZ);
+    busBody.add(truckFuelCapNode);
+
+    return { busRoot, busBody, lfWheel, rfWheel, rearWheels, ...extras, fuelCapNode: truckFuelCapNode } as any;
   }
 
   private createProceduralSupercar(paintHex: number = 0xfacc15, isUbusSuv: boolean = false): THREE.Group {
@@ -27666,95 +27820,110 @@ export class ThreeDrivingEngine {
       }
       const ride = this.aiTransitRideState;
       ride.elapsedSec += dt;
-      const rawProgress = THREE.MathUtils.clamp(ride.elapsedSec / ride.durationSec, 0, 1);
+      const safeDuration = Math.max(1, ride.durationSec || 1);
+      const rawProgress = THREE.MathUtils.clamp(ride.elapsedSec / safeDuration, 0, 1);
       const smoothProgress = rawProgress * rawProgress * (3 - 2 * rawProgress);
-      const targetDist = smoothProgress * ride.totalDist;
+      const targetDist = smoothProgress * Math.max(1, ride.totalDist || 1);
 
       let segIdx = 0;
       while (segIdx < ride.cumDist.length - 2 && ride.cumDist[segIdx + 1] < targetDist) {
         segIdx++;
       }
       const p0 = ride.waypoints[segIdx];
-      const p1 = ride.waypoints[Math.min(segIdx + 1, ride.waypoints.length - 1)];
-      const segStartD = ride.cumDist[segIdx] || 0;
-      const segEndD = ride.cumDist[Math.min(segIdx + 1, ride.cumDist.length - 1)] || segStartD + 1;
-      const segLen = Math.max(0.01, segEndD - segStartD);
-      const segT = THREE.MathUtils.clamp((targetDist - segStartD) / segLen, 0, 1);
+      const p1 = ride.waypoints[Math.min(segIdx + 1, ride.waypoints.length - 1)] || p0;
+      if (!p0 || !p1 || !Number.isFinite(p0.x) || !Number.isFinite(p0.z) || !Number.isFinite(p1.x) || !Number.isFinite(p1.z)) {
+        this.finishActiveAiTransitRide();
+      } else {
+        const segStartD = ride.cumDist[segIdx] || 0;
+        const segEndD = ride.cumDist[Math.min(segIdx + 1, ride.cumDist.length - 1)] || segStartD + 1;
+        const segLen = Math.max(0.01, segEndD - segStartD);
+        const segT = THREE.MathUtils.clamp((targetDist - segStartD) / segLen, 0, 1);
 
-      const vx = THREE.MathUtils.lerp(p0.x, p1.x, segT);
-      const vz = THREE.MathUtils.lerp(p0.z, p1.z, segT);
-      const prevY = this.playerAiTransitMesh ? this.playerAiTransitMesh.position.y : 0;
-      const vy = this.getSurfaceHeightAt(vx, vz, prevY);
+        const vx = THREE.MathUtils.lerp(p0.x, p1.x, segT);
+        const vz = THREE.MathUtils.lerp(p0.z, p1.z, segT);
+        const prevY = this.playerAiTransitMesh ? this.playerAiTransitMesh.position.y : 0;
+        const rawVy = this.getSurfaceHeightAt(vx, vz, prevY);
+        const vy = Number.isFinite(rawVy) ? rawVy : 0;
 
-      const segDx = p1.x - p0.x;
-      const segDz = p1.z - p0.z;
-      if (Math.hypot(segDx, segDz) > 0.2) {
-        const targetYaw = Math.atan2(segDx, segDz);
-        const twoPi = Math.PI * 2;
-        const yawDiff = (((targetYaw - ride.yaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
-        ride.yaw += THREE.MathUtils.clamp(yawDiff, -5.2 * dt, 5.2 * dt);
-      }
+        const segDx = p1.x - p0.x;
+        const segDz = p1.z - p0.z;
+        if (Math.hypot(segDx, segDz) > 0.2) {
+          const targetYaw = Math.atan2(segDx, segDz);
+          const twoPi = Math.PI * 2;
+          const yawDiff = (((targetYaw - ride.yaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+          ride.yaw += THREE.MathUtils.clamp(yawDiff, -5.2 * dt, 5.2 * dt);
+        }
 
-      if (this.playerAiTransitMesh) {
-        this.playerAiTransitMesh.visible = true;
-        this.playerAiTransitMesh.position.set(vx, vy, vz);
-        this.playerAiTransitMesh.rotation.set(0, ride.yaw, 0);
-        const wheels = this.playerAiTransitMesh.userData?.wheels as THREE.Object3D[] | undefined;
-        const wheelRad = (this.playerAiTransitMesh.userData?.wheelRadius as number | undefined) || 0.36;
-        if (Array.isArray(wheels) && wheels.length > 0) {
-          const approxMps = ride.totalDist / Math.max(1, ride.durationSec);
-          const wRot = (approxMps * dt) / wheelRad;
-          for (let wi = 0; wi < wheels.length; wi++) {
-            wheels[wi].rotation.x += wRot;
+        if (this.playerAiTransitMesh && Number.isFinite(vx) && Number.isFinite(vz)) {
+          this.playerAiTransitMesh.visible = true;
+          this.playerAiTransitMesh.position.set(vx, vy, vz);
+          this.playerAiTransitMesh.rotation.set(0, Number.isFinite(ride.yaw) ? ride.yaw : 0, 0);
+          const wheels = this.playerAiTransitMesh.userData?.wheels as THREE.Object3D[] | undefined;
+          const wheelRad = Math.max(0.15, (this.playerAiTransitMesh.userData?.wheelRadius as number | undefined) || 0.36);
+          if (Array.isArray(wheels) && wheels.length > 0) {
+            const approxMps = ride.totalDist / safeDuration;
+            const wRot = (approxMps * dt) / wheelRad;
+            for (let wi = 0; wi < wheels.length; wi++) {
+              if (wheels[wi]) {
+                wheels[wi].rotation.x += wRot;
+              }
+            }
           }
         }
-      }
 
-      this.driverWalkPos.set(vx, vy + 0.85, vz);
-      this.driverFacingYaw = ride.yaw;
-      this.walkVelX = 0;
-      this.walkVelZ = 0;
+        if (Number.isFinite(vx) && Number.isFinite(vz)) {
+          this.driverWalkPos.set(vx, vy + 0.85, vz);
+        }
+        this.driverFacingYaw = Number.isFinite(ride.yaw) ? ride.yaw : 0;
+        this.walkVelX = 0;
+        this.walkVelZ = 0;
 
-      const aspect = this.camera.aspect || 1;
-      const portraitFovBoost = aspect < 1 ? Math.min(14, (1 - aspect) * 20) : 0;
-      const userYaw = params.cameraLookYaw || 0;
-      const userPitch = Math.max(-0.45, Math.min(0.45, params.cameraLookPitch || 0));
-      const sinY = Math.sin(ride.yaw);
-      const cosY = Math.cos(ride.yaw);
+        const aspect = this.camera.aspect || 1;
+        const portraitFovBoost = aspect < 1 ? Math.min(14, (1 - aspect) * 20) : 0;
+        const userYaw = params.cameraLookYaw || 0;
+        const userPitch = Math.max(-0.45, Math.min(0.45, params.cameraLookPitch || 0));
+        const safeYaw = Number.isFinite(ride.yaw) ? ride.yaw : 0;
+        const sinY = Math.sin(safeYaw);
+        const cosY = Math.cos(safeYaw);
 
-      if (ride.cameraMode === 'CHASE') {
-        const chaseDist = ride.vehicleType === 'BRT' ? 12.5 : ride.vehicleType === 'DANFO' ? 8.8 : 6.4;
-        const chaseH = ride.vehicleType === 'BRT' ? 4.8 : ride.vehicleType === 'DANFO' ? 3.6 : 2.8;
-        const orbYaw = ride.yaw + userYaw;
-        const camX = vx - Math.sin(orbYaw) * chaseDist;
-        const camZ = vz - Math.cos(orbYaw) * chaseDist;
-        const camY = vy + chaseH + userPitch * 4.2;
-        this.camera.position.set(camX, camY, camZ);
-        this._tmpVecB.set(vx, vy + (ride.vehicleType === 'BRT' ? 2.2 : 1.5), vz);
-        this.camera.lookAt(this._tmpVecB);
-        this.camera.fov = 64 + portraitFovBoost;
-      } else {
-        // Passenger seat forward view inside/beside the AI Keke, Danfo, or BRT
-        const localSeatX = ride.vehicleType === 'KEKE' ? 0.0 : -0.48;
-        const localSeatZ = ride.vehicleType === 'BRT' ? 4.2 : ride.vehicleType === 'DANFO' ? 0.55 : -0.25;
-        const seatH = ride.vehicleType === 'BRT' ? 2.15 : ride.vehicleType === 'DANFO' ? 1.72 : 1.38;
-        const camX = vx + localSeatX * cosY + localSeatZ * sinY;
-        const camZ = vz - localSeatX * sinY + localSeatZ * cosY;
-        const camY = vy + seatH;
-        this.camera.position.set(camX, camY, camZ);
-        const lookYaw = ride.yaw + userYaw * 0.9;
-        this._tmpVecB.set(
-          camX + Math.sin(lookYaw) * 34,
-          camY + userPitch * 12 - 0.65,
-          camZ + Math.cos(lookYaw) * 34
-        );
-        this.camera.lookAt(this._tmpVecB);
-        this.camera.fov = 72 + portraitFovBoost;
-      }
-      this.updateCameraProjectionIfNeeded();
+        if (ride.cameraMode === 'CHASE') {
+          const chaseDist = ride.vehicleType === 'BRT' ? 12.5 : ride.vehicleType === 'DANFO' ? 8.8 : 6.4;
+          const chaseH = ride.vehicleType === 'BRT' ? 4.8 : ride.vehicleType === 'DANFO' ? 3.6 : 2.8;
+          const orbYaw = safeYaw + userYaw;
+          const camX = vx - Math.sin(orbYaw) * chaseDist;
+          const camZ = vz - Math.cos(orbYaw) * chaseDist;
+          const camY = vy + chaseH + userPitch * 4.2;
+          if (Number.isFinite(camX) && Number.isFinite(camY) && Number.isFinite(camZ)) {
+            this.camera.position.set(camX, camY, camZ);
+            this._tmpVecB.set(vx, vy + (ride.vehicleType === 'BRT' ? 2.2 : 1.5), vz);
+            this.camera.lookAt(this._tmpVecB);
+          }
+          this.camera.fov = 64 + portraitFovBoost;
+        } else {
+          // Passenger seat forward view inside/beside the AI Keke, Danfo, or BRT
+          const localSeatX = ride.vehicleType === 'KEKE' ? 0.0 : -0.48;
+          const localSeatZ = ride.vehicleType === 'BRT' ? 4.2 : ride.vehicleType === 'DANFO' ? 0.55 : -0.25;
+          const seatH = ride.vehicleType === 'BRT' ? 2.15 : ride.vehicleType === 'DANFO' ? 1.72 : 1.38;
+          const camX = vx + localSeatX * cosY + localSeatZ * sinY;
+          const camZ = vz - localSeatX * sinY + localSeatZ * cosY;
+          const camY = vy + seatH;
+          if (Number.isFinite(camX) && Number.isFinite(camY) && Number.isFinite(camZ)) {
+            this.camera.position.set(camX, camY, camZ);
+            const lookYaw = safeYaw + userYaw * 0.9;
+            this._tmpVecB.set(
+              camX + Math.sin(lookYaw) * 34,
+              camY + userPitch * 12 - 0.65,
+              camZ + Math.cos(lookYaw) * 34
+            );
+            this.camera.lookAt(this._tmpVecB);
+          }
+          this.camera.fov = 72 + portraitFovBoost;
+        }
+        this.updateCameraProjectionIfNeeded();
 
-      if (ride.elapsedSec >= ride.durationSec) {
-        this.finishActiveAiTransitRide();
+        if (ride.elapsedSec >= safeDuration) {
+          this.finishActiveAiTransitRide();
+        }
       }
     } else if (isSteppedDown) {
       this.camera.up.set(0, 1, 0);
@@ -29338,16 +29507,27 @@ export class ThreeDrivingEngine {
 
     if (this.jerrycanPourMesh && this.busRoot) {
       if (params.isPouringJerrycan && isSteppedDown) {
-        const localCapX = isKekeVehicle ? -0.62 : -1.12;
-        const localCapZ = isKekeVehicle ? -0.68 : -1.25;
-        const cosY = Math.cos(this.busHeadingYaw);
-        const sinY = Math.sin(this.busHeadingYaw);
-        const worldCapX = this.busRoot.position.x + localCapX * cosY + localCapZ * sinY;
-        const worldCapZ = this.busRoot.position.z - localCapX * sinY + localCapZ * cosY;
-        const surfaceY = this.getSurfaceHeightAt(worldCapX, worldCapZ);
-        this.jerrycanPourMesh.visible = true;
-        this.jerrycanPourMesh.position.set(worldCapX, surfaceY + 0.92 + Math.sin(Date.now() * 0.025) * 0.04, worldCapZ);
-        this.jerrycanPourMesh.rotation.z = 0.25;
+        if (this.vehicleFuelCapNode) {
+          this.vehicleFuelCapNode.getWorldPosition(this._tmpVecA);
+          this.jerrycanPourMesh.visible = true;
+          this.jerrycanPourMesh.position.set(
+            this._tmpVecA.x - 0.16,
+            this._tmpVecA.y + 0.34 + Math.sin(Date.now() * 0.025) * 0.04,
+            this._tmpVecA.z
+          );
+          this.jerrycanPourMesh.rotation.z = 0.28;
+        } else {
+          const localCapX = isKekeVehicle ? -0.62 : -1.12;
+          const localCapZ = isKekeVehicle ? -0.68 : -1.25;
+          const cosY = Math.cos(this.busHeadingYaw);
+          const sinY = Math.sin(this.busHeadingYaw);
+          const worldCapX = this.busRoot.position.x + localCapX * cosY + localCapZ * sinY;
+          const worldCapZ = this.busRoot.position.z - localCapX * sinY + localCapZ * cosY;
+          const surfaceY = this.getSurfaceHeightAt(worldCapX, worldCapZ);
+          this.jerrycanPourMesh.visible = true;
+          this.jerrycanPourMesh.position.set(worldCapX, surfaceY + 0.92 + Math.sin(Date.now() * 0.025) * 0.04, worldCapZ);
+          this.jerrycanPourMesh.rotation.z = 0.25;
+        }
       } else {
         this.jerrycanPourMesh.visible = false;
       }
@@ -31793,6 +31973,79 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // Blue Line Elevated Rail Viaduct, Stations & Waterfront Terminus (z = -40..5470)
+    if (mapZ - viewRadiusM <= 5480 && mapZ + viewRadiusM >= -40) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      const railStartZ = Math.max(-40, Math.floor((mapZ - viewRadiusM - 80) / 80) * 80);
+      const railEndZ = Math.min(5470, mapZ + viewRadiusM + 80);
+      let hasRailPt = false;
+      for (let rz = railStartZ; rz <= railEndZ; rz += 80) {
+        const sx = cx - (getBlueTrainTrackX(rz) - mapX) * pxPerMeter;
+        const sy = cy - (rz - mapZ) * pxPerMeter;
+        if (!hasRailPt) {
+          ctx.moveTo(sx, sy);
+          hasRailPt = true;
+        } else {
+          ctx.lineTo(sx, sy);
+        }
+      }
+      if (railEndZ >= 5470) {
+        const termX = cx - (getBlueTrainTrackX(5470) - mapX) * pxPerMeter;
+        const termY = cy - (5470 - mapZ) * pxPerMeter;
+        if (!hasRailPt) ctx.moveTo(termX, termY);
+        else ctx.lineTo(termX, termY);
+      }
+      ctx.strokeStyle = 'rgba(2, 132, 199, 0.45)';
+      ctx.lineWidth = Math.max(4, 4.5 * pxPerMeter);
+      ctx.stroke();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = Math.max(2.2, 2.5 * pxPerMeter);
+      ctx.stroke();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = Math.max(1.1, 1.3 * pxPerMeter);
+      ctx.stroke();
+      ctx.restore();
+
+      for (let si = 0; si < BLUE_LINE_STATIONS.length; si++) {
+        const st = BLUE_LINE_STATIONS[si];
+        if (Math.abs(st.z - mapZ) > viewRadiusM + 35) continue;
+        drawUpright(getBlueTrainTrackX(st.z), st.z, (ux, uy) => {
+          ctx.fillStyle = '#0369a1';
+          ctx.strokeStyle = '#bae6fd';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(ux, uy, 4.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        });
+      }
+
+      if (Math.abs(5470 - mapZ) <= viewRadiusM + 40) {
+        drawUpright(getBlueTrainTrackX(5470), 5470, (ux, uy) => {
+          ctx.fillStyle = '#0284c7';
+          ctx.strokeStyle = '#bae6fd';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(ux, uy, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 7.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('🚆', ux, uy + 0.5);
+          ctx.fillStyle = '#7dd3fc';
+          ctx.font = 'bold 6.5px sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText('BLUE LINE', ux + 9, uy + 0.5);
+        });
+      }
+    }
+
     // All 6 Lagos 3D Motor Park Terminal Compounds ("P" Terminal Badges)
     MOTOR_PARK_SPAWN_LOCATIONS.forEach((park) => {
       const dz = park.anchorZ - mapZ;
@@ -32522,28 +32775,28 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // Check vehicle's fuel tank cap world proximity on foot (scaled generously so SUVs, trucks, buses & cars all register easily)
-    const isKeke = this.isKekeId(this.currentBusId);
-    const spec = DEALERSHIP_VEHICLE_MAP[this.currentBusId];
-    const isLongBody = Boolean(
-      spec &&
-        (spec.category === 'HEAVY' ||
-          spec.category === 'DANFO' ||
-          spec.chassisKind === 'TIPPER' ||
-          spec.chassisKind === 'EIGHTEEN_WHEELER')
-    );
-    const localCapX = isKeke ? -0.62 : isLongBody ? -1.35 : -1.12;
-    const localCapZ = isKeke ? -0.68 : isLongBody ? -1.85 : -1.25;
-    const cosY = Math.cos(this.busHeadingYaw);
-    const sinY = Math.sin(this.busHeadingYaw);
-    const capWorldX = busPos.x + localCapX * cosY + localCapZ * sinY;
-    const capWorldZ = busPos.z - localCapX * sinY + localCapZ * cosY;
-    const capDist = Math.hypot(p.x - capWorldX, p.z - capWorldZ);
-    const maxCapRange = isLongBody ? 8.5 : 6.6;
-    const nearbyVehicleFuelCap =
-      isBusVisible && (capDist < maxCapRange || busDist < (isLongBody ? 10.5 : 8.2))
-        ? { dist: Math.min(capDist, busDist), capX: capWorldX, capZ: capWorldZ }
-        : null;
+    // Check vehicle's physical 3D fuel cap world proximity on foot (standing right beside that part triggers the prompt)
+    let nearbyVehicleFuelCap: { dist: number; capX: number; capZ: number } | null = null;
+    if (isBusVisible && this.vehicleFuelCapNode) {
+      this.vehicleFuelCapNode.getWorldPosition(this._tmpVecA);
+      const capDist = Math.hypot(p.x - this._tmpVecA.x, p.z - this._tmpVecA.z);
+      const capDy = Math.abs(p.y - this._tmpVecA.y);
+      if (capDist <= 2.65 && capDy <= 2.8) {
+        nearbyVehicleFuelCap = { dist: capDist, capX: this._tmpVecA.x, capZ: this._tmpVecA.z };
+      }
+    } else if (isBusVisible && !this.isElectricCarId(this.currentBusId) && this.currentBusId !== 'KEKE_EV') {
+      const isKeke = this.isKekeId(this.currentBusId);
+      const localCapX = isKeke ? -0.65 : -1.18;
+      const localCapZ = isKeke ? -0.86 : -0.92;
+      const cosY = Math.cos(this.busHeadingYaw);
+      const sinY = Math.sin(this.busHeadingYaw);
+      const capWorldX = busPos.x + localCapX * cosY + localCapZ * sinY;
+      const capWorldZ = busPos.z - localCapX * sinY + localCapZ * cosY;
+      const capDist = Math.hypot(p.x - capWorldX, p.z - capWorldZ);
+      if (capDist <= 2.65) {
+        nearbyVehicleFuelCap = { dist: capDist, capX: capWorldX, capZ: capWorldZ };
+      }
+    }
 
     let nearbyGas: { id: string; name: string; brand: string; x: number; z: number; dist: number } | null = null;
     for (const st of DEFAULT_GAS_STATIONS) {
@@ -36615,6 +36868,7 @@ export class ThreeDrivingEngine {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
     }
+    this.disposeAiTransitMesh();
     if (this.roadManager) {
       this.roadManager.dispose();
     }

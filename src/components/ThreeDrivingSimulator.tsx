@@ -1502,29 +1502,37 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   const handleBoardAiTransit = useCallback(
     (destStop: JunctionStop, fareNaira: number) => {
-      if (!activeAiTransitBoard || !engineRef.current) return;
+      if (!activeAiTransitBoard || !destStop || !engineRef.current) return;
+      const safeFare = Number.isFinite(fareNaira) ? Math.max(0, Math.round(fareNaira)) : 300;
       const snap = gameStateRef.current;
       const curWallet = snap.walletNaira || 0;
       const curBank = snap.bankBalanceNaira || 0;
       let nextWallet = curWallet;
       let nextBank = curBank;
-      if (curWallet >= fareNaira) {
-        nextWallet -= fareNaira;
-      } else if (curBank >= fareNaira) {
-        nextBank -= fareNaira;
+      if (curWallet >= safeFare) {
+        nextWallet -= safeFare;
+      } else if (curBank >= safeFare) {
+        nextBank -= safeFare;
       } else {
-        addFeedMessage(`⚠️ Need ₦${fareNaira.toLocaleString()} cash or bank balance to board this ${activeAiTransitBoard.label}!`);
+        addFeedMessage(`⚠️ Need ₦${safeFare.toLocaleString()} cash or bank balance to board this ${activeAiTransitBoard.label || 'transit vehicle'}!`);
         return;
       }
 
       const started = engineRef.current.startAiTransitRide({
         vehicleIdx: activeAiTransitBoard.vehicleIdx,
         vehicleType: activeAiTransitBoard.vehicleType,
-        driverName: activeAiTransitBoard.driverName,
-        slogan: activeAiTransitBoard.slogan,
+        driverName: activeAiTransitBoard.driverName || 'Lagos Driver',
+        slogan: activeAiTransitBoard.slogan || '',
         destStopUid: destStop.uid,
       });
-      if (!started) return;
+      if (!started) {
+        addFeedMessage('⚠️ Could not lock route to that bus stop right now — try another stop.');
+        return;
+      }
+
+      const boardLabel = activeAiTransitBoard.label || 'AI Transit';
+      const stopName = destStop.name || 'Destination Stop';
+      const isKekeRide = activeAiTransitBoard.vehicleType === 'KEKE';
 
       walkJoyRef.current.x = 0;
       walkJoyRef.current.y = 0;
@@ -1537,8 +1545,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         bankBalanceNaira: nextBank,
       }));
       appendFinanceLogRef.current({
-        title: `${activeAiTransitBoard.label} ➔ ${destStop.name}`,
-        amount: fareNaira,
+        title: `${boardLabel} ➔ ${stopName}`,
+        amount: safeFare,
         kind: 'DEBIT',
         category: 'TRANSPORT',
       });
@@ -1546,11 +1554,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       setActiveAiTransitBoard(null);
       setAiTransitStopSearch('');
       setAiTransitRideHud(startedState);
-      soundEngine.playHorn(activeAiTransitBoard.vehicleType === 'KEKE');
-      soundEngine.playCoin();
-      triggerCashToast(-fareNaira, `🚌 ${activeAiTransitBoard.label} (-₦${fareNaira.toLocaleString()})`);
+      try {
+        soundEngine.playHorn(isKekeRide);
+        soundEngine.playCoin();
+      } catch {}
+      triggerCashToast(-safeFare, `🚌 ${boardLabel} (-₦${safeFare.toLocaleString()})`);
       addFeedMessage(
-        `🚌 BOARDED ${activeAiTransitBoard.label.toUpperCase()}: Heading to ${destStop.name} (${Math.ceil(
+        `🚌 BOARDED ${boardLabel.toUpperCase()}: Heading to ${stopName} (${Math.ceil(
           startedState?.durationSec || 20
         )}s ride — tap Skip Ride anytime)!`
       );
@@ -4099,10 +4109,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
       if (!justSteppedOut) {
         const entities = engineRef.current?.getNearbyServiceEntities();
-        if (entities && !entities.nearbyVehicleFuelCap && entities.busDistance > 10.5) {
-          triggerCashToast(0, '⛽ Walk closer to your vehicle fuel cap!');
+        if (entities && !entities.nearbyVehicleFuelCap) {
+          triggerCashToast(0, '⛽ Walk to the red Fuel Cap on your vehicle!');
           addFeedMessage(
-            '⚠️ TOO FAR FROM TANK: Walk beside your parked vehicle fuel cap to pour the jerrycan.'
+            '⚠️ STAND BY FUEL CAP: Walk up to the red physical Fuel Cap on the right/curb side of your vehicle to pour your jerrycan.'
           );
           return false;
         }
@@ -4113,7 +4123,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         jcs.find((j) => j.id === gameStateRef.current.selectedJerrycanId && j.filledLiters > 0.1) ||
         jcs.find((j) => j.filledLiters > 0.1);
       if (!chosen) {
-        addFeedMessage('⚠️ No filled Jerrycan in your trunk! Fill one at a petrol pump or black-market hawker.');
+        triggerCashToast(0, '⚠️ Need a filled Jerrycan!');
+        addFeedMessage('⚠️ No filled Jerrycan carried! Buy/fill one at a Petrol Station pump or roadside black-market hawker.');
         return false;
       }
       const tankCap = getVehicleTankCapacityLiters(gameStateRef.current.bus.id);
@@ -4154,7 +4165,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               ? { ...jc, filledLiters: Math.max(0, Number((jc.filledLiters - pourLiters).toFixed(1))) }
               : jc
           );
-          gameStateRef.current = { ...snap, jerrycans: nextJcs };
+          const roundedFuel = Math.round(nextFuel);
+          gameStateRef.current = {
+            ...snap,
+            jerrycans: nextJcs,
+            bus: { ...snap.bus, fuelPercent: roundedFuel },
+          };
           onUpdateSave?.({ jerrycans: nextJcs });
           setGameState((prev) => ({
             ...prev,
@@ -4163,7 +4179,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 ? { ...jc, filledLiters: Math.max(0, Number((jc.filledLiters - pourLiters).toFixed(1))) }
                 : jc
             ),
-            bus: { ...prev.bus, fuelPercent: Math.round(nextFuel) },
+            bus: { ...prev.bus, fuelPercent: roundedFuel },
           }));
           soundEngine.playCoin();
           triggerCashToast(
@@ -5658,8 +5674,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setRidingHorseInfo(activeHorse);
         }
         const entities = engineRef.current.getNearbyServiceEntities();
-        const hasFilledCan = (currentGameState.jerrycans || []).some((j) => j.filledLiters > 0.1);
-        const hasRefillableCan = (currentGameState.jerrycans || []).some((j) => j.filledLiters < j.capacityLiters - 0.1);
+        const allJcs = currentGameState.jerrycans || [];
+        const hasAnyCan = allJcs.length > 0;
+        const hasFilledCan = allJcs.some((j) => j.filledLiters > 0.1);
+        const hasRefillableCan = allJcs.some((j) => j.filledLiters < j.capacityLiters - 0.1);
 
         let nextWalkTarget: typeof walkInteractTargetRef.current = null;
         let nextWalkKey = '';
@@ -5671,13 +5689,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: { busId: currentGameState.bus.id },
           };
           nextWalkKey = 'EV_SOLAR_CHARGE';
-        } else if (!isEvVehicleNow && entities.nearbyVehicleFuelCap && hasFilledCan && sim.fuel < 99.5) {
+        } else if (!isEvVehicleNow && entities.nearbyVehicleFuelCap) {
+          const fuelStatus =
+            sim.fuel >= 99.5
+              ? 'FULL'
+              : hasFilledCan
+              ? 'READY'
+              : hasAnyCan
+              ? 'EMPTY_CAN'
+              : 'NO_CAN';
           nextWalkTarget = {
             type: 'FUEL_CAP' as const,
             name: 'Vehicle Fuel Cap',
-            data: entities.nearbyVehicleFuelCap,
+            data: { ...entities.nearbyVehicleFuelCap, fuelStatus },
           };
-          nextWalkKey = 'FUEL_CAP';
+          nextWalkKey = `FUEL_CAP|${fuelStatus}`;
         } else if (!isEvVehicleNow && entities.nearbyFuelPump && hasRefillableCan) {
           nextWalkTarget = {
             type: 'FUEL_PUMP' as const,
@@ -11127,15 +11153,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
             </button>
           )}
-          {walkInteractTarget.type === 'FUEL_CAP' && (
-            <button
-              onClick={() => handleStartPourJerrycan()}
-              className="px-6 py-3 bg-gradient-to-r from-amber-400 via-yellow-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 active:scale-95 text-stone-950 font-black text-xs font-['Bungee'] rounded-2xl shadow-[0_8px_30px_rgba(250,204,21,0.7)] border-2 border-white flex items-center gap-2.5 tracking-wide cursor-pointer"
-            >
-              <span>🛢️ POUR JERRYCAN FUEL INTO TANK</span>
-              <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
-            </button>
-          )}
+          {walkInteractTarget.type === 'FUEL_CAP' && (() => {
+            const capStatus = walkInteractTarget.data?.fuelStatus || 'READY';
+            const canPour = capStatus === 'READY';
+            const label =
+              capStatus === 'FULL'
+                ? '⛽ FUEL CAP — TANK ALREADY FULL (100%)'
+                : capStatus === 'EMPTY_CAN'
+                ? '⛽ FUEL CAP — FILL JERRYCAN AT PUMP FIRST'
+                : capStatus === 'NO_CAN'
+                ? '🛢️ FUEL CAP — BUY JERRYCAN AT FUEL MART'
+                : '🛢️ POUR JERRYCAN FUEL INTO FUEL CAP';
+            return (
+              <button
+                onClick={() => handleStartPourJerrycan()}
+                className={`px-6 py-3 active:scale-95 font-black text-xs font-['Bungee'] rounded-2xl border-2 flex items-center gap-2.5 tracking-wide cursor-pointer ${
+                  canPour
+                    ? 'bg-gradient-to-r from-amber-400 via-yellow-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-stone-950 shadow-[0_8px_30px_rgba(250,204,21,0.7)] border-white'
+                    : 'bg-stone-900/95 hover:bg-stone-800 text-amber-200 shadow-[0_8px_24px_rgba(0,0,0,0.65)] border-amber-400/70'
+                }`}
+              >
+                <span>{label}</span>
+                <span className="px-2 py-0.5 rounded bg-black/30 text-[10px] font-mono text-white">[E]</span>
+              </button>
+            );
+          })()}
           {walkInteractTarget.type === 'FUEL_PUMP' && (() => {
             const livePumpPrice = getLiveFuelPricePerLiter(walkInteractTarget.data?.stationId);
             return (
@@ -12810,7 +12852,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     : '🚐 BOARD AI DANFO BUS'}
                 </div>
                 <div className="text-[11px] font-mono text-stone-300 truncate">
-                  Driver: <span className="text-white font-bold">{activeAiTransitBoard.driverName}</span>
+                  Driver: <span className="text-white font-bold">{activeAiTransitBoard.driverName || 'Lagos Driver'}</span>
                   {activeAiTransitBoard.slogan ? ` • "${activeAiTransitBoard.slogan}"` : ''}
                 </div>
               </div>
@@ -12859,20 +12901,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const q = aiTransitStopSearch.trim().toLowerCase();
                   if (!q) return true;
                   return (
-                    j.name.toLowerCase().includes(q) ||
+                    (j.name || '').toLowerCase().includes(q) ||
                     (j.landmark || '').toLowerCase().includes(q) ||
                     (j.destinationTag || '').toLowerCase().includes(q)
                   );
                 }).map((stop) => {
-                  const approxDist = Math.hypot(
-                    (stop.xOffsetMeters || 0) - activeAiTransitBoard.x,
-                    stop.distanceMarkerMeters - activeAiTransitBoard.z
+                  const rawDist = Math.hypot(
+                    (stop.xOffsetMeters || 0) - (Number.isFinite(activeAiTransitBoard.x) ? activeAiTransitBoard.x : 0),
+                    (stop.distanceMarkerMeters || 0) - (Number.isFinite(activeAiTransitBoard.z) ? activeAiTransitBoard.z : 0)
                   );
+                  const approxDist = Number.isFinite(rawDist) ? rawDist : 0;
                   const estSec = Math.min(30, Math.max(8, Math.round(approxDist / 85)));
-                  const fareNaira =
+                  const rawFare =
                     activeAiTransitBoard.vehicleType === 'KEKE'
                       ? Math.min(800, Math.max(200, Math.round((stop.averageFare || 300) * 0.75)))
                       : Math.min(1200, Math.max(250, stop.averageFare || 400));
+                  const fareNaira = Number.isFinite(rawFare) ? rawFare : 300;
                   const canPay =
                     (gameState.walletNaira || 0) >= fareNaira ||
                     (gameState.bankBalanceNaira || 0) >= fareNaira;
@@ -12891,7 +12935,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-black font-['Bungee'] text-white truncate">
-                          ➔ {stop.name.toUpperCase()}
+                          ➔ {(stop.name || 'Bus Stop').toUpperCase()}
                         </div>
                         <div className="text-[10px] font-mono text-stone-300 truncate">
                           {isIsl ? 'Island / Lekki-Epe' : 'Mainland'} • ~{Math.round(approxDist)}m • {estSec}s ride
@@ -12925,21 +12969,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     : aiTransitRideHud.vehicleType === 'BRT'
                     ? '🚌'
                     : '🚐'}{' '}
-                  {aiTransitRideHud.fromLabel.toUpperCase()} ➔ {aiTransitRideHud.destStopName.toUpperCase()}
+                  {(aiTransitRideHud.fromLabel || 'Pickup').toUpperCase()} ➔ {(aiTransitRideHud.destStopName || 'Bus Stop').toUpperCase()}
                 </div>
                 <div className="text-[10px] font-mono text-stone-300 truncate">
-                  {aiTransitRideHud.driverName} • Drag screen to look around
+                  {aiTransitRideHud.driverName || 'Lagos Driver'} • Drag screen to look around
                 </div>
               </div>
               <div className="px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-400/50 text-sm font-black font-mono text-amber-200 tabular-nums shrink-0">
-                {Math.ceil(aiTransitRideHud.remainingSec)}s
+                {Math.ceil(Number.isFinite(aiTransitRideHud.remainingSec) ? aiTransitRideHud.remainingSec : 0)}s
               </div>
             </div>
 
             <div className="h-2.5 rounded-full bg-stone-800 overflow-hidden border border-stone-700">
               <div
                 className="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-150"
-                style={{ width: `${Math.round(aiTransitRideHud.progress * 100)}%` }}
+                style={{ width: `${Math.round((Number.isFinite(aiTransitRideHud.progress) ? aiTransitRideHud.progress : 0) * 100)}%` }}
               />
             </div>
 

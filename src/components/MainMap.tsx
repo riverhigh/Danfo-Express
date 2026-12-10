@@ -29,6 +29,7 @@ import {
   WorldPoint,
 } from '../game/worldMapData';
 import { IKOYI_LINK_APEX } from '../game/three/IkoyiLinkBridge';
+import { BLUE_LINE_STATIONS, getBlueTrainTrackX } from '../game/config';
 
 export interface MainMapProps {
   isOpen?: boolean;
@@ -930,6 +931,55 @@ export const MainMap: React.FC<MainMapProps> = ({
         ctx.restore();
       });
 
+      // 6b. Lagos Blue Line Elevated Rail Viaduct Track (Ikeja z=-40 -> Marina / Bridge Waterfront Terminus z=5470)
+      {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let rz = -40; rz <= 5470; rz += 60) {
+          const rx = getBlueTrainTrackX(rz);
+          const sp = toScreen(rx, rz);
+          if (rz === -40) ctx.moveTo(sp.x, sp.y);
+          else ctx.lineTo(sp.x, sp.y);
+        }
+        const termPt = toScreen(getBlueTrainTrackX(5470), 5470);
+        ctx.lineTo(termPt.x, termPt.y);
+
+        ctx.strokeStyle = 'rgba(2, 132, 199, 0.45)';
+        ctx.lineWidth = Math.max(5.5, 6.5 * camera.zoom);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = Math.max(2.6, 3.2 * camera.zoom);
+        ctx.stroke();
+
+        ctx.setLineDash([7, 7]);
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = Math.max(1.2, 1.5 * camera.zoom);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        BLUE_LINE_STATIONS.forEach((st) => {
+          const sp = toScreen(getBlueTrainTrackX(st.z), st.z);
+          ctx.fillStyle = '#0369a1';
+          ctx.strokeStyle = '#bae6fd';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, Math.max(3.5, Math.min(6.5, 5.2 * camera.zoom + 2.5)), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        });
+
+        if (camera.zoom >= 0.18) {
+          ctx.fillStyle = '#7dd3fc';
+          ctx.font = '800 9px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText('🚆 BLUE LINE TERMINUS', termPt.x - 10, termPt.y + 3);
+        }
+        ctx.restore();
+      }
+
       // 7. Live Traffic Color Overlay (Green = clear, Yellow = slow, Red = heavy hold-up)
       if (showTraffic) {
         trafficSegments.forEach((seg) => {
@@ -1530,7 +1580,7 @@ export const MainMap: React.FC<MainMapProps> = ({
               onClick={() =>
                 setCamera({
                   centerX: vehicleX + 12,
-                  centerZ: Math.max(200, Math.min(9250, vehicleZ + 120)),
+                  centerZ: Math.max(-50, Math.min(11540, vehicleZ + 120)),
                   zoom: 0.42,
                 })
               }
