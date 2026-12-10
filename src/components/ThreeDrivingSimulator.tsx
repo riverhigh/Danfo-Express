@@ -129,6 +129,7 @@ import {
   PORTABLE_SOLAR_GEN_PRICE,
   GRAPHICS_QUALITY_PRESETS,
   getHomeParkingSlotIds,
+  getSolarTierFromPackageId,
 } from '../game/config';
 import { 
   Fuel, 
@@ -467,6 +468,16 @@ interface ThreeDrivingSimulatorProps {
     contrabandCount: number;
     fineNaira: number;
   }) => void;
+  stepOutHouseDoorNonce?: number;
+  spawnVehicleAtHouseApron?: boolean;
+  heatFatigue?: boolean;
+  sleepBuffUntilDay?: number;
+  phoneBatteryPercent?: number;
+  hasPowerBank?: boolean;
+  powerBankPercent?: number;
+  onUsePowerBank?: () => boolean;
+  onChargePhone?: () => boolean;
+  powerOnline?: boolean;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -592,6 +603,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onDeclineWire,
   onBuyLaptop,
   onNdleaOutcome,
+  stepOutHouseDoorNonce = 0,
+  spawnVehicleAtHouseApron = false,
+  heatFatigue = false,
+  sleepBuffUntilDay = 0,
+  phoneBatteryPercent,
+  hasPowerBank,
+  powerBankPercent,
+  onUsePowerBank,
+  onChargePhone,
+  powerOnline = true,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -759,6 +780,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const civilRegistryAutoEnterCooldownRef = useRef<number>(0);
   const homeTierIndexRef = useRef<number>(homeTierIndex);
   const unlockedHousesRef = useRef<string[]>(unlockedHouses);
+  const heatFatigueRef = useRef<boolean>(heatFatigue);
+  const spawnVehicleAtHouseApronRef = useRef<boolean>(spawnVehicleAtHouseApron);
+  const lastHandledStepOutNonceRef = useRef<number>(0);
   const [isHomeParkingOpen, setIsHomeParkingOpen] = useState<boolean>(false);
   const graphicsQualityRef = useRef<GraphicsQualityPreset>(graphicsQuality);
   useEffect(() => {
@@ -768,15 +792,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     unlockedHousesRef.current = unlockedHouses;
   }, [unlockedHouses]);
   useEffect(() => {
+    heatFatigueRef.current = heatFatigue;
+  }, [heatFatigue]);
+  useEffect(() => {
+    spawnVehicleAtHouseApronRef.current = spawnVehicleAtHouseApron;
+  }, [spawnVehicleAtHouseApron]);
+  useEffect(() => {
     graphicsQualityRef.current = graphicsQuality;
     engineRef.current?.setGraphicsQuality(graphicsQuality);
   }, [graphicsQuality]);
   useEffect(() => {
+    const activeSolarId = solarPackageId || gameState.solarPackageId || null;
+    const solarTier = getSolarTierFromPackageId(activeSolarId);
     engineRef.current?.setHomePowerEquipment({
       hasGenerator: Boolean(gameState.house?.hasGenerator),
       generatorModel: gameState.house?.generatorModel ?? null,
       generatorRunning: Boolean(gameState.house?.generatorOn),
-      hasSolar: Boolean(solarPackageId || gameState.solarPackageId),
+      hasSolar: Boolean(activeSolarId),
+      solarTier,
+      hasCommercialSolar: solarTier >= 3,
+      powerOnline: Boolean(powerOnline),
       batteryCount: solarBatteryCount,
       apartmentUnitType,
     });
@@ -788,7 +823,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     gameState.solarPackageId,
     solarBatteryCount,
     apartmentUnitType,
+    powerOnline,
   ]);
+  useEffect(() => {
+    if (!isEngineReady || !engineRef.current) return;
+    if (stepOutHouseDoorNonce > 0 && stepOutHouseDoorNonce !== lastHandledStepOutNonceRef.current) {
+      lastHandledStepOutNonceRef.current = stepOutHouseDoorNonce;
+      houseAutoEnterCooldownRef.current = Date.now() + 6500;
+      const spawned = engineRef.current.resetPlayerOnFootAtHouseDoor(
+        homeTierIndexRef.current,
+        Boolean(spawnVehicleAtHouseApronRef.current)
+      );
+      if (spawned) {
+        simRef.current.laneOffset = spawned.vehicleX;
+        simRef.current.distanceTraveled = spawned.vehicleZ;
+        simRef.current.headingYaw = 0;
+        simRef.current.speed = 0;
+        simRef.current.isSteppedDown = true;
+        setIsSteppedDown(true);
+        setCurrentDist(spawned.playerZ);
+        addFeedMessage('🚪 Stepped out onto your green compound lawn!');
+      }
+    }
+  }, [stepOutHouseDoorNonce, isEngineReady, addFeedMessage]);
   useEffect(() => {
     if (!isOverlayOpen) {
       houseAutoEnterCooldownRef.current = Date.now() + 5000;
@@ -2297,11 +2354,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         engine.setPlayerOutfit(previewOutfitId || equippedOutfitId);
         engine.setGaragesState(ownedGarageIdsRef.current, garageStoredVehiclesRef.current);
         engine.setGraphicsQuality(graphicsQualityRef.current);
+        const initSolarId = solarPackageId || gameStateRef.current.solarPackageId || null;
+        const initSolarTier = getSolarTierFromPackageId(initSolarId);
         engine.setHomePowerEquipment({
           hasGenerator: Boolean(gameStateRef.current.house?.hasGenerator),
           generatorModel: gameStateRef.current.house?.generatorModel ?? null,
           generatorRunning: Boolean(gameStateRef.current.house?.generatorOn),
-          hasSolar: Boolean(solarPackageId || gameStateRef.current.solarPackageId),
+          hasSolar: Boolean(initSolarId),
+          solarTier: initSolarTier,
+          hasCommercialSolar: initSolarTier >= 3,
+          powerOnline: Boolean(powerOnline),
           batteryCount: solarBatteryCount,
           apartmentUnitType,
         });
@@ -2329,7 +2391,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           ? gameStateRef.current.bus.fuelPercent
           : 100;
         setHudFuel(Math.round(simRef.current.fuel));
-        if (pendingGarageSpawnRef.current) {
+        if (stepOutHouseDoorNonce > 0 && stepOutHouseDoorNonce !== lastHandledStepOutNonceRef.current) {
+          lastHandledStepOutNonceRef.current = stepOutHouseDoorNonce;
+          houseAutoEnterCooldownRef.current = Date.now() + 6500;
+          const doorSpawn = engine.resetPlayerOnFootAtHouseDoor(
+            homeTierIndexRef.current,
+            Boolean(spawnVehicleAtHouseApronRef.current)
+          );
+          if (doorSpawn) {
+            simRef.current.laneOffset = doorSpawn.vehicleX;
+            simRef.current.distanceTraveled = doorSpawn.vehicleZ;
+            simRef.current.headingYaw = 0;
+            simRef.current.speed = 0;
+            simRef.current.isSteppedDown = true;
+            setIsSteppedDown(true);
+            prevZForLightsRef.current = doorSpawn.playerZ;
+            setCurrentDist(doorSpawn.playerZ);
+          }
+        } else if (pendingGarageSpawnRef.current) {
           const gSpawn = pendingGarageSpawnRef.current;
           pendingGarageSpawnRef.current = null;
           simRef.current.laneOffset = gSpawn.x;
@@ -2920,7 +2999,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const chosen = pidginShouts[Math.floor(Math.random() * pidginShouts.length)];
 
     const rosterMatch = CONDUCTOR_ROSTER.find((c) => c.id === snap.conductor.id);
-    const shoutGain = snap.conductor.hasConductor ? rosterMatch?.shoutBonus || 2 : 2;
+    const rawShoutGain = snap.conductor.hasConductor ? rosterMatch?.shoutBonus || 2 : 2;
+    const shoutGain = Math.max(1, rawShoutGain - (heatFatigueRef.current ? 1 : 0));
     const curPax = snap.bus.passengers || [];
     const cap = snap.bus.capacity || 14;
     const seatsFree = curPax.length < cap;
@@ -4378,6 +4458,40 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       });
       triggerCashToast(-item.price, `❄️ AC Compressor 100% (-₦${item.price.toLocaleString()})`);
       addFeedMessage(`❄️✅ BRAND-NEW AC COMPRESSOR INSTALLED: ${snap.bus.name} AC restored to 100%!`);
+      return;
+    }
+
+    const isDirectPowerBank = targetInvId === 'item-power-bank';
+    if (isDirectPowerBank) {
+      gameStateRef.current = {
+        ...snap,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        hasPowerBank: true,
+        powerBankPercent: 100,
+      };
+      soundEngine.playUpgradeChime();
+      onUpdateSave?.({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        hasPowerBank: true,
+        powerBankPercent: 100,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        hasPowerBank: true,
+        powerBankPercent: 100,
+      }));
+      appendFinanceLog({
+        title: `20,000mAh Power Bank`,
+        amount: item.price,
+        kind: 'DEBIT',
+        category: 'SHOP',
+      });
+      triggerCashToast(-item.price, `🔋 Power Bank 100% (-₦${item.price.toLocaleString()})`);
+      addFeedMessage(`🔋 BOUGHT 20,000mAh POWER BANK! Open Phone anytime during NEPA blackouts to recharge.`);
       return;
     }
 
@@ -6777,7 +6891,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
 
         // Faster boarding when AI Conductor is hired or when actively Shouting for passengers!
-        const baseBoardingInterval = currentGameState.conductor.hasConductor ? 0.38 : 0.58;
+        const rawBoardingInterval = currentGameState.conductor.hasConductor ? 0.38 : 0.58;
+        const baseBoardingInterval = heatFatigueRef.current ? rawBoardingInterval * 1.35 : rawBoardingInterval;
         const boardingInterval = shoutAttractBoostRef.current > 0 ? Math.max(0.18, baseBoardingInterval * 0.5) : baseBoardingInterval;
         const canBoardNow =
           isAtStop &&
@@ -12657,6 +12772,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       </span>
                     )}
                   </button>
+                )}
+                {!isDashHidden && heatFatigue && (
+                  <span
+                    className="h-9 px-2.5 rounded-full bg-amber-950/90 border border-amber-400/50 text-amber-200 text-[10px] font-bold flex items-center gap-1 shadow-lg"
+                    title="Poor rest from sleeping without fan/AC — rest with power to clear"
+                  >
+                    <span>🥵</span>
+                    <span>Heat Fatigue</span>
+                  </span>
                 )}
               </div>
               {!isDashHidden && (

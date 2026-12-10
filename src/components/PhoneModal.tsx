@@ -58,6 +58,10 @@ import {
   HOUSE_TIERS,
   PLAYER_HOUSE_LOCATIONS,
   getParkingSlotsForHouse,
+  POWER_BANK_PRICE,
+  GENERATOR_SERVICE_COST,
+  getSolarTierFromPackageId,
+  getDistrictNepaBand,
 } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
@@ -316,6 +320,15 @@ interface PhoneModalProps {
   onTradeNaijaVestAsset?: (assetId: MarketAssetId, side: 'BUY' | 'SELL', nairaOrFraction: number) => boolean;
   onRefreshNaijaVestMarket?: () => void;
   onTransferBtcToLaptop?: (btcAmount: number) => boolean;
+  phoneBatteryPercent?: number;
+  hasPowerBank?: boolean;
+  powerBankPercent?: number;
+  generatorHealth?: number;
+  onServiceGenerator?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  onDrainPhoneBattery?: (delta: number) => void;
+  onChargePhone?: () => boolean;
+  onBuyPowerBank?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  onUsePowerBank?: () => boolean;
 }
 
 type PhoneApp = 
@@ -451,7 +464,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onTradeNaijaVestAsset,
   onRefreshNaijaVestMarket,
   onTransferBtcToLaptop,
+  phoneBatteryPercent,
+  hasPowerBank,
+  powerBankPercent,
+  generatorHealth,
+  onServiceGenerator,
+  onDrainPhoneBattery,
+  onChargePhone,
+  onBuyPowerBank,
+  onUsePowerBank,
 }) => {
+  const phoneBattery = Math.max(0, Math.min(100, Math.round(phoneBatteryPercent ?? gameState.phoneBatteryPercent ?? 84)));
+  const ownPowerBank = Boolean(hasPowerBank ?? gameState.hasPowerBank);
+  const pbPercent = Math.max(0, Math.min(100, Math.round(powerBankPercent ?? gameState.powerBankPercent ?? 0)));
+  const isBatteryDead = phoneBattery <= 0;
+  const isBatteryLow = phoneBattery <= 5;
   const storePlayerX = useDanfoStore((s) => s.playerX);
   const storePlayerZ = useDanfoStore((s) => s.playerZ);
   const storeDistanceM = useDanfoStore((s) => s.distanceTraveledMeters);
@@ -698,6 +725,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   };
 
   const handleRecipientTransfer = () => {
+    if (isBatteryLow) {
+      addFeedMessage('🪫 Battery <= 5%! Charge your phone or use a Power Bank to send transfers.');
+      return;
+    }
     const cleanAmt = Math.max(100, Math.round(transferAmount || 0));
     const currentBank = gameState.bankBalanceNaira || 0;
     const liveClock = gameState.shiftClockDisplay || '08:00 AM';
@@ -705,6 +736,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       addFeedMessage(`⚠️ Bank balance too low! Deposit cash or earn fares before transferring ₦${cleanAmt.toLocaleString()}.`);
       return;
     }
+    onDrainPhoneBattery?.(3);
     const nextBank = currentBank - cleanAmt;
     soundEngine.playCoin();
     onUpdateBalances?.(
@@ -732,12 +764,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const handleBankOnlinePurchase = (
     item: { id: string; name: string; price: number; kind: 'FUEL' | 'BOOST' | 'SNACK' | 'COOLANT' }
   ) => {
+    if (isBatteryLow) {
+      addFeedMessage('🪫 Battery <= 5%! Charge your phone or use a Power Bank before shopping online.');
+      return;
+    }
     const currentBank = gameState.bankBalanceNaira || 0;
     const liveClock = gameState.shiftClockDisplay || '08:00 AM';
     if (currentBank < item.price) {
       addFeedMessage(`⚠️ Insufficient bank funds for ${item.name} (₦${item.price.toLocaleString()})!`);
       return;
     }
+    onDrainPhoneBattery?.(2);
     const nextBank = currentBank - item.price;
     soundEngine.playCoin();
     onUpdateBalances?.(
@@ -870,8 +907,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             <span className="font-mono text-[10px]">4G</span>
             <Wifi className="w-3.5 h-3.5" />
             <div className="flex items-center gap-0.5 tabular-nums">
-              <span className="text-[10px]">84%</span>
-              <Battery className="w-4 h-4 text-emerald-400" />
+              <span
+                className={`text-[10px] font-mono font-bold ${
+                  isBatteryLow ? 'text-rose-400' : phoneBattery <= 20 ? 'text-amber-300' : 'text-emerald-300'
+                }`}
+              >
+                {phoneBattery}%
+              </span>
+              <Battery
+                className={`w-4 h-4 ${
+                  isBatteryLow ? 'text-rose-400' : phoneBattery <= 20 ? 'text-amber-300' : 'text-emerald-400'
+                }`}
+              />
             </div>
           </div>
         </div>
@@ -890,11 +937,90 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         {/* ======================================================== */}
         {/* APP VIEW ROUTER OR HOME SCREEN */}
         {/* ======================================================== */}
-        <div className="flex-1 overflow-hidden flex flex-col relative bg-gradient-to-b from-[#2e1065] via-[#1e1b4b] to-[#09090b]">
-          
+        <div
+          className={`flex-1 overflow-hidden flex flex-col relative bg-gradient-to-b from-[#2e1065] via-[#1e1b4b] to-[#09090b] transition-all ${
+            isBatteryLow ? 'brightness-75' : ''
+          }`}
+        >
+          {isBatteryDead ? (
+            <div className="flex-1 bg-stone-950 flex flex-col items-center justify-center p-6 text-center space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center">
+                <Battery className="w-9 h-9 text-rose-400" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-base font-['Bungee'] text-rose-300">PHONE BATTERY 0%</h2>
+                <p className="text-xs text-stone-300 max-w-[260px]">
+                  OutDrive, Bank, My Ads, and Lagos Spaces are locked until your phone receives power.
+                </p>
+              </div>
+              <div className="w-full max-w-[270px] space-y-2 pt-1">
+                {computedPowerSummary.effectivePowerOn && onChargePhone && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onChargePhone()) soundEngine.playUpgradeChime();
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs cursor-pointer"
+                  >
+                    ⚡ Plug Into Powered Outlet (100%)
+                  </button>
+                )}
+                {ownPowerBank && pbPercent > 0 && onUsePowerBank && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onUsePowerBank()) soundEngine.playUpgradeChime();
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-xs cursor-pointer"
+                  >
+                    🔋 Charge From Power Bank ({pbPercent}%)
+                  </button>
+                )}
+                {!ownPowerBank && onBuyPowerBank && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onBuyPowerBank('WALLET')) soundEngine.playUpgradeChime();
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
+                  >
+                    🛒 Order 20,000mAh Power Bank (₦{POWER_BANK_PRICE.toLocaleString()})
+                  </button>
+                )}
+                {!computedPowerSummary.effectivePowerOn && (
+                  <p className="text-[10.5px] font-mono text-amber-300/90">
+                    Home NEPA is currently OFF — start Generator, go home with Solar, or use a Power Bank.
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
           {/* HOME SCREEN */}
           {activeApp === 'HOME' && (
             <div className="flex-1 flex flex-col justify-between p-6 pt-4 overflow-y-auto">
+              {isBatteryLow && (
+                <div className="mb-2 p-2 rounded-xl bg-rose-950/90 border border-rose-500/50 text-[10.5px] text-rose-200 flex items-center justify-between gap-2">
+                  <span>🪫 Battery {phoneBattery}% — OutDrive, Ads &amp; Bank transfers paused!</span>
+                  {ownPowerBank && pbPercent > 0 && onUsePowerBank ? (
+                    <button
+                      type="button"
+                      onClick={() => onUsePowerBank()}
+                      className="px-2 py-0.5 rounded-lg bg-emerald-400 text-stone-950 font-black shrink-0 cursor-pointer"
+                    >
+                      Use Power Bank
+                    </button>
+                  ) : !ownPowerBank && onBuyPowerBank ? (
+                    <button
+                      type="button"
+                      onClick={() => onBuyPowerBank('WALLET')}
+                      className="px-2 py-0.5 rounded-lg bg-amber-400 text-stone-950 font-black shrink-0 cursor-pointer"
+                    >
+                      ₦{(POWER_BANK_PRICE / 1000).toFixed(0)}k Bank
+                    </button>
+                  ) : null}
+                </div>
+              )}
               {/* Header Big Clock & Date */}
               <div className="pt-2 text-white pr-20">
                 <h1 className="text-4xl font-extralight tracking-tight font-sans tabular-nums">
@@ -938,6 +1064,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <button
                   onClick={() => {
                     soundEngine.playCoin();
+                    onDrainPhoneBattery?.(2);
                     setScNotice(null);
                     setActiveApp('SERVER_CONNECT');
                   }}
@@ -1168,7 +1295,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 {/* 14. My Ads (Toll Gate, 30 Bridge Water Billboards & Highway Gantries) */}
                 <button
                   onClick={() => {
+                    if (isBatteryLow) {
+                      addFeedMessage('🪫 Phone battery <= 5%! Charge your phone before managing My Ads.');
+                      return;
+                    }
                     soundEngine.playCoin();
+                    onDrainPhoneBattery?.(2);
                     setShowBillboardAdmin(true);
                   }}
                   className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform relative cursor-pointer"
@@ -2264,10 +2396,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                     <button
                       onClick={handleRecipientTransfer}
-                      disabled={(gameState.bankBalanceNaira || 0) < transferAmount || transferAmount < 100}
+                      disabled={isBatteryLow || (gameState.bankBalanceNaira || 0) < transferAmount || transferAmount < 100}
                       className="w-full py-2.5 bg-purple-600 hover:bg-purple-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-xs rounded-xl font-mono cursor-pointer"
                     >
-                      SEND ₦{(transferAmount || 0).toLocaleString()} FROM BANK
+                      {isBatteryLow
+                        ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
+                        : `SEND ₦${(transferAmount || 0).toLocaleString()} FROM BANK`}
                     </button>
                   </div>
                 )}
@@ -3300,6 +3434,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           </div>
                           <button
                             onClick={() => {
+                              if (isBatteryLow) {
+                                addFeedMessage('🪫 Phone battery <= 5%! Charge your phone or use Power Bank before booking OutDrive.');
+                                return;
+                              }
                               if (totalSpendable < rideFare) {
                                 addFeedMessage(`⚠️ Need ₦${rideFare.toLocaleString()} (Cash or Bank) to book Out Drive!`);
                                 return;
@@ -3311,19 +3449,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 { x: targetX, z: targetZ, isOffCorridor: rideIsOffCorridor }
                               );
                               if (ok) {
+                                onDrainPhoneBattery?.(3);
                                 soundEngine.playHorn(false);
                                 soundEngine.playCoin();
                                 onClose();
                               }
                             }}
-                            disabled={totalSpendable < rideFare}
+                            disabled={isBatteryLow || totalSpendable < rideFare}
                             className={`w-full py-2.5 rounded-xl font-black text-xs font-['Bungee'] cursor-pointer ${
-                              totalSpendable >= rideFare
+                              !isBatteryLow && totalSpendable >= rideFare
                                 ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
                                 : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                             }`}
                           >
-                            🚕 CONFIRM OUT DRIVE (₦{rideFare.toLocaleString()})
+                            {isBatteryLow
+                              ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
+                              : `🚕 CONFIRM OUT DRIVE (₦${rideFare.toLocaleString()})`}
                           </button>
                         </div>
                       )}
@@ -3492,8 +3633,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 </div>
                                 <button
                                   type="button"
-                                  disabled={!canGoOnline || !onStartOutDriveJob || (!dispatchStop && !isGpsDispatch)}
+                                  disabled={isBatteryLow || !canGoOnline || !onStartOutDriveJob || (!dispatchStop && !isGpsDispatch)}
                                   onClick={() => {
+                                    if (isBatteryLow) {
+                                      addFeedMessage('🪫 Phone battery <= 5%! Charge your phone or use Power Bank to accept OutDrive rides.');
+                                      return;
+                                    }
                                     if (!canGoOnline || !onStartOutDriveJob) return;
                                     const uid = isGpsDispatch ? (activeGpsTarget!.uid || activeGpsTarget!.id) : dispatchStop!.uid;
                                     const name = isGpsDispatch ? activeGpsTarget!.name : dispatchStop!.name;
@@ -3506,19 +3651,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                         };
                                     const ok = onStartOutDriveJob(uid, name, tripFare, elig.tier, coords);
                                     if (ok) {
+                                      onDrainPhoneBattery?.(3);
                                       soundEngine.playUpgradeChime();
                                       onClose();
                                     }
                                   }}
                                   className={`w-full py-2.5 rounded-xl font-black text-xs font-['Bungee'] cursor-pointer ${
-                                    canGoOnline
+                                    !isBatteryLow && canGoOnline
                                       ? elig.tier === 'OUTDRIVE_X'
                                         ? 'bg-gradient-to-r from-purple-400 to-fuchsia-400 text-stone-950'
                                         : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
                                       : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                                   }`}
                                 >
-                                  {!acActive
+                                  {isBatteryLow
+                                    ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
+                                    : !acActive
                                     ? 'TURN AC ON ABOVE TO ACCEPT TRIP'
                                     : `ACCEPT ${elig.tier === 'OUTDRIVE_X' ? 'OUTDRIVE X' : 'OUTDRIVE'} TRIP · ₦${tripFare.toLocaleString()}`}
                                 </button>
@@ -4197,8 +4345,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </p>
                     </div>
 
-                    {/* Live Home Power & Band Monitor */}
+                    {/* Live Home Power, Solar Widget & Band Monitor */}
                     <div className="p-3 rounded-2xl bg-stone-900/95 border border-stone-800 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                        <span className="text-emerald-300 font-bold">
+                          ☀️ Solar Charging: {getSolarTierFromPackageId(activeSolarPkgId) > 0 ? `${Math.min(100, Math.round(gameState.solarBatteryPercent ?? 98))}%` : '0%'} • Grid: {computedPowerSummary.gridOnlineNow ? 'ON' : 'OFF'}
+                        </span>
+                        <span className="text-stone-400">
+                          {PLAYER_HOUSE_LOCATIONS[homeTierIndex]?.locationName || 'Mushin'} (Band {getDistrictNepaBand(PLAYER_HOUSE_LOCATIONS[homeTierIndex]?.locationName || 'Mushin')})
+                        </span>
+                      </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-mono font-bold uppercase text-stone-400">
                           Live Residence Power (Band {activePowerBand})
@@ -4237,8 +4393,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
                       {monthlySavings > 0 && (
                         <div className="text-[10px] font-mono text-emerald-300 bg-emerald-950/50 border border-emerald-500/30 rounded-xl px-2.5 py-1.5 text-center">
-                          ☀️ Solar saves you ₦{monthlySavings.toLocaleString()}/month on Band {activePowerBand}!
+                          ☀️ Solar saves you ₦{monthlySavings.toLocaleString()}/month · Panels mounted on your 3D roof!
                         </div>
+                      )}
+                      {gameState.house?.hasGenerator && onServiceGenerator && (generatorHealth ?? gameState.generatorHealth ?? 100) < 95 && (
+                        <button
+                          type="button"
+                          onClick={() => onServiceGenerator('BANK')}
+                          className="w-full py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-200 font-mono font-bold text-[10px] cursor-pointer"
+                        >
+                          🔧 Service Home Gen ({Math.round(generatorHealth ?? gameState.generatorHealth ?? 100)}% HP · ₦{GENERATOR_SERVICE_COST.toLocaleString()})
+                        </button>
                       )}
                     </div>
 
@@ -6724,6 +6889,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             );
           })()}
 
+            </>
+          )}
         </div>
 
         {/* Bottom iOS Home Indicator Bar */}

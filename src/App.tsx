@@ -98,6 +98,10 @@ import {
   HOME_GENERATOR_MODELS,
   HomeGeneratorModelId,
   computeHomePowerSummary,
+  computeDistrictBusinessUptime,
+  getSolarTierFromPackageId,
+  POWER_BANK_PRICE,
+  GENERATOR_SERVICE_COST,
   GRAPHICS_QUALITY_PRESETS,
   SOLAR_BATTERY_SPECS,
   MAX_SOLAR_BATTERIES,
@@ -291,6 +295,7 @@ function buildHouseFromTierIndex(
     generatorFuelLiters?: number;
     generatorFuelCapacityLiters?: number;
     generatorOn?: boolean;
+    generatorHealth?: number;
     apartmentUnitType?: ApartmentUnitType;
     isOwned?: boolean;
   }
@@ -311,6 +316,7 @@ function buildHouseFromTierIndex(
       : hasGen
         ? Math.min(genCap, 10)
         : 0;
+  const genHealth = savedGen?.generatorHealth ?? 100;
   return {
     id: tier.id,
     title: unitSpec ? `2004 Apartments · ${unitSpec.label}` : tier.title,
@@ -322,7 +328,8 @@ function buildHouseFromTierIndex(
     generatorModel: genModel,
     generatorFuelLiters: Number(Math.max(0, Math.min(genCap, genFuel)).toFixed(2)),
     generatorFuelCapacityLiters: genCap,
-    generatorOn: Boolean(hasGen && genFuel > 0.05 && savedGen?.generatorOn),
+    generatorOn: Boolean(hasGen && genFuel > 0.05 && genHealth > 10 && savedGen?.generatorOn),
+    generatorHealth: genHealth,
     nepaActive: tierIndex >= 2 || nepaDue === 0,
     hasStove: tier.hasStove,
     description: unitSpec ? unitSpec.description : tier.description,
@@ -549,6 +556,9 @@ export default function App() {
     isOffCorridor?: boolean;
   } | null>(null);
   const [pourJerrycanSignal, setPourJerrycanSignal] = useState<{ id: string; nonce: number } | null>(null);
+  const [stepOutHouseDoorNonce, setStepOutHouseDoorNonce] = useState<number>(0);
+  const [spawnVehicleAtHouseApron, setSpawnVehicleAtHouseApron] = useState<boolean>(false);
+  const [lastNeighborTipBlockKey, setLastNeighborTipBlockKey] = useState<string>('');
 
   const totalSavingsNaira = walletNaira + bankBalanceNaira;
   const bankAndSavingsNaira =
@@ -600,6 +610,7 @@ export default function App() {
         generatorFuelLiters: saveData.generatorFuelLiters,
         generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
         generatorOn: saveData.generatorOn,
+        generatorHealth: saveData.generatorHealth ?? 100,
         dayNumber: saveData.dayNumber || 1,
         worldMinutes: saveData.worldMinutes ?? 480,
         nepaBillDue: saveData.nepaBillDue ?? 0,
@@ -617,11 +628,15 @@ export default function App() {
       saveData.generatorFuelLiters,
       saveData.generatorFuelCapacityLiters,
       saveData.generatorOn,
+      saveData.generatorHealth,
       saveData.dayNumber,
       saveData.worldMinutes,
       saveData.nepaBillDue,
     ]
   );
+
+  const prevGridOnlineRef = useRef<boolean>(homePowerSummary.gridOnlineNow);
+  const prevEffectivePowerRef = useRef<boolean>(homePowerSummary.effectivePowerOn);
 
   const hasUnlockedBusSpawning = useMemo(
     () => (saveData.ownedVehicles || ['KEKE_NAPEP']).some((id) => isBusVehicleId(id)),
@@ -779,6 +794,7 @@ export default function App() {
         generatorFuelLiters: saveData.generatorFuelLiters,
         generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
         generatorOn: saveData.generatorOn,
+        generatorHealth: saveData.generatorHealth ?? 100,
         apartmentUnitType: saveData.apartmentUnitType ?? '1BED',
         isOwned: Boolean(
           (saveData.ownedProperties || []).find((p) =>
@@ -818,6 +834,12 @@ export default function App() {
       solarBatteryPercent: saveData.solarBatteryPercent ?? 100,
       solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
       solarBatteryCount: saveData.solarBatteryCount ?? 0,
+      generatorHealth: saveData.generatorHealth ?? 100,
+      phoneBatteryPercent: saveData.phoneBatteryPercent ?? 88,
+      hasPowerBank: Boolean(saveData.hasPowerBank),
+      powerBankPercent: saveData.powerBankPercent ?? 0,
+      heatFatigue: Boolean(saveData.heatFatigue),
+      sleepBuffUntilDay: saveData.sleepBuffUntilDay ?? 0,
       graphicsQuality: saveData.graphicsQuality ?? getStoredGraphicsQuality(),
       apartmentUnitType: saveData.apartmentUnitType ?? '1BED',
       ownedProperties: saveData.ownedProperties || [],
@@ -961,6 +983,7 @@ export default function App() {
         generatorFuelLiters: loaded.generatorFuelLiters,
         generatorFuelCapacityLiters: loaded.generatorFuelCapacityLiters,
         generatorOn: loaded.generatorOn,
+        generatorHealth: loaded.generatorHealth ?? 100,
         apartmentUnitType: loaded.apartmentUnitType ?? '1BED',
         isOwned: loadedActiveProp?.tenure === 'OWNED',
       });
@@ -1025,6 +1048,12 @@ export default function App() {
         solarBatteryPercent: loaded.solarBatteryPercent ?? 100,
         solarBatteryType: loaded.solarBatteryType ?? 'CHEAP_LEAD_ACID',
         solarBatteryCount: loaded.solarBatteryCount ?? 0,
+        generatorHealth: loaded.generatorHealth ?? 100,
+        phoneBatteryPercent: loaded.phoneBatteryPercent ?? 88,
+        hasPowerBank: Boolean(loaded.hasPowerBank),
+        powerBankPercent: loaded.powerBankPercent ?? 0,
+        heatFatigue: Boolean(loaded.heatFatigue),
+        sleepBuffUntilDay: loaded.sleepBuffUntilDay ?? 0,
         graphicsQuality: loaded.graphicsQuality ?? getStoredGraphicsQuality(),
         apartmentUnitType: loaded.apartmentUnitType ?? '1BED',
         ownedProperties: loaded.ownedProperties || [],
@@ -1139,8 +1168,18 @@ export default function App() {
         if (adCampaignSettlement.dailyCred > 0) {
           nextStreetCred += adCampaignSettlement.dailyCred;
         }
-        const bizIncome = (saveData.ownedBusinesses || []).reduce((sum, b) => sum + (b.dailyIncomeNaira || 0), 0);
-        const commIncome = updatedCommercial.reduce((sum, p) => sum + (p.dailyIncomeNaira || 0), 0);
+        const hasCommercialSolar = homePowerSummary.powersOwnedBusinesses;
+        let bizLostToBlackout = false;
+        const bizIncome = (saveData.ownedBusinesses || []).reduce((sum, b) => {
+          const mult = hasCommercialSolar ? 1 : computeDistrictBusinessUptime(nextDayNumber, b.location);
+          if (!hasCommercialSolar && mult < 0.99 && (b.dailyIncomeNaira || 0) > 0) bizLostToBlackout = true;
+          return sum + Math.round((b.dailyIncomeNaira || 0) * mult);
+        }, 0);
+        const commIncome = updatedCommercial.reduce((sum, p) => {
+          const mult = hasCommercialSolar ? 1 : computeDistrictBusinessUptime(nextDayNumber, p.location);
+          if (!hasCommercialSolar && mult < 0.99 && (p.dailyIncomeNaira || 0) > 0) bizLostToBlackout = true;
+          return sum + Math.round((p.dailyIncomeNaira || 0) * mult);
+        }, 0);
         const exportPassive = (saveData.ownedExportBusinesses || []).reduce(
           (sum, b) => sum + (b.dailyPassiveNaira || 0),
           0
@@ -1176,7 +1215,11 @@ export default function App() {
           if (bizIncome + commIncome + exportPassive > 0) {
             rolloverLogs.push({
               id: `fin-passive-${Date.now()}`,
-              title: 'Business, Export & Commercial Daily Income',
+              title: hasCommercialSolar
+                ? 'Business & Shop Income (100% 24/7 Commercial Solar)'
+                : bizLostToBlackout
+                ? 'Business & Shop Income (Reduced by NEPA Blackouts)'
+                : 'Business, Export & Commercial Daily Income',
               amount: bizIncome + commIncome + exportPassive,
               kind: 'CREDIT',
               category: 'RENTAL',
@@ -1276,14 +1319,47 @@ export default function App() {
         saveData.generatorModel || gameStateRef.current.house.generatorModel || 'BETTER_PASS';
       const genSpec = HOME_GENERATOR_MODELS[genModel] || HOME_GENERATOR_MODELS.BETTER_PASS;
       const curGenFuel = saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0;
+      const curGenHealth = saveData.generatorHealth ?? gameStateRef.current.generatorHealth ?? 100;
       const curGenOn = Boolean(saveData.generatorOn ?? gameStateRef.current.house.generatorOn);
-      const shouldBurnGen = genOwned && curGenOn && curGenFuel > 0.05 && !homePowerSummary.solarPoweredNow;
+      const shouldBurnGen =
+        genOwned && curGenOn && curGenFuel > 0.05 && curGenHealth > 10 && !homePowerSummary.solarPoweredNow;
       const genBurnedLiters = shouldBurnGen ? genSpec.litersPerGameHour * (elapsedMins / 60) : 0;
       const nextGenFuel = shouldBurnGen
         ? Math.max(0, Number((curGenFuel - genBurnedLiters).toFixed(2)))
         : curGenFuel;
+      const nextGenHealth = shouldBurnGen
+        ? Math.max(0, Math.round(curGenHealth - Math.max(1, (elapsedMins / 60) * 2.4)))
+        : curGenHealth;
       const genRanDry = shouldBurnGen && nextGenFuel <= 0.05;
-      const nextGenOn = genRanDry ? false : curGenOn;
+      const genBrokeDown = shouldBurnGen && nextGenHealth <= 10;
+      const nextGenOn = genRanDry || genBrokeDown ? false : curGenOn;
+
+      const futurePowerSummary = computeHomePowerSummary({
+        band: saveData.powerBand ?? 'C',
+        homeTierIndex: saveData.homeTierIndex ?? 0,
+        ownedFurniture: saveData.ownedFurniture ?? [],
+        ownedVehicles: saveData.ownedVehicles ?? ['KEKE_NAPEP'],
+        solarPackageId: saveData.solarPackageId ?? null,
+        solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
+        solarBatteryCount: saveData.solarBatteryCount ?? 0,
+        hasGenerator: saveData.hasGenerator,
+        generatorModel: saveData.generatorModel,
+        generatorFuelLiters: nextGenFuel,
+        generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
+        generatorOn: nextGenOn,
+        generatorHealth: nextGenHealth,
+        dayNumber: nextDayNumber,
+        worldMinutes: nextMins,
+        nepaBillDue: dueNepa,
+      });
+      const autoChargePhone = futurePowerSummary.effectivePowerOn && elapsedMins >= 30;
+      const nextPhoneBattery = autoChargePhone
+        ? 100
+        : (saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88);
+      const nextPowerBankPct =
+        autoChargePhone && (saveData.hasPowerBank || gameStateRef.current.hasPowerBank)
+          ? 100
+          : (saveData.powerBankPercent ?? gameStateRef.current.powerBankPercent ?? 0);
 
       const nextFinanceLogs =
         rolloverLogs.length > 0
@@ -1320,7 +1396,10 @@ export default function App() {
         rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
         fuelStationPrices: priceMap,
         nextFuelPriceChangeDay: fuelEval.nextChangeDay,
-        ...(shouldBurnGen ? { generatorFuelLiters: nextGenFuel, generatorOn: nextGenOn } : {}),
+        ...(autoChargePhone ? { phoneBatteryPercent: nextPhoneBattery, powerBankPercent: nextPowerBankPct } : {}),
+        ...(shouldBurnGen
+          ? { generatorFuelLiters: nextGenFuel, generatorHealth: nextGenHealth, generatorOn: nextGenOn }
+          : {}),
         ...(didRollDay
           ? {
               dailyTicketPaid: false,
@@ -1350,11 +1429,14 @@ export default function App() {
         rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
         gasStations: fuelEval.stations,
         nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+        ...(autoChargePhone ? { phoneBatteryPercent: nextPhoneBattery, powerBankPercent: nextPowerBankPct } : {}),
         ...(shouldBurnGen
           ? {
+              generatorHealth: nextGenHealth,
               house: {
                 ...prev.house,
                 generatorFuelLiters: nextGenFuel,
+                generatorHealth: nextGenHealth,
                 generatorOn: nextGenOn,
               },
             }
@@ -1371,6 +1453,9 @@ export default function App() {
       }));
       if (genRanDry) {
         addFeedMessage('⛽⚠️ HOME GENERATOR OUT OF PETROL: Refill it with a Petrol Jerrycan!');
+      }
+      if (genBrokeDown) {
+        addFeedMessage('🔧⚠️ HOME GENERATOR NEEDS SERVICE (<=10% Health): Pay ₦12,000 in Power Drawer to repair!');
       }
       if (adCampaignSettlement && adCampaignSettlement.dailyPayoutNaira > 0) {
         addFeedMessage(
@@ -1799,9 +1884,19 @@ export default function App() {
       priceMap[st.id] = st.fuelPricePerLiter;
     });
 
-    const bizIncome = (saveData.ownedBusinesses || []).reduce((sum, b) => sum + (b.dailyIncomeNaira || 0), 0);
+    const hasCommercialSolarEod = homePowerSummary.powersOwnedBusinesses;
+    let eodBlackoutReduced = false;
+    const bizIncome = (saveData.ownedBusinesses || []).reduce((sum, b) => {
+      const mult = hasCommercialSolarEod ? 1 : computeDistrictBusinessUptime(nextDay, b.location);
+      if (!hasCommercialSolarEod && mult < 0.99 && (b.dailyIncomeNaira || 0) > 0) eodBlackoutReduced = true;
+      return sum + Math.round((b.dailyIncomeNaira || 0) * mult);
+    }, 0);
     let updatedCommercial = saveData.rentedCommercial || [];
-    const commIncome = updatedCommercial.reduce((sum, p) => sum + (p.dailyIncomeNaira || 0), 0);
+    const commIncome = updatedCommercial.reduce((sum, p) => {
+      const mult = hasCommercialSolarEod ? 1 : computeDistrictBusinessUptime(nextDay, p.location);
+      if (!hasCommercialSolarEod && mult < 0.99 && (p.dailyIncomeNaira || 0) > 0) eodBlackoutReduced = true;
+      return sum + Math.round((p.dailyIncomeNaira || 0) * mult);
+    }, 0);
     const exportPassive = (saveData.ownedExportBusinesses || []).reduce(
       (sum, b) => sum + (b.dailyPassiveNaira || 0),
       0
@@ -1840,7 +1935,11 @@ export default function App() {
     if (bizIncome + commIncome + exportPassive > 0) {
       extraLogs.push({
         id: `fin-passive-eod-${Date.now()}`,
-        title: 'Business, Export & Commercial Daily Income',
+        title: hasCommercialSolarEod
+          ? 'Business & Shop Income (24/7 Commercial Solar)'
+          : eodBlackoutReduced
+          ? 'Business & Shop Income (NEPA Blackout Penalty)'
+          : 'Business, Export & Commercial Daily Income',
         amount: bizIncome + commIncome + exportPassive,
         kind: 'CREDIT',
         category: 'RENTAL',
@@ -2182,8 +2281,10 @@ export default function App() {
       const nextLogs = [solarLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
 
       const nextBattCount = Math.max(1, Math.min(MAX_SOLAR_BATTERIES, saveData.solarBatteryCount ?? 0));
+      const solarTierNum = getSolarTierFromPackageId(pkgId);
       const nextBattChem: SolarBatteryChemistry =
-        saveData.solarBatteryType || (pkgId.toUpperCase().includes('PRO') || pkgId.toUpperCase().includes('LITHIUM') ? 'LITHIUM' : 'CHEAP_LEAD_ACID');
+        saveData.solarBatteryType || (solarTierNum >= 2 ? 'LITHIUM' : 'CHEAP_LEAD_ACID');
+      const curDayNow = saveData.dayNumber || gameState.dayNumber || 1;
 
       updateSave({
         walletNaira: nextWallet,
@@ -2192,6 +2293,9 @@ export default function App() {
         solarBatteryPercent: 100,
         solarBatteryCount: nextBattCount,
         solarBatteryType: nextBattChem,
+        phoneBatteryPercent: 100,
+        heatFatigue: false,
+        sleepBuffUntilDay: curDayNow + 1,
         nepaBillDue: 0,
         nextNepaDueDay: nextDueDay,
         financeLogs: nextLogs,
@@ -2204,6 +2308,9 @@ export default function App() {
         solarBatteryPercent: 100,
         solarBatteryCount: nextBattCount,
         solarBatteryType: nextBattChem,
+        phoneBatteryPercent: 100,
+        heatFatigue: false,
+        sleepBuffUntilDay: curDayNow + 1,
         nepaBillDue: 0,
         nextNepaDueDay: nextDueDay,
         financeLogs: nextLogs,
@@ -2214,12 +2321,50 @@ export default function App() {
         },
       }));
       soundEngine.playUpgradeChime();
+      soundEngine.playUpNepaCheer();
+      const homeLabel = HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.location || 'Mushin';
+      const playerHandle = saveData.playerName || 'Captain';
+      useDanfoStore.getState().pushTundaPost(
+        {
+          eventKey: `solar-upgrade-${pkgId}`,
+          category: 'PLAYER SPOTLIGHT',
+          statusBadge: solarTierNum >= 3 ? 'VIRAL' : 'BREAKING • LIVE',
+          location: homeLabel,
+          title:
+            solarTierNum >= 3
+              ? `${playerHandle} mounts 10kVA Hybrid Solar across Home & Shops — 100% Off-Grid in ${homeLabel}!`
+              : `${playerHandle} installs ${pkgName} — Goodbye "NEPA Took Light" & Generator Noise!`,
+          content:
+            solarTierNum >= 3
+              ? `While the rest of ${homeLabel} is roaring with "I Better Pass My Neighbor" generators during the blackout, ${playerHandle}'s home and Lagos shops stay ice-cold with 24/7 rooftop solar power and neighbors lining up with ₦500 phone-charge tips.`
+              : `Roof panels mounted! ${playerHandle} upgraded to ${pkgName} in ${homeLabel}, freeing every jerrycan of petrol for the road and keeping AC, lights & phone battery at 100%.`,
+          comments: [
+            { user: '@nepa_sufferer', text: 'Abeg allow me charge my phone for ₦500, NEPA don finish us!' },
+            { user: '@solarfirst_ng', text: 'Zero fuel burned, 24/7 AC & full shop uptime. Big W!' },
+          ],
+        },
+        15000
+      );
       addFeedMessage(
-        `☀️ SOLARFIRST ACTIVE: ${pkgName} installed! Enjoy 24/7 blackout-proof power, lower NEPA bills & home EV solar charging!`
+        solarTierNum >= 3
+          ? `☀️ 10kVA COMMERCIAL SOLAR LIVE: Roof panels mounted on your home AND owned shops! 24/7 uptime + ₦500 neighbor phone-charging tips unlocked!`
+          : `☀️ SOLARFIRST ACTIVE: ${pkgName} panels mounted on your 3D roof! Enjoy 24/7 power, zero fuel burn & fast phone charging!`
       );
       return true;
     },
-    [bankBalanceNaira, walletNaira, saveData.dayNumber, saveData.financeLogs, gameState.dayNumber, updateSave, addFeedMessage]
+    [
+      bankBalanceNaira,
+      walletNaira,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      saveData.homeTierIndex,
+      saveData.playerName,
+      saveData.solarBatteryCount,
+      saveData.solarBatteryType,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
   );
 
   const handleBuyPortableSolarGen = useCallback((): boolean => {
@@ -2397,7 +2542,13 @@ export default function App() {
       return false;
     }
     const curFuel = saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0;
+    const curHealth = saveData.generatorHealth ?? gameStateRef.current.generatorHealth ?? 100;
     const curOn = Boolean(saveData.generatorOn ?? gameStateRef.current.house.generatorOn);
+    if (!curOn && curHealth <= 10) {
+      soundEngine.playStarterDeadClick();
+      addFeedMessage('🔧⚠️ GENERATOR KNOCKED (<=10% Health): Service it for ₦12,000 before starting!');
+      return false;
+    }
     if (!curOn && curFuel <= 0.05) {
       soundEngine.playStarterDeadClick();
       addFeedMessage('⛽ GENERATOR TANK EMPTY (0L): Pour fuel from a filled Petrol Jerrycan first!');
@@ -2419,7 +2570,230 @@ export default function App() {
         : '🔌 HOME GENERATOR SWITCHED OFF: Saving petrol.'
     );
     return true;
-  }, [saveData.hasGenerator, saveData.generatorFuelLiters, saveData.generatorOn, updateSave, addFeedMessage]);
+  }, [saveData.hasGenerator, saveData.generatorFuelLiters, saveData.generatorHealth, saveData.generatorOn, updateSave, addFeedMessage]);
+
+  const handleServiceGenerator = useCallback((): boolean => {
+    const hasGen = Boolean(saveData.hasGenerator ?? gameStateRef.current.house.hasGenerator);
+    if (!hasGen) return false;
+    const cost = GENERATOR_SERVICE_COST;
+    if (walletNaira < cost && bankBalanceNaira < cost) {
+      addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} (Wallet or Bank) to service your Home Generator!`);
+      return false;
+    }
+    const fromWallet = Math.min(walletNaira, cost);
+    const fromBank = cost - fromWallet;
+    const nextWallet = walletNaira - fromWallet;
+    const nextBank = bankBalanceNaira - fromBank;
+    const svcLog: FinanceLogEntry = {
+      id: `fin-gensvc-${Date.now()}`,
+      title: 'Home Generator Mechanic Service',
+      amount: cost,
+      kind: 'DEBIT',
+      category: 'BILL',
+      time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+      dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+    };
+    const nextLogs = [svcLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+    updateSave({
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      generatorHealth: 100,
+      financeLogs: nextLogs,
+    });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      generatorHealth: 100,
+      financeLogs: nextLogs,
+      house: { ...prev.house, generatorHealth: 100 },
+    }));
+    soundEngine.playUpgradeChime();
+    addFeedMessage(`🔧 GENERATOR SERVICED: Engine coil, spark plug & oil restored to 100% (-₦${cost.toLocaleString()})!`);
+    return true;
+  }, [saveData.hasGenerator, saveData.dayNumber, saveData.financeLogs, walletNaira, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]);
+
+  const handleDrainPhoneBattery = useCallback(
+    (amount: number) => {
+      const cur = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
+      const next = Math.max(0, Math.min(100, Math.round(cur - amount)));
+      if (next === cur) return;
+      updateSave({ phoneBatteryPercent: next });
+      setGameState((prev) => ({ ...prev, phoneBatteryPercent: next }));
+      if (cur > 5 && next <= 5 && next > 0) {
+        addFeedMessage('🪫 PHONE AT 5% BATTERY! OutDrive & Bank Transfers dimmed — find light or use a Power Bank!');
+      } else if (cur > 0 && next === 0) {
+        soundEngine.playStarterDeadClick();
+        addFeedMessage('🪫❌ PHONE BATTERY DEAD (0%): Apps locked! Charge at home with power or use a Power Bank.');
+      }
+    },
+    [saveData.phoneBatteryPercent, updateSave, addFeedMessage]
+  );
+
+  const handleChargePhone = useCallback((): boolean => {
+    const canCharge = homePowerSummary.effectivePowerOn || Boolean(saveData.hasPortableSolarGen);
+    if (!canCharge) {
+      soundEngine.playStarterDeadClick();
+      addFeedMessage('🌑 No Power! Wait for UP NEPA, start Generator, install Solar, or use a Power Bank.');
+      return false;
+    }
+    updateSave({ phoneBatteryPercent: 100 });
+    setGameState((prev) => ({ ...prev, phoneBatteryPercent: 100 }));
+    soundEngine.playCoin();
+    addFeedMessage(
+      homePowerSummary.solarPoweredNow
+        ? '☀️⚡ PHONE CHARGED 100% via Home Solar Inverter!'
+        : '🔌⚡ PHONE CHARGED 100%!'
+    );
+    return true;
+  }, [homePowerSummary.effectivePowerOn, homePowerSummary.solarPoweredNow, saveData.hasPortableSolarGen, updateSave, addFeedMessage]);
+
+  const handleBuyPowerBank = useCallback((): boolean => {
+    if (saveData.hasPowerBank || gameStateRef.current.hasPowerBank) {
+      // Allow refilling / buying fresh charge if depleted or inform player
+      if ((saveData.powerBankPercent ?? 0) >= 95) {
+        addFeedMessage('🔋 Your 20,000mAh Power Bank is already charged!');
+        return false;
+      }
+    }
+    const cost = POWER_BANK_PRICE;
+    if (walletNaira + bankBalanceNaira < cost) {
+      addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} (Cash or Bank) to buy a 20,000mAh Power Bank!`);
+      return false;
+    }
+    const fromWallet = Math.min(walletNaira, cost);
+    const fromBank = cost - fromWallet;
+    const nextWallet = walletNaira - fromWallet;
+    const nextBank = bankBalanceNaira - fromBank;
+    updateSave({
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      hasPowerBank: true,
+      powerBankPercent: 100,
+    });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      bankBalanceNaira: nextBank,
+      hasPowerBank: true,
+      powerBankPercent: 100,
+    }));
+    soundEngine.playUpgradeChime();
+    addFeedMessage('🔋 BOUGHT 20,000mAh POWER BANK (100%): Recharge your phone anytime during NEPA blackouts!');
+    return true;
+  }, [saveData.hasPowerBank, saveData.powerBankPercent, walletNaira, bankBalanceNaira, updateSave, addFeedMessage]);
+
+  const handleUsePowerBank = useCallback((): boolean => {
+    const owned = Boolean(saveData.hasPowerBank ?? gameStateRef.current.hasPowerBank);
+    const pbPct = saveData.powerBankPercent ?? gameStateRef.current.powerBankPercent ?? 0;
+    const phonePct = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
+    if (!owned) {
+      addFeedMessage('🔋 No Power Bank owned yet! Buy one for ₦15,000 in Phone or at BokuAA Store.');
+      return false;
+    }
+    if (pbPct <= 2) {
+      addFeedMessage('🪫 Power Bank is empty (0%)! Wait for UP NEPA or Solar to recharge it.');
+      return false;
+    }
+    if (phonePct >= 98) {
+      addFeedMessage('📱 Phone battery is already full!');
+      return false;
+    }
+    const needed = 100 - phonePct;
+    const transfer = Math.min(pbPct, needed);
+    const nextPhone = Math.min(100, phonePct + transfer);
+    const nextPb = Math.max(0, pbPct - transfer);
+    updateSave({ phoneBatteryPercent: nextPhone, powerBankPercent: nextPb });
+    setGameState((prev) => ({ ...prev, phoneBatteryPercent: nextPhone, powerBankPercent: nextPb }));
+    soundEngine.playCoin();
+    addFeedMessage(`🔋⚡ POWER BANK BOOST: Phone charged to ${nextPhone}% (${nextPb}% left in Power Bank)!`);
+    return true;
+  }, [saveData.hasPowerBank, saveData.powerBankPercent, saveData.phoneBatteryPercent, updateSave, addFeedMessage]);
+
+  const handleCollectNeighborPhoneTip = useCallback((): boolean => {
+    if (homePowerSummary.solarTier < 1 || !homePowerSummary.solarPoweredNow || homePowerSummary.gridOnlineNow) {
+      addFeedMessage('☀️ Neighbor phone-charging tips trigger during NEPA blackouts when your Solar is ON!');
+      return false;
+    }
+    const hourBlock = Math.floor((saveData.worldMinutes ?? 480) / 120);
+    const tipKey = `${saveData.dayNumber || 1}-${hourBlock}`;
+    if (lastNeighborTipBlockKey === tipKey) {
+      addFeedMessage('🔌 Neighbors just finished charging — next blackout crowd arrives in ~2h!');
+      return false;
+    }
+    const tipAmt = 500;
+    const nextWallet = (saveData.walletNaira || 0) + tipAmt;
+    setLastNeighborTipBlockKey(tipKey);
+    updateSave({ walletNaira: nextWallet });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 6) },
+    }));
+    soundEngine.playCoin();
+    addFeedMessage('🔌💵 NEIGHBOR CHARGING TIP: Charged a neighbor’s phone during NEPA blackout (+₦500 Cash)!');
+    return true;
+  }, [
+    homePowerSummary.solarTier,
+    homePowerSummary.solarPoweredNow,
+    homePowerSummary.gridOnlineNow,
+    saveData.worldMinutes,
+    saveData.dayNumber,
+    saveData.walletNaira,
+    lastNeighborTipBlockKey,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  // Dynamic NEPA Power Schedule audio/feed transition cues + indoor generator loop
+  useEffect(() => {
+    if (showSplash || activeSlotId === null) {
+      prevGridOnlineRef.current = homePowerSummary.gridOnlineNow;
+      prevEffectivePowerRef.current = homePowerSummary.effectivePowerOn;
+      soundEngine.stopHomeGeneratorHum();
+      return;
+    }
+    const wasGridOnline = prevGridOnlineRef.current;
+    const isGridOnline = homePowerSummary.gridOnlineNow;
+    const wasPowerOn = prevEffectivePowerRef.current;
+    const isPowerOn = homePowerSummary.effectivePowerOn;
+
+    if (!wasGridOnline && isGridOnline) {
+      soundEngine.playUpNepaCheer();
+      addFeedMessage('⚡📣 "UP NEPA!!" Neighborhood cheers — grid power restored & ceiling fans spinning!');
+    } else if (wasPowerOn && !isPowerOn) {
+      soundEngine.playNepaBlackoutClick();
+      if (isHome2DOpen) {
+        soundEngine.playMosquitoBuzz();
+      }
+      addFeedMessage('🌑⚡ "NEPA TOOK LIGHT!" Blackout hit your district — start generator or use Solar!');
+    }
+    prevGridOnlineRef.current = isGridOnline;
+    prevEffectivePowerRef.current = isPowerOn;
+  }, [
+    showSplash,
+    activeSlotId,
+    homePowerSummary.gridOnlineNow,
+    homePowerSummary.effectivePowerOn,
+    isHome2DOpen,
+    addFeedMessage,
+  ]);
+
+  useEffect(() => {
+    if (isHome2DOpen && homePowerSummary.generatorPoweredNow && !homePowerSummary.solarPoweredNow) {
+      soundEngine.startHomeGeneratorHum(saveData.generatorModel === 'SOUNDPROOF_5KVA');
+    } else {
+      soundEngine.stopHomeGeneratorHum();
+    }
+    return () => {
+      soundEngine.stopHomeGeneratorHum();
+    };
+  }, [
+    isHome2DOpen,
+    homePowerSummary.generatorPoweredNow,
+    homePowerSummary.solarPoweredNow,
+    saveData.generatorModel,
+  ]);
 
   const handleRefuelHomeGenerator = useCallback(
     (jerrycanId?: string): boolean => {
@@ -3898,7 +4272,8 @@ export default function App() {
     isMultiplayerConvoy: boolean = false,
     joinedServerCode?: string,
     joinedServerName?: string,
-    overrideSpawnStopUid?: string
+    overrideSpawnStopUid?: string,
+    spawnAtHouseDoor: boolean = false
   ) => {
     setActiveMissionMeta(null);
     if (!isMultiplayerConvoy && !saveData.tutorialDriveCompleted) {
@@ -3961,8 +4336,10 @@ export default function App() {
       : WORK_SPAWN_BUS_STOPS[0];
     const chosenStop = getBusStopByUid(requestedStop.uid) || junctions[0] || DEFAULT_JUNCTIONS[0];
     const rawSpawnCoords = chosenStop ? getBusStopSpawnCoords(chosenStop) : null;
-    const spawnDistMeters =
-      isMultiplayerConvoy || requestedStop.uid === 'bustop-00-motor-park-terminal'
+    const activeHouseTier = PLAYER_HOUSE_LOCATIONS[saveData.homeTierIndex ?? 0] || PLAYER_HOUSE_LOCATIONS[0];
+    const spawnDistMeters = spawnAtHouseDoor
+      ? Math.round(activeHouseTier?.z ?? 380)
+      : isMultiplayerConvoy || requestedStop.uid === 'bustop-00-motor-park-terminal'
         ? 0
         : rawSpawnCoords && Number.isFinite(rawSpawnCoords.z)
           ? Math.max(0, Math.round(rawSpawnCoords.z))
@@ -3970,7 +4347,16 @@ export default function App() {
     const targetStopUid = chosenStop?.uid || requestedStop.uid;
     const matchedStopIdx = junctions.findIndex((j: { uid: string }) => j.uid === targetStopUid);
     const spawnJunctionIdx = matchedStopIdx >= 0 ? matchedStopIdx : 0;
-    const spawnLabel = requestedStop.name || chosenStop?.name || 'Ikeja Central Motor Park';
+    const spawnLabel = spawnAtHouseDoor
+      ? `${activeHouseTier?.name || 'Your House'} Front Pavement`
+      : requestedStop.name || chosenStop?.name || 'Ikeja Central Motor Park';
+
+    if (spawnAtHouseDoor) {
+      setSpawnVehicleAtHouseApron(true);
+      setStepOutHouseDoorNonce((n) => n + 1);
+    } else {
+      setSpawnVehicleAtHouseApron(false);
+    }
 
     setGameState((prev) => ({
       ...prev,
@@ -4001,7 +4387,7 @@ export default function App() {
         ? { active: false, targetMeters: SAFEHOUSE_TUTORIAL_METERS, completed: true }
         : prev.tutorialSafehouse,
       selectedSpawnParkId: undefined,
-      selectedSpawnStopUid: chosenStop.uid,
+      selectedSpawnStopUid: spawnAtHouseDoor ? undefined : chosenStop.uid,
       distanceTraveledMeters: spawnDistMeters,
       targetDistanceMeters: 5800,
       junctions: junctions,
@@ -4015,12 +4401,34 @@ export default function App() {
     addFeedMessage(
       isMultiplayerConvoy
         ? `🌐 LIVE SERVER (${roomLabel}): Compete in real time for Race Rank, Highest Fares & Total Trips!`
+        : spawnAtHouseDoor
+        ? `🚪 STEPPED OUTSIDE (${currentClock}): Standing on the green pavement outside ${activeHouseTier?.name || 'your house'} with your ride parked beside you!`
         : currentIsNight
         ? `🌙 NIGHT SHIFT (${currentClock}): Parked at ${spawnLabel}! Headlights & +20% fares active!`
         : `☀️ DAY SHIFT (${currentClock}): Parked at ${spawnLabel}! Start your engine and pull out onto the road.`
     );
     soundEngine.playHorn(bus.upgrades.musicalHorn, bus.id);
   };
+
+  const handleExitHouseDoor = useCallback(() => {
+    setShowHomeSpawnStopModal(false);
+    setIsHome2DOpen(false);
+    if (!saveData.tutorialDriveCompleted) {
+      if (!saveData.storyIntroCompleted) {
+        setStoryCutsceneMode('INTRO');
+      } else {
+        launchTutorialDrive();
+      }
+      return;
+    }
+    if (gameStateRef.current.screen === 'SHIFT_ACTIVE') {
+      setSpawnVehicleAtHouseApron(false);
+      setStepOutHouseDoorNonce((n) => n + 1);
+      addFeedMessage('🚪 STEPPED OUTSIDE: Standing on the green pavement right outside your front door!');
+      return;
+    }
+    handleStartShift(false, undefined, undefined, undefined, true);
+  }, [saveData.tutorialDriveCompleted, saveData.storyIntroCompleted, launchTutorialDrive, addFeedMessage]);
 
   const handleRequestHomeGoToWork = () => {
     if (!saveData.tutorialDriveCompleted) {
@@ -4328,9 +4736,13 @@ export default function App() {
   };
 
   const handleGoHomeFromDrive = useCallback(
-    (summary?: ShiftLedgerSummary) => {
-      handleFinishShift(true, summary);
-      updateSave({ needsEndOfDayDeposit: false });
+    (_summary?: ShiftLedgerSummary) => {
+      soundEngine.stopEngine();
+      updateSave({
+        walletNaira: gameStateRef.current.walletNaira,
+        streetCred: gameStateRef.current.streetCred,
+        needsEndOfDayDeposit: false,
+      });
       setIsBankModalOpen(false);
       setIsHome2DOpen(true);
 
@@ -7522,6 +7934,7 @@ export default function App() {
             }));
           }}
           onGoToDrive={handleRequestHomeGoToWork}
+          onExitDoor={handleExitHouseDoor}
           onAdvanceTime={handleAdvanceWorldTime}
           onConsumeNoodles={handleConsumeNoodlesFromHome}
           onUpdateNeeds={handleUpdateNeeds}
@@ -7540,7 +7953,19 @@ export default function App() {
           onBuyGenerator={handleBuyHomeGenerator}
           onToggleGenerator={handleToggleHomeGenerator}
           onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
+          onServiceGenerator={handleServiceGenerator}
           onUpgradeSolarBattery={handleUpgradeSolarBattery}
+          phoneBatteryPercent={saveData.phoneBatteryPercent ?? 88}
+          hasPowerBank={Boolean(saveData.hasPowerBank)}
+          powerBankPercent={saveData.powerBankPercent ?? 0}
+          heatFatigue={Boolean(saveData.heatFatigue)}
+          onChargePhone={handleChargePhone}
+          onUsePowerBank={handleUsePowerBank}
+          onCollectNeighborTip={handleCollectNeighborPhoneTip}
+          onSetSleepQuality={(updates) => {
+            updateSave(updates);
+            setGameState((prev) => ({ ...prev, ...updates }));
+          }}
           onOpenPhone={() => setIsPhoneOpen(true)}
           onOpenMap={() => setIsMapOpen(true)}
           wireStatus={saveData.wireStatus ?? 'UNMET'}
@@ -7812,6 +8237,15 @@ export default function App() {
               onBuyOrRentProperty={handleBuyOrRentProperty}
               onToggleRareBnbListing={handleToggleRareBnbListing}
               onMoveIntoProperty={handleMoveIntoProperty}
+              phoneBatteryPercent={saveData.phoneBatteryPercent ?? 88}
+              hasPowerBank={Boolean(saveData.hasPowerBank)}
+              powerBankPercent={saveData.powerBankPercent ?? 0}
+              generatorHealth={saveData.generatorHealth ?? 100}
+              onServiceGenerator={handleServiceGenerator}
+              onDrainPhoneBattery={handleDrainPhoneBattery}
+              onChargePhone={handleChargePhone}
+              onBuyPowerBank={handleBuyPowerBank}
+              onUsePowerBank={handleUsePowerBank}
               naijaVest={saveData.naijaVest || createDefaultNaijaVestPortfolio()}
               wireStatus={saveData.wireStatus ?? 'UNMET'}
               laptopOwned={Boolean(saveData.laptopOwned)}
@@ -9292,6 +9726,16 @@ export default function App() {
             onDeclineWire={handleDeclineWire}
             onBuyLaptop={handleBuyLaptop}
             onNdleaOutcome={handleNdleaOutcome}
+            stepOutHouseDoorNonce={stepOutHouseDoorNonce}
+            spawnVehicleAtHouseApron={spawnVehicleAtHouseApron}
+            heatFatigue={Boolean(saveData.heatFatigue)}
+            sleepBuffUntilDay={saveData.sleepBuffUntilDay ?? 0}
+            phoneBatteryPercent={saveData.phoneBatteryPercent ?? 88}
+            hasPowerBank={Boolean(saveData.hasPowerBank)}
+            powerBankPercent={saveData.powerBankPercent ?? 0}
+            onUsePowerBank={handleUsePowerBank}
+            onChargePhone={handleChargePhone}
+            powerOnline={homePowerSummary.effectivePowerOn}
           />
           </Suspense>
           </ErrorBoundary>
@@ -9375,6 +9819,7 @@ export default function App() {
             onGoToDrive={() => {
               setIsHome2DOpen(false);
             }}
+            onExitDoor={handleExitHouseDoor}
             onAdvanceTime={handleAdvanceWorldTime}
             onConsumeNoodles={handleConsumeNoodlesFromHome}
             onUpdateNeeds={handleUpdateNeeds}
@@ -9393,7 +9838,19 @@ export default function App() {
             onBuyGenerator={handleBuyHomeGenerator}
             onToggleGenerator={handleToggleHomeGenerator}
             onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
+            onServiceGenerator={handleServiceGenerator}
             onUpgradeSolarBattery={handleUpgradeSolarBattery}
+            phoneBatteryPercent={saveData.phoneBatteryPercent ?? 88}
+            hasPowerBank={Boolean(saveData.hasPowerBank)}
+            powerBankPercent={saveData.powerBankPercent ?? 0}
+            heatFatigue={Boolean(saveData.heatFatigue)}
+            onChargePhone={handleChargePhone}
+            onUsePowerBank={handleUsePowerBank}
+            onCollectNeighborTip={handleCollectNeighborPhoneTip}
+            onSetSleepQuality={(updates) => {
+              updateSave(updates);
+              setGameState((prev) => ({ ...prev, ...updates }));
+            }}
             onOpenPhone={() => setIsPhoneOpen(true)}
             onOpenMap={() => setIsMapOpen(true)}
             wireStatus={saveData.wireStatus ?? 'UNMET'}
@@ -9736,6 +10193,15 @@ export default function App() {
             onBuyOrRentProperty={handleBuyOrRentProperty}
             onToggleRareBnbListing={handleToggleRareBnbListing}
             onMoveIntoProperty={handleMoveIntoProperty}
+            phoneBatteryPercent={saveData.phoneBatteryPercent ?? 88}
+            hasPowerBank={Boolean(saveData.hasPowerBank)}
+            powerBankPercent={saveData.powerBankPercent ?? 0}
+            generatorHealth={saveData.generatorHealth ?? 100}
+            onServiceGenerator={handleServiceGenerator}
+            onDrainPhoneBattery={handleDrainPhoneBattery}
+            onChargePhone={handleChargePhone}
+            onBuyPowerBank={handleBuyPowerBank}
+            onUsePowerBank={handleUsePowerBank}
             naijaVest={saveData.naijaVest || createDefaultNaijaVestPortfolio()}
             wireStatus={saveData.wireStatus ?? 'UNMET'}
             laptopOwned={Boolean(saveData.laptopOwned)}

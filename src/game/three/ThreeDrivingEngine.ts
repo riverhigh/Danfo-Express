@@ -386,6 +386,9 @@ export class ThreeDrivingEngine {
     extGenCoverMesh: THREE.Mesh;
     extGenLedMat: THREE.MeshBasicMaterial;
     solarPanelsGroup: THREE.Group;
+    solarPanelMeshes: THREE.Object3D[];
+    porchBulbMat: THREE.MeshBasicMaterial;
+    windowGlassMat: THREE.MeshStandardMaterial;
     parkingSlots: Array<{
       bayGroup: THREE.Group;
       holder: THREE.Group;
@@ -401,12 +404,18 @@ export class ThreeDrivingEngine {
     generatorModel: 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
     generatorRunning: boolean;
     hasSolar: boolean;
+    solarTier: 0 | 1 | 2 | 3;
+    hasCommercialSolar: boolean;
+    powerOnline: boolean;
     batteryCount: number;
   } = {
     hasGenerator: false,
     generatorModel: 'BETTER_PASS',
     generatorRunning: false,
     hasSolar: false,
+    solarTier: 0,
+    hasCommercialSolar: false,
+    powerOnline: true,
     batteryCount: 0,
   };
   private jerrycanPourMesh: THREE.Mesh | null = null;
@@ -1081,6 +1090,7 @@ export class ThreeDrivingEngine {
     doorZ: number;
     box: THREE.Box3;
     interiorBox: THREE.Box3;
+    solarPanelsGroup: THREE.Group;
   }> = [];
   // 🚽 Roadside Mobile Toilets for on-the-go bladder relief
   private mobileToiletZones: Array<{
@@ -2489,6 +2499,64 @@ export class ThreeDrivingEngine {
     if (this.roadManager) {
       this.roadManager.update(safeX, safeZ, 0.016);
     }
+  }
+
+  public resetPlayerOnFootAtHouseDoor(tierIndex?: number, parkVehicleAtHouse: boolean = false) {
+    this.cancelAiTransitRide();
+    this.cancelTrainRide();
+    if (typeof tierIndex === 'number' && Number.isFinite(tierIndex)) {
+      this.activeHomeTierIndex = Math.max(0, Math.min(5, Math.round(tierIndex)));
+    }
+    this.refreshHomePowerAndParkingVisuals();
+
+    const hz =
+      this.playerHouseZones.find((z) => z.loc.tierIndex === this.activeHomeTierIndex) ||
+      this.playerHouseZones[0];
+    if (!hz) return null;
+
+    const roadFaceSign = hz.loc.side === 'RIGHT' ? 1 : -1;
+    // Place the player squarely on the green welcomePad just outside their front door
+    const spawnX = hz.doorTriggerX + roadFaceSign * 0.35;
+    const spawnZ = hz.doorTriggerZ;
+    const rawWalkY = this.getWalkSurfaceHeightAt(spawnX, spawnZ);
+    const walkY = Number.isFinite(rawWalkY) ? rawWalkY : 0.16;
+
+    this.driverWalkPos.set(spawnX, walkY, spawnZ);
+    this.walkVelX = 0;
+    this.walkVelZ = 0;
+    this.driverFacingYaw = roadFaceSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    this.walkBaseYaw = this.driverFacingYaw + Math.PI;
+    this.wasSteppedDown = true;
+
+    if (this.driverCharacterGroup) {
+      this.driverCharacterGroup.visible = true;
+      this.driverCharacterGroup.position.set(spawnX, walkY, spawnZ);
+      this.driverCharacterGroup.rotation.y = this.driverFacingYaw;
+    }
+
+    if (parkVehicleAtHouse && this.busRoot) {
+      this.busRoot.visible = true;
+      const vehX = hz.loc.apronX;
+      const vehZ = hz.loc.z;
+      const rawSurfY = this.getSurfaceHeightAt(vehX, vehZ);
+      const groundY = 0.85 + (Number.isFinite(rawSurfY) ? rawSurfY : 0);
+      this.busRoot.position.set(vehX, groundY, vehZ);
+      this.busRoot.rotation.set(0, 0, 0);
+      this.busHeadingYaw = 0;
+      this.lastBusPosX = vehX;
+      this.lastBusPosZ = vehZ;
+    }
+
+    if (this.roadManager) {
+      this.roadManager.update(spawnX, spawnZ, 0.016);
+    }
+
+    return {
+      playerX: spawnX,
+      playerZ: spawnZ,
+      vehicleX: this.lastBusPosX,
+      vehicleZ: this.lastBusPosZ,
+    };
   }
 
   public setActiveVehicleParkedInGarage(parked: boolean) {
@@ -16626,14 +16694,28 @@ export class ThreeDrivingEngine {
     generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA' | null;
     generatorRunning?: boolean;
     hasSolar: boolean;
+    solarTier?: 0 | 1 | 2 | 3;
+    hasCommercialSolar?: boolean;
+    powerOnline?: boolean;
     batteryCount?: number;
     apartmentUnitType?: ApartmentUnitType;
   }) {
+    const inferredTier: 0 | 1 | 2 | 3 =
+      params.solarTier !== undefined
+        ? params.solarTier
+        : params.hasCommercialSolar
+          ? 3
+          : params.hasSolar
+            ? 1
+            : 0;
     this.homePowerEquipState = {
       hasGenerator: Boolean(params.hasGenerator),
       generatorModel: params.generatorModel === 'SOUNDPROOF_5KVA' ? 'SOUNDPROOF_5KVA' : 'BETTER_PASS',
       generatorRunning: Boolean(params.generatorRunning),
-      hasSolar: Boolean(params.hasSolar),
+      hasSolar: Boolean(params.hasSolar) || inferredTier > 0,
+      solarTier: inferredTier,
+      hasCommercialSolar: Boolean(params.hasCommercialSolar) || inferredTier >= 3,
+      powerOnline: params.powerOnline !== undefined ? Boolean(params.powerOnline) : true,
       batteryCount: Math.max(0, Math.min(6, Math.round(params.batteryCount || 0))),
     };
     if (params.apartmentUnitType) {
@@ -16659,8 +16741,20 @@ export class ThreeDrivingEngine {
         hz.extGenLedMat.color.setHex(this.homePowerEquipState.generatorRunning ? 0x22c55e : 0x64748b);
       }
 
-      // Rooftop physical solar array
-      hz.solarPanelsGroup.visible = isActiveHome && this.homePowerEquipState.hasSolar;
+      // Rooftop physical solar array (shows immediately when any Solar upgrade is bought, scaling panel count by tier)
+      const showSolar = isActiveHome && (this.homePowerEquipState.hasSolar || this.homePowerEquipState.solarTier > 0);
+      hz.solarPanelsGroup.visible = showSolar;
+      if (showSolar && hz.solarPanelMeshes.length > 0) {
+        const tier = this.homePowerEquipState.solarTier || 1;
+        hz.solarPanelMeshes.forEach((panelMesh, pIdx) => {
+          panelMesh.visible = tier >= 2 ? true : pIdx < 2;
+        });
+      }
+
+      // House porch bulb & windows reflect NEPA power / backup status
+      const lit = !isActiveHome || this.homePowerEquipState.powerOnline || this.homePowerEquipState.hasSolar;
+      hz.porchBulbMat.color.setHex(lit ? 0xfef08a : 0x334155);
+      hz.windowGlassMat.emissiveIntensity = lit ? 0.34 : 0.02;
 
       // Free home parking slots (1 for 3-Bed/2004 3-4Bed, 3 for Lekki & Ikoyi Duplexes)
       const slotIds = getHomeParkingSlotIds(hz.loc.houseId, this.activeApartmentUnitType);
@@ -16683,6 +16777,13 @@ export class ThreeDrivingEngine {
           }
         }
       });
+    }
+
+    // Rooftop commercial solar arrays mounted on Lagos shops once Tier 3 Commercial Hybrid Solar is installed
+    for (const sz of this.roadsideShopZones) {
+      if (sz.solarPanelsGroup) {
+        sz.solarPanelsGroup.visible = this.homePowerEquipState.hasCommercialSolar;
+      }
     }
   }
 
@@ -34519,8 +34620,19 @@ export class ThreeDrivingEngine {
       const roofMat = new THREE.MeshStandardMaterial({ color: loc.roofColor, roughness: 0.68, metalness: 0.25 });
       const trimMat = new THREE.MeshStandardMaterial({ color: loc.accentColor, roughness: 0.5 });
 
+      const houseWindowMat = glassMat.clone();
+      const houseWarmLightMat = warmLightMat.clone();
+      const pvFrameMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.35, metalness: 0.7 });
+      const buildFramedPvPanel = (w: number, d: number): THREE.Group => {
+        const pGroup = new THREE.Group();
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.08, d + 0.14), pvFrameMat);
+        const cells = new THREE.Mesh(new THREE.BoxGeometry(w, 0.11, d), solarCellMat);
+        pGroup.add(frame, cells);
+        return pGroup;
+      };
       const solarPanelsGroup = new THREE.Group();
       solarPanelsGroup.visible = false;
+      const solarPanelMeshes: THREE.Object3D[] = [];
 
       if (loc.tierIndex <= 1) {
         const hHeight = loc.tierIndex === 0 ? 3.5 : 3.9;
@@ -34544,11 +34656,17 @@ export class ThreeDrivingEngine {
           group.add(post);
         });
 
-        [-2.2, 2.2].forEach((sz) => {
-          const pv = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.1, 3.0), solarCellMat);
-          pv.position.set(coreLocalX + roadFaceSign * 1.4, 0.08 + hHeight + 0.85, sz);
+        [-2.2, 2.2, -2.2, 2.2].forEach((sz, idx) => {
+          const pv = buildFramedPvPanel(2.0, 2.6);
+          const isBackRow = idx >= 2;
+          pv.position.set(
+            coreLocalX + roadFaceSign * (isBackRow ? 0.35 : 1.75),
+            0.08 + hHeight + (isBackRow ? 1.25 : 0.78),
+            sz
+          );
           pv.rotation.z = -roadFaceSign * 0.28;
           solarPanelsGroup.add(pv);
+          solarPanelMeshes.push(pv);
         });
       } else if (loc.tierIndex === 2) {
         // Tier 2: Gbagada Modern 2-Storey 3-Bedroom Flat with Balcony
@@ -34565,11 +34683,13 @@ export class ThreeDrivingEngine {
         roof.rotation.y = Math.PI / 4;
         group.add(body, bellyBand, balcony, balconyRail, roof);
 
-        [-2.4, 2.4].forEach((sz) => {
-          const pv = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 3.6), solarCellMat);
-          pv.position.set(coreLocalX + roadFaceSign * 1.4, 7.15, sz);
+        [-2.4, 2.4, -2.4, 2.4].forEach((sz, idx) => {
+          const pv = buildFramedPvPanel(2.2, 3.2);
+          const isBackRow = idx >= 2;
+          pv.position.set(coreLocalX + roadFaceSign * (isBackRow ? 0.45 : 1.75), isBackRow ? 7.55 : 7.05, sz);
           pv.rotation.z = -roadFaceSign * 0.28;
           solarPanelsGroup.add(pv);
+          solarPanelMeshes.push(pv);
         });
       } else if (is2004) {
         // Tier 3: 2004 Apartments High-Rise Estate (14-Floor ~48m Towers outside Lekki Toll Gate)
@@ -34617,10 +34737,11 @@ export class ThreeDrivingEngine {
           crown.position.set(coreLocalX - roadFaceSign * 1.2, 3.8 + towerH + 1.1, tz);
           group.add(crown);
 
-          const pv = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.14, 5.4), solarCellMat);
-          pv.position.set(coreLocalX - roadFaceSign * 1.2, 3.8 + towerH + 2.32, tz);
+          const pv = buildFramedPvPanel(4.4, 5.4);
+          pv.position.set(coreLocalX - roadFaceSign * 1.2, 3.8 + towerH + 2.38, tz);
           pv.rotation.z = -roadFaceSign * 0.2;
           solarPanelsGroup.add(pv);
+          solarPanelMeshes.push(pv);
         });
 
         // Lobby Glass Canopy over Door
@@ -34635,7 +34756,7 @@ export class ThreeDrivingEngine {
         flatRoof.position.set(coreLocalX + roadFaceSign * 0.35, 7.85, 0);
         const midTerrace = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.24, 11.2), trimMat);
         midTerrace.position.set(facadeX + roadFaceSign * 1.0, 3.85, 0);
-        const glassCurtain = new THREE.Mesh(new THREE.BoxGeometry(0.18, 5.6, 5.8), glassMat);
+        const glassCurtain = new THREE.Mesh(new THREE.BoxGeometry(0.18, 5.6, 5.8), houseWindowMat);
         glassCurtain.position.set(facadeX + 0.05 * roadFaceSign, 4.4, -1.8);
         // Side Plunge Pool Deck
         const poolBorder = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.22, 4.8), porchMat);
@@ -34664,11 +34785,13 @@ export class ThreeDrivingEngine {
           group.add(trunk, crown);
         });
 
-        [-3.2, 0, 3.2].forEach((sz) => {
-          const pv = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 2.5), solarCellMat);
-          pv.position.set(coreLocalX + roadFaceSign * 0.35, 8.2, sz);
+        [-3.2, 0, 3.2, -3.2, 0, 3.2].forEach((sz, idx) => {
+          const pv = buildFramedPvPanel(2.6, 2.4);
+          const isBackRow = idx >= 3;
+          pv.position.set(coreLocalX + roadFaceSign * (isBackRow ? -1.4 : 1.55), 8.22, sz);
           pv.rotation.z = -roadFaceSign * 0.2;
           solarPanelsGroup.add(pv);
+          solarPanelMeshes.push(pv);
         });
       }
       group.add(solarPanelsGroup);
@@ -34737,12 +34860,12 @@ export class ThreeDrivingEngine {
       doorFrame.position.set(facadeX, 1.38, 0);
       const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.28, 1.24), doorWoodMat);
       doorLeaf.position.set(facadeX + roadFaceSign * 0.04, 1.32, 0);
-      const porchBulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), warmLightMat);
+      const porchBulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), houseWarmLightMat);
       porchBulb.position.set(facadeX + roadFaceSign * 0.28, 2.75, 0);
       group.add(doorFrame, doorLeaf, porchBulb);
 
       [-3.1, 3.1].forEach((wz) => {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.25, 1.55), glassMat);
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.25, 1.55), houseWindowMat);
         win.position.set(facadeX + roadFaceSign * 0.02, 1.75, wz);
         group.add(win);
       });
@@ -34824,6 +34947,9 @@ export class ThreeDrivingEngine {
         extGenCoverMesh,
         extGenLedMat,
         solarPanelsGroup,
+        solarPanelMeshes,
+        porchBulbMat: houseWarmLightMat,
+        windowGlassMat: houseWindowMat,
         parkingSlots,
       });
     });
@@ -35769,6 +35895,28 @@ export class ThreeDrivingEngine {
         group.add(counter);
       }
 
+      // 5b. Rooftop Commercial Solar PV Array (mounted onto roof when Tier 3 Commercial Solar is active)
+      const shopSolarGroup = new THREE.Group();
+      const shopPvFrameMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.35, metalness: 0.7 });
+      const shopPvCellMat = new THREE.MeshStandardMaterial({
+        color: 0x1d4ed8,
+        roughness: 0.16,
+        metalness: 0.78,
+        emissive: 0x1e3a8a,
+        emissiveIntensity: 0.24,
+      });
+      [-4.8, -1.6, 1.6, 4.8].forEach((pz) => {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.09, 2.5), shopPvFrameMat);
+        frame.position.set(0, wallH + 0.68, pz);
+        frame.rotation.z = -roadFaceSign * 0.22;
+        const cells = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 2.3), shopPvCellMat);
+        cells.position.set(0, wallH + 0.7, pz);
+        cells.rotation.z = -roadFaceSign * 0.22;
+        shopSolarGroup.add(frame, cells);
+      });
+      shopSolarGroup.visible = this.homePowerEquipState.hasCommercialSolar;
+      group.add(shopSolarGroup);
+
       // 6. Layer-1 Mini-Map Beacon
       const miniPad = new THREE.Mesh(
         new THREE.PlaneGeometry(11, 18),
@@ -35800,6 +35948,7 @@ export class ThreeDrivingEngine {
           new THREE.Vector3(minIntX, -1.0, baseZ - 8.5),
           new THREE.Vector3(maxIntX, 10.5, baseZ + 8.5)
         ),
+        solarPanelsGroup: shopSolarGroup,
       });
     });
   }

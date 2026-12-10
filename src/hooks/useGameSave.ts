@@ -153,7 +153,13 @@ export interface SaveData {
   generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
   generatorFuelLiters?: number;
   generatorFuelCapacityLiters?: number;
+  generatorHealth?: number;
   generatorOn?: boolean;
+  phoneBatteryPercent?: number;
+  hasPowerBank?: boolean;
+  powerBankPercent?: number;
+  heatFatigue?: boolean;
+  sleepBuffUntilDay?: number;
   graphicsQuality?: GraphicsQualityPreset;
   apartmentUnitType?: ApartmentUnitType;
   ownedProperties?: OwnedPropertyRecord[];
@@ -307,7 +313,13 @@ export const DEFAULT_SAVE: SaveData = {
   generatorModel: 'BETTER_PASS',
   generatorFuelLiters: 0,
   generatorFuelCapacityLiters: 12,
+  generatorHealth: 100,
   generatorOn: false,
+  phoneBatteryPercent: 100,
+  hasPowerBank: false,
+  powerBankPercent: 100,
+  heatFatigue: false,
+  sleepBuffUntilDay: 0,
   graphicsQuality: getStoredGraphicsQuality(),
   apartmentUnitType: '1BED',
   ownedProperties: [],
@@ -601,7 +613,25 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.generatorFuelLiters === 'number' && Number.isFinite(parsed.generatorFuelLiters)
         ? Math.max(0, Number(parsed.generatorFuelLiters.toFixed(1)))
         : (typeof parsed.homeTierIndex === 'number' && parsed.homeTierIndex >= 1 ? 8 : 0),
+    generatorHealth:
+      typeof parsed.generatorHealth === 'number' && Number.isFinite(parsed.generatorHealth)
+        ? Math.max(0, Math.min(100, Math.round(parsed.generatorHealth)))
+        : 100,
     generatorOn: typeof parsed.generatorOn === 'boolean' ? parsed.generatorOn : false,
+    phoneBatteryPercent:
+      typeof parsed.phoneBatteryPercent === 'number' && Number.isFinite(parsed.phoneBatteryPercent)
+        ? Math.max(0, Math.min(100, Math.round(parsed.phoneBatteryPercent)))
+        : 100,
+    hasPowerBank: Boolean(parsed.hasPowerBank),
+    powerBankPercent:
+      typeof parsed.powerBankPercent === 'number' && Number.isFinite(parsed.powerBankPercent)
+        ? Math.max(0, Math.min(100, Math.round(parsed.powerBankPercent)))
+        : 100,
+    heatFatigue: Boolean(parsed.heatFatigue),
+    sleepBuffUntilDay:
+      typeof parsed.sleepBuffUntilDay === 'number' && Number.isFinite(parsed.sleepBuffUntilDay)
+        ? Math.max(0, Math.round(parsed.sleepBuffUntilDay))
+        : 0,
     graphicsQuality: isValidGraphicsQuality(parsed.graphicsQuality)
       ? parsed.graphicsQuality
       : getStoredGraphicsQuality(),

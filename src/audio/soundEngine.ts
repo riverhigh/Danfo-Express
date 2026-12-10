@@ -37,6 +37,10 @@ class DanfoSoundEngine {
   private lastEngineRevving: boolean = false;
   private lastEngineVehicleId: string = '';
   private lastSfxTimestamps: Record<string, number> = {};
+  private homeGenOsc: OscillatorNode | null = null;
+  private homeGenLfo: OscillatorNode | null = null;
+  private homeGenLfoGain: GainNode | null = null;
+  private homeGenGain: GainNode | null = null;
 
   constructor() {
     this.bindVisibilityListener();
@@ -208,6 +212,9 @@ class DanfoSoundEngine {
       }
       if (muted && this.engineGain && this.hasActiveCtx() && this.ctx) {
         this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.025);
+      }
+      if (muted) {
+        this.stopHomeGeneratorHum();
       }
     } catch {}
     for (const cb of this.muteListeners) {
@@ -1805,6 +1812,220 @@ class DanfoSoundEngine {
         osc.start(st);
         osc.stop(st + syl.dur + 0.02);
       });
+    } catch {}
+  }
+
+  public playUpNepaCheer() {
+    if (this.isMuted || this.shouldThrottleSfx('up_nepa', 2500)) return;
+    try {
+      this.unlockAudio();
+      const out = this.getOutputNode();
+      if (!this.ctx || !out) return;
+
+      const t = this.ctx.currentTime;
+      // 1) Warm mains transformer hum surge
+      const hum = this.ctx.createOscillator();
+      const humGain = this.ctx.createGain();
+      hum.type = 'triangle';
+      hum.frequency.setValueAtTime(60, t);
+      hum.frequency.exponentialRampToValueAtTime(120, t + 0.28);
+      humGain.gain.setValueAtTime(0.01, t);
+      humGain.gain.linearRampToValueAtTime(0.16, t + 0.08);
+      humGain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+      hum.connect(humGain);
+      humGain.connect(out);
+      this.autoDisconnect(hum, humGain);
+      hum.start(t);
+      hum.stop(t + 0.48);
+
+      // 2) Distant neighborhood kids cheering "UP NE-PA!" melodic shout
+      const cheerVoices = [
+        { offset: 0.14, f0: 520, f1: 760, dur: 0.18 },
+        { offset: 0.34, f0: 660, f1: 880, dur: 0.16 },
+        { offset: 0.52, f0: 780, f1: 990, dur: 0.34 },
+      ];
+      cheerVoices.forEach((v) => {
+        if (!this.ctx) return;
+        const st = t + v.offset;
+        const osc = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'sawtooth';
+        osc2.type = 'triangle';
+        osc.frequency.setValueAtTime(v.f0, st);
+        osc.frequency.exponentialRampToValueAtTime(v.f1, st + v.dur);
+        osc2.frequency.setValueAtTime(v.f0 * 1.24, st);
+        osc2.frequency.exponentialRampToValueAtTime(v.f1 * 1.24, st + v.dur);
+
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1450, st);
+        filter.Q.setValueAtTime(2.0, st);
+
+        gain.gain.setValueAtTime(0.005, st);
+        gain.gain.linearRampToValueAtTime(0.11, st + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.001, st + v.dur);
+
+        osc.connect(filter);
+        osc2.connect(filter);
+        filter.connect(gain);
+        gain.connect(out);
+        this.autoDisconnect(osc, filter, gain);
+        this.autoDisconnect(osc2);
+
+        osc.start(st);
+        osc2.start(st);
+        osc.stop(st + v.dur + 0.02);
+        osc2.stop(st + v.dur + 0.02);
+      });
+    } catch {}
+  }
+
+  public playNepaBlackoutClick() {
+    if (this.isMuted || this.shouldThrottleSfx('nepa_cut', 1800)) return;
+    try {
+      this.unlockAudio();
+      const out = this.getOutputNode();
+      if (!this.ctx || !out) return;
+
+      const t = this.ctx.currentTime;
+      // Sharp breaker clack
+      const clack = this.ctx.createOscillator();
+      const clackGain = this.ctx.createGain();
+      clack.type = 'square';
+      clack.frequency.setValueAtTime(280, t);
+      clack.frequency.exponentialRampToValueAtTime(55, t + 0.08);
+      clackGain.gain.setValueAtTime(0.22, t);
+      clackGain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      clack.connect(clackGain);
+      clackGain.connect(out);
+      this.autoDisconnect(clack, clackGain);
+      clack.start(t);
+      clack.stop(t + 0.1);
+
+      // Power-down pitch drop
+      const drop = this.ctx.createOscillator();
+      const dropGain = this.ctx.createGain();
+      drop.type = 'sine';
+      drop.frequency.setValueAtTime(220, t + 0.04);
+      drop.frequency.exponentialRampToValueAtTime(42, t + 0.52);
+      dropGain.gain.setValueAtTime(0.14, t + 0.04);
+      dropGain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+      drop.connect(dropGain);
+      dropGain.connect(out);
+      this.autoDisconnect(drop, dropGain);
+      drop.start(t + 0.04);
+      drop.stop(t + 0.56);
+    } catch {}
+  }
+
+  public playMosquitoBuzz() {
+    if (this.isMuted || this.shouldThrottleSfx('mosquito', 4500)) return;
+    try {
+      this.unlockAudio();
+      const out = this.getOutputNode();
+      if (!this.ctx || !out) return;
+
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(640, t);
+      osc.frequency.linearRampToValueAtTime(790, t + 0.32);
+      osc.frequency.linearRampToValueAtTime(610, t + 0.65);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1850, t);
+      filter.Q.setValueAtTime(4.5, t);
+
+      gain.gain.setValueAtTime(0.002, t);
+      gain.gain.linearRampToValueAtTime(0.065, t + 0.18);
+      gain.gain.linearRampToValueAtTime(0.04, t + 0.45);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(out);
+      this.autoDisconnect(osc, filter, gain);
+      osc.start(t);
+      osc.stop(t + 0.74);
+    } catch {}
+  }
+
+  public startHomeGeneratorHum(soundproof: boolean = false) {
+    if (this.isMuted || this.homeGenOsc) return;
+    try {
+      this.unlockAudio();
+      const out = this.getOutputNode();
+      if (!this.ctx || !out) return;
+
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const lfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(soundproof ? 46 : 56, t);
+
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(soundproof ? 11 : 18, t);
+      lfoGain.gain.setValueAtTime(soundproof ? 2 : 5.5, t);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(soundproof ? 180 : 340, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(soundproof ? 0.035 : 0.085, t + 0.25);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(out);
+
+      osc.start(t);
+      lfo.start(t);
+
+      this.homeGenOsc = osc;
+      this.homeGenLfo = lfo;
+      this.homeGenLfoGain = lfoGain;
+      this.homeGenGain = gain;
+    } catch {}
+  }
+
+  public stopHomeGeneratorHum() {
+    try {
+      if (this.homeGenOsc) {
+        try {
+          this.homeGenOsc.stop();
+          this.homeGenOsc.disconnect();
+        } catch {}
+        this.homeGenOsc = null;
+      }
+      if (this.homeGenLfo) {
+        try {
+          this.homeGenLfo.stop();
+          this.homeGenLfo.disconnect();
+        } catch {}
+        this.homeGenLfo = null;
+      }
+      if (this.homeGenLfoGain) {
+        try {
+          this.homeGenLfoGain.disconnect();
+        } catch {}
+        this.homeGenLfoGain = null;
+      }
+      if (this.homeGenGain) {
+        try {
+          this.homeGenGain.disconnect();
+        } catch {}
+        this.homeGenGain = null;
+      }
     } catch {}
   }
 }

@@ -3,11 +3,14 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   Armchair,
+  Battery,
+  BatteryCharging,
   Bed,
   Car,
   Check,
   ChevronDown,
   Clock,
+  DoorOpen,
   Fuel,
   Home as HomeIcon,
   Laptop,
@@ -24,6 +27,7 @@ import {
   Tv,
   User,
   Utensils,
+  Wrench,
   Zap,
 } from 'lucide-react';
 import {
@@ -43,7 +47,10 @@ import {
   MAX_SOLAR_BATTERIES,
   GRAPHICS_QUALITY_PRESETS,
   HOUSE_TIERS,
+  PLAYER_HOUSE_LOCATIONS,
+  GENERATOR_SERVICE_COST,
   computeHomePowerSummary,
+  getDistrictNepaBand,
 } from '../game/config';
 import { isElectricVehicleId, litersToGallons } from '../game/dealershipData';
 import { buildStylizedHuman, isSharedHumanResource } from '../game/three/ProceduralHuman';
@@ -74,6 +81,7 @@ interface PlayerHome2DProps {
   onUpdateHomeState?: (updates: { homeTierIndex?: number; ownedFurniture?: string[] }) => void;
   onUpdateWalletAndCred: (walletDelta: number, credDelta?: number, staminaSet?: number) => void;
   onGoToDrive: () => void;
+  onExitDoor?: () => void;
   onOpenPhone: () => void;
   onOpenMap?: () => void;
   onBackToMenu: () => void;
@@ -95,11 +103,20 @@ interface PlayerHome2DProps {
   onBuyGenerator?: (modelId: HomeGeneratorModelId, payFrom?: 'WALLET' | 'BANK') => boolean;
   onToggleGenerator?: () => boolean;
   onRefuelGeneratorWithJerrycan?: (jerrycanId?: string) => boolean;
+  onServiceGenerator?: (payFrom?: 'WALLET' | 'BANK') => boolean;
   onUpgradeSolarBattery?: (chemistry: SolarBatteryChemistry, nextCount: number, payFrom?: 'WALLET' | 'BANK') => boolean;
   wireStatus?: 'UNMET' | 'DECLINED' | 'ACCEPTED';
   laptopOwned?: boolean;
   efccTraceMeter?: number;
   onOpenLaptop?: () => void;
+  phoneBatteryPercent?: number;
+  hasPowerBank?: boolean;
+  powerBankPercent?: number;
+  heatFatigue?: boolean;
+  onChargePhone?: () => boolean;
+  onUsePowerBank?: () => boolean;
+  onCollectNeighborTip?: () => boolean;
+  onSetSleepQuality?: (updates: { heatFatigue?: boolean; sleepBuffUntilDay?: number }) => void;
 }
 
 const HOME_UPGRADE_TIERS = HOUSE_TIERS.map((t, idx) => ({
@@ -286,6 +303,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onUpdateHomeState,
   onUpdateWalletAndCred,
   onGoToDrive,
+  onExitDoor,
   onOpenPhone,
   onOpenMap,
   onBackToMenu,
@@ -307,11 +325,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onBuyGenerator,
   onToggleGenerator,
   onRefuelGeneratorWithJerrycan,
+  onServiceGenerator,
   onUpgradeSolarBattery,
   wireStatus = 'UNMET',
   laptopOwned = false,
   efccTraceMeter = 0,
   onOpenLaptop,
+  phoneBatteryPercent,
+  hasPowerBank,
+  powerBankPercent,
+  heatFatigue,
+  onChargePhone,
+  onUsePowerBank,
+  onCollectNeighborTip,
+  onSetSleepQuality,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -320,6 +347,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const fun = gameState.needs?.fun ?? 85;
   const social = gameState.needs?.social ?? 85;
   const maxEnergy = 100;
+  const phoneBattery = Math.max(0, Math.min(100, Math.round(phoneBatteryPercent ?? gameState.phoneBatteryPercent ?? 84)));
+  const ownPowerBank = Boolean(hasPowerBank ?? gameState.hasPowerBank);
+  const pbPercent = Math.max(0, Math.min(100, Math.round(powerBankPercent ?? gameState.powerBankPercent ?? 0)));
+  const hasHeatFatigue = Boolean(heatFatigue ?? gameState.heatFatigue);
+  const homeGenHealth = Math.max(0, Math.min(100, Math.round(gameState.generatorHealth ?? 100)));
   const indomieItem = (gameState.inventory || []).find(
     (i) => i.id === 'item-indomie' || i.name.toLowerCase().includes('indomie')
   );
@@ -374,6 +406,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         generatorFuelLiters: gameState.house.generatorFuelLiters,
         generatorFuelCapacityLiters: gameState.house.generatorFuelCapacityLiters,
         generatorOn: gameState.house.generatorOn,
+        generatorHealth: gameState.generatorHealth ?? 100,
         dayNumber: gameState.dayNumber || 1,
         worldMinutes: gameState.worldMinutes ?? 480,
         nepaBillDue: gameState.nepaBillDue ?? 0,
@@ -392,6 +425,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       gameState.house.generatorFuelLiters,
       gameState.house.generatorFuelCapacityLiters,
       gameState.house.generatorOn,
+      gameState.generatorHealth,
       gameState.dayNumber,
       gameState.worldMinutes,
       gameState.nepaBillDue,
@@ -492,9 +526,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   isHomeGenRunningRef.current = hasHomeGen && homeGenOn && homeGenFuelL > 0.05;
 
   const furnitureGroupsRef = useRef<Record<string, THREE.Object3D>>({});
+  const fanRotorsRef = useRef<Array<{ obj: THREE.Object3D; axis: 'y' | 'z'; speed: number }>>([]);
   const unlockedTierRef = useRef<number>(unlockedTierIndex);
   const showAllRoomsRef = useRef<boolean>(showAllRoomsUnveiled);
-  const furnitureTapActionRef = useRef<((action: 'SLEEP' | 'EAT' | 'TV') => void) | null>(null);
+  const furnitureTapActionRef = useRef<((action: 'SLEEP' | 'EAT' | 'TV' | 'EXIT_DOOR') => void) | null>(null);
   unlockedTierRef.current = unlockedTierIndex;
   showAllRoomsRef.current = showAllRoomsUnveiled;
 
@@ -1044,7 +1079,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     tier0DoorPlugGroup.add(plugWall);
     const frontDoorLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.25, 0.28), flatMat('#78350f'));
     frontDoorLeaf.position.set(-4.9, 1.15, 2.5);
-    tier0DoorPlugGroup.add(frontDoorLeaf);
+    const frontDoorKnob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), flatMat('#fbbf24', 0.2, 0.85));
+    frontDoorKnob.position.set(-4.52, 1.05, 2.34);
+    tier0DoorPlugGroup.add(frontDoorLeaf, frontDoorKnob);
     tier0DoorPlugGroup.visible = isInitialSingleRoom;
     roomGroups.bedroom_minor.add(tier0DoorPlugGroup);
     tier0ExtrasRef.current = {
@@ -1053,7 +1090,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       doorPlug: tier0DoorPlugGroup,
     };
 
-    // (Tier 1) Private Bathroom + Entrance Foyer Walls
+    // (Tier 1) Private Bathroom + Entrance Foyer Walls & Exterior Exit Door
     addWallSegment(-11, 0.8, -11, 2.5, 'bathroom_minor');
     addWallSegment(-11, -2.5, -11, -1.2, 'bathroom_minor');
     addWallSegment(-11, -2.5, -6, -2.5, 'bathroom_minor');
@@ -1061,6 +1098,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     addWallSegment(-6, 0.7, -6, 2.5, 'bathroom_minor');
 
     addWallSegment(-5.2, -2.5, -2, -2.5, 'entrance_area'); // Upper wall partial
+    const entranceExitDoor = new THREE.Group();
+    entranceExitDoor.position.set(-5.6, 0, -2.5);
+    const entranceDoorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.32, 0.24), flatMat('#334155'));
+    entranceDoorFrame.position.y = 1.16;
+    const entranceDoorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.78, 2.22, 0.28), flatMat('#78350f'));
+    entranceDoorLeaf.position.y = 1.12;
+    const entranceDoorKnob = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), flatMat('#fbbf24', 0.2, 0.85));
+    entranceDoorKnob.position.set(0.26, 1.04, 0.16);
+    entranceExitDoor.add(entranceDoorFrame, entranceDoorLeaf, entranceDoorKnob);
+    roomGroups.entrance_area.add(entranceExitDoor);
     addWallSegment(-2, -2.5, -2, -1.2, 'entrance_area');
     addWallSegment(-2, 0.6, -2, 1.5, 'entrance_area');
 
@@ -1319,13 +1366,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     addWallGlobeLight(10.8, 5.5, -1, 0, 'bathroom_major', '#e0f2fe', 8.5, 11);
 
     const interactiveFurniture: THREE.Object3D[] = [];
-    const tagInteractive = (obj: THREE.Object3D, action: 'SLEEP' | 'EAT' | 'TV') => {
+    const tagInteractive = (obj: THREE.Object3D, action: 'SLEEP' | 'EAT' | 'TV' | 'EXIT_DOOR') => {
       obj.userData.interactAction = action;
       obj.traverse((child) => {
         child.userData.interactAction = action;
       });
       interactiveFurniture.push(obj);
     };
+    tagInteractive(frontDoorLeaf, 'EXIT_DOOR');
+    tagInteractive(entranceExitDoor, 'EXIT_DOOR');
 
     // 9. ROOM 1: ENTRANCE AREA (Simplified welcome mat + clean wall hooks)
     {
@@ -1795,7 +1844,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       roomGroups.bedroom_minor.add(nsGroup);
       fMap.nightstand_lamp = nsGroup;
 
-      // (E) OX STANDING PEDESTAL FAN (Purchasable ₦8,000)
+      // (E) OX STANDING PEDESTAL FAN (Purchasable ₦8,000) + CEILING FAN ROTORS
       const fanGroup = new THREE.Group();
       fanGroup.position.set(-10.1, 0.04, 3.7);
       const fanBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.08, 12), flatMat('#0f172a'));
@@ -1809,10 +1858,39 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       fanCage.rotation.x = Math.PI / 2;
       fanCage.rotation.z = -0.5;
       fanCage.position.y = 1.47;
-      fanGroup.add(fanBase, fanPole, fanCage);
+      const standingBlades = new THREE.Group();
+      standingBlades.position.set(0, 1.47, 0);
+      standingBlades.rotation.y = -0.5;
+      const bladeMat = flatMat('#38bdf8', 0.3, 0.5);
+      for (let b = 0; b < 3; b++) {
+        const bMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.28, 0.025), bladeMat);
+        bMesh.position.set(Math.cos((b * Math.PI * 2) / 3) * 0.14, Math.sin((b * Math.PI * 2) / 3) * 0.14, 0.09);
+        bMesh.rotation.z = (b * Math.PI * 2) / 3;
+        standingBlades.add(bMesh);
+      }
+      fanRotorsRef.current = [{ obj: standingBlades, axis: 'z', speed: 14 }];
+      fanGroup.add(fanBase, fanPole, fanCage, standingBlades);
       fanGroup.visible = ownedInit.has('standing_fan');
       roomGroups.bedroom_minor.add(fanGroup);
       fMap.standing_fan = fanGroup;
+
+      // Living room overhead ceiling fan (spins whenever NEPA / Gen / Solar power is active)
+      const livingCeilingFan = new THREE.Group();
+      livingCeilingFan.position.set(4.2, 2.86, -3.6);
+      const cfRod = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.32, 8), flatMat('#e2e8f0'));
+      cfRod.position.y = 0.16;
+      const cfHub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.09, 10), flatMat('#f8fafc'));
+      const cfBlades = new THREE.Group();
+      for (let b = 0; b < 3; b++) {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.025, 0.16), flatMat('#cbd5e1', 0.35, 0.4));
+        const ang = (b * Math.PI * 2) / 3;
+        blade.position.set(Math.cos(ang) * 0.52, 0, Math.sin(ang) * 0.52);
+        blade.rotation.y = -ang;
+        cfBlades.add(blade);
+      }
+      livingCeilingFan.add(cfRod, cfHub, cfBlades);
+      roomGroups.main_living_recreation_room.add(livingCeilingFan);
+      fanRotorsRef.current.push({ obj: cfBlades, axis: 'y', speed: 8.5 });
 
       // (F) COZY RUG & ARMCHAIR (Purchasable ₦9,500)
       const rugChairGroup = new THREE.Group();
@@ -2019,7 +2097,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           .intersectObjects(interactiveFurniture, true)
           .filter((h) => isHierarchyVisible(h.object));
         if (furnitureHits.length > 0) {
-          const action = furnitureHits[0].object.userData?.interactAction as 'SLEEP' | 'EAT' | 'TV' | undefined;
+          const action = furnitureHits[0].object.userData?.interactAction as 'SLEEP' | 'EAT' | 'TV' | 'EXIT_DOOR' | undefined;
           if (action && furnitureTapActionRef.current) {
             furnitureTapActionRef.current(action);
             return;
@@ -2099,6 +2177,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const genGrp = powerEquipmentRef.current.extGenGroup;
       if (genGrp && genGrp.visible) {
         genGrp.position.y = isHomeGenRunningRef.current ? Math.sin(now * 0.08) * 0.012 : 0;
+      }
+
+      // Spin indoor fans only when electricity is available (NEPA, Generator, or Solar)
+      if (isPowerOnlineRef.current) {
+        fanRotorsRef.current.forEach((f) => {
+          if (f.axis === 'y') f.obj.rotation.y += f.speed * dt;
+          else f.obj.rotation.z += f.speed * dt;
+        });
       }
 
       // Move avatar smoothly toward target & animate articulated limbs
@@ -2313,6 +2399,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       triggerEatAction();
     } else if (action === 'TV') {
       triggerTvAction();
+    } else if (action === 'EXIT_DOOR') {
+      soundEngine.playDoorOpenClose();
+      if (onExitDoor) onExitDoor();
+      else onGoToDrive();
     }
   };
 
@@ -2487,6 +2577,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     {formatGameDate(nextRentDay, 'short')}
                   </span>
                 </div>
+                {hasHeatFatigue && (
+                  <div className="flex items-center justify-between gap-2 text-amber-300 font-semibold pt-1 border-t border-white/10">
+                    <span>Rest Quality</span>
+                    <span>🥵 Heat Fatigue</span>
+                  </div>
+                )}
               </div>
 
               <button
@@ -2772,6 +2868,99 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
           </div>
 
+          {/* Live Solar Generation & Grid Status Widget */}
+          <div className="p-3 rounded-xl bg-gradient-to-r from-[#0e1938] to-[#0f2634] border border-emerald-400/35 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-bold text-emerald-300 flex items-center gap-1.5">
+                <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>
+                  {powerSummary.solarTier > 0
+                    ? `Solar Charging: ${Math.min(100, Math.round(gameState.solarBatteryPercent ?? 98))}%`
+                    : 'No Solar Installed'}
+                </span>
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold border ${
+                  powerSummary.gridOnlineNow
+                    ? 'bg-amber-400/20 border-amber-300/50 text-amber-200'
+                    : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                }`}
+              >
+                Grid: {powerSummary.gridOnlineNow ? 'ON' : 'OFF'}
+              </span>
+            </div>
+            <div className="text-[10px] text-sky-200/80 flex items-center justify-between">
+              <span>
+                Area: {PLAYER_HOUSE_LOCATIONS[unlockedTierIndex]?.locationName || 'Mushin'} (Band{' '}
+                {getDistrictNepaBand(PLAYER_HOUSE_LOCATIONS[unlockedTierIndex]?.locationName || 'Mushin')})
+              </span>
+              <span className="font-mono text-emerald-300">
+                {powerSummary.solarTier >= 3 ? 'Shop Solar: 24/7' : powerSummary.solarTier > 0 ? `Home Tier ${powerSummary.solarTier}` : 'Grid Only'}
+              </span>
+            </div>
+
+            {powerSummary.solarTier > 0 && !powerSummary.gridOnlineNow && onCollectNeighborTip && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onCollectNeighborTip()) {
+                    setStatusToast('🔌 Neighbor charged phone on your Solar (+₦500 cash tip!)');
+                  }
+                }}
+                className="w-full min-h-[32px] px-2.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 text-[11px] font-black cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <span>🔌 Neighbors Knocking: Charge Phones (+₦500 Tip)</span>
+              </button>
+            )}
+          </div>
+
+          {/* Phone Battery & Power Bank Outlet */}
+          <div className="p-3 rounded-xl bg-[#111836] border border-sky-400/30 space-y-2">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-bold text-sky-200 flex items-center gap-1.5">
+                {isPowerOnline ? (
+                  <BatteryCharging className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                ) : (
+                  <Battery className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                )}
+                <span>Phone Battery</span>
+              </span>
+              <span
+                className={`font-mono font-black tabular-nums ${
+                  phoneBattery <= 5 ? 'text-rose-400' : phoneBattery <= 20 ? 'text-amber-300' : 'text-emerald-300'
+                }`}
+              >
+                {phoneBattery}%{ownPowerBank ? ` · PowerBank ${pbPercent}%` : ''}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={!isPowerOnline || phoneBattery >= 100 || !onChargePhone}
+                onClick={() => {
+                  if (onChargePhone?.()) {
+                    setStatusToast('⚡ Phone plugged in & charged to 100%!');
+                  }
+                }}
+                className="min-h-[32px] px-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10.5px] font-black cursor-pointer"
+              >
+                {isPowerOnline ? (phoneBattery >= 100 ? '✓ Phone 100%' : '⚡ Charge Phone') : '🌑 Outlet Dead'}
+              </button>
+              <button
+                type="button"
+                disabled={!ownPowerBank || pbPercent <= 0 || phoneBattery >= 100 || !onUsePowerBank}
+                onClick={() => {
+                  if (onUsePowerBank?.()) {
+                    setStatusToast('🔋 Charged phone from 20,000mAh Power Bank!');
+                  }
+                }}
+                className="min-h-[32px] px-2 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10.5px] font-black cursor-pointer"
+              >
+                {ownPowerBank ? '🔋 Use Power Bank' : 'No Power Bank'}
+              </button>
+            </div>
+          </div>
+
           <div
             className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
               isSolarPowered
@@ -2793,7 +2982,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   : isPowerOnline
                   ? `Band ${activePowerBand} light active · ₦${powerSummary.bandConfig.tariffPerUnitNaira}/kWh`
                   : hasHomeGen
-                  ? homeGenFuelL > 0.05
+                  ? homeGenHealth <= 10
+                    ? 'Generator broke down! Service below or install Solar.'
+                    : homeGenFuelL > 0.05
                     ? 'Blackout! Start your Generator below or install Solar.'
                     : 'Blackout & Generator empty! Pour Petrol Jerrycan fuel below.'
                   : 'Blackout! Buy a Home Generator below or install Solar.'}
@@ -2859,7 +3050,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </div>
           </div>
 
-          {/* Home Generator Purchase, Switch & Jerrycan Refuel */}
+          {/* Home Generator Purchase, Switch, Health & Jerrycan Refuel */}
           <div className="p-3 rounded-xl bg-[#111836] border border-amber-400/35 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-black text-amber-300 flex items-center gap-1.5">
@@ -2878,7 +3069,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 <div className="text-[10px] text-sky-200/80 flex items-center justify-between">
                   <span>{HOME_GENERATOR_MODELS[homeGenModel]?.name || 'Home Generator'}</span>
                   <span className="font-mono text-amber-200">
-                    ~{Math.max(0, Math.floor(homeGenFuelL / (HOME_GENERATOR_MODELS[homeGenModel]?.litersPerGameHour || 0.65)))}h left
+                    ~{Math.max(0, Math.floor(homeGenFuelL / (HOME_GENERATOR_MODELS[homeGenModel]?.litersPerGameHour || 0.65)))}h left · Health {homeGenHealth}%
                   </span>
                 </div>
                 <div className="w-full h-2.5 bg-stone-950 rounded-full overflow-hidden border border-white/10">
@@ -2890,14 +3081,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    disabled={!onToggleGenerator}
+                    disabled={!onToggleGenerator || (homeGenHealth <= 10 && !homeGenOn)}
                     onClick={() => {
                       const ok = onToggleGenerator?.();
                       if (ok) {
                         setStatusToast(homeGenOn ? '🔌 Generator turned OFF' : '🔌 Generator started!');
                       }
                     }}
-                    className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                    className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-black cursor-pointer transition disabled:opacity-45 ${
                       homeGenOn
                         ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
                         : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
@@ -2918,6 +3109,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     🛢️ POUR JERRYCAN
                   </button>
                 </div>
+                {homeGenHealth < 95 && onServiceGenerator && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onServiceGenerator('WALLET')) {
+                        setStatusToast('🔧 Generator serviced back to 100% health!');
+                      }
+                    }}
+                    className="w-full min-h-[32px] px-2.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-amber-400/40 text-amber-200 text-[10.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Wrench className="w-3.5 h-3.5 shrink-0" />
+                    <span>Service Generator (₦{GENERATOR_SERVICE_COST.toLocaleString()})</span>
+                  </button>
+                )}
                 {!(gameState.jerrycans || []).some((j) => j.filledLiters > 0.1) && homeGenFuelL < homeGenCapL - 0.1 && (
                   <div className="text-[10px] text-amber-200/80">
                     Fill a Petrol Jerrycan at any Gas Station to refuel your generator.
@@ -3079,16 +3284,33 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               ✕
             </button>
           </div>
-          <p className="text-[11px] text-sky-200/75 mb-2.5 tabular-nums">
+          <p className="text-[11px] text-sky-200/75 mb-2 tabular-nums">
             {formatGameDate(gameState.dayNumber || 1, 'short')} · {gameState.shiftClockDisplay || '08:00 AM'} — Rest restores energy and advances the clock.
           </p>
+          <div
+            className={`mb-2.5 px-2.5 py-1.5 rounded-xl border text-[10.5px] font-semibold ${
+              isPowerOnline && (hasStandingFan || unlockedTierIndex >= 2 || isSolarPowered)
+                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+            }`}
+          >
+            {isPowerOnline && (hasStandingFan || unlockedTierIndex >= 2 || isSolarPowered)
+              ? '❄️ Fan / AC powered — Great rest clears Heat Fatigue!'
+              : !isPowerOnline
+              ? '🦟 No NEPA light (no fan/AC) — Long sleep triggers Heat Fatigue!'
+              : '🌡️ Room warm without Fan — Buy Standing Fan or upgrade home for cool rest.'}
+          </div>
           <div className="grid grid-cols-2 gap-2">
-            {[
-              { label: '1 Hour', sub: '+22% Energy', mins: 60, boost: 22, full: false },
-              { label: '3 Hours', sub: '+52% Energy', mins: 180, boost: 52, full: false },
-              { label: '6 Hours', sub: '+84% Energy', mins: 360, boost: 84, full: false },
-              { label: 'Full Day', sub: 'Max Rest +1d', mins: 1440, boost: 100, full: true },
-            ].map((opt) => {
+            {(() => {
+              const baseMins = gameState.worldMinutes ?? 480;
+              const minsUntil7am = ((420 - baseMins + 1440) % 1440) || 1440;
+              return [
+                { label: '1 Hour', sub: '+22% Energy', mins: 60, boost: 22, full: false },
+                { label: '3 Hours', sub: '+52% Energy', mins: 180, boost: 52, full: false },
+                { label: '6 Hours', sub: '+84% Energy', mins: 360, boost: 84, full: false },
+                { label: 'Sleep Till 7 AM', sub: 'Rest until 07:00 AM', mins: minsUntil7am, boost: 100, full: true },
+              ];
+            })().map((opt) => {
               const baseMins = gameState.worldMinutes ?? 480;
               const targetTotal = baseMins + opt.mins;
               const wrapped = Math.floor(targetTotal / 1440);
@@ -3104,21 +3326,42 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 (unlockedTierIndex >= 3 || hasBedUpgrade ? 100 : hasFoamMattress ? 88 : 70) +
                   (hasStandingFan ? 8 : 0)
               );
+              const hasCoolingRest = isPowerOnline && (hasStandingFan || unlockedTierIndex >= 2 || isSolarPowered);
 
               return (
                 <button
-                  key={opt.mins}
+                  key={`${opt.label}-${opt.mins}`}
                   type="button"
                   onClick={() => {
                     jumpToRoom(unlockedTierIndex >= 3 ? 'bedroom_major_studio' : 'bedroom_minor');
+                    const effectiveCap =
+                      opt.mins >= 120 && !hasCoolingRest
+                        ? Math.min(tierCap, isPowerOnline ? 74 : 62)
+                        : tierCap;
                     const finalEnergy = opt.full
-                      ? Math.max(energy, tierCap)
-                      : Math.min(tierCap, Math.max(energy, Math.round(energy + opt.boost)));
+                      ? Math.max(energy, effectiveCap)
+                      : Math.min(effectiveCap, Math.max(energy, Math.round(energy + opt.boost)));
                     onUpdateWalletAndCred(0, 0, finalEnergy);
                     onAdvanceTime?.(opt.mins, false, false);
+                    if (opt.mins >= 120) {
+                      if (hasCoolingRest) {
+                        onSetSleepQuality?.({
+                          heatFatigue: false,
+                          sleepBuffUntilDay: (gameState.dayNumber || 1) + wrapped + 1,
+                        });
+                        if (isSolarPowered || isPowerOnline) {
+                          soundEngine.playUpNepaCheer();
+                        }
+                      } else {
+                        onSetSleepQuality?.({ heatFatigue: true });
+                        soundEngine.playMosquitoBuzz();
+                      }
+                    }
                     setShowSleepPicker(false);
                     setStatusToast(
-                      `Woke at ${wakeLabel} (${Math.round(finalEnergy)}% Energy)`
+                      opt.mins >= 120 && !hasCoolingRest
+                        ? `🦟 Woke at ${wakeLabel} (${Math.round(finalEnergy)}% Energy) — Poor Rest / Heat Fatigue!`
+                        : `❄️ Woke fresh at ${wakeLabel} (${Math.round(finalEnergy)}% Energy)`
                     );
                   }}
                   className="p-2.5 rounded-xl bg-[#111836] hover:bg-indigo-900/50 border border-white/12 hover:border-indigo-300/60 text-left transition-colors cursor-pointer active:scale-95 tabular-nums"
@@ -3245,6 +3488,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <span>
                 Upgrade ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playDoorOpenClose();
+                if (onExitDoor) onExitDoor();
+                else onGoToDrive();
+              }}
+              className="min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-['Bungee'] text-[11px] sm:text-xs flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-transform"
+              title="Walk out the front door onto your compound lawn"
+            >
+              <DoorOpen className="w-4 h-4 shrink-0" />
+              <span>Step Out Door</span>
             </button>
 
             <button

@@ -373,6 +373,9 @@ export interface HomePowerSummary {
   effectivePowerOn: boolean;
   canEvHomeSolarCharge: boolean;
   powerSourceLabel: string;
+  solarTier: 0 | 1 | 2 | 3;
+  generatorHealth: number;
+  powersOwnedBusinesses: boolean;
 }
 
 export interface DeliveryJob {
@@ -538,6 +541,7 @@ export interface HouseInfo {
   generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
   generatorFuelLiters: number;
   generatorFuelCapacityLiters?: number;
+  generatorHealth?: number;
   generatorOn?: boolean;
   nepaActive: boolean;
   hasStove: boolean;
@@ -919,6 +923,12 @@ export interface GameState {
   solarBatteryCount?: number;
   solarBatteryPercent?: number;
   hasPortableSolarGen?: boolean;
+  phoneBatteryPercent?: number;
+  hasPowerBank?: boolean;
+  powerBankPercent?: number;
+  heatFatigue?: boolean;
+  sleepBuffUntilDay?: number;
+  generatorHealth?: number;
   graphicsQuality?: GraphicsQualityPreset;
   apartmentUnitType?: ApartmentUnitType;
   ownedProperties?: OwnedPropertyRecord[];

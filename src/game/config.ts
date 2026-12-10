@@ -3413,6 +3413,7 @@ export const BOKUAA_CATALOG = [
   { id: 'bokuaa-rice-stew', name: 'Bokuaa Jollof Rice Bowl', price: 2200, icon: '🍛', description: 'Takeaway hot jollof + chicken · +65 Hunger, +22 Energy', category: 'MEAL' as const, hunger: 65, energy: 22, fun: 16 },
   { id: 'bokuaa-eggs-crate', name: 'Bokuaa Crate of Eggs (30 pcs)', price: 3900, packQuantity: 30, icon: '🥚', description: 'Grocery crate for home cooking', category: 'GROCERY' as const, hunger: 25, energy: 10, fun: 5 },
   { id: 'bokuaa-water-pack', name: 'Bokuaa Bottled Water (6 pack)', price: 1100, icon: '💧', description: 'Clean cold bottled water · +24 Energy, +8 Hygiene', category: 'MEAL' as const, hunger: 8, energy: 24, fun: 6 },
+  { id: 'item-power-bank', name: '20,000mAh Fast Power Bank', price: 15000, icon: '🔋', description: 'Emergency phone charger during NEPA blackouts (+100% phone charge)', category: 'GEAR' as const },
 ];
 
 export const BOKUAA_SUPERMARKETS: import('../types/game').RoadsideShop[] = [
@@ -3591,6 +3592,7 @@ export const DEFAULT_ROADSIDE_SHOPS: import('../types/game').RoadsideShop[] = [
     brand: 'ROADSIDE',
     category: 'TECH',
     items: [
+      { id: 'item-power-bank', name: '20,000mAh Fast Power Bank', price: 15000, icon: '🔋', description: 'Emergency phone charger during NEPA blackouts (+100% phone charge)', category: 'GEAR' },
       { id: 'item-charger', name: 'Fast Car Phone Charger', price: 2500, icon: '🔌', description: 'Keeps driver phone charged at 100%', category: 'GEAR' },
       { id: 'item-airpods', name: 'Wireless Bluetooth Earpiece', price: 6500, icon: '🎧', description: 'Take calls hands-free while driving', category: 'GEAR' },
       { id: 'item-shades', name: 'Ray-Ban Aviator Shades', price: 4000, icon: '🕶️', description: 'Passenger respect +10%', category: 'GEAR' },
@@ -4587,41 +4589,44 @@ export interface SolarPackageSpec {
 export const SOLAR_PACKAGE_SPECS: SolarPackageSpec[] = [
   {
     id: 'sf-1500',
-    name: '1.5 kVA Essential Inverter + 2 Panels',
-    capacityLabel: '20 units/day',
+    name: 'Tier 1 · Starter Inverter & 2 Panels',
+    capacityLabel: '22 units/day',
     priceNaira: 450000,
-    dailyCapacityUnits: 20,
+    dailyCapacityUnits: 22,
     billReductionPercent: 80,
     supportsEvCharging: true,
-    evChargeRateLabel: 'Trickle EV Solar (+35%/session)',
+    evChargeRateLabel: 'Home Lights, Fan & Fast Phone Charge (Zero Fuel)',
     warrantyLabel: '2-Yr Inverter + 10-Yr Panel Warranty',
-    badge: 'STARTER HOME SOLAR',
+    badge: 'TIER 1 · LIGHTS & FAN',
   },
   {
     id: 'sf-3500',
-    name: '3.5 kVA Home & AC Solar Hybrid',
-    capacityLabel: '55 units/day',
-    priceNaira: 1150000,
-    dailyCapacityUnits: 55,
-    billReductionPercent: 92,
+    name: 'Tier 2 · 5kVA Lithium Home Solar',
+    capacityLabel: '60 units/day',
+    priceNaira: 1400000,
+    dailyCapacityUnits: 60,
+    billReductionPercent: 95,
     supportsEvCharging: true,
-    evChargeRateLabel: 'Fast EV Solar Gen (+75%/session)',
+    evChargeRateLabel: 'Full Home AC, 24/7 Power & Fast EV Solar (+75%)',
     warrantyLabel: '5-Yr Lithium + 15-Yr Panel Warranty',
-    badge: 'POPULAR · EV READY',
+    badge: 'TIER 2 · FULL HOME + AC',
   },
   {
     id: 'sf-5000',
-    name: '5.0 kVA Lekki Estate Full Off-Grid',
+    name: 'Tier 3 · 10kVA Commercial Hybrid Solar',
     capacityLabel: 'Unlimited',
-    priceNaira: 2250000,
+    priceNaira: 3500000,
     dailyCapacityUnits: 999,
     billReductionPercent: 100,
     supportsEvCharging: true,
-    evChargeRateLabel: 'Full 100% Free EV Solar Super-Gen',
-    warrantyLabel: '10-Yr Lithium Bank + Zero NEPA Bill',
-    badge: '100% OFF-GRID · ₦0 NEPA',
+    evChargeRateLabel: 'Powers Home + Owned Shops 24/7 + ₦500 Neighbor Charge Tips',
+    warrantyLabel: '10-Yr Lithium Bank + Zero Blackouts Home & Business',
+    badge: 'TIER 3 · HOME + SHOPS 24/7',
   },
 ];
+
+export const POWER_BANK_PRICE = 15000;
+export const GENERATOR_SERVICE_COST = 12000;
 
 export const MAX_SOLAR_BATTERIES = 6;
 
@@ -4759,12 +4764,83 @@ export const HOME_GENERATOR_MODELS: Record<HomeGeneratorModelId, HomeGeneratorSp
 
 export const BASE_HOME_DAILY_UNITS_BY_TIER = [4.0, 9.5, 16.0, 22.0, 28.0, 32.0] as const;
 
+export function getDistrictNepaBand(locationName?: string | null): PowerBandId {
+  const loc = (locationName || '').toLowerCase();
+  if (
+    loc.includes('ikoyi') ||
+    loc.includes('banana island') ||
+    loc.includes('bourdillon') ||
+    loc.includes('victoria island') ||
+    loc.includes('vi') ||
+    loc.includes('eko atlantic') ||
+    loc.includes('lekki phase 1') ||
+    loc.includes('oniru')
+  ) {
+    return 'A';
+  }
+  if (
+    loc.includes('ikeja') ||
+    loc.includes('alausa') ||
+    loc.includes('allen') ||
+    loc.includes('opebi') ||
+    loc.includes('lekki') ||
+    loc.includes('chevron') ||
+    loc.includes('ajah') ||
+    loc.includes('surulere') ||
+    loc.includes('yaba') ||
+    loc.includes('marina') ||
+    loc.includes('apapa')
+  ) {
+    return 'B';
+  }
+  if (
+    loc.includes('mushin') ||
+    loc.includes('palmgrove') ||
+    loc.includes('idi-oro') ||
+    loc.includes('oshodi') ||
+    loc.includes('agege') ||
+    loc.includes('ketu') ||
+    loc.includes('mile 12') ||
+    loc.includes('fadeyi') ||
+    loc.includes('bariga') ||
+    loc.includes('shomolu') ||
+    loc.includes('orile')
+  ) {
+    return 'D';
+  }
+  return 'C';
+}
+
 export function isNepaGridOnlineAtTime(dayNumber: number, worldMinutes: number, band: PowerBandId): boolean {
   const cfg = POWER_BAND_CONFIGS[band] || POWER_BAND_CONFIGS.C;
   const safeDay = Math.max(1, Math.floor(dayNumber || 1));
   const safeHour = Math.floor(((((worldMinutes || 480) % 1440) + 1440) % 1440) / 60);
   const hash = Math.abs(Math.sin(safeDay * 17.3 + Math.floor(safeHour) * 31.7 + band.charCodeAt(0) * 7.1) * 10000) % 1;
   return hash < cfg.uptimeProbability;
+}
+
+export function isDistrictGridOnlineAtTime(dayNumber: number, worldMinutes: number, locationName?: string | null): boolean {
+  const band = getDistrictNepaBand(locationName);
+  return isNepaGridOnlineAtTime(dayNumber, worldMinutes, band);
+}
+
+export function computeDistrictBusinessUptime(dayNumber: number, locationName?: string | null): number {
+  const band = getDistrictNepaBand(locationName);
+  let onlineHours = 0;
+  for (let h = 8; h <= 21; h++) {
+    if (isNepaGridOnlineAtTime(dayNumber, h * 60, band)) {
+      onlineHours += 1;
+    }
+  }
+  const ratio = onlineHours / 14;
+  return Math.max(0.2, Math.min(1, Number(ratio.toFixed(2))));
+}
+
+export function getSolarTierFromPackageId(pkgId?: string | null): 0 | 1 | 2 | 3 {
+  if (pkgId === 'sf-5000') return 3;
+  if (pkgId === 'sf-3500') return 2;
+  if (pkgId === 'sf-1500') return 1;
+  return 0;
 }
 
 export function computeHomePowerSummary(params: {
@@ -4782,6 +4858,7 @@ export function computeHomePowerSummary(params: {
   generatorModel?: HomeGeneratorModelId | null;
   generatorFuelLiters?: number;
   generatorFuelCapacityLiters?: number;
+  generatorHealth?: number;
   generatorOn?: boolean;
 }): HomePowerSummary {
   const band: PowerBandId =
@@ -4804,6 +4881,7 @@ export function computeHomePowerSummary(params: {
   const rawMonthlyCostNaira = Math.round((monthlyUnits * bandConfig.tariffPerUnitNaira) / 50) * 50;
 
   const solarPkg = SOLAR_PACKAGE_SPECS.find((p) => p.id === params.solarPackageId) || null;
+  const solarTier = getSolarTierFromPackageId(solarPkg?.id);
   const solarBatteryType: SolarBatteryChemistry =
     params.solarBatteryType === 'LITHIUM' ? 'LITHIUM' : 'CHEAP_LEAD_ACID';
   const rawBatCount = typeof params.solarBatteryCount === 'number' && Number.isFinite(params.solarBatteryCount)
@@ -4840,8 +4918,13 @@ export function computeHomePowerSummary(params: {
     Number(params.generatorFuelCapacityLiters || genModelSpec.tankCapacityLiters)
   );
   const generatorFuelLiters = Math.max(0, Number(params.generatorFuelLiters || 0));
+  const generatorHealth =
+    typeof params.generatorHealth === 'number' && Number.isFinite(params.generatorHealth)
+      ? Math.max(0, Math.min(100, Math.round(params.generatorHealth)))
+      : 100;
   const generatorOn = hasGenerator && params.generatorOn !== false;
-  const generatorPoweredNow = !solarPoweredNow && (!gridOnlineNow || nepaDisconnected) && generatorOn && generatorFuelLiters > 0.05;
+  const generatorPoweredNow =
+    !solarPoweredNow && (!gridOnlineNow || nepaDisconnected) && generatorOn && generatorFuelLiters > 0.05 && generatorHealth > 10;
   const effectivePowerOn = solarPoweredNow || (gridOnlineNow && !nepaDisconnected) || generatorPoweredNow;
 
   const batLabel = solarBatteryCount > 0 ? ` · ${solarBatteryCount}x ${solarBatteryType === 'LITHIUM' ? 'LiFePO4' : 'Lead-Acid'}` : '';
@@ -4850,14 +4933,16 @@ export function computeHomePowerSummary(params: {
       ? `☀️ Solar + Band ${band} Hybrid${batLabel}`
       : `☀️ 100% Solar Backup${batLabel}`
     : generatorPoweredNow
-      ? `🔌 Generator ON (${generatorFuelLiters.toFixed(1)}L left)`
+      ? `🔌 Gen ON (${generatorFuelLiters.toFixed(1)}L · ${generatorHealth}%)`
       : nepaDisconnected
         ? `🔌 Disconnected (Pay NEPA Bill)`
         : gridOnlineNow
           ? `⚡ Band ${band} Grid ON`
-          : hasGenerator && generatorFuelLiters <= 0.05
-            ? `⛽ Gen Empty (Pour Jerrycan!)`
-            : `🌑 NEPA Blackout (Band ${band})`;
+          : hasGenerator && generatorHealth <= 10
+            ? `🛠️ Gen Faulty (${generatorHealth}% — Call Mechanic!)`
+            : hasGenerator && generatorFuelLiters <= 0.05
+              ? `⛽ Gen Empty (Pour Jerrycan!)`
+              : `🌑 NEPA Blackout (Band ${band})`;
 
   return {
     band,
@@ -4882,9 +4967,12 @@ export function computeHomePowerSummary(params: {
     generatorOn,
     generatorFuelLiters,
     generatorFuelCapacityLiters,
+    generatorHealth,
     effectivePowerOn,
     canEvHomeSolarCharge: Boolean(solarPkg?.supportsEvCharging) || gridOnlineNow || (generatorPoweredNow && genModelSpec.supportsEvCharging),
     powerSourceLabel,
+    solarTier,
+    powersOwnedBusinesses: solarTier >= 3,
   };
 }
 
