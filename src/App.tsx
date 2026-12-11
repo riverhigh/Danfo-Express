@@ -188,17 +188,20 @@ import type { PhoneApp } from './components/PhoneModal';
 import {
   AppMarketItem,
   DATA_BUNDLES,
+  DATA_BURN_RATES_MB,
   DirectPhoneChatMessage,
   HOME_BROADBAND_PLANS,
   HomeBroadbandProvider,
   MOBILE_CARRIERS,
   MobileCarrierId,
   QCASH_TIERS,
+  STARTER_PROMO_BONUS_MB,
   createDefaultHomeBroadband,
   createDefaultQcashState,
   getCarrierBundlePrice,
   getCarrierSignalAtPlace,
   isHomeBroadbandActive,
+  isStarterPromoCarrier,
   normalizePhoneDigits,
 } from './game/digitalEcosystem';
 
@@ -4209,6 +4212,8 @@ export default function App() {
         addFeedMessage('🚫 MISSION LOCK: Cannot ride OutDrive while carrying or running an active contraband/courier mission! Drive yourself.');
         return false;
       }
+      const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
+      if (!netCheck.ok) return false;
       if (walletNaira + bankBalanceNaira < fareNaira) {
         addFeedMessage(`⚠️ Need ₦${fareNaira.toLocaleString()} (Wallet + Bank) to book Out Drive to ${stopName}!`);
         return false;
@@ -7752,6 +7757,8 @@ export default function App() {
       tier: OutDriveTier,
       coords?: { x: number; z: number; isOffCorridor?: boolean }
     ): boolean => {
+      const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.INDRIVE_ACTIVE_PER_MIN);
+      if (!netCheck.ok) return false;
       setActiveOutDriveJob({
         stopUid,
         stopName,
@@ -8443,23 +8450,30 @@ export default function App() {
 
   const directChatsRef = useRef<DirectPhoneChatMessage[]>(saveData.directPhoneChats || []);
   directChatsRef.current = saveData.directPhoneChats || [];
+  const mobileDataMbRef = useRef<number>(saveData.mobileDataMb ?? 180);
+  mobileDataMbRef.current = saveData.mobileDataMb ?? 180;
+  const homeBroadbandRef = useRef(saveData.homeBroadband || createDefaultHomeBroadband());
+  homeBroadbandRef.current = saveData.homeBroadband || createDefaultHomeBroadband();
+  const lastZeroDataFeedAtRef = useRef<number>(0);
 
   const consumeMobileOrHomeWifiMb = useCallback(
-    (mbCost: number): { ok: boolean; usedWifi: boolean; drainedMb: number; error?: string } => {
-      const cost = Math.max(1, Math.round(mbCost));
+    (
+      mbCost: number,
+      opts?: { silentZero?: boolean; allowPartialDrain?: boolean }
+    ): { ok: boolean; usedWifi: boolean; drainedMb: number; error?: string } => {
+      const cost = Math.max(0.01, Number(mbCost) || 0);
       const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
-      const hb = saveData.homeBroadband || createDefaultHomeBroadband();
+      const hb = homeBroadbandRef.current || saveData.homeBroadband || createDefaultHomeBroadband();
       const atHomeNow = isHome2DOpen;
       if (atHomeNow && isHomeBroadbandActive(hb, currentDay, homePowerSummary.effectivePowerOn)) {
         const usedGb = cost / 1024;
-        const nextGb = Math.max(0, Number((hb.remainingGb - usedGb).toFixed(3)));
+        const nextGb = Math.max(0, Number((hb.remainingGb - usedGb).toFixed(5)));
+        const nextHb = { ...hb, remainingGb: nextGb };
+        homeBroadbandRef.current = nextHb;
         updateSave({
-          homeBroadband: {
-            ...hb,
-            remainingGb: nextGb,
-          },
+          homeBroadband: nextHb,
         });
-        return { ok: true, usedWifi: true, drainedMb: 0 };
+        return { ok: true, usedWifi: true, drainedMb: Number(cost.toFixed(2)) };
       }
 
       const carrier = saveData.mobileCarrierId || 'NTM';
@@ -8468,26 +8482,37 @@ export default function App() {
         gameStateRef.current.junctions?.[gameStateRef.current.activeJunctionIndex]?.name ||
         'Lagos Expressway';
       const signal = getCarrierSignalAtPlace(carrier, place);
-      const scaledMb = Math.max(1, Math.round(cost * signal.drainMultiplier));
-      const curMb = saveData.mobileDataMb ?? 0;
+      const scaledMb = Math.max(0.01, Number((cost * signal.drainMultiplier).toFixed(3)));
+      const curMb = mobileDataMbRef.current ?? saveData.mobileDataMb ?? 0;
+      const allowPartial = opts?.allowPartialDrain !== false;
 
-      if (curMb <= 0 || curMb < scaledMb) {
+      if (curMb <= 0 || (!allowPartial && curMb < scaledMb)) {
         const err =
           curMb <= 0
-            ? `0 MB left on ${MOBILE_CARRIERS[carrier].name} SIM! Buy a data bundle or use Home Wi-Fi.`
-            : `Need ${scaledMb} MB on ${MOBILE_CARRIERS[carrier].name} (only ${curMb} MB left).`;
-        addFeedMessage(`📵 ${err}`);
+            ? `No Data — 0 MB left on ${MOBILE_CARRIERS[carrier].name}! Top up bundle or connect to Fiber2 / Moonlink Wi-Fi.`
+            : `Need ${scaledMb.toFixed(1)} MB on ${MOBILE_CARRIERS[carrier].name} (${curMb.toFixed(1)} MB left).`;
+        const now = Date.now();
+        if (!opts?.silentZero && now - lastZeroDataFeedAtRef.current >= 6000) {
+          lastZeroDataFeedAtRef.current = now;
+          addFeedMessage(`📵 ${err}`);
+        }
         return { ok: false, usedWifi: false, drainedMb: 0, error: err };
       }
 
-      const nextMb = Math.max(0, curMb - scaledMb);
+      const drainedMb = Number(Math.min(curMb, scaledMb).toFixed(3));
+      const nextMb = Math.max(0, Number((curMb - drainedMb).toFixed(3)));
+      mobileDataMbRef.current = nextMb;
       updateSave({ mobileDataMb: nextMb });
-      if (nextMb === 0) {
-        addFeedMessage(
-          `📵 0 MB MOBILE DATA LEFT (${MOBILE_CARRIERS[carrier].name}): Online apps disconnected until you top up!`
-        );
+      if (nextMb <= 0) {
+        const now = Date.now();
+        if (now - lastZeroDataFeedAtRef.current >= 6000) {
+          lastZeroDataFeedAtRef.current = now;
+          addFeedMessage(
+            `📵 0 MB MOBILE DATA LEFT (${MOBILE_CARRIERS[carrier].name}): Online apps paused until you top up or connect to Home Wi-Fi!`
+          );
+        }
       }
-      return { ok: true, usedWifi: false, drainedMb: scaledMb };
+      return { ok: true, usedWifi: false, drainedMb };
     },
     [
       saveData.dayNumber,
@@ -8501,6 +8526,38 @@ export default function App() {
     ]
   );
 
+  // Live background data drain for active inDrive trips (1.5 MB/min) & Lagos Spaces live audio (3.5 MB/min)
+  useEffect(() => {
+    if (activeSlotId === null) return;
+    if (!activeOutDriveJob && !mpActiveServerId) return;
+    const iv = window.setInterval(() => {
+      if (activeOutDriveJob) {
+        const res = consumeMobileOrHomeWifiMb(
+          DATA_BURN_RATES_MB.INDRIVE_ACTIVE_PER_MIN * (2 / 60),
+          { silentZero: true }
+        );
+        if (!res.ok) {
+          const now = Date.now();
+          if (now - lastZeroDataFeedAtRef.current >= 8000) {
+            lastZeroDataFeedAtRef.current = now;
+            addFeedMessage('📵 inDrive GPS & Dispatch out of data (0 MB)! Top up a data bundle.');
+          }
+        }
+      }
+      if (mpActiveServerId) {
+        const res = consumeMobileOrHomeWifiMb(
+          DATA_BURN_RATES_MB.LAGOS_SPACES_LIVE_AUDIO_PER_MIN * (2 / 60),
+          { silentZero: true }
+        );
+        if (!res.ok) {
+          useMultiplayerStore.getState().leaveServer();
+          addFeedMessage('📵 0 MB data left — Lagos Spaces audio disconnected! Top up bundle or connect Wi-Fi.');
+        }
+      }
+    }, 2000);
+    return () => window.clearInterval(iv);
+  }, [activeSlotId, activeOutDriveJob, mpActiveServerId, consumeMobileOrHomeWifiMb, addFeedMessage]);
+
   const handleTradeNaijaVestAsset = useCallback(
     (assetId: MarketAssetId, side: 'BUY' | 'SELL', nairaOrFraction: number): boolean => {
       const asset = MARKET_ASSET_MAP[assetId];
@@ -8511,7 +8568,7 @@ export default function App() {
         );
         return false;
       }
-      const netCheck = consumeMobileOrHomeWifiMb(4);
+      const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
       if (!netCheck.ok) return false;
       const portfolio: NaijaVestPortfolio = saveData.naijaVest || createDefaultNaijaVestPortfolio();
       const price = portfolio.marketPricesNaira[assetId] || asset.basePriceNaira;
@@ -8642,7 +8699,7 @@ export default function App() {
         addFeedMessage('⚠️ No hacked BTC on your Laptop wallet yet! Complete Laptop fraud ops first.');
         return false;
       }
-      const netCheck = consumeMobileOrHomeWifiMb(4);
+      const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
       if (!netCheck.ok) return false;
       const portfolio: NaijaVestPortfolio = saveData.naijaVest || createDefaultNaijaVestPortfolio();
       const btcPrice = portfolio.marketPricesNaira?.BTC || 142_000_000;
@@ -8673,7 +8730,7 @@ export default function App() {
     (targetCoin: Exclude<CryptoSymbol, 'BTC'>, btcAmount: number): boolean => {
       const targetAsset = MARKET_ASSET_MAP[targetCoin];
       if (!targetAsset || targetAsset.kind !== 'CRYPTO') return false;
-      const netCheck = consumeMobileOrHomeWifiMb(4);
+      const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
       if (!netCheck.ok) return false;
       const portfolio: NaijaVestPortfolio = saveData.naijaVest || createDefaultNaijaVestPortfolio();
       const spotBtc = portfolio.cryptoHoldings?.BTC || 0;
@@ -8808,6 +8865,8 @@ export default function App() {
         addFeedMessage(`⚠️ Need ${kit.btcCost.toFixed(4)} BTC in your Laptop Dark Web Wallet!`);
         return false;
       }
+      const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN);
+      if (!netCheck.ok) return false;
       const tier = saveData.laptopPrivacyTier ?? 'NONE';
       const mult = LAPTOP_PRIVACY_TIERS[tier].traceMultiplier;
       const traceGain = Math.max(3, Math.round(kit.traceRiskBase * mult));
@@ -8920,9 +8979,9 @@ export default function App() {
         addFeedMessage(`⚡ ${msg}`);
         return { ok: false, btcEarned: 0, traceAdded: 0, msg };
       }
-      const dataUse = consumeMobileOrHomeWifiMb(14);
+      const dataUse = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
       if (!dataUse.ok) {
-        const msg = dataUse.error || 'No active Moonlink/Fiber2 or Mobile Data hotspot!';
+        const msg = dataUse.error || 'No Data — Top up NTM/8mobile/Ytel/Clo or connect Fiber2/Moonlink!';
         addFeedMessage(`📶 ${msg}`);
         return { ok: false, btcEarned: 0, traceAdded: 0, msg };
       }
@@ -9213,7 +9272,7 @@ export default function App() {
       if (!spec) {
         return { ok: false, msg: 'Unknown Ramazon SKU.' };
       }
-      const netCheck = consumeMobileOrHomeWifiMb(6);
+      const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN);
       if (!netCheck.ok) {
         return { ok: false, msg: netCheck.error || 'Active internet connection required.' };
       }
@@ -10144,13 +10203,13 @@ export default function App() {
     (app: AppMarketItem): { ok: boolean; error?: string } => {
       const currentApps = saveData.downloadedPhoneApps || [];
       if (currentApps.includes(app.id)) return { ok: true };
-      const net = consumeMobileOrHomeWifiMb(app.sizeMb);
+      const net = consumeMobileOrHomeWifiMb(app.sizeMb, { allowPartialDrain: false });
       if (!net.ok) return { ok: false, error: net.error };
       const nextApps = Array.from(new Set([...currentApps, app.id]));
       updateSave({ downloadedPhoneApps: nextApps });
       soundEngine.playUpgradeChime();
       addFeedMessage(
-        `📲 APP MARKET: Installed ${app.name} (${net.usedWifi ? 'Home Wi-Fi' : `${net.drainedMb} MB mobile data`})!`
+        `📲 APP MARKET: Installed ${app.name} (${net.usedWifi ? 'Home Wi-Fi' : `${net.drainedMb.toFixed(1)} MB mobile data`})!`
       );
       return { ok: true };
     },
@@ -10193,7 +10252,7 @@ export default function App() {
   );
 
   const handleBuyMobileDataBundle = useCallback(
-    (bundleId: string, useBank: boolean): { ok: boolean; error?: string } => {
+    (bundleId: string, useBank: boolean): { ok: boolean; bonusMb?: number; error?: string } => {
       const bundle = DATA_BUNDLES.find((b) => b.id === bundleId);
       if (!bundle) return { ok: false, error: 'Bundle not found.' };
       const carrier = saveData.mobileCarrierId || 'NTM';
@@ -10205,27 +10264,54 @@ export default function App() {
           error: `Need ₦${price.toLocaleString()} in ${useBank ? 'Bank' : 'Wallet'} for ${bundle.label}.`,
         };
       }
-      const nextMb = (saveData.mobileDataMb ?? 0) + bundle.mb;
+      const qualifiesStarterPromo = isStarterPromoCarrier(carrier) && !saveData.firstPrepaidPromoClaimed;
+      const bonusMb = qualifiesStarterPromo ? STARTER_PROMO_BONUS_MB : 0;
+      const curMb = mobileDataMbRef.current ?? saveData.mobileDataMb ?? 0;
+      const nextMb = Number((curMb + bundle.mb + bonusMb).toFixed(2));
+      mobileDataMbRef.current = nextMb;
       if (useBank) {
         const nextBank = bankBalanceNaira - price;
-        updateSave({ bankBalanceNaira: nextBank, mobileDataMb: nextMb });
+        updateSave({
+          bankBalanceNaira: nextBank,
+          mobileDataMb: nextMb,
+          ...(qualifiesStarterPromo ? { firstPrepaidPromoClaimed: true } : {}),
+        });
         setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
       } else {
         const nextWallet = walletNaira - price;
-        updateSave({ walletNaira: nextWallet, mobileDataMb: nextMb });
+        updateSave({
+          walletNaira: nextWallet,
+          mobileDataMb: nextMb,
+          ...(qualifiesStarterPromo ? { firstPrepaidPromoClaimed: true } : {}),
+        });
         setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
       }
       appendFinanceLog({
-        title: `${MOBILE_CARRIERS[carrier].name} Data (${bundle.label})`,
+        title: `${MOBILE_CARRIERS[carrier].name} Data (${bundle.label}${bonusMb > 0 ? ` +${bonusMb}MB Promo` : ''})`,
         amount: price,
         kind: 'DEBIT',
         category: 'BILL',
       });
       soundEngine.playCoin();
-      addFeedMessage(`📶 DATA LOADED: +${bundle.label} on ${MOBILE_CARRIERS[carrier].name}!`);
-      return { ok: true };
+      if (bonusMb > 0) {
+        addFeedMessage(
+          `🎁 ${MOBILE_CARRIERS[carrier].name} FIRST TOP-UP BONUS: Loaded ${bundle.label} + ${bonusMb} MB FREE starter pack!`
+        );
+      } else {
+        addFeedMessage(`📶 DATA LOADED: +${bundle.label} on ${MOBILE_CARRIERS[carrier].name}!`);
+      }
+      return { ok: true, bonusMb };
     },
-    [saveData.mobileCarrierId, saveData.mobileDataMb, bankBalanceNaira, walletNaira, updateSave, appendFinanceLog, addFeedMessage]
+    [
+      saveData.mobileCarrierId,
+      saveData.mobileDataMb,
+      saveData.firstPrepaidPromoClaimed,
+      bankBalanceNaira,
+      walletNaira,
+      updateSave,
+      appendFinanceLog,
+      addFeedMessage,
+    ]
   );
 
   const handleSubscribeHomeBroadband = useCallback(
@@ -10251,6 +10337,7 @@ export default function App() {
         monthlyCapGb: plan.monthlyCapGb,
         routerLocation: (provider === 'MOONLINK' ? 'ROOF' : 'ENTRANCE') as 'ROOF' | 'ENTRANCE',
       };
+      homeBroadbandRef.current = nextHb;
       if (useBank) {
         const nextBank = bankBalanceNaira - cost;
         updateSave({ bankBalanceNaira: nextBank, homeBroadband: nextHb });
@@ -10269,7 +10356,7 @@ export default function App() {
       soundEngine.playUpgradeChime();
       addFeedMessage(
         provider === 'MOONLINK'
-          ? `🛰️ MOONLINK DISH MOUNTED: 1 TB/mo satellite internet active on your roof for 30 days!`
+          ? `🛰️ MOONLINK DISH MOUNTED: ${plan.monthlyCapGb} GB/mo satellite internet active on your roof for 30 days!`
           : `🔌 FIBER2 OPTICAL INSTALLED: ${plan.monthlyCapGb} GB/mo fiber Wi-Fi active in your apartment!`
       );
       return { ok: true };
@@ -10278,7 +10365,7 @@ export default function App() {
   );
 
   const handleVerifyQcash = useCallback(() => {
-    const net = consumeMobileOrHomeWifiMb(2);
+    const net = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
     if (!net.ok) return;
     const qc = saveData.qcashState || createDefaultQcashState();
     const num = saveData.phoneNumber7Digit || '482-9104';
@@ -10301,7 +10388,7 @@ export default function App() {
       if (tier > qc.unlockedTier) return { ok: false, error: `Repay Tier ${qc.unlockedTier} on time to unlock Tier ${tier}.` };
       const spec = QCASH_TIERS.find((t) => t.tier === tier);
       if (!spec) return { ok: false, error: 'Invalid loan tier.' };
-      const net = consumeMobileOrHomeWifiMb(4);
+      const net = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
       if (!net.ok) return { ok: false, error: net.error };
 
       const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
@@ -10352,7 +10439,7 @@ export default function App() {
           error: `Need ₦${remainingDue.toLocaleString()} in ${useBank ? 'Bank' : 'Wallet'} to settle Qcash.`,
         };
       }
-      const net = consumeMobileOrHomeWifiMb(3);
+      const net = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
       if (!net.ok) return { ok: false, error: net.error };
 
       const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
@@ -10404,6 +10491,8 @@ export default function App() {
       if (!useBank && walletNaira < cleanAmt) {
         return { ok: false, error: `Insufficient balance for ₦${cleanAmt.toLocaleString()} transfer.` };
       }
+      const net = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
+      if (!net.ok) return { ok: false, error: net.error };
       const res = await useMultiplayerStore
         .getState()
         .sendPhoneNairaTransfer(
@@ -10432,7 +10521,16 @@ export default function App() {
       addFeedMessage(`💸 SENT ₦${cleanAmt.toLocaleString()} to ${targetName} (${targetPhone})!`);
       return { ok: true };
     },
-    [bankBalanceNaira, walletNaira, saveData.phoneNumber7Digit, saveData.playerName, updateSave, appendFinanceLog, addFeedMessage]
+    [
+      bankBalanceNaira,
+      walletNaira,
+      saveData.phoneNumber7Digit,
+      saveData.playerName,
+      consumeMobileOrHomeWifiMb,
+      updateSave,
+      appendFinanceLog,
+      addFeedMessage,
+    ]
   );
 
   if (showSplash) {
@@ -10634,12 +10732,14 @@ export default function App() {
     phoneNumber7Digit: currentPhoneNumber,
     mobileCarrierId: currentCarrierId,
     mobileDataMb: currentMobileDataMb,
+    firstPrepaidPromoClaimed: Boolean(saveData.firstPrepaidPromoClaimed),
     downloadedPhoneApps: currentDownloadedApps,
     homeBroadband: currentHomeBroadband,
     qcashState: currentQcashState,
     directPhoneChats: currentDirectChats,
     atHome: isHome2DOpen,
     initialApp: phoneInitialApp,
+    onConsumeOnlineData: consumeMobileOrHomeWifiMb,
     onDownloadPhoneApp: handleDownloadPhoneApp,
     onSwitchMobileCarrier: handleSwitchMobileCarrier,
     onBuyMobileDataBundle: handleBuyMobileDataBundle,
@@ -10681,6 +10781,7 @@ export default function App() {
     homeBroadband: currentHomeBroadband,
     mobileDataMb: currentMobileDataMb,
     mobileCarrierId: currentCarrierId,
+    onConsumeOnlineData: consumeMobileOrHomeWifiMb,
     onOpenBroadbandSettings: () => {
       setPhoneInitialApp('DATA_SETTINGS');
       setIsPhoneOpen(true);
@@ -10701,6 +10802,12 @@ export default function App() {
     homeBroadband: currentHomeBroadband,
     mobileDataMb: currentMobileDataMb,
     mobileCarrierId: currentCarrierId,
+    onConsumeOnlineData: consumeMobileOrHomeWifiMb,
+    onOpenDataTopUp: () => {
+      setIsLaptopOpen(false);
+      setPhoneInitialApp('DATA_SETTINGS');
+      setIsPhoneOpen(true);
+    },
     dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
     wireColeTotalUsdTraded: saveData.wireColeTotalUsdTraded ?? 0,
     muilox10kInviteUnlocked: Boolean(saveData.muilox10kInviteUnlocked),
@@ -12461,6 +12568,13 @@ export default function App() {
             onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
             isPhoneOpen={isPhoneOpen}
             isOverlayOpen={isAnyBuildingOverlayOpen}
+            mobileCarrierId={currentCarrierId}
+            mobileDataMb={currentMobileDataMb}
+            homeBroadband={currentHomeBroadband}
+            onOpenDataTopUp={() => {
+              setPhoneInitialApp('DATA_SETTINGS');
+              setIsPhoneOpen(true);
+            }}
             busColorHex={saveData.busColorHex}
             busStripeColorHex={saveData.busStripeColorHex}
             drivingControlMode={saveData.drivingControlMode}

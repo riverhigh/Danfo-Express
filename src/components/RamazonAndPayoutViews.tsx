@@ -29,6 +29,7 @@ import {
 } from '../game/naijaVestAndUnderground';
 import { BUS_PRESETS } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
+import { NoDataPromptBanner } from './PhoneEcosystemApps';
 
 export interface WireColePayoutTrackerCardProps {
   tickets: WireColePayoutTicket[];
@@ -120,6 +121,7 @@ export interface RamazonStoreViewProps {
   onOrderItem?: (itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
   onClaimShipment?: (shipmentId: string) => { ok: boolean; msg: string };
   onNavigateToBuyer?: (hubId: RamazonBuyerHubId) => void;
+  onOpenDataTopUp?: () => void;
   compact?: boolean;
 }
 
@@ -134,6 +136,7 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
   onOrderItem,
   onClaimShipment,
   onNavigateToBuyer,
+  onOpenDataTopUp,
   compact = false,
 }) => {
   const [qtys, setQtys] = useState<Partial<Record<RamazonItemId, number>>>({});
@@ -152,12 +155,12 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
 
   if (!hasInternet) {
     return (
-      <div className="p-4 rounded-2xl bg-rose-950/70 border border-rose-500/50 text-center space-y-2 text-rose-100">
-        <div className="text-sm font-black">📡 Ramazon Offline</div>
-        <p className="text-xs text-rose-200">
-          Active internet required (Moonlink Dish, Fiber2 Broadband, or Mobile Data MB) to browse Ramazon BTC imports.
-        </p>
-      </div>
+      <NoDataPromptBanner
+        title="No Data — Top Up Bundle"
+        description="Ramazon Global Import (2.5 MB/min) requires an active data bundle or Fiber2 / Moonlink Wi-Fi."
+        onTopUp={onOpenDataTopUp}
+        topUpLabel="Top Up Data / Connect Wi-Fi"
+      />
     );
   }
 

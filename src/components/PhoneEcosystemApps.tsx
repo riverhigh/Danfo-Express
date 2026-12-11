@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Wifi,
   Signal,
@@ -16,10 +16,13 @@ import {
   Unlock,
   Coins,
   Users,
+  Gift,
+  Zap,
 } from 'lucide-react';
 import {
   APP_MARKET_CATALOG,
   AppMarketItem,
+  DATA_BURN_RATES_MB,
   DATA_BUNDLES,
   DirectPhoneChatMessage,
   DownloadableAppId,
@@ -29,6 +32,7 @@ import {
   HOME_BROADBAND_PLANS,
   HomeBroadbandProvider,
   HomeBroadbandState,
+  isStarterPromoCarrier,
   MOBILE_CARRIER_ORDER,
   MOBILE_CARRIERS,
   MobileCarrierId,
@@ -36,6 +40,7 @@ import {
   NPC_PHONEBOOK,
   QCASH_TIERS,
   QcashState,
+  STARTER_PROMO_BONUS_MB,
 } from '../game/digitalEcosystem';
 import type { MultiplayerPlayerState, PhoneLookupAck } from '../types/multiplayer';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
@@ -50,11 +55,51 @@ import type { WireColePayoutTicket } from '../types/game';
 import { WireColePayoutTrackerCard } from './RamazonAndPayoutViews';
 
 export function formatMbCompact(mb: number): string {
-  if (mb >= 1024) {
-    return `${(mb / 1024).toFixed(mb >= 5120 ? 1 : 2)} GB`;
+  const safe = Math.max(0, mb);
+  if (safe >= 1024) {
+    return `${(safe / 1024).toFixed(safe >= 5120 ? 1 : 2)} GB`;
   }
-  return `${Math.max(0, Math.round(mb))} MB`;
+  if (safe > 0 && safe < 100) {
+    return `${safe.toFixed(1)} MB`;
+  }
+  return `${Math.round(safe)} MB`;
 }
+
+export interface NoDataPromptBannerProps {
+  title?: string;
+  description?: string;
+  onTopUp?: () => void;
+  topUpLabel?: string;
+  compact?: boolean;
+}
+
+export const NoDataPromptBanner: React.FC<NoDataPromptBannerProps> = ({
+  title = 'No Data — Top Up Bundle',
+  description = '0 MB left on your active SIM and no active Fiber2 / Moonlink Wi-Fi. Top up NTM, 8mobile, Ytel, or Clo data to continue.',
+  onTopUp,
+  topUpLabel = 'Top Up Bundle / Wi-Fi',
+  compact = false,
+}) => (
+  <div
+    className={`rounded-2xl bg-rose-950/75 border border-rose-500/60 text-center text-white ${
+      compact ? 'p-3 space-y-2' : 'p-4 space-y-2.5'
+    }`}
+  >
+    <AlertTriangle className={`${compact ? 'w-6 h-6' : 'w-8 h-8'} text-rose-400 mx-auto`} />
+    <div className="text-sm font-black text-rose-200">{title}</div>
+    <p className="text-xs text-rose-100/90 leading-snug">{description}</p>
+    {onTopUp && (
+      <button
+        type="button"
+        onClick={onTopUp}
+        className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-black cursor-pointer inline-flex items-center gap-1.5 shadow"
+      >
+        <Wifi className="w-3.5 h-3.5" />
+        <span>{topUpLabel}</span>
+      </button>
+    )}
+  </div>
+);
 
 export interface AppMarketViewProps {
   downloadedApps: DownloadableAppId[];
@@ -205,6 +250,8 @@ export interface DialerKeypadViewProps {
   ) => { ok: boolean; nairaNet: number; feeUsd: number; milestoneTriggered?: boolean; msg: string };
   wireColePayoutTickets?: WireColePayoutTicket[];
   dayNumber?: number;
+  onBurnDataMb?: (mb: number, opts?: { silentZero?: boolean }) => { ok: boolean; error?: string };
+  onGoToDataSettings?: () => void;
 }
 
 export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
@@ -226,6 +273,8 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
   onWireColeCashout,
   wireColePayoutTickets = [],
   dayNumber = 1,
+  onBurnDataMb,
+  onGoToDataSettings,
 }) => {
   const [dialInput, setDialInput] = useState('');
   const [activeTab, setActiveTab] = useState<'KEYPAD' | 'DIRECTORY' | 'CHAT'>('KEYPAD');
@@ -285,6 +334,16 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
     setLookupResult(null);
   };
 
+  const hasDataNow = homeWifiActive || mobileDataMb > 0;
+
+  useEffect(() => {
+    if (activeTab !== 'CHAT' || !hasDataNow || !onBurnDataMb) return;
+    const iv = window.setInterval(() => {
+      onBurnDataMb(DATA_BURN_RATES_MB.CHAT_AND_CALLS_PER_MIN * (3 / 60), { silentZero: true });
+    }, 3000);
+    return () => window.clearInterval(iv);
+  }, [activeTab, hasDataNow, onBurnDataMb]);
+
   const handleCallOrLookup = async () => {
     if (normalizedDigits.length !== 7) {
       setCallStatus('Enter a full 7-digit Lagos number (e.g. 771-4092).');
@@ -294,14 +353,21 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
       setCallStatus(`That is your own SIM number (${myPhoneNumber})!`);
       return;
     }
-    if (npcMatch) {
-      setCallStatus(`📞 Connected to ${npcMatch.name}: "${npcMatch.callReply}"`);
-      setChatPeerPhone(npcMatch.phoneNumber);
-      setChatPeerName(npcMatch.name);
+    if (!hasDataNow) {
+      setCallStatus('No Data — Top Up Bundle to place 7-digit calls or search directory.');
       return;
     }
-    if (!homeWifiActive && mobileDataMb <= 0) {
-      setCallStatus('No active internet data to search online 7-digit directory. Top up data or dial an NPC.');
+    if (onBurnDataMb) {
+      const burn = onBurnDataMb(DATA_BURN_RATES_MB.CHAT_AND_CALLS_PER_MIN);
+      if (!burn.ok) {
+        setCallStatus(burn.error || 'No Data — Top Up Bundle.');
+        return;
+      }
+    }
+    if (npcMatch) {
+      setCallStatus(`📞 Connected to ${npcMatch.name} (0.8 MB/min): "${npcMatch.callReply}"`);
+      setChatPeerPhone(npcMatch.phoneNumber);
+      setChatPeerName(npcMatch.name);
       return;
     }
     setLookupBusy(true);
@@ -322,6 +388,17 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
     const clean = smsText.trim();
     const targetPhone = chatPeerPhone || formattedDial;
     if (!clean || normalizePhoneDigits(targetPhone).length !== 7) return;
+    if (!hasDataNow) {
+      setCallStatus('No Data — Top Up Bundle to send messages.');
+      return;
+    }
+    if (onBurnDataMb) {
+      const burn = onBurnDataMb(DATA_BURN_RATES_MB.CHAT_AND_CALLS_PER_MIN);
+      if (!burn.ok) {
+        setCallStatus(burn.error || 'No Data — Top Up Bundle.');
+        return;
+      }
+    }
     const npc = NPC_PHONEBOOK.find((n) => normalizePhoneDigits(n.phoneNumber) === normalizePhoneDigits(targetPhone));
     const timeStr = new Date().toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' });
     onRecordDirectChat({
@@ -352,6 +429,14 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
 
   return (
     <div className="space-y-3 text-white pb-6">
+      {!hasDataNow && (
+        <NoDataPromptBanner
+          compact
+          description="0 MB left — calls & chat (0.8 MB/min) are paused until you top up."
+          onTopUp={onGoToDataSettings}
+        />
+      )}
+
       <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 flex items-center justify-between gap-2">
         <div>
           <div className="text-[10px] font-black uppercase tracking-wider text-emerald-400">Your 7-Digit Lagos SIM</div>
@@ -673,23 +758,31 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
               ))
             )}
           </div>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={smsText}
-              onChange={(e) => setSmsText(e.target.value)}
-              placeholder="Write SMS..."
-              className="flex-1 rounded-xl bg-slate-900 border border-white/15 px-3 py-2 text-xs text-white"
+          {!hasDataNow ? (
+            <NoDataPromptBanner
+              compact
+              description="No active data to send SMS or chat (0.8 MB/min)."
+              onTopUp={onGoToDataSettings}
             />
-            <button
-              onClick={() => {
-                void handleSendSms();
-              }}
-              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
-            >
-              <Send className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          ) : (
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={smsText}
+                onChange={(e) => setSmsText(e.target.value)}
+                placeholder="Write SMS (0.8 MB)..."
+                className="flex-1 rounded-xl bg-slate-900 border border-white/15 px-3 py-2 text-xs text-white"
+              />
+              <button
+                onClick={() => {
+                  void handleSendSms();
+                }}
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -708,8 +801,9 @@ export interface DataSettingsViewProps {
   walletNaira: number;
   bankBalanceNaira: number;
   onSwitchCarrier: (carrier: MobileCarrierId, useBank: boolean) => { ok: boolean; error?: string };
-  onBuyDataBundle: (bundleId: string, useBank: boolean) => { ok: boolean; error?: string };
+  onBuyDataBundle: (bundleId: string, useBank: boolean) => { ok: boolean; error?: string; bonusMb?: number };
   onSubscribeBroadband: (provider: HomeBroadbandProvider, useBank: boolean) => { ok: boolean; error?: string };
+  firstPrepaidPromoClaimed?: boolean;
 }
 
 export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
@@ -726,26 +820,49 @@ export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
   onSwitchCarrier,
   onBuyDataBundle,
   onSubscribeBroadband,
+  firstPrepaidPromoClaimed = false,
 }) => {
-  const [useBank, setUseBank] = useState(true);
+  const [useBank, setUseBank] = useState(() => bankBalanceNaira > walletNaira);
   const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const signal = getCarrierSignalAtPlace(mobileCarrierId, currentPlaceName);
   const broadbandDaysLeft = homeBroadband.provider ? Math.max(0, homeBroadband.expiresDay - dayNumber) : 0;
+  const simBarPct = Math.min(100, Math.round((mobileDataMb / 1024) * 100));
+  const eligibleForFirstPromo = !firstPrepaidPromoClaimed && isStarterPromoCarrier(mobileCarrierId);
 
   return (
     <div className="space-y-3 text-white pb-6">
-      <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2">
+      <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2.5">
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">SIM Card & Network</div>
+            <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">SIM Card &amp; Live Data Meter</div>
             <div className="text-sm font-black text-white font-mono">Line: {myPhoneNumber}</div>
           </div>
           <div className="text-right">
-            <div className="text-xs font-black text-amber-300">{MOBILE_CARRIERS[mobileCarrierId].name} {signal.speedBadge}</div>
-            <div className="text-[11px] font-bold text-slate-300">{formatMbCompact(mobileDataMb)} left</div>
+            <div className="text-xs font-black text-amber-300">
+              {MOBILE_CARRIERS[mobileCarrierId].name} {signal.speedBadge} · {signal.drainMultiplier.toFixed(2)}x
+            </div>
+            <div className={`text-[11px] font-black font-mono ${mobileDataMb > 25 ? 'text-emerald-300' : mobileDataMb > 0 ? 'text-amber-300' : 'text-rose-400'}`}>
+              {formatMbCompact(mobileDataMb)} remaining
+            </div>
           </div>
         </div>
-        <div className="flex items-center justify-between text-[10px] text-slate-400">
+
+        <div className="space-y-1">
+          <div className="h-2 rounded-full bg-slate-950 border border-white/10 overflow-hidden">
+            <div
+              className={`h-full transition-all ${
+                mobileDataMb <= 0 ? 'bg-rose-500' : mobileDataMb < 50 ? 'bg-amber-400' : 'bg-sky-400'
+              }`}
+              style={{ width: `${Math.max(mobileDataMb > 0 ? 3 : 0, simBarPct)}%` }}
+            />
+          </div>
+          <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+            <span>{MOBILE_CARRIERS[mobileCarrierId].name} Prepaid Balance</span>
+            <span>{mobileDataMb <= 0 ? '0 MB (DISCONNECTED)' : `${formatMbCompact(mobileDataMb)}`}</span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-white/10">
           <span>Pay with:</span>
           <div className="flex gap-1">
             <button
@@ -763,6 +880,20 @@ export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
           </div>
         </div>
       </div>
+
+      {!firstPrepaidPromoClaimed && (
+        <div className="rounded-2xl bg-gradient-to-r from-emerald-950/80 via-teal-950/70 to-slate-900 border border-emerald-400/50 p-3 flex items-start gap-2.5">
+          <Gift className="w-5 h-5 text-emerald-300 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <div className="text-xs font-black text-emerald-300">
+              Clo &amp; 8mobile First Top-Up Promo (+{STARTER_PROMO_BONUS_MB} MB FREE!)
+            </div>
+            <p className="text-[11px] text-slate-200 leading-snug">
+              Low on cash? Switch to <strong>Clo</strong> or <strong>8mobile</strong> (₦300 SIM) and your very first data top-up unlocks a free +{STARTER_PROMO_BONUS_MB} MB starter bonus pack before fast hustle drain kicks in!
+            </p>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div
@@ -782,6 +913,7 @@ export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
           {MOBILE_CARRIER_ORDER.map((cid) => {
             const spec = MOBILE_CARRIERS[cid];
             const active = cid === mobileCarrierId;
+            const hasPromoBadge = !firstPrepaidPromoClaimed && isStarterPromoCarrier(cid);
             return (
               <button
                 key={cid}
@@ -793,7 +925,7 @@ export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
                     tone: res.ok ? 'ok' : 'err',
                   });
                 }}
-                className={`rounded-xl p-2.5 text-left border cursor-pointer transition ${
+                className={`rounded-xl p-2.5 text-left border cursor-pointer transition relative ${
                   active ? 'bg-amber-500/20 border-amber-400' : 'bg-slate-900 border-white/10 hover:bg-slate-800'
                 }`}
               >
@@ -803,6 +935,16 @@ export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
                     {active ? 'ACTIVE' : `₦${spec.simSwitchFeeNaira.toLocaleString()}`}
                   </span>
                 </div>
+                <div className="flex items-center justify-between gap-1 mt-0.5">
+                  <span className="text-[9.5px] font-mono font-bold text-sky-300">
+                    {spec.baseDrainMultiplier.toFixed(2)}x burn
+                  </span>
+                  {hasPromoBadge && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/50 text-[8.5px] font-black text-emerald-300">
+                      +{STARTER_PROMO_BONUS_MB}MB 1ST
+                    </span>
+                  )}
+                </div>
                 <div className="text-[10px] text-slate-400 mt-0.5 leading-tight">{spec.tagline}</div>
               </button>
             );
@@ -811,8 +953,11 @@ export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
       </div>
 
       <div className="space-y-1.5">
-        <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-          Prepaid Mobile Data Top-Up ({MOBILE_CARRIERS[mobileCarrierId].name})
+        <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-400">
+          <span>Prepaid Data Bundles ({MOBILE_CARRIERS[mobileCarrierId].name})</span>
+          {eligibleForFirstPromo && (
+            <span className="text-emerald-300">🎁 +{STARTER_PROMO_BONUS_MB} MB Bonus Included!</span>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-2">
           {DATA_BUNDLES.map((b) => {
@@ -823,14 +968,23 @@ export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
                 onClick={() => {
                   const res = onBuyDataBundle(b.id, useBank);
                   setNotice({
-                    text: res.ok ? `Loaded ${b.label} onto ${MOBILE_CARRIERS[mobileCarrierId].name}!` : res.error || 'Purchase failed.',
+                    text: res.ok
+                      ? res.bonusMb
+                        ? `🎁 Loaded ${b.label} + ${res.bonusMb} MB Starter Promo onto ${MOBILE_CARRIERS[mobileCarrierId].name}!`
+                        : `Loaded ${b.label} onto ${MOBILE_CARRIERS[mobileCarrierId].name}!`
+                      : res.error || 'Purchase failed.',
                     tone: res.ok ? 'ok' : 'err',
                   });
                 }}
                 className="rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 p-2.5 text-left cursor-pointer"
               >
                 <div className="text-xs font-black text-sky-300">{b.label}</div>
-                <div className="text-[11px] font-black text-white mt-0.5">₦{price.toLocaleString()}</div>
+                <div className="flex items-center justify-between mt-0.5">
+                  <span className="text-[11px] font-black text-white">₦{price.toLocaleString()}</span>
+                  {eligibleForFirstPromo && (
+                    <span className="text-[9.5px] font-black text-emerald-300">+{STARTER_PROMO_BONUS_MB}MB</span>
+                  )}
+                </div>
               </button>
             );
           })}
@@ -839,20 +993,32 @@ export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
 
       <div className="space-y-2 pt-1">
         <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-          Home & Laptop Broadband (30-Day Monthly Plans)
+          Home &amp; Laptop Broadband (30-Day Monthly Plans)
         </div>
         {homeBroadband.provider && (
-          <div className="rounded-xl bg-emerald-950/40 border border-emerald-400/40 p-2.5 text-xs">
-            <div className="font-black text-emerald-300">
-              Active Plan: {HOME_BROADBAND_PLANS[homeBroadband.provider].name} · {broadbandDaysLeft}d left
+          <div className="rounded-xl bg-emerald-950/40 border border-emerald-400/40 p-2.5 text-xs space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-black text-emerald-300">
+                Active: {HOME_BROADBAND_PLANS[homeBroadband.provider].name} · {broadbandDaysLeft}d left
+              </span>
+              <span className="font-mono font-bold text-white">
+                {homeBroadband.remainingGb.toFixed(2)} / {homeBroadband.monthlyCapGb} GB
+              </span>
             </div>
-            <div className="text-[11px] text-slate-300">
-              {homeBroadband.remainingGb.toFixed(1)} GB / {homeBroadband.monthlyCapGb} GB ·{' '}
+            <div className="h-1.5 rounded-full bg-slate-950 overflow-hidden">
+              <div
+                className="h-full bg-emerald-400"
+                style={{
+                  width: `${Math.min(100, Math.max(2, (homeBroadband.remainingGb / Math.max(1, homeBroadband.monthlyCapGb)) * 100))}%`,
+                }}
+              />
+            </div>
+            <div className="text-[10.5px] text-slate-300">
               {atHome
                 ? homeBroadband.provider === 'MOONLINK' || homePowerOnline
-                  ? 'Connected at Home'
+                  ? 'Connected: House Laptop, Smart TV & Home Wi-Fi'
                   : 'Waiting for Home Power/Inverter'
-                : 'Available at your Apartment'}
+                : 'Available at your Apartment (House Laptop, Smart TV & Home Wi-Fi)'}
             </div>
           </div>
         )}
@@ -894,6 +1060,24 @@ export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
           );
         })}
       </div>
+
+      {/* Transparent Data Burn Rates Reference */}
+      <div className="rounded-2xl bg-slate-900/80 border border-white/10 p-3 space-y-1.5">
+        <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-300">
+          <Zap className="w-3.5 h-3.5" />
+          <span>Live Data Burn Rates (Before SIM Multiplier)</span>
+        </div>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] font-mono text-slate-300">
+          <span>inDrive Dispatch: {DATA_BURN_RATES_MB.INDRIVE_ACTIVE_PER_MIN} MB/m</span>
+          <span>NT5 Chart/Trades: {DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/m</span>
+          <span>Laptop / Ramazon: {DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN} MB/m</span>
+          <span>Bank / Ads / Qcash: {DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION} MB/act</span>
+          <span>Chat &amp; 7-Digit Calls: {DATA_BURN_RATES_MB.CHAT_AND_CALLS_PER_MIN} MB/m</span>
+          <span>Lagos Spaces: {DATA_BURN_RATES_MB.LAGOS_SPACES_LIVE_AUDIO_PER_MIN} MB/m</span>
+          <span className="text-rose-300">YTUBE Stream: {DATA_BURN_RATES_MB.YTUBE_STREAM_PER_MIN} MB/m</span>
+          <span className="text-rose-300">Hexflix Smart TV: {DATA_BURN_RATES_MB.HEXFLIX_TV_PER_MIN} MB/m</span>
+        </div>
+      </div>
     </div>
   );
 };
@@ -908,6 +1092,7 @@ export interface QcashAppViewProps {
   onVerifyNumber: () => void;
   onTakeLoan: (tier: 1 | 2 | 3 | 4 | 5 | 6) => { ok: boolean; error?: string };
   onRepayLoan: (useBank: boolean) => { ok: boolean; error?: string };
+  onGoToDataSettings?: () => void;
 }
 
 export const QcashAppView: React.FC<QcashAppViewProps> = ({
@@ -920,17 +1105,18 @@ export const QcashAppView: React.FC<QcashAppViewProps> = ({
   onVerifyNumber,
   onTakeLoan,
   onRepayLoan,
+  onGoToDataSettings,
 }) => {
   const [useBank, setUseBank] = useState(true);
   const [msg, setMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
 
   if (!hasInternet) {
     return (
-      <div className="rounded-2xl bg-slate-900 border border-rose-500/40 p-4 text-center space-y-2 text-white">
-        <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" />
-        <div className="text-sm font-black">Qcash Offline (0 MB Mobile Data)</div>
-        <p className="text-xs text-slate-300">Top up Mobile Data or connect to Home Wi-Fi to access Qcash servers.</p>
-      </div>
+      <NoDataPromptBanner
+        title="No Data — Top Up Bundle"
+        description="Qcash requires an active NTM, 8mobile, Ytel, or Clo data bundle (1.0 MB/action) or Home Wi-Fi."
+        onTopUp={onGoToDataSettings}
+      />
     );
   }
 

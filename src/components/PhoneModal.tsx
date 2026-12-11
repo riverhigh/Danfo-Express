@@ -178,6 +178,9 @@ import {
   Map as MapIcon,
   Signal,
   ShoppingBag,
+  Play,
+  Pause,
+  Film,
 } from 'lucide-react';
 import {
   DownloadableAppId,
@@ -188,6 +191,7 @@ import {
   DirectPhoneChatMessage,
   AppMarketItem,
   APP_MARKET_CATALOG,
+  DATA_BURN_RATES_MB,
   MOBILE_CARRIERS,
   getCarrierSignalAtPlace,
   isHomeBroadbandActive,
@@ -198,6 +202,7 @@ import {
   AppMarketView,
   DialerKeypadView,
   DataSettingsView,
+  NoDataPromptBanner,
   QcashAppView,
   formatMbCompact,
 } from './PhoneEcosystemApps';
@@ -379,15 +384,20 @@ interface PhoneModalProps {
   phoneNumber7Digit?: string;
   mobileCarrierId?: MobileCarrierId;
   mobileDataMb?: number;
+  firstPrepaidPromoClaimed?: boolean;
   downloadedPhoneApps?: DownloadableAppId[];
   homeBroadband?: HomeBroadbandState;
   qcashState?: QcashState;
   directPhoneChats?: DirectPhoneChatMessage[];
   atHome?: boolean;
   initialApp?: PhoneApp;
+  onConsumeOnlineData?: (
+    mbCost: number,
+    opts?: { silentZero?: boolean; allowPartialDrain?: boolean }
+  ) => { ok: boolean; usedWifi?: boolean; drainedMb?: number; error?: string };
   onDownloadPhoneApp?: (app: AppMarketItem) => { ok: boolean; error?: string };
   onSwitchMobileCarrier?: (carrier: MobileCarrierId, useBank: boolean) => { ok: boolean; error?: string };
-  onBuyMobileDataBundle?: (bundleId: string, useBank: boolean) => { ok: boolean; error?: string };
+  onBuyMobileDataBundle?: (bundleId: string, useBank: boolean) => { ok: boolean; bonusMb?: number; error?: string };
   onSubscribeHomeBroadband?: (provider: HomeBroadbandProvider, useBank: boolean) => { ok: boolean; error?: string };
   onVerifyQcash?: () => void;
   onTakeQcashLoan?: (tier: 1 | 2 | 3 | 4 | 5 | 6) => { ok: boolean; error?: string };
@@ -452,6 +462,7 @@ export type PhoneApp =
   | 'STREET_PLUG'
   | 'DARKWEB'
   | 'RAMAZON'
+  | 'YTUBE'
   | 'FLEET_HIRE'
   | 'VEHICLE_CARE';
 
@@ -477,6 +488,7 @@ type HomeAppId =
   | '9JA_STOCKS'
   | 'NAIJA_VEST'
   | 'RAMAZON'
+  | 'YTUBE'
   | 'MY_ADS'
   | 'SERVER_CONNECT'
   | 'SOLAR_FIRST'
@@ -506,6 +518,7 @@ const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   '9JA_STOCKS',
   'NAIJA_VEST',
   'RAMAZON',
+  'YTUBE',
   'MY_ADS',
   'SERVER_CONNECT',
   'SOLAR_FIRST',
@@ -671,12 +684,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   phoneNumber7Digit = '482-9104',
   mobileCarrierId = 'NTM',
   mobileDataMb = 180,
+  firstPrepaidPromoClaimed = false,
   downloadedPhoneApps = [],
   homeBroadband,
   qcashState,
   directPhoneChats = [],
   atHome = false,
   initialApp,
+  onConsumeOnlineData,
   onDownloadPhoneApp,
   onSwitchMobileCarrier,
   onBuyMobileDataBundle,
@@ -877,6 +892,63 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [scChatInput, setScChatInput] = useState<string>('');
   const [scNotice, setScNotice] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
   const [showBillboardAdmin, setShowBillboardAdmin] = useState<boolean>(false);
+  const [ytubePlaying, setYtubePlaying] = useState<boolean>(false);
+  const [ytubeChannelIdx, setYtubeChannelIdx] = useState<number>(0);
+  const [nt5PulseTick, setNt5PulseTick] = useState<number>(0);
+
+  const homeWifiActiveGlobal =
+    atHome &&
+    isHomeBroadbandActive(
+      effectiveBroadband,
+      gameState.dayNumber || 1,
+      computedPowerSummary.effectivePowerOn
+    );
+  const hasInternetGlobal = homeWifiActiveGlobal || mobileDataMb > 0;
+
+  useEffect(() => {
+    if (activeApp !== 'YTUBE' && ytubePlaying) {
+      setYtubePlaying(false);
+    }
+  }, [activeApp, ytubePlaying]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const shouldDrainYtube = activeApp === 'YTUBE' && ytubePlaying && hasInternetGlobal;
+    const shouldDrainNt5 = (activeApp === '9JA_STOCKS' || activeApp === 'NAIJA_VEST') && hasInternetGlobal;
+    const shouldDrainRamazon = activeApp === 'RAMAZON' && hasInternetGlobal;
+    if (!shouldDrainYtube && !shouldDrainNt5 && !shouldDrainRamazon) return;
+
+    const iv = window.setInterval(() => {
+      if (shouldDrainYtube) {
+        const res = onConsumeOnlineData?.(DATA_BURN_RATES_MB.YTUBE_STREAM_PER_MIN * (2 / 60), {
+          silentZero: true,
+        });
+        if (res && !res.ok) {
+          setYtubePlaying(false);
+        } else {
+          setGameState((prev) => ({
+            ...prev,
+            needs: {
+              ...prev.needs,
+              fun: Math.min(100, (prev.needs?.fun ?? 65) + 1.4),
+            },
+          }));
+        }
+      }
+      if (shouldDrainNt5) {
+        onConsumeOnlineData?.(DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN * (2 / 60), {
+          silentZero: true,
+        });
+        setNt5PulseTick((t) => t + 1);
+      }
+      if (shouldDrainRamazon) {
+        onConsumeOnlineData?.(DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN * (2 / 60), {
+          silentZero: true,
+        });
+      }
+    }, 2000);
+    return () => window.clearInterval(iv);
+  }, [isOpen, activeApp, ytubePlaying, hasInternetGlobal, onConsumeOnlineData, setGameState]);
 
   const mpConnected = useMultiplayerStore((s) => s.connected);
   const mpConnecting = useMultiplayerStore((s) => s.connecting);
@@ -900,7 +972,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const sendInteraction = useMultiplayerStore((s) => s.sendInteraction);
 
   useEffect(() => {
-    if (isOpen && activeApp === 'SERVER_CONNECT') {
+    if (isOpen && activeApp === 'SERVER_CONNECT' && hasInternetGlobal) {
       mpConnect();
       void refreshServers();
       const iv = window.setInterval(() => {
@@ -908,7 +980,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       }, 4500);
       return () => window.clearInterval(iv);
     }
-  }, [isOpen, activeApp, mpConnect, refreshServers]);
+  }, [isOpen, activeApp, hasInternetGlobal, mpConnect, refreshServers]);
 
   const tundaPosts = useDanfoStore((s) => s.tundaPosts);
   const tundaLiked = useDanfoStore((s) => s.tundaLiked);
@@ -951,6 +1023,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   // Settle Bill strictly via Bank Account (no pocket-cash fallback inside mobile Bank App)
   const handlePayBill = (type: 'RENT' | 'NEPA' | 'LEVY', cost: number) => {
     const liveClock = gameState.shiftClockDisplay || '08:00 AM';
+    if (!hasInternetGlobal) {
+      addFeedMessage('📵 No Data — Top up bundle or connect Home Wi-Fi to pay Bank bills.');
+      return;
+    }
+    if (onConsumeOnlineData) {
+      const net = onConsumeOnlineData(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
+      if (!net.ok) return;
+    }
 
     if ((type === 'RENT' || type === 'NEPA') && onPayMonthlyBill) {
       const ok = onPayMonthlyBill(type, cost);
@@ -1036,12 +1116,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       addFeedMessage('🪫 Battery <= 5%! Charge your phone or use a Power Bank to send transfers.');
       return;
     }
+    if (!hasInternetGlobal) {
+      addFeedMessage('📵 No Data — Top up mobile bundle or connect to Home Wi-Fi to send Bank transfers.');
+      return;
+    }
     const cleanAmt = Math.max(100, Math.round(transferAmount || 0));
     const currentBank = gameState.bankBalanceNaira || 0;
     const liveClock = gameState.shiftClockDisplay || '08:00 AM';
     if (currentBank < cleanAmt) {
       addFeedMessage(`⚠️ Bank balance too low! Deposit cash or earn fares before transferring ₦${cleanAmt.toLocaleString()}.`);
       return;
+    }
+    if (onConsumeOnlineData) {
+      const net = onConsumeOnlineData(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
+      if (!net.ok) return;
     }
     onDrainPhoneBattery?.(3);
     const nextBank = currentBank - cleanAmt;
@@ -1075,11 +1163,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       addFeedMessage('🪫 Battery <= 5%! Charge your phone or use a Power Bank before shopping online.');
       return;
     }
+    if (!hasInternetGlobal) {
+      addFeedMessage('📵 No Data — Top up mobile bundle or connect to Home Wi-Fi to shop online.');
+      return;
+    }
     const currentBank = gameState.bankBalanceNaira || 0;
     const liveClock = gameState.shiftClockDisplay || '08:00 AM';
     if (currentBank < item.price) {
       addFeedMessage(`⚠️ Insufficient bank funds for ${item.name} (₦${item.price.toLocaleString()})!`);
       return;
+    }
+    if (onConsumeOnlineData) {
+      const net = onConsumeOnlineData(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
+      if (!net.ok) return;
     }
     onDrainPhoneBattery?.(2);
     const nextBank = currentBank - item.price;
@@ -1215,20 +1311,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 {gameState.shiftClockDisplay || '08:00 AM'}
               </span>
               <div className="flex items-center gap-1.5 opacity-95 text-[10.5px]">
-                <span className="font-mono text-[10px] font-bold text-amber-300">
-                  {MOBILE_CARRIERS[mobileCarrierId].name}
-                </span>
-                {homeWifiLive ? (
-                  <span className="inline-flex items-center gap-0.5 text-emerald-300 font-mono text-[10px] font-bold">
-                    <Wifi className="w-3.5 h-3.5" />
-                    {effectiveBroadband.provider === 'MOONLINK' ? 'Moon' : 'F2'}
+                <button
+                  type="button"
+                  onClick={() => setActiveApp('DATA_SETTINGS')}
+                  title="Tap to check SIM MB & top up Data / Home Wi-Fi"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 transition cursor-pointer"
+                >
+                  <span className="font-mono text-[10px] font-bold text-amber-300">
+                    {MOBILE_CARRIERS[mobileCarrierId].name}
                   </span>
-                ) : (
-                  <span className={`inline-flex items-center gap-0.5 font-mono text-[10px] font-bold ${mobileDataMb > 0 ? 'text-sky-300' : 'text-rose-400'}`}>
-                    <Signal className="w-3 h-3" />
-                    {mobileDataMb > 0 ? `${sig.speedBadge}·${formatMbCompact(mobileDataMb)}` : '0MB'}
-                  </span>
-                )}
+                  {homeWifiLive ? (
+                    <span className="inline-flex items-center gap-0.5 text-emerald-300 font-mono text-[10px] font-bold">
+                      <Wifi className="w-3 h-3" />
+                      {effectiveBroadband.provider === 'MOONLINK' ? 'Moon' : 'F2'}·{effectiveBroadband.remainingGb.toFixed(1)}G
+                    </span>
+                  ) : (
+                    <span
+                      className={`inline-flex items-center gap-0.5 font-mono text-[10px] font-bold ${
+                        mobileDataMb > 0 ? 'text-sky-300' : 'text-rose-400 animate-pulse'
+                      }`}
+                    >
+                      <Signal className="w-3 h-3" />
+                      {mobileDataMb > 0 ? `${sig.speedBadge}·${formatMbCompact(mobileDataMb)}` : '0MB'}
+                    </span>
+                  )}
+                </button>
                 <div className="flex items-center gap-0.5 tabular-nums">
                   <span
                     className={`text-[10px] font-mono font-bold ${
@@ -1474,6 +1581,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   case 'RAMAZON':
                     soundEngine.playCoin();
                     setActiveApp('RAMAZON');
+                    break;
+                  case 'YTUBE':
+                    soundEngine.playCoin();
+                    setActiveApp('YTUBE');
                     break;
                   case 'DARKWEB':
                     soundEngine.playCoin();
@@ -1763,6 +1874,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   }
                   break;
                 }
+                case 'YTUBE':
+                  label = 'YTUBE';
+                  labelClass = 'text-rose-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-600 via-red-600 to-rose-900 border border-rose-300/60 flex items-center justify-center shadow-lg shadow-rose-950/60">
+                      <Play className="w-7 h-7 text-white fill-white" />
+                    </div>
+                  );
+                  break;
                 case 'DARKWEB': {
                   label = darkwebDownloaded ? 'EkoDarkNet' : 'Get Darkweb';
                   labelClass = 'text-fuchsia-200 font-semibold';
@@ -2289,6 +2409,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                 {!mpActiveServerId ? (
                   <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                    {!hasInternetGlobal && (
+                      <NoDataPromptBanner
+                        title="No Data — Lagos Spaces Offline (3.5 MB/min)"
+                        onTopUp={() => setActiveApp('DATA_SETTINGS')}
+                      />
+                    )}
                     {(mpLastJoinError || mpConnectionError || mpServersError) && (
                       <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono flex items-center justify-between gap-2">
                         <span className="min-w-0 break-words">
@@ -2424,8 +2550,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   {srv.topDriverName ? `Leader: ${srv.topDriverName}` : `Code: ${srv.code}`}
                                 </span>
                                 <button
-                                  disabled={isFull}
+                                  disabled={isFull || !hasInternetGlobal}
                                   onClick={async () => {
+                                    if (!hasInternetGlobal) {
+                                      setScNotice({
+                                        text: 'No Data — Top Up Bundle or connect Home Wi-Fi to join Lagos Spaces.',
+                                        kind: 'err',
+                                      });
+                                      return;
+                                    }
                                     setScNotice(null);
                                     const ack = await joinServer({
                                       serverId: srv.id,
@@ -2452,7 +2585,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   }}
                                   className="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black font-mono text-[11px] cursor-pointer shrink-0 whitespace-nowrap"
                                 >
-                                  {isFull ? 'FULL' : 'JOIN SERVER'}
+                                  {!hasInternetGlobal ? 'NO DATA' : isFull ? 'FULL' : 'JOIN SERVER'}
                                 </button>
                               </div>
                             </div>
@@ -2764,8 +2897,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           <form
                             onSubmit={(e) => {
                               e.preventDefault();
+                              if (!hasInternetGlobal) return;
                               const clean = scChatInput.trim();
                               if (!clean) return;
+                              const net = onConsumeOnlineData?.(DATA_BURN_RATES_MB.CHAT_AND_CALLS_PER_MIN);
+                              if (net && !net.ok) return;
                               sendMpChat(clean);
                               setScChatInput('');
                             }}
@@ -2774,14 +2910,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <input
                               type="text"
                               value={scChatInput}
+                              disabled={!hasInternetGlobal}
                               onChange={(e) => setScChatInput(e.target.value)}
-                              placeholder="Message drivers in server..."
+                              placeholder={hasInternetGlobal ? 'Message drivers in server...' : 'No Data — Top up to chat...'}
                               maxLength={140}
                               className="flex-1 min-w-0 bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-400"
                             />
                             <button
                               type="submit"
-                              className="px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black cursor-pointer shrink-0"
+                              disabled={!hasInternetGlobal}
+                              className="px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black cursor-pointer shrink-0"
                             >
                               <Send className="w-4 h-4" />
                             </button>
@@ -3057,7 +3195,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <h2 className="font-bold text-sm text-purple-400 font-mono">Eko Trust Mobile Bank</h2>
               </div>
 
-              <div className="flex-1 p-4 overflow-y-auto space-y-3.5">
+                <div className="flex-1 p-4 overflow-y-auto space-y-3.5">
+                {!hasInternetGlobal && (
+                  <NoDataPromptBanner
+                    title="No Data — Eko Trust Bank Offline (1.0 MB/action)"
+                    onTopUp={() => setActiveApp('DATA_SETTINGS')}
+                  />
+                )}
                 {/* Digital Bank Account Balance Card (No Cash Deposit/Withdraw on Phone) */}
                 <div className="p-4 bg-gradient-to-br from-indigo-900 via-purple-900 to-stone-900 rounded-2xl border border-purple-500/30 text-white shadow-xl space-y-2.5">
                   <div>
@@ -3168,12 +3312,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                     <button
                       onClick={handleRecipientTransfer}
-                      disabled={isBatteryLow || (gameState.bankBalanceNaira || 0) < transferAmount || transferAmount < 100}
+                      disabled={!hasInternetGlobal || isBatteryLow || (gameState.bankBalanceNaira || 0) < transferAmount || transferAmount < 100}
                       className="w-full py-2.5 bg-purple-600 hover:bg-purple-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-xs rounded-xl font-mono cursor-pointer"
                     >
-                      {isBatteryLow
-                        ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
-                        : `SEND ₦${(transferAmount || 0).toLocaleString()} FROM BANK`}
+                      {!hasInternetGlobal
+                        ? '📵 NO DATA — TOP UP TO SEND TRANSFER'
+                        : isBatteryLow
+                          ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
+                          : `SEND ₦${(transferAmount || 0).toLocaleString()} FROM BANK`}
                     </button>
                   </div>
                 )}
@@ -3181,7 +3327,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 {bankTab === 'SHOP' && (
                   <div className="space-y-2">
                     <div className="text-[10px] font-mono text-stone-400 uppercase tracking-wider">
-                      Online Store (Debits Bank Balance Directly)
+                      Online Store (Debits Bank Balance Directly · 1.0 MB/order)
                     </div>
                     {[
                       { id: 'online-fuel', name: 'Fuel Voucher (+25% Tank)', price: 1800, icon: '⛽', desc: 'Delivered to your Danfo immediately', kind: 'FUEL' as const },
@@ -3202,7 +3348,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </div>
                         <button
                           onClick={() => handleBankOnlinePurchase(item)}
-                          disabled={(gameState.bankBalanceNaira || 0) < item.price}
+                          disabled={!hasInternetGlobal || (gameState.bankBalanceNaira || 0) < item.price}
                           className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] rounded-lg font-mono shrink-0 cursor-pointer"
                         >
                           ₦{item.price.toLocaleString()}
@@ -4143,10 +4289,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
 
                 <div className="flex-1 p-3 overflow-y-auto space-y-3">
+                  {!hasInternetGlobal && outDriveTab !== 'HIRE_BUS' && (
+                    <NoDataPromptBanner
+                      title="No Data — Out Drive Dispatch Offline (1.5 MB/min)"
+                      onTopUp={() => setActiveApp('DATA_SETTINGS')}
+                    />
+                  )}
                   {outDriveTab === 'RIDE' && (
                     <>
                       <div className="p-3 bg-emerald-950/30 border border-emerald-500/40 rounded-xl space-y-1">
-                        <div className="text-xs font-black text-emerald-300">Book an Out Drive Car Anywhere in Lagos</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-xs font-black text-emerald-300">Book an Out Drive Car Anywhere in Lagos</div>
+                          <span className="text-[9px] font-mono text-sky-300 shrink-0">1.5 MB/min</span>
+                        </div>
                         <p className="text-[11px] text-stone-300 leading-snug">
                           Leave traffic behind — hail an Out Drive driver from your live position at <strong className="text-white">{liveOriginLabel}</strong> ({Math.round(liveZ)}m{storeOnFoot ? ' · On Foot' : ''}) straight to any stop or pinned GPS location.
                         </p>
@@ -4211,6 +4366,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           )}
                           <button
                             onClick={() => {
+                              if (!hasInternetGlobal) {
+                                addFeedMessage('📵 No Data — Top up data or connect Home Wi-Fi to hail OutDrive.');
+                                return;
+                              }
                               if (isDrugMissionActive) {
                                 addFeedMessage('🚫 You must drive yourself during an active contraband/courier mission!');
                                 return;
@@ -4236,18 +4395,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 onClose();
                               }
                             }}
-                            disabled={isDrugMissionActive || isBatteryLow || totalSpendable < rideFare}
+                            disabled={!hasInternetGlobal || isDrugMissionActive || isBatteryLow || totalSpendable < rideFare}
                             className={`w-full py-2.5 rounded-xl font-black text-xs font-['Bungee'] cursor-pointer ${
-                              !isDrugMissionActive && !isBatteryLow && totalSpendable >= rideFare
+                              hasInternetGlobal && !isDrugMissionActive && !isBatteryLow && totalSpendable >= rideFare
                                 ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
                                 : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                             }`}
                           >
-                            {isDrugMissionActive
-                              ? '🚫 DRIVE YOURSELF (MISSION ACTIVE)'
-                              : isBatteryLow
-                                ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
-                                : `🚕 CONFIRM OUT DRIVE (₦${rideFare.toLocaleString()})`}
+                            {!hasInternetGlobal
+                              ? '📵 NO DATA — TOP UP BUNDLE'
+                              : isDrugMissionActive
+                                ? '🚫 DRIVE YOURSELF (MISSION ACTIVE)'
+                                : isBatteryLow
+                                  ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
+                                  : `🚕 CONFIRM OUT DRIVE (₦${rideFare.toLocaleString()})`}
                           </button>
                         </div>
                       )}
@@ -4443,8 +4604,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 </div>
                                 <button
                                   type="button"
-                                  disabled={isBatteryLow || !canGoOnline || !onStartOutDriveJob || (!dispatchStop && !isGpsDispatch)}
+                                  disabled={!hasInternetGlobal || isBatteryLow || !canGoOnline || !onStartOutDriveJob || (!dispatchStop && !isGpsDispatch)}
                                   onClick={() => {
+                                    if (!hasInternetGlobal) {
+                                      addFeedMessage('📵 No Data — Top up data to go online & accept OutDrive trips.');
+                                      return;
+                                    }
                                     if (isBatteryLow) {
                                       addFeedMessage('🪫 Phone battery <= 5%! Charge your phone or use Power Bank to accept OutDrive rides.');
                                       return;
@@ -4467,18 +4632,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     }
                                   }}
                                   className={`w-full py-2.5 rounded-xl font-black text-xs font-['Bungee'] cursor-pointer ${
-                                    !isBatteryLow && canGoOnline
+                                    hasInternetGlobal && !isBatteryLow && canGoOnline
                                       ? elig.tier === 'OUTDRIVE_X'
                                         ? 'bg-gradient-to-r from-purple-400 to-fuchsia-400 text-stone-950'
                                         : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
                                       : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                                   }`}
                                 >
-                                  {isBatteryLow
-                                    ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
-                                    : !acActive
-                                    ? 'TURN AC ON ABOVE TO ACCEPT TRIP'
-                                    : `ACCEPT ${elig.tier === 'OUTDRIVE_X' ? 'OUTDRIVE X' : 'OUTDRIVE'} TRIP · ₦${tripFare.toLocaleString()}`}
+                                  {!hasInternetGlobal
+                                    ? '📵 NO DATA — TOP UP TO DISPATCH'
+                                    : isBatteryLow
+                                      ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
+                                      : !acActive
+                                      ? 'TURN AC ON ABOVE TO ACCEPT TRIP'
+                                      : `ACCEPT ${elig.tier === 'OUTDRIVE_X' ? 'OUTDRIVE X' : 'OUTDRIVE'} TRIP · ₦${tripFare.toLocaleString()}`}
                                 </button>
                               </>
                             )}
@@ -7483,6 +7650,29 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <span className="font-black text-amber-300">NGX WIRE: </span>
                     {nv.lastMarketHeadlineDriver || 'TundeHeadbutt market headlines shift NGX stock prices daily.'}
                   </div>
+                  <div className="px-2.5 py-1.5 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
+                    <div className="flex items-center justify-between text-[9px] font-mono">
+                      <span className="text-emerald-300 font-bold">
+                        {hasInternetGlobal ? '● NT5 LIVE CHART FEED' : '○ NT5 CHART PAUSED'}
+                      </span>
+                      <span className="text-stone-400">2.0 MB/min + 1.0 MB/trade</span>
+                    </div>
+                    <div className="flex items-end gap-1 h-6">
+                      {[38, 52, 46, 65, 58, 72, 61, 79, 68, 84].map((baseH, idx) => {
+                        const wave = hasInternetGlobal ? ((nt5PulseTick + idx) % 4) * 5 - 6 : 0;
+                        const hPct = Math.max(18, Math.min(100, baseH + wave));
+                        return (
+                          <div
+                            key={idx}
+                            className={`flex-1 rounded-t transition-all duration-500 ${
+                              hasInternetGlobal ? 'bg-emerald-400/75' : 'bg-stone-700'
+                            }`}
+                            style={{ height: `${hPct}%` }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
                   {efccFrozenNaira > 0 && (
                     <div className="px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-500/50 text-[10px] font-mono text-rose-200">
                       LFCC Lien Active: ₦{efccFrozenNaira.toLocaleString()} frozen under audit review.
@@ -7491,6 +7681,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                  {!hasInternetGlobal && (
+                    <NoDataPromptBanner
+                      title="No Data — 9ja Stocks / NT5 Chart Offline (2.0 MB/min)"
+                      onTopUp={() => setActiveApp('DATA_SETTINGS')}
+                    />
+                  )}
                   {NAIJAVEST_STOCKS.map((stock) => {
                     const price = prices[stock.id] || stock.basePriceNaira;
                     const prev = prevPrices[stock.id] || price;
@@ -7535,7 +7731,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <button
                               key={amt}
                               type="button"
-                              disabled={!onTradeNaijaVestAsset || bankCash < amt}
+                              disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || bankCash < amt}
                               onClick={() => {
                                 if (onTradeNaijaVestAsset?.(stock.id, 'BUY', amt)) {
                                   soundEngine.playCoin();
@@ -7548,7 +7744,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           ))}
                           <button
                             type="button"
-                            disabled={!onTradeNaijaVestAsset || sharesHeld <= 0}
+                            disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || sharesHeld <= 0}
                             onClick={() => {
                               if (onTradeNaijaVestAsset?.(stock.id, 'SELL', 0.5)) {
                                 soundEngine.playCoin();
@@ -7560,7 +7756,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           </button>
                           <button
                             type="button"
-                            disabled={!onTradeNaijaVestAsset || sharesHeld <= 0}
+                            disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || sharesHeld <= 0}
                             onClick={() => {
                               if (onTradeNaijaVestAsset?.(stock.id, 'SELL', 1)) {
                                 soundEngine.playCoin();
@@ -7650,6 +7846,29 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <span className="font-black text-amber-300">CRYPTO WIRE: </span>
                     {nv.lastMarketHeadlineDriver || 'BTC cannot be bought with Naira — earn BTC from Laptop hacks, then swap or invest to clean it.'}
                   </div>
+                  <div className="px-2.5 py-1.5 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
+                    <div className="flex items-center justify-between text-[9px] font-mono">
+                      <span className="text-amber-300 font-bold">
+                        {hasInternetGlobal ? '● NT5 LIVE CRYPTO CHART' : '○ NT5 CHART PAUSED'}
+                      </span>
+                      <span className="text-stone-400">2.0 MB/min + 1.0 MB/trade</span>
+                    </div>
+                    <div className="flex items-end gap-1 h-6">
+                      {[44, 60, 52, 74, 66, 82, 59, 77, 86, 71].map((baseH, idx) => {
+                        const wave = hasInternetGlobal ? ((nt5PulseTick + idx) % 4) * 5 - 6 : 0;
+                        const hPct = Math.max(18, Math.min(100, baseH + wave));
+                        return (
+                          <div
+                            key={idx}
+                            className={`flex-1 rounded-t transition-all duration-500 ${
+                              hasInternetGlobal ? 'bg-amber-400/80' : 'bg-stone-700'
+                            }`}
+                            style={{ height: `${hPct}%` }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
                   {efccFrozenNaira > 0 && (
                     <div className="px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-500/50 text-[10px] font-mono text-rose-200">
                       LFCC Lien Active: ₦{efccFrozenNaira.toLocaleString()} flagged/frozen in audit review.
@@ -7681,6 +7900,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                 {/* Body */}
                 <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                  {!hasInternetGlobal && (
+                    <NoDataPromptBanner
+                      title="No Data — 9jaVest / NT5 Desk Offline (2.0 MB/min)"
+                      onTopUp={() => setActiveApp('DATA_SETTINGS')}
+                    />
+                  )}
                   {naijaVestTab === 'CRYPTO' && (
                     <>
                       {NAIJAVEST_CRYPTO.map((coin) => {
@@ -7758,7 +7983,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   <button
                                     key={amt}
                                     type="button"
-                                    disabled={!onTradeNaijaVestAsset || bankCash < amt}
+                                    disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || bankCash < amt}
                                     onClick={() => {
                                       if (onTradeNaijaVestAsset?.(coin.id, 'BUY', amt)) {
                                         soundEngine.playCoin();
@@ -7771,7 +7996,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 ))}
                                 <button
                                   type="button"
-                                  disabled={!onTradeNaijaVestAsset || held <= 0}
+                                  disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || held <= 0}
                                   onClick={() => {
                                     if (onTradeNaijaVestAsset?.(coin.id, 'SELL', 0.5)) {
                                       soundEngine.playCoin();
@@ -7783,7 +8008,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={!onTradeNaijaVestAsset || held <= 0}
+                                  disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || held <= 0}
                                   onClick={() => {
                                     if (onTradeNaijaVestAsset?.(coin.id, 'SELL', 1)) {
                                       soundEngine.playCoin();
@@ -8003,7 +8228,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             activeApp === 'DIALER' ||
             activeApp === 'DATA_SETTINGS' ||
             activeApp === 'QCASH' ||
-            activeApp === 'RAMAZON') && (() => {
+            activeApp === 'RAMAZON' ||
+            activeApp === 'YTUBE') && (() => {
             const homeWifiActive =
               atHome &&
               isHomeBroadbandActive(
@@ -8018,6 +8244,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               DATA_SETTINGS: 'SIM, Data & Broadband',
               QCASH: 'Qcash Loans',
               RAMAZON: 'Ramazon Global (BTC)',
+              YTUBE: 'YTUBE Stream',
             };
             const openFromMarket = (id: DownloadableAppId) => {
               if (id === 'qcash') setActiveApp('QCASH');
@@ -8027,7 +8254,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               else if (id === 'ads_app') setShowBillboardAdmin(true);
               else if (id === 'spaces') setActiveApp('SERVER_CONNECT');
               else if (id === 'solar_hub') setActiveApp('SOLAR_FIRST');
+              else if (id === 'ytube') setActiveApp('YTUBE');
             };
+            const ytubeChannels = [
+              { title: 'Burna & Wizkid — Eko Live Set (HD)', tag: 'Music · 6.0 MB/min', desc: 'Afrobeats festival highlights from Tafawa Balewa Square.' },
+              { title: 'Lagos Traffic Insider: 3MB & Lekki Toll', tag: 'News · 6.0 MB/min', desc: 'Live Danfo corridor advisories, LASTMA alerts & fuel queues.' },
+              { title: 'Danfo Turbo Build & Night Drift Highlights', tag: 'Cars · 6.0 MB/min', desc: 'Street tuners at Lekki Phase 1 testing twin-scroll setups.' },
+            ];
+            const activeChannel = ytubeChannels[ytubeChannelIdx % ytubeChannels.length];
             return (
               <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
                 <div className="h-12 border-b border-stone-800 px-3.5 flex items-center gap-2.5 shrink-0 bg-stone-900">
@@ -8039,11 +8273,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </button>
                   <div className="min-w-0 flex-1">
                     <h2 className="text-xs font-black text-white truncate">{titleMap[activeApp]}</h2>
-                    <div className="text-[10px] text-stone-400 font-mono truncate">
+                    <button
+                      type="button"
+                      onClick={() => setActiveApp('DATA_SETTINGS')}
+                      className="text-[10px] text-stone-400 hover:text-amber-300 font-mono truncate cursor-pointer text-left"
+                    >
                       {homeWifiActive
                         ? `${effectiveBroadband.provider === 'MOONLINK' ? 'Moonlink' : 'Fiber2'} Wi-Fi`
                         : `${MOBILE_CARRIERS[mobileCarrierId].name} · ${formatMbCompact(mobileDataMb)}`}
-                    </div>
+                    </button>
                   </div>
                 </div>
                 <div className="flex-1 overflow-y-auto p-3.5">
@@ -8074,6 +8312,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       roomPlayers={mpRoomSnapshot?.players || []}
                       directChats={directPhoneChats}
                       onRecordDirectChat={(msg) => onRecordDirectChat?.(msg)}
+                      onBurnDataMb={(mbCost) =>
+                        onConsumeOnlineData
+                          ? onConsumeOnlineData(mbCost)
+                          : { ok: false, error: 'Data service unavailable.' }
+                      }
+                      onGoToDataSettings={() => setActiveApp('DATA_SETTINGS')}
                       onSendNairaToOnlinePlayer={async (targetPhone, targetName, amountNaira) =>
                         onSendNairaToOnlinePlayer
                           ? onSendNairaToOnlinePlayer(targetPhone, targetName, amountNaira)
@@ -8100,6 +8344,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       myPhoneNumber={phoneNumber7Digit}
                       mobileCarrierId={mobileCarrierId}
                       mobileDataMb={mobileDataMb}
+                      firstPrepaidPromoClaimed={firstPrepaidPromoClaimed}
                       currentPlaceName={currentPlaceName}
                       homeBroadband={effectiveBroadband}
                       dayNumber={gameState.dayNumber || 1}
@@ -8143,6 +8388,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           ? onRepayQcashLoan(useBank)
                           : { ok: false, error: 'Repayment unavailable.' }
                       }
+                      onGoToDataSettings={() => setActiveApp('DATA_SETTINGS')}
                     />
                   )}
                   {activeApp === 'RAMAZON' && (
@@ -8161,8 +8407,90 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         onNavigateToRamazonBuyer?.(hubId);
                         onClose();
                       }}
+                      onOpenDataTopUp={() => setActiveApp('DATA_SETTINGS')}
                       compact
                     />
+                  )}
+                  {activeApp === 'YTUBE' && (
+                    <div className="space-y-3">
+                      {!hasInternet && (
+                        <NoDataPromptBanner
+                          title="No Data — YTUBE Stream Offline (6.0 MB/min)"
+                          onTopUp={() => setActiveApp('DATA_SETTINGS')}
+                        />
+                      )}
+                      <div className="rounded-2xl overflow-hidden border border-stone-800 bg-black shadow-lg">
+                        <div className="aspect-video bg-gradient-to-br from-rose-950 via-stone-950 to-amber-950 relative flex flex-col items-center justify-center p-4 text-center">
+                          <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
+                            <Film className="w-3 h-3" />
+                            <span>{ytubePlaying && hasInternet ? 'STREAMING LIVE' : 'PAUSED'}</span>
+                          </div>
+                          <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-black/70 border border-stone-700 text-[9px] font-mono text-amber-300">
+                            {DATA_BURN_RATES_MB.YTUBE_STREAM_PER_MIN} MB/min
+                          </div>
+                          <div className="text-sm font-black text-white max-w-[240px] leading-snug">
+                            {activeChannel.title}
+                          </div>
+                          <div className="text-[10px] text-stone-300 mt-1 max-w-[230px]">
+                            {activeChannel.desc}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!hasInternet}
+                            onClick={() => setYtubePlaying((prev) => !prev)}
+                            className={`mt-3 px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
+                              !hasInternet
+                                ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                : ytubePlaying
+                                  ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                                  : 'bg-rose-600 hover:bg-rose-500 text-white'
+                            }`}
+                          >
+                            {ytubePlaying && hasInternet ? (
+                              <>
+                                <Pause className="w-3.5 h-3.5" />
+                                <span>Pause Video</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play className="w-3.5 h-3.5" />
+                                <span>Watch Stream (+Fun)</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <div className="p-2.5 bg-stone-900 border-t border-stone-800 flex items-center justify-between text-[10px] text-stone-400">
+                          <span>{activeChannel.tag}</span>
+                          <span className="text-emerald-400 font-bold">
+                            {ytubePlaying && hasInternet ? 'Draining bundle + boosting Fun' : 'Idle (0 MB/min)'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-stone-400">
+                          Up Next on YTUBE
+                        </div>
+                        {ytubeChannels.map((ch, idx) => (
+                          <button
+                            key={ch.title}
+                            type="button"
+                            onClick={() => {
+                              setYtubeChannelIdx(idx);
+                              if (hasInternet) setYtubePlaying(true);
+                            }}
+                            className={`w-full text-left p-2.5 rounded-xl border transition cursor-pointer ${
+                              idx === ytubeChannelIdx % ytubeChannels.length
+                                ? 'bg-rose-950/50 border-rose-500/60 text-white'
+                                : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-700'
+                            }`}
+                          >
+                            <div className="text-xs font-bold">{ch.title}</div>
+                            <div className="text-[10px] text-stone-400 mt-0.5">{ch.tag}</div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>
@@ -8187,6 +8515,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         onClose={() => setShowBillboardAdmin(false)}
         currentDayNumber={gameState.dayNumber || 1}
         onSavedNotice={(msg) => addFeedMessage(`📺 ${msg}`)}
+        hasInternet={hasInternetGlobal}
+        onConsumeOnlineData={onConsumeOnlineData}
+        onOpenDataTopUp={() => {
+          setShowBillboardAdmin(false);
+          setActiveApp('DATA_SETTINGS');
+        }}
       />
     </div>
   );

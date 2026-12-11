@@ -12,6 +12,7 @@ import {
   ChevronDown,
   Clock,
   DoorOpen,
+  Film,
   Fuel,
   Home as HomeIcon,
   Laptop,
@@ -19,11 +20,14 @@ import {
   Lightbulb,
   LogOut,
   MapPin,
+  Pause,
+  Play,
   Plus,
   Power,
   RotateCcw,
   Shirt,
   ShoppingBag,
+  Signal,
   Smartphone,
   Snowflake,
   Sparkles,
@@ -31,6 +35,7 @@ import {
   Tv,
   User,
   Utensils,
+  Wifi,
   Wind,
   Wrench,
   Zap,
@@ -77,12 +82,13 @@ import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
 import { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem } from '../game/furnitureCatalog';
 import {
+  DATA_BURN_RATES_MB,
   HomeBroadbandState,
   isHomeBroadbandActive,
   MOBILE_CARRIERS,
   MobileCarrierId,
 } from '../game/digitalEcosystem';
-import { formatMbCompact } from './PhoneEcosystemApps';
+import { formatMbCompact, NoDataPromptBanner } from './PhoneEcosystemApps';
 
 export { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem };
 
@@ -153,6 +159,7 @@ interface PlayerHome2DProps {
   streetHeat?: number;
   onReduceStreetHeat?: (amount: number, reason?: string) => void;
   onOpenBroadbandSettings?: () => void;
+  onConsumeOnlineData?: (mbCost: number, opts?: { silentZero?: boolean }) => { ok: boolean; error?: string };
   homeStorageBoxes?: HomeStorageBox[];
   vehicleHiddenStorage?: Record<string, Partial<Record<DrugItemId, number>>>;
   vehicleStorageItems?: Record<string, StoredItemRecord[]>;
@@ -419,6 +426,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   streetHeat = 0,
   onReduceStreetHeat,
   onOpenBroadbandSettings,
+  onConsumeOnlineData,
   homeStorageBoxes = [],
   vehicleHiddenStorage = {},
   vehicleStorageItems = {},
@@ -462,6 +470,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [unlockedTierIndex, setUnlockedTierIndex] = useState<number>(homeTierIndex);
   const [furnitureIds, setFurnitureIds] = useState<string[]>(ownedFurniture);
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
+  const [hexflixStreaming, setHexflixStreaming] = useState<boolean>(false);
+  const [hexflixShowIdx, setHexflixShowIdx] = useState<number>(0);
+  const funRef = useRef<number>(fun);
+  funRef.current = fun;
   const avatarContainerRef = useRef<THREE.Group | null>(null);
   const humanMeshRef = useRef<THREE.Group | null>(null);
   const equippedOutfitIdRef = useRef<string>(equippedOutfitId);
@@ -597,6 +609,42 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   useEffect(() => {
     setFurnitureIds(ownedFurniture);
   }, [ownedFurniture]);
+
+  useEffect(() => {
+    if (!hexflixStreaming) return;
+    const tvInstalled = unlockedTierIndex >= 2 || furnitureIds.includes('led_tv_32');
+    if (!tvInstalled || !isPowerOnline || !tvOn) {
+      setHexflixStreaming(false);
+      return;
+    }
+    const wifiLive = isHomeBroadbandActive(homeBroadband, gameState.dayNumber || 1, isPowerOnline);
+    if (!wifiLive && mobileDataMb <= 0) {
+      setHexflixStreaming(false);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const perTickMb = DATA_BURN_RATES_MB.HEXFLIX_TV_PER_MIN * (2 / 60);
+      const res = onConsumeOnlineData?.(perTickMb, { silentZero: true });
+      if (res && !res.ok) {
+        setHexflixStreaming(false);
+        setStatusToast('📡 Hexflix paused — 0 MB left! Top up SIM data or activate Home Wi-Fi.');
+        return;
+      }
+      onUpdateNeeds?.({ fun: Math.min(100, funRef.current + 1.8) });
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [
+    hexflixStreaming,
+    unlockedTierIndex,
+    furnitureIds,
+    isPowerOnline,
+    tvOn,
+    homeBroadband,
+    gameState.dayNumber,
+    mobileDataMb,
+    onConsumeOnlineData,
+    onUpdateNeeds,
+  ]);
 
   const playerTargetRef = useRef<{ x: number; z: number }>({ x: -7.1, z: 6.0 });
   const playerPosRef = useRef<{ x: number; z: number; yaw: number }>({ x: -7.1, z: 6.0, yaw: 0 });
@@ -3433,23 +3481,66 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               />
             </button>
 
-            {/* Right: Cash Pill (₦49,157 with + button) */}
-            <div className="pointer-events-auto min-h-[38px] sm:min-h-[40px] pl-2.5 sm:pl-3 pr-1 py-1 rounded-full bg-[#1B244C]/92 border border-white/15 shadow-lg flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <span className="text-[11px] sm:text-xs font-mono font-bold text-emerald-300 tabular-nums whitespace-nowrap">
-                ₦{walletNaira.toLocaleString()}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowTopStatsDropdown((v) => !v);
-                  setDrawerTab('NONE');
-                }}
-                className="w-7 h-7 rounded-full bg-emerald-400 hover:bg-emerald-300 text-stone-950 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
-                title="View Wallet, Bank & Energy Stats"
-                aria-label="View Wallet, Bank & Energy Stats"
-              >
-                <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.75]" />
-              </button>
+            {/* Right: Data Meter + Cash Pill */}
+            <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {(() => {
+                const homeWifiLive = isHomeBroadbandActive(
+                  homeBroadband,
+                  gameState.dayNumber || 1,
+                  isPowerOnline
+                );
+                const netOut = !homeWifiLive && mobileDataMb <= 0;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => (onOpenBroadbandSettings ? onOpenBroadbandSettings() : onOpenPhone())}
+                    title={
+                      homeWifiLive
+                        ? `${homeBroadband?.provider === 'MOONLINK' ? 'Moonlink' : 'Fiber2'} Home Wi-Fi (${homeBroadband?.remainingGb.toFixed(1)} GB left)`
+                        : `${MOBILE_CARRIERS[mobileCarrierId].name} Mobile Data (${formatMbCompact(mobileDataMb)}) — Tap to Top Up`
+                    }
+                    className={`min-h-[38px] sm:min-h-[40px] px-2.5 rounded-full border shadow-lg flex items-center gap-1 text-[10px] sm:text-xs font-mono font-bold tabular-nums whitespace-nowrap cursor-pointer transition ${
+                      homeWifiLive
+                        ? 'bg-emerald-950/90 border-emerald-400/50 text-emerald-200 hover:bg-emerald-900'
+                        : netOut
+                          ? 'bg-rose-950/92 border-rose-400 text-rose-200 animate-pulse'
+                          : 'bg-[#1B244C]/92 border-white/15 text-sky-200 hover:bg-[#232F63]'
+                    }`}
+                  >
+                    {homeWifiLive ? (
+                      <Wifi className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    ) : (
+                      <Signal className={`w-3.5 h-3.5 shrink-0 ${netOut ? 'text-rose-400' : 'text-amber-300'}`} />
+                    )}
+                    <span className="hidden sm:inline">
+                      {homeWifiLive
+                        ? `${homeBroadband?.provider === 'MOONLINK' ? 'ML' : 'F2'} ${homeBroadband?.remainingGb.toFixed(0)}G`
+                        : `${MOBILE_CARRIERS[mobileCarrierId].name} ${formatMbCompact(mobileDataMb)}`}
+                    </span>
+                    <span className="sm:hidden">
+                      {homeWifiLive ? `${homeBroadband?.remainingGb.toFixed(0)}G` : formatMbCompact(mobileDataMb)}
+                    </span>
+                  </button>
+                );
+              })()}
+
+              <div className="min-h-[38px] sm:min-h-[40px] pl-2.5 sm:pl-3 pr-1 py-1 rounded-full bg-[#1B244C]/92 border border-white/15 shadow-lg flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <span className="text-[11px] sm:text-xs font-mono font-bold text-emerald-300 tabular-nums whitespace-nowrap">
+                  ₦{walletNaira.toLocaleString()}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowTopStatsDropdown((v) => !v);
+                    setDrawerTab('NONE');
+                  }}
+                  className="w-7 h-7 rounded-full bg-emerald-400 hover:bg-emerald-300 text-stone-950 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
+                  title="View Wallet, Bank & Energy Stats"
+                  aria-label="View Wallet, Bank & Energy Stats"
+                >
+                  <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.75]" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -4659,6 +4750,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           {activeDevicePrompt === 'TV' && (() => {
             const wifiLive = isHomeBroadbandActive(homeBroadband, gameState.dayNumber || 1, isPowerOnline);
             const hasStreamInternet = wifiLive || mobileDataMb > 0;
+            const hexflixShows = ['Naija Noir: Eko Nights', 'Lagos Hustle Originals', 'Super Eagles UCL Replay'];
+            const currentShow = hexflixShows[hexflixShowIdx % hexflixShows.length];
             return (
               <div className="space-y-2.5">
                 <div className="p-2.5 rounded-xl bg-[#111836] border border-white/10 text-[11px] space-y-1">
@@ -4666,7 +4759,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     <span className="text-sky-200/80">Smart TV Network</span>
                     <span className={wifiLive ? 'text-emerald-300 font-bold' : mobileDataMb > 0 ? 'text-amber-300 font-bold' : 'text-rose-400 font-bold'}>
                       {wifiLive
-                        ? `${homeBroadband?.provider === 'MOONLINK' ? 'Moonlink Dish' : 'Fiber2 Wi-Fi'}`
+                        ? `${homeBroadband?.provider === 'MOONLINK' ? 'Moonlink Dish' : 'Fiber2 Wi-Fi'} (${homeBroadband?.remainingGb.toFixed(1)} GB)`
                         : mobileDataMb > 0
                           ? `Hotspot ${MOBILE_CARRIERS[mobileCarrierId].name} (${formatMbCompact(mobileDataMb)})`
                           : 'OFFLINE (0 MB)'}
@@ -4676,8 +4769,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     {!isPowerOnline
                       ? '🌑 Restore power (NEPA, Generator, or Solar) to run the Smart TV.'
                       : wifiLive
-                        ? '📡 Broadband Wi-Fi active — watch Lagos Cable & Football highlights indoors.'
-                        : '📺 Local Digital TV tuner ready — kick back indoors to cool off.'}
+                        ? '📡 Broadband Wi-Fi active — stream Hexflix HD or watch local cable.'
+                        : '📺 Local Digital TV ready — connect Wi-Fi or hotspot to stream Hexflix.'}
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -4686,6 +4779,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     disabled={!onToggleHomeAppliance}
                     onClick={() => {
                       if (onToggleHomeAppliance?.('tvOn')) {
+                        if (tvOn) setHexflixStreaming(false);
                         setStatusToast(tvOn ? '📺 TV turned OFF' : '📺 TV turned ON');
                       }
                     }}
@@ -4717,9 +4811,79 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   </button>
                 </div>
 
+                {/* Hexflix Smart TV Streaming Section */}
+                {!hasStreamInternet ? (
+                  <NoDataPromptBanner
+                    title={`No Data — Hexflix Smart TV (${DATA_BURN_RATES_MB.HEXFLIX_TV_PER_MIN} MB/min)`}
+                    onTopUp={
+                      onOpenBroadbandSettings
+                        ? () => {
+                            setActiveDevicePrompt(null);
+                            onOpenBroadbandSettings();
+                          }
+                        : undefined
+                    }
+                  />
+                ) : (
+                  <div className="p-2.5 rounded-xl bg-rose-950/35 border border-rose-500/40 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-black text-rose-200 flex items-center gap-1 truncate">
+                        <Film className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                        <span className="truncate">Hexflix: {currentShow}</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-amber-300 shrink-0">
+                        {DATA_BURN_RATES_MB.HEXFLIX_TV_PER_MIN} MB/min
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!isPowerOnline || !canWatchTv}
+                        onClick={() => {
+                          if (!tvOn) onToggleHomeAppliance?.('tvOn');
+                          const next = !hexflixStreaming;
+                          setHexflixStreaming(next);
+                          if (next && streetHeat > 0) {
+                            onReduceStreetHeat?.(3, 'Binge Hexflix Indoors');
+                          }
+                          setStatusToast(
+                            next
+                              ? `🎬 Streaming "${currentShow}" on Hexflix (${DATA_BURN_RATES_MB.HEXFLIX_TV_PER_MIN} MB/min)`
+                              : '⏸️ Paused Hexflix Smart TV'
+                          );
+                        }}
+                        className={`flex-1 min-h-[34px] px-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:bg-stone-800 disabled:text-stone-500 ${
+                          hexflixStreaming
+                            ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                            : 'bg-rose-600 hover:bg-rose-500 text-white'
+                        }`}
+                      >
+                        {hexflixStreaming ? (
+                          <>
+                            <Pause className="w-3.5 h-3.5" />
+                            <span>Pause Hexflix</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-3.5 h-3.5" />
+                            <span>Stream Hexflix (+Fun)</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHexflixShowIdx((i) => (i + 1) % hexflixShows.length)}
+                        className="min-h-[34px] px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {!wifiLive && onOpenBroadbandSettings && isPowerOnline && (
                   <div className="flex items-center justify-between pt-1 border-t border-white/10 text-[10px]">
-                    <span className="text-stone-400">Need home broadband for your Laptop &amp; Phone?</span>
+                    <span className="text-stone-400">Need home broadband for Laptop &amp; Smart TV?</span>
                     <button
                       type="button"
                       onClick={() => {

@@ -7,7 +7,8 @@ export type DownloadableAppId =
   | '9ja_stocks'
   | 'ads_app'
   | 'spaces'
-  | 'solar_hub';
+  | 'solar_hub'
+  | 'ytube';
 
 export type HomeBroadbandProvider = 'FIBER2' | 'MOONLINK';
 
@@ -114,15 +115,33 @@ export interface NpcPhoneContact {
   smsReply: string;
 }
 
+export const DATA_BURN_RATES_MB = {
+  INDRIVE_ACTIVE_PER_MIN: 1.5,
+  NT5_CHART_AND_TRADES_PER_MIN: 2.0,
+  LAPTOP_FRAUD_AND_RAMAZON_PER_MIN: 2.5,
+  ADS_BANK_QCASH_ACTION: 1.0,
+  CHAT_AND_CALLS_PER_MIN: 0.8,
+  YTUBE_STREAM_PER_MIN: 6.0,
+  HEXFLIX_TV_PER_MIN: 8.5,
+  LAGOS_SPACES_LIVE_AUDIO_PER_MIN: 3.5,
+} as const;
+
+export const STARTER_PROMO_CARRIERS: MobileCarrierId[] = ['CLO', '8MOBILE'];
+export const STARTER_PROMO_BONUS_MB = 350;
+
+export function isStarterPromoCarrier(carrier: MobileCarrierId): boolean {
+  return carrier === 'CLO' || carrier === '8MOBILE';
+}
+
 export const MOBILE_CARRIERS: Record<MobileCarrierId, MobileCarrierSpec> = {
   NTM: {
     id: 'NTM',
     name: 'NTM',
-    tagline: 'Widest Lagos Coverage · Bridges, Mainland & Island',
+    tagline: 'Reliable coverage across bridges & corridors (1.0x drain)',
     accentHex: '#facc15',
-    simSwitchFeeNaira: 1500,
+    simSwitchFeeNaira: 1200,
     baseDrainMultiplier: 1.0,
-    bridgeDrainMultiplier: 1.05,
+    bridgeDrainMultiplier: 1.0,
     outskirtsSignalBars: 4,
     urbanSignalBars: 4,
     networkSpeedLabel: '5G+',
@@ -130,11 +149,11 @@ export const MOBILE_CARRIERS: Record<MobileCarrierId, MobileCarrierSpec> = {
   YTEL: {
     id: 'YTEL',
     name: 'Ytel',
-    tagline: 'Fast Urban 4G/5G Speed · High Bandwidth Streams',
+    tagline: 'Fast urban connection, steady bundle burn (1.05x drain)',
     accentHex: '#ef4444',
-    simSwitchFeeNaira: 1200,
-    baseDrainMultiplier: 1.12,
-    bridgeDrainMultiplier: 1.28,
+    simSwitchFeeNaira: 900,
+    baseDrainMultiplier: 1.05,
+    bridgeDrainMultiplier: 1.1,
     outskirtsSignalBars: 3,
     urbanSignalBars: 4,
     networkSpeedLabel: '5G',
@@ -142,23 +161,23 @@ export const MOBILE_CARRIERS: Record<MobileCarrierId, MobileCarrierSpec> = {
   CLO: {
     id: 'CLO',
     name: 'Clo',
-    tagline: 'Cheapest Data Bundles · Slower on Bridges & Outskirts',
+    tagline: 'Budget bundles that burn noticeably fast (1.25x drain · 1st Top-Up Bonus)',
     accentHex: '#22c55e',
-    simSwitchFeeNaira: 800,
-    baseDrainMultiplier: 1.18,
-    bridgeDrainMultiplier: 1.65,
-    outskirtsSignalBars: 1,
+    simSwitchFeeNaira: 300,
+    baseDrainMultiplier: 1.25,
+    bridgeDrainMultiplier: 1.35,
+    outskirtsSignalBars: 2,
     urbanSignalBars: 3,
     networkSpeedLabel: '4G',
   },
   '8MOBILE': {
     id: '8MOBILE',
     name: '8mobile',
-    tagline: 'Budget Hustler SIM · Steady City Calls & SMS',
+    tagline: 'Entry prepaid SIM option (1.15x drain · 1st Top-Up Bonus)',
     accentHex: '#10b981',
-    simSwitchFeeNaira: 700,
-    baseDrainMultiplier: 1.08,
-    bridgeDrainMultiplier: 1.4,
+    simSwitchFeeNaira: 300,
+    baseDrainMultiplier: 1.15,
+    bridgeDrainMultiplier: 1.25,
     outskirtsSignalBars: 2,
     urbanSignalBars: 3,
     networkSpeedLabel: '4G',
@@ -168,6 +187,7 @@ export const MOBILE_CARRIERS: Record<MobileCarrierId, MobileCarrierSpec> = {
 export const MOBILE_CARRIER_ORDER: MobileCarrierId[] = ['NTM', 'YTEL', 'CLO', '8MOBILE'];
 
 export const DATA_BUNDLES: DataBundleSpec[] = [
+  { id: 'mb_150', label: '150 MB Micro Hustle', mb: 150, basePriceNaira: 300, validityLabel: 'Prepaid' },
   { id: 'mb_300', label: '300 MB Hustle Pack', mb: 300, basePriceNaira: 600, validityLabel: 'Prepaid' },
   { id: 'mb_1000', label: '1 GB Daily Flex', mb: 1024, basePriceNaira: 1500, validityLabel: 'Prepaid' },
   { id: 'mb_3000', label: '3 GB Danfo Streamer', mb: 3072, basePriceNaira: 3800, validityLabel: 'Prepaid' },
@@ -177,7 +197,7 @@ export const DATA_BUNDLES: DataBundleSpec[] = [
 export function getCarrierBundlePrice(bundle: DataBundleSpec, carrier: MobileCarrierId): number {
   const factor =
     carrier === 'NTM' ? 1.18 : carrier === 'YTEL' ? 1.05 : carrier === 'CLO' ? 0.78 : 0.88;
-  return Math.max(300, Math.round((bundle.basePriceNaira * factor) / 50) * 50);
+  return Math.max(200, Math.round((bundle.basePriceNaira * factor) / 50) * 50);
 }
 
 export const APP_MARKET_CATALOG: AppMarketItem[] = [
@@ -244,32 +264,41 @@ export const APP_MARKET_CATALOG: AppMarketItem[] = [
     accent: 'from-amber-500 to-orange-600',
     badge: 'POWER TECH',
   },
+  {
+    id: 'ytube',
+    name: 'YTUBE',
+    category: 'Media Stream',
+    sizeMb: 65,
+    description: 'Watch Lagos Afrobeat mixes, street skits & danfo highlights (6.0 MB/min · +Fun).',
+    accent: 'from-rose-600 to-red-700',
+    badge: '6.0 MB/MIN',
+  },
 ];
 
 export const HOME_BROADBAND_PLANS: Record<HomeBroadbandProvider, BroadbandPlanSpec> = {
   FIBER2: {
     id: 'FIBER2',
     name: 'Fiber2 Optical',
-    subtitle: 'Fast Urban Optical Fiber Router',
+    subtitle: '250 GB / 30 Days · House Laptop, Smart TV & Home Wi-Fi',
     setupAndMonthlyNaira: 28000,
     renewalMonthlyNaira: 22000,
-    monthlyCapGb: 300,
+    monthlyCapGb: 250,
     durationDays: 30,
     worksDuringGridOutage: false,
     mountLabel: 'Indoor Optical ONT Router',
-    description: 'Blazing urban fiber for Smart TV, Laptop & Phone at home. Needs home power/inverter online.',
+    description: '250 GB monthly optical fiber serving House Laptop, Smart TV & Home Wi-Fi. Needs home power/inverter online.',
   },
   MOONLINK: {
     id: 'MOONLINK',
     name: 'Moonlink Satellite',
-    subtitle: 'Rooftop Dish · Zero Network Drops',
+    subtitle: '500 GB / 30 Days · House Laptop, Smart TV, Home Wi-Fi & Rooftop Dish',
     setupAndMonthlyNaira: 68000,
     renewalMonthlyNaira: 45000,
-    monthlyCapGb: 1000,
+    monthlyCapGb: 500,
     durationDays: 30,
     worksDuringGridOutage: true,
     mountLabel: '3D Rooftop Satellite Dish',
-    description: 'Mounts a white Moonlink dish on your roof. 1 TB/mo high-speed Wi-Fi even when NEPA or cell towers drop.',
+    description: 'Mounts a white Moonlink Rooftop Dish for House Laptop, Smart TV & Home Wi-Fi. 500 GB/30d even during grid blackouts.',
   },
 };
 

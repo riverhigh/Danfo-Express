@@ -48,12 +48,13 @@ import {
 } from '../game/naijaVestAndUnderground';
 import { soundEngine } from '../audio/soundEngine';
 import {
+  DATA_BURN_RATES_MB,
   HomeBroadbandState,
   isHomeBroadbandActive,
   MOBILE_CARRIERS,
   MobileCarrierId,
 } from '../game/digitalEcosystem';
-import { formatMbCompact } from './PhoneEcosystemApps';
+import { formatMbCompact, NoDataPromptBanner } from './PhoneEcosystemApps';
 
 interface LaptopOSModalProps {
   isOpen: boolean;
@@ -103,6 +104,8 @@ interface LaptopOSModalProps {
   onOrderRamazonItem?: (itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
   onClaimRamazonShipment?: (shipmentId: string) => { ok: boolean; msg: string };
   onNavigateToRamazonBuyer?: (hubId: RamazonBuyerHubId) => void;
+  onConsumeOnlineData?: (mbCost: number, opts?: { silentZero?: boolean }) => { ok: boolean; error?: string };
+  onOpenDataTopUp?: () => void;
 }
 
 type BrowserTab = 'FRAUD' | 'RAMAZON' | 'DARKWEB' | 'STORE' | 'COVER';
@@ -148,6 +151,8 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   onOrderRamazonItem,
   onClaimRamazonShipment,
   onNavigateToRamazonBuyer,
+  onConsumeOnlineData,
+  onOpenDataTopUp,
 }) => {
   const [browserOpen, setBrowserOpen] = useState<boolean>(true);
   const [browserTab, setBrowserTab] = useState<BrowserTab>('FRAUD');
@@ -196,6 +201,35 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
     }, 120);
     return () => window.clearInterval(timer);
   }, [isOpen, activeScenario, miniStage, signalDir, laptopPrivacyTier]);
+
+  useEffect(() => {
+    if (!isOpen || !laptopOwned || !powerSummary.effectivePowerOn || !browserOpen) return;
+    if (browserTab === 'COVER') return;
+    const homeWifi = isHomeBroadbandActive(homeBroadband, dayNumber, powerSummary.effectivePowerOn);
+    if (!homeWifi && mobileDataMb <= 0) return;
+    const timer = window.setInterval(() => {
+      const perTickMb = DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN * (2 / 60);
+      const res = onConsumeOnlineData?.(perTickMb, { silentZero: true });
+      if (res && !res.ok) {
+        setActiveScenario(null);
+        setFeedback({
+          text: '📡 Out of Data (0 MB)! Online browser session paused — top up SIM data or activate Home Wi-Fi.',
+          kind: 'err',
+        });
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [
+    isOpen,
+    laptopOwned,
+    powerSummary.effectivePowerOn,
+    browserOpen,
+    browserTab,
+    homeBroadband,
+    dayNumber,
+    mobileDataMb,
+    onConsumeOnlineData,
+  ]);
 
   if (!isOpen) return null;
 
@@ -357,18 +391,26 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold flex items-center gap-1 ${
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onOpenDataTopUp) {
+                            onClose();
+                            onOpenDataTopUp();
+                          }
+                        }}
+                        title="Open SIM Data & Home Wi-Fi Top-Up"
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer transition hover:brightness-110 ${
                           homeWifiOnline
                             ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300'
                             : mobileDataMb > 0
                               ? 'bg-amber-950/70 border-amber-500/50 text-amber-300'
-                              : 'bg-rose-950/80 border-rose-500 text-rose-300'
+                              : 'bg-rose-950/80 border-rose-500 text-rose-300 animate-pulse'
                         }`}
                       >
                         <Wifi className="w-3 h-3" />
                         <span>{netLabel}</span>
-                      </span>
+                      </button>
                       <span
                         className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold flex items-center gap-1 ${
                           laptopPrivacyTier === 'SOCKS5'
@@ -478,9 +520,17 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                   {/* Browser Content Viewport */}
                   <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3.5">
                     {!hasInternet && browserTab !== 'COVER' && (
-                      <div className="p-3 rounded-xl border border-rose-500/60 bg-rose-950/70 text-xs text-rose-200 flex items-center justify-between gap-2">
-                        <span>📡 No internet connection! Buy mobile data on your Phone Network app or install Fiber2 / Moonlink home broadband.</span>
-                      </div>
+                      <NoDataPromptBanner
+                        title="No Data — EkoBrowse Session Paused (2.5 MB/min)"
+                        onTopUp={
+                          onOpenDataTopUp
+                            ? () => {
+                                onClose();
+                                onOpenDataTopUp();
+                              }
+                            : undefined
+                        }
+                      />
                     )}
                     {feedback && (
                       <div
@@ -554,9 +604,17 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                             </button>
                           </div>
                         ) : !hasInternet ? (
-                          <div className="p-4 rounded-xl bg-rose-950/60 border border-rose-500/60 text-xs text-rose-200">
-                            📡 Active internet required (Moonlink Dish, Fiber2 Broadband, or Phone Hotspot MB) to run spoof jobs.
-                          </div>
+                          <NoDataPromptBanner
+                            title="No Data — Fraud Ops Server Offline"
+                            onTopUp={
+                              onOpenDataTopUp
+                                ? () => {
+                                    onClose();
+                                    onOpenDataTopUp();
+                                  }
+                                : undefined
+                            }
+                          />
                         ) : activeScenario ? (
                           /* ACTIVE INTERACTIVE SPOOF & TIMING MINI-GAME */
                           <div className="p-4 rounded-2xl bg-slate-950 border-2 border-amber-400/70 space-y-3.5">
@@ -843,6 +901,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                           <button
                             type="button"
                             disabled={
+                              !hasInternet ||
                               !onWireColeCashout ||
                               parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD ||
                               laptopUsdValue + 0.5 < parsedCashoutUsd
@@ -855,11 +914,13 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                             }}
                             className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-black text-xs cursor-pointer"
                           >
-                            {parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD
-                              ? `MINIMUM CASHOUT IS $${WIRE_COLE_MIN_CASHOUT_USD} BTC`
-                              : laptopUsdValue + 0.5 < parsedCashoutUsd
-                                ? `NEED $${parsedCashoutUsd.toLocaleString()} IN LAPTOP BTC WALLET`
-                                : `TRADE $${parsedCashoutUsd.toLocaleString()} BTC WITH WIRE COLE (+₦${otcNairaPreview.toLocaleString()})`}
+                            {!hasInternet
+                              ? 'OFFLINE — TOP UP DATA TO ACCESS OTC DESK'
+                              : parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD
+                                ? `MINIMUM CASHOUT IS $${WIRE_COLE_MIN_CASHOUT_USD} BTC`
+                                : laptopUsdValue + 0.5 < parsedCashoutUsd
+                                  ? `NEED $${parsedCashoutUsd.toLocaleString()} IN LAPTOP BTC WALLET`
+                                  : `TRADE $${parsedCashoutUsd.toLocaleString()} BTC WITH WIRE COLE (+₦${otcNairaPreview.toLocaleString()})`}
                           </button>
 
                           <WireColePayoutTrackerCard
@@ -887,6 +948,14 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                           onNavigateToRamazonBuyer?.(hubId);
                           onClose();
                         }}
+                        onOpenDataTopUp={
+                          onOpenDataTopUp
+                            ? () => {
+                                onClose();
+                                onOpenDataTopUp();
+                              }
+                            : undefined
+                        }
                       />
                     )}
 
@@ -1107,7 +1176,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                       </div>
                                       <button
                                         type="button"
-                                        disabled={!canPayBtc}
+                                        disabled={!hasInternet || !canPayBtc}
                                         onClick={() => {
                                           const ok = onExecuteDarkwebKit(kit);
                                           if (ok) {
@@ -1128,9 +1197,11 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                         }}
                                         className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-black text-[11px] cursor-pointer transition tabular-nums"
                                       >
-                                        {canPayBtc
-                                          ? `PAY ${kit.btcCost.toFixed(4)} BTC & RUN`
-                                          : 'NEED HACKED BTC'}
+                                        {!hasInternet
+                                          ? 'OFFLINE — TOP UP DATA'
+                                          : canPayBtc
+                                            ? `PAY ${kit.btcCost.toFixed(4)} BTC & RUN`
+                                            : 'NEED HACKED BTC'}
                                       </button>
                                     </div>
                                   </div>

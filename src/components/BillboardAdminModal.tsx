@@ -42,6 +42,8 @@ import {
   isNonPersistentImageRef,
   subscribeBillboardCacheReady,
 } from '../game/billboards';
+import { DATA_BURN_RATES_MB } from '../game/digitalEcosystem';
+import { NoDataPromptBanner } from './PhoneEcosystemApps';
 
 type BillboardTab =
   | 'MALL_NETWORK'
@@ -56,6 +58,9 @@ interface BillboardAdminModalProps {
   onClose: () => void;
   onSavedNotice?: (msg: string) => void;
   currentDayNumber?: number;
+  hasInternet?: boolean;
+  onConsumeOnlineData?: (mb: number) => { ok: boolean; error?: string };
+  onOpenDataTopUp?: () => void;
 }
 
 const ACCENT_PRESETS = ['#a855f7', '#facc15', '#f472b6', '#38bdf8', '#4ade80', '#fb923c'];
@@ -170,6 +175,9 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   onClose,
   onSavedNotice,
   currentDayNumber = 1,
+  hasInternet = true,
+  onConsumeOnlineData,
+  onOpenDataTopUp,
 }) => {
   const safeDay = Math.max(1, Math.floor(currentDayNumber || 1));
   const [activeTab, setActiveTab] = useState<BillboardTab>('MALL_NETWORK');
@@ -420,6 +428,17 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   };
 
   const handleSaveAll = () => {
+    if (hasInternet === false) {
+      setStatusMsg('No Data — Top Up Bundle to publish My Ads updates to Lagos billboards.');
+      return;
+    }
+    if (onConsumeOnlineData) {
+      const net = onConsumeOnlineData(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
+      if (!net.ok) {
+        setStatusMsg(net.error || 'No Data — Top Up Bundle to publish My Ads updates.');
+        return;
+      }
+    }
     const norm = (list: BillboardAd[]) =>
       list.map((ad) => (ad.imageUrl ? { ...ad, imageUrl: normalizeAdUrl(ad.imageUrl) } : ad));
     const nMall = norm(mallAds);
@@ -465,6 +484,12 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       className="fixed inset-0 z-[130] bg-stone-950/95 flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
     >
       <div className="w-full max-w-3xl bg-stone-900 border-2 border-purple-400/70 rounded-3xl p-4 sm:p-5 shadow-2xl flex flex-col max-h-[92vh] space-y-3.5">
+        {hasInternet === false && (
+          <NoDataPromptBanner
+            title="No Data — My Ads Sync Paused (1.0 MB/push)"
+            onTopUp={onOpenDataTopUp}
+          />
+        )}
         {/* Header */}
         <div className="flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">

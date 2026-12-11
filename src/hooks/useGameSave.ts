@@ -223,6 +223,7 @@ export interface SaveData {
   phoneNumber7Digit?: string;
   mobileCarrierId?: MobileCarrierId;
   mobileDataMb?: number;
+  firstPrepaidPromoClaimed?: boolean;
   downloadedPhoneApps?: DownloadableAppId[];
   homeBroadband?: HomeBroadbandState;
   qcashState?: QcashState;
@@ -478,6 +479,7 @@ export const DEFAULT_SAVE: SaveData = {
   phoneNumber7Digit: '',
   mobileCarrierId: 'NTM',
   mobileDataMb: 180,
+  firstPrepaidPromoClaimed: false,
   downloadedPhoneApps: [],
   homeBroadband: createDefaultHomeBroadband(),
   qcashState: createDefaultQcashState(),
@@ -1066,8 +1068,9 @@ function normalizeSave(raw: any): SaveData {
         : 'NTM',
     mobileDataMb:
       typeof parsed.mobileDataMb === 'number' && Number.isFinite(parsed.mobileDataMb)
-        ? Math.max(0, Math.round(parsed.mobileDataMb))
+        ? Math.max(0, Math.round(parsed.mobileDataMb * 100) / 100)
         : 180,
+    firstPrepaidPromoClaimed: Boolean(parsed.firstPrepaidPromoClaimed),
     downloadedPhoneApps: Array.isArray(parsed.downloadedPhoneApps)
       ? Array.from(
           new Set(
@@ -1079,7 +1082,8 @@ function normalizeSave(raw: any): SaveData {
                 id === '9ja_stocks' ||
                 id === 'ads_app' ||
                 id === 'spaces' ||
-                id === 'solar_hub'
+                id === 'solar_hub' ||
+                id === 'ytube'
             )
           )
         )
@@ -1089,12 +1093,17 @@ function normalizeSave(raw: any): SaveData {
       if (!hb || (hb.provider !== 'FIBER2' && hb.provider !== 'MOONLINK')) {
         return createDefaultHomeBroadband();
       }
-      const cap = typeof hb.monthlyCapGb === 'number' && Number.isFinite(hb.monthlyCapGb) ? Math.max(10, Math.round(hb.monthlyCapGb)) : hb.provider === 'MOONLINK' ? 1000 : 300;
+      const cap =
+        typeof hb.monthlyCapGb === 'number' && Number.isFinite(hb.monthlyCapGb)
+          ? Math.max(10, Math.min(hb.provider === 'MOONLINK' ? 500 : 250, Math.round(hb.monthlyCapGb)))
+          : hb.provider === 'MOONLINK'
+            ? 500
+            : 250;
       return {
         provider: hb.provider,
         installedDay: typeof hb.installedDay === 'number' && Number.isFinite(hb.installedDay) ? Math.max(1, Math.round(hb.installedDay)) : 1,
         expiresDay: typeof hb.expiresDay === 'number' && Number.isFinite(hb.expiresDay) ? Math.max(1, Math.round(hb.expiresDay)) : 31,
-        remainingGb: typeof hb.remainingGb === 'number' && Number.isFinite(hb.remainingGb) ? Math.max(0, Number(hb.remainingGb.toFixed(2))) : cap,
+        remainingGb: typeof hb.remainingGb === 'number' && Number.isFinite(hb.remainingGb) ? Math.max(0, Math.min(cap, Number(hb.remainingGb.toFixed(5)))) : cap,
         monthlyCapGb: cap,
         routerLocation: hb.provider === 'MOONLINK' ? 'ROOF' : 'ENTRANCE',
       };
@@ -1474,6 +1483,7 @@ export function useGameSave() {
         phoneNumber7Digit: generateUniqueLagosPhoneNumber(),
         mobileCarrierId: 'NTM',
         mobileDataMb: 180,
+        firstPrepaidPromoClaimed: false,
         downloadedPhoneApps: [],
         homeBroadband: createDefaultHomeBroadband(),
         qcashState: createDefaultQcashState(),

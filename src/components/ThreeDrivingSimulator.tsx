@@ -210,9 +210,16 @@ import {
   Waves,
   ClipboardList,
   CheckCircle2,
+  Signal,
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
+import {
+  HomeBroadbandState,
+  MOBILE_CARRIERS,
+  MobileCarrierId,
+} from '../game/digitalEcosystem';
+import { formatMbCompact } from './PhoneEcosystemApps';
 
 export interface ShiftLedgerSummary {
   faresCollected: number;
@@ -564,6 +571,10 @@ interface ThreeDrivingSimulatorProps {
     itemId: string,
     qty: number
   ) => { ok: boolean; msg: string };
+  mobileCarrierId?: MobileCarrierId;
+  mobileDataMb?: number;
+  homeBroadband?: HomeBroadbandState;
+  onOpenDataTopUp?: () => void;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -736,6 +747,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   homeStorageBoxes = [],
   onInstallVehicleHiddenStorage,
   onTransferStorageItem: _onTransferStorageItem,
+  mobileCarrierId = 'NTM',
+  mobileDataMb = 0,
+  homeBroadband: _homeBroadband,
+  onOpenDataTopUp,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -9897,6 +9912,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <Radio className="w-3.5 h-3.5" />
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => (onOpenDataTopUp ? onOpenDataTopUp() : onOpenPhone())}
+                  title={`${MOBILE_CARRIERS[mobileCarrierId].name} SIM Data (${formatMbCompact(mobileDataMb)}) — Tap to Top Up`}
+                  className={`h-7 px-2 rounded-xl border flex items-center gap-1 text-[10px] font-mono font-bold tabular-nums active:scale-95 transition-transform shrink-0 cursor-pointer ${
+                    mobileDataMb <= 0
+                      ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
+                      : 'bg-white/5 border-white/10 text-sky-200 hover:bg-white/10'
+                  }`}
+                >
+                  <Signal className={`w-3 h-3 shrink-0 ${mobileDataMb <= 0 ? 'text-rose-400' : 'text-amber-300'}`} />
+                  <span className="hidden sm:inline">{MOBILE_CARRIERS[mobileCarrierId].name}</span>
+                  <span>{formatMbCompact(mobileDataMb)}</span>
+                </button>
+
                 <div className="h-7 pl-2 pr-0.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-1.5 shrink-0">
                   <span className="text-[11px] font-bold text-white tabular-nums whitespace-nowrap">
                     {formatNairaCompact(gameState.walletNaira)}
@@ -10571,9 +10601,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       👑 {activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive'} →{' '}
                       <span className="text-amber-300">{activeOutDriveJob.stopName}</span>
                     </div>
-                    <span className="text-[10px] font-mono font-black text-emerald-300 shrink-0">
-                      ₦{activeOutDriveJob.fareNaira.toLocaleString()}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {mobileDataMb <= 0 && (
+                        <button
+                          type="button"
+                          onClick={() => (onOpenDataTopUp ? onOpenDataTopUp() : onOpenPhone())}
+                          className="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[9px] font-black cursor-pointer animate-pulse"
+                        >
+                          No Data · Top Up
+                        </button>
+                      )}
+                      <span className="text-[10px] font-mono font-black text-emerald-300">
+                        ₦{activeOutDriveJob.fareNaira.toLocaleString()}
+                      </span>
+                    </div>
                   </div>
                 )}
 
