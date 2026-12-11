@@ -327,12 +327,12 @@ export const NEW_61_VEHICLES: VehicleCatalogEntry[] = [
     lPer100: 14.5,
     year: 2023,
     hasAC: true,
-    outDriveTier: 'OUTDRIVE_X',
+    outDriveTier: 'NONE',
     importOnly: true,
     color: '#09090b',
     stripe: '#d97706',
     tag: 'VIP JET VAN',
-    desc: 'Captain-chair executive Sprinter cleared at Apapa. Qualifies for OutDrive X VIP charters.',
+    desc: 'Captain-chair executive Sprinter cleared at Apapa. Operates on Missions & Bus Routes only.',
   }),
 
   // 18 SEDANS & DAILY CARS (50..67)

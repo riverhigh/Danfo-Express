@@ -3316,6 +3316,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Agege / Ikeja • Mainland',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasGasRefill: true,
   },
   {
     id: 'gas-1',
@@ -3328,6 +3329,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Ikeja Along • Mainland',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasCarWash: true,
   },
   {
     id: 'gas-2',
@@ -3340,6 +3342,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Oshodi • Mainland',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasCarWash: true,
   },
   {
     id: 'gas-3',
@@ -3352,6 +3355,8 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Anthony / Maryland • Mainland',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasGasRefill: true,
+    hasCarWash: true,
   },
   {
     id: 'gas-4',
@@ -3364,6 +3369,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Palmgrove / Yaba • Mainland',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasGasRefill: true,
   },
   {
     id: 'gas-5',
@@ -3376,6 +3382,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Costain / Surulere • Mainland',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasCarWash: true,
   },
   {
     id: 'gas-isl-1',
@@ -3388,6 +3395,8 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Chevron / Ikate East • Island',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasSupermarket: true,
+    hasCarWash: true,
   },
   {
     id: 'gas-isl-2',
@@ -3400,6 +3409,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Ozumba Mbadiwe / VI • Island',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasSupermarket: true,
   },
   {
     id: 'gas-isl-3',
@@ -3412,6 +3422,8 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Lekki Phase 1 • Island',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasGasRefill: true,
+    hasSupermarket: true,
   },
   {
     id: 'gas-isl-4',
@@ -3424,6 +3436,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Ikate / Chisco • Island',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasCarWash: true,
   },
   {
     id: 'gas-isl-5',
@@ -3436,6 +3449,8 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Chevron / Lekki–Epe • Island',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasGasRefill: true,
+    hasCarWash: true,
   },
   {
     id: 'gas-isl-shpell',
@@ -3448,6 +3463,7 @@ export const DEFAULT_GAS_STATIONS: import('../types/game').GasStationBay[] = [
     district: 'Chevron–Ajah 2nd Toll Gate • Island',
     fuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     isInBay: false,
+    hasCarWash: true,
   },
 ];
 
@@ -4470,7 +4486,19 @@ export function evaluateFuelPricesForDay(
   const baselineStations = DEFAULT_GAS_STATIONS.map((def) => {
     const existing = incomingById.get(def.id);
     const saved = savedPrices && typeof savedPrices[def.id] === 'number' ? savedPrices[def.id] : undefined;
-    const merged = existing ? { ...def, ...existing, xOffsetMeters: def.xOffsetMeters, roadCenterX: def.roadCenterX, side: def.side, district: def.district } : { ...def };
+    const merged = existing
+      ? {
+          ...def,
+          ...existing,
+          xOffsetMeters: def.xOffsetMeters,
+          roadCenterX: def.roadCenterX,
+          side: def.side,
+          district: def.district,
+          hasGasRefill: def.hasGasRefill,
+          hasSupermarket: def.hasSupermarket,
+          hasCarWash: def.hasCarWash,
+        }
+      : { ...def };
     return saved && saved > 0 ? { ...merged, fuelPricePerLiter: saved } : merged;
   });
 

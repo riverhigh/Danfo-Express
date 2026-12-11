@@ -602,6 +602,9 @@ export interface GasStationBay {
   roadCenterX?: number;
   side?: 'LEFT' | 'RIGHT';
   district?: string;
+  hasGasRefill?: boolean;
+  hasSupermarket?: boolean;
+  hasCarWash?: boolean;
 }
 
 export interface RoadsideShopItem {
@@ -667,6 +670,11 @@ export interface VehicleMaintenanceState {
   acCompressorHealth?: number; // 0..100
   isAccidented: boolean;
   damagedParts: string[];
+  mileageKm?: number;
+  acquiredCostNaira?: number;
+  wasRestoredAccidented?: boolean;
+  lastWashedDay?: number;
+  washShinePercent?: number; // 0..100
 }
 
 export interface OwnedBusinessRecord {

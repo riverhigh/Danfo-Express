@@ -244,7 +244,10 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
     ? Number(maintenance!.lastServicedDay)
     : 1;
   const daysSinceService = Math.max(0, safeDayNumber - lastServicedDay);
-  const serviceOverdue = daysSinceService >= 30;
+  const serviceOverdue = daysSinceService >= 180;
+  const mileageKm = Number.isFinite(maintenance?.mileageKm)
+    ? Math.max(0, Number(maintenance!.mileageKm))
+    : 0;
   const isEngineKnocked = Boolean(maintenance?.engineKnocked);
   const hasFactoryAC = vehSpec?.hasAC !== false;
   const acWorking = maintenance?.acWorking !== false;
@@ -255,7 +258,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
     ? Number(vehSpec!.enginePriceNaira)
     : 350000;
   const engineInLocalStock = vehSpec?.engineLocalStock !== false;
-  const isSmoking = conditionPct <= 30 || safeEngineHeat > 82 || engineHealth <= 30 || isEngineKnocked;
+  const isSmoking = conditionPct <= 30 || safeEngineHeat > 82 || engineHealth <= 20 || isEngineKnocked;
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/85 pointer-events-auto">
@@ -288,7 +291,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
         <div className="mt-3 relative rounded-2xl bg-gradient-to-b from-slate-900 via-stone-900 to-stone-950 border border-stone-800 p-3 overflow-hidden">
           <div className="flex items-center justify-between text-[10px] font-mono mb-1.5">
             <span className="text-sky-300 font-bold tracking-wider uppercase">
-              BAY 01 • HYDRAULIC LIFT &amp; DIAGNOSTICS
+              BAY 01 • LIFTS &amp; ODOMETER: {mileageKm.toFixed(1)} KM
             </span>
             <span className="text-amber-300 font-bold truncate max-w-[160px]">{busName}</span>
           </div>
@@ -514,7 +517,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                     </div>
                     <div className="text-[11px] text-rose-200 mt-0.5">
                       {engineInLocalStock
-                        ? 'Your engine block seized due to missed monthly servicing. Install a fresh engine here!'
+                        ? 'Your engine block seized due to missed 6-month servicing. Install a fresh engine here!'
                         : 'Rare import engine is OUT OF STOCK in Ladipo! Order a Replacement Engine via the Car Import app on your Phone & clear at Apapa Port.'}
                     </div>
                   </div>
@@ -527,7 +530,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                       if (!onReplaceEngine || safeWalletNaira < engineReplaceCost || isServicing) return;
                       try { soundEngine.playUpgradeChime(); } catch {}
                       onReplaceEngine(engineReplaceCost);
-                      setActiveMessage(`“Brand new engine dropped in cleanly! Remember to service every 30 days!”`);
+                      setActiveMessage(`“Brand new engine dropped in cleanly! Remember to service every 6 months (180 days)!”`);
                     }}
                     className="w-full py-2 px-3 bg-rose-500 hover:bg-rose-400 disabled:opacity-35 text-white font-black text-xs font-['Bungee'] rounded-lg cursor-pointer"
                   >
@@ -541,7 +544,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
             )}
 
-            {/* Monthly 30-Day Engine Service */}
+            {/* 6-Month (180-Day) Engine Service */}
             <div
               className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
                 serviceOverdue || engineHealth < 65
@@ -555,7 +558,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
-                    <span>Monthly Engine Oil &amp; Filter Service</span>
+                    <span>6-Month Engine Oil &amp; Filter Service</span>
                     <span
                       className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
                         serviceOverdue
@@ -563,26 +566,26 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                           : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
                       }`}
                     >
-                      Engine {Math.round(engineHealth)}% · {daysSinceService}d / 30d
+                      Engine {Math.round(engineHealth)}% · {daysSinceService}d / 180d
                     </span>
                   </div>
                   <div className="text-[10px] text-stone-400">
-                    Service every 30 days so engine health never drops below 30% and knocks out!
+                    Service every 6 months (180 days) so engine health stays strong and never knocks out! Odometer: {mileageKm.toFixed(1)} km.
                   </div>
                 </div>
               </div>
               <button
                 type="button"
-                disabled={isEngineKnocked || safeWalletNaira < 6500 || isServicing || !onMonthlyService || (engineHealth >= 98 && daysSinceService < 5)}
+                disabled={isEngineKnocked || safeWalletNaira < 6500 || isServicing || !onMonthlyService || (engineHealth >= 98 && daysSinceService < 15)}
                 onClick={() => {
                   if (!onMonthlyService || safeWalletNaira < 6500 || isServicing) return;
                   try { soundEngine.playUpgradeChime(); } catch {}
                   onMonthlyService(6500);
-                  setActiveMessage(`“Full synthetic oil & plug service done! Engine health restored to 100% for 30 days!”`);
+                  setActiveMessage(`“Full synthetic oil & plug service done! Engine health restored for the next 6 months (180 days)!”`);
                 }}
                 className="py-1.5 px-3 bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 cursor-pointer"
               >
-                {engineHealth >= 98 && daysSinceService < 5 ? 'SERVICED' : '₦6,500 • SERVICE'}
+                {engineHealth >= 98 && daysSinceService < 15 ? 'SERVICED' : '₦6,500 • SERVICE'}
               </button>
             </div>
 

@@ -1079,6 +1079,19 @@ export function getOutDriveEligibility(
 ): { eligible: boolean; tier: OutDriveTier; reason: string } {
   const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
   if (!spec) return { eligible: false, tier: 'NONE', reason: 'Unknown vehicle' };
+  if (
+    isThreeWheelerId(vehicleId) ||
+    isBusVehicleId(vehicleId) ||
+    spec.category === 'DANFO' ||
+    spec.category === 'HEAVY' ||
+    spec.category === 'KEKE'
+  ) {
+    return {
+      eligible: false,
+      tier: 'NONE',
+      reason: 'Buses, BRT coaches, Kekes & heavy trucks run Missions & Bus Routes only — use a car or SUV for OutDrive.',
+    };
+  }
   const year = spec.year ?? 2010;
   const hasAC = spec.hasAC !== false;
   const acWorking = maint?.acWorking !== false;
@@ -1092,19 +1105,13 @@ export function getOutDriveEligibility(
     return { eligible: false, tier: 'NONE', reason: `${year} model is below 2007 OutDrive minimum year.` };
   }
   if (!hasAC) {
-    return { eligible: false, tier: 'NONE', reason: 'No factory AC — rustic buses & kekes are not accepted.' };
+    return { eligible: false, tier: 'NONE', reason: 'No factory AC — only cars & SUVs with AC are accepted.' };
   }
   if (!acWorking) {
     return { eligible: false, tier: 'NONE', reason: 'Vehicle AC is faulty — repair AC at Mechanic!' };
   }
   if (spec.outDriveTier === 'OUTDRIVE_X') {
     return { eligible: true, tier: 'OUTDRIVE_X', reason: 'Cleared for OutDrive X VIP drops (₦80k–₦150k/trip)' };
-  }
-  if (spec.outDriveTier === 'STANDARD') {
-    return { eligible: true, tier: 'STANDARD', reason: 'Cleared for Standard OutDrive trips' };
-  }
-  if (spec.category === 'DANFO' || spec.category === 'HEAVY') {
-    return { eligible: false, tier: 'NONE', reason: 'Heavy trucks & commercial buses cannot run OutDrive car drops.' };
   }
   return { eligible: true, tier: 'STANDARD', reason: 'Cleared for Standard OutDrive trips' };
 }
@@ -1153,3 +1160,110 @@ export function generateNpcPurchaseEvent(dayNumber: number, timeDisplay: string)
     timeDisplay,
   };
 }
+
+export interface VehicleResaleValuation {
+  resalePriceNaira: number;
+  retailPriceNaira: number;
+  acquiredCostNaira: number;
+  estimatedProfitNaira: number;
+  mileageKm: number;
+  conditionTag: 'RESTORED FLIP' | 'MINT FLIP' | 'CLEAN USED' | 'SALVAGE' | 'KNOCKED ENGINE';
+  canSellNow: boolean;
+  blockedReason?: string;
+}
+
+export function computeVehicleResaleValuation(
+  vehicleId: string,
+  maint?: Partial<VehicleMaintenanceState> | null,
+  options?: {
+    isRentedOut?: boolean;
+    totalOwnedCount?: number;
+  }
+): VehicleResaleValuation {
+  const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
+  const retail = spec?.price && spec.price > 0 ? spec.price : 450_000;
+  const mileageKm =
+    typeof maint?.mileageKm === 'number' && Number.isFinite(maint.mileageKm)
+      ? Math.max(0, Number(maint.mileageKm.toFixed(1)))
+      : 0;
+  const engineHealth =
+    typeof maint?.engineHealth === 'number' && Number.isFinite(maint.engineHealth)
+      ? Math.max(0, Math.min(100, maint.engineHealth))
+      : 100;
+  const isAccidented = Boolean(maint?.isAccidented);
+  const engineKnocked = Boolean(maint?.engineKnocked);
+  const wasRestoredAccidented = Boolean(maint?.wasRestoredAccidented) && !isAccidented;
+  const washShine =
+    typeof maint?.washShinePercent === 'number' && Number.isFinite(maint.washShinePercent)
+      ? maint.washShinePercent
+      : 100;
+
+  const defaultAcquired = isAccidented
+    ? Math.round(retail * 0.52)
+    : spec?.importOnly
+    ? Math.round((spec.importPriceNaira || retail * 0.88) * 1.08)
+    : retail;
+  const acquiredCostNaira =
+    typeof maint?.acquiredCostNaira === 'number' && Number.isFinite(maint.acquiredCostNaira) && maint.acquiredCostNaira > 0
+      ? Math.round(maint.acquiredCostNaira)
+      : defaultAcquired;
+
+  let resalePriceNaira: number;
+  let conditionTag: VehicleResaleValuation['conditionTag'] = 'CLEAN USED';
+
+  if (engineKnocked) {
+    conditionTag = 'KNOCKED ENGINE';
+    resalePriceNaira = Math.round(retail * 0.42);
+  } else if (isAccidented) {
+    conditionTag = 'SALVAGE';
+    const partsLeft = Array.isArray(maint?.damagedParts) ? maint!.damagedParts.length : 2;
+    const salvageFactor = Math.max(0.38, 0.56 - partsLeft * 0.05);
+    resalePriceNaira = Math.round(retail * salvageFactor);
+  } else {
+    // Market flip value: Lagos private buyers pay 115%-126% over retail for clean/restored imports & clean cars,
+    // scaled down gradually with odometer mileage and engine health.
+    const mileageDep = Math.min(0.24, mileageKm / 12000);
+    const engineBonus = (engineHealth - 75) * 0.0012;
+    const washBonus = washShine >= 85 ? 0.03 : washShine < 40 ? -0.03 : 0;
+    const baseMarketMult = wasRestoredAccidented ? 1.24 : spec?.importOnly ? 1.21 : 1.16;
+    const finalMult = Math.max(0.72, baseMarketMult - mileageDep + engineBonus + washBonus);
+    resalePriceNaira = Math.round((retail * finalMult) / 1000) * 1000;
+
+    if (wasRestoredAccidented) {
+      conditionTag = 'RESTORED FLIP';
+      const minFlip = Math.round(Math.max(retail * 1.15, acquiredCostNaira * 1.24) / 1000) * 1000;
+      if (mileageKm < 800 && resalePriceNaira < minFlip) {
+        resalePriceNaira = minFlip;
+      }
+    } else if (mileageKm < 500 && engineHealth >= 90) {
+      conditionTag = 'MINT FLIP';
+    }
+  }
+
+  // Starter free vehicle resale floor
+  if (spec && spec.price === 0) {
+    resalePriceNaira = 220_000;
+  }
+
+  let canSellNow = true;
+  let blockedReason: string | undefined;
+  if (options?.isRentedOut) {
+    canSellNow = false;
+    blockedReason = 'Currently rented out — recall from driver in OutDrive first.';
+  } else if (typeof options?.totalOwnedCount === 'number' && options.totalOwnedCount <= 1) {
+    canSellNow = false;
+    blockedReason = 'Cannot sell your last remaining vehicle in Lagos.';
+  }
+
+  return {
+    resalePriceNaira,
+    retailPriceNaira: retail,
+    acquiredCostNaira,
+    estimatedProfitNaira: resalePriceNaira - acquiredCostNaira,
+    mileageKm,
+    conditionTag,
+    canSellNow,
+    blockedReason,
+  };
+}
+

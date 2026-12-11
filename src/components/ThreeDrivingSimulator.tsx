@@ -418,6 +418,8 @@ interface ThreeDrivingSimulatorProps {
   onMonthlyEngineService?: (costNaira: number) => void;
   onReplaceEngineLocal?: (costNaira: number) => void;
   onDegradeEngineHealth?: (delta: number, knockOut: boolean) => void;
+  onRecordVehicleMileage?: (busId: string, deltaKm: number) => void;
+  onWashVehicle?: (busId: string, costNaira: number) => boolean;
   onConfiscateAndSettle?: (fineNaira: number) => void;
   playerNetWorthNaira?: number;
   ownedExportBusinesses?: OwnedExportBusinessRecord[];
@@ -641,6 +643,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onMonthlyEngineService,
   onReplaceEngineLocal,
   onDegradeEngineHealth,
+  onRecordVehicleMileage,
+  onWashVehicle,
   onConfiscateAndSettle,
   playerNetWorthNaira = 0,
   ownedExportBusinesses = [],
@@ -1267,7 +1271,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const activeOutDriveJobRef = useRef(activeOutDriveJob);
   const onCompleteOutDriveJobRef = useRef(onCompleteOutDriveJob);
   const onDegradeEngineHealthRef = useRef(onDegradeEngineHealth);
+  const onRecordVehicleMileageRef = useRef(onRecordVehicleMileage);
   const engineWearAccumRef = useRef<number>(0);
+  const mileageAccumRef = useRef<number>(0);
+  const [hudMileageKm, setHudMileageKm] = useState<number>(() => {
+    const m = vehicleMaintenance?.[gameState.bus.id]?.mileageKm;
+    return typeof m === 'number' && Number.isFinite(m) ? Math.max(0, m) : 0;
+  });
+  useEffect(() => {
+    const m = vehicleMaintenance?.[gameState.bus.id]?.mileageKm;
+    const savedKm = typeof m === 'number' && Number.isFinite(m) ? Math.max(0, m) : 0;
+    setHudMileageKm(Number((savedKm + mileageAccumRef.current).toFixed(1)));
+  }, [gameState.bus.id, vehicleMaintenance]);
   const onUpdateAcCompressorHealthRef = useRef(onUpdateAcCompressorHealth);
   const acWearAccumRef = useRef<number>(0);
   const acLiveHealthRef = useRef<Record<string, number>>({});
@@ -1415,6 +1430,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     activeOutDriveJobRef.current = activeOutDriveJob;
     onCompleteOutDriveJobRef.current = onCompleteOutDriveJob;
     onDegradeEngineHealthRef.current = onDegradeEngineHealth;
+    onRecordVehicleMileageRef.current = onRecordVehicleMileage;
     onUpdateAcCompressorHealthRef.current = onUpdateAcCompressorHealth;
     vehicleHiddenStorageRef.current = vehicleHiddenStorage;
     installedHiddenStorageVehiclesRef.current = installedHiddenStorageVehicles;
@@ -1576,6 +1592,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     brand?: string;
     specialty?: string;
     mechanicName?: string;
+    hasGasRefill?: boolean;
+    hasSupermarket?: boolean;
+    hasCarWash?: boolean;
   } | null>(null);
   const parkedBayRef = useRef<{
     type: 'GAS' | 'MECHANIC' | 'DEALERSHIP';
@@ -1584,6 +1603,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     brand?: string;
     specialty?: string;
     mechanicName?: string;
+    hasGasRefill?: boolean;
+    hasSupermarket?: boolean;
+    hasCarWash?: boolean;
   } | null>(null);
 
   const [walkInteractTarget, setWalkInteractTarget] = useState<{
@@ -1973,114 +1995,122 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   const handleBoardAiTransit = useCallback(
     (destStop: JunctionStop, fareNaira: number) => {
-      if (isDrugMissionActiveRef.current) {
-        addFeedMessage('🚫 MISSION LOCK: Cannot ride Danfo/Keke/BRT while carrying or running an active contraband/courier mission! Drive yourself.');
-        return;
-      }
-      if (!activeAiTransitBoard || !destStop || !engineRef.current) return;
-      const safeFare = Number.isFinite(fareNaira) ? Math.max(0, Math.round(fareNaira)) : 300;
-      const snap = gameStateRef.current;
-      const isBrt = activeAiTransitBoard.vehicleType === 'BRT';
-
-      let nextWallet = snap.walletNaira || 0;
-      let nextBank = snap.bankBalanceNaira || 0;
-      let nextCowryBalance = snap.cowryCardBalanceNaira || 0;
-
-      if (isBrt) {
-        const atStation = walkBrtStationRef.current;
-        if (!atStation) {
-          addFeedMessage('⚠️ BRT buses can only be boarded from a BRT Station (Oshodi Terminals or CMS Marina)!');
+      try {
+        if (isDrugMissionActiveRef.current) {
+          addFeedMessage('🚫 MISSION LOCK: Cannot ride Danfo/Keke/BRT while carrying or running an active contraband/courier mission! Drive yourself.');
           return;
         }
-        if (!snap.hasCowryCard) {
-          addFeedMessage('🎫 COWRY CARD REQUIRED: Buy a Lagos Cowry Card (₦500) at the BRT Station kiosk first!');
-          return;
+        if (!activeAiTransitBoard || !destStop || !engineRef.current) return;
+        const safeFare = Number.isFinite(fareNaira) ? Math.max(0, Math.round(fareNaira)) : 300;
+        const snap = gameStateRef.current;
+        const isBrt = activeAiTransitBoard.vehicleType === 'BRT';
+
+        let nextWallet = snap.walletNaira || 0;
+        let nextBank = snap.bankBalanceNaira || 0;
+        let nextCowryBalance = snap.cowryCardBalanceNaira || 0;
+
+        if (isBrt) {
+          const atStation = walkBrtStationRef.current;
+          if (!atStation) {
+            addFeedMessage('⚠️ BRT buses can only be boarded from a BRT Station (Oshodi Terminals or CMS Marina)!');
+            return;
+          }
+          if (!snap.hasCowryCard) {
+            addFeedMessage('🎫 COWRY CARD REQUIRED: Buy a Lagos Cowry Card (₦500) at the BRT Station kiosk first!');
+            return;
+          }
+          if (nextCowryBalance < safeFare) {
+            addFeedMessage(
+              `🎫 LOW COWRY BALANCE: Need ₦${safeFare.toLocaleString()} on your Cowry Card (have ₦${nextCowryBalance.toLocaleString()}). Top up at the station!`
+            );
+            return;
+          }
+          nextCowryBalance -= safeFare;
+        } else {
+          if (nextWallet >= safeFare) {
+            nextWallet -= safeFare;
+          } else if (nextBank >= safeFare) {
+            nextBank -= safeFare;
+          } else {
+            addFeedMessage(`⚠️ Need ₦${safeFare.toLocaleString()} cash or bank balance to board this ${activeAiTransitBoard.label || 'transit vehicle'}!`);
+            return;
+          }
         }
-        if (nextCowryBalance < safeFare) {
+
+        const started = engineRef.current.startAiTransitRide({
+          vehicleIdx: activeAiTransitBoard.vehicleIdx,
+          vehicleType: activeAiTransitBoard.vehicleType,
+          driverName: activeAiTransitBoard.driverName || 'Lagos Driver',
+          slogan: activeAiTransitBoard.slogan || '',
+          destStopUid: destStop.uid,
+        });
+        if (!started) {
           addFeedMessage(
-            `🎫 LOW COWRY BALANCE: Need ₦${safeFare.toLocaleString()} on your Cowry Card (have ₦${nextCowryBalance.toLocaleString()}). Top up at the station!`
+            isBrt
+              ? '⚠️ Step onto the BRT Station platform to board this BRT bus.'
+              : '⚠️ Could not lock route to that bus stop right now — try another stop.'
           );
           return;
         }
-        nextCowryBalance -= safeFare;
-      } else {
-        if (nextWallet >= safeFare) {
-          nextWallet -= safeFare;
-        } else if (nextBank >= safeFare) {
-          nextBank -= safeFare;
-        } else {
-          addFeedMessage(`⚠️ Need ₦${safeFare.toLocaleString()} cash or bank balance to board this ${activeAiTransitBoard.label || 'transit vehicle'}!`);
-          return;
-        }
-      }
 
-      const started = engineRef.current.startAiTransitRide({
-        vehicleIdx: activeAiTransitBoard.vehicleIdx,
-        vehicleType: activeAiTransitBoard.vehicleType,
-        driverName: activeAiTransitBoard.driverName || 'Lagos Driver',
-        slogan: activeAiTransitBoard.slogan || '',
-        destStopUid: destStop.uid,
-      });
-      if (!started) {
+        const boardLabel = activeAiTransitBoard.label || 'AI Transit';
+        const stopName = destStop.name || 'Destination Stop';
+        const isKekeRide = activeAiTransitBoard.vehicleType === 'KEKE';
+
+        walkJoyRef.current.x = 0;
+        walkJoyRef.current.y = 0;
+        setWalkJoyVisual({ x: 0, y: 0 });
+        gameStateRef.current = {
+          ...snap,
+          walletNaira: nextWallet,
+          bankBalanceNaira: nextBank,
+          cowryCardBalanceNaira: nextCowryBalance,
+        };
+        onUpdateSaveRef.current?.({
+          walletNaira: nextWallet,
+          bankBalanceNaira: nextBank,
+          cowryCardBalanceNaira: nextCowryBalance,
+        });
+        setGameStateRef.current((prev) => ({
+          ...prev,
+          walletNaira: nextWallet,
+          bankBalanceNaira: nextBank,
+          cowryCardBalanceNaira: nextCowryBalance,
+        }));
+        appendFinanceLogRef.current({
+          title: isBrt ? `Cowry Tap • ${boardLabel} ➔ ${stopName}` : `${boardLabel} ➔ ${stopName}`,
+          amount: safeFare,
+          kind: 'DEBIT',
+          category: 'TRANSPORT',
+        });
+        const startedState = engineRef.current.getAiTransitRideState();
+        setActiveAiTransitBoard(null);
+        setAiTransitStopSearch('');
+        setAiTransitRideHud(startedState);
+        try {
+          soundEngine.playHorn(isKekeRide);
+          soundEngine.playCoin();
+        } catch {}
+        triggerCashToast(
+          -safeFare,
+          isBrt
+            ? `🎫 Cowry Tap -₦${safeFare.toLocaleString()} (Bal ₦${nextCowryBalance.toLocaleString()})`
+            : `🚌 ${boardLabel} (-₦${safeFare.toLocaleString()})`
+        );
         addFeedMessage(
           isBrt
-            ? '⚠️ Step onto the BRT Station platform to board this BRT bus.'
-            : '⚠️ Could not lock route to that bus stop right now — try another stop.'
+            ? `🎫 COWRY TAPPED (-₦${safeFare.toLocaleString()}): Boarded ${boardLabel.toUpperCase()} to ${stopName} (Cowry Bal: ₦${nextCowryBalance.toLocaleString()})!`
+            : `🚌 BOARDED ${boardLabel.toUpperCase()}: Heading to ${stopName} (${Math.ceil(
+                startedState?.durationSec || 20
+              )}s ride — tap Skip Ride anytime)!`
         );
-        return;
+      } catch (err) {
+        console.error('handleBoardAiTransit error:', err);
+        engineRef.current?.cancelAiTransitRide();
+        setActiveAiTransitBoard(null);
+        setAiTransitRideHud(null);
+        addFeedMessage('⚠️ Transit boarding hit a temporary snag — please try boarding again.');
       }
-
-      const boardLabel = activeAiTransitBoard.label || 'AI Transit';
-      const stopName = destStop.name || 'Destination Stop';
-      const isKekeRide = activeAiTransitBoard.vehicleType === 'KEKE';
-
-      walkJoyRef.current.x = 0;
-      walkJoyRef.current.y = 0;
-      setWalkJoyVisual({ x: 0, y: 0 });
-      gameStateRef.current = {
-        ...snap,
-        walletNaira: nextWallet,
-        bankBalanceNaira: nextBank,
-        cowryCardBalanceNaira: nextCowryBalance,
-      };
-      onUpdateSaveRef.current?.({
-        walletNaira: nextWallet,
-        bankBalanceNaira: nextBank,
-        cowryCardBalanceNaira: nextCowryBalance,
-      });
-      setGameStateRef.current((prev) => ({
-        ...prev,
-        walletNaira: nextWallet,
-        bankBalanceNaira: nextBank,
-        cowryCardBalanceNaira: nextCowryBalance,
-      }));
-      appendFinanceLogRef.current({
-        title: isBrt ? `Cowry Tap • ${boardLabel} ➔ ${stopName}` : `${boardLabel} ➔ ${stopName}`,
-        amount: safeFare,
-        kind: 'DEBIT',
-        category: 'TRANSPORT',
-      });
-      const startedState = engineRef.current.getAiTransitRideState();
-      setActiveAiTransitBoard(null);
-      setAiTransitStopSearch('');
-      setAiTransitRideHud(startedState);
-      try {
-        soundEngine.playHorn(isKekeRide);
-        soundEngine.playCoin();
-      } catch {}
-      triggerCashToast(
-        -safeFare,
-        isBrt
-          ? `🎫 Cowry Tap -₦${safeFare.toLocaleString()} (Bal ₦${nextCowryBalance.toLocaleString()})`
-          : `🚌 ${boardLabel} (-₦${safeFare.toLocaleString()})`
-      );
-      addFeedMessage(
-        isBrt
-          ? `🎫 COWRY TAPPED (-₦${safeFare.toLocaleString()}): Boarded ${boardLabel.toUpperCase()} to ${stopName} (Cowry Bal: ₦${nextCowryBalance.toLocaleString()})!`
-          : `🚌 BOARDED ${boardLabel.toUpperCase()}: Heading to ${stopName} (${Math.ceil(
-              startedState?.durationSec || 20
-            )}s ride — tap Skip Ride anytime)!`
-      );
     },
     [activeAiTransitBoard, addFeedMessage, triggerCashToast]
   );
@@ -6181,16 +6211,34 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           sim.speed = 0;
         }
 
-        // Monthly 30-day overdue engine servicing wear & knock-out below 30%
+        // Vehicle Odometer (mileageKm) tracking & 6-Month (180-day) engine service wear
+        if (!sim.isSteppedDown && sim.speed > 0.3) {
+          mileageAccumRef.current += (sim.speed / 3600) * dt;
+          if (mileageAccumRef.current >= 0.08) {
+            const flushKm = mileageAccumRef.current;
+            mileageAccumRef.current = 0;
+            const curSaved = vehicleMaintenanceRef.current?.[currentGameState.bus.id]?.mileageKm ?? 0;
+            setHudMileageKm(Number((curSaved + flushKm).toFixed(1)));
+            onRecordVehicleMileageRef.current?.(currentGameState.bus.id, flushKm);
+          }
+        } else if (mileageAccumRef.current >= 0.02) {
+          const flushKm = mileageAccumRef.current;
+          mileageAccumRef.current = 0;
+          const curSaved = vehicleMaintenanceRef.current?.[currentGameState.bus.id]?.mileageKm ?? 0;
+          setHudMileageKm(Number((curSaved + flushKm).toFixed(1)));
+          onRecordVehicleMileageRef.current?.(currentGameState.bus.id, flushKm);
+        }
+
+        // 6-Month (180-day) overdue engine servicing wear & gradual knock-out risk below 15%
         if (sim.speed > 4) {
           const daysSinceSvc = (currentGameState.dayNumber || 1) - (activeVehMaint?.lastServicedDay ?? 1);
-          if (daysSinceSvc >= 30 && !engineKnockedNow) {
+          if (daysSinceSvc >= 180 && !engineKnockedNow) {
             engineWearAccumRef.current += dt;
-            if (engineWearAccumRef.current >= 4.0) {
+            if (engineWearAccumRef.current >= 14.0) {
               engineWearAccumRef.current = 0;
-              const nextEh = Math.max(18, (activeVehMaint?.engineHealth ?? 100) - 2.5);
-              const knocked = nextEh <= 30 && Math.random() < 0.38;
-              onDegradeEngineHealthRef.current?.(2.5, knocked);
+              const nextEh = Math.max(12, (activeVehMaint?.engineHealth ?? 100) - 0.5);
+              const knocked = nextEh <= 15 && Math.random() < 0.12;
+              onDegradeEngineHealthRef.current?.(0.5, knocked);
               if (knocked) {
                 inp.isEngineRunning = false;
                 inp.gas = false;
@@ -6448,13 +6496,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             id: boxGasZone.id,
             name: boxGasZone.name,
             brand: boxGasZone.brand,
+            hasGasRefill: Boolean(boxGasZone.hasGasRefill),
+            hasSupermarket: Boolean(boxGasZone.hasSupermarket),
+            hasCarWash: Boolean(boxGasZone.hasCarWash),
           };
           parkedBayRef.current = newBay;
           setParkedBay(newBay);
+          const extraNotes: string[] = [];
+          if (newBay.hasGasRefill) extraNotes.push('LPG Gas');
+          if (newBay.hasSupermarket) extraNotes.push('Supermarket');
+          if (newBay.hasCarWash) extraNotes.push('Car Wash');
+          const extrasTag = extraNotes.length > 0 ? ` [${extraNotes.join(' · ')}]` : '';
           addFeedMessage(
             isEvVehicleNow
-              ? `⚡ PARKED AT ${boxGasZone.name.toUpperCase()} EV SOLAR BAY: Charge with Solar Gen or grid fast-charger!`
-              : `⛽ PARKED AT ${boxGasZone.name.toUpperCase()}: Ask the pump attendant to pump fuel or auto-mark full tank!`
+              ? `⚡ PARKED AT ${boxGasZone.name.toUpperCase()} EV SOLAR BAY${extrasTag}: Charge with Solar Gen or grid fast-charger!`
+              : `⛽ PARKED AT ${boxGasZone.name.toUpperCase()}${extrasTag}: Pump fuel, auto-mark full tank, or use station amenities!`
           );
         }
       } else if (boxMechZone && isCompletelyParked && !sim.isSteppedDown) {
@@ -11721,9 +11777,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </div>
                   <div className="text-[10.5px] text-white font-semibold truncate">
                     {parkedBay.type === 'GAS'
-                      ? isElectricRide
-                        ? 'EV Solar Bay or Step Out'
-                        : 'Fuel Attendant or Step Out'
+                      ? [
+                          isElectricRide ? 'EV Solar Bay' : 'Fuel Bay',
+                          parkedBay.hasGasRefill ? '🔥 Gas' : '',
+                          parkedBay.hasSupermarket ? '🛒 Market' : '',
+                          parkedBay.hasCarWash ? '🚿 Wash' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
                       : parkedBay.type === 'DEALERSHIP'
                       ? 'Showroom & vehicle swap'
                       : `Step out for ${parkedBay.mechanicName || 'Mechanic'}`}
@@ -11736,7 +11797,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     onClick={() => setIsGasModalOpen(true)}
                     className="px-2 py-1 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                   >
-                    <span>{isElectricRide ? '⚡ Charge' : '⛽ Refuel'}</span>
+                    <span>{isElectricRide ? '⚡ Bay' : '⛽ Bay'}</span>
                   </button>
                 )}
                 {parkedBay.type === 'DEALERSHIP' && (
@@ -12796,17 +12857,92 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 name: parkedBay?.name || liveStation?.name || 'Conoil Express Service Bay',
                 brand: parkedBay?.brand || liveStation?.brand || 'CONOIL',
                 pricePerLiter: liveStation?.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER,
+                hasGasRefill: Boolean(liveStation?.hasGasRefill || parkedBay?.hasGasRefill),
+                hasSupermarket: Boolean(liveStation?.hasSupermarket || parkedBay?.hasSupermarket),
+                hasCarWash: Boolean(liveStation?.hasCarWash || parkedBay?.hasCarWash),
               }}
               currentFuel={hudFuel}
               tankCapacityLiters={tankCapacityLiters}
               vehicleName={gameState.bus.name}
               walletNaira={gameState.walletNaira}
+              bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
               jerrycans={gameState.jerrycans || []}
               isOpen={isGasModalOpen}
               isElectric={isElectricRide}
               hasSolarPackage={Boolean(solarPackageId)}
               hasPortableSolarGen={Boolean(hasPortableSolarGen)}
               onBuyPortableSolarGen={onBuyPortableSolarGen}
+              washShinePercent={vehicleMaintenance?.[gameState.bus.id]?.washShinePercent ?? 100}
+              onWashVehicle={(cost) => {
+                const ok = onWashVehicle?.(gameState.bus.id, cost) ?? false;
+                if (ok) {
+                  simRef.current.comfort = Math.min(100, (simRef.current.comfort ?? 80) + 12);
+                  setHudComfort(Math.round(simRef.current.comfort));
+                  triggerCashToast(-cost, `🚿 Car Wash 100% Shine (-₦${cost.toLocaleString()})`);
+                }
+                return ok;
+              }}
+              onRefillCookingGas={(kg, cost) => {
+                const snap = gameStateRef.current;
+                if ((snap.walletNaira ?? 0) < cost) {
+                  addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} cash to refill ${kg}kg LPG cylinder!`);
+                  return false;
+                }
+                const nextWallet = Math.max(0, snap.walletNaira - cost);
+                const curNeeds = snap.needs || { hunger: 100, energy: 100, fun: 100, social: 100, hygiene: 100, bladder: 100 };
+                const nextNeeds = {
+                  ...curNeeds,
+                  energy: Math.min(100, curNeeds.energy + 8),
+                  fun: Math.min(100, curNeeds.fun + 6),
+                };
+                const existingLpg = (snap.inventory || []).find((i) => i.id === 'item-lpg-gas');
+                const nextInv = existingLpg
+                  ? snap.inventory.map((i) =>
+                      i.id === 'item-lpg-gas' ? { ...i, quantity: i.quantity + 1 } : i
+                    )
+                  : [
+                      ...(snap.inventory || []),
+                      {
+                        id: 'item-lpg-gas',
+                        name: `Refilled LPG Gas Cylinder (${kg}kg)`,
+                        category: 'GROCERY' as const,
+                        quantity: 1,
+                        icon: '🔥',
+                        description: 'Full home cooking gas cylinder refilled at fuel station skid.',
+                        effect: '+Home Cooking Ready',
+                      },
+                    ];
+                gameStateRef.current = {
+                  ...snap,
+                  walletNaira: nextWallet,
+                  needs: nextNeeds,
+                  inventory: nextInv,
+                };
+                onUpdateSave?.({
+                  walletNaira: nextWallet,
+                  inventory: nextInv,
+                  needs: nextNeeds,
+                });
+                setGameState((prev) => ({
+                  ...prev,
+                  walletNaira: Math.max(0, prev.walletNaira - cost),
+                  needs: nextNeeds,
+                  inventory: nextInv,
+                }));
+                appendFinanceLog({
+                  title: `LPG Cooking Gas (${kg}kg @ ${liveStation?.brand || 'Station'})`,
+                  amount: cost,
+                  kind: 'DEBIT',
+                  category: 'SHOP',
+                });
+                soundEngine.playCoin();
+                triggerCashToast(-cost, `🔥 ${kg}kg LPG Refilled (-₦${cost.toLocaleString()})`);
+                addFeedMessage(
+                  `🔥 LPG COOKING GAS REFILLED: Filled ${kg}kg home cylinder at ${liveStation?.name || 'Station'} (-₦${cost.toLocaleString()})!`
+                );
+                return true;
+              }}
+              onBuyStationGrocery={(item, eatNow) => handleBuyShopItem(item, eatNow)}
               onClose={() => setIsGasModalOpen(false)}
               onBuyEmptyJerrycan={handleBuyEmptyJerrycan}
               onFillJerrycan={handleFillJerrycan}
@@ -13044,14 +13180,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   {isElectricRide ? 'EV BAY' : 'STATION'}: {nearG.name}
                 </div>
                 <div className="text-[10px] text-white font-semibold truncate">
-                  {isElectricRide ? 'Charge via Solar / grid' : 'Pump fuel here'}
+                  {[
+                    isElectricRide ? 'Charge Solar / grid' : 'Fuel Bay',
+                    nearG.hasGasRefill ? '🔥 Gas' : '',
+                    nearG.hasSupermarket ? '🛒 Supermarket' : '',
+                    nearG.hasCarWash ? '🚿 Car Wash' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </div>
               </div>
               <button
                 onClick={() => setIsGasModalOpen(true)}
                 className="px-2.5 py-1 bg-emerald-400 text-stone-950 font-black text-[10px] rounded-lg active:scale-95 shadow-md shrink-0 cursor-pointer"
               >
-                {isElectricRide ? 'CHARGE' : 'REFUEL'}
+                {isElectricRide ? 'OPEN BAY' : 'STATION BAY'}
               </button>
             </div>
           );
@@ -13325,6 +13468,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     >
                       🛠️ {hudHealth}%
                     </span>
+                  </div>
+                  <div className="text-[8.5px] font-mono font-bold text-stone-400 tabular-nums mt-0.5">
+                    ODO {hudMileageKm.toFixed(1)} km
                   </div>
                 </div>
 
@@ -14083,15 +14229,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* 🎫 LAMATA BRT COWRY CARD KIOSK MODAL (STATION-ONLY PURCHASE & TOP-UP) */}
-      {isCowryCardModalOpen && (walkBrtStation || activeBrtStation) && (
-        <div
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            if (e.target === e.currentTarget) closeAllVenueModals();
-          }}
-          onPointerMove={(e) => e.stopPropagation()}
-          className="fixed inset-0 z-[94] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-        >
+      <ErrorBoundary fallbackTitle="Cowry kiosk hiccup" onRecover={closeAllVenueModals}>
+        {isCowryCardModalOpen && (walkBrtStation || activeBrtStation) && (
+          <div
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              if (e.target === e.currentTarget) closeAllVenueModals();
+            }}
+            onPointerMove={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[94] bg-black/80 flex items-center justify-center p-4"
+          >
           <div className="w-full max-w-md bg-stone-950 border-2 border-sky-400/85 rounded-3xl shadow-[0_24px_70px_rgba(14,165,233,0.45)] overflow-hidden">
             <div className="px-5 py-3.5 bg-gradient-to-r from-sky-950 via-stone-950 to-cyan-950 border-b border-sky-500/30 flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -14177,11 +14324,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               )}
             </div>
           </div>
-        </div>
-      )}
+          </div>
+        )}
+      </ErrorBoundary>
 
       {/* 🛺🚐 AI KEKE / AI DANFO / AI BRT BUS STOP DESTINATION SELECTOR */}
-      {activeAiTransitBoard && (
+      <ErrorBoundary fallbackTitle="Transit boarding hiccup" onRecover={closeAllVenueModals}>
+        {activeAiTransitBoard && (
         <div
           onPointerDown={(e) => {
             e.stopPropagation();
@@ -14360,61 +14509,70 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           </div>
         </div>
-      )}
+        )}
+      </ErrorBoundary>
 
       {/* 🛺🚐 LIVE AI KEKE / AI BUS PASSENGER RIDE HUD (MAX 30s + OPTIONAL SKIP) */}
-      {aiTransitRideHud && aiTransitRideHud.active && (
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          onPointerMove={(e) => e.stopPropagation()}
-          className="fixed inset-x-0 bottom-4 z-[88] pointer-events-none flex justify-center px-3"
-        >
-          <div className="pointer-events-auto w-full max-w-md bg-stone-950/95 border-2 border-amber-400/80 rounded-3xl p-4 shadow-[0_18px_50px_rgba(245,158,11,0.45)] space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-xs font-black font-['Bungee'] text-amber-300 truncate">
-                  {aiTransitRideHud.vehicleType === 'KEKE'
-                    ? '🛺'
-                    : aiTransitRideHud.vehicleType === 'BRT'
-                    ? '🚌'
-                    : '🚐'}{' '}
-                  {(aiTransitRideHud.fromLabel || 'Pickup').toUpperCase()} ➔ {(aiTransitRideHud.destStopName || 'Bus Stop').toUpperCase()}
+      <ErrorBoundary
+        fallbackTitle="Transit ride hiccup"
+        onRecover={() => {
+          engineRef.current?.cancelAiTransitRide();
+          setAiTransitRideHud(null);
+        }}
+      >
+        {aiTransitRideHud && aiTransitRideHud.active && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerMove={(e) => e.stopPropagation()}
+            className="fixed inset-x-0 bottom-4 z-[88] pointer-events-none flex justify-center px-3"
+          >
+            <div className="pointer-events-auto w-full max-w-md bg-stone-950/95 border-2 border-amber-400/80 rounded-3xl p-4 shadow-[0_18px_50px_rgba(245,158,11,0.45)] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-black font-['Bungee'] text-amber-300 truncate">
+                    {aiTransitRideHud.vehicleType === 'KEKE'
+                      ? '🛺'
+                      : aiTransitRideHud.vehicleType === 'BRT'
+                      ? '🚌'
+                      : '🚐'}{' '}
+                    {(aiTransitRideHud.fromLabel || 'Pickup').toUpperCase()} ➔ {(aiTransitRideHud.destStopName || 'Bus Stop').toUpperCase()}
+                  </div>
+                  <div className="text-[10px] font-mono text-stone-300 truncate">
+                    {aiTransitRideHud.driverName || 'Lagos Driver'} • Drag screen to look around
+                  </div>
                 </div>
-                <div className="text-[10px] font-mono text-stone-300 truncate">
-                  {aiTransitRideHud.driverName || 'Lagos Driver'} • Drag screen to look around
+                <div className="px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-400/50 text-sm font-black font-mono text-amber-200 tabular-nums shrink-0">
+                  {Math.ceil(Number.isFinite(aiTransitRideHud.remainingSec) ? aiTransitRideHud.remainingSec : 0)}s
                 </div>
               </div>
-              <div className="px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-400/50 text-sm font-black font-mono text-amber-200 tabular-nums shrink-0">
-                {Math.ceil(Number.isFinite(aiTransitRideHud.remainingSec) ? aiTransitRideHud.remainingSec : 0)}s
+
+              <div className="h-2.5 rounded-full bg-stone-800 overflow-hidden border border-stone-700">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-150"
+                  style={{ width: `${Math.round((Number.isFinite(aiTransitRideHud.progress) ? aiTransitRideHud.progress : 0) * 100)}%` }}
+                />
               </div>
-            </div>
 
-            <div className="h-2.5 rounded-full bg-stone-800 overflow-hidden border border-stone-700">
-              <div
-                className="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-150"
-                style={{ width: `${Math.round((Number.isFinite(aiTransitRideHud.progress) ? aiTransitRideHud.progress : 0) * 100)}%` }}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleToggleAiTransitCamera}
-                className="py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 border border-amber-500/40 text-amber-200 font-black text-[11px] font-['Bungee'] cursor-pointer active:scale-95"
-              >
-                {aiTransitRideHud.cameraMode === 'PASSENGER' ? '📷 CHASE VIEW' : '🪑 PASSENGER SEAT'}
-              </button>
-              <button
-                type="button"
-                onClick={handleSkipAiTransitRide}
-                className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 hover:to-teal-200 text-stone-950 font-black text-[11px] font-['Bungee'] shadow-lg cursor-pointer active:scale-95"
-              >
-                ⚡ SKIP RIDE
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleAiTransitCamera}
+                  className="py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 border border-amber-500/40 text-amber-200 font-black text-[11px] font-['Bungee'] cursor-pointer active:scale-95"
+                >
+                  {aiTransitRideHud.cameraMode === 'PASSENGER' ? '📷 CHASE VIEW' : '🪑 PASSENGER SEAT'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSkipAiTransitRide}
+                  className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 hover:to-teal-200 text-stone-950 font-black text-[11px] font-['Bungee'] shadow-lg cursor-pointer active:scale-95"
+                >
+                  ⚡ SKIP RIDE
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ErrorBoundary>
 
       {/* 🌴 3D ROADSIDE PALM WINE & BEER LOUNGE MODAL */}
       <ErrorBoundary fallbackTitle="Lounge view hiccup" onRecover={closeAllVenueModals}>

@@ -1,9 +1,24 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Fuel, X, Droplets, CheckCircle2, AlertCircle, ChevronRight, ShoppingBag, Zap, Sun, BatteryCharging } from 'lucide-react';
+import {
+  Fuel,
+  X,
+  Droplets,
+  CheckCircle2,
+  AlertCircle,
+  ChevronRight,
+  ShoppingBag,
+  Zap,
+  Sun,
+  BatteryCharging,
+  Flame,
+  Sparkles,
+  ShoppingCart,
+} from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { JerrycanSlot } from '../types/game';
 import {
   BASE_FUEL_PRICE_PER_LITER,
+  BOKUAA_CATALOG,
   JERRYCAN_CAPACITY_LITERS,
   JERRYCAN_EMPTY_STATION_PRICE,
   PORTABLE_SOLAR_GEN_PRICE,
@@ -11,6 +26,9 @@ import {
 import { LITERS_PER_GALLON } from '../game/dealershipData';
 
 const EV_GRID_PRICE_PER_KWH = 180;
+const CAR_WASH_PRICE_NAIRA = 3500;
+const LPG_6KG_PRICE_NAIRA = 4800;
+const LPG_12_5KG_PRICE_NAIRA = 9800;
 
 interface GasStationServiceModalProps {
   station: {
@@ -18,16 +36,24 @@ interface GasStationServiceModalProps {
     name: string;
     brand: string;
     pricePerLiter?: number;
+    hasGasRefill?: boolean;
+    hasSupermarket?: boolean;
+    hasCarWash?: boolean;
   };
   currentFuel: number; // 0 - 100% (or battery % for EVs)
   tankCapacityLiters?: number; // liters or kWh for EVs
   vehicleName?: string;
   walletNaira: number;
+  bankBalanceNaira?: number;
   jerrycans?: JerrycanSlot[];
   isElectric?: boolean;
   hasSolarPackage?: boolean;
   hasPortableSolarGen?: boolean;
   onBuyPortableSolarGen?: () => boolean;
+  washShinePercent?: number;
+  onWashVehicle?: (costNaira: number) => boolean;
+  onRefillCookingGas?: (kgAmount: number, costNaira: number) => boolean;
+  onBuyStationGrocery?: (item: (typeof BOKUAA_CATALOG)[number], eatNow: boolean) => void;
   isOpen: boolean;
   onClose: () => void;
   onRefuelSuccess: (litersAdded: number, costNaira: number) => void;
@@ -41,11 +67,16 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
   tankCapacityLiters = 50,
   vehicleName = 'Danfo Bus',
   walletNaira,
+  bankBalanceNaira = 0,
   jerrycans = [],
   isElectric = false,
   hasSolarPackage = false,
   hasPortableSolarGen = false,
   onBuyPortableSolarGen,
+  washShinePercent = 100,
+  onWashVehicle,
+  onRefillCookingGas,
+  onBuyStationGrocery,
   isOpen,
   onClose,
   onRefuelSuccess,
@@ -72,6 +103,8 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
   const [liveMeterNaira, setLiveMeterNaira] = useState<number>(0);
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
   const [completedStats, setCompletedStats] = useState<{ liters: number; cost: number } | null>(null);
+  const [gasRefillFeedback, setGasRefillFeedback] = useState<string | null>(null);
+  const [carWashDoneFeedback, setCarWashDoneFeedback] = useState<boolean>(false);
   const dispenseTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -94,6 +127,8 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
       setLiveMeterNaira(0);
       setIsCompleted(false);
       setCompletedStats(null);
+      setGasRefillFeedback(null);
+      setCarWashDoneFeedback(false);
     }
   }, [isOpen, maxLitersCanAdd, pricePerLiter, isElectric, ownsSolarCharger]);
 
@@ -229,6 +264,21 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                       {isScarcitySurge ? 'SCARCITY SURGE' : 'LIVE RATE'}
                     </span>
                   </>
+                )}
+                {station.hasGasRefill && (
+                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-500/40 font-bold">
+                    🔥 LPG GAS
+                  </span>
+                )}
+                {station.hasSupermarket && (
+                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold">
+                    🛒 SUPERMARKET
+                  </span>
+                )}
+                {station.hasCarWash && (
+                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-bold">
+                    🚿 CAR WASH
+                  </span>
                 )}
               </div>
             </div>
@@ -608,6 +658,146 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
               )}
             </div>
           )
+        )}
+
+        {/* 🔥 LPG COOKING GAS SKID */}
+        {station.hasGasRefill && onRefillCookingGas && (
+          <div className="mt-4 pt-3.5 border-t border-stone-800 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center gap-1.5 font-black text-orange-300">
+                <Flame className="w-3.5 h-3.5" />
+                <span>LPG COOKING GAS REFILL SKID</span>
+              </div>
+              <span className="text-[10px] font-mono text-stone-400">Home &amp; Kitchen Cylinder</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={walletNaira < LPG_6KG_PRICE_NAIRA}
+                onClick={() => {
+                  if (onRefillCookingGas(6, LPG_6KG_PRICE_NAIRA)) {
+                    soundEngine.playCoin();
+                    setGasRefillFeedback('🔥 Refilled 6kg LPG Cylinder!');
+                  }
+                }}
+                className="p-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-40 border border-orange-500/40 text-left transition cursor-pointer"
+              >
+                <div className="text-[11px] font-black text-orange-300">6kg Cylinder</div>
+                <div className="text-[10px] font-mono text-stone-300 mt-0.5">₦{LPG_6KG_PRICE_NAIRA.toLocaleString()}</div>
+              </button>
+              <button
+                type="button"
+                disabled={walletNaira < LPG_12_5KG_PRICE_NAIRA}
+                onClick={() => {
+                  if (onRefillCookingGas(12.5, LPG_12_5KG_PRICE_NAIRA)) {
+                    soundEngine.playCoin();
+                    setGasRefillFeedback('🔥 Refilled 12.5kg Home Cylinder!');
+                  }
+                }}
+                className="p-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-40 border border-orange-500/40 text-left transition cursor-pointer"
+              >
+                <div className="text-[11px] font-black text-orange-300">12.5kg Home Cylinder</div>
+                <div className="text-[10px] font-mono text-stone-300 mt-0.5">₦{LPG_12_5KG_PRICE_NAIRA.toLocaleString()}</div>
+              </button>
+            </div>
+            {gasRefillFeedback && (
+              <div className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-950/40 border border-emerald-500/40 rounded-lg px-2.5 py-1.5">
+                {gasRefillFeedback}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 🚿 EXPRESS FOAM CAR WASH BAY */}
+        {station.hasCarWash && onWashVehicle && (
+          <div className="mt-4 pt-3.5 border-t border-stone-800 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center gap-1.5 font-black text-sky-300">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>EXPRESS FOAM CAR WASH BAY</span>
+              </div>
+              <span className={`text-[10px] font-mono font-bold ${washShinePercent >= 90 ? 'text-emerald-400' : 'text-amber-300'}`}>
+                Shine: {Math.round(washShinePercent)}%
+              </span>
+            </div>
+            <p className="text-[11px] text-stone-400 leading-snug">
+              High-pressure foam wash &amp; interior vacuum. Restores 100% showroom shine for higher resale value and +12% passenger comfort.
+            </p>
+            <button
+              type="button"
+              disabled={walletNaira < CAR_WASH_PRICE_NAIRA}
+              onClick={() => {
+                if (onWashVehicle(CAR_WASH_PRICE_NAIRA)) {
+                  setCarWashDoneFeedback(true);
+                }
+              }}
+              className="w-full py-2.5 px-3 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs flex items-center justify-between cursor-pointer transition"
+            >
+              <span>🚿 Foam Wash &amp; Wax ({vehicleName})</span>
+              <span className="font-mono">₦{CAR_WASH_PRICE_NAIRA.toLocaleString()}</span>
+            </button>
+            {carWashDoneFeedback && (
+              <div className="text-[10px] font-mono font-bold text-sky-300 bg-sky-950/50 border border-sky-500/40 rounded-lg px-2.5 py-1.5">
+                ✨ SHINING 100% — SHOWROOM CLEAN!
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 🛒 ISLAND STATION SUPERMARKET (GROCERIES & SNACKS) */}
+        {station.hasSupermarket && onBuyStationGrocery && (
+          <div className="mt-4 pt-3.5 border-t border-stone-800 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center gap-1.5 font-black text-emerald-300">
+                <ShoppingCart className="w-3.5 h-3.5" />
+                <span>ISLAND STATION SUPERMARKET</span>
+              </div>
+              <span className="text-[10px] font-mono text-stone-400">
+                Cash + Bank: ₦{(walletNaira + bankBalanceNaira).toLocaleString()}
+              </span>
+            </div>
+            <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+              {BOKUAA_CATALOG.filter((item) => item.category === 'GROCERY' || item.category === 'MEAL').map((item) => {
+                const canBuyItem = walletNaira + bankBalanceNaira >= item.price;
+                const packQty = 'packQuantity' in item && typeof item.packQuantity === 'number' ? item.packQuantity : 1;
+                return (
+                  <div
+                    key={item.id}
+                    className="p-2.5 rounded-xl bg-stone-900/90 border border-stone-800 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-lg shrink-0">{item.icon}</span>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold text-white truncate">{item.name}</div>
+                        <div className="text-[9.5px] font-mono text-amber-300">
+                          ₦{item.price.toLocaleString()}
+                          {packQty > 1 ? ` · ${packQty} pcs` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={!canBuyItem}
+                        onClick={() => onBuyStationGrocery(item, true)}
+                        className="px-2 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[9.5px] font-mono cursor-pointer"
+                      >
+                        Eat
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canBuyItem}
+                        onClick={() => onBuyStationGrocery(item, false)}
+                        className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 disabled:opacity-40 text-stone-100 border border-stone-700 font-bold text-[9.5px] font-mono cursor-pointer"
+                      >
+                        Bag
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
       </div>
     </div>

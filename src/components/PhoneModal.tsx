@@ -100,6 +100,7 @@ import {
   AC_COMPRESSOR_FAIL_THRESHOLD,
   getAcCompressorReplacementPrice,
   isElectricVehicleId,
+  computeVehicleResaleValuation,
 } from '../game/dealershipData';
 import {
   DRUG_CATALOG,
@@ -4454,7 +4455,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             </span>
                           </div>
                           <p className="text-[11px] text-stone-300 leading-relaxed">
-                            OutDrive accepts any clean vehicle from <strong className="text-amber-300">2007 or newer</strong> with <strong className="text-sky-300">working AC turned ON</strong>. Luxury sedans, SUVs &amp; supercars qualify for <strong className="text-purple-300">OutDrive X VIP</strong> trips paying <strong className="text-emerald-400">₦80,000–₦150,000/trip</strong>!
+                            OutDrive accepts clean passenger cars &amp; SUVs from <strong className="text-amber-300">2007 or newer</strong> with <strong className="text-sky-300">working AC turned ON</strong> (buses, BRT &amp; Kekes operate on Missions &amp; Bus Routes only). Luxury sedans, SUVs &amp; supercars qualify for <strong className="text-purple-300">OutDrive X VIP</strong> trips paying <strong className="text-emerald-400">₦80,000–₦150,000/trip</strong>!
                           </p>
                           <div className="flex items-center justify-between text-[10px] font-mono pt-1 border-t border-stone-800">
                             <span className="text-stone-400">
@@ -4811,6 +4812,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const maint = vehicleMaintenance[inspectId];
             const currentDay = gameState.dayNumber || 1;
             const daysSinceSvc = Math.max(0, currentDay - (maint?.lastServicedDay ?? 1));
+            const mileageKm = Number.isFinite(maint?.mileageKm) ? Math.max(0, Number(maint!.mileageKm)) : 0;
             const engineHealth = Math.round(maint?.engineHealth ?? 100);
             const engineKnocked = Boolean(maint?.engineKnocked);
             const compHealth = hasAc ? Math.round(maint?.acCompressorHealth ?? (maint?.acWorking === false ? 0 : 100)) : 0;
@@ -4882,8 +4884,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
                       <div className="text-sm font-black text-white truncate mt-0.5">{vName}</div>
                       <div className="text-[10px] font-mono text-stone-400 mt-0.5">
-                        {isEv ? `${tankCapL} kWh Pack` : `${tankCapGal.toFixed(1)} gal (${tankCapL}L) Tank`} · {hasAc ? 'Factory AC' : 'No Factory AC'}
+                        Odometer: <span className="text-amber-300 font-bold">{mileageKm.toFixed(1)} km</span> · {isEv ? `${tankCapL} kWh Pack` : `${tankCapGal.toFixed(1)} gal (${tankCapL}L) Tank`} · {hasAc ? 'Factory AC' : 'No Factory AC'}
                       </div>
+                      {(() => {
+                        const resale = computeVehicleResaleValuation(inspectId, maint);
+                        return (
+                          <div className="text-[10px] font-mono text-cyan-300 mt-0.5">
+                            Market Resale: <strong>₦{resale.resalePriceNaira.toLocaleString()}</strong> ({resale.conditionTag})
+                          </div>
+                        );
+                      })()}
                     </div>
                     <div className="text-right shrink-0">
                       <div className={`text-2xl font-black font-mono tabular-nums ${
@@ -4917,9 +4927,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         />
                       </div>
                       <div className="flex items-center justify-between text-[10px] font-mono text-stone-400">
-                        <span>Oil Cycle: {daysSinceSvc} / 30 days</span>
-                        <span className={daysSinceSvc >= 30 ? 'text-rose-400 font-bold' : 'text-emerald-400'}>
-                          {daysSinceSvc >= 30 ? 'OVERDUE — SERVICE AT MECHANIC!' : `${30 - daysSinceSvc}d remaining`}
+                        <span>Oil Cycle (6 Mo): {daysSinceSvc} / 180 days</span>
+                        <span className={daysSinceSvc >= 180 ? 'text-rose-400 font-bold' : 'text-emerald-400'}>
+                          {daysSinceSvc >= 180 ? 'OVERDUE — SERVICE AT MECHANIC!' : `${180 - daysSinceSvc}d remaining`}
                         </span>
                       </div>
                     </div>

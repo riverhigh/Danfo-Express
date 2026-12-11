@@ -351,6 +351,9 @@ export class ThreeDrivingEngine {
     box: THREE.Box3;
     stationZ: number;
     pricePerLiter: number;
+    hasGasRefill?: boolean;
+    hasSupermarket?: boolean;
+    hasCarWash?: boolean;
   }> = [];
   private fuelPumpPositions: Array<{
     stationId: string;
@@ -653,6 +656,9 @@ export class ThreeDrivingEngine {
       (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
   private _tmpVecA: THREE.Vector3 = new THREE.Vector3();
   private _tmpVecB: THREE.Vector3 = new THREE.Vector3();
+  private _tmpVecC: THREE.Vector3 = new THREE.Vector3();
+  private _tmpQuat: THREE.Quaternion = new THREE.Quaternion();
+  private _tmpEuler: THREE.Euler = new THREE.Euler(0, 0, 0, 'YXZ');
   private _tmpBox3: THREE.Box3 = new THREE.Box3();
   private _tmpBoxSize: THREE.Vector3 = new THREE.Vector3(2.4, 2.6, 5.4);
   private _lastCamFov: number = -1;
@@ -2190,12 +2196,12 @@ export class ThreeDrivingEngine {
     }
     // 4. Gas Station pump islands (top Y = 0.18 across Mainland & Island)
     for (const st of DEFAULT_GAS_STATIONS) {
-      if (Math.abs(z - st.distanceMarkerMeters) <= 5.8) {
+      if (Math.abs(z - st.distanceMarkerMeters) <= 7.2) {
         const roadCenterX = st.roadCenterX ?? 0;
         const stX = st.xOffsetMeters ?? (st.side === 'LEFT' ? roadCenterX + 27.0 : roadCenterX - 27.0);
         const isRightSide = stX - roadCenterX < 0;
-        const pumpCenterX = stX + (isRightSide ? -3.6 : 3.6);
-        if (Math.abs(x - pumpCenterX) <= 1.1) {
+        const pumpCenterX = stX + (isRightSide ? -5.8 : 5.8);
+        if (Math.abs(x - pumpCenterX) <= 1.2) {
           return 0.18;
         }
       }
@@ -2384,8 +2390,12 @@ export class ThreeDrivingEngine {
             (z - p.anchorZ) * p.exitDir <= 55
         ) ||
         (side === 'L' && z >= -28 && z <= 44) ||
-        (side === 'R' && z >= 170 && z <= 250) ||
-        (side === 'L' && ((z >= 480 && z <= 560) || (z >= 1710 && z <= 1790))) ||
+        DEFAULT_GAS_STATIONS.some(
+          (st) =>
+            st.roadCenterX === 0 &&
+            ((st.side === 'RIGHT' && side === 'R') || (st.side === 'LEFT' && side === 'L')) &&
+            Math.abs(z - st.distanceMarkerMeters) <= 44
+        ) ||
         (side === 'L' && Math.abs(z - 95) <= 26) ||
         (side === 'R' && Math.abs(z - 1160) <= 26) ||
         (side === 'R' && Math.abs(z - 2295) <= 26) ||
@@ -2767,8 +2777,8 @@ export class ThreeDrivingEngine {
       maxX = Math.max(maxX, 17.6);
     }
     // 2. Gas Station #1 Drive-In/Drive-Out Corridor (Conoil Express at z = 210 on Right -X side)
-    if (z >= 174 && z <= 246) {
-      minX = Math.min(minX, -32.0);
+    if (z >= 166 && z <= 254) {
+      minX = Math.min(minX, -41.0);
     }
     // 3. Branching 2D Small-Street Neighborhood Districts (Mainland x=0 districts; Island x=88 districts handled in 14g)
     for (const d of SMALL_STREET_DISTRICTS) {
@@ -2782,8 +2792,8 @@ export class ThreeDrivingEngine {
       }
     }
     // 4. Gas Station #2 Drive-In/Drive-Out Corridor (Total Energies at z = 520 on Left +X side)
-    if (z >= 484 && z <= 556) {
-      maxX = Math.max(maxX, 32.0);
+    if (z >= 476 && z <= 564) {
+      maxX = Math.max(maxX, 41.0);
     }
     // 6a. MMIA Airport Express Spur, Parking Lots & Terminal Forecourt (z = 1550..1722 on Right -X side)
     if (z >= 1550 && z <= 1722) {
@@ -2801,15 +2811,15 @@ export class ThreeDrivingEngine {
       minX = Math.min(minX, -27.5);
     }
     // 7. Gas Station #3-#6 Drive-In/Drive-Out Corridors (Mainland)
-    if (z >= 1714 && z <= 1786) {
-      maxX = Math.max(maxX, 32.0);
+    if (z >= 1706 && z <= 1794) {
+      maxX = Math.max(maxX, 41.0);
     }
     if (
-      Math.abs(z - 2660) <= 36 ||
-      Math.abs(z - 3980) <= 36 ||
-      Math.abs(z - 4910) <= 36
+      Math.abs(z - 2660) <= 44 ||
+      Math.abs(z - 3980) <= 44 ||
+      Math.abs(z - 4910) <= 44
     ) {
-      minX = Math.min(minX, -32.0);
+      minX = Math.min(minX, -41.0);
     }
     // 8a. Purple Maryland Mall forecourt parking bay & bus stop drop-off (z = 2678..2738, BEFORE Tunnel)
     if (z >= 2678 && z <= 2738) {
@@ -2933,12 +2943,12 @@ export class ThreeDrivingEngine {
       const nearLufasoPark = Math.abs(z - LUFASO_PARK_LANDMARK.parkZ) <= 42;
       const nearBangoteRefinery = z >= 11212 && z <= 11308;
       const nearAjahJetty = z >= 9368 && z <= 9416;
-      const nearEastIslandGas = Math.abs(z - 8920) <= 36 || Math.abs(z - 8260) <= 36;
+      const nearEastIslandGas = Math.abs(z - 8920) <= 44 || Math.abs(z - 8260) <= 44;
       const nearWestIslandGas =
-        Math.abs(z - 6680) <= 36 ||
-        Math.abs(z - 7580) <= 36 ||
-        Math.abs(z - 9080) <= 36 ||
-        Math.abs(z - 9295) <= 36;
+        Math.abs(z - 6680) <= 44 ||
+        Math.abs(z - 7580) <= 44 ||
+        Math.abs(z - 9080) <= 44 ||
+        Math.abs(z - 9295) <= 44;
       const nearChevronBusinessHub = z >= 8975 && z <= 9042;
       const nearCivicCentrePark = z >= 5892 && z <= 5938;
       const nearTwinTowersPark = z >= 6062 && z <= 6118;
@@ -3008,7 +3018,7 @@ export class ThreeDrivingEngine {
         } else if (nearWestIslandDealership) {
           minX = Math.min(minX, 55.0);
         } else if (nearWestIslandGas) {
-          minX = Math.min(minX, 57.8);
+          minX = Math.min(minX, 46.5);
         } else if (onAjahHighBound) {
           minX = Math.min(minX, 72.2);
         } else if (isAjahNorthFunnelBound) {
@@ -3039,7 +3049,7 @@ export class ThreeDrivingEngine {
           : z <= 5975
           ? 164.0
           : z <= 6337
-          ? ((onMarinaEastBound || atAhmaduBelloCross) ? 164.0 : nearIslandShopOrBank ? 127.8 : nearEastIslandGas ? 118.5 : 109.0)
+          ? ((onMarinaEastBound || atAhmaduBelloCross) ? 164.0 : nearIslandShopOrBank ? 127.8 : nearEastIslandGas ? 129.5 : 109.0)
           : z <= 6388
           ? 164.0
           : atViKuramoDistrict
@@ -3069,7 +3079,7 @@ export class ThreeDrivingEngine {
           : nearIslandHotel
           ? 120.0
           : nearEastIslandGas
-          ? 118.5
+          ? 129.5
           : onAjahHighBound
           ? 103.8
           : isAjahNorthFunnelBound
@@ -3451,10 +3461,10 @@ export class ThreeDrivingEngine {
             (inFalomoCreekSplit && (this.lastBusPosX >= 113.5 || targetX >= 114.5)) ||
             (inSouthMarinaSplit && !atAhmaduBelloCross && (this.lastBusPosX >= 113.5 || targetX >= 114.5));
           const atWestIslandGas =
-            Math.abs(newZ - 6680) <= 34 ||
-            Math.abs(newZ - 7580) <= 34 ||
-            Math.abs(newZ - 9080) <= 34 ||
-            Math.abs(newZ - 9295) <= 34;
+            Math.abs(newZ - 6680) <= 44 ||
+            Math.abs(newZ - 7580) <= 44 ||
+            Math.abs(newZ - 9080) <= 44 ||
+            Math.abs(newZ - 9295) <= 44;
           const atCivicCentrePark = newZ >= 5892 && newZ <= 5938;
           const atTwinTowersPark = newZ >= 6062 && newZ <= 6118;
           const atChevronHub = newZ >= 8975 && newZ <= 9042;
@@ -3499,7 +3509,7 @@ export class ThreeDrivingEngine {
               : atWestIslandDealership
               ? 55.0
               : atWestIslandGas
-              ? 57.8
+              ? 46.5
               : isSouthboundAjahFunnel
               ? 72.2 - ((9435 - newZ) / 20) * 2.4
               : isOnEpeHighBridge
@@ -3558,7 +3568,7 @@ export class ThreeDrivingEngine {
           const atLufasoParkApron = newZ >= 10408 && newZ <= 10492;
           const atBangoteRefineryApron = newZ >= 11212 && newZ <= 11308;
           const atAjahJetty = newZ >= 9368 && newZ <= 9416;
-          const atEastIslandGas = Math.abs(newZ - 8920) <= 34 || Math.abs(newZ - 8260) <= 34;
+          const atEastIslandGas = Math.abs(newZ - 8920) <= 44 || Math.abs(newZ - 8260) <= 44;
           const atEastIslandMech = Math.abs(newZ - 8760) <= 24;
           const atEastIslandGarage = Math.abs(newZ - 6565) <= 13;
           const atEastIslandEyeGym = EYE_FITNESS_GYMS.some(
@@ -3584,7 +3594,7 @@ export class ThreeDrivingEngine {
               : newZ <= 5975
               ? 164.0
               : newZ <= 6337
-              ? ((onMarinaEastLane || atAhmaduBelloCross) ? 164.0 : atIslandShopOrBank ? 127.8 : atEastIslandGas ? 118.5 : 109.0)
+              ? ((onMarinaEastLane || atAhmaduBelloCross) ? 164.0 : atIslandShopOrBank ? 127.8 : atEastIslandGas ? 129.5 : 109.0)
               : atIkoyiLinkSuraMouth
               ? (this.isHeavyEighteenWheelerPlayer() ? 163.5 : 184.0)
               : newZ <= 6388
@@ -3618,7 +3628,7 @@ export class ThreeDrivingEngine {
               : atIslandHotel
               ? 120.0
               : atEastIslandGas
-              ? 118.5
+              ? 129.5
               : isSouthboundAjahFunnel
               ? 103.8 + ((9435 - newZ) / 20) * 2.4
               : isOnEpeHighBridge
@@ -3849,7 +3859,7 @@ export class ThreeDrivingEngine {
             LAGOS_GARAGES.some((g) => g.roadCenterX === 0 && Math.abs(newZ - g.z) <= 13) ||
             LAGOS_HOTELS.some((h) => h.corridor === 'MAINLAND' && Math.abs(newZ - h.z) <= 24) ||
             DEALERSHIP_SHOWROOMS.some((d) => d.z < 5000 && Math.abs(newZ - d.z) <= 20) ||
-            DEFAULT_GAS_STATIONS.some((st) => st.roadCenterX === 0 && Math.abs(newZ - st.distanceMarkerMeters) <= 24) ||
+            DEFAULT_GAS_STATIONS.some((st) => st.roadCenterX === 0 && Math.abs(newZ - st.distanceMarkerMeters) <= 44) ||
             DEFAULT_ROADSIDE_SHOPS.some((s) => s.distanceMarkerMeters <= 5400 && Math.abs(newZ - s.distanceMarkerMeters) <= 16) ||
             EYE_FITNESS_GYMS.some((gym) => gym.roadCenterX === 0 && Math.abs(newZ - gym.z) <= 14) ||
             activeJuncs.some((j) => !j.isOffCorridor && Math.abs(newZ - j.distanceMarkerMeters) <= 20) ||
@@ -3942,6 +3952,9 @@ export class ThreeDrivingEngine {
     brand: string;
     stationZ: number;
     pricePerLiter: number;
+    hasGasRefill?: boolean;
+    hasSupermarket?: boolean;
+    hasCarWash?: boolean;
   } | null {
     if (!this.busRoot) return null;
     this._tmpBox3.setFromCenterAndSize(this.busRoot.position, this._tmpBoxSize);
@@ -3953,6 +3966,9 @@ export class ThreeDrivingEngine {
           brand: zone.brand,
           stationZ: zone.stationZ,
           pricePerLiter: zone.pricePerLiter,
+          hasGasRefill: zone.hasGasRefill,
+          hasSupermarket: zone.hasSupermarket,
+          hasCarWash: zone.hasCarWash,
         };
       }
     }
@@ -4262,7 +4278,7 @@ export class ThreeDrivingEngine {
     const startRegion: 'AIRPORT' | 'MARINA' | 'BRIDGE_ISLAND' | 'MAINLAND' =
       startX < -45 && startZ >= 1500 && startZ <= 1720
         ? 'AIRPORT'
-        : startX >= 132 && startZ >= 5550 && startZ <= 6300
+        : startX >= 115 && startZ >= 5650 && startZ <= 6300
         ? 'MARINA'
         : startX >= 38 || startZ >= 5480
         ? 'BRIDGE_ISLAND'
@@ -4285,9 +4301,12 @@ export class ThreeDrivingEngine {
       pushPt(startX, 1600);
       pushPt(-10.5, 1600);
     } else if (startRegion === 'MARINA') {
-      pushPt(150 + (startX >= 150 ? 10.5 : -10.5), startZ);
+      const exitLaneX = startX >= 145 ? 160.5 : startX >= 132 ? 139.5 : 123.4;
+      pushPt(exitLaneX, startZ);
       pushPt(150, 5830);
-      pushPt(88, 5830);
+      if (destRegion !== 'MARINA') {
+        pushPt(88, 5830);
+      }
     }
 
     const curAfterOrigin = pts[pts.length - 1];
@@ -4405,114 +4424,131 @@ export class ThreeDrivingEngine {
     slogan: string;
     destStopUid: string;
   }): boolean {
-    const dest = getBusStopByUid(opts.destStopUid);
-    if (!dest || !Number.isFinite(dest.distanceMarkerMeters)) return false;
-    if (opts.vehicleType === 'BRT' && !this.isPointAtBrtStation(this.driverWalkPos.x, this.driverWalkPos.z)) {
-      return false;
-    }
-
-    this.cancelTrainRide();
-    this.cancelAiTransitRide();
-
-    let startX = Number.isFinite(this.driverWalkPos.x) ? this.driverWalkPos.x : -10.5;
-    let startZ = Number.isFinite(this.driverWalkPos.z) ? this.driverWalkPos.z : 0;
-    let startYaw = Number.isFinite(this.driverFacingYaw) ? this.driverFacingYaw : 0;
-    if (opts.vehicleIdx >= 0) {
-      const startVeh = this.trafficMeshes[opts.vehicleIdx];
-      if (startVeh) {
-        if (Number.isFinite(startVeh.position.x)) startX = startVeh.position.x;
-        if (Number.isFinite(startVeh.position.z)) startZ = startVeh.position.z;
-        if (Number.isFinite(startVeh.rotation.y)) startYaw = startVeh.rotation.y;
-        if (startVeh.userData) {
-          startVeh.userData.aiTransitBoarded = true;
-        }
-        startVeh.visible = false;
-      }
-    } else if (opts.vehicleIdx <= -1000 && opts.vehicleIdx > -2000) {
-      const mi = -(opts.vehicleIdx + 1000);
-      const mv = this.oshodiMarketTraffic[mi];
-      if (mv) {
-        if (Number.isFinite(mv.group.position.x)) startX = mv.group.position.x;
-        if (Number.isFinite(mv.group.position.z)) startZ = mv.group.position.z;
-        if (Number.isFinite(mv.group.rotation.y)) startYaw = mv.group.rotation.y;
-        mv.aiTransitBoarded = true;
-        mv.group.visible = false;
-      }
-    } else if (opts.vehicleIdx <= -2000) {
-      const bi = -(opts.vehicleIdx + 2000);
-      const bv = this.brtStationShuttleBuses[bi];
-      if (bv) {
-        bv.group.getWorldPosition(this._tmpVecA);
-        if (Number.isFinite(this._tmpVecA.x)) startX = this._tmpVecA.x;
-        if (Number.isFinite(this._tmpVecA.z)) startZ = this._tmpVecA.z;
-        if (Number.isFinite(bv.group.rotation.y)) startYaw = bv.group.rotation.y;
-        bv.aiTransitBoarded = true;
-        bv.group.visible = false;
-      }
-    }
-
-    const waypoints = this.buildAiTransitWaypoints(startX, startZ, dest);
-    const cumDist: number[] = [0];
-    let totalDist = 0;
-    for (let i = 1; i < waypoints.length; i++) {
-      const segD = Math.hypot(
-        waypoints[i].x - waypoints[i - 1].x,
-        waypoints[i].z - waypoints[i - 1].z
-      );
-      totalDist += Number.isFinite(segD) ? segD : 0;
-      cumDist.push(totalDist);
-    }
-
-    // Real-time journey scaled by distance, strictly capped at max 30 seconds (no auto-skip)
-    const durationSec = Math.min(30, Math.max(8, Math.round(totalDist / 85)));
-
-    let mesh: THREE.Group;
     try {
-      if (opts.vehicleType === 'KEKE') {
-        mesh = this.createProceduralKeke(opts.slogan || 'GOD DEY');
-      } else if (opts.vehicleType === 'BRT') {
-        mesh = this.createProceduralBRTLongBus(opts.slogan || 'BRT • LAGOS EXPRESS');
-      } else {
+      const dest = getBusStopByUid(opts.destStopUid);
+      if (!dest || !Number.isFinite(dest.distanceMarkerMeters)) return false;
+      if (opts.vehicleType === 'BRT' && !this.isPointAtBrtStation(this.driverWalkPos.x, this.driverWalkPos.z)) {
+        return false;
+      }
+
+      this.cancelTrainRide();
+      this.cancelAiTransitRide();
+
+      let startX = Number.isFinite(this.driverWalkPos.x) ? this.driverWalkPos.x : -10.5;
+      let startZ = Number.isFinite(this.driverWalkPos.z) ? this.driverWalkPos.z : 0;
+      let startYaw = Number.isFinite(this.driverFacingYaw) ? this.driverFacingYaw : 0;
+      if (opts.vehicleIdx >= 0) {
+        const startVeh = this.trafficMeshes[opts.vehicleIdx];
+        if (startVeh) {
+          startVeh.updateMatrixWorld(true);
+          startVeh.getWorldPosition(this._tmpVecC);
+          startVeh.getWorldQuaternion(this._tmpQuat);
+          this._tmpEuler.setFromQuaternion(this._tmpQuat, 'YXZ');
+          if (Number.isFinite(this._tmpVecC.x)) startX = this._tmpVecC.x;
+          if (Number.isFinite(this._tmpVecC.z)) startZ = this._tmpVecC.z;
+          if (Number.isFinite(this._tmpEuler.y)) startYaw = this._tmpEuler.y;
+          if (startVeh.userData) {
+            startVeh.userData.aiTransitBoarded = true;
+          }
+          startVeh.visible = false;
+        }
+      } else if (opts.vehicleIdx <= -1000 && opts.vehicleIdx > -2000) {
+        const mi = -(opts.vehicleIdx + 1000);
+        const mv = this.oshodiMarketTraffic[mi];
+        if (mv?.group) {
+          mv.group.updateMatrixWorld(true);
+          mv.group.getWorldPosition(this._tmpVecC);
+          mv.group.getWorldQuaternion(this._tmpQuat);
+          this._tmpEuler.setFromQuaternion(this._tmpQuat, 'YXZ');
+          if (Number.isFinite(this._tmpVecC.x)) startX = this._tmpVecC.x;
+          if (Number.isFinite(this._tmpVecC.z)) startZ = this._tmpVecC.z;
+          if (Number.isFinite(this._tmpEuler.y)) startYaw = this._tmpEuler.y;
+          mv.aiTransitBoarded = true;
+          mv.group.visible = false;
+        }
+      } else if (opts.vehicleIdx <= -2000) {
+        const bi = -(opts.vehicleIdx + 2000);
+        const bv = this.brtStationShuttleBuses[bi];
+        if (bv?.group) {
+          bv.group.updateMatrixWorld(true);
+          bv.group.getWorldPosition(this._tmpVecC);
+          bv.group.getWorldQuaternion(this._tmpQuat);
+          this._tmpEuler.setFromQuaternion(this._tmpQuat, 'YXZ');
+          if (Number.isFinite(this._tmpVecC.x)) startX = this._tmpVecC.x;
+          if (Number.isFinite(this._tmpVecC.z)) startZ = this._tmpVecC.z;
+          if (Number.isFinite(this._tmpEuler.y)) startYaw = this._tmpEuler.y;
+          bv.aiTransitBoarded = true;
+          bv.group.visible = false;
+        }
+      }
+
+      const waypoints = this.buildAiTransitWaypoints(startX, startZ, dest);
+      const cumDist: number[] = [0];
+      let totalDist = 0;
+      for (let i = 1; i < waypoints.length; i++) {
+        const segD = Math.hypot(
+          waypoints[i].x - waypoints[i - 1].x,
+          waypoints[i].z - waypoints[i - 1].z
+        );
+        totalDist += Number.isFinite(segD) ? segD : 0;
+        cumDist.push(totalDist);
+      }
+
+      // Real-time journey scaled by distance, strictly capped at max 30 seconds (no auto-skip)
+      const durationSec = Math.min(30, Math.max(8, Math.round(totalDist / 85)));
+
+      let mesh: THREE.Group;
+      try {
+        if (opts.vehicleType === 'KEKE') {
+          mesh = this.createProceduralKeke(opts.slogan || 'GOD DEY');
+        } else if (opts.vehicleType === 'BRT') {
+          mesh = this.createProceduralBRTLongBus(opts.slogan || 'BRT • LAGOS EXPRESS');
+        } else {
+          mesh = this.createProceduralDanfo(0xfacc15, opts.slogan || 'NO KING AS GOD');
+          mesh.scale.set(1.18, 1.20, 1.18);
+        }
+      } catch {
         mesh = this.createProceduralDanfo(0xfacc15, opts.slogan || 'NO KING AS GOD');
         mesh.scale.set(1.18, 1.20, 1.18);
       }
-    } catch {
-      mesh = this.createProceduralDanfo(0xfacc15, opts.slogan || 'NO KING AS GOD');
-      mesh.scale.set(1.18, 1.20, 1.18);
+
+      const rawStartY = this.getSurfaceHeightAt(startX, startZ, this.driverWalkPos.y);
+      const startY = Number.isFinite(rawStartY) ? rawStartY : 0;
+      mesh.position.set(startX, startY, startZ);
+      mesh.rotation.set(0, Number.isFinite(startYaw) ? startYaw : 0, 0);
+      this.scene.add(mesh);
+      this.playerAiTransitMesh = mesh;
+
+      const nearestFrom = this.junctionMeshes.reduce<{ name: string; d: number } | null>((best, jm) => {
+        const d = Math.hypot((jm.junction.xOffsetMeters || 0) - startX, jm.junction.distanceMarkerMeters - startZ);
+        if (!best || d < best.d) return { name: jm.junction.destinationTag || jm.junction.name, d };
+        return best;
+      }, null);
+
+      this.aiTransitRideState = {
+        active: true,
+        vehicleIdx: opts.vehicleIdx,
+        vehicleType: opts.vehicleType,
+        driverName: opts.driverName || 'Lagos Driver',
+        slogan: opts.slogan || '',
+        fromLabel: nearestFrom ? nearestFrom.name : 'Roadside Pickup',
+        destStopUid: dest.uid,
+        waypoints,
+        cumDist,
+        totalDist: Math.max(1, totalDist),
+        elapsedSec: 0,
+        durationSec,
+        cameraMode: 'PASSENGER',
+        yaw: Number.isFinite(startYaw) ? startYaw : 0,
+      };
+      this.completedAiTransitArrival = null;
+      this.wasSteppedDown = true;
+      return true;
+    } catch (err) {
+      console.error('startAiTransitRide failed:', err);
+      this.cancelAiTransitRide();
+      return false;
     }
-
-    const rawStartY = this.getSurfaceHeightAt(startX, startZ, this.driverWalkPos.y);
-    const startY = Number.isFinite(rawStartY) ? rawStartY : 0;
-    mesh.position.set(startX, startY, startZ);
-    mesh.rotation.set(0, startYaw, 0);
-    this.scene.add(mesh);
-    this.playerAiTransitMesh = mesh;
-
-    const nearestFrom = this.junctionMeshes.reduce<{ name: string; d: number } | null>((best, jm) => {
-      const d = Math.hypot((jm.junction.xOffsetMeters || 0) - startX, jm.junction.distanceMarkerMeters - startZ);
-      if (!best || d < best.d) return { name: jm.junction.destinationTag || jm.junction.name, d };
-      return best;
-    }, null);
-
-    this.aiTransitRideState = {
-      active: true,
-      vehicleIdx: opts.vehicleIdx,
-      vehicleType: opts.vehicleType,
-      driverName: opts.driverName || 'Lagos Driver',
-      slogan: opts.slogan || '',
-      fromLabel: nearestFrom ? nearestFrom.name : 'Roadside Pickup',
-      destStopUid: dest.uid,
-      waypoints,
-      cumDist,
-      totalDist: Math.max(1, totalDist),
-      elapsedSec: 0,
-      durationSec,
-      cameraMode: 'PASSENGER',
-      yaw: startYaw,
-    };
-    this.completedAiTransitArrival = null;
-    this.wasSteppedDown = true;
-    return true;
   }
 
   public setAiTransitRideCameraMode(mode: 'PASSENGER' | 'CHASE') {
@@ -15816,6 +15852,9 @@ export class ThreeDrivingEngine {
         color: palette.color,
         accentHex: palette.accentHex,
         pricePerLiter: s.fuelPricePerLiter,
+        hasGasRefill: Boolean(s.hasGasRefill),
+        hasSupermarket: Boolean(s.hasSupermarket),
+        hasCarWash: Boolean(s.hasCarWash),
       };
     });
 
@@ -15906,77 +15945,74 @@ export class ThreeDrivingEngine {
       const isRightSide = st.x - st.roadCenterX < 0;
       const roadFacingSign = isRightSide ? 1 : -1;
 
-      // 1. Clean Flush Asphalt Forecourt strictly outside expressway (|x| = 14.0 .. 28.0, top Y = 0.015)
-      // Never overlaps the expressway asphalt or white lane dashes!
+      // 1. Wide, Spacious Flush Asphalt Forecourt extending generously outward from expressway
       const bayAsphalt = new THREE.Mesh(
-        new THREE.BoxGeometry(14.0, 0.03, 68),
+        new THREE.BoxGeometry(22.0, 0.03, 84),
         roadAsphaltMat
       );
-      bayAsphalt.position.set(isRightSide ? -2.5 : 2.5, 0.0, 0);
+      bayAsphalt.position.set(isRightSide ? -6.2 : 6.2, 0.0, 0);
       group.add(bayAsphalt);
 
-      // Raised back concrete apron behind pump island (for shop & attendants)
+      // Raised back concrete apron behind outer fueling lane & buildings
       const backApron = new THREE.Mesh(
-        new THREE.BoxGeometry(6.0, 0.04, 52),
+        new THREE.BoxGeometry(6.4, 0.04, 72),
         concreteForecourtMat
       );
-      backApron.position.set(isRightSide ? -6.5 : 6.5, 0.002, 0);
+      backApron.position.set(isRightSide ? -16.8 : 16.8, 0.002, 0);
       group.add(backApron);
 
-      // Smooth painted curb opening dashes at expressway edge (|x| = 14.05, local x = ±4.45)
-      // On -X (isRightSide=true), traffic drives +Z: enter at -Z (-28), exit at +Z (+28).
-      // On +X (isRightSide=false), oncoming traffic drives -Z: enter at +Z (+28), exit at -Z (-28).
+      // Smooth painted curb opening dashes at expressway edge
       const entryZSign = isRightSide ? -1 : 1;
       const edgeX = isRightSide ? 4.45 : -4.45;
-      [-28, -22, -16, 16, 22, 28].forEach((dz) => {
+      [-34, -27, -20, 20, 27, 34].forEach((dz) => {
         const isEntrySide = dz * entryZSign > 0;
-        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 3.6), isEntrySide ? lanePaintGreen : lanePaintAmber);
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 4.2), isEntrySide ? lanePaintGreen : lanePaintAmber);
         dash.rotation.x = -Math.PI / 2;
         dash.position.set(edgeX, 0.02, dz);
         group.add(dash);
       });
 
-      // Clean Drive-In and Drive-Out Painted Lane Stencils & Guide Lines aligned with actual lane direction
-      const laneCenterOffset = isRightSide ? 1.2 : -1.2; // World |x| = 17.3 (clean center of fueling lane)
+      // Wide Drive-In and Drive-Out Painted Lane Stencils & Guide Lines
+      const laneCenterOffset = isRightSide ? -0.6 : 0.6;
       const inStencil = new THREE.Mesh(
-        new THREE.PlaneGeometry(3.2, 7.6),
+        new THREE.PlaneGeometry(3.8, 8.6),
         new THREE.MeshBasicMaterial({ map: inStencilTex, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 })
       );
       inStencil.rotation.x = -Math.PI / 2;
       inStencil.rotation.z = isRightSide ? Math.PI - 0.22 : -0.22;
-      inStencil.position.set(laneCenterOffset + roadFacingSign * 1.1, 0.021, entryZSign * 23.5);
+      inStencil.position.set(laneCenterOffset + roadFacingSign * 1.4, 0.021, entryZSign * 29.0);
       group.add(inStencil);
 
       const outStencil = new THREE.Mesh(
-        new THREE.PlaneGeometry(3.2, 7.6),
+        new THREE.PlaneGeometry(3.8, 8.6),
         new THREE.MeshBasicMaterial({ map: outStencilTex, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 })
       );
       outStencil.rotation.x = -Math.PI / 2;
       outStencil.rotation.z = isRightSide ? Math.PI + 0.22 : 0.22;
-      outStencil.position.set(laneCenterOffset + roadFacingSign * 1.1, 0.021, -entryZSign * 23.5);
+      outStencil.position.set(laneCenterOffset + roadFacingSign * 1.4, 0.021, -entryZSign * 29.0);
       group.add(outStencil);
 
-      // Crisp Painted Refueling Stop Bay Outline (clean hollow rectangle border, not solid block)
-      const outerGuideStripe = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 36.0), whiteLineMat);
+      // Crisp Painted Refueling Stop Bay Outline (wider rectangle for buses, BRT & SUVs)
+      const outerGuideStripe = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 44.0), whiteLineMat);
       outerGuideStripe.rotation.x = -Math.PI / 2;
-      outerGuideStripe.position.set(laneCenterOffset + roadFacingSign * 2.55, 0.02, 0);
+      outerGuideStripe.position.set(laneCenterOffset + roadFacingSign * 3.1, 0.02, 0);
       group.add(outerGuideStripe);
-      [-2.4, 2.4].forEach((bx) => {
-        const sideStripe = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 18.0), lanePaintGreen);
+      [-3.0, 3.0].forEach((bx) => {
+        const sideStripe = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 22.0), lanePaintGreen);
         sideStripe.rotation.x = -Math.PI / 2;
         sideStripe.position.set(laneCenterOffset + bx, 0.021, 0);
         group.add(sideStripe);
       });
-      [-9.0, 9.0].forEach((bz) => {
-        const endStripe = new THREE.Mesh(new THREE.PlaneGeometry(4.98, 0.18), lanePaintGreen);
+      [-11.0, 11.0].forEach((bz) => {
+        const endStripe = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 0.2), lanePaintGreen);
         endStripe.rotation.x = -Math.PI / 2;
         endStripe.position.set(laneCenterOffset, 0.021, bz);
         group.add(endStripe);
       });
-      [-14, -10.5, 10.5, 14].forEach((cz) => {
+      [-16.5, -12.8, 12.8, 16.5].forEach((cz) => {
         const isEntryChev = cz * entryZSign > 0;
         const chev = new THREE.Mesh(
-          new THREE.ConeGeometry(0.55, 1.3, 3),
+          new THREE.ConeGeometry(0.62, 1.45, 3),
           isEntryChev ? lanePaintGreen : lanePaintAmber
         );
         chev.rotation.x = isRightSide ? Math.PI / 2 : -Math.PI / 2;
@@ -15985,43 +16021,43 @@ export class ThreeDrivingEngine {
       });
 
       // Underground Fuel Tank Manhole Inspection Lids flush on forecourt
-      [-7.0, 7.0].forEach((mz) => {
+      [-8.5, 8.5].forEach((mz) => {
         const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.62, 0.02, 16), steelMat);
-        ring.position.set(laneCenterOffset - roadFacingSign * 1.2, 0.018, mz);
+        ring.position.set(laneCenterOffset - roadFacingSign * 1.4, 0.018, mz);
         const lid = new THREE.Mesh(
           new THREE.CylinderGeometry(0.46, 0.46, 0.024, 16),
           new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 })
         );
-        lid.position.set(laneCenterOffset - roadFacingSign * 1.2, 0.02, mz);
+        lid.position.set(laneCenterOffset - roadFacingSign * 1.4, 0.02, mz);
         group.add(ring, lid);
       });
 
-      // Entry "DRIVE IN ➔" and Exit "DRIVE OUT ➔" Roadside Gantry Signposts (matched to traffic direction)
-      const signPostX = isRightSide ? -4.8 : 4.8;
-      const entrySignTex = createSignboardTexture(`${st.brand} DRIVE-IN`, 'ENTER SLOWLY ➔ FUEL PUMPS', '#15803d');
+      // Entry "DRIVE IN ➔" and Exit "DRIVE OUT ➔" Roadside Gantry Signposts
+      const signPostX = isRightSide ? -13.2 : 13.2;
+      const entrySignTex = createSignboardTexture(`${st.brand} DRIVE-IN`, 'WIDE BAYS ➔ FUEL • SERVICE', '#15803d');
       const entrySign = new THREE.Mesh(
-        new THREE.BoxGeometry(4.4, 1.05, 0.2),
+        new THREE.BoxGeometry(4.8, 1.1, 0.2),
         new THREE.MeshStandardMaterial({ map: entrySignTex })
       );
-      entrySign.position.set(signPostX, 2.75, entryZSign * 28.0);
-      entrySign.rotation.y = isRightSide ? 0.12 : -0.12;
-      const entryPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.8, 8), steelMat);
-      entryPole.position.set(signPostX, 1.4, entryZSign * 28.0);
+      entrySign.position.set(signPostX, 2.85, entryZSign * 34.0);
+      entrySign.rotation.y = isRightSide ? 0.14 : -0.14;
+      const entryPole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 2.9, 8), steelMat);
+      entryPole.position.set(signPostX, 1.45, entryZSign * 34.0);
       group.add(entrySign, entryPole);
 
       const exitSignTex = createSignboardTexture('DRIVE-OUT MERGE ➔', 'CHECK EXPRESSWAY TRAFFIC', '#b45309');
       const exitSign = new THREE.Mesh(
-        new THREE.BoxGeometry(4.4, 1.05, 0.2),
+        new THREE.BoxGeometry(4.8, 1.1, 0.2),
         new THREE.MeshStandardMaterial({ map: exitSignTex })
       );
-      exitSign.position.set(signPostX, 2.75, -entryZSign * 28.0);
-      exitSign.rotation.y = isRightSide ? -0.12 : 0.12;
-      const exitPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.8, 8), steelMat);
-      exitPole.position.set(signPostX, 1.4, -entryZSign * 28.0);
+      exitSign.position.set(signPostX, 2.85, -entryZSign * 34.0);
+      exitSign.rotation.y = isRightSide ? -0.14 : 0.14;
+      const exitPole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 2.9, 8), steelMat);
+      exitPole.position.set(signPostX, 1.45, -entryZSign * 34.0);
       group.add(exitSign, exitPole);
 
       // Subtle Oil Stain Decals inside bay
-      [-4.8, 0.4, 4.4].forEach((oz, oIdx) => {
+      [-5.2, 0.4, 5.0].forEach((oz, oIdx) => {
         const stain = new THREE.Mesh(oilStainGeo, oilStainMat);
         stain.rotation.x = -Math.PI / 2;
         stain.scale.set(0.95 + (oIdx % 2) * 0.35, 0.8 + oIdx * 0.15, 1);
@@ -16031,37 +16067,37 @@ export class ThreeDrivingEngine {
 
       // Layer-1 Mini-Map Fuel Station Beacon
       const miniMapFuelPad = new THREE.Mesh(
-        new THREE.PlaneGeometry(10, 28),
+        new THREE.PlaneGeometry(16, 36),
         new THREE.MeshBasicMaterial({ color: 0xf97316 })
       );
       miniMapFuelPad.rotation.x = -Math.PI / 2;
-      miniMapFuelPad.position.set(0, 6.2, 0);
+      miniMapFuelPad.position.set(isRightSide ? -4.5 : 4.5, 6.8, 0);
       miniMapFuelPad.layers.set(1);
       group.add(miniMapFuelPad);
 
-      // 2. Double-Tiered Branded Station Canopy Roof + Glowing Underside Recessed LED Panels
-      const canopyCenterX = isRightSide ? -1.4 : 1.4;
+      // 2. High-Clearance Wide Branded Station Canopy Roof (Fits BRT, Coasters & Trailers)
+      const canopyCenterX = isRightSide ? -3.8 : 3.8;
       const canopy = new THREE.Mesh(
-        new THREE.BoxGeometry(11.6, 0.65, 24),
+        new THREE.BoxGeometry(16.0, 0.68, 30.0),
         new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.38, metalness: 0.15 })
       );
-      canopy.position.set(canopyCenterX, 5.45, 0);
+      canopy.position.set(canopyCenterX, 6.05, 0);
       const canopyTrim = new THREE.Mesh(
-        new THREE.BoxGeometry(11.75, 0.16, 24.15),
+        new THREE.BoxGeometry(16.2, 0.18, 30.2),
         new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 })
       );
-      canopyTrim.position.set(canopyCenterX, 5.2, 0);
+      canopyTrim.position.set(canopyCenterX, 5.78, 0);
       const canopySoffit = new THREE.Mesh(
-        new THREE.BoxGeometry(11.1, 0.08, 23.4),
+        new THREE.BoxGeometry(15.4, 0.08, 29.2),
         new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 })
       );
-      canopySoffit.position.set(canopyCenterX, 5.08, 0);
+      canopySoffit.position.set(canopyCenterX, 5.66, 0);
       group.add(canopy, canopyTrim, canopySoffit);
 
-      [canopyCenterX - 2.6, canopyCenterX + 2.6].forEach((lx) => {
-        [-6.5, 0, 6.5].forEach((lz) => {
-          const panel = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 2.8), ledPanelMat);
-          panel.position.set(lx, 5.03, lz);
+      [canopyCenterX - 3.6, canopyCenterX + 3.6].forEach((lx) => {
+        [-8.5, 0, 8.5].forEach((lz) => {
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.06, 3.2), ledPanelMat);
+          panel.position.set(lx, 5.6, lz);
           group.add(panel);
         });
       });
@@ -16092,17 +16128,16 @@ export class ThreeDrivingEngine {
         emissiveMap: signTex,
         emissiveIntensity: 0.22,
       });
-      [-12.05, 12.05].forEach((sz) => {
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(11.4, 1.15, 0.2), signMat);
-        sign.position.set(canopyCenterX, 5.5, sz);
+      [-15.1, 15.1].forEach((sz) => {
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(15.6, 1.2, 0.2), signMat);
+        sign.position.set(canopyCenterX, 6.1, sz);
         group.add(sign);
       });
-      // Expressway-facing canopy fascia banner
-      const roadFascia = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.15, 22.8), signMat);
-      roadFascia.position.set(canopyCenterX + roadFacingSign * 5.85, 5.5, 0);
+      const roadFascia = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.2, 28.6), signMat);
+      roadFascia.position.set(canopyCenterX + roadFacingSign * 8.05, 6.1, 0);
       group.add(roadFascia);
 
-      // 3b. Digital LED Price Board Pylon (Fluctuating ₦900–₦3,000/L live updates — pole stops cleanly below board)
+      // 3b. Digital LED Price Board Pylon
       const pylonCanvas = document.createElement('canvas');
       pylonCanvas.width = 256;
       pylonCanvas.height = 384;
@@ -16110,10 +16145,10 @@ export class ThreeDrivingEngine {
       this.drawStationPylonCanvas(pCtx, st.brand, st.accentHex, 900);
       const pylonTex = new THREE.CanvasTexture(pylonCanvas);
       pylonTex.colorSpace = THREE.SRGBColorSpace;
-      const pylonPole = new THREE.Mesh(new THREE.BoxGeometry(0.38, 2.15, 0.38), steelMat);
-      pylonPole.position.set(roadFacingSign * 3.7, 1.075, entryZSign * 18.5);
+      const pylonPole = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.25, 0.42), steelMat);
+      pylonPole.position.set(roadFacingSign * 3.8, 1.12, entryZSign * 22.5);
       const pylonMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(1.7, 3.6, 0.36),
+        new THREE.BoxGeometry(1.85, 3.8, 0.38),
         new THREE.MeshStandardMaterial({
           map: pylonTex,
           emissive: 0xffffff,
@@ -16122,7 +16157,7 @@ export class ThreeDrivingEngine {
           roughness: 0.3,
         })
       );
-      pylonMesh.position.set(roadFacingSign * 3.7, 3.9, entryZSign * 18.5);
+      pylonMesh.position.set(roadFacingSign * 3.8, 4.1, entryZSign * 22.5);
       pylonMesh.rotation.y = isRightSide ? Math.PI * 0.16 : -Math.PI * 0.16;
       group.add(pylonPole, pylonMesh);
 
@@ -16138,43 +16173,42 @@ export class ThreeDrivingEngine {
         signTex,
       });
 
-      // Canopy Pillars (Positioned cleanly outside drive-in/drive-out bay)
-      const pillarXs = isRightSide ? [-5.8, 3.6] : [-3.6, 5.8];
+      // Canopy Pillars (Widened apart so cars & buses glide comfortably through both inner & outer bays)
+      const pillarXs = isRightSide ? [-10.0, 3.6] : [-3.6, 10.0];
       pillarXs.forEach((colX) => {
-        [-10.2, 10.2].forEach((pz) => {
+        [-13.0, 13.0].forEach((pz) => {
           const base = new THREE.Mesh(
-            new THREE.BoxGeometry(0.68, 0.42, 0.68),
+            new THREE.BoxGeometry(0.72, 0.44, 0.72),
             new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.5 })
           );
           base.position.set(colX, 0.22, pz);
           const col = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.22, 0.24, 5.05, 12),
+            new THREE.CylinderGeometry(0.24, 0.26, 5.65, 12),
             new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 })
           );
-          col.position.set(colX, 2.7, pz);
+          col.position.set(colX, 3.0, pz);
           group.add(base, col);
         });
       });
 
-      // Fuel Pump Island + Multi-Part 3D Fuel Dispensers w/ Curved Rubber Hoses + Fire Extinguisher
-      const pumpSideX = isRightSide ? -3.6 : 3.6;
+      // Fuel Pump Island shifted outward to ±5.8m (leaves 8.2m inner lane + 5.6m outer bypass lane!)
+      const pumpSideX = isRightSide ? -5.8 : 5.8;
       const islandPad = new THREE.Mesh(
-        new THREE.BoxGeometry(2.1, 0.18, 11.4),
+        new THREE.BoxGeometry(2.2, 0.18, 13.6),
         new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72 })
       );
       islandPad.position.set(pumpSideX, 0.09, 0);
       const islandCurbTrim = new THREE.Mesh(
-        new THREE.BoxGeometry(2.18, 0.06, 11.48),
+        new THREE.BoxGeometry(2.28, 0.06, 13.68),
         new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 })
       );
       islandCurbTrim.position.set(pumpSideX, 0.045, 0);
       group.add(islandPad, islandCurbTrim);
 
-      [-3.2, 3.2].forEach((pz) => {
+      [-4.0, 4.0].forEach((pz) => {
         const dispenser = new THREE.Group();
         dispenser.position.set(pumpSideX, 0.18, pz);
 
-        // Plinth + Core Body + Branded Upper Crown
         const plinth = new THREE.Mesh(
           new THREE.BoxGeometry(1.15, 0.22, 1.75),
           new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 })
@@ -16192,7 +16226,6 @@ export class ThreeDrivingEngine {
         crown.position.y = 1.9;
         dispenser.add(plinth, body, crown);
 
-        // Digital LED Meter Face (Naira & Liters Display)
         const meterScreen = new THREE.Mesh(
           new THREE.BoxGeometry(0.08, 0.44, 0.86),
           new THREE.MeshBasicMaterial({ color: 0x22c55e })
@@ -16205,7 +16238,6 @@ export class ThreeDrivingEngine {
         meterBack.position.set(-roadFacingSign * 0.51, 1.38, 0);
         dispenser.add(meterScreen, meterBack);
 
-        // Curved Rubber Fuel Hose (TubeGeometry) + Silver Nozzle Holster
         const hoseCurve = new THREE.CatmullRomCurve3([
           new THREE.Vector3(roadFacingSign * 0.48, 1.58, 0.55),
           new THREE.Vector3(roadFacingSign * 0.72, 1.15, 0.68),
@@ -16240,8 +16272,8 @@ export class ThreeDrivingEngine {
       group.add(extBody, extValve);
 
       // Safety Bollards guarding pump island ends
-      [-6.0, 6.0].forEach((bz) => {
-        [-0.8, 0.8].forEach((bx) => {
+      [-7.1, 7.1].forEach((bz) => {
+        [-0.85, 0.85].forEach((bx) => {
           const b = new THREE.Mesh(bollardGeo, bollardMat);
           b.position.set(pumpSideX + bx, 0.44, bz);
           const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.18, 10), bollardStripeMat);
@@ -16255,38 +16287,100 @@ export class ThreeDrivingEngine {
         new THREE.BoxGeometry(0.85, 1.5, 0.75),
         new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 })
       );
-      airStation.position.set(pumpSideX, 0.76, -9.2);
+      airStation.position.set(pumpSideX, 0.76, -10.8);
       const airFace = new THREE.Mesh(
         new THREE.BoxGeometry(0.08, 0.5, 0.5),
         new THREE.MeshBasicMaterial({ color: 0xfef08a })
       );
-      airFace.position.set(pumpSideX + roadFacingSign * 0.42, 1.06, -9.2);
+      airFace.position.set(pumpSideX + roadFacingSign * 0.42, 1.06, -10.8);
       group.add(airStation, airFace);
 
-      // Convenience Shop Kiosk ("FUEL MART") w/ storefront glass & awning behind pump island
-      const shopX = isRightSide ? -8.2 : 8.2;
-      const martTex = createSignboardTexture('FUEL MART', 'JERRYCANS • DRINKS • OIL', '#0f172a');
+      // Convenience Shop Kiosk OR Island Supermarket placed cleanly on back apron
+      const shopX = isRightSide ? -16.8 : 16.8;
+      const martTitle = st.hasSupermarket ? 'MINI SUPERMARKET' : 'FUEL MART';
+      const martSub = st.hasSupermarket ? 'GROCERIES • SNACKS • DRINKS' : 'JERRYCANS • DRINKS • OIL';
+      const martTex = createSignboardTexture(martTitle, martSub, st.hasSupermarket ? '#065f46' : '#0f172a');
+      const shopLen = st.hasSupermarket ? 13.5 : 8.8;
+      const shopW = st.hasSupermarket ? 4.4 : 3.4;
       const kiosk = new THREE.Mesh(
-        new THREE.BoxGeometry(3.2, 3.3, 8.6),
-        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.6 })
+        new THREE.BoxGeometry(shopW, 3.6, shopLen),
+        new THREE.MeshStandardMaterial({ color: st.hasSupermarket ? 0xf8fafc : 0xe2e8f0, roughness: 0.55 })
       );
-      kiosk.position.set(shopX, 1.66, 11.5);
+      kiosk.position.set(shopX, 1.82, 13.5);
       const kioskRoof = new THREE.Mesh(
-        new THREE.BoxGeometry(3.6, 0.25, 9.0),
-        new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.45 })
+        new THREE.BoxGeometry(shopW + 0.5, 0.28, shopLen + 0.5),
+        new THREE.MeshStandardMaterial({ color: st.hasSupermarket ? 0x10b981 : st.color, roughness: 0.45 })
       );
-      kioskRoof.position.set(shopX, 3.4, 11.5);
+      kioskRoof.position.set(shopX, 3.74, 13.5);
       const kioskGlass = new THREE.Mesh(
-        new THREE.BoxGeometry(0.12, 1.8, 5.4),
+        new THREE.BoxGeometry(0.12, 2.0, shopLen * 0.65),
         new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.7 })
       );
-      kioskGlass.position.set(shopX + roadFacingSign * 1.62, 1.25, 11.5);
+      kioskGlass.position.set(shopX + roadFacingSign * (shopW * 0.5 + 0.04), 1.35, 13.5);
       const kioskSign = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, 0.9, 7.6),
+        new THREE.BoxGeometry(0.18, 0.98, shopLen * 0.88),
         new THREE.MeshStandardMaterial({ map: martTex })
       );
-      kioskSign.position.set(shopX + roadFacingSign * 1.66, 2.85, 11.5);
+      kioskSign.position.set(shopX + roadFacingSign * (shopW * 0.5 + 0.08), 3.1, 13.5);
       group.add(kiosk, kioskRoof, kioskGlass, kioskSign);
+
+      // Optional LPG Cooking Gas Refill Skid Cage on back apron
+      if (st.hasGasRefill) {
+        const lpgZ = -13.5;
+        const lpgPad = new THREE.Mesh(
+          new THREE.BoxGeometry(3.8, 0.16, 6.2),
+          new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.6 })
+        );
+        lpgPad.position.set(shopX, 0.1, lpgZ);
+        const lpgTank = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.95, 0.95, 3.8, 16),
+          new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.3 })
+        );
+        lpgTank.rotation.x = Math.PI / 2;
+        lpgTank.position.set(shopX - roadFacingSign * 0.3, 1.35, lpgZ);
+        group.add(lpgPad, lpgTank);
+        [-1.8, -0.6, 0.6, 1.8].forEach((cz, idx) => {
+          const cyl = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.2, 0.2, 0.72, 10),
+            new THREE.MeshStandardMaterial({ color: idx % 2 === 0 ? 0x16a34a : 0xdc2626, roughness: 0.4 })
+          );
+          cyl.position.set(shopX + roadFacingSign * 1.1, 0.54, lpgZ + cz);
+          group.add(cyl);
+        });
+        const lpgSignTex = createSignboardTexture('LPG COOKING GAS', '6KG • 12.5KG REFILL SKID', '#15803d');
+        const lpgSign = new THREE.Mesh(
+          new THREE.BoxGeometry(0.18, 0.9, 5.2),
+          new THREE.MeshStandardMaterial({ map: lpgSignTex })
+        );
+        lpgSign.position.set(shopX + roadFacingSign * 1.5, 2.75, lpgZ);
+        group.add(lpgSign);
+      }
+
+      // Optional Express Drive-Through Car Wash Arch Bay along outer apron
+      if (st.hasCarWash) {
+        const washX = isRightSide ? -12.6 : 12.6;
+        const washZ = 22.5;
+        const washMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.2 });
+        const foamMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.45 });
+        [-2.8, 2.8].forEach((wx) => {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.4, 0.65), washMat);
+          post.position.set(washX + wx, 2.2, washZ);
+          const brush = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 2.4, 12), foamMat);
+          brush.position.set(washX + wx * 0.78, 1.5, washZ);
+          group.add(post, brush);
+        });
+        const gantry = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.9, 1.2), washMat);
+        gantry.position.set(washX, 4.55, washZ);
+        const washTex = createSignboardTexture('EXPRESS CAR WASH', 'FOAM WASH & WAX BAY', '#0369a1');
+        const washSign = new THREE.Mesh(
+          new THREE.BoxGeometry(5.8, 0.85, 0.16),
+          new THREE.MeshStandardMaterial({ map: washTex })
+        );
+        washSign.position.set(washX, 4.55, washZ + (isRightSide ? -0.66 : 0.66));
+        const washSignBack = washSign.clone();
+        washSignBack.position.set(washX, 4.55, washZ - (isRightSide ? -0.66 : 0.66));
+        group.add(gantry, washSign, washSignBack);
+      }
 
       // Pump Attendant in Bright Orange Overall w/ Reflective Trim & Branded Cap
       const attendant = buildStylizedHuman({
@@ -16299,7 +16393,7 @@ export class ThreeDrivingEngine {
         waving: true,
         scale: 0.98,
       });
-      attendant.position.set(isRightSide ? -2.2 : 2.2, 0.015, 0.8);
+      attendant.position.set(isRightSide ? -3.6 : 3.6, 0.015, 0.8);
       attendant.rotation.y = isRightSide ? Math.PI / 2 : -Math.PI / 2;
       group.add(attendant);
       this.gasAttendants.push({
@@ -16311,12 +16405,12 @@ export class ThreeDrivingEngine {
       this.addStaticSceneObject(group, st.z - 160, st.z + 160);
       this.gasStationMeshes.push(group);
 
-      // 4. Static 3D Bounding Box representing the drivable Gas Station Forecourt Bay
-      const minX = st.x - 5.0;
-      const maxX = st.x + 5.0;
+      // 4. Expanded 3D Bounding Box covering the entire widened drive-in Gas Station forecourt
+      const minX = st.x + (isRightSide ? -15.5 : -4.8);
+      const maxX = st.x + (isRightSide ? 4.8 : 15.5);
       const zoneBox = new THREE.Box3(
-        new THREE.Vector3(minX, -1.0, st.z - 18),
-        new THREE.Vector3(maxX, 6.0, st.z + 18)
+        new THREE.Vector3(minX, -1.0, st.z - 28),
+        new THREE.Vector3(maxX, 7.0, st.z + 28)
       );
       this.gasStationZones.push({
         id: st.id,
@@ -16325,6 +16419,9 @@ export class ThreeDrivingEngine {
         box: zoneBox,
         stationZ: st.z,
         pricePerLiter: st.pricePerLiter,
+        hasGasRefill: st.hasGasRefill,
+        hasSupermarket: st.hasSupermarket,
+        hasCarWash: st.hasCarWash,
       });
     });
   }
@@ -30004,13 +30101,16 @@ export class ThreeDrivingEngine {
         shuttle.group.visible = false;
         return;
       }
-      const nearShuttle = Math.abs(shuttle.group.position.z - streamZ) <= 360;
+      shuttle.group.getWorldPosition(this._tmpVecC);
+      const worldZ = Number.isFinite(this._tmpVecC.z) ? this._tmpVecC.z : shuttle.stopZ;
+      const worldX = Number.isFinite(this._tmpVecC.x) ? this._tmpVecC.x : shuttle.laneX;
+      const nearShuttle = Math.abs(worldZ - streamZ) <= 360;
       shuttle.group.visible = nearShuttle;
       if (!nearShuttle || shuttle.speed <= 0.01) return;
       const walkerNearShuttle =
         isSteppedDown &&
         !this.aiTransitRideState?.active &&
-        Math.hypot(shuttle.group.position.x - this.driverWalkPos.x, shuttle.group.position.z - this.driverWalkPos.z) < 12.5;
+        Math.hypot(worldX - this.driverWalkPos.x, worldZ - this.driverWalkPos.z) < 12.5;
       if (walkerNearShuttle) return;
       if (shuttle.waitTimer > 0) {
         shuttle.waitTimer -= dt;
@@ -34534,20 +34634,23 @@ export class ThreeDrivingEngine {
       if (walkBrtStation) {
         for (let bi = 0; bi < this.brtStationShuttleBuses.length; bi++) {
           const bv = this.brtStationShuttleBuses[bi];
-          if (!bv || !bv.group.visible || bv.aiTransitBoarded) continue;
-          bv.group.getWorldPosition(this._tmpVecA);
-          if (Math.abs(this._tmpVecA.y - p.y) >= 3.5) continue;
-          const d = Math.hypot(p.x - this._tmpVecA.x, p.z - this._tmpVecA.z);
+          if (!bv || !bv.group || !bv.group.visible || bv.aiTransitBoarded) continue;
+          bv.group.getWorldPosition(this._tmpVecC);
+          if (!Number.isFinite(this._tmpVecC.x) || !Number.isFinite(this._tmpVecC.y) || !Number.isFinite(this._tmpVecC.z)) {
+            continue;
+          }
+          if (Math.abs(this._tmpVecC.y - p.y) >= 3.5) continue;
+          const d = Math.hypot(p.x - this._tmpVecC.x, p.z - this._tmpVecC.z);
           if (d < bestAiDist) {
             bestAiDist = d;
             nearbyAiTransit = {
               vehicleIdx: -(2000 + bi),
               vehicleType: 'BRT',
               label: 'AI Lagos BRT Bus',
-              driverName: bv.driverName,
-              slogan: bv.slogan,
-              x: this._tmpVecA.x,
-              z: this._tmpVecA.z,
+              driverName: bv.driverName || 'BRT Captain',
+              slogan: bv.slogan || 'LAMATA BRT EXPRESS',
+              x: this._tmpVecC.x,
+              z: this._tmpVecC.z,
               dist: d,
             };
           }

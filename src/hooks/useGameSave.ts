@@ -857,6 +857,21 @@ function normalizeSave(raw: any): SaveData {
                         : v.acWorking === false
                           ? 0
                           : 100,
+                    mileageKm:
+                      typeof v.mileageKm === 'number' && Number.isFinite(v.mileageKm)
+                        ? Math.max(0, Number(v.mileageKm.toFixed(1)))
+                        : 0,
+                    washShinePercent:
+                      typeof v.washShinePercent === 'number' && Number.isFinite(v.washShinePercent)
+                        ? Math.max(0, Math.min(100, Math.round(v.washShinePercent)))
+                        : 100,
+                    ...(typeof v.acquiredCostNaira === 'number' && Number.isFinite(v.acquiredCostNaira) && v.acquiredCostNaira >= 0
+                      ? { acquiredCostNaira: Math.round(v.acquiredCostNaira) }
+                      : {}),
+                    ...(typeof v.lastWashedDay === 'number' && Number.isFinite(v.lastWashedDay)
+                      ? { lastWashedDay: Math.max(1, Math.round(v.lastWashedDay)) }
+                      : {}),
+                    wasRestoredAccidented: Boolean(v.wasRestoredAccidented),
                   }
                 : v,
             ])
