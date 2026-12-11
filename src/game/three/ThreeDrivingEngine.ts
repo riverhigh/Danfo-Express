@@ -131,6 +131,8 @@ import {
   SMALL_STREET_DISTRICTS,
   SMALL_STREET_SHOP_SPOTS,
   SmallStreetSpotKind,
+  RoadTier,
+  getRoadTierAt,
   getDistrictPropsOcclusion,
   findSmallStreetDistrictAt,
   isPointInsideRect,
@@ -400,6 +402,21 @@ export class ThreeDrivingEngine {
       lastVehicleId: string | null;
     }>;
   }> = [];
+  private speedBumpBounce: number = 0;
+  private speedBumpPitch: number = 0;
+  private lastSpeedBumpIdx: number = -1;
+  private residentialSpeedBumps: Array<{ x: number; z: number; halfW: number; halfD: number }> = [];
+  private estateGateCheckpoints: Array<{
+    x: number;
+    z: number;
+    barrierPivot: THREE.Group;
+    guardArmR: THREE.Object3D | null;
+    guardElbR: THREE.Object3D | null;
+    openAngle: number;
+  }> = [];
+  private neighborhoodLampGlowMat: THREE.MeshStandardMaterial | null = null;
+  private neighborhoodLampPoolMeshes: THREE.Mesh[] = [];
+  private neighborhoodBuildingGlowMats: THREE.MeshStandardMaterial[] = [];
   private activeHomeTierIndex: number = 0;
   private activeApartmentUnitType: ApartmentUnitType = '1BED';
   private graphicsQuality: GraphicsQualityPreset = 'MEDIUM_30FPS';
@@ -1750,20 +1767,19 @@ export class ThreeDrivingEngine {
     if (x >= 13.2 && x < 38.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 20) {
       return 0.025;
     }
-    // 4g. Active Player Residential House yard (0.06) & front car park apron (0.025) — Mainland & Island
+    // 4g. Active Player Residential House yard (0.06) & inward residential driveway apron (0.025)
     for (const h of PLAYER_HOUSE_LOCATIONS) {
       const isLandmark2004 = h.houseId === 'APARTMENTS_2004';
       if (!isLandmark2004 && h.tierIndex !== this.activeHomeTierIndex) continue;
       const halfSpanZ = isLandmark2004 ? 24 : 18;
       if (Math.abs(z - h.z) <= halfSpanZ) {
-        const isRight = h.side === 'RIGHT';
-        const roadFaceSign = isRight ? 1 : -1;
+        const faceSign = h.streetFaceSign;
         const apronHalf = 5.6;
         if (Math.abs(x - h.apronX) <= apronHalf) {
           return 0.025;
         }
-        const yardNear = h.doorX + roadFaceSign * 2.1;
-        const yardFar = h.houseCenterX - roadFaceSign * (isLandmark2004 ? 16.0 : 7.5);
+        const yardNear = h.doorX + faceSign * 2.1;
+        const yardFar = h.rearFenceX;
         const yMin = Math.min(yardNear, yardFar);
         const yMax = Math.max(yardNear, yardFar);
         if (x >= yMin && x <= yMax) {
@@ -2184,7 +2200,7 @@ export class ThreeDrivingEngine {
         return 0.08;
       }
     }
-    // 5b. Active Player Residential House veranda/porch (0.16) & compound yard (0.08) — Mainland & Island
+    // 5b. Active Player Residential House veranda/porch (0.16) & inward compound yard (0.08)
     for (const h of PLAYER_HOUSE_LOCATIONS) {
       const isLandmark2004 = h.houseId === 'APARTMENTS_2004';
       if (!isLandmark2004 && h.tierIndex !== this.activeHomeTierIndex) continue;
@@ -2193,9 +2209,9 @@ export class ThreeDrivingEngine {
         if (Math.abs(x - h.doorX) <= 1.8 && Math.abs(z - h.z) <= 6.2) {
           return 0.16;
         }
-        const roadFaceSign = h.side === 'RIGHT' ? 1 : -1;
-        const yardNear = h.doorX + roadFaceSign * 2.1;
-        const yardFar = h.houseCenterX - roadFaceSign * (isLandmark2004 ? 16.0 : 7.5);
+        const faceSign = h.streetFaceSign;
+        const yardNear = h.doorX + faceSign * 2.1;
+        const yardFar = h.rearFenceX;
         const yMin = Math.min(yardNear, yardFar);
         const yMax = Math.max(yardNear, yardFar);
         if (x >= yMin && x <= yMax) {
@@ -2386,7 +2402,6 @@ export class ThreeDrivingEngine {
         (side === 'R' && z >= 2948 && z <= 3472) ||
         (side === 'R' && Math.abs(z - 600) <= 16) ||
         (side === 'L' && Math.abs(z - 2020) <= 22) ||
-        (typeof safehouseZ === 'number' && safehouseZ > 0 && side === 'R' && Math.abs(z - safehouseZ) <= 10) ||
         (side === 'R' && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 21) ||
         (side === 'R' && Math.abs(z - CIVIL_REGISTRY_LOCATION.z) <= 22) ||
         (side === 'R' && Math.abs(z - APAPA_PORT_TERMINAL.z) <= 44) ||
@@ -2401,13 +2416,6 @@ export class ThreeDrivingEngine {
             s.distanceMarkerMeters <= 5400 &&
             (((s.side ?? 'RIGHT') === 'RIGHT' && side === 'R') || ((s.side ?? 'RIGHT') === 'LEFT' && side === 'L')) &&
             Math.abs(z - s.distanceMarkerMeters) <= 15
-        ) ||
-        PLAYER_HOUSE_LOCATIONS.some(
-          (h) =>
-            h.roadCenterX === 0 &&
-            h.tierIndex === this.activeHomeTierIndex &&
-            ((h.side === 'RIGHT' && side === 'R') || (h.side === 'LEFT' && side === 'L')) &&
-            Math.abs(z - h.z) <= 13
         ) ||
         MOBILE_TOILET_SPOTS.some(
           (wc) =>
@@ -2543,22 +2551,24 @@ export class ThreeDrivingEngine {
       this.playerHouseZones[0];
     if (!hz) return null;
 
-    const roadFaceSign = hz.loc.side === 'RIGHT' ? 1 : -1;
-    // Place the player squarely on the green welcomePad just outside their front door, facing out toward the gate & House Park
-    const spawnX = hz.doorTriggerX + roadFaceSign * 0.45;
+    const faceSign = hz.loc.streetFaceSign;
+    // Place the player squarely on the green welcomePad just outside their inward-facing front door
+    const spawnX = hz.doorTriggerX + faceSign * 0.45;
     const spawnZ = hz.doorTriggerZ;
     const rawWalkY = this.getWalkSurfaceHeightAt(spawnX, spawnZ);
     const walkY = Number.isFinite(rawWalkY) ? rawWalkY : 0.16;
 
-    const parkVehX = hz.loc.apronX + roadFaceSign * 1.4;
-    const parkVehZ = hz.loc.z + 6.5;
+    const vehExitDir = hz.loc.feederZ >= hz.loc.z ? 1 : -1;
+    const parkVehX = hz.loc.apronX;
+    const parkVehZ = hz.loc.z + vehExitDir * 3.5;
+    const vehStartYaw = vehExitDir > 0 ? 0 : Math.PI;
 
     this.driverWalkPos.set(spawnX, walkY, spawnZ);
     this.walkVelX = 0;
     this.walkVelZ = 0;
     this.driverFacingYaw = parkVehicleAtHouse
       ? Math.atan2(parkVehX - spawnX, parkVehZ - spawnZ)
-      : roadFaceSign > 0
+      : faceSign > 0
       ? Math.PI * 0.5
       : -Math.PI * 0.5;
     this.walkBaseYaw = this.driverFacingYaw + Math.PI;
@@ -2577,8 +2587,8 @@ export class ThreeDrivingEngine {
       const rawSurfY = this.getSurfaceHeightAt(vehX, vehZ);
       const groundY = 0.85 + (Number.isFinite(rawSurfY) ? rawSurfY : 0);
       this.busRoot.position.set(vehX, groundY, vehZ);
-      this.busRoot.rotation.set(0, 0, 0);
-      this.busHeadingYaw = 0;
+      this.busRoot.rotation.set(0, vehStartYaw, 0);
+      this.busHeadingYaw = vehStartYaw;
       this.lastBusPosX = vehX;
       this.lastBusPosZ = vehZ;
     }
@@ -2850,14 +2860,7 @@ export class ThreeDrivingEngine {
         else maxX = Math.max(maxX, 24.2);
       }
     }
-    // 14e. Active Player Mainland House front drive-in car park
-    for (const h of PLAYER_HOUSE_LOCATIONS) {
-      if (h.roadCenterX !== 0 || h.tierIndex !== this.activeHomeTierIndex) continue;
-      if (Math.abs(z - h.z) <= 16) {
-        if (h.side === 'RIGHT') minX = Math.min(minX, -35.5);
-        else maxX = Math.max(maxX, 35.5);
-      }
-    }
+    // 14e. Residential player homes sit inward on Tier 2 closes behind rear perimeter walls (no direct expressway apron).
     // 14f. Eko Homes & Tenancy Agency car park (z = 835..875 on Right -X side)
     if (Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 20) {
       minX = Math.min(minX, -36.5);
@@ -2953,20 +2956,9 @@ export class ThreeDrivingEngine {
       const nearEastIslandPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
         (p) => p.corridor === 'ISLAND' && p.side === 'LEFT' && (z - p.anchorZ) * p.exitDir >= -25 && (z - p.anchorZ) * p.exitDir <= 42
       );
-      const nearWestIslandHouse = PLAYER_HOUSE_LOCATIONS.some(
-        (h) =>
-          h.roadCenterX === 88 &&
-          h.side === 'RIGHT' &&
-          (h.houseId === 'APARTMENTS_2004' || h.tierIndex === this.activeHomeTierIndex) &&
-          Math.abs(z - h.z) <= 18
-      );
-      const nearEastIslandHouse = PLAYER_HOUSE_LOCATIONS.some(
-        (h) =>
-          h.roadCenterX === 88 &&
-          h.side === 'LEFT' &&
-          h.tierIndex === this.activeHomeTierIndex &&
-          Math.abs(z - h.z) <= 18
-      );
+      // Island residential closes only open onto the expressway via their Tier 3 Feeder mouths
+      const atWestIslandResMouth = (z >= 7270 && z <= 7286) || (z >= 8104 && z <= 8120);
+      const atEastIslandResMouth = z >= 6902 && z <= 6918;
       const busPosX = this.busRoot?.position.x ?? 88;
       const busRelY = this.busRoot && Number.isFinite(this.busRoot.position.y) ? this.busRoot.position.y - 0.85 : 0;
       const onAjahHighBound =
@@ -2989,6 +2981,8 @@ export class ThreeDrivingEngine {
           minX = Math.min(minX, 119.5);
         } else if (atViAdeolaDistrict) {
           minX = Math.min(minX, -11.0);
+        } else if (atWestIslandResMouth) {
+          minX = Math.min(minX, 20.0);
         } else if (nearTwinTowersPark) {
           minX = Math.min(minX, 36.5);
         } else if (nearCivicCentrePark) {
@@ -3005,8 +2999,6 @@ export class ThreeDrivingEngine {
           minX = Math.min(minX, 52.0);
         } else if (nearWestIslandPark) {
           minX = Math.min(minX, 53.5);
-        } else if (nearWestIslandHouse) {
-          minX = Math.min(minX, 54.5);
         } else if (nearWestIslandDealership) {
           minX = Math.min(minX, 55.0);
         } else if (nearWestIslandGas) {
@@ -3046,6 +3038,8 @@ export class ThreeDrivingEngine {
           ? 164.0
           : atViKuramoDistrict
           ? 195.0
+          : atEastIslandResMouth
+          ? 154.0
           : nearAjahJetty
           ? 140.5
           : nearBangoteRefinery
@@ -3066,8 +3060,6 @@ export class ThreeDrivingEngine {
           ? 124.5
           : nearEastIslandPark
           ? 122.5
-          : nearEastIslandHouse
-          ? 121.0
           : nearIslandHotel
           ? 120.0
           : nearEastIslandGas
@@ -3470,6 +3462,7 @@ export class ThreeDrivingEngine {
           const atWestIslandPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
             (p) => p.corridor === 'ISLAND' && p.side === 'RIGHT' && (newZ - p.anchorZ) * p.exitDir >= -25 && (newZ - p.anchorZ) * p.exitDir <= 42
           );
+          const atWestIslandResMouth = (newZ >= 7270 && newZ <= 7286) || (newZ >= 8104 && newZ <= 8120);
           const westMinX =
             newZ <= 5500
               ? 46.2
@@ -3479,6 +3472,8 @@ export class ThreeDrivingEngine {
               ? 119.5
               : atViAdeolaMouth
               ? 16.0
+              : atWestIslandResMouth
+              ? 20.0
               : atTwinTowersPark
               ? 36.5
               : atCivicCentrePark
@@ -3570,6 +3565,7 @@ export class ThreeDrivingEngine {
           const atEastIslandPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
             (p) => p.corridor === 'ISLAND' && p.side === 'LEFT' && (newZ - p.anchorZ) * p.exitDir >= -25 && (newZ - p.anchorZ) * p.exitDir <= 42
           );
+          const atEastIslandResMouth = newZ >= 6902 && newZ <= 6918;
           const eastMaxX =
             newZ <= 5500
               ? 129.8
@@ -3591,6 +3587,8 @@ export class ThreeDrivingEngine {
               ? (this.isHeavyEighteenWheelerPlayer() ? 109.0 : 136.0)
               : atViKuramoMouth
               ? 164.0
+              : atEastIslandResMouth
+              ? 154.0
               : atAjahJetty
               ? 140.5
               : atBangoteRefineryApron
@@ -3848,7 +3846,6 @@ export class ThreeDrivingEngine {
             DEFAULT_GAS_STATIONS.some((st) => st.roadCenterX === 0 && Math.abs(newZ - st.distanceMarkerMeters) <= 24) ||
             DEFAULT_ROADSIDE_SHOPS.some((s) => s.distanceMarkerMeters <= 5400 && Math.abs(newZ - s.distanceMarkerMeters) <= 16) ||
             EYE_FITNESS_GYMS.some((gym) => gym.roadCenterX === 0 && Math.abs(newZ - gym.z) <= 14) ||
-            PLAYER_HOUSE_LOCATIONS.some((h) => h.roadCenterX === 0 && h.tierIndex === this.activeHomeTierIndex && Math.abs(newZ - h.z) <= 15) ||
             activeJuncs.some((j) => !j.isOffCorridor && Math.abs(newZ - j.distanceMarkerMeters) <= 20) ||
             SMALL_STREET_DISTRICTS.some(
               (d) => (d.roadCenterX ?? 0) === 0 && (Math.abs(newZ - d.entryZ) <= 18 || Math.abs(newZ - d.exitZ) <= 18)
@@ -4752,7 +4749,7 @@ export class ThreeDrivingEngine {
     id: string;
     name: string;
     subtitle: string;
-    corridorType: 'EXPRESS_BYPASS' | 'MARKET_ALLEY' | 'COMMERCIAL_LINK';
+    corridorType: 'EXPRESS_BYPASS' | 'MARKET_ALLEY' | 'COMMERCIAL_LINK' | 'RESIDENTIAL_CLOSE';
     startZ: number;
     endZ: number;
     crossroadZ: number;
@@ -4798,7 +4795,7 @@ export class ThreeDrivingEngine {
     name: string;
     streetName?: string;
     isDeadEnd?: boolean;
-    corridorType: 'EXPRESS_BYPASS' | 'MARKET_ALLEY' | 'COMMERCIAL_LINK';
+    corridorType: 'EXPRESS_BYPASS' | 'MARKET_ALLEY' | 'COMMERCIAL_LINK' | 'RESIDENTIAL_CLOSE';
     speedMultiplier: number;
     bonusNaira: number;
     bypassesCheckpoint: boolean;
@@ -5148,10 +5145,21 @@ export class ThreeDrivingEngine {
     poolX: number,
     poolZ: number,
     widePool: boolean = false,
-    registerWorldPos?: { x: number; y: number; z: number }
+    registerWorldPos?: { x: number; y: number; z: number },
+    isResidentialNeighborhood: boolean = false
   ) {
     this.ensureSharedRoadLightingResources();
-    const bulbMat = this.nightRoadLampBulbMats[0];
+    if (isResidentialNeighborhood && !this.neighborhoodLampGlowMat) {
+      this.neighborhoodLampGlowMat = new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfde68a,
+        emissiveIntensity: this.isNightMode && this.homePowerEquipState.powerOnline ? 5.2 : 0.04,
+        roughness: 0.2,
+      });
+    }
+    const bulbMat = isResidentialNeighborhood
+      ? this.neighborhoodLampGlowMat!
+      : this.nightRoadLampBulbMats[0];
     const pole = new THREE.Mesh(this.sharedStreetPoleGeo!, this.sharedStreetPoleMat!);
     pole.position.set(localX, baseY + 5.1, localZ);
     const arm = new THREE.Mesh(this.sharedStreetArmGeo!, this.sharedStreetPoleMat!);
@@ -5160,23 +5168,54 @@ export class ThreeDrivingEngine {
     head.position.set(localX + armDirX * 1.75, baseY + 10.02, localZ);
     parent.add(pole, arm, head);
 
+    const poolVisible = isResidentialNeighborhood
+      ? this.isNightMode && this.homePowerEquipState.powerOnline
+      : this.isNightMode;
     const pool = new THREE.Mesh(
       widePool ? this.roadLampPoolGeoWide! : this.roadLampPoolGeoNarrow!,
       this.roadLampPoolMat!
     );
     pool.position.set(poolX, baseY + 0.048, poolZ);
-    pool.visible = this.isNightMode;
+    pool.visible = poolVisible;
     parent.add(pool);
-    this.nightRoadPoolMeshes.push(pool);
+    if (isResidentialNeighborhood) {
+      this.neighborhoodLampPoolMeshes.push(pool);
+    } else {
+      this.nightRoadPoolMeshes.push(pool);
+    }
 
     const halo = new THREE.Mesh(this.roadLampHaloGeo!, this.roadLampPoolMat!);
     halo.position.set(localX + armDirX * 1.75, baseY + 9.9, localZ);
-    halo.visible = this.isNightMode;
+    halo.visible = poolVisible;
     parent.add(halo);
-    this.nightRoadPoolMeshes.push(halo);
+    if (isResidentialNeighborhood) {
+      this.neighborhoodLampPoolMeshes.push(halo);
+    } else {
+      this.nightRoadPoolMeshes.push(halo);
+    }
 
     if (registerWorldPos) {
       this.staticStreetLampPositions.push(registerWorldPos);
+    }
+  }
+
+  private applyNeighborhoodPowerLighting() {
+    const nepaOnline = this.homePowerEquipState.powerOnline;
+    if (this.neighborhoodLampGlowMat) {
+      this.neighborhoodLampGlowMat.emissiveIntensity = this.isNightMode
+        ? nepaOnline
+          ? 5.2
+          : 0.03
+        : 0.2;
+    }
+    for (let i = 0; i < this.neighborhoodLampPoolMeshes.length; i++) {
+      this.neighborhoodLampPoolMeshes[i].visible = this.isNightMode && nepaOnline;
+    }
+    for (let i = 0; i < this.neighborhoodBuildingGlowMats.length; i++) {
+      const m = this.neighborhoodBuildingGlowMats[i];
+      const dayVal = typeof m.userData.dayEmissive === 'number' ? m.userData.dayEmissive : 0.05;
+      const nightVal = typeof m.userData.nightEmissive === 'number' ? m.userData.nightEmissive : 1.1;
+      m.emissiveIntensity = this.isNightMode ? (nepaOnline ? nightVal : 0.02) : dayVal;
     }
   }
 
@@ -5778,6 +5817,8 @@ export class ThreeDrivingEngine {
     this.cmsCathedral?.setNightMode(isNight);
     this.cmsTerminalHub?.setNightMode(isNight);
     this.ikoyiLinkBridge?.setNightMode(isNight);
+    this.applyNeighborhoodPowerLighting();
+    this.refreshHomePowerAndParkingVisuals();
   }
 
   private updateSkyCelestials(worldMinutes?: number) {
@@ -6693,9 +6734,36 @@ export class ThreeDrivingEngine {
    * with perpendicular cutouts, inner blocks, dead ends, street signs, and clear exit roads.
    */
   private buildSmallStreetDistricts() {
+    this.residentialSpeedBumps = [];
+    this.estateGateCheckpoints = [];
+    this.neighborhoodBuildingGlowMats = [];
+    this.neighborhoodLampPoolMeshes = [];
+
     const asphaltTex = createAsphaltTexture();
     const curbTex = createCurbTexture();
+    const paverCanvas = document.createElement('canvas');
+    paverCanvas.width = 128;
+    paverCanvas.height = 128;
+    const pCtx = paverCanvas.getContext('2d');
+    if (pCtx) {
+      pCtx.fillStyle = '#57534e';
+      pCtx.fillRect(0, 0, 128, 128);
+      for (let row = 0; row < 8; row++) {
+        for (let col = 0; col < 4; col++) {
+          const offset = (row % 2) * 16;
+          const tone = (row + col) % 3 === 0 ? '#6b6762' : (row + col) % 3 === 1 ? '#5f5b56' : '#524e49';
+          pCtx.fillStyle = tone;
+          pCtx.fillRect((col * 32 + offset) % 128 + 1, row * 16 + 1, 29, 13);
+        }
+      }
+    }
+    const paverTex = new THREE.CanvasTexture(paverCanvas);
+    paverTex.wrapS = THREE.RepeatWrapping;
+    paverTex.wrapT = THREE.RepeatWrapping;
+    paverTex.repeat.set(8, 16);
+
     const streetMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.86, metalness: 0.05 });
+    const interlockingStoneMat = new THREE.MeshStandardMaterial({ map: paverTex, roughness: 0.9, metalness: 0.02 });
     const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.82 });
     const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.88 });
     const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
@@ -6705,7 +6773,12 @@ export class ThreeDrivingEngine {
     const barrierWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
     const wallMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.9 });
     const kioskRoofMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.65, metalness: 0.4 });
-    const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.78 });
+    const darkPoleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.78 });
+    const boothWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72 });
+    const boothGlassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.18, metalness: 0.3 });
+    const bumpMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.72 });
+    const bumpStripeMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.82 });
+
     const lampGlowMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
       emissive: 0xfbbf24,
@@ -6713,7 +6786,16 @@ export class ThreeDrivingEngine {
       roughness: 0.2,
     });
     this.nightRoadLampBulbMats.push(lampGlowMat);
+    if (!this.neighborhoodLampGlowMat) {
+      this.neighborhoodLampGlowMat = new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfde68a,
+        emissiveIntensity: this.isNightMode && this.homePowerEquipState.powerOnline ? 5.2 : 0.04,
+        roughness: 0.2,
+      });
+    }
     this.ensureSharedRoadLightingResources();
+
     const barrelMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.62, metalness: 0.72 });
     const emberMat = new THREE.MeshStandardMaterial({
       color: 0xea580c,
@@ -6744,12 +6826,32 @@ export class ThreeDrivingEngine {
         1.15
       )
     );
+    const resPalette = [
+      ['ADEBISI COMPOUND', '#64748b'],
+      ['HARMONY COURT', '#0f766e'],
+      ['OLOSA TERRACE', '#9a3412'],
+      ['ESTATE FLATS', '#475569'],
+    ];
+    const neighborhoodFacadeMaterials = resPalette.map(([title, color]) => {
+      const m = new THREE.MeshStandardMaterial({
+        map: createBuildingFacadeTexture(title, color),
+        emissive: 0xffffff,
+        emissiveMap: createBuildingNightEmissiveTexture(title, color),
+        roughness: 0.85,
+      });
+      m.userData.dayEmissive = 0.05;
+      m.userData.nightEmissive = 1.05;
+      m.emissiveIntensity = this.isNightMode ? (this.homePowerEquipState.powerOnline ? 1.05 : 0.02) : 0.05;
+      this.neighborhoodBuildingGlowMats.push(m);
+      return m;
+    });
 
     SMALL_STREET_DISTRICTS.forEach((d) => {
       const group = new THREE.Group();
       const sideSign = d.side === 'RIGHT' ? -1 : 1;
       const roadCenterX = d.roadCenterX ?? 0;
       const expressHalfW = d.expressHalfW ?? 14;
+      const isResidentialClose = d.corridorType === 'RESIDENTIAL_CLOSE' || d.id === 'dist-allen';
       const distGroundMat = new THREE.MeshStandardMaterial({ color: 0x3a3732, roughness: 0.96 });
 
       // 0. Neighborhood Ground Apron (starts cleanly OUTSIDE Mainland service lanes at ±24.4 so zero dark patch overlaps tarmac!)
@@ -6767,25 +6869,25 @@ export class ThreeDrivingEngine {
       const isBlockedByAnyStreet = (px: number, pz: number, margin: number = -1.7) =>
         d.rects.some((anyR) => isPointInsideRect(px, pz, anyR, margin));
 
-      // 1. Ground Asphalt Rectangles, Painted Curbs, Sidewalks, Streetlamps & Center Lane Dashes
+      // 1. Ground Asphalt / Interlocking-Stone Rectangles, Painted Curbs, Sidewalks, Streetlamps & Center Lane Dashes
       d.rects.forEach((r) => {
         const w = r.maxX - r.minX;
         const len = r.maxZ - r.minZ;
         const cx = (r.minX + r.maxX) / 2;
         const cz = (r.minZ + r.maxZ) / 2;
+        const usePaver = Boolean(d.isInterlockingStone && (r.kind === 'STREET' || r.kind === 'DRIVEWAY'));
 
         const slab = new THREE.Mesh(
           new THREE.PlaneGeometry(w, len),
-          r.kind === 'DEAD_END' ? deadEndMat : streetMat
+          r.kind === 'DEAD_END' ? deadEndMat : usePaver ? interlockingStoneMat : streetMat
         );
         slab.rotation.x = -Math.PI / 2;
         slab.position.set(cx, r.kind === 'ENTRY' || r.kind === 'EXIT' ? 0.026 : 0.028, cz);
         slab.receiveShadow = true;
         group.add(slab);
 
-        if (r.kind !== 'DEAD_END') {
+        if (r.kind !== 'DEAD_END' && r.kind !== 'DRIVEWAY') {
           if (w > len) {
-            // East-West street: add center dashes, safe segmented curbs/sidewalks & non-obstructing streetlamps
             for (let x = r.minX + 5; x < r.maxX - 4; x += 9) {
               const dash = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 0.22), yellowLineMat);
               dash.rotation.x = -Math.PI / 2;
@@ -6812,14 +6914,13 @@ export class ThreeDrivingEngine {
                 const candidateZ1 = r.minZ - 0.95;
                 const candidateZ2 = r.maxZ + 0.95;
                 if (!isBlockedByAnyStreet(lx, candidateZ1, -1.8)) {
-                  this.addStreetLampFixture(group, lx, 0, candidateZ1, 0, lx, cz, false, { x: lx, y: 9.8, z: candidateZ1 });
+                  this.addStreetLampFixture(group, lx, 0, candidateZ1, 0, lx, cz, false, { x: lx, y: 9.8, z: candidateZ1 }, isResidentialClose);
                 } else if (!isBlockedByAnyStreet(lx, candidateZ2, -1.8)) {
-                  this.addStreetLampFixture(group, lx, 0, candidateZ2, 0, lx, cz, false, { x: lx, y: 9.8, z: candidateZ2 });
+                  this.addStreetLampFixture(group, lx, 0, candidateZ2, 0, lx, cz, false, { x: lx, y: 9.8, z: candidateZ2 }, isResidentialClose);
                 }
               }
             }
           } else {
-            // North-South street: add raised sidewalk strips + non-obstructing streetlamps along corridor
             for (let z = r.minZ + 5; z < r.maxZ - 4; z += 9) {
               const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 4.5), yellowLineMat);
               dash.rotation.x = -Math.PI / 2;
@@ -6845,15 +6946,142 @@ export class ThreeDrivingEngine {
                 const lampX1 = r.minX - 0.9;
                 const lampX2 = r.maxX + 0.9;
                 if (Math.abs(lampX1 - roadCenterX) > expressHalfW + 1.5 && !isBlockedByAnyStreet(lampX1, lz, -1.8)) {
-                  this.addStreetLampFixture(group, lampX1, 0, lz, 1, cx, lz, false, { x: lampX1 + 1.4, y: 9.8, z: lz });
+                  this.addStreetLampFixture(group, lampX1, 0, lz, 1, cx, lz, false, { x: lampX1 + 1.4, y: 9.8, z: lz }, isResidentialClose);
                 } else if (Math.abs(lampX2 - roadCenterX) > expressHalfW + 1.5 && !isBlockedByAnyStreet(lampX2, lz, -1.8)) {
-                  this.addStreetLampFixture(group, lampX2, 0, lz, -1, cx, lz, false, { x: lampX2 - 1.4, y: 9.8, z: lz });
+                  this.addStreetLampFixture(group, lampX2, 0, lz, -1, cx, lz, false, { x: lampX2 - 1.4, y: 9.8, z: lz }, isResidentialClose);
                 }
               }
             }
           }
         }
       });
+
+      // 1b. Tier 2 Neighborhood Speed Bumps (Yellow & Black Striped Raised Cushions)
+      if (d.speedBumps && d.speedBumps.length > 0) {
+        d.speedBumps.forEach((sb) => {
+          const spanX = sb.axis === 'X' ? sb.width : 1.15;
+          const spanZ = sb.axis === 'X' ? 1.15 : sb.width;
+          const bump = new THREE.Mesh(new THREE.BoxGeometry(spanX, 0.17, spanZ), bumpMat);
+          bump.position.set(sb.x, 0.085, sb.z);
+          group.add(bump);
+
+          const stripeCount = Math.max(4, Math.floor(sb.width / 2.2));
+          for (let sIdx = 0; sIdx < stripeCount; sIdx += 2) {
+            const offset = -sb.width * 0.5 + (sIdx + 0.5) * (sb.width / stripeCount);
+            const stripe = new THREE.Mesh(
+              new THREE.BoxGeometry(sb.axis === 'X' ? 0.95 : 1.18, 0.185, sb.axis === 'X' ? 1.18 : 0.95),
+              bumpStripeMat
+            );
+            stripe.position.set(sb.axis === 'X' ? sb.x + offset : sb.x, 0.09, sb.axis === 'X' ? sb.z : sb.z + offset);
+            group.add(stripe);
+          }
+
+          this.residentialSpeedBumps.push({
+            x: sb.x,
+            z: sb.z,
+            halfW: spanX * 0.5,
+            halfD: spanZ * 0.5,
+          });
+        });
+      }
+
+      // 1c. Tier 2 Gated Estate Security Checkpoint (Booth, Lifting Boom Barrier & Saluting Guard)
+      if (d.estateGate) {
+        const eg = d.estateGate;
+        const gateGroup = new THREE.Group();
+        gateGroup.position.set(eg.x, 0, eg.z);
+
+        const halfRoad = eg.barrierWidth * 0.5;
+        const boothSideX = d.side === 'RIGHT' ? -halfRoad - 2.1 : halfRoad + 2.1;
+        const boothBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.7, 2.8), boothWallMat);
+        boothBase.position.set(boothSideX, 1.35, 0);
+        const boothRoof = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.28, 3.2), kioskRoofMat);
+        boothRoof.position.set(boothSideX, 2.82, 0);
+        const boothWin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 1.9), boothGlassMat);
+        boothWin.position.set(boothSideX + (d.side === 'RIGHT' ? 1.32 : -1.32), 1.65, 0);
+        gateGroup.add(boothBase, boothRoof, boothWin);
+
+        const gateTex = createSignboardTexture(eg.estateName, 'RESIDENTS & VISITORS · SLOW DOWN', '#0f766e');
+        const gateSign = new THREE.Mesh(
+          new THREE.BoxGeometry(eg.barrierWidth * 0.62, 1.05, 0.22),
+          new THREE.MeshStandardMaterial({ map: gateTex, roughness: 0.35 })
+        );
+        gateSign.position.set(0, 4.15, 0);
+        gateGroup.add(gateSign);
+
+        [-halfRoad - 0.6, halfRoad + 0.6].forEach((px) => {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.3, 0.32), darkPoleMat);
+          post.position.set(px, 2.15, 0);
+          gateGroup.add(post);
+        });
+
+        const pivotX = d.side === 'RIGHT' ? -halfRoad + 0.2 : halfRoad - 0.2;
+        const armDir = d.side === 'RIGHT' ? 1 : -1;
+        const barrierPivot = new THREE.Group();
+        barrierPivot.position.set(pivotX, 1.05, 0);
+
+        const armLen = eg.barrierWidth - 0.8;
+        const armSegs = 6;
+        for (let k = 0; k < armSegs; k++) {
+          const segLen = armLen / armSegs;
+          const seg = new THREE.Mesh(
+            new THREE.BoxGeometry(segLen, 0.14, 0.14),
+            k % 2 === 0 ? barrierRedMat : barrierWhiteMat
+          );
+          seg.position.set(armDir * (k + 0.5) * segLen, 0, 0);
+          barrierPivot.add(seg);
+        }
+        gateGroup.add(barrierPivot);
+
+        const guardNpc = buildStylizedHuman({
+          topColor: 0x1e3a8a,
+          accentColor: 0xfacc15,
+          pantsColor: 0x0f172a,
+          hairStyle: 'CAP',
+          hairColor: 0x1e3a8a,
+          skinColor: 0x4a2c18,
+          scale: 0.98,
+        });
+        const guardX = boothSideX + (d.side === 'RIGHT' ? 1.9 : -1.9);
+        guardNpc.position.set(guardX, 0.03, eg.dirSign * 1.1);
+        guardNpc.rotation.y = eg.dirSign > 0 ? Math.PI : 0;
+        gateGroup.add(guardNpc);
+
+        const guardArmR = guardNpc.userData.armR as THREE.Object3D | undefined;
+        const guardElbR = guardNpc.userData.elbR as THREE.Object3D | undefined;
+
+        group.add(gateGroup);
+        this.estateGateCheckpoints.push({
+          x: eg.x,
+          z: eg.z,
+          barrierPivot,
+          guardArmR: guardArmR ?? null,
+          guardElbR: guardElbR ?? null,
+          openAngle: armDir > 0 ? 1.15 : -1.15,
+        });
+      }
+
+      // 1d. Parked Neighborhood Cars along Residential Closes (safely parked outside driving lanes)
+      if (isResidentialClose) {
+        const streetRect = d.rects.find((r) => r.kind === 'STREET');
+        if (streetRect) {
+          const parkX = d.side === 'RIGHT' ? streetRect.minX - 2.3 : streetRect.maxX + 2.3;
+          const parkZ = (streetRect.minZ + streetRect.maxZ) * 0.5 + 14;
+          const carColors = [0x94a3b8, 0x1e40af, 0x7f1d1d, 0x065f46];
+          const carColor = carColors[Math.abs(Math.round(streetRect.minZ)) % carColors.length];
+          const carMat = new THREE.MeshStandardMaterial({ color: carColor, roughness: 0.42, metalness: 0.45 });
+          const parkedGroup = new THREE.Group();
+          parkedGroup.position.set(parkX, 0.08, parkZ);
+          const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.62, 4.15), carMat);
+          chassis.position.y = 0.52;
+          const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.52, 2.05), carMat);
+          cabin.position.set(0, 1.05, -0.15);
+          const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.42, 1.92), boothGlassMat);
+          windshield.position.set(0, 1.04, -0.15);
+          parkedGroup.add(chassis, cabin, windshield);
+          group.add(parkedGroup);
+        }
+      }
 
       // 2. Entry & Exit Directional Glowing Chevrons
       [expressHalfW - 0.5, expressHalfW + 5.5, expressHalfW + 11.5].forEach((offsetX, idx) => {
@@ -6921,7 +7149,6 @@ export class ThreeDrivingEngine {
           group.add(block);
         }
 
-        // Solid compound wall directly behind dead-end barricade so no empty void appears
         const gateWall = new THREE.Mesh(
           new THREE.BoxGeometry(de.axis === 'X' ? 0.8 : 14.4, 3.6, de.axis === 'X' ? 14.4 : 0.8),
           wallMat
@@ -6941,12 +7168,10 @@ export class ThreeDrivingEngine {
         spotGroup.position.set(sp.x, 0, sp.z);
         spotGroup.rotation.y = sp.rotY;
 
-        // Concrete apron platform
         const apron = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.14, 2.9), sidewalkMat);
         apron.position.set(0, 0.07, -0.75);
         spotGroup.add(apron);
 
-        // Awning / Kiosk color by type
         const kioskColor =
           sp.kind === 'SUYA'
             ? 0x991b1b
@@ -6966,7 +7191,6 @@ export class ThreeDrivingEngine {
                 : 0x10b981;
         const canopyMat = new THREE.MeshStandardMaterial({ color: canopyColor, roughness: 0.55 });
 
-        // Back Shop Shed + Slanted Canopy
         const shed = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.35, 1.65), kioskMat);
         shed.position.set(0, 1.25, -1.35);
         spotGroup.add(shed);
@@ -6976,14 +7200,12 @@ export class ThreeDrivingEngine {
         canopy.rotation.x = 0.14;
         spotGroup.add(canopy);
 
-        // Front Poles
         [-1.85, 1.85].forEach((px) => {
           const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 2.25, 8), woodMat);
           pole.position.set(px, 1.2, 0.42);
           spotGroup.add(pole);
         });
 
-        // Illuminated Overhead Signboard
         const signBg =
           sp.kind === 'SUYA'
             ? '#7f1d1d'
@@ -7005,13 +7227,14 @@ export class ThreeDrivingEngine {
         signBoard.position.set(0, 2.68, 0.54);
         spotGroup.add(signBoard);
 
-        // Warm hanging lantern bulb
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), lampGlowMat);
+        const bulb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 8, 8),
+          isResidentialClose ? this.neighborhoodLampGlowMat! : lampGlowMat
+        );
         bulb.position.set(0, 2.15, 0.35);
         spotGroup.add(bulb);
 
         if (sp.kind === 'SUYA') {
-          // Authentic Roadside Charcoal Barrel Suya Grill + Skewers + Spice Bowls
           const drum = new THREE.Mesh(
             new THREE.CylinderGeometry(0.36, 0.36, 1.55, 12, 1, false, 0, Math.PI),
             barrelMat
@@ -7036,12 +7259,10 @@ export class ThreeDrivingEngine {
             spotGroup.add(meat);
           }
 
-          // Side cutting table for yaji pepper, onions & malt crates
           const sideTable = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.78, 0.85), woodMat);
           sideTable.position.set(1.05, 0.46, 0.1);
           spotGroup.add(sideTable);
         } else {
-          // Shop Counter + Crates / Jerrycans / Spare Tyres
           const counter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.85, 0.9), woodMat);
           counter.position.set(0, 0.5, 0.12);
           spotGroup.add(counter);
@@ -7061,7 +7282,6 @@ export class ThreeDrivingEngine {
           });
         }
 
-        // Stylized Shopkeeper / Suya Master NPC standing ready
         const vendorNpc = buildStylizedHuman({
           topColor: sp.kind === 'SUYA' ? 0xf8fafc : canopyColor,
           accentColor: 0xfacc15,
@@ -7079,7 +7299,6 @@ export class ThreeDrivingEngine {
 
         group.add(spotGroup);
 
-        // Register into interactive vendor list so drivers can stop & buy right on the shortcut street!
         this.oshodiMarketVendors.push({
           id: sp.id,
           name: sp.vendorName,
@@ -7096,6 +7315,7 @@ export class ThreeDrivingEngine {
       const innerSetback = rc === 0 ? eh + 25 : eh + 8;
       const minBlockX = d.side === 'RIGHT' ? rc - (d.outerAbsX + 24) : rc + innerSetback;
       const maxBlockX = d.side === 'RIGHT' ? rc - innerSetback : rc + d.outerAbsX + 24;
+      const activeMatPool = isResidentialClose ? neighborhoodFacadeMaterials : facadeMaterials;
       for (let bx = minBlockX; bx <= maxBlockX; bx += 14) {
         if (Math.abs(bx - rc) < (rc === 0 ? eh + 23 : eh + 6.0)) continue;
         for (let bz = d.minZ - 8; bz <= d.maxZ + 8; bz += 14) {
@@ -7110,9 +7330,7 @@ export class ThreeDrivingEngine {
           ) {
             continue;
           }
-          // Never spawn district buildings inside Purple Maryland Mall, NNPC Anthony, or Maryland Tunnel
           if (rc === 0 && bx > -52 && bz >= 2615 && bz <= 2935) continue;
-          // Never spawn Island small-street blocks on Island Expressway or inside Island landmarks/beaches/gas/garages
           if (rc === 88) {
             if (bx >= 64.0 && bx <= 112.0) continue;
             if (bx >= 30 && bx <= 66 && (Math.abs(bz - 6680) <= 38 || Math.abs(bz - 6820) <= 28 || Math.abs(bz - 6960) <= 28)) continue;
@@ -7132,20 +7350,23 @@ export class ThreeDrivingEngine {
           }
           const overlapsShop = districtSpots.some((sp) => Math.hypot(bx - sp.x, bz - sp.z) < 8.0);
           if (overlapsShop) continue;
-          const overlapsHouse = PLAYER_HOUSE_LOCATIONS.some(
-            (h) => h.side === d.side && Math.hypot(bx - h.houseCenterX, bz - h.z) < 16
-          );
+          const overlapsHouse = PLAYER_HOUSE_LOCATIONS.some((h) => {
+            if (h.roadCenterX !== rc) return false;
+            const spanZ = h.houseId === 'APARTMENTS_2004' ? 28 : 16;
+            const hMinX = Math.min(h.rearFenceX, h.apronX) - 6;
+            const hMaxX = Math.max(h.rearFenceX, h.apronX) + 6;
+            return Math.abs(bz - h.z) <= spanZ && bx >= hMinX && bx <= hMaxX;
+          });
           if (overlapsHouse) continue;
 
           const seed = Math.abs(Math.round(bx * 17 + bz * 31));
-          const mat = facadeMaterials[seed % facadeMaterials.length];
+          const mat = activeMatPool[seed % activeMatPool.length];
           const isOuterRing = Math.abs(bx - rc) > d.outerAbsX - 2 || bz < d.minZ || bz > d.maxZ;
           const bh = isOuterRing ? 14 + (seed % 14) : 8 + (seed % 11);
           const bldg = new THREE.Mesh(new THREE.BoxGeometry(8.8, bh, 9.6), mat);
           bldg.position.set(bx, bh / 2, bz);
           group.add(bldg);
 
-          // Low compound fence wall around inner courtyard blocks
           const fence = new THREE.Mesh(new THREE.BoxGeometry(9.8, 1.5, 10.6), wallMat);
           fence.position.set(bx, 0.75, bz);
           group.add(fence);
@@ -10230,9 +10451,9 @@ export class ThreeDrivingEngine {
       { zStart: 5980, zEnd: 6062 },
       { zStart: 6118, zEnd: 6553 },
       { zStart: 6577, zEnd: 6883 },
-      { zStart: 6907, zEnd: 7418 },
-      { zStart: 7472, zEnd: 8138 },
-      { zStart: 8182, zEnd: 9335 },
+      { zStart: 6907, zEnd: 7268 },
+      { zStart: 7288, zEnd: 8102 },
+      { zStart: 8122, zEnd: 9335 },
       { zStart: 9865, zEnd: 11510 },
     ].forEach((seg) => {
       const len = seg.zEnd - seg.zStart;
@@ -10246,8 +10467,9 @@ export class ThreeDrivingEngine {
     [
       { zStart: 5980, zEnd: 6138 },
       { zStart: 6172, zEnd: 6338 },
-      { zStart: 6382, zEnd: 6808 },
-      { zStart: 6852, zEnd: 6923 },
+      { zStart: 6382, zEnd: 6828 },
+      { zStart: 6862, zEnd: 6900 },
+      { zStart: 6920, zEnd: 6923 },
       { zStart: 6947, zEnd: 7073 },
       { zStart: 7097, zEnd: 7414 },
       { zStart: 7456, zEnd: 7745 },
@@ -10273,7 +10495,7 @@ export class ThreeDrivingEngine {
       Math.abs(pz - 6420) <= 32 ||
       Math.abs(pz - 6610) <= 34 ||
       Math.abs(pz - 6725) <= 28 ||
-      Math.abs(pz - 6830) <= 28 ||
+      (pz >= 6856 && pz <= 6922) ||
       (pz >= 6915 && pz <= 7105) ||
       Math.abs(pz - MUILOX_CLUB_LOCATION.z) <= 32 ||
       Math.abs(pz - 7504) <= 28 ||
@@ -10310,12 +10532,12 @@ export class ThreeDrivingEngine {
       Math.abs(pz - 6680) <= 40 ||
       Math.abs(pz - 6960) <= 34 ||
       Math.abs(pz - 7050) <= 22 ||
-      Math.abs(pz - 7445) <= 34 ||
+      (pz >= 7265 && pz <= 7368) ||
       Math.abs(pz - 7560) <= 22 ||
       Math.abs(pz - 7580) <= 40 ||
       (pz >= 7610 && pz <= 7810) ||
       Math.abs(pz - 8060) <= 22 ||
-      Math.abs(pz - 8160) <= 28 ||
+      (pz >= 8100 && pz <= 8184) ||
       Math.abs(pz - 8540) <= 22 ||
       (pz >= 8960 && pz <= 9340) ||
       EYE_FITNESS_GYMS.some((gym) => gym.roadCenterX === 88 && gym.side === 'RIGHT' && Math.abs(pz - gym.z) <= 18) ||
@@ -16119,9 +16341,9 @@ export class ThreeDrivingEngine {
       });
     });
 
-    // Tutorial Safehouse Compound Gate + Towering Sky-Beam + Floating Arrow + 3D Mushin House (at z = 380m)
+    // Tutorial Safehouse Compound Gate + Towering Sky-Beam + Floating Arrow on Olosa Residential Street (z = 380m, inward from Allen Feeder)
     const shGroup = new THREE.Group();
-    shGroup.position.set(-12.5, 0.04, 380);
+    shGroup.position.set(-52.5, 0.04, 380);
     shGroup.visible = false;
 
     // 1. Wide Double Glowing Ground Stop Pad
@@ -16956,10 +17178,15 @@ export class ThreeDrivingEngine {
       }
       hz.moonlinkDishGroup.visible = isActiveHome && this.homePowerEquipState.hasMoonlinkDish;
 
-      // House porch bulb & windows reflect NEPA power / backup status
-      const lit = !isActiveHome || this.homePowerEquipState.powerOnline || this.homePowerEquipState.hasSolar;
+      // House porch bulb & windows reflect NEPA power / active Solar or running Generator status
+      const hasBackup =
+        this.homePowerEquipState.hasSolar ||
+        (this.homePowerEquipState.hasGenerator && this.homePowerEquipState.generatorRunning);
+      const lit = !isActiveHome
+        ? this.homePowerEquipState.powerOnline
+        : this.homePowerEquipState.powerOnline || hasBackup;
       hz.porchBulbMat.color.setHex(lit ? 0xfef08a : 0x334155);
-      hz.windowGlassMat.emissiveIntensity = lit ? 0.34 : 0.02;
+      hz.windowGlassMat.emissiveIntensity = lit ? (this.isNightMode ? 0.68 : 0.34) : 0.02;
 
       // Free home parking slots (1 for 3-Bed/2004 3-4Bed, 3 for Lekki & Ikoyi Duplexes)
       const slotIds = getHomeParkingSlotIds(hz.loc.houseId, this.activeApartmentUnitType);
@@ -16990,6 +17217,7 @@ export class ThreeDrivingEngine {
         sz.solarPanelsGroup.visible = this.homePowerEquipState.hasCommercialSolar;
       }
     }
+    this.applyNeighborhoodPowerLighting();
   }
 
   public setGaragesState(ownedIds: string[], storedVehicles: Record<string, string | null | undefined>) {
@@ -27850,9 +28078,32 @@ export class ThreeDrivingEngine {
       slopeRide.targetSlopePitch,
       expAlpha(28.0)
     );
+    // Tier 2 Residential Speed Bump suspension impulse & damping
+    let hitBumpIdx = -1;
+    for (let i = 0; i < this.residentialSpeedBumps.length; i++) {
+      const sb = this.residentialSpeedBumps[i];
+      if (Math.abs(safeX - sb.x) <= sb.halfW && Math.abs(safeZ - sb.z) <= sb.halfD) {
+        hitBumpIdx = i;
+        break;
+      }
+    }
+    if (hitBumpIdx !== -1 && hitBumpIdx !== this.lastSpeedBumpIdx) {
+      const speedRatio = Math.min(1.0, Math.abs(speedMps) / 14.0);
+      this.speedBumpBounce = Math.max(this.speedBumpBounce, 0.07 + speedRatio * 0.14);
+      this.speedBumpPitch = (speedMps >= 0 ? -1 : 1) * (0.022 + speedRatio * 0.042);
+      if (Math.abs(speedMps) > 3.2) {
+        soundEngine.playPotholeThud();
+      }
+      this.lastSpeedBumpIdx = hitBumpIdx;
+    } else if (hitBumpIdx === -1) {
+      this.lastSpeedBumpIdx = -1;
+    }
+    this.speedBumpBounce = THREE.MathUtils.damp(this.speedBumpBounce, 0, 10, dt);
+    this.speedBumpPitch = THREE.MathUtils.damp(this.speedBumpPitch, 0, 9, dt);
+
     this.busRoot.position.x = safeX;
     this.busRoot.position.z = safeZ;
-    this.busRoot.position.y = 0.85 + slopeRide.rideGroundY;
+    this.busRoot.position.y = 0.85 + slopeRide.rideGroundY + this.speedBumpBounce;
 
     // 2b. Realistic Forward-Kinematics LASTMA Pursuit (steers along heading, respects bridges & never blocks front)
     if (this.lastmaPursuitActive && this.lastmaPursuitCar) {
@@ -28011,7 +28262,7 @@ export class ThreeDrivingEngine {
       const rollWobble = Math.cos(this.bumpTimer * 0.9) * this.bumpImpulse * 0.025 * decay;
 
       this.busBody.position.y = -0.85 + bounceY;
-      this.busBody.rotation.x = pitchWobble;
+      this.busBody.rotation.x = pitchWobble + this.speedBumpPitch;
       this.busBody.rotation.z = rollWobble;
 
       this.bumpImpulse *= Math.pow(0.08, dt);
@@ -28034,11 +28285,11 @@ export class ThreeDrivingEngine {
         ? (throttle > 0 ? 0.0065 : 0.0035)
         : (throttle > 0 ? 0.0032 : 0.0018);
       this.busBody.position.y = -0.85 + Math.sin(nowSec * vibFreq) * vibAmpY;
-      this.busBody.rotation.x = Math.cos(nowSec * vibFreq * 0.5) * (vibAmpY * 0.35);
+      this.busBody.rotation.x = Math.cos(nowSec * vibFreq * 0.5) * (vibAmpY * 0.35) + this.speedBumpPitch;
       this.busBody.rotation.z = Math.sin(nowSec * vibFreq * 0.85) * vibAmpRoll;
     } else {
       this.busBody.position.y = -0.85;
-      this.busBody.rotation.x = 0;
+      this.busBody.rotation.x = this.speedBumpPitch;
       this.busBody.rotation.z = 0;
     }
 
@@ -28628,17 +28879,16 @@ export class ThreeDrivingEngine {
           }
         }
 
-        // Solid collision against active player house building core (front veranda & door remain freely walkable)
+        // Solid collision against active player house building core + rear expressway perimeter wall
         for (const h of PLAYER_HOUSE_LOCATIONS) {
           const is2004Landmark = h.houseId === 'APARTMENTS_2004';
           if (!is2004Landmark && h.tierIndex !== this.activeHomeTierIndex) continue;
-          const halfZ = is2004Landmark ? 18.0 : 8.0;
+          const halfZ = is2004Landmark ? 21.0 : 10.5;
           if (Math.abs(this.driverWalkPos.z - h.z) > halfZ) continue;
+          const faceSign = h.streetFaceSign;
           const coreX = is2004Landmark
-            ? h.houseCenterX - 1.5
-            : h.side === 'RIGHT'
-              ? h.houseCenterX - 1.2
-              : h.houseCenterX + 1.2;
+            ? h.houseCenterX - faceSign * 2.2
+            : h.houseCenterX - faceSign * 1.2;
           const dxH = this.driverWalkPos.x - coreX;
           const dzH = this.driverWalkPos.z - h.z;
           const minHX = is2004Landmark ? 6.2 : 3.4;
@@ -28651,6 +28901,11 @@ export class ThreeDrivingEngine {
             } else {
               this.driverWalkPos.z = h.z + (dzH >= 0 ? minHZ : -minHZ);
             }
+          }
+          // Solid rear perimeter wall preventing walking straight onto expressway shoulder
+          const wallDistX = this.driverWalkPos.x - h.rearFenceX;
+          if (Math.abs(wallDistX) < 0.75) {
+            this.driverWalkPos.x = h.rearFenceX + (wallDistX >= 0 ? 0.75 : -0.75);
           }
         }
 
@@ -29505,19 +29760,16 @@ export class ThreeDrivingEngine {
                 ((wc.side === 'RIGHT' && item.side === 'R') || (wc.side === 'LEFT' && item.side === 'L')) &&
                 Math.abs(wz - wc.distanceMarkerMeters) <= 7
             );
-            const blockedByPlayerHouses = PLAYER_HOUSE_LOCATIONS.some(
-              (h) =>
-                h.roadCenterX === 0 &&
-                h.tierIndex === this.activeHomeTierIndex &&
-                ((h.side === 'RIGHT' && item.side === 'R') || (h.side === 'LEFT' && item.side === 'L')) &&
-                (item.kind === 'BUILDING' ? Math.abs(wz - h.z) <= 22 : Math.abs(wz - h.z) <= 13)
-            );
-            const blockedBySafehouse =
-              safehouseZ !== null &&
-              item.side === 'R' &&
-              (item.kind === 'BUILDING'
-                ? Math.abs(wz - safehouseZ) <= 22
-                : Math.abs(wz - safehouseZ) <= 10);
+            const blockedByPlayerHouses =
+              item.kind === 'BUILDING' &&
+              PLAYER_HOUSE_LOCATIONS.some(
+                (h) =>
+                  h.roadCenterX === 0 &&
+                  h.tierIndex === this.activeHomeTierIndex &&
+                  ((h.side === 'RIGHT' && item.side === 'R') || (h.side === 'LEFT' && item.side === 'L')) &&
+                  Math.abs(wz - h.z) <= 22
+              );
+            const blockedBySafehouse = false;
 
             const blockedByJunctionCurb =
               (item.kind === 'CURB' || item.kind === 'DIVIDER_CURB' || item.kind === 'BUILDING') &&
@@ -30079,11 +30331,31 @@ export class ThreeDrivingEngine {
       }
     }
 
+    if (this.estateGateCheckpoints.length > 0) {
+      const checkX = isSteppedDown ? this.driverWalkPos.x : safeX;
+      const checkZ = isSteppedDown ? this.driverWalkPos.z : safeZ;
+      for (let i = 0; i < this.estateGateCheckpoints.length; i++) {
+        const eg = this.estateGateCheckpoints[i];
+        const dist = Math.hypot(checkX - eg.x, checkZ - eg.z);
+        const shouldOpen = dist < 24.0;
+        const targetAngle = shouldOpen ? eg.openAngle : 0;
+        eg.barrierPivot.rotation.z = THREE.MathUtils.damp(eg.barrierPivot.rotation.z, targetAngle, 5.5, dt);
+        if (eg.guardArmR) {
+          const saluteArmTarget = dist < 22.0 ? -2.25 : 0;
+          eg.guardArmR.rotation.x = THREE.MathUtils.damp(eg.guardArmR.rotation.x, saluteArmTarget, 6.5, dt);
+        }
+        if (eg.guardElbR) {
+          const saluteElbTarget = dist < 22.0 ? -1.45 : 0;
+          eg.guardElbR.rotation.x = THREE.MathUtils.damp(eg.guardElbR.rotation.x, saluteElbTarget, 6.5, dt);
+        }
+      }
+    }
+
     if (this.tutorialSafehouseGroup) {
       const hasSafehouseTarget = typeof params.tutorialSafehouseZ === 'number' && params.tutorialSafehouseZ > 0;
       this.tutorialSafehouseGroup.visible = hasSafehouseTarget;
       if (hasSafehouseTarget) {
-        this.tutorialSafehouseGroup.position.z = params.tutorialSafehouseZ as number;
+        this.tutorialSafehouseGroup.position.set(-52.5, 0.04, params.tutorialSafehouseZ as number);
         const pulseT = Date.now() * 0.005;
         if (this.tutorialSafehouseRing) {
           const s = 1 + Math.sin(pulseT) * 0.1;
@@ -35091,14 +35363,13 @@ export class ThreeDrivingEngine {
 
     PLAYER_HOUSE_LOCATIONS.forEach((loc) => {
       const group = new THREE.Group();
-      const isRight = loc.side === 'RIGHT';
-      const roadFaceSign = isRight ? 1 : -1;
+      const roadFaceSign = loc.streetFaceSign;
       const is2004 = loc.houseId === 'APARTMENTS_2004';
       group.position.set(loc.houseCenterX, 0, loc.z);
 
-      // 1. Wide Front Driveway Car Park beside expressway (Mainland or Island)
+      // 1. Inward Residential Driveway & Compound Parking Bay facing Tier 2 Close/Street (NEVER opening onto expressway!)
       const apronLocalX = loc.apronX - loc.houseCenterX;
-      const apronLen = is2004 ? 38 : 24;
+      const apronLen = is2004 ? 36 : 22;
       const apron = new THREE.Mesh(new THREE.PlaneGeometry(11.0, apronLen), apronMat);
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(apronLocalX, 0.025, 0);
@@ -35114,24 +35385,24 @@ export class ThreeDrivingEngine {
         stop.position.set(apronLocalX - roadFaceSign * 2.4, 0.09, sz);
         group.add(stripe, stop);
       });
-      // Designated outside House Car Park bay pad (+6.5m beside gate, clear of front doorway)
+      const bayExitDir = loc.feederZ >= loc.z ? 1 : -1;
       const houseParkBayBorder = new THREE.Mesh(
         new THREE.PlaneGeometry(3.4, 6.8),
         new THREE.MeshBasicMaterial({ color: 0xfacc15 })
       );
       houseParkBayBorder.rotation.x = -Math.PI / 2;
-      houseParkBayBorder.position.set(apronLocalX + roadFaceSign * 1.4, 0.029, 6.5);
+      houseParkBayBorder.position.set(apronLocalX, 0.029, bayExitDir * 3.5);
       const houseParkBayPad = new THREE.Mesh(
         new THREE.PlaneGeometry(3.1, 6.5),
         new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 })
       );
       houseParkBayPad.rotation.x = -Math.PI / 2;
-      houseParkBayPad.position.set(apronLocalX + roadFaceSign * 1.4, 0.031, 6.5);
+      houseParkBayPad.position.set(apronLocalX, 0.031, bayExitDir * 3.5);
       group.add(houseParkBayBorder, houseParkBayPad);
 
       // 2. Concrete Compound Courtyard Slab (top Y = 0.08 matching getWalkSurfaceHeightAt)
       const yardNearWorldX = loc.doorX + roadFaceSign * 2.1;
-      const yardFarWorldX = loc.houseCenterX - roadFaceSign * (is2004 ? 16.0 : 7.5);
+      const yardFarWorldX = loc.rearFenceX;
       const yardMinX = Math.min(yardNearWorldX, yardFarWorldX);
       const yardMaxX = Math.max(yardNearWorldX, yardFarWorldX);
       const yardW = yardMaxX - yardMinX;
@@ -35142,7 +35413,7 @@ export class ThreeDrivingEngine {
       yardFloor.position.set(yardMidX, 0.04, 0);
       group.add(yardFloor);
 
-      // Front Perimeter Fence Wings leaving wide 7m open gate centered at z = 0
+      // Inward Front Perimeter Fence Wings leaving wide 7m open gate centered at z = 0 onto Tier 2 street
       const gateFenceX = yardMidX + roadFaceSign * (yardW * 0.5 - 0.28);
       const wingLen = (yardDepth - 8.0) * 0.5;
       const wingOffset = 4.0 + wingLen * 0.5;
@@ -35151,7 +35422,7 @@ export class ThreeDrivingEngine {
         wing.position.set(gateFenceX, 1.03, fz);
         group.add(wing);
       });
-      // Open Gate Pillars
+      // Open Gate Pillars facing Tier 2 Close/Street
       [-3.9, 3.9].forEach((pz) => {
         const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 2.35, 0.55), fenceMat);
         pillar.position.set(gateFenceX, 1.24, pz);
@@ -35162,16 +35433,26 @@ export class ThreeDrivingEngine {
         cap.position.set(gateFenceX, 2.48, pz);
         group.add(pillar, cap);
       });
-      // Side & Rear Compound Walls
+      // Side & Rear Expressway Sound/Perimeter Wall + Drainage Canal Strip
       [-(yardHalfZ - 0.15), yardHalfZ - 0.15].forEach((wz) => {
-        const sideWall = new THREE.Mesh(new THREE.BoxGeometry(yardW, 2.1, 0.32), fenceMat);
-        sideWall.position.set(yardMidX, 1.12, wz);
+        const sideWall = new THREE.Mesh(new THREE.BoxGeometry(yardW, 2.2, 0.34), fenceMat);
+        sideWall.position.set(yardMidX, 1.15, wz);
         group.add(sideWall);
       });
-      const rearWallX = yardMidX - roadFaceSign * (yardW * 0.5 - 0.18);
-      const rearWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.1, yardDepth), fenceMat);
-      rearWall.position.set(rearWallX, 1.12, 0);
-      group.add(rearWall);
+      const rearWallX = loc.rearFenceX - loc.houseCenterX;
+      const rearWall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.85, yardDepth + 1.0), fenceMat);
+      rearWall.position.set(rearWallX, 1.45, 0);
+      const rearCoping = new THREE.Mesh(
+        new THREE.BoxGeometry(0.62, 0.18, yardDepth + 1.2),
+        new THREE.MeshStandardMaterial({ color: loc.accentColor, roughness: 0.55 })
+      );
+      rearCoping.position.set(rearWallX, 2.92, 0);
+      const drainageCanal = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.12, yardDepth + 2.0),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 })
+      );
+      drainageCanal.position.set(rearWallX - roadFaceSign * 0.72, 0.06, 0);
+      group.add(rearWall, rearCoping, drainageCanal);
 
       // 3. Raised Front Veranda / Porch Slab (top Y = 0.16 matching getWalkSurfaceHeightAt)
       const doorLocalX = loc.doorX - loc.houseCenterX;
@@ -35179,8 +35460,8 @@ export class ThreeDrivingEngine {
       porchSlab.position.set(doorLocalX, 0.08, 0);
       group.add(porchSlab);
 
-      // 4. House Architecture (Distinct by Upgrade Tier 0..5 + 14-Floor 2004 Apartments Estate)
-      const coreLocalX = is2004 ? -roadFaceSign * 2.2 : isRight ? -1.2 : 1.2;
+      // 4. House Architecture Rotated 180° Inward Toward Tier 2 Residential Close
+      const coreLocalX = is2004 ? -roadFaceSign * 2.2 : -roadFaceSign * 1.2;
       const facadeX = is2004 ? doorLocalX - roadFaceSign * 1.1 : coreLocalX + roadFaceSign * 3.42;
       const wallMat = new THREE.MeshStandardMaterial({ color: loc.wallColor, roughness: 0.78 });
       const roofMat = new THREE.MeshStandardMaterial({ color: loc.roofColor, roughness: 0.68, metalness: 0.25 });
@@ -35515,8 +35796,8 @@ export class ThreeDrivingEngine {
 
       this.scene.add(group);
 
-      const minApronX = Math.min(loc.apronX - 5.5, loc.doorX - 1.5);
-      const maxApronX = Math.max(loc.apronX + 5.5, loc.doorX + 1.5);
+      const minApronX = Math.min(loc.apronX - 6.0, loc.doorX - 2.0);
+      const maxApronX = Math.max(loc.apronX + 6.0, loc.doorX + 2.0);
       group.visible = loc.tierIndex === this.activeHomeTierIndex || is2004;
       this.playerHouseZones.push({
         loc,
@@ -37792,6 +38073,11 @@ export class ThreeDrivingEngine {
     this.celestialTextures = [];
     this.nightRoadPoolMeshes = [];
     this.nightRoadLampBulbMats = [];
+    this.neighborhoodLampPoolMeshes = [];
+    this.neighborhoodBuildingGlowMats = [];
+    this.neighborhoodLampGlowMat = null;
+    this.residentialSpeedBumps = [];
+    this.estateGateCheckpoints = [];
     this.staticStreetLampPositions = [];
     this.streetLampPointLights = [];
     this.npcHeadPointLights = [];

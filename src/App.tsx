@@ -6734,8 +6734,14 @@ export default function App() {
     (
       districtId: string,
       districtName: string,
-      hours: 1 | 3
+      hours: 1 | 3,
+      roadTier?: number
     ): { ok: boolean; busted?: boolean; gramsSold: number; earnedNaira: number; msg: string } => {
+      if (typeof roadTier === 'number' && roadTier !== 2) {
+        const msg = 'Corner dealing is ONLY allowed on Tier 2 Residential Streets & Closes — blocked on Tier 3 feeders and Tier 4 main expressways!';
+        addFeedMessage(`⛔ ${msg}`);
+        return { ok: false, gramsSold: 0, earnedNaira: 0, msg };
+      }
       const heldKush = saveData.kushGrams ?? 0;
       if (heldKush <= 0) {
         const msg = 'No Kush stash left! Text Alhaji Musa in Contacts to re-up bulk grams.';

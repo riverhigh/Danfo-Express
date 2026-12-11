@@ -14,7 +14,9 @@ import {
   SMALL_STREET_DISTRICTS,
   findSmallStreetDistrictAt,
   getSmallStreetStatus,
+  getRoadTierAt,
   isPointInsideRect,
+  RoadTier,
 } from './smallStreets';
 import { DEFAULT_JUNCTIONS } from '../config';
 
@@ -65,6 +67,8 @@ export interface StreetNavigationTelemetry {
   upcomingTurnLabel: string;
   upcomingTurnDistanceM: number;
   raycastGroundHit: boolean;
+  roadTier?: RoadTier;
+  roadTierLabel?: string;
   trafficLightAhead?: TrafficLightTelemetry | null;
 }
 
@@ -494,7 +498,7 @@ export class RoadManager {
       if (z >= 705 && z <= 895) return true; // Yaba Budget Hotel (740) + Civil Registry (800) + Housing Agency (855)
       if (z >= 890 && z <= 1060) return true; // Allen Garage (925) + Yokoya 1 (1020) + WC (1040)
       if (z >= 1120 && z <= 1420) return true; // Mechanic 1 (1160) + Ladipo Dealership (1210) + Ladipo district
-      if (z >= 1530 && z <= 2470) return true; // Airport spur + BRT 1 + Oshodi market + shop-oshodi + Yokoya 2 + Mech 2 + House 1 + Apapa Heavy Dealership (2420)
+      if (z >= 1530 && z <= 2470) return true; // Airport spur + BRT 1 + Oshodi market + shop-oshodi + Yokoya 2 + Mech 2 + Surulere Ogunlana Close (2324..2402) + Apapa Heavy Dealership (2420)
       if (z >= 2620 && z <= 3630) return true; // NNPC Anthony + Purple Maryland + Tunnel + Ketu + Bokuaa 5 + Yaba backstreet + Bokuaa 4
       if (z >= 3785 && z <= 4025) return true; // Bokuaa 6 (3820) + Ardova (3980)
       if (z >= 4170 && z <= 4460) return true; // Yokoya 3 (4205) + Ojuelegba Park (4280) + Surulere Garage (4420)
@@ -508,7 +512,7 @@ export class RoadManager {
       if (z >= 225 && z <= 670) return true; // Ikeja Garage (260) + Boutique (360) + Lounge (435) + Gas 1 (520) + Police/LASTMA (620)
       if (z >= 700 && z <= 1150) return true; // Alausa district + Zenith Bank (950) + Bokuaa 2 (1015) + shop-maryland (1110)
       if (z >= 1200 && z <= 1270) return true; // Computer Village Tech Plaza (Ikeja, 1235m)
-      if (z >= 1310 && z <= 1385) return true; // House 2 (1345)
+      if (z >= 1280 && z <= 1390) return true; // House 2 / Medina Estate Close (1284..1378)
       if (z >= 1420 && z <= 1585) return true; // Alaba custom shop (1460) + shop-anthony (1545)
       if (z >= 1610 && z <= 1890) return true; // NAHCO Cargo (1650) + Gas 2 (1750) + Oshodi Interchange (1790..1885)
       return false;
@@ -948,6 +952,7 @@ export class RoadManager {
       }
     }
 
+    const tierInfo = getRoadTierAt(playerX, playerZ);
     this.lastTelemetry = {
       currentTileKey: activeKey,
       currentTileType: activeTile ? activeTile.type : 'STRAIGHT_EXPRESSWAY',
@@ -956,7 +961,7 @@ export class RoadManager {
         ? smallStreetStatus.streetName
         : activeTile
         ? activeTile.streetName
-        : 'Lagos Mainland Expressway',
+        : tierInfo.streetName,
       gridX: activeGridX,
       gridZ: currentGridZ,
       activeTilesCount: this.tiles.size,
@@ -966,6 +971,8 @@ export class RoadManager {
       upcomingTurnLabel,
       upcomingTurnDistanceM,
       raycastGroundHit: activeDistrict ? true : raycastHit,
+      roadTier: tierInfo.tier,
+      roadTierLabel: tierInfo.tierLabel,
       trafficLightAhead,
     };
 

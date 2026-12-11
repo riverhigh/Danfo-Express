@@ -1,3 +1,7 @@
+import { PLAYER_HOUSE_LOCATIONS } from '../config';
+
+export type RoadTier = 1 | 2 | 3 | 4;
+
 export interface StreetRect {
   id: string;
   name: string;
@@ -5,7 +9,8 @@ export interface StreetRect {
   maxX: number;
   minZ: number;
   maxZ: number;
-  kind: 'ENTRY' | 'STREET' | 'INTERSECTION' | 'DEAD_END' | 'EXIT';
+  kind: 'ENTRY' | 'STREET' | 'INTERSECTION' | 'DEAD_END' | 'EXIT' | 'DRIVEWAY';
+  roadTier?: RoadTier;
 }
 
 export interface StreetSignSpec {
@@ -23,6 +28,22 @@ export interface DeadEndSpec {
   axis: 'X' | 'Z';
   dirSign: 1 | -1; // Direction facing the approaching road
   label: string;
+}
+
+export interface SpeedBumpSpec {
+  x: number;
+  z: number;
+  width: number;
+  axis: 'X' | 'Z'; // 'X' = spans across street X (for N-S roads), 'Z' = spans across Z (for E-W roads)
+}
+
+export interface EstateGateSpec {
+  x: number;
+  z: number;
+  axis: 'X' | 'Z';
+  dirSign: 1 | -1;
+  estateName: string;
+  barrierWidth: number;
 }
 
 export type SmallStreetSpotKind = 'SUYA' | 'BUKKA' | 'PROVISIONS' | 'SPARES';
@@ -46,7 +67,7 @@ export interface SmallStreetDistrict {
   side: 'RIGHT' | 'LEFT'; // RIGHT = -X side of expressway, LEFT = +X side
   roadCenterX?: number; // Defaults to 0 (Mainland); 88 for Island/VI
   expressHalfW?: number; // Defaults to 14.2 (Mainland 28m); 22.0 for Island 44m
-  corridorType: 'MARKET_ALLEY' | 'COMMERCIAL_LINK' | 'EXPRESS_BYPASS';
+  corridorType: 'MARKET_ALLEY' | 'COMMERCIAL_LINK' | 'EXPRESS_BYPASS' | 'RESIDENTIAL_CLOSE';
   entryZ: number;
   exitZ: number;
   minZ: number;
@@ -55,13 +76,17 @@ export interface SmallStreetDistrict {
   speedMultiplier: number;
   bonusNaira: number;
   bypassesCheckpoint: boolean;
+  isInterlockingStone?: boolean;
+  hasKiosks?: boolean;
+  speedBumps?: SpeedBumpSpec[];
+  estateGate?: EstateGateSpec;
   rects: StreetRect[];
   signs: StreetSignSpec[];
   deadEnds: DeadEndSpec[];
 }
 
 export const SMALL_STREET_SHOP_SPOTS: SmallStreetShopSpot[] = [
-  // Allen / Computer Village Backstreets
+  // Olosa Street / Allen Backstreets (moved across Olosa Residential Street from Mushin Starter House)
   {
     id: 'spot-allen-suya',
     districtId: 'dist-allen',
@@ -69,9 +94,9 @@ export const SMALL_STREET_SHOP_SPOTS: SmallStreetShopSpot[] = [
     vendorName: 'Mallam Musa (Suya Spot)',
     kind: 'SUYA',
     subtitle: 'HOT BEEF SUYA · YAJI · COLD MALT',
-    x: -41.4,
-    z: 382,
-    rotY: -Math.PI / 2,
+    x: -63.5,
+    z: 384,
+    rotY: Math.PI / 2,
   },
   {
     id: 'spot-allen-provisions',
@@ -83,6 +108,30 @@ export const SMALL_STREET_SHOP_SPOTS: SmallStreetShopSpot[] = [
     x: -79.4,
     z: 492,
     rotY: Math.PI / 2,
+  },
+  // Surulere Ogunlana Close Kiosk
+  {
+    id: 'spot-ogunlana-kiosk',
+    districtId: 'res-ogunlana',
+    name: 'Iya Risi Ogunlana Provisions',
+    vendorName: 'Iya Risi (Close Kiosk)',
+    kind: 'PROVISIONS',
+    subtitle: 'PURE WATER · BREAD · RECHARGE CARD',
+    x: -63.5,
+    z: 2358,
+    rotY: Math.PI / 2,
+  },
+  // Gbagada Medina Estate Kiosk
+  {
+    id: 'spot-medina-kiosk',
+    districtId: 'res-medina',
+    name: 'Bro Segun Estate Mart & Suya',
+    vendorName: 'Bro Segun (Medina Kiosk)',
+    kind: 'SUYA',
+    subtitle: 'EVENING SUYA · COLD MALT · SNACKS',
+    x: 63.5,
+    z: 1344,
+    rotY: -Math.PI / 2,
   },
   // Alausa / Oregun Inner Grid
   {
@@ -215,8 +264,8 @@ export const SMALL_STREET_SHOP_SPOTS: SmallStreetShopSpot[] = [
 export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
   {
     id: 'dist-allen',
-    name: 'Allen / Computer Village Backstreets',
-    subtitle: 'Wide Inner Lagos Loop · Connected Lanes Back to Expressway',
+    name: 'Olosa St & Allen Backstreets',
+    subtitle: 'Tier 2 Residential Street & Inner Lagos Loop · Connected to Feeder Lanes',
     side: 'RIGHT',
     corridorType: 'COMMERCIAL_LINK',
     entryZ: 342,
@@ -227,20 +276,221 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     speedMultiplier: 1.35,
     bonusNaira: 450,
     bypassesCheckpoint: true,
+    hasKiosks: true,
+    speedBumps: [
+      { x: -52.5, z: 362, width: 17.5, axis: 'X' },
+      { x: -52.5, z: 406, width: 17.5, axis: 'X' },
+    ],
     rects: [
-      { id: 'allen-entry', name: 'Allen Link Loop Rd', minX: -100, maxX: -11, minZ: 332, maxZ: 352, kind: 'ENTRY' },
-      { id: 'allen-ns1', name: 'Simbiat Abiola Inner Rd', minX: -62, maxX: -42, minZ: 332, maxZ: 450, kind: 'STREET' },
-      { id: 'allen-ew2', name: 'Opebi Market Cross-Way', minX: -100, maxX: -42, minZ: 430, maxZ: 450, kind: 'INTERSECTION' },
-      { id: 'allen-ns2', name: 'Ikeja Inner Crescent', minX: -100, maxX: -80, minZ: 332, maxZ: 562, kind: 'STREET' },
-      { id: 'allen-exit', name: 'Olowu Exit Boulevard', minX: -100, maxX: -11, minZ: 542, maxZ: 562, kind: 'EXIT' },
+      { id: 'allen-entry', name: 'Allen Link Feeder Rd', minX: -100, maxX: -11, minZ: 332, maxZ: 352, kind: 'ENTRY', roadTier: 3 },
+      { id: 'allen-ns1', name: 'Olosa Residential Street', minX: -62, maxX: -43, minZ: 332, maxZ: 450, kind: 'STREET', roadTier: 2 },
+      { id: 'allen-mushin-driveway', name: 'Mushin Compound Gate & Driveway', minX: -48, maxX: -37.0, minZ: 370, maxZ: 390, kind: 'DRIVEWAY', roadTier: 1 },
+      { id: 'allen-ew2', name: 'Opebi Market Cross-Way', minX: -100, maxX: -43, minZ: 430, maxZ: 450, kind: 'INTERSECTION', roadTier: 2 },
+      { id: 'allen-ns2', name: 'Ikeja Inner Crescent', minX: -100, maxX: -80, minZ: 332, maxZ: 562, kind: 'STREET', roadTier: 2 },
+      { id: 'allen-exit', name: 'Olowu Exit Feeder Blvd', minX: -100, maxX: -11, minZ: 542, maxZ: 562, kind: 'EXIT', roadTier: 3 },
     ],
     signs: [
-      { x: -16.5, z: 329, rotY: 0, title: '↪ ALLEN BACKSTREETS', subtitle: 'WIDE INNER LOOP · REJOIN AHEAD', color: '#15803d' },
-      { x: -40.2, z: 356, rotY: Math.PI / 2, title: '← SIMBIAT RD / OPEBI LOOP', subtitle: 'OPEN THROUGH-ROAD TO OLOWU', color: '#0284c7' },
+      { x: -16.5, z: 329, rotY: 0, title: '↪ ALLEN FEEDER / OLOSA ST', subtitle: 'TIER 3 FEEDER TO MUSHIN & BACKSTREETS', color: '#15803d' },
+      { x: -40.2, z: 356, rotY: Math.PI / 2, title: '← OLOSA RESIDENTIAL ST', subtitle: 'TIER 2 NEIGHBORHOOD · SPEED BUMPS', color: '#0284c7' },
       { x: -40.2, z: 427.5, rotY: 0, title: '↪ OPEBI MARKET CROSS-WAY', subtitle: 'CONNECTS TO IKEJA CRESCENT', color: '#d97706' },
-      { x: -78.2, z: 538.5, rotY: -Math.PI / 2, title: '↩ OLOWU EXIT ROAD', subtitle: 'REJOIN LAGOS EXPRESSWAY', color: '#15803d' },
+      { x: -78.2, z: 538.5, rotY: -Math.PI / 2, title: '↩ OLOWU FEEDER EXIT', subtitle: 'MERGE ONTO LAGOS EXPRESSWAY', color: '#15803d' },
     ],
     deadEnds: [],
+  },
+  // Tier 1 Home Close: Ogunlana Close, Surulere (Mainland RIGHT -X)
+  {
+    id: 'res-ogunlana',
+    name: 'Ogunlana Close, Surulere',
+    subtitle: 'Tier 2 Quiet Residential Close · Speed Bumps & Neighborhood Kiosk',
+    side: 'RIGHT',
+    corridorType: 'RESIDENTIAL_CLOSE',
+    entryZ: 2390,
+    exitZ: 2390,
+    minZ: 2324,
+    maxZ: 2402,
+    outerAbsX: 68,
+    speedMultiplier: 1.0,
+    bonusNaira: 300,
+    bypassesCheckpoint: false,
+    isInterlockingStone: true,
+    hasKiosks: true,
+    speedBumps: [
+      { x: -52.5, z: 2348, width: 17.5, axis: 'X' },
+      { x: -52.5, z: 2374, width: 17.5, axis: 'X' },
+    ],
+    rects: [
+      { id: 'ogunlana-feeder', name: 'Ogunlana Feeder Connector', minX: -62, maxX: -11, minZ: 2380, maxZ: 2398, kind: 'EXIT', roadTier: 3 },
+      { id: 'ogunlana-street', name: 'Ogunlana Residential Close', minX: -62, maxX: -43, minZ: 2328, maxZ: 2398, kind: 'STREET', roadTier: 2 },
+      { id: 'ogunlana-driveway', name: 'Surulere Compound Driveway', minX: -48, maxX: -37.0, minZ: 2350, maxZ: 2370, kind: 'DRIVEWAY', roadTier: 1 },
+    ],
+    signs: [
+      { x: -16.5, z: 2378, rotY: 0, title: '↪ OGUNLANA CLOSE', subtitle: 'RESIDENTIAL FEEDER · 20 KM/H SPEED BUMPS', color: '#0f766e' },
+      { x: -41.5, z: 2396, rotY: -Math.PI / 2, title: '↩ WESTERN AVE FEEDER', subtitle: 'MERGE ONTO MAIN EXPRESSWAY', color: '#15803d' },
+    ],
+    deadEnds: [
+      { x: -52.5, z: 2328.8, axis: 'Z', dirSign: 1, label: '🏡 OGUNLANA CLOSE CUL-DE-SAC' },
+    ],
+  },
+  // Tier 2 Home Close: Medina Estate Rd, Gbagada (Mainland LEFT +X)
+  {
+    id: 'res-medina',
+    name: 'Medina Estate Rd, Gbagada',
+    subtitle: 'Tier 2 Residential Estate Street · Interlocking Paving & Streetlamps',
+    side: 'LEFT',
+    corridorType: 'RESIDENTIAL_CLOSE',
+    entryZ: 1296,
+    exitZ: 1296,
+    minZ: 1284,
+    maxZ: 1378,
+    outerAbsX: 68,
+    speedMultiplier: 1.0,
+    bonusNaira: 350,
+    bypassesCheckpoint: false,
+    isInterlockingStone: true,
+    hasKiosks: true,
+    speedBumps: [
+      { x: 52.5, z: 1320, width: 17.5, axis: 'X' },
+      { x: 52.5, z: 1356, width: 17.5, axis: 'X' },
+    ],
+    rects: [
+      { id: 'medina-feeder', name: 'Medina Estate Feeder Rd', minX: 11, maxX: 62, minZ: 1288, maxZ: 1304, kind: 'ENTRY', roadTier: 3 },
+      { id: 'medina-street', name: 'Medina Estate Residential Rd', minX: 43, maxX: 62, minZ: 1288, maxZ: 1372, kind: 'STREET', roadTier: 2 },
+      { id: 'medina-driveway', name: 'Gbagada Flat Compound Gate', minX: 37.0, maxX: 48, minZ: 1335, maxZ: 1355, kind: 'DRIVEWAY', roadTier: 1 },
+    ],
+    signs: [
+      { x: 16.5, z: 1286, rotY: 0, title: '↩ MEDINA ESTATE RD', subtitle: 'TIER 3 FEEDER · GBAGADA RESIDENTIAL', color: '#b45309' },
+      { x: 41.5, z: 1306, rotY: Math.PI / 2, title: '↪ GBAGADA EXPRESS FEEDER', subtitle: 'MERGE ONTO MAINLAND EXPRESSWAY', color: '#15803d' },
+    ],
+    deadEnds: [
+      { x: 52.5, z: 1371.2, axis: 'Z', dirSign: -1, label: '🏡 MEDINA ESTATE CUL-DE-SAC' },
+    ],
+  },
+  // Tier 3 Home Close: 2004 Estate Close, Outside Lekki Toll Gate (Island West -X)
+  {
+    id: 'res-2004-estate',
+    name: '2004 Estate Close, Lekki Toll',
+    subtitle: 'Tier 2 Gated High-Rise Estate · Boom Barrier & Security Post',
+    side: 'RIGHT',
+    roadCenterX: 88,
+    expressHalfW: 22.0,
+    corridorType: 'RESIDENTIAL_CLOSE',
+    entryZ: 7278,
+    exitZ: 7278,
+    minZ: 7266,
+    maxZ: 7368,
+    outerAbsX: 74,
+    speedMultiplier: 1.0,
+    bonusNaira: 500,
+    bypassesCheckpoint: false,
+    isInterlockingStone: true,
+    speedBumps: [
+      { x: 28, z: 7302, width: 18.5, axis: 'X' },
+      { x: 28, z: 7338, width: 18.5, axis: 'X' },
+    ],
+    estateGate: {
+      x: 28,
+      z: 7292,
+      axis: 'Z',
+      dirSign: 1,
+      estateName: '2004 APARTMENTS ESTATE',
+      barrierWidth: 15.5,
+    },
+    rects: [
+      { id: '2004-feeder', name: '2004 Estate Feeder Slip', minX: 18, maxX: 68, minZ: 7270, maxZ: 7286, kind: 'ENTRY', roadTier: 3 },
+      { id: '2004-close', name: '2004 Estate Inner Close', minX: 18, maxX: 38, minZ: 7270, maxZ: 7360, kind: 'STREET', roadTier: 2 },
+      { id: '2004-driveway', name: '2004 Towers Courtyard Apron', minX: 33, maxX: 43.5, minZ: 7297, maxZ: 7333, kind: 'DRIVEWAY', roadTier: 1 },
+    ],
+    signs: [
+      { x: 63.0, z: 7268, rotY: 0, title: '↪ 2004 ESTATE CLOSE', subtitle: 'GATED RESIDENCE · SECURITY CHECKPOINT', color: '#b91c1c' },
+      { x: 39.5, z: 7288, rotY: -Math.PI / 2, title: '↩ LEKKI-EPE FEEDER', subtitle: 'MERGE TO LEKKI TOLL PLAZA', color: '#15803d' },
+    ],
+    deadEnds: [
+      { x: 28, z: 7359.2, axis: 'Z', dirSign: -1, label: '🏙️ 2004 TOWERS ESTATE END' },
+    ],
+  },
+  // Tier 4 Home Close: Harmony Estate Close, Lekki Phase 1 (Island West -X)
+  {
+    id: 'res-lekki-close',
+    name: 'Harmony Estate Close, Lekki Ph.1',
+    subtitle: 'Tier 2 Gated Lekki Close · Boom Barrier, Guards & Speed Bumps',
+    side: 'RIGHT',
+    roadCenterX: 88,
+    expressHalfW: 22.0,
+    corridorType: 'RESIDENTIAL_CLOSE',
+    entryZ: 8112,
+    exitZ: 8112,
+    minZ: 8100,
+    maxZ: 8184,
+    outerAbsX: 70,
+    speedMultiplier: 1.0,
+    bonusNaira: 650,
+    bypassesCheckpoint: false,
+    isInterlockingStone: true,
+    speedBumps: [
+      { x: 30, z: 8140, width: 18.5, axis: 'X' },
+    ],
+    estateGate: {
+      x: 30,
+      z: 8126,
+      axis: 'Z',
+      dirSign: 1,
+      estateName: 'HARMONY ESTATE · LEKKI PH.1',
+      barrierWidth: 15.5,
+    },
+    rects: [
+      { id: 'lekki-feeder', name: 'Admiralty Feeder Connector', minX: 20, maxX: 68, minZ: 8104, maxZ: 8120, kind: 'ENTRY', roadTier: 3 },
+      { id: 'lekki-close', name: 'Harmony Estate Close', minX: 20, maxX: 40, minZ: 8104, maxZ: 8180, kind: 'STREET', roadTier: 2 },
+      { id: 'lekki-driveway', name: 'Lekki Duplex Gate Apron', minX: 35, maxX: 46.5, minZ: 8148, maxZ: 8172, kind: 'DRIVEWAY', roadTier: 1 },
+    ],
+    signs: [
+      { x: 63.0, z: 8102, rotY: 0, title: '↪ HARMONY ESTATE CLOSE', subtitle: 'GATED LEKKI RESIDENCE · SLOW DOWN', color: '#0369a1' },
+      { x: 41.5, z: 8122, rotY: -Math.PI / 2, title: '↩ ADMIRALTY FEEDER', subtitle: 'MERGE TO LEKKI-EPE EXPRESS', color: '#15803d' },
+    ],
+    deadEnds: [
+      { x: 30, z: 8179.2, axis: 'Z', dirSign: -1, label: '🏡 HARMONY CLOSE CUL-DE-SAC' },
+    ],
+  },
+  // Tier 5 Home Close: Bourdillon Gated Close, Ikoyi (Island East +X)
+  {
+    id: 'res-ikoyi-close',
+    name: 'Bourdillon Gated Close, Ikoyi',
+    subtitle: 'Tier 2 Ultra-Exclusive Ikoyi Close · Armed Estate Gate & Guards',
+    side: 'LEFT',
+    roadCenterX: 88,
+    expressHalfW: 22.0,
+    corridorType: 'RESIDENTIAL_CLOSE',
+    entryZ: 6910,
+    exitZ: 6910,
+    minZ: 6858,
+    maxZ: 6920,
+    outerAbsX: 68,
+    speedMultiplier: 1.0,
+    bonusNaira: 800,
+    bypassesCheckpoint: false,
+    isInterlockingStone: true,
+    speedBumps: [
+      { x: 144, z: 6888, width: 18.5, axis: 'X' },
+    ],
+    estateGate: {
+      x: 144,
+      z: 6898,
+      axis: 'Z',
+      dirSign: -1,
+      estateName: 'BOURDILLON ESTATE · IKOYI',
+      barrierWidth: 15.5,
+    },
+    rects: [
+      { id: 'ikoyi-feeder', name: 'Bourdillon Feeder Rd', minX: 108, maxX: 154, minZ: 6902, maxZ: 6918, kind: 'EXIT', roadTier: 3 },
+      { id: 'ikoyi-close', name: 'Bourdillon Gated Close', minX: 134, maxX: 154, minZ: 6862, maxZ: 6918, kind: 'STREET', roadTier: 2 },
+      { id: 'ikoyi-driveway', name: 'Ikoyi Duplex Gate Apron', minX: 128, maxX: 139, minZ: 6874, maxZ: 6898, kind: 'DRIVEWAY', roadTier: 1 },
+    ],
+    signs: [
+      { x: 113.0, z: 6900, rotY: 0, title: '↩ BOURDILLON GATED CLOSE', subtitle: 'IKOYI VIP ESTATE · SECURITY GATE', color: '#047857' },
+      { x: 132.0, z: 6916, rotY: Math.PI / 2, title: '↪ IKOYI EXPRESS FEEDER', subtitle: 'MERGE ONTO VI / IKOYI BOULEVARD', color: '#15803d' },
+    ],
+    deadEnds: [
+      { x: 144, z: 6862.8, axis: 'Z', dirSign: 1, label: '🏡 BOURDILLON CLOSE CUL-DE-SAC' },
+    ],
   },
   {
     id: 'dist-alausa',
@@ -257,11 +507,11 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     bonusNaira: 450,
     bypassesCheckpoint: true,
     rects: [
-      { id: 'ala-entry', name: 'Alausa Secretariat Way', minX: 11, maxX: 102, minZ: 676, maxZ: 696, kind: 'ENTRY' },
-      { id: 'ala-ns1', name: 'Kudirat Abiola Backstreet', minX: 40, maxX: 60, minZ: 676, maxZ: 902, kind: 'STREET' },
-      { id: 'ala-ew2', name: 'Oregun Connector St', minX: 40, maxX: 102, minZ: 778, maxZ: 798, kind: 'INTERSECTION' },
-      { id: 'ala-ns2', name: 'Lateef Jakande Inner Rd', minX: 82, maxX: 102, minZ: 676, maxZ: 902, kind: 'STREET' },
-      { id: 'ala-exit', name: 'Agidingbi Exit Avenue', minX: 11, maxX: 102, minZ: 882, maxZ: 902, kind: 'EXIT' },
+      { id: 'ala-entry', name: 'Alausa Secretariat Way', minX: 11, maxX: 102, minZ: 676, maxZ: 696, kind: 'ENTRY', roadTier: 3 },
+      { id: 'ala-ns1', name: 'Kudirat Abiola Backstreet', minX: 40, maxX: 60, minZ: 676, maxZ: 902, kind: 'STREET', roadTier: 2 },
+      { id: 'ala-ew2', name: 'Oregun Connector St', minX: 40, maxX: 102, minZ: 778, maxZ: 798, kind: 'INTERSECTION', roadTier: 2 },
+      { id: 'ala-ns2', name: 'Lateef Jakande Inner Rd', minX: 82, maxX: 102, minZ: 676, maxZ: 902, kind: 'STREET', roadTier: 2 },
+      { id: 'ala-exit', name: 'Agidingbi Exit Avenue', minX: 11, maxX: 102, minZ: 882, maxZ: 902, kind: 'EXIT', roadTier: 3 },
     ],
     signs: [
       { x: 16.5, z: 673, rotY: 0, title: '↩ ALAUSA INNER STREETS', subtitle: 'WIDE LOOP · BYPASS EXPRESSWAY', color: '#15803d' },
@@ -286,13 +536,13 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     bonusNaira: 550,
     bypassesCheckpoint: true,
     rects: [
-      { id: 'lad-entry', name: 'Ladipo Market Boulevard', minX: -108, maxX: -11, minZ: 1216, maxZ: 1236, kind: 'ENTRY' },
-      { id: 'lad-ns1', name: 'Ladipo Spare Parts Ave', minX: -64, maxX: -46, minZ: 1216, maxZ: 1342, kind: 'STREET' },
-      { id: 'lad-ew2', name: 'Papa Ajao Cross-Lane', minX: -108, maxX: -46, minZ: 1322, maxZ: 1342, kind: 'INTERSECTION' },
-      { id: 'lad-ns2', name: 'Mushin Olosa Inner Rd', minX: -108, maxX: -90, minZ: 1216, maxZ: 1542, kind: 'STREET' },
-      { id: 'lad-ew3', name: 'Idi-Oro Market Link', minX: -108, maxX: -50, minZ: 1430, maxZ: 1450, kind: 'INTERSECTION' },
-      { id: 'lad-ns3', name: 'Mushin Exit Street', minX: -68, maxX: -50, minZ: 1430, maxZ: 1542, kind: 'STREET' },
-      { id: 'lad-exit', name: 'Oshodi Ramp Exit', minX: -108, maxX: -11, minZ: 1522, maxZ: 1542, kind: 'EXIT' },
+      { id: 'lad-entry', name: 'Ladipo Market Boulevard', minX: -108, maxX: -11, minZ: 1216, maxZ: 1236, kind: 'ENTRY', roadTier: 3 },
+      { id: 'lad-ns1', name: 'Ladipo Spare Parts Ave', minX: -64, maxX: -46, minZ: 1216, maxZ: 1342, kind: 'STREET', roadTier: 2 },
+      { id: 'lad-ew2', name: 'Papa Ajao Cross-Lane', minX: -108, maxX: -46, minZ: 1322, maxZ: 1342, kind: 'INTERSECTION', roadTier: 2 },
+      { id: 'lad-ns2', name: 'Mushin Olosa Inner Rd', minX: -108, maxX: -90, minZ: 1216, maxZ: 1542, kind: 'STREET', roadTier: 2 },
+      { id: 'lad-ew3', name: 'Idi-Oro Market Link', minX: -108, maxX: -50, minZ: 1430, maxZ: 1450, kind: 'INTERSECTION', roadTier: 2 },
+      { id: 'lad-ns3', name: 'Mushin Exit Street', minX: -68, maxX: -50, minZ: 1430, maxZ: 1542, kind: 'STREET', roadTier: 2 },
+      { id: 'lad-exit', name: 'Oshodi Ramp Exit', minX: -108, maxX: -11, minZ: 1522, maxZ: 1542, kind: 'EXIT', roadTier: 3 },
     ],
     signs: [
       { x: -16.5, z: 1213, rotY: 0, title: '↪ LADIPO / MUSHIN STREETS', subtitle: 'OPEN MARKET LOOP · NO DEAD ENDS', color: '#d97706' },
@@ -317,13 +567,13 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     bonusNaira: 600,
     bypassesCheckpoint: true,
     rects: [
-      { id: 'sur-entry', name: 'Bode Thomas Cut-Off', minX: -108, maxX: -11, minZ: 2454, maxZ: 2476, kind: 'ENTRY' },
-      { id: 'sur-ns1', name: 'Bode Thomas Inner Ave', minX: -60, maxX: -42, minZ: 2454, maxZ: 2542, kind: 'STREET' },
-      { id: 'sur-ew2', name: 'Adeniran Ogunsanya Link', minX: -108, maxX: -42, minZ: 2522, maxZ: 2542, kind: 'INTERSECTION' },
-      { id: 'sur-ns2', name: 'Shitta Stadium Rd', minX: -108, maxX: -90, minZ: 2454, maxZ: 2624, kind: 'STREET' },
-      { id: 'sur-ew3', name: 'Randle Ave Cross-St', minX: -108, maxX: -46, minZ: 2580, maxZ: 2600, kind: 'INTERSECTION' },
-      { id: 'sur-ns3', name: 'Ojuelegba Backstreet', minX: -64, maxX: -46, minZ: 2580, maxZ: 2624, kind: 'STREET' },
-      { id: 'sur-exit', name: 'Western Ave Exit', minX: -108, maxX: -11, minZ: 2602, maxZ: 2624, kind: 'EXIT' },
+      { id: 'sur-entry', name: 'Bode Thomas Cut-Off', minX: -108, maxX: -11, minZ: 2454, maxZ: 2476, kind: 'ENTRY', roadTier: 3 },
+      { id: 'sur-ns1', name: 'Bode Thomas Inner Ave', minX: -60, maxX: -42, minZ: 2454, maxZ: 2542, kind: 'STREET', roadTier: 2 },
+      { id: 'sur-ew2', name: 'Adeniran Ogunsanya Link', minX: -108, maxX: -42, minZ: 2522, maxZ: 2542, kind: 'INTERSECTION', roadTier: 2 },
+      { id: 'sur-ns2', name: 'Shitta Stadium Rd', minX: -108, maxX: -90, minZ: 2454, maxZ: 2624, kind: 'STREET', roadTier: 2 },
+      { id: 'sur-ew3', name: 'Randle Ave Cross-St', minX: -108, maxX: -46, minZ: 2580, maxZ: 2600, kind: 'INTERSECTION', roadTier: 2 },
+      { id: 'sur-ns3', name: 'Ojuelegba Backstreet', minX: -64, maxX: -46, minZ: 2580, maxZ: 2624, kind: 'STREET', roadTier: 2 },
+      { id: 'sur-exit', name: 'Western Ave Exit', minX: -108, maxX: -11, minZ: 2602, maxZ: 2624, kind: 'EXIT', roadTier: 3 },
     ],
     signs: [
       { x: -16.5, z: 2450, rotY: 0, title: '↪ SURULERE INNER STREETS', subtitle: 'WIDE STADIUM LOOP · CLEAR EXIT', color: '#15803d' },
@@ -351,14 +601,14 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     bonusNaira: 750,
     bypassesCheckpoint: false,
     rects: [
-      { id: 'vi-ad-entry', name: 'Adeola Odeku Turn-Off', minX: 16, maxX: 68, minZ: 6558, maxZ: 6572, kind: 'ENTRY' },
-      { id: 'vi-ad-dead1', name: 'Financial Gate (Dead End)', minX: -12, maxX: 18, minZ: 6558, maxZ: 6572, kind: 'DEAD_END' },
-      { id: 'vi-ad-dead1-pad', name: 'Gate Turnaround', minX: -12, maxX: 4, minZ: 6555, maxZ: 6575, kind: 'DEAD_END' },
-      { id: 'vi-ad-ns1', name: 'Akin Adesola Inner Cres', minX: 16, maxX: 30, minZ: 6558, maxZ: 6734, kind: 'STREET' },
-      { id: 'vi-ad-ew2', name: 'Sanusi Fafunwa Link', minX: -10, maxX: 30, minZ: 6720, maxZ: 6734, kind: 'INTERSECTION' },
-      { id: 'vi-ad-dead2', name: 'Diplomatic Close (Dead End)', minX: -10, maxX: 4, minZ: 6680, maxZ: 6722, kind: 'DEAD_END' },
-      { id: 'vi-ad-ns2', name: 'Kofo Abayomi Backstreet', minX: 16, maxX: 30, minZ: 6720, maxZ: 6902, kind: 'STREET' },
-      { id: 'vi-ad-exit', name: 'Kuramo Waters Exit Ave', minX: 16, maxX: 68, minZ: 6888, maxZ: 6902, kind: 'EXIT' },
+      { id: 'vi-ad-entry', name: 'Adeola Odeku Turn-Off', minX: 16, maxX: 68, minZ: 6558, maxZ: 6572, kind: 'ENTRY', roadTier: 3 },
+      { id: 'vi-ad-dead1', name: 'Financial Gate (Dead End)', minX: -12, maxX: 18, minZ: 6558, maxZ: 6572, kind: 'DEAD_END', roadTier: 2 },
+      { id: 'vi-ad-dead1-pad', name: 'Gate Turnaround', minX: -12, maxX: 4, minZ: 6555, maxZ: 6575, kind: 'DEAD_END', roadTier: 2 },
+      { id: 'vi-ad-ns1', name: 'Akin Adesola Inner Cres', minX: 16, maxX: 30, minZ: 6558, maxZ: 6734, kind: 'STREET', roadTier: 2 },
+      { id: 'vi-ad-ew2', name: 'Sanusi Fafunwa Link', minX: -10, maxX: 30, minZ: 6720, maxZ: 6734, kind: 'INTERSECTION', roadTier: 2 },
+      { id: 'vi-ad-dead2', name: 'Diplomatic Close (Dead End)', minX: -10, maxX: 4, minZ: 6680, maxZ: 6722, kind: 'DEAD_END', roadTier: 2 },
+      { id: 'vi-ad-ns2', name: 'Kofo Abayomi Backstreet', minX: 16, maxX: 30, minZ: 6720, maxZ: 6902, kind: 'STREET', roadTier: 2 },
+      { id: 'vi-ad-exit', name: 'Kuramo Waters Exit Ave', minX: 16, maxX: 68, minZ: 6888, maxZ: 6902, kind: 'EXIT', roadTier: 3 },
     ],
     signs: [
       { x: 63.0, z: 6552, rotY: 0, title: '↪ ADEOLA ODEKU CRESCENT', subtitle: 'VI INNER BOULEVARD · COMMERCIAL LINK', color: '#0369a1' },
@@ -389,12 +639,12 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     bonusNaira: 750,
     bypassesCheckpoint: false,
     rects: [
-      { id: 'vi-ku-entry', name: 'Adetokunbo Ademola Turn', minX: 108, maxX: 165, minZ: 6928, maxZ: 6942, kind: 'ENTRY' },
-      { id: 'vi-ku-dead1', name: 'Kuramo Jetty Gate (Dead End)', minX: 163, maxX: 196, minZ: 6928, maxZ: 6942, kind: 'DEAD_END' },
-      { id: 'vi-ku-dead1-pad', name: 'Jetty Turnaround', minX: 180, maxX: 196, minZ: 6925, maxZ: 6945, kind: 'DEAD_END' },
-      { id: 'vi-ku-ns1', name: 'Kuramo Waters Inner Way', minX: 151, maxX: 165, minZ: 6928, maxZ: 7092, kind: 'STREET' },
-      { id: 'vi-ku-dead2', name: 'Landmark Coastal Close', minX: 163, maxX: 194, minZ: 7000, maxZ: 7014, kind: 'DEAD_END' },
-      { id: 'vi-ku-exit', name: 'Oniru Royal Exit Link', minX: 108, maxX: 165, minZ: 7078, maxZ: 7092, kind: 'EXIT' },
+      { id: 'vi-ku-entry', name: 'Adetokunbo Ademola Turn', minX: 108, maxX: 165, minZ: 6928, maxZ: 6942, kind: 'ENTRY', roadTier: 3 },
+      { id: 'vi-ku-dead1', name: 'Kuramo Jetty Gate (Dead End)', minX: 163, maxX: 196, minZ: 6928, maxZ: 6942, kind: 'DEAD_END', roadTier: 2 },
+      { id: 'vi-ku-dead1-pad', name: 'Jetty Turnaround', minX: 180, maxX: 196, minZ: 6925, maxZ: 6945, kind: 'DEAD_END', roadTier: 2 },
+      { id: 'vi-ku-ns1', name: 'Kuramo Waters Inner Way', minX: 151, maxX: 165, minZ: 6928, maxZ: 7092, kind: 'STREET', roadTier: 2 },
+      { id: 'vi-ku-dead2', name: 'Landmark Coastal Close', minX: 163, maxX: 194, minZ: 7000, maxZ: 7014, kind: 'DEAD_END', roadTier: 2 },
+      { id: 'vi-ku-exit', name: 'Oniru Royal Exit Link', minX: 108, maxX: 165, minZ: 7078, maxZ: 7092, kind: 'EXIT', roadTier: 3 },
     ],
     signs: [
       { x: 113.0, z: 6922, rotY: 0, title: '↩ ADETOKUNBO ADEMOLA WAY', subtitle: 'VI EAST INNER LOOP · KURAMO', color: '#047857' },
@@ -464,8 +714,141 @@ export function isPointInsideRect(x: number, z: number, r: StreetRect, margin: n
   );
 }
 
+export interface RoadTierStatus {
+  tier: RoadTier;
+  tierLabel: string;
+  streetName: string;
+  districtId: string | null;
+  districtName: string | null;
+  canDealCorner: boolean;
+  isGatedEstate: boolean;
+}
+
 /**
- * Returns the active street segment name & exit guidance inside a SmallStreetDistrict
+ * Classifies any world (x, z) coordinate into the 4-Tier Lagos Street Hierarchy:
+ * - Tier 1: Compound Driveway & Gate
+ * - Tier 2: Residential Streets & Gated Closes (Valid side-street corner dealing zone)
+ * - Tier 3: District Feeder Roads, Service Lanes & Junctions (Corner dealing blocked)
+ * - Tier 4: Main Expressways & Bridges (Corner dealing blocked)
+ */
+export function getRoadTierAt(x: number, z: number, activeHomeTierIndex?: number): RoadTierStatus {
+  for (const h of PLAYER_HOUSE_LOCATIONS) {
+    if (typeof activeHomeTierIndex === 'number' && h.tierIndex !== activeHomeTierIndex && h.houseId !== 'APARTMENTS_2004') {
+      continue;
+    }
+    const is2004 = h.houseId === 'APARTMENTS_2004';
+    const halfZ = is2004 ? 20 : 12;
+    if (Math.abs(z - h.z) <= halfZ) {
+      const minCompoundX = Math.min(h.rearFenceX, h.apronX - h.streetFaceSign * 2.5);
+      const maxCompoundX = Math.max(h.rearFenceX, h.apronX - h.streetFaceSign * 2.5);
+      if (x >= minCompoundX && x <= maxCompoundX) {
+        return {
+          tier: 1,
+          tierLabel: 'Tier 1 · Compound Gate & Driveway',
+          streetName: `${h.name} Compound`,
+          districtId: h.closeDistrictId,
+          districtName: h.streetName,
+          canDealCorner: false,
+          isGatedEstate: h.isGatedEstate,
+        };
+      }
+    }
+  }
+
+  const d = findSmallStreetDistrictAt(x, z);
+  if (d) {
+    const matched =
+      d.rects.find((r) => r.kind !== 'DRIVEWAY' && isPointInsideRect(x, z, r, 0)) ||
+      d.rects.find((r) => isPointInsideRect(x, z, r, 0));
+    const rectTier: RoadTier =
+      matched?.roadTier ??
+      (matched?.kind === 'DRIVEWAY'
+        ? 1
+        : matched?.kind === 'ENTRY' || matched?.kind === 'EXIT'
+          ? 3
+          : 2);
+    if (rectTier === 1) {
+      return {
+        tier: 1,
+        tierLabel: 'Tier 1 · Compound Driveway',
+        streetName: matched?.name || d.name,
+        districtId: d.id,
+        districtName: d.name,
+        canDealCorner: false,
+        isGatedEstate: Boolean(d.estateGate),
+      };
+    }
+    if (rectTier === 3) {
+      return {
+        tier: 3,
+        tierLabel: 'Tier 3 · District Feeder Road',
+        streetName: matched?.name || d.name,
+        districtId: d.id,
+        districtName: d.name,
+        canDealCorner: false,
+        isGatedEstate: Boolean(d.estateGate),
+      };
+    }
+    return {
+      tier: 2,
+      tierLabel: d.corridorType === 'RESIDENTIAL_CLOSE' ? 'Tier 2 · Residential Close' : 'Tier 2 · Side Street',
+      streetName: matched?.name || d.name,
+      districtId: d.id,
+      districtName: d.name,
+      canDealCorner: true,
+      isGatedEstate: Boolean(d.estateGate),
+    };
+  }
+
+  const isMainlandCorridor = z < 5420 && Math.abs(x) <= 45;
+  if (isMainlandCorridor) {
+    if (Math.abs(x) > 15.2) {
+      return {
+        tier: 3,
+        tierLabel: 'Tier 3 · Mainland Feeder & Service Lane',
+        streetName: x < 0 ? 'West Service Lane' : 'East Service Lane',
+        districtId: null,
+        districtName: null,
+        canDealCorner: false,
+        isGatedEstate: false,
+      };
+    }
+    return {
+      tier: 4,
+      tierLabel: 'Tier 4 · Main Expressway',
+      streetName: z < 1600 ? 'Ikeja–Agege Motor Expressway' : 'Ikorodu / Western Ave Expressway',
+      districtId: null,
+      districtName: null,
+      canDealCorner: false,
+      isGatedEstate: false,
+    };
+  }
+
+  if (z >= 2000 && z <= 5500 && x > 42) {
+    return {
+      tier: 4,
+      tierLabel: 'Tier 4 · Third Mainland Bridge',
+      streetName: 'Third Mainland Bridge',
+      districtId: null,
+      districtName: null,
+      canDealCorner: false,
+      isGatedEstate: false,
+    };
+  }
+
+  return {
+    tier: 4,
+    tierLabel: 'Tier 4 · Island Expressway',
+    streetName: z < 7350 ? 'Victoria Island – Ikoyi Blvd' : 'Lekki–Epe Expressway',
+    districtId: null,
+    districtName: null,
+    canDealCorner: false,
+    isGatedEstate: false,
+  };
+}
+
+/**
+ * Returns the active street segment name, Tier 2 corner legality & exit guidance inside a SmallStreetDistrict
  */
 export function getSmallStreetStatus(
   x: number,
@@ -473,12 +856,16 @@ export function getSmallStreetStatus(
 ): {
   district: SmallStreetDistrict;
   streetName: string;
+  roadTier: RoadTier;
+  canDealCorner: boolean;
   isDeadEnd: boolean;
   distToExitM: number;
 } | null {
   const d = findSmallStreetDistrictAt(x, z);
   if (!d) return null;
-  let matched = d.rects.find((r) => isPointInsideRect(x, z, r, 0));
+  let matched =
+    d.rects.find((r) => r.kind !== 'DRIVEWAY' && isPointInsideRect(x, z, r, 0)) ||
+    d.rects.find((r) => isPointInsideRect(x, z, r, 0));
   if (!matched) {
     let bestDist = Infinity;
     for (const r of d.rects) {
@@ -491,6 +878,13 @@ export function getSmallStreetStatus(
       }
     }
   }
+  const roadTier: RoadTier =
+    matched?.roadTier ??
+    (matched?.kind === 'DRIVEWAY'
+      ? 1
+      : matched?.kind === 'ENTRY' || matched?.kind === 'EXIT'
+        ? 3
+        : 2);
   const centerX = d.roadCenterX ?? 0;
   const halfW = centerX === 0 ? 24.0 : (d.expressHalfW ?? 14);
   const exitPointX = d.side === 'RIGHT' ? centerX - halfW : centerX + halfW;
@@ -498,6 +892,8 @@ export function getSmallStreetStatus(
   return {
     district: d,
     streetName: matched ? matched.name : d.name,
+    roadTier,
+    canDealCorner: roadTier === 2,
     isDeadEnd: matched?.kind === 'DEAD_END',
     distToExitM,
   };
@@ -518,7 +914,8 @@ export function resolveDistrict2DContainment(
   const centerX = district.roadCenterX ?? 0;
   const isMainland = centerX === 0;
   const halfW = district.expressHalfW ?? 14.2;
-  // Union includes the main expressway + Mainland service lane corridor so service-lane driving and entry/exit ramps merge seamlessly!
+  // Union includes the main expressway + Mainland service lane corridor so service-lane driving and entry/exit ramps merge seamlessly,
+  // while leaving the residential plot & rear perimeter wall between expressOverlap and the Tier 2 close completely solid!
   const expressOverlap: StreetRect = {
     id: 'express-overlap',
     name: 'Expressway & Service Lane',
@@ -612,3 +1009,4 @@ export function resolveDistrict2DContainment(
     msg: '💥 Corner curb! Slow down or reverse to make the turn!',
   };
 }
+

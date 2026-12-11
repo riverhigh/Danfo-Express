@@ -15,7 +15,13 @@ import {
   CIVIL_REGISTRY_LOCATION,
   EYE_FITNESS_GYMS,
 } from './config';
-import { SMALL_STREET_DISTRICTS, SMALL_STREET_SHOP_SPOTS } from './three/smallStreets';
+import {
+  SMALL_STREET_DISTRICTS,
+  SMALL_STREET_SHOP_SPOTS,
+  SmallStreetDistrict,
+  findSmallStreetDistrictAt,
+  isPointInsideRect,
+} from './three/smallStreets';
 import { DEALERSHIP_SHOWROOMS } from './dealershipData';
 import { NAMED_MAP_NPCS } from './npcData';
 import {
@@ -900,8 +906,8 @@ export function buildLagosMapPins(params?: {
       district: 'Outside Lekki Toll Gate • VI / Island',
       areaGroup: 'ISLAND',
       category: 'LANDMARK',
-      x: 46.5,
-      z: 7445,
+      x: 52.0,
+      z: 7315,
       icon: '🏙️',
       description: 'Iconic 14-floor residential high-rise estate outside Lekki Toll Gate. Rent monthly (₦700k–₦1.8M) or buy (₦120M–₦320M+), live inside or list on rareBnB!',
       priority: 86,
@@ -1759,14 +1765,185 @@ export function computeLagosRoutePath(
 ): { points: Array<{ x: number; z: number }>; routeDistanceMeters: number } {
   const pts: Array<{ x: number; z: number }> = [{ x: startX, z: startZ }];
 
+  interface CloseEndpointResolution {
+    handled: boolean;
+    district: SmallStreetDistrict | null;
+    streetCenterX: number;
+    feederZ: number;
+    expressX: number;
+    apronPoint: { x: number; z: number } | null;
+    alreadyOnFeeder: boolean;
+  }
+
+  const resolveCloseEndpoint = (px: number, pz: number, otherZ: number): CloseEndpointResolution => {
+    const matchedHome = PLAYER_HOUSE_LOCATIONS.find((h) => {
+      const halfZ = h.houseId === 'APARTMENTS_2004' ? 22 : 14;
+      if (Math.abs(pz - h.z) > halfZ) return false;
+      const minX = Math.min(h.rearFenceX - h.streetFaceSign * 2, h.apronX) - 2.5;
+      const maxX = Math.max(h.rearFenceX - h.streetFaceSign * 2, h.apronX) + 2.5;
+      return px >= minX && px <= maxX;
+    });
+
+    const district =
+      (matchedHome ? SMALL_STREET_DISTRICTS.find((d) => d.id === matchedHome.closeDistrictId) : null) ||
+      findSmallStreetDistrictAt(px, pz) ||
+      SMALL_STREET_DISTRICTS.find((d) => d.rects.some((r) => isPointInsideRect(px, pz, r, -1.5))) ||
+      null;
+
+    if (!district) {
+      return {
+        handled: false,
+        district: null,
+        streetCenterX: px,
+        feederZ: pz,
+        expressX: px,
+        apronPoint: null,
+        alreadyOnFeeder: false,
+      };
+    }
+
+    const rc = district.roadCenterX ?? 0;
+    const expressX = rc === 0 ? (district.side === 'RIGHT' ? -6 : 6) : (district.side === 'RIGHT' ? rc - 6 : rc + 6);
+
+    const exactRect =
+      district.rects.find((r) => r.kind !== 'DRIVEWAY' && isPointInsideRect(px, pz, r, 0)) ||
+      district.rects.find((r) => isPointInsideRect(px, pz, r, -1.5));
+
+    const alreadyOnFeeder = Boolean(exactRect && (exactRect.roadTier === 3 || exactRect.kind === 'ENTRY' || exactRect.kind === 'EXIT'));
+
+    const streetRects = district.rects.filter((r) => r.kind === 'STREET');
+    let bestStreet = streetRects[0] || district.rects[0];
+    if (matchedHome && streetRects.length > 0) {
+      let bestDist = Infinity;
+      for (const r of streetRects) {
+        const cx = (r.minX + r.maxX) * 0.5;
+        const dDist = Math.abs(matchedHome.apronX - cx);
+        if (dDist < bestDist) {
+          bestDist = dDist;
+          bestStreet = r;
+        }
+      }
+    } else if (streetRects.length > 0) {
+      let bestDist = Infinity;
+      for (const r of streetRects) {
+        const cx = Math.max(r.minX, Math.min(r.maxX, px));
+        const cz = Math.max(r.minZ, Math.min(r.maxZ, pz));
+        const dDist = Math.hypot(px - cx, pz - cz);
+        if (dDist < bestDist) {
+          bestDist = dDist;
+          bestStreet = r;
+        }
+      }
+    }
+
+    const streetCenterX = (bestStreet.minX + bestStreet.maxX) * 0.5;
+    let feederZ = matchedHome ? matchedHome.feederZ : district.entryZ;
+    if (!matchedHome) {
+      const feederRects = district.rects.filter((r) => r.roadTier === 3 || r.kind === 'ENTRY' || r.kind === 'EXIT');
+      const connectedFeeders = feederRects.filter(
+        (fr) => fr.minZ <= bestStreet.maxZ + 1 && fr.maxZ >= bestStreet.minZ - 1
+      );
+      const candidates = connectedFeeders.length > 0 ? connectedFeeders : feederRects;
+      if (candidates.length > 0) {
+        let bestFeederScore = Infinity;
+        for (const fr of candidates) {
+          const fz = (fr.minZ + fr.maxZ) * 0.5;
+          const score = Math.abs(pz - fz) + Math.abs(otherZ - fz);
+          if (score < bestFeederScore) {
+            bestFeederScore = score;
+            feederZ = Math.round(fz);
+          }
+        }
+      }
+    }
+
+    const apronPoint = matchedHome
+      ? { x: matchedHome.apronX, z: matchedHome.z }
+      : exactRect?.kind === 'DRIVEWAY'
+        ? { x: streetCenterX, z: pz }
+        : null;
+
+    return {
+      handled: true,
+      district,
+      streetCenterX,
+      feederZ,
+      expressX,
+      apronPoint,
+      alreadyOnFeeder,
+    };
+  };
+
+  const startClose = resolveCloseEndpoint(startX, startZ, targetZ);
+  const targetClose = resolveCloseEndpoint(targetX, targetZ, startZ);
+
+  // If both start & target reside inside the exact same Tier 1/2/3 street district, route internally without touching the expressway
+  if (startClose.handled && targetClose.handled && startClose.district && startClose.district.id === targetClose.district?.id) {
+    if (startClose.apronPoint) pts.push(startClose.apronPoint);
+    if (!startClose.alreadyOnFeeder) {
+      pts.push({ x: startClose.streetCenterX, z: startClose.apronPoint ? startClose.apronPoint.z : startZ });
+    }
+    if (Math.abs(startClose.streetCenterX - targetClose.streetCenterX) > 2) {
+      const crossRect = startClose.district.rects.find(
+        (r) =>
+          (r.kind === 'INTERSECTION' || r.kind === 'ENTRY' || r.kind === 'EXIT') &&
+          r.minX <= Math.min(startClose.streetCenterX, targetClose.streetCenterX) + 1 &&
+          r.maxX >= Math.max(startClose.streetCenterX, targetClose.streetCenterX) - 1
+      );
+      const crossZ = crossRect ? Math.round((crossRect.minZ + crossRect.maxZ) * 0.5) : startClose.feederZ;
+      pts.push({ x: startClose.streetCenterX, z: crossZ });
+      pts.push({ x: targetClose.streetCenterX, z: crossZ });
+    }
+    const targetStreetZ = targetClose.apronPoint ? targetClose.apronPoint.z : targetZ;
+    if (!targetClose.alreadyOnFeeder) {
+      pts.push({ x: targetClose.streetCenterX, z: targetStreetZ });
+    }
+    if (targetClose.apronPoint) pts.push(targetClose.apronPoint);
+    pts.push({ x: targetX, z: targetZ });
+
+    const localClean: Array<{ x: number; z: number }> = [];
+    let localDist = 0;
+    for (const p of pts) {
+      const prev = localClean[localClean.length - 1];
+      if (prev) {
+        const seg = Math.hypot(p.x - prev.x, p.z - prev.z);
+        if (seg < 1) continue;
+        localDist += seg;
+      }
+      localClean.push(p);
+    }
+    return { points: localClean, routeDistanceMeters: Math.round(localDist) };
+  }
+
+  // Depart out of Tier 1 Compound -> Tier 2 Residential Close -> Tier 3 Feeder -> Tier 4 Expressway
+  let effStartX = startX;
+  let effStartZ = startZ;
+  if (startClose.handled) {
+    if (startClose.apronPoint) {
+      pts.push(startClose.apronPoint);
+    }
+    if (!startClose.alreadyOnFeeder) {
+      pts.push({ x: startClose.streetCenterX, z: startClose.apronPoint ? startClose.apronPoint.z : startZ });
+      pts.push({ x: startClose.streetCenterX, z: startClose.feederZ });
+    } else {
+      pts.push({ x: startX, z: startClose.feederZ });
+    }
+    pts.push({ x: startClose.expressX, z: startClose.feederZ });
+    effStartX = startClose.expressX;
+    effStartZ = startClose.feederZ;
+  }
+
+  const effTargetX = targetClose.handled ? targetClose.expressX : targetX;
+  const effTargetZ = targetClose.handled ? targetClose.feederZ : targetZ;
+
   const isBananaIsland = (x: number, z: number) => x >= 210 && z >= 5500 && z <= 5865;
   const isIslandOrBridge = (x: number, z: number) => x > 38 && z >= 2000;
-  const startOnIslandOrBridge = isIslandOrBridge(startX, startZ);
-  const targetOnIslandOrBridge = isIslandOrBridge(targetX, targetZ);
-  const startOnAirportSpur = startX < -22 && startZ >= 1530 && startZ <= 1735;
-  const targetOnAirportSpur = targetX < -22 && targetZ >= 1530 && targetZ <= 1735;
-  const startOnApapaPort = startX < -22 && startZ >= 5215 && startZ <= 5325;
-  const targetOnApapaPort = targetX < -22 && targetZ >= 5215 && targetZ <= 5325;
+  const startOnIslandOrBridge = isIslandOrBridge(effStartX, effStartZ);
+  const targetOnIslandOrBridge = isIslandOrBridge(effTargetX, effTargetZ);
+  const startOnAirportSpur = effStartX < -22 && effStartZ >= 1530 && effStartZ <= 1735;
+  const targetOnAirportSpur = effTargetX < -22 && effTargetZ >= 1530 && effTargetZ <= 1735;
+  const startOnApapaPort = effStartX < -22 && effStartZ >= 5215 && effStartZ <= 5325;
+  const targetOnApapaPort = effTargetX < -22 && effTargetZ >= 5215 && effTargetZ <= 5325;
 
   if (startOnAirportSpur && !targetOnAirportSpur) {
     pts.push({ x: -124, z: 1668 });
@@ -1781,8 +1958,8 @@ export function computeLagosRoutePath(
   ).map((s) => ({ x: s.x, z: s.z }));
   const linkBridgeReversePts = [...linkBridgeForwardPts].reverse();
 
-  const startOnIkoyiLinkCurve = startX > 155 && startZ >= 6340 && startZ <= 7525 && !isBananaIsland(startX, startZ);
-  const targetOnIkoyiLinkCurve = targetX > 155 && targetZ >= 6340 && targetZ <= 7525 && !isBananaIsland(targetX, targetZ);
+  const startOnIkoyiLinkCurve = effStartX > 155 && effStartZ >= 6340 && effStartZ <= 7525 && !isBananaIsland(effStartX, effStartZ);
+  const targetOnIkoyiLinkCurve = effTargetX > 155 && effTargetZ >= 6340 && effTargetZ <= 7525 && !isBananaIsland(effTargetX, effTargetZ);
 
   const pushBananaAccessFromAdeniji = (toIsland: boolean) => {
     if (toIsland) {
@@ -1798,78 +1975,78 @@ export function computeLagosRoutePath(
 
   if (!startOnIslandOrBridge && targetOnIslandOrBridge) {
     // Mainland -> Oworonshoki Ramp -> Third Mainland Bridge -> Adeniji Adele / Obalende Underbridge -> Island target
-    if (!startOnAirportSpur && !startOnApapaPort && Math.abs(startX) > 14) {
-      pts.push({ x: startX > 0 ? 6 : -6, z: startZ });
+    if (!startClose.handled && !startOnAirportSpur && !startOnApapaPort && Math.abs(effStartX) > 14) {
+      pts.push({ x: effStartX > 0 ? 6 : -6, z: effStartZ });
     }
     pts.push({ x: 8, z: 2020 });
     pts.push({ x: 52, z: 2092 });
     pts.push({ x: 88, z: 2150 });
-    if (targetZ > 2200) {
-      const bridgeExitZ = Math.min(targetZ, 5500);
+    if (effTargetZ > 2200) {
+      const bridgeExitZ = Math.min(effTargetZ, 5500);
       pts.push({ x: 88, z: bridgeExitZ });
     }
-    if (targetZ > 5500) {
-      if (isBananaIsland(targetX, targetZ)) {
+    if (effTargetZ > 5500) {
+      if (isBananaIsland(effTargetX, effTargetZ)) {
         pts.push({ x: 128, z: 5625 }); // Adeniji Adele Ramp Junction
         pushBananaAccessFromAdeniji(true);
-      } else if (targetOnIkoyiLinkCurve || targetZ >= 7480) {
+      } else if (targetOnIkoyiLinkCurve || effTargetZ >= 7480) {
         // Fastest Mainland -> Lekki/Ajah/Epe path via Adeniji Adele -> Ikoyi (Alexander Rd) & Lekki-Ikoyi Link Bridge
         pts.push({ x: 128, z: 5625 });
         pts.push({ x: 143, z: 6355 });
         if (targetOnIkoyiLinkCurve) {
           for (const lp of linkBridgeForwardPts) {
-            if (lp.z <= targetZ + 12) pts.push(lp);
+            if (lp.z <= effTargetZ + 12) pts.push(lp);
           }
         } else {
           pts.push(...linkBridgeForwardPts);
           pts.push({ x: 88, z: 7504 });
-          if (targetZ > 7520) {
-            pts.push({ x: 88, z: targetZ });
+          if (effTargetZ > 7520) {
+            pts.push({ x: 88, z: effTargetZ });
           }
         }
-      } else if (targetZ <= 6380 && targetX >= 118) {
+      } else if (effTargetZ <= 6380 && effTargetX >= 118) {
         // Adeniji Adele Ramp -> Marina / Tinubu / Freedom Park / TBS / Ikoyi
         pts.push({ x: 128, z: 5625 });
-        pts.push({ x: 143, z: Math.min(targetZ, 6350) });
+        pts.push({ x: 143, z: Math.min(effTargetZ, 6350) });
       } else {
         // Obalende Underbridge Ramp -> Falomo Bridge -> Victoria Island
         pts.push({ x: 88, z: 5720 }); // Obalende Underbridge Ramp Junction
-        if (targetZ > 5738) {
-          pts.push({ x: 88, z: Math.min(targetZ, 5818) }); // Falomo Bridge across Five Cowrie Creek
+        if (effTargetZ > 5738) {
+          pts.push({ x: 88, z: Math.min(effTargetZ, 5818) }); // Falomo Bridge across Five Cowrie Creek
         }
-        if (targetZ > 5818) {
-          pts.push({ x: 88, z: Math.min(targetZ, 5940) });
+        if (effTargetZ > 5818) {
+          pts.push({ x: 88, z: Math.min(effTargetZ, 5940) });
         }
-        if (targetZ > 5940) {
-          pts.push({ x: 88, z: targetZ });
+        if (effTargetZ > 5940) {
+          pts.push({ x: 88, z: effTargetZ });
         }
       }
     }
   } else if (startOnIslandOrBridge && !targetOnIslandOrBridge) {
     // Island/Bridge -> Ramp Junctions -> Northbound TMB -> Oworonshoki -> Expressway -> Mainland target
-    if (isBananaIsland(startX, startZ)) {
+    if (isBananaIsland(effStartX, effStartZ)) {
       pushBananaAccessFromAdeniji(false);
       pts.push({ x: 128, z: 5625 });
     } else if (startOnIkoyiLinkCurve) {
       for (const lp of linkBridgeReversePts) {
-        if (lp.z <= startZ + 10) pts.push(lp);
+        if (lp.z <= effStartZ + 10) pts.push(lp);
       }
       pts.push({ x: 143, z: 6355 });
       pts.push({ x: 128, z: 5625 });
-    } else if (startZ >= 7480) {
+    } else if (effStartZ >= 7480) {
       pts.push({ x: 88, z: 7504 });
       pts.push(...linkBridgeReversePts);
       pts.push({ x: 143, z: 6355 });
       pts.push({ x: 128, z: 5625 });
-    } else if (startZ <= 6380 && startX >= 118) {
-      pts.push({ x: 143, z: Math.min(startZ, 6350) });
+    } else if (effStartZ <= 6380 && effStartX >= 118) {
+      pts.push({ x: 143, z: Math.min(effStartZ, 6350) });
       pts.push({ x: 128, z: 5625 }); // Adeniji Adele Ramp Junction
-    } else if (startZ > 5720) {
-      if (startZ > 5940) pts.push({ x: 92, z: 5940 });
-      if (startZ > 5818) pts.push({ x: 92, z: 5818 });
+    } else if (effStartZ > 5720) {
+      if (effStartZ > 5940) pts.push({ x: 92, z: 5940 });
+      if (effStartZ > 5818) pts.push({ x: 92, z: 5818 });
       pts.push({ x: 92, z: 5720 }); // Obalende Underbridge Ramp Junction
     }
-    if (startZ > 5500) {
+    if (effStartZ > 5500) {
       pts.push({ x: 94, z: 5500 });
     }
     pts.push({ x: 92, z: 2150 });
@@ -1880,138 +2057,152 @@ export function computeLagosRoutePath(
       pts.push({ x: -124, z: 1612 });
     } else if (targetOnApapaPort) {
       pts.push({ x: -8, z: 5270 });
-    } else if (Math.abs(targetX) > 14) {
-      pts.push({ x: targetX > 0 ? 5 : -5, z: targetZ });
+    } else if (!targetClose.handled && Math.abs(effTargetX) > 14) {
+      pts.push({ x: effTargetX > 0 ? 5 : -5, z: effTargetZ });
     }
   } else if (startOnIslandOrBridge && targetOnIslandOrBridge) {
     // Both on Bridge / Island corridor — never cut across Five Cowrie Creek or Lagos Lagoon
-    if (startZ < 5500 && targetZ > 5500) {
+    if (effStartZ < 5500 && effTargetZ > 5500) {
       pts.push({ x: 88, z: 5500 });
-      if (isBananaIsland(targetX, targetZ)) {
+      if (isBananaIsland(effTargetX, effTargetZ)) {
         pts.push({ x: 128, z: 5625 });
         pushBananaAccessFromAdeniji(true);
-      } else if (targetOnIkoyiLinkCurve || targetZ >= 7480) {
+      } else if (targetOnIkoyiLinkCurve || effTargetZ >= 7480) {
         pts.push({ x: 128, z: 5625 });
         pts.push({ x: 143, z: 6355 });
         pts.push(...linkBridgeForwardPts);
         if (!targetOnIkoyiLinkCurve) {
           pts.push({ x: 88, z: 7504 });
-          if (targetZ > 7520) pts.push({ x: 88, z: targetZ });
+          if (effTargetZ > 7520) pts.push({ x: 88, z: effTargetZ });
         }
-      } else if (targetZ <= 6380 && targetX >= 118) {
+      } else if (effTargetZ <= 6380 && effTargetX >= 118) {
         pts.push({ x: 128, z: 5625 });
-        pts.push({ x: 143, z: Math.min(targetZ, 6350) });
+        pts.push({ x: 143, z: Math.min(effTargetZ, 6350) });
       } else {
         pts.push({ x: 88, z: 5720 }); // Obalende Underbridge
-        if (targetZ > 5738) pts.push({ x: 88, z: Math.min(targetZ, 5818) });
-        if (targetZ > 5940 && targetX < 120) pts.push({ x: 88, z: 5940 });
+        if (effTargetZ > 5738) pts.push({ x: 88, z: Math.min(effTargetZ, 5818) });
+        if (effTargetZ > 5940 && effTargetX < 120) pts.push({ x: 88, z: 5940 });
       }
-    } else if (startZ > 5500 && targetZ < 5500) {
-      if (isBananaIsland(startX, startZ)) {
+    } else if (effStartZ > 5500 && effTargetZ < 5500) {
+      if (isBananaIsland(effStartX, effStartZ)) {
         pushBananaAccessFromAdeniji(false);
         pts.push({ x: 128, z: 5625 });
-      } else if (startOnIkoyiLinkCurve || startZ >= 7480) {
+      } else if (startOnIkoyiLinkCurve || effStartZ >= 7480) {
         if (!startOnIkoyiLinkCurve) pts.push({ x: 88, z: 7504 });
         for (const lp of linkBridgeReversePts) {
-          if (!startOnIkoyiLinkCurve || lp.z <= startZ + 12) pts.push(lp);
+          if (!startOnIkoyiLinkCurve || lp.z <= effStartZ + 12) pts.push(lp);
         }
         pts.push({ x: 143, z: 6355 });
         pts.push({ x: 128, z: 5625 });
-      } else if (startZ <= 6380 && startX >= 118) {
-        pts.push({ x: 143, z: Math.min(startZ, 6350) });
+      } else if (effStartZ <= 6380 && effStartX >= 118) {
+        pts.push({ x: 143, z: Math.min(effStartZ, 6350) });
         pts.push({ x: 128, z: 5625 });
       } else {
-        if (startZ > 5940) pts.push({ x: 92, z: 5940 });
-        if (startZ > 5720) pts.push({ x: 92, z: 5720 });
+        if (effStartZ > 5940) pts.push({ x: 92, z: 5940 });
+        if (effStartZ > 5720) pts.push({ x: 92, z: 5720 });
       }
       pts.push({ x: 92, z: 5500 });
-    } else if (startZ >= 5500 && targetZ >= 5500) {
-      if (isBananaIsland(startX, startZ) && !isBananaIsland(targetX, targetZ)) {
+    } else if (effStartZ >= 5500 && effTargetZ >= 5500) {
+      if (isBananaIsland(effStartX, effStartZ) && !isBananaIsland(effTargetX, effTargetZ)) {
         pushBananaAccessFromAdeniji(false);
-        if (targetZ >= 7480 || targetOnIkoyiLinkCurve) {
+        if (effTargetZ >= 7480 || targetOnIkoyiLinkCurve) {
           pts.push({ x: 143, z: 6355 });
           pts.push(...linkBridgeForwardPts);
           if (!targetOnIkoyiLinkCurve) {
             pts.push({ x: 88, z: 7504 });
-            if (targetZ > 7520) pts.push({ x: 88, z: targetZ });
+            if (effTargetZ > 7520) pts.push({ x: 88, z: effTargetZ });
           }
-        } else if (targetX < 120) {
+        } else if (effTargetX < 120) {
           pts.push({ x: 128, z: 5625 });
           pts.push({ x: 88, z: 5720 });
-          if (targetZ > 5738) pts.push({ x: 88, z: Math.min(targetZ, 5940) });
+          if (effTargetZ > 5738) pts.push({ x: 88, z: Math.min(effTargetZ, 5940) });
         }
-      } else if (!isBananaIsland(startX, startZ) && isBananaIsland(targetX, targetZ)) {
-        if (startOnIkoyiLinkCurve || startZ >= 7480) {
+      } else if (!isBananaIsland(effStartX, effStartZ) && isBananaIsland(effTargetX, effTargetZ)) {
+        if (startOnIkoyiLinkCurve || effStartZ >= 7480) {
           if (!startOnIkoyiLinkCurve) pts.push({ x: 88, z: 7504 });
           pts.push(...linkBridgeReversePts);
           pts.push({ x: 143, z: 6355 });
-        } else if (startX < 120) {
-          if (startZ > 5720) pts.push({ x: 88, z: 5720 });
+        } else if (effStartX < 120) {
+          if (effStartZ > 5720) pts.push({ x: 88, z: 5720 });
           pts.push({ x: 128, z: 5625 });
         }
         pushBananaAccessFromAdeniji(true);
-      } else if (startOnIkoyiLinkCurve && targetZ >= 7480) {
+      } else if (startOnIkoyiLinkCurve && effTargetZ >= 7480) {
         for (const lp of linkBridgeForwardPts) {
-          if (lp.z >= startZ - 12) pts.push(lp);
+          if (lp.z >= effStartZ - 12) pts.push(lp);
         }
         pts.push({ x: 88, z: 7504 });
-        if (targetZ > 7520) pts.push({ x: 88, z: targetZ });
-      } else if (startOnIkoyiLinkCurve && targetZ <= 6380) {
+        if (effTargetZ > 7520) pts.push({ x: 88, z: effTargetZ });
+      } else if (startOnIkoyiLinkCurve && effTargetZ <= 6380) {
         for (const lp of linkBridgeReversePts) {
-          if (lp.z <= startZ + 12) pts.push(lp);
+          if (lp.z <= effStartZ + 12) pts.push(lp);
         }
         pts.push({ x: 143, z: 6355 });
-        if (targetX < 120) pts.push({ x: 88, z: 6355 });
-      } else if (startZ <= 6380 && (targetOnIkoyiLinkCurve || targetZ >= 7480)) {
-        if (startX < 120) pts.push({ x: 88, z: 6355 });
+        if (effTargetX < 120) pts.push({ x: 88, z: 6355 });
+      } else if (effStartZ <= 6380 && (targetOnIkoyiLinkCurve || effTargetZ >= 7480)) {
+        if (effStartX < 120) pts.push({ x: 88, z: 6355 });
         pts.push({ x: 143, z: 6355 });
         if (targetOnIkoyiLinkCurve) {
           for (const lp of linkBridgeForwardPts) {
-            if (lp.z <= targetZ + 12) pts.push(lp);
+            if (lp.z <= effTargetZ + 12) pts.push(lp);
           }
         } else {
           pts.push(...linkBridgeForwardPts);
           pts.push({ x: 88, z: 7504 });
-          if (targetZ > 7520) pts.push({ x: 88, z: targetZ });
+          if (effTargetZ > 7520) pts.push({ x: 88, z: effTargetZ });
         }
-      } else if (startZ >= 7480 && (targetOnIkoyiLinkCurve || targetZ <= 6380)) {
+      } else if (effStartZ >= 7480 && (targetOnIkoyiLinkCurve || effTargetZ <= 6380)) {
         pts.push({ x: 88, z: 7504 });
         if (targetOnIkoyiLinkCurve) {
           for (const lp of linkBridgeReversePts) {
-            if (lp.z >= targetZ - 12) pts.push(lp);
+            if (lp.z >= effTargetZ - 12) pts.push(lp);
           }
         } else {
           pts.push(...linkBridgeReversePts);
           pts.push({ x: 143, z: 6355 });
-          if (targetX < 120) pts.push({ x: 88, z: 6355 });
+          if (effTargetX < 120) pts.push({ x: 88, z: 6355 });
         }
-      } else if (startX > 120 && targetX < 118 && targetZ > 6380) {
+      } else if (effStartX > 120 && effTargetX < 118 && effTargetZ > 6380) {
         pts.push({ x: 143, z: 6355 });
         pts.push({ x: 88, z: 6355 });
-      } else if (startX < 118 && startZ > 6380 && targetX > 120 && targetZ <= 6380) {
+      } else if (effStartX < 118 && effStartZ > 6380 && effTargetX > 120 && effTargetZ <= 6380) {
         pts.push({ x: 88, z: 6355 });
         pts.push({ x: 143, z: 6355 });
-      } else if (startZ < 5720 && targetZ > 5818 && startX < 120 && targetX < 120) {
+      } else if (effStartZ < 5720 && effTargetZ > 5818 && effStartX < 120 && effTargetX < 120) {
         // Obalende Underbridge -> Falomo Bridge across Five Cowrie Creek
         pts.push({ x: 88, z: 5720 });
         pts.push({ x: 88, z: 5818 });
-      } else if (startZ > 5818 && targetZ < 5720 && startX < 120 && targetX < 120) {
+      } else if (effStartZ > 5818 && effTargetZ < 5720 && effStartX < 120 && effTargetX < 120) {
         pts.push({ x: 88, z: 5818 });
         pts.push({ x: 88, z: 5720 });
       }
     }
   } else {
     // Both on Mainland
-    if (!startOnAirportSpur && !startOnApapaPort && Math.abs(startX) > 14 && Math.abs(targetZ - startZ) > 35) {
-      pts.push({ x: startX > 0 ? 5 : -5, z: startZ });
+    if (!startClose.handled && !startOnAirportSpur && !startOnApapaPort && Math.abs(effStartX) > 14 && Math.abs(effTargetZ - effStartZ) > 35) {
+      pts.push({ x: effStartX > 0 ? 5 : -5, z: effStartZ });
     }
     if (targetOnAirportSpur && !startOnAirportSpur) {
       pts.push({ x: -8, z: 1612 });
       pts.push({ x: -124, z: 1612 });
     } else if (targetOnApapaPort && !startOnApapaPort) {
       pts.push({ x: -8, z: 5270 });
-    } else if (Math.abs(targetX) > 14 && Math.abs(targetZ - startZ) > 35) {
-      pts.push({ x: targetX > 0 ? 5 : -5, z: targetZ });
+    } else if (!targetClose.handled && Math.abs(effTargetX) > 14 && Math.abs(effTargetZ - effStartZ) > 35) {
+      pts.push({ x: effTargetX > 0 ? 5 : -5, z: effTargetZ });
+    }
+  }
+
+  // Enter Tier 3 Feeder -> Tier 2 Residential Close -> Tier 1 Compound Apron if target sits inside a close/home
+  if (targetClose.handled) {
+    pts.push({ x: targetClose.expressX, z: targetClose.feederZ });
+    if (!targetClose.alreadyOnFeeder) {
+      pts.push({ x: targetClose.streetCenterX, z: targetClose.feederZ });
+      pts.push({ x: targetClose.streetCenterX, z: targetClose.apronPoint ? targetClose.apronPoint.z : targetZ });
+    } else {
+      pts.push({ x: targetX, z: targetClose.feederZ });
+    }
+    if (targetClose.apronPoint) {
+      pts.push(targetClose.apronPoint);
     }
   }
 

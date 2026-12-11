@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { ThreeDrivingEngine } from '../game/three/ThreeDrivingEngine';
 import { StreetNavigationTelemetry } from '../game/three/RoadManager';
-import { SmallStreetSpotKind, getSmallStreetStatus } from '../game/three/smallStreets';
+import { SmallStreetSpotKind, RoadTier, getRoadTierAt, getSmallStreetStatus } from '../game/three/smallStreets';
 import { evaluateBillboardCampaignsForDay } from '../game/billboards';
 import {
   GameState,
@@ -458,7 +458,8 @@ interface ThreeDrivingSimulatorProps {
   onWorkSideStreetCorner?: (
     districtId: string,
     districtName: string,
-    hours: 1 | 3
+    hours: 1 | 3,
+    roadTier?: number
   ) => { ok: boolean; busted?: boolean; gramsSold: number; earnedNaira: number; msg: string };
   pourJerrycanSignal?: { id: string; nonce: number } | null;
   civilRegistry?: CivilRegistryState;
@@ -1101,7 +1102,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     name: string;
     streetName?: string;
     isDeadEnd?: boolean;
-    corridorType: 'EXPRESS_BYPASS' | 'MARKET_ALLEY' | 'COMMERCIAL_LINK';
+    corridorType: 'EXPRESS_BYPASS' | 'MARKET_ALLEY' | 'COMMERCIAL_LINK' | 'RESIDENTIAL_CLOSE';
     speedMultiplier: number;
     bonusNaira: number;
     bypassesCheckpoint: boolean;
@@ -1350,6 +1351,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     districtId: string;
     districtName: string;
     streetName: string;
+    roadTier: RoadTier;
+    canDealCorner: boolean;
   } | null>(null);
   const lastSideStreetCornerKeyRef = useRef<string>('');
   const [cornerFlipFeedback, setCornerFlipFeedback] = useState<string | null>(null);
@@ -9460,7 +9463,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         if (engineRef.current) {
           const tlNow = nextStreetTel?.trafficLightAhead;
           const streetKey = nextStreetTel
-            ? `${nextStreetTel.currentTileKey}|${nextStreetTel.upcomingTurnDirection}|${nextStreetTel.upcomingTurnLabel}|${Math.round(nextStreetTel.upcomingTurnDistanceM / 5)}|${tlNow?.junctionId || ''}|${tlNow?.state || ''}|${tlNow?.timeRemainingSec ?? ''}|${tlNow ? Math.round(tlNow.distanceToStopLineM / 5) : ''}`
+            ? `${nextStreetTel.currentTileKey}|${nextStreetTel.roadTier ?? ''}|${nextStreetTel.upcomingTurnDirection}|${nextStreetTel.upcomingTurnLabel}|${Math.round(nextStreetTel.upcomingTurnDistanceM / 5)}|${tlNow?.junctionId || ''}|${tlNow?.state || ''}|${tlNow?.timeRemainingSec ?? ''}|${tlNow ? Math.round(tlNow.distanceToStopLineM / 5) : ''}`
             : 'none';
           if (lastStreetTelemetryKeyRef.current !== streetKey) {
             lastStreetTelemetryKeyRef.current = streetKey;
@@ -9471,17 +9474,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setActiveShortcutMeta(liveSc);
           }
           const cornerStatus = getSmallStreetStatus(livePlayerX, livePlayerZ);
-          const nextCornerKey = cornerStatus
-            ? `${cornerStatus.district.id}|${cornerStatus.streetName}`
-            : '';
+          const roadTierInfo = getRoadTierAt(livePlayerX, livePlayerZ);
+          const nextCornerKey = cornerStatus && cornerStatus.canDealCorner
+            ? `${cornerStatus.district.id}|${cornerStatus.streetName}|T${cornerStatus.roadTier}`
+            : `blocked|T${roadTierInfo.tier}`;
           if (nextCornerKey !== lastSideStreetCornerKeyRef.current) {
             lastSideStreetCornerKeyRef.current = nextCornerKey;
             setSideStreetCornerSpot(
-              cornerStatus
+              cornerStatus && cornerStatus.canDealCorner
                 ? {
                     districtId: cornerStatus.district.id,
                     districtName: cornerStatus.district.name,
                     streetName: cornerStatus.streetName,
+                    roadTier: cornerStatus.roadTier,
+                    canDealCorner: true,
                   }
                 : null
             );
@@ -11488,14 +11494,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           })()}
 
-          {/* Side-Street Corner Kush Flipping Panel (Only active inside quiet side-streets, blocked on Main Expressway) */}
+          {/* Side-Street Corner Kush Flipping Panel (Strictly Tier 2 Residential Streets & Closes — blocked on Tier 1/3/4) */}
           {kushGrams > 0 && supplierTrust >= 50 && !activeNdleaEvent && (
-            sideStreetCornerSpot && (hudSpeed < 6 || isSteppedDown) ? (
+            sideStreetCornerSpot && sideStreetCornerSpot.canDealCorner && (hudSpeed < 6 || isSteppedDown) ? (
               <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/75 rounded-xl px-2.5 py-2 shadow-lg space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-[9px] font-mono font-black text-emerald-300 uppercase truncate">
-                      🌿 SIDE-STREET CORNER · {sideStreetCornerSpot.districtName}
+                      🌿 TIER 2 SIDE-STREET CORNER · {sideStreetCornerSpot.districtName}
                     </div>
                     <div className="text-[10px] text-stone-300 truncate">
                       {sideStreetCornerSpot.streetName} · {kushGrams}g Kush · Rep{' '}
@@ -11517,7 +11523,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       const res = onWorkSideStreetCorner(
                         sideStreetCornerSpot.districtId,
                         sideStreetCornerSpot.districtName,
-                        1
+                        1,
+                        sideStreetCornerSpot.roadTier
                       );
                       setCornerFlipFeedback(res.msg);
                     }}
@@ -11532,7 +11539,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       const res = onWorkSideStreetCorner(
                         sideStreetCornerSpot.districtId,
                         sideStreetCornerSpot.districtName,
-                        3
+                        3,
+                        sideStreetCornerSpot.roadTier
                       );
                       setCornerFlipFeedback(res.msg);
                     }}
@@ -11544,7 +11552,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             ) : !sideStreetCornerSpot && !isSteppedDown && hudSpeed < 5 ? (
               <div className="w-full pointer-events-auto bg-stone-950/90 border border-stone-700 rounded-xl px-2.5 py-1.5 text-[10px] text-stone-300 font-mono">
-                🌿 {kushGrams}g Kush on hand — Pull into a quiet <span className="text-emerald-300 font-bold">Side-Street Corner</span> (off expressway) to flip.
+                🌿 {kushGrams}g Kush on hand — Pull into a quiet <span className="text-emerald-300 font-bold">Tier 2 Residential Street / Close</span> (blocked on Tier 3 feeders &amp; Tier 4 expressways).
               </div>
             ) : null
           )}
@@ -13042,11 +13050,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeGpsTarget ? 'bg-cyan-400 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
                     <span className="text-[7.5px] font-mono font-black text-amber-300">HDG</span>
                     <span className="text-[7.5px] font-mono font-bold text-stone-300 truncate">
-                      {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
-                        ? 'SIDE'
+                      {streetTelemetry?.roadTier
+                        ? `T${streetTelemetry.roadTier}`
+                        : streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
+                        ? 'T2'
                         : Math.round(currentDist) >= 5400
                         ? 'ISL'
-                        : 'EXP'}
+                        : 'T4'}
                     </span>
                   </div>
                   <button
@@ -13461,11 +13471,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                     <span className="text-[7.5px] font-mono font-black text-emerald-300">N</span>
                     <span className="text-[7.5px] font-mono font-bold text-stone-300 truncate">
-                      {streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
-                        ? 'SIDE'
+                      {streetTelemetry?.roadTier
+                        ? `T${streetTelemetry.roadTier}`
+                        : streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
+                        ? 'T2'
                         : Math.round(currentDist) >= 5400
                         ? 'ISL'
-                        : 'EXP'}
+                        : 'T4'}
                     </span>
                   </div>
                   <button
