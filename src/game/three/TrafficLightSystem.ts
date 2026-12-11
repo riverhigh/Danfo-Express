@@ -39,6 +39,7 @@ export interface TrafficLightJunction {
   yellowLens?: THREE.Mesh;
   greenLens?: THREE.Mesh;
   lastmaGroup?: THREE.Group;
+  needsVisualSync?: boolean;
 }
 
 export interface TrafficLightTelemetry {
@@ -528,8 +529,9 @@ export class TrafficLightSystem {
     return { fwdState, oppState, cycleTime, totalCycle };
   }
 
-  public update(dt: number) {
+  public update(dt: number, playerZ?: number, visibleRange: number = 340) {
     this.elapsedSec += dt;
+    const usePlayerCull = typeof playerZ === 'number' && Number.isFinite(playerZ);
     this.junctions.forEach((junction) => {
       junction.timer += dt;
       const { fwdState, oppState } = this.computePhaseStates(
@@ -542,7 +544,18 @@ export class TrafficLightSystem {
       if (junction.state !== fwdState || junction.oppState !== oppState) {
         junction.state = fwdState;
         junction.oppState = oppState;
+        junction.needsVisualSync = true;
+      }
+
+      const inRange = !usePlayerCull || Math.abs(junction.worldZ - (playerZ as number)) <= visibleRange;
+      if (junction.gantryGroup) {
+        junction.gantryGroup.visible = inRange;
+      }
+      if (!inRange) return;
+
+      if (junction.needsVisualSync) {
         this.updateVisuals(junction);
+        junction.needsVisualSync = false;
       }
 
       if (junction.hasLastmaOfficer && junction.lastmaGroup?.visible) {
@@ -586,6 +599,7 @@ export class TrafficLightSystem {
     let bestStopZ = 0;
 
     for (const junction of this.junctions.values()) {
+      if (Math.abs(junction.worldZ - vehicleZ) > 95) continue;
       if (
         typeof vehicleX === 'number' &&
         Math.abs(vehicleX - junction.roadCenterX) > junction.roadWidth * 0.6 + 6
@@ -638,6 +652,7 @@ export class TrafficLightSystem {
     let nearestDist = Infinity;
 
     for (const junction of this.junctions.values()) {
+      if (Math.abs(junction.worldZ - playerZ) > 120) continue;
       if (
         typeof playerX === 'number' &&
         Math.abs(playerX - junction.roadCenterX) > junction.roadWidth * 0.6 + 6

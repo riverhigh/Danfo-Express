@@ -1187,6 +1187,12 @@ export class ThreeDrivingEngine {
     slogan: string;
     aiTransitBoarded?: boolean;
   }> = [];
+  private zBandCullables: Array<{
+    obj: THREE.Object3D;
+    minZ: number;
+    maxZ: number;
+    skipIf?: () => boolean;
+  }> = [];
 
   // Dynamic Chase Camera Smooth Spring Damping & Speed FOV
   private currentChaseCamPos: THREE.Vector3 = new THREE.Vector3(0, 3.8, -10.5);
@@ -6697,7 +6703,7 @@ export class ThreeDrivingEngine {
     const deepHorizonSkirt = new THREE.Mesh(new THREE.PlaneGeometry(2800, 14500), horizonFloorMat);
     deepHorizonSkirt.rotation.x = -Math.PI / 2;
     deepHorizonSkirt.position.set(140, -9.8, 6050);
-    this.scene.add(
+    [
       westGround,
       eastNorthGround,
       eastMainlandCoastMesh,
@@ -6706,8 +6712,10 @@ export class ThreeDrivingEngine {
       natTheatreGroup,
       unilagGround,
       unilagGateSign,
-      deepHorizonSkirt
-    );
+    ].forEach((staticObj) => {
+      this.addStaticSceneObject(staticObj);
+    });
+    this.scene.add(deepHorizonSkirt);
 
     for (const parkCfg of MOTOR_PARK_SPAWN_LOCATIONS) {
       this.buildSingleBusPark(parkCfg);
@@ -7379,7 +7387,7 @@ export class ThreeDrivingEngine {
         }
       }
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, d.minZ - 160, d.maxZ + 160);
     });
   }
 
@@ -7593,7 +7601,7 @@ export class ThreeDrivingEngine {
         );
       });
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, sc.startZ - 160, sc.endZ + 160);
     });
   }
 
@@ -7736,7 +7744,7 @@ export class ThreeDrivingEngine {
       miniMapBlock.layers.set(1);
       group.add(miniMapBlock);
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, br.z - 160, br.z + 160);
     });
   }
 
@@ -10849,6 +10857,34 @@ export class ThreeDrivingEngine {
     cmsDanfoSouth.rotation.y = Math.PI;
     tmb.add(cmsDanfoSouth);
 
+    tmb.updateMatrixWorld(true);
+    const tmbBuckets = new Map<string, { group: THREE.Group; minZ: number; maxZ: number }>();
+    const childBox = new THREE.Box3();
+    for (const child of tmb.children.slice()) {
+      child.traverse((node) => {
+        if ((node as THREE.InstancedMesh).isInstancedMesh) {
+          (node as THREE.InstancedMesh).computeBoundingBox();
+        }
+      });
+      childBox.setFromObject(child);
+      const minZ = Number.isFinite(childBox.min.z) ? childBox.min.z : 1900;
+      const maxZ = Number.isFinite(childBox.max.z) ? childBox.max.z : 11700;
+      const bandKey = `${Math.floor(minZ / 900)}:${Math.floor(maxZ / 900)}`;
+      let bucket = tmbBuckets.get(bandKey);
+      if (!bucket) {
+        bucket = { group: new THREE.Group(), minZ, maxZ };
+        tmbBuckets.set(bandKey, bucket);
+      } else {
+        bucket.minZ = Math.min(bucket.minZ, minZ);
+        bucket.maxZ = Math.max(bucket.maxZ, maxZ);
+      }
+      bucket.group.add(child);
+    }
+    tmbBuckets.forEach((bucket) => {
+      tmb.add(bucket.group);
+      this.registerZBand(bucket.group, bucket.minZ - 180, bucket.maxZ + 180);
+    });
+
     this.scene.add(tmb);
     this.thirdMainlandGroup = tmb;
     this.buildBlueLineTrainBridgeSystem();
@@ -11289,7 +11325,7 @@ export class ThreeDrivingEngine {
     this.playerBlueTrainMesh.visible = false;
     railGroup.add(this.playerBlueTrainMesh);
 
-    this.scene.add(railGroup);
+    this.addStaticSceneObject(railGroup, -180, 5620, () => Boolean(this.blueTrainRideState?.active));
   }
 
   /**
@@ -11530,7 +11566,7 @@ export class ThreeDrivingEngine {
       mmGym.layers.set(1);
       group.add(mmGym);
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, gym.z - 140, gym.z + 140);
 
       const interiorBox = new THREE.Box3(
         new THREE.Vector3(gym.x - 8.6, -0.5, gym.z - 10.6),
@@ -12313,8 +12349,7 @@ export class ThreeDrivingEngine {
         const built = this.createProceduralHorse(hs.coat, hs.mane, hs.saddle);
         built.group.position.set(hs.x, 0.085, hz);
         built.group.rotation.y = (hIdx % 2 === 0 ? -0.45 : 0.65) + beach.parkZ * 0.001;
-        this.scene.add(built.group);
-        this.beachHorses.push({
+        const horseEntry = {
           id: `horse-${beach.id}-${hIdx}`,
           name: hs.label,
           beachId: beach.id,
@@ -12334,7 +12369,14 @@ export class ThreeDrivingEngine {
           brLeg: built.brLeg,
           idlePhase: hIdx * 2.1 + beach.parkZ * 0.01,
           rideTimer: 0,
-        });
+        };
+        this.beachHorses.push(horseEntry);
+        this.addStaticSceneObject(
+          built.group,
+          beach.zStart - 160,
+          beach.zEnd + 160,
+          () => this.mountedBeachHorse === horseEntry
+        );
       });
     });
 
@@ -12542,7 +12584,7 @@ export class ThreeDrivingEngine {
 
       cGroup.position.set(cs.x, cs.y, cs.z);
       cGroup.rotation.y = cs.yaw;
-      this.scene.add(cGroup);
+      this.addStaticSceneObject(cGroup, 10200, 10700);
       this.lufasoCrocodiles.push({
         group: cGroup,
         tail: tailPivot,
@@ -12621,7 +12663,7 @@ export class ThreeDrivingEngine {
       const my = onGround ? 0.08 : mt.h * 0.68 + 0.3;
       const mz = mt.z + (onGround ? -2.2 : 0.3);
       mGroup.position.set(mx, my, mz);
-      this.scene.add(mGroup);
+      this.addStaticSceneObject(mGroup, 10200, 10700);
       this.lufasoMonkeys.push({
         group: mGroup,
         armL,
@@ -12657,8 +12699,7 @@ export class ThreeDrivingEngine {
       const built = this.createProceduralHorse(hs.coat, hs.mane, hs.saddle);
       built.group.position.set(hs.x, 0.08, hs.z);
       built.group.rotation.y = hIdx % 2 === 0 ? -0.5 : 0.7;
-      this.scene.add(built.group);
-      this.beachHorses.push({
+      const horseEntry = {
         id: `horse-lufaso-${hIdx}`,
         name: hs.label,
         beachId: 'lufaso-park',
@@ -12678,7 +12719,14 @@ export class ThreeDrivingEngine {
         brLeg: built.brLeg,
         idlePhase: hIdx * 1.9 + 5.2,
         rideTimer: 0,
-      });
+      };
+      this.beachHorses.push(horseEntry);
+      this.addStaticSceneObject(
+        built.group,
+        10200,
+        10700,
+        () => this.mountedBeachHorse === horseEntry
+      );
     });
 
     // 6. 3 Thatched Lakefront Hangout Gazebos (x = 156..172, z = 10425..10475) with Picnic Tables & Warm Fairy Lamps
@@ -13356,7 +13404,7 @@ export class ThreeDrivingEngine {
       );
     });
 
-    this.scene.add(park);
+    this.addStaticSceneObject(park);
   }
 
   private createProceduralPoliceOfficer(pose: 'GUARD' | 'SALUTE' | 'PATROL' = 'GUARD'): THREE.Group {
@@ -13776,7 +13824,7 @@ export class ThreeDrivingEngine {
     });
 
     this.jailHouseGroup = jail;
-    this.scene.add(jail);
+    this.addStaticSceneObject(jail, -120, 140);
   }
 
   /** IKEJA — Administrative capital vibe. Tall glass buildings, Computer Village market */
@@ -13858,7 +13906,7 @@ export class ThreeDrivingEngine {
       }
     });
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, 140, 420);
   }
 
   /** OSHODI — Busy interchange approach gantry & adjacent market stalls cleanly outside BRT Interchange */
@@ -13895,7 +13943,7 @@ export class ThreeDrivingEngine {
       group.add(stall, awning);
     }
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, 1650, 2040);
   }
 
   /**
@@ -14072,7 +14120,7 @@ export class ThreeDrivingEngine {
       });
     });
 
-    this.scene.add(market);
+    this.addStaticSceneObject(market, startZ - 140, endZ + 140);
   }
 
   private createMarketStallUnit(
@@ -14258,7 +14306,7 @@ export class ThreeDrivingEngine {
       }
     });
 
-    this.scene.add(mushin);
+    this.addStaticSceneObject(mushin, 3600, 4040);
   }
 
   /**
@@ -14369,7 +14417,7 @@ export class ThreeDrivingEngine {
     flyoverKeke.rotation.y = Math.PI / 2;
     oju.add(flyoverDanfo, flyoverCar, flyoverKeke);
 
-    this.scene.add(oju);
+    this.addStaticSceneObject(oju, 4200, 4500);
   }
 
   /**
@@ -14488,6 +14536,7 @@ export class ThreeDrivingEngine {
     ];
 
     specs.forEach((sp) => {
+      const gGroup = new THREE.Group();
       const spanInfo = this.computeGantrySpan(sp.x, sp.z);
       const tex = createHighwayGantrySignTexture(sp.main, sp.left, sp.right, sp.footer, sp.sub);
       const sign = new THREE.Mesh(
@@ -14503,13 +14552,15 @@ export class ThreeDrivingEngine {
       );
       bar.rotation.z = Math.PI / 2;
       bar.position.set(spanInfo.barCenterX, 13.85, sp.z);
-      root.add(sign, bar);
+      gGroup.add(sign, bar);
 
       [spanInfo.leftX, spanInfo.rightX].forEach((px) => {
         const col = new THREE.Mesh(colGeo, steelMat);
         col.position.set(px, 6.95, sp.z);
-        root.add(col);
+        gGroup.add(col);
       });
+      root.add(gGroup);
+      this.registerZBand(gGroup, sp.z - 160, sp.z + 160);
     });
 
     this.scene.add(root);
@@ -14589,7 +14640,7 @@ export class ThreeDrivingEngine {
       group.add(b);
     });
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, 4560, 4860);
   }
 
   /**
@@ -15715,6 +15766,7 @@ export class ThreeDrivingEngine {
       });
 
       root.add(bGroup);
+      this.registerZBand(bGroup, spec.z - 150, spec.z + 150);
       this.pedestrianHighBridges.push({
         id: spec.id,
         name: spec.name,
@@ -16256,7 +16308,7 @@ export class ThreeDrivingEngine {
         phase: stIdx * 1.4,
       });
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, st.z - 160, st.z + 160);
       this.gasStationMeshes.push(group);
 
       // 4. Static 3D Bounding Box representing the drivable Gas Station Forecourt Bay
@@ -16330,7 +16382,7 @@ export class ThreeDrivingEngine {
       hawker.position.set(0, 0, -0.75);
       grp.add(hawker);
 
-      this.scene.add(grp);
+      this.addStaticSceneObject(grp, bm.z - 140, bm.z + 140);
       this.blackMarketFuelSpots.push({
         id: bm.id,
         name: bm.name,
@@ -16933,7 +16985,7 @@ export class ThreeDrivingEngine {
       mechNpc.rotation.y = roadEdgeSign * Math.PI * 0.5;
       group.add(mechNpc);
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, mc.z - 160, mc.z + 160);
 
       // 5. Static 3D Bounding Box (THREE.Box3) for Mechanic Drive-In Compound & Front Car Park detection
       const frontReach = mc.roadCenterX === 0 ? 29.5 : 16.0;
@@ -17027,7 +17079,7 @@ export class ThreeDrivingEngine {
       storedCarHolder.rotation.y = roadEdgeSign * Math.PI * 0.5;
 
       group.add(backWall, sideWallN, sideWallS, roof, accentFascia, doorMesh, signBoard, storedCarHolder);
-      this.scene.add(group);
+      this.addStaticSceneObject(group, g.z - 150, g.z + 150);
 
       const islRoadEdge = Math.abs(g.roadCenterX - 88) < 1 ? 21.0 : 13.0;
       const boxReach = isMainlandGarage ? 51.0 : islRoadEdge + 23.0;
@@ -17069,6 +17121,55 @@ export class ThreeDrivingEngine {
       } catch {}
       this.rearMirrorTarget = null;
       this.rearMirrorPixelBuf = null;
+    }
+  }
+
+  private registerZBand(
+    obj: THREE.Object3D,
+    minZ: number,
+    maxZ: number,
+    skipIf?: () => boolean
+  ) {
+    this.zBandCullables.push({ obj, minZ, maxZ, skipIf });
+  }
+
+  private addStaticSceneObject(
+    obj: THREE.Object3D,
+    minZ?: number,
+    maxZ?: number,
+    skipIf?: () => boolean
+  ) {
+    let zMin = typeof minZ === 'number' ? minZ : NaN;
+    let zMax = typeof maxZ === 'number' ? maxZ : NaN;
+    if (!Number.isFinite(zMin) || !Number.isFinite(zMax)) {
+      obj.updateMatrixWorld(true);
+      obj.traverse((node) => {
+        if ((node as THREE.InstancedMesh).isInstancedMesh) {
+          (node as THREE.InstancedMesh).computeBoundingBox();
+        }
+      });
+      const box = new THREE.Box3().setFromObject(obj);
+      if (Number.isFinite(box.min.z) && Number.isFinite(box.max.z)) {
+        zMin = box.min.z - 140;
+        zMax = box.max.z + 140;
+      }
+    }
+    this.scene.add(obj);
+    if (Number.isFinite(zMin) && Number.isFinite(zMax)) {
+      this.registerZBand(obj, zMin, zMax, skipIf);
+    }
+  }
+
+  private updateWorldZBandCulling(focusZ: number, margin: number) {
+    const viewMin = focusZ - margin;
+    const viewMax = focusZ + margin;
+    for (let i = 0; i < this.zBandCullables.length; i++) {
+      const entry = this.zBandCullables[i];
+      if (entry.skipIf && entry.skipIf()) {
+        entry.obj.visible = true;
+        continue;
+      }
+      entry.obj.visible = entry.maxZ >= viewMin && entry.minZ <= viewMax;
     }
   }
 
@@ -18333,7 +18434,7 @@ export class ThreeDrivingEngine {
         }
       });
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, term.centerZ - halfL - 160, term.centerZ + halfL + 160);
 
       // 7. Register 3D Bounding Box for Oshodi BRT Station HUD Detection
       const stationBox = new THREE.Box3(
@@ -18657,7 +18758,7 @@ export class ThreeDrivingEngine {
       miniMapBankBeacon.layers.set(1);
       group.add(miniMapBankBeacon);
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, bankZ - 160, bankZ + 160);
 
       const zone = {
         id: cfg.id,
@@ -18788,7 +18889,7 @@ export class ThreeDrivingEngine {
     miniBeacon.layers.set(1);
     group.add(miniBeacon);
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, hubZ - 160, hubZ + 160);
 
     this.nachoExportZone = {
       id: NAHCO_EXPORT_TERMINAL.id,
@@ -18943,7 +19044,7 @@ export class ThreeDrivingEngine {
     miniBeacon.layers.set(1);
     group.add(miniBeacon);
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, plazaZ - 160, plazaZ + 160);
 
     this.computerVillageZone = {
       id: COMPUTER_VILLAGE_PLAZA.id,
@@ -19123,7 +19224,7 @@ export class ThreeDrivingEngine {
       miniMapBeacon.layers.set(1);
       group.add(miniMapBeacon);
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, pos.z - 140, pos.z + 140);
       this.posUmbrellaLadies.push({
         id: pos.id,
         name: pos.name,
@@ -19245,7 +19346,7 @@ export class ThreeDrivingEngine {
     artist.rotation.y = -Math.PI / 2;
     group.add(artist);
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, shopZ - 160, shopZ + 160);
 
     const minX = 14.0;
     const maxX = 52.5;
@@ -19515,7 +19616,7 @@ export class ThreeDrivingEngine {
     impoundedSedan.rotation.y = -Math.PI / 2;
     group.add(impoundedSedan);
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, compoundZ - 160, compoundZ + 160);
 
     // Compound 3D Bounding Box (includes front visitor car park 18.5..56.8)
     const minX = 18.5;
@@ -19606,7 +19707,7 @@ export class ThreeDrivingEngine {
       board.position.set(0, 17.6, 0);
       group.add(board);
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, ad.distanceMarkerMeters - 160, ad.distanceMarkerMeters + 160);
       this.billboardMeshes.push({
         group,
         ad,
@@ -20656,7 +20757,7 @@ export class ThreeDrivingEngine {
     });
 
     corridor.add(tunnelGroup);
-    this.scene.add(corridor);
+    this.addStaticSceneObject(corridor, 2500, 3150);
   }
 
   public setActiveCrimeDropBeacon(
@@ -27998,13 +28099,20 @@ export class ThreeDrivingEngine {
 
     // Animate Police Station & Night Checkpoint Flashing Patrol Bars
     const strobeOn = Math.floor(Date.now() / 220) % 2 === 0;
-    for (let i = 0; i < this.jailStationStrobes.length; i++) {
-      const sb = this.jailStationStrobes[i];
-      (sb.blue.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x3b82f6 : 0x1e293b);
-      (sb.red.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x1e293b : 0xef4444);
+    const busPosZNow = this.busRoot ? this.busRoot.position.z : 0;
+    if (!this.busRoot || busPosZNow <= 280) {
+      for (let i = 0; i < this.jailStationStrobes.length; i++) {
+        const sb = this.jailStationStrobes[i];
+        (sb.blue.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x3b82f6 : 0x1e293b);
+        (sb.red.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x1e293b : 0xef4444);
+      }
     }
+    const allowNightCp = this.isNightMode && this.nightPoliceActive;
     for (let i = 0; i < this.policeCheckpoints.length; i++) {
       const cp = this.policeCheckpoints[i];
+      const cpVisible = allowNightCp && Boolean(cp.activeThisNight) && (!this.busRoot || Math.abs(cp.z - busPosZNow) <= 360);
+      cp.group.visible = cpVisible;
+      if (!cpVisible) continue;
       (cp.lightBarL.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x3b82f6 : 0x1e293b);
       (cp.lightBarR.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x1e293b : 0xef4444);
     }
@@ -29588,21 +29696,34 @@ export class ThreeDrivingEngine {
     if (this.roadManager) {
       this.roadManager.update(streamX, streamZ, dt, playerHeadingFwd);
     }
+    if (Number.isFinite(streamZ)) {
+      const worldCullMargin = Math.max(
+        300,
+        (GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210) + 120
+      );
+      this.updateWorldZBandCulling(streamZ, worldCullMargin);
+    }
 
     // Retain road & building segments up to 220m behind center (160m behind front edge!) so Side Mirrors never lose reflections!
     if (Number.isFinite(streamZ)) {
-      let culledWrappedSegThisFrame = false;
-      this.roadSegments.forEach((seg) => {
-        if (seg.position.z < streamZ - 220) {
-          const steps = Math.ceil((streamZ - 220 - seg.position.z) / 960);
-          seg.position.z += steps * 960;
-        } else if (seg.position.z > streamZ + 740) {
-          const steps = Math.ceil((seg.position.z - (streamZ + 740)) / 960);
-          seg.position.z -= steps * 960;
+      if (streamZ > 5650) {
+        for (let si = 0; si < this.roadSegments.length; si++) {
+          this.roadSegments[si].visible = false;
         }
-      const sz = seg.position.z;
-      seg.visible = sz <= 5410;
-      if (seg.userData?.gantryGroup) {
+      } else {
+        let culledWrappedSegThisFrame = false;
+        this.roadSegments.forEach((seg) => {
+          if (seg.position.z < streamZ - 220) {
+            const steps = Math.ceil((streamZ - 220 - seg.position.z) / 960);
+            seg.position.z += steps * 960;
+          } else if (seg.position.z > streamZ + 740) {
+            const steps = Math.ceil((seg.position.z - (streamZ + 740)) / 960);
+            seg.position.z -= steps * 960;
+          }
+          const sz = seg.position.z;
+          seg.visible = sz <= 5410;
+          if (!seg.visible) return;
+          if (seg.userData?.gantryGroup) {
         const gantryWorldZ = sz - 24;
         const gbPrev = this.getAllowedRoadBounds(gantryWorldZ - 4);
         const gbCurr = this.getAllowedRoadBounds(gantryWorldZ);
@@ -29873,12 +29994,19 @@ export class ThreeDrivingEngine {
           }
         }
       }
-    });
+        });
+      }
     }
 
     // 12b. Animate Oshodi BRT Station Shuttle Blue Long Buses & Queuing Commuter NPCs
     this.brtStationShuttleBuses.forEach((shuttle) => {
-      if (shuttle.aiTransitBoarded || shuttle.speed <= 0.01) return;
+      if (shuttle.aiTransitBoarded) {
+        shuttle.group.visible = false;
+        return;
+      }
+      const nearShuttle = Math.abs(shuttle.group.position.z - streamZ) <= 360;
+      shuttle.group.visible = nearShuttle;
+      if (!nearShuttle || shuttle.speed <= 0.01) return;
       const walkerNearShuttle =
         isSteppedDown &&
         !this.aiTransitRideState?.active &&
@@ -29898,16 +30026,24 @@ export class ThreeDrivingEngine {
       }
     });
 
-    const brtAnimTime = Date.now() * 0.003;
-    this.brtStationCommuterSwarms.forEach((c) => {
-      c.group.position.x = c.baseX + Math.sin(brtAnimTime + c.phase) * 0.18;
-    });
+    if (streamZ <= 2300 && this.brtStationCommuterSwarms.length > 0) {
+      const brtAnimTime = Date.now() * 0.003;
+      this.brtStationCommuterSwarms.forEach((c) => {
+        c.group.position.x = c.baseX + Math.sin(brtAnimTime + c.phase) * 0.18;
+      });
+    }
 
     // 12c. Animate Moving Traffic Inside Oshodi Central Market Shortcut (Danfos & Keke Napeps creeping slowly through market)
     if (this.oshodiMarketTraffic && this.oshodiMarketTraffic.length > 0) {
-      const isPlayerInMarket = this.busRoot.position.x < -16.5 && busZ >= 1710 && busZ <= 2150;
+      const nearOshodiMarket = streamZ >= 1450 && streamZ <= 2450;
+      const isPlayerInMarket = nearOshodiMarket && this.busRoot.position.x < -16.5 && busZ >= 1710 && busZ <= 2150;
       this.oshodiMarketTraffic.forEach((veh, vIdx) => {
-        if (veh.aiTransitBoarded) return;
+        if (veh.aiTransitBoarded) {
+          veh.group.visible = false;
+          return;
+        }
+        veh.group.visible = nearOshodiMarket;
+        if (!nearOshodiMarket) return;
         const distWalkerMarket =
           isSteppedDown &&
           !this.aiTransitRideState?.active &&
@@ -30298,12 +30434,14 @@ export class ThreeDrivingEngine {
         gMesh.position.z = gasDistances[idx];
       }
     });
-    const attNow = Date.now() * 0.0025;
-    this.gasAttendants.forEach((att) => {
-      if (att.armR) {
-        att.armR.rotation.x = -0.35 + Math.sin(attNow + att.phase) * 0.28;
-      }
-    });
+    if (streamZ <= 2100 && this.gasAttendants.length > 0) {
+      const attNow = Date.now() * 0.0025;
+      this.gasAttendants.forEach((att) => {
+        if (att.armR) {
+          att.armR.rotation.x = -0.35 + Math.sin(attNow + att.phase) * 0.28;
+        }
+      });
+    }
 
     if (typeof params.homeTierIndex === 'number' && params.homeTierIndex !== this.activeHomeTierIndex) {
       this.activeHomeTierIndex = params.homeTierIndex;
@@ -30316,9 +30454,11 @@ export class ThreeDrivingEngine {
       for (const hz of this.playerHouseZones) {
         const isActiveHome = hz.loc.tierIndex === this.activeHomeTierIndex;
         const is2004Landmark = hz.loc.houseId === 'APARTMENTS_2004';
-        hz.group.visible = isActiveHome || is2004Landmark;
-        hz.activeMarker.visible = isActiveHome;
-        if (isActiveHome) {
+        const inHouseRange = Math.abs(hz.loc.z - streamZ) <= 420;
+        const showHouse = (isActiveHome || is2004Landmark) && inHouseRange;
+        hz.group.visible = showHouse;
+        hz.activeMarker.visible = isActiveHome && showHouse;
+        if (isActiveHome && showHouse) {
           const baseMarkerY = is2004Landmark ? 50.5 : 8.6;
           hz.activeMarker.position.y = baseMarkerY + Math.sin(hPulse + hz.loc.tierIndex) * 0.45;
           hz.activeMarker.rotation.y += dt * 1.4;
@@ -30418,119 +30558,136 @@ export class ThreeDrivingEngine {
     }
 
     // 14b. Overhead Highway Billboards, Roadside Displays & Lekki Toll Gate Illuminated Pillar Rotation
-    const nowAdMs = Date.now();
-    if (this.billboardMeshes.length > 0) {
-      if (this.lastHighwayAdCycleMs === 0) {
-        this.lastHighwayAdCycleMs = nowAdMs;
-      } else if (nowAdMs - this.lastHighwayAdCycleMs >= 9500) {
-        this.lastHighwayAdCycleMs = nowAdMs;
-        const highwayAds = getCustomBillboards();
-        if (highwayAds.length > this.billboardMeshes.length) {
-          this.highwayAdCycleOffset = (this.highwayAdCycleOffset + 1) % highwayAds.length;
-          this.billboardMeshes.forEach((bMesh, idx) => {
-            const nextAd = highwayAds[(idx + this.highwayAdCycleOffset) % highwayAds.length];
-            if (!nextAd || !bMesh.boardMat || !bMesh.texCtx || !bMesh.texCanvas || !bMesh.tex) return;
-            bMesh.ad = nextAd;
-            drawAdSlideOntoCanvas(
-              bMesh.texCtx,
-              nextAd,
-              bMesh.texCanvas.width,
-              bMesh.texCanvas.height,
-              'LAGOS EXPRESSWAY SKYBOARD',
-              () => {
-                bMesh.tex!.needsUpdate = true;
-              }
-            );
-            bMesh.tex.needsUpdate = true;
-          });
+    if (!this.isOverlayPaused) {
+      const nowAdMs = Date.now();
+      if (this.billboardMeshes.length > 0 && streamZ <= 5750) {
+        if (this.lastHighwayAdCycleMs === 0) {
+          this.lastHighwayAdCycleMs = nowAdMs;
+        } else if (nowAdMs - this.lastHighwayAdCycleMs >= 9500) {
+          this.lastHighwayAdCycleMs = nowAdMs;
+          const highwayAds = getCustomBillboards();
+          if (highwayAds.length > this.billboardMeshes.length) {
+            this.highwayAdCycleOffset = (this.highwayAdCycleOffset + 1) % highwayAds.length;
+            this.billboardMeshes.forEach((bMesh, idx) => {
+              const nextAd = highwayAds[(idx + this.highwayAdCycleOffset) % highwayAds.length];
+              if (!nextAd || !bMesh.boardMat || !bMesh.texCtx || !bMesh.texCanvas || !bMesh.tex) return;
+              bMesh.ad = nextAd;
+              drawAdSlideOntoCanvas(
+                bMesh.texCtx,
+                nextAd,
+                bMesh.texCanvas.width,
+                bMesh.texCanvas.height,
+                'LAGOS EXPRESSWAY SKYBOARD',
+                () => {
+                  bMesh.tex!.needsUpdate = true;
+                }
+              );
+              bMesh.tex.needsUpdate = true;
+            });
+          }
         }
       }
-    }
-    if (this.tollGateBillboardMeshes) {
-      if (this.lastTollGateAdCycleMs === 0) {
-        this.lastTollGateAdCycleMs = nowAdMs;
-      } else if (nowAdMs - this.lastTollGateAdCycleMs >= 9500) {
-        this.lastTollGateAdCycleMs = nowAdMs;
-        const tollAds = getTollGateBillboards();
-        if (tollAds.length > 1) {
-          this.tollGateAdSlideIndex = (this.tollGateAdSlideIndex + 1) % tollAds.length;
-          this.applyTollGateAdSlide(this.tollGateAdSlideIndex);
+      if (
+        this.tollGateBillboardMeshes &&
+        (Math.abs(streamZ - 7350) <= 650 || Math.abs(streamZ - 9235) <= 650)
+      ) {
+        if (this.lastTollGateAdCycleMs === 0) {
+          this.lastTollGateAdCycleMs = nowAdMs;
+        } else if (nowAdMs - this.lastTollGateAdCycleMs >= 9500) {
+          this.lastTollGateAdCycleMs = nowAdMs;
+          const tollAds = getTollGateBillboards();
+          if (tollAds.length > 1) {
+            this.tollGateAdSlideIndex = (this.tollGateAdSlideIndex + 1) % tollAds.length;
+            this.applyTollGateAdSlide(this.tollGateAdSlideIndex);
+          }
         }
       }
-    }
 
-    // Cycle BRT Body Ad Carousel across dedicated BRT slot ads every 4.5s
-    if (this.brtCarouselTex || this.brtRearAdTex) {
-      if (this.lastBrtCarouselMs === 0) {
-        this.lastBrtCarouselMs = nowAdMs;
-      } else if (nowAdMs - this.lastBrtCarouselMs >= 4500) {
-        this.lastBrtCarouselMs = nowAdMs;
-        const slides = getBrtBillboards();
-        if (slides.length > 1) {
-          this.brtCarouselSlideIdx = (this.brtCarouselSlideIdx + 1) % slides.length;
-          this.refreshBrtAdCarousel(false);
+      // Cycle BRT Body Ad Carousel across dedicated BRT slot ads every 4.5s
+      if (this.brtCarouselTex || this.brtRearAdTex) {
+        if (this.lastBrtCarouselMs === 0) {
+          this.lastBrtCarouselMs = nowAdMs;
+        } else if (nowAdMs - this.lastBrtCarouselMs >= 4500) {
+          this.lastBrtCarouselMs = nowAdMs;
+          const slides = getBrtBillboards();
+          if (slides.length > 1) {
+            this.brtCarouselSlideIdx = (this.brtCarouselSlideIdx + 1) % slides.length;
+            this.refreshBrtAdCarousel(false);
+          }
         }
       }
-    }
 
-    // Cycle Bus Stop Shelter Mupi Ads across dedicated Bus Stop slot ads every 5.0s
-    if (this.busStopAdTex) {
-      if (this.lastBusStopAdMs === 0) {
-        this.lastBusStopAdMs = nowAdMs;
-      } else if (nowAdMs - this.lastBusStopAdMs >= 5000) {
-        this.lastBusStopAdMs = nowAdMs;
-        const slides = getBusStopBillboards();
-        if (slides.length > 1) {
-          this.busStopAdSlideIdx = (this.busStopAdSlideIdx + 1) % slides.length;
-          this.refreshBusStopAdDisplay(false);
+      // Cycle Bus Stop Shelter Mupi Ads across dedicated Bus Stop slot ads every 5.0s
+      if (this.busStopAdTex) {
+        if (this.lastBusStopAdMs === 0) {
+          this.lastBusStopAdMs = nowAdMs;
+        } else if (nowAdMs - this.lastBusStopAdMs >= 5000) {
+          this.lastBusStopAdMs = nowAdMs;
+          const slides = getBusStopBillboards();
+          if (slides.length > 1) {
+            this.busStopAdSlideIdx = (this.busStopAdSlideIdx + 1) % slides.length;
+            this.refreshBusStopAdDisplay(false);
+          }
         }
       }
-    }
 
-    // Cycle Roadside Boards & Airport Digital Skyboard every 5.0s
-    if (this.roadsideAdTex) {
-      if (this.lastRoadsideAdMs === 0) {
-        this.lastRoadsideAdMs = nowAdMs;
-      } else if (nowAdMs - this.lastRoadsideAdMs >= 5000) {
-        this.lastRoadsideAdMs = nowAdMs;
-        const slides = getAllAdCarouselSlides();
-        if (slides.length > 1) {
-          this.roadsideAdSlideIdx = (this.roadsideAdSlideIdx + 1) % slides.length;
-          this.refreshRoadsideAdDisplay(false);
+      // Cycle Roadside Boards & Airport Digital Skyboard every 5.0s
+      if (this.roadsideAdTex) {
+        if (this.lastRoadsideAdMs === 0) {
+          this.lastRoadsideAdMs = nowAdMs;
+        } else if (nowAdMs - this.lastRoadsideAdMs >= 5000) {
+          this.lastRoadsideAdMs = nowAdMs;
+          const slides = getAllAdCarouselSlides();
+          if (slides.length > 1) {
+            this.roadsideAdSlideIdx = (this.roadsideAdSlideIdx + 1) % slides.length;
+            this.refreshRoadsideAdDisplay(false);
+          }
         }
       }
-    }
 
-    // Cycle Shared Mall Mega LED Network (Purple Maryland Mall + 8 Lagos Malls) every 6.0s
-    if (this.mallNetworkTex) {
-      if (this.lastMallNetworkMs === 0) {
-        this.lastMallNetworkMs = nowAdMs;
-      } else if (nowAdMs - this.lastMallNetworkMs >= 6000) {
-        this.lastMallNetworkMs = nowAdMs;
-        const slides = getMallNetworkBillboards();
-        if (slides.length > 1) {
-          this.mallNetworkSlideIdx = (this.mallNetworkSlideIdx + 1) % slides.length;
-          this.refreshMallNetworkDisplay(false);
+      // Cycle Shared Mall Mega LED Network (Purple Maryland Mall + 8 Lagos Malls) every 6.0s
+      if (this.mallNetworkTex) {
+        if (this.lastMallNetworkMs === 0) {
+          this.lastMallNetworkMs = nowAdMs;
+        } else if (nowAdMs - this.lastMallNetworkMs >= 6000) {
+          this.lastMallNetworkMs = nowAdMs;
+          const slides = getMallNetworkBillboards();
+          if (slides.length > 1) {
+            this.mallNetworkSlideIdx = (this.mallNetworkSlideIdx + 1) % slides.length;
+            this.refreshMallNetworkDisplay(false);
+          }
         }
       }
+      this.updateMarylandDigitalClock(params.worldMinutes, params.dayNumber);
     }
-    this.updateMarylandDigitalClock(params.worldMinutes, params.dayNumber);
 
     // ========================================================
     // 15. SOLID 6-LANE BIDIRECTIONAL TRAFFIC AI, THIRD MAINLAND BRIDGE TRAFFIC & RUSH HOUR FLOW
-    if (this.thirdMainlandWaterTex) {
+    if (this.thirdMainlandWaterTex && streamZ >= 1750 && streamZ <= 9750) {
       this.thirdMainlandWaterTex.offset.y = (this.thirdMainlandWaterTex.offset.y + dt * 0.035) % 1;
       this.thirdMainlandWaterTex.offset.x = Math.sin(Date.now() * 0.0005) * 0.02;
     }
-    this.cmsTerminalHub?.update(performance.now() * 0.001, this.isNightMode);
-    this.ikoyiLinkBridge?.update(performance.now() * 0.001, params.worldMinutes);
+    if (this.cmsTerminalHub && streamZ >= 5200 && streamZ <= 6400) {
+      this.cmsTerminalHub.update(performance.now() * 0.001, this.isNightMode);
+    }
+    if (this.ikoyiLinkBridge && streamZ >= 5800 && streamZ <= 7850) {
+      this.ikoyiLinkBridge.update(performance.now() * 0.001, params.worldMinutes);
+    }
 
     // 🚆 Animate Ambient 3D Lagos Blue Line Trains along the elevated viaduct
+    const trainCorridorActive = streamZ <= 5750 || Boolean(this.blueTrainRideState?.active);
     for (let ti = 0; ti < this.blueLineAmbientTrains.length; ti++) {
       const tr = this.blueLineAmbientTrains[ti];
+      if (!trainCorridorActive) {
+        tr.group.visible = false;
+        continue;
+      }
       tr.z += tr.dir * tr.speed * dt;
       if (tr.dir > 0 && tr.z > 5430) tr.z = -80;
       if (tr.dir < 0 && tr.z < -80) tr.z = 5430;
+      const nearTrain = Math.abs(tr.z - streamZ) <= 460 || Boolean(this.blueTrainRideState?.active);
+      tr.group.visible = nearTrain;
+      if (!nearTrain) continue;
       const lat = tr.dir > 0 ? -2.65 : 2.65;
       const tx = getBlueTrainTrackX(tr.z) + lat;
       const aheadX = getBlueTrainTrackX(tr.z + tr.dir * 8) + lat;
@@ -30774,6 +30931,16 @@ export class ThreeDrivingEngine {
       'SUPERCAR',
     ]);
 
+    const trafficCullDist = Math.min(
+      360,
+      Math.max(130, (GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210) + 15)
+    );
+    const inMainlandTrafficZone = streamZ <= 5650;
+    const inBridgeTrafficZone = streamZ >= 1750 && streamZ <= 5850;
+    const inMarinaTrafficZone = streamZ >= 5300 && streamZ <= 6700;
+    const inIslandTrafficZone = streamZ >= 5450;
+    const inIkoyiLinkTrafficZone = streamZ >= 5550 && streamZ <= 7850;
+
     for (let i = 0; i < this.trafficMeshes.length; i++) {
       const t = this.trafficMeshes[i];
       const u = t.userData;
@@ -30787,14 +30954,43 @@ export class ThreeDrivingEngine {
         : u.isPoliceTraffic
         ? this.isNightMode && this.nightPoliceActive
         : !this.isNightMode || Boolean(u.nightActive);
-      t.visible = showVehicle;
-      if (!showVehicle) continue;
+      if (!showVehicle) {
+        t.visible = false;
+        continue;
+      }
 
       const dir: 1 | -1 = u.dir === -1 ? -1 : 1;
       const isBridgeVeh = Boolean(u.isBridgeTraffic);
       const isIslandVeh = Boolean(u.isIslandTraffic);
       const isMarinaVeh = Boolean(u.isMarinaTraffic);
       const isIkoyiLinkVeh = Boolean(u.isIkoyiLinkTraffic);
+
+      if (isIkoyiLinkVeh) {
+        if (!inIkoyiLinkTrafficZone || Math.abs(t.position.z - streamZ) > trafficCullDist + 140) {
+          t.visible = false;
+          continue;
+        }
+      } else if (isBridgeVeh) {
+        if (!inBridgeTrafficZone) {
+          t.visible = false;
+          continue;
+        }
+      } else if (isMarinaVeh) {
+        if (!inMarinaTrafficZone) {
+          t.visible = false;
+          continue;
+        }
+      } else if (isIslandVeh) {
+        if (!inIslandTrafficZone) {
+          t.visible = false;
+          continue;
+        }
+      } else if (!inMainlandTrafficZone && !u.oworoRampRoute) {
+        t.visible = false;
+        continue;
+      }
+
+      t.visible = true;
       const lanes = isBridgeVeh
         ? (dir === 1 ? bridgeSouthLanes : bridgeNorthLanes)
         : isMarinaVeh
@@ -30804,14 +31000,7 @@ export class ThreeDrivingEngine {
         : (dir === 1 ? outboundLanes : oncomingLanes);
       const relToStreamFwd = playerFwdZ * (t.position.z - streamZ);
 
-      const trafficCullDist = Math.min(
-        360,
-        Math.max(130, (GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210) + 15)
-      );
       if (
-        !isBridgeVeh &&
-        !isIslandVeh &&
-        !isMarinaVeh &&
         !isIkoyiLinkVeh &&
         !u.streetRoute &&
         !u.oworoRampRoute &&
@@ -30820,7 +31009,30 @@ export class ThreeDrivingEngine {
         Math.abs(t.position.z - streamZ) > trafficCullDist
       ) {
         t.visible = false;
-        if (relToStreamFwd < -185 || relToStreamFwd > 440 || t.position.z < 40 || t.position.z > 5355) {
+        if (isBridgeVeh) {
+          if (
+            this.busRoot.position.x > 40 &&
+            streamZ >= 2100 &&
+            streamZ <= 5580 &&
+            (relToStreamFwd < -185 || relToStreamFwd > 520 || t.position.z > 5480 || t.position.z < 2170)
+          ) {
+            recycleTrafficAhead(t, u, lanes, i, 2185, 5465, 6.5);
+          }
+        } else if (isMarinaVeh) {
+          if (streamZ >= 5400 && streamZ <= 6650 && (t.position.z > 6330 || t.position.z < 5680)) {
+            recycleTrafficAhead(t, u, lanes, i, 5685, 6325, 0.03);
+          }
+        } else if (isIslandVeh) {
+          if (
+            streamZ >= 5750 &&
+            (relToStreamFwd < -185 || relToStreamFwd > 480 || t.position.z > 11585 || t.position.z < 5880)
+          ) {
+            recycleTrafficAhead(t, u, lanes, i, 5900, 11460, 0.03);
+          }
+        } else if (
+          streamZ < 5550 &&
+          (relToStreamFwd < -185 || relToStreamFwd > 440 || t.position.z < 40 || t.position.z > 5355)
+        ) {
           recycleTrafficAhead(t, u, lanes, i, 55, 5330, 0);
         }
         continue;
@@ -31952,6 +32164,9 @@ export class ThreeDrivingEngine {
       for (let i = 0; i < this.nurtwEnforcers.length; i++) {
         const e = this.nurtwEnforcers[i];
         const isChasing = i === chasingIdx;
+        const nearEnforcer = isChasing || Math.abs(e.baseZ - busPosZ) <= 320;
+        e.group.visible = nearEnforcer;
+        if (!nearEnforcer) continue;
         const targetX = isChasing ? Math.min(-4.0, busPosX + (busPosX < 0 ? -1.85 : 1.85)) : e.baseX;
         const targetZ = isChasing ? busPosZ + 0.45 : e.baseZ;
         const dx = targetX - e.group.position.x;
@@ -32134,6 +32349,7 @@ export class ThreeDrivingEngine {
     if (
       canRenderMirrorWebGL &&
       !this.isOverlayPaused &&
+      !this.isSoftwareGl &&
       !this.rearMirrorQualityDisabled &&
       !this.rearMirrorReadbackDisabled &&
       this.rearMirrorCanvas &&
@@ -32241,16 +32457,24 @@ export class ThreeDrivingEngine {
           this.renderer.setRenderTarget(prevTarget);
           this.renderer.setViewport(0, 0, fullW, fullH);
           const readElapsed = performance.now() - tReadStart;
-          if (readElapsed > 26 && this.rearMirrorSlowStrikeCount < 5) {
+          if (readElapsed > 24) {
             this.rearMirrorSlowStrikeCount++;
-          } else if (readElapsed <= 20 && this.rearMirrorSlowStrikeCount > 0) {
+            if (this.rearMirrorSlowStrikeCount >= 6) {
+              this.rearMirrorReadbackDisabled = true;
+              try {
+                this.rearMirrorTarget?.dispose();
+              } catch {}
+              this.rearMirrorTarget = null;
+              this.rearMirrorPixelBuf = null;
+            }
+          } else if (readElapsed <= 18 && this.rearMirrorSlowStrikeCount > 0) {
             this.rearMirrorSlowStrikeCount--;
           }
         } catch {
           this.busBody.visible = prevBusVisible;
           this.renderer.toneMapping = prevToneMapping;
           this.rearMirrorSlowStrikeCount++;
-          if (this.rearMirrorSlowStrikeCount >= 12) {
+          if (this.rearMirrorSlowStrikeCount >= 6) {
             this.rearMirrorReadbackDisabled = true;
             try {
               this.rearMirrorTarget?.dispose();
@@ -34768,7 +34992,7 @@ export class ThreeDrivingEngine {
     miniBeacon.layers.set(1);
     group.add(miniBeacon);
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, shopZ - 160, shopZ + 160);
 
     this.boutiqueZone = {
       id: 'boutique-eko-drip',
@@ -35009,7 +35233,7 @@ export class ThreeDrivingEngine {
     miniBeacon.layers.set(1);
     group.add(miniBeacon);
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, loungeZ - 160, loungeZ + 160);
 
     this.loungeZones = [
       {
@@ -35201,7 +35425,7 @@ export class ThreeDrivingEngine {
     miniBeacon.layers.set(1);
     group.add(miniBeacon);
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, clubZ - 160, clubZ + 160);
 
     this.loungeZones.push({
       id: MUILOX_CLUB_LOCATION.id,
@@ -35307,7 +35531,7 @@ export class ThreeDrivingEngine {
       miniDot.layers.set(1);
       g.add(miniDot);
 
-      this.scene.add(g);
+      this.addStaticSceneObject(g, wc.distanceMarkerMeters - 140, wc.distanceMarkerMeters + 140);
 
       this.mobileToiletZones.push({
         id: wc.id,
@@ -35953,7 +36177,7 @@ export class ThreeDrivingEngine {
     miniPad.layers.set(1);
     group.add(miniPad);
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, az - 160, az + 160);
 
     this.housingAgencyZone = {
       id: HOUSING_AGENCY_LOCATION.id,
@@ -36098,7 +36322,7 @@ export class ThreeDrivingEngine {
     miniPad.layers.set(1);
     group.add(miniPad);
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, cz - 160, cz + 160);
 
     this.civilRegistryZone = {
       id: CIVIL_REGISTRY_LOCATION.id,
@@ -36347,7 +36571,7 @@ export class ThreeDrivingEngine {
     miniPad.layers.set(1);
     group.add(miniPad);
 
-    this.scene.add(group);
+    this.addStaticSceneObject(group, portZ - 260, portZ + 260);
     this.apapaPortZone = {
       id: APAPA_PORT_TERMINAL.id,
       name: APAPA_PORT_TERMINAL.name,
@@ -36460,7 +36684,7 @@ export class ThreeDrivingEngine {
       miniPad.layers.set(1);
       group.add(miniPad);
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, hotel.z - 160, hotel.z + 160);
 
       const apronCenterX = isIsland ? hotel.x - 10.8 : hotel.x + 20.8;
       const apronHalfW = isIsland ? 6.2 : 12.2;
@@ -36796,7 +37020,7 @@ export class ThreeDrivingEngine {
       miniPad.layers.set(1);
       group.add(miniPad);
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, baseZ - 150, baseZ + 150);
 
       const minBoxX = isIsland ? 109.5 : isLeft ? 13.5 : -53.2;
       const maxBoxX = isIsland ? 138.2 : isLeft ? 53.2 : -13.5;
@@ -36923,7 +37147,7 @@ export class ThreeDrivingEngine {
       miniPad.layers.set(1);
       group.add(miniPad);
 
-      this.scene.add(group);
+      this.addStaticSceneObject(group, z - 150, z + 150);
       const reachX = x + roadFaceSign * (isIslandDealer ? 18.5 : 30.5);
       this.dealershipShowroomZones.push({
         id: dealer.id,
@@ -37043,7 +37267,7 @@ export class ThreeDrivingEngine {
       sprite.scale.set(3.2, 0.78, 1);
       npcGroup.add(sprite);
 
-      this.scene.add(npcGroup);
+      this.addStaticSceneObject(npcGroup, npc.z - 140, npc.z + 140);
       this.namedNpcEntries.push({ npc, group: npcGroup });
     });
   }
@@ -38164,6 +38388,7 @@ export class ThreeDrivingEngine {
     this.lufasoMonkeys = [];
     this.beachHorses = [];
     this.mountedBeachHorse = null;
+    this.zBandCullables = [];
     try {
       this.roadsideAdTex?.dispose();
       this.roadsideAdMat?.dispose();

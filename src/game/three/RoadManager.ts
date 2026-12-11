@@ -750,7 +750,7 @@ export class RoadManager {
     }
     const safeDt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0.016;
     // 0. Update 3D Traffic Light system & retrieve light telemetry ahead of player (scoped by corridor X)
-    this.trafficLights.update(safeDt);
+    this.trafficLights.update(safeDt, playerZ, Math.max(260, this.frontSpawnDist + 90));
     const trafficLightAhead = this.trafficLights.getPlayerTelemetry(playerZ, playerHeadingFwd, playerX);
 
     const currentGridZ = Math.round(playerZ / RoadManager.TILE_SIZE);
