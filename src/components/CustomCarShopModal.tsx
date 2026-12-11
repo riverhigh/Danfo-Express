@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
-import { X, Check, Paintbrush, Volume2, Lock } from 'lucide-react';
+import { X, Check, Paintbrush, Volume2, Lock, ShieldCheck } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import {
+  VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA,
+  VEHICLE_STORAGE_MAX_ITEMS,
+} from '../game/storageSystem';
 
 interface CustomCarShopModalProps {
   isOpen: boolean;
@@ -10,6 +14,10 @@ interface CustomCarShopModalProps {
   walletNaira: number;
   onDeductCash?: (amount: number) => void;
   addFeedMessage?: (msg: string) => void;
+  busName?: string;
+  hasHiddenStorageInstalled?: boolean;
+  vehicleStorageUsed?: number;
+  onInstallHiddenStorage?: () => { ok: boolean; msg: string };
 }
 
 const BODY_THEMES = [
@@ -33,6 +41,10 @@ export const CustomCarShopModal: React.FC<CustomCarShopModalProps> = ({
   walletNaira,
   onDeductCash,
   addFeedMessage,
+  busName = 'Vehicle',
+  hasHiddenStorageInstalled = false,
+  vehicleStorageUsed = 0,
+  onInstallHiddenStorage,
 }) => {
   const [selectedTheme, setSelectedTheme] = useState<string>(currentColorHex);
   const [selectedHorn, setSelectedHorn] = useState<string>('STANDARD');
@@ -183,6 +195,48 @@ export const CustomCarShopModal: React.FC<CustomCarShopModalProps> = ({
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        {/* Hidden Vehicle Storage Upgrade */}
+        <div className="mt-4 space-y-2">
+          <div className="text-[10px] font-mono text-stone-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Secret Vehicle Compartment</span>
+          </div>
+          <div className="p-3 rounded-xl border border-emerald-500/40 bg-stone-900/90 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="font-bold text-xs text-white flex items-center gap-1.5 flex-wrap">
+                <span>🕶️ Install Hidden Storage ({VEHICLE_STORAGE_MAX_ITEMS} Items Max)</span>
+                {hasHiddenStorageInstalled && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono">
+                    {vehicleStorageUsed}/{VEHICLE_STORAGE_MAX_ITEMS}
+                  </span>
+                )}
+              </div>
+              <div className="text-[10px] text-stone-400 mt-0.5">
+                Custom false panel inside {busName} — store up to {VEHICLE_STORAGE_MAX_ITEMS} items &amp; hide contraband from road searches.
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={
+                hasHiddenStorageInstalled ||
+                walletNaira < VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA ||
+                !onInstallHiddenStorage
+              }
+              onClick={() => {
+                if (!onInstallHiddenStorage || hasHiddenStorageInstalled) return;
+                const res = onInstallHiddenStorage();
+                if (res.ok) soundEngine.playUpgradeChime();
+                setStatusFeedback(res.msg);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:opacity-35 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] shrink-0 cursor-pointer tabular-nums"
+            >
+              {hasHiddenStorageInstalled
+                ? 'INSTALLED ✓'
+                : `₦${VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA.toLocaleString()}`}
+            </button>
           </div>
         </div>
 

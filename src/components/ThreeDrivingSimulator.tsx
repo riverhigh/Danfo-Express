@@ -49,7 +49,18 @@ import {
   OshodiCourierRunState,
   RamazonBuyerHubId,
   RamazonItemId,
+  HomeStorageBox,
+  StoredItemRecord,
 } from '../types/game';
+import {
+  BAG_MAX_ITEMS,
+  VEHICLE_STORAGE_MAX_ITEMS,
+  StorageLocationTarget,
+  depositIntoHomeBoxes,
+  getBagTotalItems,
+  getTotalHomeStorageFree,
+  getVehicleStorageUsed,
+} from '../game/storageSystem';
 import {
   checkNdleaCorridorZone,
   WIRE_NPC_INFO,
@@ -518,6 +529,16 @@ interface ThreeDrivingSimulatorProps {
     qty: number,
     targetAccount: 'BANK' | 'WALLET'
   ) => { ok: boolean; earnedNaira: number; traceCooled: number; msg: string };
+  installedHiddenStorageVehicles?: Record<string, boolean>;
+  vehicleStorageItems?: Record<string, StoredItemRecord[]>;
+  homeStorageBoxes?: HomeStorageBox[];
+  onInstallVehicleHiddenStorage?: (targetBusId?: string) => { ok: boolean; msg: string };
+  onTransferStorageItem?: (
+    from: StorageLocationTarget,
+    to: StorageLocationTarget,
+    itemId: string,
+    qty: number
+  ) => { ok: boolean; msg: string };
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -676,6 +697,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   ramazonCargoInventory = {},
   ramazonMonthlySales = {},
   onSellRamazonCargo,
+  installedHiddenStorageVehicles = {},
+  vehicleStorageItems = {},
+  homeStorageBoxes = [],
+  onInstallVehicleHiddenStorage,
+  onTransferStorageItem: _onTransferStorageItem,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -1195,6 +1221,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const acLiveHealthRef = useRef<Record<string, number>>({});
 
   const vehicleHiddenStorageRef = useRef(vehicleHiddenStorage);
+  const installedHiddenStorageVehiclesRef = useRef(installedHiddenStorageVehicles);
+  const vehicleStorageItemsRef = useRef(vehicleStorageItems);
+  const homeStorageBoxesRef = useRef(homeStorageBoxes);
   const onPickupSupplierErrandOshodiRef = useRef(onPickupSupplierErrandOshodi);
   const onCompleteSupplierErrandRef = useRef(onCompleteSupplierErrand);
   const onRetrieveSupplierDropRef = useRef(onRetrieveSupplierDrop);
@@ -1334,6 +1363,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     onDegradeEngineHealthRef.current = onDegradeEngineHealth;
     onUpdateAcCompressorHealthRef.current = onUpdateAcCompressorHealth;
     vehicleHiddenStorageRef.current = vehicleHiddenStorage;
+    installedHiddenStorageVehiclesRef.current = installedHiddenStorageVehicles;
+    vehicleStorageItemsRef.current = vehicleStorageItems;
+    homeStorageBoxesRef.current = homeStorageBoxes;
     onPickupSupplierErrandOshodiRef.current = onPickupSupplierErrandOshodi;
     onCompleteSupplierErrandRef.current = onCompleteSupplierErrand;
     onRetrieveSupplierDropRef.current = onRetrieveSupplierDrop;
@@ -1377,6 +1409,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     onCompleteOutDriveJob,
     onDegradeEngineHealth,
     vehicleHiddenStorage,
+    installedHiddenStorageVehicles,
+    vehicleStorageItems,
+    homeStorageBoxes,
     onPickupSupplierErrandOshodi,
     onCompleteSupplierErrand,
     onRetrieveSupplierDrop,
@@ -3106,7 +3141,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         .map((i) => (i.id === itemId ? { ...i, quantity: Math.max(0, i.quantity - pieces) } : i))
         .filter((i) => i.quantity > 0);
       gameStateRef.current = { ...snap, inventory: updatedInv, needs: nextNeeds };
-      onUpdateSave?.({ needs: nextNeeds });
+      onUpdateSave?.({ needs: nextNeeds, bagInventory: updatedInv });
       setGameState((prev) => {
         const prevUpdatedInv = prev.inventory
           .map((i) => (i.id === itemId ? { ...i, quantity: Math.max(0, i.quantity - pieces) } : i))
@@ -3218,6 +3253,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         addFeedMessage(`⚠️ Need ₦${costNaira.toLocaleString()} cash to buy a Repair Kit!`);
         return;
       }
+      const curBagUsed = getBagTotalItems(
+        snap.inventory,
+        drugInventoryRef.current || {},
+        kushGramsRef.current ?? 0
+      );
+      if (curBagUsed + quantity > BAG_MAX_ITEMS) {
+        addFeedMessage(
+          `🎒 BAG FULL (${curBagUsed}/${BAG_MAX_ITEMS}): Stash items in Vehicle (${VEHICLE_STORAGE_MAX_ITEMS} max) or Home 3D Boxes before buying ${quantity} Repair Kit!`
+        );
+        triggerCashToast(0, `Bag full (${curBagUsed}/${BAG_MAX_ITEMS})`);
+        return;
+      }
       const nextWallet = Math.max(0, snap.walletNaira - costNaira);
       const existing = snap.inventory.find((i) => i.id === REPAIR_KIT_ITEM_ID);
       const nextQty = (existing?.quantity ?? 0) + quantity;
@@ -3235,6 +3282,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       onUpdateSave?.({
         walletNaira: nextWallet,
         repairKits: nextQty,
+        bagInventory: nextInventory,
       });
       setGameState((prev) => {
         const prevExisting = prev.inventory.find((i) => i.id === REPAIR_KIT_ITEM_ID);
@@ -3287,6 +3335,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     onUpdateSave?.({
       busDurability: nextHealth,
       repairKits: nextKitQty,
+      bagInventory: nextInventory,
     });
     setGameState((prev) => ({
       ...prev,
@@ -5026,11 +5075,45 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       ? '+35 Hunger (Eat or Store)'
       : 'Vehicle part';
 
+    const curBagUsed = getBagTotalItems(
+      snap.inventory,
+      drugInventoryRef.current || {},
+      kushGramsRef.current ?? 0
+    );
+    const bagFree = Math.max(0, BAG_MAX_ITEMS - curBagUsed);
+    const putInBagQty = Math.min(bagQtyToAdd, bagFree);
+    const overflowToHomeQty = Math.max(0, bagQtyToAdd - putInBagQty);
+    let updatedHomeBoxes = homeStorageBoxesRef.current || [];
+    if (overflowToHomeQty > 0) {
+      const homeFree = getTotalHomeStorageFree(updatedHomeBoxes);
+      if (homeFree < overflowToHomeQty) {
+        addFeedMessage(
+          `🎒 BAG FULL (${curBagUsed}/${BAG_MAX_ITEMS}): Need ${bagQtyToAdd} slots for ${item.name}. Buy a ₦20k Home 3D Storage Box (50 cap) or clear Bag items!`
+        );
+        triggerCashToast(0, `Bag full (${curBagUsed}/${BAG_MAX_ITEMS})`);
+        return;
+      }
+      updatedHomeBoxes = depositIntoHomeBoxes(
+        updatedHomeBoxes,
+        {
+          id: targetInvId,
+          name: invItemName,
+          icon: invItemIcon,
+          category: item.category,
+          quantity: overflowToHomeQty,
+          description: invItemDesc,
+          effect: invItemEffect,
+        },
+        overflowToHomeQty
+      ).updatedBoxes;
+      homeStorageBoxesRef.current = updatedHomeBoxes;
+    }
+
     const applyInventoryAdd = (inv: typeof snap.inventory) => {
-      if (bagQtyToAdd <= 0) return inv;
+      if (putInBagQty <= 0) return inv;
       const existing = inv.find((i) => i.id === targetInvId);
       if (existing) {
-        return inv.map((i) => (i.id === targetInvId ? { ...i, quantity: i.quantity + bagQtyToAdd } : i));
+        return inv.map((i) => (i.id === targetInvId ? { ...i, quantity: i.quantity + putInBagQty } : i));
       }
       return [
         ...inv,
@@ -5038,7 +5121,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           id: targetInvId,
           name: invItemName,
           category: item.category,
-          quantity: bagQtyToAdd,
+          quantity: putInBagQty,
           icon: invItemIcon,
           description: invItemDesc,
           effect: invItemEffect,
@@ -5061,6 +5144,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       walletNaira: nextWallet,
       bankBalanceNaira: nextBank,
       boostCanisters: nextBoosts,
+      bagInventory: nextInv,
+      ...(overflowToHomeQty > 0 ? { homeStorageBoxes: updatedHomeBoxes } : {}),
       ...(shouldEatNow ? { needs: nextNeeds } : {}),
     });
     if (targetInvId === 'item-boost-canister') {
@@ -5089,7 +5174,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     addFeedMessage(
       shouldEatNow
         ? `🍞 BOUGHT & ATE ${item.name} (-₦${item.price.toLocaleString()}${fromBank > 0 ? ' via POS/Bank' : ''})! Hunger & Energy boosted!`
-        : `🛍️ BOUGHT ${item.name} (+${bagQtyToAdd} pcs ${invItemName} in Bag): ₦${item.price.toLocaleString()} paid${fromBank > 0 ? ' (Cash + Bank POS)' : ''}!`
+        : overflowToHomeQty > 0
+        ? `🛍️ BOUGHT ${item.name}: +${putInBagQty} in Bag & +${overflowToHomeQty} sent to Home 3D Storage Box (-₦${item.price.toLocaleString()})!`
+        : `🛍️ BOUGHT ${item.name} (+${putInBagQty} pcs ${invItemName} in Bag): ₦${item.price.toLocaleString()} paid${fromBank > 0 ? ' (Cash + Bank POS)' : ''}!`
     );
   };
 
@@ -8134,13 +8221,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           } else {
             const activeBusStash = vehicleHiddenStorageRef.current?.[currentGameState.bus.id] || {};
-            const carriedDrugCount =
-              Object.values(drugInventoryRef.current || {}).reduce((s, n) => s + (n || 0), 0) +
-              Object.values(activeBusStash).reduce((s, n) => s + (n || 0), 0);
+            const hasHiddenCompartment = Boolean(
+              installedHiddenStorageVehiclesRef.current?.[currentGameState.bus.id]
+            );
+            const bagDrugCount = Object.values(drugInventoryRef.current || {}).reduce((s, n) => s + (n || 0), 0);
+            const vehDrugCount = Object.values(activeBusStash).reduce((s, n) => s + (n || 0), 0);
+            const exposedDrugCount = bagDrugCount + (hasHiddenCompartment ? 0 : vehDrugCount);
+            const carriedDrugCount = bagDrugCount + vehDrugCount;
             const curHeat = streetHeatRef.current || 0;
             const patrolStopChance =
-              carriedDrugCount > 0 || curHeat > 0
-                ? Math.min(0.95, 0.5 + curHeat / 120 + carriedDrugCount * 0.04)
+              exposedDrugCount > 0 || curHeat > 0
+                ? Math.min(0.95, 0.5 + curHeat / 120 + exposedDrugCount * 0.04)
+                : hasHiddenCompartment && carriedDrugCount > 0
+                ? 0.25
                 : 0.5;
             const demandsBribe = Math.random() < patrolStopChance;
             if (!demandsBribe) {
@@ -8376,21 +8469,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         sim.speed > 5
       ) {
         const activeBusStash = vehicleHiddenStorageRef.current?.[currentGameState.bus.id] || {};
+        const hasHiddenCompartment = Boolean(
+          installedHiddenStorageVehiclesRef.current?.[currentGameState.bus.id]
+        );
         const isCourierDeliverActive = Boolean(
           oshodiCourierRunRef.current?.active && oshodiCourierRunRef.current?.phase === 'DELIVER'
         );
-        const carriedContrabandCount =
+        const bagContrabandCount =
           Object.values(drugInventoryRef.current || {}).reduce((s, n) => s + (n || 0), 0) +
-          Object.values(activeBusStash).reduce((s, n) => s + (n || 0), 0) +
-          (kushGramsRef.current || 0) +
-          (isCourierDeliverActive ? 25 : 0);
+          (kushGramsRef.current || 0);
+        const vehContrabandCount = Object.values(activeBusStash).reduce((s, n) => s + (n || 0), 0);
+        const carriedContrabandCount =
+          bagContrabandCount + vehContrabandCount + (isCourierDeliverActive ? 25 : 0);
         if (carriedContrabandCount > 0) {
           const corridorHit = checkNdleaCorridorZone(sim.laneOffset, sim.distanceTraveled);
           if (corridorHit) {
             ndleaCooldownUntilRef.current = Date.now() + (isCourierDeliverActive ? 50000 : 75000);
             const curHeat = streetHeatRef.current || 0;
+            const allSafelyConcealedInVehicle =
+              hasHiddenCompartment && bagContrabandCount === 0 && !isCourierDeliverActive;
             const stopRollChance = isCourierDeliverActive
               ? Math.min(0.92, 0.75 + curHeat / 250)
+              : allSafelyConcealedInVehicle
+              ? Math.min(0.38, 0.18 + curHeat / 450)
               : Math.min(0.9, 0.55 + curHeat / 200);
             if (Math.random() < stopRollChance) {
               const bribeQuote = Math.max(
@@ -12654,6 +12755,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onRepairAC={onRepairAC}
           onMonthlyService={onMonthlyEngineService}
           onReplaceEngine={onReplaceEngineLocal}
+          hasHiddenStorageInstalled={Boolean(
+            installedHiddenStorageVehicles[gameState.bus?.id || 'KEKE_NAPEP']
+          )}
+          vehicleStorageUsed={getVehicleStorageUsed(
+            gameState.bus?.id || 'KEKE_NAPEP',
+            vehicleHiddenStorage,
+            vehicleStorageItems
+          )}
+          onInstallHiddenStorage={() =>
+            onInstallVehicleHiddenStorage
+              ? onInstallVehicleHiddenStorage(gameState.bus?.id || 'KEKE_NAPEP')
+              : { ok: false, msg: 'Unavailable' }
+          }
           onServiceApplied={({
             newHeat,
             newComfort,

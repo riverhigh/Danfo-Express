@@ -19,6 +19,10 @@ import {
   getAcCompressorReplacementPrice,
 } from '../game/dealershipData';
 import { REPAIR_PART_MAP } from '../game/economyData';
+import {
+  VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA,
+  VEHICLE_STORAGE_MAX_ITEMS,
+} from '../game/storageSystem';
 import { BusUpgrades, VehicleMaintenanceState } from '../types/game';
 
 interface MechanicServiceModalProps {
@@ -47,6 +51,9 @@ interface MechanicServiceModalProps {
   onRepairAC?: (costNaira: number, mode?: 'RECHARGE' | 'REPLACE_COMPRESSOR') => void;
   onMonthlyService?: (costNaira: number) => void;
   onReplaceEngine?: (costNaira: number) => void;
+  hasHiddenStorageInstalled?: boolean;
+  vehicleStorageUsed?: number;
+  onInstallHiddenStorage?: () => { ok: boolean; msg: string };
   onServiceApplied: (params: {
     newHeat?: number;
     newComfort?: number;
@@ -103,6 +110,9 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   onRepairAC,
   onMonthlyService,
   onReplaceEngine,
+  hasHiddenStorageInstalled = false,
+  vehicleStorageUsed = 0,
+  onInstallHiddenStorage,
   onServiceApplied,
 }) => {
   const [activeTab, setActiveTab] = useState<'REPAIRS' | 'BODYWORK'>('REPAIRS');
@@ -1089,6 +1099,50 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 className="py-1.5 px-3 bg-emerald-400 hover:bg-emerald-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer"
               >
                 {safeUpgrades.musicalHorn ? 'INSTALLED' : '₦1,200 • FIT'}
+              </button>
+            </div>
+
+            {/* Hidden Storage Compartment (Max 10 items) */}
+            <div className="p-3 bg-stone-900/90 border border-emerald-500/40 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 flex items-center justify-center text-lg shrink-0">
+                  🕶️
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
+                    <span>Hidden Storage Compartment (Max {VEHICLE_STORAGE_MAX_ITEMS} Items)</span>
+                    {hasHiddenStorageInstalled && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono">
+                        {vehicleStorageUsed}/{VEHICLE_STORAGE_MAX_ITEMS} USED
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-stone-400">
+                    Welds a secret false-floor stash inside {busName} (10 items · shields contraband at checkpoints)
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={
+                  hasHiddenStorageInstalled ||
+                  safeWalletNaira < VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA ||
+                  isServicing ||
+                  !onInstallHiddenStorage
+                }
+                onClick={() => {
+                  if (!onInstallHiddenStorage || hasHiddenStorageInstalled || isServicing) return;
+                  const res = onInstallHiddenStorage();
+                  if (res.ok) {
+                    try { soundEngine.playUpgradeChime(); } catch {}
+                  }
+                  setActiveMessage(`“${res.msg}”`);
+                }}
+                className="py-1.5 px-3 bg-emerald-400 hover:bg-emerald-300 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer tabular-nums"
+              >
+                {hasHiddenStorageInstalled
+                  ? 'INSTALLED ✓'
+                  : `₦${VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA.toLocaleString()} • WELD`}
               </button>
             </div>
           </div>

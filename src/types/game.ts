@@ -1127,3 +1127,25 @@ export interface RamazonShipmentRecord {
   claimedQty: number;
 }
 
+export type StoredItemCategory = 'GROCERY' | 'MEAL' | 'SPARE_PART' | 'GEAR' | 'CONTRABAND';
+
+export interface StoredItemRecord {
+  id: string;
+  name: string;
+  icon: string;
+  category: StoredItemCategory;
+  quantity: number;
+  description?: string;
+  effect?: string;
+  drugId?: DrugItemId;
+  isKush?: boolean;
+}
+
+export interface HomeStorageBox {
+  id: string;
+  label: string;
+  items: StoredItemRecord[];
+  createdDay: number;
+}
+
+

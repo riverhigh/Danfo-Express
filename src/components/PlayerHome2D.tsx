@@ -6,6 +6,7 @@ import {
   Battery,
   BatteryCharging,
   Bed,
+  Box,
   Car,
   Check,
   ChevronDown,
@@ -35,13 +36,16 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  DrugItemId,
   GameState,
+  HomeStorageBox,
   PlayerOutfit,
   PowerBandId,
   HomePowerSummary,
   GraphicsQualityPreset,
   SolarBatteryChemistry,
   HomeAppliancesState,
+  StoredItemRecord,
 } from '../types/game';
 import {
   PLAYER_OUTFITS,
@@ -57,7 +61,17 @@ import {
   computeHomePowerSummary,
   getDistrictNepaBand,
 } from '../game/config';
-import { isElectricVehicleId, litersToGallons } from '../game/dealershipData';
+import { DEALERSHIP_VEHICLE_MAP, isElectricVehicleId, litersToGallons } from '../game/dealershipData';
+import {
+  getBoxUsedItems,
+  getTotalHomeStorageCapacity,
+  getTotalHomeStorageUsed,
+  HOME_BOX_MAX_ITEMS,
+  HOME_STORAGE_BOX_PRICE_NAIRA,
+  MAX_HOME_STORAGE_BOXES,
+  StorageLocationTarget,
+} from '../game/storageSystem';
+import { StorageSystemModal } from './StorageSystemModal';
 import { buildStylizedHuman, isSharedHumanResource } from '../game/three/ProceduralHuman';
 import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
@@ -143,6 +157,19 @@ interface PlayerHome2DProps {
   onStreamHexflix?: (title: HexflixTitle) => { ok: boolean; msg: string };
   onStreamYtube?: (video: YtubeVideo) => { ok: boolean; msg: string };
   onOpenBroadbandSettings?: () => void;
+  homeStorageBoxes?: HomeStorageBox[];
+  vehicleHiddenStorage?: Record<string, Partial<Record<DrugItemId, number>>>;
+  vehicleStorageItems?: Record<string, StoredItemRecord[]>;
+  installedHiddenStorageVehicles?: Record<string, boolean>;
+  drugInventory?: Partial<Record<DrugItemId, number>>;
+  kushGrams?: number;
+  onBuyHomeStorageBox?: () => { ok: boolean; msg: string };
+  onTransferStorageItem?: (
+    from: StorageLocationTarget,
+    to: StorageLocationTarget,
+    itemId: string,
+    qty: number
+  ) => { ok: boolean; msg: string };
 }
 
 type HomeInteractAction =
@@ -161,7 +188,8 @@ type HomeInteractAction =
   | 'SOUND'
   | 'PC'
   | 'LAPTOP'
-  | 'DRINK';
+  | 'DRINK'
+  | 'STORAGE';
 
 type DevicePromptKind = 'GENERATOR' | 'SOLAR' | 'FAN' | 'TV' | 'AC' | 'LIGHTS';
 
@@ -395,6 +423,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onStreamHexflix,
   onStreamYtube,
   onOpenBroadbandSettings,
+  homeStorageBoxes = [],
+  vehicleHiddenStorage = {},
+  vehicleStorageItems = {},
+  installedHiddenStorageVehicles = {},
+  drugInventory = {},
+  kushGrams = 0,
+  onBuyHomeStorageBox,
+  onTransferStorageItem,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -419,8 +455,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [showAllRoomsUnveiled, setShowAllRoomsUnveiled] = useState<boolean>(false);
   const [houseViewMode, setHouseViewMode] = useState<HouseViewMode>('NO_ROOF');
   const [activeRoom, setActiveRoom] = useState<RoomId>('bedroom_minor');
-  const [statusToast, setStatusToast] = useState<string>('Tap any 3D item (Gen, Solar, Fan, AC, TV, Light Switch) to control it');
+  const [statusToast, setStatusToast] = useState<string>('Tap any 3D item (Gen, Solar, Fan, AC, TV, Storage Box) to control it');
   const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER'>('NONE');
+  const [showStorageModal, setShowStorageModal] = useState<boolean>(false);
+  const [selectedStorageBoxIdx, setSelectedStorageBoxIdx] = useState<number>(0);
   const [showSleepPicker, setShowSleepPicker] = useState<boolean>(false);
   const [activeDevicePrompt, setActiveDevicePrompt] = useState<DevicePromptKind | null>(null);
   const [showTopStatsDropdown, setShowTopStatsDropdown] = useState<boolean>(false);
@@ -434,6 +472,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const playerGenderRef = useRef<'MALE' | 'FEMALE'>(playerGender);
   equippedOutfitIdRef.current = equippedOutfitId;
   playerGenderRef.current = playerGender;
+  const homeStorageBoxesRef = useRef<HomeStorageBox[]>(homeStorageBoxes);
+  homeStorageBoxesRef.current = homeStorageBoxes;
 
   const activePowerBand: PowerBandId = powerBand || gameState.powerBand || 'C';
   const activeSolarPkgId: string | null =
@@ -633,6 +673,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   isHomeGenRunningRef.current = hasHomeGen && homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10;
 
   const furnitureGroupsRef = useRef<Record<string, THREE.Object3D>>({});
+  const storageBoxGroupsRef = useRef<Array<{ group: THREE.Group; ledMat: THREE.MeshStandardMaterial }>>([]);
   const laptopGroupRef = useRef<THREE.Object3D | null>(null);
   const laptopOwnedRef = useRef<boolean>(laptopOwned);
   laptopOwnedRef.current = laptopOwned;
@@ -640,7 +681,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const fanRotorsRef = useRef<Array<{ obj: THREE.Object3D; axis: 'y' | 'z'; speed: number }>>([]);
   const unlockedTierRef = useRef<number>(unlockedTierIndex);
   const showAllRoomsRef = useRef<boolean>(showAllRoomsUnveiled);
-  const furnitureTapActionRef = useRef<((action: HomeInteractAction) => void) | null>(null);
+  const furnitureTapActionRef = useRef<((action: HomeInteractAction, boxIdx?: number) => void) | null>(null);
   unlockedTierRef.current = unlockedTierIndex;
   showAllRoomsRef.current = showAllRoomsUnveiled;
 
@@ -799,6 +840,30 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       laptopGroupRef.current.visible = Boolean(laptopOwned);
     }
   }, [laptopOwned]);
+
+  // Sync physical 3D Home Storage Boxes (50 items/box, up to 6 boxes in bedroom_minor)
+  useEffect(() => {
+    storageBoxGroupsRef.current.forEach((entry, idx) => {
+      const boxData = homeStorageBoxes[idx];
+      entry.group.visible = Boolean(boxData);
+      if (boxData) {
+        const used = getBoxUsedItems(boxData);
+        if (used >= HOME_BOX_MAX_ITEMS) {
+          entry.ledMat.emissive.set('#ef4444');
+          entry.ledMat.emissiveIntensity = 1.8;
+        } else if (used >= 40) {
+          entry.ledMat.emissive.set('#f59e0b');
+          entry.ledMat.emissiveIntensity = 1.6;
+        } else if (used > 0) {
+          entry.ledMat.emissive.set('#10b981');
+          entry.ledMat.emissiveIntensity = 1.5;
+        } else {
+          entry.ledMat.emissive.set('#38bdf8');
+          entry.ledMat.emissiveIntensity = 1.1;
+        }
+      }
+    });
+  }, [homeStorageBoxes]);
 
   // Apply live 3D room blackout vs grid vs solar brightness + appliance LEDs
   const applyLightingPowerState = React.useCallback(
@@ -2539,6 +2604,83 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       roomGroups.bedroom_minor.add(mwStandGroup);
       fMap.microwave_kettle = mwStandGroup;
 
+      // (U) 6 CLICKABLE 3D HOME STORAGE BOXES (50 items each, placed visibly in North-West / Center-West bedroom_minor)
+      const crateCoords: Array<[number, number, number]> = [
+        [-10.44, 0.04, 3.06],
+        [-10.44, 0.04, 3.66],
+        [-10.44, 0.49, 3.06],
+        [-10.44, 0.49, 3.66],
+        [-9.55, 0.04, 4.55],
+        [-9.55, 0.49, 4.55],
+      ];
+      storageBoxGroupsRef.current = [];
+      const initBoxes = homeStorageBoxesRef.current || [];
+      crateCoords.forEach(([bx, by, bz], idx) => {
+        const crateGroup = new THREE.Group();
+        crateGroup.position.set(bx, by, bz);
+
+        const crateBody = new THREE.Mesh(
+          new THREE.BoxGeometry(0.54, 0.39, 0.48),
+          flatMat('#92400e', 0.72, 0.12)
+        );
+        crateBody.position.y = 0.195;
+        crateBody.castShadow = true;
+        crateBody.receiveShadow = true;
+
+        const crateLid = new THREE.Mesh(
+          new THREE.BoxGeometry(0.56, 0.055, 0.50),
+          flatMat('#334155', 0.45, 0.45)
+        );
+        crateLid.position.y = 0.415;
+        crateLid.castShadow = true;
+
+        const crateLatch = new THREE.Mesh(
+          new THREE.BoxGeometry(0.11, 0.085, 0.04),
+          flatMat('#fbbf24', 0.25, 0.8)
+        );
+        crateLatch.position.set(0.0, 0.34, 0.25);
+
+        const crateSideLatch = new THREE.Mesh(
+          new THREE.BoxGeometry(0.04, 0.085, 0.11),
+          flatMat('#fbbf24', 0.25, 0.8)
+        );
+        crateSideLatch.position.set(0.28, 0.34, 0.0);
+
+        const ledMat = new THREE.MeshStandardMaterial({
+          color: '#0f172a',
+          emissive: '#38bdf8',
+          emissiveIntensity: 1.2,
+        });
+        const crateLed = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.03), ledMat);
+        crateLed.position.set(0.16, 0.35, 0.245);
+
+        const crateSideLed = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.035, 0.16), ledMat);
+        crateSideLed.position.set(0.275, 0.35, 0.14);
+
+        const crateHit = new THREE.Mesh(
+          new THREE.BoxGeometry(0.62, 0.48, 0.56),
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+        );
+        crateHit.position.y = 0.24;
+
+        crateGroup.add(crateBody, crateLid, crateLatch, crateSideLatch, crateLed, crateSideLed, crateHit);
+        const boxData = initBoxes[idx];
+        crateGroup.visible = Boolean(boxData);
+        if (boxData) {
+          const used = getBoxUsedItems(boxData);
+          if (used >= HOME_BOX_MAX_ITEMS) ledMat.emissive.set('#ef4444');
+          else if (used >= 40) ledMat.emissive.set('#f59e0b');
+          else if (used > 0) ledMat.emissive.set('#10b981');
+        }
+        tagInteractive(crateGroup, 'STORAGE');
+        crateGroup.userData.storageBoxIdx = idx;
+        crateGroup.traverse((child) => {
+          child.userData.storageBoxIdx = idx;
+        });
+        roomGroups.bedroom_minor.add(crateGroup);
+        storageBoxGroupsRef.current.push({ group: crateGroup, ledMat });
+      });
+
       furnitureGroupsRef.current = fMap;
     }
 
@@ -2688,9 +2830,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           .intersectObjects(interactiveFurniture, true)
           .filter((h) => isHierarchyVisible(h.object));
         if (furnitureHits.length > 0) {
-          const action = furnitureHits[0].object.userData?.interactAction as HomeInteractAction | undefined;
+          const hitObj = furnitureHits[0].object;
+          const action = hitObj.userData?.interactAction as HomeInteractAction | undefined;
+          const boxIdx = typeof hitObj.userData?.storageBoxIdx === 'number' ? hitObj.userData.storageBoxIdx : undefined;
           if (action && furnitureTapActionRef.current) {
-            furnitureTapActionRef.current(action);
+            furnitureTapActionRef.current(action, boxIdx);
             return;
           }
         }
@@ -3123,8 +3267,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     );
   };
 
-  furnitureTapActionRef.current = (action) => {
-    if (action === 'SLEEP') {
+  furnitureTapActionRef.current = (action, boxIdx) => {
+    if (action === 'STORAGE') {
+      soundEngine.playCoin();
+      setActiveDevicePrompt(null);
+      setDrawerTab('NONE');
+      setShowSleepPicker(false);
+      setShowTopStatsDropdown(false);
+      playerTargetRef.current = { x: -9.3, z: 3.7 };
+      setSelectedStorageBoxIdx(typeof boxIdx === 'number' ? boxIdx : 0);
+      setShowStorageModal(true);
+      setStatusToast(`📦 Opened Home 3D Storage Box #${(typeof boxIdx === 'number' ? boxIdx : 0) + 1}`);
+    } else if (action === 'SLEEP') {
       soundEngine.playCoin();
       setActiveDevicePrompt(null);
       triggerSleepAction();
@@ -3598,8 +3752,47 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
           </div>
           <p className="text-[11px] text-sky-200/75 mb-2.5">
-            Buy beds, cozy furniture, and powered home electronics — updates live in 3D &amp; affects your daily power meter.
+            Buy beds, cozy furniture, 3D storage crates, and powered electronics — updates live in 3D!
           </p>
+          {/* Buy 3D Home Storage Box card inside Furniture Shop */}
+          <div className="p-2.5 rounded-xl border bg-amber-400/10 border-amber-400/40 flex items-center justify-between gap-2 mb-2.5">
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
+                <span>📦 3D Home Storage Box ({homeStorageBoxes.length}/{MAX_HOME_STORAGE_BOXES})</span>
+                <span className="px-1.5 py-0.5 rounded bg-emerald-400/20 text-[9px] font-mono text-emerald-300">
+                  50 items/box
+                </span>
+              </div>
+              <div className="text-[11px] text-sky-200/75 leading-tight mt-0.5">
+                Physical 3D crate placed in your room ({getTotalHomeStorageUsed(homeStorageBoxes)}/{getTotalHomeStorageCapacity(homeStorageBoxes)} stored).
+              </div>
+            </div>
+            {homeStorageBoxes.length >= MAX_HOME_STORAGE_BOXES ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerTab('NONE');
+                  setSelectedStorageBoxIdx(0);
+                  setShowStorageModal(true);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-emerald-500/25 text-emerald-200 text-[11px] font-semibold shrink-0 cursor-pointer"
+              >
+                Open Boxes
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={walletNaira < HOME_STORAGE_BOX_PRICE_NAIRA || !onBuyHomeStorageBox}
+                onClick={() => {
+                  const res = onBuyHomeStorageBox?.();
+                  if (res) setStatusToast(res.msg);
+                }}
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-700 disabled:text-stone-400 text-stone-950 text-xs font-mono font-bold shrink-0 cursor-pointer tabular-nums"
+              >
+                ₦{HOME_STORAGE_BOX_PRICE_NAIRA.toLocaleString()}
+              </button>
+            )}
+          </div>
           <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
             {HOME_FURNITURE_CATALOG.map((item) => {
               const isOwned = furnitureIds.includes(item.id);
@@ -4714,6 +4907,24 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               onClick={() => {
                 setShowSleepPicker(false);
                 setShowTopStatsDropdown(false);
+                setDrawerTab('NONE');
+                setSelectedStorageBoxIdx(0);
+                setShowStorageModal(true);
+              }}
+              className="min-h-[32px] sm:min-h-[34px] px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shadow-lg whitespace-nowrap cursor-pointer transition-colors tabular-nums bg-[#1B244C]/88 hover:bg-[#243063] border-amber-400/40 text-amber-200"
+              title="Open 3D Home Storage Boxes (50 items/box)"
+            >
+              <Box className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Storage ({getTotalHomeStorageUsed(homeStorageBoxes)}/{getTotalHomeStorageCapacity(homeStorageBoxes)})
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowSleepPicker(false);
+                setShowTopStatsDropdown(false);
                 setDrawerTab((t) => (t === 'FURNITURE' ? 'NONE' : 'FURNITURE'));
               }}
               className={`min-h-[32px] sm:min-h-[34px] px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shadow-lg whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
@@ -5094,6 +5305,37 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           </button>
         </nav>
       </div>
+
+      {/* HOME 3D STORAGE BOX MANAGER MODAL */}
+      <StorageSystemModal
+        isOpen={showStorageModal}
+        onClose={() => setShowStorageModal(false)}
+        initialBoxIndex={selectedStorageBoxIdx}
+        walletNaira={walletNaira}
+        activeVehicleId={activeVehicleId || gameState.bus.id}
+        activeVehicleName={
+          DEALERSHIP_VEHICLE_MAP[activeVehicleId || gameState.bus.id]?.name || gameState.bus.name
+        }
+        hasVehicleHiddenStorage={Boolean(
+          installedHiddenStorageVehicles?.[activeVehicleId || gameState.bus.id]
+        )}
+        inventory={gameState.inventory || []}
+        drugInventory={drugInventory}
+        kushGrams={kushGrams}
+        vehicleHiddenStorage={vehicleHiddenStorage}
+        vehicleStorageItems={vehicleStorageItems}
+        homeStorageBoxes={homeStorageBoxes}
+        onBuyHomeStorageBox={() =>
+          onBuyHomeStorageBox
+            ? onBuyHomeStorageBox()
+            : { ok: false, msg: 'Storage box purchase unavailable here.' }
+        }
+        onTransferItem={(from, to, itemId, qty) =>
+          onTransferStorageItem
+            ? onTransferStorageItem(from, to, itemId, qty)
+            : { ok: false, msg: 'Storage transfer unavailable here.' }
+        }
+      />
     </div>
   );
 };

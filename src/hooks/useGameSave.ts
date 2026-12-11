@@ -38,6 +38,9 @@ import {
   WireColePayoutTicket,
   RamazonItemId,
   RamazonShipmentRecord,
+  HomeStorageBox,
+  InventoryItem,
+  StoredItemRecord,
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 import { createDefaultMarketPrices, createDefaultNaijaVestPortfolio } from '../game/naijaVestAndUnderground';
@@ -216,6 +219,10 @@ export interface SaveData {
   directPhoneChats?: DirectPhoneChatMessage[];
   hasCowryCard?: boolean;
   cowryCardBalanceNaira?: number;
+  bagInventory?: InventoryItem[];
+  installedHiddenStorageVehicles?: Record<string, boolean>;
+  vehicleStorageItems?: Record<string, StoredItemRecord[]>;
+  homeStorageBoxes?: HomeStorageBox[];
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -459,6 +466,9 @@ export const DEFAULT_SAVE: SaveData = {
   directPhoneChats: [],
   hasCowryCard: false,
   cowryCardBalanceNaira: 0,
+  installedHiddenStorageVehicles: {},
+  vehicleStorageItems: {},
+  homeStorageBoxes: [],
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -862,6 +872,22 @@ function normalizeSave(raw: any): SaveData {
       parsed.vehicleHiddenStorage && typeof parsed.vehicleHiddenStorage === 'object'
         ? parsed.vehicleHiddenStorage
         : {},
+    installedHiddenStorageVehicles:
+      parsed.installedHiddenStorageVehicles && typeof parsed.installedHiddenStorageVehicles === 'object'
+        ? parsed.installedHiddenStorageVehicles
+        : {},
+    vehicleStorageItems:
+      parsed.vehicleStorageItems && typeof parsed.vehicleStorageItems === 'object'
+        ? parsed.vehicleStorageItems
+        : {},
+    homeStorageBoxes: Array.isArray(parsed.homeStorageBoxes)
+      ? parsed.homeStorageBoxes
+          .filter((b: any) => b && typeof b.id === 'string' && Array.isArray(b.items))
+          .slice(0, 12)
+      : [],
+    bagInventory: Array.isArray(parsed.bagInventory)
+      ? parsed.bagInventory.filter((i: any) => i && typeof i.id === 'string' && typeof i.quantity === 'number')
+      : undefined,
     darkwebUnlocked: Boolean(parsed.darkwebUnlocked),
     darkwebDownloaded: Boolean(parsed.darkwebDownloaded),
     darkwebDeliveriesCompleted:

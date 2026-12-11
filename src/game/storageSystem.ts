@@ -1,0 +1,435 @@
+import {
+  DrugItemId,
+  HomeStorageBox,
+  InventoryItem,
+  StoredItemCategory,
+  StoredItemRecord,
+} from '../types/game';
+import { REPAIR_KIT_ITEM_ID } from './config';
+import { DRUG_MAP } from './economyData';
+
+export const BAG_MAX_ITEMS = 30;
+export const VEHICLE_STORAGE_MAX_ITEMS = 10;
+export const HOME_BOX_MAX_ITEMS = 50;
+export const MAX_HOME_STORAGE_BOXES = 6;
+export const HOME_STORAGE_BOX_PRICE_NAIRA = 20_000;
+export const VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA = 35_000;
+
+export const KUSH_STORAGE_ITEM_ID = 'kush-grams';
+export const DRUG_STORAGE_PREFIX = 'drug:';
+
+export function makeDrugStorageId(drugId: DrugItemId): string {
+  return `${DRUG_STORAGE_PREFIX}${drugId}`;
+}
+
+export function buildDrugStoredItem(drugId: DrugItemId, quantity: number): StoredItemRecord {
+  const spec = DRUG_MAP[drugId];
+  return {
+    id: makeDrugStorageId(drugId),
+    name: spec?.streetAlias || spec?.name || drugId,
+    icon: spec?.icon || '📦',
+    category: 'CONTRABAND',
+    quantity,
+    description: spec ? `${spec.name} · High-risk contraband` : 'Contraband package',
+    effect: spec ? `Sell ~₦${spec.sellPriceNaira.toLocaleString()}/unit` : undefined,
+    drugId,
+  };
+}
+
+export function buildKushStoredItem(grams: number): StoredItemRecord {
+  return {
+    id: KUSH_STORAGE_ITEM_ID,
+    name: 'Bulk Kush (g)',
+    icon: '🌿',
+    category: 'CONTRABAND',
+    quantity: grams,
+    description: 'Flip on quiet side-street corners for ₦1,200–₦2,000/g.',
+    effect: '1 unit = 1g Kush',
+    isKush: true,
+  };
+}
+
+export function inventoryItemToStored(item: InventoryItem): StoredItemRecord {
+  return {
+    id: item.id,
+    name: item.name,
+    icon: item.icon,
+    category: item.category,
+    quantity: Math.max(0, Math.round(item.quantity)),
+    description: item.description,
+    effect: item.effect,
+  };
+}
+
+export function getBagItemList(
+  inventory: InventoryItem[] = [],
+  drugInventory: Partial<Record<DrugItemId, number>> = {},
+  kushGrams = 0
+): StoredItemRecord[] {
+  const out: StoredItemRecord[] = [];
+  for (const item of inventory) {
+    if (item && item.quantity > 0) {
+      out.push(inventoryItemToStored(item));
+    }
+  }
+  for (const [rawId, rawQty] of Object.entries(drugInventory || {})) {
+    const qty = Math.max(0, Math.round(Number(rawQty) || 0));
+    if (qty > 0) {
+      out.push(buildDrugStoredItem(rawId as DrugItemId, qty));
+    }
+  }
+  const cleanKush = Math.max(0, Math.round(kushGrams || 0));
+  if (cleanKush > 0) {
+    out.push(buildKushStoredItem(cleanKush));
+  }
+  return out;
+}
+
+export function getBagTotalItems(
+  inventory: InventoryItem[] = [],
+  drugInventory: Partial<Record<DrugItemId, number>> = {},
+  kushGrams = 0
+): number {
+  const invCount = (inventory || []).reduce((s, i) => s + Math.max(0, Math.round(i?.quantity || 0)), 0);
+  const drugCount = Object.values(drugInventory || {}).reduce<number>(
+    (s, n) => s + Math.max(0, Math.round(Number(n) || 0)),
+    0
+  );
+  const kushCount = Math.max(0, Math.round(kushGrams || 0));
+  return invCount + drugCount + kushCount;
+}
+
+export function getVehicleStorageList(
+  busId: string,
+  vehicleHiddenStorage: Record<string, Partial<Record<DrugItemId, number>>> = {},
+  vehicleStorageItems: Record<string, StoredItemRecord[]> = {}
+): StoredItemRecord[] {
+  const out: StoredItemRecord[] = [];
+  const drugs = vehicleHiddenStorage?.[busId] || {};
+  for (const [rawId, rawQty] of Object.entries(drugs)) {
+    const qty = Math.max(0, Math.round(Number(rawQty) || 0));
+    if (qty > 0) {
+      out.push(buildDrugStoredItem(rawId as DrugItemId, qty));
+    }
+  }
+  const general = vehicleStorageItems?.[busId] || [];
+  for (const entry of general) {
+    if (entry && entry.quantity > 0) {
+      out.push({ ...entry });
+    }
+  }
+  return out;
+}
+
+export function getVehicleStorageUsed(
+  busId: string,
+  vehicleHiddenStorage: Record<string, Partial<Record<DrugItemId, number>>> = {},
+  vehicleStorageItems: Record<string, StoredItemRecord[]> = {}
+): number {
+  const drugs = vehicleHiddenStorage?.[busId] || {};
+  const drugCount = Object.values(drugs).reduce<number>(
+    (s, n) => s + Math.max(0, Math.round(Number(n) || 0)),
+    0
+  );
+  const generalCount = (vehicleStorageItems?.[busId] || []).reduce(
+    (s, item) => s + Math.max(0, Math.round(item?.quantity || 0)),
+    0
+  );
+  return drugCount + generalCount;
+}
+
+export function getVehicleStorageFree(
+  busId: string,
+  vehicleHiddenStorage: Record<string, Partial<Record<DrugItemId, number>>> = {},
+  vehicleStorageItems: Record<string, StoredItemRecord[]> = {}
+): number {
+  return Math.max(0, VEHICLE_STORAGE_MAX_ITEMS - getVehicleStorageUsed(busId, vehicleHiddenStorage, vehicleStorageItems));
+}
+
+export function getBoxUsedItems(box: HomeStorageBox): number {
+  return (box?.items || []).reduce((s, item) => s + Math.max(0, Math.round(item?.quantity || 0)), 0);
+}
+
+export function getTotalHomeStorageUsed(boxes: HomeStorageBox[] = []): number {
+  return (boxes || []).reduce((s, box) => s + getBoxUsedItems(box), 0);
+}
+
+export function getTotalHomeStorageCapacity(boxes: HomeStorageBox[] = []): number {
+  return (boxes || []).length * HOME_BOX_MAX_ITEMS;
+}
+
+export function getTotalHomeStorageFree(boxes: HomeStorageBox[] = []): number {
+  return Math.max(0, getTotalHomeStorageCapacity(boxes) - getTotalHomeStorageUsed(boxes));
+}
+
+export function addStoredItemToList(
+  list: StoredItemRecord[],
+  item: StoredItemRecord,
+  qty: number
+): StoredItemRecord[] {
+  const addQty = Math.max(0, Math.round(qty));
+  if (addQty <= 0) return list;
+  const idx = list.findIndex((x) => x.id === item.id);
+  if (idx >= 0) {
+    return list.map((x, i) => (i === idx ? { ...x, quantity: x.quantity + addQty } : x));
+  }
+  return [...list, { ...item, quantity: addQty }];
+}
+
+export function removeStoredItemFromList(
+  list: StoredItemRecord[],
+  itemId: string,
+  qty: number
+): { next: StoredItemRecord[]; removed: StoredItemRecord | null; takenQty: number } {
+  const target = list.find((x) => x.id === itemId);
+  if (!target || target.quantity <= 0) {
+    return { next: list, removed: null, takenQty: 0 };
+  }
+  const takenQty = Math.min(target.quantity, Math.max(1, Math.round(qty)));
+  const remaining = target.quantity - takenQty;
+  const next =
+    remaining > 0
+      ? list.map((x) => (x.id === itemId ? { ...x, quantity: remaining } : x))
+      : list.filter((x) => x.id !== itemId);
+  return { next, removed: { ...target, quantity: takenQty }, takenQty };
+}
+
+export function depositIntoHomeBoxes(
+  boxes: HomeStorageBox[],
+  item: StoredItemRecord,
+  requestedQty: number
+): { updatedBoxes: HomeStorageBox[]; depositedQty: number } {
+  let left = Math.max(0, Math.round(requestedQty));
+  if (left <= 0 || boxes.length === 0) {
+    return { updatedBoxes: boxes, depositedQty: 0 };
+  }
+  const updatedBoxes = boxes.map((box) => {
+    if (left <= 0) return box;
+    const free = Math.max(0, HOME_BOX_MAX_ITEMS - getBoxUsedItems(box));
+    if (free <= 0) return box;
+    const put = Math.min(left, free);
+    left -= put;
+    return {
+      ...box,
+      items: addStoredItemToList(box.items || [], item, put),
+    };
+  });
+  return { updatedBoxes, depositedQty: Math.max(0, Math.round(requestedQty)) - left };
+}
+
+export type StorageLocationTarget =
+  | { kind: 'BAG' }
+  | { kind: 'VEHICLE'; busId: string }
+  | { kind: 'HOME_BOX'; boxId: string };
+
+export interface StorageTransferState {
+  inventory: InventoryItem[];
+  drugInventory: Partial<Record<DrugItemId, number>>;
+  kushGrams: number;
+  vehicleHiddenStorage: Record<string, Partial<Record<DrugItemId, number>>>;
+  vehicleStorageItems: Record<string, StoredItemRecord[]>;
+  homeStorageBoxes: HomeStorageBox[];
+  installedHiddenStorageVehicles: Record<string, boolean>;
+}
+
+export interface StorageTransferResult {
+  ok: boolean;
+  movedQty: number;
+  msg: string;
+  nextState: StorageTransferState;
+  repairKitsCount: number;
+}
+
+export function executeStorageTransfer(
+  state: StorageTransferState,
+  from: StorageLocationTarget,
+  to: StorageLocationTarget,
+  itemId: string,
+  requestedQty: number
+): StorageTransferResult {
+  const cleanReq = Math.max(1, Math.round(requestedQty));
+  const fail = (msg: string): StorageTransferResult => ({
+    ok: false,
+    movedQty: 0,
+    msg,
+    nextState: state,
+    repairKitsCount:
+      state.inventory.find((i) => i.id === REPAIR_KIT_ITEM_ID)?.quantity ?? 0,
+  });
+
+  if (
+    from.kind === to.kind &&
+    (from.kind === 'BAG' ||
+      (from.kind === 'VEHICLE' && to.kind === 'VEHICLE' && from.busId === to.busId) ||
+      (from.kind === 'HOME_BOX' && to.kind === 'HOME_BOX' && from.boxId === to.boxId))
+  ) {
+    return fail('Source and destination are the same.');
+  }
+
+  // 1. Check destination capacity & permissions
+  let destFree = 0;
+  if (to.kind === 'BAG') {
+    const used = getBagTotalItems(state.inventory, state.drugInventory, state.kushGrams);
+    destFree = Math.max(0, BAG_MAX_ITEMS - used);
+    if (destFree <= 0) {
+      return fail(`Driver Bag is full (${used}/${BAG_MAX_ITEMS} items)!`);
+    }
+  } else if (to.kind === 'VEHICLE') {
+    if (!state.installedHiddenStorageVehicles?.[to.busId]) {
+      return fail('Hidden Storage not installed on this vehicle! Visit a Mechanic or Custom Shop first.');
+    }
+    destFree = getVehicleStorageFree(to.busId, state.vehicleHiddenStorage, state.vehicleStorageItems);
+    if (destFree <= 0) {
+      return fail(`Vehicle storage is full (${VEHICLE_STORAGE_MAX_ITEMS}/${VEHICLE_STORAGE_MAX_ITEMS} items)!`);
+    }
+  } else if (to.kind === 'HOME_BOX') {
+    const targetBox = state.homeStorageBoxes.find((b) => b.id === to.boxId);
+    if (!targetBox) return fail('Selected 3D Home Storage Box not found.');
+    const boxUsed = getBoxUsedItems(targetBox);
+    destFree = Math.max(0, HOME_BOX_MAX_ITEMS - boxUsed);
+    if (destFree <= 0) {
+      return fail(`${targetBox.label} is full (${boxUsed}/${HOME_BOX_MAX_ITEMS} items)!`);
+    }
+  }
+
+  // 2. Find and remove from source
+  let nextInventory = [...state.inventory];
+  let nextDrugs = { ...state.drugInventory };
+  let nextKush = Math.max(0, Math.round(state.kushGrams || 0));
+  let nextVehicleHidden = { ...state.vehicleHiddenStorage };
+  let nextVehicleItems = { ...state.vehicleStorageItems };
+  let nextBoxes = state.homeStorageBoxes.map((b) => ({ ...b, items: [...(b.items || [])] }));
+
+  let movedItem: StoredItemRecord | null = null;
+
+  if (from.kind === 'BAG') {
+    if (itemId === KUSH_STORAGE_ITEM_ID) {
+      if (nextKush <= 0) return fail('No Kush in Bag.');
+      const take = Math.min(nextKush, cleanReq, destFree);
+      nextKush -= take;
+      movedItem = buildKushStoredItem(take);
+    } else if (itemId.startsWith(DRUG_STORAGE_PREFIX)) {
+      const drugId = itemId.slice(DRUG_STORAGE_PREFIX.length) as DrugItemId;
+      const held = Math.max(0, Math.round(nextDrugs[drugId] || 0));
+      if (held <= 0) return fail('Item not found in Bag.');
+      const take = Math.min(held, cleanReq, destFree);
+      const rem = held - take;
+      if (rem <= 0) delete nextDrugs[drugId];
+      else nextDrugs[drugId] = rem;
+      movedItem = buildDrugStoredItem(drugId, take);
+    } else {
+      const bagEntry = nextInventory.find((i) => i.id === itemId);
+      if (!bagEntry || bagEntry.quantity <= 0) return fail('Item not found in Bag.');
+      const take = Math.min(bagEntry.quantity, cleanReq, destFree);
+      const rem = bagEntry.quantity - take;
+      nextInventory =
+        rem > 0
+          ? nextInventory.map((i) => (i.id === itemId ? { ...i, quantity: rem } : i))
+          : nextInventory.filter((i) => i.id !== itemId);
+      movedItem = inventoryItemToStored({ ...bagEntry, quantity: take });
+    }
+  } else if (from.kind === 'VEHICLE') {
+    if (itemId.startsWith(DRUG_STORAGE_PREFIX)) {
+      const drugId = itemId.slice(DRUG_STORAGE_PREFIX.length) as DrugItemId;
+      const busDrugs = { ...(nextVehicleHidden[from.busId] || {}) };
+      const held = Math.max(0, Math.round(busDrugs[drugId] || 0));
+      if (held <= 0) return fail('Item not found in Vehicle storage.');
+      const take = Math.min(held, cleanReq, destFree);
+      const rem = held - take;
+      if (rem <= 0) delete busDrugs[drugId];
+      else busDrugs[drugId] = rem;
+      nextVehicleHidden[from.busId] = busDrugs;
+      movedItem = buildDrugStoredItem(drugId, take);
+    } else {
+      const busList = nextVehicleItems[from.busId] || [];
+      const res = removeStoredItemFromList(busList, itemId, Math.min(cleanReq, destFree));
+      if (!res.removed || res.takenQty <= 0) return fail('Item not found in Vehicle storage.');
+      nextVehicleItems[from.busId] = res.next;
+      movedItem = res.removed;
+    }
+  } else if (from.kind === 'HOME_BOX') {
+    const srcIdx = nextBoxes.findIndex((b) => b.id === from.boxId);
+    if (srcIdx < 0) return fail('Source 3D Storage Box not found.');
+    const res = removeStoredItemFromList(
+      nextBoxes[srcIdx].items,
+      itemId,
+      Math.min(cleanReq, destFree)
+    );
+    if (!res.removed || res.takenQty <= 0) return fail('Item not found in box.');
+    nextBoxes[srcIdx] = { ...nextBoxes[srcIdx], items: res.next };
+    movedItem = res.removed;
+  }
+
+  if (!movedItem || movedItem.quantity <= 0) {
+    return fail('Nothing could be moved.');
+  }
+
+  const movedQty = movedItem.quantity;
+
+  // 3. Place into destination
+  if (to.kind === 'BAG') {
+    if (movedItem.isKush || movedItem.id === KUSH_STORAGE_ITEM_ID) {
+      nextKush += movedQty;
+    } else if (movedItem.drugId || movedItem.id.startsWith(DRUG_STORAGE_PREFIX)) {
+      const drugId = (movedItem.drugId || movedItem.id.slice(DRUG_STORAGE_PREFIX.length)) as DrugItemId;
+      nextDrugs[drugId] = (nextDrugs[drugId] || 0) + movedQty;
+    } else {
+      const existing = nextInventory.find((i) => i.id === movedItem!.id);
+      const validCat: InventoryItem['category'] =
+        movedItem.category === 'MEAL' ||
+        movedItem.category === 'GROCERY' ||
+        movedItem.category === 'SPARE_PART' ||
+        movedItem.category === 'GEAR'
+          ? movedItem.category
+          : 'GROCERY';
+      if (existing) {
+        nextInventory = nextInventory.map((i) =>
+          i.id === movedItem!.id ? { ...i, quantity: i.quantity + movedQty } : i
+        );
+      } else {
+        nextInventory.push({
+          id: movedItem.id,
+          name: movedItem.name,
+          category: validCat,
+          quantity: movedQty,
+          icon: movedItem.icon,
+          description: movedItem.description || 'Stored gear',
+          effect: movedItem.effect,
+        });
+      }
+    }
+  } else if (to.kind === 'VEHICLE') {
+    if (movedItem.drugId || movedItem.id.startsWith(DRUG_STORAGE_PREFIX)) {
+      const drugId = (movedItem.drugId || movedItem.id.slice(DRUG_STORAGE_PREFIX.length)) as DrugItemId;
+      const busDrugs = { ...(nextVehicleHidden[to.busId] || {}) };
+      busDrugs[drugId] = (busDrugs[drugId] || 0) + movedQty;
+      nextVehicleHidden[to.busId] = busDrugs;
+    } else {
+      const busList = nextVehicleItems[to.busId] || [];
+      nextVehicleItems[to.busId] = addStoredItemToList(busList, movedItem, movedQty);
+    }
+  } else if (to.kind === 'HOME_BOX') {
+    nextBoxes = nextBoxes.map((b) =>
+      b.id === to.boxId ? { ...b, items: addStoredItemToList(b.items, movedItem!, movedQty) } : b
+    );
+  }
+
+  const repairKitsCount =
+    nextInventory.find((i) => i.id === REPAIR_KIT_ITEM_ID)?.quantity ?? 0;
+
+  return {
+    ok: true,
+    movedQty,
+    msg: `Moved ${movedQty}× ${movedItem.name}.`,
+    nextState: {
+      inventory: nextInventory,
+      drugInventory: nextDrugs,
+      kushGrams: nextKush,
+      vehicleHiddenStorage: nextVehicleHidden,
+      vehicleStorageItems: nextVehicleItems,
+      homeStorageBoxes: nextBoxes,
+      installedHiddenStorageVehicles: state.installedHiddenStorageVehicles,
+    },
+    repairKitsCount,
+  };
+}

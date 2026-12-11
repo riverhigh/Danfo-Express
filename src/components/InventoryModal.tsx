@@ -1,12 +1,29 @@
 import React from 'react';
-import { DrugItemId, GameState, InventoryItem } from '../types/game';
+import {
+  DrugItemId,
+  GameState,
+  HomeStorageBox,
+  InventoryItem,
+  StoredItemRecord,
+} from '../types/game';
 import { SaveData } from '../hooks/useGameSave';
 import { REPAIR_KIT_ITEM_ID, REPAIR_KIT_REPAIR_PERCENT } from '../game/config';
 import { DRUG_MAP } from '../game/economyData';
 import { DEALERSHIP_VEHICLE_MAP, getVehicleTankCapacityLiters, litersToGallons } from '../game/dealershipData';
+import {
+  BAG_MAX_ITEMS,
+  getBagTotalItems,
+  getTotalHomeStorageCapacity,
+  getTotalHomeStorageUsed,
+  getVehicleStorageList,
+  getVehicleStorageUsed,
+  MAX_HOME_STORAGE_BOXES,
+  StorageLocationTarget,
+  VEHICLE_STORAGE_MAX_ITEMS,
+} from '../game/storageSystem';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
-import { X, Package } from 'lucide-react';
+import { Box, Lock, Package, ShieldCheck, X } from 'lucide-react';
 
 interface InventoryModalProps {
   isOpen: boolean;
@@ -18,6 +35,18 @@ interface InventoryModalProps {
   onPourJerrycan?: (jerrycanId: string) => boolean;
   onInstallAcCompressor?: () => boolean;
   hiddenStorage?: Partial<Record<DrugItemId, number>>;
+  hasVehicleHiddenStorage?: boolean;
+  vehicleHiddenStorage?: Record<string, Partial<Record<DrugItemId, number>>>;
+  vehicleStorageItems?: Record<string, StoredItemRecord[]>;
+  homeStorageBoxes?: HomeStorageBox[];
+  drugInventory?: Partial<Record<DrugItemId, number>>;
+  kushGrams?: number;
+  onTransferStorageItem?: (
+    from: StorageLocationTarget,
+    to: StorageLocationTarget,
+    itemId: string,
+    qty: number
+  ) => { ok: boolean; msg: string };
 }
 
 export const InventoryModal: React.FC<InventoryModalProps> = ({
@@ -30,11 +59,36 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   onPourJerrycan,
   onInstallAcCompressor,
   hiddenStorage = {},
+  hasVehicleHiddenStorage = false,
+  vehicleHiddenStorage = {},
+  vehicleStorageItems = {},
+  homeStorageBoxes = [],
+  drugInventory = {},
+  kushGrams = 0,
+  onTransferStorageItem,
 }) => {
   const [selectedPieces, setSelectedPieces] = React.useState<Record<string, number>>({});
   const isPlayerOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
 
   if (!isOpen) return null;
+
+  const bagUsed = getBagTotalItems(gameState.inventory, drugInventory, kushGrams);
+  const vehList = getVehicleStorageList(
+    gameState.bus.id,
+    Object.keys(vehicleHiddenStorage).length > 0
+      ? vehicleHiddenStorage
+      : { [gameState.bus.id]: hiddenStorage },
+    vehicleStorageItems
+  );
+  const vehUsed = getVehicleStorageUsed(
+    gameState.bus.id,
+    Object.keys(vehicleHiddenStorage).length > 0
+      ? vehicleHiddenStorage
+      : { [gameState.bus.id]: hiddenStorage },
+    vehicleStorageItems
+  );
+  const homeUsed = getTotalHomeStorageUsed(homeStorageBoxes);
+  const homeCap = getTotalHomeStorageCapacity(homeStorageBoxes);
 
   const getEatCount = (item: InventoryItem): number => {
     const raw = selectedPieces[item.id] ?? 1;
@@ -62,6 +116,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         fun: Math.min(100, (gameState.needs?.fun ?? 50) + funGain),
       };
       const remaining = Math.max(0, item.quantity - pieces);
+      const nextInventory = gameState.inventory
+        .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - pieces } : i))
+        .filter((i) => i.quantity > 0);
       setGameState((prev) => ({
         ...prev,
         inventory: prev.inventory
@@ -74,7 +131,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         ...prev,
         [item.id]: Math.max(1, Math.min(remaining || 1, prev[item.id] ?? 1)),
       }));
-      onUpdateSave?.({ needs: nextNeeds });
+      onUpdateSave?.({ needs: nextNeeds, bagInventory: nextInventory });
       addFeedMessage(
         isIndomie
           ? `🍜 ATE ${pieces} PC${pieces > 1 ? 'S' : ''} INDOMIE NOODLES: +${energyGain} Energy · +${hungerGain} Hunger · +${funGain} Fun (${remaining} pcs left)`
@@ -88,6 +145,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
       }
       const nextHealth = Math.min(100, currentHealth + REPAIR_KIT_REPAIR_PERCENT);
       const nextKitCount = Math.max(0, item.quantity - 1);
+      const nextInventory = gameState.inventory
+        .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - 1 } : i))
+        .filter((i) => i.quantity > 0);
       soundEngine.playUpgradeChime();
       setGameState((prev) => {
         const pHealth = Math.round(prev.bus.durability ?? 100);
@@ -106,12 +166,16 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
       onUpdateSave?.({
         busDurability: nextHealth,
         repairKits: nextKitCount,
+        bagInventory: nextInventory,
       });
       addFeedMessage(
         `🧰 REPAIR KIT USED (+${REPAIR_KIT_REPAIR_PERCENT}%): ${gameState.bus.name} health restored from ${currentHealth}% to ${nextHealth}%!`
       );
     } else if (item.id.includes('coolant')) {
       soundEngine.playSplash();
+      const nextInventory = gameState.inventory
+        .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - 1 } : i))
+        .filter((i) => i.quantity > 0);
       setGameState((prev) => ({
         ...prev,
         inventory: prev.inventory
@@ -122,6 +186,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
           heat: Math.max(10, prev.bus.heat - 40),
         },
       }));
+      onUpdateSave?.({ bagInventory: nextInventory });
       addFeedMessage('❄️ RADIATOR COOLANT POURED: Engine temperature dropped by 40°C!');
     } else if (item.id === 'item-ac-compressor' || item.id.includes('ac-compressor')) {
       const busSpec = DEALERSHIP_VEHICLE_MAP[gameState.bus.id];
@@ -132,12 +197,16 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
       const ok = onInstallAcCompressor ? onInstallAcCompressor() : true;
       if (!ok) return;
       soundEngine.playUpgradeChime();
+      const nextInventory = gameState.inventory
+        .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - 1 } : i))
+        .filter((i) => i.quantity > 0);
       setGameState((prev) => ({
         ...prev,
         inventory: prev.inventory
           .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - 1 } : i))
           .filter((i) => i.quantity > 0),
       }));
+      onUpdateSave?.({ bagInventory: nextInventory });
       addFeedMessage(`❄️ NEW AC COMPRESSOR INSTALLED: ${gameState.bus.name} AC restored to 100%!`);
     } else {
       soundEngine.playUpgradeChime();
@@ -151,16 +220,67 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         <div className="flex items-center justify-between border-b border-stone-800 pb-3">
           <div className="flex items-center gap-2">
             <Package className="w-5 h-5 text-amber-400" />
-            <h3 className="font-black text-lg text-white font-['Bungee']">
-              DRIVER INVENTORY
-            </h3>
+            <div>
+              <h3 className="font-black text-lg text-white font-['Bungee'] leading-tight">
+                DRIVER BAG &amp; STORAGE
+              </h3>
+              <div className="text-[10px] font-mono text-stone-400">
+                Bag {bagUsed}/{BAG_MAX_ITEMS} · Vehicle {hasVehicleHiddenStorage ? `${vehUsed}/${VEHICLE_STORAGE_MAX_ITEMS}` : 'Locked'} · Home {homeUsed}/{homeCap}
+              </div>
+            </div>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg text-stone-400 hover:text-white">
+          <button onClick={onClose} className="p-1 rounded-lg text-stone-400 hover:text-white cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="max-h-[60vh] overflow-y-auto space-y-2.5">
+        {/* Capacity Summary Bars */}
+        <div className="grid grid-cols-3 gap-2 text-[10px] font-mono">
+          <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
+            <div className="flex items-center justify-between text-sky-300 font-bold mb-1">
+              <span>🎒 BAG</span>
+              <span className="tabular-nums">{bagUsed}/{BAG_MAX_ITEMS}</span>
+            </div>
+            <div className="h-1.5 rounded-full bg-stone-800 overflow-hidden">
+              <div
+                className={`h-full ${bagUsed >= BAG_MAX_ITEMS ? 'bg-rose-500' : 'bg-sky-400'}`}
+                style={{ width: `${Math.min(100, (bagUsed / BAG_MAX_ITEMS) * 100)}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
+            <div className="flex items-center justify-between text-emerald-300 font-bold mb-1">
+              <span>🕶️ VEH</span>
+              <span className="tabular-nums">
+                {hasVehicleHiddenStorage ? `${vehUsed}/${VEHICLE_STORAGE_MAX_ITEMS}` : '0/10'}
+              </span>
+            </div>
+            <div className="h-1.5 rounded-full bg-stone-800 overflow-hidden">
+              <div
+                className="h-full bg-emerald-400"
+                style={{
+                  width: `${hasVehicleHiddenStorage ? Math.min(100, (vehUsed / VEHICLE_STORAGE_MAX_ITEMS) * 100) : 0}%`,
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
+            <div className="flex items-center justify-between text-amber-300 font-bold mb-1">
+              <span>📦 HOME</span>
+              <span className="tabular-nums">{homeUsed}/{homeCap}</span>
+            </div>
+            <div className="h-1.5 rounded-full bg-stone-800 overflow-hidden">
+              <div
+                className="h-full bg-amber-400"
+                style={{ width: `${homeCap > 0 ? Math.min(100, (homeUsed / homeCap) * 100) : 0}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="max-h-[55vh] overflow-y-auto space-y-2.5">
           {/* Vehicle Trunk / Backseat Jerrycans */}
           {(() => {
             const tankCapL = getVehicleTankCapacityLiters(gameState.bus.id);
@@ -241,29 +361,167 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
             );
           })()}
 
-          {/* Active Vehicle Hidden Storage Compartment (if any items stored) */}
-          {Object.entries(hiddenStorage).some(([, qty]) => (qty || 0) > 0) && (
-            <div className="p-3 bg-rose-950/35 border border-rose-500/45 rounded-2xl space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-black text-rose-300">
-                <span>🕶️ {gameState.bus.name.toUpperCase()} · HIDDEN STORAGE</span>
-                <span className="text-[10px] font-mono text-rose-200">
-                  {Object.values(hiddenStorage).reduce((s, n) => s + (n || 0), 0)} units
-                </span>
+          {/* Active Vehicle Hidden Storage Compartment (Max 10 items) */}
+          <div
+            className={`p-3 rounded-2xl border space-y-2 ${
+              hasVehicleHiddenStorage
+                ? 'bg-emerald-950/25 border-emerald-500/40'
+                : 'bg-stone-950 border-stone-800'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs font-black gap-2">
+              <span className={`flex items-center gap-1.5 ${hasVehicleHiddenStorage ? 'text-emerald-300' : 'text-stone-400'}`}>
+                {hasVehicleHiddenStorage ? <ShieldCheck className="w-4 h-4 shrink-0" /> : <Lock className="w-4 h-4 shrink-0" />}
+                <span>{gameState.bus.name.toUpperCase()} · HIDDEN STORAGE</span>
+              </span>
+              <span className="text-[10px] font-mono text-stone-300 tabular-nums">
+                {hasVehicleHiddenStorage ? `${vehUsed} / ${VEHICLE_STORAGE_MAX_ITEMS} items` : 'NOT INSTALLED'}
+              </span>
+            </div>
+
+            {!hasVehicleHiddenStorage ? (
+              <div className="text-[11px] text-stone-400">
+                Install Hidden Storage (₦35,000 · max {VEHICLE_STORAGE_MAX_ITEMS} items) at any{' '}
+                <strong className="text-amber-300">Mechanic Workshop</strong> or{' '}
+                <strong className="text-amber-300">Alaba Custom Shop</strong> to carry extra gear or conceal contraband.
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {Object.entries(hiddenStorage).map(([id, qty]) => {
-                  if (!qty || qty <= 0) return null;
-                  const spec = DRUG_MAP[id as DrugItemId];
-                  return (
-                    <span
-                      key={id}
-                      className="px-2 py-1 rounded-lg bg-stone-950 border border-rose-500/30 text-[10px] font-mono text-stone-200"
+            ) : vehList.length === 0 ? (
+              <div className="text-[11px] text-stone-400">
+                Hidden compartment empty ({vehUsed}/{VEHICLE_STORAGE_MAX_ITEMS}). Move items from your Bag below to store them in your vehicle.
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {vehList.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex items-center justify-between gap-2 bg-stone-900 px-3 py-2 rounded-xl border border-stone-800 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-lg shrink-0">{entry.icon}</span>
+                      <div className="min-w-0">
+                        <div className="font-bold text-white truncate">{entry.name}</div>
+                        <div className="text-[10px] font-mono text-emerald-300">×{entry.quantity} in vehicle</div>
+                      </div>
+                    </div>
+                    {onTransferStorageItem && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = onTransferStorageItem(
+                              { kind: 'VEHICLE', busId: gameState.bus.id },
+                              { kind: 'BAG' },
+                              entry.id,
+                              1
+                            );
+                            addFeedMessage(res.msg);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/35 text-sky-200 text-[10px] font-bold cursor-pointer"
+                        >
+                          → Bag ×1
+                        </button>
+                        {entry.quantity > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = onTransferStorageItem(
+                                { kind: 'VEHICLE', busId: gameState.bus.id },
+                                { kind: 'BAG' },
+                                entry.id,
+                                entry.quantity
+                              );
+                              addFeedMessage(res.msg);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/35 text-sky-200 text-[10px] font-bold cursor-pointer"
+                          >
+                            Max
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Home 3D Storage Boxes Summary */}
+          <div className="p-3 bg-stone-950 border border-amber-400/30 rounded-2xl flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Box className="w-4 h-4 text-amber-300 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-amber-200">
+                  Home 3D Storage Boxes ({homeStorageBoxes.length}/{MAX_HOME_STORAGE_BOXES})
+                </div>
+                <div className="text-[10px] text-stone-400">
+                  {homeStorageBoxes.length === 0
+                    ? 'Buy 3D Storage Boxes inside your House (₦20k · 50 items/box).'
+                    : `${homeUsed} / ${homeCap} items stored safely at home. Click any 3D box inside your house to transfer.`}
+                </div>
+              </div>
+            </div>
+            <span className="text-xs font-mono font-black text-amber-300 shrink-0 tabular-nums">
+              {homeUsed}/{homeCap}
+            </span>
+          </div>
+
+          {/* Bag Contraband Items (Drugs & Kush) */}
+          {(kushGrams > 0 || Object.values(drugInventory).some((v) => (v || 0) > 0)) && (
+            <div className="p-3 bg-rose-950/30 border border-rose-500/40 rounded-2xl space-y-1.5">
+              <div className="text-[11px] font-black text-rose-300">⚠️ CONTRABAND IN DRIVER BAG</div>
+              {kushGrams > 0 && (
+                <div className="flex items-center justify-between gap-2 bg-stone-900 px-3 py-1.5 rounded-xl border border-stone-800 text-xs">
+                  <span className="text-stone-200 font-bold">🌿 Bulk Kush ×{kushGrams}g</span>
+                  {hasVehicleHiddenStorage && onTransferStorageItem && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = onTransferStorageItem(
+                          { kind: 'BAG' },
+                          { kind: 'VEHICLE', busId: gameState.bus.id },
+                          'kush-grams',
+                          1
+                        );
+                        addFeedMessage(res.msg);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold cursor-pointer"
                     >
+                      Hide ×1g in Vehicle
+                    </button>
+                  )}
+                </div>
+              )}
+              {Object.entries(drugInventory).map(([id, qty]) => {
+                if (!qty || qty <= 0) return null;
+                const spec = DRUG_MAP[id as DrugItemId];
+                return (
+                  <div
+                    key={id}
+                    className="flex items-center justify-between gap-2 bg-stone-900 px-3 py-1.5 rounded-xl border border-stone-800 text-xs"
+                  >
+                    <span className="text-stone-200 font-bold">
                       {spec?.icon || '📦'} {spec?.streetAlias || id} ×{qty}
                     </span>
-                  );
-                })}
-              </div>
+                    {hasVehicleHiddenStorage && onTransferStorageItem && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = onTransferStorageItem(
+                            { kind: 'BAG' },
+                            { kind: 'VEHICLE', busId: gameState.bus.id },
+                            `drug:${id}`,
+                            1
+                          );
+                          addFeedMessage(res.msg);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        Hide ×1 in Vehicle
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -303,22 +561,42 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => handleUseItem(item, eatCount)}
-                      className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl shadow shrink-0 font-mono cursor-pointer whitespace-nowrap"
-                    >
-                      {isEdible
-                        ? isIndomie
-                          ? `EAT ${eatCount} (+${eatCount * 15}⚡)`
-                          : item.quantity > 1
-                          ? `EAT ${eatCount}`
-                          : 'EAT'
-                        : item.id === REPAIR_KIT_ITEM_ID
-                        ? `USE (+${REPAIR_KIT_REPAIR_PERCENT}%)`
-                        : item.category === 'SPARE_PART'
-                        ? 'USE'
-                        : 'INSPECT'}
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {hasVehicleHiddenStorage && onTransferStorageItem && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = onTransferStorageItem(
+                              { kind: 'BAG' },
+                              { kind: 'VEHICLE', busId: gameState.bus.id },
+                              item.id,
+                              1
+                            );
+                            addFeedMessage(res.msg);
+                          }}
+                          className="px-2 py-1.5 bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/35 text-emerald-200 font-bold text-[10px] rounded-xl font-mono cursor-pointer whitespace-nowrap"
+                          title="Move 1 into Vehicle Hidden Storage"
+                        >
+                          → Veh
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleUseItem(item, eatCount)}
+                        className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl shadow shrink-0 font-mono cursor-pointer whitespace-nowrap"
+                      >
+                        {isEdible
+                          ? isIndomie
+                            ? `EAT ${eatCount} (+${eatCount * 15}⚡)`
+                            : item.quantity > 1
+                            ? `EAT ${eatCount}`
+                            : 'EAT'
+                          : item.id === REPAIR_KIT_ITEM_ID
+                          ? `USE (+${REPAIR_KIT_REPAIR_PERCENT}%)`
+                          : item.category === 'SPARE_PART'
+                          ? 'USE'
+                          : 'INSPECT'}
+                      </button>
+                    </div>
                   </div>
 
                   {isEdible && item.quantity > 1 && (

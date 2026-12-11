@@ -58,6 +58,8 @@ import {
   RamazonItemId,
   RamazonBuyerHubId,
   RamazonShipmentRecord,
+  HomeStorageBox,
+  StoredItemRecord,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -92,6 +94,21 @@ import {
   usdToBtc,
   getLiveUsdNgnRate,
 } from './game/naijaVestAndUnderground';
+import {
+  BAG_MAX_ITEMS,
+  HOME_STORAGE_BOX_PRICE_NAIRA,
+  MAX_HOME_STORAGE_BOXES,
+  VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA,
+  VEHICLE_STORAGE_MAX_ITEMS,
+  StorageLocationTarget,
+  buildDrugStoredItem,
+  buildKushStoredItem,
+  depositIntoHomeBoxes,
+  executeStorageTransfer,
+  getBagTotalItems,
+  getTotalHomeStorageFree,
+  getVehicleStorageFree,
+} from './game/storageSystem';
 import {
   BUS_PRESETS,
   TRIP_CONFIGS,
@@ -787,12 +804,13 @@ export default function App() {
           hunger: Math.min(100, (prev.needs?.hunger ?? 60) + used * 12),
           fun: Math.min(100, (prev.needs?.fun ?? 60) + used * 5),
         };
-        updateSave({ needs: nextNeeds });
+        const nextInv = prev.inventory
+          .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - used } : i))
+          .filter((i) => i.quantity > 0);
+        updateSave({ needs: nextNeeds, bagInventory: nextInv });
         return {
           ...prev,
-          inventory: prev.inventory
-            .map((i) => (i.id === item.id ? { ...i, quantity: i.quantity - used } : i))
-            .filter((i) => i.quantity > 0),
+          inventory: nextInv,
           needs: nextNeeds,
           hustleMeter: Math.min(100, prev.hustleMeter + used * 18),
         };
@@ -874,12 +892,14 @@ export default function App() {
           )?.tenure === 'OWNED'
         ),
       }),
-      inventory: [
-        ...DEFAULT_INVENTORY,
-        ...((saveData.repairKits ?? 0) > 0
-          ? [{ ...REPAIR_KIT_INVENTORY_TEMPLATE, quantity: saveData.repairKits ?? 0 }]
-          : []),
-      ],
+      inventory: Array.isArray(saveData.bagInventory)
+        ? saveData.bagInventory
+        : [
+            ...DEFAULT_INVENTORY,
+            ...((saveData.repairKits ?? 0) > 0
+              ? [{ ...REPAIR_KIT_INVENTORY_TEMPLATE, quantity: saveData.repairKits ?? 0 }]
+              : []),
+          ],
       jerrycans: saveData.jerrycans || [],
       selectedJerrycanId: null,
       tutorialSafehouse: {
@@ -1100,12 +1120,14 @@ export default function App() {
         boostCanisters: loaded.boostCanisters ?? 2,
         needs: loaded.needs || prev.needs,
         fitnessStats: loaded.fitnessStats || prev.fitnessStats || { strength: 15, stamina: 15, speed: 15 },
-        inventory: [
-          ...prev.inventory.filter((i) => i.id !== REPAIR_KIT_ITEM_ID),
-          ...((loaded.repairKits ?? 0) > 0
-            ? [{ ...REPAIR_KIT_INVENTORY_TEMPLATE, quantity: loaded.repairKits ?? 0 }]
-            : []),
-        ],
+        inventory: Array.isArray(loaded.bagInventory)
+          ? loaded.bagInventory
+          : [
+              ...DEFAULT_INVENTORY,
+              ...((loaded.repairKits ?? 0) > 0
+                ? [{ ...REPAIR_KIT_INVENTORY_TEMPLATE, quantity: loaded.repairKits ?? 0 }]
+                : []),
+            ],
         jerrycans: loaded.jerrycans || [],
         selectedJerrycanId: null,
         tutorialSafehouse: {
@@ -5968,9 +5990,35 @@ export default function App() {
         addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} pocket cash for ${drug.name}!`);
         return false;
       }
+      const curBagUsed = getBagTotalItems(
+        gameStateRef.current.inventory,
+        saveData.drugInventory || {},
+        saveData.kushGrams ?? 0
+      );
+      const bagFree = Math.max(0, BAG_MAX_ITEMS - curBagUsed);
+      const putInBag = Math.min(cleanQty, bagFree);
+      const overflowToBoxes = cleanQty - putInBag;
+      const curBoxes = saveData.homeStorageBoxes || [];
+      let nextBoxes = curBoxes;
+      if (overflowToBoxes > 0) {
+        const homeFree = getTotalHomeStorageFree(curBoxes);
+        if (homeFree < overflowToBoxes) {
+          addFeedMessage(
+            `🎒 BAG LIMIT (${curBagUsed}/${BAG_MAX_ITEMS}): Need room for ${cleanQty}x ${drug.streetAlias}. Stash items in Home 3D Boxes or Vehicle Hidden Storage first!`
+          );
+          return false;
+        }
+        nextBoxes = depositIntoHomeBoxes(
+          curBoxes,
+          buildDrugStoredItem(drugId, overflowToBoxes),
+          overflowToBoxes
+        ).updatedBoxes;
+      }
+
       const nextWallet = walletNaira - cost;
       const prevInv = saveData.drugInventory || {};
-      const nextInv = { ...prevInv, [drugId]: (prevInv[drugId] || 0) + cleanQty };
+      const nextInv =
+        putInBag > 0 ? { ...prevInv, [drugId]: (prevInv[drugId] || 0) + putInBag } : prevInv;
       const nextHeat = Math.min(100, (saveData.streetHeat ?? 0) + Math.round(drug.heatPerUnit * 0.4 * cleanQty));
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const logEntry: FinanceLogEntry = {
@@ -5986,6 +6034,7 @@ export default function App() {
       updateSave({
         walletNaira: nextWallet,
         drugInventory: nextInv,
+        ...(overflowToBoxes > 0 ? { homeStorageBoxes: nextBoxes } : {}),
         streetHeat: nextHeat,
         financeLogs: nextLogs,
       });
@@ -5994,10 +6043,14 @@ export default function App() {
         walletNaira: nextWallet,
         financeLogs: nextLogs,
       }));
-      addFeedMessage(`🕶️ STASHED ${cleanQty}x ${drug.name} · Police Heat now ${nextHeat}/100!`);
+      addFeedMessage(
+        overflowToBoxes > 0
+          ? `🕶️ STASHED ${putInBag}x in Bag & ${overflowToBoxes}x sent to Home 3D Storage Box (${drug.name}) · Police Heat ${nextHeat}/100!`
+          : `🕶️ STASHED ${cleanQty}x ${drug.name} · Police Heat now ${nextHeat}/100!`
+      );
       return true;
     },
-    [walletNaira, saveData.drugInventory, saveData.streetHeat, saveData.dayNumber, saveData.financeLogs, gameState.dayNumber, updateSave, addFeedMessage]
+    [walletNaira, saveData.drugInventory, saveData.kushGrams, saveData.homeStorageBoxes, saveData.streetHeat, saveData.dayNumber, saveData.financeLogs, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
   const handleSellDrug = useCallback(
@@ -6087,11 +6140,14 @@ export default function App() {
       const activeBusId = saveData.selectedBusId || 'KEKE_NAPEP';
       const nextVehicleStash = { ...(saveData.vehicleHiddenStorage || {}) };
       delete nextVehicleStash[activeBusId];
+      const nextVehicleItems = { ...(saveData.vehicleStorageItems || {}) };
+      delete nextVehicleItems[activeBusId];
       updateSave({
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         drugInventory: {},
         vehicleHiddenStorage: nextVehicleStash,
+        vehicleStorageItems: nextVehicleItems,
         streetHeat: 0,
         financeLogs: nextLogs,
       });
@@ -6102,9 +6158,9 @@ export default function App() {
         financeLogs: nextLogs,
       }));
       soundEngine.playBankTellerStamp();
-      addFeedMessage(`🚔 POLICE BAIL SETTLED (-₦${(fromWallet + fromBank).toLocaleString()}): Contraband & hidden vehicle stash confiscated, Heat cleared to 0.`);
+      addFeedMessage(`🚔 POLICE BAIL SETTLED (-₦${(fromWallet + fromBank).toLocaleString()}): Contraband & active vehicle storage confiscated, Heat cleared to 0.`);
     },
-    [walletNaira, bankBalanceNaira, saveData.dayNumber, saveData.financeLogs, saveData.selectedBusId, saveData.vehicleHiddenStorage, gameState.dayNumber, updateSave, addFeedMessage]
+    [walletNaira, bankBalanceNaira, saveData.dayNumber, saveData.financeLogs, saveData.selectedBusId, saveData.vehicleHiddenStorage, saveData.vehicleStorageItems, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
   const buildDarkwebOrdersBatch = useCallback((count = 3): DarkwebCustomerOrder[] => {
@@ -6434,8 +6490,33 @@ export default function App() {
         addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} pocket cash to buy ${qty}g of Kush (₦${KUSH_BULK_BUY_PRICE_NGN}/g)!`);
         return false;
       }
+      const curBagUsed = getBagTotalItems(
+        gameStateRef.current.inventory,
+        saveData.drugInventory || {},
+        saveData.kushGrams ?? 0
+      );
+      const bagFree = Math.max(0, BAG_MAX_ITEMS - curBagUsed);
+      const putInBag = Math.min(qty, bagFree);
+      const overflowToBoxes = qty - putInBag;
+      const curBoxes = saveData.homeStorageBoxes || [];
+      let nextBoxes = curBoxes;
+      if (overflowToBoxes > 0) {
+        const homeFree = getTotalHomeStorageFree(curBoxes);
+        if (homeFree < overflowToBoxes) {
+          addFeedMessage(
+            `🎒 BAG LIMIT (${curBagUsed}/${BAG_MAX_ITEMS}): Need room for ${qty}g Kush. Buy a ₦20k Home 3D Storage Box (50 cap) or clear Bag items first!`
+          );
+          return false;
+        }
+        nextBoxes = depositIntoHomeBoxes(
+          curBoxes,
+          buildKushStoredItem(overflowToBoxes),
+          overflowToBoxes
+        ).updatedBoxes;
+      }
+
       const nextWallet = walletNaira - cost;
-      const nextKush = (saveData.kushGrams ?? 0) + qty;
+      const nextKush = (saveData.kushGrams ?? 0) + putInBag;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const logEntry: FinanceLogEntry = {
         id: `fin-kushbuy-${Date.now()}`,
@@ -6450,6 +6531,7 @@ export default function App() {
       updateSave({
         walletNaira: nextWallet,
         kushGrams: nextKush,
+        ...(overflowToBoxes > 0 ? { homeStorageBoxes: nextBoxes } : {}),
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
@@ -6459,11 +6541,13 @@ export default function App() {
       }));
       soundEngine.playCoin();
       addFeedMessage(
-        `🌿 BULK KUSH BOUGHT: +${qty}g (${nextKush}g total) for ₦${cost.toLocaleString()}. Park inside any quiet Side-Street Corner (off main expressway) to flip!`
+        overflowToBoxes > 0
+          ? `🌿 BULK KUSH BOUGHT: +${putInBag}g in Bag (${nextKush}g) & +${overflowToBoxes}g stored in Home 3D Box for ₦${cost.toLocaleString()}!`
+          : `🌿 BULK KUSH BOUGHT: +${qty}g (${nextKush}g total) for ₦${cost.toLocaleString()}. Park inside any quiet Side-Street Corner (off main expressway) to flip!`
       );
       return true;
     },
-    [saveData.supplierTrust, saveData.kushGrams, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
+    [saveData.supplierTrust, saveData.kushGrams, saveData.drugInventory, saveData.homeStorageBoxes, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
   const handleWorkSideStreetCorner = useCallback(
@@ -6536,6 +6620,7 @@ export default function App() {
           bankBalanceNaira: nextBank,
           drugInventory: {},
           vehicleHiddenStorage: {},
+          vehicleStorageItems: {},
           kushGrams: 0,
           oshodiCourierRun: null,
           cornerDistrictRep: repMap,
@@ -6684,31 +6769,221 @@ export default function App() {
     (busId: BusModelId | string): boolean => {
       const drop = saveData.activeSupplierDrop;
       if (!drop || drop.retrieved) return false;
+      const dropEntries = (Object.entries(drop.items || {}) as Array<[DrugItemId, number]>).filter(
+        ([, qty]) => Boolean(qty && qty > 0)
+      );
+      const totalUnits = dropEntries.reduce((s, [, q]) => s + q, 0);
+      const hasHiddenInstalled = Boolean((saveData.installedHiddenStorageVehicles || {})[busId]);
       const allStash = { ...(saveData.vehicleHiddenStorage || {}) };
       const vStash = { ...(allStash[busId] || {}) };
-      let addedCount = 0;
-      (Object.entries(drop.items || {}) as Array<[DrugItemId, number]>).forEach(([id, qty]) => {
-        if (qty && qty > 0) {
-          vStash[id] = (vStash[id] || 0) + qty;
-          addedCount += qty;
+      const allVehItems = saveData.vehicleStorageItems || {};
+      const vehFree = hasHiddenInstalled ? getVehicleStorageFree(busId, allStash, allVehItems) : 0;
+      const curBagUsed = getBagTotalItems(
+        gameStateRef.current.inventory,
+        saveData.drugInventory || {},
+        saveData.kushGrams ?? 0
+      );
+      const bagFree = Math.max(0, BAG_MAX_ITEMS - curBagUsed);
+      const busName = BUS_PRESETS[busId as BusModelId]?.name || busId;
+
+      if (vehFree + bagFree < totalUnits) {
+        addFeedMessage(
+          !hasHiddenInstalled
+            ? `🔒 Install Hidden Storage (₦35k, 10 slots) on ${busName} at a Mechanic or free ${totalUnits} Bag slots (${curBagUsed}/${BAG_MAX_ITEMS}) to collect this drop!`
+            : `⚠️ ${busName} Hidden Storage (${VEHICLE_STORAGE_MAX_ITEMS - vehFree}/${VEHICLE_STORAGE_MAX_ITEMS}) & Bag (${curBagUsed}/${BAG_MAX_ITEMS}) can't fit ${totalUnits} units!`
+        );
+        return false;
+      }
+
+      let remVeh = vehFree;
+      let storedInVeh = 0;
+      let storedInBag = 0;
+      const nextBagDrugs = { ...(saveData.drugInventory || {}) };
+      dropEntries.forEach(([id, qty]) => {
+        const toVeh = Math.min(qty, remVeh);
+        const toBag = qty - toVeh;
+        if (toVeh > 0) {
+          vStash[id] = (vStash[id] || 0) + toVeh;
+          remVeh -= toVeh;
+          storedInVeh += toVeh;
+        }
+        if (toBag > 0) {
+          nextBagDrugs[id] = (nextBagDrugs[id] || 0) + toBag;
+          storedInBag += toBag;
         }
       });
-      allStash[busId] = vStash;
+      if (storedInVeh > 0) {
+        allStash[busId] = vStash;
+      }
       const nextHeat = Math.min(100, (saveData.streetHeat ?? 0) + 5);
       updateSave({
         activeSupplierDrop: null,
         vehicleHiddenStorage: allStash,
+        ...(storedInBag > 0 ? { drugInventory: nextBagDrugs } : {}),
         streetHeat: nextHeat,
       });
       const curGps = useDanfoStore.getState().activeGpsTarget;
       if (curGps?.id === `crime-drop-${drop.id}`) {
         useDanfoStore.getState().clearActiveGpsTarget();
       }
-      const busName = BUS_PRESETS[busId as BusModelId]?.name || busId;
-      addFeedMessage(`🕶️ STASH RETRIEVED: Hidden ${addedCount} units inside ${busName}'s secret compartment!`);
+      addFeedMessage(
+        storedInVeh > 0 && storedInBag > 0
+          ? `🕶️ STASH RETRIEVED: ${storedInVeh} locked in ${busName} Hidden Storage & ${storedInBag} placed in Bag!`
+          : storedInVeh > 0
+          ? `🕶️ STASH RETRIEVED: Hidden ${storedInVeh} units inside ${busName}'s secret compartment!`
+          : `🎒 STASH RETRIEVED: ${storedInBag} units placed in Bag (install ₦35k Vehicle Hidden Storage for NDLEA cover)!`
+      );
       return true;
     },
-    [saveData.activeSupplierDrop, saveData.vehicleHiddenStorage, saveData.streetHeat, updateSave, addFeedMessage]
+    [saveData.activeSupplierDrop, saveData.installedHiddenStorageVehicles, saveData.vehicleHiddenStorage, saveData.vehicleStorageItems, saveData.drugInventory, saveData.kushGrams, saveData.streetHeat, updateSave, addFeedMessage]
+  );
+
+  const handleBuyHomeStorageBox = useCallback((): { ok: boolean; msg: string } => {
+    const existing = saveData.homeStorageBoxes || [];
+    if (existing.length >= MAX_HOME_STORAGE_BOXES) {
+      const msg = `Home storage limit reached (${MAX_HOME_STORAGE_BOXES}/${MAX_HOME_STORAGE_BOXES} 3D boxes).`;
+      addFeedMessage(`⚠️ ${msg}`);
+      return { ok: false, msg };
+    }
+    if (walletNaira < HOME_STORAGE_BOX_PRICE_NAIRA) {
+      const msg = `Need ₦${HOME_STORAGE_BOX_PRICE_NAIRA.toLocaleString()} pocket cash to buy a 3D Home Storage Box!`;
+      addFeedMessage(`⚠️ ${msg}`);
+      return { ok: false, msg };
+    }
+    const nextWallet = walletNaira - HOME_STORAGE_BOX_PRICE_NAIRA;
+    const boxNumber = existing.length + 1;
+    const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+    const newBox: HomeStorageBox = {
+      id: `box-${Date.now()}-${boxNumber}`,
+      label: `Storage Crate #${boxNumber}`,
+      items: [],
+      createdDay: currentDay,
+    };
+    const nextBoxes = [...existing, newBox];
+    const logEntry: FinanceLogEntry = {
+      id: `fin-homebox-${Date.now()}`,
+      title: `3D Home Storage Crate #${boxNumber} (50 slots)`,
+      amount: HOME_STORAGE_BOX_PRICE_NAIRA,
+      kind: 'DEBIT',
+      category: 'SHOP',
+      time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+      dayNumber: currentDay,
+    };
+    const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+    updateSave({
+      walletNaira: nextWallet,
+      homeStorageBoxes: nextBoxes,
+      financeLogs: nextLogs,
+    });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      financeLogs: nextLogs,
+    }));
+    soundEngine.playUpgradeChime();
+    const msg = `📦 Bought ${newBox.label} (50-item capacity) placed inside your house bedroom!`;
+    addFeedMessage(msg);
+    return { ok: true, msg };
+  }, [saveData.homeStorageBoxes, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]);
+
+  const handleInstallVehicleHiddenStorage = useCallback(
+    (targetBusId?: string): { ok: boolean; msg: string } => {
+      const busId = targetBusId || activeSelectedVehicleId || 'KEKE_NAPEP';
+      const installedMap = { ...(saveData.installedHiddenStorageVehicles || {}) };
+      const busName = BUS_PRESETS[busId as BusModelId]?.name || busId;
+      if (installedMap[busId]) {
+        const msg = `${busName} already has a Hidden Storage compartment (${VEHICLE_STORAGE_MAX_ITEMS} items)!`;
+        return { ok: false, msg };
+      }
+      if (walletNaira < VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA) {
+        const msg = `Need ₦${VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA.toLocaleString()} pocket cash to weld Hidden Storage into ${busName}!`;
+        addFeedMessage(`⚠️ ${msg}`);
+        return { ok: false, msg };
+      }
+      const nextWallet = walletNaira - VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA;
+      installedMap[busId] = true;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-vehstash-${Date.now()}`,
+        title: `Vehicle Hidden Storage (${busName}, 10 slots)`,
+        amount: VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA,
+        kind: 'DEBIT',
+        category: 'VEHICLE',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        installedHiddenStorageVehicles: installedMap,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `🕶️ Hidden Storage installed in ${busName} (Max ${VEHICLE_STORAGE_MAX_ITEMS} items · concealed from casual searches)!`;
+      addFeedMessage(msg);
+      return { ok: true, msg };
+    },
+    [activeSelectedVehicleId, saveData.installedHiddenStorageVehicles, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleTransferStorageItem = useCallback(
+    (
+      from: StorageLocationTarget,
+      to: StorageLocationTarget,
+      itemId: string,
+      qty: number
+    ): { ok: boolean; msg: string } => {
+      const res = executeStorageTransfer(
+        {
+          inventory: gameStateRef.current.inventory || [],
+          drugInventory: saveData.drugInventory || {},
+          kushGrams: saveData.kushGrams ?? 0,
+          vehicleHiddenStorage: saveData.vehicleHiddenStorage || {},
+          vehicleStorageItems: saveData.vehicleStorageItems || {},
+          homeStorageBoxes: saveData.homeStorageBoxes || [],
+          installedHiddenStorageVehicles: saveData.installedHiddenStorageVehicles || {},
+        },
+        from,
+        to,
+        itemId,
+        qty
+      );
+      if (!res.ok) {
+        addFeedMessage(`⚠️ ${res.msg}`);
+        return { ok: false, msg: res.msg };
+      }
+      updateSave({
+        bagInventory: res.nextState.inventory,
+        repairKits: res.repairKitsCount,
+        drugInventory: res.nextState.drugInventory,
+        kushGrams: res.nextState.kushGrams,
+        vehicleHiddenStorage: res.nextState.vehicleHiddenStorage,
+        vehicleStorageItems: res.nextState.vehicleStorageItems,
+        homeStorageBoxes: res.nextState.homeStorageBoxes,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        inventory: res.nextState.inventory,
+      }));
+      soundEngine.playCoin();
+      addFeedMessage(`📦 ${res.msg}`);
+      return { ok: true, msg: res.msg };
+    },
+    [
+      saveData.drugInventory,
+      saveData.kushGrams,
+      saveData.vehicleHiddenStorage,
+      saveData.vehicleStorageItems,
+      saveData.homeStorageBoxes,
+      saveData.installedHiddenStorageVehicles,
+      updateSave,
+      addFeedMessage,
+    ]
   );
 
   const handleDownloadDarkweb = useCallback(() => {
@@ -7269,12 +7544,13 @@ export default function App() {
     }
     const nextHealth = Math.min(100, currentHealth + REPAIR_KIT_REPAIR_PERCENT);
     const nextKitCount = Math.max(0, kits - 1);
-    updateSave({ busDurability: nextHealth, repairKits: nextKitCount });
+    const nextInv = gameStateRef.current.inventory
+      .map((i) => (i.id === REPAIR_KIT_ITEM_ID || i.id.includes('repair-kit') ? { ...i, quantity: i.quantity - 1 } : i))
+      .filter((i) => i.quantity > 0);
+    updateSave({ busDurability: nextHealth, repairKits: nextKitCount, bagInventory: nextInv });
     setGameState((prev) => ({
       ...prev,
-      inventory: prev.inventory
-        .map((i) => (i.id === REPAIR_KIT_ITEM_ID || i.id.includes('repair-kit') ? { ...i, quantity: i.quantity - 1 } : i))
-        .filter((i) => i.quantity > 0),
+      inventory: nextInv,
       bus: { ...prev.bus, durability: nextHealth },
     }));
     soundEngine.playUpgradeChime();
@@ -8247,13 +8523,53 @@ export default function App() {
       const nextHeat = Math.min(100, (saveData.streetHeat ?? 0) + (kit.streetHeatGain || 0));
 
       let nextStash = saveData.vehicleHiddenStorage || {};
+      let nextBagDrugs = saveData.drugInventory || {};
+      let storedToVehicle = false;
+      let storedToBag = false;
       if (kit.contrabandBundle) {
         const busKey = activeSelectedVehicleId || 'KEKE_NAPEP';
+        const bundleEntries = (Object.entries(kit.contrabandBundle) as Array<[DrugItemId, number]>).filter(
+          ([, qty]) => qty > 0
+        );
+        const totalUnits = bundleEntries.reduce((s, [, q]) => s + q, 0);
+        const hasHidden = Boolean((saveData.installedHiddenStorageVehicles || {})[busKey]);
+        const vehFree = hasHidden
+          ? getVehicleStorageFree(busKey, nextStash, saveData.vehicleStorageItems || {})
+          : 0;
+        const curBagUsed = getBagTotalItems(
+          gameStateRef.current.inventory,
+          nextBagDrugs,
+          saveData.kushGrams ?? 0
+        );
+        const bagFree = Math.max(0, BAG_MAX_ITEMS - curBagUsed);
+        if (vehFree + bagFree < totalUnits) {
+          addFeedMessage(
+            `⚠️ Need ${totalUnits} free slots across Vehicle Hidden Storage (${VEHICLE_STORAGE_MAX_ITEMS} max) or Bag (${BAG_MAX_ITEMS} max) before ordering ${kit.title}!`
+          );
+          return false;
+        }
         const curBusStash = { ...(nextStash[busKey] || {}) };
-        (Object.entries(kit.contrabandBundle) as Array<[DrugItemId, number]>).forEach(([drugId, qty]) => {
-          curBusStash[drugId] = (curBusStash[drugId] || 0) + qty;
+        let remVeh = vehFree;
+        const updatedBagDrugs = { ...nextBagDrugs };
+        bundleEntries.forEach(([drugId, qty]) => {
+          const toVeh = Math.min(qty, remVeh);
+          const toBag = qty - toVeh;
+          if (toVeh > 0) {
+            curBusStash[drugId] = (curBusStash[drugId] || 0) + toVeh;
+            remVeh -= toVeh;
+            storedToVehicle = true;
+          }
+          if (toBag > 0) {
+            updatedBagDrugs[drugId] = (updatedBagDrugs[drugId] || 0) + toBag;
+            storedToBag = true;
+          }
         });
-        nextStash = { ...nextStash, [busKey]: curBusStash };
+        if (storedToVehicle) {
+          nextStash = { ...nextStash, [busKey]: curBusStash };
+        }
+        if (storedToBag) {
+          nextBagDrugs = updatedBagDrugs;
+        }
       }
 
       updateSave({
@@ -8261,7 +8577,8 @@ export default function App() {
         efccTraceMeter: nextTrace,
         dirtyFundsNaira: nextDirty,
         streetHeat: nextHeat,
-        ...(kit.contrabandBundle ? { vehicleHiddenStorage: nextStash } : {}),
+        ...(storedToVehicle ? { vehicleHiddenStorage: nextStash } : {}),
+        ...(storedToBag ? { drugInventory: nextBagDrugs } : {}),
       });
       soundEngine.playCoin();
       addFeedMessage(
@@ -8284,6 +8601,10 @@ export default function App() {
       saveData.dirtyFundsNaira,
       saveData.streetHeat,
       saveData.vehicleHiddenStorage,
+      saveData.drugInventory,
+      saveData.installedHiddenStorageVehicles,
+      saveData.vehicleStorageItems,
+      saveData.kushGrams,
       activeSelectedVehicleId,
       updateSave,
       addFeedMessage,
@@ -8944,6 +9265,7 @@ export default function App() {
       updateSave({
         drugInventory: {},
         vehicleHiddenStorage: {},
+        vehicleStorageItems: {},
         kushGrams: 0,
         oshodiCourierRun: null,
         ndleaBustsCount: (saveData.ndleaBustsCount ?? 0) + 1,
@@ -9807,6 +10129,14 @@ export default function App() {
       setPhoneInitialApp('DATA_SETTINGS');
       setIsPhoneOpen(true);
     },
+    homeStorageBoxes: saveData.homeStorageBoxes || [],
+    vehicleHiddenStorage: saveData.vehicleHiddenStorage || {},
+    vehicleStorageItems: saveData.vehicleStorageItems || {},
+    installedHiddenStorageVehicles: saveData.installedHiddenStorageVehicles || {},
+    drugInventory: saveData.drugInventory || {},
+    kushGrams: saveData.kushGrams ?? 0,
+    onBuyHomeStorageBox: handleBuyHomeStorageBox,
+    onTransferStorageItem: handleTransferStorageItem,
   };
 
   const laptopEcosystemProps = {
@@ -11672,6 +12002,11 @@ export default function App() {
             supplierErrand={saveData.supplierErrand ?? null}
             activeSupplierDrop={saveData.activeSupplierDrop ?? null}
             vehicleHiddenStorage={saveData.vehicleHiddenStorage || {}}
+            installedHiddenStorageVehicles={saveData.installedHiddenStorageVehicles || {}}
+            vehicleStorageItems={saveData.vehicleStorageItems || {}}
+            homeStorageBoxes={saveData.homeStorageBoxes || []}
+            onInstallVehicleHiddenStorage={handleInstallVehicleHiddenStorage}
+            onTransferStorageItem={handleTransferStorageItem}
             darkwebUnlocked={Boolean(saveData.darkwebUnlocked)}
             darkwebDownloaded={Boolean(saveData.darkwebDownloaded)}
             activeDarkwebOrder={
@@ -12419,6 +12754,15 @@ export default function App() {
               return true;
             }}
             hiddenStorage={(saveData.vehicleHiddenStorage || {})[saveData.selectedBusId || gameState.bus.id] || {}}
+            hasVehicleHiddenStorage={Boolean(
+              (saveData.installedHiddenStorageVehicles || {})[saveData.selectedBusId || gameState.bus.id]
+            )}
+            vehicleHiddenStorage={saveData.vehicleHiddenStorage || {}}
+            vehicleStorageItems={saveData.vehicleStorageItems || {}}
+            homeStorageBoxes={saveData.homeStorageBoxes || []}
+            drugInventory={saveData.drugInventory || {}}
+            kushGrams={saveData.kushGrams ?? 0}
+            onTransferStorageItem={handleTransferStorageItem}
           />
         </Suspense>
         </ErrorBoundary>
