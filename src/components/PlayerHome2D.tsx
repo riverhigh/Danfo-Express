@@ -77,14 +77,10 @@ import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
 import { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem } from '../game/furnitureCatalog';
 import {
-  HEXFLIX_CATALOG,
-  HexflixTitle,
   HomeBroadbandState,
   isHomeBroadbandActive,
   MOBILE_CARRIERS,
   MobileCarrierId,
-  YTUBE_FEED,
-  YtubeVideo,
 } from '../game/digitalEcosystem';
 import { formatMbCompact } from './PhoneEcosystemApps';
 
@@ -154,8 +150,8 @@ interface PlayerHome2DProps {
   homeBroadband?: HomeBroadbandState;
   mobileDataMb?: number;
   mobileCarrierId?: MobileCarrierId;
-  onStreamHexflix?: (title: HexflixTitle) => { ok: boolean; msg: string };
-  onStreamYtube?: (video: YtubeVideo) => { ok: boolean; msg: string };
+  streetHeat?: number;
+  onReduceStreetHeat?: (amount: number, reason?: string) => void;
   onOpenBroadbandSettings?: () => void;
   homeStorageBoxes?: HomeStorageBox[];
   vehicleHiddenStorage?: Record<string, Partial<Record<DrugItemId, number>>>;
@@ -420,8 +416,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   homeBroadband,
   mobileDataMb = 0,
   mobileCarrierId = 'NTM',
-  onStreamHexflix,
-  onStreamYtube,
+  streetHeat = 0,
+  onReduceStreetHeat,
   onOpenBroadbandSettings,
   homeStorageBoxes = [],
   vehicleHiddenStorage = {},
@@ -4383,10 +4379,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               const baseMins = gameState.worldMinutes ?? 480;
               const minsUntil7am = ((420 - baseMins + 1440) % 1440) || 1440;
               return [
-                { label: '1 Hour', sub: '+22% Energy', mins: 60, boost: 22, full: false },
-                { label: '3 Hours', sub: '+52% Energy', mins: 180, boost: 52, full: false },
-                { label: '6 Hours', sub: '+84% Energy', mins: 360, boost: 84, full: false },
-                { label: 'Sleep Till 7 AM', sub: 'Rest until 07:00 AM', mins: minsUntil7am, boost: 100, full: true },
+                { label: '1 Hour', sub: '+22% Energy · -8 Heat', mins: 60, boost: 22, heatCool: 8, full: false },
+                { label: '3 Hours', sub: '+52% Energy · -15 Heat', mins: 180, boost: 52, heatCool: 15, full: false },
+                { label: '6 Hours', sub: '+84% Energy · -22 Heat', mins: 360, boost: 84, heatCool: 22, full: false },
+                { label: 'Sleep Till 7 AM', sub: 'Rest until 07:00 AM · -25 Heat', mins: minsUntil7am, boost: 100, heatCool: 25, full: true },
               ];
             })().map((opt) => {
               const baseMins = gameState.worldMinutes ?? 480;
@@ -4423,6 +4419,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                       : Math.min(effectiveCap, Math.max(energy, Math.round(energy + opt.boost)));
                     onUpdateWalletAndCred(0, 0, finalEnergy);
                     onAdvanceTime?.(opt.mins, false, false);
+                    if (streetHeat > 0) {
+                      onReduceStreetHeat?.(opt.heatCool, 'Home Sleep & Lay Low');
+                    }
                     if (opt.mins >= 120) {
                       if (hasCoolingRest) {
                         onSetSleepQuality?.({
@@ -4438,10 +4437,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                       }
                     }
                     setShowSleepPicker(false);
+                    const heatMsg = streetHeat > 0 ? ` · -${opt.heatCool} Heat` : '';
                     setStatusToast(
                       opt.mins >= 120 && !hasCoolingRest
-                        ? `🦟 Woke at ${wakeLabel} (${Math.round(finalEnergy)}% Energy) — Poor Rest / Heat Fatigue!`
-                        : `❄️ Woke fresh at ${wakeLabel} (${Math.round(finalEnergy)}% Energy)`
+                        ? `🦟 Woke at ${wakeLabel} (${Math.round(finalEnergy)}% Energy${heatMsg}) — Poor Rest / Heat Fatigue!`
+                        : `❄️ Woke fresh at ${wakeLabel} (${Math.round(finalEnergy)}% Energy${heatMsg})`
                     );
                   }}
                   className="p-2.5 rounded-xl bg-[#111836] hover:bg-indigo-900/50 border border-white/12 hover:border-indigo-300/60 text-left transition-colors cursor-pointer active:scale-95 tabular-nums"
@@ -4676,8 +4676,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     {!isPowerOnline
                       ? '🌑 Restore power (NEPA, Generator, or Solar) to run the Smart TV.'
                       : wifiLive
-                        ? '📡 Broadband Wi-Fi active! Stream Hexflix & YTUBE with zero SIM drain.'
-                        : '⚠️ Using phone hotspot! Streaming Hexflix/YTUBE drains mobile data fast.'}
+                        ? '📡 Broadband Wi-Fi active — watch Lagos Cable & Football highlights indoors.'
+                        : '📺 Local Digital TV tuner ready — kick back indoors to cool off.'}
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -4705,6 +4705,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                       if (!tvOn) {
                         onToggleHomeAppliance?.('tvOn');
                       }
+                      if (streetHeat > 0) {
+                        onReduceStreetHeat?.(5, 'Stay Indoors & Lay Low');
+                      }
                       setActiveDevicePrompt(null);
                       triggerTvAction();
                     }}
@@ -4714,61 +4717,19 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   </button>
                 </div>
 
-                {isPowerOnline && canWatchTv && (
-                  <div className="space-y-1.5 pt-1 border-t border-white/10">
-                    <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-rose-300">
-                      <span>Hexflix &amp; YTUBE Smart Apps</span>
-                      {!wifiLive && onOpenBroadbandSettings && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveDevicePrompt(null);
-                            onOpenBroadbandSettings();
-                          }}
-                          className="text-sky-300 underline cursor-pointer"
-                        >
-                          Install Wi-Fi
-                        </button>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
-                      {HEXFLIX_CATALOG.slice(0, 2).map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          disabled={!hasStreamInternet}
-                          onClick={() => {
-                            if (!tvOn) onToggleHomeAppliance?.('tvOn');
-                            const r = onStreamHexflix?.(item);
-                            if (r) setStatusToast(r.msg);
-                          }}
-                          className="w-full px-2.5 py-1.5 rounded-xl bg-red-950/60 hover:bg-red-900/70 disabled:opacity-45 border border-red-500/35 text-left flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span className="text-[11px] font-bold text-white truncate">🎬 Hexflix: {item.title}</span>
-                          <span className="text-[10px] font-mono text-amber-300 shrink-0">
-                            {wifiLive ? `+${item.funGain} Fun` : `${item.dataCostMb}MB`}
-                          </span>
-                        </button>
-                      ))}
-                      {YTUBE_FEED.slice(0, 2).map((vid) => (
-                        <button
-                          key={vid.id}
-                          type="button"
-                          disabled={!hasStreamInternet}
-                          onClick={() => {
-                            if (!tvOn) onToggleHomeAppliance?.('tvOn');
-                            const r = onStreamYtube?.(vid);
-                            if (r) setStatusToast(r.msg);
-                          }}
-                          className="w-full px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-45 border border-white/15 text-left flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span className="text-[11px] font-bold text-white truncate">▶️ YTUBE: {vid.title}</span>
-                          <span className="text-[10px] font-mono text-sky-300 shrink-0">
-                            {wifiLive ? `+${vid.funGain} Fun` : `${vid.dataCostMb}MB`}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                {!wifiLive && onOpenBroadbandSettings && isPowerOnline && (
+                  <div className="flex items-center justify-between pt-1 border-t border-white/10 text-[10px]">
+                    <span className="text-stone-400">Need home broadband for your Laptop &amp; Phone?</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDevicePrompt(null);
+                        onOpenBroadbandSettings();
+                      }}
+                      className="text-sky-300 underline cursor-pointer"
+                    >
+                      Install Wi-Fi
+                    </button>
                   </div>
                 )}
               </div>
@@ -5208,7 +5169,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   !isPowerOnline
                     ? 'Requires active NEPA light, Generator ON, or Solar power'
                     : laptopOwned
-                      ? `Open Indoor Laptop Workstation (EFCC Trace: ${efccTraceMeter}%)`
+                      ? `Open Indoor Laptop Workstation (LFCC Trace: ${efccTraceMeter}%)`
                       : 'Visit Wire at a Lounge to buy Laptop (₦220k)'
                 }
               >

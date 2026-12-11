@@ -4,10 +4,9 @@ export type DownloadableAppId =
   | 'qcash'
   | 'indrive'
   | 'naijavest'
+  | '9ja_stocks'
   | 'ads_app'
   | 'spaces'
-  | 'ytube'
-  | 'hexflix'
   | 'solar_hub';
 
 export type HomeBroadbandProvider = 'FIBER2' | 'MOONLINK';
@@ -103,32 +102,6 @@ export interface DirectPhoneChatMessage {
   sender: 'ME' | 'THEM' | 'SYSTEM';
   text: string;
   time: string;
-}
-
-export interface HexflixTitle {
-  id: string;
-  title: string;
-  genre: string;
-  durationLabel: string;
-  dataCostMb: number;
-  funGain: number;
-  energyDelta: number;
-  minutesAdvanced: number;
-  synopsis: string;
-  posterGradient: string;
-}
-
-export interface YtubeVideo {
-  id: string;
-  title: string;
-  channel: string;
-  viewsLabel: string;
-  durationLabel: string;
-  dataCostMb: number;
-  funGain: number;
-  socialGain: number;
-  minutesAdvanced: number;
-  thumbnailAccent: string;
 }
 
 export interface NpcPhoneContact {
@@ -228,12 +201,21 @@ export const APP_MARKET_CATALOG: AppMarketItem[] = [
   },
   {
     id: 'naijavest',
-    name: 'NaijaVest',
-    category: 'Stocks & Crypto',
+    name: '9jaVest Crypto',
+    category: 'Crypto Exchange',
     sizeMb: 70,
-    description: 'Trade NGX blue chips (Bangote, Lagoona Air) & BTC/ETH/USDT in real time.',
+    description: 'Trade BTC (hack-earned) + 8 altcoins (ETH, USDT, SOL, BNB, XRP, ADA, DOGE, TON) in real time.',
     accent: 'from-emerald-600 to-teal-700',
-    badge: 'NGX + CRYPTO',
+    badge: '9 COINS',
+  },
+  {
+    id: '9ja_stocks',
+    name: '9ja Stocks',
+    category: 'NGX Equities',
+    sizeMb: 52,
+    description: 'Invest in NGX blue-chip shares (Bangote Cement, Refinery, Lagoona Air, Purple Malls, MTN-Naija).',
+    accent: 'from-sky-600 to-blue-800',
+    badge: 'NGX STOCKS',
   },
   {
     id: 'ads_app',
@@ -252,24 +234,6 @@ export const APP_MARKET_CATALOG: AppMarketItem[] = [
     description: 'Join online Lagos servers, live voice/chat parks & Driver-Conductor Co-Op runs.',
     accent: 'from-sky-500 to-indigo-600',
     badge: 'ONLINE CO-OP',
-  },
-  {
-    id: 'ytube',
-    name: 'YTUBE',
-    category: 'Video',
-    sizeMb: 95,
-    description: 'Stream Lagos street vlogs, Afrobeats sessions & Danfo tuning videos.',
-    accent: 'from-red-600 to-rose-700',
-    badge: 'STREAMING',
-  },
-  {
-    id: 'hexflix',
-    name: 'Hexflix',
-    category: 'Cinema',
-    sizeMb: 120,
-    description: 'Watch Nollywood blockbusters & Lagos crime series on Phone, Laptop or Smart TV.',
-    accent: 'from-red-700 to-zinc-900',
-    badge: 'HD MOVIES',
   },
   {
     id: 'solar_hub',
@@ -363,108 +327,6 @@ export const QCASH_TIERS: QcashTierSpec[] = [
     interestPercent: 50,
     durationDays: 7,
     requirement: 'Repay Tier 5 on time',
-  },
-];
-
-export const HEXFLIX_CATALOG: HexflixTitle[] = [
-  {
-    id: 'hf-third-mainland',
-    title: 'King of Third Mainland',
-    genre: 'Crime Thriller · 1 Season',
-    durationLabel: '48m',
-    dataCostMb: 185,
-    funGain: 32,
-    energyDelta: -4,
-    minutesAdvanced: 45,
-    synopsis: 'A night-shift Danfo syndicate races against EFCC raids and Apapa port kingpins.',
-    posterGradient: 'from-amber-700 via-red-800 to-zinc-950',
-  },
-  {
-    id: 'hf-lekki-wires',
-    title: 'Lekki After Dark',
-    genre: 'Drama · Feature Film',
-    durationLabel: '1h 15m',
-    dataCostMb: 240,
-    funGain: 42,
-    energyDelta: -6,
-    minutesAdvanced: 65,
-    synopsis: 'Fast crypto money, rooftop lounges, and one fatal betrayal on Admiralty Way.',
-    posterGradient: 'from-fuchsia-800 via-purple-900 to-slate-950',
-  },
-  {
-    id: 'hf-mushin-gold',
-    title: 'Yellow Bus Chronicles',
-    genre: 'Comedy · S2 E4',
-    durationLabel: '35m',
-    dataCostMb: 130,
-    funGain: 26,
-    energyDelta: -2,
-    minutesAdvanced: 30,
-    synopsis: 'An eccentric Mushin conductor tries to win a ₦500k bet before closing rush hour.',
-    posterGradient: 'from-yellow-600 via-amber-800 to-stone-950',
-  },
-  {
-    id: 'hf-victoria-heist',
-    title: 'VI Server Breach',
-    genre: 'Cyber Heist · Feature Film',
-    durationLabel: '58m',
-    dataCostMb: 210,
-    funGain: 36,
-    energyDelta: -5,
-    minutesAdvanced: 55,
-    synopsis: 'When the city fiber backbone goes dark, only Moonlink dishes keep the signal alive.',
-    posterGradient: 'from-cyan-800 via-slate-900 to-black',
-  },
-];
-
-export const YTUBE_FEED: YtubeVideo[] = [
-  {
-    id: 'yt-oshodi-pov',
-    title: 'Oshodi to CMS in 14 Minutes? Crazy Danfo POV!',
-    channel: 'LagosWheelsTV',
-    viewsLabel: '412K views',
-    durationLabel: '14:22',
-    dataCostMb: 65,
-    funGain: 16,
-    socialGain: 6,
-    minutesAdvanced: 15,
-    thumbnailAccent: 'from-amber-500 to-orange-700',
-  },
-  {
-    id: 'yt-solar-review',
-    title: 'Moonlink Satellite vs Fiber2 in Lekki — Honest Speed Test',
-    channel: 'NaijaTechBro',
-    viewsLabel: '198K views',
-    durationLabel: '11:08',
-    dataCostMb: 55,
-    funGain: 14,
-    socialGain: 5,
-    minutesAdvanced: 12,
-    thumbnailAccent: 'from-sky-500 to-indigo-700',
-  },
-  {
-    id: 'yt-afrobeats-mix',
-    title: 'Midnight Eko Bridge Afrobeats & Amapiano Mix (4K)',
-    channel: 'DJ Yaba',
-    viewsLabel: '1.2M views',
-    durationLabel: '28:40',
-    dataCostMb: 95,
-    funGain: 24,
-    socialGain: 10,
-    minutesAdvanced: 25,
-    thumbnailAccent: 'from-rose-600 to-purple-800',
-  },
-  {
-    id: 'yt-qcash-rant',
-    title: 'HOW QCASH SENT MY NUMBER TO ALL MY CONTACTS 😭',
-    channel: 'GidiGistDaily',
-    viewsLabel: '860K views',
-    durationLabel: '09:45',
-    dataCostMb: 48,
-    funGain: 18,
-    socialGain: 8,
-    minutesAdvanced: 10,
-    thumbnailAccent: 'from-emerald-600 to-teal-900',
   },
 ];
 

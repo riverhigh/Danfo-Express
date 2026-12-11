@@ -64,7 +64,7 @@ export const WireColePayoutTrackerCard: React.FC<WireColePayoutTrackerCardProps>
 
       {activeTickets.length === 0 && completedTickets.length === 0 ? (
         <div className="text-[10.5px] text-slate-400 leading-snug">
-          Transfers above ₦{WIRE_COLE_TRANCHE_CAP_NGN.toLocaleString()} send up to ₦2,000,000 immediately and drip the balance in ₦2M tranches every {WIRE_COLE_TRANCHE_INTERVAL_DAYS} in-game days to keep EFCC flags down.
+          Transfers above ₦{WIRE_COLE_TRANCHE_CAP_NGN.toLocaleString()} send up to ₦2,000,000 immediately and drip the balance in ₦2M tranches every {WIRE_COLE_TRANCHE_INTERVAL_DAYS} in-game days to keep LFCC flags down.
         </div>
       ) : (
         <div className="space-y-1.5">
@@ -189,7 +189,7 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
             <Truck className="w-3.5 h-3.5 text-cyan-300" />
             Trunk ({vehicleName}): <strong>{usedTrunkUnits}/{trunkCapacity}</strong> units ({freeTrunkSlots} free)
           </span>
-          <span className="text-emerald-300">Legit Wholesale Invoices Cool EFCC Trace</span>
+          <span className="text-emerald-300">Legit Wholesale Invoices Cool LFCC Trace</span>
         </div>
       </div>
 
@@ -522,7 +522,7 @@ export const RamazonOffloadModal: React.FC<RamazonOffloadModalProps> = ({
                         {item.icon} {item.name}
                       </div>
                       <div className="text-[10.5px] font-mono text-emerald-300">
-                        ₦{item.resellPriceNaira.toLocaleString()}/unit · -{item.traceCoolingPerUnit}% EFCC Trace/unit
+                        ₦{item.resellPriceNaira.toLocaleString()}/unit · -{item.traceCoolingPerUnit}% LFCC Trace/unit
                       </div>
                     </div>
                     <span className="px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-[10px] font-mono font-bold text-cyan-200">

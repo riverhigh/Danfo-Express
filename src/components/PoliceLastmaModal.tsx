@@ -191,7 +191,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-black text-rose-300 font-['Bungee']">
                       <BadgeAlert className="w-4 h-4 text-rose-400" />
-                      <span>NDLEA / POLICE HEAT ALERT</span>
+                      <span>NDLAE / POLICE HEAT ALERT</span>
                     </div>
                     <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded bg-rose-500/25 text-rose-200">
                       HEAT {streetHeat}/100 · {drugCount} PACKS

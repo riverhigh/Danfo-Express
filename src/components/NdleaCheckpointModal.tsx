@@ -32,7 +32,7 @@ export const NdleaCheckpointModal: React.FC<NdleaCheckpointModalProps> = ({
           </div>
           <div>
             <div className="text-[10px] font-mono font-black text-amber-300 uppercase tracking-wider">
-              NDLEA HIGHWAY STOP &amp; SEARCH
+              NDLAE HIGHWAY STOP &amp; SEARCH
             </div>
             <h3 className="text-base sm:text-lg font-black font-['Bungee'] text-white leading-tight">
               {event.corridorName}
@@ -42,7 +42,7 @@ export const NdleaCheckpointModal: React.FC<NdleaCheckpointModalProps> = ({
 
         <div className="p-4 sm:p-5 space-y-3.5">
           <div className="p-3 rounded-2xl bg-stone-950 border border-stone-800 text-xs text-stone-200 leading-relaxed">
-            NDLEA tactical task force waved your <strong className="text-amber-300">{event.vehicleName}</strong> into the search bay with sniffer dogs! Hidden contraband detected in your cargo:{' '}
+            NDLAE tactical task force waved your <strong className="text-amber-300">{event.vehicleName}</strong> into the search bay with sniffer dogs! Hidden contraband detected in your cargo:{' '}
             <strong className="text-rose-400">{event.contrabandCount} unit(s)</strong>.
           </div>
 

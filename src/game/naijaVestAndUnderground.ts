@@ -1,6 +1,10 @@
 import {
+  AlabaGoodsId,
+  AlabaWholesaleHubId,
   CryptoSymbol,
   DrugItemId,
+  ExportPayoutTicket,
+  FinanceLogEntry,
   LaptopPrivacyTier,
   MarketAssetId,
   NaijaVestPortfolio,
@@ -12,7 +16,6 @@ import {
   RentedCommercialProperty,
   StockSymbol,
   WireColePayoutTicket,
-  FinanceLogEntry,
 } from '../types/game';
 import type { TundaPost } from './tundaFeed';
 
@@ -27,6 +30,7 @@ export interface MarketAssetDef {
   maxPriceNaira: number;
   volatility: number;
   icon: string;
+  hackOnly?: boolean;
   newsKeywords: string[];
   description: string;
 }
@@ -99,7 +103,7 @@ export const NAIJAVEST_STOCKS: MarketAssetDef[] = [
     maxPriceNaira: 980,
     volatility: 0.055,
     icon: '📡',
-    newsKeywords: ['phone', 'data', 'pos', 'bank', 'solar', 'tech', 'darkweb', 'efcc', 'crypto'],
+    newsKeywords: ['phone', 'data', 'pos', 'bank', 'solar', 'tech', 'darkweb', 'lfcc', 'efcc', 'crypto'],
     description: 'Powers Lagos 5G towers, mobile POS agents, and digital payment rails.',
   },
 ];
@@ -108,16 +112,17 @@ export const NAIJAVEST_CRYPTO: MarketAssetDef[] = [
   {
     id: 'BTC',
     ticker: 'BTC',
-    name: 'Bitcoin',
+    name: 'Bitcoin (Hack-Only)',
     kind: 'CRYPTO',
-    sector: 'Layer-1 · Darkweb Settlement',
+    sector: 'Hack-Earned · Darkweb Settlement',
     basePriceNaira: 142_000_000,
     minPriceNaira: 78_000_000,
     maxPriceNaira: 265_000_000,
     volatility: 0.095,
     icon: '₿',
-    newsKeywords: ['btc', 'bitcoin', 'crypto', 'efcc', 'naira', 'dollar', 'darkweb', 'wire'],
-    description: 'Decentralized settlement coin. Required to fund your Laptop Dark Web Wallet.',
+    hackOnly: true,
+    newsKeywords: ['btc', 'bitcoin', 'crypto', 'lfcc', 'naira', 'dollar', 'darkweb', 'wire'],
+    description: 'Cannot be bought with Naira. Earned exclusively from Laptop fraud hacks — swap into altcoins, Ramazon cargo, or Wire Cole OTC to clean it.',
   },
   {
     id: 'ETH',
@@ -146,6 +151,90 @@ export const NAIJAVEST_CRYPTO: MarketAssetDef[] = [
     icon: '₮',
     newsKeywords: ['naira', 'bank', 'cbn', 'fx', 'dollar', 'import', 'apapa'],
     description: 'Tracks parallel Lagos FX liquidity as a digital Naira hedge.',
+  },
+  {
+    id: 'SOL',
+    ticker: 'SOL',
+    name: 'Solana',
+    kind: 'CRYPTO',
+    sector: 'High-Speed Layer-1',
+    basePriceNaira: 295_000,
+    minPriceNaira: 120_000,
+    maxPriceNaira: 680_000,
+    volatility: 0.135,
+    icon: '◎',
+    newsKeywords: ['sol', 'solana', 'crypto', 'fintech', 'speed', 'lekki'],
+    description: 'Fast-moving Layer-1 coin favored by Yaba & Lekki meme-coin traders.',
+  },
+  {
+    id: 'BNB',
+    ticker: 'BNB',
+    name: 'BNB Chain',
+    kind: 'CRYPTO',
+    sector: 'Exchange Ecosystem',
+    basePriceNaira: 980_000,
+    minPriceNaira: 480_000,
+    maxPriceNaira: 1_950_000,
+    volatility: 0.085,
+    icon: '🔶',
+    newsKeywords: ['bnb', 'exchange', 'pos', 'bank', 'crypto'],
+    description: 'Major P2P & exchange settlement token widely held by Lagos desk brokers.',
+  },
+  {
+    id: 'XRP',
+    ticker: 'XRP',
+    name: 'Ripple XRP',
+    kind: 'CRYPTO',
+    sector: 'Cross-Border Remittance',
+    basePriceNaira: 3_850,
+    minPriceNaira: 1_400,
+    maxPriceNaira: 9_200,
+    volatility: 0.12,
+    icon: '✕',
+    newsKeywords: ['remittance', 'fx', 'dollar', 'wire', 'export', 'nahco'],
+    description: 'Cross-border settlement coin sensitive to FX corridors and export remittances.',
+  },
+  {
+    id: 'ADA',
+    ticker: 'ADA',
+    name: 'Cardano',
+    kind: 'CRYPTO',
+    sector: 'Proof-of-Stake L1',
+    basePriceNaira: 1_450,
+    minPriceNaira: 620,
+    maxPriceNaira: 3_900,
+    volatility: 0.115,
+    icon: '₳',
+    newsKeywords: ['ada', 'cardano', 'africa', 'telecom', 'mtn'],
+    description: 'Steady smart-contract altcoin popular for medium-term BTC rotation.',
+  },
+  {
+    id: 'DOGE',
+    ticker: 'DOGE',
+    name: 'Dogecoin',
+    kind: 'CRYPTO',
+    sector: 'Social Meme Liquidity',
+    basePriceNaira: 540,
+    minPriceNaira: 180,
+    maxPriceNaira: 1_750,
+    volatility: 0.16,
+    icon: 'Ð',
+    newsKeywords: ['doge', 'tunde', 'viral', 'club', 'muilox', 'social'],
+    description: 'Wildly volatile meme token driven by viral TundeHeadbutt social hype.',
+  },
+  {
+    id: 'TON',
+    ticker: 'TON',
+    name: 'Toncoin',
+    kind: 'CRYPTO',
+    sector: 'Messenger & Mini-Apps',
+    basePriceNaira: 8_400,
+    minPriceNaira: 3_600,
+    maxPriceNaira: 19_500,
+    volatility: 0.125,
+    icon: '💎',
+    newsKeywords: ['ton', 'phone', 'data', 'ntm', 'app', 'chat'],
+    description: 'Mobile-native messaging token tracking Lagos smartphone & data growth.',
   },
 ];
 
@@ -200,7 +289,9 @@ export function tickMarketWithNews(
       const negativeWords = [
         'ban',
         'raid',
+        'lfcc',
         'efcc',
+        'ndlae',
         'ndlea',
         'crash',
         'scarcity',
@@ -228,7 +319,7 @@ export function tickMarketWithNews(
       const isPositive = positiveWords.some((w) => hay.includes(w));
 
       if (isNegative && !isPositive) {
-        // BTC/USDT often rise slightly on Naira/crackdown news unless it is an EFCC crypto crackdown
+        // BTC/USDT often rise slightly on Naira/crackdown news unless it is an LFCC crypto crackdown
         if (asset.id === 'USDT') newsBias += 0.018;
         else newsBias -= asset.volatility * 0.65;
         driverText = `TundeHeadbutt Wire: "${post.title.slice(0, 58)}..." shook ${asset.ticker}`;
@@ -278,8 +369,8 @@ export const LAPTOP_PRIVACY_TIERS: Record<LaptopPrivacyTier, PrivacyTierSpec> = 
     priceNaira: 0,
     traceReductionPercent: 0,
     traceMultiplier: 1.0,
-    exposedRiskLabel: '[EXPOSED IP — EFCC TRACE RISK: 95%]',
-    description: 'Direct Lagos ISP IP exposed. Dark-web links trigger an immediate EFCC trace alert.',
+    exposedRiskLabel: '[EXPOSED IP — LFCC TRACE RISK: 95%]',
+    description: 'Direct Lagos ISP IP exposed. Dark-web links trigger an immediate LFCC trace alert.',
   },
   VPN: {
     id: 'VPN',
@@ -288,7 +379,7 @@ export const LAPTOP_PRIVACY_TIERS: Record<LaptopPrivacyTier, PrivacyTierSpec> = 
     traceReductionPercent: 45,
     traceMultiplier: 0.55,
     exposedRiskLabel: 'Encrypted Tunnel (-45% Trace)',
-    description: 'Unlocks dark-web .onion sites and lowers EFCC digital trace buildup by 45%.',
+    description: 'Unlocks dark-web .onion sites and lowers LFCC digital trace buildup by 45%.',
   },
   SOCKS5: {
     id: 'SOCKS5',
@@ -297,7 +388,7 @@ export const LAPTOP_PRIVACY_TIERS: Record<LaptopPrivacyTier, PrivacyTierSpec> = 
     traceReductionPercent: 80,
     traceMultiplier: 0.2,
     exposedRiskLabel: 'Rotating Clean IPs (-80% Trace)',
-    description: 'Clean rotating residential IPs that cut EFCC digital trace buildup by 80% on big runs.',
+    description: 'Clean rotating residential IPs that cut LFCC digital trace buildup by 80% on big runs.',
   },
 };
 
@@ -306,7 +397,7 @@ export interface DarkwebMarketKit {
   title: string;
   category: 'SPOOF_KIT' | 'CLIENT_LEADS' | 'CASHOUT_ROUTE' | 'CONTRABAND_DROP';
   btcCost: number;
-  nairaPayout: number;
+  btcPayout: number;
   traceRiskBase: number;
   streetHeatGain: number;
   contrabandBundle?: Partial<Record<DrugItemId, number>>;
@@ -320,45 +411,45 @@ export const DARKWEB_LAPTOP_KITS: DarkwebMarketKit[] = [
     title: 'Spoofed Offshore Wire Template',
     category: 'SPOOF_KIT',
     btcCost: 0.0008,
-    nairaPayout: 245_000,
-    traceRiskBase: 22,
+    btcPayout: 0.0017,
+    traceRiskBase: 20,
     streetHeatGain: 3,
-    badge: 'STARTER KIT',
-    description: 'Pay in BTC for spoofed corporate invoice scripts. Clears fast into uncleaned cash.',
+    badge: 'BTC HARVEST',
+    description: 'Deploy 0.0008 BTC into spoofed corporate invoice scripts to harvest +0.0017 BTC into your cold wallet.',
   },
   {
     id: 'dw-vip-lead-pack',
     title: 'Verified Island Client Lead Dump',
     category: 'CLIENT_LEADS',
     btcCost: 0.0018,
-    nairaPayout: 590_000,
-    traceRiskBase: 32,
+    btcPayout: 0.0039,
+    traceRiskBase: 30,
     streetHeatGain: 5,
-    badge: 'HIGH YIELD',
-    description: 'High-ticket spoofed procurement leads targeting Lekki & VI luxury brokers.',
+    badge: 'HIGH BTC YIELD',
+    description: 'High-ticket spoofed procurement leads targeting VI luxury brokers for +0.0039 BTC yield.',
   },
   {
     id: 'dw-contraband-crate',
     title: 'Encrypted Apapa Contraband Drop',
     category: 'CONTRABAND_DROP',
     btcCost: 0.0022,
-    nairaPayout: 0,
+    btcPayout: 0,
     traceRiskBase: 24,
     streetHeatGain: 16,
     contrabandBundle: { LOUD_PACK: 2, COLOS_VIAL: 2 },
     badge: 'VEHICLE STASH',
-    description: 'Drops 2× Cali Loud + 2× Colos Vials into your vehicle hidden compartment (NDLEA risk!).',
+    description: 'Drops 2× Cali Loud + 2× Colos Vials into your vehicle hidden compartment (NDLAE risk!).',
   },
   {
     id: 'dw-escrow-cashout',
-    title: 'Whale Dark-Escrow Liquidation Route',
+    title: 'Whale Dark-Escrow Hack Node',
     category: 'CASHOUT_ROUTE',
     btcCost: 0.0038,
-    nairaPayout: 1_320_000,
-    traceRiskBase: 46,
+    btcPayout: 0.0086,
+    traceRiskBase: 44,
     streetHeatGain: 8,
     badge: 'HEAVY RISK',
-    description: 'Massive underground payout. Without Residential SOCKS5 Proxy & legit cover, EFCC heat explodes.',
+    description: 'Massive underground BTC siphon (+0.0086 BTC). Without SOCKS5 Proxy & legit business cover, LFCC heat spikes fast.',
   },
 ];
 
@@ -377,7 +468,7 @@ export const WIRE_NPC_INFO = {
 
 export interface LegitCoverSummary {
   legitCoverScore: number; // 0..100
-  dailyWashCapacityNaira: number;
+  dailyAuditAllowanceNaira: number;
   dailyTraceCooling: number;
   sourcesCount: number;
   summaryText: string;
@@ -392,11 +483,13 @@ export function computeLegitCoverSummary(params: {
   hiredFleetCount: number;
   hasSolar: boolean;
   isUberRegistered: boolean;
+  alabaWholesaleRevenueTotal?: number;
 }): LegitCoverSummary {
   const bizRevenue = (params.ownedBusinesses || []).reduce((s, b) => s + (b.dailyIncomeNaira || 0), 0);
   const commRevenue = (params.rentedCommercial || []).reduce((s, r) => s + (r.dailyIncomeNaira || 0), 0);
   const exportRevenue = (params.ownedExportBusinesses || []).reduce((s, e) => s + (e.dailyPassiveNaira || 0), 0);
   const rareBnbCount = (params.ownedProperties || []).filter((p) => p.isListedOnRareBnb).length;
+  const alabaActive = (params.alabaWholesaleRevenueTotal || 0) > 0 ? 1 : 0;
   const sourcesCount =
     (params.ownedBusinesses?.length || 0) +
     (params.rentedCommercial?.length || 0) +
@@ -404,7 +497,8 @@ export function computeLegitCoverSummary(params: {
     rareBnbCount +
     params.hiredFleetCount +
     (params.hasSolar ? 1 : 0) +
-    (params.isUberRegistered ? 1 : 0);
+    (params.isUberRegistered ? 1 : 0) +
+    alabaActive;
 
   const dailyLegitIncome =
     bizRevenue +
@@ -413,20 +507,22 @@ export function computeLegitCoverSummary(params: {
     rareBnbCount * 65_000 +
     params.hiredFleetCount * 20_000 +
     (params.isUberRegistered ? 25_000 : 0) +
+    (alabaActive ? 45_000 : 0) +
     (params.ownedVehiclesCount > 1 ? 15_000 : 0);
 
-  const dailyWashCapacityNaira = Math.round(dailyLegitIncome * 1.35 + sourcesCount * 45_000);
-  const legitCoverScore = Math.min(100, Math.round(sourcesCount * 14 + dailyLegitIncome / 45_000));
-  const dailyTraceCooling = 6 + Math.min(18, Math.round(legitCoverScore * 0.18));
+  // Baseline ₦250k daily cashflow allowed before LFCC mass-gain flags trigger, rising steeply with real Lagos assets
+  const dailyAuditAllowanceNaira = Math.round(250_000 + dailyLegitIncome * 2.2 + sourcesCount * 140_000);
+  const legitCoverScore = Math.min(100, Math.round(sourcesCount * 13 + dailyLegitIncome / 42_000));
+  const dailyTraceCooling = 6 + Math.min(20, Math.round(legitCoverScore * 0.2));
 
   const summaryText =
     sourcesCount === 0
-      ? 'Zero legit business front — sudden bank inflows trigger instant EFCC flags.'
-      : `${sourcesCount} legit front(s) active (Danfo/OutDrive/Businesses/Solar/rareBnB) covering up to ₦${dailyWashCapacityNaira.toLocaleString()}/day.`;
+      ? 'Zero legit business profile — mass bank inflows above ₦250k/day trigger LFCC financial audits.'
+      : `${sourcesCount} legit venture(s) active (Businesses/Alaba/OutDrive/Fleet/rareBnB) backing up to ₦${dailyAuditAllowanceNaira.toLocaleString()}/day in clean bank inflows.`;
 
   return {
     legitCoverScore,
-    dailyWashCapacityNaira,
+    dailyAuditAllowanceNaira,
     dailyTraceCooling,
     sourcesCount,
     summaryText,
@@ -659,7 +755,7 @@ export const MUILOX_LOUNGE_NPCS: MuiloxLoungeNpc[] = [
     name: 'Kobi Real Estate',
     role: 'Ikoyi & 2004 Estates Broker',
     avatar: '🥂',
-    greeting: '"Bro, Lekki rents dey fly! Stack clean NaijaVest dividends or rareBnB keys so EFCC never looks twice at your bank."',
+    greeting: '"Bro, Lekki rents dey fly! Stack clean 9ja Stocks dividends or rareBnB keys so LFCC never flags your bank."',
     funGain: 14,
     socialGain: 24,
   },
@@ -935,7 +1031,7 @@ export function processWireColeDripSettlement(params: {
         preview: `Sent ₦${trancheAmt.toLocaleString()} tranche #${ticket.tranchesPaid} (${ticket.remainingNaira > 0 ? `₦${ticket.remainingNaira.toLocaleString()} left` : 'Completed'})`,
         fullText:
           ticket.remainingNaira > 0
-            ? `Boss, just pushed ₦${trancheAmt.toLocaleString()} into your ${ticket.targetAccount === 'BANK' ? 'Bank' : 'Cash'} to avoid EFCC flags (₦2M/3-day cap). Escrow balance left: ₦${ticket.remainingNaira.toLocaleString()} — next tranche on Day ${ticket.nextPayoutDay}.`
+            ? `Boss, just pushed ₦${trancheAmt.toLocaleString()} into your ${ticket.targetAccount === 'BANK' ? 'Bank' : 'Cash'} to avoid LFCC flags (₦2M/3-day cap). Escrow balance left: ₦${ticket.remainingNaira.toLocaleString()} — next tranche on Day ${ticket.nextPayoutDay}.`
             : `Boss, final ₦${trancheAmt.toLocaleString()} sent! Your $${ticket.grossUsd.toLocaleString()} BTC OTC ticket (₦${ticket.totalNaira.toLocaleString()} net) is now 100% COMPLETED.`,
         timestamp: `Day ${payoutDay} · ${params.timeDisplay || '08:00 AM'}`,
         unread: true,
@@ -947,6 +1043,240 @@ export function processWireColeDripSettlement(params: {
   return {
     updatedTickets,
     nextWallet,
+    nextBank,
+    logs,
+    smsNotices,
+    totalSettledNaira,
+  };
+}
+
+// ── ALABA MARKET WHOLESALE SOLAR, FURNITURE & SOUND CARGO LOOP ──
+
+export interface AlabaWholesaleProductSpec {
+  id: AlabaGoodsId;
+  name: string;
+  icon: string;
+  category: 'SOLAR' | 'FURNITURE' | 'ELECTRONICS';
+  buyPriceNaira: number;
+  wholesalePriceNaira: number;
+  buyerHubId: AlabaWholesaleHubId;
+  buyerName: string;
+  locationLabel: string;
+  description: string;
+}
+
+export const ALABA_WHOLESALE_BUYER_HUBS: Record<
+  AlabaWholesaleHubId,
+  {
+    id: AlabaWholesaleHubId;
+    name: string;
+    shortName: string;
+    district: string;
+    x: number;
+    z: number;
+    buyerDealerName: string;
+  }
+> = {
+  COMPUTER_VILLAGE_IKEJA: {
+    id: 'COMPUTER_VILLAGE_IKEJA',
+    name: 'Computer Village Energy & Solar Annex',
+    shortName: 'Computer Village Ikeja',
+    district: 'Ikeja Corridor (1,235m, +X)',
+    x: 45.0,
+    z: 1235,
+    buyerDealerName: 'Engr. Kayode (Ikeja Solar & Audio Distributor)',
+  },
+  PURPLE_MARYLAND: {
+    id: 'PURPLE_MARYLAND',
+    name: 'Purple Maryland Home & Living Showroom',
+    shortName: 'Purple Maryland Mall',
+    district: 'Maryland · Ikorodu Rd (2,708m, -X)',
+    x: -44,
+    z: 2708,
+    buyerDealerName: 'Madam Funke (Maryland Home & Furniture Gallery)',
+  },
+  LEKKI_PHASE_1: {
+    id: 'LEKKI_PHASE_1',
+    name: 'Lekki Phase 1 Furnishings & Estates Depot',
+    shortName: 'Lekki Phase 1 Hub',
+    district: 'Lekki Toll Gate · Island (7,435m, +X)',
+    x: 129.0,
+    z: 7435,
+    buyerDealerName: 'Oga Victor (Lekki Estates & Luxury Interiors)',
+  },
+};
+
+export const ALABA_WHOLESALE_CATALOG: AlabaWholesaleProductSpec[] = [
+  {
+    id: 'solar_panel_400w',
+    name: '400W Monocrystalline Solar Panel',
+    icon: '☀️',
+    category: 'SOLAR',
+    buyPriceNaira: 85_000,
+    wholesalePriceNaira: 128_000,
+    buyerHubId: 'COMPUTER_VILLAGE_IKEJA',
+    buyerName: 'Ikeja Solar Distributor',
+    locationLabel: 'Computer Village, Ikeja (1,235m)',
+    description: 'High-efficiency Alaba solar panels packed for Mainland solar installers.',
+  },
+  {
+    id: 'tubular_battery_220ah',
+    name: '220Ah Tubular Inverter Battery',
+    icon: '🔋',
+    category: 'SOLAR',
+    buyPriceNaira: 165_000,
+    wholesalePriceNaira: 235_000,
+    buyerHubId: 'COMPUTER_VILLAGE_IKEJA',
+    buyerName: 'Ikeja Solar Distributor',
+    locationLabel: 'Computer Village, Ikeja (1,235m)',
+    description: 'Heavy-duty deep-cycle batteries crated at Alaba for estate solar setups.',
+  },
+  {
+    id: 'hybrid_inverter_5kva',
+    name: '5kVA Pure Sine Hybrid Inverter',
+    icon: '⚡',
+    category: 'SOLAR',
+    buyPriceNaira: 280_000,
+    wholesalePriceNaira: 395_000,
+    buyerHubId: 'LEKKI_PHASE_1',
+    buyerName: 'Lekki Estates Solar & Interiors',
+    locationLabel: 'Lekki Phase 1 Hub (7,435m)',
+    description: 'Smart MPPT hybrid inverters needed by Victoria Island & Lekki serviced apartments.',
+  },
+  {
+    id: 'l_shape_sofa',
+    name: 'Turkish L-Shape Living Room Sofa',
+    icon: '🛋️',
+    category: 'FURNITURE',
+    buyPriceNaira: 240_000,
+    wholesalePriceNaira: 345_000,
+    buyerHubId: 'LEKKI_PHASE_1',
+    buyerName: 'Lekki Phase 1 Interiors Depot',
+    locationLabel: 'Lekki Phase 1 Hub (7,435m)',
+    description: 'Flat-packed plush sectional sofas bound for Lekki short-lets and rareBnB hosts.',
+  },
+  {
+    id: 'royal_wardrobe_set',
+    name: '3-Door Mahogany Wardrobe Crate',
+    icon: '🚪',
+    category: 'FURNITURE',
+    buyPriceNaira: 140_000,
+    wholesalePriceNaira: 205_000,
+    buyerHubId: 'PURPLE_MARYLAND',
+    buyerName: 'Purple Maryland Home Showroom',
+    locationLabel: 'Purple Maryland Mall (2,708m)',
+    description: 'Clean Alaba carpentry showroom crates bought wholesale in Maryland.',
+  },
+  {
+    id: 'bistro_dining_set',
+    name: '6-Seater Marble Dining Table Set',
+    icon: '🪑',
+    category: 'FURNITURE',
+    buyPriceNaira: 195_000,
+    wholesalePriceNaira: 282_000,
+    buyerHubId: 'PURPLE_MARYLAND',
+    buyerName: 'Purple Maryland Home Showroom',
+    locationLabel: 'Purple Maryland Mall (2,708m)',
+    description: 'Fast-moving dining sets for newly built Mainland & Island apartments.',
+  },
+  {
+    id: 'alaba_sound_rig',
+    name: 'Alaba Dual-18" Line Array Speaker Set',
+    icon: '🔊',
+    category: 'ELECTRONICS',
+    buyPriceNaira: 175_000,
+    wholesalePriceNaira: 255_000,
+    buyerHubId: 'LEKKI_PHASE_1',
+    buyerName: 'Lekki Lounge & Event Suppliers',
+    locationLabel: 'Lekki Phase 1 Hub (7,435m)',
+    description: 'Thunderous Alaba club speaker stacks sold directly to Island lounges.',
+  },
+  {
+    id: 'portable_gen_set',
+    name: '3.5kVA Copper-Coil Generator Crate',
+    icon: '🔌',
+    category: 'ELECTRONICS',
+    buyPriceNaira: 135_000,
+    wholesalePriceNaira: 192_000,
+    buyerHubId: 'PURPLE_MARYLAND',
+    buyerName: 'Purple Maryland Hardware Wholesale',
+    locationLabel: 'Purple Maryland Mall (2,708m)',
+    description: 'Sealed generator cartons sourced at Alaba for Mainland retail buyers.',
+  },
+];
+
+export const ALABA_WHOLESALE_PRODUCT_MAP: Record<AlabaGoodsId, AlabaWholesaleProductSpec> =
+  Object.fromEntries(ALABA_WHOLESALE_CATALOG.map((item) => [item.id, item])) as Record<
+    AlabaGoodsId,
+    AlabaWholesaleProductSpec
+  >;
+
+export const EXPORT_WEEKLY_INSTALLMENT_NGN = 300_000;
+export const EXPORT_INSTALLMENT_INTERVAL_DAYS = 7;
+
+export function processExportWeeklySettlement(params: {
+  tickets: ExportPayoutTicket[];
+  targetDay: number;
+  bankBalanceNaira: number;
+  timeDisplay: string;
+}): {
+  updatedTickets: ExportPayoutTicket[];
+  nextBank: number;
+  logs: FinanceLogEntry[];
+  smsNotices: Array<{ id: string; sender: string; avatar: string; preview: string; fullText: string; timestamp: string; unread: boolean }>;
+  totalSettledNaira: number;
+} {
+  let nextBank = params.bankBalanceNaira;
+  const logs: FinanceLogEntry[] = [];
+  const smsNotices: Array<{ id: string; sender: string; avatar: string; preview: string; fullText: string; timestamp: string; unread: boolean }> = [];
+  let totalSettledNaira = 0;
+
+  const updatedTickets = (params.tickets || []).map((t) => {
+    if (t.status === 'COMPLETED' || t.remainingNaira <= 0) {
+      return { ...t, status: 'COMPLETED' as const, remainingNaira: 0 };
+    }
+    let ticket = { ...t };
+    while (ticket.status === 'ACTIVE' && ticket.remainingNaira > 0 && params.targetDay >= ticket.nextPayoutDay) {
+      const weeklyAmt = Math.min(ticket.weeklyAmountNaira || EXPORT_WEEKLY_INSTALLMENT_NGN, ticket.remainingNaira);
+      const payoutDay = ticket.nextPayoutDay;
+      nextBank += weeklyAmt;
+      totalSettledNaira += weeklyAmt;
+      ticket.paidNaira += weeklyAmt;
+      ticket.remainingNaira = Math.max(0, ticket.remainingNaira - weeklyAmt);
+      ticket.weeksPaid += 1;
+      ticket.nextPayoutDay = payoutDay + EXPORT_INSTALLMENT_INTERVAL_DAYS;
+      if (ticket.remainingNaira <= 0) {
+        ticket.status = 'COMPLETED';
+      }
+
+      logs.push({
+        id: `fin-export-weekly-${ticket.id}-${ticket.weeksPaid}-${Date.now()}`,
+        title: `NAHCO Export Weekly Remittance #${ticket.weeksPaid} (${ticket.title})`,
+        amount: weeklyAmt,
+        kind: 'CREDIT',
+        category: 'BUSINESS',
+        time: params.timeDisplay || '08:00 AM',
+        dayNumber: payoutDay,
+      });
+
+      smsNotices.push({
+        id: `sms-export-${ticket.id}-${ticket.weeksPaid}-${payoutDay}`,
+        sender: 'NAHCO Export Treasury',
+        avatar: '✈️',
+        preview: `Paid ₦${weeklyAmt.toLocaleString()} weekly payout (${ticket.remainingNaira > 0 ? `₦${ticket.remainingNaira.toLocaleString()} left` : 'Completed'})`,
+        fullText:
+          ticket.remainingNaira > 0
+            ? `NAHCO Clearing Update: Credited ₦${weeklyAmt.toLocaleString()} (Week #${ticket.weeksPaid}) for ${ticket.title} into your bank. Remaining receivable: ₦${ticket.remainingNaira.toLocaleString()} (next ₦300k payout on Day ${ticket.nextPayoutDay}).`
+            : `NAHCO Clearing Completed: Final ₦${weeklyAmt.toLocaleString()} credited! All ₦${ticket.totalNaira.toLocaleString()} for ${ticket.title} is now 100% settled.`,
+        timestamp: `Day ${payoutDay} · ${params.timeDisplay || '08:00 AM'}`,
+        unread: true,
+      });
+    }
+    return ticket;
+  });
+
+  return {
+    updatedTickets,
     nextBank,
     logs,
     smsNotices,

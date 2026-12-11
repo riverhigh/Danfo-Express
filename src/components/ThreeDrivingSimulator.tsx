@@ -49,6 +49,9 @@ import {
   OshodiCourierRunState,
   RamazonBuyerHubId,
   RamazonItemId,
+  AlabaGoodsId,
+  AlabaWholesaleHubId,
+  ExportPayoutTicket,
   HomeStorageBox,
   StoredItemRecord,
 } from '../types/game';
@@ -67,8 +70,11 @@ import {
   MuiloxVipTableSpec,
   MuiloxLoungeNpc,
   RAMAZON_BUYER_HUBS,
+  ALABA_WHOLESALE_BUYER_HUBS,
 } from '../game/naijaVestAndUnderground';
 import { RamazonOffloadModal } from './RamazonAndPayoutViews';
+import { AlabaMarketModal } from './AlabaMarketModal';
+import { CustomCarShopModal } from './CustomCarShopModal';
 import { LagosGarageSpec } from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
@@ -409,6 +415,7 @@ interface ThreeDrivingSimulatorProps {
   playerNetWorthNaira?: number;
   ownedExportBusinesses?: OwnedExportBusinessRecord[];
   exportShipments?: ExportShipmentRecord[];
+  exportPayoutTickets?: ExportPayoutTicket[];
   onStartExportBusiness?: (item: ExportBusinessCatalogItem, payFrom: 'WALLET' | 'BANK') => boolean;
   onDispatchExportShipment?: (businessId: string, payFrom: 'WALLET' | 'BANK') => boolean;
   onCollectExportPayout?: (shipmentId: string) => boolean;
@@ -529,6 +536,23 @@ interface ThreeDrivingSimulatorProps {
     qty: number,
     targetAccount: 'BANK' | 'WALLET'
   ) => { ok: boolean; earnedNaira: number; traceCooled: number; msg: string };
+  alabaCargoInventory?: Partial<Record<AlabaGoodsId, number>>;
+  onBuyAlabaGoodsToVehicle?: (
+    itemId: AlabaGoodsId,
+    qty: number,
+    payFrom: 'WALLET' | 'BANK',
+    pinDestination?: boolean
+  ) => { ok: boolean; msg: string };
+  onSellAlabaCargoAtHub?: (
+    itemId: AlabaGoodsId,
+    qty: number,
+    targetAccount: 'BANK' | 'WALLET'
+  ) => { ok: boolean; earnedNaira: number; msg: string };
+  onNavigateToAlabaBuyer?: (hubId: AlabaWholesaleHubId) => void;
+  onReduceStreetHeat?: (amount: number, reason?: string) => void;
+  onResprayVehicleClearHeat?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onClearRecordAtRegistry?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onClearHeatAtLounge?: () => { ok: boolean; msg: string };
   installedHiddenStorageVehicles?: Record<string, boolean>;
   vehicleStorageItems?: Record<string, StoredItemRecord[]>;
   homeStorageBoxes?: HomeStorageBox[];
@@ -609,6 +633,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   playerNetWorthNaira = 0,
   ownedExportBusinesses = [],
   exportShipments = [],
+  exportPayoutTickets = [],
   onStartExportBusiness,
   onDispatchExportShipment,
   onCollectExportPayout,
@@ -697,6 +722,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   ramazonCargoInventory = {},
   ramazonMonthlySales = {},
   onSellRamazonCargo,
+  alabaCargoInventory = {},
+  onBuyAlabaGoodsToVehicle,
+  onSellAlabaCargoAtHub,
+  onNavigateToAlabaBuyer,
+  onReduceStreetHeat,
+  onResprayVehicleClearHeat,
+  onClearRecordAtRegistry,
+  onClearHeatAtLounge,
   installedHiddenStorageVehicles = {},
   vehicleStorageItems = {},
   homeStorageBoxes = [],
@@ -811,6 +844,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [isApapaPortOpen, setIsApapaPortOpen] = useState<boolean>(false);
   const [isNachoExportOpen, setIsNachoExportOpen] = useState<boolean>(false);
   const [activeRamazonOffloadHub, setActiveRamazonOffloadHub] = useState<RamazonBuyerHubId | null>(null);
+  const [isAlabaMarketOpen, setIsAlabaMarketOpen] = useState<boolean>(false);
+  const [activeAlabaBuyerHub, setActiveAlabaBuyerHub] = useState<AlabaWholesaleHubId | null>(null);
+  const [isCustomCarShopOpen, setIsCustomCarShopOpen] = useState<boolean>(false);
   const [parkedRamazonHub, setParkedRamazonHub] = useState<RamazonBuyerHubId | null>(null);
   const parkedRamazonHubRef = useRef<RamazonBuyerHubId | null>(null);
   const [activeHotel2DId, setActiveHotel2DId] = useState<string | null>(null);
@@ -2161,6 +2197,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isApapaPortOpen ||
       isNachoExportOpen ||
       Boolean(activeRamazonOffloadHub) ||
+      isAlabaMarketOpen ||
+      isCustomCarShopOpen ||
       Boolean(activeHotel2DId) ||
       Boolean(activeTrainStation) ||
       Boolean(activeAiTransitBoard) ||
@@ -5332,6 +5370,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsApapaPortOpen(false);
     setIsNachoExportOpen(false);
     setActiveRamazonOffloadHub(null);
+    setIsAlabaMarketOpen(false);
+    setActiveAlabaBuyerHub(null);
+    setIsCustomCarShopOpen(false);
     setActiveHotel2DId(null);
     setActiveGarageModal(null);
     setIsHomeParkingOpen(false);
@@ -8261,7 +8302,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               soundEngine.playSiren(false);
               addFeedMessageRef.current(
                 carriedDrugCount > 0
-                  ? `🚨 NDLEA / NIGHT PATROL STOP (${nearbyCp.locationName}): Contraband suspicion! Settle ₦${bribeAmount.toLocaleString()}!`
+                  ? `🚨 NDLAE / NIGHT PATROL STOP (${nearbyCp.locationName}): Contraband suspicion! Settle ₦${bribeAmount.toLocaleString()}!`
                   : `🚨 NIGHT POLICE CHECKPOINT (${nearbyCp.locationName}): Officers demanding ₦${bribeAmount.toLocaleString()} settlement!`
               );
             }
@@ -8513,7 +8554,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               });
               soundEngine.playSiren(false);
               addFeedMessageRef.current(
-                `🚨 NDLEA CHECKPOINT (${corridorHit}): Tactical squad waved down your ${currentGameState.bus.name} for Stop-and-Search!`
+                `🚨 NDLAE CHECKPOINT (${corridorHit}): Tactical squad waved down your ${currentGameState.bus.name} for Stop-and-Search!`
               );
             }
           }
@@ -11248,28 +11289,86 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Pulled up at Ramazon Niche Buyer Hub (Computer Village Ikeja, Purple Maryland, Alaba, Lekki Phase 1) */}
+          {/* Pulled up at Alaba Market & Wholesale Buyer Hubs (Computer Village Ikeja, Purple Maryland, Alaba, Lekki Phase 1) */}
           {parkedRamazonHub && (() => {
             const hubSpec = RAMAZON_BUYER_HUBS[parkedRamazonHub];
+            const alabaHubSpec =
+              parkedRamazonHub !== 'ALABA_HUB'
+                ? ALABA_WHOLESALE_BUYER_HUBS[parkedRamazonHub as AlabaWholesaleHubId]
+                : null;
+            const ramazonCarried = Object.values(ramazonCargoInventory).reduce((s, n) => s + (n || 0), 0);
+            const alabaCarried = Object.values(alabaCargoInventory).reduce((s, n) => s + (n || 0), 0);
             return (
-              <div className="w-full pointer-events-auto bg-stone-950/92 border border-cyan-400/75 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="w-full pointer-events-auto bg-stone-950/92 border border-cyan-400/75 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                  <span className="text-sm shrink-0">💻</span>
+                  <span className="text-sm shrink-0">{parkedRamazonHub === 'ALABA_HUB' ? '🏪' : '💻'}</span>
                   <div className="min-w-0">
                     <div className="text-[9px] font-mono font-bold text-cyan-300 uppercase truncate">
-                      {hubSpec.name}
+                      {parkedRamazonHub === 'ALABA_HUB'
+                        ? 'Alaba International Market · Wholesale & Custom Yard'
+                        : alabaHubSpec?.name || hubSpec.name}
                     </div>
                     <div className="text-[10.5px] text-white font-semibold truncate">
-                      Buyer: {hubSpec.npcDealerName}
+                      {parkedRamazonHub === 'ALABA_HUB'
+                        ? 'Load wholesale goods · Custom spray & clean plates'
+                        : `Buyer: ${hubSpec.npcDealerName}${alabaCarried > 0 ? ` · ${alabaCarried} Alaba cargo ready` : ''}`}
                     </div>
                   </div>
                 </div>
-                <button
-                  onClick={() => setActiveRamazonOffloadHub(parkedRamazonHub)}
-                  className="px-2.5 py-1 bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
-                >
-                  Sell Cargo
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {parkedRamazonHub === 'ALABA_HUB' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveAlabaBuyerHub(null);
+                          setIsAlabaMarketOpen(true);
+                        }}
+                        className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
+                      >
+                        Wholesale Goods
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsCustomCarShopOpen(true)}
+                        className="px-2.5 py-1 bg-rose-500 hover:bg-rose-400 text-white font-black text-[10px] rounded-lg cursor-pointer shrink-0"
+                      >
+                        Spray &amp; Plates
+                      </button>
+                      {ramazonCarried > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveRamazonOffloadHub(parkedRamazonHub)}
+                          className="px-2 py-1 bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
+                        >
+                          Sell Ramazon
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {alabaCarried > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveAlabaBuyerHub(parkedRamazonHub as AlabaWholesaleHubId);
+                            setIsAlabaMarketOpen(true);
+                          }}
+                          className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
+                        >
+                          Offload Alaba ({alabaCarried})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setActiveRamazonOffloadHub(parkedRamazonHub)}
+                        className="px-2.5 py-1 bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
+                      >
+                        Sell Ramazon
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             );
           })()}
@@ -12768,6 +12867,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               ? onInstallVehicleHiddenStorage(gameState.bus?.id || 'KEKE_NAPEP')
               : { ok: false, msg: 'Unavailable' }
           }
+          streetHeat={streetHeat}
+          onResprayVehicleClearHeat={onResprayVehicleClearHeat}
           onServiceApplied={({
             newHeat,
             newComfort,
@@ -14299,6 +14400,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           muilox10kInviteUnlocked={muilox10kInviteUnlocked}
           onOrderMuiloxVipTable={onOrderMuiloxVipTable}
           onTalkMuiloxNpc={onTalkMuiloxNpc}
+          streetHeat={streetHeat}
+          onClearHeatAtLounge={onClearHeatAtLounge}
         />
       </ErrorBoundary>
 
@@ -14349,6 +14452,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               ? onRegisterCivilDocument(docType, validityYears, feeNaira, payFrom)
               : false
           }
+          streetHeat={streetHeat}
+          onClearRecordAtRegistry={onClearRecordAtRegistry}
         />
       </ErrorBoundary>
 
@@ -14376,6 +14481,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           playerNetWorthNaira={playerNetWorthNaira}
           ownedExportBusinesses={ownedExportBusinesses}
           exportShipments={exportShipments}
+          exportPayoutTickets={exportPayoutTickets}
           onStartExportBusiness={(item, payFrom) =>
             onStartExportBusiness ? onStartExportBusiness(item, payFrom) : false
           }
@@ -14400,6 +14506,62 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             ? onSellRamazonCargo(itemId, qty, targetAccount)
             : { ok: false, earnedNaira: 0, traceCooled: 0, msg: 'Offload desk unavailable.' }
         }
+      />
+
+      {/* 🏪 ALABA MARKET WHOLESALE LOADING & BUYER HUB OFFLOAD MODAL */}
+      <AlabaMarketModal
+        isOpen={isAlabaMarketOpen}
+        onClose={closeAllVenueModals}
+        activeBuyerHubId={activeAlabaBuyerHub}
+        selectedBusId={gameState.bus?.id || 'KEKE_NAPEP'}
+        walletNaira={gameState.walletNaira}
+        bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+        ramazonCargoInventory={ramazonCargoInventory}
+        alabaCargoInventory={alabaCargoInventory}
+        onBuyAlabaGoodsToVehicle={(itemId, qty, payFrom, pinDestination) =>
+          onBuyAlabaGoodsToVehicle
+            ? onBuyAlabaGoodsToVehicle(itemId, qty, payFrom, pinDestination)
+            : { ok: false, msg: 'Alaba market desk unavailable.' }
+        }
+        onSellAlabaCargoAtHub={(itemId, qty, targetAccount) =>
+          onSellAlabaCargoAtHub
+            ? onSellAlabaCargoAtHub(itemId, qty, targetAccount)
+            : { ok: false, earnedNaira: 0, msg: 'Alaba buyer hub unavailable.' }
+        }
+        onNavigateToAlabaBuyer={(hubId) => {
+          onNavigateToAlabaBuyer?.(hubId);
+          closeAllVenueModals();
+        }}
+      />
+
+      {/* 🎨 ALABA CUSTOM SPRAY, HORNS & CLEAN PLATES YARD */}
+      <CustomCarShopModal
+        isOpen={isCustomCarShopOpen}
+        onClose={closeAllVenueModals}
+        currentColorHex={busColorHex}
+        walletNaira={gameState.walletNaira}
+        busName={gameState.bus?.name || 'Vehicle'}
+        hasHiddenStorageInstalled={Boolean(installedHiddenStorageVehicles[gameState.bus?.id || 'KEKE_NAPEP'])}
+        vehicleStorageUsed={getVehicleStorageUsed(
+          gameState.bus?.id || 'KEKE_NAPEP',
+          vehicleHiddenStorage,
+          vehicleStorageItems
+        )}
+        onInstallHiddenStorage={() =>
+          onInstallVehicleHiddenStorage
+            ? onInstallVehicleHiddenStorage(gameState.bus?.id || 'KEKE_NAPEP')
+            : { ok: false, msg: 'Unavailable' }
+        }
+        onDeductCash={(amount) => {
+          const snap = gameStateRef.current;
+          const nextW = Math.max(0, snap.walletNaira - amount);
+          gameStateRef.current = { ...snap, walletNaira: nextW };
+          onUpdateSave?.({ walletNaira: nextW });
+          setGameState((prev) => ({ ...prev, walletNaira: nextW }));
+        }}
+        addFeedMessage={addFeedMessage}
+        streetHeat={streetHeat}
+        onResprayVehicleClearHeat={onResprayVehicleClearHeat}
       />
 
       {/* 🏠 PRIVATE DRIVE-IN GARAGE MODAL (1 CAR SLOT PER GARAGE) */}
@@ -14763,6 +14925,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               onOpenPhone();
             }}
             onOpenMap={onOpenMap}
+            streetHeat={streetHeat}
+            onReduceStreetHeat={onReduceStreetHeat}
             onExitToStreet={closeAllVenueModals}
             addFeedMessage={addFeedMessage}
           />
@@ -14893,7 +15057,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       ) : wireStatus === 'DECLINED' ? (
                         <div className="space-y-2">
                           <div className="text-xs text-emerald-300 font-bold">
-                            ✅ Clean Hustle Respected — Zero EFCC / Underground Exposure
+                            ✅ Clean Hustle Respected — Zero LFCC / Underground Exposure
                           </div>
                           <button
                             type="button"
@@ -15694,7 +15858,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 bankBalanceNaira: nextB,
               }));
               appendFinanceLog({
-                title: `NDLEA Corridor Attempt (${ev.corridorName})`,
+                title: `NDLAE Corridor Attempt (${ev.corridorName})`,
                 amount: cost,
                 kind: 'DEBIT',
                 category: 'FINE',
@@ -15719,7 +15883,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const bailDue = 200_000 + Math.floor(Math.random() * 301) * 1000;
           impoundFineDueRef.current = bailDue;
           setImpoundFineDue(bailDue);
-          setImpoundReason(`NDLEA CONTRABAND IMPOUND (${ev.corridorName.toUpperCase()})`);
+          setImpoundReason(`NDLAE CONTRABAND IMPOUND (${ev.corridorName.toUpperCase()})`);
           soundEngine.playSiren(false);
           onNdleaOutcome?.({
             action,

@@ -22,6 +22,7 @@ import {
   BookedHotelRecord,
   OwnedExportBusinessRecord,
   ExportShipmentRecord,
+  ExportPayoutTicket,
   CivilRegistryState,
   CivilRegistryDocument,
   DocumentValidityYears,
@@ -38,6 +39,7 @@ import {
   WireColePayoutTicket,
   RamazonItemId,
   RamazonShipmentRecord,
+  AlabaGoodsId,
   HomeStorageBox,
   InventoryItem,
   StoredItemRecord,
@@ -207,9 +209,17 @@ export interface SaveData {
   cornerDistrictHeat?: Record<string, number>;
   laptopFraudRunsCompleted?: number;
   wireColePayoutTickets?: WireColePayoutTicket[];
+  exportPayoutTickets?: ExportPayoutTicket[];
   ramazonShipments?: RamazonShipmentRecord[];
   ramazonCargoInventory?: Partial<Record<RamazonItemId, number>>;
   ramazonMonthlySales?: Record<string, number>;
+  alabaCargoInventory?: Partial<Record<AlabaGoodsId, number>>;
+  alabaWholesaleRevenueTotal?: number;
+  alabaWholesaleTripsCompleted?: number;
+  dailyBankInflowNaira?: number;
+  lastBankInflowDay?: number;
+  lastOutfitHeatCoolDay?: number;
+  lastVehicleResprayDay?: number;
   phoneNumber7Digit?: string;
   mobileCarrierId?: MobileCarrierId;
   mobileDataMb?: number;
@@ -454,9 +464,17 @@ export const DEFAULT_SAVE: SaveData = {
   cornerDistrictHeat: {},
   laptopFraudRunsCompleted: 0,
   wireColePayoutTickets: [],
+  exportPayoutTickets: [],
   ramazonShipments: [],
   ramazonCargoInventory: {},
   ramazonMonthlySales: {},
+  alabaCargoInventory: {},
+  alabaWholesaleRevenueTotal: 0,
+  alabaWholesaleTripsCompleted: 0,
+  dailyBankInflowNaira: 0,
+  lastBankInflowDay: 1,
+  lastOutfitHeatCoolDay: 0,
+  lastVehicleResprayDay: 0,
   phoneNumber7Digit: '',
   mobileCarrierId: 'NTM',
   mobileDataMb: 180,
@@ -938,10 +956,7 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.efccTraceMeter === 'number' && Number.isFinite(parsed.efccTraceMeter)
         ? Math.max(0, Math.min(100, Math.round(parsed.efccTraceMeter)))
         : 0,
-    dirtyFundsNaira:
-      typeof parsed.dirtyFundsNaira === 'number' && Number.isFinite(parsed.dirtyFundsNaira)
-        ? Math.max(0, Math.round(parsed.dirtyFundsNaira))
-        : 0,
+    dirtyFundsNaira: 0,
     efccFrozenNaira:
       typeof parsed.efccFrozenNaira === 'number' && Number.isFinite(parsed.efccFrozenNaira)
         ? Math.max(0, Math.round(parsed.efccFrozenNaira))
@@ -992,6 +1007,11 @@ function normalizeSave(raw: any): SaveData {
           .filter((t: any) => t && typeof t.id === 'string' && typeof t.totalNaira === 'number')
           .slice(0, 30)
       : [],
+    exportPayoutTickets: Array.isArray(parsed.exportPayoutTickets)
+      ? parsed.exportPayoutTickets
+          .filter((t: any) => t && typeof t.id === 'string' && typeof t.totalNaira === 'number')
+          .slice(0, 30)
+      : [],
     ramazonShipments: Array.isArray(parsed.ramazonShipments)
       ? parsed.ramazonShipments
           .filter((s: any) => s && typeof s.id === 'string' && typeof s.itemId === 'string')
@@ -1005,6 +1025,34 @@ function normalizeSave(raw: any): SaveData {
       parsed.ramazonMonthlySales && typeof parsed.ramazonMonthlySales === 'object'
         ? parsed.ramazonMonthlySales
         : {},
+    alabaCargoInventory:
+      parsed.alabaCargoInventory && typeof parsed.alabaCargoInventory === 'object'
+        ? parsed.alabaCargoInventory
+        : {},
+    alabaWholesaleRevenueTotal:
+      typeof parsed.alabaWholesaleRevenueTotal === 'number' && Number.isFinite(parsed.alabaWholesaleRevenueTotal)
+        ? Math.max(0, Math.round(parsed.alabaWholesaleRevenueTotal))
+        : 0,
+    alabaWholesaleTripsCompleted:
+      typeof parsed.alabaWholesaleTripsCompleted === 'number' && Number.isFinite(parsed.alabaWholesaleTripsCompleted)
+        ? Math.max(0, Math.round(parsed.alabaWholesaleTripsCompleted))
+        : 0,
+    dailyBankInflowNaira:
+      typeof parsed.dailyBankInflowNaira === 'number' && Number.isFinite(parsed.dailyBankInflowNaira)
+        ? Math.max(0, Math.round(parsed.dailyBankInflowNaira))
+        : 0,
+    lastBankInflowDay:
+      typeof parsed.lastBankInflowDay === 'number' && Number.isFinite(parsed.lastBankInflowDay)
+        ? Math.max(1, Math.round(parsed.lastBankInflowDay))
+        : 1,
+    lastOutfitHeatCoolDay:
+      typeof parsed.lastOutfitHeatCoolDay === 'number' && Number.isFinite(parsed.lastOutfitHeatCoolDay)
+        ? Math.max(0, Math.round(parsed.lastOutfitHeatCoolDay))
+        : 0,
+    lastVehicleResprayDay:
+      typeof parsed.lastVehicleResprayDay === 'number' && Number.isFinite(parsed.lastVehicleResprayDay)
+        ? Math.max(0, Math.round(parsed.lastVehicleResprayDay))
+        : 0,
     phoneNumber7Digit: (() => {
       const digits = normalizePhoneDigits(typeof parsed.phoneNumber7Digit === 'string' ? parsed.phoneNumber7Digit : '');
       return digits.length === 7 ? format7DigitPhone(digits) : generateUniqueLagosPhoneNumber();
@@ -1028,10 +1076,9 @@ function normalizeSave(raw: any): SaveData {
                 id === 'qcash' ||
                 id === 'indrive' ||
                 id === 'naijavest' ||
+                id === '9ja_stocks' ||
                 id === 'ads_app' ||
                 id === 'spaces' ||
-                id === 'ytube' ||
-                id === 'hexflix' ||
                 id === 'solar_hub'
             )
           )

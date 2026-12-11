@@ -17,7 +17,7 @@ export const EfccRaidModal: React.FC<EfccRaidModalProps> = ({ raid, onAcknowledg
       className="fixed inset-0 z-[140] bg-stone-950/92 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 pointer-events-auto"
     >
       <div className="w-full max-w-md bg-stone-900 border-2 border-rose-600 rounded-3xl shadow-2xl overflow-hidden flex flex-col">
-        {/* Red-vest EFCC Header */}
+        {/* Red-vest LFCC Header */}
         <div className="p-4 sm:p-5 bg-gradient-to-r from-rose-900 via-red-900 to-stone-900 border-b border-rose-500/40 flex items-center gap-3">
           <div className="w-12 h-12 rounded-2xl bg-rose-600 border-2 border-white/60 flex items-center justify-center shrink-0 shadow-lg">
             <ShieldAlert className="w-7 h-7 text-white" />
@@ -27,14 +27,14 @@ export const EfccRaidModal: React.FC<EfccRaidModalProps> = ({ raid, onAcknowledg
               SPECIAL ENFORCEMENT OPERATION · LAGOS COMMAND
             </div>
             <h3 className="text-lg font-black font-['Bungee'] text-white leading-tight">
-              EFCC LATE-NIGHT RAID!
+              LFCC FRAUD AUDIT &amp; RAID!
             </h3>
           </div>
         </div>
 
         <div className="p-4 sm:p-5 space-y-4">
           <p className="text-xs sm:text-sm text-stone-200 leading-relaxed">
-            Red-vest EFCC operatives stormed your apartment after digital trace spiked:{' '}
+            Red-vest LFCC fraud investigators stormed your apartment after trace / unexplained bank inflow alerts spiked:{' '}
             <strong className="text-rose-300">{raid.reason}</strong>.
           </p>
 
@@ -45,14 +45,7 @@ export const EfccRaidModal: React.FC<EfccRaidModalProps> = ({ raid, onAcknowledg
                 <span>Workstation &amp; Proxy Rig</span>
               </span>
               <span className="text-rose-400 font-bold">
-                {raid.laptopSeized ? 'SEIZED AS EXHIBIT' : 'CONFISCATED'}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-stone-400">Uncleaned Cash Seized</span>
-              <span className="text-rose-400 font-bold tabular-nums">
-                -₦{raid.dirtySeizedNaira.toLocaleString()}
+                {raid.laptopSeized ? 'SEIZED AS EXHIBIT' : 'INSPECTED'}
               </span>
             </div>
 
@@ -77,7 +70,7 @@ export const EfccRaidModal: React.FC<EfccRaidModalProps> = ({ raid, onAcknowledg
           <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/40 flex items-start gap-2.5">
             <Newspaper className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <div className="text-[11px] text-amber-100 leading-snug">
-              <strong>Viral TundeHeadbutt Alert:</strong> Your mugshot &amp; apartment raid report just hit trending Lagos blogs! Legit business cover &amp; Residential SOCKS5 proxies help avoid future traces.
+              <strong>Viral TundeHeadbutt Alert:</strong> Your LFCC audit &amp; raid report just hit trending Lagos blogs! Own legit businesses, Alaba wholesale routes, &amp; Residential SOCKS5 proxies to back large bank deposits.
             </div>
           </div>
 

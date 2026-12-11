@@ -11,14 +11,11 @@ import {
   SatelliteDish,
   Router,
   AlertTriangle,
-  Film,
-  Play,
   ShieldAlert,
   Lock,
   Unlock,
   Coins,
   Users,
-  Sparkles,
 } from 'lucide-react';
 import {
   APP_MARKET_CATALOG,
@@ -29,8 +26,6 @@ import {
   format7DigitPhone,
   getCarrierBundlePrice,
   getCarrierSignalAtPlace,
-  HEXFLIX_CATALOG,
-  HexflixTitle,
   HOME_BROADBAND_PLANS,
   HomeBroadbandProvider,
   HomeBroadbandState,
@@ -41,8 +36,6 @@ import {
   NPC_PHONEBOOK,
   QCASH_TIERS,
   QcashState,
-  YTUBE_FEED,
-  YtubeVideo,
 } from '../game/digitalEcosystem';
 import type { MultiplayerPlayerState, PhoneLookupAck } from '../types/multiplayer';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
@@ -1084,127 +1077,6 @@ export const QcashAppView: React.FC<QcashAppViewProps> = ({
           );
         })}
       </div>
-    </div>
-  );
-};
-
-export interface StreamingAppViewProps {
-  mode: 'YTUBE' | 'HEXFLIX';
-  mobileDataMb: number;
-  homeWifiActive: boolean;
-  hasInternet: boolean;
-  onWatchHexflix: (title: HexflixTitle) => { ok: boolean; msg: string };
-  onWatchYtube: (video: YtubeVideo) => { ok: boolean; msg: string };
-  onGoToDataSettings: () => void;
-}
-
-export const StreamingAppView: React.FC<StreamingAppViewProps> = ({
-  mode,
-  mobileDataMb,
-  homeWifiActive,
-  hasInternet,
-  onWatchHexflix,
-  onWatchYtube,
-  onGoToDataSettings,
-}) => {
-  const [status, setStatus] = useState<string | null>(null);
-
-  if (!hasInternet) {
-    return (
-      <div className="rounded-2xl bg-slate-900 border border-rose-500/40 p-4 text-center space-y-2.5 text-white">
-        <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" />
-        <div className="text-sm font-black">{mode === 'HEXFLIX' ? 'Hexflix' : 'YTUBE'} Offline (0 MB Data)</div>
-        <p className="text-xs text-slate-300">
-          Streaming burns heavy data. Buy a prepaid bundle or connect to Fiber2 / Moonlink Wi-Fi at home.
-        </p>
-        <button
-          onClick={onGoToDataSettings}
-          className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black cursor-pointer"
-        >
-          Open Network & Data
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-3 text-white pb-6">
-      <div
-        className={`rounded-2xl p-3 border ${
-          mode === 'HEXFLIX'
-            ? 'bg-gradient-to-br from-red-950 via-zinc-900 to-black border-red-500/40'
-            : 'bg-gradient-to-br from-rose-900 via-slate-900 to-black border-rose-400/40'
-        }`}
-      >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Film className="w-4 h-4 text-red-400" />
-            <span className="text-sm font-black">{mode === 'HEXFLIX' ? 'Hexflix Lagos' : 'YTUBE Streams'}</span>
-          </div>
-          <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-black/50 text-sky-300">
-            {homeWifiActive ? 'Home Wi-Fi' : `${formatMbCompact(mobileDataMb)} SIM`}
-          </span>
-        </div>
-        <p className="text-[11px] text-slate-300 mt-1">
-          Boosts Fun & relieves Lagos traffic stress. {homeWifiActive ? 'Zero SIM drain on Home Wi-Fi!' : 'Burns mobile data fast!'}
-        </p>
-      </div>
-
-      {status && (
-        <div className="rounded-xl bg-emerald-500/20 border border-emerald-400/50 px-3 py-2 text-xs font-bold text-emerald-200 flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4 shrink-0" />
-          {status}
-        </div>
-      )}
-
-      {mode === 'HEXFLIX' ? (
-        <div className="space-y-2">
-          {HEXFLIX_CATALOG.map((item) => (
-            <div key={item.id} className={`rounded-2xl bg-gradient-to-br ${item.posterGradient} border border-white/15 p-3 space-y-2`}>
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-sm font-black text-white">{item.title}</div>
-                  <div className="text-[10px] text-amber-200 font-bold">
-                    {item.genre} · {item.durationLabel} · +{item.funGain} Fun
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    const r = onWatchHexflix(item);
-                    setStatus(r.msg);
-                  }}
-                  className="shrink-0 px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5" /> {homeWifiActive ? 'Play' : `${item.dataCostMb}MB`}
-                </button>
-              </div>
-              <p className="text-[11px] text-white/80 leading-snug">{item.synopsis}</p>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {YTUBE_FEED.map((vid) => (
-            <div key={vid.id} className="rounded-2xl bg-slate-900 border border-white/10 p-3 flex items-center justify-between gap-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-black text-white leading-snug">{vid.title}</div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
-                  {vid.channel} · {vid.viewsLabel} · {vid.durationLabel} · +{vid.funGain} Fun
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  const r = onWatchYtube(vid);
-                  setStatus(r.msg);
-                }}
-                className="shrink-0 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
-              >
-                <Play className="w-3.5 h-3.5" /> {homeWifiActive ? 'Watch' : `${vid.dataCostMb}MB`}
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 };

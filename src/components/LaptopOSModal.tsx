@@ -48,14 +48,10 @@ import {
 } from '../game/naijaVestAndUnderground';
 import { soundEngine } from '../audio/soundEngine';
 import {
-  HEXFLIX_CATALOG,
-  HexflixTitle,
   HomeBroadbandState,
   isHomeBroadbandActive,
   MOBILE_CARRIERS,
   MobileCarrierId,
-  YTUBE_FEED,
-  YtubeVideo,
 } from '../game/digitalEcosystem';
 import { formatMbCompact } from './PhoneEcosystemApps';
 
@@ -69,7 +65,6 @@ interface LaptopOSModalProps {
   walletNaira: number;
   bankBalanceNaira: number;
   efccTraceMeter: number;
-  dirtyFundsNaira: number;
   ownedBusinesses?: OwnedBusinessRecord[];
   rentedCommercial?: RentedCommercialProperty[];
   ownedExportBusinesses?: OwnedExportBusinessRecord[];
@@ -78,16 +73,15 @@ interface LaptopOSModalProps {
   hiredFleetCount: number;
   hasSolar: boolean;
   isUberRegistered: boolean;
+  alabaWholesaleRevenueTotal?: number;
   onBuyPrivacyUpgrade: (tier: 'VPN' | 'SOCKS5', payFrom: 'WALLET' | 'BANK') => boolean;
   onExecuteDarkwebKit: (kit: DarkwebMarketKit) => boolean;
-  onLaunderDirtyFunds: (amountNaira: number) => boolean;
+  onMoveLaptopBtcToNaijaVest?: (btcAmount: number) => boolean;
   onOpenPhoneForNaijaVest?: () => void;
   homeBroadband?: HomeBroadbandState;
   mobileDataMb?: number;
   mobileCarrierId?: MobileCarrierId;
   dayNumber?: number;
-  onStreamHexflix?: (title: HexflixTitle) => { ok: boolean; msg: string };
-  onStreamYtube?: (video: YtubeVideo) => { ok: boolean; msg: string };
   wireColeTotalUsdTraded?: number;
   muilox10kInviteUnlocked?: boolean;
   laptopFraudRunsCompleted?: number;
@@ -111,7 +105,7 @@ interface LaptopOSModalProps {
   onNavigateToRamazonBuyer?: (hubId: RamazonBuyerHubId) => void;
 }
 
-type BrowserTab = 'FRAUD' | 'RAMAZON' | 'DARKWEB' | 'STORE' | 'COVER' | 'MEDIA';
+type BrowserTab = 'FRAUD' | 'RAMAZON' | 'DARKWEB' | 'STORE' | 'COVER';
 
 export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   isOpen,
@@ -123,7 +117,6 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   walletNaira,
   bankBalanceNaira,
   efccTraceMeter,
-  dirtyFundsNaira,
   ownedBusinesses = [],
   rentedCommercial = [],
   ownedExportBusinesses = [],
@@ -132,16 +125,15 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   hiredFleetCount,
   hasSolar,
   isUberRegistered,
+  alabaWholesaleRevenueTotal = 0,
   onBuyPrivacyUpgrade,
   onExecuteDarkwebKit,
-  onLaunderDirtyFunds,
+  onMoveLaptopBtcToNaijaVest,
   onOpenPhoneForNaijaVest,
   homeBroadband,
   mobileDataMb = 0,
   mobileCarrierId = 'NTM',
   dayNumber = 1,
-  onStreamHexflix,
-  onStreamYtube,
   wireColeTotalUsdTraded = 0,
   muilox10kInviteUnlocked = false,
   laptopFraudRunsCompleted = 0,
@@ -217,6 +209,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
     hiredFleetCount,
     hasSolar,
     isUberRegistered,
+    alabaWholesaleRevenueTotal,
   });
 
   const activePrivacy = LAPTOP_PRIVACY_TIERS[laptopPrivacyTier];
@@ -275,7 +268,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
 
           <div className="flex items-center gap-2 shrink-0">
             <span className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold tabular-nums ${traceTone}`}>
-              EFCC TRACE {efccTraceMeter}%
+              LFCC TRACE {efccTraceMeter}%
             </span>
             <button
               type="button"
@@ -353,12 +346,12 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                     <div className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-300 truncate">
                         {browserTab === 'FRAUD'
                           ? 'http://spoof-ops.onion/wire-desk'
-                          : browserTab === 'STORE'
-                            ? 'https://software.eko.ng/privacy-tools'
-                            : browserTab === 'COVER'
-                              ? 'https://ledger.eko.local/business-cover'
-                              : browserTab === 'MEDIA'
-                                ? 'https://hexflix.eko.ng/browse'
+                          : browserTab === 'RAMAZON'
+                            ? 'https://ramazon-btc.global/cargo'
+                            : browserTab === 'STORE'
+                              ? 'https://software.eko.ng/privacy-tools'
+                              : browserTab === 'COVER'
+                                ? 'https://ledger.eko.local/lfcc-audit-shield'
                                 : 'http://lagos-node-v3.onion/market'}
                       </div>
                     </div>
@@ -404,7 +397,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                   </div>
 
                   {/* Browser Navigation Tabs */}
-                  <div className="grid grid-cols-6 bg-slate-950/60 border-b border-slate-800 text-[10px] sm:text-[11px] font-bold shrink-0">
+                  <div className="grid grid-cols-5 bg-slate-950/60 border-b border-slate-800 text-[10px] sm:text-[11px] font-bold shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -478,22 +471,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                       }`}
                     >
                       <Briefcase className="w-3.5 h-3.5" />
-                      <span>Cover</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFeedback(null);
-                        setBrowserTab('MEDIA');
-                      }}
-                      className={`py-2.5 flex items-center justify-center gap-1 border-b-2 cursor-pointer ${
-                        browserTab === 'MEDIA'
-                          ? 'border-rose-400 text-rose-300 bg-slate-900'
-                          : 'border-transparent text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <Globe className="w-3.5 h-3.5" />
-                      <span>Media</span>
+                      <span>Audit Shield</span>
                     </button>
                   </div>
 
@@ -966,7 +944,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                   <div>
                                     <div className="text-sm font-black text-white">{spec.name}</div>
                                     <div className="text-[11px] font-mono text-emerald-400 font-bold">
-                                      -{spec.traceReductionPercent}% EFCC Digital Trace
+                                      -{spec.traceReductionPercent}% LFCC Digital Trace
                                     </div>
                                   </div>
                                   <span className="text-xs font-mono font-black text-amber-300 tabular-nums">
@@ -982,7 +960,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                     if (ok) {
                                       soundEngine.playUpgradeChime();
                                       setFeedback({
-                                        text: `${spec.name} installed! Dark-web traffic now masked (-${spec.traceReductionPercent}% EFCC trace buildup).`,
+                                        text: `${spec.name} installed! Dark-web traffic now masked (-${spec.traceReductionPercent}% LFCC trace buildup).`,
                                         kind: 'ok',
                                       });
                                     } else {
@@ -1023,11 +1001,11 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                           <div className="p-5 rounded-2xl bg-rose-950/75 border-2 border-rose-500 text-center space-y-3">
                             <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
                             <div className="text-sm sm:text-base font-black font-mono text-rose-200 tracking-wide">
-                              [EXPOSED IP — EFCC TRACE RISK: 95%]
+                              [EXPOSED IP — LFCC TRACE RISK: 95%]
                             </div>
                             <p className="text-xs text-rose-100 max-w-lg mx-auto leading-relaxed">
                               Your bare EkoBrowse connection is exposing your Lagos residential IP! Attempting .onion dark-web transactions without a{' '}
-                              <strong>Standard VPN (₦180k)</strong> or <strong>Residential SOCKS5 Proxy (₦650k)</strong> alerts EFCC cybercrime monitors instantly.
+                              <strong>Standard VPN (₦180k)</strong> or <strong>Residential SOCKS5 Proxy (₦650k)</strong> alerts LFCC cybercrime monitors instantly.
                             </p>
                             <button
                               type="button"
@@ -1039,31 +1017,51 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                           </div>
                         ) : (
                           <>
-                            {/* BTC-Only Wallet Banner */}
+                            {/* Hacked BTC Bridge Banner */}
                             <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
                               <div className="space-y-0.5">
                                 <div className="text-[11px] font-mono text-rose-300 font-bold">
-                                  NAIRA BANK CARDS BLOCKED — BTC ONLY SETTLEMENT
+                                  NAIRA CARDS BLOCKED · BTC ONLY SETTLEMENT
                                 </div>
                                 <div className="text-xs text-slate-300 tabular-nums">
-                                  Laptop BTC Balance:{' '}
+                                  Laptop Hacked BTC:{' '}
                                   <strong className="text-amber-300 font-mono">
                                     {laptopBtcBalance.toFixed(5)} BTC
                                   </strong>
                                 </div>
                               </div>
-                              {onOpenPhoneForNaijaVest && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    onClose();
-                                    onOpenPhoneForNaijaVest();
-                                  }}
-                                  className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold cursor-pointer"
-                                >
-                                  Buy &amp; Send BTC in NaijaVest ➔
-                                </button>
-                              )}
+                              <div className="flex flex-wrap items-center gap-2">
+                                {onMoveLaptopBtcToNaijaVest && laptopBtcBalance >= 0.0002 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const sendAmt = Number(Math.min(laptopBtcBalance, 0.002).toFixed(6));
+                                      if (onMoveLaptopBtcToNaijaVest(sendAmt)) {
+                                        soundEngine.playUpgradeChime();
+                                        setFeedback({
+                                          text: `Moved ${sendAmt.toFixed(5)} BTC to 9jaVest Wallet! Swap into altcoins in 9jaVest to clean proceeds.`,
+                                          kind: 'ok',
+                                        });
+                                      }
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer"
+                                  >
+                                    Move BTC ➔ 9jaVest
+                                  </button>
+                                )}
+                                {onOpenPhoneForNaijaVest && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onClose();
+                                      onOpenPhoneForNaijaVest();
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Open 9jaVest ➔
+                                  </button>
+                                )}
+                              </div>
                             </div>
 
                             {/* Darkweb Kits & Jobs Grid */}
@@ -1085,7 +1083,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                           {kit.badge}
                                         </span>
                                         <span className="text-[10px] font-mono text-rose-300 tabular-nums">
-                                          +{effectiveTraceAdd}% EFCC Trace
+                                          +{effectiveTraceAdd}% LFCC Trace
                                         </span>
                                       </div>
                                       <div className="text-xs sm:text-sm font-black text-white">
@@ -1102,8 +1100,8 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                           Cost: {kit.btcCost.toFixed(4)} BTC
                                         </span>
                                         <span className="text-emerald-400 font-bold tabular-nums">
-                                          {kit.nairaPayout > 0
-                                            ? `+₦${kit.nairaPayout.toLocaleString()} Dirty`
+                                          {kit.btcPayout > 0
+                                            ? `+${kit.btcPayout.toFixed(4)} BTC`
                                             : 'Contraband Vehicle Drop'}
                                         </span>
                                       </div>
@@ -1116,14 +1114,14 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                             soundEngine.playCoin();
                                             setFeedback({
                                               text:
-                                                kit.nairaPayout > 0
-                                                  ? `Executed "${kit.title}"! +₦${kit.nairaPayout.toLocaleString()} added to Uncleaned Cash (EFCC Trace +${effectiveTraceAdd}%).`
+                                                kit.btcPayout > 0
+                                                  ? `Executed "${kit.title}"! +${kit.btcPayout.toFixed(4)} BTC credited to Laptop BTC Wallet (LFCC Trace +${effectiveTraceAdd}%).`
                                                   : `Executed "${kit.title}"! Hidden stash loaded into your active vehicle compartment.`,
                                               kind: 'ok',
                                             });
                                           } else {
                                             setFeedback({
-                                              text: `Insufficient Laptop BTC! Need ${kit.btcCost.toFixed(4)} BTC from NaijaVest.`,
+                                              text: `Insufficient Laptop BTC! Run Fraud Ops to earn ${kit.btcCost.toFixed(4)} BTC first.`,
                                               kind: 'err',
                                             });
                                           }
@@ -1132,7 +1130,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                       >
                                         {canPayBtc
                                           ? `PAY ${kit.btcCost.toFixed(4)} BTC & RUN`
-                                          : 'NEED BTC (NAIJA VEST)'}
+                                          : 'NEED HACKED BTC'}
                                       </button>
                                     </div>
                                   </div>
@@ -1144,14 +1142,14 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                       </div>
                     )}
 
-                    {/* TAB 3: BUSINESS COVER & CLEANING LEDGER */}
+                    {/* TAB 3: LFCC AUDIT SHIELD & LEGIT BUSINESS COVER */}
                     {browserTab === 'COVER' && (
                       <div className="space-y-3">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                           <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                            <div className="text-[10px] font-mono text-slate-400 uppercase">Uncleaned Funds</div>
+                            <div className="text-[10px] font-mono text-slate-400 uppercase">Clean Bank Allowance</div>
                             <div className="text-base font-black font-mono text-amber-300 tabular-nums">
-                              ₦{dirtyFundsNaira.toLocaleString()}
+                              ₦{cover.dailyAuditAllowanceNaira.toLocaleString()}/day
                             </div>
                           </div>
                           <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
@@ -1161,7 +1159,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                             </div>
                           </div>
                           <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                            <div className="text-[10px] font-mono text-slate-400 uppercase">EFCC Trace Meter</div>
+                            <div className="text-[10px] font-mono text-slate-400 uppercase">LFCC Trace Meter</div>
                             <div className="text-base font-black font-mono text-rose-400 tabular-nums">
                               {efccTraceMeter}% / 100%
                             </div>
@@ -1172,104 +1170,32 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                           <div className="flex items-start gap-2">
                             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                             <p className="text-xs text-slate-300 leading-relaxed">
-                              {cover.summaryText} Mixing underground earnings through real Nigerian businesses (Danfo hires, OutDrive, Solar, rareBnB, shops, export ventures) settles funds cleanly into your Bank and drops EFCC heat!
+                              {cover.summaryText} Large unexplained bank inflows above ₦{cover.dailyAuditAllowanceNaira.toLocaleString()}/day alert LFCC financial monitors. Grow Alaba Wholesale volume, OutDrive, Fleet rentals, rareBnB, Export ventures, and legit shops to raise your clean deposit ceiling and cool LFCC trace by -{cover.dailyTraceCooling}%/day.
                             </p>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                            {[100_000, 350_000, dirtyFundsNaira].map((amt, idx) => {
-                              const cleanAmt = idx === 2 ? dirtyFundsNaira : Math.min(dirtyFundsNaira, amt);
-                              const disabled = dirtyFundsNaira <= 0 || cleanAmt <= 0 || cover.sourcesCount === 0;
-                              return (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  disabled={disabled}
-                                  onClick={() => {
-                                    const ok = onLaunderDirtyFunds(cleanAmt);
-                                    if (ok) {
-                                      soundEngine.playCoin();
-                                      setFeedback({
-                                        text: `Cleaned ₦${cleanAmt.toLocaleString()} through legit business invoices into your Bank Account!`,
-                                        kind: 'ok',
-                                      });
-                                    } else {
-                                      setFeedback({
-                                        text: 'Buy a legit business, Danfo fleet contract, rareBnB unit, or Solar setup to clean funds!',
-                                        kind: 'err',
-                                      });
-                                    }
-                                  }}
-                                  className="py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-xs cursor-pointer tabular-nums"
-                                >
-                                  {idx === 2
-                                    ? `Clean All (₦${dirtyFundsNaira.toLocaleString()})`
-                                    : `Clean ₦${amt.toLocaleString()}`}
-                                </button>
-                              );
-                            })}
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] font-mono">
+                            <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                              <div className="text-[9px] text-slate-400">Alaba Wholesale</div>
+                              <div className="text-emerald-300 font-black tabular-nums">
+                                ₦{alabaWholesaleRevenueTotal.toLocaleString()}
+                              </div>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                              <div className="text-[9px] text-slate-400">Owned Businesses</div>
+                              <div className="text-white font-black tabular-nums">{ownedBusinesses.length}</div>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                              <div className="text-[9px] text-slate-400">Hired Fleet / OutDrive</div>
+                              <div className="text-white font-black tabular-nums">
+                                {hiredFleetCount} {isUberRegistered ? '+ OutDrive' : ''}
+                              </div>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                              <div className="text-[9px] text-slate-400">Daily Trace Cooling</div>
+                              <div className="text-sky-300 font-black tabular-nums">-{cover.dailyTraceCooling}%/day</div>
+                            </div>
                           </div>
-                        </div>
-                      </div>
-                    )}
-                    {/* TAB 4: HEXFLIX & YTUBE STREAMING */}
-                    {browserTab === 'MEDIA' && (
-                      <div className="space-y-3">
-                        <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs">
-                          <span className="text-slate-300">
-                            {homeWifiOnline
-                              ? `Connected to ${homeBroadband?.provider === 'MOONLINK' ? 'Moonlink Satellite' : 'Fiber2'} — Zero mobile SIM burn.`
-                              : 'Running on Phone Hotspot — watching HD movies burns Mobile Data fast!'}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {HEXFLIX_CATALOG.map((item) => (
-                            <div key={item.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
-                                  <div className="text-xs font-black text-white">{item.title}</div>
-                                  <div className="text-[10px] text-amber-300">{item.genre} · +{item.funGain} Fun</div>
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled={!hasInternet}
-                                  onClick={() => {
-                                    const r = onStreamHexflix?.(item);
-                                    if (r) {
-                                      setFeedback({ text: r.msg, kind: r.ok ? 'ok' : 'err' });
-                                    }
-                                  }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 text-white text-[11px] font-black cursor-pointer"
-                                >
-                                  {homeWifiOnline ? 'Watch' : `${item.dataCostMb}MB`}
-                                </button>
-                              </div>
-                              <p className="text-[11px] text-slate-400">{item.synopsis}</p>
-                            </div>
-                          ))}
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {YTUBE_FEED.map((vid) => (
-                            <div key={vid.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="text-xs font-bold text-white truncate">{vid.title}</div>
-                                <div className="text-[10px] text-slate-400">{vid.channel} · +{vid.funGain} Fun</div>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={!hasInternet}
-                                onClick={() => {
-                                  const r = onStreamYtube?.(vid);
-                                  if (r) {
-                                    setFeedback({ text: r.msg, kind: r.ok ? 'ok' : 'err' });
-                                  }
-                                }}
-                                className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:bg-slate-800 text-white text-[11px] font-black shrink-0 cursor-pointer"
-                              >
-                                {homeWifiOnline ? 'YTUBE' : `${vid.dataCostMb}MB`}
-                              </button>
-                            </div>
-                          ))}
                         </div>
                       </div>
                     )}
@@ -1293,7 +1219,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                 </button>
               </div>
               <div className="text-[11px] font-mono text-slate-400 tabular-nums">
-                BTC Wallet: {laptopBtcBalance.toFixed(5)} BTC · Uncleaned: ₦{dirtyFundsNaira.toLocaleString()}
+                Hacked BTC: {laptopBtcBalance.toFixed(5)} BTC · Audit Shield: {cover.legitCoverScore}/100
               </div>
             </div>
           </div>

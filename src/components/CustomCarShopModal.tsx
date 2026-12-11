@@ -18,6 +18,8 @@ interface CustomCarShopModalProps {
   hasHiddenStorageInstalled?: boolean;
   vehicleStorageUsed?: number;
   onInstallHiddenStorage?: () => { ok: boolean; msg: string };
+  streetHeat?: number;
+  onResprayVehicleClearHeat?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
 }
 
 const BODY_THEMES = [
@@ -45,6 +47,8 @@ export const CustomCarShopModal: React.FC<CustomCarShopModalProps> = ({
   hasHiddenStorageInstalled = false,
   vehicleStorageUsed = 0,
   onInstallHiddenStorage,
+  streetHeat = 0,
+  onResprayVehicleClearHeat,
 }) => {
   const [selectedTheme, setSelectedTheme] = useState<string>(currentColorHex);
   const [selectedHorn, setSelectedHorn] = useState<string>('STANDARD');
@@ -239,6 +243,38 @@ export const CustomCarShopModal: React.FC<CustomCarShopModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Heat Reduction Respray & Plate Refresh */}
+        {onResprayVehicleClearHeat && (
+          <div className="mt-4 space-y-2">
+            <div className="text-[10px] font-mono text-rose-300 font-bold uppercase tracking-wider flex items-center justify-between gap-1.5">
+              <span>Stealth Plate Swap &amp; Fresh Respray</span>
+              <span className="tabular-nums">Street Heat: {Math.round(streetHeat)}%</span>
+            </div>
+            <div className="p-3 rounded-xl border border-rose-500/45 bg-rose-950/25 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-bold text-xs text-white">
+                  Fresh Respray &amp; Clean Plates (-25 Street Heat)
+                </div>
+                <div className="text-[10px] text-stone-300 mt-0.5">
+                  Repaints panels and swaps tagged plate decals on {busName} to shake road patrols (once/day).
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={streetHeat <= 0 || walletNaira < 18000}
+                onClick={() => {
+                  const res = onResprayVehicleClearHeat('WALLET');
+                  if (res.ok) soundEngine.playUpgradeChime();
+                  setStatusFeedback(res.msg);
+                }}
+                className="px-3 py-2 rounded-lg bg-rose-500 hover:bg-rose-400 disabled:opacity-35 disabled:cursor-not-allowed text-white font-black text-[10px] shrink-0 cursor-pointer tabular-nums"
+              >
+                ₦18,000 · -25 HEAT
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="mt-4 pt-3 border-t border-stone-800 flex justify-end">
           <button

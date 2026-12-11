@@ -464,6 +464,11 @@ export const COMPUTER_VILLAGE_PLAZA = {
   entryX: 14,
 };
 
+export const EXPORT_MIN_LICENSE_NGN = 50_000_000;
+export const EXPORT_WEEKLY_PAYOUT_NGN = 300_000;
+export const EXPORT_PAYOUT_INTERVAL_DAYS = 7;
+export const EXPORT_MAX_MONTHLY_SHIPMENTS = 2;
+
 export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
   {
     id: 'export-adire-london',
@@ -471,13 +476,13 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
     productType: 'Luxury Adire, Aso-Oke & Ready-to-Wear Apparel',
     targetMarket: 'London · Paris · Atlanta',
     icon: '👘',
-    setupCostNaira: 15_000_000,
-    minNetWorthNaira: 20_000_000,
+    setupCostNaira: 50_000_000,
+    minNetWorthNaira: 55_000_000,
     shipmentCostNaira: 2_200_000,
     shipmentRevenueNaira: 6_800_000,
-    dailyPassiveNaira: 280_000,
+    dailyPassiveNaira: 180_000,
     transitDays: 1,
-    description: 'High-capital boutique export house air-freighting bespoke Nigerian luxury fashion from Ikeja NAHCO to London & US stockists.',
+    description: 'Licensed ₦50M boutique export house air-freighting bespoke Nigerian luxury fashion from Ikeja NAHCO to London & US stockists. Max 2 shipments/month; proceeds pay out ₦300k/week until complete.',
   },
   {
     id: 'export-agro-eu',
@@ -485,13 +490,13 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
     productType: 'Processed Cocoa Butter, Cashew Kernels & Raw Shea',
     targetMarket: 'Rotterdam · Hamburg · Zurich',
     icon: '🌰',
-    setupCostNaira: 45_000_000,
-    minNetWorthNaira: 60_000_000,
+    setupCostNaira: 75_000_000,
+    minNetWorthNaira: 85_000_000,
     shipmentCostNaira: 6_500_000,
     shipmentRevenueNaira: 18_900_000,
-    dailyPassiveNaira: 780_000,
+    dailyPassiveNaira: 420_000,
     transitDays: 2,
-    description: 'EU-certified agro-processing & NAHCO cold-chain export license supplying European chocolatiers & cosmetic labs.',
+    description: 'EU-certified agro-processing & NAHCO cold-chain export license supplying European chocolatiers & cosmetic labs. Settled at ₦300,000/week.',
   },
   {
     id: 'export-cosmetics-us',
@@ -499,11 +504,11 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
     productType: 'Black Soap Serum, Hibiscus Oils & Skincare Lines',
     targetMarket: 'New York · Toronto · UK',
     icon: '✨',
-    setupCostNaira: 95_000_000,
-    minNetWorthNaira: 120_000_000,
+    setupCostNaira: 115_000_000,
+    minNetWorthNaira: 135_000_000,
     shipmentCostNaira: 12_000_000,
     shipmentRevenueNaira: 34_500_000,
-    dailyPassiveNaira: 1_550_000,
+    dailyPassiveNaira: 850_000,
     transitDays: 2,
     description: 'FDA & UK compliant skincare export venture shipping premium Lagos-formulated beauty products across North America & Europe.',
   },
@@ -513,11 +518,11 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
     productType: 'Custom Acoustic Panels, Percussion & Live Rigs',
     targetMarket: 'Los Angeles · Tokyo · Berlin',
     icon: '🎛️',
-    setupCostNaira: 180_000_000,
-    minNetWorthNaira: 220_000_000,
+    setupCostNaira: 190_000_000,
+    minNetWorthNaira: 225_000_000,
     shipmentCostNaira: 24_000_000,
     shipmentRevenueNaira: 68_000_000,
-    dailyPassiveNaira: 3_100_000,
+    dailyPassiveNaira: 1_800_000,
     transitDays: 2,
     description: 'Worldwide air-freight distribution for sound engineers, stage rigs, and Nigerian studio hardware.',
   },
@@ -531,7 +536,7 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
     minNetWorthNaira: 420_000_000,
     shipmentCostNaira: 48_000_000,
     shipmentRevenueNaira: 138_000_000,
-    dailyPassiveNaira: 6_500_000,
+    dailyPassiveNaira: 3_600_000,
     transitDays: 3,
     description: 'Billionaire-tier industrial export syndicate linking Epe Refinery downstream polymers to global air-cargo buyers.',
   },

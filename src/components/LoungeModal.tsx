@@ -132,6 +132,8 @@ interface LoungeModalProps {
   muilox10kInviteUnlocked?: boolean;
   onOrderMuiloxVipTable?: (table: MuiloxVipTableSpec) => boolean;
   onTalkMuiloxNpc?: (npc: MuiloxLoungeNpc) => void;
+  streetHeat?: number;
+  onClearHeatAtLounge?: () => { ok: boolean; msg: string };
 }
 
 export const LoungeModal: React.FC<LoungeModalProps> = ({
@@ -164,6 +166,8 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
   muilox10kInviteUnlocked = false,
   onOrderMuiloxVipTable,
   onTalkMuiloxNpc,
+  streetHeat = 0,
+  onClearHeatAtLounge,
 }) => {
   const [muiloxSocialFeed, setMuiloxSocialFeed] = useState<string | null>(null);
 
@@ -289,6 +293,35 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
           </button>
         </div>
 
+        {/* Discreet Street Heat Cooling */}
+        {onClearHeatAtLounge && (
+          <div className="p-2.5 rounded-2xl bg-stone-950 border border-rose-500/40 flex items-center justify-between gap-2.5 shrink-0">
+            <div className="min-w-0">
+              <div className="text-[11px] font-black text-rose-200 flex items-center gap-1.5">
+                <Flame className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <span>Settle Street Scouts (-20 Heat)</span>
+                <span className="font-mono text-[10px] text-stone-400 tabular-nums">
+                  Heat: {Math.round(streetHeat)}%
+                </span>
+              </div>
+              <div className="text-[10px] text-stone-400 truncate">
+                Pay area insiders to cool patrol lookouts around your name.
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={streetHeat <= 0 || walletNaira < 15000}
+              onClick={() => {
+                const res = onClearHeatAtLounge();
+                setMuiloxSocialFeed(res.msg);
+              }}
+              className="px-2.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:bg-stone-800 disabled:text-stone-500 text-white font-mono font-black text-[10px] shrink-0 cursor-pointer tabular-nums"
+            >
+              ₦15,000
+            </button>
+          </div>
+        )}
+
         {/* Bar & Grill Menu (+ "Wire" Cole + Bartender Rico inside Club Muilox) */}
         <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5">
           {/* "Wire" Cole (HK / Wire) Optional Underground Tech Gatekeeper */}
@@ -354,7 +387,7 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
             {wireStatus === 'DECLINED' && (
               <div className="space-y-2">
                 <p className="text-[11px] text-emerald-200/90 leading-snug">
-                  Wire raises his glass: &ldquo;I respect clean hustle, Boss. Enjoy NaijaVest stocks, OutDrive, and zero EFCC headache!&rdquo;
+                  Wire raises his glass: &ldquo;I respect clean hustle, Boss. Enjoy 9ja Stocks, OutDrive, and zero LFCC headache!&rdquo;
                 </p>
                 {onAcceptWire && (
                   <button
@@ -453,7 +486,7 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
                           </div>
                           <div className="text-[10px] text-stone-400 mt-0.5">{tbl.description}</div>
                           <div className="text-[9.5px] font-mono text-emerald-300 mt-0.5">
-                            +{tbl.funGain} Fun · +{tbl.socialGain} Social · +{tbl.energyGain} Energy · +{tbl.streetCredGain} Cred
+                            +{tbl.funGain} Fun · +{tbl.socialGain} Social · +{tbl.energyGain} Energy · +{tbl.streetCredGain} Cred · -20 Heat
                           </div>
                         </div>
                         <button
@@ -543,7 +576,7 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
                 {crimeChoice === 'UNDECIDED' && (
                   <>
                     <p className="text-[11px] text-stone-200 leading-snug">
-                      Rico leans over the counter: &ldquo;Wire says you move sharp. You can stay strictly on clean transport &amp; laptop work with zero NDLEA street heat — OR drive a sealed test pickup from Oshodi Market to unlock my Street Supplier.&rdquo;
+                      Rico leans over the counter: &ldquo;Wire says you move sharp. You can stay strictly on clean transport &amp; laptop work with zero NDLAE street heat — OR drive a sealed test pickup from Oshodi Market to unlock my Street Supplier.&rdquo;
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <button
@@ -552,7 +585,7 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
                         className="px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span>Decline (Zero NDLEA Heat)</span>
+                        <span>Decline (Zero NDLAE Heat)</span>
                       </button>
                       <button
                         type="button"
@@ -569,7 +602,7 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
                 {crimeChoice === 'LAW_ABIDING' && (
                   <div className="space-y-2">
                     <p className="text-[11px] text-emerald-200/90 leading-snug">
-                      Rico nods: &ldquo;Smart move, Captain. Keep stacking clean transport &amp; crypto OTC with zero NDLEA heat. Enjoy the VIP lounge!&rdquo;
+                      Rico nods: &ldquo;Smart move, Captain. Keep stacking clean transport &amp; crypto OTC with zero NDLAE heat. Enjoy the VIP lounge!&rdquo;
                     </p>
                     {onAskBartenderForSupplier && (
                       <button

@@ -34,6 +34,8 @@ interface CivilRegistryModalProps {
     feeNaira: number,
     payFrom: 'WALLET' | 'BANK'
   ) => boolean;
+  streetHeat?: number;
+  onClearRecordAtRegistry?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
 }
 
 export const CivilRegistryModal: React.FC<CivilRegistryModalProps> = ({
@@ -46,6 +48,8 @@ export const CivilRegistryModal: React.FC<CivilRegistryModalProps> = ({
   bankBalanceNaira,
   civilRegistry,
   onRegisterDocument,
+  streetHeat = 0,
+  onClearRecordAtRegistry,
 }) => {
   const [payFrom, setPayFrom] = useState<'WALLET' | 'BANK'>(
     walletNaira >= 15000 ? 'WALLET' : bankBalanceNaira >= 15000 ? 'BANK' : 'WALLET'
@@ -478,6 +482,38 @@ export const CivilRegistryModal: React.FC<CivilRegistryModalProps> = ({
               </div>
             );
           })()}
+
+          {/* 6. Official Street Record Clearance */}
+          {onClearRecordAtRegistry && (
+            <div className="sm:col-span-2 bg-stone-950 border border-rose-500/45 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-rose-300 shrink-0" />
+                    <h3 className="text-sm font-black text-white">Official Record &amp; Flag Clearance (-25 Street Heat)</h3>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold text-rose-300 tabular-nums">
+                    Current Heat: {Math.round(streetHeat)}% · ₦20,000
+                  </span>
+                </div>
+                <p className="text-[11px] text-stone-400">
+                  File formal road compliance attestation and expunge active roadside patrol alerts from your file.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={streetHeat <= 0 || availableFunds < 20000}
+                onClick={() => {
+                  const res = onClearRecordAtRegistry(payFrom);
+                  if (res.ok) soundEngine.playCoin();
+                  setFeedback({ text: res.msg, ok: res.ok });
+                }}
+                className="px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-35 disabled:cursor-not-allowed text-white font-black text-xs cursor-pointer transition shrink-0"
+              >
+                Clear Record (-25 Heat) · ₦20,000
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Footer */}

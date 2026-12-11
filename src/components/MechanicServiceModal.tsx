@@ -54,6 +54,8 @@ interface MechanicServiceModalProps {
   hasHiddenStorageInstalled?: boolean;
   vehicleStorageUsed?: number;
   onInstallHiddenStorage?: () => { ok: boolean; msg: string };
+  streetHeat?: number;
+  onResprayVehicleClearHeat?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
   onServiceApplied: (params: {
     newHeat?: number;
     newComfort?: number;
@@ -113,6 +115,8 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   hasHiddenStorageInstalled = false,
   vehicleStorageUsed = 0,
   onInstallHiddenStorage,
+  streetHeat = 0,
+  onResprayVehicleClearHeat,
   onServiceApplied,
 }) => {
   const [activeTab, setActiveTab] = useState<'REPAIRS' | 'BODYWORK'>('REPAIRS');
@@ -903,6 +907,33 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               <span className="text-amber-300 font-mono font-bold uppercase">Live Lift Preview Active</span>
               <span className="text-stone-400 truncate">Pick spray colors below to preview above</span>
             </div>
+
+            {onResprayVehicleClearHeat && (
+              <div className="p-3 bg-rose-950/30 border border-rose-500/45 rounded-xl flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <span>Fresh Respray &amp; Plate Refresh (-25 Street Heat)</span>
+                    <span className="text-[10px] font-mono text-rose-300 tabular-nums">
+                      Heat: {Math.round(streetHeat)}%
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-stone-300 mt-0.5">
+                    Shakes road patrol lookout on {busName} once per day.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={streetHeat <= 0 || safeWalletNaira < 18000 || isServicing}
+                  onClick={() => {
+                    const res = onResprayVehicleClearHeat('WALLET');
+                    setActiveMessage(res.msg);
+                  }}
+                  className="py-2 px-3 bg-rose-500 hover:bg-rose-400 disabled:opacity-35 disabled:cursor-not-allowed text-white font-black text-[10px] rounded-lg shrink-0 cursor-pointer tabular-nums"
+                >
+                  ₦18,000 · -25 HEAT
+                </button>
+              </div>
+            )}
 
             {/* Body Paint Spray */}
             <div className="p-3 bg-stone-900/75 border border-stone-800 rounded-xl space-y-2.5">

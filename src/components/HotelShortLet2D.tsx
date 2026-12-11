@@ -44,6 +44,8 @@ interface HotelShortLet2DProps {
   onOpenMap?: () => void;
   onExitToStreet: () => void;
   addFeedMessage?: (msg: string) => void;
+  streetHeat?: number;
+  onReduceStreetHeat?: (amount: number, reason?: string) => void;
 }
 
 export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
@@ -64,6 +66,8 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
   onOpenMap,
   onExitToStreet,
   addFeedMessage,
+  streetHeat = 0,
+  onReduceStreetHeat,
 }) => {
   const hotel = useMemo(
     () => LAGOS_HOTELS.find((h) => h.id === hotelId) || LAGOS_HOTELS[0],
@@ -488,7 +492,10 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       fun: Math.min(100, (gameState.needs?.fun ?? 65) + 18),
     });
     onAdvanceTime?.(480, true, true);
-    showToast(`🛏️ Slept well at ${hotel.name} Floor ${currentFloor}! Energy 100% — Morning shift ready.`);
+    if (streetHeat > 0) {
+      onReduceStreetHeat?.(28, `${hotel.name} Suite Lay Low`);
+    }
+    showToast(`🛏️ Slept well at ${hotel.name} Floor ${currentFloor}! Energy 100%${streetHeat > 0 ? ' · -28 Heat' : ''}.`);
   };
 
   const handleSwimPool = () => {
@@ -505,7 +512,10 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       social: Math.min(100, (gameState.needs?.social ?? 65) + 15),
     });
     onAdvanceTime?.(45, false, false);
-    showToast(`🏊 Rooftop Pool Swim! Fun 100%, Hygiene 100%, +22% Energy!`);
+    if (streetHeat > 0) {
+      onReduceStreetHeat?.(12, 'Rooftop Pool De-Stress');
+    }
+    showToast(`🏊 Rooftop Pool Swim! Fun 100%, Hygiene 100%, +22% Energy${streetHeat > 0 ? ' · -12 Heat' : ''}!`);
   };
 
   const handleRoomService = () => {
@@ -788,7 +798,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-stone-950 font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-lg"
               >
                 <Waves className="w-4 h-4" />
-                <span>Swim Rooftop Infinity Pool</span>
+                <span>Swim Rooftop Pool (-12 Heat)</span>
               </button>
             ) : (
               <button
@@ -797,7 +807,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
                 className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-lg"
               >
                 <Bed className="w-4 h-4" />
-                <span>Sleep &amp; Next Morning (Day {curDay + 1})</span>
+                <span>Sleep &amp; Next Morning (Day {curDay + 1} · -28 Heat)</span>
               </button>
             )}
 

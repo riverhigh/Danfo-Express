@@ -62,7 +62,7 @@ export const BoutiqueWardrobeModal: React.FC<BoutiqueWardrobeModalProps> = ({
                 EKO DRIP 3D BOUTIQUE
               </div>
               <div className="text-[10px] font-mono text-stone-300 truncate">
-                Drag screen above to spin 360° • Outfits show in 3D &amp; driving
+                Drag above to spin 360° • Fresh outfit change cools -10 Street Heat (once/day)
               </div>
             </div>
           </div>

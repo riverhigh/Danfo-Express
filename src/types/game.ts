@@ -821,6 +821,22 @@ export interface ExportShipmentRecord {
   collected: boolean;
 }
 
+export interface ExportPayoutTicket {
+  id: string;
+  shipmentId: string;
+  businessId: string;
+  title: string;
+  targetMarket: string;
+  totalNaira: number;
+  paidNaira: number;
+  remainingNaira: number;
+  weeklyAmountNaira: number;
+  createdDay: number;
+  nextPayoutDay: number;
+  weeksPaid: number;
+  status: 'ACTIVE' | 'COMPLETED';
+}
+
 export interface HotelDefinition {
   id: string;
   name: string;
@@ -907,7 +923,7 @@ export interface FinanceLogEntry {
   kind: 'CREDIT' | 'DEBIT';
   time: string;
   dayNumber: number;
-  category?: 'NURTW' | 'BANK' | 'BILL' | 'LOAN' | 'FUEL' | 'SHOP' | 'FINE' | 'RENTAL' | 'VEHICLE' | 'TRANSPORT' | 'BUSINESS' | 'HOTEL' | 'IMPORT' | 'HUSTLE' | 'RENT' | 'ILLEGAL' | 'CIVIL_REGISTRY';
+  category?: 'NURTW' | 'BANK' | 'BILL' | 'LOAN' | 'FUEL' | 'SHOP' | 'FINE' | 'RENTAL' | 'VEHICLE' | 'TRANSPORT' | 'BUSINESS' | 'HOTEL' | 'IMPORT' | 'HUSTLE' | 'RENT' | 'ILLEGAL' | 'CIVIL_REGISTRY' | 'ALABA';
 }
 
 export interface GameState {
@@ -1046,7 +1062,16 @@ export type StockSymbol =
   | 'PURPLE_MALLS'
   | 'MTN_NAIJA';
 
-export type CryptoSymbol = 'BTC' | 'ETH' | 'USDT';
+export type CryptoSymbol =
+  | 'BTC'
+  | 'ETH'
+  | 'USDT'
+  | 'SOL'
+  | 'BNB'
+  | 'XRP'
+  | 'ADA'
+  | 'DOGE'
+  | 'TON';
 
 export type MarketAssetId = StockSymbol | CryptoSymbol;
 
@@ -1126,6 +1151,21 @@ export interface RamazonShipmentRecord {
   arrivalDay: number;
   claimedQty: number;
 }
+
+export type AlabaGoodsId =
+  | 'solar_panel_400w'
+  | 'tubular_battery_220ah'
+  | 'hybrid_inverter_5kva'
+  | 'l_shape_sofa'
+  | 'royal_wardrobe_set'
+  | 'bistro_dining_set'
+  | 'alaba_sound_rig'
+  | 'portable_gen_set';
+
+export type AlabaWholesaleHubId =
+  | 'COMPUTER_VILLAGE_IKEJA'
+  | 'PURPLE_MARYLAND'
+  | 'LEKKI_PHASE_1';
 
 export type StoredItemCategory = 'GROCERY' | 'MEAL' | 'SPARE_PART' | 'GEAR' | 'CONTRABAND';
 
