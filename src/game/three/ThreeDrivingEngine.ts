@@ -78,7 +78,7 @@ import {
 } from '../config';
 import { getStoredGraphicsQuality } from '../graphicsSettings';
 import { NAMED_MAP_NPCS, NamedMapNpc } from '../npcData';
-import { DEALERSHIP_SHOWROOMS, DEALERSHIP_VEHICLE_MAP, isElectricVehicleId } from '../dealershipData';
+import { DEALERSHIP_SHOWROOMS, DEALERSHIP_VEHICLE_MAP, isCommercialPassengerVehicleId, isElectricVehicleId } from '../dealershipData';
 import {
   APAPA_PORT_TERMINAL,
   BANGOTE_REFINERY_LANDMARK,
@@ -91,7 +91,7 @@ import {
   NAHCO_EXPORT_TERMINAL,
   OFFICE_SPACES_FOR_RENT,
 } from '../economyData';
-import type { RamazonBuyerHubId } from '../../types/game';
+import type { OfficeSpaceSpec, RamazonBuyerHubId } from '../../types/game';
 import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
 import { buildCmsCathedralMarina, CmsCathedralBuildResult } from './CmsCathedral';
 import { buildCmsTerminalMarinaHub, CmsTerminalHubBuildResult } from './CmsTerminalHub';
@@ -30426,7 +30426,13 @@ export class ThreeDrivingEngine {
         jMesh.passengers.forEach((p) => {
           p.visible = false;
         });
-      } else if (isAtThisStop && isBoardingPassengers && (isKekeVehicle || doorState === 'OPEN') && speedKmH <= 24) {
+      } else if (
+        isCommercialPassengerVehicleId(this.currentBusId) &&
+        isAtThisStop &&
+        isBoardingPassengers &&
+        (isKekeVehicle || doorState === 'OPEN') &&
+        speedKmH <= 24
+      ) {
         const cosY = Math.cos(this.busHeadingYaw);
         const sinY = Math.sin(this.busHeadingYaw);
         const doorAbsX = isKekeVehicle ? 0.72 : 1.18;
@@ -34012,6 +34018,7 @@ export class ThreeDrivingEngine {
     nearbyApapaPort: { id: string; name: string; x: number; z: number; dist: number; insideDock: boolean } | null;
     nearbyNachoExport: { id: string; name: string; x: number; z: number; dist: number; insideOffice: boolean } | null;
     nearbyComputerVillage: { id: string; name: string; x: number; z: number; dist: number; insidePlaza: boolean } | null;
+    nearbyOffice: { office: OfficeSpaceSpec; dist: number } | null;
     nearbyHotel: { id: string; name: string; floors: number; hasRooftopPool: boolean; nightlyRateNaira: number; x: number; z: number; dist: number; insideLobby: boolean } | null;
     nearbyGarage: { garage: LagosGarageSpec; dist: number; insideBay: boolean } | null;
     nearbyCrimeDrop: { id: string; kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER'; label: string; x: number; z: number; dist: number } | null;
@@ -34523,6 +34530,16 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // 🏢 Rentable Office Suites proximity check (on foot)
+    let nearbyOffice: { office: OfficeSpaceSpec; dist: number } | null = null;
+    for (const office of OFFICE_SPACES_FOR_RENT) {
+      const oDist = Math.hypot(p.x - office.x, p.z - office.z);
+      if (oDist < 26 || (Math.abs(p.z - office.z) <= 24 && Math.abs(p.x - office.x) <= 28)) {
+        nearbyOffice = { office, dist: oDist };
+        break;
+      }
+    }
+
     let nearbyCrimeDrop: {
       id: string;
       kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER';
@@ -34536,7 +34553,7 @@ export class ThreeDrivingEngine {
       const dFoot = Math.hypot(p.x - t.x, p.z - t.z);
       const dVeh = isBusVisible ? Math.hypot(busPos.x - t.x, busPos.z - t.z) : 999;
       const minD = Math.min(dFoot, dVeh);
-      if (minD < 18) {
+      if (minD < 30) {
         nearbyCrimeDrop = { ...t, dist: minD };
       }
     }
@@ -34731,6 +34748,7 @@ export class ThreeDrivingEngine {
       nearbyApapaPort,
       nearbyNachoExport,
       nearbyComputerVillage,
+      nearbyOffice,
       nearbyHotel,
       nearbyGarage,
       nearbyCrimeDrop,

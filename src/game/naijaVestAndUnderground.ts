@@ -5,6 +5,7 @@ import {
   DrugItemId,
   ExportPayoutTicket,
   FinanceLogEntry,
+  InsiderStockTip,
   LaptopPrivacyTier,
   MarketAssetId,
   NaijaVestPortfolio,
@@ -266,10 +267,41 @@ export function createDefaultNaijaVestPortfolio(): NaijaVestPortfolio {
   };
 }
 
+export function generateInsiderStockTip(
+  dayNumber: number,
+  costPaidNaira: number = 45_000
+): InsiderStockTip {
+  const pool = NAIJAVEST_STOCKS;
+  const picked = pool[Math.floor(Math.random() * pool.length)];
+  const predictedDirection: 'UP' | 'DOWN' = Math.random() >= 0.45 ? 'UP' : 'DOWN';
+  // Strictly 70% accuracy rate as requested by player
+  const isAccurate = Math.random() < 0.70;
+  const targetDay = Math.max(1, dayNumber + 1);
+  const aliases = ['NgX_WhaleDesk', 'BroadSt_Mole', 'VI_TreasuryLeak', 'EkoFloor_70'];
+  const sourceAlias = aliases[Math.floor(Math.random() * aliases.length)];
+  const moveWord = predictedDirection === 'UP' ? 'breakout rally (+6% to +14%)' : 'institutional sell-off (-6% to -14%)';
+  return {
+    id: `insider-${picked.id}-${dayNumber}-${Math.floor(Math.random() * 9999)}`,
+    assetId: picked.id,
+    ticker: picked.ticker,
+    assetName: picked.name,
+    predictedDirection,
+    targetDay,
+    accuracyPercent: 70,
+    isAccurate,
+    sourceAlias,
+    summary: `${sourceAlias}: Expect ${picked.name} (${picked.ticker}) ${moveWord} on Day ${targetDay}. Historical desk hit rate: 70%.`,
+    costPaidNaira,
+    createdDay: dayNumber,
+    resolved: false,
+  };
+}
+
 export function tickMarketWithNews(
   portfolio: NaijaVestPortfolio,
   recentPosts: TundaPost[],
-  dayNumber: number
+  dayNumber: number,
+  insiderTips?: InsiderStockTip[]
 ): NaijaVestPortfolio {
   const current = portfolio?.marketPricesNaira || createDefaultMarketPrices();
   const nextPrices = { ...current };
@@ -319,7 +351,6 @@ export function tickMarketWithNews(
       const isPositive = positiveWords.some((w) => hay.includes(w));
 
       if (isNegative && !isPositive) {
-        // BTC/USDT often rise slightly on Naira/crackdown news unless it is an LFCC crypto crackdown
         if (asset.id === 'USDT') newsBias += 0.018;
         else newsBias -= asset.volatility * 0.65;
         driverText = `TundeHeadbutt Wire: "${post.title.slice(0, 58)}..." shook ${asset.ticker}`;
@@ -332,9 +363,28 @@ export function tickMarketWithNews(
       break;
     }
 
-    // Mild mean reversion toward base price so assets stay playable
-    const meanPull = ((asset.basePriceNaira - curPrice) / asset.basePriceNaira) * 0.08;
-    const factor = 1 + randomSwing + newsBias + meanPull;
+    // Apply active 70% insider stock tip if targeting today
+    const tipForToday = (insiderTips || []).find(
+      (t) => t.assetId === asset.id && t.targetDay === dayNumber && !t.resolved
+    );
+    let factor: number;
+    if (tipForToday) {
+      const actualDir = tipForToday.isAccurate
+        ? tipForToday.predictedDirection
+        : tipForToday.predictedDirection === 'UP'
+          ? 'DOWN'
+          : 'UP';
+      const swingMag = 0.065 + Math.random() * 0.075; // 6.5% - 14%
+      factor = actualDir === 'UP' ? 1 + swingMag : 1 - swingMag;
+      driverText = tipForToday.isAccurate
+        ? `Insider Desk Hit: ${asset.ticker} moved ${actualDir} as tipped!`
+        : `Market Reversal: ${asset.ticker} defied street chatter and moved ${actualDir}.`;
+    } else {
+      // Mild mean reversion toward base price so assets stay playable
+      const meanPull = ((asset.basePriceNaira - curPrice) / asset.basePriceNaira) * 0.08;
+      factor = 1 + randomSwing + newsBias + meanPull;
+    }
+
     const rawNext = curPrice * Math.max(0.75, Math.min(1.28, factor));
     const rounded =
       asset.basePriceNaira >= 100_000

@@ -57,6 +57,10 @@ import {
   UnilagDegreeId,
   UnilagEnrollmentState,
   LeasedOfficeRecord,
+  OfficeSpaceSpec,
+  OfficeNpcEmployeeRecord,
+  CbcCompanyRecord,
+  ImportedResaleVehicleUnit,
 } from '../types/game';
 import {
   BAG_MAX_ITEMS,
@@ -78,7 +82,12 @@ import {
 import { RamazonOffloadModal } from './RamazonAndPayoutViews';
 import { AlabaMarketModal } from './AlabaMarketModal';
 import { CustomCarShopModal } from './CustomCarShopModal';
-import { LagosGarageSpec } from '../game/economyData';
+import {
+  LagosGarageSpec,
+  OFFICE_SPACES_FOR_RENT,
+  AHMEDA_KINGPIN_INFO,
+  DRUG_MAP,
+} from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
 import { afrobeatRadio } from '../audio/afrobeatRadio';
@@ -89,6 +98,7 @@ import {
   DEALERSHIP_VEHICLE_MAP,
   isElectricVehicleId,
   isThreeWheelerId,
+  isCommercialPassengerVehicleId,
   getOutDriveEligibility,
   computeOutDriveTripFare,
   getVehicleTankCapacityLiters,
@@ -111,6 +121,7 @@ import { HotelShortLet2D } from './HotelShortLet2D';
 import { NdleaCheckpointModal } from './NdleaCheckpointModal';
 import { UnilagCampusModal } from './UnilagCampusModal';
 import { ComputerVillageRepairModal } from './ComputerVillageRepairModal';
+import { CommercialInterior2D, CommercialInteriorTarget } from './CommercialInterior2D';
 import { MultiplayerLiveHud } from './MultiplayerLiveHud';
 import { CoopRaceHud } from './CoopRaceHud';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
@@ -154,6 +165,7 @@ import {
   getBusStopByUid,
   getBusStopSpawnCoords,
   DEFAULT_JUNCTIONS,
+  DEFAULT_ROADSIDE_SHOPS,
   BLUE_LINE_STATIONS,
   BlueLineStation,
   PORTABLE_SOLAR_GEN_PRICE,
@@ -597,6 +609,16 @@ interface ThreeDrivingSimulatorProps {
   onStudyUnilagSession?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
   onWorkUnilagCareerShift?: (degreeId: UnilagDegreeId) => { ok: boolean; msg: string };
   leasedOffices?: LeasedOfficeRecord[];
+  officeEmployees?: OfficeNpcEmployeeRecord[];
+  cbcCompanies?: CbcCompanyRecord[];
+  onLeaseOfficeSpace?: (officeId: string, payFrom: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  phoneRooted?: boolean;
+  onRootPhone?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  importedResaleUnits?: ImportedResaleVehicleUnit[];
+  onSellImportedVehicle?: (unitId: string, payoutTarget?: 'BANK' | 'WALLET') => boolean;
+  onSellProperty?: (propertyId: string) => boolean;
+  onSellBulkToAhmeda?: (payoutTarget?: 'BANK' | 'WALLET') => boolean;
+  ahmedaTotalBulkSoldNaira?: number;
   onOpenMyBiz?: () => void;
 }
 
@@ -793,6 +815,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onStudyUnilagSession,
   onWorkUnilagCareerShift,
   leasedOffices = [],
+  officeEmployees = [],
+  cbcCompanies = [],
+  onLeaseOfficeSpace,
+  phoneRooted = false,
+  onRootPhone,
+  importedResaleUnits: _importedResaleUnits = [],
+  onSellImportedVehicle: _onSellImportedVehicle,
+  onSellProperty,
+  onSellBulkToAhmeda,
+  ahmedaTotalBulkSoldNaira = 0,
   onOpenMyBiz,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -1419,7 +1451,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             kind: 'ERRAND',
             subType: 'ERRAND_PICKUP_OSHODI',
             label: `Oshodi Test Pickup · ${supplierErrand.pickupName || 'Oshodi Market Alley'}`,
-            x: supplierErrand.pickupX ?? -22,
+            x: supplierErrand.pickupX ?? -15.5,
             z: supplierErrand.pickupZ ?? 1940,
           }
         : {
@@ -1687,6 +1719,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'HOUSING_AGENCY'
       | 'CIVIL_REGISTRY'
       | 'ROADSIDE_SHOP'
+      | 'OFFICE'
+      | 'COMPUTER_VILLAGE'
       | 'NAMED_NPC'
       | 'SPAWNED_DANFO'
       | 'DEALERSHIP'
@@ -1724,6 +1758,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'HOUSING_AGENCY'
       | 'CIVIL_REGISTRY'
       | 'ROADSIDE_SHOP'
+      | 'OFFICE'
+      | 'COMPUTER_VILLAGE'
       | 'NAMED_NPC'
       | 'SPAWNED_DANFO'
       | 'DEALERSHIP'
@@ -1749,6 +1785,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     isPoliceModalOpenRef.current = isPoliceModalOpen;
   }, [isPoliceModalOpen]);
   const [selectedShopModal, setSelectedShopModal] = useState<RoadsideShop | null>(null);
+  const [activeOffice2DModal, setActiveOffice2DModal] = useState<OfficeSpaceSpec | null>(null);
   const [activeTrainStation, setActiveTrainStation] = useState<{
     id: string;
     name: string;
@@ -2053,10 +2090,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const handleBoardAiTransit = useCallback(
     (destStop: JunctionStop, fareNaira: number) => {
       try {
-        if (isDrugMissionActiveRef.current) {
-          addFeedMessage('🚫 MISSION LOCK: Cannot ride Danfo/Keke/BRT while carrying or running an active contraband/courier mission! Drive yourself.');
-          return;
-        }
         if (!activeAiTransitBoard || !destStop || !engineRef.current) return;
         const safeFare = Number.isFinite(fareNaira) ? Math.max(0, Math.round(fareNaira)) : 300;
         const snap = gameStateRef.current;
@@ -2311,6 +2344,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isUnilagModalOpen ||
       isComputerVillageRepairOpen ||
       selectedShopModal ||
+      activeOffice2DModal ||
       activeNpc ||
       activeNamedNpc ||
       activeCheckpointBribe ||
@@ -3587,7 +3621,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
     let effectSummary = '';
 
-    if (!seatsFree) {
+    const isCommercialPaxRide = isCommercialPassengerVehicleId(snap.bus.id);
+
+    if (!isCommercialPaxRide) {
+      soundEngine.playHorn(false);
+      addFeedMessage(`🚗 PRIVATE RIDE: Commuters wave as you cruise past — switch to Keke or Danfo for street pickups!`);
+      return;
+    } else if (!seatsFree) {
       // Bus is full: alert passengers approaching next drop-off & boost patience slightly
       const boostedPax = curPax.map((p) =>
         targetStop && (p.destinationUid === targetStop.uid || p.destination === targetStop.destinationTag)
@@ -3650,21 +3690,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         engineRef.current?.triggerShoutAttract(nearStop.uid);
         shoutAttractBoostRef.current = 4.0;
 
-        if ((!sim.isSteppedDown || distToVeh <= 16) && sim.speed <= 26 && !isKekeVehicle && sim.doorState === 'CLOSED') {
-          sim.doorState = 'OPEN';
-          setDoorState('OPEN');
-          soundEngine.playDoorSlide(true);
-        }
-
         if (sim.isSteppedDown) {
           effectSummary =
             distToVeh <= 18
-              ? `🍀 Tout Shout! +${luckyGain} Commuters gathered at ${nearStop.name} (${nextCount} waiting — hop in to board!)`
+              ? `🍀 Tout Shout! +${luckyGain} Commuters gathered at ${nearStop.name} (${nextCount} waiting — hop in & open door to board!)`
               : `🍀 Tout Shout! +${luckyGain} Commuters gathered at ${nearStop.name} (${nextCount} waiting — bring your ride over!)`;
-        } else if (sim.speed <= 24) {
-          effectSummary = `🍀 Lucky Shout! +${luckyGain} Commuters Rushed Over at ${nearStop.name} (${nextCount} waiting — Boarding!)`;
+        } else if (sim.speed <= 24 && (isKekeVehicle || sim.doorState === 'OPEN')) {
+          effectSummary = `🍀 Lucky Shout! +${luckyGain} Commuters Rushed Over at ${nearStop.name} (${nextCount} waiting — tap Accept when offered!)`;
         } else {
-          effectSummary = `🍀 Lucky Shout! +${luckyGain} Commuters Waving at ${nearStop.name} (${nextCount} waiting — Slow down!)`;
+          effectSummary = `🍀 Lucky Shout! +${luckyGain} Commuters Waving at ${nearStop.name} (${nextCount} waiting — Slow down & open door!)`;
         }
         addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
         triggerCashToast(0, `📢 +${luckyGain} Commuters Summoned at ${nearStop.name}!`);
@@ -3722,65 +3756,38 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           effectSummary = '🪪 Island Work Pass (₦15,000) required to pick up commuters on Lagos Island!';
           triggerCashToast(0, '🪪 Buy Island Work Pass (₦15k)');
           addFeedMessage('🪪 ISLAND WORK PASS REQUIRED: Buy your Lagos Island Work Pass (₦15,000) before picking up Island passengers!');
-        } else {
+        } else if ((isKekeVehicle || sim.doorState === 'OPEN') && !pendingPassengerOfferRef.current) {
           const hailFare = Math.max(
             300,
             Math.round(((activeShortcutMetaRef.current ? 400 : 300) * onlineFareMult) / 50) * 50
           );
           const hailName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
-          const newHailPax: Passenger = {
+          const hailOffer = {
             id: `p-shout-${now}-${Math.random().toString(36).slice(2, 5)}`,
-            name: hailName,
-            archetype: 'CORPORATE',
-            archetypeLabel: '🗣️ Roadside Hail',
-            destination: destStop.destinationTag,
+            stopUid: (targetStop || destStop).uid,
+            stopName: targetStop?.name || 'Roadside Hail',
+            passengerName: hailName,
+            archetype: 'CORPORATE' as const,
+            archLabel: '🗣️ Roadside Hail',
+            destinationTag: destStop.destinationTag,
             destinationUid: destStop.uid,
-            fare: hailFare,
-            amountTendered: hailFare,
-            changeNeeded: 0,
-            changeGiven: 0,
-            seatsTaken: 1,
-            paid: false,
-            patience: 96,
-            maxPatience: 100,
-            hasBigBill: false,
-            hasBootCargo: false,
+            destinationStopName: destStop.name,
+            fareToCharge: hailFare,
+            seatFare: hailFare,
             cargoFee: 0,
-            seatedAt: curPax.length,
-            satisfaction: 'HAPPY',
+            hasBootCargo: false,
+            luggageItem: '',
+            isReturnTripPax: destStop.distanceMarkerMeters < refZ,
           };
-
-          if (sim.isSteppedDown && distToVeh <= 16 && !isKekeVehicle && sim.doorState === 'CLOSED') {
-            sim.doorState = 'OPEN';
-            setDoorState('OPEN');
-            soundEngine.playDoorSlide(true);
-          }
-
-          soundEngine.playPassengerBoarding();
-          const nextPax = [...curPax, newHailPax];
-          passengersCountRef.current = nextPax.length;
-          gameStateRef.current = {
-            ...snap,
-            bus: { ...snap.bus, passengers: nextPax },
-            hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 5),
-            needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 3) },
-          };
-          setGameState((prev) => {
-            const pPax = prev.bus.passengers || [];
-            const pCap = prev.bus.capacity || 14;
-            if (pPax.length >= pCap) return prev;
-            return {
-              ...prev,
-              bus: { ...prev.bus, passengers: [...pPax, newHailPax] },
-              hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 5),
-              needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 3) },
-            };
-          });
-          effectSummary = sim.isSteppedDown
-            ? `🍀 Foot Tout Score! ${hailName} boarded → ${destStop.name} (₦${hailFare} paid at drop-off)!`
-            : `🍀 Lucky Shout! ${hailName} hailed your bus → ${destStop.name} (₦${hailFare} paid at drop-off)!`;
-          triggerCashToast(0, `🙋 +1 Boarded (${hailName} · ₦${hailFare} at drop-off)`);
-          addFeedMessage(`🙋 LUCKY SHOUT PICKUP: ${hailName} boarded → ${destStop.name} (pays ₦${hailFare} at drop-off)!`);
+          pendingPassengerOfferRef.current = hailOffer;
+          setPendingPassengerOffer(hailOffer);
+          soundEngine.playCoin();
+          effectSummary = `🙋 ${hailName} hailed your ride → ${destStop.name} (₦${hailFare}) — Accept or Reject!`;
+          triggerCashToast(0, `🙋 Roadside Hail: ${hailName} (₦${hailFare})`);
+          addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
+        } else {
+          effectSummary = `🙋 Commuter waved by the roadside — open your door [O] if you want to pick them up!`;
+          addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
         }
       } else {
         if (canHailRoadsideNow) {
@@ -5464,6 +5471,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsGasPressed(false);
     setIsBrakePressed(false);
     setSelectedShopModal(null);
+    setActiveOffice2DModal(null);
     setActiveMarketVendor(null);
     setActiveBlackMarketVendor(null);
     setActiveNpc(null);
@@ -5582,6 +5590,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             return;
           } else if (target?.type === 'ROADSIDE_SHOP') {
             setSelectedShopModal(target.data);
+            return;
+          } else if (target?.type === 'OFFICE') {
+            setActiveOffice2DModal(target.data);
+            return;
+          } else if (target?.type === 'COMPUTER_VILLAGE') {
+            const techShop = DEFAULT_ROADSIDE_SHOPS.find((s) => s.id === 'shop-ikeja');
+            if (techShop) setSelectedShopModal(techShop);
             return;
           } else if (target?.type === 'BOUTIQUE') {
             setWalkCameraMode('THIRD_PERSON');
@@ -6623,7 +6638,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         let nextWalkTarget: typeof walkInteractTargetRef.current = null;
         let nextWalkKey = '';
 
-        if (isEvVehicleNow && (entities.nearbyVehicleFuelCap || entities.busDistance <= 6.8) && sim.fuel < 99) {
+        if (entities.nearbyCrimeDrop) {
+          nextWalkTarget = {
+            type: 'CRIME_DROP' as const,
+            name: entities.nearbyCrimeDrop.label,
+            data: entities.nearbyCrimeDrop,
+          };
+          nextWalkKey = `CRIME_DROP|${entities.nearbyCrimeDrop.kind}|${entities.nearbyCrimeDrop.id}`;
+        } else if (isEvVehicleNow && (entities.nearbyVehicleFuelCap || entities.busDistance <= 6.8) && sim.fuel < 99) {
           nextWalkTarget = {
             type: 'EV_SOLAR_CHARGE' as const,
             name: 'EV Solar Charge Port',
@@ -6703,9 +6725,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           nextWalkKey = `POLICE_LASTMA|${entities.nearbyPoliceStation.id}|${Boolean(entities.nearbyPoliceStation.insideOffice)}`;
         } else if (
           entities.nearbyShop &&
-          (entities.nearbyShop.shop.brand === 'BOKUAA'
-            ? entities.nearbyShop.insideShop
-            : entities.nearbyShop.insideShop || entities.nearbyShop.dist < 8.5)
+          (entities.nearbyShop.insideShop || entities.nearbyShop.dist < 10.5)
         ) {
           nextWalkTarget = {
             type: 'ROADSIDE_SHOP' as const,
@@ -6830,6 +6850,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyHotel,
           };
           nextWalkKey = `HOTEL|${entities.nearbyHotel.id}`;
+        } else if (entities.nearbyOffice) {
+          nextWalkTarget = {
+            type: 'OFFICE' as const,
+            name: entities.nearbyOffice.office.name,
+            data: entities.nearbyOffice.office,
+          };
+          nextWalkKey = `OFFICE|${entities.nearbyOffice.office.id}`;
+        } else if (entities.nearbyComputerVillage) {
+          nextWalkTarget = {
+            type: 'COMPUTER_VILLAGE' as const,
+            name: entities.nearbyComputerVillage.name,
+            data: entities.nearbyComputerVillage,
+          };
+          nextWalkKey = `COMPUTER_VILLAGE|${entities.nearbyComputerVillage.id}`;
         } else if (entities.nearbyGarage) {
           nextWalkTarget = {
             type: 'GARAGE' as const,
@@ -6837,13 +6871,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyGarage.garage,
           };
           nextWalkKey = `GARAGE|${entities.nearbyGarage.garage.id}`;
-        } else if (entities.nearbyCrimeDrop) {
-          nextWalkTarget = {
-            type: 'CRIME_DROP' as const,
-            name: entities.nearbyCrimeDrop.label,
-            data: entities.nearbyCrimeDrop,
-          };
-          nextWalkKey = `CRIME_DROP|${entities.nearbyCrimeDrop.kind}|${entities.nearbyCrimeDrop.id}`;
         } else if (entities.nearbyBeachHorse) {
           nextWalkTarget = {
             type: 'BEACH_HORSE' as const,
@@ -7213,7 +7240,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       // 3B-9. Active Crime Drop / Supplier Errand / Darkweb Buyer Proximity while Driving/Parked
       const ct = activeCrimeTargetRef.current;
       const hitCrimeDrop =
-        ct && !sim.isSteppedDown && sim.speed < 15 && Math.hypot(sim.laneOffset - ct.x, sim.distanceTraveled - ct.z) < 22
+        ct && !sim.isSteppedDown && sim.speed < 25 && Math.hypot(sim.laneOffset - ct.x, sim.distanceTraveled - ct.z) < 34
           ? ct
           : null;
       const nextCrimeKey = hitCrimeDrop ? `${hitCrimeDrop.kind}|${hitCrimeDrop.id}` : '';
@@ -7569,6 +7596,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const distToJunc = nearJunc.isOffCorridor
           ? Math.hypot(sim.laneOffset - (nearJunc.xOffsetMeters || 0), nearJunc.distanceMarkerMeters - sim.distanceTraveled)
           : nearJunc.distanceMarkerMeters - sim.distanceTraveled;
+        const isCommercialPaxVehicle = isCommercialPassengerVehicleId(currentGameState.bus.id);
         const isAtStop = Math.abs(distToJunc) <= 45 && sim.speed <= 24;
         const goingLeftNorthStop = resolveStopPickupSideDirection(nearJunc, sim.laneOffset, sim.headingYaw);
         const hasDownstreamStops =
@@ -7579,38 +7607,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           pendingBootCargoRef.current?.stopUid === nearJunc.uid &&
           bootStateRef.current !== 'OPEN';
 
-        // Auto-open Danfo/Van passenger door cleanly when pulled up slowly at an uncleared bus stop with open seats
-        if (
-          !isKekeVehicle &&
-          isAtStop &&
-          sim.speed <= 16 &&
-          sim.doorState === 'CLOSED' &&
-          !nearJunc.cleared &&
-          nearJunc.waitingPassengersCount > 0 &&
-          seatsFree &&
-          hasDownstreamStops &&
-          autoOpenedStopRef.current !== nearJunc.uid
-        ) {
-          autoOpenedStopRef.current = nearJunc.uid;
-          sim.doorState = 'OPEN';
-          setDoorState('OPEN');
-          soundEngine.playDoorSlide(true);
-          addFeedMessage(`🚪 DOOR OPENED at ${nearJunc.name} — commuters walking up to board!`);
-        }
-
-        if (isAtStop && !seatsFree && nearJunc.waitingPassengersCount > 0 && !nearJunc.cleared && fullBusWarnedStopRef.current !== nearJunc.uid) {
+        if (isCommercialPaxVehicle && isAtStop && !seatsFree && nearJunc.waitingPassengersCount > 0 && !nearJunc.cleared && fullBusWarnedStopRef.current !== nearJunc.uid) {
           fullBusWarnedStopRef.current = nearJunc.uid;
           addFeedMessage(`🚌 BUS FULL (${currentGameState.bus.passengers?.length}/${currentGameState.bus.capacity}): Drop off passengers at their stops first!`);
         }
 
-        const doorReady = isKekeVehicle || sim.doorState === 'OPEN';
+        const doorReady = isCommercialPaxVehicle && (isKekeVehicle ? sim.speed <= 16 : sim.doorState === 'OPEN');
         const activeDayNum = currentGameState.dayNumber || 1;
         const hasValidDailyTicket = Boolean(
           currentGameState.dailyTicketPaid &&
             (currentGameState.dailyTicketPaidDay ?? activeDayNum) === activeDayNum
         );
 
-        const isPickingUpPassengersNow = !nearJunc.cleared && nearJunc.waitingPassengersCount > 0 && seatsFree;
+        const isPickingUpPassengersNow = isCommercialPaxVehicle && !nearJunc.cleared && nearJunc.waitingPassengersCount > 0 && seatsFree;
 
         // NURTW Daily Park Ticket auto-issue ONLY when picking up at a Major Motor Park (never on drop-off only!)
         if (isAtStop && isPickingUpPassengersNow && NURTW_MAJOR_PARK_UIDS.has(nearJunc.uid) && !hasValidDailyTicket) {
@@ -7763,6 +7772,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const baseBoardingInterval = heatFatigueRef.current ? rawBoardingInterval * 1.35 : rawBoardingInterval;
         const boardingInterval = shoutAttractBoostRef.current > 0 ? Math.max(0.18, baseBoardingInterval * 0.5) : baseBoardingInterval;
         const canBoardNow =
+          isCommercialPaxVehicle &&
           isAtStop &&
           doorReady &&
           !nearJunc.cleared &&
@@ -11545,18 +11555,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       >
                         Sell Ramazon
                       </button>
-                      {parkedRamazonHub === 'COMPUTER_VILLAGE_IKEJA' && laptopOwned && (
-                        <button
-                          type="button"
-                          onClick={() => setIsComputerVillageRepairOpen(true)}
-                          className={`px-2.5 py-1 font-black text-[10px] rounded-lg cursor-pointer shrink-0 ${
-                            laptopBroken
-                              ? 'bg-rose-500 hover:bg-rose-400 text-white animate-pulse'
-                              : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                          }`}
-                        >
-                          🔧 Repair Laptop
-                        </button>
+                      {parkedRamazonHub === 'COMPUTER_VILLAGE_IKEJA' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const techShop = DEFAULT_ROADSIDE_SHOPS.find((s) => s.id === 'shop-ikeja');
+                              if (techShop) setSelectedShopModal(techShop);
+                            }}
+                            className="px-2.5 py-1 bg-cyan-300 hover:bg-cyan-200 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
+                          >
+                            💻 Enter 2D Tech Hub
+                          </button>
+                          {laptopOwned && (
+                            <button
+                              type="button"
+                              onClick={() => setIsComputerVillageRepairOpen(true)}
+                              className={`px-2.5 py-1 font-black text-[10px] rounded-lg cursor-pointer shrink-0 ${
+                                laptopBroken
+                                  ? 'bg-rose-500 hover:bg-rose-400 text-white animate-pulse'
+                                  : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                              }`}
+                            >
+                              🔧 Repair Laptop
+                            </button>
+                          )}
+                        </>
                       )}
                     </>
                   )}
@@ -11605,15 +11629,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </div>
                 </div>
               </div>
-              {onOpenMyBiz && (
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={onOpenMyBiz}
+                  onClick={() => {
+                    const spec = OFFICE_SPACES_FOR_RENT.find((o) => o.id === parkedOfficeZone.id);
+                    if (spec) setActiveOffice2DModal(spec);
+                  }}
                   className="px-2.5 py-1 bg-indigo-400 hover:bg-indigo-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
                 >
-                  Open MyBiz
+                  🏢 Enter 2D Office
                 </button>
-              )}
+                {onOpenMyBiz && (
+                  <button
+                    type="button"
+                    onClick={onOpenMyBiz}
+                    className="px-2 py-1 bg-stone-800 hover:bg-stone-700 text-indigo-200 border border-indigo-400/40 font-bold text-[10px] rounded-lg cursor-pointer shrink-0"
+                  >
+                    MyBiz
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -12051,6 +12087,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     </div>
                   </div>
                 </div>
+                {isCommercialPassengerVehicleId(gameState.bus.id) && (
                 <button
                   onClick={() => {
                     const cap = gameState.bus.capacity || 14;
@@ -12116,6 +12153,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 >
                   📢 POACH QUEUE (+3)
                 </button>
+                )}
               </div>
               <div className="mt-2 pt-2 border-t border-sky-400/25 flex items-center justify-between gap-2">
                 <div className="text-[10px] font-mono text-sky-200 truncate">
@@ -12219,7 +12257,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </div>
                   {isBokuaaBanner ? (
                     <div className="text-[10px] font-mono text-blue-100 mt-0.5 leading-snug">
-                      Park, step out [F] &amp; walk inside the 3D Bokuaa aisle to shop
+                      Step inside Bokuaa 2D Supermarket to browse aisles &amp; stock up
                     </div>
                   ) : (
                     <div className="flex flex-wrap gap-1 mt-1">
@@ -12236,18 +12274,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     </div>
                   )}
                 </div>
-                {!isBokuaaBanner && (
-                  <button
-                    onClick={() => setSelectedShopModal(activeShop)}
-                    className={`px-2.5 py-1.5 font-black text-[9px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 cursor-pointer ${
-                      isYokoyaBanner
-                        ? 'bg-orange-400 hover:bg-orange-300 text-stone-950'
-                        : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                    }`}
-                  >
-                    {isYokoyaBanner ? 'DINE IN' : 'SHOP'}
-                  </button>
-                )}
+                <button
+                  onClick={() => setSelectedShopModal(activeShop)}
+                  className={`px-2.5 py-1.5 font-black text-[9px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 cursor-pointer ${
+                    isBokuaaBanner
+                      ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950'
+                      : isYokoyaBanner
+                      ? 'bg-orange-400 hover:bg-orange-300 text-stone-950'
+                      : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                  }`}
+                >
+                  {isBokuaaBanner ? 'ENTER 2D STORE' : isYokoyaBanner ? 'DINE IN (2D)' : 'ENTER 2D SHOP'}
+                </button>
               </div>
             );
           })()}
@@ -12600,6 +12638,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   ? `🍲 ${walkInteractTarget.name}`
                   : walkInteractTarget.name}
               </span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'OFFICE' && walkInteractTarget.data && (
+            <button
+              onClick={() => setActiveOffice2DModal(walkInteractTarget.data)}
+              className="px-3.5 py-1.5 bg-indigo-400 hover:bg-indigo-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-indigo-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Building2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate max-w-[165px]">🏢 {walkInteractTarget.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'COMPUTER_VILLAGE' && (
+            <button
+              onClick={() => {
+                const techShop = DEFAULT_ROADSIDE_SHOPS.find((s) => s.id === 'shop-ikeja');
+                if (techShop) setSelectedShopModal(techShop);
+              }}
+              className="px-3.5 py-1.5 bg-cyan-400 hover:bg-cyan-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-cyan-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <span>💻 Enter 2D Tech Hub</span>
               <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
@@ -14532,11 +14592,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </button>
             </div>
             <div className="p-4 space-y-3">
-              {isDrugMissionActive && (
-                <div className="p-3 rounded-2xl bg-rose-950/75 border border-rose-500/70 text-[11px] text-rose-200 font-bold">
-                  🚫 TRANSPORT LOCK ACTIVE: You cannot board public Danfo, Keke, or BRT during an active drug/courier mission. Drive your own vehicle!
-                </div>
-              )}
               {activeAiTransitBoard.vehicleType === 'BRT' ? (
                 <div className="p-3 rounded-2xl bg-sky-950/65 border border-sky-400/45 space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -14635,14 +14690,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       : Math.min(1200, Math.max(250, stop.averageFare || 400));
                   const fareNaira = Number.isFinite(rawFare) ? rawFare : 300;
                   const isBrtBoard = activeAiTransitBoard.vehicleType === 'BRT';
-                  const canPay = !isDrugMissionActive && (isBrtBoard
+                  const canPay = isBrtBoard
                     ? Boolean(
                         walkBrtStation &&
                           gameState.hasCowryCard &&
                           (gameState.cowryCardBalanceNaira || 0) >= fareNaira
                       )
                     : (gameState.walletNaira || 0) >= fareNaira ||
-                      (gameState.bankBalanceNaira || 0) >= fareNaira);
+                      (gameState.bankBalanceNaira || 0) >= fareNaira;
                   const isIsl = isIslandLocationStop(stop);
                   return (
                     <button
@@ -14801,6 +14856,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
           onBuyOrRentProperty={onBuyOrRentProperty}
           onMoveIntoProperty={onMoveIntoProperty}
+          onSellProperty={onSellProperty}
           ownedBusinesses={ownedBusinesses}
           rentedCommercial={rentedCommercial}
           onBuyBusiness={onBuyBusiness}
@@ -15521,6 +15577,94 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     </div>
                   )}
 
+                  {/* Ahmeda (Island Drug Kingpin) Bulk Wholesale Offload */}
+                  {activeNamedNpc.id === AHMEDA_KINGPIN_INFO.id && (() => {
+                    let unitsCount = 0;
+                    let wholesaleValue = 0;
+                    const countStashMap = (map?: Partial<Record<DrugItemId, number>>) => {
+                      if (!map) return;
+                      (Object.entries(map) as [DrugItemId, number][]).forEach(([itemId, qty]) => {
+                        const q = Math.max(0, Math.floor(qty || 0));
+                        if (q <= 0) return;
+                        const spec = DRUG_MAP[itemId];
+                        if (!spec) return;
+                        unitsCount += q;
+                        wholesaleValue += Math.round(spec.sellPriceNaira * AHMEDA_KINGPIN_INFO.wholesaleMultiplier) * q;
+                      });
+                    };
+                    countStashMap(drugInventory);
+                    Object.values(vehicleHiddenStorage || {}).forEach((vMap) => countStashMap(vMap));
+                    const kushAvail = Math.max(0, Math.floor(kushGrams || 0));
+                    const kushValue = kushAvail * AHMEDA_KINGPIN_INFO.kushBulkRatePerGramNaira;
+                    const totalWholesalePayout = wholesaleValue + kushValue;
+                    const hasBulkStock = unitsCount > 0 || kushAvail > 0;
+
+                    return (
+                      <div className="bg-stone-950 border-2 border-emerald-500/60 rounded-2xl p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[10px] font-mono font-black uppercase text-emerald-300">
+                            👑 ISLAND BULK WHOLESALE · 0% STREET HEAT
+                          </span>
+                          <span className="text-[10px] font-mono text-amber-300 font-bold">
+                            ~62% Wholesale · Instant Clear
+                          </span>
+                        </div>
+                        <p className="text-xs text-stone-200 leading-relaxed">
+                          &ldquo;No need risking patrol stops or small corners if you carry heavy weight. Drop your entire stash with me at once — lower margin, zero police heat. Want full street profits? Run corners or check Darkweb hotspots.&rdquo;
+                        </p>
+                        <div className="grid grid-cols-3 gap-2 text-center bg-stone-900 rounded-xl p-2 font-mono text-[10.5px]">
+                          <div>
+                            <div className="text-stone-400 text-[9px]">Pack Stash</div>
+                            <div className="font-black text-white">{unitsCount} units</div>
+                          </div>
+                          <div>
+                            <div className="text-stone-400 text-[9px]">Kush Bulk</div>
+                            <div className="font-black text-emerald-300">{kushAvail}g</div>
+                          </div>
+                          <div>
+                            <div className="text-stone-400 text-[9px]">Bulk Quote</div>
+                            <div className="font-black text-amber-300">₦{totalWholesalePayout.toLocaleString()}</div>
+                          </div>
+                        </div>
+                        {ahmedaTotalBulkSoldNaira > 0 && (
+                          <div className="text-[10px] font-mono text-stone-400 text-center">
+                            Lifetime Bulk Sold to Ahmeda: <strong className="text-emerald-300">₦{ahmedaTotalBulkSoldNaira.toLocaleString()}</strong>
+                          </div>
+                        )}
+                        {hasBulkStock ? (
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onSellBulkToAhmeda?.('WALLET')) {
+                                  soundEngine.playCoin();
+                                }
+                              }}
+                              className="py-2.5 px-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-[10.5px] cursor-pointer"
+                            >
+                              💵 SELL ALL (CASH)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onSellBulkToAhmeda?.('BANK')) {
+                                  soundEngine.playCoin();
+                                }
+                              }}
+                              className="py-2.5 px-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black font-['Bungee'] text-[10.5px] cursor-pointer"
+                            >
+                              🏦 SELL ALL (BANK)
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-[11px] font-mono text-stone-400 text-center">
+                            Carry Drugs or Kush in your stash/trunk to offload in bulk to Ahmeda.
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* Rapport Meter (Real tasks only — no instant greet cheese) */}
                   <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 space-y-2">
                     <div className="flex items-center justify-between text-xs font-mono">
@@ -15800,167 +15944,55 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         );
       })()}
 
-      {/* 🛒 Bokuaa Supermarket, Yokoya Bukka Swallow Canteen & Roadside Shop Modal */}
-      {selectedShopModal && (() => {
-        const isBokuaa = selectedShopModal.brand === 'BOKUAA';
-        const isYokoya = selectedShopModal.brand === 'YOKOYA' || selectedShopModal.category === 'BUKKA';
-        const shopItems = Array.isArray(selectedShopModal.items) ? selectedShopModal.items : [];
-        const totalAvail = gameState.walletNaira + (gameState.bankBalanceNaira ?? 0);
+      {/* 🛒 & 🏢 Walkable 2D Commercial Interiors (Bokuaa, Yokoya, Shops, Computer Village Tech Hub & All 5 Offices) */}
+      {(selectedShopModal || activeOffice2DModal) && (() => {
+        const interiorTarget: CommercialInteriorTarget | null = selectedShopModal
+          ? { kind: 'STORE', shop: selectedShopModal }
+          : activeOffice2DModal
+          ? { kind: 'OFFICE', office: activeOffice2DModal }
+          : null;
         return (
-          <ErrorBoundary fallbackTitle="Venue shop hiccup" onRecover={closeAllVenueModals}>
-            <div
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                if (e.target === e.currentTarget) closeAllVenueModals();
+          <ErrorBoundary fallbackTitle="Interior view hiccup" onRecover={closeAllVenueModals}>
+            <CommercialInterior2D
+              target={interiorTarget}
+              walletNaira={gameState.walletNaira}
+              bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+              playerName={gameState.conductor?.name || 'Driver'}
+              playerGender={playerGender}
+              hygienePercent={gameState.needs?.hygiene ?? 100}
+              onClose={closeAllVenueModals}
+              onBuyShopItem={(item, eatNow) => handleBuyShopItem(item, eatNow)}
+              onWashHandsFree={() => {
+                const nextHygiene = Math.min(100, (gameStateRef.current.needs?.hygiene ?? 80) + 15);
+                const nextNeeds = { ...gameStateRef.current.needs, hygiene: nextHygiene };
+                gameStateRef.current = { ...gameStateRef.current, needs: nextNeeds };
+                onUpdateSave?.({ needs: nextNeeds });
+                setGameState((prev) => ({ ...prev, needs: { ...prev.needs, hygiene: nextHygiene } }));
+                soundEngine.playCoin();
               }}
-              className="fixed inset-0 z-[95] bg-stone-950/90 flex items-center justify-center p-4 pointer-events-auto"
-            >
-              <div
-                className={`w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl p-5 shadow-2xl space-y-3 border-2 ${
-                  isBokuaa
-                    ? 'bg-gradient-to-b from-blue-950 via-stone-950 to-stone-950 border-yellow-400'
-                    : isYokoya
-                    ? 'bg-gradient-to-b from-orange-950 via-stone-950 to-emerald-950/40 border-orange-400'
-                    : 'bg-stone-900 border-amber-400/70'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3 shrink-0">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shrink-0 border ${
-                        isBokuaa
-                          ? 'bg-yellow-400 border-blue-500 text-blue-950'
-                          : isYokoya
-                          ? 'bg-orange-500 border-yellow-300 text-white'
-                          : 'bg-amber-500/20 border-amber-400/60'
-                      }`}
-                    >
-                      {isBokuaa ? '🛒' : isYokoya ? '🍲' : '🏪'}
-                    </div>
-                    <div className="min-w-0">
-                      <div
-                        className={`text-[10px] font-mono font-black uppercase tracking-wider truncate ${
-                          isBokuaa ? 'text-yellow-300' : isYokoya ? 'text-orange-300' : 'text-amber-300'
-                        }`}
-                      >
-                        {isBokuaa
-                          ? 'BOKUAA DISCOUNT SUPERMARKET'
-                          : isYokoya
-                          ? `YOKOYA BUKKA • SWALLOW & ABULA (${selectedShopModal.stories === 2 ? '2-STORY' : '1-STORY'})`
-                          : 'ROADSIDE PROVISION SHOP'}
-                      </div>
-                      <h3 className="text-base font-black font-['Bungee'] text-white leading-tight truncate">
-                        {selectedShopModal.name || 'Roadside Store'}
-                      </h3>
-                      <div className="text-[11px] text-stone-300 truncate">{selectedShopModal.locationName || 'Lagos Corridor'}</div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={closeAllVenueModals}
-                    className="p-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 cursor-pointer shrink-0"
-                    aria-label="Close venue"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-xs font-mono shrink-0">
-                  <div className="bg-stone-950/80 px-3 py-2 rounded-xl border border-stone-800 flex items-center justify-between">
-                    <span className="text-stone-400">Cash</span>
-                    <span className="font-black text-emerald-400">₦{gameState.walletNaira.toLocaleString()}</span>
-                  </div>
-                  <div className="bg-stone-950/80 px-3 py-2 rounded-xl border border-stone-800 flex items-center justify-between">
-                    <span className="text-stone-400">POS Bank</span>
-                    <span className="font-black text-sky-400">₦{(gameState.bankBalanceNaira ?? 0).toLocaleString()}</span>
-                  </div>
-                </div>
-
-                <div className="space-y-2 overflow-y-auto pr-0.5 flex-1 min-h-0">
-                  {shopItems.length === 0 ? (
-                    <div className="p-4 rounded-2xl bg-stone-950/80 border border-stone-800 text-center text-xs text-stone-400 font-mono">
-                      Kitchen currently restocking. Step outside and return shortly.
-                    </div>
-                  ) : shopItems.map((item) => {
-                    const canAfford = totalAvail >= item.price;
-                    const packQty = item.packQuantity ?? 1;
-                    const isMultiPack = packQty > 1;
-                    const isEdible = !isMultiPack && (item.category === 'MEAL' || item.category === 'GROCERY');
-                    return (
-                      <div
-                        key={item.id}
-                        className="p-3 rounded-2xl bg-stone-950/90 border border-stone-800 flex flex-col gap-2"
-                      >
-                        <div className="flex items-center justify-between gap-2.5">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="text-2xl shrink-0">{item.icon || '🍲'}</span>
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-white truncate">{item.name}</div>
-                              <div className="text-[10px] text-stone-400 line-clamp-1">{item.description || 'Freshly prepared'}</div>
-                            </div>
-                          </div>
-                          <span className="font-mono font-black text-xs text-yellow-300 shrink-0">
-                            ₦{(item.price ?? 0).toLocaleString()}
-                          </span>
-                        </div>
-                        <div className="flex gap-2">
-                          {(isEdible || item.id === 'item-ac-compressor') && (
-                            <button
-                              type="button"
-                              disabled={!canAfford}
-                              onClick={() => handleBuyShopItem(item, true)}
-                              className={`flex-1 py-1.5 px-2.5 rounded-xl font-mono font-black text-[11px] transition-all cursor-pointer ${
-                                canAfford
-                                  ? item.id === 'item-ac-compressor'
-                                    ? 'bg-sky-400 hover:bg-sky-300 text-stone-950'
-                                    : isBokuaa
-                                    ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950'
-                                    : isYokoya
-                                    ? 'bg-orange-400 hover:bg-orange-300 text-stone-950'
-                                    : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
-                                  : 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                              }`}
-                            >
-                              {item.id === 'item-ac-compressor'
-                                ? '❄️ BUY & INSTALL'
-                                : isYokoya
-                                ? '🍲 EAT SWALLOW INSIDE'
-                                : 'BUY & EAT NOW'}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={!canAfford}
-                            onClick={() => handleBuyShopItem(item, false)}
-                            className={`flex-1 py-1.5 px-2.5 rounded-xl font-mono font-bold text-[11px] transition-all cursor-pointer ${
-                              canAfford
-                                ? isMultiPack && isBokuaa
-                                  ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black'
-                                  : 'bg-stone-800 hover:bg-stone-700 text-white border border-stone-700'
-                                : 'bg-stone-900 text-stone-600 cursor-not-allowed'
-                            }`}
-                          >
-                            {isMultiPack
-                              ? `SAVE ${packQty} PCS TO BAG`
-                              : isYokoya
-                              ? 'PACK TAKEAWAY'
-                              : 'SAVE TO BAG'}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={closeAllVenueModals}
-                  className="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 font-mono font-bold text-xs cursor-pointer shrink-0 border border-stone-700"
-                >
-                  🚪 Leave {isYokoya ? 'Yokoya Bukka' : 'Store'} &amp; Return to Street
-                </button>
-              </div>
-            </div>
+              phoneRooted={phoneRooted}
+              onRootPhone={
+                onRootPhone
+                  ? (payFrom) => {
+                      const ok = onRootPhone(payFrom);
+                      return {
+                        ok,
+                        msg: ok
+                          ? '🔓 Phone rooted with EkoRoot SuperUser! You can now install EkoDarkNet.'
+                          : 'Need ₦20,000 in selected account to root phone.',
+                      };
+                    }
+                  : undefined
+              }
+              laptopOwned={laptopOwned}
+              laptopBroken={laptopBroken}
+              onOpenLaptopRepair={() => setIsComputerVillageRepairOpen(true)}
+              leasedOffices={leasedOffices}
+              officeEmployees={officeEmployees}
+              cbcCompanies={cbcCompanies}
+              onLeaseOffice={onLeaseOfficeSpace}
+              onOpenMyBiz={onOpenMyBiz}
+            />
           </ErrorBoundary>
         );
       })()}

@@ -71,6 +71,8 @@ import {
   UnilagDegreeId,
   UnilagEnrollmentState,
   HomeFurniturePlacement,
+  ImportedResaleVehicleUnit,
+  InsiderStockTip,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -80,6 +82,7 @@ import {
   DarkwebMarketKit,
   createDefaultNaijaVestPortfolio,
   tickMarketWithNews,
+  generateInsiderStockTip,
   computeLegitCoverSummary,
   WIRE_COLE_MIN_CASHOUT_USD,
   WIRE_COLE_FEE_RATE,
@@ -285,6 +288,11 @@ import {
   OFFICE_NPC_CANDIDATES,
   UNILAG_DEGREES,
   UNILAG_DEGREE_MAP,
+  AHMEDA_KINGPIN_INFO,
+  PHONE_ROOT_COST_NAIRA,
+  INSIDER_STOCK_TIP_COST_NAIRA,
+  DARKWEB_ILLEGAL_DEALS,
+  getRareBnbBillingMode,
 } from './game/economyData';
 import {
   Trophy,
@@ -337,6 +345,7 @@ import {
   getAcCompressorReplacementPrice,
   getOutDriveEligibility,
   computeVehicleResaleValuation,
+  computeImportedUnitResaleValuation,
 } from './game/dealershipData';
 
 type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
@@ -680,13 +689,18 @@ export default function App() {
     bankBalanceNaira +
     (saveData.koloBalanceNaira || 0) +
     (saveData.ajoContributionsNaira || 0);
-  const vehiclesValueNaira = (saveData.ownedVehicles || []).reduce((sum, vId) => {
-    const dealerPrice = DEALERSHIP_VEHICLE_MAP[vId]?.price;
-    if (typeof dealerPrice === 'number' && dealerPrice > 0) return sum + dealerPrice;
-    if (vId === 'KEKE_NAPEP') return sum + 1_200_000;
-    if (vId === 'SHARP_DANFO' || vId === 'RUSTIC_VAN') return sum + 7_000_000;
-    return sum + 2_500_000;
-  }, 0);
+  const vehiclesValueNaira =
+    (saveData.ownedVehicles || []).reduce((sum, vId) => {
+      const dealerPrice = DEALERSHIP_VEHICLE_MAP[vId]?.price;
+      if (typeof dealerPrice === 'number' && dealerPrice > 0) return sum + dealerPrice;
+      if (vId === 'KEKE_NAPEP') return sum + 3_000_000;
+      if (vId === 'SHARP_DANFO' || vId === 'RUSTIC_VAN') return sum + 7_000_000;
+      return sum + 3_000_000;
+    }, 0) +
+    (saveData.importedResaleUnits || []).reduce(
+      (sum, u) => sum + (u.resaleValueNaira || u.costPaidNaira || 0),
+      0
+    );
   const homeTierVal = HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.purchaseCost || 0;
   const furnitureVal = (saveData.ownedFurniture || []).reduce((sum, fId) => {
     const item = HOME_FURNITURE_CATALOG.find((f) => f.id === fId);
@@ -1298,6 +1312,7 @@ export default function App() {
       let updatedVehicleStash: Record<string, Partial<Record<DrugItemId, number>>> | null = null;
       let dealerSalesTotalNaira = 0;
       let dealerUnitsSoldTotal = 0;
+      const dealerRollStats: Record<string, { units: number; net: number }> = {};
       const arrivingShips: ImportOrderRecord[] = [];
       const arrivingRamazonShipments: RamazonShipmentRecord[] = [];
       let updatedWireColeTickets: WireColePayoutTicket[] | null = null;
@@ -1328,28 +1343,53 @@ export default function App() {
         const hasCommercialSolar = homePowerSummary.powersOwnedBusinesses;
         let bizLostToBlackout = false;
         const bizIncome = (saveData.ownedBusinesses || []).reduce((sum, b) => {
+          const startDay = b.purchasedDay || 1;
+          if (nextDayNumber <= startDay || (nextDayNumber - startDay) % 30 !== 0) return sum;
           const mult = hasCommercialSolar ? 1 : computeDistrictBusinessUptime(nextDayNumber, b.location);
-          if (!hasCommercialSolar && mult < 0.99 && (b.dailyIncomeNaira || 0) > 0) bizLostToBlackout = true;
-          return sum + Math.round((b.dailyIncomeNaira || 0) * mult);
+          const monthlyBase = b.monthlyIncomeNaira || (b.dailyIncomeNaira || 0) * 30;
+          if (!hasCommercialSolar && mult < 0.99 && monthlyBase > 0) bizLostToBlackout = true;
+          return sum + Math.round(monthlyBase * mult);
         }, 0);
         const commIncome = updatedCommercial.reduce((sum, p) => {
+          const startDay = p.rentedDay || 1;
+          if (nextDayNumber <= startDay || (nextDayNumber - startDay) % 30 !== 0) return sum;
           const mult = hasCommercialSolar ? 1 : computeDistrictBusinessUptime(nextDayNumber, p.location);
-          if (!hasCommercialSolar && mult < 0.99 && (p.dailyIncomeNaira || 0) > 0) bizLostToBlackout = true;
-          return sum + Math.round((p.dailyIncomeNaira || 0) * mult);
+          const monthlyBase = p.monthlyIncomeNaira || (p.dailyIncomeNaira || 0) * 30;
+          if (!hasCommercialSolar && mult < 0.99 && monthlyBase > 0) bizLostToBlackout = true;
+          return sum + Math.round(monthlyBase * mult);
         }, 0);
-        const exportPassive = (saveData.ownedExportBusinesses || []).reduce(
-          (sum, b) => sum + (b.dailyPassiveNaira || 0),
-          0
-        );
+        const exportPassive = (saveData.ownedExportBusinesses || []).reduce((sum, b) => {
+          const startDay = b.startedDay || 1;
+          if (nextDayNumber <= startDay || (nextDayNumber - startDay) % 30 !== 0) return sum;
+          const monthlyBase = b.monthlyPassiveNaira || (b.dailyPassiveNaira || 0) * 30;
+          return sum + monthlyBase;
+        }, 0);
         updatedOwnedProperties = updatedOwnedProperties.map((prop) => {
           const isCurrentActive = saveData.activePropertyId
             ? prop.id === saveData.activePropertyId
             : prop.houseId === HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.id;
           if (prop.isListedOnRareBnb && !isCurrentActive) {
+            const billingMode = prop.rareBnbBillingMode || getRareBnbBillingMode(prop.houseId, prop.unitType);
+            if (billingMode === 'MONTHLY') {
+              const anchor = prop.acquiredDay || 1;
+              if (nextDayNumber <= anchor || (nextDayNumber - anchor) % 30 !== 0) {
+                return prop;
+              }
+              const earned = Math.round((prop.rareBnbNightlyRateNaira || 0) * 30 * 0.65);
+              rareBnbDailyIncome += earned;
+              return {
+                ...prop,
+                rareBnbBillingMode: billingMode,
+                rareBnbLastSettledDay: nextDayNumber,
+                rareBnbTotalEarnedNaira: (prop.rareBnbTotalEarnedNaira || 0) + earned,
+              };
+            }
             const earned = Math.round((prop.rareBnbNightlyRateNaira || 0) * 0.65);
             rareBnbDailyIncome += earned;
             return {
               ...prop,
+              rareBnbBillingMode: billingMode,
+              rareBnbLastSettledDay: nextDayNumber,
               rareBnbTotalEarnedNaira: (prop.rareBnbTotalEarnedNaira || 0) + earned,
             };
           }
@@ -1373,10 +1413,10 @@ export default function App() {
             rolloverLogs.push({
               id: `fin-passive-${Date.now()}`,
               title: hasCommercialSolar
-                ? 'Business & Shop Income (100% 24/7 Commercial Solar)'
+                ? 'Monthly Business & Shop Income (100% 24/7 Commercial Solar)'
                 : bizLostToBlackout
-                ? 'Business & Shop Income (Reduced by NEPA Blackouts)'
-                : 'Business, Export & Commercial Daily Income',
+                ? 'Monthly Business & Shop Income (Reduced by NEPA Blackouts)'
+                : 'Monthly Business, Export & Commercial Income',
               amount: bizIncome + commIncome + exportPassive,
               kind: 'CREDIT',
               category: 'RENTAL',
@@ -1395,6 +1435,7 @@ export default function App() {
           activeDealers.forEach((dealer) => {
             let remainingCap = Math.max(0, dealer.dailyCapacity || 0);
             let dealerNet = 0;
+            let dealerUnits = 0;
             for (const vId of Object.keys(stashCopy)) {
               if (remainingCap <= 0) break;
               const vMap = stashCopy[vId];
@@ -1410,12 +1451,14 @@ export default function App() {
                   if ((vMap[dKey] || 0) <= 0) delete vMap[dKey];
                   remainingCap -= sold;
                   dealerNet += net;
+                  dealerUnits += sold;
                   dealerUnitsSoldTotal += sold;
                 }
               }
             }
             if (dealerNet > 0) {
               dealerSalesTotalNaira += dealerNet;
+              dealerRollStats[dealer.id] = { units: dealerUnits, net: dealerNet };
             }
           });
           if (dealerSalesTotalNaira > 0) {
@@ -1570,8 +1613,32 @@ export default function App() {
       });
       const currentNaijaVest = saveData.naijaVest || createDefaultNaijaVestPortfolio();
       const nextNaijaVest = didRollDay
-        ? tickMarketWithNews(currentNaijaVest, useDanfoStore.getState().tundaPosts, nextDayNumber)
+        ? tickMarketWithNews(
+            currentNaijaVest,
+            useDanfoStore.getState().tundaPosts,
+            nextDayNumber,
+            saveData.insiderStockTips
+          )
         : currentNaijaVest;
+      const updatedInsiderTips = didRollDay
+        ? (saveData.insiderStockTips || []).map((t) =>
+            !t.resolved && nextDayNumber >= t.targetDay ? { ...t, resolved: true } : t
+          )
+        : saveData.insiderStockTips;
+      const updatedHiredDealersRollover =
+        didRollDay && dealerSalesTotalNaira > 0
+          ? (saveData.hiredDealers || []).map((d) => {
+              const stat = dealerRollStats[d.id];
+              return stat
+                ? {
+                    ...d,
+                    unitsSold: (d.unitsSold || 0) + stat.units,
+                    totalEarnedNaira: (d.totalEarnedNaira || 0) + stat.net,
+                    lastActiveDay: nextDayNumber,
+                  }
+                : d;
+            })
+          : undefined;
       const curTraceNow = saveData.efccTraceMeter ?? 0;
       const nextTraceAfterCool =
         didRollDay && curTraceNow > 0
@@ -1607,6 +1674,8 @@ export default function App() {
               streetHeat: nextStreetHeat,
               naijaVest: nextNaijaVest,
               efccTraceMeter: nextTraceAfterCool,
+              ...(updatedHiredDealersRollover ? { hiredDealers: updatedHiredDealersRollover } : {}),
+              ...(updatedInsiderTips ? { insiderStockTips: updatedInsiderTips } : {}),
               ...(updatedWireColeTickets ? { wireColePayoutTickets: updatedWireColeTickets } : {}),
               ...(updatedExportPayoutTickets ? { exportPayoutTickets: updatedExportPayoutTickets } : {}),
               ...(updatedVehicleStash ? { vehicleHiddenStorage: updatedVehicleStash } : {}),
@@ -2345,30 +2414,55 @@ export default function App() {
     const hasCommercialSolarEod = homePowerSummary.powersOwnedBusinesses;
     let eodBlackoutReduced = false;
     const bizIncome = (saveData.ownedBusinesses || []).reduce((sum, b) => {
+      const startDay = b.purchasedDay || 1;
+      if (nextDay <= startDay || (nextDay - startDay) % 30 !== 0) return sum;
       const mult = hasCommercialSolarEod ? 1 : computeDistrictBusinessUptime(nextDay, b.location);
-      if (!hasCommercialSolarEod && mult < 0.99 && (b.dailyIncomeNaira || 0) > 0) eodBlackoutReduced = true;
-      return sum + Math.round((b.dailyIncomeNaira || 0) * mult);
+      const monthlyBase = b.monthlyIncomeNaira || (b.dailyIncomeNaira || 0) * 30;
+      if (!hasCommercialSolarEod && mult < 0.99 && monthlyBase > 0) eodBlackoutReduced = true;
+      return sum + Math.round(monthlyBase * mult);
     }, 0);
     let updatedCommercial = saveData.rentedCommercial || [];
     const commIncome = updatedCommercial.reduce((sum, p) => {
+      const startDay = p.rentedDay || 1;
+      if (nextDay <= startDay || (nextDay - startDay) % 30 !== 0) return sum;
       const mult = hasCommercialSolarEod ? 1 : computeDistrictBusinessUptime(nextDay, p.location);
-      if (!hasCommercialSolarEod && mult < 0.99 && (p.dailyIncomeNaira || 0) > 0) eodBlackoutReduced = true;
-      return sum + Math.round((p.dailyIncomeNaira || 0) * mult);
+      const monthlyBase = p.monthlyIncomeNaira || (p.dailyIncomeNaira || 0) * 30;
+      if (!hasCommercialSolarEod && mult < 0.99 && monthlyBase > 0) eodBlackoutReduced = true;
+      return sum + Math.round(monthlyBase * mult);
     }, 0);
-    const exportPassive = (saveData.ownedExportBusinesses || []).reduce(
-      (sum, b) => sum + (b.dailyPassiveNaira || 0),
-      0
-    );
+    const exportPassive = (saveData.ownedExportBusinesses || []).reduce((sum, b) => {
+      const startDay = b.startedDay || 1;
+      if (nextDay <= startDay || (nextDay - startDay) % 30 !== 0) return sum;
+      const monthlyBase = b.monthlyPassiveNaira || (b.dailyPassiveNaira || 0) * 30;
+      return sum + monthlyBase;
+    }, 0);
     let rareBnbEodIncome = 0;
     const updatedOwnedPropsEod = (saveData.ownedProperties || []).map((prop) => {
       const isCurrentActive = saveData.activePropertyId
         ? prop.id === saveData.activePropertyId
         : prop.houseId === HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.id;
       if (prop.isListedOnRareBnb && !isCurrentActive) {
+        const billingMode = prop.rareBnbBillingMode || getRareBnbBillingMode(prop.houseId, prop.unitType);
+        if (billingMode === 'MONTHLY') {
+          const anchor = prop.acquiredDay || 1;
+          if (nextDay <= anchor || (nextDay - anchor) % 30 !== 0) {
+            return prop;
+          }
+          const earned = Math.round((prop.rareBnbNightlyRateNaira || 0) * 30 * 0.65);
+          rareBnbEodIncome += earned;
+          return {
+            ...prop,
+            rareBnbBillingMode: billingMode,
+            rareBnbLastSettledDay: nextDay,
+            rareBnbTotalEarnedNaira: (prop.rareBnbTotalEarnedNaira || 0) + earned,
+          };
+        }
         const earned = Math.round((prop.rareBnbNightlyRateNaira || 0) * 0.65);
         rareBnbEodIncome += earned;
         return {
           ...prop,
+          rareBnbBillingMode: billingMode,
+          rareBnbLastSettledDay: nextDay,
           rareBnbTotalEarnedNaira: (prop.rareBnbTotalEarnedNaira || 0) + earned,
         };
       }
@@ -2394,10 +2488,10 @@ export default function App() {
       extraLogs.push({
         id: `fin-passive-eod-${Date.now()}`,
         title: hasCommercialSolarEod
-          ? 'Business & Shop Income (24/7 Commercial Solar)'
+          ? 'Monthly Business & Shop Income (24/7 Commercial Solar)'
           : eodBlackoutReduced
-          ? 'Business & Shop Income (NEPA Blackout Penalty)'
-          : 'Business, Export & Commercial Daily Income',
+          ? 'Monthly Business & Shop Income (NEPA Blackout Penalty)'
+          : 'Monthly Business, Export & Commercial Income',
         amount: bizIncome + commIncome + exportPassive,
         kind: 'CREDIT',
         category: 'RENTAL',
@@ -2405,6 +2499,75 @@ export default function App() {
         dayNumber: nextDay,
       });
     }
+
+    // Active Hired Street Dealers EOD rollover
+    let eodDealerStash: Record<string, Partial<Record<DrugItemId, number>>> | null = null;
+    let eodDealerSalesTotal = 0;
+    let eodDealerUnitsTotal = 0;
+    const eodDealerStats: Record<string, { units: number; net: number }> = {};
+    const activeEodDealers = (saveData.hiredDealers || []).filter((d) => d.active);
+    if (activeEodDealers.length > 0 && saveData.vehicleHiddenStorage) {
+      const stashCopy: Record<string, Partial<Record<DrugItemId, number>>> = {};
+      Object.entries(saveData.vehicleHiddenStorage).forEach(([vId, map]) => {
+        if (map) stashCopy[vId] = { ...map };
+      });
+      activeEodDealers.forEach((dealer) => {
+        let remainingCap = Math.max(0, dealer.dailyCapacity || 0);
+        let dealerNet = 0;
+        let dealerUnits = 0;
+        for (const vId of Object.keys(stashCopy)) {
+          if (remainingCap <= 0) break;
+          const vMap = stashCopy[vId];
+          for (const dKey of Object.keys(vMap) as DrugItemId[]) {
+            if (remainingCap <= 0) break;
+            const avail = vMap[dKey] || 0;
+            const spec = DRUG_MAP[dKey];
+            if (avail > 0 && spec) {
+              const sold = Math.min(avail, remainingCap);
+              const gross = spec.sellPriceNaira * sold;
+              const net = Math.round(gross * (1 - (dealer.cutPercent || 15) / 100));
+              vMap[dKey] = avail - sold;
+              if ((vMap[dKey] || 0) <= 0) delete vMap[dKey];
+              remainingCap -= sold;
+              dealerNet += net;
+              dealerUnits += sold;
+              eodDealerUnitsTotal += sold;
+            }
+          }
+        }
+        if (dealerNet > 0) {
+          eodDealerSalesTotal += dealerNet;
+          eodDealerStats[dealer.id] = { units: dealerUnits, net: dealerNet };
+        }
+      });
+      if (eodDealerSalesTotal > 0) {
+        eodDealerStash = stashCopy;
+        adjustedBank += eodDealerSalesTotal;
+        extraLogs.push({
+          id: `fin-dealers-eod-${Date.now()}`,
+          title: `Hired Street Dealers (${eodDealerUnitsTotal} units net)`,
+          amount: eodDealerSalesTotal,
+          kind: 'CREDIT',
+          category: 'ILLEGAL',
+          time: gameState.shiftClockDisplay || '08:00 AM',
+          dayNumber: nextDay,
+        });
+      }
+    }
+    const updatedEodDealers =
+      eodDealerSalesTotal > 0
+        ? (saveData.hiredDealers || []).map((d) => {
+            const st = eodDealerStats[d.id];
+            return st
+              ? {
+                  ...d,
+                  unitsSold: (d.unitsSold || 0) + st.units,
+                  totalEarnedNaira: (d.totalEarnedNaira || 0) + st.net,
+                  lastActiveDay: nextDay,
+                }
+              : d;
+          })
+        : undefined;
     updatedCommercial = updatedCommercial.map((prop) => {
       if (nextDay >= prop.nextRentDueDay && adjustedBank >= prop.monthlyRentNaira) {
         adjustedBank -= prop.monthlyRentNaira;
@@ -2425,7 +2588,10 @@ export default function App() {
 
     const nextBookedHotel =
       saveData.bookedHotel && nextDay >= saveData.bookedHotel.checkOutDay ? null : saveData.bookedHotel ?? null;
-    const nextStreetHeat = Math.max(0, (saveData.streetHeat ?? 0) - 5);
+    const nextStreetHeat = Math.min(
+      100,
+      Math.max(0, (saveData.streetHeat ?? 0) - 5 + (eodDealerUnitsTotal > 0 ? Math.min(20, eodDealerUnitsTotal * 2) : 0))
+    );
     const arrivingShips = (saveData.importOrders || []).filter((o) => !o.cleared && o.arrivalDay === nextDay);
     const arrivingRamazonEod = (saveData.ramazonShipments || []).filter(
       (s) => s.claimedQty < s.qty && s.arrivalDay === nextDay
@@ -2505,7 +2671,11 @@ export default function App() {
     const nextNaijaVestEod = tickMarketWithNews(
       saveData.naijaVest || createDefaultNaijaVestPortfolio(),
       useDanfoStore.getState().tundaPosts,
-      nextDay
+      nextDay,
+      saveData.insiderStockTips
+    );
+    const updatedInsiderTipsEod = (saveData.insiderStockTips || []).map((t) =>
+      !t.resolved && nextDay >= t.targetDay ? { ...t, resolved: true } : t
     );
     const eodAudit =
       depositAmount > 0
@@ -2541,6 +2711,9 @@ export default function App() {
       streetHeat: nextStreetHeat,
       naijaVest: nextNaijaVestEod,
       efccTraceMeter: nextEfccTraceEod,
+      insiderStockTips: updatedInsiderTipsEod,
+      ...(eodDealerStash ? { vehicleHiddenStorage: eodDealerStash } : {}),
+      ...(updatedEodDealers ? { hiredDealers: updatedEodDealers } : {}),
       wireColePayoutTickets: wireDripEod.updatedTickets,
       exportPayoutTickets: exportWeeklyEod.updatedTickets,
     });
@@ -4349,10 +4522,6 @@ export default function App() {
       fareNaira: number,
       coords?: { x: number; z: number; isOffCorridor?: boolean }
     ): boolean => {
-      if (isDrugMissionActive) {
-        addFeedMessage('🚫 MISSION LOCK: Cannot ride OutDrive while carrying or running an active contraband/courier mission! Drive yourself.');
-        return false;
-      }
       const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
       if (!netCheck.ok) return false;
       if (walletNaira + bankBalanceNaira < fareNaira) {
@@ -4397,7 +4566,7 @@ export default function App() {
       addFeedMessage(`🚗 OUT DRIVE DISPATCHED: Heading to ${stopName} (-₦${fareNaira.toLocaleString()})!`);
       return true;
     },
-    [isDrugMissionActive, walletNaira, bankBalanceNaira, saveData.dayNumber, saveData.financeLogs, updateSave, addFeedMessage]
+    [walletNaira, bankBalanceNaira, saveData.dayNumber, saveData.financeLogs, updateSave, addFeedMessage]
   );
 
   const handleRegisterUber = useCallback(() => {
@@ -5625,6 +5794,7 @@ export default function App() {
       const nextWallet = payFrom === 'WALLET' ? walletNaira - listing.purchasePriceNaira : walletNaira;
       const nextBank = payFrom === 'BANK' ? bankBalanceNaira - listing.purchasePriceNaira : bankBalanceNaira;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const monthlyPayout = listing.monthlyIncomeNaira || listing.dailyIncomeNaira * 30;
       const newRecord: OwnedBusinessRecord = {
         id: listing.id,
         name: listing.name,
@@ -5632,6 +5802,7 @@ export default function App() {
         category: 'BUSINESS',
         purchasePriceNaira: listing.purchasePriceNaira,
         dailyIncomeNaira: listing.dailyIncomeNaira,
+        monthlyIncomeNaira: monthlyPayout,
         purchasedDay: currentDay,
         lastCollectedDay: currentDay,
       };
@@ -5660,7 +5831,7 @@ export default function App() {
       soundEngine.playUpgradeChime();
       soundEngine.playCoin();
       addFeedMessage(
-        `🏭 BUSINESS ACQUIRED: ${listing.name} now pays +₦${listing.dailyIncomeNaira.toLocaleString()}/day straight into your Bank!`
+        `🏭 BUSINESS ACQUIRED: ${listing.name} pays +₦${monthlyPayout.toLocaleString()}/month straight into your Bank (first payout on Day ${currentDay + 30})!`
       );
       return true;
     },
@@ -5695,6 +5866,7 @@ export default function App() {
       const nextWallet = payFrom === 'WALLET' ? walletNaira - listing.monthlyRentNaira : walletNaira;
       const nextBank = payFrom === 'BANK' ? bankBalanceNaira - listing.monthlyRentNaira : bankBalanceNaira;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const monthlyPayout = listing.monthlyIncomeNaira || listing.dailyIncomeNaira * 30;
       const newProp: RentedCommercialProperty = {
         id: listing.id,
         name: listing.name,
@@ -5702,6 +5874,7 @@ export default function App() {
         kind: listing.kind,
         monthlyRentNaira: listing.monthlyRentNaira,
         dailyIncomeNaira: listing.dailyIncomeNaira,
+        monthlyIncomeNaira: monthlyPayout,
         rentedDay: currentDay,
         nextRentDueDay: currentDay + 30,
         lastCollectedDay: currentDay,
@@ -5731,7 +5904,7 @@ export default function App() {
       soundEngine.playUpgradeChime();
       soundEngine.playCoin();
       addFeedMessage(
-        `🏢 LEASE SIGNED: ${listing.name} earns +₦${listing.dailyIncomeNaira.toLocaleString()}/day (Next rent: Day ${currentDay + 30})!`
+        `🏢 LEASE SIGNED: ${listing.name} earns +₦${monthlyPayout.toLocaleString()}/month (30-day cycle · Next rent: Day ${currentDay + 30})!`
       );
       return true;
     },
@@ -5752,6 +5925,7 @@ export default function App() {
       order: {
         kind: 'VEHICLE' | 'GOODS' | 'ENGINE';
         vehicleId?: BusModelId;
+        forResale?: boolean;
         title: string;
         isAccidented?: boolean;
         damagedParts?: string[];
@@ -5771,10 +5945,14 @@ export default function App() {
       const nextWallet = payFrom === 'WALLET' ? walletNaira - order.costNaira : walletNaira;
       const nextBank = payFrom === 'BANK' ? bankBalanceNaira - order.costNaira : bankBalanceNaira;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const isResaleFlag =
+        Boolean(order.forResale) ||
+        (order.kind === 'VEHICLE' && Boolean(order.vehicleId && (saveData.ownedVehicles || []).includes(order.vehicleId)));
       const newOrder: ImportOrderRecord = {
         id: `imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         kind: order.kind,
         vehicleId: order.vehicleId,
+        forResale: isResaleFlag,
         title: order.title,
         isAccidented: Boolean(order.isAccidented),
         damagedParts: order.damagedParts || [],
@@ -5787,7 +5965,7 @@ export default function App() {
       };
       const logEntry: FinanceLogEntry = {
         id: `fin-imp-${Date.now()}`,
-        title: `Apapa Import Order: ${order.title}`,
+        title: `Apapa Import Order${isResaleFlag ? ' (Resell Stock)' : ''}: ${order.title}`,
         amount: order.costNaira,
         kind: 'DEBIT',
         category: 'IMPORT',
@@ -5809,7 +5987,7 @@ export default function App() {
       }));
       soundEngine.playCoin();
       addFeedMessage(
-        `🚢 SHIPPING ORDERED: ${order.title} arrives at Apapa Port (5270m) on Day ${newOrder.arrivalDay} (or expedite at port)!`
+        `🚢 SHIPPING ORDERED: ${order.title}${isResaleFlag ? ' (For Resale)' : ''} arrives at Apapa Port (5270m) on Day ${newOrder.arrivalDay} (or expedite at port)!`
       );
       return true;
     },
@@ -5819,6 +5997,7 @@ export default function App() {
       saveData.dayNumber,
       saveData.financeLogs,
       saveData.importOrders,
+      saveData.ownedVehicles,
       gameState.dayNumber,
       updateSave,
       addFeedMessage,
@@ -5846,6 +6025,8 @@ export default function App() {
       let nextOwned = saveData.ownedVehicles || ['KEKE_NAPEP'];
       let nextSelectedBusId = saveData.selectedBusId;
       let nextMaintMap = { ...(saveData.vehicleMaintenance || {}) };
+      let nextResaleUnits = saveData.importedResaleUnits || [];
+      let clearedAsResaleUnit: ImportedResaleVehicleUnit | null = null;
       const logs: FinanceLogEntry[] = [
         {
           id: `fin-clear-${Date.now()}`,
@@ -5861,28 +6042,51 @@ export default function App() {
       let newBusToEquip: GameState['bus'] | null = null;
       if (target.kind === 'VEHICLE' && target.vehicleId) {
         const vId = target.vehicleId;
-        nextOwned = Array.from(new Set([...nextOwned, vId])) as BusModelId[];
-        nextSelectedBusId = vId;
-        const spec = DEALERSHIP_VEHICLE_MAP[vId];
-        nextMaintMap[vId] = {
-          lastServicedDay: currentDay,
-          engineHealth: target.isAccidented ? 65 : 100,
-          engineKnocked: false,
-          acWorking: target.isAccidented ? false : Boolean(spec ? spec.hasAC : true),
-          isAccidented: Boolean(target.isAccidented),
-          damagedParts: target.damagedParts || [],
-          mileageKm: 0,
-          acquiredCostNaira: (target.costPaidNaira || 0) + totalFee,
-          wasRestoredAccidented: false,
-          washShinePercent: target.isAccidented ? 55 : 100,
-        };
-        const baseBus = BUS_PRESETS[vId] || BUS_PRESETS.COROLLA_2007;
-        const clonedBus = JSON.parse(JSON.stringify(baseBus));
-        clonedBus.id = vId;
-        clonedBus.upgrades = { ...clonedBus.upgrades, ...(saveData.busUpgrades || {}) };
-        clonedBus.durability = target.isAccidented ? 68 : 100;
-        clonedBus.passengers = [];
-        newBusToEquip = clonedBus;
+        const alreadyOwned = nextOwned.includes(vId);
+        if (target.forResale || alreadyOwned) {
+          const val = computeImportedUnitResaleValuation({
+            vehicleId: vId,
+            costPaidNaira: target.costPaidNaira || 0,
+            clearingFeeNaira: totalFee,
+            isAccidented: Boolean(target.isAccidented),
+            damagedParts: target.damagedParts || [],
+          });
+          clearedAsResaleUnit = {
+            id: `resale-${vId}-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+            vehicleId: vId,
+            title: target.title,
+            costPaidNaira: target.costPaidNaira || 0,
+            clearingFeeNaira: totalFee,
+            isAccidented: Boolean(target.isAccidented),
+            damagedParts: target.damagedParts || [],
+            clearedDay: currentDay,
+            resaleValueNaira: val.resalePriceNaira,
+          };
+          nextResaleUnits = [clearedAsResaleUnit, ...nextResaleUnits];
+        } else {
+          nextOwned = Array.from(new Set([...nextOwned, vId])) as BusModelId[];
+          nextSelectedBusId = vId;
+          const spec = DEALERSHIP_VEHICLE_MAP[vId];
+          nextMaintMap[vId] = {
+            lastServicedDay: currentDay,
+            engineHealth: target.isAccidented ? 65 : 100,
+            engineKnocked: false,
+            acWorking: target.isAccidented ? false : Boolean(spec ? spec.hasAC : true),
+            isAccidented: Boolean(target.isAccidented),
+            damagedParts: target.damagedParts || [],
+            mileageKm: 0,
+            acquiredCostNaira: (target.costPaidNaira || 0) + totalFee,
+            wasRestoredAccidented: false,
+            washShinePercent: target.isAccidented ? 55 : 100,
+          };
+          const baseBus = BUS_PRESETS[vId] || BUS_PRESETS.COROLLA_2007;
+          const clonedBus = JSON.parse(JSON.stringify(baseBus));
+          clonedBus.id = vId;
+          clonedBus.upgrades = { ...clonedBus.upgrades, ...(saveData.busUpgrades || {}) };
+          clonedBus.durability = target.isAccidented ? 68 : 100;
+          clonedBus.passengers = [];
+          newBusToEquip = clonedBus;
+        }
       } else if (target.kind === 'GOODS') {
         const profit = target.expectedProfitNaira || 0;
         nextBank += profit;
@@ -5921,6 +6125,7 @@ export default function App() {
         ownedVehicles: nextOwned,
         selectedBusId: nextSelectedBusId,
         vehicleMaintenance: nextMaintMap,
+        importedResaleUnits: nextResaleUnits,
         financeLogs: nextLogs,
       });
 
@@ -5953,11 +6158,17 @@ export default function App() {
       soundEngine.playBankTellerStamp();
       soundEngine.playUpgradeChime();
       if (target.kind === 'VEHICLE') {
-        addFeedMessage(
-          target.isAccidented
-            ? `⚓ CLEARED SALVAGE: ${target.title} released! Drive straight to a Mechanic Bay to fix damaged parts & AC.`
-            : `⚓ CLEARED IMPORT: ${target.title} released from Apapa Customs & parked ready to drive!`
-        );
+        if (clearedAsResaleUnit) {
+          addFeedMessage(
+            `⚓ CLEARED FOR RESALE: ${target.title} added to your Imported Resale Lot (Est. Value: ₦${clearedAsResaleUnit.resaleValueNaira.toLocaleString()})! Flip it at the Dealership or Car Import app.`
+          );
+        } else {
+          addFeedMessage(
+            target.isAccidented
+              ? `⚓ CLEARED SALVAGE: ${target.title} released! Drive straight to a Mechanic Bay to fix damaged parts & AC.`
+              : `⚓ CLEARED IMPORT: ${target.title} released from Apapa Customs & parked ready to drive!`
+          );
+        }
       } else if (target.kind === 'GOODS') {
         addFeedMessage(
           `⚓ CONTAINER SOLD: Cleared ${target.title} & banked +₦${(target.expectedProfitNaira || 0).toLocaleString()} wholesale payout!`
@@ -5972,12 +6183,67 @@ export default function App() {
       saveData.ownedVehicles,
       saveData.selectedBusId,
       saveData.vehicleMaintenance,
+      saveData.importedResaleUnits,
       saveData.busUpgrades,
       saveData.dayNumber,
       saveData.financeLogs,
       gameState.dayNumber,
       bankBalanceNaira,
       walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleSellImportedVehicle = useCallback(
+    (unitId: string, payoutTarget: 'BANK' | 'WALLET' = 'BANK'): boolean => {
+      const units = saveData.importedResaleUnits || [];
+      const target = units.find((u) => u.id === unitId);
+      if (!target) {
+        addFeedMessage('⚠️ Imported resale unit not found.');
+        return false;
+      }
+      const salePrice = target.resaleValueNaira;
+      const invested = (target.costPaidNaira || 0) + (target.clearingFeeNaira || 0);
+      const netProfit = salePrice - invested;
+      const nextWallet = payoutTarget === 'WALLET' ? walletNaira + salePrice : walletNaira;
+      const nextBank = payoutTarget === 'BANK' ? bankBalanceNaira + salePrice : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-importflip-${Date.now()}`,
+        title: `Imported Car Flip: ${target.title}`,
+        amount: salePrice,
+        kind: 'CREDIT',
+        category: 'VEHICLE',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const nextUnits = units.filter((u) => u.id !== unitId);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        importedResaleUnits: nextUnits,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      addFeedMessage(
+        `💰 IMPORT FLIPPED: Sold ${target.title} for ₦${salePrice.toLocaleString()} to ${payoutTarget === 'BANK' ? 'Bank' : 'Wallet'} (${netProfit >= 0 ? '+' : '-'}₦${Math.abs(netProfit).toLocaleString()} profit)!`
+      );
+      return true;
+    },
+    [
+      saveData.importedResaleUnits,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      walletNaira,
+      bankBalanceNaira,
       updateSave,
       addFeedMessage,
     ]
@@ -6006,12 +6272,14 @@ export default function App() {
       const nextDay = saveData.dayNumber || gameState.dayNumber || 1;
       const nextBank = payFrom === 'BANK' ? bankBalanceNaira - item.setupCostNaira : bankBalanceNaira;
       const nextWallet = payFrom === 'WALLET' ? walletNaira - item.setupCostNaira : walletNaira;
+      const monthlyPassive = item.monthlyPassiveNaira || item.dailyPassiveNaira * 30;
       const record: OwnedExportBusinessRecord = {
         businessId: item.id,
         name: item.name,
         targetMarket: item.targetMarket,
         setupPaidNaira: item.setupCostNaira,
         dailyPassiveNaira: item.dailyPassiveNaira,
+        monthlyPassiveNaira: monthlyPassive,
         startedDay: nextDay,
         lastPassiveDay: nextDay,
         totalShipments: 0,
@@ -6040,7 +6308,7 @@ export default function App() {
         financeLogs: nextLogs,
       }));
       addFeedMessage(
-        `🛫 EXPORT COMPANY REGISTERED: ${item.name} launched at NAHCO Nacho Bus Stop! Shipments open to ${item.targetMarket}.`
+        `🛫 EXPORT COMPANY REGISTERED: ${item.name} launched at NAHCO (+₦${monthlyPassive.toLocaleString()}/month passive + shipments to ${item.targetMarket})!`
       );
       return true;
     },
@@ -6539,7 +6807,7 @@ export default function App() {
     if (saveData.supplierUnlocked && saveData.supplierErrand) {
       const err = saveData.supplierErrand;
       const isPickupPhase = (err.phase || 'DELIVER') === 'PICKUP_OSHODI';
-      const targetX = isPickupPhase ? (err.pickupX ?? -22) : err.x;
+      const targetX = isPickupPhase ? (err.pickupX ?? -15.5) : err.x;
       const targetZ = isPickupPhase ? (err.pickupZ ?? 1940) : err.z;
       const targetLabel = isPickupPhase
         ? `Oshodi Test Pickup: ${err.pickupName || 'Oshodi Market Alley'}`
@@ -6555,7 +6823,7 @@ export default function App() {
       });
       addFeedMessage(
         isPickupPhase
-          ? `📦 TEST RUN PHASE 1: Drive to Oshodi (${err.pickupName || 'Oshodi Market Alley'}, ${targetZ}m) to pick up the sealed package first!`
+          ? `📦 TEST RUN PHASE 1: Go to Oshodi (${err.pickupName || 'Oshodi Market Alley'}, ${targetZ}m) to pick up the sealed package first!`
           : `📦 ERRAND REMINDER: Deliver the Oshodi package to ${err.stopName} (${err.z}m) to earn Alhaji Musa's trust!`
       );
       return;
@@ -6563,7 +6831,7 @@ export default function App() {
     const target = SUPPLIER_TRUST_ERRAND_TARGETS[Math.floor(Math.random() * SUPPLIER_TRUST_ERRAND_TARGETS.length)];
     const oshodiSpot = {
       name: 'Oshodi Market Alley Dumpster',
-      x: -22,
+      x: -15.5,
       z: 1940,
     };
     const errand: SupplierErrandState = {
@@ -6595,7 +6863,7 @@ export default function App() {
       z: oshodiSpot.z,
     });
     addFeedMessage(
-      `🍸 BARTENDER RICO: "Drive yourself to Oshodi (${oshodiSpot.name}, ${oshodiSpot.z}m) to pick up the sealed test package, then drop it at ${errand.stopName}. OutDrive & public buses are locked during the run!"`
+      `🍸 BARTENDER RICO: "Head to Oshodi (${oshodiSpot.name}, ${oshodiSpot.z}m) — drive or book OutDrive there — grab the sealed test package, then drop it at ${errand.stopName}!"`
     );
   }, [saveData.supplierUnlocked, saveData.supplierErrand, updateSave, addFeedMessage]);
 
@@ -6701,7 +6969,7 @@ export default function App() {
       completed: false,
       phase: 'PICKUP_OSHODI',
       pickupName: 'Oshodi Market Alley Dumpster',
-      pickupX: -22,
+      pickupX: -15.5,
       pickupZ: 1940,
       destStopUid: chosenDrop.id,
       destName: chosenDrop.name,
@@ -6721,7 +6989,7 @@ export default function App() {
     });
     soundEngine.playUpgradeChime();
     addFeedMessage(
-      `🚚 HIGH-RISK OSHODI COURIER RUN STARTED (₦${payoutNaira.toLocaleString()} payout): Drive yourself to ${run.pickupName} (1940m) to load the heavy crate — OutDrive & buses locked!`
+      `🚚 HIGH-RISK OSHODI COURIER RUN STARTED (₦${payoutNaira.toLocaleString()} payout): Head to ${run.pickupName} (1940m) to load the heavy crate — watch for NDLAE checkpoints!`
     );
     return true;
   }, [
@@ -7322,7 +7590,66 @@ export default function App() {
     ]
   );
 
+  const handleRootPhone = useCallback(
+    (payFrom: 'WALLET' | 'BANK' = 'WALLET'): boolean => {
+      if (saveData.phoneRooted) {
+        addFeedMessage('🔓 Your smartphone is already rooted (EkoRoot SuperUser active)!');
+        return true;
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < PHONE_ROOT_COST_NAIRA) {
+        addFeedMessage(
+          `⚠️ Need ₦${PHONE_ROOT_COST_NAIRA.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} to flash EkoRoot SuperUser!`
+        );
+        return false;
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - PHONE_ROOT_COST_NAIRA : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - PHONE_ROOT_COST_NAIRA : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-root-${Date.now()}`,
+        title: 'EkoRoot SuperUser Phone Root Unlock',
+        amount: PHONE_ROOT_COST_NAIRA,
+        kind: 'DEBIT',
+        category: 'SHOP',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        phoneRooted: true,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      addFeedMessage('🔓 PHONE ROOTED: EkoRoot SuperUser flashed! You can now install & run EkoDarkNet.');
+      return true;
+    },
+    [
+      saveData.phoneRooted,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
   const handleDownloadDarkweb = useCallback(() => {
+    if (!saveData.phoneRooted) {
+      addFeedMessage(
+        `🔒 PHONE NOT ROOTED: Flash EkoRoot SuperUser (₦${PHONE_ROOT_COST_NAIRA.toLocaleString()}) in EkoDarkNet or Computer Village before installing the Darkweb APK!`
+      );
+      return;
+    }
     const existing = (saveData.darkwebOrders || []).filter((o) => !o.completed);
     const orders = existing.length > 0 ? existing : buildDarkwebOrdersBatch(3);
     updateSave({
@@ -7330,8 +7657,8 @@ export default function App() {
       darkwebDownloaded: true,
       darkwebOrders: orders,
     });
-    addFeedMessage('📲 EKODARKNET INSTALLED: Open the Darkweb app on your Phone to accept buyer deliveries!');
-  }, [saveData.darkwebOrders, buildDarkwebOrdersBatch, updateSave, addFeedMessage]);
+    addFeedMessage('📲 EKODARKNET INSTALLED: Open the Darkweb app on your Phone for buyers, illegal deals, hotspots & 70% insider tips!');
+  }, [saveData.phoneRooted, saveData.darkwebOrders, buildDarkwebOrdersBatch, updateSave, addFeedMessage]);
 
   const handleRefreshDarkwebOrders = useCallback(() => {
     const kept = (saveData.darkwebOrders || []).filter((o) => o.accepted && !o.completed);
@@ -7465,6 +7792,9 @@ export default function App() {
         dailyCapacity: candidate.dailyCapacity,
         hiredDay: currentDay,
         active: true,
+        unitsSold: 0,
+        totalEarnedNaira: 0,
+        lastActiveDay: currentDay,
       };
       const nextWallet = walletNaira - candidate.hireFeeNaira;
       const logEntry: FinanceLogEntry = {
@@ -7491,6 +7821,304 @@ export default function App() {
       return true;
     },
     [saveData.darkwebDeliveriesCompleted, saveData.hiredDealers, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleToggleStreetDealer = useCallback(
+    (dealerId: string) => {
+      const list = saveData.hiredDealers || [];
+      const target = list.find((d) => d.id === dealerId);
+      if (!target) return;
+      const nextActive = !target.active;
+      updateSave({
+        hiredDealers: list.map((d) => (d.id === dealerId ? { ...d, active: nextActive } : d)),
+      });
+      addFeedMessage(
+        nextActive
+          ? `▶️ DEALER ACTIVE: ${target.name} resumed moving hidden storage units.`
+          : `⏸️ DEALER PAUSED: ${target.name} stood down to save stash.`
+      );
+    },
+    [saveData.hiredDealers, updateSave, addFeedMessage]
+  );
+
+  const handleUpgradeStreetDealer = useCallback(
+    (dealerId: string): boolean => {
+      const upgradeFee = 75_000;
+      const list = saveData.hiredDealers || [];
+      const target = list.find((d) => d.id === dealerId);
+      if (!target) return false;
+      if (walletNaira < upgradeFee) {
+        addFeedMessage(`⚠️ Need ₦${upgradeFee.toLocaleString()} pocket cash to upgrade ${target.name}'s street crew (+4/day)!`);
+        return false;
+      }
+      const nextWallet = walletNaira - upgradeFee;
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-dealerup-${Date.now()}`,
+        title: `Upgraded Dealer Crew: ${target.name} (+4/day)`,
+        amount: upgradeFee,
+        kind: 'DEBIT',
+        category: 'ILLEGAL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        hiredDealers: list.map((d) =>
+          d.id === dealerId ? { ...d, dailyCapacity: (d.dailyCapacity || 4) + 4 } : d
+        ),
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      addFeedMessage(`📈 DEALER UPGRADED: ${target.name} capacity boosted to ${(target.dailyCapacity || 4) + 4} units/day!`);
+      return true;
+    },
+    [saveData.hiredDealers, saveData.dayNumber, saveData.financeLogs, walletNaira, updateSave, addFeedMessage]
+  );
+
+  const handleBuyDarkwebDeal = useCallback(
+    (dealId: string, payFrom: 'WALLET' | 'BANK' = 'WALLET'): boolean => {
+      if (!saveData.phoneRooted || !saveData.darkwebDownloaded) {
+        addFeedMessage('🔒 Root your phone and install EkoDarkNet first!');
+        return false;
+      }
+      const deal = DARKWEB_ILLEGAL_DEALS.find((d) => d.id === dealId);
+      if (!deal) return false;
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < deal.costNaira) {
+        addFeedMessage(
+          `⚠️ Need ₦${deal.costNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} for ${deal.title}!`
+        );
+        return false;
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - deal.costNaira : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - deal.costNaira : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const busId = activeSelectedVehicleId || 'KEKE_NAPEP';
+      const hasHidden = Boolean((saveData.installedHiddenStorageVehicles || {})[busId]);
+      const nextDrugInv = { ...(saveData.drugInventory || {}) };
+      const nextAllStash = { ...(saveData.vehicleHiddenStorage || {}) };
+      const nextBusStash = { ...(nextAllStash[busId] || {}) };
+
+      if (deal.drugBundle) {
+        (Object.entries(deal.drugBundle) as [DrugItemId, number][]).forEach(([dId, qty]) => {
+          if (qty > 0) {
+            if (hasHidden) {
+              nextBusStash[dId] = (nextBusStash[dId] || 0) + qty;
+            } else {
+              nextDrugInv[dId] = (nextDrugInv[dId] || 0) + qty;
+            }
+          }
+        });
+      }
+      nextAllStash[busId] = nextBusStash;
+      const nextKush = (saveData.kushGrams ?? 0) + (deal.kushGramsGain || 0);
+      const nextHeat = Math.max(
+        0,
+        Math.min(100, (saveData.streetHeat ?? 0) + (deal.heatGain || 0) - (deal.heatReduction || 0))
+      );
+      const logEntry: FinanceLogEntry = {
+        id: `fin-dwdeal-${Date.now()}`,
+        title: `EkoDarkNet Deal: ${deal.title}`,
+        amount: deal.costNaira,
+        kind: 'DEBIT',
+        category: 'ILLEGAL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        drugInventory: nextDrugInv,
+        vehicleHiddenStorage: nextAllStash,
+        kushGrams: nextKush,
+        streetHeat: nextHeat,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      addFeedMessage(
+        deal.heatReduction
+          ? `🧼 BURNER SCRUB APPLIED: Street Heat reduced by -${deal.heatReduction}% (now ${nextHeat}/100)!`
+          : `🕶️ DARKWEB DEAL CLAIMED: ${deal.title} loaded into ${hasHidden ? 'Vehicle Hidden Stash' : 'Carry Bag'} (+${deal.heatGain} Heat)!`
+      );
+      return true;
+    },
+    [
+      saveData.phoneRooted,
+      saveData.darkwebDownloaded,
+      saveData.dayNumber,
+      saveData.installedHiddenStorageVehicles,
+      saveData.drugInventory,
+      saveData.vehicleHiddenStorage,
+      saveData.kushGrams,
+      saveData.streetHeat,
+      saveData.financeLogs,
+      activeSelectedVehicleId,
+      bankBalanceNaira,
+      walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleBuyInsiderStockTip = useCallback(
+    (payFrom: 'WALLET' | 'BANK' = 'WALLET'): boolean => {
+      if (!saveData.phoneRooted || !saveData.darkwebDownloaded) {
+        addFeedMessage('🔒 Root your phone and install EkoDarkNet first!');
+        return false;
+      }
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const existing = saveData.insiderStockTips || [];
+      if (existing.some((t) => !t.resolved && t.targetDay > currentDay)) {
+        addFeedMessage('📈 You already have an active NGX Insider Tip queued for tomorrow!');
+        return false;
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < INSIDER_STOCK_TIP_COST_NAIRA) {
+        addFeedMessage(
+          `⚠️ Need ₦${INSIDER_STOCK_TIP_COST_NAIRA.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} for an Insider Stock Tip!`
+        );
+        return false;
+      }
+      const tip = generateInsiderStockTip(currentDay, INSIDER_STOCK_TIP_COST_NAIRA);
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - INSIDER_STOCK_TIP_COST_NAIRA : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - INSIDER_STOCK_TIP_COST_NAIRA : bankBalanceNaira;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-insider-${Date.now()}`,
+        title: `EkoDarkNet 70% Stock Insider (${tip.ticker})`,
+        amount: INSIDER_STOCK_TIP_COST_NAIRA,
+        kind: 'DEBIT',
+        category: 'ILLEGAL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        insiderStockTips: [tip, ...existing].slice(0, 12),
+        lastInsiderTipDay: currentDay,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      addFeedMessage(`📈 70% INSIDER TIP RECEIVED: ${tip.summary}`);
+      return true;
+    },
+    [
+      saveData.phoneRooted,
+      saveData.darkwebDownloaded,
+      saveData.dayNumber,
+      saveData.insiderStockTips,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleSellBulkToAhmeda = useCallback(
+    (payoutTarget: 'WALLET' | 'BANK' = 'WALLET'): boolean => {
+      const bagDrugs = saveData.drugInventory || {};
+      const stashAll = saveData.vehicleHiddenStorage || {};
+      const curKush = saveData.kushGrams ?? 0;
+
+      let totalUnits = 0;
+      let totalPayout = curKush * AHMEDA_KINGPIN_INFO.kushBulkRatePerGramNaira;
+
+      (Object.entries(bagDrugs) as [DrugItemId, number][]).forEach(([dId, qty]) => {
+        if (qty > 0) {
+          const spec = DRUG_MAP[dId];
+          if (spec) {
+            totalUnits += qty;
+            totalPayout += Math.round(spec.sellPriceNaira * AHMEDA_KINGPIN_INFO.wholesaleMultiplier) * qty;
+          }
+        }
+      });
+
+      Object.values(stashAll).forEach((vMap) => {
+        if (!vMap) return;
+        (Object.entries(vMap) as [DrugItemId, number][]).forEach(([dId, qty]) => {
+          if (qty > 0) {
+            const spec = DRUG_MAP[dId];
+            if (spec) {
+              totalUnits += qty;
+              totalPayout += Math.round(spec.sellPriceNaira * AHMEDA_KINGPIN_INFO.wholesaleMultiplier) * qty;
+            }
+          }
+        });
+      });
+
+      if (totalUnits <= 0 && curKush <= 0) {
+        addFeedMessage('⚠️ You have no Kush or contraband units in your bag or vehicle stash to sell to Ahmeda!');
+        return false;
+      }
+
+      const nextWallet = payoutTarget === 'WALLET' ? walletNaira + totalPayout : walletNaira;
+      const nextBank = payoutTarget === 'BANK' ? bankBalanceNaira + totalPayout : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-ahmeda-${Date.now()}`,
+        title: `Ahmeda Kingpin Bulk Offload (${totalUnits} units, ${curKush}g Kush · 0% Heat)`,
+        amount: totalPayout,
+        kind: 'CREDIT',
+        category: 'ILLEGAL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        drugInventory: {},
+        vehicleHiddenStorage: {},
+        kushGrams: 0,
+        ahmedaTotalBulkSoldNaira: (saveData.ahmedaTotalBulkSoldNaira ?? 0) + totalPayout,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      addFeedMessage(
+        `👑 AHMEDA BULK OFFLOAD (+₦${totalPayout.toLocaleString()}): Sold ${totalUnits} packages + ${curKush}g Kush at Island Kingpin wholesale (ZERO Street Heat added)!`
+      );
+      return true;
+    },
+    [
+      saveData.drugInventory,
+      saveData.vehicleHiddenStorage,
+      saveData.kushGrams,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      saveData.ahmedaTotalBulkSoldNaira,
+      walletNaira,
+      bankBalanceNaira,
+      updateSave,
+      addFeedMessage,
+    ]
   );
 
   const handlePinWorldCoords = useCallback(
@@ -8300,6 +8928,7 @@ export default function App() {
         monthlyRentNaira: monthlyRent,
         purchasePriceNaira: purchasePrice,
         rareBnbNightlyRateNaira: nightlyRate,
+        rareBnbBillingMode: getRareBnbBillingMode(opts.houseId, unitSpec?.unitType),
         parkingSlots,
         isListedOnRareBnb: false,
         acquiredDay: currentDay,
@@ -8477,16 +9106,95 @@ export default function App() {
         return;
       }
       const nextListed = !target.isListedOnRareBnb;
-      const nextProps = props.map((p) => (p.id === propertyId ? { ...p, isListedOnRareBnb: nextListed } : p));
+      const mode = target.rareBnbBillingMode || getRareBnbBillingMode(target.houseId, target.unitType);
+      const nextProps = props.map((p) =>
+        p.id === propertyId ? { ...p, isListedOnRareBnb: nextListed, rareBnbBillingMode: mode } : p
+      );
       updateSave({ ownedProperties: nextProps });
       setGameState((prev) => ({ ...prev, ownedProperties: nextProps }));
+      const rateLabel =
+        mode === 'MONTHLY'
+          ? `₦${Math.round(target.rareBnbNightlyRateNaira * 30 * 0.65).toLocaleString()}/month`
+          : `₦${target.rareBnbNightlyRateNaira.toLocaleString()}/night`;
       addFeedMessage(
         nextListed
-          ? `🏡 RAREBNB LIVE: ${target.title} is now hosting guests at ₦${target.rareBnbNightlyRateNaira.toLocaleString()}/night!`
+          ? `🏡 RAREBNB LIVE: ${target.title} is now hosting (${mode === 'MONTHLY' ? 'Monthly Lease' : 'Per Night'} · ${rateLabel})!`
           : `⏸️ RAREBNB PAUSED: Removed ${target.title} from active rareBnB listings.`
       );
     },
     [saveData.ownedProperties, saveData.activePropertyId, saveData.homeTierIndex, updateSave, addFeedMessage]
+  );
+
+  // Sell an Owned Non-Active House (-30% Depreciation Loss = 70% Payout)
+  const handleSellProperty = useCallback(
+    (propertyId: string, payoutTarget: 'BANK' | 'WALLET' = 'BANK'): boolean => {
+      const props = saveData.ownedProperties || [];
+      const target = props.find((p) => p.id === propertyId);
+      if (!target) {
+        addFeedMessage('⚠️ Property record not found.');
+        return false;
+      }
+      if (target.tenure !== 'OWNED') {
+        addFeedMessage('🔒 You can only sell properties you own outright (not rented units).');
+        return false;
+      }
+      const isCurrentActive = saveData.activePropertyId
+        ? target.id === saveData.activePropertyId
+        : target.houseId === HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.id;
+      if (isCurrentActive) {
+        addFeedMessage('⚠️ Move into another residence first before selling your current home!');
+        return false;
+      }
+      const salePrice = Math.round((target.purchasePriceNaira || 0) * 0.70);
+      if (salePrice <= 0) {
+        addFeedMessage('🔒 This starter property has no cash resale value.');
+        return false;
+      }
+      const lossAmount = Math.max(0, (target.purchasePriceNaira || 0) - salePrice);
+      const nextWallet = payoutTarget === 'WALLET' ? walletNaira + salePrice : walletNaira;
+      const nextBank = payoutTarget === 'BANK' ? bankBalanceNaira + salePrice : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-sellprop-${Date.now()}`,
+        title: `Property Sale (-30% Loss): ${target.title}`,
+        amount: salePrice,
+        kind: 'CREDIT',
+        category: 'RENT',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const nextProps = props.filter((p) => p.id !== propertyId);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        ownedProperties: nextProps,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        ownedProperties: nextProps,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      addFeedMessage(
+        `🏠 HOUSE SOLD (-30% LOSS): Sold ${target.title} for ₦${salePrice.toLocaleString()} to ${payoutTarget === 'BANK' ? 'Bank' : 'Wallet'} (Loss: -₦${lossAmount.toLocaleString()})!`
+      );
+      return true;
+    },
+    [
+      saveData.ownedProperties,
+      saveData.activePropertyId,
+      saveData.homeTierIndex,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      walletNaira,
+      bankBalanceNaira,
+      updateSave,
+      addFeedMessage,
+    ]
   );
 
   // ==================== OPTIONAL UNDERGROUND BRANCH, NAIJAVEST, LAPTOP OS & LFCC/NDLAE ====================
@@ -8681,11 +9389,16 @@ export default function App() {
   const handleRefreshNaijaVestMarket = useCallback(() => {
     const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
     const base = saveData.naijaVest || createDefaultNaijaVestPortfolio();
-    const ticked = tickMarketWithNews(base, useDanfoStore.getState().tundaPosts, currentDay);
+    const ticked = tickMarketWithNews(
+      base,
+      useDanfoStore.getState().tundaPosts,
+      currentDay,
+      saveData.insiderStockTips
+    );
     updateSave({ naijaVest: ticked });
     soundEngine.playCoin();
     addFeedMessage(`📈 NAIJAVEST PULSE: ${ticked.lastMarketHeadlineDriver}`);
-  }, [saveData.dayNumber, saveData.naijaVest, gameState.dayNumber, updateSave, addFeedMessage]);
+  }, [saveData.dayNumber, saveData.naijaVest, saveData.insiderStockTips, gameState.dayNumber, updateSave, addFeedMessage]);
 
   const directChatsRef = useRef<DirectPhoneChatMessage[]>(saveData.directPhoneChats || []);
   directChatsRef.current = saveData.directPhoneChats || [];
@@ -11913,6 +12626,18 @@ export default function App() {
     onHireOfficeNpc: handleHireOfficeNpc,
     onManageOfficeNpc: handleManageOfficeNpc,
     onWorkUnilagCareerShift: handleWorkUnilagCareerShift,
+    phoneRooted: Boolean(saveData.phoneRooted),
+    onRootPhone: handleRootPhone,
+    importedResaleUnits: saveData.importedResaleUnits || [],
+    onSellImportedVehicle: handleSellImportedVehicle,
+    onSellProperty: handleSellProperty,
+    onToggleStreetDealer: handleToggleStreetDealer,
+    onUpgradeStreetDealer: handleUpgradeStreetDealer,
+    onBuyDarkwebDeal: handleBuyDarkwebDeal,
+    insiderStockTips: saveData.insiderStockTips || [],
+    onBuyInsiderStockTip: handleBuyInsiderStockTip,
+    onSellBulkToAhmeda: handleSellBulkToAhmeda,
+    ahmedaTotalBulkSoldNaira: saveData.ahmedaTotalBulkSoldNaira ?? 0,
   };
 
   const homeEcosystemProps = {
@@ -12485,8 +13210,10 @@ export default function App() {
               npcPurchases={saveData.npcDealershipPurchases || []}
               vehicleMaintenance={saveData.vehicleMaintenance || {}}
               hiredContracts={hiredContracts}
+              importedResaleUnits={saveData.importedResaleUnits || []}
               onPurchase={handlePurchaseVehicle}
               onSellVehicle={handleSellVehicle}
+              onSellImportedVehicle={handleSellImportedVehicle}
               onEquipVehicle={handleEquipVehicleFromDealership}
               onBuyAcCompressorAtLadipo={handleBuyLadipoAcCompressor}
             />
@@ -13966,6 +14693,16 @@ export default function App() {
             onStudyUnilagSession={handleStudyUnilagSession}
             onWorkUnilagCareerShift={handleWorkUnilagCareerShift}
             leasedOffices={saveData.leasedOffices || []}
+            officeEmployees={saveData.officeEmployees || []}
+            cbcCompanies={saveData.cbcCompanies || []}
+            onLeaseOfficeSpace={handleLeaseOfficeSpace}
+            phoneRooted={Boolean(saveData.phoneRooted)}
+            onRootPhone={handleRootPhone}
+            importedResaleUnits={saveData.importedResaleUnits || []}
+            onSellImportedVehicle={handleSellImportedVehicle}
+            onSellProperty={handleSellProperty}
+            onSellBulkToAhmeda={handleSellBulkToAhmeda}
+            ahmedaTotalBulkSoldNaira={saveData.ahmedaTotalBulkSoldNaira ?? 0}
             onOpenMyBiz={() => {
               setPhoneInitialApp('MY_BIZ');
               setIsPhoneOpen(true);
@@ -14800,8 +15537,10 @@ export default function App() {
             npcPurchases={saveData.npcDealershipPurchases || []}
             vehicleMaintenance={saveData.vehicleMaintenance || {}}
             hiredContracts={hiredContracts}
+            importedResaleUnits={saveData.importedResaleUnits || []}
             onPurchase={handlePurchaseVehicle}
             onSellVehicle={handleSellVehicle}
+            onSellImportedVehicle={handleSellImportedVehicle}
             onEquipVehicle={handleEquipVehicleFromDealership}
             onBuyAcCompressorAtLadipo={handleBuyLadipoAcCompressor}
           />

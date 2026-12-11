@@ -64,7 +64,10 @@ export const NachoExportModal: React.FC<NachoExportModalProps> = ({
   const ownedMap = new Map(ownedExportBusinesses.map((b) => [b.businessId, b]));
   const activeShipments = exportShipments.filter((s) => !s.collected);
   const completedShipments = exportShipments.filter((s) => s.collected);
-  const dailyPassiveTotal = ownedExportBusinesses.reduce((sum, b) => sum + b.dailyPassiveNaira, 0);
+  const monthlyPassiveTotal = ownedExportBusinesses.reduce(
+    (sum, b) => sum + (b.monthlyPassiveNaira ?? (b.dailyPassiveNaira || 0) * 30),
+    0
+  );
 
   const curMonthIdx = Math.floor((Math.max(1, dayNumber) - 1) / 30);
   const shipmentsThisMonth = exportShipments.filter(
@@ -126,9 +129,9 @@ export const NachoExportModal: React.FC<NachoExportModalProps> = ({
               </span>
             </div>
             <div className="px-2.5 py-1 rounded-xl bg-stone-900 border border-stone-700">
-              <span className="text-stone-400">Daily Yield: </span>
+              <span className="text-stone-400">Monthly Yield: </span>
               <span className="text-emerald-400 font-black tabular-nums">
-                +₦{dailyPassiveTotal.toLocaleString()}/day
+                +₦{monthlyPassiveTotal.toLocaleString()}/mo
               </span>
             </div>
           </div>
@@ -354,7 +357,8 @@ export const NachoExportModal: React.FC<NachoExportModalProps> = ({
                             {catalog.transitDays}d
                           </div>
                           <div className="text-[11px] font-mono text-emerald-300 tabular-nums">
-                            Standing orders: +₦{owned.dailyPassiveNaira.toLocaleString()}/day · Dispatched:{' '}
+                            Standing orders: +₦
+                            {(owned.monthlyPassiveNaira ?? (owned.dailyPassiveNaira || 0) * 30).toLocaleString()}/mo (30d) · Dispatched:{' '}
                             {owned.totalShipments} batches
                           </div>
                         </div>
@@ -437,7 +441,7 @@ export const NachoExportModal: React.FC<NachoExportModalProps> = ({
                       <div className="flex flex-wrap gap-3 text-[11px] font-mono pt-1 tabular-nums">
                         <span className="text-sky-300">Abroad: {item.targetMarket}</span>
                         <span className="text-emerald-400">
-                          +₦{item.dailyPassiveNaira.toLocaleString()}/day passive
+                          +₦{(item.monthlyPassiveNaira ?? item.dailyPassiveNaira * 30).toLocaleString()}/mo passive
                         </span>
                         <span className="text-amber-300">
                           Contract: ₦{item.shipmentRevenueNaira.toLocaleString()} (₦300k/wk)

@@ -6,6 +6,7 @@ export interface AgencyBusinessListing {
   location: string;
   purchasePriceNaira: number;
   dailyIncomeNaira: number;
+  monthlyIncomeNaira: number;
   icon: string;
   description: string;
 }
@@ -17,6 +18,7 @@ export interface AgencyRentalListing {
   kind: 'SHOP' | 'OFFICE';
   monthlyRentNaira: number;
   dailyIncomeNaira: number;
+  monthlyIncomeNaira: number;
   icon: string;
   description: string;
 }
@@ -28,8 +30,9 @@ export const AGENCY_BUSINESS_LISTINGS: AgencyBusinessListing[] = [
     location: 'Olosa Industrial Lane, Mushin',
     purchasePriceNaira: 1_800_000,
     dailyIncomeNaira: 45_000,
+    monthlyIncomeNaira: 1_350_000,
     icon: '💧',
-    description: 'High-demand sachet & bottled water bagging plant supplying Mainland traffic hawkers.',
+    description: 'High-demand sachet & bottled water bagging plant supplying Mainland traffic hawkers (pays monthly).',
   },
   {
     id: 'biz-bukka-chain',
@@ -37,8 +40,9 @@ export const AGENCY_BUSINESS_LISTINGS: AgencyBusinessListing[] = [
     location: 'Oshodi Market Front',
     purchasePriceNaira: 3_500_000,
     dailyIncomeNaira: 92_000,
+    monthlyIncomeNaira: 2_760_000,
     icon: '🍲',
-    description: 'Bustling drivers’ canteen packed every breakfast and lunch shift.',
+    description: 'Bustling drivers’ canteen packed every breakfast and lunch shift (pays monthly).',
   },
   {
     id: 'biz-viewing-lounge',
@@ -46,8 +50,9 @@ export const AGENCY_BUSINESS_LISTINGS: AgencyBusinessListing[] = [
     location: 'Bode Thomas, Surulere',
     purchasePriceNaira: 6_500_000,
     dailyIncomeNaira: 175_000,
+    monthlyIncomeNaira: 5_250_000,
     icon: '📺',
-    description: 'Matchday suya grill, drinks bar & Champions League viewing center.',
+    description: 'Matchday suya grill, drinks bar & Champions League viewing center (pays monthly).',
   },
   {
     id: 'biz-dispatch-hub',
@@ -55,8 +60,9 @@ export const AGENCY_BUSINESS_LISTINGS: AgencyBusinessListing[] = [
     location: 'Allen / Opebi Link',
     purchasePriceNaira: 12_000_000,
     dailyIncomeNaira: 310_000,
+    monthlyIncomeNaira: 9_300_000,
     icon: '🏍️',
-    description: '12-bike courier depot running same-day Mainland-to-Island deliveries.',
+    description: '12-bike courier depot running same-day Mainland-to-Island deliveries (pays monthly).',
   },
   {
     id: 'biz-lekki-lounge',
@@ -64,8 +70,9 @@ export const AGENCY_BUSINESS_LISTINGS: AgencyBusinessListing[] = [
     location: 'Lekki Phase 1 Waterfront',
     purchasePriceNaira: 28_000_000,
     dailyIncomeNaira: 680_000,
+    monthlyIncomeNaira: 20_400_000,
     icon: '🍸',
-    description: 'VIP detailing bay + upscale Island lounge printing nightly revenue.',
+    description: 'VIP detailing bay + upscale Island lounge printing strong monthly net returns.',
   },
 ];
 
@@ -77,8 +84,9 @@ export const AGENCY_RENTAL_LISTINGS: AgencyRentalListing[] = [
     kind: 'SHOP',
     monthlyRentNaira: 120_000,
     dailyIncomeNaira: 18_000,
+    monthlyIncomeNaira: 540_000,
     icon: '🛍️',
-    description: 'Sublet wholesale clothing & accessories stall in high-footfall Balogun.',
+    description: 'Sublet wholesale clothing & accessories stall in high-footfall Balogun (monthly settlement).',
   },
   {
     id: 'rent-cvillage-tech',
@@ -87,8 +95,9 @@ export const AGENCY_RENTAL_LISTINGS: AgencyRentalListing[] = [
     kind: 'SHOP',
     monthlyRentNaira: 220_000,
     dailyIncomeNaira: 34_000,
+    monthlyIncomeNaira: 1_020_000,
     icon: '📱',
-    description: 'Fast-turnover phone repair & accessories booth near Ikeja Underbridge.',
+    description: 'Fast-turnover phone repair & accessories booth near Ikeja Underbridge (monthly settlement).',
   },
   {
     id: 'rent-allen-office',
@@ -97,8 +106,9 @@ export const AGENCY_RENTAL_LISTINGS: AgencyRentalListing[] = [
     kind: 'OFFICE',
     monthlyRentNaira: 480_000,
     dailyIncomeNaira: 72_000,
+    monthlyIncomeNaira: 2_160_000,
     icon: '🏢',
-    description: 'Serviced glass office suite rented out to logistics & travel agents.',
+    description: 'Serviced glass office suite rented out to logistics & travel agents (monthly settlement).',
   },
   {
     id: 'rent-vi-cowork',
@@ -107,8 +117,9 @@ export const AGENCY_RENTAL_LISTINGS: AgencyRentalListing[] = [
     kind: 'OFFICE',
     monthlyRentNaira: 950_000,
     dailyIncomeNaira: 155_000,
+    monthlyIncomeNaira: 4_650_000,
     icon: '🏙️',
-    description: 'Premium Island corporate desks leased by oil, tech & finance consultants.',
+    description: 'Premium Island corporate desks leased by oil, tech & finance consultants (monthly settlement).',
   },
 ];
 
@@ -239,10 +250,10 @@ export const SUPPLIER_DROP_LOCATIONS: SupplierDropLocationSpec[] = [
   },
   {
     id: 'drop-oshodi-culvert',
-    name: 'Oshodi Market Alley Dumpster',
-    x: -22,
+    name: 'Oshodi Market Alley Curbside',
+    x: -15.5,
     z: 1940,
-    hint: 'Tucked in the Oshodi market backstreet lane behind the stalls.',
+    hint: 'Tucked along the Oshodi market express shoulder right in front of the alley.',
   },
   {
     id: 'drop-costain-dock',
@@ -481,8 +492,9 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
     shipmentCostNaira: 2_200_000,
     shipmentRevenueNaira: 6_800_000,
     dailyPassiveNaira: 180_000,
+    monthlyPassiveNaira: 5_400_000,
     transitDays: 1,
-    description: 'Licensed ₦50M boutique export house air-freighting bespoke Nigerian luxury fashion from Ikeja NAHCO to London & US stockists. Max 2 shipments/month; proceeds pay out ₦300k/week until complete.',
+    description: 'Licensed ₦50M boutique export house air-freighting bespoke Nigerian luxury fashion from Ikeja NAHCO to London & US stockists. Passive profits settle monthly; export proceeds pay ₦300k/week.',
   },
   {
     id: 'export-agro-eu',
@@ -495,8 +507,9 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
     shipmentCostNaira: 6_500_000,
     shipmentRevenueNaira: 18_900_000,
     dailyPassiveNaira: 420_000,
+    monthlyPassiveNaira: 12_600_000,
     transitDays: 2,
-    description: 'EU-certified agro-processing & NAHCO cold-chain export license supplying European chocolatiers & cosmetic labs. Settled at ₦300,000/week.',
+    description: 'EU-certified agro-processing & NAHCO cold-chain export license supplying European chocolatiers & cosmetic labs. Passive profits settle monthly.',
   },
   {
     id: 'export-cosmetics-us',
@@ -509,8 +522,9 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
     shipmentCostNaira: 12_000_000,
     shipmentRevenueNaira: 34_500_000,
     dailyPassiveNaira: 850_000,
+    monthlyPassiveNaira: 25_500_000,
     transitDays: 2,
-    description: 'FDA & UK compliant skincare export venture shipping premium Lagos-formulated beauty products across North America & Europe.',
+    description: 'FDA & UK compliant skincare export venture shipping premium Lagos-formulated beauty products across North America & Europe (monthly passive settlement).',
   },
   {
     id: 'export-afro-tech',
@@ -523,8 +537,9 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
     shipmentCostNaira: 24_000_000,
     shipmentRevenueNaira: 68_000_000,
     dailyPassiveNaira: 1_800_000,
+    monthlyPassiveNaira: 54_000_000,
     transitDays: 2,
-    description: 'Worldwide air-freight distribution for sound engineers, stage rigs, and Nigerian studio hardware.',
+    description: 'Worldwide air-freight distribution for sound engineers, stage rigs, and Nigerian studio hardware (monthly passive settlement).',
   },
   {
     id: 'export-petro-epe',
@@ -537,8 +552,9 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
     shipmentCostNaira: 48_000_000,
     shipmentRevenueNaira: 138_000_000,
     dailyPassiveNaira: 3_600_000,
+    monthlyPassiveNaira: 108_000_000,
     transitDays: 3,
-    description: 'Billionaire-tier industrial export syndicate linking Epe Refinery downstream polymers to global air-cargo buyers.',
+    description: 'Billionaire-tier industrial export syndicate linking Epe Refinery downstream polymers to global air-cargo buyers (monthly passive settlement).',
   },
 ];
 
@@ -1057,4 +1073,177 @@ export const UNILAG_DEGREES: UnilagDegreeSpec[] = [
 export const UNILAG_DEGREE_MAP: Record<UnilagDegreeId, UnilagDegreeSpec> = Object.fromEntries(
   UNILAG_DEGREES.map((d) => [d.id, d])
 ) as Record<UnilagDegreeId, UnilagDegreeSpec>;
+
+// ── RAREBNB BILLING MODE, PHONE ROOTING, DARKWEB DEALS, HOTSPOTS & AHMEDA KINGPIN ──
+
+export function getRareBnbBillingMode(
+  houseId: string,
+  unitType?: string
+): 'PER_NIGHT' | 'MONTHLY' {
+  if (houseId === 'LEKKI_DUPLEX' || houseId === 'IKOYI_DUPLEX') {
+    return 'MONTHLY';
+  }
+  if (houseId === 'APARTMENTS_2004' && (unitType === '3BED' || unitType === '4BED')) {
+    return 'MONTHLY';
+  }
+  return 'PER_NIGHT';
+}
+
+export const PHONE_ROOT_COST_NAIRA = 20_000;
+export const INSIDER_STOCK_TIP_COST_NAIRA = 45_000;
+export const INSIDER_STOCK_ACCURACY = 0.70;
+
+export const AHMEDA_KINGPIN_INFO = {
+  id: 'npc-ahmeda-kingpin',
+  name: 'Ahmeda (Island Drug Kingpin)',
+  district: 'Marina / VI Dockland Backroom · Lagos Island',
+  x: 132.0,
+  z: 6260,
+  wholesaleMultiplier: 0.62, // 38% bulk discount vs full corner/retail price, zero street heat
+  kushBulkRatePerGramNaira: 850, // vs ₦1,200–₦2,000 retail corner price
+} as const;
+
+export interface DrugBuyerHotspotSpec {
+  id: string;
+  name: string;
+  district: string;
+  x: number;
+  z: number;
+  hotDrugs: DrugItemId[];
+  priceMultiplier: number;
+  heatGain: number;
+  crowdTag: string;
+  description: string;
+}
+
+export const DRUG_BUYER_HOTSPOTS: DrugBuyerHotspotSpec[] = [
+  {
+    id: 'hotspot-vi-admiralty',
+    name: 'Victoria Island Penthouse Strip',
+    district: 'Adeola Odeku / VI · Island',
+    x: 112,
+    z: 6360,
+    hotDrugs: ['COKE_BRICK', 'COLOS_VIAL', 'ICE_CRYS_PACK'],
+    priceMultiplier: 1.42,
+    heatGain: 14,
+    crowdTag: 'HIGH-ROLLER CLUBBERS (+42%)',
+    description: 'Late-night penthouse buyers paying 1.42× street value for Pure Bricks, Colos & Ice.',
+  },
+  {
+    id: 'hotspot-lekki-muilox',
+    name: 'Lekki Phase 1 Back-Alley VIP',
+    district: 'Admiralty / Lekki · Island',
+    x: 124,
+    z: 7490,
+    hotDrugs: ['LOUD_PACK', 'COLOS_VIAL'],
+    priceMultiplier: 1.34,
+    heatGain: 11,
+    crowdTag: 'CALI LOUD & COLOS (+34%)',
+    description: 'Young Island creatives & lounge regulars paying top Naira for Loud packs & Colos.',
+  },
+  {
+    id: 'hotspot-yaba-campus',
+    name: 'Yaba / Akoka Night Corner',
+    district: 'Yaba / Sabo · Mainland',
+    x: -18,
+    z: 3310,
+    hotDrugs: ['SKUNK_WRAP', 'TRAMADOL_STRIP', 'LOUD_PACK'],
+    priceMultiplier: 1.28,
+    heatGain: 8,
+    crowdTag: 'FAST TURNOVER (+28%)',
+    description: 'Busy Mainland student & nightlife belt snapping up Skunk, Tramadol & Loud fast.',
+  },
+  {
+    id: 'hotspot-oshodi-underbridge',
+    name: 'Oshodi Motor Park Shadows',
+    district: 'Oshodi · Mainland',
+    x: -20,
+    z: 1920,
+    hotDrugs: ['SKUNK_WRAP', 'TRAMADOL_STRIP'],
+    priceMultiplier: 1.24,
+    heatGain: 7,
+    crowdTag: 'HIGH VOLUME (+24%)',
+    description: '24-hour transport hub buying Red Devils & Skunk wraps nonstop.',
+  },
+  {
+    id: 'hotspot-ikoyi-bridge',
+    name: 'Ikoyi Bourdillon Marina Jetty',
+    district: 'Ikoyi Waterfront · Island',
+    x: 118,
+    z: 6680,
+    hotDrugs: ['COKE_BRICK', 'ICE_CRYS_PACK'],
+    priceMultiplier: 1.45,
+    heatGain: 15,
+    crowdTag: 'WHALE BUYERS (+45%)',
+    description: 'Discreet yacht-club buyers paying maximum markup for Bricks & Ice.',
+  },
+];
+
+export interface DarkwebIllegalDealSpec {
+  id: string;
+  title: string;
+  category: 'DRUG_LOT' | 'KUSH_BALE' | 'COOL_HEAT' | 'SALVAGE_CRATE';
+  costNaira: number;
+  badge: string;
+  heatGain: number;
+  drugBundle?: Partial<Record<DrugItemId, number>>;
+  kushGramsGain?: number;
+  cashPayoutRange?: [number, number];
+  heatReduction?: number;
+  description: string;
+}
+
+export const DARKWEB_ILLEGAL_DEALS: DarkwebIllegalDealSpec[] = [
+  {
+    id: 'dw-deal-skunk-trama-crate',
+    title: 'Mushin Night Runner Wholesale Crate',
+    category: 'DRUG_LOT',
+    costNaira: 68_000,
+    badge: '40% BELOW STREET',
+    heatGain: 8,
+    drugBundle: { SKUNK_WRAP: 5, TRAMADOL_STRIP: 3 },
+    description: 'Encrypted dead-drop of 5× Skunk + 3× Tramadol at deep wholesale. Sell to Ahmeda for fast clean profit or push hotspots.',
+  },
+  {
+    id: 'dw-deal-kush-bale',
+    title: '50g Compressed Kush Alley Bale',
+    category: 'KUSH_BALE',
+    costNaira: 18_500,
+    badge: '₦370/G WHOLESALE',
+    heatGain: 6,
+    kushGramsGain: 50,
+    description: 'Adds +50g Kush straight to your hidden stash. Offload bulk to Ahmeda (₦850/g) or flip at corners (₦1,200–₦2,000/g).',
+  },
+  {
+    id: 'dw-deal-loud-colos-drop',
+    title: 'Tin Can Container Loud & Colos Parcel',
+    category: 'DRUG_LOT',
+    costNaira: 175_000,
+    badge: 'HIGH MARGIN STASH',
+    heatGain: 14,
+    drugBundle: { LOUD_PACK: 4, COLOS_VIAL: 2 },
+    description: 'Smuggled 4× Cali Loud + 2× Colos Vials. Huge street hotspot upside — or dump instantly to Ahmeda at wholesale.',
+  },
+  {
+    id: 'dw-deal-coke-ice-syndicate',
+    title: 'Off-Manifest Dockside VIP Brick',
+    category: 'DRUG_LOT',
+    costNaira: 295_000,
+    badge: 'KINGPIN GRADE',
+    heatGain: 18,
+    drugBundle: { ICE_CRYS_PACK: 2, COKE_BRICK: 1 },
+    description: 'Heavy dockside lot (2× Ice + 1× Pure Brick). High NDLAE patrol risk — move quickly to VI/Ikoyi hotspots or Ahmeda.',
+  },
+  {
+    id: 'dw-deal-bribe-scrub',
+    title: 'Dirty Plate & Checkpoint Burner Scrub',
+    category: 'COOL_HEAT',
+    costNaira: 55_000,
+    badge: '-35 HEAT',
+    heatGain: 0,
+    heatReduction: 35,
+    description: 'Encrypted fixer clears your plates from patrol logs, wiping -35% Street Heat immediately.',
+  },
+];
+
 

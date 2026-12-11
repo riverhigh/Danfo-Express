@@ -48,7 +48,10 @@ import {
   OfficeNpcEmployeeRecord,
   UnilagEnrollmentState,
   HomeFurniturePlacement,
+  ImportedResaleVehicleUnit,
+  InsiderStockTip,
 } from '../types/game';
+import { getRareBnbBillingMode } from '../game/economyData';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 import { createDefaultMarketPrices, createDefaultNaijaVestPortfolio } from '../game/naijaVestAndUnderground';
 import {
@@ -247,6 +250,11 @@ export interface SaveData {
   officeEmployees?: OfficeNpcEmployeeRecord[];
   unilagEnrollment?: UnilagEnrollmentState;
   homeFurnitureLayout?: Record<string, HomeFurniturePlacement>;
+  phoneRooted?: boolean;
+  importedResaleUnits?: ImportedResaleVehicleUnit[];
+  insiderStockTips?: InsiderStockTip[];
+  lastInsiderTipDay?: number;
+  ahmedaTotalBulkSoldNaira?: number;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -448,6 +456,11 @@ export const DEFAULT_SAVE: SaveData = {
   ownedExportBusinesses: [],
   exportShipments: [],
   ownedGarageIds: [],
+  phoneRooted: false,
+  importedResaleUnits: [],
+  insiderStockTips: [],
+  lastInsiderTipDay: 0,
+  ahmedaTotalBulkSoldNaira: 0,
   garageStoredVehicles: {},
   discoveredLandmarks: [],
   civilRegistry: {
@@ -795,6 +808,10 @@ function normalizeSave(raw: any): SaveData {
             parkingSlots: typeof p.parkingSlots === 'number' ? Math.max(0, Math.round(p.parkingSlots)) : 0,
             isListedOnRareBnb: Boolean(p.isListedOnRareBnb),
             rareBnbNightlyRateNaira: typeof p.rareBnbNightlyRateNaira === 'number' ? Math.max(15000, Math.round(p.rareBnbNightlyRateNaira)) : 95000,
+            rareBnbBillingMode:
+              p.rareBnbBillingMode === 'MONTHLY' || p.rareBnbBillingMode === 'PER_NIGHT'
+                ? p.rareBnbBillingMode
+                : getRareBnbBillingMode(p.houseId, p.unitType),
             rareBnbTotalEarnedNaira: typeof p.rareBnbTotalEarnedNaira === 'number' ? Math.max(0, Math.round(p.rareBnbTotalEarnedNaira)) : 0,
             rareBnbLastSettledDay: typeof p.rareBnbLastSettledDay === 'number' ? Math.round(p.rareBnbLastSettledDay) : undefined,
             acquiredDay: typeof p.acquiredDay === 'number' ? Math.max(1, Math.round(p.acquiredDay)) : 1,
@@ -905,8 +922,24 @@ function normalizeSave(raw: any): SaveData {
             ])
           )
         : {},
-    ownedBusinesses: Array.isArray(parsed.ownedBusinesses) ? parsed.ownedBusinesses : [],
-    rentedCommercial: Array.isArray(parsed.rentedCommercial) ? parsed.rentedCommercial : [],
+    ownedBusinesses: Array.isArray(parsed.ownedBusinesses)
+      ? parsed.ownedBusinesses.map((b: any) => ({
+          ...b,
+          monthlyIncomeNaira:
+            typeof b.monthlyIncomeNaira === 'number' && Number.isFinite(b.monthlyIncomeNaira)
+              ? Math.round(b.monthlyIncomeNaira)
+              : Math.round((b.dailyIncomeNaira || 0) * 30),
+        }))
+      : [],
+    rentedCommercial: Array.isArray(parsed.rentedCommercial)
+      ? parsed.rentedCommercial.map((r: any) => ({
+          ...r,
+          monthlyIncomeNaira:
+            typeof r.monthlyIncomeNaira === 'number' && Number.isFinite(r.monthlyIncomeNaira)
+              ? Math.round(r.monthlyIncomeNaira)
+              : Math.round((r.dailyIncomeNaira || 0) * 30),
+        }))
+      : [],
     drugInventory:
       parsed.drugInventory && typeof parsed.drugInventory === 'object' ? parsed.drugInventory : {},
     streetHeat:
@@ -925,11 +958,17 @@ function normalizeSave(raw: any): SaveData {
         : 0,
     supplierErrand:
       parsed.supplierErrand && typeof parsed.supplierErrand === 'object' && typeof parsed.supplierErrand.stopName === 'string'
-        ? parsed.supplierErrand
+        ? {
+            ...parsed.supplierErrand,
+            pickupX: parsed.supplierErrand.pickupX === -22 ? -15.5 : parsed.supplierErrand.pickupX,
+          }
         : null,
     activeSupplierDrop:
       parsed.activeSupplierDrop && typeof parsed.activeSupplierDrop === 'object' && typeof parsed.activeSupplierDrop.id === 'string'
-        ? parsed.activeSupplierDrop
+        ? {
+            ...parsed.activeSupplierDrop,
+            x: parsed.activeSupplierDrop.x === -22 ? -15.5 : parsed.activeSupplierDrop.x,
+          }
         : null,
     vehicleHiddenStorage:
       parsed.vehicleHiddenStorage && typeof parsed.vehicleHiddenStorage === 'object'
@@ -952,7 +991,8 @@ function normalizeSave(raw: any): SaveData {
       ? parsed.bagInventory.filter((i: any) => i && typeof i.id === 'string' && typeof i.quantity === 'number')
       : undefined,
     darkwebUnlocked: Boolean(parsed.darkwebUnlocked),
-    darkwebDownloaded: Boolean(parsed.darkwebDownloaded),
+    darkwebDownloaded: Boolean(parsed.darkwebDownloaded) && Boolean(parsed.phoneRooted),
+    phoneRooted: Boolean(parsed.phoneRooted),
     darkwebDeliveriesCompleted:
       typeof parsed.darkwebDeliveriesCompleted === 'number' && Number.isFinite(parsed.darkwebDeliveriesCompleted)
         ? Math.max(0, Math.round(parsed.darkwebDeliveriesCompleted))
@@ -960,11 +1000,33 @@ function normalizeSave(raw: any): SaveData {
     darkwebOrders: Array.isArray(parsed.darkwebOrders) ? parsed.darkwebOrders : [],
     hiredDealers: Array.isArray(parsed.hiredDealers) ? parsed.hiredDealers : [],
     importOrders: Array.isArray(parsed.importOrders) ? parsed.importOrders : [],
+    importedResaleUnits: Array.isArray(parsed.importedResaleUnits)
+      ? parsed.importedResaleUnits.filter((u: any) => u && typeof u.id === 'string' && typeof u.vehicleId === 'string')
+      : [],
+    insiderStockTips: Array.isArray(parsed.insiderStockTips)
+      ? parsed.insiderStockTips.filter((t: any) => t && typeof t.id === 'string' && typeof t.assetId === 'string').slice(0, 20)
+      : [],
+    lastInsiderTipDay:
+      typeof parsed.lastInsiderTipDay === 'number' && Number.isFinite(parsed.lastInsiderTipDay)
+        ? Math.max(0, Math.round(parsed.lastInsiderTipDay))
+        : 0,
+    ahmedaTotalBulkSoldNaira:
+      typeof parsed.ahmedaTotalBulkSoldNaira === 'number' && Number.isFinite(parsed.ahmedaTotalBulkSoldNaira)
+        ? Math.max(0, Math.round(parsed.ahmedaTotalBulkSoldNaira))
+        : 0,
     bookedHotel:
       parsed.bookedHotel && typeof parsed.bookedHotel === 'object' && typeof parsed.bookedHotel.hotelId === 'string'
         ? parsed.bookedHotel
         : null,
-    ownedExportBusinesses: Array.isArray(parsed.ownedExportBusinesses) ? parsed.ownedExportBusinesses : [],
+    ownedExportBusinesses: Array.isArray(parsed.ownedExportBusinesses)
+      ? parsed.ownedExportBusinesses.map((e: any) => ({
+          ...e,
+          monthlyPassiveNaira:
+            typeof e.monthlyPassiveNaira === 'number' && Number.isFinite(e.monthlyPassiveNaira)
+              ? Math.round(e.monthlyPassiveNaira)
+              : Math.round((e.dailyPassiveNaira || 0) * 30),
+        }))
+      : [],
     exportShipments: Array.isArray(parsed.exportShipments) ? parsed.exportShipments : [],
     naijaVest: (() => {
       const def = createDefaultNaijaVestPortfolio();

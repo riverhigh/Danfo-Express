@@ -8,7 +8,7 @@ import {
   PLAYER_HOUSE_LOCATIONS,
   getParkingSlotsForHouse,
 } from '../game/config';
-import { AGENCY_BUSINESS_LISTINGS, AGENCY_RENTAL_LISTINGS } from '../game/economyData';
+import { AGENCY_BUSINESS_LISTINGS, AGENCY_RENTAL_LISTINGS, getRareBnbBillingMode } from '../game/economyData';
 import {
   ApartmentUnitType,
   HouseTierId,
@@ -34,6 +34,7 @@ interface HousingAgencyModalProps {
     payFrom: 'WALLET' | 'BANK';
   }) => boolean;
   onMoveIntoProperty?: (propertyId: string) => void;
+  onSellProperty?: (propertyId: string) => boolean;
   ownedBusinesses?: OwnedBusinessRecord[];
   rentedCommercial?: RentedCommercialProperty[];
   onBuyBusiness?: (bizId: string, payFrom: 'WALLET' | 'BANK') => boolean;
@@ -161,6 +162,7 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
   onRentHouse,
   onBuyOrRentProperty,
   onMoveIntoProperty,
+  onSellProperty,
   ownedBusinesses = [],
   rentedCommercial = [],
   onBuyBusiness,
@@ -179,9 +181,9 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
   const currentLoc = PLAYER_HOUSE_LOCATIONS[currentHomeTierIndex] || PLAYER_HOUSE_LOCATIONS[0];
   const activeBalance = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
   const canPayAgencyFee = activeBalance >= HOUSING_AGENCY_FEE_NAIRA;
-  const totalDailyIncome =
-    ownedBusinesses.reduce((sum, b) => sum + b.dailyIncomeNaira, 0) +
-    rentedCommercial.reduce((sum, r) => sum + r.dailyIncomeNaira, 0);
+  const totalMonthlyIncome =
+    ownedBusinesses.reduce((sum, b) => sum + (b.monthlyIncomeNaira ?? b.dailyIncomeNaira * 30), 0) +
+    rentedCommercial.reduce((sum, r) => sum + (r.monthlyIncomeNaira ?? r.dailyIncomeNaira * 30), 0);
 
   const getHouseArtKind = (houseId: string) => {
     if (houseId === 'APARTMENTS_2004') return 'TOWERS_2004' as const;
@@ -280,7 +282,7 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
               </span>
               <span className="text-stone-500">|</span>
               <span className="font-black text-emerald-400 tabular-nums">
-                +₦{totalDailyIncome.toLocaleString()}/day passive
+                +₦{totalMonthlyIncome.toLocaleString()}/mo (30d cycle)
               </span>
             </div>
           )}
@@ -469,7 +471,15 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
                             Comfort {tier?.comfortRating ?? 85}%
                           </span>
                           {freeParking > 0 && <span> · {freeParking} Free Parking</span>}
-                          {loc.tierIndex >= 2 && <span className="text-rose-300"> · rareBnB Ready</span>}
+                          {loc.tierIndex >= 2 && (
+                            <span className="text-rose-300">
+                              {' '}
+                              · rareBnB:{' '}
+                              {getRareBnbBillingMode(loc.houseId, is2004 ? selected2004Unit : undefined) === 'MONTHLY'
+                                ? 'MONTHLY'
+                                : 'PER NIGHT'}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -484,6 +494,19 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
                             className="px-3 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-['Bungee'] text-[10px] cursor-pointer"
                           >
                             Live Inside
+                          </button>
+                        )}
+                        {matchingProp && matchingProp.tenure === 'OWNED' && !isCurrent && onSellProperty && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFeedback(null);
+                              onSellProperty(matchingProp.id);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/60 text-rose-300 font-['Bungee'] text-[9.5px] cursor-pointer"
+                          >
+                            SELL HOUSE (-30% LOSS) · ₦
+                            {Math.round((matchingProp.purchasePriceNaira || salePrice) * 0.7).toLocaleString()}
                           </button>
                         )}
                         {isCurrent ? (
@@ -569,12 +592,13 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
           {activeTab === 'BUSINESSES' && (
             <>
               <div className="max-w-xl mx-auto p-2.5 rounded-xl bg-stone-950 border border-emerald-500/30 text-center text-[11px] text-stone-300">
-                Buy Lagos businesses outright — daily net profit deposits straight into your bank every morning rollover.
+                Buy Lagos businesses outright — net monthly profit deposits straight into your bank every 30-day cycle.
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {AGENCY_BUSINESS_LISTINGS.map((biz) => {
                   const isOwned = ownedBusinesses.some((b) => b.id === biz.id);
                   const canAfford = activeBalance >= biz.purchasePriceNaira;
+                  const monthlyBizIncome = biz.monthlyIncomeNaira ?? biz.dailyIncomeNaira * 30;
                   return (
                     <div
                       key={biz.id}
@@ -595,8 +619,8 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
                             <div className="text-xs font-black text-amber-300">₦{biz.purchasePriceNaira.toLocaleString()}</div>
                           </div>
                           <div>
-                            <div className="text-[9px] text-stone-400 uppercase">Daily Profit</div>
-                            <div className="text-xs font-black text-emerald-400">+₦{biz.dailyIncomeNaira.toLocaleString()}/d</div>
+                            <div className="text-[9px] text-stone-400 uppercase">Monthly Profit</div>
+                            <div className="text-xs font-black text-emerald-400">+₦{monthlyBizIncome.toLocaleString()}/mo</div>
                           </div>
                         </div>
                       </div>
@@ -638,12 +662,13 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
           {activeTab === 'COMMERCIAL' && (
             <>
               <div className="max-w-xl mx-auto p-2.5 rounded-xl bg-stone-950 border border-sky-500/30 text-center text-[11px] text-stone-300">
-                Lease shops &amp; serviced offices on a 30-day cycle and collect daily sublet &amp; trading profit.
+                Lease shops &amp; serviced offices on a 30-day cycle and collect monthly sublet &amp; trading profit.
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {AGENCY_RENTAL_LISTINGS.map((prop) => {
                   const isRented = rentedCommercial.some((r) => r.id === prop.id);
                   const canAfford = activeBalance >= prop.monthlyRentNaira;
+                  const monthlyCommIncome = prop.monthlyIncomeNaira ?? prop.dailyIncomeNaira * 30;
                   return (
                     <div
                       key={prop.id}
@@ -665,8 +690,8 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
                             <div className="text-xs font-black text-sky-300">₦{prop.monthlyRentNaira.toLocaleString()}/mo</div>
                           </div>
                           <div>
-                            <div className="text-[9px] text-stone-400 uppercase">Daily Return</div>
-                            <div className="text-xs font-black text-emerald-400">+₦{prop.dailyIncomeNaira.toLocaleString()}/d</div>
+                            <div className="text-[9px] text-stone-400 uppercase">Monthly Return</div>
+                            <div className="text-xs font-black text-emerald-400">+₦{monthlyCommIncome.toLocaleString()}/mo</div>
                           </div>
                         </div>
                       </div>

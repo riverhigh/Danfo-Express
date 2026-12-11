@@ -626,8 +626,8 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
                             : `📦 Step 2: Deliver to ${supplierErrand?.stopName || 'Drop Stop'}`}
                         </div>
                         {supplierErrand?.phase === 'PICKUP_OSHODI'
-                          ? 'Drive your own vehicle to Oshodi Market Alley (x: -22m, z: 1940m) to pick up the sealed package — OutDrive & buses are locked!'
-                          : `Rico: "You picked up the Oshodi package! Now drive it cleanly to ${supplierErrand?.stopName || 'the assigned bus stop'} to unlock Alhaji Musa."`}
+                          ? 'Head to Oshodi Market Alley (1940m) — drive yourself, ride AI transit, or hail OutDrive — to pick up the sealed package.'
+                          : `Rico: "You picked up the Oshodi package! Now deliver it cleanly to ${supplierErrand?.stopName || 'the assigned bus stop'} to unlock Alhaji Musa."`}
                       </div>
                     )}
 

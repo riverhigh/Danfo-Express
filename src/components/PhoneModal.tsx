@@ -47,6 +47,8 @@ import {
   OfficeNpcEmployeeRecord,
   UnilagDegreeId,
   UnilagEnrollmentState,
+  ImportedResaleVehicleUnit,
+  InsiderStockTip,
 } from '../types/game';
 import {
   NAIJAVEST_STOCKS,
@@ -119,6 +121,12 @@ import {
   StreetDealerCandidate,
   UNILAG_DEGREE_MAP,
   OFFICE_SPACES_FOR_RENT,
+  AHMEDA_KINGPIN_INFO,
+  PHONE_ROOT_COST_NAIRA,
+  INSIDER_STOCK_TIP_COST_NAIRA,
+  DARKWEB_ILLEGAL_DEALS,
+  DRUG_BUYER_HOTSPOTS,
+  getRareBnbBillingMode,
 } from '../game/economyData';
 import { 
   X, 
@@ -291,6 +299,7 @@ interface PhoneModalProps {
     order: {
       kind: 'VEHICLE' | 'GOODS' | 'ENGINE';
       vehicleId?: BusModelId;
+      forResale?: boolean;
       title: string;
       isAccidented?: boolean;
       damagedParts?: string[];
@@ -468,6 +477,18 @@ interface PhoneModalProps {
     qty: number,
     useStolenBtcWash: boolean
   ) => { ok: boolean; msg: string };
+  phoneRooted?: boolean;
+  onRootPhone?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  importedResaleUnits?: ImportedResaleVehicleUnit[];
+  onSellImportedVehicle?: (unitId: string, payoutTarget?: 'BANK' | 'WALLET') => boolean;
+  onSellProperty?: (propertyId: string, payoutTarget?: 'BANK' | 'WALLET') => boolean;
+  onToggleStreetDealer?: (dealerId: string) => void;
+  onUpgradeStreetDealer?: (dealerId: string) => boolean;
+  onBuyDarkwebDeal?: (dealId: string, payFrom?: 'WALLET' | 'BANK') => boolean;
+  insiderStockTips?: InsiderStockTip[];
+  onBuyInsiderStockTip?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  onSellBulkToAhmeda?: (payoutTarget?: 'WALLET' | 'BANK') => boolean;
+  ahmedaTotalBulkSoldNaira?: number;
   onWithdrawCompanyBank?: (companyId: string, amountNaira: number) => { ok: boolean; msg: string };
   onLeaseOfficeSpace?: (
     officeId: string,
@@ -794,6 +815,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onHireOfficeNpc,
   onManageOfficeNpc,
   onWorkUnilagCareerShift,
+  phoneRooted = false,
+  onRootPhone,
+  importedResaleUnits = [],
+  onSellImportedVehicle,
+  onSellProperty,
+  onToggleStreetDealer,
+  onUpgradeStreetDealer,
+  onBuyDarkwebDeal,
+  insiderStockTips = [],
+  onBuyInsiderStockTip,
+  onSellBulkToAhmeda,
+  ahmedaTotalBulkSoldNaira = 0,
 }) => {
   const [careerShiftNotice, setCareerShiftNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [outDriveRegFeedback, setOutDriveRegFeedback] = useState<string | null>(null);
@@ -882,7 +915,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [contactSearch, setContactSearch] = useState<string>('');
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
   const [supplierCart, setSupplierCart] = useState<Partial<Record<DrugItemId, number>>>({});
-  const [darkwebTab, setDarkwebTab] = useState<'CUSTOMERS' | 'DEALERS'>('CUSTOMERS');
+  const [darkwebTab, setDarkwebTab] = useState<'CUSTOMERS' | 'DEALS' | 'HOTSPOTS' | 'AHMEDA' | 'DEALERS' | 'INSIDER'>('CUSTOMERS');
   const [selectedTowDest, setSelectedTowDest] = useState<'GAS' | 'MECHANIC'>('GAS');
   const [outDriveTab, setOutDriveTab] = useState<'RIDE' | 'UBER' | 'HIRE_BUS'>('RIDE');
   const [selectedRideStopUid, setSelectedRideStopUid] = useState<string>(() =>
@@ -4451,19 +4484,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <span className="text-stone-400">Out Drive Fare</span>
                             <span className="font-mono font-black text-emerald-400">₦{rideFare.toLocaleString()}</span>
                           </div>
-                          {isDrugMissionActive && (
-                            <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/60 text-[11px] font-bold text-rose-200">
-                              🚫 Active contraband/courier mission: OutDrive rides &amp; buses are locked — you must drive yourself!
-                            </div>
-                          )}
                           <button
                             onClick={() => {
                               if (!hasInternetGlobal) {
                                 addFeedMessage('📵 No Data — Top up data or connect Home Wi-Fi to hail OutDrive.');
-                                return;
-                              }
-                              if (isDrugMissionActive) {
-                                addFeedMessage('🚫 You must drive yourself during an active contraband/courier mission!');
                                 return;
                               }
                               if (isBatteryLow) {
@@ -4487,20 +4511,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 onClose();
                               }
                             }}
-                            disabled={!hasInternetGlobal || isDrugMissionActive || isBatteryLow || totalSpendable < rideFare}
+                            disabled={!hasInternetGlobal || isBatteryLow || totalSpendable < rideFare}
                             className={`w-full py-2.5 rounded-xl font-black text-xs font-['Bungee'] cursor-pointer ${
-                              hasInternetGlobal && !isDrugMissionActive && !isBatteryLow && totalSpendable >= rideFare
+                              hasInternetGlobal && !isBatteryLow && totalSpendable >= rideFare
                                 ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
                                 : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                             }`}
                           >
                             {!hasInternetGlobal
                               ? '📵 NO DATA — TOP UP BUNDLE'
-                              : isDrugMissionActive
-                                ? '🚫 DRIVE YOURSELF (MISSION ACTIVE)'
-                                : isBatteryLow
-                                  ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
-                                  : `🚕 CONFIRM OUT DRIVE (₦${rideFare.toLocaleString()})`}
+                              : isBatteryLow
+                                ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
+                                : `🚕 CONFIRM OUT DRIVE (₦${rideFare.toLocaleString()})`}
                           </button>
                         </div>
                       )}
@@ -6159,7 +6181,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                     {supplierTrust < 50 && supplierErrand && !supplierErrand.completed && (() => {
                       const isPickup = supplierErrand.phase === 'PICKUP_OSHODI';
-                      const pinX = isPickup ? (supplierErrand.pickupX ?? -22) : supplierErrand.x;
+                      const pinX = isPickup ? (supplierErrand.pickupX ?? -15.5) : supplierErrand.x;
                       const pinZ = isPickup ? (supplierErrand.pickupZ ?? 1940) : supplierErrand.z;
                       const pinLabel = isPickup ? 'Oshodi Market Alley Pickup' : supplierErrand.stopName;
                       return (
@@ -6171,8 +6193,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           </div>
                           <p className="text-[11px] text-stone-300">
                             {isPickup
-                              ? 'Drive yourself to Oshodi Market Alley (x: -22m, z: 1940m) to collect the sealed test parcel (OutDrive & buses blocked).'
-                              : `Drive your vehicle to ${supplierErrand.stopName} (${supplierErrand.z}m) and drop off the parcel to earn Alhaji Musa's trust + ₦${supplierErrand.rewardNaira.toLocaleString()}.`}
+                              ? 'Drive or take OutDrive to Oshodi Market Alley (x: -15.5m, z: 1940m) and walk up to collect the sealed test parcel.'
+                              : `Head to ${supplierErrand.stopName} (${supplierErrand.z}m) and drop off the parcel to earn Alhaji Musa's trust + ₦${supplierErrand.rewardNaira.toLocaleString()}.`}
                           </p>
                           {onPinWorldCoords && (
                             <button
@@ -6863,14 +6885,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             )}
                             <button
                               type="button"
-                              disabled={owned || !canAfford || !onPlaceImportOrder}
+                              disabled={!canAfford || !onPlaceImportOrder}
                               onClick={() => {
                                 if (!onPlaceImportOrder) return;
                                 const ok = onPlaceImportOrder(
                                   {
                                     kind: 'VEHICLE',
                                     vehicleId: v.id,
-                                    title: `${v.name} (${isAcc ? 'Accidented' : 'Clean'})`,
+                                    forResale: owned,
+                                    title: `${v.name} (${isAcc ? 'Accidented' : 'Clean'})${owned ? ' [Resale]' : ''}`,
                                     isAccidented: isAcc,
                                     damagedParts: parts,
                                     costNaira: price,
@@ -6884,14 +6907,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 }
                               }}
                               className={`w-full py-2 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
-                                owned
-                                  ? 'bg-emerald-500/20 text-emerald-300'
-                                  : canAfford
-                                    ? 'bg-cyan-400 hover:bg-cyan-300 text-stone-950'
-                                    : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                canAfford
+                                  ? owned
+                                    ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                                    : 'bg-cyan-400 hover:bg-cyan-300 text-stone-950'
+                                  : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                               }`}
                             >
-                              {owned ? 'ALREADY OWNED' : `SHIP TO APAPA PORT · ₦${price.toLocaleString()}`}
+                              {owned
+                                ? `📦 IMPORT TO RESELL · ₦${price.toLocaleString()}`
+                                : `SHIP TO APAPA PORT · ₦${price.toLocaleString()}`}
                             </button>
                           </div>
                         );
@@ -6994,7 +7019,56 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     })}
 
                   {importTab === 'MANIFEST' && (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
+                      {importedResaleUnits.length > 0 && (
+                        <div className="space-y-1.5 pb-2 border-b border-stone-800">
+                          <div className="text-[10px] font-mono font-black text-emerald-300 uppercase">
+                            📦 Imported Resale Stock ({importedResaleUnits.length}) · Profit Flips
+                          </div>
+                          {importedResaleUnits.map((unit) => {
+                            const invested = (unit.costPaidNaira || 0) + (unit.clearingFeeNaira || 0);
+                            const netProfit = unit.resaleValueNaira - invested;
+                            return (
+                              <div key={unit.id} className="p-2.5 rounded-xl bg-emerald-950/30 border border-emerald-500/40 space-y-1.5">
+                                <div className="flex items-start justify-between gap-2 text-xs">
+                                  <div className="min-w-0">
+                                    <div className="font-black text-white truncate">{unit.title}</div>
+                                    <div className="text-[10px] font-mono text-stone-400">
+                                      Landed Cost: ₦{invested.toLocaleString()} · Net{' '}
+                                      <span className={netProfit >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                                        {netProfit >= 0 ? '+' : '-'}₦{Math.abs(netProfit).toLocaleString()}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div className="text-right font-mono shrink-0">
+                                    <div className="text-xs font-black text-emerald-300">
+                                      ₦{unit.resaleValueNaira.toLocaleString()}
+                                    </div>
+                                  </div>
+                                </div>
+                                {onSellImportedVehicle && (
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => onSellImportedVehicle(unit.id, 'BANK')}
+                                      className="py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                    >
+                                      FLIP TO BANK
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onSellImportedVehicle(unit.id, 'WALLET')}
+                                      className="py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                    >
+                                      FLIP FOR CASH
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                       {importOrders.length === 0 ? (
                         <div className="p-5 text-center text-xs text-stone-400 bg-stone-900 rounded-xl border border-stone-800">
                           No shipments yet. Order a car, container, or replacement engine, then drive to Apapa Wharf (5270m) to clear customs!
@@ -7166,6 +7240,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const activeOrders = darkwebOrders.filter((o) => !o.completed);
             const dealersUnlocked = darkwebDeliveriesCompleted >= 2;
             const hiredIds = new Set((hiredDealers || []).map((d) => d.id));
+            const curDayNow = gameState.dayNumber || 1;
+            const unresolvedTips = (insiderStockTips || []).filter((t) => !t.resolved);
+
+            let totalDrugUnitsAll = 0;
+            let ahmedaBulkQuote = (kushGrams || 0) * AHMEDA_KINGPIN_INFO.kushBulkRatePerGramNaira;
+            (Object.entries(drugInventory || {}) as [DrugItemId, number][]).forEach(([dId, q]) => {
+              if (q > 0 && DRUG_MAP[dId]) {
+                totalDrugUnitsAll += q;
+                ahmedaBulkQuote += Math.round(DRUG_MAP[dId].sellPriceNaira * AHMEDA_KINGPIN_INFO.wholesaleMultiplier) * q;
+              }
+            });
+            Object.values(vehicleHiddenStorage || {}).forEach((vMap) => {
+              if (!vMap) return;
+              (Object.entries(vMap) as [DrugItemId, number][]).forEach(([dId, q]) => {
+                if (q > 0 && DRUG_MAP[dId]) {
+                  totalDrugUnitsAll += q;
+                  ahmedaBulkQuote += Math.round(DRUG_MAP[dId].sellPriceNaira * AHMEDA_KINGPIN_INFO.wholesaleMultiplier) * q;
+                }
+              });
+            });
 
             return (
               <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
@@ -7177,7 +7271,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <div>
                       <h2 className="font-black text-sm text-fuchsia-300">EkoDarkNet Market</h2>
                       <div className="text-[9px] font-mono text-stone-400">
-                        {darkwebDownloaded ? 'Encrypted Buyer Feed · Vehicle Hidden Storage' : 'Bartender Rico Invite'}
+                        {darkwebDownloaded
+                          ? 'Rooted SuperUser · Deals, Hotspots & 70% Insider'
+                          : phoneRooted
+                          ? 'Phone Rooted · Ready to Install'
+                          : 'Bootloader Locked · Root Required'}
                       </div>
                     </div>
                   </div>
@@ -7187,48 +7285,115 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
 
                 {!darkwebDownloaded ? (
-                  <div className="flex-1 p-5 flex flex-col items-center justify-center text-center space-y-4">
+                  <div className="flex-1 p-5 flex flex-col items-center justify-center text-center space-y-4 overflow-y-auto">
                     <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-fuchsia-600 to-rose-700 border-2 border-fuchsia-300/60 flex items-center justify-center shadow-2xl">
-                      <Download className="w-8 h-8 text-white" />
+                      {phoneRooted ? <Download className="w-8 h-8 text-white" /> : <Lock className="w-8 h-8 text-amber-300" />}
                     </div>
-                    <div className="space-y-1.5 max-w-xs">
-                      <h3 className="text-base font-black text-white font-['Bungee']">Install EkoDarkNet.apk</h3>
-                      <p className="text-xs text-stone-300 leading-relaxed">
-                        Club Muilox&apos;s bartender sent your encrypted invite. Download the app to view live darkweb buyers, deliver directly from your vehicle&apos;s hidden storage, and unlock hiring street dealers.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playUpgradeChime();
-                        onDownloadDarkweb?.();
-                      }}
-                      className="w-full max-w-xs py-3 rounded-2xl bg-gradient-to-r from-fuchsia-500 to-rose-500 hover:from-fuchsia-400 hover:to-rose-400 text-white font-black text-xs font-['Bungee'] flex items-center justify-center gap-2 shadow-xl cursor-pointer"
-                    >
-                      <Download className="w-4 h-4" />
-                      <span>DOWNLOAD &amp; INSTALL NOW</span>
-                    </button>
+                    {!phoneRooted ? (
+                      <>
+                        <div className="space-y-1.5 max-w-xs">
+                          <h3 className="text-base font-black text-amber-300 font-['Bungee']">Root Phone Required</h3>
+                          <p className="text-xs text-stone-300 leading-relaxed">
+                            Your Lagos smartphone blocks encrypted sideloads. Flash <strong>EkoRoot SuperUser (₦{PHONE_ROOT_COST_NAIRA.toLocaleString()})</strong> here or walk inside <strong>Computer Village Plaza (Ikeja)</strong> before installing EkoDarkNet.apk.
+                          </p>
+                        </div>
+                        <div className="w-full max-w-xs grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={!onRootPhone || gameState.walletNaira < PHONE_ROOT_COST_NAIRA}
+                            onClick={() => onRootPhone?.('WALLET')}
+                            className="py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                          >
+                            ROOT CASH · ₦{(PHONE_ROOT_COST_NAIRA / 1000).toFixed(0)}K
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!onRootPhone || (gameState.bankBalanceNaira ?? 0) < PHONE_ROOT_COST_NAIRA}
+                            onClick={() => onRootPhone?.('BANK')}
+                            className="py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                          >
+                            ROOT BANK · ₦{(PHONE_ROOT_COST_NAIRA / 1000).toFixed(0)}K
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="space-y-1.5 max-w-xs">
+                          <h3 className="text-base font-black text-white font-['Bungee']">Install EkoDarkNet.apk</h3>
+                          <p className="text-xs text-stone-300 leading-relaxed">
+                            SuperUser root active! Download EkoDarkNet to unlock illegal darkweb deals, buyer hotspots, Ahmeda wholesale kingpin, street dealers, and 70% stock insider tips.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUpgradeChime();
+                            onDownloadDarkweb?.();
+                          }}
+                          className="w-full max-w-xs py-3 rounded-2xl bg-gradient-to-r from-fuchsia-500 to-rose-500 hover:from-fuchsia-400 hover:to-rose-400 text-white font-black text-xs font-['Bungee'] flex items-center justify-center gap-2 shadow-xl cursor-pointer"
+                        >
+                          <Download className="w-4 h-4" />
+                          <span>DOWNLOAD &amp; INSTALL NOW</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <>
-                    <div className="grid grid-cols-2 gap-1 p-1.5 bg-stone-900 border-b border-stone-800 text-[10px] font-black shrink-0">
+                    <div className="grid grid-cols-3 gap-1 p-1.5 bg-stone-900 border-b border-stone-800 text-[9.5px] font-black shrink-0">
                       <button
                         type="button"
                         onClick={() => setDarkwebTab('CUSTOMERS')}
                         className={`py-1.5 rounded-lg cursor-pointer ${
-                          darkwebTab === 'CUSTOMERS' ? 'bg-fuchsia-500 text-white' : 'text-stone-400'
+                          darkwebTab === 'CUSTOMERS' ? 'bg-fuchsia-500 text-white' : 'text-stone-400 bg-stone-950/60'
                         }`}
                       >
                         📲 Buyers ({activeOrders.length})
                       </button>
                       <button
                         type="button"
+                        onClick={() => setDarkwebTab('DEALS')}
+                        className={`py-1.5 rounded-lg cursor-pointer ${
+                          darkwebTab === 'DEALS' ? 'bg-rose-500 text-white' : 'text-stone-400 bg-stone-950/60'
+                        }`}
+                      >
+                        🕶️ Deals ({DARKWEB_ILLEGAL_DEALS.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDarkwebTab('HOTSPOTS')}
+                        className={`py-1.5 rounded-lg cursor-pointer ${
+                          darkwebTab === 'HOTSPOTS' ? 'bg-cyan-400 text-stone-950' : 'text-stone-400 bg-stone-950/60'
+                        }`}
+                      >
+                        📍 Hotspots
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDarkwebTab('AHMEDA')}
+                        className={`py-1.5 rounded-lg cursor-pointer ${
+                          darkwebTab === 'AHMEDA' ? 'bg-emerald-400 text-stone-950' : 'text-stone-400 bg-stone-950/60'
+                        }`}
+                      >
+                        👑 Ahmeda
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setDarkwebTab('DEALERS')}
                         className={`py-1.5 rounded-lg cursor-pointer ${
-                          darkwebTab === 'DEALERS' ? 'bg-amber-400 text-stone-950' : 'text-stone-400'
+                          darkwebTab === 'DEALERS' ? 'bg-amber-400 text-stone-950' : 'text-stone-400 bg-stone-950/60'
                         }`}
                       >
                         🧑‍🤝‍🧑 Dealers ({hiredDealers.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDarkwebTab('INSIDER')}
+                        className={`py-1.5 rounded-lg cursor-pointer ${
+                          darkwebTab === 'INSIDER' ? 'bg-sky-400 text-stone-950' : 'text-stone-400 bg-stone-950/60'
+                        }`}
+                      >
+                        📈 Insider ({unresolvedTips.length})
                       </button>
                     </div>
 
@@ -7237,7 +7402,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <div className="p-2.5 bg-stone-900 border border-rose-500/40 rounded-xl space-y-1.5">
                         <div className="flex items-center justify-between text-[11px] font-mono">
                           <span className="text-rose-200 font-bold">
-                            🕶️ Hidden Storage ({totalVehicleUnits} units)
+                            🕶️ Hidden Stash ({totalVehicleUnits} pkg · {kushGrams || 0}g Kush)
                           </span>
                           <button
                             type="button"
@@ -7250,9 +7415,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             Text Supplier ➔
                           </button>
                         </div>
-                        {totalVehicleUnits === 0 ? (
+                        {totalVehicleUnits === 0 && (kushGrams || 0) === 0 ? (
                           <div className="text-[10px] text-stone-400">
-                            No stock in this vehicle&apos;s secret compartment yet. Text Alhaji Musa in Contacts, collect the Drop Pin, and store it here.
+                            No stock in this vehicle&apos;s secret compartment yet. Buy Illegal Deals below or order from Alhaji Musa.
                           </div>
                         ) : (
                           <div className="flex flex-wrap gap-1">
@@ -7272,7 +7437,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         )}
                       </div>
 
-                      {darkwebTab === 'CUSTOMERS' ? (
+                      {darkwebTab === 'CUSTOMERS' && (
                         <>
                           <div className="flex items-center justify-between">
                             <span className="text-[10px] font-mono text-stone-400">
@@ -7355,7 +7520,180 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             })
                           )}
                         </>
-                      ) : !dealersUnlocked ? (
+                      )}
+
+                      {darkwebTab === 'DEALS' && (
+                        <div className="space-y-2">
+                          <div className="text-[10px] text-stone-300 leading-snug">
+                            Encrypted wholesale drops &amp; heat-clearing burner packs. Buy wholesale here, then sell bulk to Ahmeda (0% risk) or flip hotspots for max Naira!
+                          </div>
+                          {DARKWEB_ILLEGAL_DEALS.map((deal) => {
+                            const canCash = gameState.walletNaira >= deal.costNaira;
+                            const canBank = (gameState.bankBalanceNaira ?? 0) >= deal.costNaira;
+                            return (
+                              <div key={deal.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-black text-white">{deal.title}</div>
+                                    <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px] font-mono font-black">
+                                      {deal.badge}
+                                    </span>
+                                  </div>
+                                  <span className="text-xs font-mono font-black text-amber-300 shrink-0">
+                                    ₦{deal.costNaira.toLocaleString()}
+                                  </span>
+                                </div>
+                                <p className="text-[10px] text-stone-400 leading-snug">{deal.description}</p>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={!canCash || !onBuyDarkwebDeal}
+                                    onClick={() => onBuyDarkwebDeal?.(deal.id, 'WALLET')}
+                                    className="py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                  >
+                                    BUY CASH
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!canBank || !onBuyDarkwebDeal}
+                                    onClick={() => onBuyDarkwebDeal?.(deal.id, 'BANK')}
+                                    className="py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                  >
+                                    BUY BANK
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {darkwebTab === 'HOTSPOTS' && (
+                        <div className="space-y-2">
+                          <div className="text-[10px] text-stone-300 leading-snug">
+                            Live demand spikes across Lagos corners. Pin a hotspot on GPS to run corners yourself for maximum markup (higher heat risk!).
+                          </div>
+                          {DRUG_BUYER_HOTSPOTS.map((hs) => (
+                            <div key={hs.id} className="p-3 bg-stone-900 border border-cyan-500/35 rounded-xl space-y-1.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="text-xs font-black text-cyan-300">{hs.name}</div>
+                                  <div className="text-[10px] text-stone-400 font-mono">
+                                    {hs.district} ({hs.z}m)
+                                  </div>
+                                </div>
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono font-black shrink-0">
+                                  {hs.crowdTag}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {hs.hotDrugs.map((dId) => (
+                                  <span key={dId} className="px-1.5 py-0.5 rounded bg-stone-950 border border-stone-700 text-[9px] font-mono text-amber-200">
+                                    {DRUG_MAP[dId]?.icon} {DRUG_MAP[dId]?.streetAlias || dId}
+                                  </span>
+                                ))}
+                                <span className="px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-300 text-[9px] font-mono">
+                                  +{hs.heatGain} Heat/run
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-stone-400 leading-snug">{hs.description}</p>
+                              {onPinWorldCoords && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onPinWorldCoords({
+                                      id: `hotspot-${hs.id}`,
+                                      name: `Hotspot: ${hs.name}`,
+                                      district: hs.district,
+                                      x: hs.x,
+                                      z: hs.z,
+                                    });
+                                    onClose();
+                                  }}
+                                  className="w-full py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] font-mono flex items-center justify-center gap-1 cursor-pointer"
+                                >
+                                  <Navigation className="w-3 h-3" />
+                                  <span>PIN HOTSPOT ON GPS ({hs.z}m)</span>
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {darkwebTab === 'AHMEDA' && (
+                        <div className="space-y-2.5">
+                          <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-950/70 to-stone-900 border border-emerald-400/50 space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="text-xs font-black text-emerald-300">👑 {AHMEDA_KINGPIN_INFO.name}</div>
+                                <div className="text-[10px] font-mono text-stone-300">
+                                  {AHMEDA_KINGPIN_INFO.district} ({AHMEDA_KINGPIN_INFO.z}m)
+                                </div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded bg-emerald-400/20 text-emerald-300 text-[9px] font-mono font-black">
+                                0% HEAT RISK
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-stone-300 leading-snug">
+                              Ahmeda buys your entire Kush &amp; drug stash in bulk at wholesale (62% street value &amp; ₦{AHMEDA_KINGPIN_INFO.kushBulkRatePerGramNaira}/g Kush) with ZERO Street Heat. Run corners yourself if you want higher risk &amp; profits!
+                            </p>
+                            <div className="p-2.5 rounded-xl bg-stone-950 border border-stone-800 space-y-1 text-[10px] font-mono">
+                              <div className="flex justify-between">
+                                <span className="text-stone-400">Total Inventory Ready</span>
+                                <span className="text-white font-bold">{totalDrugUnitsAll} pkg · {kushGrams || 0}g Kush</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-stone-400">Ahmeda Bulk Quote</span>
+                                <span className="text-emerald-400 font-black">₦{ahmedaBulkQuote.toLocaleString()}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-stone-400">Lifetime Sold to Ahmeda</span>
+                                <span className="text-amber-300 font-bold">₦{ahmedaTotalBulkSoldNaira.toLocaleString()}</span>
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                disabled={ahmedaBulkQuote <= 0 || !onSellBulkToAhmeda}
+                                onClick={() => onSellBulkToAhmeda?.('WALLET')}
+                                className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                              >
+                                SELL BULK · CASH
+                              </button>
+                              <button
+                                type="button"
+                                disabled={ahmedaBulkQuote <= 0 || !onSellBulkToAhmeda}
+                                onClick={() => onSellBulkToAhmeda?.('BANK')}
+                                className="py-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                              >
+                                SELL BULK · BANK
+                              </button>
+                            </div>
+                            {onPinWorldCoords && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onPinWorldCoords({
+                                    id: AHMEDA_KINGPIN_INFO.id,
+                                    name: AHMEDA_KINGPIN_INFO.name,
+                                    district: AHMEDA_KINGPIN_INFO.district,
+                                    x: AHMEDA_KINGPIN_INFO.x,
+                                    z: AHMEDA_KINGPIN_INFO.z,
+                                  });
+                                  onClose();
+                                }}
+                                className="w-full py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-amber-300 font-black text-[10px] font-mono flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Navigation className="w-3.5 h-3.5" />
+                                <span>PIN AHMEDA KINGPIN ON ISLAND GPS ({AHMEDA_KINGPIN_INFO.z}m)</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {darkwebTab === 'DEALERS' && (!dealersUnlocked ? (
                         <div className="p-5 bg-stone-900 border border-stone-800 rounded-2xl text-center space-y-2">
                           <Lock className="w-7 h-7 text-amber-400 mx-auto" />
                           <div className="text-xs font-black text-white">Street Dealers Locked</div>
@@ -7369,7 +7707,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             Hired dealers automatically move units from your vehicle Hidden Storage every Lagos day and wire cash minus their cut!
                           </p>
                           {STREET_DEALER_CANDIDATES.map((cand) => {
-                            const isHired = hiredIds.has(cand.id);
+                            const hiredRec = (hiredDealers || []).find((d) => d.id === cand.id);
+                            const isHired = hiredIds.has(cand.id) && Boolean(hiredRec);
                             const canAfford = gameState.walletNaira >= cand.hireFeeNaira;
                             return (
                               <div key={cand.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
@@ -7377,14 +7716,38 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   <div>
                                     <div className="text-xs font-black text-white">{cand.name}</div>
                                     <div className="text-[10px] text-amber-300 font-mono">
-                                      {cand.district} · Moves {cand.dailyCapacity} units/day · {cand.cutPercent}% cut
+                                      {cand.district} · Moves {hiredRec?.dailyCapacity ?? cand.dailyCapacity} units/day · {cand.cutPercent}% cut
                                     </div>
                                     <div className="text-[10px] text-stone-400 mt-0.5">{cand.bio}</div>
                                   </div>
                                 </div>
-                                {isHired ? (
-                                  <div className="py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-center text-[10px] font-black text-emerald-300 font-mono">
-                                    ✓ HIRED &amp; ACTIVE ON TURF
+                                {isHired && hiredRec ? (
+                                  <div className="space-y-1.5">
+                                    <div className="px-2.5 py-1.5 rounded-lg bg-stone-950 border border-stone-800 flex items-center justify-between text-[10px] font-mono">
+                                      <span className="text-stone-300">Moved: <strong className="text-white">{hiredRec.unitsSold || 0}</strong> units</span>
+                                      <span className="text-emerald-400 font-bold">Earned: ₦{(hiredRec.totalEarnedNaira || 0).toLocaleString()}</span>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => onToggleStreetDealer?.(cand.id)}
+                                        className={`py-1.5 rounded-lg text-[10px] font-black font-mono cursor-pointer ${
+                                          hiredRec.active
+                                            ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
+                                            : 'bg-stone-800 text-stone-300'
+                                        }`}
+                                      >
+                                        {hiredRec.active ? '● ACTIVE (PAUSE)' : '○ PAUSED (RESUME)'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={gameState.walletNaira < 75_000 || !onUpgradeStreetDealer}
+                                        onClick={() => onUpgradeStreetDealer?.(cand.id)}
+                                        className="py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-black font-mono cursor-pointer"
+                                      >
+                                        +4 CAP · ₦75K
+                                      </button>
+                                    </div>
                                   </div>
                                 ) : (
                                   <button
@@ -7401,6 +7764,69 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               </div>
                             );
                           })}
+                        </div>
+                      ))}
+
+                      {darkwebTab === 'INSIDER' && (
+                        <div className="space-y-2.5">
+                          <div className="p-3 bg-sky-950/35 border border-sky-400/40 rounded-xl space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-black text-sky-300">📈 NGX Stock Insider Desk</span>
+                              <span className="px-1.5 py-0.5 rounded bg-sky-400/20 text-sky-200 text-[9px] font-mono font-black">
+                                70% HIT RATE
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-stone-300 leading-snug">
+                              Buy next-day NGX stock movement leaks from Broad Street insiders. Tips have a true <strong>70% accuracy</strong> rate — check 9ja Stocks after getting the call!
+                            </p>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                disabled={!onBuyInsiderStockTip || gameState.walletNaira < INSIDER_STOCK_TIP_COST_NAIRA}
+                                onClick={() => onBuyInsiderStockTip?.('WALLET')}
+                                className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                              >
+                                TIP CASH · ₦{(INSIDER_STOCK_TIP_COST_NAIRA / 1000).toFixed(0)}K
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!onBuyInsiderStockTip || (gameState.bankBalanceNaira ?? 0) < INSIDER_STOCK_TIP_COST_NAIRA}
+                                onClick={() => onBuyInsiderStockTip?.('BANK')}
+                                className="py-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                              >
+                                TIP BANK · ₦{(INSIDER_STOCK_TIP_COST_NAIRA / 1000).toFixed(0)}K
+                              </button>
+                            </div>
+                          </div>
+
+                          {(insiderStockTips || []).length === 0 ? (
+                            <div className="p-4 text-center text-[11px] text-stone-400 bg-stone-900 rounded-xl border border-stone-800">
+                              No insider stock leaks yet. Purchase a leak above before the next Lagos market day!
+                            </div>
+                          ) : (
+                            (insiderStockTips || []).map((tip) => (
+                              <div
+                                key={tip.id}
+                                className={`p-3 rounded-xl border space-y-1 text-xs ${
+                                  tip.resolved
+                                    ? 'bg-stone-900/70 border-stone-800 text-stone-400'
+                                    : tip.predictedDirection === 'UP'
+                                    ? 'bg-emerald-950/35 border-emerald-400/50'
+                                    : 'bg-rose-950/35 border-rose-400/50'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-black text-white">
+                                    {tip.predictedDirection === 'UP' ? '📈' : '📉'} {tip.ticker} · {tip.predictedDirection}
+                                  </span>
+                                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-stone-950 text-sky-300">
+                                    {tip.resolved || curDayNow >= tip.targetDay ? 'SETTLED' : `DAY ${tip.targetDay} · ${tip.accuracyPercent}% CONF`}
+                                  </span>
+                                </div>
+                                <p className="text-[10px] text-stone-300 leading-snug">{tip.summary}</p>
+                              </div>
+                            ))
+                          )}
                         </div>
                       )}
                     </div>
@@ -7450,9 +7876,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const isPropActive = (p: OwnedPropertyRecord) =>
               activePropertyId ? p.id === activePropertyId : p.houseId === currentHouseId;
             const activeRareBnbCount = propsList.filter((p) => p.isListedOnRareBnb && !isPropActive(p)).length;
-            const estDailyPassive = propsList
-              .filter((p) => p.isListedOnRareBnb && !isPropActive(p))
+            const estNightlyPassive = propsList
+              .filter((p) => p.isListedOnRareBnb && !isPropActive(p) && (p.rareBnbBillingMode || getRareBnbBillingMode(p.houseId, p.unitType)) === 'PER_NIGHT')
               .reduce((sum, p) => sum + Math.round(p.rareBnbNightlyRateNaira * 0.65), 0);
+            const estMonthlyPassive = propsList
+              .filter((p) => p.isListedOnRareBnb && !isPropActive(p) && (p.rareBnbBillingMode || getRareBnbBillingMode(p.houseId, p.unitType)) === 'MONTHLY')
+              .reduce((sum, p) => sum + Math.round(p.rareBnbNightlyRateNaira * 30 * 0.65), 0);
 
             return (
               <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
@@ -7463,12 +7892,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </button>
                     <div>
                       <h2 className="font-black text-sm text-rose-400 tracking-tight">rareBnB</h2>
-                      <div className="text-[9px] font-mono text-stone-400">Live Inside or Host Short-Let Guests</div>
+                      <div className="text-[9px] font-mono text-stone-400">Nightly &amp; Monthly Stays + Property Sale</div>
                     </div>
                   </div>
                   <div className="text-right font-mono">
-                    <div className="text-[9px] text-stone-400">DAILY HOSTING</div>
-                    <div className="text-xs font-black text-emerald-400">+₦{estDailyPassive.toLocaleString()}/day</div>
+                    <div className="text-[9px] text-stone-400">HOSTING YIELD</div>
+                    <div className="text-[10px] font-black text-emerald-400">
+                      +₦{estNightlyPassive.toLocaleString()}/nt · +₦{estMonthlyPassive.toLocaleString()}/mo
+                    </div>
                   </div>
                 </div>
 
@@ -7501,11 +7932,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <>
                       <div className="p-2.5 rounded-xl bg-rose-950/35 border border-rose-400/35 text-[10px] font-mono text-rose-200 flex items-center justify-between">
                         <span>Active rareBnB Listings: {activeRareBnbCount}</span>
-                        <span>Settled Daily on Bank</span>
+                        <span>Mixed Nightly &amp; 30-Day Leases</span>
                       </div>
 
                       {propsList.map((prop) => {
                         const isLive = isPropActive(prop);
+                        const billingMode = prop.rareBnbBillingMode || getRareBnbBillingMode(prop.houseId, prop.unitType);
+                        const payoutPerCycle =
+                          billingMode === 'MONTHLY'
+                            ? Math.round(prop.rareBnbNightlyRateNaira * 30 * 0.65)
+                            : Math.round(prop.rareBnbNightlyRateNaira * 0.65);
+                        const canSellHouse = prop.tenure === 'OWNED' && !isLive && prop.purchasePriceNaira > 0 && Boolean(onSellProperty);
+                        const houseSellPrice = Math.round((prop.purchasePriceNaira || 0) * 0.70);
                         return (
                           <div
                             key={prop.id}
@@ -7529,15 +7967,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   <span className="px-1.5 py-0.5 rounded bg-stone-800 text-stone-300 text-[8px] font-mono">
                                     {prop.tenure}
                                   </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[8px] font-mono font-black ${
+                                      billingMode === 'MONTHLY'
+                                        ? 'bg-sky-500/20 text-sky-300'
+                                        : 'bg-rose-500/20 text-rose-300'
+                                    }`}
+                                  >
+                                    {billingMode === 'MONTHLY' ? 'MONTHLY' : 'PER NIGHT'}
+                                  </span>
                                 </div>
                                 <div className="text-[10px] text-stone-400 mt-0.5">
                                   {prop.location} · {prop.parkingSlots > 0 ? `🅿️ ${prop.parkingSlots} Free Parking` : 'Street Parking'}
                                 </div>
                               </div>
                               <div className="text-right shrink-0 font-mono">
-                                <div className="text-[9px] text-stone-400">RAREBNB RATE</div>
+                                <div className="text-[9px] text-stone-400">{billingMode === 'MONTHLY' ? 'MONTHLY PAY' : 'NIGHTLY PAY'}</div>
                                 <div className="text-xs font-black text-rose-300">
-                                  ₦{prop.rareBnbNightlyRateNaira.toLocaleString()}/nt
+                                  ₦{payoutPerCycle.toLocaleString()}/{billingMode === 'MONTHLY' ? 'mo' : 'nt'}
                                 </div>
                               </div>
                             </div>
@@ -7591,6 +8038,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   : 'LIST ON RAREBNB'}
                               </button>
                             </div>
+                            {canSellHouse && (
+                              <button
+                                type="button"
+                                onClick={() => onSellProperty?.(prop.id, 'BANK')}
+                                className="w-full py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[10px] font-black font-mono cursor-pointer"
+                              >
+                                SELL HOUSE (-30% LOSS) · ₦{houseSellPrice.toLocaleString()} TO BANK
+                              </button>
+                            )}
                           </div>
                         );
                       })}
@@ -7858,6 +8314,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                  {(insiderStockTips || []).filter((t) => !t.resolved).map((tip) => (
+                    <div
+                      key={tip.id}
+                      className={`p-2.5 rounded-xl border text-[10px] space-y-1 ${
+                        tip.predictedDirection === 'UP'
+                          ? 'bg-emerald-950/40 border-emerald-400/50 text-emerald-200'
+                          : 'bg-rose-950/40 border-rose-400/50 text-rose-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-mono font-black">
+                        <span>
+                          🕵️ 70% INSIDER LEAK: {tip.ticker} ({tip.predictedDirection})
+                        </span>
+                        <span className="text-sky-300">DAY {tip.targetDay}</span>
+                      </div>
+                      <div className="text-stone-300 leading-snug">{tip.summary}</div>
+                    </div>
+                  ))}
                   {!hasInternetGlobal && (
                     <NoDataPromptBanner
                       title="No Data — 9ja Stocks / NT5 Chart Offline (2.0 MB/min)"

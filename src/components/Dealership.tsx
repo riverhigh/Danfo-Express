@@ -25,8 +25,9 @@ import {
   getAcCompressorReplacementPrice,
   AC_COMPRESSOR_FAIL_THRESHOLD,
   computeVehicleResaleValuation,
+  computeImportedUnitResaleValuation,
 } from '../game/dealershipData';
-import { HiredBusContract, VehicleMaintenanceState } from '../types/game';
+import { HiredBusContract, ImportedResaleVehicleUnit, VehicleMaintenanceState } from '../types/game';
 
 export const VEHICLES = DEALERSHIP_VEHICLES;
 
@@ -53,8 +54,10 @@ interface DealershipProps {
   npcPurchases?: NpcPurchaseRecord[];
   vehicleMaintenance?: Record<string, VehicleMaintenanceState>;
   hiredContracts?: HiredBusContract[];
+  importedResaleUnits?: ImportedResaleVehicleUnit[];
   onPurchase: (vehicle: { id: string; name: string; price: number }) => void;
   onSellVehicle?: (vehicleId: string, payoutTarget: 'BANK' | 'WALLET') => boolean;
+  onSellImportedVehicle?: (unitId: string, payoutTarget?: 'BANK' | 'WALLET') => boolean;
   onEquipVehicle?: (vehicleId: string) => void;
   onBuyAcCompressorAtLadipo?: (vehicleId?: string) => boolean;
 }
@@ -89,8 +92,10 @@ export const Dealership: React.FC<DealershipProps> = ({
   npcPurchases = [],
   vehicleMaintenance = {},
   hiredContracts = [],
+  importedResaleUnits = [],
   onPurchase,
   onSellVehicle,
+  onSellImportedVehicle,
   onEquipVehicle,
   onBuyAcCompressorAtLadipo,
 }) => {
@@ -246,7 +251,7 @@ export const Dealership: React.FC<DealershipProps> = ({
             );
           })}
 
-          {onSellVehicle && (
+          {(onSellVehicle || onSellImportedVehicle) && (
             <button
               type="button"
               onClick={() => {
@@ -261,7 +266,7 @@ export const Dealership: React.FC<DealershipProps> = ({
               }`}
             >
               <Coins className="w-3.5 h-3.5" />
-              <span>Resell / Flip ({ownedVehicles.length})</span>
+              <span>Resell / Flip ({ownedVehicles.length + importedResaleUnits.length})</span>
             </button>
           )}
 
@@ -285,16 +290,108 @@ export const Dealership: React.FC<DealershipProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3">
-          {showResellTab && onSellVehicle ? (
-            <div className="space-y-3">
-              <div className="p-3.5 rounded-2xl bg-cyan-950/35 border border-cyan-500/40 flex items-center gap-3">
-                <Coins className="w-5 h-5 text-cyan-300 shrink-0" />
-                <div className="text-xs text-stone-200 leading-relaxed">
-                  <strong className="text-cyan-300">Lagos Vehicle Resale &amp; Salvage Flip Lot:</strong> Sell clean cars and restored accidented imports for instant profit! Repairing all accidented parts at a Mechanic boosts resale margins well above import &amp; repair costs, while lower odometer mileage preserves top value.
+          {showResellTab && (onSellVehicle || onSellImportedVehicle) ? (
+            <div className="space-y-4">
+              {/* Imported Resale Stock Section (Profit Flips) */}
+              <div className="space-y-2.5">
+                <div className="p-3.5 rounded-2xl bg-emerald-950/35 border border-emerald-500/45 flex items-center gap-3">
+                  <Ship className="w-5 h-5 text-emerald-300 shrink-0" />
+                  <div className="text-xs text-stone-200 leading-relaxed">
+                    <strong className="text-emerald-300">Imported Resale Units (Dealer Profit Flips):</strong> Import even car models you already own via <strong className="text-white">Phone → Car Import</strong> and clear at Apapa Wharf to resell here for <strong className="text-emerald-300">+18%–24% profit</strong>!
+                  </div>
                 </div>
+                {importedResaleUnits.length === 0 ? (
+                  <div className="p-3 rounded-xl bg-stone-900/70 border border-stone-800 text-[11px] font-mono text-stone-400 text-center">
+                    No cleared Imported Resale Units in stock yet. Order duplicate/resale cars in Car Import to flip for profit!
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {importedResaleUnits.map((unit) => {
+                      const spec = DEALERSHIP_VEHICLE_MAP[unit.vehicleId];
+                      const val = computeImportedUnitResaleValuation({
+                        vehicleId: unit.vehicleId,
+                        costPaidNaira: unit.costPaidNaira,
+                        clearingFeeNaira: unit.clearingFeeNaira,
+                        isAccidented: unit.isAccidented,
+                        damagedParts: unit.damagedParts,
+                      });
+                      const vIcon = spec ? VEHICLE_ICONS[spec.category] : '🚢';
+                      return (
+                        <div
+                          key={unit.id}
+                          className="rounded-2xl border border-emerald-500/50 bg-stone-900/95 p-3.5 space-y-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="text-3xl shrink-0">{vIcon}</span>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-black text-white text-xs font-['Bungee'] truncate">
+                                    {unit.title || spec?.name || unit.vehicleId}
+                                  </span>
+                                  <span className="text-[9px] font-mono font-black px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                                    {val.conditionTag}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] font-mono text-stone-400 mt-0.5">
+                                  Landed Cost: <strong className="text-stone-200">₦{val.totalInvestedNaira.toLocaleString()}</strong> · Cleared Day {unit.clearedDay}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0 font-mono">
+                              <div className="text-sm font-black text-emerald-400 tabular-nums">
+                                ₦{val.resalePriceNaira.toLocaleString()}
+                              </div>
+                              <div className={`text-[10px] font-bold tabular-nums ${val.estimatedProfitNaira >= 0 ? 'text-cyan-300' : 'text-rose-400'}`}>
+                                {val.estimatedProfitNaira >= 0
+                                  ? `+₦${val.estimatedProfitNaira.toLocaleString()} profit`
+                                  : `-₦${Math.abs(val.estimatedProfitNaira).toLocaleString()} loss`}
+                              </div>
+                            </div>
+                          </div>
+                          {onSellImportedVehicle && (
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (onSellImportedVehicle(unit.id, 'BANK')) {
+                                    soundEngine.playCoin();
+                                  }
+                                }}
+                                className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                              >
+                                FLIP TO BANK
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (onSellImportedVehicle(unit.id, 'WALLET')) {
+                                    soundEngine.playCoin();
+                                  }
+                                }}
+                                className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                              >
+                                FLIP FOR CASH
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {ownedVehicles.map((vid) => {
+
+              {onSellVehicle && (
+                <>
+                  <div className="p-3.5 rounded-2xl bg-cyan-950/35 border border-cyan-500/40 flex items-center gap-3">
+                    <Coins className="w-5 h-5 text-cyan-300 shrink-0" />
+                    <div className="text-xs text-stone-200 leading-relaxed">
+                      <strong className="text-amber-300">Personal Garage Resale (-30% Depreciation Loss):</strong> Selling your own used vehicle pays <strong className="text-rose-300">70% of value (-30% loss)</strong>. Use <strong className="text-emerald-300">Car Import</strong> for profit flips instead!
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {ownedVehicles.map((vid) => {
                   const spec = DEALERSHIP_VEHICLE_MAP[vid];
                   const maint = vehicleMaintenance[vid];
                   const isRented = hiredContracts.some((c) => c.vehicleId === vid);
@@ -381,7 +478,9 @@ export const Dealership: React.FC<DealershipProps> = ({
                     </div>
                   );
                 })}
-              </div>
+                  </div>
+                </>
+              )}
             </div>
           ) : showNpcFeed ? (
             <div className="space-y-3">

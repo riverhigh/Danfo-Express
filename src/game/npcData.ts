@@ -1580,6 +1580,32 @@ export const NAMED_MAP_NPCS: NamedMapNpc[] = [
       destZ: 7490,
     },
   },
+  {
+    id: 'npc-ahmeda-kingpin',
+    name: 'Ahmeda (Island Kingpin)',
+    role: 'Lagos Island Wholesale Syndicate Boss',
+    district: 'Marina / VI Dockland Backroom · Lagos Island',
+    avatar: '🦁',
+    x: 132.0,
+    z: 6260,
+    phone: '0809-AHM-ISLE',
+    greeting: 'Step inside the Island yard. Bring your whole stash here for a fast wholesale discount with zero street heat — or hit the corners yourself if you want full retail margin.',
+    bio: 'Commands the Lagos Island bulk distribution network. Buys drug batches & Kush in bulk at ~62% wholesale value with minimal heat risk.',
+    topColor: '#312e81',
+    accentColor: '#facc15',
+    task: {
+      id: 'task-ahmeda-bulk-intro',
+      title: 'Inspect Island Backroom Route to Lekki Toll',
+      description: 'Run a low-profile clearance check for Ahmeda from Marina Backroom out to Lekki Phase 1 Gate.',
+      type: 'ESCORT_VISIT',
+      rewardNaira: 45000,
+      rewardCred: 40,
+      rapportGain: 30,
+      destName: 'Lekki Phase 1 Gate',
+      destX: 98,
+      destZ: 7650,
+    },
+  },
 ];
 
 

@@ -152,6 +152,11 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
                               IMPORT EXCLUSIVE
                             </span>
                           )}
+                          {order.forResale && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-mono font-black text-emerald-300">
+                              FOR RESALE STOCK
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] font-mono text-stone-400">
                           Ordered {formatGameDate(order.orderedDay, 'short')} ·{' '}

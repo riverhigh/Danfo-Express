@@ -159,7 +159,7 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     category: 'KEKE',
     chassisKind: 'KEKE',
     price: 0,
-    weeklyRentalRate: 10000,
+    weeklyRentalRate: 45000,
     speed: 95,
     acceleration: 0.48,
     handling: 0.94,
@@ -169,7 +169,7 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     defaultColorHex: '#facc15',
     defaultStripeHex: '#16a34a',
     tag: 'STARTER RIDE',
-    desc: 'Agile 3-wheeler. Rent out to street riders for ₦10,000 every week!',
+    desc: 'Agile 3-wheeler (₦3M market value). Rent out to street riders for ₦45,000 every week!',
   },
   {
     id: 'KEKE_EV',
@@ -177,8 +177,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'KEKE',
     chassisKind: 'KEKE',
-    price: 65000,
-    weeklyRentalRate: 10000,
+    price: 3800000,
+    weeklyRentalRate: 60000,
     speed: 105,
     acceleration: 0.56,
     handling: 0.95,
@@ -188,8 +188,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     isElectric: true,
     defaultColorHex: '#10b981',
     defaultStripeHex: '#facc15',
-    tag: 'ZERO PETROL',
-    desc: 'Electric 3-wheeler with instant torque. Earns ₦10,000/week on rental.',
+    tag: '₦3.8M ELECTRIC KEKE',
+    desc: 'Electric 3-wheeler with instant torque & zero petrol cost. Earns ₦60,000/week on rental.',
   },
   {
     id: 'BOLT_RIDE',
@@ -197,8 +197,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'KEKE',
     chassisKind: 'KEKE',
-    price: 85000,
-    weeklyRentalRate: 10000,
+    price: 4100000,
+    weeklyRentalRate: 65000,
     speed: 112,
     acceleration: 0.55,
     handling: 0.92,
@@ -207,8 +207,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     fuelCapacityLiters: 20,
     defaultColorHex: '#059669',
     defaultStripeHex: '#ffffff',
-    tag: 'E-HAILING',
-    desc: 'Smart green-accented app tricycle. Earns ₦10,000/week when rented out.',
+    tag: 'COMMERCIAL TRIKE',
+    desc: 'Smart green-accented fleet tricycle. Earns ₦65,000/week when rented out.',
   },
   {
     id: 'RUSTIC_VAN',
@@ -216,8 +216,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'DANFO',
     chassisKind: 'DANFO',
-    price: 200000,
-    weeklyRentalRate: 30000,
+    price: 7000000,
+    weeklyRentalRate: 110000,
     speed: 138,
     acceleration: 0.44,
     handling: 0.72,
@@ -235,8 +235,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'DANFO',
     chassisKind: 'DANFO',
-    price: 420000,
-    weeklyRentalRate: 45000,
+    price: 9600000,
+    weeklyRentalRate: 145000,
     speed: 152,
     acceleration: 0.5,
     handling: 0.78,
@@ -254,8 +254,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'DANFO',
     chassisKind: 'DANFO',
-    price: 550000,
-    weeklyRentalRate: 50000,
+    price: 11400000,
+    weeklyRentalRate: 165000,
     speed: 156,
     acceleration: 0.52,
     handling: 0.82,
@@ -264,7 +264,7 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     fuelCapacityLiters: 65,
     defaultColorHex: '#facc15',
     defaultStripeHex: '#1e293b',
-    tag: 'COOL AC',
+    tag: 'HIGH-ROOF BUS',
     desc: 'High-roof Japanese microbus built for comfort and big luggage.',
   },
   {
@@ -273,8 +273,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'DANFO',
     chassisKind: 'DANFO',
-    price: 780000,
-    weeklyRentalRate: 65000,
+    price: 14500000,
+    weeklyRentalRate: 210000,
     speed: 170,
     acceleration: 0.58,
     handling: 0.79,
@@ -292,8 +292,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'DANFO',
     chassisKind: 'DANFO',
-    price: 1250000,
-    weeklyRentalRate: 90000,
+    price: 19800000,
+    weeklyRentalRate: 280000,
     speed: 145,
     acceleration: 0.45,
     handling: 0.74,
@@ -311,8 +311,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'DANFO',
     chassisKind: 'DANFO',
-    price: 1550000,
-    weeklyRentalRate: 110000,
+    price: 24000000,
+    weeklyRentalRate: 340000,
     speed: 142,
     acceleration: 0.42,
     handling: 0.7,
@@ -321,17 +321,17 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     fuelCapacityLiters: 110,
     defaultColorHex: '#d97706',
     defaultStripeHex: '#1c1917',
-    tag: '28 SEATS',
+    tag: '28 SEATS FLAGSHIP',
     desc: 'Steel-bumper Molue titan that shakes off traffic bumps like nothing.',
   },
   {
     id: 'HONDA_CIVIC',
-    name: 'Honda Civic EG6 (Bolt Spec)',
+    name: 'Honda Civic EG6 (Street Spec)',
     dealershipId: 'LADIPO',
     category: 'CAR',
     chassisKind: 'CAR',
-    price: 950000,
-    weeklyRentalRate: 55000,
+    price: 5800000,
+    weeklyRentalRate: 90000,
     speed: 185,
     acceleration: 0.64,
     handling: 0.9,
@@ -341,7 +341,7 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     defaultColorHex: '#dc2626',
     defaultStripeHex: '#111317',
     tag: 'VTEC SEDAN',
-    desc: 'Nimble street hatchback perfect for OutDrive VIP rides and sprints.',
+    desc: 'Nimble street hatchback built for quick Lagos commutes and weekend sprints.',
   },
   {
     id: 'COROLLA_2007',
@@ -349,8 +349,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'CAR',
     chassisKind: 'CAR',
-    price: 1450000,
-    weeklyRentalRate: 70000,
+    price: 7600000,
+    weeklyRentalRate: 115000,
     speed: 188,
     acceleration: 0.62,
     handling: 0.89,
@@ -359,7 +359,7 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     fuelCapacityLiters: 52,
     defaultColorHex: '#cbd5e1',
     defaultStripeHex: '#0f172a',
-    tag: 'LAGOS LEGEND',
+    tag: 'OUTDRIVE READY',
     desc: 'Undying Lagos favourite with ice-cold AC and zero breakdown drama.',
   },
   {
@@ -368,8 +368,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'SUV',
     chassisKind: 'CAR',
-    price: 2400000,
-    weeklyRentalRate: 95000,
+    price: 9800000,
+    weeklyRentalRate: 145000,
     speed: 182,
     acceleration: 0.6,
     handling: 0.86,
@@ -387,8 +387,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'CAR',
     chassisKind: 'CAR',
-    price: 4500000,
-    weeklyRentalRate: 160000,
+    price: 16500000,
+    weeklyRentalRate: 240000,
     speed: 220,
     acceleration: 0.72,
     handling: 0.9,
@@ -406,8 +406,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'SUV',
     chassisKind: 'CAR',
-    price: 6800000,
-    weeklyRentalRate: 210000,
+    price: 24500000,
+    weeklyRentalRate: 350000,
     speed: 196,
     acceleration: 0.65,
     handling: 0.84,
@@ -425,8 +425,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'SUV',
     chassisKind: 'CAR',
-    price: 5200000,
-    weeklyRentalRate: 175000,
+    price: 18200000,
+    weeklyRentalRate: 265000,
     speed: 190,
     acceleration: 0.62,
     handling: 0.83,
@@ -444,8 +444,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'CAR',
     chassisKind: 'CAR',
-    price: 3800000,
-    weeklyRentalRate: 140000,
+    price: 12500000,
+    weeklyRentalRate: 185000,
     speed: 225,
     acceleration: 0.75,
     handling: 0.91,
@@ -463,8 +463,8 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     dealershipId: 'LADIPO',
     category: 'SUV',
     chassisKind: 'PICKUP',
-    price: 8500000,
-    weeklyRentalRate: 260000,
+    price: 28000000,
+    weeklyRentalRate: 390000,
     speed: 175,
     acceleration: 0.64,
     handling: 0.85,
@@ -1073,6 +1073,10 @@ export function isBusVehicleId(vehicleId: string): boolean {
   return Boolean(spec && (spec.category === 'DANFO' || spec.chassisKind === 'DANFO'));
 }
 
+export function isCommercialPassengerVehicleId(vehicleId: string): boolean {
+  return isThreeWheelerId(vehicleId) || isBusVehicleId(vehicleId);
+}
+
 export function getOutDriveEligibility(
   vehicleId: string,
   maint?: Partial<VehicleMaintenanceState> | null
@@ -1167,7 +1171,7 @@ export interface VehicleResaleValuation {
   acquiredCostNaira: number;
   estimatedProfitNaira: number;
   mileageKm: number;
-  conditionTag: 'RESTORED FLIP' | 'MINT FLIP' | 'CLEAN USED' | 'SALVAGE' | 'KNOCKED ENGINE';
+  conditionTag: 'OWNED (-30% LOSS)' | 'RESTORED FLIP' | 'MINT FLIP' | 'CLEAN USED' | 'SALVAGE' | 'KNOCKED ENGINE';
   canSellNow: boolean;
   blockedReason?: string;
 }
@@ -1181,7 +1185,8 @@ export function computeVehicleResaleValuation(
   }
 ): VehicleResaleValuation {
   const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
-  const retail = spec?.price && spec.price > 0 ? spec.price : 450_000;
+  const isStarterFree = Boolean(spec && spec.price === 0);
+  const retail = spec?.price && spec.price > 0 ? spec.price : 3_000_000;
   const mileageKm =
     typeof maint?.mileageKm === 'number' && Number.isFinite(maint.mileageKm)
       ? Math.max(0, Number(maint.mileageKm.toFixed(1)))
@@ -1192,57 +1197,35 @@ export function computeVehicleResaleValuation(
       : 100;
   const isAccidented = Boolean(maint?.isAccidented);
   const engineKnocked = Boolean(maint?.engineKnocked);
-  const wasRestoredAccidented = Boolean(maint?.wasRestoredAccidented) && !isAccidented;
-  const washShine =
-    typeof maint?.washShinePercent === 'number' && Number.isFinite(maint.washShinePercent)
-      ? maint.washShinePercent
-      : 100;
 
-  const defaultAcquired = isAccidented
-    ? Math.round(retail * 0.52)
-    : spec?.importOnly
-    ? Math.round((spec.importPriceNaira || retail * 0.88) * 1.08)
-    : retail;
+  const defaultAcquired = isStarterFree
+    ? 0
+    : isAccidented
+      ? Math.round(retail * 0.52)
+      : retail;
   const acquiredCostNaira =
     typeof maint?.acquiredCostNaira === 'number' && Number.isFinite(maint.acquiredCostNaira) && maint.acquiredCostNaira > 0
       ? Math.round(maint.acquiredCostNaira)
       : defaultAcquired;
 
+  const baseCostBasis = acquiredCostNaira > 0 ? acquiredCostNaira : retail;
+
   let resalePriceNaira: number;
-  let conditionTag: VehicleResaleValuation['conditionTag'] = 'CLEAN USED';
+  let conditionTag: VehicleResaleValuation['conditionTag'] = 'OWNED (-30% LOSS)';
 
   if (engineKnocked) {
     conditionTag = 'KNOCKED ENGINE';
-    resalePriceNaira = Math.round(retail * 0.42);
+    resalePriceNaira = Math.round((baseCostBasis * 0.42) / 1000) * 1000;
   } else if (isAccidented) {
     conditionTag = 'SALVAGE';
     const partsLeft = Array.isArray(maint?.damagedParts) ? maint!.damagedParts.length : 2;
-    const salvageFactor = Math.max(0.38, 0.56 - partsLeft * 0.05);
-    resalePriceNaira = Math.round(retail * salvageFactor);
+    const salvageFactor = Math.max(0.35, 0.54 - partsLeft * 0.05);
+    resalePriceNaira = Math.round((baseCostBasis * salvageFactor) / 1000) * 1000;
   } else {
-    // Market flip value: Lagos private buyers pay 115%-126% over retail for clean/restored imports & clean cars,
-    // scaled down gradually with odometer mileage and engine health.
-    const mileageDep = Math.min(0.24, mileageKm / 12000);
-    const engineBonus = (engineHealth - 75) * 0.0012;
-    const washBonus = washShine >= 85 ? 0.03 : washShine < 40 ? -0.03 : 0;
-    const baseMarketMult = wasRestoredAccidented ? 1.24 : spec?.importOnly ? 1.21 : 1.16;
-    const finalMult = Math.max(0.72, baseMarketMult - mileageDep + engineBonus + washBonus);
-    resalePriceNaira = Math.round((retail * finalMult) / 1000) * 1000;
-
-    if (wasRestoredAccidented) {
-      conditionTag = 'RESTORED FLIP';
-      const minFlip = Math.round(Math.max(retail * 1.15, acquiredCostNaira * 1.24) / 1000) * 1000;
-      if (mileageKm < 800 && resalePriceNaira < minFlip) {
-        resalePriceNaira = minFlip;
-      }
-    } else if (mileageKm < 500 && engineHealth >= 90) {
-      conditionTag = 'MINT FLIP';
-    }
-  }
-
-  // Starter free vehicle resale floor
-  if (spec && spec.price === 0) {
-    resalePriceNaira = 220_000;
+    // Selling your own personal vehicle always takes a flat -30% depreciation loss (70% payout).
+    // If you want to flip cars for profit, import resale units via Apapa Import!
+    conditionTag = 'OWNED (-30% LOSS)';
+    resalePriceNaira = Math.round((baseCostBasis * 0.70) / 1000) * 1000;
   }
 
   let canSellNow = true;
@@ -1264,6 +1247,45 @@ export function computeVehicleResaleValuation(
     conditionTag,
     canSellNow,
     blockedReason,
+  };
+}
+
+export function computeImportedUnitResaleValuation(params: {
+  vehicleId: string;
+  costPaidNaira: number;
+  clearingFeeNaira: number;
+  isAccidented?: boolean;
+  damagedParts?: string[];
+}): {
+  resalePriceNaira: number;
+  totalInvestedNaira: number;
+  estimatedProfitNaira: number;
+  conditionTag: 'IMPORT RESALE PROFIT' | 'SALVAGE IMPORT';
+} {
+  const spec = DEALERSHIP_VEHICLE_MAP[params.vehicleId];
+  const retail = spec?.price && spec.price > 0 ? spec.price : 3_000_000;
+  const totalInvestedNaira = Math.max(0, Math.round(params.costPaidNaira + params.clearingFeeNaira));
+  if (params.isAccidented) {
+    const partsLeft = params.damagedParts?.length || 2;
+    const repairCost = (params.damagedParts || []).reduce((sum, p) => sum + 180_000, 0);
+    const salvageVal = Math.max(
+      Math.round(totalInvestedNaira * 0.72),
+      Math.round((retail * Math.max(0.55, 0.75 - partsLeft * 0.04)) / 1000) * 1000
+    );
+    return {
+      resalePriceNaira: Math.max(salvageVal, Math.round((retail * 1.15 - repairCost) / 1000) * 1000),
+      totalInvestedNaira,
+      estimatedProfitNaira: salvageVal - totalInvestedNaira,
+      conditionTag: 'SALVAGE IMPORT',
+    };
+  }
+  // Clean imported unit resold for wholesale dealer profit (+18% to +25% over retail / landed cost)
+  const resalePriceNaira = Math.round(Math.max(retail * 1.18, totalInvestedNaira * 1.24) / 1000) * 1000;
+  return {
+    resalePriceNaira,
+    totalInvestedNaira,
+    estimatedProfitNaira: resalePriceNaira - totalInvestedNaira,
+    conditionTag: 'IMPORT RESALE PROFIT',
   };
 }
 

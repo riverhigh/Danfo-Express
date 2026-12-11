@@ -532,6 +532,7 @@ export interface OwnedPropertyRecord {
   parkingSlots: number;
   isListedOnRareBnb: boolean;
   rareBnbNightlyRateNaira: number;
+  rareBnbBillingMode?: 'PER_NIGHT' | 'MONTHLY';
   rareBnbTotalEarnedNaira: number;
   rareBnbLastSettledDay?: number;
   acquiredDay: number;
@@ -684,6 +685,7 @@ export interface OwnedBusinessRecord {
   category: 'BUSINESS';
   purchasePriceNaira: number;
   dailyIncomeNaira: number;
+  monthlyIncomeNaira?: number;
   purchasedDay: number;
   lastCollectedDay: number;
 }
@@ -695,6 +697,7 @@ export interface RentedCommercialProperty {
   kind: 'SHOP' | 'OFFICE';
   monthlyRentNaira: number;
   dailyIncomeNaira: number;
+  monthlyIncomeNaira?: number;
   rentedDay: number;
   nextRentDueDay: number;
   lastCollectedDay: number;
@@ -773,12 +776,16 @@ export interface HiredStreetDealer {
   dailyCapacity: number;
   hiredDay: number;
   active: boolean;
+  unitsSold?: number;
+  totalEarnedNaira?: number;
+  lastActiveDay?: number;
 }
 
 export interface ImportOrderRecord {
   id: string;
   kind: 'VEHICLE' | 'GOODS' | 'ENGINE';
   vehicleId?: BusModelId;
+  forResale?: boolean;
   title: string;
   isAccidented?: boolean;
   damagedParts?: string[];
@@ -788,6 +795,34 @@ export interface ImportOrderRecord {
   orderedDay: number;
   arrivalDay: number;
   cleared: boolean;
+}
+
+export interface ImportedResaleVehicleUnit {
+  id: string;
+  vehicleId: BusModelId;
+  title: string;
+  costPaidNaira: number;
+  clearingFeeNaira: number;
+  isAccidented?: boolean;
+  damagedParts?: string[];
+  clearedDay: number;
+  resaleValueNaira: number;
+}
+
+export interface InsiderStockTip {
+  id: string;
+  assetId: StockSymbol | CryptoSymbol;
+  ticker: string;
+  assetName: string;
+  predictedDirection: 'UP' | 'DOWN';
+  targetDay: number;
+  accuracyPercent: number;
+  isAccurate: boolean;
+  sourceAlias: string;
+  summary: string;
+  costPaidNaira: number;
+  createdDay: number;
+  resolved?: boolean;
 }
 
 export interface ExportBusinessCatalogItem {
@@ -801,6 +836,7 @@ export interface ExportBusinessCatalogItem {
   shipmentCostNaira: number;
   shipmentRevenueNaira: number;
   dailyPassiveNaira: number;
+  monthlyPassiveNaira?: number;
   transitDays: number;
   description: string;
 }
@@ -811,6 +847,7 @@ export interface OwnedExportBusinessRecord {
   targetMarket: string;
   setupPaidNaira: number;
   dailyPassiveNaira: number;
+  monthlyPassiveNaira?: number;
   startedDay: number;
   lastPassiveDay: number;
   totalShipments: number;
