@@ -89,6 +89,7 @@ import {
   LagosGarageSpec,
   LUFASO_PARK_LANDMARK,
   NAHCO_EXPORT_TERMINAL,
+  OFFICE_SPACES_FOR_RENT,
 } from '../economyData';
 import type { RamazonBuyerHubId } from '../../types/game';
 import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
@@ -34824,6 +34825,38 @@ export class ThreeDrivingEngine {
     if (!pos) return null;
     if (this.computerVillageZone.apronBox.containsPoint(pos) || this.computerVillageZone.plazaBox.containsPoint(pos)) {
       return { id: this.computerVillageZone.id, name: this.computerVillageZone.name };
+    }
+    return null;
+  }
+
+  public getIntersectingUnilagZone(): { id: string; name: string; z: number } | null {
+    const pos = this.wasSteppedDown ? this.driverWalkPos : this.busRoot ? this.busRoot.position : null;
+    if (!pos) return null;
+    if (Math.abs(pos.z - 3122) <= 46 && pos.x >= 8 && pos.x <= 60) {
+      return { id: 'unilag_campus', name: 'University of Lagos (UNILAG) · Akoka', z: 3122 };
+    }
+    return null;
+  }
+
+  public getIntersectingOfficeZone(): {
+    id: string;
+    name: string;
+    district: string;
+    corridor: 'ISLAND' | 'MAINLAND';
+    monthlyRentNaira: number;
+  } | null {
+    const pos = this.wasSteppedDown ? this.driverWalkPos : this.busRoot ? this.busRoot.position : null;
+    if (!pos) return null;
+    for (const office of OFFICE_SPACES_FOR_RENT) {
+      if (Math.abs(pos.z - office.z) <= 24 && Math.abs(pos.x - office.x) <= 28) {
+        return {
+          id: office.id,
+          name: office.name,
+          district: office.district,
+          corridor: office.corridor,
+          monthlyRentNaira: office.monthlyRentNaira,
+        };
+      }
     }
     return null;
   }

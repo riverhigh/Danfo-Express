@@ -1,0 +1,861 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Building2,
+  Landmark,
+  Store,
+  Users,
+  MapPin,
+  Plus,
+  CheckCircle2,
+  ArrowDownLeft,
+  Bitcoin,
+  Briefcase,
+  Trash2,
+} from 'lucide-react';
+import {
+  CbcBusinessCategory,
+  CbcCompanyRecord,
+  LeasedOfficeRecord,
+  OfficeNpcEmployeeRecord,
+} from '../types/game';
+import {
+  MAX_CBC_COMPANIES,
+  CBC_REGISTRATION_FEE_NAIRA,
+  COMPANY_BANK_ACCOUNT_FEE_NAIRA,
+  CBC_STORE_CATALOG,
+  OFFICE_SPACES_FOR_RENT,
+  OFFICE_NPC_CANDIDATES,
+} from '../game/economyData';
+import { btcToUsd } from '../game/naijaVestAndUnderground';
+
+interface MyBizAppViewProps {
+  walletNaira: number;
+  bankBalanceNaira: number;
+  laptopBtcBalance: number;
+  cbcCompanies: CbcCompanyRecord[];
+  leasedOffices: LeasedOfficeRecord[];
+  officeEmployees: OfficeNpcEmployeeRecord[];
+  onRegisterCbcCompany: (
+    name: string,
+    category: CbcBusinessCategory,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onRequestCompanyBankAccount: (
+    companyId: string,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onBuyWholesaleStoreStock: (
+    companyId: string,
+    productId: string,
+    qty: number,
+    payFrom: 'PERSONAL_BANK' | 'COMPANY_BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onResellStoreStock: (
+    companyId: string,
+    productId: string,
+    qty: number,
+    useStolenBtcWash: boolean
+  ) => { ok: boolean; msg: string };
+  onWithdrawCompanyBank: (companyId: string, amountNaira: number) => { ok: boolean; msg: string };
+  onLeaseOfficeSpace: (
+    officeId: string,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onAssignCompanyOffice: (companyId: string, officeId: string | null) => { ok: boolean; msg: string };
+  onHireOfficeNpc: (
+    candidateId: string,
+    officeId: string,
+    companyId: string | null
+  ) => { ok: boolean; msg: string };
+  onManageOfficeNpc: (
+    employeeId: string,
+    action: 'FIRE' | 'ASSIGN',
+    officeId?: string,
+    companyId?: string | null
+  ) => { ok: boolean; msg: string };
+  onPinMapLandmark?: (landmarkId: string) => void;
+}
+
+type MyBizTab = 'CBC' | 'STORE' | 'OFFICES' | 'HR';
+
+export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
+  walletNaira,
+  bankBalanceNaira,
+  laptopBtcBalance,
+  cbcCompanies,
+  leasedOffices,
+  officeEmployees,
+  onRegisterCbcCompany,
+  onRequestCompanyBankAccount,
+  onBuyWholesaleStoreStock,
+  onResellStoreStock,
+  onWithdrawCompanyBank,
+  onLeaseOfficeSpace,
+  onAssignCompanyOffice,
+  onHireOfficeNpc,
+  onManageOfficeNpc,
+  onPinMapLandmark,
+}) => {
+  const [tab, setTab] = useState<MyBizTab>('CBC');
+  const [newName, setNewName] = useState('');
+  const [newCategory, setNewCategory] = useState<CbcBusinessCategory>('PHONES_GADGETS');
+  const [payFrom, setPayFrom] = useState<'BANK' | 'WALLET'>('BANK');
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>(cbcCompanies[0]?.id || '');
+  const [selectedOfficeId, setSelectedOfficeId] = useState<string>(
+    leasedOffices[0]?.officeId || OFFICE_SPACES_FOR_RENT[0].id
+  );
+  const [officeCorridorFilter, setOfficeCorridorFilter] = useState<'ALL' | 'ISLAND' | 'MAINLAND'>('ALL');
+  const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [withdrawInput, setWithdrawInput] = useState<string>('100000');
+
+  const activeCompany = useMemo(
+    () => cbcCompanies.find((c) => c.id === selectedCompanyId) || cbcCompanies[0] || null,
+    [cbcCompanies, selectedCompanyId]
+  );
+
+  const laptopBtcUsd = btcToUsd(laptopBtcBalance);
+  const islandOffices = OFFICE_SPACES_FOR_RENT.filter((o) => o.corridor === 'ISLAND');
+  const mainlandOffices = OFFICE_SPACES_FOR_RENT.filter((o) => o.corridor === 'MAINLAND');
+
+  const showResult = (res: { ok: boolean; msg: string }) => {
+    setStatusMsg({ ok: res.ok, text: res.msg });
+  };
+
+  const handleCreateCompany = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = onRegisterCbcCompany(newName, newCategory, payFrom);
+    showResult(res);
+    if (res.ok) {
+      setNewName('');
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-slate-950 text-white">
+      {/* Header */}
+      <div className="px-3.5 pt-3 pb-2.5 bg-gradient-to-r from-indigo-950 via-slate-900 to-emerald-950 border-b border-white/10">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5">
+              <Briefcase className="w-4 h-4 text-emerald-400" />
+              <span className="text-sm font-black tracking-tight text-white">MyBiz Nigeria</span>
+            </div>
+            <p className="text-[10px] text-slate-300 mt-0.5">
+              CBC Registry · Corporate Accounts · Retail & BTC Wash · Office HR
+            </p>
+          </div>
+          <div className="text-right">
+            <div className="text-[10px] font-bold text-emerald-300">
+              CBC: {cbcCompanies.length}/{MAX_CBC_COMPANIES}
+            </div>
+            <div className="text-[10px] text-amber-300 font-semibold">
+              Offices: {leasedOffices.length}/5
+            </div>
+          </div>
+        </div>
+
+        {/* Sub-nav */}
+        <div className="grid grid-cols-4 gap-1 mt-2.5">
+          {(
+            [
+              { id: 'CBC', label: 'CBC', icon: Building2 },
+              { id: 'STORE', label: 'Store & Wash', icon: Store },
+              { id: 'OFFICES', label: 'Offices', icon: MapPin },
+              { id: 'HR', label: 'NPC HR', icon: Users },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`py-1.5 px-1 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all ${
+                  active
+                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                    : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <Icon className="w-3 h-3" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Status Toast */}
+      {statusMsg && (
+        <div
+          className={`mx-3 mt-2 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-between gap-2 ${
+            statusMsg.ok
+              ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
+              : 'bg-rose-950/70 border-rose-500/40 text-rose-200'
+          }`}
+        >
+          <span>{statusMsg.text}</span>
+          <button
+            type="button"
+            onClick={() => setStatusMsg(null)}
+            className="text-[10px] opacity-75 hover:opacity-100"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+        {/* TAB 1: CBC COMPANY REGISTRATION */}
+        {tab === 'CBC' && (
+          <>
+            <div className="rounded-xl bg-slate-900 border border-white/10 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-black text-emerald-300 uppercase tracking-wider">
+                  Register CBC Business ({cbcCompanies.length}/{MAX_CBC_COMPANIES} Max)
+                </h4>
+                <span className="text-[10px] font-bold text-slate-300">
+                  Fee: ₦{CBC_REGISTRATION_FEE_NAIRA.toLocaleString()}
+                </span>
+              </div>
+              <form onSubmit={handleCreateCompany} className="space-y-2">
+                <input
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="Company name (e.g. Eko Gadgets Ltd)"
+                  maxLength={36}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setNewCategory('PHONES_GADGETS')}
+                    className={`p-2 rounded-lg border text-left transition ${
+                      newCategory === 'PHONES_GADGETS'
+                        ? 'bg-emerald-500/15 border-emerald-400 text-white'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">📱 Phones & Gadgets</div>
+                    <div className="text-[10px] opacity-80">Resell phones, laptops, consoles</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewCategory('FURNITURE')}
+                    className={`p-2 rounded-lg border text-left transition ${
+                      newCategory === 'FURNITURE'
+                        ? 'bg-amber-500/15 border-amber-400 text-white'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">🛋️ Furniture Store</div>
+                    <div className="text-[10px] opacity-80">Resell sofas, beds, desks, dining</div>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setPayFrom('BANK')}
+                      className={`px-2 py-1 rounded font-bold ${
+                        payFrom === 'BANK'
+                          ? 'bg-indigo-500 text-white'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      Bank (₦{bankBalanceNaira.toLocaleString()})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPayFrom('WALLET')}
+                      className={`px-2 py-1 rounded font-bold ${
+                        payFrom === 'WALLET'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      Cash (₦{walletNaira.toLocaleString()})
+                    </button>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={cbcCompanies.length >= MAX_CBC_COMPANIES}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-black flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Register CBC
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* Registered Companies List */}
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                Your Registered CBC Companies
+              </div>
+              {cbcCompanies.length === 0 ? (
+                <div className="rounded-xl bg-slate-900/60 border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">
+                  No CBC businesses registered yet. Register up to {MAX_CBC_COMPANIES} companies above to request company bank accounts and open retail stores.
+                </div>
+              ) : (
+                cbcCompanies.map((comp) => {
+                  const assignedOffice = OFFICE_SPACES_FOR_RENT.find(
+                    (o) => o.id === comp.assignedOfficeId
+                  );
+                  const staffCount = officeEmployees.filter((e) => e.companyId === comp.id).length;
+                  return (
+                    <div
+                      key={comp.id}
+                      className="rounded-xl bg-slate-900 border border-white/10 p-3 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-black text-white flex items-center gap-1.5">
+                            <span>{comp.category === 'PHONES_GADGETS' ? '📱' : '🛋️'}</span>
+                            <span>{comp.name}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {comp.rcNumber} ·{' '}
+                            {comp.category === 'PHONES_GADGETS' ? 'Phones & Gadgets' : 'Furniture'}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            comp.hasCompanyBankAccount
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                          }`}
+                        >
+                          {comp.hasCompanyBankAccount ? 'Bank Active' : 'No Corp Bank'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5 text-[10px] bg-slate-950/70 rounded-lg p-2">
+                        <div>
+                          <div className="text-slate-400">Corp Balance</div>
+                          <div className="font-black text-emerald-300">
+                            ₦{(comp.companyBankBalanceNaira ?? 0).toLocaleString()}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400">Washed BTC</div>
+                          <div className="font-bold text-amber-300">
+                            ${(comp.totalWashedBtcUsd ?? 0).toLocaleString()}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400">Office / HR</div>
+                          <div className="font-bold text-sky-300 truncate">
+                            {assignedOffice ? `${assignedOffice.shortName} (${staffCount})` : 'Unassigned'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!comp.hasCompanyBankAccount ? (
+                          <button
+                            type="button"
+                            onClick={() => showResult(onRequestCompanyBankAccount(comp.id, payFrom))}
+                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1"
+                          >
+                            <Landmark className="w-3.5 h-3.5" />
+                            Request Company Account (₦{COMPANY_BANK_ACCOUNT_FEE_NAIRA.toLocaleString()})
+                          </button>
+                        ) : (
+                          <>
+                            <div className="text-[10px] text-slate-300 font-mono">
+                              Acct: {comp.companyBankAccountNumber}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedCompanyId(comp.id);
+                                setTab('STORE');
+                              }}
+                              className="ml-auto px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[10px] font-black"
+                            >
+                              Manage Store ➔
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      {leasedOffices.length > 0 && (
+                        <div className="flex items-center gap-2 pt-1 border-t border-white/5">
+                          <span className="text-[10px] text-slate-400">Office Branch:</span>
+                          <select
+                            value={comp.assignedOfficeId || ''}
+                            onChange={(e) =>
+                              showResult(
+                                onAssignCompanyOffice(comp.id, e.target.value || null)
+                              )
+                            }
+                            className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[10px] text-white"
+                          >
+                            <option value="">No Office Linked</option>
+                            {leasedOffices.map((o) => (
+                              <option key={o.officeId} value={o.officeId}>
+                                {o.name} ({o.corridor})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </>
+        )}
+
+        {/* TAB 2: STORE WHOLESALE, RESALE & BTC WASHING */}
+        {tab === 'STORE' && (
+          <>
+            {cbcCompanies.length === 0 ? (
+              <div className="rounded-xl bg-slate-900 border border-white/10 p-4 text-center space-y-2">
+                <p className="text-xs text-slate-300">Register a CBC company first to open a store.</p>
+                <button
+                  type="button"
+                  onClick={() => setTab('CBC')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-black"
+                >
+                  Go to CBC Registry
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* Company Selector */}
+                <div className="flex items-center gap-2">
+                  <select
+                    value={activeCompany?.id || ''}
+                    onChange={(e) => setSelectedCompanyId(e.target.value)}
+                    className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs font-bold text-white"
+                  >
+                    {cbcCompanies.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.category === 'PHONES_GADGETS' ? 'Phones/Gadgets' : 'Furniture'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {activeCompany && !activeCompany.hasCompanyBankAccount ? (
+                  <div className="rounded-xl bg-amber-950/40 border border-amber-500/30 p-3 space-y-2">
+                    <div className="text-xs font-bold text-amber-300">
+                      Company Bank Account Required
+                    </div>
+                    <p className="text-[11px] text-slate-300">
+                      Before stocking or washing stolen Laptop BTC through {activeCompany.name}, request its official corporate bank account.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        showResult(onRequestCompanyBankAccount(activeCompany.id, payFrom))
+                      }
+                      className="w-full py-2 rounded-lg bg-amber-500 text-slate-950 text-xs font-black"
+                    >
+                      Request Company Account (₦{COMPANY_BANK_ACCOUNT_FEE_NAIRA.toLocaleString()})
+                    </button>
+                  </div>
+                ) : (
+                  activeCompany && (
+                    <>
+                      {/* Corporate Account & BTC Wash Balance Card */}
+                      <div className="rounded-xl bg-gradient-to-br from-slate-900 to-indigo-950/80 border border-indigo-400/20 p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-[10px] text-slate-400">
+                              {activeCompany.companyBankAccountNumber} · Company Account
+                            </div>
+                            <div className="text-base font-black text-emerald-300">
+                              ₦{(activeCompany.companyBankBalanceNaira ?? 0).toLocaleString()}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-[10px] text-amber-300 flex items-center justify-end gap-1 font-bold">
+                              <Bitcoin className="w-3 h-3" /> Stolen Laptop BTC
+                            </div>
+                            <div className="text-xs font-black text-white">
+                              ${laptopBtcUsd.toFixed(0)} ({laptopBtcBalance.toFixed(4)} BTC)
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 pt-1 border-t border-white/10">
+                          <input
+                            type="number"
+                            min={1000}
+                            step={5000}
+                            value={withdrawInput}
+                            onChange={(e) => setWithdrawInput(e.target.value)}
+                            className="w-28 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              showResult(
+                                onWithdrawCompanyBank(
+                                  activeCompany.id,
+                                  Number(withdrawInput) || 0
+                                )
+                              )
+                            }
+                            className="flex-1 py-1.5 px-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1"
+                          >
+                            <ArrowDownLeft className="w-3.5 h-3.5" />
+                            Settle to Personal 9jaBank
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Catalog for company category */}
+                      <div className="space-y-2">
+                        <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                          {activeCompany.category === 'PHONES_GADGETS'
+                            ? '📱 Wholesale & Retail Phones / Gadgets'
+                            : '🛋️ Wholesale & Retail Furniture'}
+                        </div>
+                        {CBC_STORE_CATALOG.filter(
+                          (item) => item.category === activeCompany.category
+                        ).map((item) => {
+                          const stockQty = activeCompany.storeInventory?.[item.id] ?? 0;
+                          return (
+                            <div
+                              key={item.id}
+                              className="rounded-xl bg-slate-900 border border-white/10 p-2.5 space-y-2"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="text-xs font-black text-white">
+                                    {item.icon} {item.name}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400">{item.description}</div>
+                                </div>
+                                <span className="px-2 py-0.5 rounded bg-slate-800 text-[10px] font-bold text-sky-300 shrink-0">
+                                  In Store: {stockQty}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between text-[10px] text-slate-300">
+                                <span>Wholesale: ₦{item.wholesaleNaira.toLocaleString()}</span>
+                                <span className="text-emerald-300 font-bold">
+                                  Resell: ₦{item.retailNaira.toLocaleString()}
+                                </span>
+                                <span className="text-amber-300">
+                                  Wash Cap: ${item.washCapacityUsd}
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    showResult(
+                                      onBuyWholesaleStoreStock(
+                                        activeCompany.id,
+                                        item.id,
+                                        1,
+                                        'PERSONAL_BANK'
+                                      )
+                                    )
+                                  }
+                                  className="py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-white"
+                                >
+                                  Buy 1 (Bank)
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={stockQty < 1}
+                                  onClick={() =>
+                                    showResult(
+                                      onResellStoreStock(activeCompany.id, item.id, 1, false)
+                                    )
+                                  }
+                                  className="py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-[10px] font-black text-white"
+                                >
+                                  Resell 1 (Clean)
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={stockQty < 1 || laptopBtcUsd < 20}
+                                  onClick={() =>
+                                    showResult(
+                                      onResellStoreStock(activeCompany.id, item.id, 1, true)
+                                    )
+                                  }
+                                  className="py-1.5 rounded bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-[10px] font-black text-slate-950"
+                                >
+                                  Wash BTC + Sell
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        {/* TAB 3: 5 OFFICE SPACES FOR RENT (3 ISLAND + 2 MAINLAND) */}
+        {tab === 'OFFICES' && (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] font-bold text-slate-300">
+                3 Island · 2 Mainland Spaces
+              </div>
+              <div className="flex gap-1">
+                {(['ALL', 'ISLAND', 'MAINLAND'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setOfficeCorridorFilter(f)}
+                    className={`px-2 py-1 rounded text-[10px] font-bold ${
+                      officeCorridorFilter === f
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {f === 'ALL' ? 'All (5)' : f === 'ISLAND' ? `Island (${islandOffices.length})` : `Mainland (${mainlandOffices.length})`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {OFFICE_SPACES_FOR_RENT.filter(
+                (o) => officeCorridorFilter === 'ALL' || o.corridor === officeCorridorFilter
+              ).map((office) => {
+                const leased = leasedOffices.find((l) => l.officeId === office.id);
+                const staffHere = officeEmployees.filter((e) => e.officeId === office.id);
+                return (
+                  <div
+                    key={office.id}
+                    className="rounded-xl bg-slate-900 border border-white/10 p-3 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-black text-white flex items-center gap-1.5">
+                          <span>{office.corridor === 'ISLAND' ? '🏝️' : '🏙️'}</span>
+                          <span>{office.name}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400">{office.district}</div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          leased
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-slate-800 text-amber-300'
+                        }`}
+                      >
+                        {leased ? 'Leased' : `₦${office.monthlyRentNaira.toLocaleString()}/mo`}
+                      </span>
+                    </div>
+
+                    <p className="text-[10px] text-slate-300">{office.description}</p>
+
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span>
+                        Desks: {staffHere.length}/{office.deskCapacity} occupied
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {onPinMapLandmark && (
+                          <button
+                            type="button"
+                            onClick={() => onPinMapLandmark(office.id)}
+                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold flex items-center gap-1"
+                          >
+                            <MapPin className="w-3 h-3" />
+                            GPS Pin
+                          </button>
+                        )}
+                        {!leased ? (
+                          <button
+                            type="button"
+                            onClick={() => showResult(onLeaseOfficeSpace(office.id, payFrom))}
+                            className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black"
+                          >
+                            Rent Office
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedOfficeId(office.id);
+                              setTab('HR');
+                            }}
+                            className="px-2.5 py-1 rounded bg-indigo-500 text-white font-black flex items-center gap-1"
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            Hire Staff ➔
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {/* TAB 4: NPC HR MANAGEMENT */}
+        {tab === 'HR' && (
+          <>
+            {leasedOffices.length === 0 ? (
+              <div className="rounded-xl bg-slate-900 border border-white/10 p-4 text-center space-y-2">
+                <p className="text-xs text-slate-300">
+                  Lease at least one Island or Mainland office before hiring NPC staff.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setTab('OFFICES')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-black"
+                >
+                  Browse 5 Office Spaces
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="rounded-xl bg-slate-900 border border-white/10 p-2.5 space-y-2">
+                  <div className="text-[10px] font-bold text-slate-400 uppercase">
+                    Target Office & Company Assignment
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      value={selectedOfficeId}
+                      onChange={(e) => setSelectedOfficeId(e.target.value)}
+                      className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-[11px] text-white"
+                    >
+                      {leasedOffices.map((o) => {
+                        const used = officeEmployees.filter((e) => e.officeId === o.officeId).length;
+                        return (
+                          <option key={o.officeId} value={o.officeId}>
+                            {o.name} ({used}/{o.deskCapacity})
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <select
+                      value={activeCompany?.id || ''}
+                      onChange={(e) => setSelectedCompanyId(e.target.value)}
+                      className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-[11px] text-white"
+                    >
+                      <option value="">No Company Linked</option>
+                      {cbcCompanies.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Hired Staff Roster */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider">
+                    Active Office Employees ({officeEmployees.length})
+                  </div>
+                  {officeEmployees.length === 0 ? (
+                    <div className="text-xs text-slate-400 bg-slate-900/50 rounded-lg p-3">
+                      No staff hired yet. Pick candidates below to boost daily corporate revenue & BTC washing yields.
+                    </div>
+                  ) : (
+                    officeEmployees.map((emp) => {
+                      const office = OFFICE_SPACES_FOR_RENT.find((o) => o.id === emp.officeId);
+                      const comp = cbcCompanies.find((c) => c.id === emp.companyId);
+                      return (
+                        <div
+                          key={emp.id}
+                          className="rounded-xl bg-slate-900 border border-emerald-500/20 p-2.5 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-black text-white truncate">
+                              {emp.avatar} {emp.name} · {emp.role}
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              📍 {office?.shortName || emp.officeId} · 🏢 {comp?.name || 'Unassigned'}
+                            </div>
+                            <div className="text-[10px] text-emerald-300">
+                              +₦{emp.dailyRevenueBoostNaira.toLocaleString()}/day · Salary ₦
+                              {emp.dailySalaryNaira.toLocaleString()}/day · +${emp.dailyWashBonusUsd} wash cap
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => showResult(onManageOfficeNpc(emp.id, 'FIRE'))}
+                            className="p-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-300 shrink-0"
+                            title="Dismiss Employee"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Hireable Lagos Talent */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                    Recruit Lagos Professionals
+                  </div>
+                  {OFFICE_NPC_CANDIDATES.map((cand) => {
+                    const alreadyHired = officeEmployees.some((e) => e.candidateId === cand.id);
+                    return (
+                      <div
+                        key={cand.id}
+                        className="rounded-xl bg-slate-900 border border-white/10 p-2.5 space-y-1.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-black text-white">
+                              {cand.avatar} {cand.name}
+                            </div>
+                            <div className="text-[10px] text-sky-300 font-semibold">{cand.role}</div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={alreadyHired}
+                            onClick={() =>
+                              showResult(
+                                onHireOfficeNpc(
+                                  cand.id,
+                                  selectedOfficeId || leasedOffices[0].officeId,
+                                  activeCompany?.id || null
+                                )
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-[10px] font-black"
+                          >
+                            {alreadyHired ? 'Hired' : 'Hire NPC'}
+                          </button>
+                        </div>
+                        <p className="text-[10px] text-slate-400">{cand.bio}</p>
+                        <div className="text-[10px] text-slate-300 flex items-center justify-between">
+                          <span>Pay: ₦{cand.dailySalaryNaira.toLocaleString()}/day</span>
+                          <span className="text-emerald-300 font-bold">
+                            Rev: +₦{cand.dailyRevenueBoostNaira.toLocaleString()}/day
+                          </span>
+                          <span className="text-amber-300">+${cand.dailyWashBonusUsd} wash</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

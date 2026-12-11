@@ -64,6 +64,13 @@ import {
   RamazonShipmentRecord,
   HomeStorageBox,
   StoredItemRecord,
+  CbcBusinessCategory,
+  CbcCompanyRecord,
+  LeasedOfficeRecord,
+  OfficeNpcEmployeeRecord,
+  UnilagDegreeId,
+  UnilagEnrollmentState,
+  HomeFurniturePlacement,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -268,6 +275,16 @@ import {
   SUPPLIER_DROP_LOCATIONS,
   DARKWEB_CUSTOMER_PROFILES,
   StreetDealerCandidate,
+  MAX_CBC_COMPANIES,
+  CBC_REGISTRATION_FEE_NAIRA,
+  COMPANY_BANK_ACCOUNT_FEE_NAIRA,
+  LAPTOP_REPAIR_MIN_FEE_NAIRA,
+  LAPTOP_REPAIR_MAX_FEE_NAIRA,
+  CBC_STORE_CATALOG,
+  OFFICE_SPACES_FOR_RENT,
+  OFFICE_NPC_CANDIDATES,
+  UNILAG_DEGREES,
+  UNILAG_DEGREE_MAP,
 } from './game/economyData';
 import {
   Trophy,
@@ -678,7 +695,11 @@ export default function App() {
   const homeUpgradesValueNaira = homeTierVal + furnitureVal;
   const businessesValueNaira =
     (saveData.ownedBusinesses || []).reduce((sum, b) => sum + (b.purchasePriceNaira || 0), 0) +
-    (saveData.ownedExportBusinesses || []).reduce((sum, b) => sum + (b.setupPaidNaira || 0), 0);
+    (saveData.ownedExportBusinesses || []).reduce((sum, b) => sum + (b.setupPaidNaira || 0), 0) +
+    (saveData.cbcCompanies || []).reduce(
+      (sum, c) => sum + (c.registrationFeePaidNaira || 0) + (c.companyBankBalanceNaira || 0),
+      0
+    );
   const netWorthBreakdown = {
     cashNaira: walletNaira,
     bankAndSavingsNaira,
@@ -8780,12 +8801,6 @@ export default function App() {
     (assetId: MarketAssetId, side: 'BUY' | 'SELL', nairaOrFraction: number): boolean => {
       const asset = MARKET_ASSET_MAP[assetId];
       if (!asset) return false;
-      if (side === 'BUY' && asset.id === 'BTC') {
-        addFeedMessage(
-          '🔒 BTC IS HACK-ONLY: You cannot buy BTC with Naira! Earn BTC from Laptop fraud hacks, then swap/invest it inside 9jaVest.'
-        );
-        return false;
-      }
       const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
       if (!netCheck.ok) return false;
       const portfolio: NaijaVestPortfolio = saveData.naijaVest || createDefaultNaijaVestPortfolio();
@@ -8910,38 +8925,13 @@ export default function App() {
   );
 
   const handleMoveLaptopBtcToNaijaVest = useCallback(
-    (btcAmount: number): boolean => {
-      const lapBal = saveData.laptopBtcBalance ?? 0;
-      const moveQty = Number(Math.min(lapBal, Math.max(0, btcAmount)).toFixed(6));
-      if (moveQty <= 0.000001) {
-        addFeedMessage('⚠️ No hacked BTC on your Laptop wallet yet! Complete Laptop fraud ops first.');
-        return false;
-      }
-      const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
-      if (!netCheck.ok) return false;
-      const portfolio: NaijaVestPortfolio = saveData.naijaVest || createDefaultNaijaVestPortfolio();
-      const btcPrice = portfolio.marketPricesNaira?.BTC || 142_000_000;
-      const prevBtc = portfolio.cryptoHoldings?.BTC || 0;
-      const prevAvg = portfolio.cryptoAvgCostNaira?.BTC || btcPrice;
-      const nextExchangeBtc = Number((prevBtc + moveQty).toFixed(6));
-      const nextLaptopBtc = Number(Math.max(0, lapBal - moveQty).toFixed(6));
-      const nextPortfolio: NaijaVestPortfolio = {
-        ...portfolio,
-        cryptoHoldings: { ...portfolio.cryptoHoldings, BTC: nextExchangeBtc },
-        cryptoAvgCostNaira: {
-          ...portfolio.cryptoAvgCostNaira,
-          BTC: Math.round((prevBtc * prevAvg + moveQty * btcPrice) / nextExchangeBtc),
-        },
-      };
-      updateSave({
-        laptopBtcBalance: nextLaptopBtc,
-        naijaVest: nextPortfolio,
-      });
-      soundEngine.playCoin();
-      addFeedMessage(`₿ IMPORTED TO 9JAVEST: Moved ${moveQty.toFixed(6)} hacked BTC from Laptop to 9jaVest Exchange!`);
-      return true;
+    (_btcAmount: number): boolean => {
+      addFeedMessage(
+        '🚫 EXCHANGE BLOCK: Hacked/stolen Laptop BTC cannot be deposited straight into 9jaVest! Wash it first via Wire Cole OTC, Ramazon Imports, or a CBC Registered Store.'
+      );
+      return false;
     },
-    [saveData.laptopBtcBalance, saveData.naijaVest, consumeMobileOrHomeWifiMb, updateSave, addFeedMessage]
+    [addFeedMessage]
   );
 
   const handleSwapBtcToCoin = useCallback(
@@ -8954,7 +8944,7 @@ export default function App() {
       const spotBtc = portfolio.cryptoHoldings?.BTC || 0;
       const swapQty = Number(Math.min(spotBtc, Math.max(0, btcAmount)).toFixed(6));
       if (swapQty <= 0.000001) {
-        addFeedMessage('⚠️ Import hacked BTC from your Laptop into 9jaVest first before swapping!');
+        addFeedMessage('⚠️ Buy clean BTC with Naira on 9jaVest first before swapping into altcoins!');
         return false;
       }
       const btcPrice = portfolio.marketPricesNaira?.BTC || 142_000_000;
@@ -9184,13 +9174,19 @@ export default function App() {
     (
       rewardUsd: number,
       baseTraceGain: number,
-      scenarioTitle: string
-    ): { ok: boolean; btcEarned: number; traceAdded: number; msg: string } => {
+      scenarioTitle: string,
+      opts?: { failed?: boolean; wearDamage?: number }
+    ): { ok: boolean; btcEarned: number; traceAdded: number; msg: string; brokeLaptop?: boolean } => {
       const privacyTier = saveData.laptopPrivacyTier ?? 'NONE';
       if (!saveData.laptopOwned || privacyTier === 'NONE') {
         const msg = 'Install a VPN or SOCKS5 Proxy in Software Store before launching fraud ops.';
         addFeedMessage(`⚠️ ${msg}`);
         return { ok: false, btcEarned: 0, traceAdded: 0, msg };
+      }
+      if (saveData.laptopBroken || (saveData.laptopHealth ?? 100) <= 0) {
+        const msg = 'Laptop stopped working! Put it in your Bag and take it to Computer Village (Ikeja) for repair.';
+        addFeedMessage(`💥 ${msg}`);
+        return { ok: false, btcEarned: 0, traceAdded: 0, msg, brokeLaptop: true };
       }
       if (!homePowerSummary.effectivePowerOn) {
         const msg = 'Power is OFF! Switch ON NEPA, Generator, or Solar Inverter to run Laptop Ops.';
@@ -9204,9 +9200,37 @@ export default function App() {
         return { ok: false, btcEarned: 0, traceAdded: 0, msg };
       }
 
-      const btcEarned = usdToBtc(rewardUsd);
+      const curHealth = saveData.laptopHealth ?? 100;
+      const failed = Boolean(opts?.failed);
+      const wear = Math.max(6, Math.round(opts?.wearDamage ?? (failed ? 34 : 15)));
+      const nextHealth = Math.max(0, curHealth - wear);
+      const brokeNow = nextHealth <= 0 || (failed && curHealth <= 38 && Math.random() < 0.65);
+      const finalHealth = brokeNow ? 0 : nextHealth;
+
       const tierMult = LAPTOP_PRIVACY_TIERS[privacyTier].traceMultiplier;
-      const traceAdded = Math.max(2, Math.round(baseTraceGain * tierMult));
+      if (failed) {
+        const traceAdded = Math.max(8, Math.round((baseTraceGain + 10) * tierMult));
+        const nextTrace = Math.min(100, (saveData.efccTraceMeter ?? 0) + traceAdded);
+        updateSave({
+          laptopHealth: finalHealth,
+          laptopBroken: brokeNow,
+          efccTraceMeter: nextTrace,
+        });
+        handleAdvanceWorldTime(20, false, false);
+        const msg = brokeNow
+          ? `Spoof "${scenarioTitle}" overloaded your laptop! Board fried — put Laptop in your Bag and repair at Computer Village!`
+          : `Spoof "${scenarioTitle}" burned! Target flagged alert · Trace +${traceAdded}% · Laptop Health ${finalHealth}%.`;
+        addFeedMessage(`💥 ${msg}`);
+        if (nextTrace >= 100) {
+          window.setTimeout(() => {
+            triggerEfccRaid(`LFCC digital trace hit 100% during failed op "${scenarioTitle}"`);
+          }, 250);
+        }
+        return { ok: false, btcEarned: 0, traceAdded, msg, brokeLaptop: brokeNow };
+      }
+
+      const btcEarned = usdToBtc(rewardUsd);
+      const traceAdded = Math.max(4, Math.round(baseTraceGain * tierMult * 1.15));
       const nextBtc = Number(((saveData.laptopBtcBalance ?? 0) + btcEarned).toFixed(6));
       const nextTrace = Math.min(100, (saveData.efccTraceMeter ?? 0) + traceAdded);
       const nextRuns = (saveData.laptopFraudRunsCompleted ?? 0) + 1;
@@ -9215,11 +9239,15 @@ export default function App() {
         laptopBtcBalance: nextBtc,
         efccTraceMeter: nextTrace,
         laptopFraudRunsCompleted: nextRuns,
+        laptopHealth: finalHealth,
+        laptopBroken: brokeNow,
       });
-      handleAdvanceWorldTime(25, false, false);
+      handleAdvanceWorldTime(30, false, false);
       soundEngine.playCoin();
 
-      const msg = `Spoof "${scenarioTitle}" cleared! +$${rewardUsd.toLocaleString()} (${btcEarned.toFixed(6)} BTC) · Trace +${traceAdded}%`;
+      const msg = brokeNow
+        ? `Spoof "${scenarioTitle}" cleared (+$${rewardUsd.toLocaleString()} BTC), but your laptop overheated & broke! Pack it in your Bag and repair at Computer Village.`
+        : `Spoof "${scenarioTitle}" cleared! +$${rewardUsd.toLocaleString()} (${btcEarned.toFixed(6)} BTC) · Trace +${traceAdded}% · Laptop ${finalHealth}%`;
       addFeedMessage(`💻 ${msg}`);
 
       if (nextTrace >= 100) {
@@ -9228,10 +9256,12 @@ export default function App() {
         }, 250);
       }
 
-      return { ok: true, btcEarned, traceAdded, msg };
+      return { ok: true, btcEarned, traceAdded, msg, brokeLaptop: brokeNow };
     },
     [
       saveData.laptopOwned,
+      saveData.laptopBroken,
+      saveData.laptopHealth,
       saveData.laptopPrivacyTier,
       saveData.laptopBtcBalance,
       saveData.efccTraceMeter,
@@ -9243,6 +9273,766 @@ export default function App() {
       addFeedMessage,
       triggerEfccRaid,
     ]
+  );
+
+  const handleToggleLaptopInBag = useCallback((): { ok: boolean; inBag: boolean; msg: string } => {
+    if (!saveData.laptopOwned) {
+      return { ok: false, inBag: false, msg: 'Buy a Laptop from Wire Cole first.' };
+    }
+    const nextInBag = !Boolean(saveData.laptopInBag);
+    updateSave({ laptopInBag: nextInBag });
+    const msg = nextInBag
+      ? '🎒 Packed Laptop into your Bag! Take it to Computer Village (Ikeja) for repair.'
+      : '💻 Placed Laptop back on your home desk.';
+    addFeedMessage(msg);
+    return { ok: true, inBag: nextInBag, msg };
+  }, [saveData.laptopOwned, saveData.laptopInBag, updateSave, addFeedMessage]);
+
+  const handleRepairLaptopAtComputerVillage = useCallback(
+    (payFrom: 'WALLET' | 'BANK' = 'WALLET'): { ok: boolean; msg: string } => {
+      if (!saveData.laptopOwned) {
+        return { ok: false, msg: 'You do not own a laptop yet.' };
+      }
+      if (!saveData.laptopInBag) {
+        return { ok: false, msg: 'Pack your Laptop inside your Bag first so technicians at Computer Village can inspect it!' };
+      }
+      const broken = Boolean(saveData.laptopBroken) || (saveData.laptopHealth ?? 100) <= 0;
+      const curHealth = saveData.laptopHealth ?? 100;
+      if (!broken && curHealth >= 98) {
+        return { ok: false, msg: 'Your Laptop is already running cleanly at 100% health!' };
+      }
+      const repairFee = broken
+        ? Math.min(LAPTOP_REPAIR_MAX_FEE_NAIRA, Math.max(LAPTOP_REPAIR_MIN_FEE_NAIRA, 35_000))
+        : Math.max(LAPTOP_REPAIR_MIN_FEE_NAIRA, Math.round((100 - curHealth) * 320));
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < repairFee) {
+        return { ok: false, msg: `Need ₦${repairFee.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} to repair laptop.` };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - repairFee : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - repairFee : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-laptop-fix-${Date.now()}`,
+        title: `Computer Village Laptop Motherboard & SSD Repair`,
+        amount: repairFee,
+        kind: 'DEBIT',
+        category: 'SHOP',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        laptopHealth: 100,
+        laptopBroken: false,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `Laptop repaired to 100% at Computer Village (-₦${repairFee.toLocaleString()})! Unpack it back on your desk at home.`;
+      addFeedMessage(`🛠️ ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.laptopOwned,
+      saveData.laptopInBag,
+      saveData.laptopBroken,
+      saveData.laptopHealth,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  // ═════════════════════════════════════════════════════════════════════════════
+  // CBC COMPANY REGISTRATION (MAX 5), COMPANY BANK, STORE RESALE/LAUNDERING,
+  // 5 OFFICES (3 ISLAND + 2 MAINLAND), OFFICE NPC HR & UNILAG DEGREES/CAREERS
+  // ═════════════════════════════════════════════════════════════════════════════
+
+  const handleRegisterCbcCompany = useCallback(
+    (name: string, category: CbcBusinessCategory, payFrom: 'WALLET' | 'BANK' = 'BANK'): { ok: boolean; msg: string } => {
+      const companies = saveData.cbcCompanies || [];
+      if (companies.length >= MAX_CBC_COMPANIES) {
+        return { ok: false, msg: `CBC registry cap reached! You can register up to ${MAX_CBC_COMPANIES} companies max.` };
+      }
+      const cleanName = name.trim().slice(0, 36);
+      if (cleanName.length < 3) {
+        return { ok: false, msg: 'Enter a valid company name (at least 3 characters).' };
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < CBC_REGISTRATION_FEE_NAIRA) {
+        return {
+          ok: false,
+          msg: `Need ₦${CBC_REGISTRATION_FEE_NAIRA.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} for CBC registration.`,
+        };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - CBC_REGISTRATION_FEE_NAIRA : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - CBC_REGISTRATION_FEE_NAIRA : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const rcNum = `CBC-RC-${Math.floor(100000 + Math.random() * 899999)}`;
+      const newCompany: CbcCompanyRecord = {
+        id: `cbc-${Date.now()}`,
+        name: cleanName,
+        rcNumber: rcNum,
+        category,
+        registeredDay: currentDay,
+        registrationFeePaidNaira: CBC_REGISTRATION_FEE_NAIRA,
+        hasCompanyBankAccount: false,
+        companyBankStatus: 'NONE',
+        companyBankBalanceNaira: 0,
+        storeOpen: false,
+        assignedOfficeId: null,
+        storeInventory: {},
+        totalUnitsResold: 0,
+        totalRevenueNaira: 0,
+        totalWashedBtcUsd: 0,
+        lastSettledDay: currentDay,
+      };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-cbc-reg-${Date.now()}`,
+        title: `CBC Incorporation: ${cleanName} (${rcNum})`,
+        amount: CBC_REGISTRATION_FEE_NAIRA,
+        kind: 'DEBIT',
+        category: 'BUSINESS',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const nextCompanies = [...companies, newCompany];
+      updateSave({
+        cbcCompanies: nextCompanies,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playBankTellerStamp();
+      const msg = `Registered "${cleanName}" (${rcNum}) under CBC! Request a Company Bank Account next to open your ${
+        category === 'PHONES_GADGETS' ? 'Phones & Gadgets' : 'Furniture'
+      } Store.`;
+      addFeedMessage(`🏛️ ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.cbcCompanies,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleRequestCompanyBankAccount = useCallback(
+    (companyId: string, payFrom: 'WALLET' | 'BANK' = 'BANK'): { ok: boolean; msg: string } => {
+      const companies = saveData.cbcCompanies || [];
+      const target = companies.find((c) => c.id === companyId);
+      if (!target) return { ok: false, msg: 'CBC company not found.' };
+      if (target.hasCompanyBankAccount) {
+        return { ok: false, msg: `${target.name} already has an active corporate bank account.` };
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < COMPANY_BANK_ACCOUNT_FEE_NAIRA) {
+        return {
+          ok: false,
+          msg: `Need ₦${COMPANY_BANK_ACCOUNT_FEE_NAIRA.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} to open Corporate Bank Account.`,
+        };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - COMPANY_BANK_ACCOUNT_FEE_NAIRA : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - COMPANY_BANK_ACCOUNT_FEE_NAIRA : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const acctNum = `20${String(Math.floor(10000000 + Math.random() * 89999999))}`;
+      const nextCompanies = companies.map((c) =>
+        c.id === companyId
+          ? {
+              ...c,
+              hasCompanyBankAccount: true,
+              companyBankStatus: 'ACTIVE' as const,
+              companyBankAccountNumber: acctNum,
+              companyBankRequestedDay: currentDay,
+              storeOpen: true,
+            }
+          : c
+      );
+      const logEntry: FinanceLogEntry = {
+        id: `fin-cbc-acct-${Date.now()}`,
+        title: `Corporate Bank Account Setup: ${target.name}`,
+        amount: COMPANY_BANK_ACCOUNT_FEE_NAIRA,
+        kind: 'DEBIT',
+        category: 'BANK',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        cbcCompanies: nextCompanies,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playBankTellerStamp();
+      const msg = `Corporate Account ${acctNum} opened for ${target.name}! Storefront is now open for reselling & revenue laundering.`;
+      addFeedMessage(`🏦 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.cbcCompanies,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleBuyWholesaleStoreStock = useCallback(
+    (
+      companyId: string,
+      productId: string,
+      qty: number,
+      payFrom: 'PERSONAL_BANK' | 'COMPANY_BANK' | 'WALLET' = 'PERSONAL_BANK'
+    ): { ok: boolean; msg: string } => {
+      const companies = saveData.cbcCompanies || [];
+      const comp = companies.find((c) => c.id === companyId);
+      if (!comp) return { ok: false, msg: 'Company not found.' };
+      const prod = CBC_STORE_CATALOG.find((p) => p.id === productId);
+      if (!prod || prod.category !== comp.category) {
+        return { ok: false, msg: 'Selected product does not match this company trade license.' };
+      }
+      const cleanQty = Math.max(1, Math.min(25, Math.round(qty)));
+      const totalCost = prod.wholesaleNaira * cleanQty;
+      const avail =
+        payFrom === 'COMPANY_BANK'
+          ? comp.companyBankBalanceNaira
+          : payFrom === 'PERSONAL_BANK'
+            ? bankBalanceNaira
+            : walletNaira;
+      if (avail < totalCost) {
+        return { ok: false, msg: `Insufficient funds (Need ₦${totalCost.toLocaleString()}).` };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - totalCost : walletNaira;
+      const nextBank = payFrom === 'PERSONAL_BANK' ? bankBalanceNaira - totalCost : bankBalanceNaira;
+      const nextCompanies = companies.map((c) =>
+        c.id === companyId
+          ? {
+              ...c,
+              companyBankBalanceNaira:
+                payFrom === 'COMPANY_BANK' ? c.companyBankBalanceNaira - totalCost : c.companyBankBalanceNaira,
+              storeInventory: {
+                ...c.storeInventory,
+                [productId]: (c.storeInventory[productId] || 0) + cleanQty,
+              },
+            }
+          : c
+      );
+      updateSave({
+        cbcCompanies: nextCompanies,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+      }));
+      soundEngine.playCoin();
+      const msg = `Stocked ${cleanQty}× ${prod.name} for ${comp.name} (-₦${totalCost.toLocaleString()}).`;
+      addFeedMessage(`📦 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.cbcCompanies, bankBalanceNaira, walletNaira, updateSave, addFeedMessage]
+  );
+
+  const handleResellStoreStock = useCallback(
+    (
+      companyId: string,
+      productId: string,
+      qty: number,
+      useStolenBtcWash: boolean
+    ): { ok: boolean; msg: string } => {
+      const companies = saveData.cbcCompanies || [];
+      const comp = companies.find((c) => c.id === companyId);
+      if (!comp) return { ok: false, msg: 'Company not found.' };
+      if (!comp.hasCompanyBankAccount) {
+        return { ok: false, msg: 'Request and activate your Company Bank Account first before reselling!' };
+      }
+      const prod = CBC_STORE_CATALOG.find((p) => p.id === productId);
+      if (!prod) return { ok: false, msg: 'Invalid store SKU.' };
+      const inStock = comp.storeInventory[productId] || 0;
+      const cleanQty = Math.max(1, Math.min(inStock, Math.round(qty)));
+      if (cleanQty <= 0) {
+        return { ok: false, msg: 'Out of stock — purchase wholesale inventory first.' };
+      }
+
+      const retailTotal = prod.retailNaira * cleanQty;
+      let washedUsd = 0;
+      let washedNaira = 0;
+      let nextBtc = saveData.laptopBtcBalance ?? 0;
+      let traceAdded = 0;
+
+      if (useStolenBtcWash) {
+        const availUsd = btcToUsd(nextBtc);
+        if (availUsd < 20) {
+          return { ok: false, msg: 'No stolen Laptop BTC available to wash through store invoices!' };
+        }
+        const assignedStaffWash = (saveData.officeEmployees || [])
+          .filter((e) => e.companyId === comp.id)
+          .reduce((s, e) => s + e.dailyWashBonusUsd, 0);
+        const capUsd = prod.washCapacityUsd * cleanQty + assignedStaffWash;
+        washedUsd = Math.round(Math.min(availUsd, capUsd));
+        const btcUsed = Math.min(nextBtc, usdToBtc(washedUsd));
+        nextBtc = Number(Math.max(0, nextBtc - btcUsed).toFixed(6));
+        const liveRate = getLiveUsdNgnRate(saveData.naijaVest?.marketPricesNaira?.USDT);
+        washedNaira = Math.round(washedUsd * 0.92 * liveRate); // 8% storefront laundering invoice cut
+        traceAdded = 2; // Store receipts heavily shield LFCC suspicion
+      }
+
+      const totalCredit = retailTotal + washedNaira;
+      const nextTrace = Math.min(100, (saveData.efccTraceMeter ?? 0) + traceAdded);
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextCompanies = companies.map((c) => {
+        if (c.id !== companyId) return c;
+        const nextInv = { ...c.storeInventory };
+        const rem = Math.max(0, inStock - cleanQty);
+        if (rem === 0) delete nextInv[productId];
+        else nextInv[productId] = rem;
+        return {
+          ...c,
+          storeInventory: nextInv,
+          companyBankBalanceNaira: c.companyBankBalanceNaira + totalCredit,
+          totalUnitsResold: c.totalUnitsResold + cleanQty,
+          totalRevenueNaira: c.totalRevenueNaira + totalCredit,
+          totalWashedBtcUsd: c.totalWashedBtcUsd + washedUsd,
+        };
+      });
+      const logEntry: FinanceLogEntry = {
+        id: `fin-cbc-sale-${Date.now()}`,
+        title: `${comp.name}: Resold ${cleanQty}× ${prod.name}${washedUsd > 0 ? ` (+$${washedUsd} BTC Washed)` : ''}`,
+        amount: totalCredit,
+        kind: 'CREDIT',
+        category: 'BUSINESS',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        cbcCompanies: nextCompanies,
+        laptopBtcBalance: nextBtc,
+        efccTraceMeter: nextTrace,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({ ...prev, financeLogs: nextLogs }));
+      soundEngine.playCoin();
+      const msg =
+        washedUsd > 0
+          ? `Resold ${cleanQty}× ${prod.name} & washed $${washedUsd.toLocaleString()} stolen BTC ➔ +₦${totalCredit.toLocaleString()} clean into ${comp.name} Corporate Account!`
+          : `Resold ${cleanQty}× ${prod.name} ➔ +₦${totalCredit.toLocaleString()} into ${comp.name} Corporate Account!`;
+      addFeedMessage(`🏪 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.cbcCompanies,
+      saveData.laptopBtcBalance,
+      saveData.officeEmployees,
+      saveData.naijaVest,
+      saveData.efccTraceMeter,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleWithdrawCompanyBankToPersonal = useCallback(
+    (companyId: string, amountNaira: number): { ok: boolean; msg: string } => {
+      const companies = saveData.cbcCompanies || [];
+      const comp = companies.find((c) => c.id === companyId);
+      if (!comp || !comp.hasCompanyBankAccount) {
+        return { ok: false, msg: 'Company Bank Account required.' };
+      }
+      const amt = Math.min(comp.companyBankBalanceNaira, Math.max(0, Math.round(amountNaira)));
+      if (amt <= 0) return { ok: false, msg: 'No funds available in Company Account.' };
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextCompanies = companies.map((c) =>
+        c.id === companyId ? { ...c, companyBankBalanceNaira: c.companyBankBalanceNaira - amt } : c
+      );
+      const nextBank = bankBalanceNaira + amt;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-cbc-div-${Date.now()}`,
+        title: `Dividend Transfer from ${comp.name} (${comp.companyBankAccountNumber || 'CBC'})`,
+        amount: amt,
+        kind: 'CREDIT',
+        category: 'BANK',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        cbcCompanies: nextCompanies,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, financeLogs: nextLogs }));
+      soundEngine.playCoin();
+      const msg = `Transferred ₦${amt.toLocaleString()} clean revenue from ${comp.name} to Personal Bank!`;
+      addFeedMessage(`💳 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.cbcCompanies, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleLeaseOfficeSpace = useCallback(
+    (officeId: string, payFrom: 'WALLET' | 'BANK' = 'BANK'): { ok: boolean; msg: string } => {
+      const spec = OFFICE_SPACES_FOR_RENT.find((o) => o.id === officeId);
+      if (!spec) return { ok: false, msg: 'Unknown office space.' };
+      const leased = saveData.leasedOffices || [];
+      if (leased.some((l) => l.officeId === officeId)) {
+        return { ok: false, msg: `You already hold a lease on ${spec.name}!` };
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < spec.monthlyRentNaira) {
+        return {
+          ok: false,
+          msg: `Need ₦${spec.monthlyRentNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} to rent ${spec.name}.`,
+        };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - spec.monthlyRentNaira : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - spec.monthlyRentNaira : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const newLease: LeasedOfficeRecord = {
+        officeId: spec.id,
+        name: spec.name,
+        corridor: spec.corridor,
+        monthlyRentNaira: spec.monthlyRentNaira,
+        leasedDay: currentDay,
+        nextRentDueDay: currentDay + MONTHLY_BILL_CYCLE_DAYS,
+        deskCapacity: spec.deskCapacity,
+      };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-office-lease-${Date.now()}`,
+        title: `Office Rent: ${spec.name} (${spec.corridor})`,
+        amount: spec.monthlyRentNaira,
+        kind: 'DEBIT',
+        category: 'RENT',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        leasedOffices: [...leased, newLease],
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playBankTellerStamp();
+      const msg = `Leased ${spec.name} (${spec.corridor} · ${spec.deskCapacity} Desks) for ₦${spec.monthlyRentNaira.toLocaleString()}/month!`;
+      addFeedMessage(`🏢 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.leasedOffices, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleAssignCompanyOffice = useCallback(
+    (companyId: string, officeId: string | null): { ok: boolean; msg: string } => {
+      const companies = saveData.cbcCompanies || [];
+      const nextCompanies = companies.map((c) =>
+        c.id === companyId ? { ...c, assignedOfficeId: officeId } : c
+      );
+      updateSave({ cbcCompanies: nextCompanies });
+      return { ok: true, msg: officeId ? 'Assigned company headquarters!' : 'Cleared office link.' };
+    },
+    [saveData.cbcCompanies, updateSave]
+  );
+
+  const handleHireOfficeNpc = useCallback(
+    (candidateId: string, officeId: string, companyId: string | null): { ok: boolean; msg: string } => {
+      const cand = OFFICE_NPC_CANDIDATES.find((c) => c.id === candidateId);
+      const office = (saveData.leasedOffices || []).find((o) => o.officeId === officeId);
+      if (!cand || !office) {
+        return { ok: false, msg: 'Lease the office space first before hiring NPC staff.' };
+      }
+      const employees = saveData.officeEmployees || [];
+      const inOffice = employees.filter((e) => e.officeId === officeId);
+      if (inOffice.length >= office.deskCapacity) {
+        return { ok: false, msg: `${office.name} is at full ${office.deskCapacity}-desk capacity!` };
+      }
+      if (employees.some((e) => e.candidateId === candidateId)) {
+        return { ok: false, msg: `${cand.name} is already on your corporate payroll!` };
+      }
+      if (bankBalanceNaira < cand.dailySalaryNaira) {
+        return { ok: false, msg: `Need at least 1 day salary (₦${cand.dailySalaryNaira.toLocaleString()}) in Bank to onboard ${cand.name}.` };
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const newEmp: OfficeNpcEmployeeRecord = {
+        id: `emp-${cand.id}-${Date.now()}`,
+        candidateId: cand.id,
+        name: cand.name,
+        role: cand.role,
+        avatar: cand.avatar,
+        specialty: cand.specialty,
+        officeId,
+        companyId,
+        dailySalaryNaira: cand.dailySalaryNaira,
+        dailyRevenueBoostNaira: cand.dailyRevenueBoostNaira,
+        dailyWashBonusUsd: cand.dailyWashBonusUsd,
+        hiredDay: currentDay,
+        lastPaidDay: currentDay,
+        morale: 100,
+      };
+      const nextBank = bankBalanceNaira - cand.dailySalaryNaira;
+      updateSave({
+        officeEmployees: [...employees, newEmp],
+        bankBalanceNaira: nextBank,
+      });
+      setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      soundEngine.playUpgradeChime();
+      const msg = `Hired ${cand.name} (${cand.role}) to ${office.name}! Adds +₦${cand.dailyRevenueBoostNaira.toLocaleString()}/day productivity.`;
+      addFeedMessage(`👩🏾‍💼 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.leasedOffices, saveData.officeEmployees, saveData.dayNumber, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleManageOfficeNpc = useCallback(
+    (
+      employeeId: string,
+      action: 'FIRE' | 'ASSIGN',
+      officeId?: string,
+      companyId?: string | null
+    ): { ok: boolean; msg: string } => {
+      const employees = saveData.officeEmployees || [];
+      if (action === 'FIRE') {
+        const target = employees.find((e) => e.id === employeeId);
+        updateSave({ officeEmployees: employees.filter((e) => e.id !== employeeId) });
+        return { ok: true, msg: target ? `Released ${target.name} from payroll.` : 'Employee removed.' };
+      }
+      const next = employees.map((e) =>
+        e.id === employeeId
+          ? {
+              ...e,
+              ...(officeId ? { officeId } : {}),
+              ...(companyId !== undefined ? { companyId } : {}),
+            }
+          : e
+      );
+      updateSave({ officeEmployees: next });
+      return { ok: true, msg: 'Updated staff office/company assignment.' };
+    },
+    [saveData.officeEmployees, updateSave]
+  );
+
+  const handleEnrollUnilagDegree = useCallback(
+    (degreeId: UnilagDegreeId, payFrom: 'WALLET' | 'BANK' = 'BANK'): { ok: boolean; msg: string } => {
+      const spec = UNILAG_DEGREE_MAP[degreeId];
+      if (!spec) return { ok: false, msg: 'Unknown degree track.' };
+      const cur: UnilagEnrollmentState = saveData.unilagEnrollment || {
+        activeDegreeId: null,
+        progressByDegree: {},
+        completedDegrees: [],
+        activeCareerId: null,
+        careerShiftsCompleted: 0,
+        lastCareerSalaryDay: 0,
+      };
+      if (cur.completedDegrees.includes(degreeId)) {
+        return { ok: false, msg: `You already graduated with ${spec.title}!` };
+      }
+      const alreadyStarted = (cur.progressByDegree[degreeId] || 0) > 0 || cur.activeDegreeId === degreeId;
+      if (alreadyStarted) {
+        updateSave({ unilagEnrollment: { ...cur, activeDegreeId: degreeId } });
+        return { ok: true, msg: `Resumed active UNILAG study track: ${spec.title}!` };
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < spec.tuitionNaira) {
+        return { ok: false, msg: `Need ₦${spec.tuitionNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} for UNILAG tuition.` };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - spec.tuitionNaira : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - spec.tuitionNaira : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-unilag-tuition-${Date.now()}`,
+        title: `UNILAG Tuition: ${spec.title}`,
+        amount: spec.tuitionNaira,
+        kind: 'DEBIT',
+        category: 'CIVIL_REGISTRY',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        unilagEnrollment: {
+          ...cur,
+          activeDegreeId: degreeId,
+          progressByDegree: { ...cur.progressByDegree, [degreeId]: 0 },
+        },
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `Matriculated into UNILAG ${spec.title}! Complete ${spec.studySessionsRequired} lectures/exams to graduate.`;
+      addFeedMessage(`🎓 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.unilagEnrollment, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleStudyUnilagSession = useCallback(
+    (payFrom: 'WALLET' | 'BANK' = 'WALLET'): { ok: boolean; graduated?: boolean; msg: string } => {
+      const cur: UnilagEnrollmentState = saveData.unilagEnrollment || {
+        activeDegreeId: null,
+        progressByDegree: {},
+        completedDegrees: [],
+        activeCareerId: null,
+        careerShiftsCompleted: 0,
+        lastCareerSalaryDay: 0,
+      };
+      if (!cur.activeDegreeId) {
+        return { ok: false, msg: 'Enroll in a UNILAG degree program first!' };
+      }
+      const spec = UNILAG_DEGREE_MAP[cur.activeDegreeId];
+      if (!spec) return { ok: false, msg: 'Unknown degree.' };
+      if ((gameStateRef.current.needs?.energy ?? 100) < 12) {
+        return { ok: false, msg: 'Too tired for lectures! Rest or grab food first.' };
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < spec.studyFeePerSessionNaira) {
+        return { ok: false, msg: `Need ₦${spec.studyFeePerSessionNaira.toLocaleString()} for lecture handouts & lab.` };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - spec.studyFeePerSessionNaira : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - spec.studyFeePerSessionNaira : bankBalanceNaira;
+      const prevProg = cur.progressByDegree[cur.activeDegreeId] || 0;
+      const nextProg = Math.min(spec.studySessionsRequired, prevProg + 1);
+      const graduated = nextProg >= spec.studySessionsRequired;
+      const nextCompleted = graduated
+        ? Array.from(new Set([...cur.completedDegrees, cur.activeDegreeId]))
+        : cur.completedDegrees;
+      const nextCred = graduated ? (saveData.streetCred || 0) + spec.credReward : saveData.streetCred || 0;
+      const curNeeds = gameStateRef.current.needs || saveData.needs;
+      const nextNeeds = {
+        ...curNeeds,
+        energy: Math.max(0, curNeeds.energy - 12),
+      };
+
+      updateSave({
+        unilagEnrollment: {
+          ...cur,
+          progressByDegree: { ...cur.progressByDegree, [cur.activeDegreeId]: nextProg },
+          completedDegrees: nextCompleted,
+          activeDegreeId: graduated ? null : cur.activeDegreeId,
+          activeCareerId: graduated && !cur.activeCareerId ? cur.activeDegreeId : cur.activeCareerId,
+        },
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        streetCred: nextCred,
+        needs: nextNeeds,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        streetCred: nextCred,
+        needs: nextNeeds,
+      }));
+      handleAdvanceWorldTime(90, false, false);
+      soundEngine.playUpgradeChime();
+      const msg = graduated
+        ? `🎓 CONVOCATION! You graduated UNILAG ${spec.title}! Unlocked legit career: ${spec.careerTitle} (+${spec.credReward} Street Cred)!`
+        : `📚 Completed UNILAG Lecture ${nextProg}/${spec.studySessionsRequired} for ${spec.title}.`;
+      addFeedMessage(msg);
+      return { ok: true, graduated, msg };
+    },
+    [saveData.unilagEnrollment, saveData.streetCred, saveData.needs, bankBalanceNaira, walletNaira, updateSave, handleAdvanceWorldTime, addFeedMessage]
+  );
+
+  const handleWorkUnilagCareerShift = useCallback(
+    (degreeId: UnilagDegreeId): { ok: boolean; msg: string } => {
+      const cur = saveData.unilagEnrollment;
+      if (!cur || !cur.completedDegrees.includes(degreeId)) {
+        return { ok: false, msg: 'Graduate with this UNILAG degree first!' };
+      }
+      const spec = UNILAG_DEGREE_MAP[degreeId];
+      if (!spec) return { ok: false, msg: 'Career not found.' };
+      if ((gameStateRef.current.needs?.energy ?? 100) < 18) {
+        return { ok: false, msg: 'Too exhausted for a professional shift! Sleep at home or eat first.' };
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextBank = bankBalanceNaira + spec.shiftPayoutNaira;
+      const nextCred = (saveData.streetCred || 0) + 25;
+      const curNeeds = gameStateRef.current.needs || saveData.needs;
+      const nextNeeds = { ...curNeeds, energy: Math.max(0, curNeeds.energy - 18) };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-career-${Date.now()}`,
+        title: `Legit Career Shift: ${spec.careerTitle}`,
+        amount: spec.shiftPayoutNaira,
+        kind: 'CREDIT',
+        category: 'BANK',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        unilagEnrollment: {
+          ...cur,
+          activeCareerId: degreeId,
+          careerShiftsCompleted: (cur.careerShiftsCompleted || 0) + 1,
+        },
+        bankBalanceNaira: nextBank,
+        streetCred: nextCred,
+        needs: nextNeeds,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bankBalanceNaira: nextBank,
+        streetCred: nextCred,
+        needs: nextNeeds,
+        financeLogs: nextLogs,
+      }));
+      handleAdvanceWorldTime(180, false, false);
+      soundEngine.playCoin();
+      const msg = `${spec.icon} Completed ${spec.careerTitle} shift! +₦${spec.shiftPayoutNaira.toLocaleString()} clean salary into Bank!`;
+      addFeedMessage(msg);
+      return { ok: true, msg };
+    },
+    [saveData.unilagEnrollment, saveData.streetCred, saveData.needs, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, gameState.dayNumber, updateSave, handleAdvanceWorldTime, addFeedMessage]
   );
 
   const handleWireColeCashout = useCallback(
@@ -9440,34 +10230,140 @@ export default function App() {
         bankBalanceNaira: wireDrip.nextBank,
         timeDisplay: nextClock,
       });
+
+      // CBC Registered Company & Office NPC daily settlement
+      let nextBank = exportWeekly.nextBank;
+      const nextWallet = wireDrip.nextWallet;
+      const extraLogs: FinanceLogEntry[] = [];
+      const extraSms: PhoneMessage[] = [];
+      let cbcTotalNetNaira = 0;
+
+      const curEmployees = [...(saveData.officeEmployees || [])];
+      const nextCompanies = (saveData.cbcCompanies || []).map((comp) => {
+        if ((comp.lastSettledDay ?? 0) >= nextDayNum) return comp;
+        const staff = curEmployees.filter((emp) => emp.companyId === comp.id);
+        if (staff.length === 0 || !comp.assignedOfficeId || !comp.hasCompanyBankAccount) {
+          return { ...comp, lastSettledDay: nextDayNum };
+        }
+        const openMultiplier = comp.storeOpen ? 1.15 : 0.75;
+        const grossRev = Math.round(
+          staff.reduce((sum, emp) => sum + emp.dailyRevenueBoostNaira, 0) * openMultiplier
+        );
+        const payroll = staff.reduce((sum, emp) => sum + emp.dailySalaryNaira, 0);
+        const netDay = Math.max(0, grossRev - payroll);
+        cbcTotalNetNaira += netDay;
+        if (netDay > 0) {
+          extraLogs.push({
+            id: `cbc-day-${comp.id}-${nextDayNum}`,
+            title: `🏢 ${comp.name} office staff net revenue (₦${grossRev.toLocaleString()} gross - ₦${payroll.toLocaleString()} payroll)`,
+            amount: netDay,
+            kind: 'CREDIT',
+            time: nextClock,
+            dayNumber: nextDayNum,
+            category: 'BUSINESS',
+          });
+        }
+        return {
+          ...comp,
+          companyBankBalanceNaira: (comp.companyBankBalanceNaira ?? 0) + netDay,
+          totalRevenueNaira: (comp.totalRevenueNaira ?? 0) + grossRev,
+          lastSettledDay: nextDayNum,
+        };
+      });
+      const nextEmployees = curEmployees.map((emp) => ({
+        ...emp,
+        lastPaidDay: emp.companyId ? nextDayNum : emp.lastPaidDay,
+      }));
+
+      // UNILAG Graduate Career Daily Retainer
+      const unilag = saveData.unilagEnrollment;
+      let nextUnilag = unilag;
+      let unilagDailySalaryPaid = 0;
+      if (
+        unilag?.activeCareerId &&
+        unilag.completedDegrees.includes(unilag.activeCareerId) &&
+        (unilag.lastCareerSalaryDay ?? 0) < nextDayNum
+      ) {
+        const deg = UNILAG_DEGREE_MAP[unilag.activeCareerId];
+        if (deg) {
+          unilagDailySalaryPaid = deg.dailySalaryNaira;
+          nextBank += unilagDailySalaryPaid;
+          nextUnilag = {
+            ...unilag,
+            lastCareerSalaryDay: nextDayNum,
+          };
+          extraLogs.push({
+            id: `unilag-salary-${deg.id}-${nextDayNum}`,
+            title: `${deg.icon} ${deg.careerTitle} daily retainer salary`,
+            amount: unilagDailySalaryPaid,
+            kind: 'CREDIT',
+            time: nextClock,
+            dayNumber: nextDayNum,
+            category: 'HUSTLE',
+          });
+          extraSms.push({
+            id: `sms-unilag-sal-${nextDayNum}`,
+            sender: '9jaBank Payroll',
+            avatar: '🏦',
+            preview: `Salary Credit: +₦${unilagDailySalaryPaid.toLocaleString()} (${deg.careerTitle})`,
+            fullText: `Credit Alert: +₦${unilagDailySalaryPaid.toLocaleString()} deposited into your 9jaBank account from ${deg.careerTitle} payroll.`,
+            timestamp: nextClock,
+            unread: true,
+          });
+        }
+      }
+
       const anySettled =
         wireDrip.totalSettledNaira > 0 ||
         wireDrip.logs.length > 0 ||
         exportWeekly.totalSettledNaira > 0 ||
-        exportWeekly.logs.length > 0;
+        exportWeekly.logs.length > 0 ||
+        cbcTotalNetNaira > 0 ||
+        unilagDailySalaryPaid > 0 ||
+        (saveData.cbcCompanies || []).length > 0;
+
       if (anySettled) {
-        const mergedLogs = [...exportWeekly.logs, ...wireDrip.logs, ...(gameStateRef.current.financeLogs || [])].slice(0, 40);
+        const mergedLogs = [
+          ...extraLogs,
+          ...exportWeekly.logs,
+          ...wireDrip.logs,
+          ...(gameStateRef.current.financeLogs || []),
+        ].slice(0, 40);
         updateSave({
-          walletNaira: wireDrip.nextWallet,
-          bankBalanceNaira: exportWeekly.nextBank,
+          walletNaira: nextWallet,
+          bankBalanceNaira: nextBank,
           wireColePayoutTickets: wireDrip.updatedTickets,
           exportPayoutTickets: exportWeekly.updatedTickets,
+          cbcCompanies: nextCompanies,
+          officeEmployees: nextEmployees,
+          unilagEnrollment: nextUnilag,
           dailyBankInflowNaira: 0,
           lastBankInflowDay: nextDayNum,
           financeLogs: mergedLogs,
         });
         setGameState((prev) => ({
           ...prev,
-          walletNaira: wireDrip.nextWallet,
-          bankBalanceNaira: exportWeekly.nextBank,
+          walletNaira: nextWallet,
+          bankBalanceNaira: nextBank,
           financeLogs: mergedLogs,
-          messages: [...exportWeekly.smsNotices, ...wireDrip.smsNotices, ...(prev.messages || [])].slice(0, 35),
+          messages: [
+            ...extraSms,
+            ...exportWeekly.smsNotices,
+            ...wireDrip.smsNotices,
+            ...(prev.messages || []),
+          ].slice(0, 35),
         }));
         if (wireDrip.totalSettledNaira > 0) {
           addFeedMessage(`🕶️ WIRE COLE 3-DAY PAYOUT: +₦${wireDrip.totalSettledNaira.toLocaleString()} pushed to your account!`);
         }
         if (exportWeekly.totalSettledNaira > 0) {
           addFeedMessage(`✈️ NAHCO EXPORT WEEKLY PAYOUT: +₦${exportWeekly.totalSettledNaira.toLocaleString()} credited to Bank!`);
+        }
+        if (cbcTotalNetNaira > 0) {
+          addFeedMessage(`🏢 CBC OFFICES SETTLED: +₦${cbcTotalNetNaira.toLocaleString()} net profit credited to company accounts.`);
+        }
+        if (unilagDailySalaryPaid > 0) {
+          addFeedMessage(`🎓 CAREER RETAINER PAID: +₦${unilagDailySalaryPaid.toLocaleString()} salary credited to Bank!`);
         }
       } else if (saveData.lastBankInflowDay !== nextDayNum) {
         updateSave({ dailyBankInflowNaira: 0, lastBankInflowDay: nextDayNum });
@@ -9477,6 +10373,9 @@ export default function App() {
       saveData.ramazonShipments,
       saveData.wireColePayoutTickets,
       saveData.exportPayoutTickets,
+      saveData.cbcCompanies,
+      saveData.officeEmployees,
+      saveData.unilagEnrollment,
       saveData.lastBankInflowDay,
       updateSave,
       addFeedMessage,
@@ -10993,6 +11892,27 @@ export default function App() {
     onClaimRamazonShipment: handleClaimRamazonShipment,
     onNavigateToRamazonBuyer: handleNavigateToRamazonBuyer,
     onNavigateToAlabaBuyer: handleNavigateToAlabaBuyer,
+    cbcCompanies: saveData.cbcCompanies || [],
+    leasedOffices: saveData.leasedOffices || [],
+    officeEmployees: saveData.officeEmployees || [],
+    unilagEnrollment: saveData.unilagEnrollment || {
+      activeDegreeId: null,
+      progressByDegree: {},
+      completedDegrees: [],
+      activeCareerId: null,
+      careerShiftsCompleted: 0,
+      lastCareerSalaryDay: 0,
+    },
+    onRegisterCbcCompany: handleRegisterCbcCompany,
+    onRequestCompanyBankAccount: handleRequestCompanyBankAccount,
+    onBuyWholesaleStoreStock: handleBuyWholesaleStoreStock,
+    onResellStoreStock: handleResellStoreStock,
+    onWithdrawCompanyBank: handleWithdrawCompanyBankToPersonal,
+    onLeaseOfficeSpace: handleLeaseOfficeSpace,
+    onAssignCompanyOffice: handleAssignCompanyOffice,
+    onHireOfficeNpc: handleHireOfficeNpc,
+    onManageOfficeNpc: handleManageOfficeNpc,
+    onWorkUnilagCareerShift: handleWorkUnilagCareerShift,
   };
 
   const homeEcosystemProps = {
@@ -11014,6 +11934,12 @@ export default function App() {
     kushGrams: saveData.kushGrams ?? 0,
     onBuyHomeStorageBox: handleBuyHomeStorageBox,
     onTransferStorageItem: handleTransferStorageItem,
+    laptopBroken: Boolean(saveData.laptopBroken),
+    laptopHealth: saveData.laptopHealth ?? 100,
+    laptopInBag: Boolean(saveData.laptopInBag),
+    onToggleLaptopInBag: handleToggleLaptopInBag,
+    onOpenBag: () => setIsInventoryOpen(true),
+    homeFurnitureLayout: saveData.homeFurnitureLayout || {},
   };
 
   const laptopEcosystemProps = {
@@ -11043,6 +11969,15 @@ export default function App() {
     onOrderRamazonItem: handleOrderRamazonItem,
     onClaimRamazonShipment: handleClaimRamazonShipment,
     onNavigateToRamazonBuyer: handleNavigateToRamazonBuyer,
+    laptopBroken: Boolean(saveData.laptopBroken),
+    laptopHealth: saveData.laptopHealth ?? 100,
+    laptopInBag: Boolean(saveData.laptopInBag),
+    onToggleLaptopInBag: handleToggleLaptopInBag,
+    onOpenMyBizOnPhone: () => {
+      setIsLaptopOpen(false);
+      setPhoneInitialApp('MY_BIZ');
+      setIsPhoneOpen(true);
+    },
   };
 
   if (isHome2DOpen && gameState.screen !== 'SHIFT_ACTIVE') {
@@ -12994,7 +13929,6 @@ export default function App() {
             onBuyPortableSolarGen={handleBuyPortableSolarGen}
             onChargeEvWithSolar={handleChargeEvWithSolar}
             wireStatus={saveData.wireStatus ?? 'UNMET'}
-            laptopOwned={Boolean(saveData.laptopOwned)}
             hasDeskAndChair={(saveData.ownedFurniture || []).includes('desk_chair_set')}
             onAcceptWire={handleAcceptWire}
             onDeclineWire={handleDeclineWire}
@@ -13014,6 +13948,28 @@ export default function App() {
             onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
             onServiceGenerator={handleServiceGenerator}
             hasMoonlinkDish={hasActiveMoonlinkDish}
+            laptopOwned={Boolean(saveData.laptopOwned)}
+            laptopBroken={Boolean(saveData.laptopBroken)}
+            laptopHealth={saveData.laptopHealth ?? 100}
+            laptopInBag={Boolean(saveData.laptopInBag)}
+            onToggleLaptopInBag={handleToggleLaptopInBag}
+            onRepairLaptopAtComputerVillage={handleRepairLaptopAtComputerVillage}
+            unilagEnrollment={saveData.unilagEnrollment || {
+              activeDegreeId: null,
+              progressByDegree: {},
+              completedDegrees: [],
+              activeCareerId: null,
+              careerShiftsCompleted: 0,
+              lastCareerSalaryDay: 0,
+            }}
+            onEnrollUnilagDegree={handleEnrollUnilagDegree}
+            onStudyUnilagSession={handleStudyUnilagSession}
+            onWorkUnilagCareerShift={handleWorkUnilagCareerShift}
+            leasedOffices={saveData.leasedOffices || []}
+            onOpenMyBiz={() => {
+              setPhoneInitialApp('MY_BIZ');
+              setIsPhoneOpen(true);
+            }}
           />
           </Suspense>
           </ErrorBoundary>
@@ -13700,6 +14656,27 @@ export default function App() {
             drugInventory={saveData.drugInventory || {}}
             kushGrams={saveData.kushGrams ?? 0}
             onTransferStorageItem={handleTransferStorageItem}
+            laptopOwned={Boolean(saveData.laptopOwned)}
+            laptopBroken={Boolean(saveData.laptopBroken)}
+            laptopHealth={saveData.laptopHealth ?? 100}
+            laptopInBag={Boolean(saveData.laptopInBag)}
+            onToggleLaptopInBag={handleToggleLaptopInBag}
+            onPinComputerVillage={() => {
+              setIsInventoryOpen(false);
+              setIsHome2DOpen(false);
+              if (gameState.screen !== 'SHIFT_ACTIVE') {
+                handleStartShift(false);
+              }
+              useDanfoStore.getState().setActiveGpsTarget({
+                id: 'computer-village-repair-pin',
+                name: 'Computer Village (Laptop Repair)',
+                district: 'Ikeja • Mainland',
+                category: 'SHOP',
+                x: 45,
+                z: 1235,
+              });
+              addFeedMessage('📍 GPS pinned to Computer Village (Ikeja, 1235m) for Laptop repair!');
+            }}
           />
         </Suspense>
         </ErrorBoundary>

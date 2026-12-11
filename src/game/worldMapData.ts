@@ -33,6 +33,7 @@ import {
   LAGOS_HOTELS,
   LUFASO_PARK_LANDMARK,
   NAHCO_EXPORT_TERMINAL,
+  OFFICE_SPACES_FOR_RENT,
 } from './economyData';
 import { IKOYI_LINK_APEX, IKOYI_LINK_CURVE_SAMPLES } from './three/IkoyiLinkBridge';
 
@@ -1208,6 +1209,20 @@ export function buildLagosMapPins(params?: {
       priority: 60,
       landmarkTag: 'AGENCY',
     },
+    ...OFFICE_SPACES_FOR_RENT.map((office) => ({
+      id: `office-pin-${office.id}`,
+      name: office.name,
+      shortLabel: office.shortName,
+      district: office.district,
+      areaGroup: (office.corridor === 'ISLAND' ? 'ISLAND' : 'MAINLAND') as LagosMapPin['areaGroup'],
+      category: 'LANDMARK' as MapPinCategory,
+      x: office.x,
+      z: office.z,
+      icon: '🏢',
+      description: `${office.description} Rent ₦${office.monthlyRentNaira.toLocaleString()}/mo via MyBiz.`,
+      priority: 74,
+      landmarkTag: 'OFFICE',
+    })),
     {
       id: 'landmark-boutique',
       name: 'Eko Drip 3D Boutique',

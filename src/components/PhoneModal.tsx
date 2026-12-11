@@ -41,6 +41,12 @@ import {
   AlabaGoodsId,
   AlabaWholesaleHubId,
   ExportPayoutTicket,
+  CbcBusinessCategory,
+  CbcCompanyRecord,
+  LeasedOfficeRecord,
+  OfficeNpcEmployeeRecord,
+  UnilagDegreeId,
+  UnilagEnrollmentState,
 } from '../types/game';
 import {
   NAIJAVEST_STOCKS,
@@ -53,6 +59,7 @@ import {
   OSHODI_COURIER_PAYOUT_MAX_NGN,
   OSHODI_COURIER_PAYOUT_MIN_NGN,
 } from '../game/naijaVestAndUnderground';
+import { MyBizAppView } from './MyBizAppView';
 import { formatGameDate } from '../hooks/useGameSave';
 import {
   BUS_PRESETS,
@@ -110,6 +117,8 @@ import {
   REPAIR_PART_MAP,
   STREET_DEALER_CANDIDATES,
   StreetDealerCandidate,
+  UNILAG_DEGREE_MAP,
+  OFFICE_SPACES_FOR_RENT,
 } from '../game/economyData';
 import { 
   X, 
@@ -434,6 +443,49 @@ interface PhoneModalProps {
   exportPayoutTickets?: ExportPayoutTicket[];
   alabaCargoInventory?: Partial<Record<AlabaGoodsId, number>>;
   onNavigateToAlabaBuyer?: (hubId: AlabaWholesaleHubId) => void;
+  cbcCompanies?: CbcCompanyRecord[];
+  leasedOffices?: LeasedOfficeRecord[];
+  officeEmployees?: OfficeNpcEmployeeRecord[];
+  unilagEnrollment?: UnilagEnrollmentState;
+  onRegisterCbcCompany?: (
+    name: string,
+    category: CbcBusinessCategory,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onRequestCompanyBankAccount?: (
+    companyId: string,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onBuyWholesaleStoreStock?: (
+    companyId: string,
+    productId: string,
+    qty: number,
+    payFrom: 'PERSONAL_BANK' | 'COMPANY_BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onResellStoreStock?: (
+    companyId: string,
+    productId: string,
+    qty: number,
+    useStolenBtcWash: boolean
+  ) => { ok: boolean; msg: string };
+  onWithdrawCompanyBank?: (companyId: string, amountNaira: number) => { ok: boolean; msg: string };
+  onLeaseOfficeSpace?: (
+    officeId: string,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onAssignCompanyOffice?: (companyId: string, officeId: string | null) => { ok: boolean; msg: string };
+  onHireOfficeNpc?: (
+    candidateId: string,
+    officeId: string,
+    companyId: string | null
+  ) => { ok: boolean; msg: string };
+  onManageOfficeNpc?: (
+    employeeId: string,
+    action: 'FIRE' | 'ASSIGN',
+    officeId?: string,
+    companyId?: string | null
+  ) => { ok: boolean; msg: string };
+  onWorkUnilagCareerShift?: (degreeId: UnilagDegreeId) => { ok: boolean; msg: string };
 }
 
 export type PhoneApp =
@@ -443,6 +495,7 @@ export type PhoneApp =
   | 'APP_MARKET'
   | 'QCASH'
   | '9JA_STOCKS'
+  | 'MY_BIZ'
   | 'JOBS'
   | 'MESSAGES'
   | 'CONTACTS'
@@ -488,6 +541,7 @@ type HomeAppId =
   | 'QCASH'
   | '9JA_STOCKS'
   | 'NAIJA_VEST'
+  | 'MY_BIZ'
   | 'RAMAZON'
   | 'YTUBE'
   | 'MY_ADS'
@@ -518,6 +572,7 @@ const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   'QCASH',
   '9JA_STOCKS',
   'NAIJA_VEST',
+  'MY_BIZ',
   'RAMAZON',
   'YTUBE',
   'MY_ADS',
@@ -530,6 +585,7 @@ const HOME_APP_TO_MARKET_ID: Partial<Record<HomeAppId, DownloadableAppId>> = {
   QCASH: 'qcash',
   '9JA_STOCKS': '9ja_stocks',
   NAIJA_VEST: 'naijavest',
+  MY_BIZ: 'mybiz',
   MY_ADS: 'ads_app',
   SERVER_CONNECT: 'spaces',
   SOLAR_FIRST: 'solar_hub',
@@ -724,7 +780,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   exportPayoutTickets = [],
   alabaCargoInventory = {},
   onNavigateToAlabaBuyer,
+  cbcCompanies = [],
+  leasedOffices = [],
+  officeEmployees = [],
+  unilagEnrollment,
+  onRegisterCbcCompany,
+  onRequestCompanyBankAccount,
+  onBuyWholesaleStoreStock,
+  onResellStoreStock,
+  onWithdrawCompanyBank,
+  onLeaseOfficeSpace,
+  onAssignCompanyOffice,
+  onHireOfficeNpc,
+  onManageOfficeNpc,
+  onWorkUnilagCareerShift,
 }) => {
+  const [careerShiftNotice, setCareerShiftNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [outDriveRegFeedback, setOutDriveRegFeedback] = useState<string | null>(null);
   const phoneBattery = Math.max(0, Math.min(100, Math.round(phoneBatteryPercent ?? gameState.phoneBatteryPercent ?? 84)));
   const ownPowerBank = Boolean(hasPowerBank ?? gameState.hasPowerBank);
@@ -1579,6 +1650,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     soundEngine.playCoin();
                     setActiveApp('NAIJA_VEST');
                     break;
+                  case 'MY_BIZ':
+                    soundEngine.playCoin();
+                    setActiveApp('MY_BIZ');
+                    break;
                   case 'RAMAZON':
                     soundEngine.playCoin();
                     setActiveApp('RAMAZON');
@@ -1854,6 +1929,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <Bitcoin className="w-7 h-7 text-amber-200" />
                     </div>
                   );
+                  break;
+                case 'MY_BIZ':
+                  label = 'MyBiz';
+                  labelClass = 'text-emerald-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-indigo-800 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+                      <Building2 className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  if (cbcCompanies.length > 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                        {cbcCompanies.length}
+                      </span>
+                    );
+                  }
                   break;
                 case 'RAMAZON': {
                   label = 'Ramazon';
@@ -5133,7 +5224,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <button onClick={() => setActiveApp('HOME')}>
                   <ArrowLeft className="w-5 h-5 text-stone-300" />
                 </button>
-                <h2 className="font-bold text-sm text-teal-400">Lagos Dispatch Jobs</h2>
+                <h2 className="font-bold text-sm text-teal-400">Lagos Dispatch &amp; Legit Careers</h2>
               </div>
 
               <div className="flex-1 p-3 overflow-y-auto space-y-3">
@@ -5151,6 +5242,82 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   >
                     START RUSH SHIFT NOW
                   </button>
+                </div>
+
+                {/* UNILAG Graduated Professional Careers */}
+                <div className="p-3.5 bg-stone-900 border border-emerald-500/30 rounded-xl space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-bold text-xs text-emerald-300 flex items-center gap-1.5">
+                      <GraduationCap className="w-4 h-4" />
+                      <span>UNILAG Accredited Legit Careers</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPinWorldCoords?.({
+                          id: 'unilag_campus',
+                          name: 'UNILAG Akoka Campus',
+                          district: 'Akoka',
+                          x: 25,
+                          z: 3122,
+                          category: 'LANDMARK',
+                        });
+                        onClose();
+                      }}
+                      className="px-2 py-1 rounded bg-stone-800 hover:bg-stone-700 text-[10px] font-bold text-sky-300 cursor-pointer"
+                    >
+                      📍 Pin UNILAG
+                    </button>
+                  </div>
+
+                  {careerShiftNotice && (
+                    <div
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold ${
+                        careerShiftNotice.ok
+                          ? 'bg-emerald-950/70 text-emerald-200 border border-emerald-500/40'
+                          : 'bg-rose-950/70 text-rose-200 border border-rose-500/40'
+                      }`}
+                    >
+                      {careerShiftNotice.msg}
+                    </div>
+                  )}
+
+                  {(unilagEnrollment?.completedDegrees?.length ?? 0) === 0 ? (
+                    <div className="text-[11px] text-stone-400 leading-relaxed">
+                      No UNILAG degree yet. Visit <strong className="text-white">University of Lagos (Akoka, 3,122m)</strong> to study Computer Science, Finance, Law, Pilot, or Medicine and unlock high-paying legit jobs &amp; daily retainers.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {(unilagEnrollment?.completedDegrees || []).map((degId) => {
+                        const deg = UNILAG_DEGREE_MAP[degId];
+                        if (!deg) return null;
+                        return (
+                          <div
+                            key={degId}
+                            className="p-2.5 rounded-lg bg-stone-950 border border-stone-800 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white truncate">
+                                {deg.icon} {deg.careerTitle}
+                              </div>
+                              <div className="text-[10px] text-emerald-300">
+                                Shift: ₦{deg.shiftPayoutNaira.toLocaleString()} · Daily Salary: ₦{deg.dailySalaryNaira.toLocaleString()}
+                              </div>
+                            </div>
+                            {onWorkUnilagCareerShift && (
+                              <button
+                                type="button"
+                                onClick={() => setCareerShiftNotice(onWorkUnilagCareerShift(degId))}
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-[10px] font-black shrink-0 cursor-pointer"
+                              >
+                                Work Shift
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -7854,7 +8021,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </div>
                   <div className="px-2.5 py-1.5 rounded-xl bg-amber-950/35 border border-amber-500/30 text-[10px] text-amber-200 leading-snug">
                     <span className="font-black text-amber-300">CRYPTO WIRE: </span>
-                    {nv.lastMarketHeadlineDriver || 'BTC cannot be bought with Naira — earn BTC from Laptop hacks, then swap or invest to clean it.'}
+                    {nv.lastMarketHeadlineDriver || 'Buy clean BTC or altcoins with Naira and send BTC to your Laptop. Stolen Laptop BTC must be washed first via Wire Cole, Ramazon, or a CBC Store.'}
                   </div>
                   <div className="px-2.5 py-1.5 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
                     <div className="flex items-center justify-between text-[9px] font-mono">
@@ -8137,34 +8304,30 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         {wireStatus === 'ACCEPTED' || laptopOwned ? (
                           <>
                             <p className="text-[10.5px] text-stone-300 leading-snug">
-                              Move hacked BTC from your Laptop into 9jaVest to swap into altcoins, or send Spot BTC back to your Laptop for Ramazon orders (Spot BTC: <strong className="text-white">{btcHold.toFixed(5)}</strong> ≈ ₦{Math.round(btcHold * btcPrice).toLocaleString()}).
+                              Buy clean BTC on 9jaVest and send Spot BTC to your Laptop for Ramazon orders (Spot BTC: <strong className="text-white">{btcHold.toFixed(5)}</strong> ≈ ₦{Math.round(btcHold * btcPrice).toLocaleString()}). Direct deposits of stolen Laptop BTC into 9jaVest are blocked.
                             </p>
 
-                            <div className="space-y-1.5 pt-1">
-                              <div className="text-[10px] font-mono text-emerald-300 font-bold">
-                                1. Import Hacked BTC: Laptop ➔ 9jaVest
+                            <div className="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/35 space-y-1.5">
+                              <div className="text-[10px] font-mono text-rose-300 font-bold">
+                                1. Stolen Laptop BTC ➔ 9jaVest (BLOCKED BY COMPLIANCE)
                               </div>
-                              <div className="flex items-center gap-1.5">
-                                <input
-                                  type="number"
-                                  step="0.0005"
-                                  min="0.0001"
-                                  value={btcImportAmount}
-                                  onChange={(e) => setBtcImportAmount(e.target.value)}
-                                  className="flex-1 bg-stone-950 border border-stone-700 rounded-xl px-2.5 py-2 text-xs font-mono text-white tabular-nums outline-none focus:border-emerald-400"
-                                />
+                              <p className="text-[10px] text-stone-300 leading-snug">
+                                You cannot send hacked BTC directly from Laptop to 9jaVest. Launder it through <strong>Wire Cole</strong>, <strong>Ramazon imports</strong>, or open a <strong>CBC Store in MyBiz</strong> with a Company Account.
+                              </p>
+                              <div className="flex flex-wrap gap-1.5 pt-0.5">
                                 <button
                                   type="button"
-                                  disabled={!onMoveLaptopBtcToNaijaVest || laptopBtcBalance < 0.0001}
-                                  onClick={() => {
-                                    const amt = Number(btcImportAmount);
-                                    if (Number.isFinite(amt) && amt > 0 && onMoveLaptopBtcToNaijaVest?.(amt)) {
-                                      soundEngine.playUpgradeChime();
-                                    }
-                                  }}
-                                  className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[11px] cursor-pointer shrink-0"
+                                  onClick={() => setActiveApp('MY_BIZ')}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-[10px] cursor-pointer"
                                 >
-                                  Import BTC
+                                  Open MyBiz CBC Store
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveApp('RAMAZON')}
+                                  className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-bold text-[10px] cursor-pointer"
+                                >
+                                  Open Ramazon
                                 </button>
                               </div>
                             </div>
@@ -8261,6 +8424,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               else if (id === 'indrive') setActiveApp('OUT_DRIVE');
               else if (id === '9ja_stocks') setActiveApp('9JA_STOCKS');
               else if (id === 'naijavest') setActiveApp('NAIJA_VEST');
+              else if (id === 'mybiz') setActiveApp('MY_BIZ');
               else if (id === 'ads_app') setShowBillboardAdmin(true);
               else if (id === 'spaces') setActiveApp('SERVER_CONNECT');
               else if (id === 'solar_hub') setActiveApp('SOLAR_FIRST');
@@ -8506,6 +8670,72 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               </div>
             );
           })()}
+
+          {activeApp === 'MY_BIZ' && (
+            <div className="flex-1 bg-slate-950 flex flex-col overflow-hidden">
+              <div className="h-11 border-b border-white/10 px-3 flex items-center gap-2 shrink-0 bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setActiveApp('HOME')}
+                  className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-200 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <span className="text-xs font-black text-emerald-300">MyBiz · CBC &amp; Offices</span>
+              </div>
+              <div className="flex-1 overflow-hidden">
+                <MyBizAppView
+                  walletNaira={gameState.walletNaira}
+                  bankBalanceNaira={gameState.bankBalanceNaira}
+                  laptopBtcBalance={laptopBtcBalance}
+                  cbcCompanies={cbcCompanies}
+                  leasedOffices={leasedOffices}
+                  officeEmployees={officeEmployees}
+                  onRegisterCbcCompany={
+                    onRegisterCbcCompany || (() => ({ ok: false, msg: 'Service unavailable.' }))
+                  }
+                  onRequestCompanyBankAccount={
+                    onRequestCompanyBankAccount || (() => ({ ok: false, msg: 'Service unavailable.' }))
+                  }
+                  onBuyWholesaleStoreStock={
+                    onBuyWholesaleStoreStock || (() => ({ ok: false, msg: 'Service unavailable.' }))
+                  }
+                  onResellStoreStock={
+                    onResellStoreStock || (() => ({ ok: false, msg: 'Service unavailable.' }))
+                  }
+                  onWithdrawCompanyBank={
+                    onWithdrawCompanyBank || (() => ({ ok: false, msg: 'Service unavailable.' }))
+                  }
+                  onLeaseOfficeSpace={
+                    onLeaseOfficeSpace || (() => ({ ok: false, msg: 'Service unavailable.' }))
+                  }
+                  onAssignCompanyOffice={
+                    onAssignCompanyOffice || (() => ({ ok: false, msg: 'Service unavailable.' }))
+                  }
+                  onHireOfficeNpc={
+                    onHireOfficeNpc || (() => ({ ok: false, msg: 'Service unavailable.' }))
+                  }
+                  onManageOfficeNpc={
+                    onManageOfficeNpc || (() => ({ ok: false, msg: 'Service unavailable.' }))
+                  }
+                  onPinMapLandmark={(landmarkId) => {
+                    const spec = OFFICE_SPACES_FOR_RENT.find((o) => o.id === landmarkId);
+                    if (spec && onPinWorldCoords) {
+                      onPinWorldCoords({
+                        id: spec.id,
+                        name: spec.name,
+                        district: spec.district,
+                        x: spec.x,
+                        z: spec.z,
+                        category: 'LANDMARK',
+                      });
+                      onClose();
+                    }
+                  }}
+                />
+              </div>
+            </div>
+          )}
 
             </>
           )}

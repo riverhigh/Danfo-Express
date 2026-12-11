@@ -6,6 +6,7 @@ export type DownloadableAppId =
   | 'naijavest'
   | '9ja_stocks'
   | 'ads_app'
+  | 'mybiz'
   | 'spaces'
   | 'solar_hub'
   | 'ytube';
@@ -224,7 +225,7 @@ export const APP_MARKET_CATALOG: AppMarketItem[] = [
     name: '9jaVest Crypto',
     category: 'Crypto Exchange',
     sizeMb: 70,
-    description: 'Trade BTC (hack-earned) + 8 altcoins (ETH, USDT, SOL, BNB, XRP, ADA, DOGE, TON) in real time.',
+    description: 'Buy BTC & 8 altcoins with Naira and send clean BTC to your Laptop. Hacked BTC must be washed separately.',
     accent: 'from-emerald-600 to-teal-700',
     badge: '9 COINS',
   },
@@ -245,6 +246,15 @@ export const APP_MARKET_CATALOG: AppMarketItem[] = [
     description: 'Book & manage digital LED billboards on Third Mainland & Lekki highways.',
     accent: 'from-fuchsia-600 to-purple-700',
     badge: 'BILLBOARDS',
+  },
+  {
+    id: 'mybiz',
+    name: 'MyBiz Portal',
+    category: 'CBC & Office HR',
+    sizeMb: 62,
+    description: 'Register up to 5 CBC companies, request company bank accounts, rent 5 Lagos offices, hire NPC staff & resell gadgets/furniture.',
+    accent: 'from-amber-500 to-emerald-700',
+    badge: 'CBC · HR',
   },
   {
     id: 'spaces',

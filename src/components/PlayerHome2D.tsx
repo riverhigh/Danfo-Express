@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   Armchair,
+  Backpack,
   Battery,
   BatteryCharging,
   Bed,
@@ -20,11 +21,14 @@ import {
   Lightbulb,
   LogOut,
   MapPin,
+  Maximize2,
+  Move,
   Pause,
   Play,
   Plus,
   Power,
   RotateCcw,
+  RotateCw,
   Shirt,
   ShoppingBag,
   Signal,
@@ -32,6 +36,7 @@ import {
   Snowflake,
   Sparkles,
   Sun,
+  Trash2,
   Tv,
   User,
   Utensils,
@@ -39,10 +44,13 @@ import {
   Wind,
   Wrench,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   DrugItemId,
   GameState,
+  HomeFurniturePlacement,
   HomeStorageBox,
   PlayerOutfit,
   PowerBandId,
@@ -110,7 +118,11 @@ interface PlayerHome2DProps {
   ownedOutfitIds?: string[];
   onEquipOutfit?: (outfitId: string) => void;
   onBuyOutfit?: (outfit: PlayerOutfit) => boolean;
-  onUpdateHomeState?: (updates: { homeTierIndex?: number; ownedFurniture?: string[] }) => void;
+  onUpdateHomeState?: (updates: {
+    homeTierIndex?: number;
+    ownedFurniture?: string[];
+    homeFurnitureLayout?: Record<string, HomeFurniturePlacement>;
+  }) => void;
   onUpdateWalletAndCred: (walletDelta: number, credDelta?: number, staminaSet?: number) => void;
   onGoToDrive: () => void;
   onExitDoor?: () => void;
@@ -143,6 +155,12 @@ interface PlayerHome2DProps {
   onUpgradeSolarBattery?: (chemistry: SolarBatteryChemistry, nextCount: number, payFrom?: 'WALLET' | 'BANK') => boolean;
   wireStatus?: 'UNMET' | 'DECLINED' | 'ACCEPTED';
   laptopOwned?: boolean;
+  laptopBroken?: boolean;
+  laptopHealth?: number;
+  laptopInBag?: boolean;
+  onToggleLaptopInBag?: () => void;
+  onOpenBag?: () => void;
+  homeFurnitureLayout?: Record<string, HomeFurniturePlacement>;
   efccTraceMeter?: number;
   onOpenLaptop?: () => void;
   phoneBatteryPercent?: number;
@@ -287,6 +305,61 @@ const APARTMENT_ROOMS: RoomDef[] = [
     description: 'White bathtub, standing toilet & sink unit on patterned square tile',
   },
 ];
+
+const HOME_FRUSTUM_BASE = 23.5;
+
+function getVisibleRoomsList(tierIndex: number, showAll: boolean): RoomDef[] {
+  return showAll ? APARTMENT_ROOMS : APARTMENT_ROOMS.filter((r) => r.tierRequired <= tierIndex);
+}
+
+function computeRoomsBounds(rooms: RoomDef[]) {
+  const list = rooms.length > 0 ? rooms : [APARTMENT_ROOMS[0]];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const r of list) {
+    if (r.bounds.minX < minX) minX = r.bounds.minX;
+    if (r.bounds.maxX > maxX) maxX = r.bounds.maxX;
+    if (r.bounds.minZ < minZ) minZ = r.bounds.minZ;
+    if (r.bounds.maxZ > maxZ) maxZ = r.bounds.maxZ;
+  }
+  const width = Math.max(4, maxX - minX);
+  const depth = Math.max(4, maxZ - minZ);
+  return {
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    width,
+    depth,
+    centerX: (minX + maxX) / 2,
+    centerZ: (minZ + maxZ) / 2,
+  };
+}
+
+function computeHouseFitCamera(rooms: RoomDef[], viewportW?: number, viewportH?: number) {
+  const bounds = computeRoomsBounds(rooms);
+  const w = Math.max(320, viewportW || (typeof window !== 'undefined' ? window.innerWidth : 1280));
+  const h = Math.max(320, viewportH || (typeof window !== 'undefined' ? window.innerHeight : 720));
+  const aspect = Math.max(0.4, w / h);
+  const effFrustum = aspect < 1 ? HOME_FRUSTUM_BASE / Math.max(0.48, aspect) : HOME_FRUSTUM_BASE;
+  const camW = effFrustum * aspect;
+  const camH = effFrustum;
+  const diag = Math.hypot(bounds.width, bounds.depth);
+  const projW = Math.max(bounds.width, bounds.depth, diag * 0.96);
+  const projH = diag * 0.56 + 4.4;
+  const rawZoom = Math.min(camW / (projW * 1.18), camH / (projH * 1.24));
+  const zoom = rooms.length === 1
+    ? Math.max(1.15, Math.min(2.85, rawZoom))
+    : Math.max(0.54, Math.min(2.15, rawZoom));
+  return {
+    centerX: bounds.centerX,
+    centerZ: bounds.centerZ,
+    zoom,
+    bounds,
+  };
+}
 
 function createTileTexture(
   colorA: string,
@@ -545,6 +618,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onUpgradeSolarBattery,
   wireStatus = 'UNMET',
   laptopOwned = false,
+  laptopBroken = false,
+  laptopHealth = 100,
+  laptopInBag = false,
+  onToggleLaptopInBag,
+  onOpenBag,
+  homeFurnitureLayout = {},
   efccTraceMeter = 0,
   onOpenLaptop,
   phoneBatteryPercent,
@@ -588,6 +667,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     (i) => i.id === 'item-indomie' || i.name.toLowerCase().includes('indomie')
   );
   const noodleQty = indomieItem?.quantity ?? 0;
+  const bagItemCount = (gameState.inventory || []).reduce((sum, it) => sum + Math.max(0, it.quantity || 1), 0) + (laptopInBag ? 1 : 0);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   // Strictly default to Tier 0 Single Room (Mat only) in new games
@@ -604,6 +684,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [homeNoodleQty, setHomeNoodleQty] = useState<number>(1);
   const [unlockedTierIndex, setUnlockedTierIndex] = useState<number>(homeTierIndex);
   const [furnitureIds, setFurnitureIds] = useState<string[]>(ownedFurniture);
+  const [furnitureLayoutState, setFurnitureLayoutState] = useState<Record<string, HomeFurniturePlacement>>(homeFurnitureLayout || {});
+  const [isArrangeMode, setIsArrangeMode] = useState<boolean>(false);
+  const [selectedFurnitureKey, setSelectedFurnitureKey] = useState<string | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
   const [hexflixStreaming, setHexflixStreaming] = useState<boolean>(false);
   const [hexflixShowIdx, setHexflixShowIdx] = useState<number>(0);
@@ -746,6 +829,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   }, [ownedFurniture]);
 
   useEffect(() => {
+    setFurnitureLayoutState(homeFurnitureLayout || {});
+  }, [homeFurnitureLayout]);
+
+  useEffect(() => {
     if (!hexflixStreaming) return;
     const tvInstalled = unlockedTierIndex >= 2 || furnitureIds.includes('led_tv_32');
     if (!tvInstalled || !isPowerOnline || !tvOn) {
@@ -783,26 +870,29 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
   const playerTargetRef = useRef<{ x: number; z: number }>({ x: -7.1, z: 6.0 });
   const playerPosRef = useRef<{ x: number; z: number; yaw: number }>({ x: -7.1, z: 6.0, yaw: 0 });
-  const getDefaultZoom = (singleRoom: boolean) => {
-    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 640;
-    if (singleRoom) return isNarrow ? 1.72 : 1.85;
-    return isNarrow ? 1.08 : 1.2;
-  };
+  const initialFitCam = computeHouseFitCamera(getVisibleRoomsList(homeTierIndex, false));
   const orbitRef = useRef<{ azimuth: number; polar: number; zoom: number }>({
     azimuth: Math.PI / 4, // 45 deg true isometric angle
     polar: 0.88, // high-angle 3/4 top-down dimetric tilt
-    zoom: getDefaultZoom(homeTierIndex === 0),
+    zoom: initialFitCam.zoom,
   });
-  const orbitTargetRef = useRef<{ x: number; y: number; z: number }>(
-    homeTierIndex === 0 ? { x: -7.5, y: 0.9, z: 6.0 } : { x: 0, y: 0.9, z: 0 }
-  );
+  const orbitTargetRef = useRef<{ x: number; y: number; z: number }>({
+    x: initialFitCam.centerX,
+    y: 0.9,
+    z: initialFitCam.centerZ,
+  });
+  const cameraAnimRef = useRef<{ targetX: number; targetZ: number; zoom: number } | null>(null);
   const updateCameraTransformRef = useRef<(() => void) | null>(null);
   const roomGroupsRef = useRef<Record<string, THREE.Group>>({});
+  const roomRoofGroupsRef = useRef<Record<string, THREE.Group>>({});
+  const lawnBaseRef = useRef<{ group: THREE.Group | null; grass: THREE.Mesh | null; rim: THREE.Mesh | null }>({
+    group: null,
+    grass: null,
+    rim: null,
+  });
   const tier0ExtrasRef = useRef<{
-    starterBase: THREE.Group | null;
-    fullBase: THREE.Group | null;
     doorPlug: THREE.Object3D | null;
-  }>({ starterBase: null, fullBase: null, doorPlug: null });
+  }>({ doorPlug: null });
   const wallSegmentsRef = useRef<Array<{ group: THREE.Group; roomId: RoomId }>>([]);
   const powerEquipmentRef = useRef<{
     starterRoofGroup: THREE.Group | null;
@@ -852,20 +942,49 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   isHomeGenRunningRef.current = hasHomeGen && homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10;
 
   const furnitureGroupsRef = useRef<Record<string, THREE.Object3D>>({});
+  const movableItemsRef = useRef<
+    Record<
+      string,
+      {
+        obj: THREE.Object3D;
+        label: string;
+        defaultX: number;
+        defaultY: number;
+        defaultZ: number;
+        defaultRotY: number;
+        defaultRoomId: RoomId;
+      }
+    >
+  >({});
+  const arrangeRingMeshRef = useRef<THREE.Mesh | null>(null);
   const storageBoxGroupsRef = useRef<Array<{ group: THREE.Group; ledMat: THREE.MeshStandardMaterial }>>([]);
   const laptopGroupRef = useRef<THREE.Object3D | null>(null);
+  const laptopScreenMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const laptopOwnedRef = useRef<boolean>(laptopOwned);
+  const laptopInBagRef = useRef<boolean>(laptopInBag);
+  const laptopBrokenRef = useRef<boolean>(laptopBroken);
   laptopOwnedRef.current = laptopOwned;
+  laptopInBagRef.current = laptopInBag;
+  laptopBrokenRef.current = laptopBroken;
   const extraAcUnitsRef = useRef<THREE.Object3D[]>([]);
   const fanRotorsRef = useRef<Array<{ obj: THREE.Object3D; axis: 'y' | 'z'; speed: number }>>([]);
   const unlockedTierRef = useRef<number>(unlockedTierIndex);
   const showAllRoomsRef = useRef<boolean>(showAllRoomsUnveiled);
+  const isArrangeModeRef = useRef<boolean>(isArrangeMode);
+  const selectedFurnitureKeyRef = useRef<string | null>(selectedFurnitureKey);
+  const furnitureLayoutRef = useRef<Record<string, HomeFurniturePlacement>>(furnitureLayoutState);
+  const onArrangeUpdateRef = useRef<((key: string, placement: HomeFurniturePlacement) => void) | null>(null);
   const furnitureTapActionRef = useRef<((action: HomeInteractAction, boxIdx?: number) => void) | null>(null);
   unlockedTierRef.current = unlockedTierIndex;
   showAllRoomsRef.current = showAllRoomsUnveiled;
+  isArrangeModeRef.current = isArrangeMode;
+  selectedFurnitureKeyRef.current = selectedFurnitureKey;
+  furnitureLayoutRef.current = furnitureLayoutState;
 
   const syncHouseViewAndPowerEquipment = React.useCallback(() => {
+    const visibleList = getVisibleRoomsList(unlockedTierIndex, showAllRoomsUnveiled);
     const isSingleRoomOnly = !showAllRoomsUnveiled && unlockedTierIndex === 0;
+    const isFullMansionFootprint = visibleList.length >= APARTMENT_ROOMS.length;
     const mode = houseViewMode;
     const eq = powerEquipmentRef.current;
 
@@ -882,17 +1001,25 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       }
     });
 
-    // 2. Roof + Rooftop Solar Panels + Moonlink Satellite Dish / Fiber2 Router
+    // 2. Roof matched strictly to active visible rooms (Per-room roofs in Tier 1 & 2, Starter roof in Tier 0, Full roof when all 7 rooms active!)
     const showRoof = mode === 'FULL_ROOF';
+    const usePerRoomRoofs = showRoof && !isSingleRoomOnly && !isFullMansionFootprint;
+    Object.entries(roomRoofGroupsRef.current).forEach(([rId, roofGrp]) => {
+      const rDef = APARTMENT_ROOMS.find((r) => r.id === rId);
+      const roomVisible = Boolean(rDef && (showAllRoomsUnveiled || rDef.tierRequired <= unlockedTierIndex));
+      roofGrp.visible = usePerRoomRoofs && roomVisible;
+    });
+
     const hasSolar = Boolean(activeSolarPkgId);
     const hasMoonlink = homeBroadband?.provider === 'MOONLINK' && (homeBroadband.expiresDay || 0) >= (gameState.dayNumber || 1);
     const hasFiber2 = homeBroadband?.provider === 'FIBER2' && (homeBroadband.expiresDay || 0) >= (gameState.dayNumber || 1);
+    const useStarterRoofDevices = isSingleRoomOnly || (!isFullMansionFootprint && unlockedTierIndex <= 1);
     if (eq.starterRoofGroup) eq.starterRoofGroup.visible = showRoof && isSingleRoomOnly;
-    if (eq.fullRoofGroup) eq.fullRoofGroup.visible = showRoof && !isSingleRoomOnly;
-    if (eq.starterSolarGroup) eq.starterSolarGroup.visible = showRoof && isSingleRoomOnly && hasSolar;
-    if (eq.fullSolarGroup) eq.fullSolarGroup.visible = showRoof && !isSingleRoomOnly && hasSolar;
-    if (eq.starterMoonlinkDishGroup) eq.starterMoonlinkDishGroup.visible = showRoof && isSingleRoomOnly && hasMoonlink;
-    if (eq.fullMoonlinkDishGroup) eq.fullMoonlinkDishGroup.visible = showRoof && !isSingleRoomOnly && hasMoonlink;
+    if (eq.fullRoofGroup) eq.fullRoofGroup.visible = showRoof && isFullMansionFootprint;
+    if (eq.starterSolarGroup) eq.starterSolarGroup.visible = showRoof && useStarterRoofDevices && hasSolar;
+    if (eq.fullSolarGroup) eq.fullSolarGroup.visible = showRoof && !useStarterRoofDevices && hasSolar;
+    if (eq.starterMoonlinkDishGroup) eq.starterMoonlinkDishGroup.visible = showRoof && useStarterRoofDevices && hasMoonlink;
+    if (eq.fullMoonlinkDishGroup) eq.fullMoonlinkDishGroup.visible = showRoof && !useStarterRoofDevices && hasMoonlink;
     if (eq.fiberRouterGroup) eq.fiberRouterGroup.visible = hasFiber2 || hasMoonlink;
     if (eq.solarCellMat) {
       eq.solarCellMat.emissiveIntensity = hasSolar && resolvedInverterOn ? 0.24 : 0.03;
@@ -959,30 +1086,33 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.maxPixelRatio));
   }, [graphicsQuality]);
 
-  // Sync room visibility, foundation slab, and camera framing cleanly when tier or preview changes
+  // Sync room visibility, dynamic compound lawn size/center, and camera framing cleanly when tier or preview changes
   useEffect(() => {
+    const visibleList = getVisibleRoomsList(unlockedTierIndex, showAllRoomsUnveiled);
     const isSingleRoomOnly = !showAllRoomsUnveiled && unlockedTierIndex === 0;
     Object.entries(roomGroupsRef.current).forEach(([roomId, grp]) => {
       const roomDef = APARTMENT_ROOMS.find((r) => r.id === roomId);
       if (!roomDef) return;
       grp.visible = showAllRoomsUnveiled || roomDef.tierRequired <= unlockedTierIndex;
     });
-    if (tier0ExtrasRef.current.starterBase) {
-      tier0ExtrasRef.current.starterBase.visible = isSingleRoomOnly;
-    }
-    if (tier0ExtrasRef.current.fullBase) {
-      tier0ExtrasRef.current.fullBase.visible = !isSingleRoomOnly;
-    }
     if (tier0ExtrasRef.current.doorPlug) {
       tier0ExtrasRef.current.doorPlug.visible = isSingleRoomOnly;
     }
-    if (isSingleRoomOnly) {
-      orbitTargetRef.current = { x: -7.5, y: 0.9, z: 6.0 };
-      orbitRef.current.zoom = getDefaultZoom(true);
-    } else {
-      orbitTargetRef.current = { x: 0, y: 0.9, z: 0 };
-      orbitRef.current.zoom = getDefaultZoom(false);
+
+    const fit = computeHouseFitCamera(
+      visibleList,
+      mountRef.current?.clientWidth,
+      mountRef.current?.clientHeight
+    );
+    if (lawnBaseRef.current.group) {
+      const radius = Math.max(7.6, Math.hypot(fit.bounds.width, fit.bounds.depth) * 0.56 + 1.4);
+      lawnBaseRef.current.group.position.set(fit.centerX, 0, fit.centerZ);
+      lawnBaseRef.current.group.scale.set(radius, 1, radius);
     }
+
+    cameraAnimRef.current = null;
+    orbitTargetRef.current = { x: fit.centerX, y: 0.9, z: fit.centerZ };
+    orbitRef.current.zoom = fit.zoom;
     updateCameraTransformRef.current?.();
   }, [showAllRoomsUnveiled, unlockedTierIndex]);
 
@@ -1016,9 +1146,60 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
   useEffect(() => {
     if (laptopGroupRef.current) {
-      laptopGroupRef.current.visible = Boolean(laptopOwned);
+      laptopGroupRef.current.visible = Boolean(laptopOwned && !laptopInBag);
     }
-  }, [laptopOwned]);
+    if (laptopScreenMatRef.current) {
+      laptopScreenMatRef.current.emissive.set(laptopBroken ? '#ef4444' : '#a855f7');
+      laptopScreenMatRef.current.emissiveIntensity = laptopBroken ? 0.55 : 1.15;
+    }
+  }, [laptopOwned, laptopInBag, laptopBroken]);
+
+  // Apply persisted custom furniture & electronics layout across rooms
+  const applyAllFurnitureLayouts = React.useCallback((layout: Record<string, HomeFurniturePlacement>) => {
+    const entries = movableItemsRef.current;
+    const deskPlacement = layout.desk_chair_set;
+    const deskX = deskPlacement ? deskPlacement.x : (entries.desk_chair_set?.defaultX ?? -8.25);
+    const deskZ = deskPlacement ? deskPlacement.z : (entries.desk_chair_set?.defaultZ ?? 2.95);
+
+    Object.entries(entries).forEach(([key, meta]) => {
+      const saved = layout[key];
+      const targetRoomId = (saved?.roomId as RoomId) || meta.defaultRoomId;
+      const targetRoomGrp = roomGroupsRef.current[targetRoomId] || roomGroupsRef.current[meta.defaultRoomId];
+      if (targetRoomGrp && meta.obj.parent !== targetRoomGrp) {
+        targetRoomGrp.add(meta.obj);
+      }
+      const nextX = saved ? saved.x : meta.defaultX;
+      const nextZ = saved ? saved.z : meta.defaultZ;
+      const nextRotY = saved ? saved.rotY : meta.defaultRotY;
+      let nextY = meta.defaultY;
+      if (saved) {
+        if (key === 'wire_laptop') {
+          const onDesk = Math.hypot(nextX - deskX, nextZ - deskZ) <= 0.85;
+          nextY = onDesk ? 0.815 : 0.05;
+        } else if (key.startsWith('storage_box_')) {
+          nextY = 0.04;
+        }
+      }
+      meta.obj.position.set(nextX, nextY, nextZ);
+      meta.obj.rotation.y = nextRotY;
+    });
+
+    const ring = arrangeRingMeshRef.current;
+    if (ring) {
+      const selKey = selectedFurnitureKeyRef.current;
+      const selMeta = selKey ? entries[selKey] : null;
+      if (isArrangeModeRef.current && selMeta && selMeta.obj.visible) {
+        ring.position.set(selMeta.obj.position.x, 0.075, selMeta.obj.position.z);
+        ring.visible = true;
+      } else {
+        ring.visible = false;
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    applyAllFurnitureLayouts(furnitureLayoutState);
+  }, [furnitureLayoutState, isArrangeMode, selectedFurnitureKey, unlockedTierIndex, showAllRoomsUnveiled, applyAllFurnitureLayouts]);
 
   // Sync physical 3D Home Storage Boxes (50 items/box, up to 6 boxes in bedroom_minor)
   useEffect(() => {
@@ -1331,8 +1512,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         flatShading: false,
       });
 
-    // 5. MODEL BASES: Separate compact base for Single Room (Tier 0) vs Full Multi-Room Base (Tier 1+)
+    // 5. DYNAMIC CENTERED COMPOUND LAWN + PER-ROOM CONCRETE SLABS (No corner drift, zero roof/floor mismatch!)
     // Strict vertical separation prevents Z-fighting: grass top = -0.15, slab top = -0.01, floor top = +0.04
+    const initialVisibleRooms = getVisibleRoomsList(unlockedTierRef.current, showAllRoomsRef.current);
+    const initialFit = computeHouseFitCamera(initialVisibleRooms, width, height);
+    const initialRadius = Math.max(7.6, Math.hypot(initialFit.bounds.width, initialFit.bounds.depth) * 0.56 + 1.4);
     const isInitialSingleRoom = !showAllRoomsRef.current && unlockedTierIndex === 0;
     const lawnTex = createLawnTexture();
     const lawnMat = new THREE.MeshStandardMaterial({
@@ -1341,49 +1525,34 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       metalness: 0.02,
     });
 
-    const starterBaseGroup = new THREE.Group();
-    const starterGrass = new THREE.Mesh(
-      new THREE.CylinderGeometry(7.8, 8.2, 0.44, 48),
-      lawnMat
-    );
-    starterGrass.position.set(-7.5, -0.37, 6.0);
-    starterGrass.receiveShadow = true;
-    const starterRim = new THREE.Mesh(
-      new THREE.CylinderGeometry(8.2, 8.4, 0.24, 48),
-      flatMat('#2c3c5c', 0.85, 0.04)
-    );
-    starterRim.position.set(-7.5, -0.66, 6.0);
-    const starterSlab = new THREE.Mesh(
-      new THREE.BoxGeometry(7.5, 0.14, 7.5),
-      flatMat('#64748b', 0.78, 0.05)
-    );
-    starterSlab.position.set(-7.5, -0.08, 6.0);
-    starterSlab.receiveShadow = true;
-    starterBaseGroup.add(starterGrass, starterRim, starterSlab);
-    starterBaseGroup.visible = isInitialSingleRoom;
-    scene.add(starterBaseGroup);
-
-    const fullBaseGroup = new THREE.Group();
+    const lawnBaseGroup = new THREE.Group();
     const grassMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(16.8, 17.3, 0.44, 56),
+      new THREE.CylinderGeometry(1.0, 1.03, 0.44, 56),
       lawnMat
     );
     grassMesh.position.y = -0.37;
     grassMesh.receiveShadow = true;
     const soilRimMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(17.3, 17.5, 0.24, 56),
+      new THREE.CylinderGeometry(1.03, 1.05, 0.24, 56),
       flatMat('#2c3c5c', 0.85, 0.04)
     );
     soilRimMesh.position.y = -0.66;
-    const slabMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(22.4, 0.14, 19.4),
-      flatMat('#64748b', 0.78, 0.05)
+    lawnBaseGroup.add(grassMesh, soilRimMesh);
+    lawnBaseGroup.position.set(initialFit.centerX, 0, initialFit.centerZ);
+    lawnBaseGroup.scale.set(initialRadius, 1, initialRadius);
+    scene.add(lawnBaseGroup);
+    lawnBaseRef.current = { group: lawnBaseGroup, grass: grassMesh, rim: soilRimMesh };
+
+    // Arrange Mode floor selection indicator ring
+    const arrangeRingMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.65, 0.85, 32),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', side: THREE.DoubleSide, transparent: true, opacity: 0.88 })
     );
-    slabMesh.position.set(0, -0.08, 0);
-    slabMesh.receiveShadow = true;
-    fullBaseGroup.add(grassMesh, soilRimMesh, slabMesh);
-    fullBaseGroup.visible = !isInitialSingleRoom;
-    scene.add(fullBaseGroup);
+    arrangeRingMesh.rotation.x = -Math.PI / 2;
+    arrangeRingMesh.position.y = 0.075;
+    arrangeRingMesh.visible = false;
+    scene.add(arrangeRingMesh);
+    arrangeRingMeshRef.current = arrangeRingMesh;
 
     // Per-room THREE.Groups so locked rooms are completely hidden instead of ghosted/glitching
     const roomGroups: Record<RoomId, THREE.Group> = {
@@ -1395,9 +1564,24 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       bedroom_major_studio: new THREE.Group(),
       bathroom_major: new THREE.Group(),
     };
-    APARTMENT_ROOMS.forEach((r) => {
+    const slabMat = flatMat('#64748b', 0.78, 0.05);
+    APARTMENT_ROOMS.forEach((r, idx) => {
       const grp = roomGroups[r.id];
       grp.visible = showAllRoomsRef.current || r.tierRequired <= unlockedTierRef.current;
+      // Exact per-room foundation slab matching each room's bounds (never leaves a giant empty slab!)
+      const rw = r.bounds.maxX - r.bounds.minX;
+      const rd = r.bounds.maxZ - r.bounds.minZ;
+      const rSlab = new THREE.Mesh(
+        new THREE.BoxGeometry(rw + 0.42, 0.14, rd + 0.42),
+        slabMat
+      );
+      rSlab.position.set(
+        (r.bounds.minX + r.bounds.maxX) / 2,
+        -0.08 - idx * 0.001,
+        (r.bounds.minZ + r.bounds.maxZ) / 2
+      );
+      rSlab.receiveShadow = true;
+      grp.add(rSlab);
       scene.add(grp);
     });
     roomGroupsRef.current = roomGroups;
@@ -1529,8 +1713,6 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     tier0DoorPlugGroup.visible = isInitialSingleRoom;
     roomGroups.bedroom_minor.add(tier0DoorPlugGroup);
     tier0ExtrasRef.current = {
-      starterBase: starterBaseGroup,
-      fullBase: fullBaseGroup,
       doorPlug: tier0DoorPlugGroup,
     };
 
@@ -1603,9 +1785,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
     // Starter Roof (covers bedroom_minor -11.. -4, z 2.5..9.5)
     const starterRoofGroup = new THREE.Group();
-    const sRoofEave = new THREE.Mesh(new THREE.BoxGeometry(7.9, 0.2, 7.9), roofTrimMat);
+    const sRoofEave = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.2, 7.6), roofTrimMat);
     sRoofEave.position.set(-7.5, 3.22, 6.0);
-    const sRoofCap = new THREE.Mesh(new THREE.ConeGeometry(5.55, 2.15, 4), roofTileMat);
+    const sRoofCap = new THREE.Mesh(new THREE.ConeGeometry(5.35, 2.1, 4), roofTileMat);
     sRoofCap.position.set(-7.5, 4.35, 6.0);
     sRoofCap.rotation.y = Math.PI / 4;
     starterRoofGroup.add(sRoofEave, sRoofCap);
@@ -1616,21 +1798,43 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     starterSolarGroup.visible = false;
     scene.add(starterSolarGroup);
 
-    // Full House Roof (covers full multi-room footprint -11..11, z -9.5..9.5)
+    // Per-room exact matched roof pieces for intermediate tiers (Tier 1 & Tier 2) so roof matches unlocked footprint 1-to-1
+    const roomRoofGroups: Record<RoomId, THREE.Group> = {} as Record<RoomId, THREE.Group>;
+    APARTMENT_ROOMS.forEach((r, idx) => {
+      const rRoof = new THREE.Group();
+      const rw = r.bounds.maxX - r.bounds.minX;
+      const rd = r.bounds.maxZ - r.bounds.minZ;
+      const rcx = (r.bounds.minX + r.bounds.maxX) / 2;
+      const rcz = (r.bounds.minZ + r.bounds.maxZ) / 2;
+      const yOff = idx * 0.004;
+      const eave = new THREE.Mesh(new THREE.BoxGeometry(rw + 0.52, 0.22, rd + 0.52), roofTrimMat);
+      eave.position.set(rcx, 3.22 + yOff, rcz);
+      const tier1Slope = new THREE.Mesh(new THREE.BoxGeometry(rw * 0.84, 0.65, rd * 0.84), roofTileMat);
+      tier1Slope.position.set(rcx, 3.64 + yOff, rcz);
+      const tier2Slope = new THREE.Mesh(new THREE.BoxGeometry(rw * 0.56, 0.55, rd * 0.56), roofTileMat);
+      tier2Slope.position.set(rcx, 4.22 + yOff, rcz);
+      rRoof.add(eave, tier1Slope, tier2Slope);
+      rRoof.visible = false;
+      roomGroups[r.id].add(rRoof);
+      roomRoofGroups[r.id] = rRoof;
+    });
+    roomRoofGroupsRef.current = roomRoofGroups;
+
+    // Full House Roof (covers exact full 7-room mansion footprint -11..11, z -9.5..9.5)
     const fullRoofGroup = new THREE.Group();
-    const mainRoofDeck = new THREE.Mesh(new THREE.BoxGeometry(22.8, 0.24, 19.8), roofTrimMat);
+    const mainRoofDeck = new THREE.Mesh(new THREE.BoxGeometry(22.6, 0.24, 19.6), roofTrimMat);
     mainRoofDeck.position.set(0, 3.24, 0);
-    const westHipRoof = new THREE.Mesh(new THREE.BoxGeometry(9.6, 1.4, 19.0), roofTileMat);
-    westHipRoof.position.set(-6.3, 4.02, 0);
-    const eastHipRoof = new THREE.Mesh(new THREE.BoxGeometry(13.2, 1.8, 19.0), roofTileMat);
-    eastHipRoof.position.set(4.6, 4.22, 0);
-    const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(13.6, 0.26, 1.4), roofTrimMat);
-    ridgeCap.position.set(4.6, 5.18, 0);
+    const westHipRoof = new THREE.Mesh(new THREE.BoxGeometry(9.3, 1.35, 18.8), roofTileMat);
+    westHipRoof.position.set(-6.35, 4.0, 0);
+    const eastHipRoof = new THREE.Mesh(new THREE.BoxGeometry(13.0, 1.75, 18.8), roofTileMat);
+    eastHipRoof.position.set(4.5, 4.2, 0);
+    const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(13.3, 0.26, 1.4), roofTrimMat);
+    ridgeCap.position.set(4.5, 5.15, 0);
     fullRoofGroup.add(mainRoofDeck, westHipRoof, eastHipRoof, ridgeCap);
     fullRoofGroup.visible = false;
     scene.add(fullRoofGroup);
 
-    const fullSolarGroup = buildSolarPanelArray(4, 4.5, 5.38, 3.6, 0.22);
+    const fullSolarGroup = buildSolarPanelArray(4, 4.5, 5.36, 3.6, 0.22);
     fullSolarGroup.visible = false;
     scene.add(fullSolarGroup);
 
@@ -1652,8 +1856,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       scene.add(grp);
       return grp;
     };
-    const starterMoonlinkDishGroup = buildMoonlinkDish(-9.2, 4.15, 4.8);
-    const fullMoonlinkDishGroup = buildMoonlinkDish(-6.3, 4.85, -3.5);
+    const starterMoonlinkDishGroup = buildMoonlinkDish(-8.4, 4.25, 5.1);
+    const fullMoonlinkDishGroup = buildMoonlinkDish(-6.3, 4.7, -3.5);
 
     const fiberRouterGroup = new THREE.Group();
     fiberRouterGroup.position.set(-10.55, 1.35, 6.9);
@@ -1803,6 +2007,31 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     };
 
     const interactiveFurniture: THREE.Object3D[] = [];
+    const movableFurnitureList: THREE.Object3D[] = [];
+    movableItemsRef.current = {};
+    const registerMovable = (
+      obj: THREE.Object3D,
+      key: string,
+      label: string,
+      roomId: RoomId
+    ) => {
+      obj.userData.furnitureKey = key;
+      obj.userData.furnitureLabel = label;
+      obj.traverse((child) => {
+        child.userData.furnitureKey = key;
+        child.userData.furnitureLabel = label;
+      });
+      movableFurnitureList.push(obj);
+      movableItemsRef.current[key] = {
+        obj,
+        label,
+        defaultX: obj.position.x,
+        defaultY: obj.position.y,
+        defaultZ: obj.position.z,
+        defaultRotY: obj.rotation.y,
+        defaultRoomId: roomId,
+      };
+    };
     const tagInteractive = (obj: THREE.Object3D, action: HomeInteractAction) => {
       obj.userData.interactAction = action;
       obj.traverse((child) => {
@@ -2055,6 +2284,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       poolGroup.add(cue1, cue2);
 
       roomGroups.main_living_recreation_room.add(poolGroup);
+      registerMovable(poolGroup, 'living_pool_table', 'Pool Table', 'main_living_recreation_room');
 
       // (b) Concentric Patterned Round Rug (Green & Brown) — sits cleanly at y = 0.055 above floor top 0.04
       const rugMesh = new THREE.Mesh(
@@ -2064,6 +2294,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       rugMesh.position.set(7.2, 0.055, -3.6);
       rugMesh.receiveShadow = true;
       roomGroups.main_living_recreation_room.add(rugMesh);
+      registerMovable(rugMesh, 'living_rug', 'Concentric Living Rug', 'main_living_recreation_room');
 
       // (c) Large Black Multi-Seater Sofa (L-Shaped Modern Low-Poly)
       const sofaGroup = new THREE.Group();
@@ -2092,6 +2323,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         sofaGroup.add(cush);
       });
       roomGroups.main_living_recreation_room.add(sofaGroup);
+      registerMovable(sofaGroup, 'living_sofa', 'L-Shaped Living Sofa', 'main_living_recreation_room');
 
       // (d) Large Flat-Screen TV on Modern Wooden Console Unit (against East wall)
       const tvGroup = new THREE.Group();
@@ -2121,6 +2353,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       tvGroup.add(tvScreen);
       tagInteractive(tvGroup, 'TV');
       roomGroups.main_living_recreation_room.add(tvGroup);
+      registerMovable(tvGroup, 'living_tv_console', 'Living Room TV Console', 'main_living_recreation_room');
 
       // (e) Open Wall Shelving with Simplified Props (North Wall)
       const shelfGroup = new THREE.Group();
@@ -2182,6 +2415,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         diningGroup.add(chair);
       });
       roomGroups.kitchen_dining_area.add(diningGroup);
+      registerMovable(diningGroup, 'kitchen_dining_table', 'Dining Table & Chairs', 'kitchen_dining_area');
 
       // Microwave on a Separate Stand (North-West Kitchen Corner)
       const mwGroup = new THREE.Group();
@@ -2203,6 +2437,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       mwGroup.add(mwWindow);
       tagInteractive(mwGroup, 'EAT');
       roomGroups.kitchen_dining_area.add(mwGroup);
+      registerMovable(mwGroup, 'kitchen_microwave_stand', 'Kitchen Microwave Stand', 'kitchen_dining_area');
     }
 
     // 12. ROOM 4: BEDROOM MAJOR STUDIO (Double bed with purple bedding, PC work desk, circular ring light)
@@ -2234,6 +2469,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       });
       tagInteractive(bedGroup, 'SLEEP');
       roomGroups.bedroom_major_studio.add(bedGroup);
+      registerMovable(bedGroup, 'studio_double_bed', 'Studio Double Bed', 'bedroom_major_studio');
 
       const deskGroup = new THREE.Group();
       deskGroup.position.set(4.1, 0.04, 7.8);
@@ -2271,6 +2507,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       officeChair.add(cSeat, cBack, cPost);
       deskGroup.add(officeChair);
       roomGroups.bedroom_major_studio.add(deskGroup);
+      registerMovable(deskGroup, 'studio_pc_desk', 'Studio PC Desk', 'bedroom_major_studio');
 
       const ringGroup = new THREE.Group();
       ringGroup.position.set(2.3, 0.04, 5.2);
@@ -2310,6 +2547,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       ringGroup.add(ringPointLight);
       sceneGlobes.push({ ptLight: ringPointLight, baseIntensity: 8.0, bulbMat: ringMat, baseEmissive: 3.0 });
       roomGroups.bedroom_major_studio.add(ringGroup);
+      registerMovable(ringGroup, 'studio_ring_light', 'Studio Ring Light', 'bedroom_major_studio');
     }
 
     // 13. ROOM 5: STARTER SINGLE ROOM (Starts with ONLY a woven floor mat — NO bed until bought!)
@@ -2876,8 +3114,44 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           child.userData.storageBoxIdx = idx;
         });
         roomGroups.bedroom_minor.add(crateGroup);
+        registerMovable(crateGroup, `storage_box_${idx}`, `Storage Box #${idx + 1}`, 'bedroom_minor');
         storageBoxGroupsRef.current.push({ group: crateGroup, ledMat });
       });
+
+      // Register all purchasable room furniture & electronics as movable & rotatable
+      const labelLookup: Record<string, string> = {
+        floor_mat: 'Woven Sleeping Mat',
+        mattress_foam: 'Vitafoam Mattress',
+        bed_frame_wooden: 'Wooden Single Bed',
+        nightstand_lamp: 'Nightstand & Lamp',
+        standing_fan: 'Standing Pedestal Fan',
+        lounge_rug_chair: 'Cozy Rug & Armchair',
+        wardrobe_cabinet: 'Twin-Door Wardrobe',
+        mini_fridge_cooker: 'Gas Cooker & Mini Fridge',
+        tv_stand_console: '32" LED TV & Stand',
+        chest_freezer: 'Deep Freezer',
+        washing_machine: 'Washing Machine',
+        desk_chair_set: 'Study Desk & Chair',
+        desktop_pc_setup: 'Workstation PC',
+        water_dispenser: 'Water Dispenser',
+        wall_mirror_dresser: 'Mirror & Shoe Rack',
+        dining_table_set: 'Bistro Table & Stools',
+        velvet_sofa: 'Velvet 2-Seater Sofa',
+        sound_system: 'Home Theater Audio',
+        gaming_console: 'Gaming Console',
+        microwave_kettle: 'Microwave & Kettle',
+      };
+      Object.entries(fMap).forEach(([k, obj]) => {
+        if (k === 'split_ac') return;
+        registerMovable(obj, k, labelLookup[k] || k, 'bedroom_minor');
+      });
+      registerMovable(laptopGroup, 'wire_laptop', 'EkoBook Pro Laptop', 'bedroom_minor');
+      laptopScreenMatRef.current = laptopScreenMat;
+      laptopGroup.visible = Boolean(laptopOwnedRef.current && !laptopInBagRef.current);
+      if (laptopBrokenRef.current) {
+        laptopScreenMat.emissive.set('#ef4444');
+        laptopScreenMat.emissiveIntensity = 0.55;
+      }
 
       furnitureGroupsRef.current = fMap;
     }
@@ -3017,12 +3291,58 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       if (!isDragging) return;
       isDragging = false;
 
-      // If click (not drag), check interactive 3D furniture first (floor mat / bed / cooker / TV), then floor
+      // If click (not drag): handle Arrange Mode selection/move OR interactive furniture/walk
       if (movedDist < 8) {
         const rect = renderer.domElement.getBoundingClientRect();
         mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(mouse, camera);
+
+        if (isArrangeModeRef.current) {
+          const movableHits = raycaster
+            .intersectObjects(movableFurnitureList, true)
+            .filter((h) => isHierarchyVisible(h.object));
+          if (movableHits.length > 0) {
+            const hitKey = movableHits[0].object.userData?.furnitureKey as string | undefined;
+            const hitLabel = movableHits[0].object.userData?.furnitureLabel as string | undefined;
+            if (hitKey) {
+              setSelectedFurnitureKey(hitKey);
+              soundEngine.playCoin();
+              setStatusToast(`🪑 Selected ${hitLabel || hitKey} — tap any unlocked room floor to move it or tap Rotate!`);
+              return;
+            }
+          }
+
+          const floorHits = raycaster
+            .intersectObjects(floorMeshes, false)
+            .filter((h) => isHierarchyVisible(h.object));
+          if (floorHits.length > 0) {
+            const hit = floorHits[0];
+            const roomId = hit.object.userData.roomId as RoomId;
+            const roomDef = APARTMENT_ROOMS.find((r) => r.id === roomId);
+            const activeKey = selectedFurnitureKeyRef.current;
+            if (roomDef && activeKey && (showAllRoomsRef.current || roomDef.tierRequired <= unlockedTierRef.current)) {
+              const clampedX = Math.max(roomDef.bounds.minX + 0.55, Math.min(roomDef.bounds.maxX - 0.55, hit.point.x));
+              const clampedZ = Math.max(roomDef.bounds.minZ + 0.55, Math.min(roomDef.bounds.maxZ - 0.55, hit.point.z));
+              const existing = furnitureLayoutRef.current[activeKey];
+              const meta = movableItemsRef.current[activeKey];
+              onArrangeUpdateRef.current?.(activeKey, {
+                x: Number(clampedX.toFixed(2)),
+                z: Number(clampedZ.toFixed(2)),
+                rotY: existing ? existing.rotY : (meta?.defaultRotY ?? 0),
+                roomId,
+              });
+              setActiveRoom(roomId);
+              soundEngine.playCoin();
+              setStatusToast(`✅ Moved ${meta?.label || activeKey} into ${roomDef.shortName}!`);
+              return;
+            } else if (roomDef && !activeKey) {
+              setStatusToast('👆 Tap any furniture or electronic item first, then tap a floor spot to place it.');
+              return;
+            }
+          }
+          return;
+        }
 
         const furnitureHits = raycaster
           .intersectObjects(interactiveFurniture, true)
@@ -3061,7 +3381,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      orbitRef.current.zoom = Math.max(0.75, Math.min(2.4, orbitRef.current.zoom - e.deltaY * 0.001));
+      cameraAnimRef.current = null;
+      orbitRef.current.zoom = Math.max(0.48, Math.min(4.2, orbitRef.current.zoom - e.deltaY * 0.0014));
       updateCameraTransform();
     };
 
@@ -3076,7 +3397,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const w = Math.max(1, container.clientWidth || window.innerWidth);
       const h = Math.max(1, container.clientHeight || window.innerHeight);
       const asp = w / h;
-      const effFrustum = asp < 1 ? frustumSize / Math.max(0.48, asp) : frustumSize;
+      const effFrustum = asp < 1 ? HOME_FRUSTUM_BASE / Math.max(0.48, asp) : HOME_FRUSTUM_BASE;
       camera.left = (-effFrustum * asp) / 2;
       camera.right = (effFrustum * asp) / 2;
       camera.top = effFrustum / 2;
@@ -3088,8 +3409,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
     if (resizeObserver) resizeObserver.observe(container);
 
-    // Apply initial House View Mode & Power Equipment visibility
+    // Apply initial House View Mode, Furniture Layouts & Power Equipment visibility
     syncHouseViewAndPowerEquipment();
+    applyAllFurnitureLayouts(furnitureLayoutRef.current);
 
     // 19. ANIMATION LOOP (With FPS Quality Cap from Settings)
     let reqId = 0;
@@ -3105,6 +3427,27 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       lastRenderTime = now;
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
+
+      // Smooth camera pan/zoom glide when zooming into a room or fitting house
+      if (cameraAnimRef.current && !isDragging) {
+        const anim = cameraAnimRef.current;
+        const lerpAlpha = Math.min(1, dt * 8.5);
+        orbitTargetRef.current.x += (anim.targetX - orbitTargetRef.current.x) * lerpAlpha;
+        orbitTargetRef.current.z += (anim.targetZ - orbitTargetRef.current.z) * lerpAlpha;
+        orbitRef.current.zoom += (anim.zoom - orbitRef.current.zoom) * lerpAlpha;
+        updateCameraTransform();
+        if (
+          Math.abs(anim.targetX - orbitTargetRef.current.x) < 0.03 &&
+          Math.abs(anim.targetZ - orbitTargetRef.current.z) < 0.03 &&
+          Math.abs(anim.zoom - orbitRef.current.zoom) < 0.02
+        ) {
+          orbitTargetRef.current.x = anim.targetX;
+          orbitTargetRef.current.z = anim.targetZ;
+          orbitRef.current.zoom = anim.zoom;
+          updateCameraTransform();
+          cameraAnimRef.current = null;
+        }
+      }
 
       // Subtle exterior generator vibration when running
       const genGrp = powerEquipmentRef.current.extGenGroup;
@@ -3249,7 +3592,57 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     m.isRead !== undefined ? !m.isRead : m.unread
   ).length;
 
-  const jumpToRoom = (roomId: RoomId) => {
+  const commitFurniturePlacement = React.useCallback((key: string, placement: HomeFurniturePlacement) => {
+    setFurnitureLayoutState((prev) => {
+      const next = { ...prev, [key]: placement };
+      onUpdateHomeState?.({ homeFurnitureLayout: next });
+      return next;
+    });
+  }, [onUpdateHomeState]);
+
+  onArrangeUpdateRef.current = commitFurniturePlacement;
+
+  const rotateSelectedFurniture = () => {
+    if (!selectedFurnitureKey) return;
+    const meta = movableItemsRef.current[selectedFurnitureKey];
+    const current = furnitureLayoutState[selectedFurnitureKey] || {
+      x: meta?.defaultX ?? -7.5,
+      z: meta?.defaultZ ?? 6.0,
+      rotY: meta?.defaultRotY ?? 0,
+      roomId: meta?.defaultRoomId ?? 'bedroom_minor',
+    };
+    const nextRotY = Number((((current.rotY || 0) + Math.PI / 2) % (Math.PI * 2)).toFixed(3));
+    commitFurniturePlacement(selectedFurnitureKey, { ...current, rotY: nextRotY });
+    soundEngine.playCoin();
+  };
+
+  const resetSelectedFurniture = () => {
+    if (!selectedFurnitureKey) return;
+    setFurnitureLayoutState((prev) => {
+      const next = { ...prev };
+      delete next[selectedFurnitureKey];
+      onUpdateHomeState?.({ homeFurnitureLayout: next });
+      return next;
+    });
+    soundEngine.playCoin();
+    setStatusToast('↺ Restored item to default spot.');
+  };
+
+  const resetAllFurnitureLayout = () => {
+    setFurnitureLayoutState({});
+    setSelectedFurnitureKey(null);
+    onUpdateHomeState?.({ homeFurnitureLayout: {} });
+    soundEngine.playCoin();
+    setStatusToast('↺ All furniture & electronics restored to default spots.');
+  };
+
+  const adjustCameraZoom = (delta: number) => {
+    cameraAnimRef.current = null;
+    orbitRef.current.zoom = Math.max(0.48, Math.min(4.2, orbitRef.current.zoom + delta));
+    updateCameraTransformRef.current?.();
+  };
+
+  const jumpToRoom = (roomId: RoomId, autoZoom = false) => {
     const def = APARTMENT_ROOMS.find((r) => r.id === roomId);
     if (!def) return;
     if (!showAllRoomsUnveiled && def.tierRequired > unlockedTierIndex) {
@@ -3259,6 +3652,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     }
     playerTargetRef.current = { x: def.center.x, z: def.center.z };
     setActiveRoom(roomId);
+    if (autoZoom) {
+      const roomFit = computeHouseFitCamera([def], mountRef.current?.clientWidth, mountRef.current?.clientHeight);
+      cameraAnimRef.current = {
+        targetX: def.center.x,
+        targetZ: def.center.z,
+        zoom: Math.max(1.9, Math.min(3.35, roomFit.zoom)),
+      };
+    }
     setStatusToast(`${def.shortName} · ${def.description}`);
   };
 
@@ -3568,10 +3969,21 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   };
 
   const resetIsoCamera = () => {
-    const isSingle = !showAllRoomsUnveiled && unlockedTierIndex === 0;
-    orbitTargetRef.current = isSingle ? { x: -7.5, y: 0.9, z: 6.0 } : { x: 0, y: 0.9, z: 0 };
-    orbitRef.current = { azimuth: Math.PI / 4, polar: 0.88, zoom: getDefaultZoom(isSingle) };
+    const visibleList = getVisibleRoomsList(unlockedTierIndex, showAllRoomsUnveiled);
+    const fit = computeHouseFitCamera(
+      visibleList,
+      mountRef.current?.clientWidth,
+      mountRef.current?.clientHeight
+    );
+    orbitRef.current.azimuth = Math.PI / 4;
+    orbitRef.current.polar = 0.88;
+    cameraAnimRef.current = {
+      targetX: fit.centerX,
+      targetZ: fit.centerZ,
+      zoom: fit.zoom,
+    };
     updateCameraTransformRef.current?.();
+    setStatusToast('🏠 Centered whole house view');
   };
 
   const activeTier = HOME_UPGRADE_TIERS[unlockedTierIndex] || HOME_UPGRADE_TIERS[0];
@@ -3635,8 +4047,39 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               />
             </button>
 
-            {/* Right: Data Meter + Cash Pill */}
+            {/* Right: Prominent Bag + Data Meter + Cash Pill */}
             <div className="pointer-events-auto justify-self-end flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {onOpenBag && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowTopStatsDropdown(false);
+                    setDrawerTab('NONE');
+                    onOpenBag();
+                  }}
+                  title={
+                    laptopBroken
+                      ? 'Open Bag — Broken Laptop needs Ikeja Computer Village repair!'
+                      : laptopInBag
+                        ? 'Open Bag — Laptop packed inside'
+                        : 'Open Player Bag & Gear'
+                  }
+                  className={`min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-full border shadow-lg flex items-center gap-1 text-[10px] sm:text-xs font-bold whitespace-nowrap cursor-pointer transition active:scale-95 ${
+                    laptopBroken
+                      ? 'bg-rose-950/95 border-rose-400 text-rose-100 animate-pulse'
+                      : laptopInBag
+                        ? 'bg-amber-500 border-amber-200 text-stone-950'
+                        : 'bg-emerald-500/95 hover:bg-emerald-400 border-emerald-200/70 text-stone-950'
+                  }`}
+                >
+                  <Backpack className="w-3.5 h-3.5 shrink-0" />
+                  <span>Bag</span>
+                  <span className="px-1.5 py-0.5 rounded-full bg-black/20 text-[9.5px] font-mono tabular-nums">
+                    {bagItemCount}
+                  </span>
+                </button>
+              )}
+
               {(() => {
                 const homeWifiLive = isHomeBroadbandActive(
                   homeBroadband,
@@ -5150,6 +5593,90 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         </div>
       )}
 
+      {/* VERTICAL ROOM ZOOM & VIEWPORT CONTROLS */}
+      <div className="absolute right-3 top-20 z-40 pointer-events-auto flex flex-col gap-1.5">
+        <button
+          type="button"
+          onClick={() => adjustCameraZoom(0.45)}
+          className="w-9 h-9 rounded-xl bg-[#161E42]/92 hover:bg-[#232F63] border border-white/15 text-sky-100 flex items-center justify-center shadow-lg cursor-pointer"
+          title="Zoom In"
+          aria-label="Zoom In"
+        >
+          <ZoomIn className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => adjustCameraZoom(-0.45)}
+          className="w-9 h-9 rounded-xl bg-[#161E42]/92 hover:bg-[#232F63] border border-white/15 text-sky-100 flex items-center justify-center shadow-lg cursor-pointer"
+          title="Zoom Out"
+          aria-label="Zoom Out"
+        >
+          <ZoomOut className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={resetIsoCamera}
+          className="w-9 h-9 rounded-xl bg-[#161E42]/92 hover:bg-[#232F63] border border-white/15 text-amber-300 flex items-center justify-center shadow-lg cursor-pointer"
+          title="Center & Fit Full House"
+          aria-label="Center & Fit Full House"
+        >
+          <Maximize2 className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* ARRANGE FURNITURE & ELECTRONICS FLOATING BAR */}
+      {isArrangeMode && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 w-[min(27rem,calc(100vw-4.5rem))] bg-[#0F172A]/95 backdrop-blur-md border border-cyan-400/55 rounded-2xl p-2.5 shadow-2xl flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-black text-cyan-300 flex items-center gap-1.5 truncate">
+              <Move className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {selectedFurnitureKey
+                  ? `Editing: ${movableItemsRef.current[selectedFurnitureKey]?.label || selectedFurnitureKey}`
+                  : 'Tap any furniture or electronic item'}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsArrangeMode(false);
+                setSelectedFurnitureKey(null);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[11px] shrink-0 cursor-pointer"
+            >
+              ✓ Done
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!selectedFurnitureKey}
+              onClick={rotateSelectedFurniture}
+              className="flex-1 min-h-[30px] px-2.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-40 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>Rotate 90°</span>
+            </button>
+            <button
+              type="button"
+              disabled={!selectedFurnitureKey}
+              onClick={resetSelectedFurniture}
+              className="min-h-[30px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-sky-100 text-[11px] font-semibold cursor-pointer"
+            >
+              ↺ Reset Item
+            </button>
+            <button
+              type="button"
+              onClick={resetAllFurnitureLayout}
+              className="min-h-[30px] px-2.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" />
+              <span>Reset All</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* CLEAN CENTERED BOTTOM OVERLAY: UTILITY CONTROLS + PROGRESSIVE ROOMS + STATUS & ACTIONS + SLEEK BOTTOM NAV */}
       <div className="absolute bottom-3 pb-safe inset-x-3 z-40 pointer-events-none flex flex-col items-center gap-2 max-w-5xl mx-auto">
         {/* Centered Floating Translucent Controls: Utility Pills + Dedicated Exit Row */}
@@ -5184,7 +5711,36 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               className="min-h-[32px] sm:min-h-[34px] px-2.5 rounded-full bg-[#1B244C]/88 hover:bg-[#243063] border border-white/15 text-sky-100 text-[11px] font-semibold flex items-center gap-1 shadow-lg whitespace-nowrap cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-              <span>ISO View</span>
+              <span>Fit House</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerTab('NONE');
+                setShowSleepPicker(false);
+                setShowTopStatsDropdown(false);
+                setActiveDevicePrompt(null);
+                setIsArrangeMode((v) => {
+                  const next = !v;
+                  if (!next) setSelectedFurnitureKey(null);
+                  setStatusToast(
+                    next
+                      ? '🪑 Arrange Mode ON: Tap any furniture or electronic item, then tap a floor spot or Rotate!'
+                      : '🏠 Arrange Mode OFF'
+                  );
+                  return next;
+                });
+              }}
+              className={`min-h-[32px] sm:min-h-[34px] px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shadow-lg whitespace-nowrap cursor-pointer transition-colors ${
+                isArrangeMode
+                  ? 'bg-cyan-400 text-stone-950 border-cyan-200'
+                  : 'bg-[#1B244C]/88 hover:bg-[#243063] border-cyan-400/40 text-cyan-200'
+              }`}
+              title="Reorganize & Rotate Furniture and Electronics across rooms"
+            >
+              <Move className="w-3.5 h-3.5 shrink-0" />
+              <span>{isArrangeMode ? 'Arrange ON' : 'Arrange'}</span>
             </button>
 
             <button
@@ -5305,21 +5861,32 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           </div>
         </div>
 
-        {/* Unlocked Room Switcher (Centered; completely hidden while only Single Room is unlocked) */}
-        {visibleRooms.length > 1 && (
+        {/* Unlocked Room Switcher (Zoom smoothly into any room or Fit Whole House) */}
+        {visibleRooms.length > 0 && (
           <div className="pointer-events-auto max-w-full flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar bg-[#161E42]/92 backdrop-blur-md border border-white/15 rounded-full p-1 shadow-lg">
+            {visibleRooms.length > 1 && (
+              <button
+                type="button"
+                onClick={resetIsoCamera}
+                className="min-h-[32px] px-3 rounded-full text-[11px] font-bold text-sky-200 hover:text-white hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
+                title="Zoom out to fit the full house centered"
+              >
+                🔍 All Rooms
+              </button>
+            )}
             {visibleRooms.map((r) => {
               const isActive = activeRoom === r.id;
               return (
                 <button
                   key={r.id}
                   type="button"
-                  onClick={() => jumpToRoom(r.id)}
-                  className={`min-h-[34px] px-3.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  onClick={() => jumpToRoom(r.id, true)}
+                  className={`min-h-[32px] px-3.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     isActive
                       ? 'bg-amber-400 text-stone-950 shadow-sm'
                       : 'text-sky-100/85 hover:text-white hover:bg-white/10'
                   }`}
+                  title={`Zoom & center on ${r.name}`}
                 >
                   {r.shortName}
                 </button>
@@ -5474,32 +6041,74 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             )}
 
             {(wireStatus === 'ACCEPTED' || laptopOwned) && onOpenLaptop && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isPowerOnline) {
-                    setStatusToast('🌑 Power Off! Turn on Generator, install Solar, or wait for NEPA light to boot your Laptop.');
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (laptopOwned && laptopInBag) {
+                      setStatusToast('🎒 Laptop is packed in your Bag — click Unpack or visit Computer Village in Ikeja!');
+                      onOpenBag?.();
+                      return;
+                    }
+                    if (!isPowerOnline) {
+                      setStatusToast('🌑 Power Off! Turn on Generator, install Solar, or wait for NEPA light to boot your Laptop.');
+                    }
+                    onOpenLaptop();
+                  }}
+                  className={`min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
+                    laptopBroken
+                      ? 'bg-rose-700 hover:bg-rose-600 text-white border border-rose-300'
+                      : laptopInBag
+                        ? 'bg-amber-600 hover:bg-amber-500 text-stone-950'
+                        : !isPowerOnline
+                          ? 'bg-slate-800 text-slate-300 border border-rose-500/50'
+                          : laptopOwned
+                            ? 'bg-purple-600 hover:bg-purple-500 text-white shadow-lg'
+                            : 'bg-purple-950 hover:bg-purple-900 text-purple-200 border border-purple-400/50'
+                  }`}
+                  title={
+                    laptopBroken
+                      ? `Laptop Motherboard Damaged (${Math.round(laptopHealth)}%) — Pack into Bag & repair at Computer Village Ikeja`
+                      : laptopInBag
+                        ? 'Laptop packed in your Bag'
+                        : !isPowerOnline
+                          ? 'Requires active NEPA light, Generator ON, or Solar power'
+                          : laptopOwned
+                            ? `Open Indoor Laptop Workstation (LFCC Trace: ${efccTraceMeter}%)`
+                            : 'Visit Wire at a Lounge to buy Laptop (₦220k)'
                   }
-                  onOpenLaptop();
-                }}
-                className={`min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
-                  !isPowerOnline
-                    ? 'bg-slate-800 text-slate-300 border border-rose-500/50'
-                    : laptopOwned
-                      ? 'bg-purple-600 hover:bg-purple-500 text-white shadow-lg'
-                      : 'bg-purple-950 hover:bg-purple-900 text-purple-200 border border-purple-400/50'
-                }`}
-                title={
-                  !isPowerOnline
-                    ? 'Requires active NEPA light, Generator ON, or Solar power'
-                    : laptopOwned
-                      ? `Open Indoor Laptop Workstation (LFCC Trace: ${efccTraceMeter}%)`
-                      : 'Visit Wire at a Lounge to buy Laptop (₦220k)'
-                }
-              >
-                <Laptop className="w-4 h-4 shrink-0" />
-                <span>{laptopOwned ? (isPowerOnline ? 'Laptop OS' : 'Laptop (No Power)') : 'Get Laptop'}</span>
-              </button>
+                >
+                  <Laptop className="w-4 h-4 shrink-0" />
+                  <span>
+                    {laptopOwned
+                      ? laptopInBag
+                        ? 'Laptop (In Bag)'
+                        : laptopBroken
+                          ? 'Laptop Broken!'
+                          : isPowerOnline
+                            ? 'Laptop OS'
+                            : 'Laptop (No Power)'
+                      : 'Get Laptop'}
+                  </span>
+                </button>
+                {laptopOwned && onToggleLaptopInBag && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleLaptopInBag();
+                      setStatusToast(
+                        laptopInBag
+                          ? '💻 Laptop unpacked onto your desk.'
+                          : '🎒 Laptop packed into your Bag — head to Computer Village Ikeja for repair!'
+                      );
+                    }}
+                    className="min-h-[38px] sm:min-h-[40px] px-2.5 rounded-xl bg-[#1B244C] hover:bg-[#25336B] border border-white/15 text-amber-300 text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                    title={laptopInBag ? 'Place Laptop back on Home Desk' : 'Pack Laptop into your Bag'}
+                  >
+                    {laptopInBag ? 'Unpack' : 'Pack Bag'}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>

@@ -1196,4 +1196,126 @@ export interface HomeStorageBox {
   createdDay: number;
 }
 
+export type CbcBusinessCategory = 'PHONES_GADGETS' | 'FURNITURE';
+
+export interface CbcStoreProductSpec {
+  id: string;
+  category: CbcBusinessCategory;
+  name: string;
+  icon: string;
+  wholesaleNaira: number;
+  retailNaira: number;
+  washCapacityUsd: number;
+  description: string;
+}
+
+export interface CbcCompanyRecord {
+  id: string;
+  name: string;
+  rcNumber: string; // e.g. CBC-RC-104829
+  category: CbcBusinessCategory;
+  registeredDay: number;
+  registrationFeePaidNaira: number;
+  hasCompanyBankAccount: boolean;
+  companyBankAccountNumber?: string;
+  companyBankStatus: 'NONE' | 'PENDING' | 'ACTIVE';
+  companyBankRequestedDay?: number;
+  companyBankBalanceNaira: number;
+  storeOpen: boolean;
+  assignedOfficeId?: string | null;
+  storeInventory: Record<string, number>;
+  totalUnitsResold: number;
+  totalRevenueNaira: number;
+  totalWashedBtcUsd: number;
+  lastSettledDay: number;
+}
+
+export interface OfficeSpaceSpec {
+  id: string;
+  name: string;
+  shortName: string;
+  district: string;
+  corridor: 'ISLAND' | 'MAINLAND';
+  x: number;
+  z: number;
+  roadCenterX: number;
+  side: 'LEFT' | 'RIGHT';
+  monthlyRentNaira: number;
+  deskCapacity: number;
+  accentHex: string;
+  description: string;
+}
+
+export interface LeasedOfficeRecord {
+  officeId: string;
+  name: string;
+  corridor: 'ISLAND' | 'MAINLAND';
+  monthlyRentNaira: number;
+  leasedDay: number;
+  nextRentDueDay: number;
+  deskCapacity: number;
+}
+
+export interface OfficeNpcCandidateSpec {
+  id: string;
+  name: string;
+  role: string;
+  avatar: string;
+  specialty: 'SALES' | 'TECH_OPS' | 'LOGISTICS' | 'FINANCE';
+  dailySalaryNaira: number;
+  dailyRevenueBoostNaira: number;
+  dailyWashBonusUsd: number;
+  bio: string;
+}
+
+export interface OfficeNpcEmployeeRecord {
+  id: string;
+  candidateId: string;
+  name: string;
+  role: string;
+  avatar: string;
+  specialty: 'SALES' | 'TECH_OPS' | 'LOGISTICS' | 'FINANCE';
+  officeId: string;
+  companyId: string | null;
+  dailySalaryNaira: number;
+  dailyRevenueBoostNaira: number;
+  dailyWashBonusUsd: number;
+  hiredDay: number;
+  lastPaidDay: number;
+  morale: number;
+}
+
+export type UnilagDegreeId = 'COMPUTER_SCIENCE' | 'FINANCE' | 'LAW' | 'PILOT' | 'DOCTOR';
+
+export interface UnilagDegreeSpec {
+  id: UnilagDegreeId;
+  title: string;
+  faculty: string;
+  careerTitle: string;
+  icon: string;
+  tuitionNaira: number;
+  studySessionsRequired: number;
+  studyFeePerSessionNaira: number;
+  shiftPayoutNaira: number;
+  dailySalaryNaira: number;
+  credReward: number;
+  description: string;
+}
+
+export interface UnilagEnrollmentState {
+  activeDegreeId: UnilagDegreeId | null;
+  progressByDegree: Partial<Record<UnilagDegreeId, number>>;
+  completedDegrees: UnilagDegreeId[];
+  activeCareerId: UnilagDegreeId | null;
+  careerShiftsCompleted: number;
+  lastCareerSalaryDay: number;
+}
+
+export interface HomeFurniturePlacement {
+  x: number;
+  z: number;
+  rotY: number;
+  roomId: string;
+}
+
 

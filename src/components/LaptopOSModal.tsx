@@ -16,6 +16,8 @@ import {
   Zap,
   ArrowRightLeft,
   ShoppingBag,
+  Wrench,
+  Backpack,
 } from 'lucide-react';
 import {
   HomePowerSummary,
@@ -61,6 +63,11 @@ interface LaptopOSModalProps {
   onClose: () => void;
   powerSummary: HomePowerSummary;
   laptopOwned: boolean;
+  laptopBroken?: boolean;
+  laptopHealth?: number;
+  laptopInBag?: boolean;
+  onToggleLaptopInBag?: () => { ok: boolean; msg: string };
+  onOpenMyBizOnPhone?: () => void;
   laptopPrivacyTier: LaptopPrivacyTier;
   laptopBtcBalance: number;
   walletNaira: number;
@@ -90,8 +97,9 @@ interface LaptopOSModalProps {
   onCompleteFraudMiniGame?: (
     rewardUsd: number,
     baseTraceGain: number,
-    scenarioTitle: string
-  ) => { ok: boolean; btcEarned: number; traceAdded: number; msg: string };
+    scenarioTitle: string,
+    opts?: { failed?: boolean; wearDamage?: number }
+  ) => { ok: boolean; btcEarned: number; traceAdded: number; brokeLaptop?: boolean; laptopHealth?: number; msg: string };
   onWireColeCashout?: (
     usdAmount: number,
     targetAccount: 'BANK' | 'WALLET'
@@ -115,6 +123,11 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   onClose,
   powerSummary,
   laptopOwned,
+  laptopBroken = false,
+  laptopHealth = 100,
+  laptopInBag = false,
+  onToggleLaptopInBag,
+  onOpenMyBizOnPhone,
   laptopPrivacyTier,
   laptopBtcBalance,
   walletNaira,
@@ -131,8 +144,8 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   alabaWholesaleRevenueTotal = 0,
   onBuyPrivacyUpgrade,
   onExecuteDarkwebKit,
-  onMoveLaptopBtcToNaijaVest,
-  onOpenPhoneForNaijaVest,
+  onMoveLaptopBtcToNaijaVest: _onMoveLaptopBtcToNaijaVest,
+  onOpenPhoneForNaijaVest: _onOpenPhoneForNaijaVest,
   homeBroadband,
   mobileDataMb = 0,
   mobileCarrierId = 'NTM',
@@ -169,14 +182,20 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   const [cashoutTarget, setCashoutTarget] = useState<'BANK' | 'WALLET'>('BANK');
 
   useEffect(() => {
-    if (!isOpen || !activeScenario) return;
+    if (!isOpen || !activeScenario || laptopBroken) return;
     const timer = window.setInterval(() => {
       setSuspicion((prev) => {
-        const step = laptopPrivacyTier === 'SOCKS5' ? 0.9 : 1.45;
+        const step = laptopPrivacyTier === 'SOCKS5' ? 2.1 : 3.2;
         const next = Math.min(100, prev + step);
         if (next >= 100) {
+          const failRes = onCompleteFraudMiniGame?.(0, 12, activeScenario.title, {
+            failed: true,
+            wearDamage: 36,
+          });
           setFeedback({
-            text: `🚨 Target got suspicious & flagged "${activeScenario.title}"! Zero BTC earned — keep replies sharp.`,
+            text:
+              failRes?.msg ||
+              `🚨 Target flagged "${activeScenario.title}" & overloaded your board! Zero BTC earned.`,
             kind: 'err',
           });
           setActiveScenario(null);
@@ -186,7 +205,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
       });
       if (miniStage === 3) {
         setSignalCursor((prev) => {
-          const speed = 7.5;
+          const speed = 13.0;
           let next = prev + signalDir * speed;
           if (next >= 98) {
             next = 98;
@@ -200,7 +219,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
       }
     }, 120);
     return () => window.clearInterval(timer);
-  }, [isOpen, activeScenario, miniStage, signalDir, laptopPrivacyTier]);
+  }, [isOpen, activeScenario, miniStage, signalDir, laptopPrivacyTier, laptopBroken, onCompleteFraudMiniGame]);
 
   useEffect(() => {
     if (!isOpen || !laptopOwned || !powerSummary.effectivePowerOn || !browserOpen) return;
@@ -301,6 +320,17 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold tabular-nums ${
+                laptopBroken
+                  ? 'text-rose-300 border-rose-500/60 bg-rose-950/60'
+                  : laptopHealth < 50
+                  ? 'text-amber-300 border-amber-500/50 bg-amber-950/50'
+                  : 'text-sky-300 border-sky-500/40 bg-sky-950/40'
+              }`}
+            >
+              {laptopBroken ? 'BOARD FAULT' : `HW ${laptopHealth}%`}
+            </span>
             <span className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold tabular-nums ${traceTone}`}>
               LFCC TRACE {efccTraceMeter}%
             </span>
@@ -343,6 +373,53 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                 Visit <strong className="text-purple-300">&ldquo;Wire&rdquo; Cole</strong> at Oniru Beach Cabanas, Club Muilox, or Oba&apos;s Lounge to purchase an underground laptop (₦220,000).
               </p>
             </div>
+          </div>
+        ) : laptopBroken ? (
+          <div className="flex-1 bg-slate-950 flex flex-col items-center justify-center p-6 text-center space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-rose-950/80 border-2 border-rose-500/60 flex items-center justify-center">
+              <Wrench className="w-8 h-8 text-rose-400" />
+            </div>
+            <div className="max-w-md space-y-2">
+              <h3 className="text-lg font-black text-rose-300">Motherboard Thermal Failure — Laptop Stopped Working</h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Heavy spoof workloads and counter-intrusion spikes burned out your EkoBook board (Health 0%). Pack this laptop into your <strong className="text-amber-300">Bag</strong> and drive or walk to <strong className="text-amber-300">Computer Village (Otigba St, Ikeja)</strong> for hardware repair.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              {onToggleLaptopInBag && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = onToggleLaptopInBag();
+                    setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                  }}
+                  className={`px-4 py-2.5 rounded-xl font-black text-xs flex items-center gap-2 cursor-pointer ${
+                    laptopInBag
+                      ? 'bg-emerald-500/20 border border-emerald-400/60 text-emerald-200'
+                      : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                  }`}
+                >
+                  <Backpack className="w-4 h-4" />
+                  <span>
+                    {laptopInBag
+                      ? '✅ Packed in Bag — Head to Computer Village (Ikeja)'
+                      : '🎒 Pack Broken Laptop into Bag'}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer"
+              >
+                Close Laptop
+              </button>
+            </div>
+            {feedback && (
+              <div className="text-xs font-mono text-amber-300 bg-slate-900 border border-slate-700 px-3 py-2 rounded-xl">
+                {feedback.text}
+              </div>
+            )}
           </div>
         ) : (
           /* Desktop Canvas */
@@ -675,9 +752,9 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                           soundEngine.playUpgradeChime();
                                           setMiniStage(2);
                                         } else {
-                                          setSuspicion((s) => Math.min(99, s + 28));
+                                          setSuspicion((s) => Math.min(100, s + 34));
                                           setFeedback({
-                                            text: '⚠️ Obvious fake sender domain! Target suspicion jumped +28%. Pick the clean match.',
+                                            text: '⚠️ Obvious fake sender domain! Target suspicion jumped +34%. Pick the clean match fast.',
                                             kind: 'err',
                                           });
                                         }
@@ -704,13 +781,13 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                       onClick={() => {
                                         if (opt.isCorrect) {
                                           soundEngine.playUpgradeChime();
-                                          setSignalCursor(18);
+                                          setSignalCursor(12);
                                           setSignalDir(1);
                                           setMiniStage(3);
                                         } else {
-                                          setSuspicion((s) => Math.min(99, s + 32));
+                                          setSuspicion((s) => Math.min(100, s + 34));
                                           setFeedback({
-                                            text: '⚠️ That reply triggered a security red flag (+32% suspicion)! Pick the calm, professional response.',
+                                            text: '⚠️ That reply triggered a security red flag (+34% suspicion)! Pick the calm, professional response.',
                                             kind: 'err',
                                           });
                                         }
@@ -727,13 +804,13 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                             {miniStage === 3 && (
                               <div className="space-y-3">
                                 <div className="text-xs text-slate-300">
-                                  3. Click <strong className="text-emerald-300">ROUTE PAYLOAD</strong> when the signal needle enters the{' '}
-                                  <strong className="text-emerald-400">green 34%–66% window</strong>!
+                                  3. Click <strong className="text-emerald-300">ROUTE PAYLOAD</strong> when the fast needle hits the tight{' '}
+                                  <strong className="text-emerald-400">green 43%–57% window</strong>!
                                 </div>
                                 <div className="relative h-7 rounded-xl bg-slate-900 border border-slate-700 overflow-hidden">
                                   <div
-                                    className="absolute inset-y-0 bg-emerald-500/35 border-x-2 border-emerald-400"
-                                    style={{ left: '34%', width: '32%' }}
+                                    className="absolute inset-y-0 bg-emerald-500/40 border-x-2 border-emerald-400"
+                                    style={{ left: '43%', width: '14%' }}
                                   />
                                   <div
                                     className="absolute top-0.5 bottom-0.5 w-2 rounded bg-amber-300 shadow-[0_0_10px_#fcd34d]"
@@ -743,7 +820,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    if (signalCursor >= 34 && signalCursor <= 66) {
+                                    if (signalCursor >= 43 && signalCursor <= 57) {
                                       const span = activeScenario.rewardUsdMax - activeScenario.rewardUsdMin;
                                       const rewardUsd = Math.round(
                                         activeScenario.rewardUsdMin + Math.random() * span
@@ -751,7 +828,8 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                       const res = onCompleteFraudMiniGame?.(
                                         rewardUsd,
                                         activeScenario.baseTraceGain,
-                                        activeScenario.title
+                                        activeScenario.title,
+                                        { failed: false, wearDamage: 12 }
                                       );
                                       setActiveScenario(null);
                                       if (res) {
@@ -759,9 +837,9 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                         setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
                                       }
                                     } else {
-                                      setSuspicion((s) => Math.min(99, s + 22));
+                                      setSuspicion((s) => Math.min(100, s + 28));
                                       setFeedback({
-                                        text: '⚠️ Missed the clean timing window (+22% suspicion)! Wait for the green zone.',
+                                        text: '⚠️ Missed the tight timing window (+28% suspicion)! Hit 43%–57% cleanly.',
                                         kind: 'err',
                                       });
                                     }
@@ -1086,48 +1164,35 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                           </div>
                         ) : (
                           <>
-                            {/* Hacked BTC Bridge Banner */}
+                            {/* Hacked BTC Laundering Channels Banner */}
                             <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
                               <div className="space-y-0.5">
                                 <div className="text-[11px] font-mono text-rose-300 font-bold">
-                                  NAIRA CARDS BLOCKED · BTC ONLY SETTLEMENT
+                                  DIRECT 9JAVEST DEPOSIT BLOCKED · LAUNDER FIRST
                                 </div>
                                 <div className="text-xs text-slate-300 tabular-nums">
                                   Laptop Hacked BTC:{' '}
                                   <strong className="text-amber-300 font-mono">
                                     {laptopBtcBalance.toFixed(5)} BTC
-                                  </strong>
+                                  </strong>{' '}
+                                  · Wash via Wire Cole, Ramazon, or CBC Store
                                 </div>
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
-                                {onMoveLaptopBtcToNaijaVest && laptopBtcBalance >= 0.0002 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setBrowserTab('RAMAZON')}
+                                  className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-[11px] font-bold cursor-pointer"
+                                >
+                                  Spend on Ramazon ➔
+                                </button>
+                                {onOpenMyBizOnPhone && (
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      const sendAmt = Number(Math.min(laptopBtcBalance, 0.002).toFixed(6));
-                                      if (onMoveLaptopBtcToNaijaVest(sendAmt)) {
-                                        soundEngine.playUpgradeChime();
-                                        setFeedback({
-                                          text: `Moved ${sendAmt.toFixed(5)} BTC to 9jaVest Wallet! Swap into altcoins in 9jaVest to clean proceeds.`,
-                                          kind: 'ok',
-                                        });
-                                      }
-                                    }}
-                                    className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer"
-                                  >
-                                    Move BTC ➔ 9jaVest
-                                  </button>
-                                )}
-                                {onOpenPhoneForNaijaVest && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onClose();
-                                      onOpenPhoneForNaijaVest();
-                                    }}
+                                    onClick={onOpenMyBizOnPhone}
                                     className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold cursor-pointer"
                                   >
-                                    Open 9jaVest ➔
+                                    Wash via MyBiz CBC Store ➔
                                   </button>
                                 )}
                               </div>

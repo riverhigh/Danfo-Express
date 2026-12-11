@@ -43,6 +43,11 @@ import {
   HomeStorageBox,
   InventoryItem,
   StoredItemRecord,
+  CbcCompanyRecord,
+  LeasedOfficeRecord,
+  OfficeNpcEmployeeRecord,
+  UnilagEnrollmentState,
+  HomeFurniturePlacement,
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 import { createDefaultMarketPrices, createDefaultNaijaVestPortfolio } from '../game/naijaVestAndUnderground';
@@ -234,6 +239,14 @@ export interface SaveData {
   installedHiddenStorageVehicles?: Record<string, boolean>;
   vehicleStorageItems?: Record<string, StoredItemRecord[]>;
   homeStorageBoxes?: HomeStorageBox[];
+  laptopHealth?: number;
+  laptopBroken?: boolean;
+  laptopInBag?: boolean;
+  cbcCompanies?: CbcCompanyRecord[];
+  leasedOffices?: LeasedOfficeRecord[];
+  officeEmployees?: OfficeNpcEmployeeRecord[];
+  unilagEnrollment?: UnilagEnrollmentState;
+  homeFurnitureLayout?: Record<string, HomeFurniturePlacement>;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -489,6 +502,21 @@ export const DEFAULT_SAVE: SaveData = {
   installedHiddenStorageVehicles: {},
   vehicleStorageItems: {},
   homeStorageBoxes: [],
+  laptopHealth: 100,
+  laptopBroken: false,
+  laptopInBag: false,
+  cbcCompanies: [],
+  leasedOffices: [],
+  officeEmployees: [],
+  unilagEnrollment: {
+    activeDegreeId: null,
+    progressByDegree: {},
+    completedDegrees: [],
+    activeCareerId: null,
+    careerShiftsCompleted: 0,
+    lastCareerSalaryDay: 0,
+  },
+  homeFurnitureLayout: {},
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -1096,6 +1124,7 @@ function normalizeSave(raw: any): SaveData {
                 id === 'naijavest' ||
                 id === '9ja_stocks' ||
                 id === 'ads_app' ||
+                id === 'mybiz' ||
                 id === 'spaces' ||
                 id === 'solar_hub' ||
                 id === 'ytube'
@@ -1103,6 +1132,51 @@ function normalizeSave(raw: any): SaveData {
           )
         )
       : [],
+    laptopHealth:
+      typeof parsed.laptopHealth === 'number' && Number.isFinite(parsed.laptopHealth)
+        ? Math.max(0, Math.min(100, Math.round(parsed.laptopHealth)))
+        : 100,
+    laptopBroken: Boolean(parsed.laptopBroken) || (typeof parsed.laptopHealth === 'number' && parsed.laptopHealth <= 0),
+    laptopInBag: Boolean(parsed.laptopInBag) && Boolean(parsed.laptopOwned),
+    cbcCompanies: Array.isArray(parsed.cbcCompanies)
+      ? parsed.cbcCompanies
+          .filter((c: any) => c && typeof c.id === 'string' && typeof c.name === 'string')
+          .slice(0, 5)
+      : [],
+    leasedOffices: Array.isArray(parsed.leasedOffices)
+      ? parsed.leasedOffices
+          .filter((o: any) => o && typeof o.officeId === 'string')
+          .slice(0, 5)
+      : [],
+    officeEmployees: Array.isArray(parsed.officeEmployees)
+      ? parsed.officeEmployees
+          .filter((e: any) => e && typeof e.id === 'string' && typeof e.officeId === 'string')
+          .slice(0, 20)
+      : [],
+    unilagEnrollment: (() => {
+      const ue = parsed.unilagEnrollment && typeof parsed.unilagEnrollment === 'object' ? parsed.unilagEnrollment : {};
+      const validIds = new Set(['COMPUTER_SCIENCE', 'FINANCE', 'LAW', 'PILOT', 'DOCTOR']);
+      return {
+        activeDegreeId: validIds.has(ue.activeDegreeId) ? ue.activeDegreeId : null,
+        progressByDegree: ue.progressByDegree && typeof ue.progressByDegree === 'object' ? ue.progressByDegree : {},
+        completedDegrees: Array.isArray(ue.completedDegrees)
+          ? Array.from(new Set(ue.completedDegrees.filter((d: unknown) => validIds.has(String(d)))))
+          : [],
+        activeCareerId: validIds.has(ue.activeCareerId) ? ue.activeCareerId : null,
+        careerShiftsCompleted:
+          typeof ue.careerShiftsCompleted === 'number' && Number.isFinite(ue.careerShiftsCompleted)
+            ? Math.max(0, Math.round(ue.careerShiftsCompleted))
+            : 0,
+        lastCareerSalaryDay:
+          typeof ue.lastCareerSalaryDay === 'number' && Number.isFinite(ue.lastCareerSalaryDay)
+            ? Math.max(0, Math.round(ue.lastCareerSalaryDay))
+            : 0,
+      };
+    })(),
+    homeFurnitureLayout:
+      parsed.homeFurnitureLayout && typeof parsed.homeFurnitureLayout === 'object'
+        ? parsed.homeFurnitureLayout
+        : {},
     homeBroadband: (() => {
       const hb = parsed.homeBroadband && typeof parsed.homeBroadband === 'object' ? parsed.homeBroadband : null;
       if (!hb || (hb.provider !== 'FIBER2' && hb.provider !== 'MOONLINK')) {

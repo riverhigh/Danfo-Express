@@ -23,7 +23,7 @@ import {
 } from '../game/storageSystem';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
-import { Box, Lock, Package, ShieldCheck, X } from 'lucide-react';
+import { Box, Laptop, Lock, MapPin, Package, ShieldCheck, Wrench, X } from 'lucide-react';
 
 interface InventoryModalProps {
   isOpen: boolean;
@@ -47,6 +47,12 @@ interface InventoryModalProps {
     itemId: string,
     qty: number
   ) => { ok: boolean; msg: string };
+  laptopOwned?: boolean;
+  laptopBroken?: boolean;
+  laptopHealth?: number;
+  laptopInBag?: boolean;
+  onToggleLaptopInBag?: () => { ok: boolean; msg: string };
+  onPinComputerVillage?: () => void;
 }
 
 export const InventoryModal: React.FC<InventoryModalProps> = ({
@@ -66,6 +72,12 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   drugInventory = {},
   kushGrams = 0,
   onTransferStorageItem,
+  laptopOwned = false,
+  laptopBroken = false,
+  laptopHealth = 100,
+  laptopInBag = false,
+  onToggleLaptopInBag,
+  onPinComputerVillage,
 }) => {
   const [selectedPieces, setSelectedPieces] = React.useState<Record<string, number>>({});
   const isPlayerOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
@@ -281,6 +293,70 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         </div>
 
         <div className="max-h-[55vh] overflow-y-auto space-y-2.5">
+          {/* EkoBook Laptop Carry & Repair Bag Card */}
+          {laptopOwned && (
+            <div
+              className={`p-3 rounded-2xl border space-y-2 ${
+                laptopBroken
+                  ? 'bg-rose-950/35 border-rose-500/50'
+                  : laptopInBag
+                  ? 'bg-sky-950/35 border-sky-400/45'
+                  : 'bg-stone-950 border-stone-800'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Laptop className="w-4 h-4 text-sky-300 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-white truncate">
+                      💻 EkoBook Pro Laptop
+                    </div>
+                    <div className="text-[10px] font-mono text-stone-300">
+                      {laptopBroken ? 'BROKEN — Motherboard Fault' : `Board Health: ${laptopHealth}%`} ·{' '}
+                      <span className={laptopInBag ? 'text-sky-300 font-bold' : 'text-stone-400'}>
+                        {laptopInBag ? 'Inside Bag' : 'At Home Desk'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                {onToggleLaptopInBag && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = onToggleLaptopInBag();
+                      addFeedMessage(res.msg);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black cursor-pointer shrink-0 ${
+                      laptopInBag
+                        ? 'bg-stone-800 hover:bg-stone-700 text-stone-200'
+                        : 'bg-sky-500 hover:bg-sky-400 text-stone-950'
+                    }`}
+                  >
+                    {laptopInBag ? 'Unpack to Desk' : 'Pack in Bag'}
+                  </button>
+                )}
+              </div>
+              {(laptopBroken || laptopHealth < 100) && (
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[10px]">
+                  <span className="text-amber-300 flex items-center gap-1">
+                    <Wrench className="w-3 h-3 shrink-0" />
+                    Take packed laptop in Bag to Ikeja Computer Village to repair.
+                  </span>
+                  {onPinComputerVillage && (
+                    <button
+                      type="button"
+                      onClick={onPinComputerVillage}
+                      className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      <MapPin className="w-3 h-3" />
+                      Pin Ikeja
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Vehicle Trunk / Backseat Jerrycans */}
           {(() => {
             const tankCapL = getVehicleTankCapacityLiters(gameState.bus.id);

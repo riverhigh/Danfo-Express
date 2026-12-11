@@ -54,6 +54,9 @@ import {
   ExportPayoutTicket,
   HomeStorageBox,
   StoredItemRecord,
+  UnilagDegreeId,
+  UnilagEnrollmentState,
+  LeasedOfficeRecord,
 } from '../types/game';
 import {
   BAG_MAX_ITEMS,
@@ -106,6 +109,8 @@ import { ApapaPortModal } from './ApapaPortModal';
 import { NachoExportModal } from './NachoExportModal';
 import { HotelShortLet2D } from './HotelShortLet2D';
 import { NdleaCheckpointModal } from './NdleaCheckpointModal';
+import { UnilagCampusModal } from './UnilagCampusModal';
+import { ComputerVillageRepairModal } from './ComputerVillageRepairModal';
 import { MultiplayerLiveHud } from './MultiplayerLiveHud';
 import { CoopRaceHud } from './CoopRaceHud';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
@@ -211,6 +216,8 @@ import {
   ClipboardList,
   CheckCircle2,
   Signal,
+  Backpack,
+  GraduationCap,
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
@@ -577,6 +584,20 @@ interface ThreeDrivingSimulatorProps {
   mobileDataMb?: number;
   homeBroadband?: HomeBroadbandState;
   onOpenDataTopUp?: () => void;
+  laptopBroken?: boolean;
+  laptopHealth?: number;
+  laptopInBag?: boolean;
+  onToggleLaptopInBag?: () => { ok: boolean; msg: string };
+  onRepairLaptopAtComputerVillage?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
+  unilagEnrollment?: UnilagEnrollmentState;
+  onEnrollUnilagDegree?: (
+    degreeId: UnilagDegreeId,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onStudyUnilagSession?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
+  onWorkUnilagCareerShift?: (degreeId: UnilagDegreeId) => { ok: boolean; msg: string };
+  leasedOffices?: LeasedOfficeRecord[];
+  onOpenMyBiz?: () => void;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -755,6 +776,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   mobileDataMb = 0,
   homeBroadband: _homeBroadband,
   onOpenDataTopUp,
+  laptopBroken = false,
+  laptopHealth = 100,
+  laptopInBag = false,
+  onToggleLaptopInBag: _onToggleLaptopInBag,
+  onRepairLaptopAtComputerVillage,
+  unilagEnrollment = {
+    activeDegreeId: null,
+    progressByDegree: {},
+    completedDegrees: [],
+    activeCareerId: null,
+    careerShiftsCompleted: 0,
+    lastCareerSalaryDay: 0,
+  },
+  onEnrollUnilagDegree,
+  onStudyUnilagSession,
+  onWorkUnilagCareerShift,
+  leasedOffices = [],
+  onOpenMyBiz,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -867,8 +906,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [isAlabaMarketOpen, setIsAlabaMarketOpen] = useState<boolean>(false);
   const [activeAlabaBuyerHub, setActiveAlabaBuyerHub] = useState<AlabaWholesaleHubId | null>(null);
   const [isCustomCarShopOpen, setIsCustomCarShopOpen] = useState<boolean>(false);
+  const [isUnilagModalOpen, setIsUnilagModalOpen] = useState<boolean>(false);
+  const [isComputerVillageRepairOpen, setIsComputerVillageRepairOpen] = useState<boolean>(false);
   const [parkedRamazonHub, setParkedRamazonHub] = useState<RamazonBuyerHubId | null>(null);
   const parkedRamazonHubRef = useRef<RamazonBuyerHubId | null>(null);
+  const [parkedUnilagZone, setParkedUnilagZone] = useState<{ id: string; name: string; z: number } | null>(null);
+  const parkedUnilagZoneRef = useRef<{ id: string; name: string; z: number } | null>(null);
+  const [parkedOfficeZone, setParkedOfficeZone] = useState<{
+    id: string;
+    name: string;
+    district: string;
+    corridor: 'ISLAND' | 'MAINLAND';
+    monthlyRentNaira: number;
+  } | null>(null);
+  const parkedOfficeZoneRef = useRef<{
+    id: string;
+    name: string;
+    district: string;
+    corridor: 'ISLAND' | 'MAINLAND';
+    monthlyRentNaira: number;
+  } | null>(null);
   const [activeHotel2DId, setActiveHotel2DId] = useState<string | null>(null);
   const [parkedApapaPort, setParkedApapaPort] = useState<{ id: string; name: string } | null>(null);
   const parkedApapaPortRef = useRef<{ id: string; name: string } | null>(null);
@@ -2251,6 +2308,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       Boolean(activeTrainStation) ||
       Boolean(activeAiTransitBoard) ||
       isCowryCardModalOpen ||
+      isUnilagModalOpen ||
+      isComputerVillageRepairOpen ||
       selectedShopModal ||
       activeNpc ||
       activeNamedNpc ||
@@ -5421,6 +5480,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsAlabaMarketOpen(false);
     setActiveAlabaBuyerHub(null);
     setIsCustomCarShopOpen(false);
+    setIsUnilagModalOpen(false);
+    setIsComputerVillageRepairOpen(false);
     setActiveHotel2DId(null);
     setActiveGarageModal(null);
     setIsHomeParkingOpen(false);
@@ -7029,6 +7090,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (parkedRamazonHubRef.current && (!ramazonHubZone || (!sim.isSteppedDown && sim.speed >= 10))) {
         parkedRamazonHubRef.current = null;
         setParkedRamazonHub(null);
+      }
+
+      // 3B-6B3. UNILAG Akoka Campus Pull-Up Detection
+      const unilagZone = engineRef.current ? engineRef.current.getIntersectingUnilagZone() : null;
+      if (unilagZone && (sim.isSteppedDown || sim.speed < 12)) {
+        if (parkedUnilagZoneRef.current?.id !== unilagZone.id) {
+          parkedUnilagZoneRef.current = unilagZone;
+          setParkedUnilagZone(unilagZone);
+          addFeedMessage('🎓 UNIVERSITY OF LAGOS (UNILAG): Enroll in Computer Science, Finance, Law, Pilot, or Medicine!');
+        }
+      } else if (parkedUnilagZoneRef.current && (!unilagZone || (!sim.isSteppedDown && sim.speed >= 12))) {
+        parkedUnilagZoneRef.current = null;
+        setParkedUnilagZone(null);
+      }
+
+      // 3B-6B4. 5 Rentable Office Spaces (3 Island, 2 Mainland) Pull-Up Detection
+      const officeZone = engineRef.current ? engineRef.current.getIntersectingOfficeZone() : null;
+      if (officeZone && (sim.isSteppedDown || sim.speed < 12)) {
+        if (parkedOfficeZoneRef.current?.id !== officeZone.id) {
+          parkedOfficeZoneRef.current = officeZone;
+          setParkedOfficeZone(officeZone);
+          addFeedMessage(`🏢 ${officeZone.name} (${officeZone.corridor}): Open MyBiz on your Phone to rent or assign NPC staff!`);
+        }
+      } else if (parkedOfficeZoneRef.current && (!officeZone || (!sim.isSteppedDown && sim.speed >= 12))) {
+        parkedOfficeZoneRef.current = null;
+        setParkedOfficeZone(null);
       }
 
       // 3B-6C. Bangote Refinery Complex (Epe Industrial Corridor, z = 11135..11385m)
@@ -9983,6 +10070,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <span>{formatMbCompact(mobileDataMb)}</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={onOpenInventory}
+                  className={`relative h-7 px-2 rounded-xl border flex items-center gap-1 text-[11px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer ${
+                    laptopBroken
+                      ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
+                      : 'bg-amber-400/15 hover:bg-amber-400/25 border-amber-400/50 text-amber-200'
+                  }`}
+                  title="Open Driver Bag & Laptop Carry"
+                >
+                  <Backpack className="w-3.5 h-3.5 shrink-0" />
+                  <span>Bag</span>
+                  <span className="px-1 rounded bg-black/35 text-[9px] font-mono tabular-nums">
+                    {getBagTotalItems(gameState.inventory, drugInventory, kushGrams) + (laptopInBag ? 1 : 0)}
+                  </span>
+                </button>
+
                 <div className="h-7 pl-2 pr-0.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-1.5 shrink-0">
                   <span className="text-[11px] font-bold text-white tabular-nums whitespace-nowrap">
                     {formatNairaCompact(gameState.walletNaira)}
@@ -10037,36 +10141,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 <div className="flex items-center justify-between text-[11px] font-bold text-stone-300 gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="truncate">{formatGameDate(gameState.dayNumber || 1, 'short')} · {Math.round(currentDist)}m</span>
-                    {(() => {
-                      const ticketPaid = Boolean(
-                        gameState.dailyTicketPaid &&
-                          (gameState.dailyTicketPaidDay ?? (gameState.dayNumber || 1)) === (gameState.dayNumber || 1)
-                      );
-                      return (
-                        <span
-                          className={`px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-black tracking-tight shrink-0 ${
-                            ticketPaid
-                              ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                              : 'bg-amber-500/20 border-amber-400/60 text-amber-300'
-                          }`}
-                          title={
-                            ticketPaid
-                              ? 'NURTW Daily Park Ticket paid for today'
-                              : 'No Daily Park Ticket yet — buy at Ikeja/Oshodi/Obalende Motor Park'
-                          }
-                        >
-                          {ticketPaid ? 'TICKET: PAID' : 'TICKET: UNPAID'}
-                        </span>
-                      );
-                    })()}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      onClick={onOpenInventory}
-                      className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[10px] font-semibold"
-                    >
-                      Bag
-                    </button>
                     <button
                       onClick={() => onFinishShift(false, getShiftSummary())}
                       className="px-2 py-1 rounded-lg bg-rose-950/80 border border-rose-500/40 text-rose-300 text-[10px] font-semibold flex items-center gap-1"
@@ -11469,12 +11545,77 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       >
                         Sell Ramazon
                       </button>
+                      {parkedRamazonHub === 'COMPUTER_VILLAGE_IKEJA' && laptopOwned && (
+                        <button
+                          type="button"
+                          onClick={() => setIsComputerVillageRepairOpen(true)}
+                          className={`px-2.5 py-1 font-black text-[10px] rounded-lg cursor-pointer shrink-0 ${
+                            laptopBroken
+                              ? 'bg-rose-500 hover:bg-rose-400 text-white animate-pulse'
+                              : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                          }`}
+                        >
+                          🔧 Repair Laptop
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
               </div>
             );
           })()}
+
+          {/* UNILAG Akoka Campus Pull-Up Prompt */}
+          {parkedUnilagZone && (
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/75 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <GraduationCap className="w-4 h-4 text-emerald-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-bold text-emerald-300 uppercase truncate">
+                    🎓 {parkedUnilagZone.name}
+                  </div>
+                  <div className="text-[10.5px] text-white font-semibold truncate">
+                    Study CompSci, Finance, Law, Pilot, or Doctor ({unilagEnrollment.completedDegrees.length}/5 done)
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsUnilagModalOpen(true)}
+                className="px-2.5 py-1 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
+              >
+                Open UNILAG
+              </button>
+            </div>
+          )}
+
+          {/* 5 Rentable Office Spaces Pull-Up Prompt */}
+          {parkedOfficeZone && (
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-indigo-400/75 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <Building2 className="w-4 h-4 text-indigo-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-bold text-indigo-300 uppercase truncate">
+                    🏢 {parkedOfficeZone.name} · {parkedOfficeZone.corridor}
+                  </div>
+                  <div className="text-[10.5px] text-white font-semibold truncate">
+                    {leasedOffices.some((o) => o.officeId === parkedOfficeZone.id)
+                      ? 'Leased Branch · Manage NPC staff in MyBiz'
+                      : `Available for rent · ₦${parkedOfficeZone.monthlyRentNaira.toLocaleString()}/mo`}
+                  </div>
+                </div>
+              </div>
+              {onOpenMyBiz && (
+                <button
+                  type="button"
+                  onClick={onOpenMyBiz}
+                  className="px-2.5 py-1 bg-indigo-400 hover:bg-indigo-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
+                >
+                  Open MyBiz
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Island Beach Car Park / Shoreline Banner */}
           {parkedIslandBeach && (
@@ -13375,6 +13516,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     )}
                   </button>
 
+                  {/* 4b. Prominent Bag Button in Driving Action Rail */}
+                  <button
+                    type="button"
+                    onClick={onOpenInventory}
+                    className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
+                      laptopBroken
+                        ? 'bg-rose-500/30 text-rose-200 border border-rose-400 animate-pulse'
+                        : 'bg-amber-400/20 hover:bg-amber-400/35 text-amber-300 border border-amber-400/40'
+                    }`}
+                    title="Open Driver Bag & Laptop Carry"
+                  >
+                    <Backpack className="w-3.5 h-3.5" />
+                  </button>
+
                   {/* 5. Camera Mode Switcher */}
                   <button
                     type="button"
@@ -13814,6 +13969,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         {unreadMessagesCount}
                       </span>
                     )}
+                  </button>
+
+                  {/* Prominent Bag Button in Walk Action Rail */}
+                  <button
+                    type="button"
+                    onClick={onOpenInventory}
+                    className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
+                      laptopBroken
+                        ? 'bg-rose-500/30 text-rose-200 border border-rose-400 animate-pulse'
+                        : 'bg-amber-400/20 hover:bg-amber-400/35 text-amber-300 border border-amber-400/40'
+                    }`}
+                    title="Open Driver Bag & Laptop Carry"
+                  >
+                    <Backpack className="w-3.5 h-3.5" />
                   </button>
 
                   {/* Audio Mute Toggle */}
@@ -14716,6 +14885,39 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onSellRamazonCargo
             ? onSellRamazonCargo(itemId, qty, targetAccount)
             : { ok: false, earnedNaira: 0, traceCooled: 0, msg: 'Offload desk unavailable.' }
+        }
+      />
+
+      {/* 🎓 UNILAG AKOKA CAMPUS DEGREES & LEGIT CAREERS MODAL */}
+      <UnilagCampusModal
+        isOpen={isUnilagModalOpen}
+        onClose={closeAllVenueModals}
+        walletNaira={gameState.walletNaira}
+        bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+        unilagEnrollment={unilagEnrollment}
+        onEnrollUnilagDegree={
+          onEnrollUnilagDegree || (() => ({ ok: false, msg: 'Admissions closed.' }))
+        }
+        onStudyUnilagSession={
+          onStudyUnilagSession || (() => ({ ok: false, msg: 'Lecture hall closed.' }))
+        }
+        onWorkUnilagCareerShift={
+          onWorkUnilagCareerShift || (() => ({ ok: false, msg: 'Career desk closed.' }))
+        }
+      />
+
+      {/* 🔧 COMPUTER VILLAGE IKEJA LAPTOP REPAIR DESK */}
+      <ComputerVillageRepairModal
+        isOpen={isComputerVillageRepairOpen}
+        onClose={closeAllVenueModals}
+        laptopOwned={Boolean(laptopOwned)}
+        laptopHealth={laptopHealth}
+        laptopBroken={Boolean(laptopBroken)}
+        laptopInBag={Boolean(laptopInBag)}
+        walletNaira={gameState.walletNaira}
+        bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+        onRepairLaptop={
+          onRepairLaptopAtComputerVillage || (() => ({ ok: false, msg: 'Technician unavailable.' }))
         }
       />
 
