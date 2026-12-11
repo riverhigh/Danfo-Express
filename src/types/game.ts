@@ -1355,4 +1355,22 @@ export interface HomeFurniturePlacement {
   roomId: string;
 }
 
+export type LaptopSoftwareId =
+  | 'VPN'
+  | 'SOCKS5'
+  | 'FRAUD_OS'
+  | 'SPOOF_RELAY'
+  | 'TRACE_SCRUBBER';
 
+export interface ActiveOutDriveJob {
+  stopUid: string;
+  stopName: string;
+  fareNaira: number;
+  tier: OutDriveTier;
+  targetX?: number;
+  targetZ?: number;
+  isOffCorridor?: boolean;
+  passengerLabel?: string;
+  pickupLotName?: string;
+  riderCount?: number;
+}

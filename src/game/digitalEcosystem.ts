@@ -3,6 +3,7 @@ export type MobileCarrierId = 'NTM' | 'YTEL' | 'CLO' | '8MOBILE';
 export type DownloadableAppId =
   | 'qcash'
   | 'indrive'
+  | 'outdrive_pro'
   | 'naijavest'
   | '9ja_stocks'
   | 'ads_app'
@@ -213,12 +214,21 @@ export const APP_MARKET_CATALOG: AppMarketItem[] = [
   },
   {
     id: 'indrive',
-    name: 'inDrive',
-    category: 'Transport',
-    sizeMb: 85,
-    description: 'Accept private ride-hailing trips across Lagos Mainland & Island.',
+    name: 'OutDrive',
+    category: 'Rider Transport',
+    sizeMb: 75,
+    description: 'Book private car or SUV rides across Lagos stops & GPS pins (₦14k–₦80k based on route & group size).',
     accent: 'from-lime-500 to-emerald-600',
-    badge: 'RIDE-HAIL',
+    badge: 'RIDER APP',
+  },
+  {
+    id: 'outdrive_pro',
+    name: 'OutDrive Pro',
+    category: 'Driver Partner',
+    sizeMb: 90,
+    description: 'Driver dispatch for 2007+ AC cars & SUVs. Accept solo or group rides (₦14k–₦80k) matched to your current Lagos lot.',
+    accent: 'from-emerald-500 to-teal-700',
+    badge: 'DRIVER PRO',
   },
   {
     id: 'naijavest',

@@ -7,6 +7,7 @@ import {
   FinanceLogEntry,
   InsiderStockTip,
   LaptopPrivacyTier,
+  LaptopSoftwareId,
   MarketAssetId,
   NaijaVestPortfolio,
   OwnedBusinessRecord,
@@ -442,6 +443,71 @@ export const LAPTOP_PRIVACY_TIERS: Record<LaptopPrivacyTier, PrivacyTierSpec> = 
   },
 };
 
+export interface PCSoftwareSpec {
+  id: LaptopSoftwareId;
+  name: string;
+  category: 'PRIVACY' | 'EXPLOIT_OS' | 'STEALTH_TOOL';
+  priceNaira: number;
+  badge: string;
+  summary: string;
+  effectText: string;
+  prerequisite?: LaptopSoftwareId;
+}
+
+export const PC_SOFTWARE_CATALOG: PCSoftwareSpec[] = [
+  {
+    id: 'VPN',
+    name: 'WireGuard Lagos VPN',
+    category: 'PRIVACY',
+    priceNaira: 180_000,
+    badge: '-45% TRACE',
+    summary: 'Masks local ISP routing so .onion marketplaces and Low-Risk Fraud Ops can run.',
+    effectText: 'Unlocks .onion Market + Risk Tiers 1–2',
+  },
+  {
+    id: 'SOCKS5',
+    name: 'Residential SOCKS5 Proxy',
+    category: 'PRIVACY',
+    priceNaira: 650_000,
+    badge: '-80% TRACE',
+    summary: 'Rotating residential exit nodes that slash LFCC trace buildup across heavy payloads.',
+    effectText: 'Cuts trace gain by 80% on all runs',
+  },
+  {
+    id: 'FRAUD_OS',
+    name: 'Fraud OS v4 (Live Kernel)',
+    category: 'EXPLOIT_OS',
+    priceNaira: 320_000,
+    badge: 'TIERS 3–6',
+    summary: 'Bootable dark-ops workstation unlocking High, Extreme & Syndicate bank/wire exploits.',
+    effectText: 'Unlocks 6+ high-payout Risk Tiers (up to $6.8k BTC)',
+    prerequisite: 'VPN',
+  },
+  {
+    id: 'SPOOF_RELAY',
+    name: 'Ghost SMTP & DKIM Spoof Relay',
+    category: 'STEALTH_TOOL',
+    priceNaira: 240_000,
+    badge: '-30% SUSPICION · +15% PAY',
+    summary: 'Forges clean corporate mail headers to slow target suspicion and increase extraction yields.',
+    effectText: '+15% BTC payout & 30% slower target suspicion',
+    prerequisite: 'FRAUD_OS',
+  },
+  {
+    id: 'TRACE_SCRUBBER',
+    name: 'Anti-Forensic Log Wiper',
+    category: 'STEALTH_TOOL',
+    priceNaira: 450_000,
+    badge: 'TRACE SCRUB',
+    summary: 'Utility suite that purges -25% LFCC trace every 3 game days for an ₦85,000 burn fee.',
+    effectText: 'Purge -25% LFCC trace on demand (3-day cooldown)',
+  },
+];
+
+export const TRACE_SCRUB_COST_NAIRA = 85_000;
+export const TRACE_SCRUB_COOLDOWN_DAYS = 3;
+export const TRACE_SCRUB_REDUCTION = 25;
+
 export interface DarkwebMarketKit {
   id: string;
   title: string;
@@ -630,10 +696,17 @@ export function usdToBtc(usd: number): number {
 export interface LaptopFraudScenario {
   id: string;
   title: string;
+  riskLevel: 1 | 2 | 3 | 4 | 5 | 6;
+  riskLabel: 'LOW' | 'GUARDED' | 'ELEVATED' | 'HIGH' | 'EXTREME' | 'SYNDICATE';
   tierRequired: 'VPN' | 'SOCKS5';
+  requiresFraudOS?: boolean;
   rewardUsdMin: number;
   rewardUsdMax: number;
   baseTraceGain: number;
+  streetHeatGain: number;
+  wearDamage: number;
+  suspicionMultiplier: number;
+  timingWindowHalfWidth: number;
   targetDomain: string;
   spoofOptions: Array<{ label: string; isCorrect: boolean }>;
   promptQuestion: string;
@@ -644,10 +717,16 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
   {
     id: 'fraud-invoice-spoof',
     title: 'Offshore Vendor Invoice Spoof',
+    riskLevel: 1,
+    riskLabel: 'LOW',
     tierRequired: 'VPN',
-    rewardUsdMin: 150,
-    rewardUsdMax: 480,
-    baseTraceGain: 10,
+    rewardUsdMin: 180,
+    rewardUsdMax: 450,
+    baseTraceGain: 9,
+    streetHeatGain: 1,
+    wearDamage: 12,
+    suspicionMultiplier: 0.85,
+    timingWindowHalfWidth: 16,
     targetDomain: 'billing@lagos-port-logistics.com',
     spoofOptions: [
       { label: 'biIIing@lagos-port-logistics.com (Homoglyph Match)', isCorrect: true },
@@ -664,10 +743,16 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
   {
     id: 'fraud-freight-reroute',
     title: 'Apapa Clearing Escrow Redirect',
+    riskLevel: 1,
+    riskLabel: 'LOW',
     tierRequired: 'VPN',
-    rewardUsdMin: 280,
-    rewardUsdMax: 750,
-    baseTraceGain: 14,
+    rewardUsdMin: 300,
+    rewardUsdMax: 720,
+    baseTraceGain: 13,
+    streetHeatGain: 2,
+    wearDamage: 14,
+    suspicionMultiplier: 0.95,
+    timingWindowHalfWidth: 15,
     targetDomain: 'clearance@apapa-maritime-ng.org',
     spoofOptions: [
       { label: 'clearance@apapa-maritime-ng.org.co (Mirror Relay)', isCorrect: true },
@@ -682,19 +767,51 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     ],
   },
   {
+    id: 'fraud-sim-swap-ledger',
+    title: 'Merchant POS Settlement Clone',
+    riskLevel: 2,
+    riskLabel: 'GUARDED',
+    tierRequired: 'VPN',
+    rewardUsdMin: 520,
+    rewardUsdMax: 1_050,
+    baseTraceGain: 16,
+    streetHeatGain: 4,
+    wearDamage: 16,
+    suspicionMultiplier: 1.05,
+    timingWindowHalfWidth: 14,
+    targetDomain: 'payouts@ecowas-paybridge.com',
+    spoofOptions: [
+      { label: 'payouts@ecowas-paybrldge.com (DKIM Verified Clone)', isCorrect: true },
+      { label: 'alerts@paybridge-free-win.tk', isCorrect: false },
+      { label: 'root@192.168.0.1', isCorrect: false },
+    ],
+    promptQuestion: 'Settlement desk flags: "Batch #402 shows a secondary cold-wallet sweep."',
+    replyOptions: [
+      { label: 'Submit matched ISO-8583 terminal re-key log for off-peak liquidity rebalance', isCorrect: true },
+      { label: 'Delete the ticket thread and push double charge immediately', isCorrect: false },
+      { label: 'Ask them for their office Wi-Fi password', isCorrect: false },
+    ],
+  },
+  {
     id: 'fraud-vi-whale-wire',
     title: 'Victoria Island Executive Wire Hijack',
+    riskLevel: 2,
+    riskLabel: 'GUARDED',
     tierRequired: 'SOCKS5',
-    rewardUsdMin: 550,
-    rewardUsdMax: 1200,
+    rewardUsdMin: 750,
+    rewardUsdMax: 1_450,
     baseTraceGain: 18,
+    streetHeatGain: 5,
+    wearDamage: 17,
+    suspicionMultiplier: 1.12,
+    timingWindowHalfWidth: 13,
     targetDomain: 'treasury@eko-energy-holdings.com',
     spoofOptions: [
       { label: 'treasury@eko-energy-hoIdings.com (Clean DKIM Spoof)', isCorrect: true },
       { label: 'hacked@darknode.onion', isCorrect: false },
       { label: 'prince-lagos@hotmail.com', isCorrect: false },
     ],
-    promptQuestion: 'CFO asks: "Confirm authorization code for the $1,200 BTC retainer."',
+    promptQuestion: 'CFO asks: "Confirm authorization code for the treasury BTC retainer."',
     replyOptions: [
       { label: 'Mirror Q4 board reference ID & attach clean PDF settlement voucher', isCorrect: true },
       { label: 'Send broken English message asking for gift cards', isCorrect: false },
@@ -704,10 +821,17 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
   {
     id: 'fraud-offshore-payroll',
     title: 'Offshore Yacht Charter Settlement',
+    riskLevel: 3,
+    riskLabel: 'ELEVATED',
     tierRequired: 'SOCKS5',
-    rewardUsdMin: 800,
-    rewardUsdMax: 1500,
+    requiresFraudOS: true,
+    rewardUsdMin: 1_100,
+    rewardUsdMax: 2_100,
     baseTraceGain: 22,
+    streetHeatGain: 7,
+    wearDamage: 20,
+    suspicionMultiplier: 1.25,
+    timingWindowHalfWidth: 12,
     targetDomain: 'charter@lekki-marine-vip.com',
     spoofOptions: [
       { label: 'charter@lekki-marine-vip.net (Verified SPF Clone)', isCorrect: true },
@@ -719,6 +843,141 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
       { label: 'Push timestamp-matched PGP hash & clean invoice signature', isCorrect: true },
       { label: 'Tell them not to check the hash', isCorrect: false },
       { label: 'Send random text string', isCorrect: false },
+    ],
+  },
+  {
+    id: 'fraud-customs-bond-drain',
+    title: 'Tin-Can Bonded Container Release',
+    riskLevel: 3,
+    riskLabel: 'ELEVATED',
+    tierRequired: 'VPN',
+    requiresFraudOS: true,
+    rewardUsdMin: 1_350,
+    rewardUsdMax: 2_600,
+    baseTraceGain: 26,
+    streetHeatGain: 8,
+    wearDamage: 22,
+    suspicionMultiplier: 1.32,
+    timingWindowHalfWidth: 11,
+    targetDomain: 'manifests@tincan-terminal-ops.ng',
+    spoofOptions: [
+      { label: 'manifests@tincan-terminaI-ops.ng (Signed Customs Relay)', isCorrect: true },
+      { label: 'tincan@yahoo.co.uk', isCorrect: false },
+      { label: 'bot@tor-exit-99.onion', isCorrect: false },
+    ],
+    promptQuestion: 'Port officer queries: "Bill of Lading seal number differs by two digits."',
+    replyOptions: [
+      { label: 'Upload amended manifest addendum stamped with broker transponder ID', isCorrect: true },
+      { label: 'Tell the port officer to clear it without checking paperwork', isCorrect: false },
+      { label: 'Offer a ₦5,000 recharge card in plain text email', isCorrect: false },
+    ],
+  },
+  {
+    id: 'fraud-oil-bunkering-escrow',
+    title: 'Bonny Offshore Crude Escrow Swap',
+    riskLevel: 4,
+    riskLabel: 'HIGH',
+    tierRequired: 'SOCKS5',
+    requiresFraudOS: true,
+    rewardUsdMin: 1_950,
+    rewardUsdMax: 3_400,
+    baseTraceGain: 31,
+    streetHeatGain: 10,
+    wearDamage: 25,
+    suspicionMultiplier: 1.45,
+    timingWindowHalfWidth: 10,
+    targetDomain: 'settlement@atlantic-bunker-desk.io',
+    spoofOptions: [
+      { label: 'settIement@atlantic-bunker-desk.io (Mirror Cert Match)', isCorrect: true },
+      { label: 'oilmoney@hotmail.com', isCorrect: false },
+      { label: 'bypass@localhost', isCorrect: false },
+    ],
+    promptQuestion: 'Compliance asks: "Why is vessel bunker drawdown routing via Lagos OTC?"',
+    replyOptions: [
+      { label: 'Attach signed maritime demurrage offset + multi-sig escrow addendum', isCorrect: true },
+      { label: 'Demand instant payment in 60 seconds with CAPS LOCK', isCorrect: false },
+      { label: 'Send an empty zip archive', isCorrect: false },
+    ],
+  },
+  {
+    id: 'fraud-swift-correspondent-spool',
+    title: 'Correspondent Bank Liquidity Siphon',
+    riskLevel: 5,
+    riskLabel: 'EXTREME',
+    tierRequired: 'SOCKS5',
+    requiresFraudOS: true,
+    rewardUsdMin: 2_800,
+    rewardUsdMax: 4_800,
+    baseTraceGain: 38,
+    streetHeatGain: 14,
+    wearDamage: 30,
+    suspicionMultiplier: 1.62,
+    timingWindowHalfWidth: 9,
+    targetDomain: 'swift-ops@westafrica-clearing.org',
+    spoofOptions: [
+      { label: 'swift-ops@westafrica-cIearing.org (Hardware Token Spoof)', isCorrect: true },
+      { label: 'swift@freehost-00.biz', isCorrect: false },
+      { label: 'test@admin.local', isCorrect: false },
+    ],
+    promptQuestion: 'FX Desk challenges: "MT103 value date overlaps Lagos cutoff window."',
+    replyOptions: [
+      { label: 'Inject pre-dated T+0 liquidity bridge reference & correspondent ACK hash', isCorrect: true },
+      { label: 'Resend the exact same failed file 5 times', isCorrect: false },
+      { label: 'Tell them to wire cash manually via dispatch rider', isCorrect: false },
+    ],
+  },
+  {
+    id: 'fraud-darknet-cartel-launder',
+    title: 'Island Cartel Cold-Storage Intercept',
+    riskLevel: 5,
+    riskLabel: 'EXTREME',
+    tierRequired: 'SOCKS5',
+    requiresFraudOS: true,
+    rewardUsdMin: 3_200,
+    rewardUsdMax: 5_500,
+    baseTraceGain: 42,
+    streetHeatGain: 16,
+    wearDamage: 33,
+    suspicionMultiplier: 1.72,
+    timingWindowHalfWidth: 8,
+    targetDomain: 'vault@ikoyi-private-trust.ch',
+    spoofOptions: [
+      { label: 'vauIt@ikoyi-private-trust.ch (Zero-Knowledge Mirror)', isCorrect: true },
+      { label: 'vault@gmail.com', isCorrect: false },
+      { label: 'hacker@exploit-db.org', isCorrect: false },
+    ],
+    promptQuestion: 'Custodian bot asks: "Verify cold-key quorum shard #2 before sweep."',
+    replyOptions: [
+      { label: 'Replay captured BIP-32 hardware attestation & staggered mixer hops', isCorrect: true },
+      { label: 'Paste a public testnet address', isCorrect: false },
+      { label: 'Disable encryption mid-handshake', isCorrect: false },
+    ],
+  },
+  {
+    id: 'fraud-central-treasury-zero-day',
+    title: 'Syndicate Sovereign Treasury Override',
+    riskLevel: 6,
+    riskLabel: 'SYNDICATE',
+    tierRequired: 'SOCKS5',
+    requiresFraudOS: true,
+    rewardUsdMin: 4_200,
+    rewardUsdMax: 6_800,
+    baseTraceGain: 48,
+    streetHeatGain: 18,
+    wearDamage: 38,
+    suspicionMultiplier: 1.85,
+    timingWindowHalfWidth: 7,
+    targetDomain: 'audit@lagos-sovereign-clearing.gov.ng',
+    spoofOptions: [
+      { label: 'audit@Iagos-sovereign-clearing.gov.ng (Signed BGP Route Hijack)', isCorrect: true },
+      { label: 'gov@yahoo.com', isCorrect: false },
+      { label: 'cashout@quickbtc.xyz', isCorrect: false },
+    ],
+    promptQuestion: 'Red-Team Firewall demands: "Confirm dual-key authorization for 6.8k tranche."',
+    replyOptions: [
+      { label: 'Route signed HSM token replay across 4 SOCKS5 hops & purge syslog buffer', isCorrect: true },
+      { label: 'Force brute-force login until alarm sirens fire', isCorrect: false },
+      { label: 'Reply with your personal phone number', isCorrect: false },
     ],
   },
 ];

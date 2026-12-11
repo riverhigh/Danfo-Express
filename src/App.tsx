@@ -73,11 +73,16 @@ import {
   HomeFurniturePlacement,
   ImportedResaleVehicleUnit,
   InsiderStockTip,
+  LaptopSoftwareId,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
   NAIJAVEST_CRYPTO,
   LAPTOP_PRIVACY_TIERS,
+  PC_SOFTWARE_CATALOG,
+  TRACE_SCRUB_COOLDOWN_DAYS,
+  TRACE_SCRUB_COST_NAIRA,
+  TRACE_SCRUB_REDUCTION,
   WIRE_NPC_INFO,
   DarkwebMarketKit,
   createDefaultNaijaVestPortfolio,
@@ -678,6 +683,9 @@ export default function App() {
     targetX?: number;
     targetZ?: number;
     isOffCorridor?: boolean;
+    passengerLabel?: string;
+    pickupLotName?: string;
+    riderCount?: number;
   } | null>(null);
   const [pourJerrycanSignal, setPourJerrycanSignal] = useState<{ id: string; nonce: number } | null>(null);
   const [stepOutHouseDoorNonce, setStepOutHouseDoorNonce] = useState<number>(0);
@@ -8622,7 +8630,14 @@ export default function App() {
       stopName: string,
       fareNaira: number,
       tier: OutDriveTier,
-      coords?: { x: number; z: number; isOffCorridor?: boolean }
+      coords?: {
+        x: number;
+        z: number;
+        isOffCorridor?: boolean;
+        passengerLabel?: string;
+        pickupLotName?: string;
+        riderCount?: number;
+      }
     ): boolean => {
       const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.INDRIVE_ACTIVE_PER_MIN);
       if (!netCheck.ok) return false;
@@ -8631,7 +8646,16 @@ export default function App() {
         stopName,
         fareNaira,
         tier,
-        ...(coords ? { targetX: coords.x, targetZ: coords.z, isOffCorridor: Boolean(coords.isOffCorridor) } : {}),
+        ...(coords
+          ? {
+              targetX: coords.x,
+              targetZ: coords.z,
+              isOffCorridor: Boolean(coords.isOffCorridor),
+              passengerLabel: coords.passengerLabel,
+              pickupLotName: coords.pickupLotName,
+              riderCount: coords.riderCount,
+            }
+          : {}),
       });
       if (coords) {
         useDanfoStore.getState().setActiveGpsTarget({
@@ -9754,8 +9778,15 @@ export default function App() {
         dayNumber: currentDay,
       };
       const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const nextSoftware = Array.from(
+        new Set<LaptopSoftwareId>([
+          ...(saveData.ownedLaptopSoftware || []),
+          ...(tier === 'SOCKS5' ? (['VPN', 'SOCKS5'] as LaptopSoftwareId[]) : (['VPN'] as LaptopSoftwareId[])),
+        ])
+      );
       updateSave({
         laptopPrivacyTier: tier,
+        ownedLaptopSoftware: nextSoftware,
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         financeLogs: nextLogs,
@@ -9772,7 +9803,128 @@ export default function App() {
       );
       return true;
     },
-    [bankBalanceNaira, walletNaira, saveData.dayNumber, saveData.financeLogs, gameState.dayNumber, updateSave, addFeedMessage]
+    [bankBalanceNaira, walletNaira, saveData.dayNumber, saveData.financeLogs, saveData.ownedLaptopSoftware, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleBuyLaptopSoftware = useCallback(
+    (softwareId: LaptopSoftwareId, payFrom: 'WALLET' | 'BANK'): { ok: boolean; msg: string } => {
+      if (softwareId === 'VPN' || softwareId === 'SOCKS5') {
+        const ok = handleBuyPrivacyUpgrade(softwareId, payFrom);
+        const spec = PC_SOFTWARE_CATALOG.find((s) => s.id === softwareId);
+        return ok
+          ? { ok: true, msg: `${spec?.name || softwareId} installed on your workstation.` }
+          : { ok: false, msg: `Need ₦${(spec?.priceNaira || 0).toLocaleString()} in ${payFrom} to install.` };
+      }
+      const spec = PC_SOFTWARE_CATALOG.find((s) => s.id === softwareId);
+      if (!spec) return { ok: false, msg: 'Unknown software package.' };
+      const owned = new Set<LaptopSoftwareId>(saveData.ownedLaptopSoftware || []);
+      if (saveData.laptopPrivacyTier === 'VPN') owned.add('VPN');
+      if (saveData.laptopPrivacyTier === 'SOCKS5') {
+        owned.add('VPN');
+        owned.add('SOCKS5');
+      }
+      if (owned.has(softwareId)) {
+        return { ok: false, msg: `${spec.name} is already installed.` };
+      }
+      if (spec.prerequisite && !owned.has(spec.prerequisite)) {
+        return { ok: false, msg: `Install ${spec.prerequisite} first.` };
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < spec.priceNaira) {
+        return { ok: false, msg: `Need ₦${spec.priceNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Cash'}.` };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - spec.priceNaira : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - spec.priceNaira : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-software-${Date.now()}`,
+        title: `PC Software: ${spec.name}`,
+        amount: spec.priceNaira,
+        kind: 'DEBIT',
+        category: 'SHOP',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      owned.add(softwareId);
+      updateSave({
+        ownedLaptopSoftware: Array.from(owned),
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      addFeedMessage(`💻 ${spec.name} installed (${spec.effectText})!`);
+      return { ok: true, msg: `${spec.name} installed — ${spec.effectText}.` };
+    },
+    [
+      handleBuyPrivacyUpgrade,
+      saveData.ownedLaptopSoftware,
+      saveData.laptopPrivacyTier,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleScrubLaptopTrace = useCallback(
+    (payFrom: 'WALLET' | 'BANK'): { ok: boolean; msg: string } => {
+      const owned = saveData.ownedLaptopSoftware || [];
+      if (!owned.includes('TRACE_SCRUBBER')) {
+        return { ok: false, msg: 'Install Anti-Forensic Log Wiper from Software Market first.' };
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const lastDay = saveData.lastTraceScrubDay ?? 0;
+      if (currentDay - lastDay < TRACE_SCRUB_COOLDOWN_DAYS) {
+        const left = TRACE_SCRUB_COOLDOWN_DAYS - (currentDay - lastDay);
+        return { ok: false, msg: `Log Wiper cooling down (${left} more day(s)).` };
+      }
+      if ((saveData.efccTraceMeter ?? 0) <= 0) {
+        return { ok: false, msg: 'LFCC trace meter is already at 0%.' };
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < TRACE_SCRUB_COST_NAIRA) {
+        return { ok: false, msg: `Need ₦${TRACE_SCRUB_COST_NAIRA.toLocaleString()} for trace scrub routing.` };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - TRACE_SCRUB_COST_NAIRA : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - TRACE_SCRUB_COST_NAIRA : bankBalanceNaira;
+      const nextTrace = Math.max(0, (saveData.efccTraceMeter ?? 0) - TRACE_SCRUB_REDUCTION);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        efccTraceMeter: nextTrace,
+        lastTraceScrubDay: currentDay,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+      }));
+      soundEngine.playUpgradeChime();
+      addFeedMessage(`🧹 LOG WIPER COMPLETE: Purged -${TRACE_SCRUB_REDUCTION}% LFCC trace (now ${nextTrace}%).`);
+      return { ok: true, msg: `Scrubbed -${TRACE_SCRUB_REDUCTION}% LFCC trace (now ${nextTrace}%).` };
+    },
+    [
+      saveData.ownedLaptopSoftware,
+      saveData.dayNumber,
+      saveData.lastTraceScrubDay,
+      saveData.efccTraceMeter,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
   );
 
   const handleExecuteDarkwebKit = useCallback(
@@ -9888,7 +10040,7 @@ export default function App() {
       rewardUsd: number,
       baseTraceGain: number,
       scenarioTitle: string,
-      opts?: { failed?: boolean; wearDamage?: number }
+      opts?: { failed?: boolean; wearDamage?: number; streetHeatGain?: number }
     ): { ok: boolean; btcEarned: number; traceAdded: number; msg: string; brokeLaptop?: boolean } => {
       const privacyTier = saveData.laptopPrivacyTier ?? 'NONE';
       if (!saveData.laptopOwned || privacyTier === 'NONE') {
@@ -9919,6 +10071,8 @@ export default function App() {
       const nextHealth = Math.max(0, curHealth - wear);
       const brokeNow = nextHealth <= 0 || (failed && curHealth <= 38 && Math.random() < 0.65);
       const finalHealth = brokeNow ? 0 : nextHealth;
+      const heatAdd = Math.max(0, Math.round(opts?.streetHeatGain ?? 0));
+      const nextHeat = Math.min(100, (saveData.streetHeat ?? 0) + heatAdd);
 
       const tierMult = LAPTOP_PRIVACY_TIERS[privacyTier].traceMultiplier;
       if (failed) {
@@ -9928,6 +10082,7 @@ export default function App() {
           laptopHealth: finalHealth,
           laptopBroken: brokeNow,
           efccTraceMeter: nextTrace,
+          streetHeat: nextHeat,
         });
         handleAdvanceWorldTime(20, false, false);
         const msg = brokeNow
@@ -9951,6 +10106,7 @@ export default function App() {
       updateSave({
         laptopBtcBalance: nextBtc,
         efccTraceMeter: nextTrace,
+        streetHeat: nextHeat,
         laptopFraudRunsCompleted: nextRuns,
         laptopHealth: finalHealth,
         laptopBroken: brokeNow,
@@ -9978,6 +10134,7 @@ export default function App() {
       saveData.laptopPrivacyTier,
       saveData.laptopBtcBalance,
       saveData.efccTraceMeter,
+      saveData.streetHeat,
       saveData.laptopFraudRunsCompleted,
       homePowerSummary.effectivePowerOn,
       consumeMobileOrHomeWifiMb,
@@ -12697,6 +12854,10 @@ export default function App() {
     laptopBroken: Boolean(saveData.laptopBroken),
     laptopHealth: saveData.laptopHealth ?? 100,
     laptopInBag: Boolean(saveData.laptopInBag),
+    ownedLaptopSoftware: saveData.ownedLaptopSoftware || [],
+    lastTraceScrubDay: saveData.lastTraceScrubDay ?? 0,
+    onBuyLaptopSoftware: handleBuyLaptopSoftware,
+    onScrubLaptopTrace: handleScrubLaptopTrace,
     onToggleLaptopInBag: handleToggleLaptopInBag,
     onOpenMyBizOnPhone: () => {
       setIsLaptopOpen(false);

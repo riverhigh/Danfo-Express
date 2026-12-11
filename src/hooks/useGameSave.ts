@@ -33,6 +33,7 @@ import {
   OwnedPropertyRecord,
   WireIntroStatus,
   LaptopPrivacyTier,
+  LaptopSoftwareId,
   NaijaVestPortfolio,
   EfccRaidRecord,
   HomeAppliancesState,
@@ -255,6 +256,8 @@ export interface SaveData {
   insiderStockTips?: InsiderStockTip[];
   lastInsiderTipDay?: number;
   ahmedaTotalBulkSoldNaira?: number;
+  ownedLaptopSoftware?: LaptopSoftwareId[];
+  lastTraceScrubDay?: number;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -530,6 +533,8 @@ export const DEFAULT_SAVE: SaveData = {
     lastCareerSalaryDay: 0,
   },
   homeFurnitureLayout: {},
+  ownedLaptopSoftware: [],
+  lastTraceScrubDay: 0,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -1183,6 +1188,7 @@ function normalizeSave(raw: any): SaveData {
               (id: unknown): id is DownloadableAppId =>
                 id === 'qcash' ||
                 id === 'indrive' ||
+                id === 'outdrive_pro' ||
                 id === 'naijavest' ||
                 id === '9ja_stocks' ||
                 id === 'ads_app' ||
@@ -1194,6 +1200,30 @@ function normalizeSave(raw: any): SaveData {
           )
         )
       : [],
+    ownedLaptopSoftware: (() => {
+      const validSoft = new Set<LaptopSoftwareId>([
+        'VPN',
+        'SOCKS5',
+        'FRAUD_OS',
+        'SPOOF_RELAY',
+        'TRACE_SCRUBBER',
+      ]);
+      const base: LaptopSoftwareId[] = Array.isArray(parsed.ownedLaptopSoftware)
+        ? parsed.ownedLaptopSoftware.filter((s: unknown): s is LaptopSoftwareId =>
+            typeof s === 'string' && validSoft.has(s as LaptopSoftwareId)
+          )
+        : [];
+      if (parsed.laptopPrivacyTier === 'VPN' && !base.includes('VPN')) base.push('VPN');
+      if (parsed.laptopPrivacyTier === 'SOCKS5') {
+        if (!base.includes('VPN')) base.push('VPN');
+        if (!base.includes('SOCKS5')) base.push('SOCKS5');
+      }
+      return Array.from(new Set(base));
+    })(),
+    lastTraceScrubDay:
+      typeof parsed.lastTraceScrubDay === 'number' && Number.isFinite(parsed.lastTraceScrubDay)
+        ? Math.max(0, Math.round(parsed.lastTraceScrubDay))
+        : 0,
     laptopHealth:
       typeof parsed.laptopHealth === 'number' && Number.isFinite(parsed.laptopHealth)
         ? Math.max(0, Math.min(100, Math.round(parsed.laptopHealth)))

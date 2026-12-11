@@ -1115,22 +1115,222 @@ export function getOutDriveEligibility(
     return { eligible: false, tier: 'NONE', reason: 'Vehicle AC is faulty — repair AC at Mechanic!' };
   }
   if (spec.outDriveTier === 'OUTDRIVE_X') {
-    return { eligible: true, tier: 'OUTDRIVE_X', reason: 'Cleared for OutDrive X VIP drops (₦80k–₦150k/trip)' };
+    return { eligible: true, tier: 'OUTDRIVE_X', reason: 'Cleared for OutDrive X VIP & Group drops (₦28k–₦80k/trip)' };
   }
-  return { eligible: true, tier: 'STANDARD', reason: 'Cleared for Standard OutDrive trips' };
+  return { eligible: true, tier: 'STANDARD', reason: 'Cleared for Standard OutDrive Pro trips (₦14k–₦58k/trip)' };
+}
+
+export interface LagosLotZoneInfo {
+  lotId: string;
+  lotName: string;
+  zoneTag: 'MAINLAND' | 'BRIDGE' | 'AIRPORT' | 'ISLAND' | 'LEKKI';
+  zoneMultiplier: number;
+}
+
+export function getLagosLotZone(x: number, z: number): LagosLotZoneInfo {
+  if (z >= 7350) {
+    return {
+      lotId: 'LOT_LEKKI',
+      lotName: 'Lekki Phase 1 / Ajah Strip Lot',
+      zoneTag: 'LEKKI',
+      zoneMultiplier: 1.38,
+    };
+  }
+  if (z >= 5400 && x >= 18) {
+    return {
+      lotId: 'LOT_IKOYI',
+      lotName: 'Ikoyi / Bourdillon Executive Lot',
+      zoneTag: 'ISLAND',
+      zoneMultiplier: 1.42,
+    };
+  }
+  if (z >= 5300) {
+    return {
+      lotId: 'LOT_VI',
+      lotName: 'Victoria Island Executive Lot',
+      zoneTag: 'ISLAND',
+      zoneMultiplier: 1.46,
+    };
+  }
+  if (x <= -14 && z >= 1350 && z <= 2100) {
+    return {
+      lotId: 'LOT_AIRPORT',
+      lotName: 'MMIA Airport Terminal Lot',
+      zoneTag: 'AIRPORT',
+      zoneMultiplier: 1.44,
+    };
+  }
+  if (x >= 25 && z >= 2150 && z < 5300) {
+    return {
+      lotId: 'LOT_3MB',
+      lotName: 'Third Mainland Express Lot',
+      zoneTag: 'BRIDGE',
+      zoneMultiplier: 1.24,
+    };
+  }
+  if (z >= 2500) {
+    return {
+      lotId: 'LOT_YABA',
+      lotName: 'Yaba / Mainland Hub Lot',
+      zoneTag: 'MAINLAND',
+      zoneMultiplier: 1.12,
+    };
+  }
+  if (z >= 1000) {
+    return {
+      lotId: 'LOT_IKEJA',
+      lotName: 'Ikeja / Allen Avenue Lot',
+      zoneTag: 'MAINLAND',
+      zoneMultiplier: 1.16,
+    };
+  }
+  return {
+    lotId: 'LOT_OSHODI',
+    lotName: 'Oshodi / Berger Motor Lot',
+    zoneTag: 'MAINLAND',
+    zoneMultiplier: 1.0,
+  };
+}
+
+export function computeRiderOutDriveFare(params: {
+  distMeters: number;
+  originX: number;
+  originZ: number;
+  destX: number;
+  destZ: number;
+  partyCount?: number;
+}): number {
+  const originLot = getLagosLotZone(params.originX, params.originZ);
+  const destLot = getLagosLotZone(params.destX, params.destZ);
+  const party = Math.max(1, Math.min(4, Math.round(params.partyCount ?? 1)));
+  const zoneFactor = (originLot.zoneMultiplier + destLot.zoneMultiplier) * 0.5;
+  const distFactor = Math.min(1, Math.max(0.08, params.distMeters / 6800));
+  const partyBoost = party === 1 ? 1.0 : party === 2 ? 1.28 : party === 3 ? 1.48 : 1.66;
+  const raw = (14_000 + distFactor * 29_000) * zoneFactor * partyBoost;
+  const clamped = Math.max(14_000, Math.min(80_000, raw));
+  return Math.round(clamped / 500) * 500;
+}
+
+export interface OutDriveProOffer {
+  id: string;
+  stopUid: string;
+  stopName: string;
+  targetX: number;
+  targetZ: number;
+  isOffCorridor: boolean;
+  pickupLotName: string;
+  partyKind: 'SOLO' | 'GROUP';
+  riderCount: number;
+  partyLabel: string;
+  fareNaira: number;
+  distanceMeters: number;
+  tier: OutDriveTier;
+  requestTag: string;
 }
 
 export function computeOutDriveTripFare(vehicleId: string): number {
   const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
-  if (!spec) return 6000;
+  if (!spec) return 18_000;
   if (spec.outDriveTier === 'OUTDRIVE_X') {
-    // Scales smoothly from ₦80,000 (~₦20M car) up to ₦150,000 (~₦400M+ supercar/SUV)
-    const ratio = Math.max(0, Math.min(1, (spec.price - 20_000_000) / 380_000_000));
-    const fare = 80_000 + ratio * 70_000;
-    return Math.round(fare / 1000) * 1000;
+    const ratio = Math.max(0, Math.min(1, (spec.price - 20_000_000) / 300_000_000));
+    const fare = 38_000 + ratio * 38_000;
+    return Math.round(Math.max(14_000, Math.min(80_000, fare)) / 1000) * 1000;
   }
-  const stdRatio = Math.max(0, Math.min(1, (spec.price - 7_000_000) / 20_000_000));
-  return Math.round((5500 + stdRatio * 10500) / 500) * 500;
+  const stdRatio = Math.max(0, Math.min(1, (spec.price - 7_000_000) / 25_000_000));
+  return Math.round(Math.max(14_000, Math.min(54_000, 16_000 + stdRatio * 24_000)) / 500) * 500;
+}
+
+export function generateOutDriveProRideOffers<
+  TStop extends { uid: string; name: string; distanceMarkerMeters: number; xOffsetMeters?: number; isOffCorridor?: boolean }
+>(params: {
+  currentX: number;
+  currentZ: number;
+  vehicleId: string;
+  tier: OutDriveTier;
+  stops: TStop[];
+  seed?: number;
+}): OutDriveProOffer[] {
+  const { currentX, currentZ, vehicleId, tier, stops, seed = 1 } = params;
+  if (!stops || stops.length === 0) return [];
+  const originLot = getLagosLotZone(currentX, currentZ);
+  const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
+  const priceRatio = spec
+    ? Math.max(0, Math.min(1, (spec.price - 8_000_000) / 220_000_000))
+    : 0.15;
+
+  const sortedStops = [...stops].sort((a, b) => {
+    const da = Math.hypot((a.xOffsetMeters ?? 0) - currentX, a.distanceMarkerMeters - currentZ);
+    const db = Math.hypot((b.xOffsetMeters ?? 0) - currentX, b.distanceMarkerMeters - currentZ);
+    return da - db;
+  });
+
+  // Pick a spread of near, medium, and cross-Lagos routes depending on current lot
+  const candidateIndices = [
+    Math.min(sortedStops.length - 1, 1 + (seed % 2)),
+    Math.min(sortedStops.length - 1, Math.floor(sortedStops.length * 0.25) + (seed % 3)),
+    Math.min(sortedStops.length - 1, Math.floor(sortedStops.length * 0.5) + ((seed + 1) % 3)),
+    Math.min(sortedStops.length - 1, Math.floor(sortedStops.length * 0.72) + (seed % 2)),
+    Math.max(0, sortedStops.length - 1 - (seed % 3)),
+  ];
+
+  const seenUids = new Set<string>();
+  const offers: OutDriveProOffer[] = [];
+
+  candidateIndices.forEach((idx, slot) => {
+    let stop = sortedStops[idx] || sortedStops[0];
+    if (seenUids.has(stop.uid)) {
+      const alt = sortedStops.find((s) => !seenUids.has(s.uid));
+      if (alt) stop = alt;
+    }
+    seenUids.add(stop.uid);
+
+    const tx = stop.xOffsetMeters ?? 0;
+    const tz = stop.distanceMarkerMeters;
+    const dist = Math.round(Math.hypot(tx - currentX, tz - currentZ));
+    const destLot = getLagosLotZone(tx, tz);
+
+    const isGroup = (slot + seed) % 2 === 1 || slot === 4;
+    const riderCount = isGroup ? 2 + ((slot + seed) % 3) : 1; // 1 or 2..4 friends
+    const partyLabel = isGroup ? `Group of ${riderCount} Friends` : 'Solo Rider (1 Person)';
+
+    const routeBase = 14_000 + Math.min(1, dist / 7500) * 20_000;
+    const lotMult = (originLot.zoneMultiplier * 0.55 + destLot.zoneMultiplier * 0.45);
+    const groupMult = isGroup ? 1.24 + (riderCount - 2) * 0.16 : 0.94;
+    const carBonus = tier === 'OUTDRIVE_X' ? 1.18 + priceRatio * 0.22 : 0.96 + priceRatio * 0.14;
+
+    const rawFare = routeBase * lotMult * groupMult * carBonus;
+    const clampedFare = Math.max(14_000, Math.min(80_000, rawFare));
+    const fareNaira = Math.round(clampedFare / 500) * 500;
+
+    const tagPool = isGroup
+      ? originLot.zoneTag === 'ISLAND' || originLot.zoneTag === 'LEKKI'
+        ? 'Nightlife Friends Group'
+        : originLot.zoneTag === 'AIRPORT'
+          ? 'Airport Arrival Group'
+          : 'Group Outing'
+      : destLot.zoneTag === 'ISLAND' || destLot.zoneTag === 'AIRPORT'
+        ? 'Executive Priority'
+        : 'Direct Solo Drop';
+
+    offers.push({
+      id: `odp-${stop.uid}-${slot}-${seed}`,
+      stopUid: stop.uid,
+      stopName: stop.name,
+      targetX: tx,
+      targetZ: tz,
+      isOffCorridor: Boolean(stop.isOffCorridor),
+      pickupLotName: originLot.lotName,
+      partyKind: isGroup ? 'GROUP' : 'SOLO',
+      riderCount,
+      partyLabel,
+      fareNaira,
+      distanceMeters: dist,
+      tier: tier === 'OUTDRIVE_X' ? 'OUTDRIVE_X' : 'STANDARD',
+      requestTag: tagPool,
+    });
+  });
+
+  return offers;
 }
 
 export const NPC_VEHICLE_BUYERS = [

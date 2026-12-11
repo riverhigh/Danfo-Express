@@ -420,6 +420,9 @@ interface ThreeDrivingSimulatorProps {
     targetX?: number;
     targetZ?: number;
     isOffCorridor?: boolean;
+    passengerLabel?: string;
+    pickupLotName?: string;
+    riderCount?: number;
   } | null;
   onCompleteOutDriveJob?: (fareNaira: number, acWasOn: boolean) => void;
   onBookHotel?: (hotel: LagosHotelSpec, nights: number, payFrom: 'WALLET' | 'BANK') => boolean;
@@ -10740,7 +10743,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 {activeOutDriveJob && (
                   <div className="w-full bg-purple-950/95 border border-purple-400/60 rounded-lg px-2 py-1 shadow-md flex items-center justify-between gap-1.5">
                     <div className="text-[10px] font-semibold text-white truncate">
-                      👑 {activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive'} →{' '}
+                      {activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive Pro'}
+                      {activeOutDriveJob.passengerLabel ? ` · ${activeOutDriveJob.passengerLabel}` : ''} →{' '}
                       <span className="text-amber-300">{activeOutDriveJob.stopName}</span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -16675,7 +16679,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       +₦{activeOutDriveJob.fareNaira.toLocaleString()}
                     </span>
                   </div>
-                  <div className="text-sm font-black text-white">Drop Rider at {activeOutDriveJob.stopName}</div>
+                  <div className="text-sm font-black text-white">
+                    Drop {activeOutDriveJob.passengerLabel || 'Rider'} at {activeOutDriveJob.stopName}
+                  </div>
                   <div className="space-y-1.5 text-[11px]">
                     <div className="flex items-center gap-2 text-stone-200">
                       <CheckCircle2 className={`w-4 h-4 shrink-0 ${acActive ? 'text-emerald-400' : 'text-amber-400'}`} />

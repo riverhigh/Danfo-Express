@@ -103,6 +103,10 @@ import {
   getVehicleWeeklyRentalRate,
   getOutDriveEligibility,
   computeOutDriveTripFare,
+  computeRiderOutDriveFare,
+  generateOutDriveProRideOffers,
+  getLagosLotZone,
+  OutDriveProOffer,
   getVehicleTankCapacityLiters,
   getVehicleTankCapacityGallons,
   litersToGallons,
@@ -318,7 +322,14 @@ interface PhoneModalProps {
     stopName: string,
     fareNaira: number,
     tier: OutDriveTier,
-    coords?: { x: number; z: number; isOffCorridor?: boolean }
+    coords?: {
+      x: number;
+      z: number;
+      isOffCorridor?: boolean;
+      passengerLabel?: string;
+      pickupLotName?: string;
+      riderCount?: number;
+    }
   ) => boolean;
   activeOutDriveJob?: {
     stopUid: string;
@@ -328,6 +339,9 @@ interface PhoneModalProps {
     targetX?: number;
     targetZ?: number;
     isOffCorridor?: boolean;
+    passengerLabel?: string;
+    pickupLotName?: string;
+    riderCount?: number;
   } | null;
   ownedBusinesses?: OwnedBusinessRecord[];
   rentedCommercial?: RentedCommercialProperty[];
@@ -525,6 +539,7 @@ export type PhoneApp =
   | 'CHOWDECK'
   | 'HOUSING'
   | 'OUT_DRIVE'
+  | 'OUTDRIVE_PRO'
   | 'GUIDE'
   | 'TOW'
   | 'AGS'
@@ -547,6 +562,7 @@ type HomeAppId =
   | 'CONTACTS'
   | 'DATA_SETTINGS'
   | 'APP_MARKET'
+  | 'OUTDRIVE_PRO'
   | 'MAPS'
   | 'TUNDAHEADBUTT'
   | 'HOUSING'
@@ -578,6 +594,7 @@ const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   'CONTACTS',
   'DATA_SETTINGS',
   'APP_MARKET',
+  'OUTDRIVE_PRO',
   'MAPS',
   'TUNDAHEADBUTT',
   'HOUSING',
@@ -917,20 +934,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [supplierCart, setSupplierCart] = useState<Partial<Record<DrugItemId, number>>>({});
   const [darkwebTab, setDarkwebTab] = useState<'CUSTOMERS' | 'DEALS' | 'HOTSPOTS' | 'AHMEDA' | 'DEALERS' | 'INSIDER'>('CUSTOMERS');
   const [selectedTowDest, setSelectedTowDest] = useState<'GAS' | 'MECHANIC'>('GAS');
-  const [outDriveTab, setOutDriveTab] = useState<'RIDE' | 'UBER' | 'HIRE_BUS'>('RIDE');
+  const [outDrivePartyCount, setOutDrivePartyCount] = useState<1 | 2 | 3 | 4>(1);
+  const [outDriveProOfferSeed, setOutDriveProOfferSeed] = useState<number>(1);
   const [selectedRideStopUid, setSelectedRideStopUid] = useState<string>(() =>
     useDanfoStore.getState().activeGpsTarget ? '__GPS_TARGET__' : 'bustop-30-ketu'
-  );
-  const [selectedDispatchStopUid, setSelectedDispatchStopUid] = useState<string>(() =>
-    useDanfoStore.getState().activeGpsTarget ? '__GPS_TARGET__' : 'bustop-38-lekki-p1'
   );
   useEffect(() => {
     if (activeGpsTarget) {
       setSelectedRideStopUid('__GPS_TARGET__');
-      setSelectedDispatchStopUid('__GPS_TARGET__');
     } else {
       setSelectedRideStopUid((cur) => (cur === '__GPS_TARGET__' ? 'bustop-30-ketu' : cur));
-      setSelectedDispatchStopUid((cur) => (cur === '__GPS_TARGET__' ? 'bustop-38-lekki-p1' : cur));
     }
   }, [activeGpsTarget?.uid]);
   const [selectedHireBusId, setSelectedHireBusId] = useState<string>('KEKE_NAPEP');
@@ -1604,6 +1617,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     soundEngine.playCoin();
                     setActiveApp('APP_MARKET');
                     break;
+                  case 'OUTDRIVE_PRO':
+                    soundEngine.playCoin();
+                    if (!downloadedSet.has('outdrive_pro')) {
+                      setMissingAppPrompt('outdrive_pro');
+                      return;
+                    }
+                    setActiveApp('OUTDRIVE_PRO');
+                    break;
                   case 'MAPS':
                     soundEngine.playCoin();
                     if (onOpenWorldMap) {
@@ -1756,6 +1777,32 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <Store className="w-7 h-7 text-white" />
                     </div>
                   );
+                  break;
+                case 'OUTDRIVE_PRO':
+                  label = 'OutDrive Pro';
+                  labelClass = 'text-emerald-200 font-semibold';
+                  iconNode = (
+                    <div
+                      className={`w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-slate-900 border border-emerald-300/60 flex items-center justify-center shadow-lg ${
+                        !downloadedSet.has('outdrive_pro') ? 'opacity-70 grayscale-[35%]' : ''
+                      }`}
+                    >
+                      <Car className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  if (!downloadedSet.has('outdrive_pro')) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-sky-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow">
+                        GET
+                      </span>
+                    );
+                  } else if (activeOutDriveJob) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow">
+                        TRIP
+                      </span>
+                    );
+                  }
                   break;
                 case 'MAPS':
                   label = 'Maps';
@@ -2410,7 +2457,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       GET
                     </span>
                   )}
-                  <span className="text-[10px] font-medium text-stone-200">inDrive</span>
+                  <span className="text-[10px] font-medium text-stone-200">OutDrive</span>
                 </button>
               </div>
 
@@ -4322,7 +4369,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           })()}
 
           {/* ======================================================== */}
-          {/* APP 5: OUT DRIVE (RIDE HAILING, COROLLA UBER & BUS HIRE) */}
+          {/* APP 5A: OUTDRIVE (RIDER APP — LOCATION & GROUP PRICING)  */}
           {/* ======================================================== */}
           {activeApp === 'OUT_DRIVE' && (() => {
             const stopsList = gameState.junctions?.length ? gameState.junctions : DEFAULT_JUNCTIONS;
@@ -4342,567 +4389,417 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const targetZ = isGpsRide ? activeGpsTarget!.z : (chosenStop?.distanceMarkerMeters ?? 0);
             const rideIsOffCorridor = isGpsRide ? true : Boolean(chosenStop?.isOffCorridor);
             const rideDist = Math.hypot(targetX - liveX, targetZ - liveZ);
-            const rideFare = Math.max(600, Math.min(2500, Math.round((600 + rideDist * 0.25) / 50) * 50));
+            const originLot = getLagosLotZone(liveX, liveZ);
+            const rideFare = computeRiderOutDriveFare({
+              distMeters: rideDist,
+              originX: liveX,
+              originZ: liveZ,
+              destX: targetX,
+              destZ: targetZ,
+              partyCount: outDrivePartyCount,
+            });
             const gpsDistMeters = activeGpsTarget
               ? Math.round(Math.hypot(activeGpsTarget.x - liveX, activeGpsTarget.z - liveZ))
               : 0;
-            const liveOriginLabel = storeStreetName || currentPlaceName || 'Lagos Expressway';
+            const liveOriginLabel = storeStreetName || currentPlaceName || originLot.lotName;
             const totalSpendable = (gameState.walletNaira || 0) + (gameState.bankBalanceNaira || 0);
-            const ownsCorolla = ownedVehicles.includes('COROLLA_2007');
-            const activeContracts: HiredBusContract[] =
-              hiredVehicles && hiredVehicles.length > 0
-                ? hiredVehicles
-                : hiredOutBus
-                  ? [hiredOutBus]
-                  : [];
-            const rentedOutIds = new Set<string>(activeContracts.map((c) => c.vehicleId));
-            // Any vehicle the player owns (Keke ₦10k/wk, Danfo, Supercars, Pickups, Tippers, EVs) can be rented out if not already out
-            const hireableVehicles = ownedVehicles.filter((id) => !rentedOutIds.has(id));
-            const lesseePresets: Array<{ name: string; label: string; relation: HiredBusContract['lesseeRelation'] }> = [
-              { name: 'Segun (My Close Friend)', label: 'Friend · Trusted', relation: 'FRIEND' },
-              { name: 'Emeka (Friend of a Friend)', label: 'Friend of Friend · Hustler', relation: 'FRIEND_OF_FRIEND' },
-              { name: 'Sikiru (Park Line Driver)', label: 'Park Driver · Veteran', relation: 'PARK_DRIVER' },
-            ];
-            const effectiveHireBusId = hireableVehicles.includes(selectedHireBusId)
-              ? selectedHireBusId
-              : hireableVehicles[0] || '';
-            const selectedWeeklyRate = effectiveHireBusId ? getVehicleWeeklyRentalRate(effectiveHireBusId) : 10000;
 
             return (
               <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between shrink-0 bg-gradient-to-r from-emerald-950/60 to-stone-950">
+                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between shrink-0 bg-stone-950">
                   <div className="flex items-center gap-3">
-                    <button onClick={() => setActiveApp('HOME')}>
+                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
                       <ArrowLeft className="w-5 h-5 text-stone-300" />
                     </button>
                     <div>
-                      <h2 className="font-black text-sm text-emerald-400">Out Drive Lagos</h2>
-                      <div className="text-[9px] font-mono text-stone-400">Book Ride · Corolla Driver · Bus Rental</div>
+                      <h2 className="font-bold text-sm text-white">OutDrive</h2>
+                      <div className="text-[10px] text-stone-400">{originLot.lotName}</div>
                     </div>
                   </div>
-                  <span className="text-[10px] font-mono font-bold text-amber-300">
+                  <span className="text-xs font-mono font-bold text-emerald-400 tabular-nums">
                     ₦{totalSpendable.toLocaleString()}
                   </span>
                 </div>
 
-                {/* Out Drive Mode Tabs */}
-                <div className="grid grid-cols-3 gap-1 p-2 bg-stone-900 border-b border-stone-800 shrink-0">
-                  <button
-                    onClick={() => setOutDriveTab('RIDE')}
-                    className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
-                      outDriveTab === 'RIDE' ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-300'
-                    }`}
-                  >
-                    🚕 Book Ride
-                  </button>
-                  <button
-                    onClick={() => setOutDriveTab('UBER')}
-                    className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
-                      outDriveTab === 'UBER' ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-300'
-                    }`}
-                  >
-                    🚘 Out Drive Pro
-                  </button>
-                  <button
-                    onClick={() => setOutDriveTab('HIRE_BUS')}
-                    className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
-                      outDriveTab === 'HIRE_BUS' ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-300'
-                    }`}
-                  >
-                    🚌 Hire Bus
-                  </button>
-                </div>
-
-                <div className="flex-1 p-3 overflow-y-auto space-y-3">
-                  {!hasInternetGlobal && outDriveTab !== 'HIRE_BUS' && (
+                <div className="flex-1 p-3.5 overflow-y-auto space-y-3.5">
+                  {!hasInternetGlobal && (
                     <NoDataPromptBanner
-                      title="No Data — Out Drive Dispatch Offline (1.5 MB/min)"
+                      title="No Data — OutDrive Rider Offline"
                       onTopUp={() => setActiveApp('DATA_SETTINGS')}
                     />
                   )}
-                  {outDriveTab === 'RIDE' && (
-                    <>
-                      <div className="p-3 bg-emerald-950/30 border border-emerald-500/40 rounded-xl space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="text-xs font-black text-emerald-300">Book an Out Drive Car Anywhere in Lagos</div>
-                          <span className="text-[9px] font-mono text-sky-300 shrink-0">1.5 MB/min</span>
-                        </div>
-                        <p className="text-[11px] text-stone-300 leading-snug">
-                          Leave traffic behind — hail an Out Drive driver from your live position at <strong className="text-white">{liveOriginLabel}</strong> ({Math.round(liveZ)}m{storeOnFoot ? ' · On Foot' : ''}) straight to any stop or pinned GPS location.
-                        </p>
-                      </div>
 
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="text-[10px] font-mono font-bold text-stone-400 uppercase">
-                            Choose Drop-Off Destination
-                          </label>
-                          {isGpsRide && (
-                            <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/50 text-[9px] font-mono font-black text-cyan-300">
-                              🎯 Auto-fetched GPS
-                            </span>
-                          )}
-                        </div>
-                        <select
-                          value={selectedRideStopUid}
-                          onChange={(e) => setSelectedRideStopUid(e.target.value)}
-                          className="w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2.5 text-xs text-white font-semibold"
-                        >
-                          {activeGpsTarget && (
-                            <option value="__GPS_TARGET__">
-                              🎯 GPS Pin: {activeGpsTarget.name} ({gpsDistMeters >= 1000 ? `${(gpsDistMeters / 1000).toFixed(1)}km` : `${gpsDistMeters}m`} away)
-                            </option>
-                          )}
-                          {stopsList.map((stop) => {
-                            const stopDist = Math.round(
-                              Math.hypot((stop.xOffsetMeters ?? 0) - liveX, stop.distanceMarkerMeters - liveZ)
-                            );
-                            return (
-                              <option key={stop.uid} value={stop.uid}>
-                                {stop.name} ({stopDist >= 1000 ? `${(stopDist / 1000).toFixed(1)}km` : `${stopDist}m`} away)
-                              </option>
-                            );
-                          })}
-                        </select>
+                  {/* Pickup Origin Summary */}
+                  <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-stone-400">Pickup Location</div>
+                      <div className="text-xs font-semibold text-white truncate">
+                        {liveOriginLabel} · {Math.round(liveZ)}m
                       </div>
+                    </div>
+                    <span className="text-[10px] font-mono text-stone-400 shrink-0">1.5 MB/min</span>
+                  </div>
 
-                      {(chosenStop || isGpsRide) && (
-                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2 text-xs">
-                          <div className="flex justify-between gap-2">
-                            <span className="text-stone-400">Pickup Origin</span>
-                            <span className="font-bold text-amber-300 text-right truncate">{liveOriginLabel} ({Math.round(liveZ)}m)</span>
-                          </div>
-                          <div className="flex justify-between gap-2">
-                            <span className="text-stone-400">Drop-Off Spot</span>
-                            <span className="font-bold text-white text-right truncate">{rideDestName}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-stone-400">Trip Distance</span>
-                            <span className="font-mono text-sky-300">{Math.round(rideDist)}m</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-stone-400">Out Drive Fare</span>
-                            <span className="font-mono font-black text-emerald-400">₦{rideFare.toLocaleString()}</span>
-                          </div>
-                          <button
-                            onClick={() => {
-                              if (!hasInternetGlobal) {
-                                addFeedMessage('📵 No Data — Top up data or connect Home Wi-Fi to hail OutDrive.');
-                                return;
-                              }
-                              if (isBatteryLow) {
-                                addFeedMessage('🪫 Phone battery <= 5%! Charge your phone or use Power Bank before booking OutDrive.');
-                                return;
-                              }
-                              if (totalSpendable < rideFare) {
-                                addFeedMessage(`⚠️ Need ₦${rideFare.toLocaleString()} (Cash or Bank) to book Out Drive!`);
-                                return;
-                              }
-                              const ok = onBookOutDriveRide?.(
-                                rideDestUid,
-                                rideDestName,
-                                rideFare,
-                                { x: targetX, z: targetZ, isOffCorridor: rideIsOffCorridor }
-                              );
-                              if (ok) {
-                                onDrainPhoneBattery?.(3);
-                                soundEngine.playHorn(false);
-                                soundEngine.playCoin();
-                                onClose();
-                              }
-                            }}
-                            disabled={!hasInternetGlobal || isBatteryLow || totalSpendable < rideFare}
-                            className={`w-full py-2.5 rounded-xl font-black text-xs font-['Bungee'] cursor-pointer ${
-                              hasInternetGlobal && !isBatteryLow && totalSpendable >= rideFare
-                                ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
-                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                            }`}
-                          >
-                            {!hasInternetGlobal
-                              ? '📵 NO DATA — TOP UP BUNDLE'
-                              : isBatteryLow
-                                ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
-                                : `🚕 CONFIRM OUT DRIVE (₦${rideFare.toLocaleString()})`}
-                          </button>
-                        </div>
+                  {/* Destination Select */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-medium text-stone-300">Drop-Off Destination</label>
+                      {isGpsRide && (
+                        <span className="text-[10px] font-mono font-semibold text-cyan-300">GPS Pin Selected</span>
                       )}
-                    </>
+                    </div>
+                    <select
+                      value={selectedRideStopUid}
+                      onChange={(e) => setSelectedRideStopUid(e.target.value)}
+                      className="w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2.5 text-xs text-white font-medium"
+                    >
+                      {activeGpsTarget && (
+                        <option value="__GPS_TARGET__">
+                          GPS Pin: {activeGpsTarget.name} ({gpsDistMeters >= 1000 ? `${(gpsDistMeters / 1000).toFixed(1)}km` : `${gpsDistMeters}m`})
+                        </option>
+                      )}
+                      {stopsList.map((stop) => {
+                        const stopDist = Math.round(
+                          Math.hypot((stop.xOffsetMeters ?? 0) - liveX, stop.distanceMarkerMeters - liveZ)
+                        );
+                        return (
+                          <option key={stop.uid} value={stop.uid}>
+                            {stop.name} ({stopDist >= 1000 ? `${(stopDist / 1000).toFixed(1)}km` : `${stopDist}m`})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
+                  {/* Rider Group Size Selector */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-medium text-stone-300 block">Riders in Booking</label>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {([1, 2, 3, 4] as const).map((cnt) => (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() => setOutDrivePartyCount(cnt)}
+                          className={`py-2 rounded-xl border text-[11px] font-semibold cursor-pointer transition ${
+                            outDrivePartyCount === cnt
+                              ? 'bg-emerald-500 text-stone-950 border-emerald-400'
+                              : 'bg-stone-900 text-stone-300 border-stone-800 hover:bg-stone-800'
+                          }`}
+                        >
+                          {cnt === 1 ? 'Solo (1)' : `${cnt} Friends`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Fare Breakdown Card */}
+                  {(chosenStop || isGpsRide) && (
+                    <div className="p-3.5 bg-stone-900 border border-stone-800 rounded-xl space-y-2.5 text-xs">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-stone-400">Destination</span>
+                        <span className="font-semibold text-white text-right truncate">{rideDestName}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-stone-400">Distance · Party</span>
+                        <span className="font-mono text-stone-200 tabular-nums">
+                          {rideDist >= 1000 ? `${(rideDist / 1000).toFixed(1)} km` : `${Math.round(rideDist)} m`} ·{' '}
+                          {outDrivePartyCount === 1 ? '1 Rider' : `${outDrivePartyCount} Friends`}
+                        </span>
+                      </div>
+                      <div className="flex justify-between pt-2 border-t border-stone-800">
+                        <span className="text-stone-300 font-medium">Trip Fare (₦14k–₦80k)</span>
+                        <span className="font-mono font-bold text-emerald-400 text-sm tabular-nums">
+                          ₦{rideFare.toLocaleString()}
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => {
+                          if (!hasInternetGlobal) {
+                            addFeedMessage('No Data — Top up data or connect Home Wi-Fi to hail OutDrive.');
+                            return;
+                          }
+                          if (isBatteryLow) {
+                            addFeedMessage('Phone battery <= 5%! Charge your phone before booking OutDrive.');
+                            return;
+                          }
+                          if (totalSpendable < rideFare) {
+                            addFeedMessage(`Need ₦${rideFare.toLocaleString()} (Cash or Bank) to book OutDrive!`);
+                            return;
+                          }
+                          const ok = onBookOutDriveRide?.(
+                            rideDestUid,
+                            rideDestName,
+                            rideFare,
+                            { x: targetX, z: targetZ, isOffCorridor: rideIsOffCorridor }
+                          );
+                          if (ok) {
+                            onDrainPhoneBattery?.(3);
+                            soundEngine.playHorn(false);
+                            soundEngine.playCoin();
+                            onClose();
+                          }
+                        }}
+                        disabled={!hasInternetGlobal || isBatteryLow || totalSpendable < rideFare}
+                        className={`w-full py-2.5 rounded-xl font-bold text-xs cursor-pointer ${
+                          hasInternetGlobal && !isBatteryLow && totalSpendable >= rideFare
+                            ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                            : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {!hasInternetGlobal
+                          ? 'No Data — Top Up Bundle'
+                          : isBatteryLow
+                            ? 'Low Battery (<=5%)'
+                            : `Confirm OutDrive · ₦${rideFare.toLocaleString()}`}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ======================================================== */}
+          {/* APP 5B: OUTDRIVE PRO (DRIVER PARTNER DISPATCH APP)       */}
+          {/* ======================================================== */}
+          {activeApp === 'OUTDRIVE_PRO' && (() => {
+            const stopsList = gameState.junctions?.length ? gameState.junctions : DEFAULT_JUNCTIONS;
+            const liveX = Number.isFinite(storePlayerX) ? storePlayerX : 0;
+            const liveZ =
+              storePlayerZ > 0 || storePlayerX !== 0
+                ? storePlayerZ
+                : (currentDistanceMeters ?? storeDistanceM ?? gameState.distanceTraveledMeters ?? 0);
+            const currentLot = getLagosLotZone(liveX, liveZ);
+            const activeSpec = DEALERSHIP_VEHICLE_MAP[selectedBusId];
+            const activeMaint = vehicleMaintenance[selectedBusId];
+            const elig = getOutDriveEligibility(selectedBusId, activeMaint);
+            const eligibleOwnedList = ownedVehicles.filter(
+              (vid) => getOutDriveEligibility(vid, vehicleMaintenance[vid]).eligible
+            );
+            const canGoOnline = elig.eligible && acActive;
+            const liveOffers: OutDriveProOffer[] = generateOutDriveProRideOffers({
+              currentX: liveX,
+              currentZ: liveZ,
+              vehicleId: selectedBusId,
+              tier: elig.tier,
+              stops: stopsList,
+              seed: outDriveProOfferSeed,
+            });
+
+            return (
+              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between shrink-0 bg-stone-950">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer shrink-0">
+                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    </button>
+                    <div className="min-w-0">
+                      <h2 className="font-bold text-sm text-emerald-400 truncate">OutDrive Pro</h2>
+                      <div className="text-[10px] text-stone-400 truncate">
+                        {uberTripsCompleted} trips · ₦{uberEarningsTotal.toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+                  {activeSpec?.hasAC !== false && onToggleAc && (
+                    <button
+                      type="button"
+                      disabled={activeMaint?.acWorking === false}
+                      onClick={onToggleAc}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer shrink-0 ${
+                        activeMaint?.acWorking === false
+                          ? 'bg-rose-950 text-rose-300 border border-rose-500/40'
+                          : acActive
+                            ? 'bg-sky-400 text-stone-950'
+                            : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      <Snowflake className="w-3 h-3" />
+                      <span>{activeMaint?.acWorking === false ? 'AC Fault' : acActive ? 'AC ON' : 'AC OFF'}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                  {!hasInternetGlobal && (
+                    <NoDataPromptBanner
+                      title="No Data — OutDrive Pro Dispatch Offline"
+                      onTopUp={() => setActiveApp('DATA_SETTINGS')}
+                    />
                   )}
 
-                  {outDriveTab === 'UBER' && (() => {
-                    const activeSpec = DEALERSHIP_VEHICLE_MAP[selectedBusId];
-                    const activeMaint = vehicleMaintenance[selectedBusId];
-                    const elig = getOutDriveEligibility(selectedBusId, activeMaint);
-                    const tripFare = computeOutDriveTripFare(selectedBusId);
-                    const isGpsDispatch = Boolean(activeGpsTarget && selectedDispatchStopUid === '__GPS_TARGET__');
-                    const dispatchStop = isGpsDispatch
-                      ? null
-                      : stopsList.find((s) => s.uid === selectedDispatchStopUid) || stopsList[stopsList.length - 1] || stopsList[0];
-                    const eligibleOwnedList = ownedVehicles.filter(
-                      (vid) => getOutDriveEligibility(vid, vehicleMaintenance[vid]).eligible
-                    );
-                    const canGoOnline = elig.eligible && acActive;
+                  {/* Clean Current Lot & Vehicle Status Row */}
+                  <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-white truncate">
+                        {activeSpec?.name || selectedBusId} ({activeSpec?.year ?? 2010})
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                          elig.tier === 'OUTDRIVE_X'
+                            ? 'bg-purple-400 text-stone-950'
+                            : elig.eligible
+                              ? 'bg-emerald-400 text-stone-950'
+                              : 'bg-rose-500/20 text-rose-300'
+                        }`}
+                      >
+                        {elig.tier === 'OUTDRIVE_X' ? 'OUTDRIVE X' : elig.eligible ? 'STANDARD' : 'LOCKED'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-stone-400">
+                      Current Lot: <span className="text-stone-200 font-medium">{currentLot.lotName}</span>
+                    </div>
+                  </div>
 
-                    return (
-                      <div className="space-y-3">
-                        {/* Eligibility Summary Card */}
-                        <div className="p-3.5 bg-gradient-to-br from-slate-900 to-stone-900 border border-emerald-400/50 rounded-xl space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-black text-white truncate">
-                              {activeSpec?.name || selectedBusId} ({activeSpec?.year ?? 2010})
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded text-[9px] font-mono font-black shrink-0 ${
-                                elig.tier === 'OUTDRIVE_X'
-                                  ? 'bg-purple-400 text-stone-950'
-                                  : elig.eligible
-                                    ? 'bg-emerald-400 text-stone-950'
-                                    : 'bg-rose-500/25 text-rose-300 border border-rose-500/40'
-                              }`}
-                            >
-                              {elig.tier === 'OUTDRIVE_X'
-                                ? 'OUTDRIVE X (₦80k–₦150k)'
-                                : elig.eligible
-                                  ? 'OUTDRIVE STANDARD'
-                                  : 'NOT ELIGIBLE'}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-stone-300 leading-relaxed">
-                            OutDrive accepts clean passenger cars &amp; SUVs from <strong className="text-amber-300">2007 or newer</strong> with <strong className="text-sky-300">working AC turned ON</strong> (buses, BRT &amp; Kekes operate on Missions &amp; Bus Routes only). Luxury sedans, SUVs &amp; supercars qualify for <strong className="text-purple-300">OutDrive X VIP</strong> trips paying <strong className="text-emerald-400">₦80,000–₦150,000/trip</strong>!
-                          </p>
-                          <div className="flex items-center justify-between text-[10px] font-mono pt-1 border-t border-stone-800">
-                            <span className="text-stone-400">
-                              Est. Fare for {activeSpec?.name || 'Vehicle'}:
-                            </span>
-                            <span className="font-black text-emerald-400">
-                              {elig.eligible ? `₦${tripFare.toLocaleString()} / trip` : 'N/A'}
-                            </span>
+                  {outDriveRegFeedback && (
+                    <div className="p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-[11px] font-medium text-emerald-200">
+                      {outDriveRegFeedback}
+                    </div>
+                  )}
+
+                  {!elig.eligible ? (
+                    <div className="p-3.5 bg-rose-950/30 border border-rose-500/40 rounded-xl text-xs text-rose-200 space-y-2.5">
+                      <div className="font-semibold">{elig.reason}</div>
+                      {eligibleOwnedList.length > 0 && !isUberRegistered && onRegisterUber && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUpgradeChime();
+                            onRegisterUber();
+                            setOutDriveRegFeedback(
+                              `Switched to ${DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]} & registered for OutDrive Pro.`
+                            );
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs cursor-pointer"
+                        >
+                          Switch to {DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]} &amp; Register
+                        </button>
+                      )}
+                    </div>
+                  ) : !isUberRegistered ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUpgradeChime();
+                        onRegisterUber?.();
+                        setOutDriveRegFeedback(
+                          `Registered ${activeSpec?.name || selectedBusId} on OutDrive Pro. Keep AC ON to accept requests.`
+                        );
+                      }}
+                      className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs cursor-pointer"
+                    >
+                      Register for OutDrive Pro Dispatch
+                    </button>
+                  ) : activeOutDriveJob ? (
+                    <div className="p-3.5 rounded-xl bg-stone-900 border border-amber-400/50 space-y-1.5">
+                      <div className="text-[11px] font-bold text-amber-300">
+                        Active {activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive Pro'} Trip
+                      </div>
+                      <div className="text-sm font-bold text-white">
+                        Drop off at {activeOutDriveJob.stopName}
+                      </div>
+                      <div className="text-xs text-stone-300">
+                        {activeOutDriveJob.passengerLabel || 'Passenger'} ·{' '}
+                        <span className="font-mono font-bold text-emerald-400 tabular-nums">
+                          ₦{activeOutDriveJob.fareNaira.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-stone-400">
+                        Keep AC ON until drop-off to collect full fare.
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-white">Lot Requests (₦14k–₦80k)</div>
+                          <div className="text-[10px] text-stone-400">
+                            {acActive ? 'Rates scale by lot, group & car tier' : 'Turn AC ON in header to accept rides'}
                           </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => setOutDriveProOfferSeed((s) => s + 1)}
+                          className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[10px] font-semibold text-stone-200 cursor-pointer"
+                        >
+                          Refresh
+                        </button>
+                      </div>
 
-                        {/* AC Control Toggle */}
-                        {activeSpec?.hasAC !== false && (
-                          <div className="p-2.5 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 text-xs">
-                              <Snowflake className={`w-4 h-4 ${acActive && activeMaint?.acWorking !== false ? 'text-sky-400' : 'text-stone-500'}`} />
-                              <div>
-                                <div className="font-bold text-white">Cabin Air Conditioning</div>
-                                <div className="text-[10px] text-stone-400">
-                                  {activeMaint?.acWorking === false
-                                    ? 'Faulty — repair at Mechanic first'
-                                    : acActive
-                                      ? 'AC ON (+18% fuel burn · Required for OutDrive)'
-                                      : 'AC OFF (Saves fuel · Turn ON for OutDrive)'}
-                                </div>
+                      <div className="space-y-2">
+                        {liveOffers.map((offer) => (
+                          <div
+                            key={offer.id}
+                            className="p-3 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-between gap-2.5"
+                          >
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                                <span
+                                  className={
+                                    offer.partyKind === 'GROUP' ? 'text-amber-300 font-bold' : 'text-sky-300 font-bold'
+                                  }
+                                >
+                                  {offer.partyLabel}
+                                </span>
+                                <span className="text-stone-500">·</span>
+                                <span className="text-stone-400 tabular-nums">
+                                  {offer.distanceMeters >= 1000
+                                    ? `${(offer.distanceMeters / 1000).toFixed(1)} km`
+                                    : `${offer.distanceMeters} m`}
+                                </span>
+                              </div>
+                              <div className="text-xs font-bold text-white truncate">
+                                → {offer.stopName}
+                              </div>
+                              <div className="text-[10px] text-stone-400 truncate">
+                                {offer.requestTag}
                               </div>
                             </div>
-                            {onToggleAc && (
+
+                            <div className="flex flex-col items-end gap-1 shrink-0">
+                              <span className="text-xs font-mono font-bold text-emerald-400 tabular-nums">
+                                ₦{offer.fareNaira.toLocaleString()}
+                              </span>
                               <button
                                 type="button"
-                                disabled={activeMaint?.acWorking === false}
-                                onClick={onToggleAc}
-                                className={`px-3 py-1.5 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
-                                  acActive && activeMaint?.acWorking !== false
-                                    ? 'bg-sky-400 text-stone-950'
-                                    : 'bg-stone-800 text-stone-300'
+                                disabled={!hasInternetGlobal || isBatteryLow || !canGoOnline || !onStartOutDriveJob}
+                                onClick={() => {
+                                  if (!hasInternetGlobal) {
+                                    addFeedMessage('No Data — Top up data to accept OutDrive Pro rides.');
+                                    return;
+                                  }
+                                  if (isBatteryLow) {
+                                    addFeedMessage('Phone battery <= 5%! Charge your phone first.');
+                                    return;
+                                  }
+                                  if (!canGoOnline || !onStartOutDriveJob) return;
+                                  const ok = onStartOutDriveJob(offer.stopUid, offer.stopName, offer.fareNaira, offer.tier, {
+                                    x: offer.targetX,
+                                    z: offer.targetZ,
+                                    isOffCorridor: offer.isOffCorridor,
+                                    passengerLabel: offer.partyLabel,
+                                    pickupLotName: offer.pickupLotName,
+                                    riderCount: offer.riderCount,
+                                  });
+                                  if (ok) {
+                                    onDrainPhoneBattery?.(3);
+                                    soundEngine.playUpgradeChime();
+                                    onClose();
+                                  }
+                                }}
+                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                                  hasInternetGlobal && !isBatteryLow && canGoOnline
+                                    ? offer.tier === 'OUTDRIVE_X'
+                                      ? 'bg-purple-400 hover:bg-purple-300 text-stone-950'
+                                      : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                                    : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                                 }`}
                               >
-                                {acActive ? 'AC ON' : 'AC OFF'}
-                              </button>
-                            )}
-                          </div>
-                        )}
-
-                        {outDriveRegFeedback && (
-                          <div className="p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-400/50 text-[11px] font-bold text-emerald-200">
-                            {outDriveRegFeedback}
-                          </div>
-                        )}
-
-                        {!elig.eligible ? (
-                          <div className="p-3 bg-rose-950/35 border border-rose-500/40 rounded-xl text-[11px] text-rose-200 space-y-2">
-                            <div className="font-bold text-rose-300">🔒 {elig.reason}</div>
-                            {eligibleOwnedList.length > 0 && (
-                              <>
-                                <p className="text-stone-300">
-                                  You own <strong className="text-emerald-300">{eligibleOwnedList.length}</strong> eligible vehicle(s) (e.g.{' '}
-                                  {DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]}). Switch &amp; register right here!
-                                </p>
-                                {!isUberRegistered && onRegisterUber && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      soundEngine.playUpgradeChime();
-                                      onRegisterUber();
-                                      setOutDriveRegFeedback(
-                                        `✅ Switched to ${DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]} & registered as OutDrive Partner!`
-                                      );
-                                    }}
-                                    className="w-full py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[11px] font-['Bungee'] cursor-pointer"
-                                  >
-                                    🔄 SWITCH TO {(DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]).toUpperCase()} &amp; REGISTER
-                                  </button>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        ) : !isUberRegistered ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              soundEngine.playUpgradeChime();
-                              onRegisterUber?.();
-                              setOutDriveRegFeedback(
-                                `✅ Registered ${activeSpec?.name || selectedBusId} as OutDrive Partner! Turn AC ON above to accept VIP trips.`
-                              );
-                            }}
-                            className="w-full py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer shadow-lg"
-                          >
-                            ✅ REGISTER AS OUT DRIVE / OUTDRIVE X PARTNER
-                          </button>
-                        ) : (
-                          <div className="p-3.5 bg-emerald-950/35 border border-emerald-500/50 rounded-xl space-y-2.5 text-xs">
-                            <div className="flex items-center justify-between font-mono">
-                              <span className="text-emerald-300 font-black">✅ PARTNER ONLINE READY</span>
-                              <span className="text-stone-300">
-                                {uberTripsCompleted} trips · ₦{uberEarningsTotal.toLocaleString()}
-                              </span>
-                            </div>
-
-                            {activeOutDriveJob ? (
-                              <div className="p-2.5 rounded-xl bg-stone-950 border border-amber-400/60 space-y-1">
-                                <div className="text-[11px] font-black text-amber-300">
-                                  🚕 ACTIVE {activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OUTDRIVE X' : 'OUTDRIVE'} TRIP
-                                </div>
-                                <div className="text-xs text-white font-bold">
-                                  Drop off at {activeOutDriveJob.stopName}
-                                </div>
-                                <div className="text-[11px] font-mono text-emerald-400 font-bold">
-                                  Payout: ₦{activeOutDriveJob.fareNaira.toLocaleString()} (keep AC ON!)
-                                </div>
-                              </div>
-                            ) : (
-                              <>
-                                <div className="space-y-1">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <label className="text-[10px] font-mono text-stone-400 uppercase">
-                                      Select Rider Drop-Off Destination
-                                    </label>
-                                    {isGpsDispatch && (
-                                      <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/50 text-[9px] font-mono font-black text-cyan-300">
-                                        🎯 GPS Auto-Fetched
-                                      </span>
-                                    )}
-                                  </div>
-                                  <select
-                                    value={selectedDispatchStopUid}
-                                    onChange={(e) => setSelectedDispatchStopUid(e.target.value)}
-                                    className="w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white"
-                                  >
-                                    {activeGpsTarget && (
-                                      <option value="__GPS_TARGET__">
-                                        🎯 GPS Pin: {activeGpsTarget.name} ({gpsDistMeters >= 1000 ? `${(gpsDistMeters / 1000).toFixed(1)}km` : `${gpsDistMeters}m`} from you)
-                                      </option>
-                                    )}
-                                    {stopsList.map((stop) => {
-                                      const stopDist = Math.round(
-                                        Math.hypot((stop.xOffsetMeters ?? 0) - liveX, stop.distanceMarkerMeters - liveZ)
-                                      );
-                                      return (
-                                        <option key={stop.uid} value={stop.uid}>
-                                          {stop.name} ({stopDist >= 1000 ? `${(stopDist / 1000).toFixed(1)}km` : `${stopDist}m`} from you)
-                                        </option>
-                                      );
-                                    })}
-                                  </select>
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled={!hasInternetGlobal || isBatteryLow || !canGoOnline || !onStartOutDriveJob || (!dispatchStop && !isGpsDispatch)}
-                                  onClick={() => {
-                                    if (!hasInternetGlobal) {
-                                      addFeedMessage('📵 No Data — Top up data to go online & accept OutDrive trips.');
-                                      return;
-                                    }
-                                    if (isBatteryLow) {
-                                      addFeedMessage('🪫 Phone battery <= 5%! Charge your phone or use Power Bank to accept OutDrive rides.');
-                                      return;
-                                    }
-                                    if (!canGoOnline || !onStartOutDriveJob) return;
-                                    const uid = isGpsDispatch ? (activeGpsTarget!.uid || activeGpsTarget!.id) : dispatchStop!.uid;
-                                    const name = isGpsDispatch ? activeGpsTarget!.name : dispatchStop!.name;
-                                    const coords = isGpsDispatch
-                                      ? { x: activeGpsTarget!.x, z: activeGpsTarget!.z, isOffCorridor: true }
-                                      : {
-                                          x: dispatchStop!.xOffsetMeters ?? 0,
-                                          z: dispatchStop!.distanceMarkerMeters,
-                                          isOffCorridor: Boolean(dispatchStop!.isOffCorridor),
-                                        };
-                                    const ok = onStartOutDriveJob(uid, name, tripFare, elig.tier, coords);
-                                    if (ok) {
-                                      onDrainPhoneBattery?.(3);
-                                      soundEngine.playUpgradeChime();
-                                      onClose();
-                                    }
-                                  }}
-                                  className={`w-full py-2.5 rounded-xl font-black text-xs font-['Bungee'] cursor-pointer ${
-                                    hasInternetGlobal && !isBatteryLow && canGoOnline
-                                      ? elig.tier === 'OUTDRIVE_X'
-                                        ? 'bg-gradient-to-r from-purple-400 to-fuchsia-400 text-stone-950'
-                                        : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
-                                      : 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                                  }`}
-                                >
-                                  {!hasInternetGlobal
-                                    ? '📵 NO DATA — TOP UP TO DISPATCH'
-                                    : isBatteryLow
-                                      ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
-                                      : !acActive
-                                      ? 'TURN AC ON ABOVE TO ACCEPT TRIP'
-                                      : `ACCEPT ${elig.tier === 'OUTDRIVE_X' ? 'OUTDRIVE X' : 'OUTDRIVE'} TRIP · ₦${tripFare.toLocaleString()}`}
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  {outDriveTab === 'HIRE_BUS' && (
-                    <div className="space-y-3">
-                      <div className="p-3 bg-amber-950/30 border border-amber-400/40 rounded-xl space-y-1">
-                        <div className="text-xs font-black text-amber-300">Vehicle Rentals &amp; Weekly Income</div>
-                        <p className="text-[11px] text-stone-300 leading-snug">
-                          Rent out your old <strong className="text-emerald-400">Keke (₦10,000/week)</strong>, your Danfo, or any vehicle you own! You can only rent out vehicles in your Garage.
-                        </p>
-                      </div>
-
-                      {activeContracts.length > 0 && (
-                        <div className="space-y-2">
-                          <div className="text-[10px] font-mono font-bold text-emerald-400 uppercase">
-                            Active Rental Contracts ({activeContracts.length})
-                          </div>
-                          {activeContracts.map((contract) => (
-                            <div
-                              key={contract.vehicleId}
-                              className="p-3 bg-stone-900 border-2 border-emerald-400/50 rounded-xl space-y-1.5 text-xs"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-black text-white truncate">
-                                  {BUS_PRESETS[contract.vehicleId]?.name ||
-                                    DEALERSHIP_VEHICLE_MAP[contract.vehicleId]?.name ||
-                                    contract.vehicleName}
-                                </span>
-                                <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded shrink-0">
-                                  ₦{contract.weeklyRateNaira.toLocaleString()}/wk
-                                </span>
-                              </div>
-                              <div className="flex justify-between text-[11px]">
-                                <span className="text-stone-400">Driver / Lessee</span>
-                                <span className="font-bold text-amber-300">{contract.lesseeName}</span>
-                              </div>
-                              <div className="flex justify-between text-[11px]">
-                                <span className="text-stone-400">Next Payout</span>
-                                <span className="font-mono text-white">{formatGameDate(contract.nextPayDay, 'short')}</span>
-                              </div>
-                              <div className="flex justify-between text-[11px]">
-                                <span className="text-stone-400">Collected</span>
-                                <span className="font-mono font-bold text-emerald-400">
-                                  ₦{(contract.totalEarnedNaira || 0).toLocaleString()}
-                                </span>
-                              </div>
-                              <button
-                                onClick={() => {
-                                  soundEngine.playCoin();
-                                  onRecallHiredBus?.(contract.vehicleId);
-                                }}
-                                className="w-full py-2 mt-1 rounded-xl bg-rose-900/70 hover:bg-rose-800 border border-rose-500/60 text-rose-100 font-black text-[11px] cursor-pointer"
-                              >
-                                🔑 END CONTRACT &amp; RECALL
+                                Accept
                               </button>
                             </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {hireableVehicles.length === 0 ? (
-                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl text-[11px] text-stone-400">
-                          All owned vehicles are currently rented out, or you need to own another vehicle before renting one out.
-                        </div>
-                      ) : (
-                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2.5 text-xs">
-                          <div>
-                            <label className="text-[10px] font-mono text-stone-400 uppercase block mb-1">
-                              Owned Vehicle to Rent Out
-                            </label>
-                            <select
-                              value={effectiveHireBusId}
-                              onChange={(e) => setSelectedHireBusId(e.target.value)}
-                              className="w-full bg-stone-950 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white"
-                            >
-                              {hireableVehicles.map((id) => {
-                                const rate = getVehicleWeeklyRentalRate(id);
-                                const label = BUS_PRESETS[id]?.name || DEALERSHIP_VEHICLE_MAP[id]?.name || id;
-                                return (
-                                  <option key={id} value={id}>
-                                    {label} (₦{rate.toLocaleString()}/wk)
-                                  </option>
-                                );
-                              })}
-                            </select>
                           </div>
-
-                          <div>
-                            <label className="text-[10px] font-mono text-stone-400 uppercase block mb-1">
-                              Choose Driver (Friend / Referral)
-                            </label>
-                            <div className="space-y-1.5">
-                              {lesseePresets.map((lp, idx) => (
-                                <button
-                                  key={lp.relation}
-                                  onClick={() => setSelectedLesseePreset(idx)}
-                                  className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
-                                    selectedLesseePreset === idx
-                                      ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                                      : 'bg-stone-950 border-stone-800 text-stone-300'
-                                  }`}
-                                >
-                                  <div>
-                                    <div className="font-bold text-xs">{lp.name}</div>
-                                    <div className="text-[10px] text-stone-400">{lp.label}</div>
-                                  </div>
-                                  <span className="font-mono font-black text-emerald-400 text-[11px]">
-                                    ₦{selectedWeeklyRate.toLocaleString()}/wk
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <button
-                            onClick={() => {
-                              if (!effectiveHireBusId || !ownedVehicles.includes(effectiveHireBusId)) {
-                                addFeedMessage('⚠️ You can only rent out vehicles you own!');
-                                return;
-                              }
-                              const remainingDriveable = ownedVehicles.filter(
-                                (v) => v !== effectiveHireBusId && !rentedOutIds.has(v)
-                              );
-                              if (remainingDriveable.length === 0) {
-                                addFeedMessage('⚠️ Keep at least 1 other vehicle available for yourself before renting this one out!');
-                                return;
-                              }
-                              const preset = lesseePresets[selectedLesseePreset] || lesseePresets[0];
-                              soundEngine.playUpgradeChime();
-                              onHireOutBus?.(effectiveHireBusId as BusModelId, preset.name, preset.relation);
-                            }}
-                            className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer"
-                          >
-                            🤝 RENT OUT (₦{selectedWeeklyRate.toLocaleString()} / WK)
-                          </button>
-                        </div>
-                      )}
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -8896,6 +8793,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const openFromMarket = (id: DownloadableAppId) => {
               if (id === 'qcash') setActiveApp('QCASH');
               else if (id === 'indrive') setActiveApp('OUT_DRIVE');
+              else if (id === 'outdrive_pro') setActiveApp('OUTDRIVE_PRO');
               else if (id === '9ja_stocks') setActiveApp('9JA_STOCKS');
               else if (id === 'naijavest') setActiveApp('NAIJA_VEST');
               else if (id === 'mybiz') setActiveApp('MY_BIZ');
