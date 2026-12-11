@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Globe,
@@ -12,6 +12,9 @@ import {
   Briefcase,
   AlertTriangle,
   Wifi,
+  Terminal,
+  Zap,
+  ArrowRightLeft,
 } from 'lucide-react';
 import {
   HomePowerSummary,
@@ -24,8 +27,15 @@ import {
 import {
   DARKWEB_LAPTOP_KITS,
   DarkwebMarketKit,
+  LAPTOP_FRAUD_SCENARIOS,
   LAPTOP_PRIVACY_TIERS,
+  LaptopFraudScenario,
+  WIRE_COLE_FEE_RATE,
+  WIRE_COLE_MILESTONE_USD,
+  WIRE_COLE_MIN_CASHOUT_USD,
+  btcToUsd,
   computeLegitCoverSummary,
+  getLiveUsdNgnRate,
 } from '../game/naijaVestAndUnderground';
 import { soundEngine } from '../audio/soundEngine';
 import {
@@ -69,9 +79,22 @@ interface LaptopOSModalProps {
   dayNumber?: number;
   onStreamHexflix?: (title: HexflixTitle) => { ok: boolean; msg: string };
   onStreamYtube?: (video: YtubeVideo) => { ok: boolean; msg: string };
+  wireColeTotalUsdTraded?: number;
+  muilox10kInviteUnlocked?: boolean;
+  laptopFraudRunsCompleted?: number;
+  usdtNairaPrice?: number;
+  onCompleteFraudMiniGame?: (
+    rewardUsd: number,
+    baseTraceGain: number,
+    scenarioTitle: string
+  ) => { ok: boolean; btcEarned: number; traceAdded: number; msg: string };
+  onWireColeCashout?: (
+    usdAmount: number,
+    targetAccount: 'BANK' | 'WALLET'
+  ) => { ok: boolean; nairaNet: number; feeUsd: number; milestoneTriggered?: boolean; msg: string };
 }
 
-type BrowserTab = 'STORE' | 'DARKWEB' | 'COVER' | 'MEDIA';
+type BrowserTab = 'FRAUD' | 'DARKWEB' | 'STORE' | 'COVER' | 'MEDIA';
 
 export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   isOpen,
@@ -102,11 +125,60 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   dayNumber = 1,
   onStreamHexflix,
   onStreamYtube,
+  wireColeTotalUsdTraded = 0,
+  muilox10kInviteUnlocked = false,
+  laptopFraudRunsCompleted = 0,
+  usdtNairaPrice,
+  onCompleteFraudMiniGame,
+  onWireColeCashout,
 }) => {
   const [browserOpen, setBrowserOpen] = useState<boolean>(true);
-  const [browserTab, setBrowserTab] = useState<BrowserTab>('DARKWEB');
+  const [browserTab, setBrowserTab] = useState<BrowserTab>('FRAUD');
   const [payFrom, setPayFrom] = useState<'BANK' | 'WALLET'>('BANK');
   const [feedback, setFeedback] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
+
+  // Interactive Social-Engineering / Spoof Timing Mini-Game State
+  const [activeScenario, setActiveScenario] = useState<LaptopFraudScenario | null>(null);
+  const [miniStage, setMiniStage] = useState<1 | 2 | 3>(1);
+  const [suspicion, setSuspicion] = useState<number>(0);
+  const [signalCursor, setSignalCursor] = useState<number>(15);
+  const [signalDir, setSignalDir] = useState<1 | -1>(1);
+  const [cashoutUsdInput, setCashoutUsdInput] = useState<string>('500');
+  const [cashoutTarget, setCashoutTarget] = useState<'BANK' | 'WALLET'>('BANK');
+
+  useEffect(() => {
+    if (!isOpen || !activeScenario) return;
+    const timer = window.setInterval(() => {
+      setSuspicion((prev) => {
+        const step = laptopPrivacyTier === 'SOCKS5' ? 0.9 : 1.45;
+        const next = Math.min(100, prev + step);
+        if (next >= 100) {
+          setFeedback({
+            text: `🚨 Target got suspicious & flagged "${activeScenario.title}"! Zero BTC earned — keep replies sharp.`,
+            kind: 'err',
+          });
+          setActiveScenario(null);
+          return 0;
+        }
+        return next;
+      });
+      if (miniStage === 3) {
+        setSignalCursor((prev) => {
+          const speed = 7.5;
+          let next = prev + signalDir * speed;
+          if (next >= 98) {
+            next = 98;
+            setSignalDir(-1);
+          } else if (next <= 2) {
+            next = 2;
+            setSignalDir(1);
+          }
+          return next;
+        });
+      }
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [isOpen, activeScenario, miniStage, signalDir, laptopPrivacyTier]);
 
   if (!isOpen) return null;
 
@@ -132,6 +204,14 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
     : mobileDataMb > 0
       ? `Hotspot ${MOBILE_CARRIERS[mobileCarrierId].name} (${formatMbCompact(mobileDataMb)})`
       : 'OFFLINE (0 MB)';
+
+  const liveUsdNgnRate = getLiveUsdNgnRate(usdtNairaPrice);
+  const laptopUsdValue = btcToUsd(laptopBtcBalance);
+  const parsedCashoutUsd = Math.max(0, Math.round(Number(cashoutUsdInput) || 0));
+  const otcFeeUsd = Math.round(parsedCashoutUsd * WIRE_COLE_FEE_RATE);
+  const otcNetUsd = Math.max(0, parsedCashoutUsd - otcFeeUsd);
+  const otcNairaPreview = Math.round(otcNetUsd * liveUsdNgnRate);
+  const milestonePct = Math.min(100, Math.round((wireColeTotalUsdTraded / WIRE_COLE_MILESTONE_USD) * 100));
 
   const traceTone =
     efccTraceMeter >= 75
@@ -246,13 +326,15 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <Globe className="w-4 h-4 text-sky-400 shrink-0" />
                     <div className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-300 truncate">
-                        {browserTab === 'STORE'
-                          ? 'https://software.eko.ng/privacy-tools'
-                          : browserTab === 'COVER'
-                            ? 'https://ledger.eko.local/business-cover'
-                            : browserTab === 'MEDIA'
-                              ? 'https://hexflix.eko.ng/browse'
-                              : 'http://lagos-node-v3.onion/market'}
+                        {browserTab === 'FRAUD'
+                          ? 'http://spoof-ops.onion/wire-desk'
+                          : browserTab === 'STORE'
+                            ? 'https://software.eko.ng/privacy-tools'
+                            : browserTab === 'COVER'
+                              ? 'https://ledger.eko.local/business-cover'
+                              : browserTab === 'MEDIA'
+                                ? 'https://hexflix.eko.ng/browse'
+                                : 'http://lagos-node-v3.onion/market'}
                       </div>
                     </div>
 
@@ -297,21 +379,36 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                   </div>
 
                   {/* Browser Navigation Tabs */}
-                  <div className="grid grid-cols-4 bg-slate-950/60 border-b border-slate-800 text-[11px] font-bold shrink-0">
+                  <div className="grid grid-cols-5 bg-slate-950/60 border-b border-slate-800 text-[10px] sm:text-[11px] font-bold shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeedback(null);
+                        setBrowserTab('FRAUD');
+                      }}
+                      className={`py-2.5 flex items-center justify-center gap-1 border-b-2 cursor-pointer ${
+                        browserTab === 'FRAUD'
+                          ? 'border-amber-400 text-amber-300 bg-slate-900'
+                          : 'border-transparent text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Terminal className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Fraud Ops</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
                         setFeedback(null);
                         setBrowserTab('DARKWEB');
                       }}
-                      className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
+                      className={`py-2.5 flex items-center justify-center gap-1 border-b-2 cursor-pointer ${
                         browserTab === 'DARKWEB'
                           ? 'border-purple-400 text-purple-300 bg-slate-900'
                           : 'border-transparent text-slate-400 hover:text-white'
                       }`}
                     >
-                      <Bitcoin className="w-3.5 h-3.5 text-amber-300" />
-                      <span>.onion Market</span>
+                      <Bitcoin className="w-3.5 h-3.5 text-purple-300" />
+                      <span>.onion</span>
                     </button>
                     <button
                       type="button"
@@ -319,14 +416,14 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                         setFeedback(null);
                         setBrowserTab('STORE');
                       }}
-                      className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
+                      className={`py-2.5 flex items-center justify-center gap-1 border-b-2 cursor-pointer ${
                         browserTab === 'STORE'
                           ? 'border-sky-400 text-sky-300 bg-slate-900'
                           : 'border-transparent text-slate-400 hover:text-white'
                       }`}
                     >
                       <Store className="w-3.5 h-3.5" />
-                      <span>Software Store</span>
+                      <span>VPN/SOCKS5</span>
                     </button>
                     <button
                       type="button"
@@ -334,14 +431,14 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                         setFeedback(null);
                         setBrowserTab('COVER');
                       }}
-                      className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
+                      className={`py-2.5 flex items-center justify-center gap-1 border-b-2 cursor-pointer ${
                         browserTab === 'COVER'
                           ? 'border-emerald-400 text-emerald-300 bg-slate-900'
                           : 'border-transparent text-slate-400 hover:text-white'
                       }`}
                     >
                       <Briefcase className="w-3.5 h-3.5" />
-                      <span>Business Cover</span>
+                      <span>Cover</span>
                     </button>
                     <button
                       type="button"
@@ -349,14 +446,14 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                         setFeedback(null);
                         setBrowserTab('MEDIA');
                       }}
-                      className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
+                      className={`py-2.5 flex items-center justify-center gap-1 border-b-2 cursor-pointer ${
                         browserTab === 'MEDIA'
                           ? 'border-rose-400 text-rose-300 bg-slate-900'
                           : 'border-transparent text-slate-400 hover:text-white'
                       }`}
                     >
                       <Globe className="w-3.5 h-3.5" />
-                      <span>Hexflix &amp; YTUBE</span>
+                      <span>Media</span>
                     </button>
                   </div>
 
@@ -376,6 +473,377 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                         }`}
                       >
                         {feedback.text}
+                      </div>
+                    )}
+
+                    {/* TAB 0: LAPTOP FRAUD MINI-GAME (USD -> BTC) & WIRE COLE 10% OTC EXCHANGE */}
+                    {browserTab === 'FRAUD' && (
+                      <div className="space-y-3.5">
+                        {/* Wallet + Wire Cole $10k Milestone Bar */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+                            <div className="text-[10px] font-mono text-slate-400 uppercase">
+                              Darkweb BTC Wallet ({laptopFraudRunsCompleted} runs done)
+                            </div>
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="text-base font-black font-mono text-amber-300 tabular-nums">
+                                {laptopBtcBalance.toFixed(6)} BTC
+                              </span>
+                              <span className="text-xs font-mono font-bold text-emerald-400 tabular-nums">
+                                ≈ ${laptopUsdValue.toLocaleString()}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+                            <div className="flex items-center justify-between text-[10px] font-mono">
+                              <span className="text-fuchsia-300 font-bold uppercase">
+                                Wire Cole $10k VIP Milestone
+                              </span>
+                              <span className="text-white font-black tabular-nums">
+                                ${Math.round(wireColeTotalUsdTraded).toLocaleString()} / $10,000
+                              </span>
+                            </div>
+                            <div className="h-2 rounded-full bg-slate-900 border border-slate-800 overflow-hidden">
+                              <div
+                                className="h-full bg-gradient-to-r from-amber-400 to-fuchsia-500 transition-all"
+                                style={{ width: `${milestonePct}%` }}
+                              />
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {muilox10kInviteUnlocked || wireColeTotalUsdTraded >= WIRE_COLE_MILESTONE_USD
+                                ? '🍾 Unlocked! Pull up to Club Muilox VIP (7,435m) to celebrate or meet Rico.'
+                                : `Cash out $${Math.max(0, WIRE_COLE_MILESTONE_USD - Math.round(wireColeTotalUsdTraded)).toLocaleString()} more via Wire Cole to unlock Club Muilox VIP invite.`}
+                            </div>
+                          </div>
+                        </div>
+
+                        {!hasDarkwebTunnel ? (
+                          <div className="p-5 rounded-2xl bg-rose-950/75 border-2 border-rose-500 text-center space-y-3">
+                            <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
+                            <div className="text-sm font-black font-mono text-rose-200">
+                              [VPN OR SOCKS5 REQUIRED FOR FRAUD OPS]
+                            </div>
+                            <p className="text-xs text-rose-100 max-w-md mx-auto">
+                              Install <strong>Standard VPN (₦180k)</strong> for $150–$750 ops or <strong>Residential SOCKS5 Proxy (₦650k)</strong> for $550–$1,500 whale ops.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setBrowserTab('STORE')}
+                              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer"
+                            >
+                              Open VPN / SOCKS5 Store
+                            </button>
+                          </div>
+                        ) : !hasInternet ? (
+                          <div className="p-4 rounded-xl bg-rose-950/60 border border-rose-500/60 text-xs text-rose-200">
+                            📡 Active internet required (Moonlink Dish, Fiber2 Broadband, or Phone Hotspot MB) to run spoof jobs.
+                          </div>
+                        ) : activeScenario ? (
+                          /* ACTIVE INTERACTIVE SPOOF & TIMING MINI-GAME */
+                          <div className="p-4 rounded-2xl bg-slate-950 border-2 border-amber-400/70 space-y-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="text-[10px] font-mono text-amber-300 font-bold uppercase">
+                                  Stage {miniStage} of 3 · Social-Engineering Spoof
+                                </div>
+                                <div className="text-sm font-black text-white">{activeScenario.title}</div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setActiveScenario(null)}
+                                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-slate-300 cursor-pointer"
+                              >
+                                Abort Job
+                              </button>
+                            </div>
+
+                            {/* Live Suspicion Bar */}
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[11px] font-mono">
+                                <span className="text-slate-300">Target Suspicion Meter</span>
+                                <span
+                                  className={`font-black tabular-nums ${
+                                    suspicion >= 70 ? 'text-rose-400' : suspicion >= 40 ? 'text-amber-300' : 'text-emerald-300'
+                                  }`}
+                                >
+                                  {Math.round(suspicion)}% / 100%
+                                </span>
+                              </div>
+                              <div className="h-2.5 rounded-full bg-slate-900 border border-slate-800 overflow-hidden">
+                                <div
+                                  className={`h-full transition-all ${
+                                    suspicion >= 70 ? 'bg-rose-500' : suspicion >= 40 ? 'bg-amber-400' : 'bg-emerald-400'
+                                  }`}
+                                  style={{ width: `${Math.min(100, suspicion)}%` }}
+                                />
+                              </div>
+                            </div>
+
+                            {miniStage === 1 && (
+                              <div className="space-y-2">
+                                <div className="text-xs text-slate-300">
+                                  1. Match the cleanest spoofed email header for target domain{' '}
+                                  <code className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300">
+                                    {activeScenario.targetDomain}
+                                  </code>
+                                  :
+                                </div>
+                                <div className="space-y-1.5">
+                                  {activeScenario.spoofOptions.map((opt, idx) => (
+                                    <button
+                                      key={idx}
+                                      type="button"
+                                      onClick={() => {
+                                        if (opt.isCorrect) {
+                                          soundEngine.playUpgradeChime();
+                                          setMiniStage(2);
+                                        } else {
+                                          setSuspicion((s) => Math.min(99, s + 28));
+                                          setFeedback({
+                                            text: '⚠️ Obvious fake sender domain! Target suspicion jumped +28%. Pick the clean match.',
+                                            kind: 'err',
+                                          });
+                                        }
+                                      }}
+                                      className="w-full text-left px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-mono text-white cursor-pointer"
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {miniStage === 2 && (
+                              <div className="space-y-2">
+                                <div className="text-xs font-semibold text-amber-200 bg-slate-900 border border-slate-800 p-2.5 rounded-xl">
+                                  2. Target asks: {activeScenario.promptQuestion}
+                                </div>
+                                <div className="space-y-1.5">
+                                  {activeScenario.replyOptions.map((opt, idx) => (
+                                    <button
+                                      key={idx}
+                                      type="button"
+                                      onClick={() => {
+                                        if (opt.isCorrect) {
+                                          soundEngine.playUpgradeChime();
+                                          setSignalCursor(18);
+                                          setSignalDir(1);
+                                          setMiniStage(3);
+                                        } else {
+                                          setSuspicion((s) => Math.min(99, s + 32));
+                                          setFeedback({
+                                            text: '⚠️ That reply triggered a security red flag (+32% suspicion)! Pick the calm, professional response.',
+                                            kind: 'err',
+                                          });
+                                        }
+                                      }}
+                                      className="w-full text-left px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-white cursor-pointer"
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {miniStage === 3 && (
+                              <div className="space-y-3">
+                                <div className="text-xs text-slate-300">
+                                  3. Click <strong className="text-emerald-300">ROUTE PAYLOAD</strong> when the signal needle enters the{' '}
+                                  <strong className="text-emerald-400">green 34%–66% window</strong>!
+                                </div>
+                                <div className="relative h-7 rounded-xl bg-slate-900 border border-slate-700 overflow-hidden">
+                                  <div
+                                    className="absolute inset-y-0 bg-emerald-500/35 border-x-2 border-emerald-400"
+                                    style={{ left: '34%', width: '32%' }}
+                                  />
+                                  <div
+                                    className="absolute top-0.5 bottom-0.5 w-2 rounded bg-amber-300 shadow-[0_0_10px_#fcd34d]"
+                                    style={{ left: `calc(${signalCursor}% - 4px)` }}
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (signalCursor >= 34 && signalCursor <= 66) {
+                                      const span = activeScenario.rewardUsdMax - activeScenario.rewardUsdMin;
+                                      const rewardUsd = Math.round(
+                                        activeScenario.rewardUsdMin + Math.random() * span
+                                      );
+                                      const res = onCompleteFraudMiniGame?.(
+                                        rewardUsd,
+                                        activeScenario.baseTraceGain,
+                                        activeScenario.title
+                                      );
+                                      setActiveScenario(null);
+                                      if (res) {
+                                        soundEngine.playCoin();
+                                        setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                                      }
+                                    } else {
+                                      setSuspicion((s) => Math.min(99, s + 22));
+                                      setFeedback({
+                                        text: '⚠️ Missed the clean timing window (+22% suspicion)! Wait for the green zone.',
+                                        kind: 'err',
+                                      });
+                                    }
+                                  }}
+                                  className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <Zap className="w-4 h-4" />
+                                  <span>ROUTE PAYLOAD NOW</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          /* SCENARIO SELECTOR GRID */
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {LAPTOP_FRAUD_SCENARIOS.map((sc) => {
+                              const lockedSocks5 = sc.tierRequired === 'SOCKS5' && laptopPrivacyTier !== 'SOCKS5';
+                              return (
+                                <div
+                                  key={sc.id}
+                                  className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-2.5"
+                                >
+                                  <div className="space-y-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black ${
+                                          sc.tierRequired === 'SOCKS5'
+                                            ? 'bg-emerald-500/20 text-emerald-300'
+                                            : 'bg-sky-500/20 text-sky-300'
+                                        }`}
+                                      >
+                                        {sc.tierRequired} TIER
+                                      </span>
+                                      <span className="text-xs font-mono font-black text-amber-300">
+                                        ${sc.rewardUsdMin}–${sc.rewardUsdMax} BTC
+                                      </span>
+                                    </div>
+                                    <div className="text-xs sm:text-sm font-black text-white">{sc.title}</div>
+                                    <div className="text-[10px] font-mono text-slate-400 truncate">
+                                      Target: {sc.targetDomain}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={lockedSocks5}
+                                    onClick={() => {
+                                      setFeedback(null);
+                                      setActiveScenario(sc);
+                                      setMiniStage(1);
+                                      setSuspicion(8);
+                                      setSignalCursor(15);
+                                    }}
+                                    className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-[11px] cursor-pointer"
+                                  >
+                                    {lockedSocks5 ? '🔒 REQUIRES SOCKS5 PROXY' : '▶ LAUNCH SPOOF OP'}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* WIRE COLE 10% OTC BTC-TO-NAIRA EXCHANGE */}
+                        <div className="p-3.5 rounded-2xl bg-slate-950 border border-purple-500/45 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <ArrowRightLeft className="w-4 h-4 text-purple-300 shrink-0" />
+                              <div>
+                                <div className="text-xs font-black text-white">
+                                  Wire Cole OTC BTC ➔ Naira Desk (771-4092)
+                                </div>
+                                <div className="text-[10px] font-mono text-slate-400">
+                                  Min ${WIRE_COLE_MIN_CASHOUT_USD} · 10% Vendor Fee · Live Rate ₦{liveUsdNgnRate.toLocaleString()}/$
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800 text-[10px] font-mono">
+                              <button
+                                type="button"
+                                onClick={() => setCashoutTarget('BANK')}
+                                className={`px-2 py-1 rounded cursor-pointer ${
+                                  cashoutTarget === 'BANK' ? 'bg-sky-500 text-slate-950 font-bold' : 'text-slate-400'
+                                }`}
+                              >
+                                Bank
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCashoutTarget('WALLET')}
+                                className={`px-2 py-1 rounded cursor-pointer ${
+                                  cashoutTarget === 'WALLET' ? 'bg-amber-400 text-slate-950 font-bold' : 'text-slate-400'
+                                }`}
+                              >
+                                Cash
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="number"
+                              min={WIRE_COLE_MIN_CASHOUT_USD}
+                              step={50}
+                              value={cashoutUsdInput}
+                              onChange={(e) => setCashoutUsdInput(e.target.value)}
+                              className="w-28 rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-mono font-bold text-white"
+                            />
+                            {[500, 1000, 2500].map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => setCashoutUsdInput(String(preset))}
+                                className="px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-bold text-amber-300 cursor-pointer"
+                              >
+                                ${preset.toLocaleString()}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => setCashoutUsdInput(String(Math.floor(laptopUsdValue)))}
+                              className="px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-bold text-emerald-300 cursor-pointer"
+                            >
+                              MAX (${Math.floor(laptopUsdValue).toLocaleString()})
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono bg-slate-900 px-3 py-2 rounded-xl border border-slate-800">
+                            <span className="text-slate-300">
+                              ${parsedCashoutUsd.toLocaleString()} − 10% (${otcFeeUsd.toLocaleString()}) ={' '}
+                              <strong className="text-white">${otcNetUsd.toLocaleString()} net</strong>
+                            </span>
+                            <span className="text-emerald-400 font-black">
+                              ≈ ₦{otcNairaPreview.toLocaleString()}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={
+                              !onWireColeCashout ||
+                              parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD ||
+                              laptopUsdValue + 0.5 < parsedCashoutUsd
+                            }
+                            onClick={() => {
+                              if (!onWireColeCashout) return;
+                              const res = onWireColeCashout(parsedCashoutUsd, cashoutTarget);
+                              setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                              if (res.ok) soundEngine.playCoin();
+                            }}
+                            className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-black text-xs cursor-pointer"
+                          >
+                            {parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD
+                              ? `MINIMUM CASHOUT IS $${WIRE_COLE_MIN_CASHOUT_USD} BTC`
+                              : laptopUsdValue + 0.5 < parsedCashoutUsd
+                                ? `NEED $${parsedCashoutUsd.toLocaleString()} IN LAPTOP BTC WALLET`
+                                : `TRADE $${parsedCashoutUsd.toLocaleString()} BTC WITH WIRE COLE (+₦${otcNairaPreview.toLocaleString()})`}
+                          </button>
+                        </div>
                       </div>
                     )}
 

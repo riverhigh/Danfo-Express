@@ -705,12 +705,31 @@ export type CrimePathChoice = 'UNDECIDED' | 'LAW_ABIDING' | 'CRIMINAL';
 export interface SupplierErrandState {
   active: boolean;
   completed: boolean;
+  phase?: 'PICKUP_OSHODI' | 'DELIVER';
   pickupName: string;
+  pickupX?: number;
+  pickupZ?: number;
   stopUid: string;
   stopName: string;
   x: number;
   z: number;
   rewardNaira: number;
+}
+
+export interface OshodiCourierRunState {
+  id: string;
+  active: boolean;
+  completed?: boolean;
+  phase: 'PICKUP_OSHODI' | 'DELIVER';
+  pickupName: string;
+  pickupX: number;
+  pickupZ: number;
+  destStopUid: string;
+  destName: string;
+  destX: number;
+  destZ: number;
+  payoutNaira: number;
+  startedDay: number;
 }
 
 export interface SupplierDropPin {
@@ -1054,7 +1073,12 @@ export interface EfccRaidRecord {
 
 export interface NdleaCheckpointEvent {
   id: string;
-  corridorName: 'Third Mainland Bridge' | 'Lekki–Epe Expressway' | 'MMIA Airport Road';
+  corridorName:
+    | 'Third Mainland Bridge'
+    | 'Lekki–Epe Expressway'
+    | 'MMIA Airport Road'
+    | 'Oshodi–Apapa Corridor'
+    | 'Side-Street Patrol';
   contrabandCount: number;
   bribeQuoteNaira: number;
   vehicleName: string;

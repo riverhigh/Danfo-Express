@@ -447,3 +447,217 @@ export function checkNdleaCorridorZone(
   }
   return null;
 }
+
+// ── LAPTOP FRAUD MINI-GAME, WIRE COLE OTC EXCHANGE, MUILOX VIP & DRUG BRANCH CONSTANTS ──
+
+export const BTC_USD_REFERENCE_PRICE = 95_000;
+export const WIRE_COLE_MIN_CASHOUT_USD = 500;
+export const WIRE_COLE_FEE_RATE = 0.10;
+export const WIRE_COLE_MILESTONE_USD = 10_000;
+export const OSHODI_COURIER_COOLDOWN_DAYS = 30;
+export const OSHODI_COURIER_PAYOUT_MIN_NGN = 300_000;
+export const OSHODI_COURIER_PAYOUT_MAX_NGN = 1_200_000;
+export const KUSH_BULK_BUY_PRICE_NGN = 500;
+export const KUSH_MIN_BULK_GRAMS = 10;
+export const KUSH_STREET_SELL_MIN_NGN = 1_200;
+export const KUSH_STREET_SELL_MAX_NGN = 2_000;
+
+export function getLiveUsdNgnRate(usdtNairaPrice?: number): number {
+  const safeUsdt = typeof usdtNairaPrice === 'number' && Number.isFinite(usdtNairaPrice) && usdtNairaPrice > 800
+    ? usdtNairaPrice
+    : 1_620;
+  return Math.max(1_250, Math.min(1_950, Math.round(safeUsdt * (1_368 / 1_620))));
+}
+
+export function btcToUsd(btc: number): number {
+  return Math.max(0, Number((btc * BTC_USD_REFERENCE_PRICE).toFixed(2)));
+}
+
+export function usdToBtc(usd: number): number {
+  return Math.max(0, Number((usd / BTC_USD_REFERENCE_PRICE).toFixed(6)));
+}
+
+export interface LaptopFraudScenario {
+  id: string;
+  title: string;
+  tierRequired: 'VPN' | 'SOCKS5';
+  rewardUsdMin: number;
+  rewardUsdMax: number;
+  baseTraceGain: number;
+  targetDomain: string;
+  spoofOptions: Array<{ label: string; isCorrect: boolean }>;
+  promptQuestion: string;
+  replyOptions: Array<{ label: string; isCorrect: boolean }>;
+}
+
+export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
+  {
+    id: 'fraud-invoice-spoof',
+    title: 'Offshore Vendor Invoice Spoof',
+    tierRequired: 'VPN',
+    rewardUsdMin: 150,
+    rewardUsdMax: 480,
+    baseTraceGain: 10,
+    targetDomain: 'billing@lagos-port-logistics.com',
+    spoofOptions: [
+      { label: 'biIIing@lagos-port-logistics.com (Homoglyph Match)', isCorrect: true },
+      { label: 'promo@free-airtime-ng.xyz', isCorrect: false },
+      { label: 'support@yahoo.com', isCorrect: false },
+    ],
+    promptQuestion: 'Accounts Payable asks: "Why did your bank beneficiary change today?"',
+    replyOptions: [
+      { label: 'Send signed treasury audit memo & updated SWIFT routing slip', isCorrect: true },
+      { label: 'Tell them to hurry up before the link expires in 5 mins', isCorrect: false },
+      { label: 'Ask for their personal ATM PIN and BVN', isCorrect: false },
+    ],
+  },
+  {
+    id: 'fraud-freight-reroute',
+    title: 'Apapa Clearing Escrow Redirect',
+    tierRequired: 'VPN',
+    rewardUsdMin: 280,
+    rewardUsdMax: 750,
+    baseTraceGain: 14,
+    targetDomain: 'clearance@apapa-maritime-ng.org',
+    spoofOptions: [
+      { label: 'clearance@apapa-maritime-ng.org.co (Mirror Relay)', isCorrect: true },
+      { label: 'admin@gmail.com', isCorrect: false },
+      { label: 'noreply@localhost.test', isCorrect: false },
+    ],
+    promptQuestion: 'Broker asks: "Should we settle duty to the usual Zenith account?"',
+    replyOptions: [
+      { label: 'Attach revised customs release order pointing to OTC escrow BTC desk', isCorrect: true },
+      { label: 'Ignore the broker and spam 10 attachments', isCorrect: false },
+      { label: 'Reply "Yes send Naira to my Opay now"', isCorrect: false },
+    ],
+  },
+  {
+    id: 'fraud-vi-whale-wire',
+    title: 'Victoria Island Executive Wire Hijack',
+    tierRequired: 'SOCKS5',
+    rewardUsdMin: 550,
+    rewardUsdMax: 1200,
+    baseTraceGain: 18,
+    targetDomain: 'treasury@eko-energy-holdings.com',
+    spoofOptions: [
+      { label: 'treasury@eko-energy-hoIdings.com (Clean DKIM Spoof)', isCorrect: true },
+      { label: 'hacked@darknode.onion', isCorrect: false },
+      { label: 'prince-lagos@hotmail.com', isCorrect: false },
+    ],
+    promptQuestion: 'CFO asks: "Confirm authorization code for the $1,200 BTC retainer."',
+    replyOptions: [
+      { label: 'Mirror Q4 board reference ID & attach clean PDF settlement voucher', isCorrect: true },
+      { label: 'Send broken English message asking for gift cards', isCorrect: false },
+      { label: 'Disconnect SOCKS5 and ping direct IP', isCorrect: false },
+    ],
+  },
+  {
+    id: 'fraud-offshore-payroll',
+    title: 'Offshore Yacht Charter Settlement',
+    tierRequired: 'SOCKS5',
+    rewardUsdMin: 800,
+    rewardUsdMax: 1500,
+    baseTraceGain: 22,
+    targetDomain: 'charter@lekki-marine-vip.com',
+    spoofOptions: [
+      { label: 'charter@lekki-marine-vip.net (Verified SPF Clone)', isCorrect: true },
+      { label: 'scam123@mail.ru', isCorrect: false },
+      { label: 'user@127.0.0.1', isCorrect: false },
+    ],
+    promptQuestion: 'Concierge asks: "Invoice hash mismatch — re-verify wallet header."',
+    replyOptions: [
+      { label: 'Push timestamp-matched PGP hash & clean invoice signature', isCorrect: true },
+      { label: 'Tell them not to check the hash', isCorrect: false },
+      { label: 'Send random text string', isCorrect: false },
+    ],
+  },
+];
+
+export interface MuiloxVipTableSpec {
+  id: string;
+  name: string;
+  priceNaira: number;
+  funGain: number;
+  socialGain: number;
+  energyGain: number;
+  streetCredGain: number;
+  badge: string;
+  description: string;
+}
+
+export const MUILOX_VIP_TABLES: MuiloxVipTableSpec[] = [
+  {
+    id: 'muilox-vip-silver',
+    name: 'Silver VIP Booth & Azul Mixer',
+    priceNaira: 25_000,
+    funGain: 55,
+    socialGain: 45,
+    energyGain: 20,
+    streetCredGain: 4,
+    badge: 'VIP TABLE',
+    description: 'Reserve a glowing Lekki booth, clear road stress, and toast with Island creatives.',
+  },
+  {
+    id: 'muilox-vip-gold',
+    name: 'Gold Bottle Parade (2x Champagne + Suya)',
+    priceNaira: 65_000,
+    funGain: 85,
+    socialGain: 70,
+    energyGain: 35,
+    streetCredGain: 10,
+    badge: 'BOTTLE SERVICE',
+    description: 'Sparklers, DJ shoutout & full stress wipeout. Zero crime commitment required.',
+  },
+  {
+    id: 'muilox-vip-odogwu',
+    name: 'Odogwu Mezzanine Balcony Takeover',
+    priceNaira: 150_000,
+    funGain: 100,
+    socialGain: 100,
+    energyGain: 50,
+    streetCredGain: 22,
+    badge: 'ODOGWU VIP',
+    description: 'Full VIP balcony over the dancefloor — max Fun & Social reset + massive Lagos clout.',
+  },
+];
+
+export interface MuiloxLoungeNpc {
+  id: string;
+  name: string;
+  role: string;
+  avatar: string;
+  greeting: string;
+  funGain: number;
+  socialGain: number;
+}
+
+export const MUILOX_LOUNGE_NPCS: MuiloxLoungeNpc[] = [
+  {
+    id: 'muilox-npc-dj',
+    name: 'DJ Vibe-X',
+    role: 'Resident Afrobeats Selector',
+    avatar: '🎧',
+    greeting: '"Yo Captain! Dancefloor dey hot tonight — shout out your hood and let the bass wash off Lagos traffic stress!"',
+    funGain: 22,
+    socialGain: 18,
+  },
+  {
+    id: 'muilox-npc-sade',
+    name: 'Sade VIP Hostess',
+    role: 'Lekki Event & Table Concierge',
+    avatar: '✨',
+    greeting: '"Welcome to Club Muilox! Whether you run clean logistics or late-night crypto, our VIP terrace stays zero-stress."',
+    funGain: 16,
+    socialGain: 26,
+  },
+  {
+    id: 'muilox-npc-kobi',
+    name: 'Kobi Real Estate',
+    role: 'Ikoyi & 2004 Estates Broker',
+    avatar: '🥂',
+    greeting: '"Bro, Lekki rents dey fly! Stack clean NaijaVest dividends or rareBnB keys so EFCC never looks twice at your bank."',
+    funGain: 14,
+    socialGain: 24,
+  },
+];
+

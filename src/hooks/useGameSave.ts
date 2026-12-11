@@ -14,6 +14,7 @@ import {
   DrugItemId,
   CrimePathChoice,
   SupplierErrandState,
+  OshodiCourierRunState,
   SupplierDropPin,
   DarkwebCustomerOrder,
   HiredStreetDealer,
@@ -190,6 +191,15 @@ export interface SaveData {
   efccRaidsCount?: number;
   ndleaBustsCount?: number;
   efccRaidHistory?: EfccRaidRecord[];
+  wireColeTotalUsdTraded?: number;
+  muilox10kCallTriggered?: boolean;
+  muilox10kInviteUnlocked?: boolean;
+  lastOshodiCourierDay?: number;
+  oshodiCourierRun?: OshodiCourierRunState | null;
+  kushGrams?: number;
+  cornerDistrictRep?: Record<string, number>;
+  cornerDistrictHeat?: Record<string, number>;
+  laptopFraudRunsCompleted?: number;
   phoneNumber7Digit?: string;
   mobileCarrierId?: MobileCarrierId;
   mobileDataMb?: number;
@@ -420,6 +430,15 @@ export const DEFAULT_SAVE: SaveData = {
   efccRaidsCount: 0,
   ndleaBustsCount: 0,
   efccRaidHistory: [],
+  wireColeTotalUsdTraded: 0,
+  muilox10kCallTriggered: false,
+  muilox10kInviteUnlocked: false,
+  lastOshodiCourierDay: 0,
+  oshodiCourierRun: null,
+  kushGrams: 0,
+  cornerDistrictRep: {},
+  cornerDistrictHeat: {},
+  laptopFraudRunsCompleted: 0,
   phoneNumber7Digit: '',
   mobileCarrierId: 'NTM',
   mobileDataMb: 180,
@@ -899,6 +918,38 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.round(parsed.ndleaBustsCount))
         : 0,
     efccRaidHistory: Array.isArray(parsed.efccRaidHistory) ? parsed.efccRaidHistory.slice(0, 12) : [],
+    wireColeTotalUsdTraded:
+      typeof parsed.wireColeTotalUsdTraded === 'number' && Number.isFinite(parsed.wireColeTotalUsdTraded)
+        ? Math.max(0, Number(parsed.wireColeTotalUsdTraded.toFixed(2)))
+        : 0,
+    muilox10kCallTriggered: Boolean(parsed.muilox10kCallTriggered),
+    muilox10kInviteUnlocked: Boolean(parsed.muilox10kInviteUnlocked),
+    lastOshodiCourierDay:
+      typeof parsed.lastOshodiCourierDay === 'number' && Number.isFinite(parsed.lastOshodiCourierDay)
+        ? Math.max(0, Math.round(parsed.lastOshodiCourierDay))
+        : 0,
+    oshodiCourierRun:
+      parsed.oshodiCourierRun &&
+      typeof parsed.oshodiCourierRun === 'object' &&
+      typeof parsed.oshodiCourierRun.destName === 'string'
+        ? parsed.oshodiCourierRun
+        : null,
+    kushGrams:
+      typeof parsed.kushGrams === 'number' && Number.isFinite(parsed.kushGrams)
+        ? Math.max(0, Math.round(parsed.kushGrams))
+        : 0,
+    cornerDistrictRep:
+      parsed.cornerDistrictRep && typeof parsed.cornerDistrictRep === 'object'
+        ? parsed.cornerDistrictRep
+        : {},
+    cornerDistrictHeat:
+      parsed.cornerDistrictHeat && typeof parsed.cornerDistrictHeat === 'object'
+        ? parsed.cornerDistrictHeat
+        : {},
+    laptopFraudRunsCompleted:
+      typeof parsed.laptopFraudRunsCompleted === 'number' && Number.isFinite(parsed.laptopFraudRunsCompleted)
+        ? Math.max(0, Math.round(parsed.laptopFraudRunsCompleted))
+        : 0,
     phoneNumber7Digit: (() => {
       const digits = normalizePhoneDigits(typeof parsed.phoneNumber7Digit === 'string' ? parsed.phoneNumber7Digit : '');
       return digits.length === 7 ? format7DigitPhone(digits) : generateUniqueLagosPhoneNumber();

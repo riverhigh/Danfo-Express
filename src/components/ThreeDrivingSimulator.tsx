@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { ThreeDrivingEngine } from '../game/three/ThreeDrivingEngine';
 import { StreetNavigationTelemetry } from '../game/three/RoadManager';
-import { SmallStreetSpotKind } from '../game/three/smallStreets';
+import { SmallStreetSpotKind, getSmallStreetStatus } from '../game/three/smallStreets';
 import { evaluateBillboardCampaignsForDay } from '../game/billboards';
 import {
   GameState,
@@ -46,10 +46,13 @@ import {
   WireIntroStatus,
   NdleaCheckpointEvent,
   MissionGoal,
+  OshodiCourierRunState,
 } from '../types/game';
 import {
   checkNdleaCorridorZone,
   WIRE_NPC_INFO,
+  MuiloxVipTableSpec,
+  MuiloxLoungeNpc,
 } from '../game/naijaVestAndUnderground';
 import { LagosGarageSpec } from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
@@ -415,9 +418,26 @@ interface ThreeDrivingSimulatorProps {
   onChooseLawAbiding?: () => void;
   onAskBartenderForSupplier?: () => void;
   onDownloadDarkweb?: () => void;
+  onPickupSupplierErrandOshodi?: () => void;
   onCompleteSupplierErrand?: () => void;
   onRetrieveSupplierDrop?: (busId: BusModelId | string) => boolean;
   onCompleteDarkwebDelivery?: (orderId: string, busId: BusModelId | string) => boolean;
+  isDrugMissionActive?: boolean;
+  oshodiCourierRun?: OshodiCourierRunState | null;
+  kushGrams?: number;
+  cornerDistrictRep?: Record<string, number>;
+  cornerDistrictHeat?: Record<string, number>;
+  wireColeTotalUsdTraded?: number;
+  muilox10kInviteUnlocked?: boolean;
+  onPickupOshodiCourier?: () => void;
+  onCompleteOshodiCourier?: () => void;
+  onOrderMuiloxVipTable?: (table: MuiloxVipTableSpec) => boolean;
+  onTalkMuiloxNpc?: (npc: MuiloxLoungeNpc) => void;
+  onWorkSideStreetCorner?: (
+    districtId: string,
+    districtName: string,
+    hours: 1 | 3
+  ) => { ok: boolean; busted?: boolean; gramsSold: number; earnedNaira: number; msg: string };
   pourJerrycanSignal?: { id: string; nonce: number } | null;
   civilRegistry?: CivilRegistryState;
   onRegisterCivilDocument?: (
@@ -576,9 +596,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onChooseLawAbiding,
   onAskBartenderForSupplier,
   onDownloadDarkweb,
+  onPickupSupplierErrandOshodi,
   onCompleteSupplierErrand,
   onRetrieveSupplierDrop,
   onCompleteDarkwebDelivery,
+  isDrugMissionActive = false,
+  oshodiCourierRun = null,
+  kushGrams = 0,
+  cornerDistrictRep = {},
+  cornerDistrictHeat = {},
+  wireColeTotalUsdTraded = 0,
+  muilox10kInviteUnlocked = false,
+  onPickupOshodiCourier,
+  onCompleteOshodiCourier,
+  onOrderMuiloxVipTable,
+  onTalkMuiloxNpc,
+  onWorkSideStreetCorner,
   pourJerrycanSignal = null,
   civilRegistry,
   onRegisterCivilDocument,
@@ -1142,20 +1175,57 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const acLiveHealthRef = useRef<Record<string, number>>({});
 
   const vehicleHiddenStorageRef = useRef(vehicleHiddenStorage);
+  const onPickupSupplierErrandOshodiRef = useRef(onPickupSupplierErrandOshodi);
   const onCompleteSupplierErrandRef = useRef(onCompleteSupplierErrand);
   const onRetrieveSupplierDropRef = useRef(onRetrieveSupplierDrop);
   const onCompleteDarkwebDeliveryRef = useRef(onCompleteDarkwebDelivery);
-  const activeCrimeTarget: {
+  const isDrugMissionActiveRef = useRef(isDrugMissionActive);
+  const oshodiCourierRunRef = useRef(oshodiCourierRun);
+  const kushGramsRef = useRef(kushGrams);
+  const onPickupOshodiCourierRef = useRef(onPickupOshodiCourier);
+  const onCompleteOshodiCourierRef = useRef(onCompleteOshodiCourier);
+
+  type CrimeTargetSubType =
+    | 'ERRAND_PICKUP_OSHODI'
+    | 'ERRAND_DELIVER'
+    | 'SUPPLIER_DROP'
+    | 'DARKWEB_CUSTOMER'
+    | 'OSHODI_COURIER_PICKUP'
+    | 'OSHODI_COURIER_DELIVER';
+
+  type ExtendedCrimeTarget = {
     id: string;
     kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER';
+    subType: CrimeTargetSubType;
     label: string;
     x: number;
     z: number;
-  } | null =
-    activeSupplierDrop && !activeSupplierDrop.retrieved
+  };
+
+  const activeCrimeTarget: ExtendedCrimeTarget | null =
+    oshodiCourierRun && oshodiCourierRun.active && !oshodiCourierRun.completed
+      ? oshodiCourierRun.phase === 'PICKUP_OSHODI'
+        ? {
+            id: `${oshodiCourierRun.id}-pickup`,
+            kind: 'SUPPLIER_DROP',
+            subType: 'OSHODI_COURIER_PICKUP',
+            label: `Oshodi Courier Pickup · ${oshodiCourierRun.pickupName}`,
+            x: oshodiCourierRun.pickupX,
+            z: oshodiCourierRun.pickupZ,
+          }
+        : {
+            id: `${oshodiCourierRun.id}-drop`,
+            kind: 'SUPPLIER_DROP',
+            subType: 'OSHODI_COURIER_DELIVER',
+            label: `Courier Drop · ${oshodiCourierRun.destName}`,
+            x: oshodiCourierRun.destX,
+            z: oshodiCourierRun.destZ,
+          }
+      : activeSupplierDrop && !activeSupplierDrop.retrieved
       ? {
           id: activeSupplierDrop.id,
           kind: 'SUPPLIER_DROP',
+          subType: 'SUPPLIER_DROP',
           label: `Dead Drop · ${activeSupplierDrop.locationName}`,
           x: activeSupplierDrop.x,
           z: activeSupplierDrop.z,
@@ -1164,28 +1234,40 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       ? {
           id: activeDarkwebOrder.id,
           kind: 'DARKWEB_CUSTOMER',
+          subType: 'DARKWEB_CUSTOMER',
           label: `${activeDarkwebOrder.customerAlias} · ${activeDarkwebOrder.stopName}`,
           x: activeDarkwebOrder.x,
           z: activeDarkwebOrder.z,
         }
       : supplierErrand && supplierErrand.active && !supplierErrand.completed
-      ? {
-          id: supplierErrand.stopUid || 'errand-drop',
-          kind: 'ERRAND',
-          label: `Supplier Errand · ${supplierErrand.stopName}`,
-          x: supplierErrand.x,
-          z: supplierErrand.z,
-        }
+      ? (supplierErrand.phase || 'DELIVER') === 'PICKUP_OSHODI'
+        ? {
+            id: 'errand-oshodi-pickup',
+            kind: 'ERRAND',
+            subType: 'ERRAND_PICKUP_OSHODI',
+            label: `Oshodi Test Pickup · ${supplierErrand.pickupName || 'Oshodi Market Alley'}`,
+            x: supplierErrand.pickupX ?? -22,
+            z: supplierErrand.pickupZ ?? 1940,
+          }
+        : {
+            id: supplierErrand.stopUid || 'errand-drop',
+            kind: 'ERRAND',
+            subType: 'ERRAND_DELIVER',
+            label: `Supplier Errand · ${supplierErrand.stopName}`,
+            x: supplierErrand.x,
+            z: supplierErrand.z,
+          }
       : null;
-  const activeCrimeTargetRef = useRef(activeCrimeTarget);
-  const [nearbyDrivingCrimeDrop, setNearbyDrivingCrimeDrop] = useState<{
-    id: string;
-    kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER';
-    label: string;
-    x: number;
-    z: number;
-  } | null>(null);
+  const activeCrimeTargetRef = useRef<ExtendedCrimeTarget | null>(activeCrimeTarget);
+  const [nearbyDrivingCrimeDrop, setNearbyDrivingCrimeDrop] = useState<ExtendedCrimeTarget | null>(null);
   const nearbyDrivingCrimeDropKeyRef = useRef<string>('');
+  const [sideStreetCornerSpot, setSideStreetCornerSpot] = useState<{
+    districtId: string;
+    districtName: string;
+    streetName: string;
+  } | null>(null);
+  const lastSideStreetCornerKeyRef = useRef<string>('');
+  const [cornerFlipFeedback, setCornerFlipFeedback] = useState<string | null>(null);
   const lastPourSignalNonceRef = useRef<number>(0);
   const hasValidIslandWorkPassRef = useRef<boolean>(hasValidIslandWorkPass);
   const activeNamedNpcTaskRef = useRef<ActiveNamedNpcTask | null>(activeNamedNpcTask);
@@ -1231,11 +1313,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     onDegradeEngineHealthRef.current = onDegradeEngineHealth;
     onUpdateAcCompressorHealthRef.current = onUpdateAcCompressorHealth;
     vehicleHiddenStorageRef.current = vehicleHiddenStorage;
+    onPickupSupplierErrandOshodiRef.current = onPickupSupplierErrandOshodi;
     onCompleteSupplierErrandRef.current = onCompleteSupplierErrand;
     onRetrieveSupplierDropRef.current = onRetrieveSupplierDrop;
     onCompleteDarkwebDeliveryRef.current = onCompleteDarkwebDelivery;
+    isDrugMissionActiveRef.current = isDrugMissionActive;
+    oshodiCourierRunRef.current = oshodiCourierRun;
+    kushGramsRef.current = kushGrams;
+    onPickupOshodiCourierRef.current = onPickupOshodiCourier;
+    onCompleteOshodiCourierRef.current = onCompleteOshodiCourier;
     activeCrimeTargetRef.current = activeCrimeTarget;
-    engineRef.current?.setActiveCrimeDropBeacon(activeCrimeTarget);
+    engineRef.current?.setActiveCrimeDropBeacon(
+      activeCrimeTarget
+        ? {
+            id: activeCrimeTarget.id,
+            kind: activeCrimeTarget.kind,
+            label: activeCrimeTarget.label,
+            x: activeCrimeTarget.x,
+            z: activeCrimeTarget.z,
+          }
+        : null
+    );
     hasValidIslandWorkPassRef.current = hasValidIslandWorkPass;
     activeNamedNpcTaskRef.current = activeNamedNpcTask;
     onAdvanceNamedNpcTaskRef.current = onAdvanceNamedNpcTask;
@@ -1258,11 +1356,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     onCompleteOutDriveJob,
     onDegradeEngineHealth,
     vehicleHiddenStorage,
+    onPickupSupplierErrandOshodi,
     onCompleteSupplierErrand,
     onRetrieveSupplierDrop,
     onCompleteDarkwebDelivery,
+    isDrugMissionActive,
+    oshodiCourierRun,
+    kushGrams,
+    onPickupOshodiCourier,
+    onCompleteOshodiCourier,
     activeCrimeTarget?.id,
     activeCrimeTarget?.kind,
+    activeCrimeTarget?.subType,
     activeCrimeTarget?.x,
     activeCrimeTarget?.z,
     hasValidIslandWorkPass,
@@ -1758,6 +1863,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   const handleBoardAiTransit = useCallback(
     (destStop: JunctionStop, fareNaira: number) => {
+      if (isDrugMissionActiveRef.current) {
+        addFeedMessage('🚫 MISSION LOCK: Cannot ride Danfo/Keke/BRT while carrying or running an active contraband/courier mission! Drive yourself.');
+        return;
+      }
       if (!activeAiTransitBoard || !destStop || !engineRef.current) return;
       const safeFare = Number.isFinite(fareNaira) ? Math.max(0, Math.round(fareNaira)) : 300;
       const snap = gameStateRef.current;
@@ -4681,9 +4790,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   }, [pourJerrycanSignal, handleStartPourJerrycan]);
 
   const executeCrimeDropAction = useCallback(
-    (drop: { id: string; kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER'; label: string }) => {
+    (drop: {
+      id: string;
+      kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER';
+      subType?: CrimeTargetSubType;
+      label: string;
+    }) => {
       const activeBusId = gameStateRef.current.bus.id;
-      if (drop.kind === 'ERRAND') {
+      const resolvedSubType =
+        drop.subType ||
+        (activeCrimeTargetRef.current?.id === drop.id ? activeCrimeTargetRef.current.subType : undefined);
+
+      if (resolvedSubType === 'OSHODI_COURIER_PICKUP') {
+        onPickupOshodiCourierRef.current?.();
+        soundEngine.playUpgradeChime();
+      } else if (resolvedSubType === 'OSHODI_COURIER_DELIVER') {
+        onCompleteOshodiCourierRef.current?.();
+        soundEngine.playCoin();
+      } else if (resolvedSubType === 'ERRAND_PICKUP_OSHODI') {
+        onPickupSupplierErrandOshodiRef.current?.();
+        soundEngine.playUpgradeChime();
+      } else if (drop.kind === 'ERRAND') {
         onCompleteSupplierErrandRef.current?.();
         soundEngine.playCoin();
       } else if (drop.kind === 'SUPPLIER_DROP') {
@@ -8212,18 +8339,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         sim.speed > 5
       ) {
         const activeBusStash = vehicleHiddenStorageRef.current?.[currentGameState.bus.id] || {};
+        const isCourierDeliverActive = Boolean(
+          oshodiCourierRunRef.current?.active && oshodiCourierRunRef.current?.phase === 'DELIVER'
+        );
         const carriedContrabandCount =
           Object.values(drugInventoryRef.current || {}).reduce((s, n) => s + (n || 0), 0) +
-          Object.values(activeBusStash).reduce((s, n) => s + (n || 0), 0);
+          Object.values(activeBusStash).reduce((s, n) => s + (n || 0), 0) +
+          (kushGramsRef.current || 0) +
+          (isCourierDeliverActive ? 25 : 0);
         if (carriedContrabandCount > 0) {
           const corridorHit = checkNdleaCorridorZone(sim.laneOffset, sim.distanceTraveled);
           if (corridorHit) {
-            ndleaCooldownUntilRef.current = Date.now() + 75000;
+            ndleaCooldownUntilRef.current = Date.now() + (isCourierDeliverActive ? 50000 : 75000);
             const curHeat = streetHeatRef.current || 0;
-            const stopRollChance = Math.min(0.9, 0.55 + curHeat / 200);
+            const stopRollChance = isCourierDeliverActive
+              ? Math.min(0.92, 0.75 + curHeat / 250)
+              : Math.min(0.9, 0.55 + curHeat / 200);
             if (Math.random() < stopRollChance) {
               const bribeQuote = Math.max(
-                45000,
+                isCourierDeliverActive ? 120000 : 45000,
                 45000 + carriedContrabandCount * 15000 + curHeat * 500
               );
               sim.speed = 0;
@@ -9155,6 +9289,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const liveSc = engineRef.current.getActiveShortcutInfo();
           if (liveSc && activeShortcutMetaRef.current?.name !== liveSc.name) {
             setActiveShortcutMeta(liveSc);
+          }
+          const cornerStatus = getSmallStreetStatus(livePlayerX, livePlayerZ);
+          const nextCornerKey = cornerStatus
+            ? `${cornerStatus.district.id}|${cornerStatus.streetName}`
+            : '';
+          if (nextCornerKey !== lastSideStreetCornerKeyRef.current) {
+            lastSideStreetCornerKeyRef.current = nextCornerKey;
+            setSideStreetCornerSpot(
+              cornerStatus
+                ? {
+                    districtId: cornerStatus.district.id,
+                    districtName: cornerStatus.district.name,
+                    streetName: cornerStatus.streetName,
+                  }
+                : null
+            );
           }
         }
         if (activeGasStationRef.current) {
@@ -11018,41 +11168,121 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           })()}
 
-          {/* Active Supplier Errand / Dead Drop Pin / Darkweb Delivery Prompt */}
-          {nearbyDrivingCrimeDrop && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/92 border border-purple-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                <span className="text-sm shrink-0">
-                  {nearbyDrivingCrimeDrop.kind === 'ERRAND'
-                    ? '📦'
-                    : nearbyDrivingCrimeDrop.kind === 'SUPPLIER_DROP'
-                    ? '🕶️'
-                    : '📲'}
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-bold text-purple-300 uppercase truncate">
+          {/* Active Supplier Errand / Oshodi Courier / Dead Drop Pin / Darkweb Delivery Prompt */}
+          {nearbyDrivingCrimeDrop && !isSteppedDown && (() => {
+            const sub = nearbyDrivingCrimeDrop.subType;
+            const title =
+              sub === 'OSHODI_COURIER_PICKUP'
+                ? 'Oshodi Courier Pickup'
+                : sub === 'OSHODI_COURIER_DELIVER'
+                ? 'Oshodi Courier Drop'
+                : sub === 'ERRAND_PICKUP_OSHODI'
+                ? 'Oshodi Test Pickup'
+                : sub === 'ERRAND_DELIVER'
+                ? 'Supplier Test Errand'
+                : sub === 'SUPPLIER_DROP'
+                ? 'Alhaji Musa Drop'
+                : 'Darkweb Drop Zone';
+            const btnLabel =
+              sub === 'OSHODI_COURIER_PICKUP'
+                ? 'Load Crate'
+                : sub === 'OSHODI_COURIER_DELIVER'
+                ? 'Deliver Crate'
+                : sub === 'ERRAND_PICKUP_OSHODI'
+                ? 'Pick Up Parcel'
+                : sub === 'ERRAND_DELIVER'
+                ? 'Deliver Parcel'
+                : sub === 'SUPPLIER_DROP'
+                ? 'Stash'
+                : 'Deliver';
+            return (
+              <div className="w-full pointer-events-auto bg-stone-950/92 border border-purple-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <span className="text-sm shrink-0">
                     {nearbyDrivingCrimeDrop.kind === 'ERRAND'
-                      ? 'Supplier Errand'
+                      ? '📦'
                       : nearbyDrivingCrimeDrop.kind === 'SUPPLIER_DROP'
-                      ? 'Alhaji Musa Drop'
-                      : 'Darkweb Drop Zone'}
-                  </div>
-                  <div className="text-[10.5px] text-white font-semibold truncate">
-                    {nearbyDrivingCrimeDrop.label}
+                      ? '🕶️'
+                      : '📲'}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-mono font-bold text-purple-300 uppercase truncate">
+                      {title}
+                    </div>
+                    <div className="text-[10.5px] text-white font-semibold truncate">
+                      {nearbyDrivingCrimeDrop.label}
+                    </div>
                   </div>
                 </div>
+                <button
+                  onClick={() => executeCrimeDropAction(nearbyDrivingCrimeDrop)}
+                  className="px-2 py-1 bg-purple-400 hover:bg-purple-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
+                >
+                  {btnLabel}
+                </button>
               </div>
-              <button
-                onClick={() => executeCrimeDropAction(nearbyDrivingCrimeDrop)}
-                className="px-2 py-1 bg-purple-400 hover:bg-purple-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
-              >
-                {nearbyDrivingCrimeDrop.kind === 'ERRAND'
-                  ? 'Complete'
-                  : nearbyDrivingCrimeDrop.kind === 'SUPPLIER_DROP'
-                  ? 'Stash'
-                  : 'Deliver'}
-              </button>
-            </div>
+            );
+          })()}
+
+          {/* Side-Street Corner Kush Flipping Panel (Only active inside quiet side-streets, blocked on Main Expressway) */}
+          {kushGrams > 0 && supplierTrust >= 50 && !activeNdleaEvent && (
+            sideStreetCornerSpot && (hudSpeed < 6 || isSteppedDown) ? (
+              <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/75 rounded-xl px-2.5 py-2 shadow-lg space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-mono font-black text-emerald-300 uppercase truncate">
+                      🌿 SIDE-STREET CORNER · {sideStreetCornerSpot.districtName}
+                    </div>
+                    <div className="text-[10px] text-stone-300 truncate">
+                      {sideStreetCornerSpot.streetName} · {kushGrams}g Kush · Rep{' '}
+                      {cornerDistrictRep[sideStreetCornerSpot.districtId] ?? 0}% · Heat{' '}
+                      {cornerDistrictHeat[sideStreetCornerSpot.districtId] ?? 0}%
+                    </div>
+                  </div>
+                </div>
+                {cornerFlipFeedback && (
+                  <div className="text-[9.5px] font-mono text-amber-200 bg-stone-900 rounded px-2 py-1">
+                    {cornerFlipFeedback}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!onWorkSideStreetCorner) return;
+                      const res = onWorkSideStreetCorner(
+                        sideStreetCornerSpot.districtId,
+                        sideStreetCornerSpot.districtName,
+                        1
+                      );
+                      setCornerFlipFeedback(res.msg);
+                    }}
+                    className="py-1.5 px-2 bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer"
+                  >
+                    Work Corner · 1 Hr
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!onWorkSideStreetCorner) return;
+                      const res = onWorkSideStreetCorner(
+                        sideStreetCornerSpot.districtId,
+                        sideStreetCornerSpot.districtName,
+                        3
+                      );
+                      setCornerFlipFeedback(res.msg);
+                    }}
+                    className="py-1.5 px-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer"
+                  >
+                    Work Corner · 3 Hrs
+                  </button>
+                </div>
+              </div>
+            ) : !sideStreetCornerSpot && !isSteppedDown && hudSpeed < 5 ? (
+              <div className="w-full pointer-events-auto bg-stone-950/90 border border-stone-700 rounded-xl px-2.5 py-1.5 text-[10px] text-stone-300 font-mono">
+                🌿 {kushGrams}g Kush on hand — Pull into a quiet <span className="text-emerald-300 font-bold">Side-Street Corner</span> (off expressway) to flip.
+              </div>
+            ) : null
           )}
 
           {/* Parked outside Lagos Hotel Prompt */}
@@ -11995,21 +12225,33 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
-          {walkInteractTarget.type === 'CRIME_DROP' && walkInteractTarget.data && (
-            <button
-              onClick={() => executeCrimeDropAction(walkInteractTarget.data)}
-              className="px-3.5 py-1.5 bg-purple-400 hover:bg-purple-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <span>
-                {walkInteractTarget.data.kind === 'ERRAND'
-                  ? '📦 Deliver Errand'
-                  : walkInteractTarget.data.kind === 'SUPPLIER_DROP'
-                  ? '🕶️ Stash Package'
-                  : '📲 Deliver Order'}
-              </span>
-              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
-            </button>
-          )}
+          {walkInteractTarget.type === 'CRIME_DROP' && walkInteractTarget.data && (() => {
+            const sub =
+              activeCrimeTarget && activeCrimeTarget.id === walkInteractTarget.data.id
+                ? activeCrimeTarget.subType
+                : undefined;
+            const walkLabel =
+              sub === 'OSHODI_COURIER_PICKUP'
+                ? '📦 Load Courier Crate'
+                : sub === 'OSHODI_COURIER_DELIVER'
+                ? '💰 Deliver Courier Crate'
+                : sub === 'ERRAND_PICKUP_OSHODI'
+                ? '📦 Pick Up Test Parcel'
+                : walkInteractTarget.data.kind === 'ERRAND'
+                ? '📦 Deliver Errand'
+                : walkInteractTarget.data.kind === 'SUPPLIER_DROP'
+                ? '🕶️ Stash Package'
+                : '📲 Deliver Order';
+            return (
+              <button
+                onClick={() => executeCrimeDropAction(walkInteractTarget.data)}
+                className="px-3.5 py-1.5 bg-purple-400 hover:bg-purple-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <span>{walkLabel}</span>
+                <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
+              </button>
+            );
+          })()}
           {walkInteractTarget.type === 'BEACH_HORSE' && walkInteractTarget.data && (
             <button
               onClick={() => {
@@ -13640,6 +13882,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </button>
             </div>
             <div className="p-4 space-y-3">
+              {isDrugMissionActive && (
+                <div className="p-3 rounded-2xl bg-rose-950/75 border border-rose-500/70 text-[11px] text-rose-200 font-bold">
+                  🚫 TRANSPORT LOCK ACTIVE: You cannot board public Danfo, Keke, or BRT during an active drug/courier mission. Drive your own vehicle!
+                </div>
+              )}
               {activeAiTransitBoard.vehicleType === 'BRT' ? (
                 <div className="p-3 rounded-2xl bg-sky-950/65 border border-sky-400/45 space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -13738,14 +13985,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       : Math.min(1200, Math.max(250, stop.averageFare || 400));
                   const fareNaira = Number.isFinite(rawFare) ? rawFare : 300;
                   const isBrtBoard = activeAiTransitBoard.vehicleType === 'BRT';
-                  const canPay = isBrtBoard
+                  const canPay = !isDrugMissionActive && (isBrtBoard
                     ? Boolean(
                         walkBrtStation &&
                           gameState.hasCowryCard &&
                           (gameState.cowryCardBalanceNaira || 0) >= fareNaira
                       )
                     : (gameState.walletNaira || 0) >= fareNaira ||
-                      (gameState.bankBalanceNaira || 0) >= fareNaira;
+                      (gameState.bankBalanceNaira || 0) >= fareNaira);
                   const isIsl = isIslandLocationStop(stop);
                   return (
                     <button
@@ -13870,6 +14117,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onAcceptWire={onAcceptWire}
           onDeclineWire={onDeclineWire}
           onBuyLaptop={onBuyLaptop}
+          wireColeTotalUsdTraded={wireColeTotalUsdTraded}
+          muilox10kInviteUnlocked={muilox10kInviteUnlocked}
+          onOrderMuiloxVipTable={onOrderMuiloxVipTable}
+          onTalkMuiloxNpc={onTalkMuiloxNpc}
         />
       </ErrorBoundary>
 
@@ -15272,8 +15523,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             }
           }
 
-          // Caught (SEARCH or failed SETTLE)
-          const bailDue = Math.min(180_000, 50_000 + ev.contrabandCount * 15_000);
+          // Caught (SEARCH or failed SETTLE): random ₦200,000 - ₦500,000 fine & wipe all drugs
+          const bailDue = 200_000 + Math.floor(Math.random() * 301) * 1000;
           impoundFineDueRef.current = bailDue;
           setImpoundFineDue(bailDue);
           setImpoundReason(`NDLEA CONTRABAND IMPOUND (${ev.corridorName.toUpperCase()})`);

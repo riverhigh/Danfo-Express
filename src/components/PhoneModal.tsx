@@ -33,12 +33,18 @@ import {
   MarketAssetId,
   StockSymbol,
   CryptoSymbol,
+  OshodiCourierRunState,
 } from '../types/game';
 import {
   NAIJAVEST_STOCKS,
   NAIJAVEST_CRYPTO,
   ALL_MARKET_ASSETS,
   createDefaultNaijaVestPortfolio,
+  KUSH_BULK_BUY_PRICE_NGN,
+  KUSH_MIN_BULK_GRAMS,
+  OSHODI_COURIER_COOLDOWN_DAYS,
+  OSHODI_COURIER_PAYOUT_MAX_NGN,
+  OSHODI_COURIER_PAYOUT_MIN_NGN,
 } from '../game/naijaVestAndUnderground';
 import { formatGameDate } from '../hooks/useGameSave';
 import {
@@ -390,6 +396,18 @@ interface PhoneModalProps {
     amountNaira: number
   ) => Promise<{ ok: boolean; error?: string }>;
   onOpenWorldMap?: () => void;
+  isDrugMissionActive?: boolean;
+  wireColeTotalUsdTraded?: number;
+  muilox10kInviteUnlocked?: boolean;
+  onWireColeCashout?: (
+    usdAmount: number,
+    targetAccount: 'BANK' | 'WALLET'
+  ) => { ok: boolean; nairaNet: number; feeUsd: number; milestoneTriggered?: boolean; msg: string };
+  lastOshodiCourierDay?: number;
+  oshodiCourierRun?: OshodiCourierRunState | null;
+  kushGrams?: number;
+  onStartOshodiCourierRun?: () => boolean;
+  onBuyBulkKush?: (grams: number) => boolean;
 }
 
 export type PhoneApp =
@@ -657,7 +675,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onRecordDirectChat,
   onSendNairaToOnlinePlayer,
   onOpenWorldMap,
+  isDrugMissionActive = false,
+  wireColeTotalUsdTraded = 0,
+  muilox10kInviteUnlocked = false,
+  onWireColeCashout,
+  lastOshodiCourierDay = 0,
+  oshodiCourierRun = null,
+  kushGrams = 0,
+  onStartOshodiCourierRun,
+  onBuyBulkKush,
 }) => {
+  const [outDriveRegFeedback, setOutDriveRegFeedback] = useState<string | null>(null);
   const phoneBattery = Math.max(0, Math.min(100, Math.round(phoneBatteryPercent ?? gameState.phoneBatteryPercent ?? 84)));
   const ownPowerBank = Boolean(hasPowerBank ?? gameState.hasPowerBank);
   const pbPercent = Math.max(0, Math.min(100, Math.round(powerBankPercent ?? gameState.powerBankPercent ?? 0)));
@@ -4136,8 +4164,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <span className="text-stone-400">Out Drive Fare</span>
                             <span className="font-mono font-black text-emerald-400">₦{rideFare.toLocaleString()}</span>
                           </div>
+                          {isDrugMissionActive && (
+                            <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/60 text-[11px] font-bold text-rose-200">
+                              🚫 Active contraband/courier mission: OutDrive rides &amp; buses are locked — you must drive yourself!
+                            </div>
+                          )}
                           <button
                             onClick={() => {
+                              if (isDrugMissionActive) {
+                                addFeedMessage('🚫 You must drive yourself during an active contraband/courier mission!');
+                                return;
+                              }
                               if (isBatteryLow) {
                                 addFeedMessage('🪫 Phone battery <= 5%! Charge your phone or use Power Bank before booking OutDrive.');
                                 return;
@@ -4159,16 +4196,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 onClose();
                               }
                             }}
-                            disabled={isBatteryLow || totalSpendable < rideFare}
+                            disabled={isDrugMissionActive || isBatteryLow || totalSpendable < rideFare}
                             className={`w-full py-2.5 rounded-xl font-black text-xs font-['Bungee'] cursor-pointer ${
-                              !isBatteryLow && totalSpendable >= rideFare
+                              !isDrugMissionActive && !isBatteryLow && totalSpendable >= rideFare
                                 ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
                                 : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                             }`}
                           >
-                            {isBatteryLow
-                              ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
-                              : `🚕 CONFIRM OUT DRIVE (₦${rideFare.toLocaleString()})`}
+                            {isDrugMissionActive
+                              ? '🚫 DRIVE YOURSELF (MISSION ACTIVE)'
+                              : isBatteryLow
+                                ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
+                                : `🚕 CONFIRM OUT DRIVE (₦${rideFare.toLocaleString()})`}
                           </button>
                         </div>
                       )}
@@ -4259,21 +4298,48 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           </div>
                         )}
 
+                        {outDriveRegFeedback && (
+                          <div className="p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-400/50 text-[11px] font-bold text-emerald-200">
+                            {outDriveRegFeedback}
+                          </div>
+                        )}
+
                         {!elig.eligible ? (
-                          <div className="p-3 bg-rose-950/35 border border-rose-500/40 rounded-xl text-[11px] text-rose-200 space-y-1.5">
+                          <div className="p-3 bg-rose-950/35 border border-rose-500/40 rounded-xl text-[11px] text-rose-200 space-y-2">
                             <div className="font-bold text-rose-300">🔒 {elig.reason}</div>
                             {eligibleOwnedList.length > 0 && (
-                              <p className="text-stone-300">
-                                You own <strong className="text-emerald-300">{eligibleOwnedList.length}</strong> eligible vehicle(s) (e.g.{' '}
-                                {DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]}). Switch in Garage before going online!
-                              </p>
+                              <>
+                                <p className="text-stone-300">
+                                  You own <strong className="text-emerald-300">{eligibleOwnedList.length}</strong> eligible vehicle(s) (e.g.{' '}
+                                  {DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]}). Switch &amp; register right here!
+                                </p>
+                                {!isUberRegistered && onRegisterUber && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      soundEngine.playUpgradeChime();
+                                      onRegisterUber();
+                                      setOutDriveRegFeedback(
+                                        `✅ Switched to ${DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]} & registered as OutDrive Partner!`
+                                      );
+                                    }}
+                                    className="w-full py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[11px] font-['Bungee'] cursor-pointer"
+                                  >
+                                    🔄 SWITCH TO {(DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]).toUpperCase()} &amp; REGISTER
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                         ) : !isUberRegistered ? (
                           <button
+                            type="button"
                             onClick={() => {
                               soundEngine.playUpgradeChime();
                               onRegisterUber?.();
+                              setOutDriveRegFeedback(
+                                `✅ Registered ${activeSpec?.name || selectedBusId} as OutDrive Partner! Turn AC ON above to accept VIP trips.`
+                              );
                             }}
                             className="w-full py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer shadow-lg"
                           >
@@ -5707,35 +5773,152 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       )}
                     </div>
 
-                    {supplierTrust < 50 && supplierErrand && !supplierErrand.completed && (
-                      <div className="p-3 bg-amber-950/40 border border-amber-400/50 rounded-2xl space-y-2">
-                        <div className="text-xs font-black text-amber-300">
-                          📦 Active Errand · {supplierErrand.stopName}
+                    {supplierTrust < 50 && supplierErrand && !supplierErrand.completed && (() => {
+                      const isPickup = supplierErrand.phase === 'PICKUP_OSHODI';
+                      const pinX = isPickup ? (supplierErrand.pickupX ?? -22) : supplierErrand.x;
+                      const pinZ = isPickup ? (supplierErrand.pickupZ ?? 1940) : supplierErrand.z;
+                      const pinLabel = isPickup ? 'Oshodi Market Alley Pickup' : supplierErrand.stopName;
+                      return (
+                        <div className="p-3 bg-amber-950/40 border border-amber-400/50 rounded-2xl space-y-2">
+                          <div className="text-xs font-black text-amber-300">
+                            {isPickup
+                              ? '📦 Step 1: Oshodi Test Package Pickup (1940m)'
+                              : `📦 Step 2: Deliver Package to ${supplierErrand.stopName}`}
+                          </div>
+                          <p className="text-[11px] text-stone-300">
+                            {isPickup
+                              ? 'Drive yourself to Oshodi Market Alley (x: -22m, z: 1940m) to collect the sealed test parcel (OutDrive & buses blocked).'
+                              : `Drive your vehicle to ${supplierErrand.stopName} (${supplierErrand.z}m) and drop off the parcel to earn Alhaji Musa's trust + ₦${supplierErrand.rewardNaira.toLocaleString()}.`}
+                          </p>
+                          {onPinWorldCoords && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onPinWorldCoords({
+                                  id: 'crime-supplier-errand',
+                                  name: pinLabel,
+                                  district: 'Alhaji Musa Test Run',
+                                  x: pinX,
+                                  z: pinZ,
+                                });
+                                onClose();
+                              }}
+                              className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Navigation className="w-3.5 h-3.5" />
+                              <span>PIN {isPickup ? 'OSHODI PICKUP' : 'ERRAND DROP'} ON GPS</span>
+                            </button>
+                          )}
                         </div>
-                        <p className="text-[11px] text-stone-300">
-                          Drive or walk to <strong>{supplierErrand.stopName}</strong> ({supplierErrand.z}m) and drop off the parcel to earn Alhaji Musa&apos;s trust + ₦{supplierErrand.rewardNaira.toLocaleString()}.
-                        </p>
-                        {onPinWorldCoords && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onPinWorldCoords({
-                                id: 'crime-supplier-errand',
-                                name: `Supplier Errand: ${supplierErrand.stopName}`,
-                                district: 'Alhaji Musa Trust Task',
-                                x: supplierErrand.x,
-                                z: supplierErrand.z,
-                              });
-                              onClose();
-                            }}
-                            className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <Navigation className="w-3.5 h-3.5" />
-                            <span>PIN ERRAND BUS STOP ON GPS</span>
-                          </button>
-                        )}
-                      </div>
-                    )}
+                      );
+                    })()}
+
+                    {supplierTrust >= 50 && (() => {
+                      const currentDay = gameState.dayNumber || 1;
+                      const daysSinceOshodi = lastOshodiCourierDay > 0 ? currentDay - lastOshodiCourierDay : 999;
+                      const oshodiCooldownRemaining = Math.max(0, OSHODI_COURIER_COOLDOWN_DAYS - daysSinceOshodi);
+                      const isOshodiReady = oshodiCooldownRemaining === 0 && !oshodiCourierRun?.active;
+                      return (
+                        <div className="space-y-2.5">
+                          {/* Mode 1: High-Risk Monthly Oshodi Courier Run */}
+                          <div className="p-3 bg-gradient-to-br from-rose-950/60 to-stone-900 border border-rose-500/45 rounded-2xl space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-black text-rose-200">
+                                🚛 Monthly High-Risk Oshodi Courier
+                              </span>
+                              <span className="text-[10px] font-mono font-black text-emerald-300">
+                                ₦{(OSHODI_COURIER_PAYOUT_MIN_NGN / 1000).toFixed(0)}k–₦{(OSHODI_COURIER_PAYOUT_MAX_NGN / 1_000_000).toFixed(1)}M
+                              </span>
+                            </div>
+                            <p className="text-[10.5px] text-stone-300 leading-snug">
+                              Drive to Oshodi Market to pick up a heavy sealed package and run Lagos corridors across NDLEA checkpoints. Once every {OSHODI_COURIER_COOLDOWN_DAYS} days · Must drive yourself!
+                            </p>
+                            {oshodiCourierRun && oshodiCourierRun.active && !oshodiCourierRun.completed ? (
+                              <div className="p-2.5 rounded-xl bg-stone-950 border border-amber-400/55 space-y-2">
+                                <div className="text-[11px] font-black text-amber-300">
+                                  {oshodiCourierRun.phase === 'PICKUP_OSHODI'
+                                    ? `📍 Step 1: Collect Heavy Crate at ${oshodiCourierRun.pickupName}`
+                                    : `🚨 Step 2: Run Package to ${oshodiCourierRun.destName}`}
+                                </div>
+                                <div className="text-[10px] font-mono text-emerald-300">
+                                  Payout on Drop: ₦{oshodiCourierRun.payoutNaira.toLocaleString()}
+                                </div>
+                                {onPinWorldCoords && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const isPick = oshodiCourierRun.phase === 'PICKUP_OSHODI';
+                                      onPinWorldCoords({
+                                        id: `oshodi-courier-${oshodiCourierRun.id}`,
+                                        name: isPick ? oshodiCourierRun.pickupName : oshodiCourierRun.destName,
+                                        district: isPick ? 'Oshodi Courier Pickup' : 'Oshodi Courier Drop',
+                                        x: isPick ? oshodiCourierRun.pickupX : oshodiCourierRun.destX,
+                                        z: isPick ? oshodiCourierRun.pickupZ : oshodiCourierRun.destZ,
+                                      });
+                                      onClose();
+                                    }}
+                                    className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                                  >
+                                    <Navigation className="w-3.5 h-3.5" />
+                                    <span>PIN COURIER ROUTE ON GPS</span>
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!isOshodiReady || !onStartOshodiCourierRun}
+                                onClick={() => {
+                                  if (onStartOshodiCourierRun?.()) {
+                                    soundEngine.playUpgradeChime();
+                                    onClose();
+                                  }
+                                }}
+                                className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] font-['Bungee'] cursor-pointer"
+                              >
+                                {oshodiCooldownRemaining > 0
+                                  ? `⏳ COOLDOWN: ${oshodiCooldownRemaining} DAY(S) LEFT`
+                                  : '🚛 ACCEPT MONTHLY OSHODI RUN'}
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Mode 2: Bulk Kush Buy for Side-Street Corner Flipping */}
+                          <div className="p-3 bg-stone-900 border border-emerald-500/45 rounded-2xl space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-black text-emerald-300">
+                                🌿 Bulk Kush (Corner Flipping)
+                              </span>
+                              <span className="text-[10px] font-mono font-bold text-amber-300">
+                                Stash: {kushGrams}g
+                              </span>
+                            </div>
+                            <p className="text-[10.5px] text-stone-300 leading-snug">
+                              Buy bulk Kush at ₦{KUSH_BULK_BUY_PRICE_NGN}/g (10g = ₦{(KUSH_MIN_BULK_GRAMS * KUSH_BULK_BUY_PRICE_NGN).toLocaleString()}). Drive onto any quiet side-street corner (not the main expressway!) to flip for ₦1,200–₦2,000/g &amp; build Area Rep.
+                            </p>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {[10, 25, 50].map((grams) => {
+                                const cost = grams * KUSH_BULK_BUY_PRICE_NGN;
+                                const canBuy = gameState.walletNaira >= cost && Boolean(onBuyBulkKush);
+                                return (
+                                  <button
+                                    key={grams}
+                                    type="button"
+                                    disabled={!canBuy}
+                                    onClick={() => {
+                                      if (onBuyBulkKush?.(grams)) soundEngine.playCoin();
+                                    }}
+                                    className="py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 disabled:bg-stone-950 disabled:text-stone-600 border border-emerald-400/50 text-emerald-200 font-mono font-black text-[10.5px] cursor-pointer"
+                                  >
+                                    +{grams}g · ₦{cost.toLocaleString()}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {activeSupplierDrop && !activeSupplierDrop.retrieved && (
                       <div className="p-3 bg-emerald-950/45 border border-emerald-400/55 rounded-2xl space-y-2">
@@ -7686,6 +7869,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           setActiveApp('SERVER_CONNECT');
                         }
                       }}
+                      laptopBtcBalance={laptopBtcBalance}
+                      wireColeTotalUsdTraded={wireColeTotalUsdTraded}
+                      muilox10kInviteUnlocked={muilox10kInviteUnlocked}
+                      usdtNairaPrice={naijaVest?.marketPricesNaira?.USDT}
+                      onWireColeCashout={onWireColeCashout}
                     />
                   )}
                   {activeApp === 'DATA_SETTINGS' && (

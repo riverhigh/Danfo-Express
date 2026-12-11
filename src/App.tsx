@@ -53,6 +53,7 @@ import {
   EfccRaidRecord,
   MarketAssetId,
   NaijaVestPortfolio,
+  OshodiCourierRunState,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -62,6 +63,22 @@ import {
   createDefaultNaijaVestPortfolio,
   tickMarketWithNews,
   computeLegitCoverSummary,
+  WIRE_COLE_MIN_CASHOUT_USD,
+  WIRE_COLE_FEE_RATE,
+  WIRE_COLE_MILESTONE_USD,
+  OSHODI_COURIER_COOLDOWN_DAYS,
+  OSHODI_COURIER_PAYOUT_MIN_NGN,
+  OSHODI_COURIER_PAYOUT_MAX_NGN,
+  KUSH_BULK_BUY_PRICE_NGN,
+  KUSH_STREET_SELL_MIN_NGN,
+  KUSH_STREET_SELL_MAX_NGN,
+  MUILOX_VIP_TABLES,
+  MUILOX_LOUNGE_NPCS,
+  MuiloxVipTableSpec,
+  MuiloxLoungeNpc,
+  btcToUsd,
+  usdToBtc,
+  getLiveUsdNgnRate,
 } from './game/naijaVestAndUnderground';
 import {
   BUS_PRESETS,
@@ -107,6 +124,7 @@ import {
   MAX_SOLAR_BATTERIES,
   APARTMENTS_2004_UNITS,
   getParkingSlotsForHouse,
+  MUILOX_CLUB_LOCATION,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
 import { howlerAudio } from './audio/howlerAudio';
@@ -257,6 +275,7 @@ import {
   litersToGallons,
   AC_COMPRESSOR_FAIL_THRESHOLD,
   getAcCompressorReplacementPrice,
+  getOutDriveEligibility,
 } from './game/dealershipData';
 
 type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
@@ -564,6 +583,7 @@ export default function App() {
   const [showDanfoOfferModal, setShowDanfoOfferModal] = useState<boolean>(false);
   const [storyCutsceneMode, setStoryCutsceneMode] = useState<StoryCutsceneMode | null>(null);
   const [showIncoming200kCall, setShowIncoming200kCall] = useState<boolean>(false);
+  const [showWireMuilox10kCall, setShowWireMuilox10kCall] = useState<boolean>(false);
   const [dismissed200kCallThisSession, setDismissed200kCallThisSession] = useState<boolean>(false);
   const [towRequest, setTowRequest] = useState<{
     id: number;
@@ -1013,6 +1033,7 @@ export default function App() {
       setSelectedTripMode(loadedIsNight ? 'NIGHT' : 'DAY');
       setDriverNameInput(loaded.playerName || 'Captain');
       setShowIncoming200kCall(false);
+      setShowWireMuilox10kCall(false);
       setDismissed200kCallThisSession(false);
 
       const loadedDay = loaded.dayNumber || 1;
@@ -3408,6 +3429,7 @@ export default function App() {
     isDealershipOpen ||
     isHotel2DOpen !== null ||
     showDanfoOfferModal ||
+    showWireMuilox10kCall ||
     pendingNewSlotId !== null ||
     storyCutsceneMode !== null;
 
@@ -3929,7 +3951,14 @@ export default function App() {
     ]
   );
 
-  // Out Drive Ride Booking, 2007 Corolla Uber Driver & Weekly Owned-Only Vehicle Rentals (Keke ₦10k/wk, Danfo, Supercars, etc.)
+  const isDrugMissionActive = Boolean(
+    (saveData.supplierErrand && saveData.supplierErrand.active && !saveData.supplierErrand.completed) ||
+      (saveData.oshodiCourierRun && saveData.oshodiCourierRun.active && !saveData.oshodiCourierRun.completed) ||
+      (saveData.activeSupplierDrop && !saveData.activeSupplierDrop.retrieved) ||
+      (saveData.darkwebOrders || []).some((o) => o.accepted && !o.completed)
+  );
+
+  // Out Drive Ride Booking, Any 2007+ AC Vehicle Partner Registration & Weekly Owned-Only Vehicle Rentals
   const handleBookOutDriveRide = useCallback(
     (
       stopUid: string,
@@ -3937,6 +3966,10 @@ export default function App() {
       fareNaira: number,
       coords?: { x: number; z: number; isOffCorridor?: boolean }
     ): boolean => {
+      if (isDrugMissionActive) {
+        addFeedMessage('🚫 MISSION LOCK: Cannot ride OutDrive while carrying or running an active contraband/courier mission! Drive yourself.');
+        return false;
+      }
       if (walletNaira + bankBalanceNaira < fareNaira) {
         addFeedMessage(`⚠️ Need ₦${fareNaira.toLocaleString()} (Wallet + Bank) to book Out Drive to ${stopName}!`);
         return false;
@@ -3979,41 +4012,72 @@ export default function App() {
       addFeedMessage(`🚗 OUT DRIVE DISPATCHED: Heading to ${stopName} (-₦${fareNaira.toLocaleString()})!`);
       return true;
     },
-    [walletNaira, bankBalanceNaira, saveData.dayNumber, saveData.financeLogs, updateSave, addFeedMessage]
+    [isDrugMissionActive, walletNaira, bankBalanceNaira, saveData.dayNumber, saveData.financeLogs, updateSave, addFeedMessage]
   );
 
   const handleRegisterUber = useCallback(() => {
     const owned = saveData.ownedVehicles || ['KEKE_NAPEP'];
-    if (!owned.includes('COROLLA_2007')) {
-      addFeedMessage('🔒 Own the ₦9,000,000 2007 Toyota Corolla at the Dealership first to register as an Out Drive Pro Driver!');
+    const maintMap = saveData.vehicleMaintenance || {};
+    const curId = activeSelectedVehicleId || 'KEKE_NAPEP';
+    const curElig = getOutDriveEligibility(curId, maintMap[curId]);
+    const eligibleId = curElig.eligible
+      ? curId
+      : owned.find((vid) => getOutDriveEligibility(vid, maintMap[vid]).eligible);
+
+    if (!eligibleId) {
+      addFeedMessage(`🔒 ${curElig.reason || 'Own & equip any 2007+ vehicle with working AC at the Dealership first to register for OutDrive!'}`);
       return;
     }
-    const baseBus = BUS_PRESETS.COROLLA_2007;
-    const corollaBus = JSON.parse(JSON.stringify(baseBus));
-    corollaBus.id = 'COROLLA_2007';
-    corollaBus.upgrades = { ...corollaBus.upgrades, ...(saveData.busUpgrades || {}) };
-    corollaBus.durability = saveData.busDurability ?? 100;
-    corollaBus.passengers = [];
+
+    const targetId = eligibleId as BusModelId;
+    const spec = DEALERSHIP_VEHICLE_MAP[targetId];
+    const eligInfo = getOutDriveEligibility(targetId, maintMap[targetId]);
+    const isOutDriveX = eligInfo.tier === 'OUTDRIVE_X';
+    const switching = targetId !== curId;
 
     updateSave({
       isUberRegistered: true,
-      selectedBusId: 'COROLLA_2007',
+      ...(switching ? { selectedBusId: targetId } : {}),
     });
-    setGameState((prev) => ({
-      ...prev,
-      bus: corollaBus,
-      conductor: {
-        ...prev.conductor,
-        hasConductor: false,
-        name: 'Out Drive Pro',
-        nickname: 'VIP Executive',
-      },
-    }));
+
+    setGameState((prev) => {
+      let nextBus = prev.bus;
+      if (switching) {
+        const presetId = (BUS_PRESETS[targetId] ? targetId : 'COROLLA_2007') as BusModelId;
+        const baseBus = BUS_PRESETS[presetId] || BUS_PRESETS.COROLLA_2007;
+        nextBus = JSON.parse(JSON.stringify(baseBus));
+        nextBus.id = targetId;
+        if (spec?.name) nextBus.name = spec.name;
+        nextBus.upgrades = { ...nextBus.upgrades, ...(saveData.busUpgrades || {}) };
+        nextBus.durability = saveData.busDurability ?? 100;
+        nextBus.passengers = [];
+      }
+      return {
+        ...prev,
+        bus: nextBus,
+        conductor: {
+          ...prev.conductor,
+          hasConductor: false,
+          name: isOutDriveX ? 'OutDrive X VIP' : 'OutDrive Pro',
+          nickname: isOutDriveX ? 'Executive Fleet' : 'Verified Partner',
+        },
+      };
+    });
+
     soundEngine.playUpgradeChime();
+    const vehicleLabel = spec?.name || BUS_PRESETS[targetId]?.name || targetId;
     addFeedMessage(
-      '🚘 OUT DRIVE PRO REGISTERED: 2007 Toyota Corolla active — earn ₦4,000–₦12,000 VIP fares!'
+      `🚘 OUTDRIVE ${isOutDriveX ? 'X ' : ''}PARTNER REGISTERED: ${vehicleLabel} active — ${eligInfo.reason}!`
     );
-  }, [saveData.ownedVehicles, saveData.busUpgrades, saveData.busDurability, updateSave, addFeedMessage]);
+  }, [
+    saveData.ownedVehicles,
+    saveData.vehicleMaintenance,
+    saveData.busUpgrades,
+    saveData.busDurability,
+    activeSelectedVehicleId,
+    updateSave,
+    addFeedMessage,
+  ]);
 
   const handleHireOutBus = useCallback(
     (busId: BusModelId, lesseeName: string, lesseeRelation: HiredBusContract['lesseeRelation']) => {
@@ -6013,23 +6077,41 @@ export default function App() {
   const handleAskBartenderForSupplier = useCallback(() => {
     if (saveData.supplierUnlocked && saveData.supplierErrand) {
       const err = saveData.supplierErrand;
+      const isPickupPhase = (err.phase || 'DELIVER') === 'PICKUP_OSHODI';
+      const targetX = isPickupPhase ? (err.pickupX ?? -22) : err.x;
+      const targetZ = isPickupPhase ? (err.pickupZ ?? 1940) : err.z;
+      const targetLabel = isPickupPhase
+        ? `Oshodi Test Pickup: ${err.pickupName || 'Oshodi Market Alley'}`
+        : `Errand: ${err.stopName}`;
       useDanfoStore.getState().setActiveGpsTarget({
         id: 'crime-supplier-errand',
-        uid: err.stopUid,
-        name: `Errand: ${err.stopName}`,
+        uid: isPickupPhase ? 'oshodi-test-pickup' : err.stopUid,
+        name: targetLabel,
         district: 'Alhaji Musa Trust Errand',
         category: 'LANDMARK',
-        x: err.x,
-        z: err.z,
+        x: targetX,
+        z: targetZ,
       });
-      addFeedMessage(`📦 ERRAND REMINDER: Deliver parcel to ${err.stopName} (${err.z}m) to earn Alhaji Musa's trust!`);
+      addFeedMessage(
+        isPickupPhase
+          ? `📦 TEST RUN PHASE 1: Drive to Oshodi (${err.pickupName || 'Oshodi Market Alley'}, ${targetZ}m) to pick up the sealed package first!`
+          : `📦 ERRAND REMINDER: Deliver the Oshodi package to ${err.stopName} (${err.z}m) to earn Alhaji Musa's trust!`
+      );
       return;
     }
     const target = SUPPLIER_TRUST_ERRAND_TARGETS[Math.floor(Math.random() * SUPPLIER_TRUST_ERRAND_TARGETS.length)];
+    const oshodiSpot = {
+      name: 'Oshodi Market Alley Dumpster',
+      x: -22,
+      z: 1940,
+    };
     const errand: SupplierErrandState = {
       active: true,
       completed: false,
-      pickupName: 'Club Muilox VIP Bar',
+      phase: 'PICKUP_OSHODI',
+      pickupName: oshodiSpot.name,
+      pickupX: oshodiSpot.x,
+      pickupZ: oshodiSpot.z,
       stopUid: target.dropStopUid,
       stopName: target.dropStopName,
       x: target.dropX,
@@ -6044,17 +6126,40 @@ export default function App() {
     });
     useDanfoStore.getState().setActiveGpsTarget({
       id: 'crime-supplier-errand',
-      uid: errand.stopUid,
-      name: `Errand: ${errand.stopName}`,
-      district: 'Alhaji Musa Trust Task',
+      uid: 'oshodi-test-pickup',
+      name: `Oshodi Test Pickup: ${oshodiSpot.name}`,
+      district: 'Oshodi Market • Mainland',
       category: 'LANDMARK',
-      x: errand.x,
-      z: errand.z,
+      x: oshodiSpot.x,
+      z: oshodiSpot.z,
     });
     addFeedMessage(
-      `🍸 BARTENDER RICO: "I added Alhaji Musa to your Phone Contacts. Deliver his test parcel to ${errand.stopName} (${errand.z}m) to earn his trust!"`
+      `🍸 BARTENDER RICO: "Drive yourself to Oshodi (${oshodiSpot.name}, ${oshodiSpot.z}m) to pick up the sealed test package, then drop it at ${errand.stopName}. OutDrive & public buses are locked during the run!"`
     );
   }, [saveData.supplierUnlocked, saveData.supplierErrand, updateSave, addFeedMessage]);
+
+  const handlePickupSupplierErrandOshodi = useCallback(() => {
+    const err = saveData.supplierErrand;
+    if (!err || err.completed || (err.phase || 'DELIVER') !== 'PICKUP_OSHODI') return;
+    const nextErrand: SupplierErrandState = {
+      ...err,
+      phase: 'DELIVER',
+    };
+    updateSave({ supplierErrand: nextErrand });
+    useDanfoStore.getState().setActiveGpsTarget({
+      id: 'crime-supplier-errand',
+      uid: nextErrand.stopUid,
+      name: `Deliver Test Parcel: ${nextErrand.stopName}`,
+      district: 'Alhaji Musa Trust Drop',
+      category: 'LANDMARK',
+      x: nextErrand.x,
+      z: nextErrand.z,
+    });
+    soundEngine.playUpgradeChime();
+    addFeedMessage(
+      `📦 OSHODI TEST PACKAGE LOADED: Drive carefully to ${nextErrand.stopName} (${nextErrand.z}m) to complete the drop & unlock Alhaji Musa!`
+    );
+  }, [saveData.supplierErrand, updateSave, addFeedMessage]);
 
   const handleCompleteSupplierErrand = useCallback(() => {
     const err = saveData.supplierErrand;
@@ -6090,9 +6195,341 @@ export default function App() {
       useDanfoStore.getState().clearActiveGpsTarget();
     }
     addFeedMessage(
-      `📦 ERRAND COMPLETE (+₦${reward.toLocaleString()})! Alhaji Musa now trusts you (${nextTrust}%). Text your cart in Phone Contacts & ask Rico at Muilox for the EkoDarkNet app!`
+      `📦 TEST RUN COMPLETE (+₦${reward.toLocaleString()})! Street Supplier Alhaji Musa unlocked (${nextTrust}% trust). Check Phone Contacts for Monthly Oshodi Runs & Bulk Kush!`
     );
   }, [saveData.supplierErrand, saveData.supplierTrust, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]);
+
+  const handleStartOshodiCourierRun = useCallback((): boolean => {
+    if ((saveData.supplierTrust ?? 0) < 50) {
+      addFeedMessage('⚠️ Complete Bartender Rico’s Oshodi test errand first to unlock Alhaji Musa!');
+      return false;
+    }
+    if (saveData.oshodiCourierRun && saveData.oshodiCourierRun.active && !saveData.oshodiCourierRun.completed) {
+      const r = saveData.oshodiCourierRun;
+      const isPickup = r.phase === 'PICKUP_OSHODI';
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: `oshodi-courier-${r.id}`,
+        name: isPickup ? `Oshodi Courier Pickup: ${r.pickupName}` : `Oshodi Courier Drop: ${r.destName}`,
+        district: isPickup ? 'Oshodi Market • Mainland' : 'Cross-Lagos Delivery',
+        category: 'LANDMARK',
+        x: isPickup ? r.pickupX : r.destX,
+        z: isPickup ? r.pickupZ : r.destZ,
+      });
+      addFeedMessage(`🚚 ACTIVE COURIER RUN: Head to ${isPickup ? r.pickupName : r.destName}!`);
+      return false;
+    }
+    const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+    const lastDay = saveData.lastOshodiCourierDay ?? -30;
+    const daysSince = currentDay - lastDay;
+    if (daysSince < OSHODI_COURIER_COOLDOWN_DAYS) {
+      const rem = OSHODI_COURIER_COOLDOWN_DAYS - daysSince;
+      addFeedMessage(`⏳ MONTHLY COOLDOWN: Next High-Risk Oshodi Courier Run opens in ${rem} in-game day(s)!`);
+      return false;
+    }
+    const dropCandidates = SUPPLIER_DROP_LOCATIONS.filter((s) => s.id !== 'drop-oshodi-culvert');
+    const chosenDrop = dropCandidates[Math.floor(Math.random() * dropCandidates.length)] || SUPPLIER_DROP_LOCATIONS[0];
+    const payoutNaira =
+      Math.round(
+        (OSHODI_COURIER_PAYOUT_MIN_NGN +
+          Math.random() * (OSHODI_COURIER_PAYOUT_MAX_NGN - OSHODI_COURIER_PAYOUT_MIN_NGN)) /
+          10_000
+      ) * 10_000;
+    const run: OshodiCourierRunState = {
+      id: `courier-${Date.now()}`,
+      active: true,
+      completed: false,
+      phase: 'PICKUP_OSHODI',
+      pickupName: 'Oshodi Market Alley Dumpster',
+      pickupX: -22,
+      pickupZ: 1940,
+      destStopUid: chosenDrop.id,
+      destName: chosenDrop.name,
+      destX: chosenDrop.x,
+      destZ: chosenDrop.z,
+      payoutNaira,
+      startedDay: currentDay,
+    };
+    updateSave({ oshodiCourierRun: run });
+    useDanfoStore.getState().setActiveGpsTarget({
+      id: `oshodi-courier-${run.id}`,
+      name: `Oshodi Courier Pickup: ${run.pickupName}`,
+      district: 'Oshodi • Mainland',
+      category: 'LANDMARK',
+      x: run.pickupX,
+      z: run.pickupZ,
+    });
+    soundEngine.playUpgradeChime();
+    addFeedMessage(
+      `🚚 HIGH-RISK OSHODI COURIER RUN STARTED (₦${payoutNaira.toLocaleString()} payout): Drive yourself to ${run.pickupName} (1940m) to load the heavy crate — OutDrive & buses locked!`
+    );
+    return true;
+  }, [
+    saveData.supplierTrust,
+    saveData.oshodiCourierRun,
+    saveData.dayNumber,
+    saveData.lastOshodiCourierDay,
+    gameState.dayNumber,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  const handlePickupOshodiCourier = useCallback(() => {
+    const run = saveData.oshodiCourierRun;
+    if (!run || !run.active || run.completed || run.phase !== 'PICKUP_OSHODI') return;
+    const nextRun: OshodiCourierRunState = {
+      ...run,
+      phase: 'DELIVER',
+    };
+    const nextHeat = Math.min(100, (saveData.streetHeat ?? 0) + 10);
+    updateSave({
+      oshodiCourierRun: nextRun,
+      streetHeat: nextHeat,
+    });
+    useDanfoStore.getState().setActiveGpsTarget({
+      id: `oshodi-courier-${nextRun.id}`,
+      name: `Courier Drop: ${nextRun.destName}`,
+      district: 'Avoid NDLEA Checkpoints',
+      category: 'LANDMARK',
+      x: nextRun.destX,
+      z: nextRun.destZ,
+    });
+    soundEngine.playUpgradeChime();
+    addFeedMessage(
+      `📦 HEAVY PACKAGE LOADED AT OSHODI: Deliver to ${nextRun.destName} for ₦${nextRun.payoutNaira.toLocaleString()}! Extreme NDLEA checkpoint risk along Third Mainland / Apapa / Airport corridors!`
+    );
+  }, [saveData.oshodiCourierRun, saveData.streetHeat, updateSave, addFeedMessage]);
+
+  const handleCompleteOshodiCourier = useCallback(() => {
+    const run = saveData.oshodiCourierRun;
+    if (!run || !run.active || run.completed || run.phase !== 'DELIVER') return;
+    const payout = run.payoutNaira || 750_000;
+    const nextWallet = walletNaira + payout;
+    const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+    const nextHeat = Math.min(100, (saveData.streetHeat ?? 0) + 15);
+    const logEntry: FinanceLogEntry = {
+      id: `fin-courier-${Date.now()}`,
+      title: `Oshodi Courier Run Delivered (${run.destName})`,
+      amount: payout,
+      kind: 'CREDIT',
+      category: 'ILLEGAL',
+      time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+      dayNumber: currentDay,
+    };
+    const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+    updateSave({
+      walletNaira: nextWallet,
+      lastOshodiCourierDay: currentDay,
+      oshodiCourierRun: null,
+      streetHeat: nextHeat,
+      financeLogs: nextLogs,
+    });
+    setGameState((prev) => ({
+      ...prev,
+      walletNaira: nextWallet,
+      financeLogs: nextLogs,
+    }));
+    const curGps = useDanfoStore.getState().activeGpsTarget;
+    if (curGps?.id === `oshodi-courier-${run.id}`) {
+      useDanfoStore.getState().clearActiveGpsTarget();
+    }
+    soundEngine.playCoin();
+    addFeedMessage(
+      `💰 OSHODI COURIER COMPLETE! Paid +₦${payout.toLocaleString()} cash · Next monthly run unlocks in 30 days.`
+    );
+  }, [
+    saveData.oshodiCourierRun,
+    saveData.dayNumber,
+    saveData.streetHeat,
+    saveData.financeLogs,
+    walletNaira,
+    gameState.dayNumber,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  const handleBuyBulkKush = useCallback(
+    (grams: number): boolean => {
+      if ((saveData.supplierTrust ?? 0) < 50) {
+        addFeedMessage('⚠️ Complete Alhaji Musa’s Oshodi test run first before buying bulk Kush!');
+        return false;
+      }
+      const qty = Math.max(10, Math.round(grams));
+      const cost = qty * KUSH_BULK_BUY_PRICE_NGN;
+      if (walletNaira < cost) {
+        addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} pocket cash to buy ${qty}g of Kush (₦${KUSH_BULK_BUY_PRICE_NGN}/g)!`);
+        return false;
+      }
+      const nextWallet = walletNaira - cost;
+      const nextKush = (saveData.kushGrams ?? 0) + qty;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-kushbuy-${Date.now()}`,
+        title: `Bulk Kush Stock (+${qty}g)`,
+        amount: cost,
+        kind: 'DEBIT',
+        category: 'ILLEGAL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        kushGrams: nextKush,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      addFeedMessage(
+        `🌿 BULK KUSH BOUGHT: +${qty}g (${nextKush}g total) for ₦${cost.toLocaleString()}. Park inside any quiet Side-Street Corner (off main expressway) to flip!`
+      );
+      return true;
+    },
+    [saveData.supplierTrust, saveData.kushGrams, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleWorkSideStreetCorner = useCallback(
+    (
+      districtId: string,
+      districtName: string,
+      hours: 1 | 3
+    ): { ok: boolean; busted?: boolean; gramsSold: number; earnedNaira: number; msg: string } => {
+      const heldKush = saveData.kushGrams ?? 0;
+      if (heldKush <= 0) {
+        const msg = 'No Kush stash left! Text Alhaji Musa in Contacts to re-up bulk grams.';
+        addFeedMessage(`⚠️ ${msg}`);
+        return { ok: false, gramsSold: 0, earnedNaira: 0, msg };
+      }
+
+      const repMap = { ...(saveData.cornerDistrictRep || {}) };
+      const heatMap = { ...(saveData.cornerDistrictHeat || {}) };
+      const curRep = repMap[districtId] ?? 0;
+      const curHeat = heatMap[districtId] ?? 0;
+
+      // Advance world clock by 1 hr or 3 hrs
+      handleAdvanceWorldTime(hours * 60, false, false);
+
+      // Low rep: 1-4 sales in 1 hr, 1-6 sales in 3 hrs; higher Area Rep brings more buyers
+      const repBonusMax = Math.floor(curRep / 15);
+      const repBonusMin = Math.floor(curRep / 30);
+      const minSales = (hours === 1 ? 1 : 1) + repBonusMin;
+      const maxSales = (hours === 1 ? 4 : 6) + repBonusMax;
+      const rolledSales = minSales + Math.floor(Math.random() * Math.max(1, maxSales - minSales + 1));
+      const gramsSold = Math.min(heldKush, rolledSales);
+      const unitPrice =
+        Math.round(
+          (KUSH_STREET_SELL_MIN_NGN +
+            Math.random() * (KUSH_STREET_SELL_MAX_NGN - KUSH_STREET_SELL_MIN_NGN)) /
+            50
+        ) * 50;
+      const earnedNaira = gramsSold * unitPrice;
+
+      // Lingering raises local NDLEA patrol heat; rep climbs per flip
+      const heatGain = (hours === 3 ? 28 : 12) + Math.min(12, Math.floor(gramsSold / 2));
+      const nextHeat = Math.min(100, curHeat + heatGain);
+      const nextRep = Math.min(100, curRep + (hours === 3 ? 10 : 5));
+      repMap[districtId] = nextRep;
+      heatMap[districtId] = nextHeat;
+
+      // Patrol bust probability scales up sharply if lingering at high corner heat
+      const bustChance =
+        nextHeat < 35 ? 0.04 : Math.min(0.65, 0.08 + ((nextHeat - 35) / 65) * 0.45);
+
+      if (Math.random() < bustChance) {
+        const fineNaira = 200_000 + Math.floor(Math.random() * 301) * 1000;
+        const fromW = Math.min(walletNaira, fineNaira);
+        const fromB = Math.min(bankBalanceNaira, fineNaira - fromW);
+        const nextWallet = walletNaira - fromW;
+        const nextBank = bankBalanceNaira - fromB;
+        const nextDay = (saveData.dayNumber || gameState.dayNumber || 1) + 1;
+        heatMap[districtId] = Math.max(20, nextHeat - 40);
+        const bustLog: FinanceLogEntry = {
+          id: `fin-ndlea-corner-${Date.now()}`,
+          title: `NDLEA Corner Patrol Bust (${districtName})`,
+          amount: fromW + fromB,
+          kind: 'DEBIT',
+          category: 'FINE',
+          time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+          dayNumber: nextDay,
+        };
+        const nextLogs = [bustLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+        updateSave({
+          walletNaira: nextWallet,
+          bankBalanceNaira: nextBank,
+          drugInventory: {},
+          vehicleHiddenStorage: {},
+          kushGrams: 0,
+          oshodiCourierRun: null,
+          cornerDistrictRep: repMap,
+          cornerDistrictHeat: heatMap,
+          ndleaBustsCount: (saveData.ndleaBustsCount ?? 0) + 1,
+          dayNumber: nextDay,
+          streetHeat: Math.min(100, (saveData.streetHeat ?? 0) + 20),
+          financeLogs: nextLogs,
+        });
+        setGameState((prev) => ({
+          ...prev,
+          walletNaira: nextWallet,
+          bankBalanceNaira: nextBank,
+          dayNumber: nextDay,
+          financeLogs: nextLogs,
+        }));
+        soundEngine.playSiren(false);
+        const msg = `🚨 NDLEA PATROL BUST at ${districtName}! Paid ₦${fineNaira.toLocaleString()} fine, ALL drugs confiscated & +1 day jail setback!`;
+        addFeedMessage(msg);
+        return { ok: true, busted: true, gramsSold: 0, earnedNaira: 0, msg };
+      }
+
+      const nextWallet = walletNaira + earnedNaira;
+      const nextKush = Math.max(0, heldKush - gramsSold);
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const saleLog: FinanceLogEntry = {
+        id: `fin-kushsell-${Date.now()}`,
+        title: `Corner Flip · ${districtName} (${gramsSold}g Kush)`,
+        amount: earnedNaira,
+        kind: 'CREDIT',
+        category: 'ILLEGAL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [saleLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        kushGrams: nextKush,
+        cornerDistrictRep: repMap,
+        cornerDistrictHeat: heatMap,
+        streetHeat: Math.min(100, (saveData.streetHeat ?? 0) + (hours === 3 ? 6 : 3)),
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      const msg = `🌿 CORNER FLIP (${hours}hr · ${districtName}): Sold ${gramsSold}g @ ₦${unitPrice.toLocaleString()}/g = +₦${earnedNaira.toLocaleString()}! Rep ${nextRep}% · Local Heat ${nextHeat}%`;
+      addFeedMessage(msg);
+      return { ok: true, busted: false, gramsSold, earnedNaira, msg };
+    },
+    [
+      saveData.kushGrams,
+      saveData.cornerDistrictRep,
+      saveData.cornerDistrictHeat,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      saveData.ndleaBustsCount,
+      saveData.streetHeat,
+      walletNaira,
+      bankBalanceNaira,
+      gameState.dayNumber,
+      handleAdvanceWorldTime,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
 
   const handleOrderSupplierCart = useCallback(
     (items: Partial<Record<DrugItemId, number>>): boolean => {
@@ -7851,6 +8288,256 @@ export default function App() {
     ]
   );
 
+  const handleCompleteFraudMiniGame = useCallback(
+    (
+      rewardUsd: number,
+      baseTraceGain: number,
+      scenarioTitle: string
+    ): { ok: boolean; btcEarned: number; traceAdded: number; msg: string } => {
+      const privacyTier = saveData.laptopPrivacyTier ?? 'NONE';
+      if (!saveData.laptopOwned || privacyTier === 'NONE') {
+        const msg = 'Install a VPN or SOCKS5 Proxy in Software Store before launching fraud ops.';
+        addFeedMessage(`⚠️ ${msg}`);
+        return { ok: false, btcEarned: 0, traceAdded: 0, msg };
+      }
+      if (!homePowerSummary.effectivePowerOn) {
+        const msg = 'Power is OFF! Switch ON NEPA, Generator, or Solar Inverter to run Laptop Ops.';
+        addFeedMessage(`⚡ ${msg}`);
+        return { ok: false, btcEarned: 0, traceAdded: 0, msg };
+      }
+      const dataUse = consumeMobileOrHomeWifiMb(14);
+      if (!dataUse.ok) {
+        const msg = dataUse.error || 'No active Moonlink/Fiber2 or Mobile Data hotspot!';
+        addFeedMessage(`📶 ${msg}`);
+        return { ok: false, btcEarned: 0, traceAdded: 0, msg };
+      }
+
+      const btcEarned = usdToBtc(rewardUsd);
+      const tierMult = LAPTOP_PRIVACY_TIERS[privacyTier].traceMultiplier;
+      const traceAdded = Math.max(2, Math.round(baseTraceGain * tierMult));
+      const nextBtc = Number(((saveData.laptopBtcBalance ?? 0) + btcEarned).toFixed(6));
+      const nextTrace = Math.min(100, (saveData.efccTraceMeter ?? 0) + traceAdded);
+      const nextRuns = (saveData.laptopFraudRunsCompleted ?? 0) + 1;
+
+      updateSave({
+        laptopBtcBalance: nextBtc,
+        efccTraceMeter: nextTrace,
+        laptopFraudRunsCompleted: nextRuns,
+      });
+      handleAdvanceWorldTime(25, false, false);
+      soundEngine.playCoin();
+
+      const msg = `Spoof "${scenarioTitle}" cleared! +$${rewardUsd.toLocaleString()} (${btcEarned.toFixed(6)} BTC) · Trace +${traceAdded}%`;
+      addFeedMessage(`💻 ${msg}`);
+
+      if (nextTrace >= 100) {
+        window.setTimeout(() => {
+          triggerEfccRaid(`EFCC digital trace hit 100% during "${scenarioTitle}"`);
+        }, 250);
+      }
+
+      return { ok: true, btcEarned, traceAdded, msg };
+    },
+    [
+      saveData.laptopOwned,
+      saveData.laptopPrivacyTier,
+      saveData.laptopBtcBalance,
+      saveData.efccTraceMeter,
+      saveData.laptopFraudRunsCompleted,
+      homePowerSummary.effectivePowerOn,
+      consumeMobileOrHomeWifiMb,
+      updateSave,
+      handleAdvanceWorldTime,
+      addFeedMessage,
+      triggerEfccRaid,
+    ]
+  );
+
+  const handleWireColeCashout = useCallback(
+    (
+      usdAmount: number,
+      targetAccount: 'BANK' | 'WALLET'
+    ): { ok: boolean; nairaNet: number; feeUsd: number; milestoneTriggered?: boolean; msg: string } => {
+      const requestedUsd = Math.round(usdAmount);
+      if (requestedUsd < WIRE_COLE_MIN_CASHOUT_USD) {
+        const msg = `Wire Cole minimum OTC cashout is $${WIRE_COLE_MIN_CASHOUT_USD.toLocaleString()} BTC.`;
+        return { ok: false, nairaNet: 0, feeUsd: 0, msg };
+      }
+      const curBtc = saveData.laptopBtcBalance ?? 0;
+      const maxUsd = btcToUsd(curBtc);
+      if (maxUsd + 0.5 < requestedUsd) {
+        const msg = `Insufficient BTC balance (~$${Math.floor(maxUsd).toLocaleString()} available).`;
+        return { ok: false, nairaNet: 0, feeUsd: 0, msg };
+      }
+
+      const btcToSpend = Math.min(curBtc, usdToBtc(requestedUsd));
+      const nextBtc = Number(Math.max(0, curBtc - btcToSpend).toFixed(6));
+      const feeUsd = Number((requestedUsd * WIRE_COLE_FEE_RATE).toFixed(2));
+      const netUsd = requestedUsd - feeUsd;
+      const liveRate = getLiveUsdNgnRate(saveData.naijaVest?.marketPricesNaira?.USDT);
+      const nairaNet = Math.round(netUsd * liveRate);
+
+      const cover = computeLegitCoverSummary({
+        ownedBusinesses: saveData.ownedBusinesses,
+        rentedCommercial: saveData.rentedCommercial,
+        ownedExportBusinesses: saveData.ownedExportBusinesses,
+        ownedProperties: saveData.ownedProperties,
+        ownedVehiclesCount: (saveData.ownedVehicles || ['KEKE_NAPEP']).length,
+        hiredFleetCount: saveData.hiredOutBus ? 1 : 0,
+        hasSolar: Boolean(saveData.solarPackageId || saveData.hasPortableSolarGen),
+        isUberRegistered: Boolean(saveData.isUberRegistered),
+      });
+
+      let traceGain = targetAccount === 'BANK' ? 6 : 2;
+      if (targetAccount === 'BANK' && nairaNet > Math.max(250_000, cover.dailyWashCapacityNaira)) {
+        traceGain += cover.sourcesCount === 0 ? 18 : 10;
+      }
+
+      const nextTrace = Math.min(100, (saveData.efccTraceMeter ?? 0) + traceGain);
+      const nextTotalTraded = Number(((saveData.wireColeTotalUsdTraded ?? 0) + requestedUsd).toFixed(2));
+      const crossedMilestoneNow =
+        nextTotalTraded >= WIRE_COLE_MILESTONE_USD && !saveData.muilox10kCallTriggered;
+
+      const nextWallet = targetAccount === 'WALLET' ? walletNaira + nairaNet : walletNaira;
+      const nextBank = targetAccount === 'BANK' ? bankBalanceNaira + nairaNet : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-wirecole-${Date.now()}`,
+        title: `Wire Cole OTC ($${requestedUsd.toLocaleString()} BTC · -10% fee)`,
+        amount: nairaNet,
+        kind: 'CREDIT',
+        category: targetAccount === 'BANK' ? 'BANK' : 'ILLEGAL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      updateSave({
+        laptopBtcBalance: nextBtc,
+        wireColeTotalUsdTraded: nextTotalTraded,
+        efccTraceMeter: nextTrace,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+        ...(crossedMilestoneNow
+          ? { muilox10kCallTriggered: true, muilox10kInviteUnlocked: true }
+          : {}),
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+
+      const msg = `Wire Cole cashed $${requestedUsd.toLocaleString()} (-10% = $${netUsd.toLocaleString()} @ ₦${liveRate.toLocaleString()}/$) ➔ +₦${nairaNet.toLocaleString()} to ${targetAccount}!`;
+      addFeedMessage(`💸 ${msg}`);
+
+      if (crossedMilestoneNow) {
+        setIsLaptopOpen(false);
+        setIsPhoneOpen(false);
+        window.setTimeout(() => {
+          setShowWireMuilox10kCall(true);
+        }, 350);
+      } else if (nextTrace >= 100) {
+        window.setTimeout(() => {
+          triggerEfccRaid(`Large unbacked OTC deposit (${nairaNet.toLocaleString()}) pushed EFCC Trace to 100%`);
+        }, 250);
+      }
+
+      return { ok: true, nairaNet, feeUsd, milestoneTriggered: crossedMilestoneNow, msg };
+    },
+    [
+      saveData.laptopBtcBalance,
+      saveData.naijaVest,
+      saveData.ownedBusinesses,
+      saveData.rentedCommercial,
+      saveData.ownedExportBusinesses,
+      saveData.ownedProperties,
+      saveData.ownedVehicles,
+      saveData.hiredOutBus,
+      saveData.solarPackageId,
+      saveData.hasPortableSolarGen,
+      saveData.isUberRegistered,
+      saveData.efccTraceMeter,
+      saveData.wireColeTotalUsdTraded,
+      saveData.muilox10kCallTriggered,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      walletNaira,
+      bankBalanceNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+      triggerEfccRaid,
+    ]
+  );
+
+  const handleOrderMuiloxVipTable = useCallback(
+    (table: MuiloxVipTableSpec): boolean => {
+      if (walletNaira < table.priceNaira) {
+        addFeedMessage(`⚠️ Need ₦${table.priceNaira.toLocaleString()} pocket cash for ${table.name}!`);
+        return false;
+      }
+      const nextWallet = walletNaira - table.priceNaira;
+      const nextCred = (saveData.streetCred || 0) + table.streetCredGain;
+      const curNeeds = gameStateRef.current.needs || saveData.needs;
+      const nextNeeds = {
+        ...curNeeds,
+        fun: Math.min(100, curNeeds.fun + table.funGain),
+        social: Math.min(100, curNeeds.social + table.socialGain),
+        energy: Math.min(100, curNeeds.energy + table.energyGain),
+      };
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-muilox-${Date.now()}`,
+        title: `Club Muilox VIP (${table.name})`,
+        amount: table.priceNaira,
+        kind: 'DEBIT',
+        category: 'SHOP',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        streetCred: nextCred,
+        needs: nextNeeds,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        streetCred: nextCred,
+        needs: nextNeeds,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      addFeedMessage(
+        `🥂 MUILOX VIP BOTTLE SERVICE: Popped ${table.name} (-₦${table.priceNaira.toLocaleString()}) · +${table.streetCredGain} Street Cred!`
+      );
+      return true;
+    },
+    [walletNaira, saveData.streetCred, saveData.needs, saveData.dayNumber, saveData.financeLogs, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleTalkMuiloxNpc = useCallback(
+    (npc: MuiloxLoungeNpc) => {
+      const curNeeds = gameStateRef.current.needs || saveData.needs;
+      const nextNeeds = {
+        ...curNeeds,
+        fun: Math.min(100, curNeeds.fun + npc.funGain),
+        social: Math.min(100, curNeeds.social + npc.socialGain),
+      };
+      updateSave({ needs: nextNeeds });
+      setGameState((prev) => ({ ...prev, needs: nextNeeds }));
+      soundEngine.playCoin();
+      addFeedMessage(`🥂 ${npc.name} (Club Muilox): ${npc.greeting}`);
+    },
+    [saveData.needs, updateSave, addFeedMessage]
+  );
+
   const handleNdleaOutcome = useCallback(
     (outcome: {
       action: 'SEARCH' | 'SETTLE' | 'FLEE';
@@ -7882,15 +8569,14 @@ export default function App() {
         );
         return;
       }
-      // Caught: Confiscate contraband, increment busts, +1 day jail setback, NDLEA press release
+      // Caught: Confiscate ALL drugs across inventory, hidden storage, Kush stash, and fail active Oshodi Courier Run; +1 day jail setback & ₦200k-₦500k bail
       const currentDay = (saveData.dayNumber || gameState.dayNumber || 1) + 1;
       const nextHeat = Math.min(100, (saveData.streetHeat ?? 0) + 15);
-      const busKey = activeSelectedVehicleId || 'KEKE_NAPEP';
-      const cleanedStash = { ...(saveData.vehicleHiddenStorage || {}) };
-      delete cleanedStash[busKey];
       updateSave({
         drugInventory: {},
-        vehicleHiddenStorage: cleanedStash,
+        vehicleHiddenStorage: {},
+        kushGrams: 0,
+        oshodiCourierRun: null,
         ndleaBustsCount: (saveData.ndleaBustsCount ?? 0) + 1,
         dayNumber: currentDay,
         streetHeat: nextHeat,
@@ -7906,7 +8592,7 @@ export default function App() {
           statusBadge: 'BREAKING • LIVE',
           location: outcome.corridorName,
           title: `NDLEA PRESS RELEASE: Sniffer dogs bust ${outcome.contrabandCount} contraband units on ${outcome.corridorName}!`,
-          content: `NDLEA Lagos Command paraded confiscated illicit packages intercepted along ${outcome.corridorName}. Suspect's vehicle was impounded with a ₦${outcome.fineNaira.toLocaleString()} release bail.`,
+          content: `NDLEA Lagos Command paraded confiscated illicit packages intercepted along ${outcome.corridorName}. Suspect's entire drug stash was seized with a ₦${outcome.fineNaira.toLocaleString()} release bail.`,
           comments: [
             { user: '@ndlea_watch', text: 'Third Mainland & Airport Rd checkpoints no dey smile!' },
             { user: '@clean_hustler', text: 'Stay legit and carry zero contraband, zero headache.' },
@@ -7916,15 +8602,13 @@ export default function App() {
         30000
       );
       addFeedMessage(
-        `🚨 NDLEA ARREST & IMPOUND (${outcome.corridorName}): ${outcome.contrabandCount} contraband units seized, +1 day jail setback, & ₦${outcome.fineNaira.toLocaleString()} impound bail!`
+        `🚨 NDLEA BUST (${outcome.corridorName}): ALL contraband & Kush confiscated, active courier mission lost, +1 day setback, & ₦${outcome.fineNaira.toLocaleString()} impound bail!`
       );
     },
     [
       saveData.streetHeat,
       saveData.dayNumber,
-      saveData.vehicleHiddenStorage,
       saveData.ndleaBustsCount,
-      activeSelectedVehicleId,
       gameState.dayNumber,
       updateSave,
       addFeedMessage,
@@ -8685,6 +9369,7 @@ export default function App() {
     isCoopModalOpen ||
     isHotel2DOpen !== null ||
     showIncoming200kCall ||
+    showWireMuilox10kCall ||
     showDanfoOfferModal;
 
   const currentPhoneNumber = saveData.phoneNumber7Digit || '482-9104';
@@ -8725,6 +9410,15 @@ export default function App() {
       setPhoneInitialApp(undefined);
       setIsMapOpen(true);
     },
+    isDrugMissionActive,
+    wireColeTotalUsdTraded: saveData.wireColeTotalUsdTraded ?? 0,
+    muilox10kInviteUnlocked: Boolean(saveData.muilox10kInviteUnlocked),
+    onWireColeCashout: handleWireColeCashout,
+    lastOshodiCourierDay: saveData.lastOshodiCourierDay ?? -30,
+    oshodiCourierRun: saveData.oshodiCourierRun ?? null,
+    kushGrams: saveData.kushGrams ?? 0,
+    onStartOshodiCourierRun: handleStartOshodiCourierRun,
+    onBuyBulkKush: handleBuyBulkKush,
   };
 
   const homeEcosystemProps = {
@@ -8746,6 +9440,12 @@ export default function App() {
     dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
     onStreamHexflix: handleStreamHexflix,
     onStreamYtube: handleStreamYtube,
+    wireColeTotalUsdTraded: saveData.wireColeTotalUsdTraded ?? 0,
+    muilox10kInviteUnlocked: Boolean(saveData.muilox10kInviteUnlocked),
+    laptopFraudRunsCompleted: saveData.laptopFraudRunsCompleted ?? 0,
+    usdtNairaPrice: saveData.naijaVest?.marketPricesNaira?.USDT,
+    onCompleteFraudMiniGame: handleCompleteFraudMiniGame,
+    onWireColeCashout: handleWireColeCashout,
   };
 
   if (isHome2DOpen && gameState.screen !== 'SHIFT_ACTIVE') {
@@ -10596,9 +11296,22 @@ export default function App() {
             onChooseLawAbiding={handleChooseLawAbiding}
             onAskBartenderForSupplier={handleAskBartenderForSupplier}
             onDownloadDarkweb={handleDownloadDarkweb}
+            onPickupSupplierErrandOshodi={handlePickupSupplierErrandOshodi}
             onCompleteSupplierErrand={handleCompleteSupplierErrand}
             onRetrieveSupplierDrop={handleRetrieveSupplierDrop}
             onCompleteDarkwebDelivery={handleCompleteDarkwebDelivery}
+            isDrugMissionActive={isDrugMissionActive}
+            oshodiCourierRun={saveData.oshodiCourierRun ?? null}
+            kushGrams={saveData.kushGrams ?? 0}
+            cornerDistrictRep={saveData.cornerDistrictRep || {}}
+            cornerDistrictHeat={saveData.cornerDistrictHeat || {}}
+            wireColeTotalUsdTraded={saveData.wireColeTotalUsdTraded ?? 0}
+            muilox10kInviteUnlocked={Boolean(saveData.muilox10kInviteUnlocked)}
+            onPickupOshodiCourier={handlePickupOshodiCourier}
+            onCompleteOshodiCourier={handleCompleteOshodiCourier}
+            onOrderMuiloxVipTable={handleOrderMuiloxVipTable}
+            onTalkMuiloxNpc={handleTalkMuiloxNpc}
+            onWorkSideStreetCorner={handleWorkSideStreetCorner}
             pourJerrycanSignal={pourJerrycanSignal}
             civilRegistry={saveData.civilRegistry}
             onRegisterCivilDocument={handleRegisterCivilDocument}
@@ -11173,6 +11886,45 @@ export default function App() {
               setShowIncoming200kCall(false);
               setDismissed200kCallThisSession(true);
               unlockDanfoOfferAndMessage(false);
+            }}
+          />
+        </Suspense>
+        </ErrorBoundary>
+      )}
+
+      {/* $10,000 WIRE COLE MILESTONE -> CLUB MUILOX VIP INVITATION CALL */}
+      {showWireMuilox10kCall && (
+        <ErrorBoundary title="Incoming Call Hiccup" onRecover={() => setShowWireMuilox10kCall(false)}>
+        <Suspense fallback={null}>
+          <IncomingCallModal
+            isOpen={showWireMuilox10kCall}
+            playerName={saveData.playerName || 'Captain'}
+            totalCashNaira={bankBalanceNaira}
+            callVariant="WIRE_MUILOX_10K"
+            wireColeTotalUsdTraded={saveData.wireColeTotalUsdTraded ?? WIRE_COLE_MILESTONE_USD}
+            onAnswerCall={() => {
+              setShowWireMuilox10kCall(false);
+              useDanfoStore.getState().setActiveGpsTarget({
+                id: 'muilox-10k-vip-pin',
+                name: MUILOX_CLUB_LOCATION.name,
+                district: MUILOX_CLUB_LOCATION.district,
+                category: 'LANDMARK',
+                x: MUILOX_CLUB_LOCATION.parkX,
+                z: MUILOX_CLUB_LOCATION.z,
+              });
+              addFeedMessage(
+                `🥂 WIRE COLE (771-4092): "GPS pinned to Club Muilox Lounge (Lekki)! Pull up tonight, bottles on me — link Bartender Rico if you want next-level contraband or just chill VIP."`
+              );
+              if (gameState.screen !== 'SHIFT_ACTIVE') {
+                setIsHome2DOpen(false);
+                handleStartShift(false);
+              }
+            }}
+            onDismissLater={() => {
+              setShowWireMuilox10kCall(false);
+              addFeedMessage(
+                '🥂 MUILOX VIP UNLOCKED: Drive to Club Muilox Lounge (Lekki Island) anytime to party or meet Bartender Rico!'
+              );
             }}
           />
         </Suspense>

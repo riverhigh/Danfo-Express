@@ -77,7 +77,7 @@ export const NdleaCheckpointModal: React.FC<NdleaCheckpointModalProps> = ({
                 <span>Submit to Stop &amp; Search</span>
               </div>
               <div className="text-[10.5px] text-rose-100/85 mt-0.5">
-                Contraband confiscated, vehicle impounded, jail setback (+1 day) &amp; NDLEA press release.
+                All drugs &amp; Kush confiscated, active courier mission lost, ₦200,000–₦500,000 random bail fine &amp; +1 day setback.
               </div>
             </button>
 

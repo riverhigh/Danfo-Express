@@ -46,6 +46,13 @@ import {
 } from '../game/digitalEcosystem';
 import type { MultiplayerPlayerState, PhoneLookupAck } from '../types/multiplayer';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
+import {
+  WIRE_COLE_FEE_RATE,
+  WIRE_COLE_MILESTONE_USD,
+  WIRE_COLE_MIN_CASHOUT_USD,
+  btcToUsd,
+  getLiveUsdNgnRate,
+} from '../game/naijaVestAndUnderground';
 
 export function formatMbCompact(mb: number): string {
   if (mb >= 1024) {
@@ -193,6 +200,14 @@ export interface DialerKeypadViewProps {
     amountNaira: number
   ) => Promise<{ ok: boolean; error?: string }>;
   onOpenLagosSpaces: () => void;
+  laptopBtcBalance?: number;
+  wireColeTotalUsdTraded?: number;
+  muilox10kInviteUnlocked?: boolean;
+  usdtNairaPrice?: number;
+  onWireColeCashout?: (
+    usdAmount: number,
+    targetAccount: 'BANK' | 'WALLET'
+  ) => { ok: boolean; nairaNet: number; feeUsd: number; milestoneTriggered?: boolean; msg: string };
 }
 
 export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
@@ -207,6 +222,11 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
   onRecordDirectChat,
   onSendNairaToOnlinePlayer,
   onOpenLagosSpaces,
+  laptopBtcBalance = 0,
+  wireColeTotalUsdTraded = 0,
+  muilox10kInviteUnlocked = false,
+  usdtNairaPrice,
+  onWireColeCashout,
 }) => {
   const [dialInput, setDialInput] = useState('');
   const [activeTab, setActiveTab] = useState<'KEYPAD' | 'DIRECTORY' | 'CHAT'>('KEYPAD');
@@ -217,6 +237,9 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
   const [tipAmount, setTipAmount] = useState(1000);
   const [chatPeerPhone, setChatPeerPhone] = useState<string | null>(null);
   const [chatPeerName, setChatPeerName] = useState<string>('Lagos Contact');
+  const [wireUsdInput, setWireUsdInput] = useState<string>('500');
+  const [wireTarget, setWireTarget] = useState<'BANK' | 'WALLET'>('BANK');
+  const [wireFeedback, setWireFeedback] = useState<{ text: string; ok: boolean } | null>(null);
 
   const lookupPlayerByPhone = useMultiplayerStore((s) => s.lookupPlayerByPhone);
   const sendDirectPhoneSms = useMultiplayerStore((s) => s.sendDirectPhoneSms);
@@ -410,6 +433,82 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
               {callStatus}
             </div>
           )}
+
+          {npcMatch?.id === 'npc-wire' && onWireColeCashout && (() => {
+            const heldUsd = btcToUsd(laptopBtcBalance);
+            const liveRate = getLiveUsdNgnRate(usdtNairaPrice);
+            const reqUsd = Math.max(0, Math.round(Number(wireUsdInput) || 0));
+            const feeUsd = Math.round(reqUsd * WIRE_COLE_FEE_RATE);
+            const netUsd = Math.max(0, reqUsd - feeUsd);
+            const netNaira = Math.round(netUsd * liveRate);
+            const canSell = reqUsd >= WIRE_COLE_MIN_CASHOUT_USD && heldUsd + 0.5 >= reqUsd;
+            return (
+              <div className="rounded-2xl bg-purple-950/45 border border-purple-400/50 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-black text-purple-200">₿ Wire Cole OTC Desk (10% Fee)</div>
+                    <div className="text-[10px] font-mono text-slate-300">
+                      Wallet: ${heldUsd.toLocaleString()} BTC · Total Traded: ${Math.round(wireColeTotalUsdTraded).toLocaleString()} / ${WIRE_COLE_MILESTONE_USD.toLocaleString()}
+                    </div>
+                  </div>
+                  {(muilox10kInviteUnlocked || wireColeTotalUsdTraded >= WIRE_COLE_MILESTONE_USD) && (
+                    <span className="px-2 py-0.5 rounded bg-fuchsia-500/25 border border-fuchsia-400/50 text-[9px] font-mono font-black text-fuchsia-200">
+                      MUILOX VIP
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={WIRE_COLE_MIN_CASHOUT_USD}
+                    step={50}
+                    value={wireUsdInput}
+                    onChange={(e) => setWireUsdInput(e.target.value)}
+                    className="w-24 rounded-lg bg-black/50 border border-white/15 px-2 py-1 text-xs font-mono font-bold text-white"
+                  />
+                  {[500, 1000].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setWireUsdInput(String(v))}
+                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-amber-300 cursor-pointer"
+                    >
+                      ${v}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setWireTarget((t) => (t === 'BANK' ? 'WALLET' : 'BANK'))}
+                    className="ml-auto px-2 py-1 rounded-lg bg-slate-800 border border-white/10 text-[10px] font-mono text-sky-300 cursor-pointer"
+                  >
+                    To: {wireTarget}
+                  </button>
+                </div>
+                <div className="text-[10px] font-mono text-emerald-300 flex justify-between">
+                  <span>Min ${WIRE_COLE_MIN_CASHOUT_USD} · Net ${netUsd.toLocaleString()} @ ₦{liveRate.toLocaleString()}/$</span>
+                  <span className="font-black">+₦{netNaira.toLocaleString()}</span>
+                </div>
+                {wireFeedback && (
+                  <div className={`text-[10.5px] font-bold ${wireFeedback.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
+                    {wireFeedback.text}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={!canSell}
+                  onClick={() => {
+                    const res = onWireColeCashout(reqUsd, wireTarget);
+                    setWireFeedback({ text: res.msg, ok: res.ok });
+                  }}
+                  className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-black cursor-pointer"
+                >
+                  {reqUsd < WIRE_COLE_MIN_CASHOUT_USD
+                    ? `MIN TRADE $${WIRE_COLE_MIN_CASHOUT_USD}`
+                    : `CASHOUT $${reqUsd.toLocaleString()} BTC (+₦${netNaira.toLocaleString()})`}
+                </button>
+              </div>
+            );
+          })()}
 
           {lookupResult?.found && lookupResult.player && (
             <div className="rounded-2xl bg-emerald-950/50 border border-emerald-400/40 p-3 space-y-2">
