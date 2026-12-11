@@ -54,6 +54,10 @@ import {
   MarketAssetId,
   NaijaVestPortfolio,
   OshodiCourierRunState,
+  WireColePayoutTicket,
+  RamazonItemId,
+  RamazonBuyerHubId,
+  RamazonShipmentRecord,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -66,6 +70,14 @@ import {
   WIRE_COLE_MIN_CASHOUT_USD,
   WIRE_COLE_FEE_RATE,
   WIRE_COLE_MILESTONE_USD,
+  WIRE_COLE_TRANCHE_CAP_NGN,
+  WIRE_COLE_TRANCHE_INTERVAL_DAYS,
+  RAMAZON_SHIPPING_DAYS,
+  RAMAZON_BUYER_HUBS,
+  RAMAZON_PRODUCT_MAP,
+  getRamazonMonthKey,
+  getRamazonTrunkCapacity,
+  processWireColeDripSettlement,
   OSHODI_COURIER_COOLDOWN_DAYS,
   OSHODI_COURIER_PAYOUT_MIN_NGN,
   OSHODI_COURIER_PAYOUT_MAX_NGN,
@@ -1215,6 +1227,7 @@ export default function App() {
         priceMap[st.id] = st.fuelPricePerLiter;
       });
 
+      let rolloverWallet = saveData.walletNaira ?? 0;
       let rolloverBank = saveData.bankBalanceNaira ?? 0;
       let passiveDailyIncome = 0;
       let rareBnbDailyIncome = 0;
@@ -1228,6 +1241,10 @@ export default function App() {
       let dealerSalesTotalNaira = 0;
       let dealerUnitsSoldTotal = 0;
       const arrivingShips: ImportOrderRecord[] = [];
+      const arrivingRamazonShipments: RamazonShipmentRecord[] = [];
+      let updatedWireColeTickets: WireColePayoutTicket[] | null = null;
+      const rolloverSmsNotices: PhoneMessage[] = [];
+      let wireColeDripSettledTotal = 0;
 
       let nextStreetCred = saveData.streetCred ?? 0;
       let adCampaignSettlement: ReturnType<typeof evaluateBillboardCampaignsForDay> | null = null;
@@ -1388,6 +1405,26 @@ export default function App() {
             arrivingExports.push(s);
           }
         });
+        (saveData.ramazonShipments || []).forEach((s) => {
+          if (s.claimedQty < s.qty && s.arrivalDay === nextDayNumber) {
+            arrivingRamazonShipments.push(s);
+          }
+        });
+        const wireDrip = processWireColeDripSettlement({
+          tickets: saveData.wireColePayoutTickets || [],
+          targetDay: nextDayNumber,
+          walletNaira: rolloverWallet,
+          bankBalanceNaira: rolloverBank,
+          timeDisplay: nextClock,
+        });
+        if (wireDrip.totalSettledNaira > 0 || wireDrip.logs.length > 0) {
+          rolloverWallet = wireDrip.nextWallet;
+          rolloverBank = wireDrip.nextBank;
+          wireColeDripSettledTotal = wireDrip.totalSettledNaira;
+          updatedWireColeTickets = wireDrip.updatedTickets;
+          rolloverLogs.push(...wireDrip.logs);
+          rolloverSmsNotices.push(...wireDrip.smsNotices);
+        }
       }
 
       const elapsedMins = isAbsoluteTarget
@@ -1487,6 +1524,7 @@ export default function App() {
           ? {
               dailyTicketPaid: false,
               dailyTicketPaidDay: 0,
+              walletNaira: rolloverWallet,
               bankBalanceNaira: rolloverBank,
               streetCred: nextStreetCred,
               rentedCommercial: updatedCommercial,
@@ -1495,6 +1533,7 @@ export default function App() {
               streetHeat: nextStreetHeat,
               naijaVest: nextNaijaVest,
               efccTraceMeter: nextTraceAfterCool,
+              ...(updatedWireColeTickets ? { wireColePayoutTickets: updatedWireColeTickets } : {}),
               ...(updatedVehicleStash ? { vehicleHiddenStorage: updatedVehicleStash } : {}),
               ...(nextFinanceLogs ? { financeLogs: nextFinanceLogs } : {}),
             }
@@ -1528,9 +1567,13 @@ export default function App() {
           ? {
               dailyTicketPaid: false,
               dailyTicketPaidDay: 0,
+              walletNaira: rolloverWallet,
               bankBalanceNaira: rolloverBank,
               streetCred: nextStreetCred,
               ...(nextFinanceLogs ? { financeLogs: nextFinanceLogs } : {}),
+              ...(rolloverSmsNotices.length > 0
+                ? { messages: [...rolloverSmsNotices, ...(prev.messages || [])].slice(0, 35) }
+                : {}),
             }
           : {}),
       }));
@@ -1567,6 +1610,12 @@ export default function App() {
       arrivingExports.forEach((exp) => {
         addFeedMessage(`🛫 NAHCO EXPORT WIRE READY: "${exp.title}" reached ${exp.targetMarket}! Pull into Nacho Bus Stop (1650m) to collect ₦${exp.payoutNaira.toLocaleString()}.`);
       });
+      arrivingRamazonShipments.forEach((sh) => {
+        addFeedMessage(`📦 RAMAZON DELIVERY ARRIVED: "${sh.itemName} × ${sh.qty}" landed in Lagos! Load it into your vehicle trunk via Laptop or Phone.`);
+      });
+      if (wireColeDripSettledTotal > 0) {
+        addFeedMessage(`🕶️ WIRE COLE TRANCHE PAYOUT: +₦${wireColeDripSettledTotal.toLocaleString()} credited from your 3-day OTC drip schedule!`);
+      }
       if (fuelEval.changed) {
         addFeedMessage(
           fuelEval.isScarcity
@@ -2209,6 +2258,9 @@ export default function App() {
       saveData.bookedHotel && nextDay >= saveData.bookedHotel.checkOutDay ? null : saveData.bookedHotel ?? null;
     const nextStreetHeat = Math.max(0, (saveData.streetHeat ?? 0) - 5);
     const arrivingShips = (saveData.importOrders || []).filter((o) => !o.cleared && o.arrivalDay === nextDay);
+    const arrivingRamazonEod = (saveData.ramazonShipments || []).filter(
+      (s) => s.claimedQty < s.qty && s.arrivalDay === nextDay
+    );
 
     const adCampaignSettlement = evaluateBillboardCampaignsForDay(nextDay);
     if (adCampaignSettlement.dailyPayoutNaira > 0) {
@@ -2224,6 +2276,19 @@ export default function App() {
       });
     }
     const nextStreetCredEod = (saveData.streetCred || 0) + (adCampaignSettlement.dailyCred || 0);
+
+    const wireDripEod = processWireColeDripSettlement({
+      tickets: saveData.wireColePayoutTickets || [],
+      targetDay: nextDay,
+      walletNaira: nextWallet,
+      bankBalanceNaira: adjustedBank,
+      timeDisplay: gameState.shiftClockDisplay || '08:00 AM',
+    });
+    const finalWalletEod = wireDripEod.nextWallet;
+    const finalBankEod = wireDripEod.nextBank;
+    if (wireDripEod.logs.length > 0) {
+      extraLogs.push(...wireDripEod.logs);
+    }
 
     const nextLogs: FinanceLogEntry[] = [
       ...extraLogs,
@@ -2267,8 +2332,8 @@ export default function App() {
     );
 
     updateSave({
-      walletNaira: nextWallet,
-      bankBalanceNaira: adjustedBank,
+      walletNaira: finalWalletEod,
+      bankBalanceNaira: finalBankEod,
       streetCred: nextStreetCredEod,
       needsEndOfDayDeposit: false,
       hasDepositedToBank: Boolean(saveData.hasDepositedToBank) || depositAmount > 0,
@@ -2288,11 +2353,12 @@ export default function App() {
       streetHeat: nextStreetHeat,
       naijaVest: nextNaijaVestEod,
       efccTraceMeter: nextEfccTraceEod,
+      wireColePayoutTickets: wireDripEod.updatedTickets,
     });
     setGameState((prev) => ({
       ...prev,
-      walletNaira: nextWallet,
-      bankBalanceNaira: adjustedBank,
+      walletNaira: finalWalletEod,
+      bankBalanceNaira: finalBankEod,
       streetCred: nextStreetCredEod,
       needsEndOfDayDeposit: false,
       dayNumber: nextDay,
@@ -2305,6 +2371,9 @@ export default function App() {
       rentInterestTotalNaira: interestEval.rentInterestTotalNaira,
       gasStations: fuelEval.stations,
       nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+      ...(wireDripEod.smsNotices.length > 0
+        ? { messages: [...wireDripEod.smsNotices, ...(prev.messages || [])].slice(0, 35) }
+        : {}),
     }));
     addFeedMessage(
       depositAmount > 0
@@ -2330,6 +2399,12 @@ export default function App() {
     arrivingShips.forEach((ship) => {
       addFeedMessage(`⚓ APAPA PORT ARRIVAL: "${ship.title}" docked at Apapa Wharf (5270m) ready for customs clearing!`);
     });
+    arrivingRamazonEod.forEach((sh) => {
+      addFeedMessage(`📦 RAMAZON DELIVERY ARRIVED: "${sh.itemName} × ${sh.qty}" landed in Lagos! Load it into your trunk via Laptop or Phone.`);
+    });
+    if (wireDripEod.totalSettledNaira > 0) {
+      addFeedMessage(`🕶️ WIRE COLE TRANCHE PAYOUT: +₦${wireDripEod.totalSettledNaira.toLocaleString()} credited from your 3-day OTC drip schedule!`);
+    }
     (saveData.exportShipments || [])
       .filter((s) => !s.collected && s.arrivalDay === nextDay)
       .forEach((exp) => {
@@ -8376,6 +8451,8 @@ export default function App() {
       const netUsd = requestedUsd - feeUsd;
       const liveRate = getLiveUsdNgnRate(saveData.naijaVest?.marketPricesNaira?.USDT);
       const nairaNet = Math.round(netUsd * liveRate);
+      const immediatePayout = Math.min(WIRE_COLE_TRANCHE_CAP_NGN, nairaNet);
+      const queuedBalance = Math.max(0, nairaNet - immediatePayout);
 
       const cover = computeLegitCoverSummary({
         ownedBusinesses: saveData.ownedBusinesses,
@@ -8389,8 +8466,8 @@ export default function App() {
       });
 
       let traceGain = targetAccount === 'BANK' ? 6 : 2;
-      if (targetAccount === 'BANK' && nairaNet > Math.max(250_000, cover.dailyWashCapacityNaira)) {
-        traceGain += cover.sourcesCount === 0 ? 18 : 10;
+      if (targetAccount === 'BANK' && immediatePayout > Math.max(250_000, cover.dailyWashCapacityNaira)) {
+        traceGain += cover.sourcesCount === 0 ? 15 : 8;
       }
 
       const nextTrace = Math.min(100, (saveData.efccTraceMeter ?? 0) + traceGain);
@@ -8398,19 +8475,53 @@ export default function App() {
       const crossedMilestoneNow =
         nextTotalTraded >= WIRE_COLE_MILESTONE_USD && !saveData.muilox10kCallTriggered;
 
-      const nextWallet = targetAccount === 'WALLET' ? walletNaira + nairaNet : walletNaira;
-      const nextBank = targetAccount === 'BANK' ? bankBalanceNaira + nairaNet : bankBalanceNaira;
+      const nextWallet = targetAccount === 'WALLET' ? walletNaira + immediatePayout : walletNaira;
+      const nextBank = targetAccount === 'BANK' ? bankBalanceNaira + immediatePayout : bankBalanceNaira;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextPayoutDay = currentDay + WIRE_COLE_TRANCHE_INTERVAL_DAYS;
+
+      const newTicket: WireColePayoutTicket = {
+        id: `wire-ticket-${Date.now()}`,
+        grossUsd: requestedUsd,
+        feeUsd,
+        netUsd,
+        totalNaira: nairaNet,
+        paidNaira: immediatePayout,
+        remainingNaira: queuedBalance,
+        targetAccount,
+        createdDay: currentDay,
+        nextPayoutDay,
+        tranchesPaid: 1,
+        status: queuedBalance > 0 ? 'ACTIVE' : 'COMPLETED',
+      };
+      const nextTickets = [newTicket, ...(saveData.wireColePayoutTickets || [])].slice(0, 20);
+
       const logEntry: FinanceLogEntry = {
         id: `fin-wirecole-${Date.now()}`,
-        title: `Wire Cole OTC ($${requestedUsd.toLocaleString()} BTC · -10% fee)`,
-        amount: nairaNet,
+        title:
+          queuedBalance > 0
+            ? `Wire Cole OTC Tranche #1 ($${requestedUsd.toLocaleString()} · Escrow ₦${queuedBalance.toLocaleString()} left)`
+            : `Wire Cole OTC ($${requestedUsd.toLocaleString()} BTC · -10% fee)`,
+        amount: immediatePayout,
         kind: 'CREDIT',
         category: targetAccount === 'BANK' ? 'BANK' : 'ILLEGAL',
         time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
         dayNumber: currentDay,
       };
       const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      const wireSms: PhoneMessage | null =
+        queuedBalance > 0
+          ? {
+              id: `sms-wire-init-${Date.now()}`,
+              sender: 'Wire Cole (771-4092)',
+              avatar: '🕶️',
+              preview: `Sent ₦${immediatePayout.toLocaleString()} now (₦2M/3d cap). Next tranche Day ${nextPayoutDay}.`,
+              fullText: `Boss, EFCC watches jumbo drops so I pushed ₦${immediatePayout.toLocaleString()} into your ${targetAccount === 'BANK' ? 'Bank' : 'Cash'} today. Remaining ₦${queuedBalance.toLocaleString()} drips in ₦2M tranches every 3 days (Next: Day ${nextPayoutDay}).`,
+              timestamp: `Day ${currentDay} · ${gameStateRef.current.shiftClockDisplay || '08:00 AM'}`,
+              unread: true,
+            }
+          : null;
 
       updateSave({
         laptopBtcBalance: nextBtc,
@@ -8419,6 +8530,7 @@ export default function App() {
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         financeLogs: nextLogs,
+        wireColePayoutTickets: nextTickets,
         ...(crossedMilestoneNow
           ? { muilox10kCallTriggered: true, muilox10kInviteUnlocked: true }
           : {}),
@@ -8428,10 +8540,14 @@ export default function App() {
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         financeLogs: nextLogs,
+        ...(wireSms ? { messages: [wireSms, ...(prev.messages || [])].slice(0, 35) } : {}),
       }));
       soundEngine.playCoin();
 
-      const msg = `Wire Cole cashed $${requestedUsd.toLocaleString()} (-10% = $${netUsd.toLocaleString()} @ ₦${liveRate.toLocaleString()}/$) ➔ +₦${nairaNet.toLocaleString()} to ${targetAccount}!`;
+      const msg =
+        queuedBalance > 0
+          ? `Wire Cole sent ₦${immediatePayout.toLocaleString()} now to ${targetAccount} (₦2M/3-day cap)! Remaining ₦${queuedBalance.toLocaleString()} drips every 3 days starting Day ${nextPayoutDay}.`
+          : `Wire Cole cashed $${requestedUsd.toLocaleString()} (-10% = $${netUsd.toLocaleString()} @ ₦${liveRate.toLocaleString()}/$) ➔ +₦${immediatePayout.toLocaleString()} to ${targetAccount}!`;
       addFeedMessage(`💸 ${msg}`);
 
       if (crossedMilestoneNow) {
@@ -8442,11 +8558,11 @@ export default function App() {
         }, 350);
       } else if (nextTrace >= 100) {
         window.setTimeout(() => {
-          triggerEfccRaid(`Large unbacked OTC deposit (${nairaNet.toLocaleString()}) pushed EFCC Trace to 100%`);
+          triggerEfccRaid(`Large unbacked OTC deposit (${immediatePayout.toLocaleString()}) pushed EFCC Trace to 100%`);
         }, 250);
       }
 
-      return { ok: true, nairaNet, feeUsd, milestoneTriggered: crossedMilestoneNow, msg };
+      return { ok: true, nairaNet: immediatePayout, feeUsd, milestoneTriggered: crossedMilestoneNow, msg };
     },
     [
       saveData.laptopBtcBalance,
@@ -8465,6 +8581,7 @@ export default function App() {
       saveData.muilox10kCallTriggered,
       saveData.dayNumber,
       saveData.financeLogs,
+      saveData.wireColePayoutTickets,
       walletNaira,
       bankBalanceNaira,
       gameState.dayNumber,
@@ -8472,6 +8589,258 @@ export default function App() {
       addFeedMessage,
       triggerEfccRaid,
     ]
+  );
+
+  const handleWorldDayRolloverTick = useCallback(
+    (nextDayNum: number, nextClock: string) => {
+      const arrivingRamazon = (saveData.ramazonShipments || []).filter(
+        (s) => s.claimedQty < s.qty && s.arrivalDay === nextDayNum
+      );
+      arrivingRamazon.forEach((sh) => {
+        addFeedMessage(`📦 RAMAZON DELIVERY ARRIVED: "${sh.itemName} × ${sh.qty}" landed in Lagos! Claim it to your trunk via Phone or Laptop.`);
+      });
+
+      const wireDrip = processWireColeDripSettlement({
+        tickets: saveData.wireColePayoutTickets || [],
+        targetDay: nextDayNum,
+        walletNaira: gameStateRef.current.walletNaira,
+        bankBalanceNaira: gameStateRef.current.bankBalanceNaira ?? 0,
+        timeDisplay: nextClock,
+      });
+      if (wireDrip.totalSettledNaira > 0 || wireDrip.logs.length > 0) {
+        const mergedLogs = [...wireDrip.logs, ...(gameStateRef.current.financeLogs || [])].slice(0, 40);
+        updateSave({
+          walletNaira: wireDrip.nextWallet,
+          bankBalanceNaira: wireDrip.nextBank,
+          wireColePayoutTickets: wireDrip.updatedTickets,
+          financeLogs: mergedLogs,
+        });
+        setGameState((prev) => ({
+          ...prev,
+          walletNaira: wireDrip.nextWallet,
+          bankBalanceNaira: wireDrip.nextBank,
+          financeLogs: mergedLogs,
+          messages: [...wireDrip.smsNotices, ...(prev.messages || [])].slice(0, 35),
+        }));
+        addFeedMessage(`🕶️ WIRE COLE 3-DAY PAYOUT: +₦${wireDrip.totalSettledNaira.toLocaleString()} pushed to your account!`);
+      }
+    },
+    [saveData.ramazonShipments, saveData.wireColePayoutTickets, updateSave, addFeedMessage]
+  );
+
+  const handleOrderRamazonItem = useCallback(
+    (itemId: RamazonItemId, qty: number): { ok: boolean; msg: string } => {
+      const cleanQty = Math.max(1, Math.round(qty));
+      const spec = RAMAZON_PRODUCT_MAP[itemId];
+      if (!spec) {
+        return { ok: false, msg: 'Unknown Ramazon SKU.' };
+      }
+      const netCheck = consumeMobileOrHomeWifiMb(6);
+      if (!netCheck.ok) {
+        return { ok: false, msg: netCheck.error || 'Active internet connection required.' };
+      }
+      const totalUsdCost = spec.buyCostUsd * cleanQty;
+      const btcCost = usdToBtc(totalUsdCost);
+      const curBtc = saveData.laptopBtcBalance ?? 0;
+      if (btcToUsd(curBtc) + 0.5 < totalUsdCost) {
+        return {
+          ok: false,
+          msg: `Insufficient Laptop BTC! Need ~$${totalUsdCost.toLocaleString()} (${btcCost.toFixed(4)} BTC).`,
+        };
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const arrivalDay = currentDay + RAMAZON_SHIPPING_DAYS;
+      const nextBtc = Number(Math.max(0, curBtc - Math.min(curBtc, btcCost)).toFixed(6));
+      const shipment: RamazonShipmentRecord = {
+        id: `ramazon-${itemId}-${Date.now()}`,
+        itemId,
+        itemName: spec.name,
+        qty: cleanQty,
+        totalUsdCost,
+        totalBtcPaid: btcCost,
+        orderedDay: currentDay,
+        arrivalDay,
+        claimedQty: 0,
+      };
+      const nextShipments = [shipment, ...(saveData.ramazonShipments || [])].slice(0, 30);
+      updateSave({
+        laptopBtcBalance: nextBtc,
+        ramazonShipments: nextShipments,
+      });
+      const msg = `Ordered ${spec.name} × ${cleanQty} for ${btcCost.toFixed(4)} BTC ($${totalUsdCost.toLocaleString()})! Arrives Day ${arrivalDay} (7 days).`;
+      addFeedMessage(`📦 RAMAZON ORDER: ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      consumeMobileOrHomeWifiMb,
+      saveData.laptopBtcBalance,
+      saveData.dayNumber,
+      saveData.ramazonShipments,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleClaimRamazonShipment = useCallback(
+    (shipmentId: string): { ok: boolean; msg: string } => {
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const shipments = saveData.ramazonShipments || [];
+      const target = shipments.find((s) => s.id === shipmentId);
+      if (!target) return { ok: false, msg: 'Shipment not found.' };
+      if (currentDay < target.arrivalDay) {
+        return {
+          ok: false,
+          msg: `Still in transit! Arrives Day ${target.arrivalDay} (${target.arrivalDay - currentDay}d remaining).`,
+        };
+      }
+      const unClaimed = Math.max(0, target.qty - target.claimedQty);
+      if (unClaimed <= 0) return { ok: false, msg: 'Shipment already loaded.' };
+
+      const activeBusId = saveData.selectedBusId || gameState.bus.id;
+      const trunkCap = getRamazonTrunkCapacity(activeBusId);
+      const currentInv = { ...(saveData.ramazonCargoInventory || {}) };
+      const usedUnits = (Object.values(currentInv) as Array<number | undefined>).reduce<number>(
+        (sum, n) => sum + (Number(n) || 0),
+        0
+      );
+      const freeSlots = Math.max(0, trunkCap - usedUnits);
+      if (freeSlots <= 0) {
+        return {
+          ok: false,
+          msg: `Vehicle trunk full (${usedUnits}/${trunkCap} units)! Sell stock or switch to a Danfo/Truck.`,
+        };
+      }
+      const loadNow = Math.min(unClaimed, freeSlots);
+      currentInv[target.itemId] = (currentInv[target.itemId] || 0) + loadNow;
+      const nextShipments = shipments.map((s) =>
+        s.id === shipmentId ? { ...s, claimedQty: s.claimedQty + loadNow } : s
+      );
+      updateSave({
+        ramazonCargoInventory: currentInv,
+        ramazonShipments: nextShipments,
+      });
+      const spec = RAMAZON_PRODUCT_MAP[target.itemId];
+      const hubName = spec ? RAMAZON_BUYER_HUBS[spec.buyerHubId].shortName : 'Lagos Buyer Hub';
+      const msg = `Loaded ${target.itemName} × ${loadNow} into trunk! Drive to ${hubName} to offload.`;
+      addFeedMessage(`🚗 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.dayNumber,
+      saveData.ramazonShipments,
+      saveData.selectedBusId,
+      saveData.ramazonCargoInventory,
+      gameState.dayNumber,
+      gameState.bus.id,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleSellRamazonCargo = useCallback(
+    (
+      itemId: RamazonItemId,
+      qty: number,
+      targetAccount: 'BANK' | 'WALLET'
+    ): { ok: boolean; earnedNaira: number; traceCooled: number; msg: string } => {
+      const spec = RAMAZON_PRODUCT_MAP[itemId];
+      if (!spec) {
+        return { ok: false, earnedNaira: 0, traceCooled: 0, msg: 'Unknown cargo item.' };
+      }
+      const currentInv = { ...(saveData.ramazonCargoInventory || {}) };
+      const inTrunk = currentInv[itemId] || 0;
+      if (inTrunk <= 0) {
+        return { ok: false, earnedNaira: 0, traceCooled: 0, msg: `No ${spec.name} in your vehicle trunk.` };
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const monthKey = getRamazonMonthKey(currentDay);
+      const salesKey = `${itemId}_${monthKey}`;
+      const monthlySales = { ...(saveData.ramazonMonthlySales || {}) };
+      const soldThisMonth = monthlySales[salesKey] || 0;
+      const remainingQuota = Math.max(0, spec.monthlyLimit - soldThisMonth);
+      if (remainingQuota <= 0) {
+        return {
+          ok: false,
+          earnedNaira: 0,
+          traceCooled: 0,
+          msg: `Monthly buyer quota reached for ${spec.name} (${spec.monthlyLimit}/month)! Resets next 30-day cycle.`,
+        };
+      }
+      const sellQty = Math.min(Math.max(1, Math.round(qty)), inTrunk, remainingQuota);
+      const earnedNaira = sellQty * spec.resellPriceNaira;
+      const traceCooled = Math.min(saveData.efccTraceMeter ?? 0, sellQty * spec.traceCoolingPerUnit);
+
+      const nextInvQty = inTrunk - sellQty;
+      if (nextInvQty <= 0) delete currentInv[itemId];
+      else currentInv[itemId] = nextInvQty;
+      monthlySales[salesKey] = soldThisMonth + sellQty;
+
+      const nextWallet = targetAccount === 'WALLET' ? walletNaira + earnedNaira : walletNaira;
+      const nextBank = targetAccount === 'BANK' ? bankBalanceNaira + earnedNaira : bankBalanceNaira;
+      const nextTrace = Math.max(0, (saveData.efccTraceMeter ?? 0) - traceCooled);
+      const hub = RAMAZON_BUYER_HUBS[spec.buyerHubId];
+
+      const logEntry: FinanceLogEntry = {
+        id: `fin-ramazon-sell-${Date.now()}`,
+        title: `Wholesale Resale: ${spec.name} × ${sellQty} (${hub.shortName})`,
+        amount: earnedNaira,
+        kind: 'CREDIT',
+        category: 'BUSINESS',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      updateSave({
+        ramazonCargoInventory: currentInv,
+        ramazonMonthlySales: monthlySales,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        efccTraceMeter: nextTrace,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+
+      const msg = `Sold ${spec.name} × ${sellQty} to ${hub.shortName} for +₦${earnedNaira.toLocaleString()} (EFCC Trace -${traceCooled}%)!`;
+      addFeedMessage(`💻 ${msg}`);
+      return { ok: true, earnedNaira, traceCooled, msg };
+    },
+    [
+      saveData.ramazonCargoInventory,
+      saveData.dayNumber,
+      saveData.ramazonMonthlySales,
+      saveData.efccTraceMeter,
+      saveData.financeLogs,
+      gameState.dayNumber,
+      walletNaira,
+      bankBalanceNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleNavigateToRamazonBuyer = useCallback(
+    (hubId: RamazonBuyerHubId) => {
+      const hub = RAMAZON_BUYER_HUBS[hubId];
+      if (!hub) return;
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: `ramazon-hub-${hubId}`,
+        name: hub.name,
+        district: hub.district,
+        x: hub.x,
+        z: hub.z,
+        category: 'LANDMARK',
+      });
+      addFeedMessage(`📍 GPS LOCKED: ${hub.name} (${hub.district}) — pull up to offload Ramazon stock!`);
+    },
+    [addFeedMessage]
   );
 
   const handleOrderMuiloxVipTable = useCallback(
@@ -9419,6 +9788,13 @@ export default function App() {
     kushGrams: saveData.kushGrams ?? 0,
     onStartOshodiCourierRun: handleStartOshodiCourierRun,
     onBuyBulkKush: handleBuyBulkKush,
+    wireColePayoutTickets: saveData.wireColePayoutTickets || [],
+    ramazonShipments: saveData.ramazonShipments || [],
+    ramazonCargoInventory: saveData.ramazonCargoInventory || {},
+    ramazonMonthlySales: saveData.ramazonMonthlySales || {},
+    onOrderRamazonItem: handleOrderRamazonItem,
+    onClaimRamazonShipment: handleClaimRamazonShipment,
+    onNavigateToRamazonBuyer: handleNavigateToRamazonBuyer,
   };
 
   const homeEcosystemProps = {
@@ -9446,6 +9822,14 @@ export default function App() {
     usdtNairaPrice: saveData.naijaVest?.marketPricesNaira?.USDT,
     onCompleteFraudMiniGame: handleCompleteFraudMiniGame,
     onWireColeCashout: handleWireColeCashout,
+    wireColePayoutTickets: saveData.wireColePayoutTickets || [],
+    selectedBusId: saveData.selectedBusId || gameState.bus.id,
+    ramazonShipments: saveData.ramazonShipments || [],
+    ramazonCargoInventory: saveData.ramazonCargoInventory || {},
+    ramazonMonthlySales: saveData.ramazonMonthlySales || {},
+    onOrderRamazonItem: handleOrderRamazonItem,
+    onClaimRamazonShipment: handleClaimRamazonShipment,
+    onNavigateToRamazonBuyer: handleNavigateToRamazonBuyer,
   };
 
   if (isHome2DOpen && gameState.screen !== 'SHIFT_ACTIVE') {
@@ -11312,6 +11696,10 @@ export default function App() {
             onOrderMuiloxVipTable={handleOrderMuiloxVipTable}
             onTalkMuiloxNpc={handleTalkMuiloxNpc}
             onWorkSideStreetCorner={handleWorkSideStreetCorner}
+            onWorldDayRolloverTick={handleWorldDayRolloverTick}
+            ramazonCargoInventory={saveData.ramazonCargoInventory || {}}
+            ramazonMonthlySales={saveData.ramazonMonthlySales || {}}
+            onSellRamazonCargo={handleSellRamazonCargo}
             pourJerrycanSignal={pourJerrycanSignal}
             civilRegistry={saveData.civilRegistry}
             onRegisterCivilDocument={handleRegisterCivilDocument}

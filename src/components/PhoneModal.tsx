@@ -34,6 +34,10 @@ import {
   StockSymbol,
   CryptoSymbol,
   OshodiCourierRunState,
+  WireColePayoutTicket,
+  RamazonShipmentRecord,
+  RamazonItemId,
+  RamazonBuyerHubId,
 } from '../types/game';
 import {
   NAIJAVEST_STOCKS,
@@ -171,6 +175,7 @@ import {
   HandCoins,
   Map as MapIcon,
   Signal,
+  ShoppingBag,
 } from 'lucide-react';
 import {
   DownloadableAppId,
@@ -197,6 +202,7 @@ import {
   StreamingAppView,
   formatMbCompact,
 } from './PhoneEcosystemApps';
+import { RamazonStoreView } from './RamazonAndPayoutViews';
 
 interface DanfoLoanPhoneState {
   unlocked?: boolean;
@@ -408,6 +414,13 @@ interface PhoneModalProps {
   kushGrams?: number;
   onStartOshodiCourierRun?: () => boolean;
   onBuyBulkKush?: (grams: number) => boolean;
+  wireColePayoutTickets?: WireColePayoutTicket[];
+  ramazonShipments?: RamazonShipmentRecord[];
+  ramazonCargoInventory?: Partial<Record<RamazonItemId, number>>;
+  ramazonMonthlySales?: Record<string, number>;
+  onOrderRamazonItem?: (itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
+  onClaimRamazonShipment?: (shipmentId: string) => { ok: boolean; msg: string };
+  onNavigateToRamazonBuyer?: (hubId: RamazonBuyerHubId) => void;
 }
 
 export type PhoneApp =
@@ -437,6 +450,7 @@ export type PhoneApp =
   | 'NAIJA_VEST'
   | 'STREET_PLUG'
   | 'DARKWEB'
+  | 'RAMAZON'
   | 'FLEET_HIRE'
   | 'VEHICLE_CARE';
 
@@ -460,6 +474,7 @@ type HomeAppId =
   | 'VEHICLE_CARE'
   | 'QCASH'
   | 'NAIJA_VEST'
+  | 'RAMAZON'
   | 'MY_ADS'
   | 'SERVER_CONNECT'
   | 'YTUBE'
@@ -489,6 +504,7 @@ const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   'VEHICLE_CARE',
   'QCASH',
   'NAIJA_VEST',
+  'RAMAZON',
   'MY_ADS',
   'SERVER_CONNECT',
   'YTUBE',
@@ -684,6 +700,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   kushGrams = 0,
   onStartOshodiCourierRun,
   onBuyBulkKush,
+  wireColePayoutTickets = [],
+  ramazonShipments = [],
+  ramazonCargoInventory = {},
+  ramazonMonthlySales = {},
+  onOrderRamazonItem,
+  onClaimRamazonShipment,
+  onNavigateToRamazonBuyer,
 }) => {
   const [outDriveRegFeedback, setOutDriveRegFeedback] = useState<string | null>(null);
   const phoneBattery = Math.max(0, Math.min(100, Math.round(phoneBatteryPercent ?? gameState.phoneBatteryPercent ?? 84)));
@@ -1448,6 +1471,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     soundEngine.playCoin();
                     setActiveApp('NAIJA_VEST');
                     break;
+                  case 'RAMAZON':
+                    soundEngine.playCoin();
+                    setActiveApp('RAMAZON');
+                    break;
                   case 'DARKWEB':
                     soundEngine.playCoin();
                     setActiveApp('DARKWEB');
@@ -1723,6 +1750,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   );
                   break;
+                case 'RAMAZON': {
+                  label = 'Ramazon';
+                  labelClass = 'text-cyan-200 font-semibold';
+                  const readyToClaim = ramazonShipments.filter(
+                    (s) => s.claimedQty < s.qty && (gameState.dayNumber || 1) >= s.arrivalDay
+                  ).length;
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500 via-orange-600 to-cyan-700 border border-amber-300/60 flex items-center justify-center shadow-lg shadow-amber-950/50">
+                      <ShoppingBag className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  if (readyToClaim > 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                        {readyToClaim}
+                      </span>
+                    );
+                  }
+                  break;
+                }
                 case 'DARKWEB': {
                   label = darkwebDownloaded ? 'EkoDarkNet' : 'Get Darkweb';
                   labelClass = 'text-fuchsia-200 font-semibold';
@@ -7783,6 +7830,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             activeApp === 'DIALER' ||
             activeApp === 'DATA_SETTINGS' ||
             activeApp === 'QCASH' ||
+            activeApp === 'RAMAZON' ||
             activeApp === 'YTUBE' ||
             activeApp === 'HEXFLIX') && (() => {
             const homeWifiActive =
@@ -7798,6 +7846,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               DIALER: 'Phone & 7-Digit SIM',
               DATA_SETTINGS: 'SIM, Data & Broadband',
               QCASH: 'Qcash Loans',
+              RAMAZON: 'Ramazon Global (BTC)',
               YTUBE: 'YTUBE',
               HEXFLIX: 'Hexflix',
             };
@@ -7874,6 +7923,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       muilox10kInviteUnlocked={muilox10kInviteUnlocked}
                       usdtNairaPrice={naijaVest?.marketPricesNaira?.USDT}
                       onWireColeCashout={onWireColeCashout}
+                      wireColePayoutTickets={wireColePayoutTickets}
+                      dayNumber={gameState.dayNumber || 1}
                     />
                   )}
                   {activeApp === 'DATA_SETTINGS' && (
@@ -7924,6 +7975,25 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           ? onRepayQcashLoan(useBank)
                           : { ok: false, error: 'Repayment unavailable.' }
                       }
+                    />
+                  )}
+                  {activeApp === 'RAMAZON' && (
+                    <RamazonStoreView
+                      hasInternet={hasInternet}
+                      dayNumber={gameState.dayNumber || 1}
+                      selectedBusId={selectedBusId}
+                      laptopBtcBalance={laptopBtcBalance}
+                      usdtNairaPrice={naijaVest?.marketPricesNaira?.USDT}
+                      ramazonShipments={ramazonShipments}
+                      ramazonCargoInventory={ramazonCargoInventory}
+                      ramazonMonthlySales={ramazonMonthlySales}
+                      onOrderItem={onOrderRamazonItem}
+                      onClaimShipment={onClaimRamazonShipment}
+                      onNavigateToBuyer={(hubId) => {
+                        onNavigateToRamazonBuyer?.(hubId);
+                        onClose();
+                      }}
+                      compact
                     />
                   )}
                   {(activeApp === 'YTUBE' || activeApp === 'HEXFLIX') && (

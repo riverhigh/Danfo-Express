@@ -47,13 +47,17 @@ import {
   NdleaCheckpointEvent,
   MissionGoal,
   OshodiCourierRunState,
+  RamazonBuyerHubId,
+  RamazonItemId,
 } from '../types/game';
 import {
   checkNdleaCorridorZone,
   WIRE_NPC_INFO,
   MuiloxVipTableSpec,
   MuiloxLoungeNpc,
+  RAMAZON_BUYER_HUBS,
 } from '../game/naijaVestAndUnderground';
+import { RamazonOffloadModal } from './RamazonAndPayoutViews';
 import { LagosGarageSpec } from '../game/economyData';
 import { soundEngine } from '../audio/soundEngine';
 import { howlerAudio } from '../audio/howlerAudio';
@@ -506,6 +510,14 @@ interface ThreeDrivingSimulatorProps {
   onServiceGenerator?: (payFrom?: 'WALLET' | 'BANK') => boolean;
   onChangeGraphicsQuality?: (preset: GraphicsQualityPreset) => void;
   hasMoonlinkDish?: boolean;
+  onWorldDayRolloverTick?: (nextDayNum: number, nextClock: string) => void;
+  ramazonCargoInventory?: Partial<Record<RamazonItemId, number>>;
+  ramazonMonthlySales?: Record<string, number>;
+  onSellRamazonCargo?: (
+    itemId: RamazonItemId,
+    qty: number,
+    targetAccount: 'BANK' | 'WALLET'
+  ) => { ok: boolean; earnedNaira: number; traceCooled: number; msg: string };
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -660,6 +672,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onServiceGenerator,
   onChangeGraphicsQuality,
   hasMoonlinkDish = false,
+  onWorldDayRolloverTick,
+  ramazonCargoInventory = {},
+  ramazonMonthlySales = {},
+  onSellRamazonCargo,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -768,6 +784,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [isCivilRegistryOpen, setIsCivilRegistryOpen] = useState<boolean>(false);
   const [isApapaPortOpen, setIsApapaPortOpen] = useState<boolean>(false);
   const [isNachoExportOpen, setIsNachoExportOpen] = useState<boolean>(false);
+  const [activeRamazonOffloadHub, setActiveRamazonOffloadHub] = useState<RamazonBuyerHubId | null>(null);
+  const [parkedRamazonHub, setParkedRamazonHub] = useState<RamazonBuyerHubId | null>(null);
+  const parkedRamazonHubRef = useRef<RamazonBuyerHubId | null>(null);
   const [activeHotel2DId, setActiveHotel2DId] = useState<string | null>(null);
   const [parkedApapaPort, setParkedApapaPort] = useState<{ id: string; name: string } | null>(null);
   const parkedApapaPortRef = useRef<{ id: string; name: string } | null>(null);
@@ -1158,6 +1177,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const setGameStateRef = useRef(setGameState);
   const addFeedMessageRef = useRef(addFeedMessage);
   const onUpdateSaveRef = useRef(onUpdateSave);
+  const onWorldDayRolloverTickRef = useRef(onWorldDayRolloverTick);
   const triggerCashToastRef = useRef(triggerCashToast);
   const appendFinanceLogRef = useRef(appendFinanceLog);
   const isUberRegisteredRef = useRef(isUberRegistered);
@@ -1300,6 +1320,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setGameStateRef.current = setGameState;
     addFeedMessageRef.current = addFeedMessage;
     onUpdateSaveRef.current = onUpdateSave;
+    onWorldDayRolloverTickRef.current = onWorldDayRolloverTick;
     triggerCashToastRef.current = triggerCashToast;
     appendFinanceLogRef.current = appendFinanceLog;
     isUberRegisteredRef.current = isUberRegistered;
@@ -2104,6 +2125,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isHousingAgencyOpen ||
       isApapaPortOpen ||
       isNachoExportOpen ||
+      Boolean(activeRamazonOffloadHub) ||
       Boolean(activeHotel2DId) ||
       Boolean(activeTrainStation) ||
       Boolean(activeAiTransitBoard) ||
@@ -5222,6 +5244,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsCivilRegistryOpen(false);
     setIsApapaPortOpen(false);
     setIsNachoExportOpen(false);
+    setActiveRamazonOffloadHub(null);
     setActiveHotel2DId(null);
     setActiveGarageModal(null);
     setIsHomeParkingOpen(false);
@@ -6790,6 +6813,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (parkedNachoExportRef.current && (!nachoZone || sim.isSteppedDown || sim.speed >= 10)) {
         parkedNachoExportRef.current = null;
         setParkedNachoExport(null);
+      }
+
+      // 3B-6B2. Ramazon Wholesale Buyer Hub Pull-Up Detection (Computer Village Ikeja, Purple Maryland, Alaba, Lekki Phase 1)
+      const ramazonHubZone = engineRef.current ? engineRef.current.getIntersectingRamazonBuyerHub() : null;
+      if (ramazonHubZone && (sim.isSteppedDown || sim.speed < 10)) {
+        if (parkedRamazonHubRef.current !== ramazonHubZone) {
+          parkedRamazonHubRef.current = ramazonHubZone;
+          setParkedRamazonHub(ramazonHubZone);
+          const hubMeta = RAMAZON_BUYER_HUBS[ramazonHubZone];
+          addFeedMessage(`💻 ${hubMeta.name}: Wholesale gadget/cargo buyer open! Offload Ramazon trunk cargo for clean Naira.`);
+        }
+      } else if (parkedRamazonHubRef.current && (!ramazonHubZone || (!sim.isSteppedDown && sim.speed >= 10))) {
+        parkedRamazonHubRef.current = null;
+        setParkedRamazonHub(null);
       }
 
       // 3B-6C. Bangote Refinery Complex (Epe Industrial Corridor, z = 11135..11385m)
@@ -9129,6 +9166,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   : {}),
                 ...(nextAdLogs ? { financeLogs: nextAdLogs } : {}),
               });
+              onWorldDayRolloverTickRef.current?.(nextDayNum, nextClock);
             } else {
               setGameStateRef.current((prev) => ({
                 ...prev,
@@ -11108,6 +11146,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </button>
             </div>
           )}
+
+          {/* Pulled up at Ramazon Niche Buyer Hub (Computer Village Ikeja, Purple Maryland, Alaba, Lekki Phase 1) */}
+          {parkedRamazonHub && (() => {
+            const hubSpec = RAMAZON_BUYER_HUBS[parkedRamazonHub];
+            return (
+              <div className="w-full pointer-events-auto bg-stone-950/92 border border-cyan-400/75 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <span className="text-sm shrink-0">💻</span>
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-mono font-bold text-cyan-300 uppercase truncate">
+                      {hubSpec.name}
+                    </div>
+                    <div className="text-[10.5px] text-white font-semibold truncate">
+                      Buyer: {hubSpec.npcDealerName}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setActiveRamazonOffloadHub(parkedRamazonHub)}
+                  className="px-2.5 py-1 bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
+                >
+                  Sell Cargo
+                </button>
+              </div>
+            );
+          })()}
 
           {/* Island Beach Car Park / Shoreline Banner */}
           {parkedIslandBeach && (
@@ -14209,6 +14273,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
         />
       </ErrorBoundary>
+
+      {/* 💻 RAMAZON NICHE BUYER OFFLOAD MODAL (Computer Village / Purple Maryland / Alaba / Lekki) */}
+      <RamazonOffloadModal
+        hubId={activeRamazonOffloadHub}
+        onClose={closeAllVenueModals}
+        dayNumber={gameState.dayNumber || 1}
+        ramazonCargoInventory={ramazonCargoInventory}
+        ramazonMonthlySales={ramazonMonthlySales}
+        onSellRamazonCargo={(itemId, qty, targetAccount) =>
+          onSellRamazonCargo
+            ? onSellRamazonCargo(itemId, qty, targetAccount)
+            : { ok: false, earnedNaira: 0, traceCooled: 0, msg: 'Offload desk unavailable.' }
+        }
+      />
 
       {/* 🏠 PRIVATE DRIVE-IN GARAGE MODAL (1 CAR SLOT PER GARAGE) */}
       {activeGarageModal && (() => {

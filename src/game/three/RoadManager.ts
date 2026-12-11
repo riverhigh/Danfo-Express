@@ -507,6 +507,7 @@ export class RoadManager {
       if (z >= -45 && z <= 135) return true; // Kirikiri Jail + Mechanic 0 (95)
       if (z >= 225 && z <= 670) return true; // Ikeja Garage (260) + Boutique (360) + Lounge (435) + Gas 1 (520) + Police/LASTMA (620)
       if (z >= 700 && z <= 1150) return true; // Alausa district + Zenith Bank (950) + Bokuaa 2 (1015) + shop-maryland (1110)
+      if (z >= 1200 && z <= 1270) return true; // Computer Village Tech Plaza (Ikeja, 1235m)
       if (z >= 1310 && z <= 1385) return true; // House 2 (1345)
       if (z >= 1420 && z <= 1585) return true; // Alaba custom shop (1460) + shop-anthony (1545)
       if (z >= 1610 && z <= 1890) return true; // NAHCO Cargo (1650) + Gas 2 (1750) + Oshodi Interchange (1790..1885)

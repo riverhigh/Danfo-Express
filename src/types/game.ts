@@ -1084,3 +1084,46 @@ export interface NdleaCheckpointEvent {
   vehicleName: string;
 }
 
+export interface WireColePayoutTicket {
+  id: string;
+  grossUsd: number;
+  feeUsd: number;
+  netUsd: number;
+  totalNaira: number;
+  paidNaira: number;
+  remainingNaira: number;
+  targetAccount: 'BANK' | 'WALLET';
+  createdDay: number;
+  nextPayoutDay: number;
+  tranchesPaid: number;
+  status: 'ACTIVE' | 'COMPLETED';
+}
+
+export type RamazonItemId =
+  | 'eyefon_18_ultra'
+  | 'sacbook_air'
+  | 'pro_pc_workstation'
+  | 'eyeped_pro'
+  | 'visiony_vr'
+  | 'mji_drone'
+  | 'aura_luxury_pack'
+  | 'hybrid_solar_pack';
+
+export type RamazonBuyerHubId =
+  | 'COMPUTER_VILLAGE_IKEJA'
+  | 'PURPLE_MARYLAND'
+  | 'LEKKI_PHASE_1'
+  | 'ALABA_HUB';
+
+export interface RamazonShipmentRecord {
+  id: string;
+  itemId: RamazonItemId;
+  itemName: string;
+  qty: number;
+  totalUsdCost: number;
+  totalBtcPaid: number;
+  orderedDay: number;
+  arrivalDay: number;
+  claimedQty: number;
+}
+

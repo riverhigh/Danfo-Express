@@ -454,6 +454,16 @@ export const NAHCO_EXPORT_TERMINAL = {
   entryX: 14,
 };
 
+export const COMPUTER_VILLAGE_PLAZA = {
+  id: 'landmark-computer-village-ikeja',
+  name: 'Computer Village Tech Plaza (Ikeja)',
+  shortLabel: 'Computer Village',
+  district: 'Ikeja / Airport Corridor (z: 1235m, +X)',
+  x: 45.0,
+  z: 1235,
+  entryX: 14,
+};
+
 export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
   {
     id: 'export-adire-london',

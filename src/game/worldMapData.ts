@@ -21,6 +21,7 @@ import { NAMED_MAP_NPCS } from './npcData';
 import {
   APAPA_PORT_TERMINAL,
   BANGOTE_REFINERY_LANDMARK,
+  COMPUTER_VILLAGE_PLAZA,
   ISLAND_BEACHES,
   LAGOS_GARAGES,
   LAGOS_HOTELS,
@@ -1257,6 +1258,21 @@ export function buildLagosMapPins(params?: {
         'Iconic matte-black Purple Maryland Mall with wrap-around Mega LED billboard wired live to My Ads, digital Lagos clock tower, rooftop solar panels & Bus Stop forecourt.',
       priority: 92,
       landmarkTag: 'MALL',
+    },
+    {
+      id: COMPUTER_VILLAGE_PLAZA.id,
+      name: COMPUTER_VILLAGE_PLAZA.name,
+      shortLabel: COMPUTER_VILLAGE_PLAZA.shortLabel,
+      district: COMPUTER_VILLAGE_PLAZA.district,
+      areaGroup: 'MAINLAND',
+      category: 'LANDMARK',
+      x: COMPUTER_VILLAGE_PLAZA.x,
+      z: COMPUTER_VILLAGE_PLAZA.z,
+      icon: '💻',
+      description:
+        'Bustling Ikeja electronics plaza & Ramazon wholesale tech buyer hub (EyeFon 18 Ultra, SacBook Air, Pro PC, EyePed Pro).',
+      priority: 94,
+      landmarkTag: 'TECH_PLAZA',
     },
     {
       id: 'landmark-maryland-underpass',

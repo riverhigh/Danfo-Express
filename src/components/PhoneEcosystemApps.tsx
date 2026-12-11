@@ -53,6 +53,8 @@ import {
   btcToUsd,
   getLiveUsdNgnRate,
 } from '../game/naijaVestAndUnderground';
+import type { WireColePayoutTicket } from '../types/game';
+import { WireColePayoutTrackerCard } from './RamazonAndPayoutViews';
 
 export function formatMbCompact(mb: number): string {
   if (mb >= 1024) {
@@ -208,6 +210,8 @@ export interface DialerKeypadViewProps {
     usdAmount: number,
     targetAccount: 'BANK' | 'WALLET'
   ) => { ok: boolean; nairaNet: number; feeUsd: number; milestoneTriggered?: boolean; msg: string };
+  wireColePayoutTickets?: WireColePayoutTicket[];
+  dayNumber?: number;
 }
 
 export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
@@ -227,6 +231,8 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
   muilox10kInviteUnlocked = false,
   usdtNairaPrice,
   onWireColeCashout,
+  wireColePayoutTickets = [],
+  dayNumber = 1,
 }) => {
   const [dialInput, setDialInput] = useState('');
   const [activeTab, setActiveTab] = useState<'KEYPAD' | 'DIRECTORY' | 'CHAT'>('KEYPAD');
@@ -506,6 +512,11 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
                     ? `MIN TRADE $${WIRE_COLE_MIN_CASHOUT_USD}`
                     : `CASHOUT $${reqUsd.toLocaleString()} BTC (+₦${netNaira.toLocaleString()})`}
                 </button>
+                <WireColePayoutTrackerCard
+                  tickets={wireColePayoutTickets}
+                  dayNumber={dayNumber}
+                  compact
+                />
               </div>
             );
           })()}

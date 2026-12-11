@@ -7,8 +7,12 @@ import {
   OwnedBusinessRecord,
   OwnedExportBusinessRecord,
   OwnedPropertyRecord,
+  RamazonBuyerHubId,
+  RamazonItemId,
   RentedCommercialProperty,
   StockSymbol,
+  WireColePayoutTicket,
+  FinanceLogEntry,
 } from '../types/game';
 import type { TundaPost } from './tundaFeed';
 
@@ -660,4 +664,293 @@ export const MUILOX_LOUNGE_NPCS: MuiloxLoungeNpc[] = [
     socialGain: 24,
   },
 ];
+
+// ── WIRE COLE ₦2M / 3-DAY PAYOUT CAP & RAMAZON BTC ARBITRAGE LOOP ──
+
+export const WIRE_COLE_TRANCHE_CAP_NGN = 2_000_000;
+export const WIRE_COLE_TRANCHE_INTERVAL_DAYS = 3;
+export const RAMAZON_SHIPPING_DAYS = 7;
+
+export interface RamazonBuyerHubSpec {
+  id: RamazonBuyerHubId;
+  name: string;
+  shortName: string;
+  district: string;
+  x: number;
+  z: number;
+  npcDealerName: string;
+}
+
+export const RAMAZON_BUYER_HUBS: Record<RamazonBuyerHubId, RamazonBuyerHubSpec> = {
+  COMPUTER_VILLAGE_IKEJA: {
+    id: 'COMPUTER_VILLAGE_IKEJA',
+    name: 'Computer Village Tech Plaza (Ikeja)',
+    shortName: 'Computer Village Ikeja',
+    district: 'Ikeja / Airport Corridor (1,235m, +X)',
+    x: 45.0,
+    z: 1235,
+    npcDealerName: 'Chief Emeka (Computer Village Tech Dealer)',
+  },
+  PURPLE_MARYLAND: {
+    id: 'PURPLE_MARYLAND',
+    name: 'Purple Maryland Mall (Ikorodu Rd)',
+    shortName: 'Purple Maryland Mall',
+    district: 'Maryland • Ikorodu Rd (2,708m, -X)',
+    x: -44,
+    z: 2708,
+    npcDealerName: 'Tosin Luxury & Gadget Boutique',
+  },
+  LEKKI_PHASE_1: {
+    id: 'LEKKI_PHASE_1',
+    name: 'Club Muilox / Lekki Phase 1 Plaza',
+    shortName: 'Lekki Phase 1 Hub',
+    district: 'Lekki Toll Gate • Island (7,435m, +X)',
+    x: 129.0,
+    z: 7435,
+    npcDealerName: 'Sade Luxury & Lifestyle Concierge',
+  },
+  ALABA_HUB: {
+    id: 'ALABA_HUB',
+    name: 'Alaba Energy & Custom Plaza',
+    shortName: 'Alaba Hub',
+    district: 'Ikeja / Alaba Corridor (1,460m, +X)',
+    x: 43.5,
+    z: 1460,
+    npcDealerName: 'Alhaji Bello (Alaba Energy & Solar Merchant)',
+  },
+};
+
+export interface RamazonProductSpec {
+  id: RamazonItemId;
+  name: string;
+  icon: string;
+  category: string;
+  buyCostUsd: number;
+  resellPriceNaira: number;
+  monthlyLimit: number;
+  traceCoolingPerUnit: number;
+  buyerHubId: RamazonBuyerHubId;
+  buyerNpc: string;
+  locationLabel: string;
+  description: string;
+}
+
+export const RAMAZON_CATALOG: RamazonProductSpec[] = [
+  {
+    id: 'eyefon_18_ultra',
+    name: 'EyeFon 18 Ultra',
+    icon: '📱',
+    category: 'Flagship Phones',
+    buyCostUsd: 950,
+    resellPriceNaira: 1_550_000,
+    monthlyLimit: 50,
+    traceCoolingPerUnit: 2,
+    buyerHubId: 'COMPUTER_VILLAGE_IKEJA',
+    buyerNpc: 'Chief Emeka (Computer Village Phone Dealer)',
+    locationLabel: 'Computer Village, Ikeja (1,235m)',
+    description: 'Factory-unlocked flagship phones. Drive shipments to Computer Village Ikeja to offload (max 50/month).',
+  },
+  {
+    id: 'sacbook_air',
+    name: 'SacBook Air M4',
+    icon: '💻',
+    category: 'Ultrabooks',
+    buyCostUsd: 1_100,
+    resellPriceNaira: 1_780_000,
+    monthlyLimit: 30,
+    traceCoolingPerUnit: 3,
+    buyerHubId: 'COMPUTER_VILLAGE_IKEJA',
+    buyerNpc: 'Computer Village / Ikeja Laptop Merchant',
+    locationLabel: 'Computer Village, Ikeja (1,235m)',
+    description: 'Featherweight M4 ultrabooks coveted by Mainland devs and Otigba tech resellers.',
+  },
+  {
+    id: 'pro_pc_workstation',
+    name: 'Pro PC Rig (RTX Studio)',
+    icon: '🖥️',
+    category: 'Workstations',
+    buyCostUsd: 1_450,
+    resellPriceNaira: 2_350_000,
+    monthlyLimit: 20,
+    traceCoolingPerUnit: 4,
+    buyerHubId: 'COMPUTER_VILLAGE_IKEJA',
+    buyerNpc: 'Ikeja & Yaba Studio Tech Buyer',
+    locationLabel: 'Computer Village, Ikeja (1,235m)',
+    description: 'High-ticket creator desktops & GPUs. High margin per unit with strong legit invoice cover.',
+  },
+  {
+    id: 'eyeped_pro',
+    name: 'EyePed Pro Tablet',
+    icon: '📲',
+    category: 'Pro Tablets',
+    buyCostUsd: 750,
+    resellPriceNaira: 1_220_000,
+    monthlyLimit: 40,
+    traceCoolingPerUnit: 2,
+    buyerHubId: 'COMPUTER_VILLAGE_IKEJA',
+    buyerNpc: 'Computer Village Tablet Dealer',
+    locationLabel: 'Computer Village, Ikeja (1,235m)',
+    description: 'OLED pro tablets popular across Ikeja Computer Village wholesale stalls.',
+  },
+  {
+    id: 'visiony_vr',
+    name: 'Visiony Smart Glasses VR',
+    icon: '🥽',
+    category: 'Spatial VR/AR',
+    buyCostUsd: 1_300,
+    resellPriceNaira: 2_120_000,
+    monthlyLimit: 25,
+    traceCoolingPerUnit: 3,
+    buyerHubId: 'PURPLE_MARYLAND',
+    buyerNpc: 'Purple Maryland Luxury Tech Boutique',
+    locationLabel: 'Purple Maryland Mall (2,708m)',
+    description: 'Mixed-reality smart glasses flipped at premium markup inside Purple Maryland Mall.',
+  },
+  {
+    id: 'mji_drone',
+    name: 'MJI Cinema Camera Drone',
+    icon: '🛸',
+    category: 'Aerial Drones',
+    buyCostUsd: 880,
+    resellPriceNaira: 1_440_000,
+    monthlyLimit: 30,
+    traceCoolingPerUnit: 2,
+    buyerHubId: 'PURPLE_MARYLAND',
+    buyerNpc: 'Maryland Media & Film Gear Dealer',
+    locationLabel: 'Purple Maryland Mall (2,708m)',
+    description: '4K cinema drones snapped up by Lagos music video directors and Lekki event crews.',
+  },
+  {
+    id: 'aura_luxury_pack',
+    name: 'Aura Luxury Watch & Sneakers Pack',
+    icon: '⌚',
+    category: 'Designer Fashion',
+    buyCostUsd: 600,
+    resellPriceNaira: 980_000,
+    monthlyLimit: 40,
+    traceCoolingPerUnit: 2,
+    buyerHubId: 'LEKKI_PHASE_1',
+    buyerNpc: 'Lekki Phase 1 Boutique Concierge',
+    locationLabel: 'Lekki Phase 1 / Club Muilox (7,435m)',
+    description: 'Curated designer kicks & chronographs sold for clean retail cash across Lekki Phase 1.',
+  },
+  {
+    id: 'hybrid_solar_pack',
+    name: 'Hybrid Solar Inverter & Lithium Pack',
+    icon: '🔋',
+    category: 'Energy Cargo',
+    buyCostUsd: 1_050,
+    resellPriceNaira: 1_700_000,
+    monthlyLimit: 20,
+    traceCoolingPerUnit: 4,
+    buyerHubId: 'ALABA_HUB',
+    buyerNpc: 'Alaba Energy & Solar Merchant',
+    locationLabel: 'Alaba Hub, Ikeja Corridor (1,460m)',
+    description: 'High-demand lithium backup packs offloaded to Alaba energy wholesalers.',
+  },
+];
+
+export const RAMAZON_PRODUCT_MAP: Record<RamazonItemId, RamazonProductSpec> = Object.fromEntries(
+  RAMAZON_CATALOG.map((item) => [item.id, item])
+) as Record<RamazonItemId, RamazonProductSpec>;
+
+export function getRamazonMonthKey(dayNumber: number): number {
+  return Math.floor((Math.max(1, dayNumber) - 1) / 30);
+}
+
+export function getRamazonTrunkCapacity(vehicleId: string): number {
+  const id = String(vehicleId || '').toUpperCase();
+  if (id.includes('18W') || id.includes('TRUCK') || id.includes('TIPPER') || id.includes('TANKER') || id.includes('DANGOTE') || id.includes('SCANIA') || id.includes('DAF') || id.includes('HOWO') || id.includes('SHACMAN') || id.includes('MOLUE')) {
+    return 70;
+  }
+  if (id.includes('DANFO') || id.includes('SPRINTER') || id.includes('TOWNACE') || id.includes('COASTER') || id.includes('HIACE') || id.includes('BRT') || id.includes('SIENNA') || id.includes('CARNIVAL') || id.includes('VAN') || id.includes('MOVER') || id.includes('KOROPE') || id.includes('OSHODI')) {
+    return 45;
+  }
+  if (id.includes('HILUX') || id.includes('MILUX') || id.includes('PICKUP') || id.includes('TUNDRA') || id.includes('RAPTOR') || id.includes('RAM') || id.includes('TACOMA') || id.includes('NAVARA') || id.includes('RANGER') || id.includes('PRADO') || id.includes('LANDCRUISER') || id.includes('LX570') || id.includes('GX460') || id.includes('FORTUNER') || id.includes('GWAGON') || id.includes('VOGUE') || id.includes('CULLINAN') || id.includes('BENTAYGA')) {
+    return 32;
+  }
+  if (id.includes('KEKE') || id.includes('BAJAJ_RE') || id.includes('TVS_KING')) {
+    return 8;
+  }
+  // Sedans including 2007 Toyota Corolla, Camry, Accord, Civic, EV sedans
+  return 22;
+}
+
+export function processWireColeDripSettlement(params: {
+  tickets: WireColePayoutTicket[];
+  targetDay: number;
+  walletNaira: number;
+  bankBalanceNaira: number;
+  timeDisplay: string;
+}): {
+  updatedTickets: WireColePayoutTicket[];
+  nextWallet: number;
+  nextBank: number;
+  logs: FinanceLogEntry[];
+  smsNotices: Array<{ id: string; sender: string; avatar: string; preview: string; fullText: string; timestamp: string; unread: boolean }>;
+  totalSettledNaira: number;
+} {
+  let nextWallet = params.walletNaira;
+  let nextBank = params.bankBalanceNaira;
+  const logs: FinanceLogEntry[] = [];
+  const smsNotices: Array<{ id: string; sender: string; avatar: string; preview: string; fullText: string; timestamp: string; unread: boolean }> = [];
+  let totalSettledNaira = 0;
+
+  const updatedTickets = (params.tickets || []).map((t) => {
+    if (t.status === 'COMPLETED' || t.remainingNaira <= 0) {
+      return { ...t, status: 'COMPLETED' as const, remainingNaira: 0 };
+    }
+    let ticket = { ...t };
+    while (ticket.status === 'ACTIVE' && ticket.remainingNaira > 0 && params.targetDay >= ticket.nextPayoutDay) {
+      const trancheAmt = Math.min(WIRE_COLE_TRANCHE_CAP_NGN, ticket.remainingNaira);
+      const payoutDay = ticket.nextPayoutDay;
+      if (ticket.targetAccount === 'BANK') {
+        nextBank += trancheAmt;
+      } else {
+        nextWallet += trancheAmt;
+      }
+      totalSettledNaira += trancheAmt;
+      ticket.paidNaira += trancheAmt;
+      ticket.remainingNaira = Math.max(0, ticket.remainingNaira - trancheAmt);
+      ticket.tranchesPaid += 1;
+      ticket.nextPayoutDay = payoutDay + WIRE_COLE_TRANCHE_INTERVAL_DAYS;
+      if (ticket.remainingNaira <= 0) {
+        ticket.status = 'COMPLETED';
+      }
+
+      logs.push({
+        id: `fin-wirecole-tranche-${ticket.id}-${ticket.tranchesPaid}-${Date.now()}`,
+        title: `Wire Cole Tranche #${ticket.tranchesPaid} ($${ticket.grossUsd.toLocaleString()} OTC)`,
+        amount: trancheAmt,
+        kind: 'CREDIT',
+        category: ticket.targetAccount === 'BANK' ? 'BANK' : 'ILLEGAL',
+        time: params.timeDisplay || '08:00 AM',
+        dayNumber: payoutDay,
+      });
+
+      smsNotices.push({
+        id: `sms-wirecole-${ticket.id}-${ticket.tranchesPaid}-${payoutDay}`,
+        sender: 'Wire Cole (771-4092)',
+        avatar: '🕶️',
+        preview: `Sent ₦${trancheAmt.toLocaleString()} tranche #${ticket.tranchesPaid} (${ticket.remainingNaira > 0 ? `₦${ticket.remainingNaira.toLocaleString()} left` : 'Completed'})`,
+        fullText:
+          ticket.remainingNaira > 0
+            ? `Boss, just pushed ₦${trancheAmt.toLocaleString()} into your ${ticket.targetAccount === 'BANK' ? 'Bank' : 'Cash'} to avoid EFCC flags (₦2M/3-day cap). Escrow balance left: ₦${ticket.remainingNaira.toLocaleString()} — next tranche on Day ${ticket.nextPayoutDay}.`
+            : `Boss, final ₦${trancheAmt.toLocaleString()} sent! Your $${ticket.grossUsd.toLocaleString()} BTC OTC ticket (₦${ticket.totalNaira.toLocaleString()} net) is now 100% COMPLETED.`,
+        timestamp: `Day ${payoutDay} · ${params.timeDisplay || '08:00 AM'}`,
+        unread: true,
+      });
+    }
+    return ticket;
+  });
+
+  return {
+    updatedTickets,
+    nextWallet,
+    nextBank,
+    logs,
+    smsNotices,
+    totalSettledNaira,
+  };
+}
 

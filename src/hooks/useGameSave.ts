@@ -35,6 +35,9 @@ import {
   NaijaVestPortfolio,
   EfccRaidRecord,
   HomeAppliancesState,
+  WireColePayoutTicket,
+  RamazonItemId,
+  RamazonShipmentRecord,
 } from '../types/game';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
 import { createDefaultMarketPrices, createDefaultNaijaVestPortfolio } from '../game/naijaVestAndUnderground';
@@ -200,6 +203,10 @@ export interface SaveData {
   cornerDistrictRep?: Record<string, number>;
   cornerDistrictHeat?: Record<string, number>;
   laptopFraudRunsCompleted?: number;
+  wireColePayoutTickets?: WireColePayoutTicket[];
+  ramazonShipments?: RamazonShipmentRecord[];
+  ramazonCargoInventory?: Partial<Record<RamazonItemId, number>>;
+  ramazonMonthlySales?: Record<string, number>;
   phoneNumber7Digit?: string;
   mobileCarrierId?: MobileCarrierId;
   mobileDataMb?: number;
@@ -439,6 +446,10 @@ export const DEFAULT_SAVE: SaveData = {
   cornerDistrictRep: {},
   cornerDistrictHeat: {},
   laptopFraudRunsCompleted: 0,
+  wireColePayoutTickets: [],
+  ramazonShipments: [],
+  ramazonCargoInventory: {},
+  ramazonMonthlySales: {},
   phoneNumber7Digit: '',
   mobileCarrierId: 'NTM',
   mobileDataMb: 180,
@@ -950,6 +961,24 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.laptopFraudRunsCompleted === 'number' && Number.isFinite(parsed.laptopFraudRunsCompleted)
         ? Math.max(0, Math.round(parsed.laptopFraudRunsCompleted))
         : 0,
+    wireColePayoutTickets: Array.isArray(parsed.wireColePayoutTickets)
+      ? parsed.wireColePayoutTickets
+          .filter((t: any) => t && typeof t.id === 'string' && typeof t.totalNaira === 'number')
+          .slice(0, 30)
+      : [],
+    ramazonShipments: Array.isArray(parsed.ramazonShipments)
+      ? parsed.ramazonShipments
+          .filter((s: any) => s && typeof s.id === 'string' && typeof s.itemId === 'string')
+          .slice(0, 40)
+      : [],
+    ramazonCargoInventory:
+      parsed.ramazonCargoInventory && typeof parsed.ramazonCargoInventory === 'object'
+        ? parsed.ramazonCargoInventory
+        : {},
+    ramazonMonthlySales:
+      parsed.ramazonMonthlySales && typeof parsed.ramazonMonthlySales === 'object'
+        ? parsed.ramazonMonthlySales
+        : {},
     phoneNumber7Digit: (() => {
       const digits = normalizePhoneDigits(typeof parsed.phoneNumber7Digit === 'string' ? parsed.phoneNumber7Digit : '');
       return digits.length === 7 ? format7DigitPhone(digits) : generateUniqueLagosPhoneNumber();

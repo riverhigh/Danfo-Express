@@ -82,6 +82,7 @@ import { DEALERSHIP_SHOWROOMS, DEALERSHIP_VEHICLE_MAP, isElectricVehicleId } fro
 import {
   APAPA_PORT_TERMINAL,
   BANGOTE_REFINERY_LANDMARK,
+  COMPUTER_VILLAGE_PLAZA,
   ISLAND_BEACHES,
   LAGOS_GARAGES,
   LAGOS_HOTELS,
@@ -89,6 +90,7 @@ import {
   LUFASO_PARK_LANDMARK,
   NAHCO_EXPORT_TERMINAL,
 } from '../economyData';
+import type { RamazonBuyerHubId } from '../../types/game';
 import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
 import { buildCmsCathedralMarina, CmsCathedralBuildResult } from './CmsCathedral';
 import { buildCmsTerminalMarinaHub, CmsTerminalHubBuildResult } from './CmsTerminalHub';
@@ -916,6 +918,15 @@ export class ThreeDrivingEngine {
     apronBox: THREE.Box3;
     officeBox: THREE.Box3;
   } | null = null;
+  // 💻 Computer Village Tech Plaza (Ikeja / Airport Corridor z = 1235, Left +X)
+  private computerVillageZone: {
+    id: string;
+    name: string;
+    x: number;
+    z: number;
+    apronBox: THREE.Box3;
+    plazaBox: THREE.Box3;
+  } | null = null;
   // 🏭 Bangote Refinery & Petrochemicals Complex (Epe Corridor z = 11135..11385)
   private bangoteRefineryZone: {
     id: string;
@@ -1525,6 +1536,7 @@ export class ThreeDrivingEngine {
     this.setupCivilRegistryOffice();
     this.setupApapaPortTerminal();
     this.setupNachoExportHub();
+    this.setupComputerVillagePlaza();
     this.setupHotelsAcrossLagos();
     this.setupBokuaaAndRoadsideShops();
     this.setupDealershipShowrooms();
@@ -1708,6 +1720,11 @@ export class ThreeDrivingEngine {
     // 4b2. NAHCO Air-Cargo & International Export Hub (Nacho Bus Stop, Ikeja z=1650 +X)
     if (x >= 13.4 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 28) {
       if (x >= 41.0 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 19) return 0.04;
+      return 0.025;
+    }
+    // 4b3. Computer Village Tech Plaza (Ikeja / Airport Corridor z=1235 +X)
+    if (x >= 13.0 && Math.abs(z - COMPUTER_VILLAGE_PLAZA.z) <= 34) {
+      if (x >= 42.5 && Math.abs(z - COMPUTER_VILLAGE_PLAZA.z) <= 25) return 0.04;
       return 0.025;
     }
     // 4c. Alaba Custom Danfo & Signwriter Compound & Car Park (Y = 0.025)
@@ -2352,6 +2369,7 @@ export class ThreeDrivingEngine {
         (side === 'R' && Math.abs(z - 2295) <= 26) ||
         (side === 'L' && Math.abs(z - 950) <= 26) ||
         (side === 'L' && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 28) ||
+        (side === 'L' && Math.abs(z - COMPUTER_VILLAGE_PLAZA.z) <= 35) ||
         (side === 'L' && Math.abs(z - 1460) <= 24) ||
         (side === 'L' && Math.abs(z - 620) <= 33) ||
         (side === 'R' && (Math.abs(z - 96) <= 46 || Math.abs(z - 1830) <= 46)) ||
@@ -2804,6 +2822,10 @@ export class ThreeDrivingEngine {
     // 12b. NAHCO Air-Cargo & International Export Hub Drive-In Car Park (Nacho Bus Stop, z = 1622..1678 on Left +X)
     if (z >= NAHCO_EXPORT_TERMINAL.z - 28 && z <= NAHCO_EXPORT_TERMINAL.z + 28) {
       maxX = Math.max(maxX, 39.5);
+    }
+    // 12c. Computer Village Tech Plaza (Ikeja, z = 1200..1270 on Left +X)
+    if (z >= COMPUTER_VILLAGE_PLAZA.z - 35 && z <= COMPUTER_VILLAGE_PLAZA.z + 35) {
+      maxX = Math.max(maxX, 42.5);
     }
     // 13. Alaba Custom Danfo & Slogan Signwriter Drive-In Car Park (z = 1430..1490 on Left +X side)
     if (z >= 1430 && z <= 1490) {
@@ -3816,6 +3838,7 @@ export class ThreeDrivingEngine {
             Math.abs(newZ - HOUSING_AGENCY_LOCATION.z) <= 22 ||
             Math.abs(newZ - CIVIL_REGISTRY_LOCATION.z) <= 22 ||
             Math.abs(newZ - NAHCO_EXPORT_TERMINAL.z) <= 28 ||
+            Math.abs(newZ - COMPUTER_VILLAGE_PLAZA.z) <= 35 ||
             MOTOR_PARK_SPAWN_LOCATIONS.some(
               (p) => p.corridor === 'MAINLAND' && (newZ - p.anchorZ) * p.exitDir >= -35 && (newZ - p.anchorZ) * p.exitDir <= 55
             ) ||
@@ -18556,6 +18579,161 @@ export class ThreeDrivingEngine {
   }
 
   /**
+   * 💻 Builds bustling Computer Village Tech Plaza (Ikeja / Airport Corridor, +X, z = 1235m)
+   * with drive-in tarmac parking apron, multi-story Otigba Electronics Mall, bright repair/gadget stalls,
+   * glowing tech signs, AC units, rooftop solar billboards, and live hustling tech dealers!
+   */
+  private setupComputerVillagePlaza() {
+    const plazaZ = COMPUTER_VILLAGE_PLAZA.z;
+    const plazaX = 49.0; // Apron x = 14.3..42.5, Main plaza & stalls x = 42.5..56.5
+    const group = new THREE.Group();
+    group.position.set(plazaX, 0, plazaZ);
+
+    const tarmacMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.86 });
+    const walkwayMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.78 });
+    const plazaWallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+    const tealAccentMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.4, metalness: 0.25 });
+    const navySteelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.55 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.55,
+      roughness: 0.14,
+      metalness: 0.7,
+    });
+    const neonCyanMat = new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 1.4,
+      roughness: 0.2,
+    });
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    // 1. Paved Drive-In Car Park Apron (world x = 14.3..42.5, z = -32..32)
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(28.2, 64), tarmacMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(-20.6, 0.025, 0);
+    group.add(apron);
+
+    for (let pz = -24; pz <= 24; pz += 8) {
+      const bayLine = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 0.2), stripeMat);
+      bayLine.rotation.x = -Math.PI / 2;
+      bayLine.position.set(-12.5, 0.036, pz);
+      const wheelStop = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 2.1), walkwayMat);
+      wheelStop.position.set(-9.9, 0.09, pz);
+      group.add(bayLine, wheelStop);
+    }
+
+    // Raised Pedestrian Plaza Deck
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(14.0, 0.12, 54), walkwayMat);
+    deck.position.set(0.5, 0.04, 0);
+    group.add(deck);
+
+    // 2. Main 2-Story Otigba Tech Mall Core (center z = -4..14)
+    const mainHall = new THREE.Mesh(new THREE.BoxGeometry(12.2, 9.2, 24), plazaWallMat);
+    mainHall.position.set(1.2, 4.6, 2);
+    const glassCurtain = new THREE.Mesh(new THREE.BoxGeometry(0.35, 7.2, 20), glassMat);
+    glassCurtain.position.set(-4.95, 4.3, 2);
+    const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.8, 25.2), tealAccentMat);
+    roofTrim.position.set(1.0, 9.4, 2);
+    const neonStrip = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 24.4), neonCyanMat);
+    neonStrip.position.set(-5.3, 8.95, 2);
+    group.add(mainHall, glassCurtain, roofTrim, neonStrip);
+
+    // Overhead Plaza Signboard
+    const mainSignTex = createSignboardTexture(
+      '💻 COMPUTER VILLAGE • OTIGBA TECH PLAZA',
+      'IKEJA • EYEFON • SACBOOK • PRO PC • WHOLESALE GADGET HUB',
+      '#0f766e'
+    );
+    const mainSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 2.4, 22),
+      new THREE.MeshStandardMaterial({ map: mainSignTex, roughness: 0.22 })
+    );
+    mainSign.position.set(-5.25, 7.6, 2);
+    group.add(mainSign);
+
+    // Rooftop Solar Panels + Billboard Frame
+    const roofBillboardTex = createSignboardTexture(
+      '⚡ RAMAZON PICKUP & GADGET EXCHANGE',
+      'PHONES • LAPTOPS • WORKSTATIONS • VERIFIED TECH RECEIPTS',
+      '#0284c7'
+    );
+    const roofBillboard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 2.6, 16),
+      new THREE.MeshStandardMaterial({ map: roofBillboardTex, roughness: 0.25 })
+    );
+    roofBillboard.position.set(-2.5, 11.2, 2);
+    group.add(roofBillboard);
+
+    // 3. Bustling Side Phone & Laptop Kiosks Flanking the Mall (-22..-12 and +17..+24)
+    const kioskPalette = [0x0ea5e9, 0x10b981, 0xf59e0b, 0x6366f1];
+    [-21.5, -14.8, 17.8, 23.8].forEach((kz, idx) => {
+      const kioskBody = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.8, 5.2), navySteelMat);
+      kioskBody.position.set(-0.8, 1.95, kz);
+      const awningMat = new THREE.MeshStandardMaterial({ color: kioskPalette[idx % kioskPalette.length], roughness: 0.45 });
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.22, 5.6), awningMat);
+      awning.position.set(-5.1, 3.15, kz);
+      awning.rotation.z = 0.22;
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.05, 4.4), walkwayMat);
+      counter.position.set(-4.5, 0.6, kz);
+      const displayGlow = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.2, 3.6), neonCyanMat);
+      displayGlow.position.set(-4.25, 2.0, kz);
+      group.add(kioskBody, awning, counter, displayGlow);
+    });
+
+    // 4. Bustling Tech Dealers & Customers at the Plaza
+    const npcConfigs = [
+      { z: -2.0, x: -5.8, top: 0x0ea5e9, pants: 0x0f172a, rot: -Math.PI / 2 },
+      { z: 6.0, x: -5.8, top: 0x10b981, pants: 0x1e293b, rot: -Math.PI / 2 },
+      { z: -15.0, x: -5.5, top: 0xf59e0b, pants: 0x111827, rot: -Math.PI / 2 + 0.3 },
+      { z: 18.0, x: -5.5, top: 0x6366f1, pants: 0x0f172a, rot: -Math.PI / 2 - 0.25 },
+    ];
+    npcConfigs.forEach((cfg, idx) => {
+      const dealer = buildStylizedHuman({
+        topColor: cfg.top,
+        accentColor: 0x22d3ee,
+        pantsColor: cfg.pants,
+        hairStyle: idx % 2 === 0 ? 'CAP' : 'SHORT_FADE',
+        hairColor: 0x0f172a,
+        skinColor: 0x452210,
+        hasTicketBooklet: idx === 0,
+        lightweight: true,
+      });
+      dealer.position.set(cfg.x, 0.08, cfg.z);
+      dealer.rotation.y = cfg.rot;
+      group.add(dealer);
+    });
+
+    // 5. Layer-1 Minimap Beacon
+    const miniBeacon = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 48),
+      new THREE.MeshBasicMaterial({ color: 0x06b6d4 })
+    );
+    miniBeacon.rotation.x = -Math.PI / 2;
+    miniBeacon.position.set(-5, 8.6, 0);
+    miniBeacon.layers.set(1);
+    group.add(miniBeacon);
+
+    this.scene.add(group);
+
+    this.computerVillageZone = {
+      id: COMPUTER_VILLAGE_PLAZA.id,
+      name: COMPUTER_VILLAGE_PLAZA.name,
+      x: COMPUTER_VILLAGE_PLAZA.x,
+      z: COMPUTER_VILLAGE_PLAZA.z,
+      apronBox: new THREE.Box3(
+        new THREE.Vector3(13.8, -1.0, plazaZ - 34),
+        new THREE.Vector3(42.5, 9.5, plazaZ + 34)
+      ),
+      plazaBox: new THREE.Box3(
+        new THREE.Vector3(41.5, -1.0, plazaZ - 27),
+        new THREE.Vector3(57.0, 12.0, plazaZ + 27)
+      ),
+    };
+  }
+
+  /**
    * 💳 Builds the authentic Nigerian POS Umbrella Ladies stationed at key iconic junctions!
    * Features a large colorful telecom/fintech parasol umbrella, classic plastic chair,
    * seated "Umbrella Lady" (Aunty POS) with vibrant Ankara & Gele headwrap,
@@ -32651,6 +32829,24 @@ export class ThreeDrivingEngine {
       });
     }
 
+    // Computer Village Tech Plaza GPS Marker
+    if (this.computerVillageZone && Math.abs(this.computerVillageZone.z - mapZ) <= viewRadiusM) {
+      drawUpright(this.computerVillageZone.x, this.computerVillageZone.z, (ux, uy) => {
+        ctx.fillStyle = '#06b6d4';
+        ctx.strokeStyle = '#cffafe';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(ux, uy, 7.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#083344';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('💻', ux, uy + 0.5);
+      });
+    }
+
     // Bangote Refinery GPS Marker
     if (this.bangoteRefineryZone && Math.abs(this.bangoteRefineryZone.z - mapZ) <= viewRadiusM) {
       drawUpright(this.bangoteRefineryZone.x, this.bangoteRefineryZone.z, (ux, uy) => {
@@ -33171,6 +33367,7 @@ export class ThreeDrivingEngine {
     nearbyDealership: { id: string; name: string; dist: number } | null;
     nearbyApapaPort: { id: string; name: string; x: number; z: number; dist: number; insideDock: boolean } | null;
     nearbyNachoExport: { id: string; name: string; x: number; z: number; dist: number; insideOffice: boolean } | null;
+    nearbyComputerVillage: { id: string; name: string; x: number; z: number; dist: number; insidePlaza: boolean } | null;
     nearbyHotel: { id: string; name: string; floors: number; hasRooftopPool: boolean; nightlyRateNaira: number; x: number; z: number; dist: number; insideLobby: boolean } | null;
     nearbyGarage: { garage: LagosGarageSpec; dist: number; insideBay: boolean } | null;
     nearbyCrimeDrop: { id: string; kind: 'ERRAND' | 'SUPPLIER_DROP' | 'DARKWEB_CUSTOMER'; label: string; x: number; z: number; dist: number } | null;
@@ -33654,6 +33851,23 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // 💻 Computer Village Tech Plaza check (Ikeja)
+    let nearbyComputerVillage: { id: string; name: string; x: number; z: number; dist: number; insidePlaza: boolean } | null = null;
+    if (this.computerVillageZone) {
+      const cvDist = Math.hypot(p.x - this.computerVillageZone.x, p.z - this.computerVillageZone.z);
+      const insidePlaza = this.computerVillageZone.plazaBox.containsPoint(p) || this.computerVillageZone.apronBox.containsPoint(p);
+      if (cvDist < 32 || insidePlaza) {
+        nearbyComputerVillage = {
+          id: this.computerVillageZone.id,
+          name: this.computerVillageZone.name,
+          x: this.computerVillageZone.x,
+          z: this.computerVillageZone.z,
+          dist: cvDist,
+          insidePlaza,
+        };
+      }
+    }
+
     // 🏠 Private Drive-In Garage check (on foot)
     let nearbyGarage: { garage: LagosGarageSpec; dist: number; insideBay: boolean } | null = null;
     for (const gz of this.garageZones) {
@@ -33869,6 +34083,7 @@ export class ThreeDrivingEngine {
       nearbyDealership,
       nearbyApapaPort,
       nearbyNachoExport,
+      nearbyComputerVillage,
       nearbyHotel,
       nearbyGarage,
       nearbyCrimeDrop,
@@ -33953,6 +34168,37 @@ export class ThreeDrivingEngine {
     if (!this.nachoExportZone || !this.busRoot) return null;
     if (this.nachoExportZone.apronBox.containsPoint(this.busRoot.position)) {
       return { id: this.nachoExportZone.id, name: this.nachoExportZone.name };
+    }
+    return null;
+  }
+
+  public getIntersectingComputerVillageZone(): { id: string; name: string } | null {
+    if (!this.computerVillageZone) return null;
+    const pos = this.wasSteppedDown ? this.driverWalkPos : this.busRoot ? this.busRoot.position : null;
+    if (!pos) return null;
+    if (this.computerVillageZone.apronBox.containsPoint(pos) || this.computerVillageZone.plazaBox.containsPoint(pos)) {
+      return { id: this.computerVillageZone.id, name: this.computerVillageZone.name };
+    }
+    return null;
+  }
+
+  public getIntersectingRamazonBuyerHub(): RamazonBuyerHubId | null {
+    const pos = this.wasSteppedDown ? this.driverWalkPos : this.busRoot ? this.busRoot.position : null;
+    if (!pos) return null;
+    if (
+      this.computerVillageZone &&
+      (this.computerVillageZone.apronBox.containsPoint(pos) || this.computerVillageZone.plazaBox.containsPoint(pos))
+    ) {
+      return 'COMPUTER_VILLAGE_IKEJA';
+    }
+    if (pos.x <= -15 && pos.x >= -60 && Math.abs(pos.z - 2708) <= 34) {
+      return 'PURPLE_MARYLAND';
+    }
+    if (this.customCarShopZone && (this.customCarShopZone.box.containsPoint(pos) || (pos.x >= 13 && Math.abs(pos.z - 1460) <= 22))) {
+      return 'ALABA_HUB';
+    }
+    if (pos.x >= 109 && pos.x <= 145 && Math.abs(pos.z - MUILOX_CLUB_LOCATION.z) <= 26) {
+      return 'LEKKI_PHASE_1';
     }
     return null;
   }
@@ -37624,6 +37870,7 @@ export class ThreeDrivingEngine {
     this.civilRegistryZone = null;
     this.apapaPortZone = null;
     this.nachoExportZone = null;
+    this.computerVillageZone = null;
     this.bangoteRefineryZone = null;
     this.islandBeachZones = [];
     this.lufasoParkZone = null;

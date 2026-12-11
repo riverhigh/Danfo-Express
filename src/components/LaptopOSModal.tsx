@@ -15,6 +15,7 @@ import {
   Terminal,
   Zap,
   ArrowRightLeft,
+  ShoppingBag,
 } from 'lucide-react';
 import {
   HomePowerSummary,
@@ -22,8 +23,16 @@ import {
   OwnedBusinessRecord,
   OwnedExportBusinessRecord,
   OwnedPropertyRecord,
+  RamazonBuyerHubId,
+  RamazonItemId,
+  RamazonShipmentRecord,
   RentedCommercialProperty,
+  WireColePayoutTicket,
 } from '../types/game';
+import {
+  RamazonStoreView,
+  WireColePayoutTrackerCard,
+} from './RamazonAndPayoutViews';
 import {
   DARKWEB_LAPTOP_KITS,
   DarkwebMarketKit,
@@ -92,9 +101,17 @@ interface LaptopOSModalProps {
     usdAmount: number,
     targetAccount: 'BANK' | 'WALLET'
   ) => { ok: boolean; nairaNet: number; feeUsd: number; milestoneTriggered?: boolean; msg: string };
+  wireColePayoutTickets?: WireColePayoutTicket[];
+  selectedBusId?: string;
+  ramazonShipments?: RamazonShipmentRecord[];
+  ramazonCargoInventory?: Partial<Record<RamazonItemId, number>>;
+  ramazonMonthlySales?: Record<string, number>;
+  onOrderRamazonItem?: (itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
+  onClaimRamazonShipment?: (shipmentId: string) => { ok: boolean; msg: string };
+  onNavigateToRamazonBuyer?: (hubId: RamazonBuyerHubId) => void;
 }
 
-type BrowserTab = 'FRAUD' | 'DARKWEB' | 'STORE' | 'COVER' | 'MEDIA';
+type BrowserTab = 'FRAUD' | 'RAMAZON' | 'DARKWEB' | 'STORE' | 'COVER' | 'MEDIA';
 
 export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   isOpen,
@@ -131,6 +148,14 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   usdtNairaPrice,
   onCompleteFraudMiniGame,
   onWireColeCashout,
+  wireColePayoutTickets = [],
+  selectedBusId = 'KEKE_NAPEP',
+  ramazonShipments = [],
+  ramazonCargoInventory = {},
+  ramazonMonthlySales = {},
+  onOrderRamazonItem,
+  onClaimRamazonShipment,
+  onNavigateToRamazonBuyer,
 }) => {
   const [browserOpen, setBrowserOpen] = useState<boolean>(true);
   const [browserTab, setBrowserTab] = useState<BrowserTab>('FRAUD');
@@ -379,7 +404,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                   </div>
 
                   {/* Browser Navigation Tabs */}
-                  <div className="grid grid-cols-5 bg-slate-950/60 border-b border-slate-800 text-[10px] sm:text-[11px] font-bold shrink-0">
+                  <div className="grid grid-cols-6 bg-slate-950/60 border-b border-slate-800 text-[10px] sm:text-[11px] font-bold shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -394,6 +419,21 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                     >
                       <Terminal className="w-3.5 h-3.5 text-amber-400" />
                       <span>Fraud Ops</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeedback(null);
+                        setBrowserTab('RAMAZON');
+                      }}
+                      className={`py-2.5 flex items-center justify-center gap-1 border-b-2 cursor-pointer ${
+                        browserTab === 'RAMAZON'
+                          ? 'border-cyan-400 text-cyan-300 bg-slate-900'
+                          : 'border-transparent text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <ShoppingBag className="w-3.5 h-3.5 text-cyan-300" />
+                      <span>Ramazon</span>
                     </button>
                     <button
                       type="button"
@@ -758,7 +798,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                   Wire Cole OTC BTC ➔ Naira Desk (771-4092)
                                 </div>
                                 <div className="text-[10px] font-mono text-slate-400">
-                                  Min ${WIRE_COLE_MIN_CASHOUT_USD} · 10% Vendor Fee · Live Rate ₦{liveUsdNgnRate.toLocaleString()}/$
+                                  Min ${WIRE_COLE_MIN_CASHOUT_USD} · 10% Vendor Fee · ₦2M / 3-Day Cap · Live Rate ₦{liveUsdNgnRate.toLocaleString()}/$
                                 </div>
                               </div>
                             </div>
@@ -843,8 +883,33 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                 ? `NEED $${parsedCashoutUsd.toLocaleString()} IN LAPTOP BTC WALLET`
                                 : `TRADE $${parsedCashoutUsd.toLocaleString()} BTC WITH WIRE COLE (+₦${otcNairaPreview.toLocaleString()})`}
                           </button>
+
+                          <WireColePayoutTrackerCard
+                            tickets={wireColePayoutTickets}
+                            dayNumber={dayNumber}
+                          />
                         </div>
                       </div>
+                    )}
+
+                    {/* TAB 0B: RAMAZON BTC IMPORT STOREFRONT */}
+                    {browserTab === 'RAMAZON' && (
+                      <RamazonStoreView
+                        hasInternet={hasInternet}
+                        dayNumber={dayNumber}
+                        selectedBusId={selectedBusId}
+                        laptopBtcBalance={laptopBtcBalance}
+                        usdtNairaPrice={usdtNairaPrice}
+                        ramazonShipments={ramazonShipments}
+                        ramazonCargoInventory={ramazonCargoInventory}
+                        ramazonMonthlySales={ramazonMonthlySales}
+                        onOrderItem={onOrderRamazonItem}
+                        onClaimShipment={onClaimRamazonShipment}
+                        onNavigateToBuyer={(hubId) => {
+                          onNavigateToRamazonBuyer?.(hubId);
+                          onClose();
+                        }}
+                      />
                     )}
 
                     {/* TAB 1: SOFTWARE STORE (VPN & SOCKS5) */}
