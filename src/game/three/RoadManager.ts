@@ -180,7 +180,7 @@ export class RoadManager {
       11,
       3,
       15,
-      { roadCenterX: 0, roadWidth: 28, junctionKind: 'T_JUNCTION', turnSide: 'LEFT' }
+      { roadCenterX: 0, roadWidth: 48, junctionKind: 'T_JUNCTION', turnSide: 'LEFT' }
     );
     this.trafficLights.registerJunction(
       'tmb-adeniji-island-exit',
@@ -205,14 +205,13 @@ export class RoadManager {
       { id: 'ml-exit-agidingbi', name: 'Agidingbi Street Exit Signal', z: 892, kind: 'STREET_TURN', turnSide: 'LEFT' },
       { id: 'ml-exit-mushin', name: 'Mushin / Oshodi Ramp Exit Signal', z: 1532, kind: 'STREET_TURN', turnSide: 'RIGHT' },
       { id: 'ml-uturn-nahco', name: 'Airport / NAHCO U-Turn Signal', z: 1660, kind: 'UTURN', turnSide: 'BOTH' },
-      { id: 'ml-exit-western', name: 'Western Ave Street Exit Signal', z: 2875, kind: 'STREET_TURN', turnSide: 'RIGHT' },
       { id: 'ml-uturn-maryland', name: 'Maryland / Anthony U-Turn Signal', z: 3260, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'ml-uturn-costain', name: 'Surulere / Costain U-Turn Signal', z: 4520, kind: 'UTURN', turnSide: 'BOTH' },
     ];
     persistentMainlandSignals.forEach((sig) => {
       this.trafficLights.registerJunction(sig.id, sig.name, sig.z, 11, 3, 15, {
         roadCenterX: 0,
-        roadWidth: 28,
+        roadWidth: 48,
         junctionKind: sig.kind,
         turnSide: sig.turnSide,
       });
@@ -612,7 +611,7 @@ export class RoadManager {
       if (centerZ >= 2450 && centerZ <= 2630) {
         return { type: 'MARKET_SIDE_STREET', streetName: 'Surulere / Bode Thomas Market Street' };
       }
-      if (centerZ >= 2950 && centerZ <= 3480) {
+      if (centerZ >= 3090 && centerZ <= 3520) {
         return { type: 'MARKET_SIDE_STREET', streetName: 'Yaba / Tejuosho Market Backstreet' };
       }
       return { type: 'MARKET_SIDE_STREET', streetName: 'Lagos Mainland Inner Service Street' };
@@ -638,8 +637,8 @@ export class RoadManager {
       gridZ === 38 ||
       gridZ === 43 ||
       gridZ === 54 ||
-      gridZ === 59 ||
-      gridZ === 61 ||
+      gridZ === 63 ||
+      gridZ === 65 ||
       gridZ === 67 ||
       gridZ === 74 ||
       gridZ === 80 ||
@@ -654,8 +653,8 @@ export class RoadManager {
         38: 'Oshodi Underbridge Terminal Bay',
         43: 'Ilupeju Bypass Bus Stop Bay',
         54: 'Maryland Bus Stop Bay',
-        59: 'Ketu Bus Stop Bay',
-        61: 'Obanikoro Bus Stop Bay',
+        63: 'Ketu Bus Stop Bay',
+        65: 'Obanikoro Bus Stop Bay',
         67: 'Palmgrove Bus Stop Bay',
         74: 'Onipanu / Fadeyi Bus Stop Bay',
         80: 'Yaba Tech / Sabo Bus Stop Bay',
@@ -669,7 +668,7 @@ export class RoadManager {
     }
 
     // Main Corridor (gridX === 0): Mix of Straight Expressway, T-Junctions, 4-Way Intersections & Roundabouts
-    if (gridZ === 7 || gridZ === 25 || gridZ === 50 || gridZ === 62) {
+    if (gridZ === 7 || gridZ === 25 || gridZ === 50 || gridZ === 68) {
       return {
         type: 'T_JUNCTION_RIGHT',
         streetName:
@@ -792,7 +791,7 @@ export class RoadManager {
         nearMainland &&
         !inRightDistrict &&
         !blockedRightCompound &&
-        ((playerX < -17.5 && !this.isSpecialCompoundZ(playerZ, 'R')) ||
+        ((playerX < -24.5 && !this.isSpecialCompoundZ(playerZ, 'R')) ||
           this.currentCorridor === 'RIGHT_MARKET_STREET' ||
           mainSpec.type === 'T_JUNCTION_RIGHT' ||
           mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
@@ -804,7 +803,7 @@ export class RoadManager {
         centerZ < 1975 &&
         !inLeftDistrict &&
         !blockedLeftCompound &&
-        ((playerX > 17.5 && !this.isSpecialCompoundZ(playerZ, 'L')) ||
+        ((playerX > 24.5 && !this.isSpecialCompoundZ(playerZ, 'L')) ||
           this.currentCorridor === 'LEFT_MARKET_STREET' ||
           mainSpec.type === 'T_JUNCTION_LEFT' ||
           mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
@@ -909,7 +908,7 @@ export class RoadManager {
           ? 'Merge Left ↩ Rejoin Expressway'
           : 'Merge Right ↪ Rejoin Expressway';
       upcomingTurnDistanceM = Math.max(10, Math.round(RoadManager.TILE_SIZE - (playerZ % RoadManager.TILE_SIZE)));
-    } else if (playerZ >= 1910 && playerZ <= 2035 && Math.abs(playerX) <= 14.5) {
+    } else if (playerZ >= 1910 && playerZ <= 2035 && Math.abs(playerX) <= 24.2) {
       upcomingTurnDirection = 'LEFT';
       upcomingTurnDistanceM = Math.max(0, Math.round(2020 - playerZ));
       upcomingTurnLabel = '↩ Third Mainland Bridge • Lagos Island / Obalende / VI';
@@ -1073,15 +1072,15 @@ export class RoadManager {
       if (SMALL_STREET_DISTRICTS.some((d) => d.rects.some((r) => isPointInsideRect(wx, wz, r, -2.0)))) {
         return true;
       }
-      if (wx < -14 && wz >= 1705 && wz <= 2155) {
-        if (Math.abs(wx - -22.5) < 6.5) return true;
+      if (wx < -24 && wz >= 1705 && wz <= 2155) {
+        if (Math.abs(wx - -32.5) < 6.5) return true;
         if (Math.abs(wz - 1720) < 15 || Math.abs(wz - 1900) < 15 || Math.abs(wz - 2140) < 15) return true;
       }
-      if (wx < -14 && wz >= 2945 && wz <= 3475) {
-        if (Math.abs(wx - -22.5) < 6.5) return true;
+      if (wx < -24 && wz >= 2945 && wz <= 3475) {
+        if (Math.abs(wx - -32.5) < 6.5) return true;
         if (Math.abs(wz - 2960) < 15 || Math.abs(wz - 3300) < 15 || Math.abs(wz - 3460) < 15) return true;
       }
-      if (wx < -14 && wz >= 1585 && wz <= 1700) return true;
+      if (wx < -24 && wz >= 1585 && wz <= 1700) return true;
       return false;
     };
 
@@ -1135,7 +1134,7 @@ export class RoadManager {
       gridX === 0 ? this.sharedAsphaltMat : this.sharedSideStreetMat
     );
     roadSurfaceMesh.rotation.x = -Math.PI / 2;
-    const isMarylandTunnelTile = gridX === 0 && gridZ >= 55 && gridZ <= 59;
+    const isMarylandTunnelTile = gridX === 0 && gridZ >= 55 && gridZ <= 62;
     roadSurfaceMesh.position.y = gridX === 0 ? (isMarylandTunnelTile ? -5.2 : -0.02) : 0.032;
     if (isMarylandTunnelTile) {
       roadSurfaceMesh.visible = false;

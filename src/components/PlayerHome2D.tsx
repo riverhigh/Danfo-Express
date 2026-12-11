@@ -288,38 +288,166 @@ const APARTMENT_ROOMS: RoomDef[] = [
   },
 ];
 
-function createCheckeredTexture(
+function createTileTexture(
   colorA: string,
   colorB: string,
+  groutColor: string,
   repeatsX: number,
   repeatsY: number,
-  withSubtleGrid = false
+  withDiamondAccent = false
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = colorA;
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.fillStyle = colorB;
-  ctx.fillRect(0, 0, 64, 64);
-  ctx.fillRect(64, 64, 64, 64);
+  ctx.fillRect(0, 0, 256, 256);
 
-  if (withSubtleGrid) {
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(0, 0, 64, 64);
-    ctx.strokeRect(64, 0, 64, 64);
-    ctx.strokeRect(0, 64, 64, 64);
-    ctx.strokeRect(64, 64, 64, 64);
+  ctx.fillStyle = colorB;
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillRect(128, 128, 128, 128);
+
+  // Subtle terrazzo / stone speckle for tactile depth
+  for (let i = 0; i < 420; i++) {
+    const px = ((i * 73) % 256);
+    const py = ((i * 137) % 256);
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)';
+    ctx.fillRect(px, py, (i % 3) + 1, (i % 2) + 1);
+  }
+
+  if (withDiamondAccent) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.beginPath();
+    ctx.moveTo(128, 108);
+    ctx.lineTo(148, 128);
+    ctx.lineTo(128, 148);
+    ctx.lineTo(108, 128);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = groutColor;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 124, 124);
+  ctx.strokeRect(130, 2, 124, 124);
+  ctx.strokeRect(2, 130, 124, 124);
+  ctx.strokeRect(130, 130, 124, 124);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
+  tex.repeat.set(repeatsX, repeatsY);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createWoodPlankTexture(
+  toneA: string,
+  toneB: string,
+  jointColor: string,
+  repeatsX: number,
+  repeatsY: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const plankH = 32;
+  for (let row = 0; row < 8; row++) {
+    const y = row * plankH;
+    const stagger = (row % 2) * 128;
+    ctx.fillStyle = row % 2 === 0 ? toneA : toneB;
+    ctx.fillRect(0, y, 256, plankH);
+
+    // Alternating subtle warm plank shade
+    ctx.fillStyle = row % 3 === 0 ? 'rgba(255,245,220,0.06)' : 'rgba(40,20,8,0.06)';
+    ctx.fillRect(stagger, y, 128, plankH);
+
+    // Fine wood grain lines
+    ctx.strokeStyle = 'rgba(48,26,10,0.12)';
+    ctx.lineWidth = 1;
+    for (let g = 5; g < plankH - 3; g += 6) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + g);
+      ctx.bezierCurveTo(85, y + g + ((row + g) % 3) - 1, 170, y + g - ((row + g) % 2), 256, y + g);
+      ctx.stroke();
+    }
+
+    // Plank seam
+    ctx.fillStyle = jointColor;
+    ctx.fillRect(0, y + plankH - 2, 256, 2);
+    ctx.fillRect((stagger + 126) % 256, y, 2, plankH);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
   tex.repeat.set(repeatsX, repeatsY);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createLawnTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#2d7a47';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 900; i++) {
+    const x = (i * 59) % 256;
+    const y = (i * 113) % 256;
+    ctx.fillStyle = i % 3 === 0 ? '#3a9458' : i % 3 === 1 ? '#25693c' : '#4cae6c';
+    ctx.fillRect(x, y, 3, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
+  tex.repeat.set(8, 8);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createWallPlasterTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#eef2f6');
+  grad.addColorStop(1, '#dce3ee');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 650; i++) {
+    const x = (i * 47) % 256;
+    const y = (i * 97) % 256;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(100,116,139,0.06)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
+  tex.repeat.set(2, 1);
   tex.needsUpdate = true;
   return tex;
 }
@@ -345,8 +473,15 @@ function createConcentricRugTexture(): THREE.CanvasTexture {
     ctx.fillStyle = ring.color;
     ctx.fill();
   });
+  ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 96, 0, Math.PI * 2);
+  ctx.stroke();
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
 }
@@ -650,8 +785,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const playerPosRef = useRef<{ x: number; z: number; yaw: number }>({ x: -7.1, z: 6.0, yaw: 0 });
   const getDefaultZoom = (singleRoom: boolean) => {
     const isNarrow = typeof window !== 'undefined' && window.innerWidth < 640;
-    if (singleRoom) return isNarrow ? 1.84 : 1.96;
-    return isNarrow ? 1.12 : 1.24;
+    if (singleRoom) return isNarrow ? 1.72 : 1.85;
+    return isNarrow ? 1.08 : 1.2;
   };
   const orbitRef = useRef<{ azimuth: number; polar: number; zoom: number }>({
     azimuth: Math.PI / 4, // 45 deg true isometric angle
@@ -659,7 +794,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     zoom: getDefaultZoom(homeTierIndex === 0),
   });
   const orbitTargetRef = useRef<{ x: number; y: number; z: number }>(
-    homeTierIndex === 0 ? { x: -7.5, y: 0.9, z: 6.1 } : { x: 0, y: 0.9, z: 0 }
+    homeTierIndex === 0 ? { x: -7.5, y: 0.9, z: 6.0 } : { x: 0, y: 0.9, z: 0 }
   );
   const updateCameraTransformRef = useRef<(() => void) | null>(null);
   const roomGroupsRef = useRef<Record<string, THREE.Group>>({});
@@ -842,7 +977,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       tier0ExtrasRef.current.doorPlug.visible = isSingleRoomOnly;
     }
     if (isSingleRoomOnly) {
-      orbitTargetRef.current = { x: -7.5, y: 0.9, z: 6.1 };
+      orbitTargetRef.current = { x: -7.5, y: 0.9, z: 6.0 };
       orbitRef.current.zoom = getDefaultZoom(true);
     } else {
       orbitTargetRef.current = { x: 0, y: 0.9, z: 0 };
@@ -1188,33 +1323,39 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     rimLight.position.set(-16, 14, -14);
     scene.add(rimLight);
 
-    const flatMat = (color: string, roughness = 0.82, metalness = 0.05) =>
+    const flatMat = (color: string, roughness = 0.72, metalness = 0.06) =>
       new THREE.MeshStandardMaterial({
         color,
         roughness,
         metalness,
-        flatShading: true,
+        flatShading: false,
       });
 
     // 5. MODEL BASES: Separate compact base for Single Room (Tier 0) vs Full Multi-Room Base (Tier 1+)
     // Strict vertical separation prevents Z-fighting: grass top = -0.15, slab top = -0.01, floor top = +0.04
-    const isInitialSingleRoom = !showAllRoomsRef.current && unlockedTierRef.current === 0;
+    const isInitialSingleRoom = !showAllRoomsRef.current && unlockedTierIndex === 0;
+    const lawnTex = createLawnTexture();
+    const lawnMat = new THREE.MeshStandardMaterial({
+      map: lawnTex,
+      roughness: 0.9,
+      metalness: 0.02,
+    });
 
     const starterBaseGroup = new THREE.Group();
     const starterGrass = new THREE.Mesh(
-      new THREE.CylinderGeometry(7.8, 8.2, 0.44, 44),
-      flatMat('#3e9c5a', 0.9, 0)
+      new THREE.CylinderGeometry(7.8, 8.2, 0.44, 48),
+      lawnMat
     );
     starterGrass.position.set(-7.5, -0.37, 6.0);
     starterGrass.receiveShadow = true;
     const starterRim = new THREE.Mesh(
-      new THREE.CylinderGeometry(8.2, 8.4, 0.24, 44),
-      flatMat('#33456b', 0.85, 0)
+      new THREE.CylinderGeometry(8.2, 8.4, 0.24, 48),
+      flatMat('#2c3c5c', 0.85, 0.04)
     );
     starterRim.position.set(-7.5, -0.66, 6.0);
     const starterSlab = new THREE.Mesh(
       new THREE.BoxGeometry(7.5, 0.14, 7.5),
-      flatMat('#5c6c84', 0.85, 0)
+      flatMat('#64748b', 0.78, 0.05)
     );
     starterSlab.position.set(-7.5, -0.08, 6.0);
     starterSlab.receiveShadow = true;
@@ -1224,19 +1365,19 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
     const fullBaseGroup = new THREE.Group();
     const grassMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(16.8, 17.3, 0.44, 48),
-      flatMat('#3e9c5a', 0.9, 0)
+      new THREE.CylinderGeometry(16.8, 17.3, 0.44, 56),
+      lawnMat
     );
     grassMesh.position.y = -0.37;
     grassMesh.receiveShadow = true;
     const soilRimMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(17.3, 17.5, 0.24, 48),
-      flatMat('#33456b', 0.85, 0)
+      new THREE.CylinderGeometry(17.3, 17.5, 0.24, 56),
+      flatMat('#2c3c5c', 0.85, 0.04)
     );
     soilRimMesh.position.y = -0.66;
     const slabMesh = new THREE.Mesh(
       new THREE.BoxGeometry(22.4, 0.14, 19.4),
-      flatMat('#5c6c84', 0.85, 0)
+      flatMat('#64748b', 0.78, 0.05)
     );
     slabMesh.position.set(0, -0.08, 0);
     slabMesh.receiveShadow = true;
@@ -1261,15 +1402,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     });
     roomGroupsRef.current = roomGroups;
 
-    // 6. PROCEDURAL CHECKERED FLOOR SLABS (Solid thin BoxGeometry at y = 0.015, top at 0.04 => ZERO z-fighting!)
-    const texturesToDispose: THREE.Texture[] = [twilightBackdropTex];
-    const bwCheckerLiving = createCheckeredTexture('#262833', '#f1f5f9', 6.5, 5.5);
-    const bwCheckerEntrance = createCheckeredTexture('#262833', '#f1f5f9', 2, 2.5);
-    const brownCheckerKitchen = createCheckeredTexture('#b8895a', '#e6c896', 4.5, 3.5);
-    const brownCheckerMajorBed = createCheckeredTexture('#b8895a', '#e6c896', 5.2, 4);
-    const brownCheckerMinorBed = createCheckeredTexture('#b8895a', '#e6c896', 3.5, 3.5);
-    const bathTileMajor = createCheckeredTexture('#a3b3c9', '#e2e8f0', 3, 5, true);
-    const bathTileMinor = createCheckeredTexture('#a3b3c9', '#e2e8f0', 3, 3, true);
+    // 6. PROCEDURAL ARCHITECTURAL FLOOR SLABS (Solid thin BoxGeometry at y = 0.015, top at 0.04 => ZERO z-fighting!)
+    const wallPlasterTex = createWallPlasterTexture();
+    const texturesToDispose: THREE.Texture[] = [twilightBackdropTex, lawnTex, wallPlasterTex];
+    const bwCheckerLiving = createTileTexture('#e8edf4', '#cbd5e1', 'rgba(71, 85, 105, 0.25)', 6.5, 5.5, true);
+    const bwCheckerEntrance = createTileTexture('#dce4ef', '#f8fafc', 'rgba(71, 85, 105, 0.28)', 2.5, 2.5, true);
+    const brownCheckerKitchen = createWoodPlankTexture('#b68652', '#a87846', '#6b4725', 4.5, 3.5);
+    const brownCheckerMajorBed = createWoodPlankTexture('#c08e59', '#b07f4c', '#6b4725', 5.2, 4);
+    const brownCheckerMinorBed = createWoodPlankTexture('#b98855', '#a97948', '#6b4725', 3.5, 3.5);
+    const bathTileMajor = createTileTexture('#bfd3e6', '#eef4fa', 'rgba(100, 116, 139, 0.35)', 3.5, 5);
+    const bathTileMinor = createTileTexture('#bfd3e6', '#eef4fa', 'rgba(100, 116, 139, 0.35)', 3, 3);
     const rugTex = createConcentricRugTexture();
     texturesToDispose.push(
       bwCheckerLiving,
@@ -1296,8 +1438,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const geo = new THREE.BoxGeometry(w, 0.05, d);
       const mat = new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: 0.85,
-        metalness: 0.04,
+        roughness: 0.62,
+        metalness: 0.06,
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set((minX + maxX) / 2, 0.015, (minZ + maxZ) / 2);
@@ -1316,11 +1458,17 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     addRoomFloor(6.5, 11, 1.5, 9.5, bathTileMajor, 'bathroom_major');
     addRoomFloor(-11, -6, -2.5, 2.5, bathTileMinor, 'bathroom_minor');
 
-    // 7. CLEAN SIMPLIFIED WALL DIVISIONS PER ROOM (Bright crisp plaster walls, unroofed for interior visibility)
+    // 7. CLEAN SIMPLIFIED WALL DIVISIONS PER ROOM (Warm plaster walls with skirting baseboard & top trim)
     const wallHeight = 3.1;
     const wallThickness = 0.24;
-    const wallMat = flatMat('#9aa8be', 0.82, 0.04);
-    const wallTopCapMat = flatMat('#475569', 0.85, 0.06);
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: '#cbd5e1',
+      map: wallPlasterTex,
+      roughness: 0.84,
+      metalness: 0.02,
+    });
+    const wallTopCapMat = flatMat('#475569', 0.72, 0.08);
+    const wallSkirtingMat = flatMat('#334155', 0.65, 0.08);
     wallSegmentsRef.current = [];
 
     const addWallSegment = (
@@ -1343,6 +1491,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       wallMesh.castShadow = true;
       wallMesh.receiveShadow = true;
       group.add(wallMesh);
+
+      const skirtingGeo = new THREE.BoxGeometry(wallThickness + 0.025, 0.14, len + wallThickness * 0.52);
+      const skirtingMesh = new THREE.Mesh(skirtingGeo, wallSkirtingMat);
+      skirtingMesh.position.y = 0.09;
+      skirtingMesh.receiveShadow = true;
+      group.add(skirtingMesh);
 
       const capGeo = new THREE.BoxGeometry(wallThickness + 0.04, 0.08, len + wallThickness * 0.6);
       const capMesh = new THREE.Mesh(capGeo, wallTopCapMat);
@@ -1708,9 +1862,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         emissive: color,
         emissiveIntensity: 2.2,
         roughness: 0.2,
-        flatShading: true,
+        flatShading: false,
       });
-      const bulb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), bulbMat);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), bulbMat);
       bulb.position.set(armDirX * 0.38, 0.05, armDirZ * 0.38);
       fixtureGroup.add(bulb);
 
@@ -1881,8 +2035,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       ];
       ballPositions.forEach(([bx, bz], i) => {
         const ball = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(0.065, 1),
-          flatMat(ballColors[i % ballColors.length], 0.3, 0.1)
+          new THREE.SphereGeometry(0.065, 14, 10),
+          flatMat(ballColors[i % ballColors.length], 0.22, 0.15)
         );
         ball.position.set(bx, 0.98, bz);
         poolGroup.add(ball);
@@ -3415,7 +3569,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
   const resetIsoCamera = () => {
     const isSingle = !showAllRoomsUnveiled && unlockedTierIndex === 0;
-    orbitTargetRef.current = isSingle ? { x: -7.5, y: 0.9, z: 6.1 } : { x: 0, y: 0.9, z: 0 };
+    orbitTargetRef.current = isSingle ? { x: -7.5, y: 0.9, z: 6.0 } : { x: 0, y: 0.9, z: 0 };
     orbitRef.current = { azimuth: Math.PI / 4, polar: 0.88, zoom: getDefaultZoom(isSingle) };
     updateCameraTransformRef.current?.();
   };
@@ -3443,13 +3597,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         </div>
       )}
 
-      {/* MINIMAL FLOATING TOP HUD: SINGLE CLEAN ROW */}
+      {/* CENTERED FLOATING TOP HUD */}
       <header className="absolute top-3 pt-safe inset-x-3 z-40 pointer-events-none max-w-6xl mx-auto">
         <div className="relative">
-          <div className="flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 sm:gap-2 min-w-0">
             {/* Left: Time & Date Pill */}
             <div
-              className="pointer-events-auto min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-full bg-[#1B244C]/92 border border-white/15 shadow-lg flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-white tabular-nums whitespace-nowrap min-w-0 truncate"
+              className="pointer-events-auto justify-self-start min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-full bg-[#1B244C]/92 border border-white/15 shadow-lg flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-white tabular-nums whitespace-nowrap min-w-0 max-w-full truncate"
               title={`${formatGameDate(gameState.dayNumber || 1, 'full')} · ${gameState.shiftClockDisplay || '08:00 AM'}`}
             >
               <span aria-hidden="true" className="shrink-0">{gameState.isNightTrip ? '🌙' : '☀️'}</span>
@@ -3468,7 +3622,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 setShowTopStatsDropdown((v) => !v);
                 setDrawerTab('NONE');
               }}
-              className="pointer-events-auto shrink-0 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-full bg-[#1B244C]/92 hover:bg-[#232F63] border border-white/15 shadow-lg flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-white tabular-nums whitespace-nowrap cursor-pointer transition-colors"
+              className="pointer-events-auto justify-self-center shrink-0 min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-full bg-[#1B244C]/92 hover:bg-[#232F63] border border-white/15 shadow-lg flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-white tabular-nums whitespace-nowrap cursor-pointer transition-colors"
               aria-expanded={showTopStatsDropdown}
               title="Energy, Bank & Daily Status"
             >
@@ -3482,7 +3636,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
 
             {/* Right: Data Meter + Cash Pill */}
-            <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="pointer-events-auto justify-self-end flex items-center gap-1.5 sm:gap-2 shrink-0">
               {(() => {
                 const homeWifiLive = isHomeBroadbandActive(
                   homeBroadband,
@@ -3654,15 +3808,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       {/* RESIDENCE / UPGRADE DRAWER */}
       {drawerTab === 'UPGRADE' && (
-        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] inset-x-3 mx-auto sm:inset-x-auto sm:right-3 sm:mx-0 z-50 w-auto sm:w-96 max-w-md max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/98 border border-purple-400/40 rounded-2xl p-4 shadow-2xl space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-['Bungee'] text-purple-200">
+        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] left-1/2 -translate-x-1/2 z-50 w-[min(25rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/96 backdrop-blur-md border border-purple-400/40 rounded-2xl p-4 shadow-2xl space-y-3">
+          <div className="grid grid-cols-[2rem_1fr_2rem] items-center">
+            <span />
+            <span className="text-xs font-['Bungee'] text-purple-200 text-center">
               UPGRADE ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})
             </span>
             <button
               type="button"
               onClick={() => setDrawerTab('NONE')}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer justify-self-end"
               aria-label="Close upgrade drawer"
             >
               ✕
@@ -3726,22 +3881,23 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       {/* PLAYER AVATAR / WARDROBE DRAWER */}
       {drawerTab === 'WARDROBE' && (
-        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] inset-x-3 mx-auto sm:inset-x-auto sm:left-3 sm:mx-0 z-50 w-auto sm:w-96 max-w-md max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/98 border border-emerald-400/40 rounded-2xl p-4 shadow-2xl">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-['Bungee'] text-emerald-300 flex items-center gap-1.5">
+        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] left-1/2 -translate-x-1/2 z-50 w-[min(25rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/96 backdrop-blur-md border border-emerald-400/40 rounded-2xl p-4 shadow-2xl">
+          <div className="grid grid-cols-[2rem_1fr_2rem] items-center mb-1.5">
+            <span />
+            <span className="text-xs font-['Bungee'] text-emerald-300 flex items-center justify-center gap-1.5">
               <Shirt className="w-4 h-4 shrink-0" />
               <span>PLAYER AVATAR &amp; CLOSET</span>
             </span>
             <button
               type="button"
               onClick={() => setDrawerTab('NONE')}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer justify-self-end"
               aria-label="Close wardrobe drawer"
             >
               ✕
             </button>
           </div>
-          <p className="text-[11px] text-sky-200/75 mb-2.5">
+          <p className="text-[11px] text-sky-200/75 mb-2.5 text-center">
             Change outfits right at home — updates your 3D character here and on the road.
           </p>
           <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
@@ -3823,22 +3979,23 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       {/* FURNITURE SHOP DRAWER */}
       {drawerTab === 'FURNITURE' && (
-        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] inset-x-3 mx-auto sm:inset-x-auto sm:right-3 sm:mx-0 z-50 w-auto sm:w-96 max-w-md max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/98 border border-amber-400/40 rounded-2xl p-4 shadow-2xl">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-['Bungee'] text-amber-300 flex items-center gap-1.5">
+        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] left-1/2 -translate-x-1/2 z-50 w-[min(25rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/96 backdrop-blur-md border border-amber-400/40 rounded-2xl p-4 shadow-2xl">
+          <div className="grid grid-cols-[2rem_1fr_2rem] items-center mb-1.5">
+            <span />
+            <span className="text-xs font-['Bungee'] text-amber-300 flex items-center justify-center gap-1.5">
               <Armchair className="w-4 h-4 shrink-0" />
               <span>ROOM FURNITURE</span>
             </span>
             <button
               type="button"
               onClick={() => setDrawerTab('NONE')}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer justify-self-end"
               aria-label="Close furniture drawer"
             >
               ✕
             </button>
           </div>
-          <p className="text-[11px] text-sky-200/75 mb-2.5">
+          <p className="text-[11px] text-sky-200/75 mb-2.5 text-center">
             Buy beds, cozy furniture, 3D storage crates, and powered electronics — updates live in 3D!
           </p>
           {/* Buy 3D Home Storage Box card inside Furniture Shop */}
@@ -3940,16 +4097,17 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       {/* POWER BAND & SOLAR DRAWER */}
       {drawerTab === 'POWER' && (
-        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] inset-x-3 mx-auto sm:inset-x-auto sm:right-3 sm:mx-0 z-50 w-auto sm:w-96 max-w-md max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/98 border border-amber-400/45 rounded-2xl p-4 shadow-2xl space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-['Bungee'] text-amber-300 flex items-center gap-1.5">
+        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] left-1/2 -translate-x-1/2 z-50 w-[min(25rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/96 backdrop-blur-md border border-amber-400/45 rounded-2xl p-4 shadow-2xl space-y-3">
+          <div className="grid grid-cols-[2rem_1fr_2rem] items-center">
+            <span />
+            <span className="text-xs font-['Bungee'] text-amber-300 flex items-center justify-center gap-1.5">
               {isSolarPowered ? <Sun className="w-4 h-4 text-emerald-300 shrink-0" /> : <Zap className="w-4 h-4 shrink-0" />}
               <span>LIGHT POWER &amp; SOLAR</span>
             </span>
             <button
               type="button"
               onClick={() => setDrawerTab('NONE')}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer justify-self-end"
               aria-label="Close power drawer"
             >
               ✕
@@ -4432,22 +4590,23 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       {/* SLEEP DURATION PICKER POPOVER */}
       {showSleepPicker && (
-        <div className="absolute bottom-36 inset-x-3 mx-auto sm:inset-x-auto sm:right-3 sm:mx-0 z-50 w-auto sm:w-80 max-w-sm bg-[#161E42]/98 border border-indigo-400/50 rounded-2xl p-4 shadow-2xl">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-1.5">
+        <div className="absolute bottom-36 left-1/2 -translate-x-1/2 z-50 w-[min(23rem,calc(100vw-1.5rem))] bg-[#161E42]/96 backdrop-blur-md border border-indigo-400/50 rounded-2xl p-4 shadow-2xl">
+          <div className="grid grid-cols-[2rem_1fr_2rem] items-center mb-2">
+            <span />
+            <div className="flex items-center justify-center gap-1.5">
               <Clock className="w-4 h-4 text-indigo-300 shrink-0" />
               <span className="text-xs font-['Bungee'] text-indigo-200">SLEEP DURATION</span>
             </div>
             <button
               type="button"
               onClick={() => setShowSleepPicker(false)}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer justify-self-end"
               aria-label="Close sleep picker"
             >
               ✕
             </button>
           </div>
-          <p className="text-[11px] text-sky-200/75 mb-2 tabular-nums">
+          <p className="text-[11px] text-sky-200/75 mb-2 tabular-nums text-center">
             {formatGameDate(gameState.dayNumber || 1, 'short')} · {gameState.shiftClockDisplay || '08:00 AM'} — Rest restores energy and advances the clock.
           </p>
           <div
@@ -4554,9 +4713,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
       {/* PHYSICAL HARDWARE PROMPT POPOVER (Tapping 3D Gen, Solar MPPT, Fan, TV, AC, or Wall Light Switch) */}
       {activeDevicePrompt && (
-        <div className="absolute bottom-36 inset-x-3 mx-auto sm:inset-x-auto sm:right-3 sm:mx-0 z-50 w-auto sm:w-88 max-w-sm bg-[#161E42]/98 border border-amber-400/55 rounded-2xl p-4 shadow-2xl space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="absolute bottom-36 left-1/2 -translate-x-1/2 z-50 w-[min(24rem,calc(100vw-1.5rem))] bg-[#161E42]/96 backdrop-blur-md border border-amber-400/55 rounded-2xl p-4 shadow-2xl space-y-3">
+          <div className="grid grid-cols-[2rem_1fr_2rem] items-center gap-2">
+            <span />
+            <div className="flex items-center justify-center gap-2 min-w-0">
               {activeDevicePrompt === 'GENERATOR' && <Fuel className="w-4 h-4 text-amber-300 shrink-0" />}
               {activeDevicePrompt === 'SOLAR' && <Sun className="w-4 h-4 text-emerald-300 shrink-0" />}
               {activeDevicePrompt === 'FAN' && <Wind className="w-4 h-4 text-sky-300 shrink-0" />}
@@ -4575,7 +4735,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             <button
               type="button"
               onClick={() => setActiveDevicePrompt(null)}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer shrink-0 justify-self-end"
               aria-label="Close device control prompt"
             >
               ✕
@@ -4990,11 +5150,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         </div>
       )}
 
-      {/* CLEAN BOTTOM OVERLAY: LOWER-RIGHT FLOATING CONTROLS + PROGRESSIVE ROOMS + SLIM STATUS & ACTION + SLEEK BOTTOM NAV */}
-      <div className="absolute bottom-3 pb-safe inset-x-3 z-40 pointer-events-none flex flex-col gap-2 max-w-6xl mx-auto">
-        {/* Lower-Right Floating Translucent Controls: Utility Pills + Dedicated Exit Row */}
-        <div className="flex flex-col items-end gap-1.5 pointer-events-none max-w-full">
-          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 max-w-full">
+      {/* CLEAN CENTERED BOTTOM OVERLAY: UTILITY CONTROLS + PROGRESSIVE ROOMS + STATUS & ACTIONS + SLEEK BOTTOM NAV */}
+      <div className="absolute bottom-3 pb-safe inset-x-3 z-40 pointer-events-none flex flex-col items-center gap-2 max-w-5xl mx-auto">
+        {/* Centered Floating Translucent Controls: Utility Pills + Dedicated Exit Row */}
+        <div className="flex flex-col items-center gap-1.5 pointer-events-none w-full">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 max-w-full">
             <button
               type="button"
               onClick={() => {
@@ -5118,7 +5278,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
           </div>
 
-          <div className="pointer-events-auto flex items-center justify-end gap-2">
+          <div className="pointer-events-auto flex items-center justify-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -5126,7 +5286,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 if (onExitDoor) onExitDoor();
                 else onGoToDrive();
               }}
-              className="min-h-[36px] px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 border border-emerald-200/70 text-stone-950 font-['Bungee'] text-[11px] flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-transform"
+              className="min-h-[36px] px-4 rounded-full bg-emerald-500 hover:bg-emerald-400 border border-emerald-200/70 text-stone-950 font-['Bungee'] text-[11px] flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-transform"
               title="Walk out your front door onto your compound lawn (ride waits in the outside House Park)"
             >
               <DoorOpen className="w-3.5 h-3.5 shrink-0" />
@@ -5136,7 +5296,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             <button
               type="button"
               onClick={onGoToDrive}
-              className="min-h-[36px] px-3.5 rounded-full bg-amber-400 hover:bg-amber-300 border border-amber-200/70 text-stone-950 font-['Bungee'] text-[11px] flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-transform"
+              className="min-h-[36px] px-4 rounded-full bg-amber-400 hover:bg-amber-300 border border-amber-200/70 text-stone-950 font-['Bungee'] text-[11px] flex items-center gap-1.5 shadow-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-transform"
               title="Spawn at the Motor Park / Bus Stop to start driving"
             >
               <Car className="w-3.5 h-3.5 shrink-0" />
@@ -5145,9 +5305,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           </div>
         </div>
 
-        {/* Unlocked Room Switcher (Completely hidden while only Single Room is unlocked) */}
+        {/* Unlocked Room Switcher (Centered; completely hidden while only Single Room is unlocked) */}
         {visibleRooms.length > 1 && (
-          <div className="pointer-events-auto w-full flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-[#161E42]/92 border border-white/15 rounded-full p-1 shadow-lg">
+          <div className="pointer-events-auto max-w-full flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar bg-[#161E42]/92 backdrop-blur-md border border-white/15 rounded-full p-1 shadow-lg">
             {visibleRooms.map((r) => {
               const isActive = activeRoom === r.id;
               return (
@@ -5168,12 +5328,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           </div>
         )}
 
-        {/* Slim Single-Line Status Pill + Available Room Action(s) Only */}
-        <div className="pointer-events-auto w-full bg-[#161E42]/92 border border-white/15 rounded-2xl px-3 py-1.5 shadow-xl flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
-          <p className="text-xs font-medium text-sky-100/90 truncate min-w-0 flex-1">
+        {/* Centered Status Prompt & Primary Room Actions */}
+        <div className="pointer-events-auto w-full bg-[#161E42]/92 backdrop-blur-md border border-white/15 rounded-2xl px-3.5 py-2 shadow-xl flex flex-col items-center justify-center gap-1.5 text-center">
+          <p className="text-[11px] sm:text-xs font-medium text-sky-100/90 truncate max-w-full">
             {statusToast}
           </p>
-          <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 max-w-full">
+          <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-full">
             <button
               type="button"
               onClick={triggerSleepAction}

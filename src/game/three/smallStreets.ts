@@ -802,7 +802,7 @@ export function getRoadTierAt(x: number, z: number, activeHomeTierIndex?: number
 
   const isMainlandCorridor = z < 5420 && Math.abs(x) <= 45;
   if (isMainlandCorridor) {
-    if (Math.abs(x) > 15.2) {
+    if (Math.abs(x) > 24.4) {
       return {
         tier: 3,
         tierLabel: 'Tier 3 · Mainland Feeder & Service Lane',
@@ -920,7 +920,7 @@ export function resolveDistrict2DContainment(
     id: 'express-overlap',
     name: 'Expressway & Service Lane',
     minX: isMainland ? -25.4 : centerX - halfW,
-    maxX: isMainland ? (district.minZ >= 1980 ? 14.2 : 25.4) : centerX + halfW,
+    maxX: isMainland ? 25.4 : centerX + halfW,
     minZ: district.minZ - 30,
     maxZ: district.maxZ + 30,
     kind: 'STREET',

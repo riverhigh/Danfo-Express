@@ -1552,7 +1552,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     uid: 'bustop-30-ketu',
     name: 'Ketu Bus Stop',
     landmark: 'Ketu Market Flyover, Mile 12 Feeder & Alapere Junction',
-    distanceMarkerMeters: 2965,
+    distanceMarkerMeters: 3150,
     waitingPassengersCount: 9,
     averageFare: 450,
     destinationTag: 'Ketu Bus Stop',
@@ -1569,7 +1569,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     uid: 'bustop-32-obanikoro',
     name: 'Obanikoro Bus Stop (Ikorodu Rd)',
     landmark: 'Obanikoro Junction, Shomolu Gate & Ikorodu Rd BRT Bay',
-    distanceMarkerMeters: 3050,
+    distanceMarkerMeters: 3250,
     waitingPassengersCount: 7,
     averageFare: 450,
     destinationTag: 'Obanikoro',
@@ -1586,7 +1586,7 @@ export const DEFAULT_JUNCTIONS: JunctionStop[] = [
     uid: 'bustop-ml-berger',
     name: 'Berger / Ogba Expressway',
     landmark: 'Ojodu Berger Gateway Plaza & Ogba Commercial Link',
-    distanceMarkerMeters: 3200,
+    distanceMarkerMeters: 3310,
     waitingPassengersCount: 8,
     averageFare: 450,
     destinationTag: 'Berger Expressway',
@@ -2434,8 +2434,8 @@ export const RIVAL_BUS_DRIVERS: RivalBusDriverConfig[] = [
     routePark: 'CMS Marina Terminal',
     slogan: 'NO KING AS GOD',
     netWorthNaira: 50000000,
-    lane: -7.0,
-    startZ: 3020,
+    lane: -5.9,
+    startZ: 3120,
     speed: 13.8,
     color: 0xf59e0b,
   },
@@ -2448,7 +2448,7 @@ export const RIVAL_BUS_DRIVERS: RivalBusDriverConfig[] = [
     routePark: 'Ketu / Mile-12 Park',
     slogan: 'EKO ONI BAJE',
     netWorthNaira: 38500000,
-    lane: -7.0,
+    lane: -9.1,
     startZ: 1420,
     speed: 13.6,
     color: 0xf59e0b,
@@ -2462,7 +2462,7 @@ export const RIVAL_BUS_DRIVERS: RivalBusDriverConfig[] = [
     routePark: 'Oshodi Underbridge Park',
     slogan: 'HUSTLE MUST PAY',
     netWorthNaira: 29200000,
-    lane: -7.0,
+    lane: -12.3,
     startZ: 740,
     speed: 13.1,
     color: 0xeab308,
@@ -2476,7 +2476,7 @@ export const RIVAL_BUS_DRIVERS: RivalBusDriverConfig[] = [
     routePark: 'Costain / Eko Bridge',
     slogan: 'GRACE OF GOD',
     netWorthNaira: 21750000,
-    lane: -10.5,
+    lane: -15.5,
     startZ: 2560,
     speed: 12.9,
     color: 0xfacc15,
@@ -2490,7 +2490,7 @@ export const RIVAL_BUS_DRIVERS: RivalBusDriverConfig[] = [
     routePark: 'Ojuelegba Underbridge',
     slogan: 'MY TIME DON REACH',
     netWorthNaira: 15400000,
-    lane: -7.0,
+    lane: -18.7,
     startZ: 2180,
     speed: 13.3,
     color: 0xeab308,
@@ -2504,7 +2504,7 @@ export const RIVAL_BUS_DRIVERS: RivalBusDriverConfig[] = [
     routePark: 'Apapa / Ajegunle Jetty',
     slogan: 'GOD WIN',
     netWorthNaira: 10800000,
-    lane: -7.0,
+    lane: -21.9,
     startZ: 245,
     speed: 13.4,
     color: 0xf59e0b,
@@ -2518,7 +2518,7 @@ export const RIVAL_BUS_DRIVERS: RivalBusDriverConfig[] = [
     routePark: 'Ikeja Underbridge',
     slogan: 'NO SHAKING',
     netWorthNaira: 7250000,
-    lane: -10.5,
+    lane: -2.7,
     startZ: 1060,
     speed: 12.8,
     color: 0xfacc15,
@@ -2532,7 +2532,7 @@ export const RIVAL_BUS_DRIVERS: RivalBusDriverConfig[] = [
     routePark: 'Iyana Ipaja Garage',
     slogan: 'OLUWA IS INVOLVED',
     netWorthNaira: 4600000,
-    lane: -10.5,
+    lane: -18.7,
     startZ: 480,
     speed: 12.2,
     color: 0xfacc15,
@@ -2546,7 +2546,7 @@ export const RIVAL_BUS_DRIVERS: RivalBusDriverConfig[] = [
     routePark: 'Anthony Interchange',
     slogan: 'CLEAR ROAD',
     netWorthNaira: 2350000,
-    lane: -10.5,
+    lane: -15.5,
     startZ: 1790,
     speed: 12.4,
     color: 0xfacc15,
@@ -2560,7 +2560,7 @@ export const RIVAL_BUS_DRIVERS: RivalBusDriverConfig[] = [
     routePark: 'Mushin Olosa Market',
     slogan: 'NO TIME TO CHECK TIME',
     netWorthNaira: 850000,
-    lane: -10.5,
+    lane: -21.9,
     startZ: 95,
     speed: 12.6,
     color: 0xfacc15,
@@ -4028,7 +4028,7 @@ export function getParkSpawnCoords(park: MotorParkLocation): {
 } {
   const sideSign = park.side === 'RIGHT' ? -1 : 1;
   const dirSign = park.exitDir;
-  const extraIslandOffset = park.corridor === 'ISLAND' ? 8.0 : 0;
+  const extraIslandOffset = park.corridor === 'ISLAND' ? 8.0 : 9.8;
   const x = park.roadCenterX + sideSign * (20.4 + extraIslandOffset);
   const z = park.anchorZ + dirSign * -1.0;
   const yaw = dirSign === 1 ? 0 : Math.PI;
@@ -4378,7 +4378,7 @@ export function getBusStopSpawnCoords(stop: JunctionStop): {
       : stop.side || 'RIGHT';
   // RIGHT (-X) = Southbound (+Z, yaw=0); LEFT (+X) = Northbound (-Z, yaw=PI)
   const sideMult = effectiveSide === 'RIGHT' || effectiveSide === 'BOTH' ? -1 : 1;
-  const extraIslandOffset = centerX === 88 ? 8.0 : 0;
+  const extraIslandOffset = centerX === 88 ? 8.0 : 9.8;
   const x = centerX + (11.2 + extraIslandOffset) * sideMult;
   const z = stop.distanceMarkerMeters;
   const yaw = sideMult === -1 ? 0 : Math.PI;
