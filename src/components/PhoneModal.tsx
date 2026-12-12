@@ -84,6 +84,7 @@ import {
   GENERATOR_SERVICE_COST,
   getSolarTierFromPackageId,
   getDistrictNepaBand,
+  formatBackupDuration,
 } from '../game/config';
 import { BAG_MAX_ITEMS, getBagTotalItems } from '../game/storageSystem';
 import { stampCookedFoodFields } from '../game/cookingData';
@@ -989,6 +990,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         solarPackageId: activeSolarPkgId,
         solarBatteryType,
         solarBatteryCount,
+        solarBatteryPercent: gameState.solarBatteryPercent ?? 100,
         hasGenerator: gameState.house.hasGenerator,
         generatorModel: gameState.house.generatorModel,
         generatorFuelLiters: gameState.house.generatorFuelLiters,
@@ -1006,6 +1008,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       activeSolarPkgId,
       solarBatteryType,
       solarBatteryCount,
+      gameState.solarBatteryPercent,
       gameState.house.hasGenerator,
       gameState.house.generatorModel,
       gameState.house.generatorFuelLiters,
@@ -5468,7 +5471,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <div className="p-3 rounded-2xl bg-stone-900/95 border border-stone-800 space-y-2.5">
                       <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
                         <span className="text-emerald-300 font-bold">
-                          ☀️ Solar Charging: {getSolarTierFromPackageId(activeSolarPkgId) > 0 ? `${Math.min(100, Math.round(gameState.solarBatteryPercent ?? 98))}%` : '0%'} • Grid: {computedPowerSummary.gridOnlineNow ? 'ON' : 'OFF'}
+                          ☀️ Battery: {getSolarTierFromPackageId(activeSolarPkgId) > 0 ? `${Math.round(computedPowerSummary.solarBatteryPercent ?? gameState.solarBatteryPercent ?? 100)}% (${(computedPowerSummary.batteryStoredKwh ?? 0).toFixed(1)}/${computedPowerSummary.batteryCapacityKwh.toFixed(1)} kWh)` : '0%'} • Grid: {computedPowerSummary.gridOnlineNow ? 'ON' : 'OFF'}
                         </span>
                         <span className="text-stone-400">
                           {PLAYER_HOUSE_LOCATIONS[homeTierIndex]?.locationName || 'Mushin'} (Band {getDistrictNepaBand(PLAYER_HOUSE_LOCATIONS[homeTierIndex]?.locationName || 'Mushin')})
@@ -5492,15 +5495,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
                       <div className="grid grid-cols-3 gap-2 text-center font-mono">
                         <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
-                          <div className="text-[9px] text-stone-500">DAILY LOAD</div>
+                          <div className="text-[9px] text-stone-500">ACTIVE LOAD</div>
                           <div className="text-xs font-black text-amber-400 mt-0.5">
-                            {computedPowerSummary.totalDailyUnits} kWh
+                            {(computedPowerSummary.activeLoadKw ?? 0.35).toFixed(2)} kW
                           </div>
                         </div>
                         <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
-                          <div className="text-[9px] text-stone-500">SOLAR OFFSET</div>
+                          <div className="text-[9px] text-stone-500">GRID-OFF LEFT</div>
                           <div className="text-xs font-black text-emerald-400 mt-0.5">
-                            {computedPowerSummary.solarCoveragePercent}%
+                            {computedPowerSummary.batteryCapacityKwh > 0
+                              ? formatBackupDuration(computedPowerSummary.batteryRuntimeHours ?? 0)
+                              : '0m'}
                           </div>
                         </div>
                         <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
@@ -5695,7 +5700,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             >
                               <div className="text-[11px] font-black text-white leading-tight">{spec.shortName}</div>
                               <div className="text-[9px] font-mono text-stone-400">
-                                {spec.kwhPerBattery} kWh/unit · +{spec.dailyCapacityBoostUnits} kWh/day
+                                {spec.kwhPerBattery} kWh/unit · +{formatBackupDuration(spec.kwhPerBattery / Math.max(0.08, computedPowerSummary.activeLoadKw ?? 0.35))} @ {(computedPowerSummary.activeLoadKw ?? 0.35).toFixed(2)}kW
                               </div>
                               <div className="text-xs font-mono font-black text-emerald-300">
                                 ₦{spec.pricePerUnitNaira.toLocaleString()}/unit

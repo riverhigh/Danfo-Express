@@ -385,6 +385,11 @@ export interface HomePowerSummary {
   solarTier: 0 | 1 | 2 | 3;
   generatorHealth: number;
   powersOwnedBusinesses: boolean;
+  activeLoadKw?: number;
+  batteryStoredKwh?: number;
+  batteryRuntimeHours?: number;
+  solarGenerationKw?: number;
+  solarBatteryPercent?: number;
 }
 
 export interface DeliveryJob {
@@ -1030,6 +1035,8 @@ export interface GameState {
   apartmentUnitType?: ApartmentUnitType;
   ownedProperties?: OwnedPropertyRecord[];
   activePropertyId?: string;
+  homeWallColor?: string;
+  homeTrimColor?: string;
   rentDue: number;
   nextNepaDueDay?: number;
   nextRentDueDay?: number;

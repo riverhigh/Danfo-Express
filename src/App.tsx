@@ -187,6 +187,7 @@ import {
   HOME_GENERATOR_MODELS,
   HomeGeneratorModelId,
   computeHomePowerSummary,
+  simulateSolarBatteryStep,
   computeDistrictBusinessUptime,
   getSolarTierFromPackageId,
   POWER_BANK_PRICE,
@@ -799,6 +800,7 @@ export default function App() {
         solarPackageId: saveData.solarPackageId ?? null,
         solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
         solarBatteryCount: saveData.solarBatteryCount ?? 0,
+        solarBatteryPercent: saveData.solarBatteryPercent ?? 100,
         solarInverterOn: saveData.solarInverterOn !== false,
         homeAppliances: saveData.homeAppliances,
         hasGenerator: saveData.hasGenerator,
@@ -819,6 +821,7 @@ export default function App() {
       saveData.solarPackageId,
       saveData.solarBatteryType,
       saveData.solarBatteryCount,
+      saveData.solarBatteryPercent,
       saveData.solarInverterOn,
       saveData.homeAppliances,
       saveData.hasGenerator,
@@ -1614,6 +1617,23 @@ export default function App() {
       const genBrokeDown = shouldBurnGen && nextGenHealth <= 10;
       const nextGenOn = genRanDry || genBrokeDown ? false : curGenOn;
 
+      const solarStep = simulateSolarBatteryStep({
+        elapsedMinutes: elapsedMins,
+        startWorldMinutes: currentMins,
+        dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+        band: saveData.powerBand ?? 'C',
+        homeTierIndex: saveData.homeTierIndex ?? 0,
+        ownedFurniture: saveData.ownedFurniture ?? [],
+        ownedVehicles: saveData.ownedVehicles ?? ['KEKE_NAPEP'],
+        solarPackageId: saveData.solarPackageId ?? null,
+        solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
+        solarBatteryCount: saveData.solarBatteryCount ?? 0,
+        solarBatteryPercent: saveData.solarBatteryPercent ?? 100,
+        solarInverterOn: saveData.solarInverterOn !== false,
+        homeAppliances: saveData.homeAppliances,
+        nepaBillDue: dueNepa,
+      });
+
       const futurePowerSummary = computeHomePowerSummary({
         band: saveData.powerBand ?? 'C',
         homeTierIndex: saveData.homeTierIndex ?? 0,
@@ -1622,6 +1642,7 @@ export default function App() {
         solarPackageId: saveData.solarPackageId ?? null,
         solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
         solarBatteryCount: saveData.solarBatteryCount ?? 0,
+        solarBatteryPercent: solarStep.nextSolarBatteryPercent,
         solarInverterOn: saveData.solarInverterOn !== false,
         homeAppliances: saveData.homeAppliances,
         hasGenerator: saveData.hasGenerator,
@@ -1703,6 +1724,7 @@ export default function App() {
         rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
         fuelStationPrices: priceMap,
         nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+        ...(saveData.solarPackageId ? { solarBatteryPercent: solarStep.nextSolarBatteryPercent } : {}),
         ...(autoChargePhone ? { phoneBatteryPercent: nextPhoneBattery, powerBankPercent: nextPowerBankPct } : {}),
         ...(shouldBurnGen
           ? { generatorFuelLiters: nextGenFuel, generatorHealth: nextGenHealth, generatorOn: nextGenOn }
@@ -1743,6 +1765,7 @@ export default function App() {
         rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
         gasStations: fuelEval.stations,
         nextFuelPriceChangeDay: fuelEval.nextChangeDay,
+        ...(saveData.solarPackageId ? { solarBatteryPercent: solarStep.nextSolarBatteryPercent } : {}),
         ...(autoChargePhone ? { phoneBatteryPercent: nextPhoneBattery, powerBankPercent: nextPowerBankPct } : {}),
         ...(shouldBurnGen
           ? {
@@ -1769,6 +1792,9 @@ export default function App() {
             }
           : {}),
       }));
+      if (solarStep.ranOutDuringStep) {
+        addFeedMessage('🪫⚠️ HOME SOLAR BATTERY EMPTY (0%): Grid is OFF — cut AC/appliance load or add batteries!');
+      }
       if (genRanDry) {
         addFeedMessage('⛽⚠️ HOME GENERATOR OUT OF PETROL: Refill it with a Petrol Jerrycan!');
       }
@@ -1837,12 +1863,88 @@ export default function App() {
       saveData.generatorModel,
       saveData.generatorFuelLiters,
       saveData.generatorOn,
-      homePowerSummary.solarPoweredNow,
+      saveData.solarPackageId,
+      saveData.solarBatteryType,
+      saveData.solarBatteryCount,
+      saveData.solarBatteryPercent,
+      saveData.solarInverterOn,
+      saveData.homeAppliances,
+      saveData.homeTierIndex,
+      saveData.ownedFurniture,
+      saveData.ownedVehicles,
+      saveData.powerBand,
       saveData.nepaBillDue,
       saveData.rentDue,
       updateSave,
       addFeedMessage,
     ]
+  );
+
+  const handleDrivingUpdateSave = useCallback(
+    (partial: Partial<SaveData>) => {
+      if (typeof partial.worldMinutes === 'number' && saveData.solarPackageId) {
+        const prevMin = saveData.worldMinutes ?? gameStateRef.current.worldMinutes ?? 480;
+        const prevDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+        const nextDay = partial.dayNumber ?? prevDay;
+        const rawElapsed =
+          nextDay > prevDay
+            ? (nextDay - prevDay) * 1440 + (partial.worldMinutes - prevMin)
+            : partial.worldMinutes - prevMin;
+        if (rawElapsed > 0) {
+          const sim = simulateSolarBatteryStep({
+            elapsedMinutes: rawElapsed,
+            startWorldMinutes: prevMin,
+            dayNumber: prevDay,
+            band: saveData.powerBand ?? 'C',
+            homeTierIndex: saveData.homeTierIndex ?? 0,
+            ownedFurniture: saveData.ownedFurniture ?? [],
+            ownedVehicles: saveData.ownedVehicles ?? ['KEKE_NAPEP'],
+            solarPackageId: saveData.solarPackageId ?? null,
+            solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
+            solarBatteryCount: saveData.solarBatteryCount ?? 0,
+            solarBatteryPercent: saveData.solarBatteryPercent ?? 100,
+            solarInverterOn: saveData.solarInverterOn !== false,
+            homeAppliances: saveData.homeAppliances,
+            nepaBillDue: saveData.nepaBillDue ?? 0,
+          });
+          updateSave({ ...partial, solarBatteryPercent: sim.nextSolarBatteryPercent });
+          if (sim.ranOutDuringStep) {
+            addFeedMessage('🪫⚠️ HOME SOLAR BATTERY EMPTY (0%): Grid is OFF — add batteries or wait for sunrise!');
+          }
+          return;
+        }
+      }
+      updateSave(partial);
+    },
+    [
+      saveData.solarPackageId,
+      saveData.worldMinutes,
+      saveData.dayNumber,
+      saveData.powerBand,
+      saveData.homeTierIndex,
+      saveData.ownedFurniture,
+      saveData.ownedVehicles,
+      saveData.solarBatteryType,
+      saveData.solarBatteryCount,
+      saveData.solarBatteryPercent,
+      saveData.solarInverterOn,
+      saveData.homeAppliances,
+      saveData.nepaBillDue,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleChangeHousePaint = useCallback(
+    (wallColor: string, trimColor: string) => {
+      updateSave({ homeWallColor: wallColor, homeTrimColor: trimColor });
+      setGameState((prev) => ({
+        ...prev,
+        homeWallColor: wallColor,
+        homeTrimColor: trimColor,
+      }));
+    },
+    [updateSave]
   );
 
   // Guarded Overdue Rent Interest & Landlord Message Effect whenever dayNumber changes
@@ -13726,6 +13828,9 @@ export default function App() {
           onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
           onServiceGenerator={handleServiceGenerator}
           onUpgradeSolarBattery={handleUpgradeSolarBattery}
+          homeWallColor={saveData.homeWallColor ?? '#f1f5f9'}
+          homeTrimColor={saveData.homeTrimColor ?? '#334155'}
+          onChangeHousePaint={handleChangeHousePaint}
           phoneBatteryPercent={saveData.phoneBatteryPercent ?? 88}
           hasPowerBank={Boolean(saveData.hasPowerBank)}
           powerBankPercent={saveData.powerBankPercent ?? 0}
@@ -15463,7 +15568,7 @@ export default function App() {
             onOpenInventory={() => setIsInventoryOpen(true)}
             onOpenMap={() => setIsMapOpen(true)}
             onGoHome={handleGoHomeFromDrive}
-            onUpdateSave={updateSave}
+            onUpdateSave={handleDrivingUpdateSave}
             onOpenPosOrBank={openPosOrBank}
             actionFeed={actionFeed}
             addFeedMessage={addFeedMessage}
@@ -15834,6 +15939,9 @@ export default function App() {
             onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
             onServiceGenerator={handleServiceGenerator}
             onUpgradeSolarBattery={handleUpgradeSolarBattery}
+            homeWallColor={saveData.homeWallColor ?? '#f1f5f9'}
+            homeTrimColor={saveData.homeTrimColor ?? '#334155'}
+            onChangeHousePaint={handleChangeHousePaint}
             phoneBatteryPercent={saveData.phoneBatteryPercent ?? 88}
             hasPowerBank={Boolean(saveData.hasPowerBank)}
             powerBankPercent={saveData.powerBankPercent ?? 0}

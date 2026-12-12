@@ -23,6 +23,7 @@ import {
   MapPin,
   Maximize2,
   Move,
+  Paintbrush,
   Pause,
   Play,
   Plus,
@@ -73,6 +74,9 @@ import {
   HOUSE_TIERS,
   PLAYER_HOUSE_LOCATIONS,
   GENERATOR_SERVICE_COST,
+  HOME_WALL_PAINT_CHOICES,
+  HOME_TRIM_PAINT_CHOICES,
+  formatBackupDuration,
   computeHomePowerSummary,
   getDistrictNepaBand,
 } from '../game/config';
@@ -207,6 +211,9 @@ interface PlayerHome2DProps {
     itemId: string
   ) => { ok: boolean; msg: string };
   onEatBagFood?: (itemId: string) => { ok: boolean; msg: string };
+  homeWallColor?: string;
+  homeTrimColor?: string;
+  onChangeHousePaint?: (wallColor: string, trimColor: string) => void;
 }
 
 type HomeInteractAction =
@@ -519,15 +526,15 @@ function createWallPlasterTexture(): THREE.CanvasTexture {
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#eef2f6');
-  grad.addColorStop(1, '#dce3ee');
+  grad.addColorStop(0, '#ffffff');
+  grad.addColorStop(1, '#f4f6f9');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
-  for (let i = 0; i < 650; i++) {
+  for (let i = 0; i < 400; i++) {
     const x = (i * 47) % 256;
     const y = (i * 97) % 256;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(100,116,139,0.06)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(148,163,184,0.035)';
     ctx.fillRect(x, y, 2, 2);
   }
 
@@ -672,6 +679,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onCookAtStove,
   onEatStoredFood,
   onEatBagFood,
+  homeWallColor = '#f1f5f9',
+  homeTrimColor = '#334155',
+  onChangeHousePaint,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -698,7 +708,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [houseViewMode, setHouseViewMode] = useState<HouseViewMode>('NO_ROOF');
   const [activeRoom, setActiveRoom] = useState<RoomId>('bedroom_minor');
   const [statusToast, setStatusToast] = useState<string>('Tap any 3D item (Gen, Solar, Fan, AC, TV, Storage Box) to control it');
-  const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER'>('NONE');
+  const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER' | 'PAINT'>('NONE');
   const [showStorageModal, setShowStorageModal] = useState<boolean>(false);
   const [selectedStorageBoxIdx, setSelectedStorageBoxIdx] = useState<number>(0);
   const [showKitchenModal, setShowKitchenModal] = useState<boolean>(false);
@@ -774,6 +784,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         solarPackageId: activeSolarPkgId,
         solarBatteryType: activeBatteryType,
         solarBatteryCount: activeBatteryCount,
+        solarBatteryPercent: gameState.solarBatteryPercent ?? 100,
         solarInverterOn: resolvedInverterOn,
         homeAppliances: resolvedAppliances,
         hasGenerator: gameState.house.hasGenerator,
@@ -795,6 +806,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       activeSolarPkgId,
       activeBatteryType,
       activeBatteryCount,
+      gameState.solarBatteryPercent,
       resolvedInverterOn,
       resolvedAppliances,
       gameState.house.hasGenerator,
@@ -925,14 +937,24 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   });
   const tier0ExtrasRef = useRef<{
     doorPlug: THREE.Object3D | null;
-  }>({ doorPlug: null });
+    tier1EastPlug: THREE.Object3D | null;
+    tier1SouthPlug: THREE.Object3D | null;
+    tier2SouthPlug: THREE.Object3D | null;
+  }>({ doorPlug: null, tier1EastPlug: null, tier1SouthPlug: null, tier2SouthPlug: null });
+  const wallMaterialsRef = useRef<{
+    wallMat: THREE.MeshStandardMaterial | null;
+    trimMat: THREE.MeshStandardMaterial | null;
+    capMat: THREE.MeshStandardMaterial | null;
+  }>({ wallMat: null, trimMat: null, capMat: null });
   const wallSegmentsRef = useRef<Array<{ group: THREE.Group; roomId: RoomId }>>([]);
   const powerEquipmentRef = useRef<{
     starterRoofGroup: THREE.Group | null;
     fullRoofGroup: THREE.Group | null;
     starterSolarGroup: THREE.Group | null;
+    tier2SolarGroup: THREE.Group | null;
     fullSolarGroup: THREE.Group | null;
     starterMoonlinkDishGroup: THREE.Group | null;
+    tier2MoonlinkDishGroup: THREE.Group | null;
     fullMoonlinkDishGroup: THREE.Group | null;
     fiberRouterGroup: THREE.Group | null;
     extGenGroup: THREE.Group | null;
@@ -952,8 +974,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     starterRoofGroup: null,
     fullRoofGroup: null,
     starterSolarGroup: null,
+    tier2SolarGroup: null,
     fullSolarGroup: null,
     starterMoonlinkDishGroup: null,
+    tier2MoonlinkDishGroup: null,
     fullMoonlinkDishGroup: null,
     fiberRouterGroup: null,
     extGenGroup: null,
@@ -1049,12 +1073,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     const hasMoonlink = homeBroadband?.provider === 'MOONLINK' && (homeBroadband.expiresDay || 0) >= (gameState.dayNumber || 1);
     const hasFiber2 = homeBroadband?.provider === 'FIBER2' && (homeBroadband.expiresDay || 0) >= (gameState.dayNumber || 1);
     const useStarterRoofDevices = isSingleRoomOnly || (!isFullMansionFootprint && unlockedTierIndex <= 1);
+    const useTier2RoofDevices = !isSingleRoomOnly && !isFullMansionFootprint && unlockedTierIndex === 2;
     if (eq.starterRoofGroup) eq.starterRoofGroup.visible = showRoof && isSingleRoomOnly;
     if (eq.fullRoofGroup) eq.fullRoofGroup.visible = showRoof && isFullMansionFootprint;
     if (eq.starterSolarGroup) eq.starterSolarGroup.visible = showRoof && useStarterRoofDevices && hasSolar;
-    if (eq.fullSolarGroup) eq.fullSolarGroup.visible = showRoof && !useStarterRoofDevices && hasSolar;
+    if (eq.tier2SolarGroup) eq.tier2SolarGroup.visible = showRoof && useTier2RoofDevices && hasSolar;
+    if (eq.fullSolarGroup) eq.fullSolarGroup.visible = showRoof && isFullMansionFootprint && hasSolar;
     if (eq.starterMoonlinkDishGroup) eq.starterMoonlinkDishGroup.visible = showRoof && useStarterRoofDevices && hasMoonlink;
-    if (eq.fullMoonlinkDishGroup) eq.fullMoonlinkDishGroup.visible = showRoof && !useStarterRoofDevices && hasMoonlink;
+    if (eq.tier2MoonlinkDishGroup) eq.tier2MoonlinkDishGroup.visible = showRoof && useTier2RoofDevices && hasMoonlink;
+    if (eq.fullMoonlinkDishGroup) eq.fullMoonlinkDishGroup.visible = showRoof && isFullMansionFootprint && hasMoonlink;
     if (eq.fiberRouterGroup) eq.fiberRouterGroup.visible = hasFiber2 || hasMoonlink;
     if (eq.solarCellMat) {
       eq.solarCellMat.emissiveIntensity = hasSolar && resolvedInverterOn ? 0.24 : 0.03;
@@ -1141,6 +1168,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     if (tier0ExtrasRef.current.doorPlug) {
       tier0ExtrasRef.current.doorPlug.visible = isSingleRoomOnly;
     }
+    if (tier0ExtrasRef.current.tier1EastPlug) {
+      tier0ExtrasRef.current.tier1EastPlug.visible = !showAllRoomsUnveiled && unlockedTierIndex < 2;
+    }
+    if (tier0ExtrasRef.current.tier1SouthPlug) {
+      tier0ExtrasRef.current.tier1SouthPlug.visible = !showAllRoomsUnveiled && unlockedTierIndex < 3;
+    }
+    if (tier0ExtrasRef.current.tier2SouthPlug) {
+      tier0ExtrasRef.current.tier2SouthPlug.visible = !showAllRoomsUnveiled && unlockedTierIndex < 3;
+    }
 
     const fit = computeHouseFitCamera(
       visibleList,
@@ -1158,6 +1194,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     orbitRef.current.zoom = fit.zoom;
     updateCameraTransformRef.current?.();
   }, [showAllRoomsUnveiled, unlockedTierIndex]);
+
+  useEffect(() => {
+    const mats = wallMaterialsRef.current;
+    if (mats.wallMat) mats.wallMat.color.set(homeWallColor);
+    if (mats.trimMat) mats.trimMat.color.set(homeTrimColor);
+    if (mats.capMat) mats.capMat.color.set(homeTrimColor);
+  }, [homeWallColor, homeTrimColor]);
 
   // Sync 3D furniture visibility inside the player's room without recreating WebGL context
   useEffect(() => {
@@ -1687,17 +1730,25 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     addRoomFloor(6.5, 11, 1.5, 9.5, bathTileMajor, 'bathroom_major');
     addRoomFloor(-11, -6, -2.5, 2.5, bathTileMinor, 'bathroom_minor');
 
-    // 7. CLEAN SIMPLIFIED WALL DIVISIONS PER ROOM (Warm plaster walls with skirting baseboard & top trim)
-    const wallHeight = 3.1;
+    // 7. CLEAN SIMPLIFIED WALL DIVISIONS PER ROOM (Sealed leak-free walls with customizable paint & trim)
+    const wallHeight = 3.16;
     const wallThickness = 0.24;
     const wallMat = new THREE.MeshStandardMaterial({
-      color: '#cbd5e1',
+      color: homeWallColor,
       map: wallPlasterTex,
-      roughness: 0.84,
+      roughness: 0.82,
       metalness: 0.02,
     });
-    const wallTopCapMat = flatMat('#475569', 0.72, 0.08);
-    const wallSkirtingMat = flatMat('#334155', 0.65, 0.08);
+    const wallTopCapMat = flatMat(homeTrimColor, 0.72, 0.08);
+    const wallSkirtingMat = flatMat(homeTrimColor, 0.65, 0.08);
+    const windowGlassMat = new THREE.MeshPhysicalMaterial({
+      color: '#bae6fd',
+      roughness: 0.14,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.62,
+    });
+    wallMaterialsRef.current = { wallMat, trimMat: wallSkirtingMat, capMat: wallTopCapMat };
     wallSegmentsRef.current = [];
 
     const addWallSegment = (
@@ -1706,7 +1757,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       x2: number,
       z2: number,
       roomId: RoomId,
-      height = wallHeight
+      height = wallHeight,
+      yOffset = 0
     ): THREE.Group => {
       const dx = x2 - x1;
       const dz = z2 - z1;
@@ -1714,22 +1766,25 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const angle = Math.atan2(dx, dz);
 
       const group = new THREE.Group();
-      const wallGeo = new THREE.BoxGeometry(wallThickness, height, len + wallThickness * 0.5);
+      // Full corner-to-corner overlap (+wallThickness) eliminates corner light/rain gaps
+      const wallGeo = new THREE.BoxGeometry(wallThickness, height, len + wallThickness);
       const wallMesh = new THREE.Mesh(wallGeo, wallMat);
-      wallMesh.position.y = height / 2;
+      wallMesh.position.y = height / 2 - 0.02 + yOffset;
       wallMesh.castShadow = true;
       wallMesh.receiveShadow = true;
       group.add(wallMesh);
 
-      const skirtingGeo = new THREE.BoxGeometry(wallThickness + 0.025, 0.14, len + wallThickness * 0.52);
-      const skirtingMesh = new THREE.Mesh(skirtingGeo, wallSkirtingMat);
-      skirtingMesh.position.y = 0.09;
-      skirtingMesh.receiveShadow = true;
-      group.add(skirtingMesh);
+      if (yOffset === 0) {
+        const skirtingGeo = new THREE.BoxGeometry(wallThickness + 0.025, 0.14, len + wallThickness + 0.02);
+        const skirtingMesh = new THREE.Mesh(skirtingGeo, wallSkirtingMat);
+        skirtingMesh.position.y = 0.09;
+        skirtingMesh.receiveShadow = true;
+        group.add(skirtingMesh);
+      }
 
-      const capGeo = new THREE.BoxGeometry(wallThickness + 0.04, 0.08, len + wallThickness * 0.6);
+      const capGeo = new THREE.BoxGeometry(wallThickness + 0.04, 0.08, len + wallThickness + 0.04);
       const capMesh = new THREE.Mesh(capGeo, wallTopCapMat);
-      capMesh.position.y = height + 0.04;
+      capMesh.position.y = yOffset + height + 0.02;
       group.add(capMesh);
 
       group.position.set((x1 + x2) / 2, 0, (z1 + z2) / 2);
@@ -1737,6 +1792,53 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       roomGroups[roomId].add(group);
       wallSegmentsRef.current.push({ group, roomId });
       return group;
+    };
+
+    const addDoorLintel = (
+      x1: number,
+      z1: number,
+      x2: number,
+      z2: number,
+      roomId: RoomId,
+      lintelBottomY = 2.28
+    ) => {
+      return addWallSegment(x1, z1, x2, z2, roomId, Math.max(0.4, wallHeight - lintelBottomY), lintelBottomY);
+    };
+
+    const addWindowWallSegment = (
+      x1: number,
+      z1: number,
+      x2: number,
+      z2: number,
+      roomId: RoomId,
+      sillHeight = 1.05,
+      lintelBottomY = 2.32
+    ) => {
+      const grp = new THREE.Group();
+      const lower = addWallSegment(x1, z1, x2, z2, roomId, sillHeight, 0);
+      const upper = addWallSegment(x1, z1, x2, z2, roomId, Math.max(0.4, wallHeight - lintelBottomY), lintelBottomY);
+      roomGroups[roomId].remove(lower);
+      roomGroups[roomId].remove(upper);
+      grp.add(lower, upper);
+
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      const angle = Math.atan2(dx, dz);
+      const winH = Math.max(0.4, lintelBottomY - sillHeight);
+      const winFrame = new THREE.Group();
+      winFrame.position.set((x1 + x2) / 2, sillHeight + winH / 2, (z1 + z2) / 2);
+      winFrame.rotation.y = angle;
+      const glassPane = new THREE.Mesh(new THREE.BoxGeometry(0.06, winH - 0.08, Math.max(0.2, len - 0.08)), windowGlassMat);
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.1, winH, 0.06), wallSkirtingMat);
+      const sillTrim = new THREE.Mesh(new THREE.BoxGeometry(wallThickness + 0.06, 0.06, len + 0.04), wallSkirtingMat);
+      sillTrim.position.y = -winH / 2 + 0.02;
+      winFrame.add(glassPane, mullion, sillTrim);
+      grp.add(winFrame);
+
+      roomGroups[roomId].add(grp);
+      wallSegmentsRef.current.push({ group: grp, roomId });
+      return grp;
     };
 
     // (Tier 0) Starter Single Room Enclosing Walls
@@ -1757,45 +1859,84 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     tier0DoorPlugGroup.add(frontDoorLeaf, frontDoorKnob);
     tier0DoorPlugGroup.visible = isInitialSingleRoom;
     roomGroups.bedroom_minor.add(tier0DoorPlugGroup);
-    tier0ExtrasRef.current = {
-      doorPlug: tier0DoorPlugGroup,
-    };
 
-    // (Tier 1) Private Bathroom + Entrance Foyer Walls & Exterior Exit Door
+    // (Tier 1) Private Bathroom + Entrance Foyer Walls & Exterior Exit Door (with sealed bathroom window + door lintels)
     addWallSegment(-11, 0.8, -11, 2.5, 'bathroom_minor');
+    addWindowWallSegment(-11, -1.2, -11, 0.8, 'bathroom_minor', 1.15, 2.35);
     addWallSegment(-11, -2.5, -11, -1.2, 'bathroom_minor');
     addWallSegment(-11, -2.5, -6, -2.5, 'bathroom_minor');
     addWallSegment(-6, -2.5, -6, -0.7, 'bathroom_minor');
+    addDoorLintel(-6, -0.7, -6, 0.7, 'bathroom_minor', 2.28);
     addWallSegment(-6, 0.7, -6, 2.5, 'bathroom_minor');
 
     addWallSegment(-5.2, -2.5, -2, -2.5, 'entrance_area'); // Upper wall partial
+    addDoorLintel(-6.0, -2.5, -5.2, -2.5, 'entrance_area', 2.32); // Exit door overhead lintel
     const entranceExitDoor = new THREE.Group();
     entranceExitDoor.position.set(-5.6, 0, -2.5);
-    const entranceDoorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.32, 0.24), flatMat('#334155'));
+    const entranceDoorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.32, 0.26), wallSkirtingMat);
     entranceDoorFrame.position.y = 1.16;
-    const entranceDoorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.78, 2.22, 0.28), flatMat('#78350f'));
+    const entranceDoorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.78, 2.22, 0.29), flatMat('#78350f'));
     entranceDoorLeaf.position.y = 1.12;
     const entranceDoorKnob = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), flatMat('#fbbf24', 0.2, 0.85));
     entranceDoorKnob.position.set(0.26, 1.04, 0.16);
     entranceExitDoor.add(entranceDoorFrame, entranceDoorLeaf, entranceDoorKnob);
     roomGroups.entrance_area.add(entranceExitDoor);
     addWallSegment(-2, -2.5, -2, -1.2, 'entrance_area');
+    addDoorLintel(-2, -1.2, -2, 0.6, 'entrance_area', 2.28);
     addWallSegment(-2, 0.6, -2, 1.5, 'entrance_area');
+
+    // Tier 1 exterior plugs (keep Entrance sealed from outdoors before Tier 2 / Tier 3 rooms unlock)
+    const tier1EastPlugGroup = addWindowWallSegment(-2, -1.2, -2, 0.6, 'entrance_area', 1.05, 2.28);
+    tier1EastPlugGroup.visible = !showAllRoomsRef.current && unlockedTierRef.current < 2;
+
+    const tier1SouthPlugGroup = new THREE.Group();
+    const t1s1 = addWallSegment(-4, 2.5, -2, 2.5, 'entrance_area');
+    const t1s2 = addWallSegment(-2, 1.5, -2, 2.5, 'entrance_area');
+    roomGroups.entrance_area.remove(t1s1);
+    roomGroups.entrance_area.remove(t1s2);
+    tier1SouthPlugGroup.add(t1s1, t1s2);
+    tier1SouthPlugGroup.visible = !showAllRoomsRef.current && unlockedTierRef.current < 3;
+    roomGroups.entrance_area.add(tier1SouthPlugGroup);
 
     // (Tier 2) Kitchen & Dining + Main Living Room Walls
     addWallSegment(-11, -9.5, -2, -9.5, 'kitchen_dining_area');
     addWallSegment(-11, -9.5, -11, -2.5, 'kitchen_dining_area');
     addWallSegment(-2, -9.5, -2, -5.8, 'kitchen_dining_area');
+    addDoorLintel(-2, -5.8, -2, -3.8, 'kitchen_dining_area', 2.32);
     addWallSegment(-2, -3.8, -2, -2.5, 'kitchen_dining_area');
 
     addWallSegment(-2, -9.5, 11, -9.5, 'main_living_recreation_room');
     addWallSegment(11, -9.5, 11, 1.5, 'main_living_recreation_room');
 
+    // Tier 2 Living Room south exterior wall with windows (sealed before Tier 3 bedroom unlocks)
+    const tier2SouthPlugGroup = new THREE.Group();
+    const t2s1 = addWallSegment(-2, 1.5, 1.2, 1.5, 'main_living_recreation_room');
+    const t2s2 = addWindowWallSegment(1.2, 1.5, 3.6, 1.5, 'main_living_recreation_room', 1.05, 2.32);
+    const t2s3 = addWallSegment(3.6, 1.5, 6.2, 1.5, 'main_living_recreation_room');
+    const t2s4 = addWindowWallSegment(6.2, 1.5, 8.6, 1.5, 'main_living_recreation_room', 1.05, 2.32);
+    const t2s5 = addWallSegment(8.6, 1.5, 11, 1.5, 'main_living_recreation_room');
+    [t2s1, t2s2, t2s3, t2s4, t2s5].forEach((seg) => {
+      roomGroups.main_living_recreation_room.remove(seg);
+      tier2SouthPlugGroup.add(seg);
+    });
+    tier2SouthPlugGroup.visible = !showAllRoomsRef.current && unlockedTierRef.current < 3;
+    roomGroups.main_living_recreation_room.add(tier2SouthPlugGroup);
+
+    tier0ExtrasRef.current = {
+      doorPlug: tier0DoorPlugGroup,
+      tier1EastPlug: tier1EastPlugGroup,
+      tier1SouthPlug: tier1SouthPlugGroup,
+      tier2SouthPlug: tier2SouthPlugGroup,
+    };
+
     // (Tier 3) Major Studio Bedroom + Master Bathroom Walls
+    addWallSegment(-4, 1.5, -4, 2.5, 'bedroom_major_studio');
     addWallSegment(-4, 1.5, 0.2, 1.5, 'bedroom_major_studio');
+    addDoorLintel(0.2, 1.5, 2.2, 1.5, 'bedroom_major_studio', 2.28);
     addWallSegment(2.2, 1.5, 6.5, 1.5, 'bedroom_major_studio');
     addWallSegment(-4, 9.5, 6.5, 9.5, 'bedroom_major_studio');
     addWallSegment(6.5, 1.5, 6.5, 4.6, 'bedroom_major_studio');
+    addDoorLintel(6.5, 4.6, 6.5, 6.2, 'bedroom_major_studio', 2.28);
     addWallSegment(6.5, 6.2, 6.5, 9.5, 'bedroom_major_studio');
 
     addWallSegment(6.5, 1.5, 11, 1.5, 'bathroom_major');
@@ -1806,6 +1947,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     const roofTileMat = flatMat('#7f1d1d', 0.72, 0.15);
     const roofTrimMat = flatMat('#334155', 0.65, 0.22);
     const solarFrameMat = flatMat('#cbd5e1', 0.3, 0.75);
+    const solarRackMat = flatMat('#334155', 0.4, 0.75);
     const solarCellMat = new THREE.MeshStandardMaterial({
       color: '#1e3a8a',
       roughness: 0.16,
@@ -1817,6 +1959,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const arr = new THREE.Group();
       arr.position.set(xCenter, yBase, zCenter);
       arr.rotation.x = tiltX;
+      const railSpan = Math.max(1.4, cols * 1.45 - 0.15);
+      [-0.65, 0.65].forEach((rz) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(railSpan, 0.06, 0.08), solarRackMat);
+        rail.position.set(0, -0.07, rz);
+        arr.add(rail);
+      });
+      // Mounting struts reaching cleanly down onto the roof surface
+      [-railSpan * 0.42, railSpan * 0.42].forEach((lx) => {
+        [-0.65, 0.65].forEach((lz) => {
+          const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.46, 8), solarRackMat);
+          strut.position.set(lx, -0.3, lz);
+          arr.add(strut);
+        });
+      });
       for (let i = 0; i < cols; i++) {
         const px = (i - (cols - 1) / 2) * 1.45;
         const frame = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.08, 2.05), solarFrameMat);
@@ -1839,7 +1995,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     starterRoofGroup.visible = false;
     scene.add(starterRoofGroup);
 
-    const starterSolarGroup = buildSolarPanelArray(2, -7.5, 4.25, 7.25, 0.34);
+    // Elevated above both Tier 0 cone slope and Tier 1 bedroom_minor upper roof deck
+    const starterSolarGroup = buildSolarPanelArray(2, -7.5, 5.04, 7.55, 0.44);
     starterSolarGroup.visible = false;
     scene.add(starterSolarGroup);
 
@@ -1865,6 +2022,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     });
     roomRoofGroupsRef.current = roomRoofGroups;
 
+    // Tier 2 Living Room Roof Solar Array (mounted cleanly on top of main_living_recreation_room roof)
+    const tier2SolarGroup = buildSolarPanelArray(3, 4.5, 5.02, -4.0, 0.28);
+    tier2SolarGroup.visible = false;
+    scene.add(tier2SolarGroup);
+
     // Full House Roof (covers exact full 7-room mansion footprint -11..11, z -9.5..9.5)
     const fullRoofGroup = new THREE.Group();
     const mainRoofDeck = new THREE.Mesh(new THREE.BoxGeometry(22.6, 0.24, 19.6), roofTrimMat);
@@ -1879,7 +2041,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     fullRoofGroup.visible = false;
     scene.add(fullRoofGroup);
 
-    const fullSolarGroup = buildSolarPanelArray(4, 4.5, 5.36, 3.6, 0.22);
+    const fullSolarGroup = buildSolarPanelArray(4, 4.5, 5.54, 3.6, 0.24);
     fullSolarGroup.visible = false;
     scene.add(fullSolarGroup);
 
@@ -1901,8 +2063,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       scene.add(grp);
       return grp;
     };
-    const starterMoonlinkDishGroup = buildMoonlinkDish(-8.4, 4.25, 5.1);
-    const fullMoonlinkDishGroup = buildMoonlinkDish(-6.3, 4.7, -3.5);
+    const starterMoonlinkDishGroup = buildMoonlinkDish(-8.4, 5.15, 5.0);
+    const tier2MoonlinkDishGroup = buildMoonlinkDish(-6.5, 4.78, -6.0);
+    const fullMoonlinkDishGroup = buildMoonlinkDish(-6.3, 4.86, -3.5);
 
     const fiberRouterGroup = new THREE.Group();
     fiberRouterGroup.position.set(-10.55, 1.35, 6.9);
@@ -2036,8 +2199,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       starterRoofGroup,
       fullRoofGroup,
       starterSolarGroup,
+      tier2SolarGroup,
       fullSolarGroup,
       starterMoonlinkDishGroup,
+      tier2MoonlinkDishGroup,
       fullMoonlinkDishGroup,
       fiberRouterGroup,
       extGenGroup,
@@ -2090,6 +2255,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     tagInteractive(mpptGroup, 'SOLAR');
     tagInteractive(batteryRackGroup, 'SOLAR');
     tagInteractive(starterSolarGroup, 'SOLAR');
+    tagInteractive(tier2SolarGroup, 'SOLAR');
     tagInteractive(fullSolarGroup, 'SOLAR');
 
     // 8. WALL-MOUNTED POINT LIGHT FIXTURES + LIGHT SWITCHES + SPLIT AC INDOOR UNITS
@@ -4407,11 +4573,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 setShowHouseTools((v) => !v);
               }}
               className={`pointer-events-auto min-h-[30px] px-3 rounded-full border text-[11px] font-semibold flex items-center gap-1.5 shadow-md whitespace-nowrap cursor-pointer transition-colors ${
-                showHouseTools || isArrangeMode || drawerTab === 'FURNITURE' || drawerTab === 'UPGRADE'
+                showHouseTools || isArrangeMode || drawerTab === 'FURNITURE' || drawerTab === 'UPGRADE' || drawerTab === 'PAINT'
                   ? 'bg-amber-400 text-stone-950 border-amber-200'
                   : 'bg-[#1B244C]/92 hover:bg-[#243063] border-white/15 text-sky-100'
               }`}
-              title="House Tools: Arrange, Storage, Furniture & Upgrade"
+              title="House Tools: Arrange, Storage, Furniture, Paint & Upgrade"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
               <span>House Tools</span>
@@ -4421,7 +4587,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
           </div>
 
-          {/* House Tools Drawer (Arrange, Storage, Furniture, Power, Upgrade) */}
+          {/* House Tools Drawer (Arrange, Storage, Furniture, Paint, Upgrade) */}
           {showHouseTools && (
             <div className="pointer-events-auto mt-2 mx-auto max-w-md bg-[#161E42]/98 backdrop-blur-md border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2 z-50">
               <div className="flex items-center justify-between">
@@ -4513,6 +4679,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   <span className="truncate">
                     Upgrade ({unlockedTierIndex + 1}/{HOME_UPGRADE_TIERS.length})
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowHouseTools(false);
+                    setShowSleepPicker(false);
+                    setShowTopStatsDropdown(false);
+                    setDrawerTab('PAINT');
+                  }}
+                  className="col-span-2 min-h-[38px] px-3 rounded-xl border border-emerald-400/35 bg-[#1D2857] hover:bg-[#25336B] text-emerald-200 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Paintbrush className="w-3.5 h-3.5 shrink-0" />
+                  <span>Wall &amp; Trim Paint (10 Options)</span>
                 </button>
               </div>
             </div>
@@ -4837,6 +5017,112 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         </div>
       )}
 
+      {/* WALL PAINT CUSTOMIZATION DRAWER (10 OPTIONS: 2 COLORS x 5 CHOICES) */}
+      {drawerTab === 'PAINT' && (
+        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] left-1/2 -translate-x-1/2 z-50 w-[min(25rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/96 backdrop-blur-md border border-emerald-400/45 rounded-2xl p-4 shadow-2xl space-y-3.5">
+          <div className="grid grid-cols-[2rem_1fr_2rem] items-center">
+            <span />
+            <span className="text-xs font-['Bungee'] text-emerald-300 flex items-center justify-center gap-1.5">
+              <Paintbrush className="w-4 h-4 shrink-0" />
+              <span>HOUSE PAINT (10)</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setDrawerTab('NONE')}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer justify-self-end"
+              aria-label="Close paint drawer"
+            >
+              ✕
+            </button>
+          </div>
+          <p className="text-[11px] text-sky-200/75 text-center">
+            Pick your <strong>Main Wall Color (5)</strong> and <strong>Trim &amp; Accent Color (5)</strong> — updates your 3D rooms live!
+          </p>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-sky-100">
+              <span>1. Main Wall Paint</span>
+              <span className="font-mono text-[10px] text-emerald-300">
+                {HOME_WALL_PAINT_CHOICES.find((c) => c.hex.toLowerCase() === homeWallColor.toLowerCase())?.label || 'Custom'}
+              </span>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {HOME_WALL_PAINT_CHOICES.map((opt) => {
+                const selected = homeWallColor.toLowerCase() === opt.hex.toLowerCase();
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      onChangeHousePaint?.(opt.hex, homeTrimColor);
+                      soundEngine.playCoin();
+                      setStatusToast(`🎨 Wall paint changed to ${opt.label}!`);
+                    }}
+                    className={`p-1.5 rounded-xl border flex flex-col items-center gap-1 cursor-pointer transition-all ${
+                      selected
+                        ? 'bg-emerald-500/20 border-emerald-400 ring-1 ring-emerald-300'
+                        : 'bg-[#111836] border-white/10 hover:border-white/35'
+                    }`}
+                    title={opt.label}
+                  >
+                    <span
+                      className="w-8 h-8 rounded-lg border border-black/25 shadow-inner flex items-center justify-center"
+                      style={{ backgroundColor: opt.hex }}
+                    >
+                      {selected && <Check className="w-4 h-4 text-stone-900 stroke-[3]" />}
+                    </span>
+                    <span className="text-[9px] font-semibold text-sky-100 leading-tight text-center truncate w-full">
+                      {opt.label.split(' ').pop()}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-sky-100">
+              <span>2. Trim &amp; Baseboard Color</span>
+              <span className="font-mono text-[10px] text-amber-300">
+                {HOME_TRIM_PAINT_CHOICES.find((c) => c.hex.toLowerCase() === homeTrimColor.toLowerCase())?.label || 'Custom'}
+              </span>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {HOME_TRIM_PAINT_CHOICES.map((opt) => {
+                const selected = homeTrimColor.toLowerCase() === opt.hex.toLowerCase();
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      onChangeHousePaint?.(homeWallColor, opt.hex);
+                      soundEngine.playCoin();
+                      setStatusToast(`🖌️ Trim accent changed to ${opt.label}!`);
+                    }}
+                    className={`p-1.5 rounded-xl border flex flex-col items-center gap-1 cursor-pointer transition-all ${
+                      selected
+                        ? 'bg-amber-500/20 border-amber-400 ring-1 ring-amber-300'
+                        : 'bg-[#111836] border-white/10 hover:border-white/35'
+                    }`}
+                    title={opt.label}
+                  >
+                    <span
+                      className="w-8 h-8 rounded-lg border border-white/25 shadow-inner flex items-center justify-center"
+                      style={{ backgroundColor: opt.hex }}
+                    >
+                      {selected && <Check className="w-4 h-4 text-white stroke-[3]" />}
+                    </span>
+                    <span className="text-[9px] font-semibold text-sky-100 leading-tight text-center truncate w-full">
+                      {opt.label.split(' ').pop()}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* POWER BAND & SOLAR DRAWER */}
       {drawerTab === 'POWER' && (
         <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] left-1/2 -translate-x-1/2 z-50 w-[min(25rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/96 backdrop-blur-md border border-amber-400/45 rounded-2xl p-4 shadow-2xl space-y-3">
@@ -4863,7 +5149,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span>
                   {powerSummary.solarTier > 0
-                    ? `Solar Charging: ${Math.min(100, Math.round(gameState.solarBatteryPercent ?? 98))}%`
+                    ? `Battery: ${Math.round(powerSummary.solarBatteryPercent ?? gameState.solarBatteryPercent ?? 100)}% (${(powerSummary.batteryStoredKwh ?? 0).toFixed(1)}/${powerSummary.batteryCapacityKwh.toFixed(1)} kWh)`
                     : 'No Solar Installed'}
                 </span>
               </span>
@@ -4877,13 +5163,29 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 Grid: {powerSummary.gridOnlineNow ? 'ON' : 'OFF'}
               </span>
             </div>
+            {powerSummary.solarTier > 0 && (
+              <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden border border-white/10">
+                <div
+                  className={`h-full transition-all ${
+                    (powerSummary.solarBatteryPercent ?? 100) <= 15
+                      ? 'bg-rose-500'
+                      : (powerSummary.solarBatteryPercent ?? 100) <= 45
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-400'
+                  }`}
+                  style={{ width: `${Math.max(0, Math.min(100, Math.round(powerSummary.solarBatteryPercent ?? 100)))}%` }}
+                />
+              </div>
+            )}
             <div className="text-[10px] text-sky-200/80 flex items-center justify-between">
               <span>
-                Area: {PLAYER_HOUSE_LOCATIONS[unlockedTierIndex]?.locationName || 'Mushin'} (Band{' '}
-                {getDistrictNepaBand(PLAYER_HOUSE_LOCATIONS[unlockedTierIndex]?.locationName || 'Mushin')})
+                Load: <strong className="text-amber-300">{(powerSummary.activeLoadKw ?? 0.35).toFixed(2)} kW</strong>
+                {powerSummary.solarTier > 0 && ` · Sun: ${(powerSummary.solarGenerationKw ?? 0).toFixed(1)} kW`}
               </span>
               <span className="font-mono text-emerald-300">
-                {powerSummary.solarTier >= 3 ? 'Shop Solar: 24/7' : powerSummary.solarTier > 0 ? `Home Tier ${powerSummary.solarTier}` : 'Grid Only'}
+                {powerSummary.solarTier > 0
+                  ? `Grid OFF left: ${formatBackupDuration(powerSummary.batteryRuntimeHours ?? 0)}`
+                  : `Band ${getDistrictNepaBand(PLAYER_HOUSE_LOCATIONS[unlockedTierIndex]?.locationName || 'Mushin')}`}
               </span>
             </div>
 
@@ -4960,7 +5262,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <div className="text-xs font-bold truncate">{powerSummary.powerSourceLabel}</div>
               <div className="text-[10px] opacity-85 mt-0.5">
                 {isSolarPowered
-                  ? `24/7 uninterrupted solar inverter (${powerSummary.solarCoveragePercent}% bill reduction)`
+                  ? `Stored ${(powerSummary.batteryStoredKwh ?? 0).toFixed(1)}/${powerSummary.batteryCapacityKwh.toFixed(1)} kWh · ~${formatBackupDuration(powerSummary.batteryRuntimeHours ?? 0)} Grid-OFF backup (${powerSummary.solarCoveragePercent}% bill cut)`
                   : isGenPowered
                   ? `Backup Generator running · ${homeGenFuelL.toFixed(1)}/${homeGenCapL}L (${litersToGallons(homeGenFuelL).toFixed(2)} gal)`
                   : isPowerOnline
@@ -5266,13 +5568,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 🔋 SOLAR BATTERY BANK &amp; WALL MPPT
               </span>
               <span className="text-[10px] font-mono font-bold text-amber-300 tabular-nums">
-                {activeBatteryCount}/{MAX_SOLAR_BATTERIES} Units · {powerSummary.batteryCapacityKwh.toFixed(1)} kWh
+                {activeBatteryCount}/{MAX_SOLAR_BATTERIES} · {(powerSummary.batteryStoredKwh ?? 0).toFixed(1)}/{powerSummary.batteryCapacityKwh.toFixed(1)} kWh
               </span>
             </div>
             <p className="text-[10px] text-sky-200/80">
               {powerSummary.hasMppt
-                ? `Wall MPPT active · ${SOLAR_BATTERY_SPECS[activeBatteryType].shortName} (${activeBatteryCount}/6 inside house).`
-                : 'Install Solar or add 1–6 batteries to mount the Wall MPPT controller & indoor battery rack.'}
+                ? `At ${(powerSummary.activeLoadKw ?? 0.35).toFixed(2)} kW current load, battery bank lasts ~${formatBackupDuration(powerSummary.batteryRuntimeHours ?? 0)} when Grid is OFF. Toggle off AC/TV to extend runtime!`
+                : 'Install Solar or add 1–6 batteries to store power for NEPA blackouts. Runtime depends on your live kW load.'}
             </p>
             <div className="grid grid-cols-2 gap-1.5">
               {(['CHEAP_LEAD_ACID', 'LITHIUM'] as SolarBatteryChemistry[]).map((chem) => {
@@ -5282,6 +5584,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 const cost = spec.pricePerUnitNaira;
                 const canAfford = walletNaira + bankBalanceNaira >= cost;
                 const atMax = isSelected && activeBatteryCount >= MAX_SOLAR_BATTERIES;
+                const unitHours = spec.kwhPerBattery / Math.max(0.08, powerSummary.activeLoadKw ?? 0.35);
                 return (
                   <button
                     key={chem}
@@ -5301,10 +5604,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   >
                     <div className="text-[10px] font-black truncate">{chem === 'LITHIUM' ? '⚡ Lithium Rack' : '🔋 Lead-Acid'}</div>
                     <div className="text-[9px] font-mono text-emerald-300 mt-0.5">
-                      {spec.kwhPerBattery}kWh · ₦{(cost / 1000).toLocaleString()}k/ea
+                      {spec.kwhPerBattery}kWh (+{formatBackupDuration(unitHours)}/ea)
                     </div>
                     <div className="text-[9px] font-mono text-amber-300 mt-0.5">
-                      {atMax ? 'MAX 6/6' : isSelected ? `+1 Battery (${nextCount}/6)` : 'Switch / Add'}
+                      ₦{(cost / 1000).toLocaleString()}k · {atMax ? 'MAX 6/6' : isSelected ? `+1 (${nextCount}/6)` : 'Switch'}
                     </div>
                   </button>
                 );
@@ -5558,7 +5861,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <div className="p-2.5 rounded-xl bg-[#111836] border border-emerald-400/30 space-y-1 text-[11px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sky-200/80">
-                    {activeBatteryCount}/6 {activeBatteryType === 'LITHIUM' ? 'LiFePO4' : 'Lead-Acid'} ({powerSummary.batteryCapacityKwh.toFixed(1)} kWh)
+                    {activeBatteryCount}/6 {activeBatteryType === 'LITHIUM' ? 'LiFePO4' : 'Lead-Acid'} · {(powerSummary.batteryStoredKwh ?? 0).toFixed(1)}/{powerSummary.batteryCapacityKwh.toFixed(1)} kWh ({Math.round(powerSummary.solarBatteryPercent ?? 100)}%)
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
@@ -5571,7 +5874,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   </span>
                 </div>
                 <div className="text-[10.5px] text-sky-200/75">
-                  NEPA Band {activePowerBand}: {powerSummary.gridOnlineNow ? 'Grid Supply ON' : 'Grid Blackout'} · Solar Output: {resolvedInverterOn ? '24/7 Live' : 'Bypassed'}
+                  Load: {(powerSummary.activeLoadKw ?? 0.35).toFixed(2)} kW · Grid: {powerSummary.gridOnlineNow ? 'ON' : `OFF (~${formatBackupDuration(powerSummary.batteryRuntimeHours ?? 0)} left)`}
                 </div>
               </div>
               <button

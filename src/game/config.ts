@@ -4944,6 +4944,51 @@ export function getSolarTierFromPackageId(pkgId?: string | null): 0 | 1 | 2 | 3 
   return 0;
 }
 
+export interface HomePaintChoice {
+  id: string;
+  label: string;
+  hex: string;
+}
+
+// 10 House Paint Options: 2 color slots (Main Wall & Accent Trim) with 5 choices each
+export const HOME_WALL_PAINT_CHOICES: HomePaintChoice[] = [
+  { id: 'gallery_white', label: 'Gallery White', hex: '#f1f5f9' },
+  { id: 'warm_cream', label: 'Warm Cream', hex: '#f5ebd6' },
+  { id: 'coastal_mint', label: 'Coastal Mint', hex: '#cde8dc' },
+  { id: 'lekki_sky', label: 'Lekki Sky', hex: '#cfe4f7' },
+  { id: 'terracotta', label: 'Terracotta', hex: '#e8bfa8' },
+];
+
+export const HOME_TRIM_PAINT_CHOICES: HomePaintChoice[] = [
+  { id: 'charcoal_slate', label: 'Charcoal Slate', hex: '#334155' },
+  { id: 'royal_navy', label: 'Royal Navy', hex: '#1e3a8a' },
+  { id: 'forest_emerald', label: 'Forest Green', hex: '#065f46' },
+  { id: 'mahogany_wood', label: 'Mahogany', hex: '#5c2d16' },
+  { id: 'oba_gold', label: 'Oba Gold', hex: '#b45309' },
+];
+
+export function formatBackupDuration(hours: number): string {
+  if (!Number.isFinite(hours) || hours <= 0) return '0m';
+  if (hours >= 96) return '96h+';
+  const totalMins = Math.max(1, Math.round(hours * 60));
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
+}
+
+export function getSolarGenerationKwAtTime(solarPackageId?: string | null, worldMinutes: number = 720): number {
+  const tier = getSolarTierFromPackageId(solarPackageId);
+  if (tier === 0) return 0;
+  const wrapped = ((worldMinutes % 1440) + 1440) % 1440;
+  const hour = wrapped / 60;
+  if (hour < 6.5 || hour > 18.5) return 0;
+  const sunCurve = Math.sin(((hour - 6.5) / 12) * Math.PI);
+  const peakKw = tier === 3 ? 6.5 : tier === 2 ? 3.5 : 1.5;
+  return Number((Math.max(0, sunCurve) * peakKw).toFixed(2));
+}
+
 export function computeHomePowerSummary(params: {
   band?: PowerBandId | null;
   homeTierIndex?: number;
@@ -4952,6 +4997,7 @@ export function computeHomePowerSummary(params: {
   solarPackageId?: string | null;
   solarBatteryType?: SolarBatteryChemistry | null;
   solarBatteryCount?: number | null;
+  solarBatteryPercent?: number | null;
   solarInverterOn?: boolean;
   homeAppliances?: { fansOn?: boolean; tvOn?: boolean; acOn?: boolean; lightsOn?: boolean; electronicsOn?: boolean } | null;
   dayNumber?: number;
@@ -5006,6 +5052,12 @@ export function computeHomePowerSummary(params: {
   const monthlyUnits = Math.round(totalDailyUnits * 15);
   const rawMonthlyCostNaira = Math.round((monthlyUnits * bandConfig.tariffPerUnitNaira) / 50) * 50;
 
+  // Instantaneous active home load in kW (reflects switched-ON lights, fans, TV, AC, electronics, and room tier)
+  const baseLoadKw = (lightsOn ? 0.08 : 0.03) + tierIdx * 0.09;
+  const applianceLoadKw = applianceUnits * 0.12 + (ownedSet.has('split_ac') && acOn ? 0.95 : 0);
+  const evStandbyKw = evCount * 0.25;
+  const activeLoadKw = Math.max(0.08, Number((baseLoadKw + applianceLoadKw + evStandbyKw).toFixed(2)));
+
   const solarPkg = SOLAR_PACKAGE_SPECS.find((p) => p.id === params.solarPackageId) || null;
   const solarTier = getSolarTierFromPackageId(solarPkg?.id);
   const solarBatteryType: SolarBatteryChemistry =
@@ -5020,6 +5072,19 @@ export function computeHomePowerSummary(params: {
   const batteryCapacityKwh = Number((solarBatteryCount * batterySpec.kwhPerBattery).toFixed(2));
   const hasMppt = Boolean(solarPkg) || solarBatteryCount > 0;
 
+  const solarBatteryPercent =
+    typeof params.solarBatteryPercent === 'number' && Number.isFinite(params.solarBatteryPercent)
+      ? Math.max(0, Math.min(100, Number(params.solarBatteryPercent.toFixed(1))))
+      : solarPkg || solarBatteryCount > 0
+        ? 100
+        : 0;
+  const batteryStoredKwh = Number(((solarBatteryPercent / 100) * batteryCapacityKwh).toFixed(2));
+  const batteryRuntimeHours =
+    batteryStoredKwh <= 0.01 ? 0 : Number((batteryStoredKwh / Math.max(0.08, activeLoadKw)).toFixed(2));
+
+  const worldMinsNow = params.worldMinutes ?? 480;
+  const solarGenerationKw = getSolarGenerationKwAtTime(solarPkg?.id, worldMinsNow);
+
   let solarCoveragePercent = 0;
   if (solarPkg) {
     const effectiveDailySolarCap =
@@ -5033,9 +5098,10 @@ export function computeHomePowerSummary(params: {
     ? Math.max(0, Math.round((rawMonthlyCostNaira * (1 - solarCoveragePercent / 100)) / 50) * 50)
     : rawMonthlyCostNaira;
 
-  const gridOnlineNow = isNepaGridOnlineAtTime(params.dayNumber || 1, params.worldMinutes ?? 480, band);
+  const gridOnlineNow = isNepaGridOnlineAtTime(params.dayNumber || 1, worldMinsNow, band);
   const solarInverterOn = Boolean(solarPkg) && params.solarInverterOn !== false;
-  const solarPoweredNow = Boolean(solarPkg) && solarInverterOn;
+  const hasSolarChargeOrSun = batteryStoredKwh > 0.02 || solarGenerationKw >= activeLoadKw;
+  const solarPoweredNow = Boolean(solarPkg) && solarInverterOn && hasSolarChargeOrSun;
   const nepaDisconnected = !solarPoweredNow && (params.nepaBillDue || 0) >= 25000;
 
   const hasGenerator = Boolean(params.hasGenerator);
@@ -5055,23 +5121,26 @@ export function computeHomePowerSummary(params: {
   const effectivePowerOn = solarPoweredNow || (gridOnlineNow && !nepaDisconnected) || generatorPoweredNow;
 
   const batLabel = solarBatteryCount > 0 ? ` · ${solarBatteryCount}x ${solarBatteryType === 'LITHIUM' ? 'LiFePO4' : 'Lead-Acid'}` : '';
+  const solarBatteryDepleted = Boolean(solarPkg) && solarInverterOn && !hasSolarChargeOrSun;
   const powerSourceLabel = solarPoweredNow
     ? gridOnlineNow
-      ? `☀️ Solar + Band ${band} Hybrid${batLabel}`
-      : `☀️ 100% Solar Backup${batLabel}`
+      ? `☀️ Solar + Band ${band} Hybrid (${Math.round(solarBatteryPercent)}%)`
+      : `☀️ Solar Backup (${Math.round(solarBatteryPercent)}% · ~${formatBackupDuration(batteryRuntimeHours)})`
     : generatorPoweredNow
       ? `🔌 Gen ON (${generatorFuelLiters.toFixed(1)}L · ${generatorHealth}%)`
       : nepaDisconnected
         ? `🔌 Disconnected (Pay NEPA Bill)`
         : gridOnlineNow
           ? `⚡ Band ${band} Grid ON`
-          : Boolean(solarPkg) && !solarInverterOn
-            ? `🔋 Solar Inverter OFF (Tap MPPT)`
-            : hasGenerator && generatorHealth <= 10
-              ? `🛠️ Gen Faulty (${generatorHealth}% — Call Mechanic!)`
-              : hasGenerator && generatorFuelLiters <= 0.05
-                ? `⛽ Gen Empty (Pour Jerrycan!)`
-                : `🌑 NEPA Blackout (Band ${band})`;
+          : solarBatteryDepleted
+            ? `🪫 Battery 0% (Needs Sun/Grid${batLabel})`
+            : Boolean(solarPkg) && !solarInverterOn
+              ? `🔋 Solar Inverter OFF (Tap MPPT)`
+              : hasGenerator && generatorHealth <= 10
+                ? `🛠️ Gen Faulty (${generatorHealth}% — Call Mechanic!)`
+                : hasGenerator && generatorFuelLiters <= 0.05
+                  ? `⛽ Gen Empty (Pour Jerrycan!)`
+                  : `🌑 NEPA Blackout (Band ${band})`;
 
   return {
     band,
@@ -5103,7 +5172,81 @@ export function computeHomePowerSummary(params: {
     powerSourceLabel,
     solarTier,
     powersOwnedBusinesses: solarPoweredNow && solarTier >= 3,
+    activeLoadKw,
+    batteryStoredKwh,
+    batteryRuntimeHours,
+    solarGenerationKw,
+    solarBatteryPercent,
   };
 }
+
+export function simulateSolarBatteryStep(params: {
+  elapsedMinutes: number;
+  startWorldMinutes: number;
+  dayNumber: number;
+  band?: PowerBandId | null;
+  homeTierIndex?: number;
+  ownedFurniture?: string[];
+  ownedVehicles?: string[];
+  solarPackageId?: string | null;
+  solarBatteryType?: SolarBatteryChemistry | null;
+  solarBatteryCount?: number | null;
+  solarBatteryPercent?: number | null;
+  solarInverterOn?: boolean;
+  homeAppliances?: { fansOn?: boolean; tvOn?: boolean; acOn?: boolean; lightsOn?: boolean; electronicsOn?: boolean } | null;
+  nepaBillDue?: number;
+}): { nextSolarBatteryPercent: number; ranOutDuringStep: boolean } {
+  const pkg = SOLAR_PACKAGE_SPECS.find((p) => p.id === params.solarPackageId) || null;
+  if (!pkg || params.elapsedMinutes <= 0) {
+    return {
+      nextSolarBatteryPercent: Math.max(0, Math.min(100, Math.round(params.solarBatteryPercent ?? 100))),
+      ranOutDuringStep: false,
+    };
+  }
+  const summary = computeHomePowerSummary(params);
+  const capKwh = Math.max(0.5, summary.batteryCapacityKwh);
+  let storedKwh = Math.max(0, Math.min(capKwh, ((params.solarBatteryPercent ?? 100) / 100) * capKwh));
+  const startedAboveZero = storedKwh > 0.02;
+  const activeLoadKw = summary.activeLoadKw ?? 0.35;
+  const inverterOn = params.solarInverterOn !== false;
+  const band = summary.band;
+  const gridChargeRateKw = summary.solarTier >= 2 ? 1.8 : 0.85;
+
+  let remaining = Math.min(2880, Math.max(0, params.elapsedMinutes));
+  let curMin = params.startWorldMinutes;
+  let curDay = Math.max(1, params.dayNumber || 1);
+
+  while (remaining > 0) {
+    const stepMin = Math.min(30, remaining);
+    const dtHours = stepMin / 60;
+    const gridOn = isNepaGridOnlineAtTime(curDay, curMin, band) && (params.nepaBillDue || 0) < 25000;
+    const solarGenKw = getSolarGenerationKwAtTime(pkg.id, curMin);
+
+    if (gridOn) {
+      // NEPA Grid covers home load and recharges battery bank via MPPT/hybrid inverter
+      const chargeKw = gridChargeRateKw + solarGenKw * 0.75;
+      storedKwh = Math.min(capKwh, storedKwh + chargeKw * dtHours);
+    } else if (inverterOn) {
+      // Grid is OFF: battery charges if solar > load, or drains based on (activeLoadKw - solarGenKw)
+      const netKw = solarGenKw - activeLoadKw;
+      storedKwh = Math.max(0, Math.min(capKwh, storedKwh + netKw * dtHours));
+    } else if (solarGenKw > 0) {
+      // Inverter switched off during daytime: solar panels trickle-charge battery
+      storedKwh = Math.min(capKwh, storedKwh + solarGenKw * dtHours);
+    }
+
+    remaining -= stepMin;
+    curMin += stepMin;
+    if (curMin >= 1440) {
+      curMin -= 1440;
+      curDay += 1;
+    }
+  }
+
+  const nextPct = Math.max(0, Math.min(100, Math.round((storedKwh / capKwh) * 100)));
+  const ranOutDuringStep = startedAboveZero && nextPct === 0 && inverterOn;
+  return { nextSolarBatteryPercent: nextPct, ranOutDuringStep };
+}
+
 
 

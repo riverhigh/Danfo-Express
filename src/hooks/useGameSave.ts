@@ -258,6 +258,8 @@ export interface SaveData {
   officeEmployees?: OfficeNpcEmployeeRecord[];
   unilagEnrollment?: UnilagEnrollmentState;
   homeFurnitureLayout?: Record<string, HomeFurniturePlacement>;
+  homeWallColor?: string;
+  homeTrimColor?: string;
   phoneRooted?: boolean;
   importedResaleUnits?: ImportedResaleVehicleUnit[];
   insiderStockTips?: InsiderStockTip[];
@@ -404,6 +406,8 @@ export const DEFAULT_SAVE: SaveData = {
   solarBatteryCount: 0,
   solarBatteryPercent: 100,
   solarInverterOn: true,
+  homeWallColor: '#f1f5f9',
+  homeTrimColor: '#334155',
   hasPortableSolarGen: false,
   hasGenerator: false,
   generatorModel: 'BETTER_PASS',
@@ -770,6 +774,14 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.min(100, Math.round(parsed.solarBatteryPercent)))
         : 100,
     solarInverterOn: typeof parsed.solarInverterOn === 'boolean' ? parsed.solarInverterOn : true,
+    homeWallColor:
+      typeof parsed.homeWallColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.homeWallColor)
+        ? parsed.homeWallColor
+        : '#f1f5f9',
+    homeTrimColor:
+      typeof parsed.homeTrimColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.homeTrimColor)
+        ? parsed.homeTrimColor
+        : '#334155',
     hasPortableSolarGen: Boolean(parsed.hasPortableSolarGen),
     hasGenerator: typeof parsed.hasGenerator === 'boolean' ? parsed.hasGenerator : (typeof parsed.homeTierIndex === 'number' && parsed.homeTierIndex >= 1),
     generatorModel: parsed.generatorModel === 'SOUNDPROOF_5KVA' ? 'SOUNDPROOF_5KVA' : 'BETTER_PASS',
